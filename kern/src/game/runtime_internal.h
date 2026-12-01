@@ -94,7 +94,14 @@ struct GameWorld::WalkerBrain {
   PlayInput input;
   bool has_input = false;
   static constexpr i32 kBodies = 16;
-  physics::Body bodies[kBodies];   // trunk, the 14 links, the mouth: what its own sensors do not see
+  physics::Body bodies[kBodies];   // trunk, the 14 links, the mouth (policy order)
+  std::vector<physics::Body> all_bodies;
+  std::vector<std::pair<physics::Body,physics::Body>> gear_contacts;
+  bool owns(physics::Body b) const { for (auto x:all_bodies) if (x==b) return true; return false; }
+  bool mesh_contact(physics::Body a,physics::Body b) const {
+    for (const auto& p:gear_contacts) if ((p.first==a && p.second==b)||(p.first==b && p.second==a)) return true;
+    return false;
+  }
   SimJoint* mouth = nullptr;       // the mouth servo (robotd: not part of any policy)
   f32 mouth_open = 0;              // 0 closed (pressed shut) .. 1 open
   f32 servo_strain = 0, servo_drive = 0, servo_speed = 0;  // walker_servo_load, each control tick

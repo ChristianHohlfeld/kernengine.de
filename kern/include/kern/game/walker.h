@@ -26,6 +26,9 @@ std::vector<Actor> micro_duck_actors(bool rollers = false);
 /// Original 14-joint training morphology: the jaw is rigidly part of the head, not an extra servo.
 /// Retains the visual actor and colliders as children of the head.
 ActorId add_micro_duck_reference(Level& level, Vec3 at, bool rollers = false);
+/// Extract the unique authored physical Microduck without replacing its drivetrain.
+bool has_physical_micro_duck(const Level& level);
+bool physical_micro_duck_level(const Level& source,Level& out,ActorId& duck,std::string* error=nullptr);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
 /// 0) and sets the level's step rate for it; returns the trunk's id.
 ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false);

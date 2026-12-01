@@ -62,6 +62,7 @@ Recipe recipe_for(const std::string& task) {
 std::unique_ptr<DuckEnv> make_env(const Recipe& recipe, u64 seed, i32 index) {
   auto env = std::make_unique<DuckEnv>(make_task(recipe), seed * 1000003ull + static_cast<u64>(index), recipe.substeps);
   env->servo = recipe.servo;
+  if (recipe.physical_model && !env->set_physical_model(*recipe.physical_model)) return nullptr;
   return env;
 }
 

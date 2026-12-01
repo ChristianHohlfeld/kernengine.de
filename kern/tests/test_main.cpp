@@ -13035,6 +13035,18 @@ TEST(robot_physical_gear_contacts_transmit_torque_in_shared_bench_runtime) {
   CHECK(lehrer::servo_error(p,log)==0);
 }
 
+TEST(robot_physical_model_cannot_fall_back_to_reference_preview) {
+  game::Level preview;
+  game::add_micro_duck_reference(preview,{});
+  game::Level extracted;
+  game::ActorId duck=0;
+  std::string error;
+  CHECK(!game::physical_micro_duck_level(preview,extracted,duck,&error));
+  CHECK(!error.empty());
+  lehrer::DuckEnv env(lehrer::make_stand_task(),1);
+  CHECK(!env.set_physical_model(preview,&error));
+  CHECK(!env.ready());
+}
 TEST(robot_invalid_physical_bench_is_not_a_zero_error_fit) {
   lehrer::ServoLog log;
   log.time={0,0.005f}; log.target={0,1}; log.angle={0,0};

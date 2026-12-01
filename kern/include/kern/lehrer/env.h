@@ -151,6 +151,9 @@ class DuckEnv : public Env {
   i32 obs_size() const override { return kObs; }
   i32 critic_size() const override { return kObs + task_->privileged(); }
   i32 action_size() const override { return kActions; }
+  /// Install a complete authored physical model before the first reset.
+  bool set_physical_model(const game::Level& level,std::string* error=nullptr);
+  bool ready() const { return ready_; }
   void reset() override;
   /// The actor's observation (61) and the critic's (61 + privileged), at the coming tick.
   const f32* observation() const override { return obs_.data(); }
@@ -193,6 +196,7 @@ class DuckEnv : public Env {
   std::vector<f32> obs_, critic_;
   game::GameWorld::WalkerProbe probe_;
   bool checkpoint_enabled_ = false;
+  bool physical_model_=false, ready_=false;
   i32 training_progress_ = -1, reset_progress_ = -1;
   f32 reset_push_scale_ = 1;
   u64 reset_rng_ = 0;
@@ -230,7 +234,7 @@ struct JumpMeter {
 void finish_report(JumpReport& rep);
 using ActFn = void (*)(void* user, const f32* observation, f32* action);
 /// `randomized`: the training's full variation (build, servos, sensors, start) instead of the clean robot.
-JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 substeps = 0, bool randomized = false);
+JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 substeps = 0, bool randomized = false,const game::Level* physical=nullptr);
 
 }  // namespace kern::lehrer
 

@@ -39,6 +39,17 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
 
 DuckEnv::~DuckEnv() = default;
 
+bool DuckEnv::set_physical_model(const game::Level& level,std::string* error) {
+  if (ready_ || checkpoint_enabled_) { if (error) *error="physical model must be selected before reset"; return false; }
+  game::Level model;
+  game::ActorId duck=0;
+  if (!game::physical_micro_duck_level(level,model,duck,error)) return false;
+  impl_->base=std::move(model);
+  duck_=duck;
+  physical_model_=true;
+  return true;
+}
+
 game::GameWorld& DuckEnv::world() { return *impl_->world; }
 
 i32 DuckEnv::push_interval() {
@@ -57,13 +68,14 @@ void DuckEnv::reset() {
   game::Level l = impl_->base;
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
   game::Actor* trunk = l.find(duck_);
-  trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
+  if (physical_model_) trunk->transform.rotation+=Vec3{s.roll,s.pitch,s.yaw};
+  else trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
   trunk->transform.position.z += s.dz * game::kWalkerScale;
   for (game::Actor& a : l.actors)
     for (game::ColliderComponent& c : a.colliders)
       if (c.impact_sound == "builtin:plastic_step") c.friction *= s.foot_friction;  // the soles
   const Task::Noise& n = task_->noise;
-  if (task_->randomize) {
+  if (!physical_model_ && task_->randomize) {
     game::DuckVariation v;
     v.trunk_mass = rng_.uniform(n.mass_min, n.mass_max);
     v.trunk_com = {rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com)};
@@ -84,12 +96,12 @@ void DuckEnv::reset() {
       game::set_micro_duck_servo(l, duck_, link, p);
     }
     l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
-  } else {
+  } else if (!physical_model_) {
     game::set_micro_duck_servos(l, duck_, servo);
   }
   game::GameWorld& w = *impl_->world;
-  w.start(l, game::SimMode::simulate);
-  w.set_walker_external(duck_, true);
+  ready_=w.start(l,game::SimMode::simulate) && w.set_walker_external(duck_,true);
+  if (!ready_) { std::fill(obs_.begin(),obs_.end(),0); std::fill(critic_.begin(),critic_.end(),0); probe_={}; return; }
   step_ = 0;
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
@@ -131,6 +143,7 @@ void DuckEnv::observe() {
 }
 
 Env::Step DuckEnv::step(const f32* action) {
+  if (!ready_) return {0,true,false};
   game::GameWorld& w = *impl_->world;
   std::memcpy(previous_action_, last_action_, sizeof previous_action_);
   for (i32 j = 0; j < kActions; ++j) last_action_[j] = std::isfinite(action[j]) ? action[j] : 0.0f;
@@ -165,11 +178,11 @@ Env::Step DuckEnv::step(const f32* action) {
 // episode from its exact pre-reset seed and curriculum. No physics state is
 // approximated and no previous completed episode needs replaying.
 std::vector<u8> DuckEnv::save_episode() const {
-  if (!checkpoint_enabled_) return {};
+  if (!checkpoint_enabled_ || !ready_) return {};
   checkpoint::Writer w;
   // Version 6: subtree load and physical passive drag.
   // Old live episode states are not replay-compatible.
-  w.scalar(u32{8}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{9}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -184,7 +197,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=8 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=9 || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||

@@ -49,7 +49,8 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
-  std::string rigs, held_rigs, rig_actor;
+  std::string rigs, held_rigs, rig_actor, robot_level;
+  std::shared_ptr<const game::Level> physical_model;
   i32 rig_joint=0;
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
@@ -124,6 +125,7 @@ int trace(const Options& o) {
     }
   }
   DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  if (o.physical_model && !env.set_physical_model(*o.physical_model)) return 1;
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
   env.reset();
@@ -153,8 +155,8 @@ int evaluate(const Options& o) {
     std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
     return 1;
   }
-  print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
-  print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps, true));
+  print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps,false,o.physical_model.get()));
+  print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps,true,o.physical_model.get()));
   return 0;
 }
 
@@ -281,7 +283,8 @@ int compare(const Options& o) {
     std::fprintf(stderr, "cannot read the robot log %s: %s\n", o.compare.c_str(), err.c_str());
     return 1;
   }
-  const LogDelta d = compare_robot_log(log, servo);
+  const LogDelta d = compare_robot_log(log,servo,o.physical_model.get());
+  if (d.ticks!=static_cast<i32>(log.action.size()) || d.ticks==0) { std::fprintf(stderr,"robot replay failed\n"); return 1; }
   std::printf("%s against the simulation (%s), %d ticks (%.2f s):\n", o.compare.c_str(), servo.name.c_str(), d.ticks, d.ticks * kControlDt);
   std::printf("  gyro %.4f rad/s  gravity %.4f  joints %.4f rad  joint speeds %.3f rad/s (rms)\n", d.gyro, d.gravity, d.joint_pos, d.joint_vel);
   static const char* names[kActions] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch",
@@ -619,6 +622,7 @@ int main(int argc, char** argv) {
     else if (a == "--trace") o.trace = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--pruefen") o.holdout = next();
+    else if (a == "--robot-level") o.robot_level=next();
     else if (a == "--pruefstand") o.rigs=next();
     else if (a == "--pruefstand-pruefen") o.held_rigs=next();
     else if (a == "--aktor") o.rig_actor=next();
@@ -651,6 +655,7 @@ int main(int argc, char** argv) {
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json]\n"
+                   "       --robot-level measured.json   use a complete physical Microduck for train, eval, trace, abgleich\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
@@ -683,6 +688,26 @@ int main(int argc, char** argv) {
     }
   }
   load_pollen_policies(o.policies);
+  if (!o.robot_level.empty()) {
+    if (!o.profile.empty() || o.substeps!=0 || o.play || !o.examples.empty() || !o.calibrate.empty() ||
+        !o.demo_search.empty() || !o.demo_check.empty() || !o.play_eval.empty() || !o.play_practice.empty() || o.fingerprint>0) {
+      std::fprintf(stderr,"--robot-level cannot be combined with a replacement profile, different solver steps or unsupported command\n"); return 2;
+    }
+    const auto bytes=read_file(o.robot_level);
+    game::Level source,model; game::ActorId duck=0; std::string why;
+    if (bytes.empty() || !game::from_text(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),source,&why) ||
+        !game::physical_micro_duck_level(source,model,duck,&why)) {
+      std::fprintf(stderr,"physical model rejected: %s\n",why.c_str()); return 1;
+    }
+    auto physical=std::make_shared<const game::Level>(std::move(model));
+    if (!make_task(o.task)) return 2;
+    DuckEnv preflight(make_task(o.task),o.seed,game::kWalkerSubsteps);
+    preflight.task().randomize=false;
+    if (!preflight.set_physical_model(*physical,&why)) return 1;
+    preflight.reset();
+    if (!preflight.ready()) { std::fprintf(stderr,"physical model runtime rejected\n"); return 1; }
+    o.physical_model=std::move(physical);
+  }
   if (o.fingerprint > 0) {  // the determinism fingerprint (docs/lehrer.md): one hash per control tick
     const std::vector<u64> h = determinism_fingerprint(o.fingerprint);
     for (std::size_t i = 0; i < h.size(); ++i) std::printf("%zu %016llx\n", i, static_cast<unsigned long long>(h[i]));
@@ -725,6 +750,7 @@ int main(int argc, char** argv) {
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
   if (!load_profile(o, recipe.servo)) return 1;
+  recipe.physical_model=o.physical_model;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
     else if (!load_demo(o.demo, recipe.demo)) return 1;
@@ -831,7 +857,7 @@ int main(int argc, char** argv) {
     const f64 sps = static_cast<f64>(o.envs) * recipe.ppo.steps_per_env / (s.collect_seconds + s.learn_seconds);
     JumpReport rep;
     const bool evaluated = o.task == "jump" && o.eval_every > 0 && it % o.eval_every == 0;
-    if (evaluated) rep = evaluate_jump(act_ppo, &ppo, 5, 1000, game::kWalkerSubsteps);
+    if (evaluated) rep = evaluate_jump(act_ppo, &ppo, 5, 1000, game::kWalkerSubsteps,false,o.physical_model.get());
     std::printf("it %5d  %8.0f s  return %7.3f  len %5.1f  value %7.4f  std %.3f  lr %.1e  %5.0f steps/s (collect %.2fs, learn %.2fs)", s.iteration, seconds,
                 s.mean_return, s.mean_length, s.value_loss, s.mean_std, s.learning_rate, sps, s.collect_seconds, s.learn_seconds);
     if (evaluated) std::printf("  | jumps %d/5 up %.1f mm rise %.1f mm flight %.2f s tilt %.0f falls %d", rep.jumps, rep.height_mm, rep.rise_mm, rep.flight_s, rep.tilt_deg, rep.falls);

@@ -187,3 +187,7 @@ kern_lehrer --halt-messen       # wie weit die Ente nach „Stopp“ noch geht
 - **Erstes Vorbild:** Die Ente richtete sich auf und zog die Füße an (45° Kippen) – bestand die
   lockere Messung, ist aber kein Sprung. Daraus entstand die strenge Messung.
 - **Vorbild mit strenger Bewertung, Nachahmen, Üben** (Lauf 15): das Netz in `kern/policies/`.
+
+## Authored physical drivetrain
+
+Native `kern_lehrer --robot-level measured.json` uses the full physical Microduck level for training, evaluation, trace and whole-robot comparison. The model must provide all 14 policy-coordinate hinges, complete explicit gear trains and canonical physics settings. No default profile or mass randomization replaces the measured assembly; task start perturbations, floor friction and sensor noise remain separate. Studio pose/test stages preserve the same gear contacts rather than stripping the robot's colliders. Declared internal mesh contacts are not self-collision rewards, and shafts belong to the sensor exclusion and whole-robot push set. Browser/remote training recipe transport of authored models is not yet implemented. This feature does not supply missing real gear geometry or certify the robot.

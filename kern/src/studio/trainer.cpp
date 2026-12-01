@@ -60,10 +60,16 @@ ActorId stage_duck(game::Level& l) {
 }
 
 /// The posing stage: the Micro Duck weightless, nothing else to take hold of.
-game::Level pose_stage(ActorId& duck) {
+game::Level pose_stage(ActorId& duck,const game::Level& source) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.gravity = {0, 0, 0};
+  if (game::has_physical_micro_duck(source)) {
+    if (!game::physical_micro_duck_level(source,l,duck)) { duck=0; return {}; }
+    l.name="Lehrer"; l.world.gravity={}; l.world.ground=false;
+    // Never delete the contacts that transmit motor torque.
+    return l;
+  }
   duck = stage_duck(l);
   // Only its hinges limit a pose: there is no floor, and its shells do not collide.
   for (game::Actor& a : l.actors) {
@@ -75,11 +81,15 @@ game::Level pose_stage(ActorId& duck) {
 
 /// The stage to try a move on: the ground the duck's networks train on (lehrer/duck_env.cpp),
 /// and what the level taught its ducks.
-game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions) {
+game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions,const game::Level& source) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
+  if (game::has_physical_micro_duck(source)) {
+    if (!game::physical_micro_duck_level(source,l,duck)) { duck=0; return {}; }
+    l.name="Lehrer"; l.motions=motions; return l;
+  }
   l.motions = motions;
   duck = stage_duck(l);
   return l;
@@ -97,6 +107,7 @@ json::Value key_json(const MotionKey& k) {
 }  // namespace
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck) {
+  if (!duck) { report("Physical robot model is incomplete or invalid","error"); return false; }
   end_gizmo(false);
   for (Viewport& v : views_) end_drag(v);
   if (!world_->start(level, game::SimMode::simulate)) {
@@ -144,7 +155,7 @@ bool Studio::open_trainer() {
   b = {prefs_.layout, active_view_, views_[0].type, views_[0].mode, views_[0].camera, tool_, selection_};
   if (!level_.motion(trainer_.motion)) fresh_motion();
   ActorId duck = 0;
-  const game::Level stage = pose_stage(duck);
+  const game::Level stage = pose_stage(duck,level_);
   if (!start_stage(TrainerStage::pose, stage, duck) || !world_->set_walker_pose_edit(duck, true)) {
     if (play_ != PlayState::editing) end_simulation();
     trainer_.stage = TrainerStage::none;
@@ -444,7 +455,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
   if (name == "trainerStage") {
     // Posing again, from the home pose.
     ActorId duck = 0;
-    const game::Level stage = pose_stage(duck);
+    const game::Level stage = pose_stage(duck,level_);
     if (!start_stage(TrainerStage::pose, stage, duck) || !world_->set_walker_pose_edit(duck, true)) return error("The Lehrer's stage could not start");
     return ok();
   }
@@ -467,7 +478,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     asset.duration = static_cast<f32>(duration);
     asset.onnx = std::make_shared<const std::string>(std::move(bytes));
     ActorId duck = 0;
-    const game::Level stage = test_stage(duck, {asset});
+    const game::Level stage = test_stage(duck, {asset},level_);
     if (!start_stage(TrainerStage::test, stage, duck)) return error("The Lehrer's stage could not start");
     const std::string why = world_->walker_skill(duck, asset.name);
     if (!why.empty()) return error(why);
@@ -481,7 +492,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     const MotionAsset* taught = level_.motion(move);
     if (!(taught && taught->onnx) && !game::is_walker_move(move)) return error("no such move");
     ActorId duck = 0;
-    const game::Level stage = test_stage(duck, level_.motions);
+    const game::Level stage = test_stage(duck, level_.motions,level_);
     if (!start_stage(TrainerStage::test, stage, duck)) return error("The Lehrer's stage could not start");
     const std::string why = world_->walker_skill(duck, move);
     if (!why.empty()) return error(why);

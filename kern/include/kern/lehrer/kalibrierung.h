@@ -107,7 +107,7 @@ struct LogDelta {
   f32 gyro = 0, gravity = 0, joint_pos = 0, joint_vel = 0;  // rad/s, -, rad, rad/s
   f32 joint_pos_each[kActions] = {};
 };
-LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo);
+LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo,const game::Level* physical=nullptr);
 
 /// A robot log made in the simulation: Pollen's velstand network drives the clean duck with `servo`
 /// (standing, then walking forward and turning) for `ticks` ticks. For tests and as the format's

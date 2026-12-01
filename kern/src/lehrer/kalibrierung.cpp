@@ -436,12 +436,14 @@ std::string robot_log_csv(const RobotLog& log) {
   return s;
 }
 
-LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo) {
+LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo,const game::Level* physical) {
   DuckEnv env(make_stand_task(), 1, game::kWalkerSubsteps);
   env.task().randomize = false;
   env.servo = servo;
-  env.reset();
   LogDelta d;
+  if (physical && !env.set_physical_model(*physical)) return d;
+  env.reset();
+  if (!env.ready()) return d;
   f64 g = 0, gr = 0, q = 0, v = 0, qj[kActions] = {};
   for (std::size_t t = 0; t < log.action.size(); ++t) {
     const f32* o = env.observation();  // what the simulated robot sees before tick t

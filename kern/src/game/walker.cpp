@@ -235,6 +235,63 @@ ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
   return add_duck_parts(l, at, std::move(parts));
 }
 
+bool has_physical_micro_duck(const Level& level) {
+  for (const Actor& a:level.actors)
+    for (const auto& j:a.joints) if (!j.gear_train.empty()) return true;
+  return false;
+}
+
+bool physical_micro_duck_level(const Level& source,Level& out,ActorId& duck,std::string* error) {
+  auto bad=[&](const std::string& why) { if (error) *error=why; return false; };
+  const Actor* root=nullptr;
+  for (const Actor& a:source.actors) {
+    if (!a.controller || a.controller->mode!=ControlMode::walker || template_of(source,a.id)) continue;
+    if (root) return bad("physical training requires exactly one walker");
+    root=&a;
+  }
+  if (!root || root->parent || !root->body || root->body->motion!=Motion::dynamic)
+    return bad("physical Microduck requires a top-level dynamic walker");
+  if (!(root->transform.scale==Vec3{1,1,1}))
+    return bad("physical Microduck must be authored in world units without root scaling");
+  Level model=source;
+  model.actors.clear();
+  model.logic={};
+  model.world.player=0;
+  model.world.pawn_template.clear();
+  model.world.goal=GameGoal::none;
+  model.world.time_limit=0;
+  model.world.score_target=0;
+  for (const Actor& a:source.actors)
+    if (a.id==root->id || source.is_ancestor(root->id,a.id)) {
+      if (a.logic || (a.id!=root->id && a.controller))
+        return bad("physical walker must have no independent logic or controllers");
+      model.actors.push_back(a);
+    }
+  if (model.world.step_hz!=kWalkerStepHz || model.world.substeps!=kWalkerSubsteps)
+    return bad("physical Microduck requires the canonical 100 Hz / 16 slices");
+  bool found[kJoints]={};
+  for (const Actor& a:model.actors) for (const auto& j:a.joints) {
+    if (!j.servo) continue;
+    const i32 link=link_of_joint(a.name);
+    if (link<1 || link>kMouthLink) return bad("unrecognized physical Microduck actuator: "+a.name);
+    if (j.servo_scale!=kDuckScale) return bad("physical actuator scale must match the walker");
+    if (link<=kJoints) {
+      if (found[link-1]) return bad("duplicate physical actuator: "+a.name);
+      found[link-1]=true;
+      if (std::fabs(j.reference*rt::kDegree-kDuckLinks[link].home)>1e-4f)
+        return bad("physical actuator reference must match policy coordinates: "+a.name);
+    }
+    const auto gear=gear_train_info(model,a,j);
+    if (!gear.valid) return bad(a.name+": "+gear.error);
+  }
+  for (bool b:found) if (!b) return bad("physical Microduck needs all 14 policy actuators");
+  for (const auto& issue:validate(model)) if (issue.error) return bad(issue.text);
+  model.find(root->id)->controller->autonomous=false;
+  duck=root->id;
+  out=std::move(model);
+  return true;
+}
+
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
   const f32 S = kDuckScale;
   if (Actor* a = level.find(trunk); a && a->body) {
@@ -763,6 +820,21 @@ void GameWorld::create_walkers() {
     w->bodies[0] = w->trunk;
     for (i32 j = 0; j < kJoints; ++j) if (w->joint[j]) w->bodies[j + 1] = w->joint[j]->b;
     if (w->mouth) w->bodies[kMouthLink] = w->mouth->b;
+    for (auto b:w->bodies) if (b.valid()) w->all_bodies.push_back(b);
+    auto include_drivetrain=[&](const SimJoint* j) {
+      if (!j) return;
+      physics::Body previous{};
+      for (ActorId id:j->gear_shafts) {
+        const auto shaft=actor_body(id);
+        if (!shaft.valid()) continue;
+        if (!w->owns(shaft)) w->all_bodies.push_back(shaft);
+        if (previous.valid()) w->gear_contacts.emplace_back(previous,shaft);
+        previous=shaft;
+      }
+      if (previous.valid()) w->gear_contacts.emplace_back(previous,j->b);
+    };
+    for (auto* j:w->joint) include_drivetrain(j);
+    include_drivetrain(w->mouth);
     if (found != kJoints) {
       events_.push_back("Walker \"" + a.name + "\" needs the Micro Duck's 14 servo joints - it stands still");
       continue;
@@ -777,8 +849,8 @@ void GameWorld::create_walkers() {
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
     w->decimation = max_of(1, static_cast<i32>(std::lround(kControlPeriod * slow * hz)));
-    for (i32 j=0;j<kJoints;++j) w->joint[j]->motor.delay=a.controller->servo_delay;
-    if (w->mouth) w->mouth->motor.delay=a.controller->servo_delay;
+    for (i32 j=0;j<kJoints;++j) if (w->joint[j]->gear_shafts.empty()) w->joint[j]->motor.delay=a.controller->servo_delay;
+    if (w->mouth && w->mouth->gear_shafts.empty()) w->mouth->motor.delay=a.controller->servo_delay;
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
       events_.push_back("Walker \"" + a.name + "\": its policy runs at 50 Hz on a " + std::to_string(static_cast<int>(kWalkerStepHz)) +
                         " Hz physics step - set World Settings > Step Rate to " + std::to_string(static_cast<int>(kWalkerStepHz)));
@@ -887,20 +959,18 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   out.spin = physics_.angular_velocity(w->trunk) * slow;
   const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
   out.gravity = qi.rotate({0, 0, -1});
-  auto own = [&](physics::Body b) {
-    for (const physics::Body& o : w->bodies) if (o.valid() && o == b) return true;
-    return false;
-  };
+  auto own = [&](physics::Body b) { return w->owns(b); };
   std::vector<std::pair<physics::Body, f32>> touch;
   const i32 feet[2] = {5, 14};  // the ankle links carry the soles (left, right)
   out.self_contact = out.body_contact = false;
-  for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
-    if (!w->bodies[i].valid()) continue;
+  for (physics::Body b:w->all_bodies) {
+    if (!physics_.body_valid(b)) continue;
     touch.clear();
-    physics_.touching(w->bodies[i], touch);
-    for (const auto& [other, impulse] : touch) {
-      if (own(other)) out.self_contact = true;
-      else if (i != feet[0] && i != feet[1]) out.body_contact = true;
+    physics_.touching(b,touch);
+    for (const auto& [other,impulse]:touch) {
+      if (own(other)) {
+        if (!w->mesh_contact(b,other)) out.self_contact=true;
+      } else if (b!=w->bodies[feet[0]] && b!=w->bodies[feet[1]]) out.body_contact=true;
     }
   }
   for (int f = 0; f < 2; ++f) {
@@ -924,8 +994,8 @@ bool GameWorld::walker_push(ActorId id, Vec3 velocity) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   const Vec3 dv = velocity * (kDuckScale / std::sqrt(kDuckScale));  // real m/s -> world m/s
-  for (const physics::Body& b : w->bodies)
-    if (b.valid()) physics_.set_linear_velocity(b, physics_.linear_velocity(b) + dv);
+  for (const physics::Body& b : w->all_bodies)
+    if (physics_.body_valid(b)) physics_.set_linear_velocity(b, physics_.linear_velocity(b) + dv);
   return true;
 }
 
@@ -1097,7 +1167,7 @@ bool GameWorld::walker_sees(ActorId id, ActorId target, bool& visible, f32& bear
   if (x <= 0) return true;
   const f32 tan_v = kern::dm::tan(cam.fov / 2), tan_h = tan_v * kCameraAspect;
   if (std::fabs(y) > x * tan_h || std::fabs(z) > x * tan_v) return true;
-  const physics::RayHit hit = physics_.cast_ray_ignoring(cam.eye, to, Span<const physics::Body>(w->bodies, WalkerBrain::kBodies));
+  const physics::RayHit hit = physics_.cast_ray_ignoring(cam.eye, to, Span<const physics::Body>(w->all_bodies.data(),w->all_bodies.size()));
   auto it = actor_of_body_.find(hit.body.id);
   // Seen when the first thing on the line is the target itself (or one of its welded parts).
   visible = !hit.hit || (it != actor_of_body_.end() && (it->second == target || level_.body_owner(target) == it->second));
@@ -1199,7 +1269,7 @@ void GameWorld::sense_walker(WalkerBrain& w) {
     const f32 elevation = half - static_cast<f32>(i / kTofSide) * step, azimuth = half - static_cast<f32>(i % kTofSide) * step;
     const Vec3 beam{kern::dm::cos(elevation) * kern::dm::cos(azimuth), kern::dm::cos(elevation) * kern::dm::sin(azimuth), kern::dm::sin(elevation)};
     const Vec3 dir = ax * beam.x + ay * beam.y + az * beam.z;
-    const physics::RayHit hit = physics_.cast_ray_ignoring(origin, dir * (kTofMaxRange * S), Span<const physics::Body>(w.bodies, WalkerBrain::kBodies));
+    const physics::RayHit hit = physics_.cast_ray_ignoring(origin, dir * (kTofMaxRange * S), Span<const physics::Body>(w.all_bodies.data(),w.all_bodies.size()));
     // A beam within 0.3 rad of the trunk's heading observes the walking path (obstacle.rs: a range,
     // the floor, or "nothing there" all say something).
     if (std::fabs(rt::wrap180((kern::dm::atan2(dir.y, dir.x) - heading) / rt::kDegree) * rt::kDegree) < 0.3f && dir.x * fwd.x + dir.y * fwd.y > 0) ++out.forward_observed;
