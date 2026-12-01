@@ -221,11 +221,11 @@ int main() {
   {
     Fixture f(0.01f,10);
     f.world.set_joint_motor(f.joint,true,0,20);
-    f.world.step(0.001f);
+    f.world.step(0.001f,1);
     const f32 before=f.speed();
     assert(std::fabs(before-8)<1e-3f);
     f.world.set_joint_motor(f.joint,true,0,0.1f);
-    f.world.step(0.001f);
+    f.world.step(0.001f,1);
     assert(std::fabs(f.speed()-(before-0.01f))<1e-3f);
   }
   // Explicit Euler would produce -9 rad/s on the first step (D*h/J=10).

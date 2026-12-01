@@ -286,7 +286,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   std::size_t k_out = 0, k_cmd = 0;
   while (k_out < log.time.size() && log.time[k_out] <= 0) ++k_out;
   const f32 t_end = log.time.back();
-  for (i32 n = 0; static_cast<f32>(n) * dt <= t_end + dt; ++n) {
+  for (i32 n = 0; k_out<log.time.size() && static_cast<f32>(n) * dt <= t_end + dt; ++n) {
     const f32 sent=static_cast<f32>(n)*dt;
     while (k_cmd+1<log.time.size() && log.time[k_cmd+1]<=sent+1e-6f) ++k_cmd;
     const f32 target=log.target[k_cmd];

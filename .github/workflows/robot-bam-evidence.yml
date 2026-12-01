@@ -1,7 +1,7 @@
 name: Robot BAM evidence import
 on:
   push:
-    branches: ['fix/robot-bam-evidence-import']
+    branches: ['fix/robot-bam-evidence-import', 'fix/robot-reference-mass-model']
   workflow_dispatch:
 permissions:
   contents: read
