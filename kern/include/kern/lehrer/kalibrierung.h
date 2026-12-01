@@ -11,6 +11,7 @@
 //      remaining distance to the real world. It shrinks as the profiles get better.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,13 @@ struct ServoLoad {
 struct ServoElectricalMeasurement {
   f64 speed=0, pwm=0, voltage=0, motor_current=0, bus_current=0;
 };
+// A real measured bench model, including its load, housing, bearings and
+// tooth geometry. Each experiment may have its own level. No generated substitute.
+struct ServoRig {
+  game::Level level;
+  game::ActorId output=0;
+  std::size_t joint=0;
+};
 struct ServoLog {
   std::string name;
   ServoLoad load;
@@ -40,6 +48,7 @@ struct ServoLog {
   // Optional synchronized winding/bridge and total supply measurements.
   std::vector<ServoElectricalMeasurement> electrical;
   f64 open_circuit_voltage=0; // measured, 0 if not supplied
+  std::shared_ptr<const ServoRig> rig; // optional explicit model; CSV stays measurement-only
 };
 
 /// CSV: time,target,angle or time,target,angle,speed,pwm,voltage,motor_current,bus_current.

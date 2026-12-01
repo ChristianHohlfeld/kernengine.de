@@ -49,6 +49,8 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
+  std::string rigs, held_rigs, rig_actor;
+  i32 rig_joint=0;
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
   std::string policies;
@@ -206,6 +208,35 @@ bool load_bench(const std::string& list, std::vector<ServoLog>& out) {
   return true;
 }
 
+bool attach_rigs(const std::string& paths,const std::string& actor,i32 joint,std::vector<ServoLog>& logs) {
+  if (paths.empty()) return true;
+  const auto files=split(paths);
+  if (actor.empty() || joint<0 || files.size()!=logs.size()) {
+    std::fprintf(stderr,"one rig level per log, --aktor name and a nonnegative --gelenk index required\n"); return false;
+  }
+  for (std::size_t i=0;i<files.size();++i) {
+    const auto bytes=read_file(files[i]);
+    auto rig=std::make_shared<ServoRig>();
+    std::string error;
+    if (bytes.empty() || !game::from_text(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),rig->level,&error)) {
+      std::fprintf(stderr,"cannot read rig %s: %s\n",files[i].c_str(),error.c_str()); return false;
+    }
+    const game::Actor* output=nullptr;
+    for (const auto& a:rig->level.actors) if (a.name==actor) {
+      if (output) { std::fprintf(stderr,"ambiguous rig output %s\n",actor.c_str()); return false; }
+      output=&a;
+    }
+    if (!output || static_cast<std::size_t>(joint)>=output->joints.size()) {
+      std::fprintf(stderr,"rig output hinge not found: %s\n",actor.c_str()); return false;
+    }
+    const auto info=game::gear_train_info(rig->level,*output,output->joints[static_cast<std::size_t>(joint)]);
+    if (!info.valid) { std::fprintf(stderr,"invalid physical rig: %s\n",info.error.c_str()); return false; }
+    rig->output=output->id; rig->joint=static_cast<std::size_t>(joint);
+    logs[i].rig=std::move(rig);
+  }
+  return true;
+}
+
 void print_profile(const game::ServoProfile& p) {
   std::printf("  K %.4f N*m/rad  D %.5f N*m*s/rad  F %.5f N*m  T %.4f N*m  armature %.6f kg*m^2  delay %.1f ms\n", p.stiffness, p.damping, p.friction,
               p.torque, p.armature, p.delay * 1000);
@@ -216,6 +247,10 @@ int calibrate(const Options& o) {
   if (!load_profile(o, start)) return 1;
   std::vector<ServoLog> fit, held;
   if (!load_bench(o.calibrate, fit) || !load_bench(o.holdout, held)) return 1;
+  if (!attach_rigs(o.rigs,o.rig_actor,o.rig_joint,fit) || !attach_rigs(o.held_rigs,o.rig_actor,o.rig_joint,held)) return 1;
+  if ((!o.rigs.empty() || !o.held_rigs.empty()) && (o.rigs.empty() || (!held.empty() && o.held_rigs.empty()))) {
+    std::fprintf(stderr,"physical calibration must use explicit models for every fit and holdout log\n"); return 1;
+  }
   const i32 threads = o.threads > 0 ? o.threads : max_of(1, static_cast<i32>(std::thread::hardware_concurrency()));
   std::printf("calibrating %s on %zu bench log(s), %zu held out, %d threads\n", start.name.c_str(), fit.size(), held.size(), threads);
   const CalibrationReport r = calibrate_servo(start, fit, held, o.iterations > 0 && o.iterations != 600 ? o.iterations : 80, o.seed, threads);
@@ -225,13 +260,13 @@ int calibrate(const Options& o) {
     if (r.electrical.bus_valid) std::printf("bus: %.9g ohm, RMS %.6g V\n",r.electrical.bus_resistance,r.electrical.bus_voltage_rms);
     else std::printf("bus resistance not independently identified\n");
   } else std::printf("angle-only effective fit; no independent electrical identification\n");
-  std::printf("Hardware release: BLOCKED (no verified physical validation and unsupported rotor model)\n");
+  std::printf("Hardware release: BLOCKED (independent physical validation required)\n");
   std::printf("fit: %.3f -> %.3f mrad rms;  held out: %.3f -> %.3f mrad rms (%d simulations)\n", r.fit_rms_before * 1000, r.fit_rms * 1000,
               r.holdout_rms_before * 1000, r.holdout_rms * 1000, r.evaluations);
   print_profile(r.profile);
   const std::string out = o.out.empty() ? start.name + "_calibrated.json" : o.out;
   const std::string text = game::to_json(r.profile);
-  write_file(out, std::vector<u8>(text.begin(), text.end()));
+  if (!write_file(out, std::vector<u8>(text.begin(), text.end()))) return 1;
   std::printf("wrote %s\n", out.c_str());
   return 0;
 }
@@ -584,6 +619,10 @@ int main(int argc, char** argv) {
     else if (a == "--trace") o.trace = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--pruefen") o.holdout = next();
+    else if (a == "--pruefstand") o.rigs=next();
+    else if (a == "--pruefstand-pruefen") o.held_rigs=next();
+    else if (a == "--aktor") o.rig_actor=next();
+    else if (a == "--gelenk") o.rig_joint=std::atoi(next());
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
     else if (a == "--beispiele") o.examples = next();
@@ -616,6 +655,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
+                   "         physical rigs: --pruefstand rig1.json,rig2.json --pruefstand-pruefen held.json --aktor Output --gelenk 0\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"

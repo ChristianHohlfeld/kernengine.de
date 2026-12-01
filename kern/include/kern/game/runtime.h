@@ -396,6 +396,10 @@ class GameWorld {
   bool push_actor(ActorId id, Vec3 amount, bool impulse);  // impulse (N*s) or force for one step (N)
   bool set_simulate_physics(ActorId id, bool simulate);
   bool set_joint_motor(ActorId id, i32 joint, bool enable, f32 speed, f32 max_force);
+  /// Command the same physical position actuator used by the walker. Radians.
+  bool set_servo_target(ActorId id,std::size_t joint,f32 radians);
+  /// Read the actual native output hinge, not an imposed gear ratio.
+  bool servo_measurement(ActorId id,std::size_t joint,f32& angle,f32& speed) const;
   ActorId find_actor(std::string_view name) const;
   void actors_with_tag(std::string_view tag, std::vector<ActorId>& out) const;
   bool has_tag(ActorId id, std::string_view tag) const;

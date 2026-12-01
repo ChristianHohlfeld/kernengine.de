@@ -23,6 +23,10 @@
 
 namespace kern::game {
 
+struct JointComponent;
+/// Apply measured SI parameters without changing physical shaft geometry or masses.
+bool apply_servo_profile(JointComponent& joint,const struct ServoProfile& profile);
+
 struct ServoProfile {
   std::string name = "xl330";
   std::string source;            // where the values come from (a model, a calibration, a log)

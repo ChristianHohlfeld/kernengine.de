@@ -2,6 +2,8 @@
 #include "kern/lehrer/kalibrierung.h"
 
 #include <cmath>
+#include <limits>
+#include "kern/gfx/renderer.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -130,7 +132,52 @@ std::string servo_log_csv(const ServoLog& log) {
   return s;
 }
 
+namespace {
+std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLog& log) {
+  game::Level level=log.rig->level;
+  auto* output=level.find(log.rig->output);
+  if (!output || log.rig->joint>=output->joints.size()) return {};
+  auto& joint=output->joints[log.rig->joint];
+  // The declared mechanical rig must be a physical transmission, not a
+  // disguised direct-drive body with an unimplemented armature.
+  if (!game::gear_train_info(level,*output,joint).valid || !game::apply_servo_profile(joint,p)) return {};
+  const game::RobotSimilarity units(joint.servo_scale);
+  if (!units.valid()) return {};
+  if (log.open_circuit_voltage>0) joint.servo_electrical.supply_voltage=static_cast<f32>(log.open_circuit_voltage);
+  // A bench is driven by the logged commands, never by a game controller.
+  for (const auto& a:level.actors) if (a.controller || a.logic) return {};
+  if (!level.logic.empty()) return {};
+  Renderer renderer; renderer.set_headless();
+  game::GameWorld world(renderer);
+  if (!world.start(level,game::SimMode::simulate)) return {};
+  f32 angle=0,speed=0;
+  if (!world.servo_measurement(log.rig->output,log.rig->joint,angle,speed) ||
+      std::fabs(angle-log.angle.front())>1e-4f) return {};
+  const f64 dt=1.0/(static_cast<f64>(clamp(level.world.step_hz,15.0f,480.0f))*units.time);
+  std::vector<f32> out(log.time.size(),angle);
+  std::size_t next=0,command=0;
+  while (next<log.time.size() && log.time[next]<=0) ++next;
+  // No state is teleported to fit data. Sample on the same fixed-step grid
+  // as the actual runtime; each measurement must match that time grid.
+  for (u64 tick=0;next<log.time.size();++tick) {
+    const f64 now=tick*dt;
+    while (command+1<log.time.size() && log.time[command+1]<=now+1e-6) ++command;
+    if (!world.set_servo_target(log.rig->output,log.rig->joint,log.target[command])) return {};
+    world.step_once();
+    if (!world.servo_measurement(log.rig->output,log.rig->joint,angle,speed)) return {};
+    const f64 after=(tick+1)*dt;
+    while (next<log.time.size() && log.time[next]<=after+1e-6) {
+      if (std::fabs(log.time[next]-after)>1e-5) return {};
+      out[next++]=angle;
+    }
+  }
+  return out;
+}
+} // namespace
+
 std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log) {
+  if (log.time.empty() || log.target.size()!=log.time.size() || log.angle.size()!=log.time.size()) return {};
+  if (log.rig) return simulate_physical_rig(p,log);
   // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
   // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
   using namespace physics;
@@ -204,7 +251,7 @@ f32 servo_error(const game::ServoProfile& p, const ServoLog& log) {
   const std::vector<f32> sim = simulate_servo(p, log);
   f64 e = 0;
   for (std::size_t i = 0; i < sim.size(); ++i) e += static_cast<f64>(sim[i] - log.angle[i]) * (sim[i] - log.angle[i]);
-  return sim.empty() ? 0.0f : static_cast<f32>(std::sqrt(e / static_cast<f64>(sim.size())));
+  return sim.empty() || sim.size()!=log.angle.size() ? std::numeric_limits<f32>::infinity() : static_cast<f32>(std::sqrt(e / static_cast<f64>(sim.size())));
 }
 
 ServoElectricalFit fit_servo_electrical(const std::vector<ServoLog>& logs) {
@@ -317,6 +364,9 @@ CalibrationReport calibrate_servo(const game::ServoProfile& start, const std::ve
   }
   rep.fit_rms_before = rms_over(start, fit);
   rep.holdout_rms_before = rms_over(start, holdout);
+  if (!std::isfinite(rep.fit_rms_before)||!std::isfinite(rep.holdout_rms_before)) {
+    rep.valid=false; rep.error="bench replay invalid: check physical model, starting angle and exact time grid"; return rep;
+  }
   const ParallelFor run = thread_pool(max_of(1, threads));
   const CmaesResult r = cmaes_minimise(
       std::vector<f64>(rep.electrical.valid?3:5,0.0), 0.5, generations, seed,
@@ -331,6 +381,9 @@ CalibrationReport calibrate_servo(const game::ServoProfile& start, const std::ve
   rep.fit_rms = rms_over(rep.profile, fit);
   rep.holdout_rms = rms_over(rep.profile, holdout);
   rep.evaluations = r.evaluations;
+  if (!std::isfinite(rep.fit_rms)||!std::isfinite(rep.holdout_rms)) {
+    rep.valid=false; rep.error="calibrated profile did not replay the bench";
+  }
   return rep;
 }
 

@@ -12965,6 +12965,17 @@ TEST(robot_physical_gear_train_derives_ratio_and_inertia_from_native_shafts) {
   CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
 }
 
+TEST(robot_invalid_physical_bench_is_not_a_zero_error_fit) {
+  lehrer::ServoLog log;
+  log.time={0,0.005f}; log.target={0,1}; log.angle={0,0};
+  log.rig=std::make_shared<lehrer::ServoRig>(); // missing physical output
+  const auto p=game::xl330_profile();
+  CHECK(lehrer::simulate_servo(p,log).empty());
+  CHECK(!std::isfinite(lehrer::servo_error(p,log)));
+  const auto report=lehrer::calibrate_servo(p,{log},{},1,1,1);
+  CHECK(!report.valid);
+}
+
 TEST(robot_controlled_step_preserves_held_forces_and_impulses) {
   using namespace physics;
   World world;

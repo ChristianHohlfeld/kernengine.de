@@ -1,3 +1,4 @@
+#include "kern/game/level.h"
 // Device models (servo.h): profiles as JSON and the position servo's law.
 #include "kern/game/servo.h"
 
@@ -93,6 +94,21 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     return false;
   }
   out = std::move(p);
+  return true;
+}
+
+bool apply_servo_profile(JointComponent& j,const ServoProfile& p) {
+  if (!j.servo || j.kind!=JointKind::hinge) return false;
+  const RobotSimilarity units(j.servo_scale);
+  if (!units.valid()) return false;
+  j.reflected_armature=p.armature*units.inertia;
+  j.servo_electrical=p.electrical;
+  j.servo_command_delay=p.delay;
+  j.servo_stiffness=p.stiffness*units.torque;
+  j.servo_damping=p.damping*units.angular_damping;
+  j.servo_friction=p.friction*units.torque;
+  j.servo_loss=scale_servo_loss(p.loss,units.torque,units.time);
+  j.max_motor_force=p.torque*units.torque;
   return true;
 }
 

@@ -273,18 +273,10 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
   if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
-  const RobotSimilarity units(kDuckScale);
-  const f32 s4 = units.torque, s5 = units.inertia, rs = units.time;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
-    j.reflected_armature = p.armature * s5;
-    j.servo_electrical=p.electrical;
-    j.servo_scale=kDuckScale; j.servo_command_delay=p.delay;
-    j.servo_stiffness = p.stiffness * s4;
-    j.servo_damping = p.damping * (s4 * rs);
-    j.servo_friction = p.friction * s4;
-    j.servo_loss = scale_servo_loss(p.loss, s4, rs);
-    j.max_motor_force = p.torque * s4;
+    j.servo_scale=kDuckScale;
+    apply_servo_profile(j,p);
   }
 }
 
