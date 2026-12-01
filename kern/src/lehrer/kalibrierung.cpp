@@ -162,7 +162,8 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     const f32 sent = static_cast<f32>(n - delay) * dt;  // the command that arrives now was sent then
     while (k_cmd + 1 < log.time.size() && log.time[k_cmd + 1] <= sent + 1e-6f) ++k_cmd;
     const f32 target = sent < log.time[0] ? log.target[0] : log.target[k_cmd];
-    game::servo_step(w, joint, target, k, d, f, t);
+    if (p.bounded_torque) game::bounded_servo_step(w, joint, base, link, axis, target, k, d, f, t);
+    else game::servo_step(w, joint, target, k, d, f, t);
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);

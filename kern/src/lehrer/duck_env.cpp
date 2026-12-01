@@ -164,9 +164,9 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_) return {};
   checkpoint::Writer w;
-  // Version 2 uses the original rigid-head reference morphology; old live episode states
-  // are not replay-compatible. Never silently resume them on different physics.
-  w.scalar(u32{2}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  // Version 3: rigid-head reference and explicit bounded torque actuator.
+  // Old live episode states are not replay-compatible.
+  w.scalar(u32{3}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -181,7 +181,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=2 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=3 || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||

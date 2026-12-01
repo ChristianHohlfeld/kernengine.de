@@ -142,6 +142,7 @@ struct JointComponent {
   //   servo_stiffness x (servo_target - angle) - servo_damping x speed, at most max_motor_force N*m,
   // with servo_friction N*m of joint friction. Box3D's joint spring and motor (GameWorld::drive_servos).
   bool servo = false;
+  bool servo_bounded_torque = false;  // physical active torque, not an unlimited spring
   f32 servo_target = 0;          // degrees
   f32 servo_stiffness = 50;      // N*m/rad
   f32 servo_damping = 2;         // N*m*s/rad

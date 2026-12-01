@@ -12866,6 +12866,40 @@ TEST(robot_physical_mass_properties_are_validated) {
   CHECK(!f.world->start(l, game::SimMode::simulate));
 }
 
+TEST(robot_bounded_servo_limits_active_torque_and_preserves_reaction) {
+  CHECK(game::bounded_servo_torque(10,0,0,2,1,1) == 1);
+  CHECK(game::bounded_servo_torque(-10,0,0,2,1,1) == -1);
+  CHECK(game::bounded_servo_torque(0,0,100,2,1,1) == -1);
+  CHECK(game::bounded_servo_torque(0,0,-100,2,1,1) == 1);
+  CHECK(game::bounded_servo_torque(0.25f,0,0.1f,2,1,1) > 0.399f);
+  CHECK(game::bounded_servo_torque(1,0,0,2,1,0) == 0);
+  const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+  CHECK(game::bounded_servo_torque(nan,0,0,2,1,1) == 0);
+  using namespace physics;
+  World world;
+  WorldSettings ws; ws.gravity = {}; ws.enable_sleep = false;
+  CHECK(world.create(ws));
+  BodySettings bs; bs.enable_sleep = false;
+  const Body a = world.create_body(bs), b = world.create_body(bs);
+  ShapeSettings sh; sh.kind = ShapeKind::sphere; sh.radius = 0.1f; sh.material.mask_bits = 0;
+  CHECK(world.create_shape(a, sh).valid());
+  CHECK(world.create_shape(b, sh).valid());
+  const f32 I[6] = {0.01f,0.01f,0.01f,0,0,0};
+  world.set_mass_data(a,1,{},I); world.set_mass_data(b,1,{},I);
+  JointSettings js; js.type = JointType::revolute; js.body_a = a; js.body_b = b;
+  const Joint j = world.create_joint(js);
+  CHECK(j.valid());
+  CHECK(game::bounded_servo_step(world,j,a,b,{0,0,1},10,2,1,0,1) == 1);
+  world.step(0.01f,4);
+  const Vec3 wa = world.angular_velocity(a), wb = world.angular_velocity(b);
+  CHECK(wa.z < -0.5f && wb.z > 0.5f);
+  CHECK(length(wa+wb) < 1e-5f); // no artificial external angular momentum
+  CHECK(world.joint_speed(j) > 0);
+  game::ServoProfile p = game::xl330_profile(), restored;
+  CHECK(p.bounded_torque && game::servo_profile_from_json(game::to_json(p), restored) && restored.bounded_torque);
+  CHECK(game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":1,\"torque\":1}", restored) && !restored.bounded_torque);
+}
+
 TEST(robot_froude_similarity_is_dimensionally_consistent) {
   const game::RobotSimilarity s(4);
   CHECK(s.valid() && !game::RobotSimilarity(0).valid() && !game::RobotSimilarity(-1).valid());

@@ -26,6 +26,7 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
+  o.set("boundedTorque", p.bounded_torque);
   if (!p.source.empty()) o.set("source", p.source);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
   return json::stringify(o, 2) + "\n";
@@ -39,6 +40,10 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     return false;
   }
   ServoProfile p;
+  if (const json::Value* mode = v.find("boundedTorque")) {
+    if (!mode->is_bool()) { if (error) *error = "bad value for boundedTorque"; return false; }
+    p.bounded_torque = mode->as_bool();
+  }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
   if (const json::Value* s = v.find("source"); s && s->is_string()) p.source = s->as_string();
   for (const Field& f : kFields) {
@@ -73,6 +78,35 @@ void servo_step(physics::World& world, const physics::Joint& joint, f32 target, 
   const f32 reach = torque > 0 ? torque / k : 1e9f;
   world.set_joint_spring(joint, q + clamp(target - q, -reach, reach), k, max_of(0.0f, damping));
   world.set_joint_motor(joint, friction > 0, 0, max_of(0.0f, friction));
+}
+
+f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit) {
+  if (!std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
+      !std::isfinite(stiffness) || !std::isfinite(damping) || !std::isfinite(limit) ||
+      stiffness < 0 || damping < 0 || !(limit > 0)) return 0;
+  // Evaluate in double so even finite extreme inputs cannot overflow a float
+  // before saturation. Both motoring and braking are limited.
+  const f64 tau = static_cast<f64>(stiffness) * (static_cast<f64>(target) - q)
+                - static_cast<f64>(damping) * speed;
+  return static_cast<f32>(clamp(tau, -static_cast<f64>(limit), static_cast<f64>(limit)));
+}
+
+f32 bounded_servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+                       Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit) {
+  if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) return 0;
+  world.set_joint_spring(joint, 0, 0, 0);
+  const f32 f = std::isfinite(friction) ? max_of(0.0f, friction) : 0.0f;
+  world.set_joint_motor(joint, f > 0, 0, f);
+  const f32 axis_length = length(axis_a);
+  if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) return 0;
+  const f32 tau = bounded_servo_torque(target, world.joint_angle(joint), world.joint_speed(joint),
+                                       stiffness, damping, limit);
+  if (tau != 0) {
+    const Vec3 torque = world.pose(a).rotation.rotate(axis_a / axis_length) * tau;
+    if (world.body_type(a) == physics::BodyType::dynamic) world.apply_torque(a, torque * -1.0f);
+    if (world.body_type(b) == physics::BodyType::dynamic) world.apply_torque(b, torque);
+  }
+  return tau;
 }
 
 }  // namespace kern::game

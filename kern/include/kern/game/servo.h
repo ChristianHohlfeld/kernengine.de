@@ -31,6 +31,7 @@ struct ServoProfile {
   f32 torque = 0;                // T, N*m: the most the servo pushes (stall torque at its voltage)
   f32 armature = 0;              // A, kg*m^2: rotor inertia through the gearbox, on the joint axis
   f32 delay = 0;                 // s: command -> servo
+  bool bounded_torque = false;   // explicit motor torque law; old profiles remain legacy spring
   // How sure the values are: training draws each servo's values within these (relative +-, and a
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
@@ -49,6 +50,15 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
 /// exceeds T, and the friction as a motor at speed 0 with F as its maximum torque. Values in the
 /// world's units (scaled).
 void servo_step(physics::World& world, const physics::Joint& joint, f32 target, f32 stiffness, f32 damping, f32 friction, f32 torque);
+
+/// Bounded PD motor command, without passive joint friction. Invalid input produces no torque.
+/// All parameters are in consistent simulation units; q and speed are radians and rad/s.
+f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit);
+/// Stock Box3D: equal and opposite torques on the hinge's two bodies, held over a fixed step.
+/// axis_a is the hinge axis in body A's local coordinates. Passive Coulomb friction is solved
+/// by Box3D's zero-speed motor, independently of the active actuator torque.
+f32 bounded_servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+                       Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit);
 
 /// Gives the Micro Duck `trunk` in `level` the servos of `profile` (all its joints, the rotor
 /// inertia on each link, the delay). Its servos are built from xl330_profile() by add_micro_duck.
