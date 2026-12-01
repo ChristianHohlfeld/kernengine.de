@@ -38,8 +38,8 @@ def normalize(d, kp_ref, dt, max_gap):
         raise ValueError(f"invalid load/gain: tip={mass}, arm={arm}, length={length}, kp={kp}")
     # Same ideal uniform-rod + tip-point-mass geometry as BAM Pendulum.
     total = mass + arm
-    com = length * (mass + arm / 2) / total
-    inertia = mass * (length - com)**2 + arm * (length**2 / 12 + (length / 2 - com)**2)
+    com = length if arm == 0 else length * (mass + arm / 2) / total
+    inertia = 0.0 if arm == 0 else mass * (length - com)**2 + arm * (length**2 / 12 + (length / 2 - com)**2)
     entries = d["entries"]
     if not isinstance(entries, list) or not 2 <= len(entries) <= MAX_SAMPLES:
         raise ValueError("invalid number of samples")
