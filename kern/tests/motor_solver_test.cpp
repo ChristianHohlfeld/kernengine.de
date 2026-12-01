@@ -69,6 +69,25 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // The M6 load-dependent loss uses the torque of this command, not the
+  // previous slice. From rest, 1 Nm drive and 0.5 Nm passive loss act on
+  // I=0.01 kg m^2 for 1 ms: expected angular velocity is 0.05 rad/s.
+  {
+    Fixture f(0.01f,0);
+    ServoActuatorConfig c;
+    c.stiffness=1; c.torque=1;
+    c.loss.motor_load=0.5f;
+    c.electrical.sample_period=0;
+    ServoState state;
+    f.world.step_controlled(0.001f,1,[&](f32 dt) {
+      servo_step(f.world,f.joint,f.housing,f.output,{0,0,1},2,c,state,dt,7.4);
+    });
+    assert(std::fabs(f.speed()-0.05f)<1e-4f);
+    f.world.step_controlled(0.001f,1,[&](f32 dt) {
+      servo_step(f.world,f.joint,f.housing,f.output,{0,0,1},2,c,state,dt,7.4,{},0,false);
+    });
+    assert(std::fabs(f.speed()-0.05f)<1e-4f);
+  }
   // Measured terminal voltage, initial speed, per-run firmware gain and
   // torque-off segments must survive CSV roundtrip and actual bench replay.
   {

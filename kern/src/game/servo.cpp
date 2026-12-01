@@ -145,12 +145,14 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
     }
   }
   if (!enabled) state=ServoState{};
-  const f32 previous_motor=static_cast<f32>(state.electrical.torque);
   const auto motor=enabled ? step_motor_at_speed(state,c.electrical,target,world.joint_angle(joint),speed,electrical_speed,
                               c.stiffness/units.torque,c.damping/units.angular_damping,c.torque/units.torque,
                               c.delay,world_dt/units.time,bus_voltage) : MotorElectricalSample{};
   const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
-  const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,previous_motor,
+  // BAM computes gearbox loss from the motor torque at the same sampled
+  // state and command. Only the contact wrench is necessarily lagged by
+  // one public solver slice; the motor's own torque is already available.
+  const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,static_cast<f32>(motor.torque),
                    world.joint_external_torque(joint,subtree,contact_dt)/units.torque,speed)*units.torque;
   // Split the voltage source and its electrical loss. The previous explicit
   // net torque could reverse a light shaft solely through over-integration
