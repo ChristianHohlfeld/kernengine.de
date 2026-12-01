@@ -172,6 +172,7 @@ void World::destroy() {
   shape_meshes_.clear();
   body_users_.clear();
   shape_users_.clear();
+  mass_overrides_.clear();
   contact_begin_.clear();
   contact_end_.clear();
   sensor_begin_.clear();
@@ -229,6 +230,7 @@ void World::destroy_body(Body body) {
   }
   b3DestroyBody(id);
   body_users_.erase(body.id);
+  mass_overrides_.erase(body.id);
   // the shapes are gone: their triangle data can go (it was referenced, not copied)
   for (b3MeshData* m : free_after) b3DestroyMesh(m);
 }
@@ -237,8 +239,10 @@ void World::destroy_shape(Shape shape) {
   if (!valid() || !shape.valid()) return;
   const b3ShapeId id = shape_id(shape);
   if (!b3Shape_IsValid(id)) return;
-  const bool dynamic = b3Body_GetType(b3Shape_GetBody(id)) == b3_dynamicBody;
+  const Body body=body_of(b3Shape_GetBody(id));
+  const bool dynamic = b3Body_GetType(body_id(body)) == b3_dynamicBody;
   b3DestroyShape(id, dynamic);
+  if (dynamic) restore_mass_override(body);
   shape_users_.erase(shape.id);
   auto it = shape_meshes_.find(shape.id);
   if (it != shape_meshes_.end()) { b3DestroyMesh(static_cast<b3MeshData*>(it->second)); shape_meshes_.erase(it); }
@@ -337,6 +341,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   const Shape shape = shape_of(id);
   if (!shape.valid()) { fail("Box3D rejected the shape"); return {}; }
   shape_users_[shape.id] = m.user;
+  restore_mass_override(body);
   return shape;
 }
 
@@ -614,7 +619,13 @@ void World::set_pose(Body body, const Pose& p) {
 
 void World::set_body_type(Body body, BodyType type) {
   if (!body_valid(body)) return;
-  b3Body_SetType(body_id(body), type == BodyType::dynamic ? b3_dynamicBody : type == BodyType::kinematic ? b3_kinematicBody : b3_staticBody);
+  const b3BodyId id=body_id(body);
+  const b3BodyType next=type==BodyType::dynamic?b3_dynamicBody:type==BodyType::kinematic?b3_kinematicBody:b3_staticBody;
+  if (b3Body_GetType(id)==next) return;
+  b3Body_SetType(id,next);
+  // Stock Box3D recomputes mass from collision shapes on a type change.
+  // Restore authored SI mass properties only for a dynamic body.
+  if (next==b3_dynamicBody && b3Body_GetType(id)==next) restore_mass_override(body);
 }
 
 void World::set_target_pose(Body body, const Pose& target, f32 dt) {
@@ -700,11 +711,25 @@ void World::set_motion_locks(Body body, const MotionLocks& l) {
   m.angularX = l.angular[0];
   m.angularY = l.angular[1];
   m.angularZ = l.angular[2];
-  b3Body_SetMotionLocks(body_id(body), m);
+  const b3BodyId id=body_id(body);
+  const b3MotionLocks old=b3Body_GetMotionLocks(id);
+  b3Body_SetMotionLocks(id, m);
+  // Box3D recomputes mass when all angular axes are locked or unlocked.
+  if ((old.angularX&&old.angularY&&old.angularZ)!=(m.angularX&&m.angularY&&m.angularZ))
+    restore_mass_override(body);
 }
 
 void World::set_mass(Body body, f32 mass) {
   if (!body_valid(body) || !(mass > 0) || !std::isfinite(mass)) return;
+  if (const auto it=mass_overrides_.find(body.id); it!=mass_overrides_.end()) {
+    // Scale the authored tensor, even if a temporary angular lock has made
+    // the solver's effective inertia zero. Never read that as a physical mass.
+    MassOverride data=it->second;
+    const f32 ratio=mass/data.mass;
+    for (f32& i:data.inertia) i*=ratio;
+    set_mass_data(body,mass,data.center,data.inertia);
+    return;
+  }
   b3MassData d = b3Body_GetMassData(body_id(body));
   if (!(d.mass > 0)) return;
   const f32 k = mass / d.mass;
@@ -721,13 +746,28 @@ void World::set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]
     fail("set_mass_data: invalid rigid-body mass properties");
     return;
   }
+  MassOverride data;
+  data.mass=mass;
+  data.center=center;
+  std::copy_n(inertia,6,data.inertia);
+  mass_overrides_[body.id]=data;
+  restore_mass_override(body);
+}
+
+void World::restore_mass_override(Body body) {
+  const auto it=mass_overrides_.find(body.id);
+  if (it==mass_overrides_.end() || !body_valid(body)) return;
+  const b3BodyId id=body_id(body);
+  if (b3Body_GetType(id)!=b3_dynamicBody) return;
+  const auto& m=it->second;
+  const auto* inertia=m.inertia;
   b3MassData d{};
-  d.mass = mass;
-  d.center = bv(center);
-  d.inertia.cx = {inertia[0], inertia[3], inertia[4]};
-  d.inertia.cy = {inertia[3], inertia[1], inertia[5]};
-  d.inertia.cz = {inertia[4], inertia[5], inertia[2]};
-  b3Body_SetMassData(body_id(body), d);
+  d.mass=m.mass;
+  d.center=bv(m.center);
+  d.inertia.cx={inertia[0],inertia[3],inertia[4]};
+  d.inertia.cy={inertia[3],inertia[1],inertia[5]};
+  d.inertia.cz={inertia[4],inertia[5],inertia[2]};
+  b3Body_SetMassData(id,d);
 }
 
 namespace {

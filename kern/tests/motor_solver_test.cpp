@@ -64,6 +64,49 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // Authored mass is physical data, not a side effect of collision geometry.
+  // Verify the exact same mass and axial inertia survive all stock body-type
+  // and lock changes. Impulses are external test loads, never corrections.
+  {
+    World w;
+    kern::physics::WorldSettings ws; ws.gravity={};
+    assert(w.create(ws));
+    const Body b=w.create_body(BodySettings{});
+    ShapeSettings shape; shape.size={0.1f,0.2f,0.3f};
+    const Shape s=w.create_shape(b,shape);
+    assert(s.valid());
+    const f32 I[6]={0.02f,0.03f,0.04f,0,0,0};
+    w.set_mass_data(b,2,{},I);
+    const auto check=[&](f32 mass,f32 iz) {
+      assert(std::fabs(w.mass(b)-mass)<1e-6f);
+      w.set_angular_velocity(b,{}); // independent test initial condition
+      w.apply_angular_impulse(b,{0,0,iz});
+      assert(std::fabs(w.angular_velocity(b).z-1)<1e-4f);
+    };
+    check(2,0.04f);
+    w.set_body_type(b,BodyType::fixed);
+    w.set_body_type(b,BodyType::dynamic);
+    check(2,0.04f);
+    w.set_body_type(b,BodyType::kinematic);
+    w.set_body_type(b,BodyType::dynamic);
+    check(2,0.04f);
+    MotionLocks locks;
+    for (bool& l:locks.angular) l=true;
+    w.set_motion_locks(b,locks);
+    w.set_motion_locks(b,MotionLocks{});
+    check(2,0.04f);
+    const Shape extra=w.create_shape(b,shape);
+    assert(extra.valid());
+    check(2,0.04f);
+    w.destroy_shape(extra);
+    check(2,0.04f);
+    w.set_mass(b,4);
+    check(4,0.08f);
+    w.destroy_body(b);
+    const Body next=w.create_body(BodySettings{});
+    assert(w.create_shape(next,shape).valid());
+    assert(std::fabs(w.mass(next)-4)>1);
+  }
   // Explicit Euler would produce -9 rad/s on the first step (D*h/J=10).
   // The native torque-limited passive constraint stops the shaft instead.
   assert(std::fabs(decay(0.00001f,0.001f,4))<1e-4f);

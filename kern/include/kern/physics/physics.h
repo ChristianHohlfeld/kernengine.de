@@ -259,6 +259,8 @@ class World {
   void set_mass(Body body, f32 mass);
   /// Overrides all mass properties: mass (kg), centre of mass (body-local) and the inertia tensor
   /// about it in body axes (kg*m^2: xx yy zz xy xz yz), e.g. from a robot description (MJCF, URDF).
+  /// The explicit data belongs to the body, not its collision approximation: retain it
+  /// across collider edits, motion locks and fixed/kinematic/dynamic transitions.
   void set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]);
   /// Joints whose constraint force (N) or torque (N*m) exceeds these values
   /// are reported in joint_events() after a step (0 = never).
@@ -329,6 +331,9 @@ class World {
   u32 world_ = 0;  // packed b3WorldId, 0 = none
   WorldSettings settings_;
   std::unordered_map<u64, u64> body_users_, shape_users_;
+  struct MassOverride { f32 mass=0; Vec3 center; f32 inertia[6]={}; };
+  std::unordered_map<u64, MassOverride> mass_overrides_;
+  void restore_mass_override(Body body);
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)
   std::unordered_map<u64, void*> shape_meshes_;

@@ -247,3 +247,7 @@ Alle Positionservos nutzen den gemeinsamen Motorpfad mit hartem Momentenlimit, k
 Reflektierte Rotorträgheit wird als Metadatum geführt; keine Scheibenapproximation im Massentensor.
 Die Hardwarefreigabe ist fail-closed, siehe [robot-hardware-release.md](robot-hardware-release.md).
 Kalibrierprofile bam-motor-v5 und Episodenformat 6; frühere Versionen sind inkompatibel.
+
+### Authored mass data and body modes
+
+The public Kern wrapper retains explicitly supplied mass, centre of mass and inertia for the lifetime of a body. Stock Box3D can recompute shape-derived mass on collider changes, motion locks or changes between static, kinematic and dynamic types. Whenever an explicit override exists, Kern reinstalls that same physical tensor through the public SetMassData API for a dynamic body. Fixed and kinematic bodies retain their normal stock solver semantics. No synthetic inertia is introduced. Destroying a body discards its override; mass-only edits scale an existing explicit tensor consistently.
