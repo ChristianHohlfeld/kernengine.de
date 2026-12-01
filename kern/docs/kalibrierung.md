@@ -17,7 +17,7 @@ Reibung, seiner Latenz), ist ein kleines **Gerätemodell** mit Parametern in ech
 ## 1. Das Servomodell
 
 Studio, Lehrer, Spiel und Prüfstand benutzen den gleichen zustandsbehafteten Motorpfad.
-Die aktuelle Profilversion ist bam-motor-v4; ältere Profile werden abgewiesen.
+Die aktuelle Profilversion ist bam-motor-v5; ältere Profile werden abgewiesen.
 `kern_lehrer --beispiele DIR` erzeugt das vollständige neue Profil. Die elektrische
 Parametrisierung ist bei bekannten Referenzwerten für Spannung und Motorkonstante äquivalent
 zu den nominalen Größen K, D und T. Der Prüfstand optimiert diese drei Größen, den passiven
@@ -125,3 +125,7 @@ Die Enten im Training bekommen die Servos des Profils, mit seinen Streuungen.
   IMU-Profil folgt, wenn ein Log zeigt, dass es nötig ist.
 - **Skalierung:** Die 4-fache Ente ist der echte Roboter in anderen Einheiten
   (docs/physics.md, Abschnitt 1).
+
+## Elektrische Messdaten
+
+Zusätzlich zu den bisherigen drei CSV-Spalten akzeptiert der Prüfstand genau acht synchronisierte SI-Spalten: time,target,angle,speed,pwm,voltage,motor_current,bus_current. PWM ist vorzeichenbehaftet [-1,1], motor_current der tatsächlich gemessene Wicklungsstrom, nicht der Batteriestrom. bus_current ist der gemessene Gesamtstrom der Versorgung. Optionaler Kommentar `# open_circuit_voltage 8.0` ist die gemessene Leerlaufspannung dieses Versuchs, nicht ein Schätzwert. Der lineare Ausgleich von U_pwm = R I + ke omega identifiziert R und ke nur bei unabhängiger Anregung; BAM setzt kt=ke in reflektierten SI-Einheiten voraus. Ein unabhängiger Drehmomentsensor ist für die Bestätigung von kt erforderlich. Der Ausgleich V_oc - V_bus = R_bus I_bus verwendet nur Entladedaten. Die Winkeloptimierung hält identifizierte elektrische Parameter fest. Fehlende oder singuläre Messungen werden nicht als erfolgreiche elektrische Identifikation ausgegeben. Ein reines Winkelprofil bleibt eine Vorschaukalibrierung; niemals Hardwarefreigabe.

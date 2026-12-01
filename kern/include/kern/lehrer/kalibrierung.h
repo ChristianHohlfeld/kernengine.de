@@ -30,13 +30,21 @@ struct ServoLoad {
 
 /// One bench log: samples in time order. Angles in radians, 0 = arm hanging straight down (with a
 /// horizontal axis) or wherever the servo's zero is.
+struct ServoElectricalMeasurement {
+  f64 speed=0, pwm=0, voltage=0, motor_current=0, bus_current=0;
+};
 struct ServoLog {
   std::string name;
   ServoLoad load;
   std::vector<f32> time, target, angle;
+  // Optional synchronized winding/bridge and total supply measurements.
+  std::vector<ServoElectricalMeasurement> electrical;
+  f64 open_circuit_voltage=0; // measured, 0 if not supplied
 };
 
-/// CSV: a header line, then "time,target,angle" per line (seconds, radians). The load comes from
+/// CSV: time,target,angle or time,target,angle,speed,pwm,voltage,motor_current,bus_current.
+/// Extended rows are synchronized SI measurements, not inferred from joint motion. Optional
+/// measured # open_circuit_voltage supplies the unloaded source for bus identification. The load comes from
 /// comment lines "# mass 0.05", "# arm 0.05", "# inertia 1e-5", "# horizontal 1".
 bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error = nullptr);
 std::string servo_log_csv(const ServoLog& log);
@@ -46,14 +54,29 @@ std::vector<f32> simulate_servo(const game::ServoProfile& profile, const ServoLo
 /// Root mean square of simulated - measured angle over the log (radians).
 f32 servo_error(const game::ServoProfile& profile, const ServoLog& log);
 
+struct ServoElectricalFit {
+  std::size_t samples=0, bus_samples=0;
+  bool valid=false, bus_valid=false;
+  f64 resistance=0, back_emf=0, voltage_rms=0, bus_resistance=0, bus_voltage_rms=0;
+  std::string error;
+};
+/// Identify V*pwm = R*I + ke*speed using measured winding current and output speed.
+/// BAM's reflected SI kt=ke assumption is applied by the calibration, not measured here.
+ServoElectricalFit fit_servo_electrical(const std::vector<ServoLog>& logs);
+
 struct CalibrationReport {
   game::ServoProfile profile;
+  ServoElectricalFit electrical;
+  bool valid=true;
+  std::string error;
   f32 fit_rms = 0, fit_rms_before = 0;          // over the logs it was fitted to (radians)
   f32 holdout_rms = 0, holdout_rms_before = 0;  // over the held-out logs (0 if none)
   i32 evaluations = 0;
 };
 
-/// Fits stiffness, damping, friction, torque, armature and delay of `start` to `fit` (CMA-ES in
+/// Fits gain, friction and delay; angle-only logs can also fit effective damping and torque.
+/// Electrical telemetry identifies R and ke first, keeping them fixed during angle fitting.
+/// Unsupported reflected armature is never optimized. CMA-ES works in
 /// log space around `start`; deterministic for a given seed) and checks the result on `holdout`.
 /// `threads` simulations at once.
 CalibrationReport calibrate_servo(const game::ServoProfile& start, const std::vector<ServoLog>& fit, const std::vector<ServoLog>& holdout,

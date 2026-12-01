@@ -219,6 +219,13 @@ int calibrate(const Options& o) {
   const i32 threads = o.threads > 0 ? o.threads : max_of(1, static_cast<i32>(std::thread::hardware_concurrency()));
   std::printf("calibrating %s on %zu bench log(s), %zu held out, %d threads\n", start.name.c_str(), fit.size(), held.size(), threads);
   const CalibrationReport r = calibrate_servo(start, fit, held, o.iterations > 0 && o.iterations != 600 ? o.iterations : 80, o.seed, threads);
+  if (!r.valid) { std::fprintf(stderr,"calibration rejected: %s\n",r.error.c_str()); return 1; }
+  if (r.electrical.valid) {
+    std::printf("electrical: %zu samples, R %.9g ohm, ke %.9g V*s/rad, winding RMS %.6g V\n",r.electrical.samples,r.electrical.resistance,r.electrical.back_emf,r.electrical.voltage_rms);
+    if (r.electrical.bus_valid) std::printf("bus: %.9g ohm, RMS %.6g V\n",r.electrical.bus_resistance,r.electrical.bus_voltage_rms);
+    else std::printf("bus resistance not independently identified\n");
+  } else std::printf("angle-only effective fit; no independent electrical identification\n");
+  std::printf("Hardware release: BLOCKED (no verified physical validation and unsupported rotor model)\n");
   std::printf("fit: %.3f -> %.3f mrad rms;  held out: %.3f -> %.3f mrad rms (%d simulations)\n", r.fit_rms_before * 1000, r.fit_rms * 1000,
               r.holdout_rms_before * 1000, r.holdout_rms * 1000, r.evaluations);
   print_profile(r.profile);

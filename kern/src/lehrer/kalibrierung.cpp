@@ -73,11 +73,20 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
     else if (k == "arm") log.load.arm = static_cast<f32>(v);
     else if (k == "inertia") log.load.inertia = static_cast<f32>(v);
     else if (k == "horizontal") log.load.horizontal_axis = v != 0;
+    else if (k == "open_circuit_voltage") log.open_circuit_voltage=v;
   }
   for (const auto& r : rows) {
-    if (r.size() < 3) {
-      if (error) *error = "each line needs time, target, angle";
+    if ((r.size()!=3 && r.size()!=8) ||
+        (!log.time.empty() && (r.size()==8)!=(!log.electrical.empty()))) {
+      if (error) *error="use consistently 3 or 8 columns: time,target,angle[,speed,pwm,voltage,motor_current,bus_current]";
       return false;
+    }
+    if (r.size()==8) {
+      if (std::fabs(r[4])>1 || !(r[5]>0)) {
+        if (error) *error="invalid measured PWM or bus voltage";
+        return false;
+      }
+      log.electrical.push_back({r[3],r[4],r[5],r[6],r[7]});
     }
     if (!log.time.empty() && r[0] < log.time.back()) {
       if (error) *error = "time goes backwards";
@@ -87,7 +96,8 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
     log.target.push_back(static_cast<f32>(r[1]));
     log.angle.push_back(static_cast<f32>(r[2]));
   }
-  if (log.time.size() < 2 || log.load.mass <= 0 || log.load.inertia < 0) {
+  if (log.time.size() < 2 || log.load.mass <= 0 || log.load.inertia < 0 ||
+      !std::isfinite(log.open_circuit_voltage) || log.open_circuit_voltage<0) {
     if (error) *error = log.time.size() < 2 ? "too few samples" : "bad load";
     return false;
   }
@@ -97,13 +107,25 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
 
 std::string servo_log_csv(const ServoLog& log) {
   std::string s;
-  char buf[160];
-  std::snprintf(buf, sizeof buf, "# mass %.9g\n# arm %.9g\n# inertia %.9g\n# horizontal %d\ntime,target,angle\n", log.load.mass, log.load.arm,
-                log.load.inertia, log.load.horizontal_axis ? 1 : 0);
-  s += buf;
-  for (std::size_t i = 0; i < log.time.size(); ++i) {
-    std::snprintf(buf, sizeof buf, "%.9g,%.9g,%.9g\n", log.time[i], log.target[i], log.angle[i]);
-    s += buf;
+  char buf[320];
+  const bool extended=log.electrical.size()==log.time.size() && !log.electrical.empty();
+  std::snprintf(buf,sizeof buf,"# mass %.9g\n# arm %.9g\n# inertia %.9g\n# horizontal %d\n",log.load.mass,log.load.arm,
+                log.load.inertia,log.load.horizontal_axis?1:0);
+  s+=buf;
+  if (log.open_circuit_voltage>0) {
+    std::snprintf(buf,sizeof buf,"# open_circuit_voltage %.17g\n",log.open_circuit_voltage);
+    s+=buf;
+  }
+  s+=extended?"time,target,angle,speed,pwm,voltage,motor_current,bus_current\n":"time,target,angle\n";
+  for (std::size_t i=0;i<log.time.size();++i) {
+    std::snprintf(buf,sizeof buf,"%.9g,%.9g,%.9g",log.time[i],log.target[i],log.angle[i]);
+    s+=buf;
+    if (extended) {
+      const auto& m=log.electrical[i];
+      std::snprintf(buf,sizeof buf,",%.17g,%.17g,%.17g,%.17g,%.17g",m.speed,m.pwm,m.voltage,m.motor_current,m.bus_current);
+      s+=buf;
+    }
+    s+='\n';
   }
   return s;
 }
@@ -157,6 +179,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   motor.friction=p.friction*s4; motor.torque=p.torque*s4;
   motor.loss=game::scale_servo_loss(p.loss,s4,rs);
   motor.electrical=p.electrical; motor.scale=kS; motor.delay=p.delay;
+  if (log.open_circuit_voltage>0) motor.electrical.supply_voltage=static_cast<f32>(log.open_circuit_voltage);
   game::ServoState state;
   std::vector<f32> out(log.time.size(), a0);
   std::size_t k_out = 0, k_cmd = 0;
@@ -183,6 +206,56 @@ f32 servo_error(const game::ServoProfile& p, const ServoLog& log) {
   return sim.empty() ? 0.0f : static_cast<f32>(std::sqrt(e / static_cast<f64>(sim.size())));
 }
 
+ServoElectricalFit fit_servo_electrical(const std::vector<ServoLog>& logs) {
+  ServoElectricalFit out;
+  f64 ii=0,ww=0,iw=0,ui=0,uw=0,bb=0,bv=0;
+  for (const ServoLog& log:logs) {
+    if (!log.electrical.empty() && log.electrical.size()!=log.time.size()) {
+      out.error="incomplete electrical measurement series"; return out;
+    }
+    for (const auto& m:log.electrical) {
+      if (!std::isfinite(m.speed)||!std::isfinite(m.pwm)||std::fabs(m.pwm)>1||
+          !std::isfinite(m.voltage)||m.voltage<=0||!std::isfinite(m.motor_current)||!std::isfinite(m.bus_current)) {
+        out.error="invalid electrical measurement"; return out;
+      }
+      const f64 u=m.voltage*m.pwm,i=m.motor_current,w=m.speed;
+      ii+=i*i; ww+=w*w; iw+=i*w; ui+=u*i; uw+=u*w; ++out.samples;
+      if (log.open_circuit_voltage>0 && m.bus_current>0) {
+        bb+=m.bus_current*m.bus_current;
+        bv+=m.bus_current*(log.open_circuit_voltage-m.voltage);
+        ++out.bus_samples;
+      }
+    }
+  }
+  if (out.samples==0) { out.error="no measured PWM/current/voltage/speed"; return out; }
+  const f64 determinant=ii*ww-iw*iw;
+  if (out.samples<2 || !(determinant>1e-10*ii*ww)) {
+    out.error="current and speed excitation are not independently identifiable"; return out;
+  }
+  out.resistance=(ui*ww-uw*iw)/determinant;
+  out.back_emf=(uw*ii-ui*iw)/determinant;
+  if (!(out.resistance>0 && out.back_emf>0) || !std::isfinite(out.resistance) || !std::isfinite(out.back_emf)) {
+    out.error="nonphysical fitted winding parameters"; return out;
+  }
+  out.valid=true;
+  if (out.bus_samples>=2 && bb>0) {
+    out.bus_resistance=bv/bb;
+    out.bus_valid=std::isfinite(out.bus_resistance) && out.bus_resistance>=0;
+  }
+  f64 e=0,be=0;
+  for (const ServoLog& log:logs) for (const auto& m:log.electrical) {
+    const f64 delta=m.voltage*m.pwm-out.resistance*m.motor_current-out.back_emf*m.speed;
+    e+=delta*delta;
+    if (out.bus_valid && log.open_circuit_voltage>0 && m.bus_current>0) {
+      const f64 bd=log.open_circuit_voltage-out.bus_resistance*m.bus_current-m.voltage;
+      be+=bd*bd;
+    }
+  }
+  out.voltage_rms=std::sqrt(e/static_cast<f64>(out.samples));
+  if (out.bus_valid) out.bus_voltage_rms=std::sqrt(be/static_cast<f64>(out.bus_samples));
+  return out;
+}
+
 namespace {
 
 f32 rms_over(const game::ServoProfile& p, const std::vector<ServoLog>& logs) {
@@ -198,15 +271,17 @@ f32 rms_over(const game::ServoProfile& p, const std::vector<ServoLog>& logs) {
 
 /// The fitted parameters, x = 0 at `start`: the four gains as logarithms of their ratio to the start
 /// (a factor e per unit), the delay in 10 ms units.
-game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64>& x) {
+game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64>& x, bool electrical) {
   game::ServoProfile p = start;
   auto g = [&](f32 v, f64 xi) { return static_cast<f32>(v * kern::dm::exp(clamp(xi, -4.0, 4.0))); };
-  p.stiffness = g(start.stiffness, x[0]);
-  p.damping = g(max_of(start.damping, 1e-6f), x[1]);
-  p.friction = g(max_of(start.friction, 1e-6f), x[2]);
-  p.loss = game::vary_servo_friction(start.loss, p.friction / max_of(start.friction, 1e-6f));
-  p.torque = g(start.torque, x[3]);
-  p.delay = static_cast<f32>(clamp(start.delay + 0.01 * x[4], 0.0, 0.2));
+  p.stiffness=g(start.stiffness,x[0]);
+  if (!electrical) {
+    p.damping=g(max_of(start.damping,1e-6f),x[1]);
+    p.torque=g(start.torque,x[3]);
+  }
+  p.friction=g(max_of(start.friction,1e-6f),x[electrical?1:2]);
+  p.loss=game::vary_servo_friction(start.loss,p.friction/max_of(start.friction,1e-6f));
+  p.delay=static_cast<f32>(clamp(start.delay+0.01*x[electrical?2:4],0.0,0.2));
   return p;
 }
 
@@ -215,18 +290,42 @@ game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64
 CalibrationReport calibrate_servo(const game::ServoProfile& start, const std::vector<ServoLog>& fit, const std::vector<ServoLog>& holdout,
                                   i32 generations, u64 seed, i32 threads) {
   CalibrationReport rep;
+  rep.profile=start;
+  rep.electrical=fit_servo_electrical(fit);
+  bool has_electrical=false;
+  for (const ServoLog& log:fit) has_electrical|=!log.electrical.empty();
+  if (fit.empty() || (has_electrical && !rep.electrical.valid)) {
+    rep.valid=false; rep.error=fit.empty()?"no fit logs":rep.electrical.error; return rep;
+  }
+  if (rep.electrical.bus_samples>=2 && !rep.electrical.bus_valid) {
+    rep.valid=false; rep.error="nonphysical fitted bus resistance"; return rep;
+  }
+  game::ServoProfile initial=start;
+  if (rep.electrical.valid) {
+    const f64 gain=start.stiffness/start.torque;
+    const f64 kt=rep.electrical.back_emf, r=rep.electrical.resistance;
+    initial.electrical.torque_constant=static_cast<f32>(kt);
+    initial.torque=static_cast<f32>(initial.electrical.nominal_voltage*kt/r);
+    initial.damping=static_cast<f32>(kt*kt/r);
+    initial.stiffness=static_cast<f32>(gain*initial.torque);
+    if (rep.electrical.bus_valid) initial.electrical.supply_resistance=static_cast<f32>(rep.electrical.bus_resistance);
+    if (!game::valid_servo_electrical(initial.electrical)||!std::isfinite(initial.torque)||
+        !(initial.torque>0)||!std::isfinite(initial.damping)||!std::isfinite(initial.stiffness)) {
+      rep.valid=false; rep.error="electrical fit outside valid profile range"; return rep;
+    }
+  }
   rep.fit_rms_before = rms_over(start, fit);
   rep.holdout_rms_before = rms_over(start, holdout);
   const ParallelFor run = thread_pool(max_of(1, threads));
   const CmaesResult r = cmaes_minimise(
-      std::vector<f64>(5, 0.0), 0.5, generations, seed,
+      std::vector<f64>(rep.electrical.valid?3:5,0.0), 0.5, generations, seed,
       [&](const std::vector<std::vector<f64>>& xs, std::vector<f64>& costs) {
         run(static_cast<i32>(xs.size()), [&](i32 i) {
-          costs[static_cast<std::size_t>(i)] = rms_over(from_x(start, xs[static_cast<std::size_t>(i)]), fit);
+          costs[static_cast<std::size_t>(i)] = rms_over(from_x(initial,xs[static_cast<std::size_t>(i)],rep.electrical.valid),fit);
         });
       },
       12);
-  rep.profile = from_x(start, r.best);
+  rep.profile=from_x(initial,r.best,rep.electrical.valid);
   rep.profile.source = "calibrated on " + std::to_string(fit.size()) + " bench log(s) from " + start.name;
   rep.fit_rms = rms_over(rep.profile, fit);
   rep.holdout_rms = rms_over(rep.profile, holdout);

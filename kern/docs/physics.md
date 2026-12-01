@@ -246,4 +246,4 @@ Für jeden Robotertyp sind Quellmodell und Aktuatorparameter, Solver-Stand, Skal
 Alle Positionservos nutzen den gemeinsamen Motorpfad mit hartem Momentenlimit, keine Servofedern.
 Reflektierte Rotorträgheit wird als Metadatum geführt; keine Scheibenapproximation im Massentensor.
 Die Hardwarefreigabe ist fail-closed, siehe [robot-hardware-release.md](robot-hardware-release.md).
-Kalibrierprofile bam-motor-v4 und Episodenformat 5; frühere Versionen sind inkompatibel.
+Kalibrierprofile bam-motor-v5 und Episodenformat 6; frühere Versionen sind inkompatibel.

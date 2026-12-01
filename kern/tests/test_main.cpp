@@ -12900,6 +12900,52 @@ TEST(robot_bounded_servo_limits_active_torque_and_preserves_reaction) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":1,\"torque\":1}", restored));
 }
 
+TEST(robot_subtree_gravity_load_is_projected_about_the_hinge) {
+  using namespace physics;
+  World world;
+  WorldSettings ws; ws.gravity={0,0,-10}; ws.enable_sleep=false;
+  CHECK(world.create(ws));
+  BodySettings bs; bs.type=BodyType::fixed;
+  const Body base=world.create_body(bs);
+  bs.type=BodyType::dynamic; bs.position={1,0,0};
+  const Body b=world.create_body(bs);
+  bs.position={2,0,0};
+  const Body c=world.create_body(bs);
+  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
+  world.create_shape(b,sh); world.create_shape(c,sh);
+  const f32 inertia[6]={1,1,1,0,0,0};
+  world.set_mass_data(b,2,{},inertia); world.set_mass_data(c,3,{},inertia);
+  JointSettings js; js.type=JointType::revolute; js.body_a=base; js.body_b=b;
+  js.frame_a=frame_from_axis({}, {0,1,0}, false);
+  js.frame_b=frame_from_axis({-1,0,0}, {0,1,0}, false);
+  const Joint joint=world.create_joint(js);
+  CHECK(joint.valid());
+  const Body tree[]={b,c,b};
+  CHECK_NEAR(world.joint_external_torque(joint,{},0),20,1e-4);
+  CHECK_NEAR(world.joint_external_torque(joint,Span<const Body>(tree),0),80,1e-4);
+}
+
+TEST(robot_identifies_electrical_parameters_only_from_independent_measurements) {
+  lehrer::ServoLog log;
+  std::string error;
+  CHECK(lehrer::parse_servo_log("# open_circuit_voltage 8\n"
+      "time,target,angle,speed,pwm,voltage,motor_current,bus_current\n"
+      "0,0,0,3,0.5,7,1,0.5\n"
+      "0.01,0,0,-2,0.5,6,2,1\n"
+      "0.02,0,0,-3,-0.5,7,-1,0.5\n",log,&error));
+  const auto fit=lehrer::fit_servo_electrical({log});
+  CHECK(fit.valid && fit.bus_valid && fit.samples==3);
+  CHECK_NEAR(fit.resistance,2,1e-12);
+  CHECK_NEAR(fit.back_emf,0.5,1e-12);
+  CHECK_NEAR(fit.bus_resistance,2,1e-12);
+  CHECK_NEAR(fit.voltage_rms,0,1e-12);
+  lehrer::ServoLog roundtrip;
+  CHECK(lehrer::parse_servo_log(lehrer::servo_log_csv(log),roundtrip,&error));
+  CHECK(roundtrip.electrical.size()==3 && roundtrip.open_circuit_voltage==8);
+  for (auto& sample:log.electrical) sample.speed=2*sample.motor_current;
+  CHECK(!lehrer::fit_servo_electrical({log}).valid);
+}
+
 TEST(robot_froude_similarity_is_dimensionally_consistent) {
   const game::RobotSimilarity s(4);
   CHECK(s.valid() && !game::RobotSimilarity(0).valid() && !game::RobotSimilarity(-1).valid());
