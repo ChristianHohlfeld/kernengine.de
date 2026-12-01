@@ -194,9 +194,9 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_ || !ready_) return {};
   checkpoint::Writer w;
-  // Version 11 uses the stock solver for passive electrical braking.
+  // Version 12 also separates the reference and game contact sets.
   // Old live episode states are not replay-compatible.
-  w.scalar(u32{11}); w.scalar(physical_model_id_); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{12}); w.scalar(physical_model_id_); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -211,7 +211,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=11 || !r.scalar(model_id) || model_id!=physical_model_id_ || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=12 || !r.scalar(model_id) || model_id!=physical_model_id_ || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||

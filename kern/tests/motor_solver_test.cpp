@@ -5,6 +5,7 @@
 #include <limits>
 #include "kern/gfx/renderer.h"
 #include "kern/game/runtime.h"
+#include "kern/game/walker.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -68,6 +69,31 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // Exact effective collision set of the pinned non-roller VelStand source.
+  // Keep the game contact extensions out of its reference morphology.
+  {
+    kern::game::Level l;
+    const auto duck=add_micro_duck_reference(l,{});
+    int soles=0,housings=0,filters=0;
+    for (const auto& a:l.actors) {
+      for (const auto& c:a.colliders) {
+        assert(c.shape==kern::game::ColliderShape::hull && !c.points.empty());
+        if (c.impact_sound=="builtin:plastic_step") { assert(c.friction==1); ++soles; }
+        else { assert(c.friction==0); ++housings; }
+        assert(c.surface!="tpu");
+      }
+      for (const auto& j:a.joints) if (j.kind==kern::game::JointKind::no_collision) {
+        assert(a.id==duck+9 && j.target==duck+7); ++filters;
+      }
+    }
+    assert(soles==2 && housings==15 && filters==1);
+    kern::game::Level game;
+    add_micro_duck(game,{});
+    int game_extras=0;
+    for (const auto& a:game.actors) for (const auto& c:a.colliders)
+      if (c.surface=="tpu" || c.points.empty()) ++game_extras;
+    assert(game_extras==4); // two grip pads and two shell proxies
+  }
   // An authored physical gear assembly must use its actual geometry, not
   // the gameplay minimum box dimensions; a rejected hull must not disappear.
   {

@@ -1,11 +1,11 @@
 // Walkers: articulated robots that move on their own hinge servos, driven by a control policy.
 //
 // The Micro Duck is Pollen Robotics' 25 cm, 14-servo biped (github.com/pollen-robotics/microduck).
-// It walks, turns, stands and gets up with "velstand", a neural network trained in MuJoCo
-// (pollen-robotics/microduck_rl, Apache-2.0). Kern runs that network unchanged, on the model it was
-// trained on (robot_allcollisions_backlash.xml: bodies, joints, masses, inertia tensors, colliding
-// parts), with the observation, action and servo conventions of training. docs/walker.md has the
-// whole contract, the measurements and what differs from MuJoCo.
+// It uses "velstand", a neural network trained in MuJoCo
+// (pollen-robotics/microduck_rl, Apache-2.0). Kern runs that network unchanged on an
+// imported reference morphology; the unimplemented generalized rotor inertia
+// still prevents hardware equivalence. The reference contacts follow the pinned
+// effective training configuration, not the extra colliders of the game variant.
 //
 // Generated data (tools/micro_duck_import.py): micro_duck_model.inc, micro_duck_velstand.inc.
 #include <algorithm>
@@ -197,6 +197,7 @@ ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
 
 namespace {
 constexpr i32 kHeadLink = 9;
+std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts);
 RigidMass physical_head_mass() {
   const DuckLinkDef& h = kDuckLinks[kHeadLink];
   const DuckLinkDef& m = kDuckLinks[kMouthLink];
@@ -208,7 +209,11 @@ RigidMass physical_head_mass() {
 } // namespace
 
 ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
-  auto parts = micro_duck_actors(rollers);
+  // The non-roller VelStand reference uses the effective MJCF contact set.
+  // Game shell proxies and TPU grab pads are not enabled by FULL_COLLISION.
+  // The separate rollers variant has its own XML defaults; do not infer its
+  // collision configuration from the non-roller training mask.
+  auto parts = micro_duck_parts(rollers,!rollers);
   // The importer split the real head into two links for the optional game jaw.
   // Reconstruct the original MJCF rigid-body mass, without the invented jaw rotor.
   const RigidMass h = physical_head_mass();
@@ -231,6 +236,15 @@ ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
     a.joints.erase(std::remove_if(a.joints.begin(), a.joints.end(), [](const JointComponent& j) {
       return j.kind == JointKind::no_collision && j.target == kMouthLink + 1;
     }), a.joints.end());
+  }
+  if (!rollers) {
+    // Explicit XML exclusion: body neck_pitch (policy joint head_pitch,
+    // index 7) vs body jaw_soft (head_roll, index 9). Native hinge joints
+    // already suppress direct parent-child collision, as MuJoCo does.
+    JointComponent exclusion;
+    exclusion.kind=JointKind::no_collision;
+    exclusion.target=8; // catalog convention, link index + 1
+    head.joints.push_back(exclusion);
   }
   return add_duck_parts(l, at, std::move(parts));
 }
@@ -387,7 +401,8 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers) {
+namespace {
+std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts) {
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
   const Vec3 root = kDuckLinks[0].pos;
   auto roller_ankle = [&](i32 link) -> const DuckRollerDef* {
@@ -462,6 +477,9 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     // servos: what a fallen duck lies and slides on).
     for (const DuckHullDef& h : kDuckHulls) {
       if (h.link != i || (blade && h.sole)) continue;  // the blade has no sole: its wheels touch
+      // The generated set contains the two named soles, the XL330 housings,
+      // and the two extra game grip pads (positive friction, not soles).
+      if (training_contacts && !h.sole && h.friction!=0) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
@@ -473,7 +491,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
       a.colliders.push_back(c);
     }
-    for (const char* shell : kDuckShellBodies)
+    if (!training_contacts) for (const char* shell : kDuckShellBodies)
       if (std::strcmp(shell, l.body) == 0) {
         ColliderComponent c;
         c.shape = ColliderShape::hull;  // the convex hull of the link's mesh
@@ -531,6 +549,11 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     out[0].name = "Micro Duck (Rollers)";
   }
   return scaled(std::move(out));
+}
+} // namespace
+
+std::vector<Actor> micro_duck_actors(bool rollers) {
+  return micro_duck_parts(rollers,false);
 }
 
 // ---------------------------------------------------------------------------
