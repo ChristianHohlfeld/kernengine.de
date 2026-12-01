@@ -1206,6 +1206,7 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
   bs.user = plan.owner;
   const physics::Body body = physics_.create_body(bs);
   if (!body.valid()) return body;
+  physics_.set_body_name(body,owner?owner->name.c_str():"ground");
   // Events cost: Box3D reports contact / sensor / hit events when a shape asks for them,
   // so only the shapes whose events the game reads enable them ("Sensor Events", "Hit Events").
   const std::string body_sound = owner && owner->body ? owner->body->impact_sound : std::string();

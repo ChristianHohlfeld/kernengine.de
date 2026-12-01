@@ -202,6 +202,8 @@ class World {
   bool valid() const;
 
   Body create_body(const BodySettings& settings);
+  /// Diagnostic name only, copied by the native solver; not simulation state.
+  void set_body_name(Body body,const char* name);
   void destroy_body(Body body);
   bool body_valid(Body body) const;
   /// Adds a shape; on failure returns an invalid handle and sets last_error().

@@ -251,3 +251,8 @@ Kalibrierprofile bam-motor-v5 und Episodenformat 6; frühere Versionen sind inko
 ### Authored mass data and body modes
 
 The public Kern wrapper retains explicitly supplied mass, centre of mass and inertia for the lifetime of a body. Stock Box3D can recompute shape-derived mass on collider changes, motion locks or changes between static, kinematic and dynamic types. Whenever an explicit override exists, Kern reinstalls that same physical tensor through the public SetMassData API for a dynamic body. Fixed and kinematic bodies retain their normal stock solver semantics. No synthetic inertia is introduced. Destroying a body discards its override; mass-only edits scale an existing explicit tensor consistently.
+
+
+### Changing motor limits
+
+The revolute motor's previous impulse is a solver warm-start guess. When its permitted torque decreases below the previous solved torque (at the fixed servo slice rate), Kern invalidates that guess through the stock motor enable API. No hinge constraints, physical mass, external forces, torque law or body state are changed. This does not certify whole-robot stability. Native diagnostic names are passed through the public body-name API; test logging is kept separate from fingerprint data.

@@ -194,6 +194,19 @@ int main() {
     assert(w.create_shape(next,shape).valid());
     assert(std::fabs(w.mass(next)-4)>1);
   }
+  // A reduced torque limit is a different admissible impulse interval.
+  // The previously saturated native motor must respect the new bound
+  // immediately, without changing body velocities outside the solve.
+  {
+    Fixture f(0.01f,10);
+    f.world.set_joint_motor(f.joint,true,0,20);
+    f.world.step(0.001f);
+    const f32 before=f.speed();
+    assert(std::fabs(before-8)<1e-3f);
+    f.world.set_joint_motor(f.joint,true,0,0.1f);
+    f.world.step(0.001f);
+    assert(std::fabs(f.speed()-(before-0.01f))<1e-3f);
+  }
   // Explicit Euler would produce -9 rad/s on the first step (D*h/J=10).
   // The native torque-limited passive constraint stops the shaft instead.
   assert(std::fabs(decay(0.00001f,0.001f,4))<1e-4f);

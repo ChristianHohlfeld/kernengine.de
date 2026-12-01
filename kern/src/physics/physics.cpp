@@ -212,6 +212,10 @@ Body World::create_body(const BodySettings& s) {
   return body;
 }
 
+void World::set_body_name(Body body,const char* name) {
+  if (body_valid(body) && name) b3Body_SetName(body_id(body),name);
+}
+
 void World::destroy_body(Body body) {
   if (!body_valid(body)) return;
   const b3BodyId id = body_id(body);
@@ -510,11 +514,25 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
   if (!joint_valid(joint)) return;
   const b3JointId id = joint_id(joint);
   switch (b3Joint_GetType(id)) {
-    case b3_revoluteJoint:
-      b3RevoluteJoint_EnableMotor(id, enable);
+    case b3_revoluteJoint: {
+      if (!std::isfinite(speed) || !std::isfinite(max_force) || max_force<0) {
+        fail("invalid revolute motor command");
+        return;
+      }
+      // A motor's cached impulse is an initial guess for the next constraint
+      // solve, not a physical state. A reduced torque bound invalidates that
+      // guess if the previous solved torque no longer lies in its interval.
+      // Stock EnableMotor resets only the motor impulse, leaving the hinge
+      // and its limits intact. No body state, motor law or limit is changed.
+      if (enable && b3RevoluteJoint_IsMotorEnabled(id) &&
+          max_force<b3RevoluteJoint_GetMaxMotorTorque(id) &&
+          std::fabs(b3RevoluteJoint_GetMotorTorque(id))>max_force)
+        b3RevoluteJoint_EnableMotor(id,false);
       b3RevoluteJoint_SetMotorSpeed(id, speed);
       b3RevoluteJoint_SetMaxMotorTorque(id, max_force);
+      b3RevoluteJoint_EnableMotor(id, enable);
       break;
+    }
     case b3_prismaticJoint:
       b3PrismaticJoint_EnableMotor(id, enable);
       b3PrismaticJoint_SetMotorSpeed(id, speed);
