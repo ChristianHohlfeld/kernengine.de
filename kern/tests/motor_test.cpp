@@ -48,5 +48,13 @@ int main() {
   assert(step_motor(sampled,ep,1,0,0,2,1,2,0,0.01,10).torque==2);
   assert(step_motor(sampled,ep,-1,0,0,2,1,2,0,0.01,10).torque==2);
   assert(step_motor(sampled,ep,-1,0,0,2,1,2,0,0.01,10).torque==-2);
+  ServoLoss stribeck; stribeck.stribeck=1; stribeck.speed=1; stribeck.alpha=2;
+  assert(motor_friction_budget(stribeck,0.1f,0,0,0)>1);
+  assert(motor_friction_budget(stribeck,0.1f,0,0,10)<0.101f);
+  ep.sample_period=0; ep.feedback_delay=0.02f; ServoState feedback;
+  assert(step_motor(feedback,ep,1,0,0,2,1,2,0,0.01,10).torque==2);
+  assert(step_motor(feedback,ep,1,1,0,2,1,2,0,0.01,10).torque==2);
+  assert(step_motor(feedback,ep,1,1,0,2,1,2,0,0.01,10).torque==2);
+  assert(step_motor(feedback,ep,1,1,0,2,1,2,0,0.01,10).torque==0);
   std::puts("motor: DC characteristic, brake bound, bus, current, sampled firmware, deterministic delay, losses and inertia OK");
 }

@@ -16,44 +16,16 @@ Reibung, seiner Latenz), ist ein kleines **Gerätemodell** mit Parametern in ech
 
 ## 1. Das Servomodell
 
-Ein Positionsservo wie der Dynamixel XL330 wird so simuliert (`game::servo_step`, dieselbe Funktion
-im Studio, im Lehrer und auf dem Prüfstand):
-
-- Aktives Moment = clamp(K × (Ziel − Winkel) − D × Geschwindigkeit, −T, T)
-- dazu Coulomb-Reibung F im Gelenk
-- die Trägheit des Rotors durch das Getriebe (Armature A) auf der Gelenkachse
-- das Kommando kommt `delay` Sekunden nach dem Senden an
-
-| Parameter | XL330 (Pollen) | Einheit |
-|---|---|---|
-| K Steifigkeit | 0,554 | N·m/rad |
-| D Dämpfung | 0,053 | N·m·s/rad |
-| F Reibung | 0,0048 | N·m |
-| T Höchstmoment | 0,963 | N·m |
-| A Armature | 0,0018 | kg·m² |
-| Verzögerung | 20 (Training: 15–30) | ms |
-
-Das Profil trägt auch, wie sicher die Werte sind (`spread*`, `delayMin/Max`). Das Training zieht
-daraus je Episode für jeden Servo eigene Werte und für den Bus eine Verzögerung. So hängt das Netz
-nicht an dem, was die Messung nicht festlegen konnte.
-
-Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):
-
-```json
-{
-  "kind": "servo",
-  "model": "bounded-pd-v1",
-  "name": "xl330",
-  "stiffness": 0.554, "damping": 0.053, "friction": 0.0048, "torque": 0.963,
-  "armature": 0.0018, "delay": 0.02,
-  "spreadArmature": 0.1, "spreadFriction": 0.1, "delayMin": 0.015, "delayMax": 0.03
-}
-```
-
-Alte Federservo-Profile müssen neu kalibriert werden; der Import lehnt sie ab. Das Modell ist eine begrenzte PD-Approximation, kein vollständiges BAM-Modell.
-
-Ein anderer Servo ist ein anderes Profil. Ein Gerät, das sich grundsätzlich anders verhält (ein
-Motor mit Momentenregelung, ein Linearaktor), bekommt ein eigenes Modell neben `servo_step`.
+Studio, Lehrer, Spiel und Prüfstand benutzen den gleichen zustandsbehafteten Motorpfad.
+Die aktuelle Profilversion ist bam-motor-v4; ältere Profile werden abgewiesen.
+`kern_lehrer --beispiele DIR` erzeugt das vollständige neue Profil. Die elektrische
+Parametrisierung ist bei bekannten Referenzwerten für Spannung und Motorkonstante äquivalent
+zu den nominalen Größen K, D und T. Der Prüfstand optimiert diese drei Größen, den passiven
+Reibungsfaktor und die Totzeit gegen Winkelmessungen. Die reflektierte Rotorträgheit wird nicht
+optimiert, weil Stock-Box3D den generalisierten Term nicht implementiert.
+Unabhängige Identifikation von Widerstand, Motorkonstante, Versorgung und Reglerparametern
+erfordert zusätzliche Messkanäle (Strom, Spannung, PWM). Eine kleine Winkelfehler-RMS ist
+keine Hardwarefreigabe. Siehe microduck-actuator-reference.md und robot-hardware-release.md.
 
 ## 2. Prüfstand: ein Servo, gemessen und angepasst
 

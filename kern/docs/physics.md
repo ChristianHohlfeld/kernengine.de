@@ -228,7 +228,7 @@ ein anderes S.
 2. Ein Body pro starrem Segment; Kinder, die nur ein Mesh haben, werden als Shapes eingeschweißt.
 3. Nachbarmassen innerhalb von etwa 10:1 halten und eine Mindestmasse pro Glied setzen (§2).
 4. In der Ruhepose bauen, mit Limits um 0 und Achsen im Frame des Actors (§4).
-5. Servos als Gelenkfeder mit physikalischer Steifigkeit, Dämpfung und Haltemoment; Gelenkreibung als
+5. Servos als spannungsbegrenzte, abgetastete Motoren; Gelenkreibung als
    Motor mit Geschwindigkeit 0 (§5). Keine Hilfskräfte.
 6. Für das Level 8–16 Sub-Steps einstellen, oder sie beim Einfügen des Presets erhöhen (§3).
 7. Eigenkollision mit einer negativen Gruppe filtern (§4).
@@ -243,11 +243,7 @@ Für jeden Robotertyp sind Quellmodell und Aktuatorparameter, Solver-Stand, Skal
 
 ### Aktive Aktuatormomente
 
-Alle Positionservos verwenden dieselbe drehmomentbegrenzte PD-Implementierung, auch in Spielen,
-Lehrer, Studio und Kalibrierprüfstand. Es gibt keinen Legacy-Federservo und keinen Modellschalter.
-Kalibrierdateien tragen `model: bounded-pd-v1`; alte Profile werden ausdrücklich abgewiesen, da
-deren Koeffizienten mit anderer Dynamik ermittelt wurden. Für die manuelle Posenbearbeitung bleibt
-nur das separate Greifwerkzeug mit passiver Gelenkreibung. Die tatsächliche Pose wird mit dem
-nominalen Aktuatormoment gehalten, ohne künstliche Verstärkung. Das PD-Modell ist noch nicht das
-vollständige BAM-Spannungs-, Strom- und Lastreibungsmodell. Hardwarefreigabe verlangt reale
-Messungen und Konvergenznachweise. Die generalisierte Rotorträgheit ist weiterhin approximiert.
+Alle Positionservos nutzen den gemeinsamen Motorpfad mit hartem Momentenlimit, keine Servofedern.
+Reflektierte Rotorträgheit wird als Metadatum geführt; keine Scheibenapproximation im Massentensor.
+Die Hardwarefreigabe ist fail-closed, siehe [robot-hardware-release.md](robot-hardware-release.md).
+Kalibrierprofile bam-motor-v4 und Episodenformat 5; frühere Versionen sind inkompatibel.

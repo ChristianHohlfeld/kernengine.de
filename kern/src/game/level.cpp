@@ -1478,7 +1478,7 @@ std::vector<Issue> validate(const Level& level) {
       if (!std::isfinite(j.reflected_armature) || j.reflected_armature < 0 ||
           (j.reflected_armature > 0 && j.kind != JointKind::hinge)) error("invalid reflected rotor inertia");
       else if (j.reflected_armature > 0) warn(armature_issue(a, j));
-      if (j.servo && (j.kind != JointKind::hinge ||
+      if (j.servo && (j.kind != JointKind::hinge || j.enable_spring ||
           !std::isfinite(j.max_motor_force) || j.max_motor_force <= 0 ||
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||
           !std::isfinite(j.servo_damping) || j.servo_damping < 0 ||

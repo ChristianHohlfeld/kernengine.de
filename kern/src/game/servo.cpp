@@ -80,7 +80,8 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   const json::Value* ar=v.find("armature");
   if (!ar || !ar->is_number() || !(ar->as_number() >= 0 && ar->as_number() <= 1e3)) {
-    if (error) *error = "missing or invalid armature"; return false;
+    if (error) *error = "missing or invalid armature";
+    return false;
   }
   p.armature=ar->as_number();
   if (!valid_servo_electrical(p.electrical) || !valid_servo_loss(p.loss) || p.delay_max < p.delay_min || p.supply_max < p.supply_min) {

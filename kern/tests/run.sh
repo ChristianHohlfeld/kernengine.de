@@ -45,6 +45,11 @@ printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c '
 cpp_objects=()
 for f in "${sources[@]}"; do cpp_objects+=("$out/obj/$(echo "$f" | sed "s|/|_|g").o"); done
 "$cxx" -fsanitize=address,undefined "${cpp_objects[@]}" "${objects[@]}" -lm -o "$out/kern_tests"
+if [ -n "${KERN_FINGERPRINT_OUT:-}" ]; then
+  (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT"
+  (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT.repeat"
+  cmp "$KERN_FINGERPRINT_OUT" "$KERN_FINGERPRINT_OUT.repeat"
+fi
 (cd "$here" && "$out/kern_tests" "$@")
 # Blueprints compiled as C++ must behave exactly like the interpreter.
 if [ $# -eq 0 ]; then

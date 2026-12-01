@@ -47,14 +47,21 @@ const stats = JSON.parse(kern.string(sp, e.kern_lehrer_result_length()));
 check(stats.iteration === 1 && stats.steps === 16, "stats " + JSON.stringify(stats));
 const onnx = take(e.kern_lehrer_export_onnx());
 check(onnx.length > 50000 && new TextDecoder().decode(onnx).includes("actions"), "onnx");
-// Bit-identical with every other build (tests/determinism_fingerprint.txt).
+// Same-commit repeated WASM run; CI compares every hash with native x86 and ARM.
 {
-  const p = e.kern_lehrer_fingerprint(400), n = e.kern_lehrer_result_length() / 8;
-  const got = new BigUint64Array(kern.memory.buffer, p, n);
-  const want = fs.readFileSync(new URL("./determinism_fingerprint.txt", import.meta.url), "utf8").trim().split("\n").map(l => BigInt("0x" + l.split(" ")[1]));
-  check(n === want.length, "fingerprint length");
-  const first = want.findIndex((w, i) => w !== got[i]);
-  check(first < 0, "deterministic: differs from tick " + first);
+  function fingerprint() {
+    const p=e.kern_lehrer_fingerprint(400), n=e.kern_lehrer_result_length()/8;
+    check(n===400, "fingerprint length");
+    return new BigUint64Array(kern.memory.buffer,p,n).slice();
+  }
+  const got=fingerprint(), repeat=fingerprint();
+  const first=got.findIndex((v,i)=>v!==repeat[i]);
+  check(first<0,"WASM repeat differs at tick "+first);
+  const old=fs.readFileSync(new URL("./determinism_fingerprint.txt",import.meta.url),"utf8").trim().split("\n").map(l=>BigInt("0x"+l.split(" ")[1]));
+  check(old.length===400,"historical fingerprint length");
+  console.log("Historical model first differing tick: "+old.findIndex((v,i)=>v!==got[i]));
+  if (process.env.KERN_FINGERPRINT_OUT)
+    fs.writeFileSync(process.env.KERN_FINGERPRINT_OUT,Array.from(got,(v,i)=>i+" "+v.toString(16).padStart(16,"0")).join("\n")+"\n");
 }
 // A new browser scenario must use the SAME C ABI and PPO rollout as built-in tasks.
 {

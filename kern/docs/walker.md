@@ -71,27 +71,14 @@ bevor sie ins Netz gehen.
 
 ## 4. Servo (XL330)
 
-Gelernt hat die Policy das BAM-Modell „m6" des XL330 bei 7,4 V:
-
-| Parameter | Wert |
-|---|---|
-| Steifigkeit K = V · kt/R · 0,5755 | 0,554 N·m/rad |
-| Dämpfung (Gegen-EMK kt²/R plus viskose Reibung) | 0,053 N·m·s/rad |
-| Coulomb-Reibung | 0,0048 N·m |
-| Moment bei voller Aussteuerung (V · kt/R) | 0,963 N·m |
-
-In Box3D (`GameWorld::drive_servos`, in jedem Physikschritt):
-
-- **Feder:** Die Gelenkfeder zieht zu `angle + clamp(Ziel − angle, ±Moment/K)`.
-  - `set_joint_spring` rechnet N·m/rad mit der axialen effektiven Masse des Gelenks in Box3Ds
-    Hertz und Dämpfungsgrad um. So rechnet Box3D seine Feder auch intern.
-  - Die Feder ist implizit und bei jeder Steifigkeit stabil.
-  - Die Begrenzung des Fehlers ergibt das Haltemoment, wie die sättigende PWM des Servos.
-- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist.
-
-**Strombegrenzung.** Mit der 1,75-A-Grenze der Firmware (0,64 N·m) kommt die Ente nicht mehr vom
-Rücken hoch. Das Trainings-Repo schreibt in `scripts/infer_policy.py` ausdrücklich, dass ohne diese
-Grenze trainiert wurde. Kern folgt dem.
+Der importierte Pollen-Stand b02fdea pinnt BAM 62bd8ce. Der gemeinsame Motorpfad verwendet eine
+abgetastete PWM-Regelung, Gegen-EMK und Strom, begrenztes aktives Moment einschließlich Bremsmoment,
+native passive Reibung und einen gemeinsamen Spannungsbus. Die Firmwareparameter und M6-Werte
+stehen in [microduck-actuator-reference.md](microduck-actuator-reference.md).
+Die Rotorträgheit wird nicht auf Körperträgheitstensoren addiert; sie ist separat dokumentiert
+und sperrt die Hardwarefreigabe. Alte Kalibrierprofile sind nicht mehr gültig.
+Der Reflexionsterm fehlt im Stock-Box3D-Solver; damit ist die bisherige Pollen-Policy nicht
+automatisch für diese Vorschauphysik validiert. Kein Trainings-Boost und keine Stabilisierungskräfte.
 
 ## 5. Beobachtung und Aktion (velstand, 61 → 14)
 
