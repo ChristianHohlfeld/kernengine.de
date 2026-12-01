@@ -109,6 +109,26 @@ struct LogDelta {
 };
 LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo,const game::Level* physical=nullptr);
 
+/// Compare the same open-loop action sequence at three integration resolutions.
+/// No policy retraining, physical parameter changes, or release decision.
+/// Errors are sampled at the 50 Hz hardware control boundary, in real SI units.
+struct ConvergenceDelta {
+  f64 position_rms=0, position_max=0;  // m, Euclidean trunk displacement
+  f64 orientation_rms=0, orientation_max=0; // rad, sign-invariant quaternion angle
+  f64 joint_rms=0, joint_max=0;         // rad
+  f64 speed_rms=0, speed_max=0;         // rad/s, actual hinge speed
+  f64 joint_max_each[kActions]={};
+  u64 contact_mismatches=0;             // samples with any of 4 contact flags different
+};
+struct ConvergenceReport {
+  bool valid=false;
+  std::string error;
+  u64 samples=0; // including initial state and final state
+  ConvergenceDelta coarse, fine; // 16 vs 32, 32 vs 64
+};
+ConvergenceReport audit_robot_convergence(const RobotLog& log,const game::ServoProfile& servo,
+                                          const game::Level* physical=nullptr);
+
 /// A robot log made in the simulation: Pollen's velstand network drives the clean duck with `servo`
 /// (standing, then walking forward and turning) for `ticks` ticks. For tests and as the format's
 /// example.

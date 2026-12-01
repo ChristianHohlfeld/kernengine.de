@@ -49,7 +49,7 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
-  std::string rigs, held_rigs, rig_actor, robot_level;
+  std::string rigs, held_rigs, rig_actor, robot_level, convergence;
   std::shared_ptr<const game::Level> physical_model;
   i32 rig_joint=0;
   i32 play = 0;
@@ -291,6 +291,43 @@ int compare(const Options& o) {
                                         "head_yaw", "head_roll", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
   for (i32 j = 0; j < kActions; ++j) std::printf("    %-16s %.4f rad\n", names[j], d.joint_pos_each[j]);
   return 0;
+}
+
+int convergence(const Options& o) {
+  game::ServoProfile servo;
+  if (!load_profile(o,servo)) return 1;
+  const auto bytes=read_file(o.convergence);
+  RobotLog log;
+  std::string why;
+  if (bytes.empty() || !parse_robot_log(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),log,&why)) {
+    std::fprintf(stderr,"convergence log rejected: %s\n",why.c_str()); return 1;
+  }
+  const auto r=audit_robot_convergence(log,servo,o.physical_model.get());
+  if (!r.valid) { std::fprintf(stderr,"convergence replay rejected: %s\n",r.error.c_str()); return 1; }
+  const auto delta=[](const ConvergenceDelta& d) {
+    json::Value v=json::Value::object();
+    v.set("positionRmsM",d.position_rms); v.set("positionMaxM",d.position_max);
+    v.set("orientationRmsRad",d.orientation_rms); v.set("orientationMaxRad",d.orientation_max);
+    v.set("jointRmsRad",d.joint_rms); v.set("jointMaxRad",d.joint_max);
+    v.set("jointSpeedRmsRadS",d.speed_rms); v.set("jointSpeedMaxRadS",d.speed_max);
+    v.set("contactMismatchSamples",static_cast<f64>(d.contact_mismatches));
+    json::Value each=json::Value::array();
+    for (f64 q:d.joint_max_each) each.push(json::Value(q));
+    v.set("jointMaxEachRad",std::move(each));
+    return v;
+  };
+  json::Value result=json::Value::object();
+  result.set("kind",std::string("robot-timestep-convergence-v1"));
+  result.set("samples",static_cast<f64>(r.samples));
+  result.set("physicalModel",static_cast<bool>(o.physical_model));
+  result.set("hardwareReleaseReady",false);
+  result.set("16vs32",delta(r.coarse)); result.set("32vs64",delta(r.fine));
+  const std::string report=json::stringify(result,2)+"\n";
+  std::fputs(report.c_str(),stdout);
+  if (!o.out.empty() && !write_file(o.out,std::vector<u8>(report.begin(),report.end()))) {
+    std::fprintf(stderr,"cannot write convergence report\n"); return 1;
+  }
+  return 0; // valid diagnostics, not a passed acceptance tolerance or hardware certification
 }
 
 bool load_demo(const std::string& name, JumpDemo& d) {
@@ -629,6 +666,7 @@ int main(int argc, char** argv) {
     else if (a == "--gelenk") o.rig_joint=std::atoi(next());
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
+    else if (a == "--konvergenz") o.convergence = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -662,6 +700,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "         physical rigs: --pruefstand rig1.json,rig2.json --pruefstand-pruefen held.json --aktor Output --gelenk 0\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
+                   "       kern_lehrer --konvergenz robot.csv [--robot-level measured.json] [--out convergence.json]\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
@@ -686,6 +725,11 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "invalid scenario JSON: %s\n", o.scenario.c_str());
       return 2;
     }
+  }
+  if (!o.convergence.empty() && (o.substeps!=0 || !o.compare.empty() || !o.eval.empty() ||
+      !o.trace.empty() || !o.calibrate.empty() || !o.examples.empty() || o.fingerprint>0 ||
+      o.play || !o.demo_search.empty() || !o.demo_check.empty() || !o.play_eval.empty() || !o.play_practice.empty())) {
+    std::fprintf(stderr,"--konvergenz is a standalone diagnostic with fixed 16/32/64 slices\n"); return 2;
   }
   load_pollen_policies(o.policies);
   if (!o.robot_level.empty()) {
@@ -718,6 +762,7 @@ int main(int argc, char** argv) {
   if (!o.trace.empty()) return trace(o);
   if (!o.calibrate.empty()) return calibrate(o);
   if (!o.compare.empty()) return compare(o);
+  if (!o.convergence.empty()) return convergence(o);
   if (!o.examples.empty()) return examples(o);
   if (!o.demo_search.empty()) return demo_search(o);
   if (!o.demo_check.empty()) return demo_check(o);

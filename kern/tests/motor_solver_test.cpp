@@ -1,6 +1,8 @@
 // A physically defined, isolated motor fixture using stock Box3D and the
 // production servo_step. No empirical robot parameters or renderer needed.
 #include "kern/game/servo.h"
+#include "kern/lehrer/kalibrierung.h"
+#include <limits>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -64,6 +66,24 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // Synthetic replay checks only the refinement machinery; it is not evidence
+  // for the original robot or its measured gearbox.
+  {
+    using namespace kern::lehrer;
+    RobotLog invalid;
+    assert(!audit_robot_convergence(invalid,xl330_profile()).valid);
+    RobotLog log;
+    log.observation.assign(2,std::vector<f32>(kObs,0));
+    log.action.assign(2,std::vector<f32>(kActions,0));
+    auto r=audit_robot_convergence(log,xl330_profile());
+    assert(r.valid && r.samples==3);
+    assert(std::isfinite(r.coarse.joint_rms) && std::isfinite(r.fine.joint_rms));
+    assert(r.coarse.joint_max>=r.coarse.joint_rms && r.fine.joint_max>=r.fine.joint_rms);
+    assert(r.coarse.contact_mismatches<=r.samples && r.fine.contact_mismatches<=r.samples);
+    log.action[0][0]=std::numeric_limits<f32>::infinity();
+    assert(!audit_robot_convergence(log,xl330_profile()).valid);
+    assert(compare_robot_log(log,xl330_profile()).ticks==0);
+  }
   // Authored mass is physical data, not a side effect of collision geometry.
   // Verify the exact same mass and axial inertia survive all stock body-type
   // and lock changes. Impulses are external test loads, never corrections.
@@ -73,7 +93,7 @@ int main() {
     assert(w.create(ws));
     const Body b=w.create_body(BodySettings{});
     ShapeSettings shape; shape.size={0.1f,0.2f,0.3f};
-    const Shape s=w.create_shape(b,shape);
+    const kern::physics::Shape s=w.create_shape(b,shape);
     assert(s.valid());
     const f32 I[6]={0.02f,0.03f,0.04f,0,0,0};
     w.set_mass_data(b,2,{},I);
@@ -95,7 +115,7 @@ int main() {
     w.set_motion_locks(b,locks);
     w.set_motion_locks(b,MotionLocks{});
     check(2,0.04f);
-    const Shape extra=w.create_shape(b,shape);
+    const kern::physics::Shape extra=w.create_shape(b,shape);
     assert(extra.valid());
     check(2,0.04f);
     w.destroy_shape(extra);

@@ -410,6 +410,10 @@ bool parse_robot_log(std::string_view csv, RobotLog& out, std::string* error) {
       if (error) *error = "each line needs 61 observations and 14 actions";
       return false;
     }
+    for (f64 v:r) if (!std::isfinite(v)||std::fabs(v)>std::numeric_limits<f32>::max()) {
+      if (error) *error="robot log value outside finite Float32 range";
+      return false;
+    }
     log.observation.emplace_back(r.begin(), r.begin() + kObs);
     log.action.emplace_back(r.begin() + kObs, r.end());
   }
@@ -436,7 +440,102 @@ std::string robot_log_csv(const RobotLog& log) {
   return s;
 }
 
+namespace {
+bool valid_robot_log(const RobotLog& log) {
+  if (log.action.empty() || log.action.size()!=log.observation.size() ||
+      log.action.size()>static_cast<std::size_t>(std::numeric_limits<i32>::max()-1)) return false;
+  for (std::size_t t=0;t<log.action.size();++t) {
+    if (log.action[t].size()!=kActions || log.observation[t].size()!=kObs) return false;
+    for (f32 v:log.action[t]) if (!std::isfinite(v)) return false;
+    for (f32 v:log.observation[t]) if (!std::isfinite(v)) return false;
+  }
+  return true;
+}
+
+using Probe=game::GameWorld::WalkerProbe;
+bool finite_probe(const Probe& p) {
+  const auto finite_vec=[](Vec3 v) { return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z); };
+  if (!finite_vec(p.position)||!finite_vec(p.velocity)||!finite_vec(p.spin)||!finite_vec(p.gravity)) return false;
+  const auto& q=p.rotation;
+  const f64 n=static_cast<f64>(q.x)*q.x+static_cast<f64>(q.y)*q.y+
+              static_cast<f64>(q.z)*q.z+static_cast<f64>(q.w)*q.w;
+  if (!std::isfinite(n)||n<0.99||n>1.01) return false;
+  for (i32 j=0;j<kActions;++j) if (!std::isfinite(p.joint[j])||!std::isfinite(p.joint_speed[j])) return false;
+  return std::isfinite(p.foot_height[0])&&std::isfinite(p.foot_height[1]);
+}
+void accumulate(ConvergenceDelta& d,const Probe& a,const Probe& b) {
+  const f64 x=static_cast<f64>(a.position.x)-b.position.x;
+  const f64 y=static_cast<f64>(a.position.y)-b.position.y;
+  const f64 z=static_cast<f64>(a.position.z)-b.position.z;
+  const f64 p=std::sqrt(x*x+y*y+z*z);
+  d.position_rms+=p*p; d.position_max=max_of(d.position_max,p);
+  // Quaternion sign does not change the rotation. Chord distance avoids acos
+  // precision loss for nearly identical rotations. Normalize both in Float64.
+  const auto norm=[](Quat q) {
+    return std::sqrt(static_cast<f64>(q.x)*q.x+static_cast<f64>(q.y)*q.y+
+                     static_cast<f64>(q.z)*q.z+static_cast<f64>(q.w)*q.w);
+  };
+  const f64 na=norm(a.rotation), nb=norm(b.rotation);
+  const f64 v[4]={a.rotation.x/na,a.rotation.y/na,a.rotation.z/na,a.rotation.w/na};
+  const f64 w[4]={b.rotation.x/nb,b.rotation.y/nb,b.rotation.z/nb,b.rotation.w/nb};
+  f64 minus=0,plus=0;
+  for (int i=0;i<4;++i) { minus+=(v[i]-w[i])*(v[i]-w[i]); plus+=(v[i]+w[i])*(v[i]+w[i]); }
+  const f64 angle=4*std::asin(clamp(0.5*std::sqrt(min_of(minus,plus)),0.0,1.0));
+  d.orientation_rms+=angle*angle; d.orientation_max=max_of(d.orientation_max,angle);
+  for (i32 j=0;j<kActions;++j) {
+    const f64 q=std::fabs(static_cast<f64>(a.joint[j])-b.joint[j]);
+    const f64 s=std::fabs(static_cast<f64>(a.joint_speed[j])-b.joint_speed[j]);
+    d.joint_rms+=q*q; d.joint_max=max_of(d.joint_max,q);
+    d.speed_rms+=s*s; d.speed_max=max_of(d.speed_max,s);
+    d.joint_max_each[j]=max_of(d.joint_max_each[j],q);
+  }
+  if (a.foot_contact[0]!=b.foot_contact[0] || a.foot_contact[1]!=b.foot_contact[1] ||
+      a.self_contact!=b.self_contact || a.body_contact!=b.body_contact) ++d.contact_mismatches;
+}
+void finish_delta(ConvergenceDelta& d,f64 n) {
+  d.position_rms=std::sqrt(d.position_rms/n);
+  d.orientation_rms=std::sqrt(d.orientation_rms/n);
+  d.joint_rms=std::sqrt(d.joint_rms/(n*kActions));
+  d.speed_rms=std::sqrt(d.speed_rms/(n*kActions));
+}
+} // namespace
+
+ConvergenceReport audit_robot_convergence(const RobotLog& log,const game::ServoProfile& servo,
+                                          const game::Level* physical) {
+  ConvergenceReport r;
+  if (!valid_robot_log(log)) { r.error="invalid complete robot action/observation log"; return r; }
+  const i32 slices[]={16,32,64};
+  std::unique_ptr<DuckEnv> env[3];
+  for (int i=0;i<3;++i) {
+    env[i]=std::make_unique<DuckEnv>(make_stand_task(),1,game::kWalkerSubsteps);
+    env[i]->task().randomize=false;
+    env[i]->servo=servo;
+    if (physical && !env[i]->set_physical_model(*physical,&r.error)) return r;
+    if (!env[i]->set_validation_substeps(slices[i])) { r.error="invalid validation refinement"; return r; }
+    env[i]->reset();
+    if (!env[i]->ready()) { r.error="robot reset failed at "+std::to_string(slices[i])+" slices"; return r; }
+  }
+  for (std::size_t t=0;t<=log.action.size();++t) {
+    Probe p[3];
+    for (int i=0;i<3;++i) {
+      if (!env[i]->ready() || env[i]->steps()!=static_cast<i32>(t) ||
+          !env[i]->world().walker_probe(env[i]->duck(),p[i]) || !finite_probe(p[i])) {
+        r.error="invalid state at tick "+std::to_string(t)+", slices "+std::to_string(slices[i]);
+        return r;
+      }
+    }
+    accumulate(r.coarse,p[0],p[1]); accumulate(r.fine,p[1],p[2]); ++r.samples;
+    if (t==log.action.size()) break;
+    for (auto& e:env) e->step(log.action[t].data());
+  }
+  finish_delta(r.coarse,static_cast<f64>(r.samples));
+  finish_delta(r.fine,static_cast<f64>(r.samples));
+  r.valid=true;
+  return r;
+}
+
 LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo,const game::Level* physical) {
+  if (!valid_robot_log(log)) return {};
   DuckEnv env(make_stand_task(), 1, game::kWalkerSubsteps);
   env.task().randomize = false;
   env.servo = servo;
@@ -446,19 +545,23 @@ LogDelta compare_robot_log(const RobotLog& log, const game::ServoProfile& servo,
   if (!env.ready()) return d;
   f64 g = 0, gr = 0, q = 0, v = 0, qj[kActions] = {};
   for (std::size_t t = 0; t < log.action.size(); ++t) {
+    if (!env.ready() || !finite_probe(env.probe())) return {};
     const f32* o = env.observation();  // what the simulated robot sees before tick t
+    for (i32 i=0;i<kObs;++i) if (!std::isfinite(o[i])) return {};
     const std::vector<f32>& r = log.observation[t];
-    for (i32 i = 0; i < 3; ++i) g += static_cast<f64>(o[i] - r[i]) * (o[i] - r[i]);
-    for (i32 i = 3; i < 6; ++i) gr += static_cast<f64>(o[i] - r[i]) * (o[i] - r[i]);
+    for (i32 i = 0; i < 3; ++i) { const f64 e=static_cast<f64>(o[i])-r[i]; g+=e*e; }
+    for (i32 i = 3; i < 6; ++i) { const f64 e=static_cast<f64>(o[i])-r[i]; gr+=e*e; }
     for (i32 j = 0; j < kActions; ++j) {
-      const f64 e = o[6 + j] - r[static_cast<std::size_t>(6 + j)];
+      const f64 e = static_cast<f64>(o[6 + j]) - r[static_cast<std::size_t>(6 + j)];
       q += e * e;
       qj[j] += e * e;
-      v += static_cast<f64>(o[20 + j] - r[static_cast<std::size_t>(20 + j)]) * (o[20 + j] - r[static_cast<std::size_t>(20 + j)]);
+      const f64 ve=static_cast<f64>(o[20+j])-r[static_cast<std::size_t>(20+j)];
+      v+=ve*ve;
     }
     env.step(log.action[t].data());
     ++d.ticks;
   }
+  if (!env.ready() || !finite_probe(env.probe())) return {};
   const f64 n = max_of(1, d.ticks);
   d.gyro = static_cast<f32>(std::sqrt(g / (3 * n)));
   d.gravity = static_cast<f32>(std::sqrt(gr / (3 * n)));

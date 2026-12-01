@@ -58,6 +58,12 @@ bool DuckEnv::set_physical_model(const game::Level& level,std::string* error) {
   return true;
 }
 
+bool DuckEnv::set_validation_substeps(i32 slices) {
+  if (ready_ || checkpoint_enabled_ || (slices!=16 && slices!=32 && slices!=64)) return false;
+  impl_->base.world.substeps=slices;
+  return true;
+}
+
 game::GameWorld& DuckEnv::world() { return *impl_->world; }
 
 i32 DuckEnv::push_interval() {

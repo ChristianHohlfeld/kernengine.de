@@ -153,6 +153,9 @@ class DuckEnv : public Env {
   i32 action_size() const override { return kActions; }
   /// Install a complete authored physical model before the first reset.
   bool set_physical_model(const game::Level& level,std::string* error=nullptr);
+  /// Diagnostic-only numerical refinement after choosing the model, before
+  /// reset. The persisted physical model and normal training rate stay at 16.
+  bool set_validation_substeps(i32 slices);
   bool ready() const { return ready_; }
   void reset() override;
   /// The actor's observation (61) and the critic's (61 + privileged), at the coming tick.

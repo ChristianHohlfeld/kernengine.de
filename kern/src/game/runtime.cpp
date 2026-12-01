@@ -1060,7 +1060,7 @@ void GameWorld::create_joints(const Actor& a) {
     }
     js.enable_spring = j.enable_spring && !j.servo;
     // Spring stiffness stays below half the step rate (Box3D "Distance Joint": stiffer springs go unstable).
-    const f32 max_hertz = 0.5f * clamp(level_.world.step_hz, 15.0f, 480.0f) * static_cast<f32>(clamp(level_.world.substeps, 1, 16));
+    const f32 max_hertz = 0.5f * clamp(level_.world.step_hz, 15.0f, 480.0f) * static_cast<f32>(clamp(level_.world.substeps, 1, 64));
     js.hertz = min_of(j.spring_hertz, max_hertz);
     js.damping_ratio = j.spring_damping;
     js.enable_limit = j.enable_limit;
@@ -1616,7 +1616,7 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   drive_traffic(h);
   drive_walkers(h);
   grab_.update(h);
-  const i32 substeps=clamp(level_.world.substeps,1,16);
+  const i32 substeps=clamp(level_.world.substeps,1,64);
   bool has_actuator=false, has_transmission=false;
   for (const auto& j:joints_) if (j->servo) {
     has_actuator |= !j->broken && physics_.joint_valid(j->joint);
