@@ -78,7 +78,7 @@ void DuckEnv::reset() {
       p.friction = spread(servo.friction, servo.spread_friction);
       if (servo.friction > 0) p.loss = game::vary_servo_friction(servo.loss, p.friction / servo.friction);
       p.torque = spread(servo.torque, servo.spread_torque);
-      p.armature = spread(servo.armature, servo.spread_armature);
+      // Generalized rotor inertia is metadata, not a randomised body tensor.
       game::set_micro_duck_servo(l, duck_, link, p);
     }
     l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
@@ -165,9 +165,9 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_) return {};
   checkpoint::Writer w;
-  // Version 3: rigid-head reference and explicit bounded torque actuator.
+  // Version 4: voltage motor with unmodified rigid-body inertia.
   // Old live episode states are not replay-compatible.
-  w.scalar(u32{3}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{4}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -182,7 +182,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=3 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=4 || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||

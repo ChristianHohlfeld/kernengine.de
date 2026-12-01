@@ -538,6 +538,7 @@ json::Value actor_to_json(const Actor& a) {
       x.set("breakForce", num(j.break_force));
       x.set("breakTorque", num(j.break_torque));
       x.set("breakSound", j.break_sound);
+      if (j.reflected_armature != 0) x.set("reflectedArmature", j.reflected_armature);
       if (j.servo) {
         x.set("servo", true);
         x.set("servoTarget", num(j.servo_target));
@@ -823,9 +824,19 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoStiffness", j.servo_stiffness, 0, 1e9);
         jr.number("servoDamping", j.servo_damping, 0, 1e9);
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
-        for (const auto& f : kServoLossFields) {
-          const std::string key = std::string("servoLoss_") + f.name;
-          jr.number(key.c_str(), j.servo_loss.*(f.member), 0, 1e9);
+        // Reader keeps string_views until done(); keys must have static lifetime.
+        static constexpr const char* loss_keys[] = {
+          "servoLoss_stribeck", "servoLoss_motorLoad", "servoLoss_externalLoad",
+          "servoLoss_motorStribeck", "servoLoss_externalStribeck", "servoLoss_motorQuad",
+          "servoLoss_externalQuad", "servoLoss_stribeckSpeed", "servoLoss_stribeckAlpha", "servoLoss_viscous"
+        };
+        static_assert(sizeof loss_keys / sizeof *loss_keys == sizeof kServoLossFields / sizeof *kServoLossFields);
+        for (std::size_t n = 0; n < sizeof loss_keys / sizeof *loss_keys; ++n)
+          jr.number(loss_keys[n], j.servo_loss.*(kServoLossFields[n].member), 0, 1e9);
+        if (const json::Value* ar = jr.find("reflectedArmature")) {
+          if (!ar->is_number() || !std::isfinite(ar->as_number()) || ar->as_number() < 0)
+            return jr.fail("reflectedArmature must be a finite nonnegative inertia");
+          j.reflected_armature = ar->as_number();
         }
         jr.number("reference", j.reference, -360, 360);
         if (!jr.done()) return false;
@@ -1385,6 +1396,37 @@ bool sound_reference_ok(const Level& level, std::string_view ref) {
   return level.sound(ref) != nullptr;
 }
 
+namespace {
+// Child inertia about the actual local hinge axis, using the parallel-axis
+// theorem. This is the fixed-parent, isolated-link comparison, not the
+// configuration-dependent effective inertia of the complete articulated tree.
+f64 isolated_hinge_inertia(const Actor& a, const JointComponent& j) {
+  if (!a.body || !a.body->explicit_inertia()) return 0;
+  const auto& b = *a.body;
+  return axial_link_inertia(b.mass, b.center_of_mass, b.inertia, j.anchor, j.axis);
+}
+std::string armature_issue(const Actor& a, const JointComponent& j) {
+  const f64 axial = isolated_hinge_inertia(a, j);
+  std::string msg = "unmodelled reflected rotor inertia " + std::to_string(j.reflected_armature) + " kg*m^2 (world units)";
+  if (axial > 0) msg += "; ratio to isolated fixed-parent hinge inertia = " + std::to_string(j.reflected_armature / axial);
+  else msg += "; isolated hinge inertia unknown";
+  return msg + "; preview only, hardware release blocked";
+}
+} // namespace
+
+std::vector<Issue> hardware_release_issues(const Level& level) {
+  std::vector<Issue> out;
+  for (const Actor& a : level.actors)
+    for (const JointComponent& j : a.joints)
+      if (!std::isfinite(j.reflected_armature) || j.reflected_armature != 0)
+        out.push_back({true, a.id, armature_issue(a, j)});
+  // No evidence ingestion/verification pipeline exists yet. Never accept a
+  // serialized boolean or a simulation-only test as hardware certification.
+  out.push_back({true, 0, "hardware release blocked: verified physical Sim-to-Real evidence required"});
+  return out;
+}
+bool hardware_release_ready(const Level& level) { return hardware_release_issues(level).empty(); }
+
 std::vector<Issue> validate(const Level& level) {
   std::vector<Issue> out;
   if (const std::string e = world_export(level.logic); !e.empty()) out.push_back({true, 0, "the level's graph: " + e});
@@ -1413,6 +1455,9 @@ std::vector<Issue> validate(const Level& level) {
       if (j.target == a.id) error("a joint cannot connect an actor to itself");
       else if (j.target && !level.find(j.target)) error("joint target does not exist");
       if (!finite(j.axis) || length(j.axis) < 1e-6f) error("joint axis must be finite and nonzero");
+      if (!std::isfinite(j.reflected_armature) || j.reflected_armature < 0 ||
+          (j.reflected_armature > 0 && j.kind != JointKind::hinge)) error("invalid reflected rotor inertia");
+      else if (j.reflected_armature > 0) warn(armature_issue(a, j));
       if (j.servo && (j.kind != JointKind::hinge ||
           !std::isfinite(j.max_motor_force) || j.max_motor_force <= 0 ||
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||

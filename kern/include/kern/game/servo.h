@@ -40,7 +40,7 @@ struct ServoProfile {
 };
 
 /// Nominal plastic-gear XL330-M288 at 7.4 V, pinned BAM M6 parameters.
-/// External load and armature remain approximations; delay/spreads from microduck_rl.
+/// External load is estimated; reflected armature is metadata and blocks hardware release.
 ServoProfile xl330_profile();
 
 std::string to_json(const ServoProfile& p);
@@ -57,7 +57,7 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
                        const ServoLoss& loss = {});
 
 /// Gives the Micro Duck `trunk` in `level` the servos of `profile` (all its joints, the rotor
-/// inertia on each link, the delay). Its servos are built from xl330_profile() by add_micro_duck.
+/// inertia metadata on each joint, the delay). Its servos are built from xl330_profile() by add_micro_duck.
 void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile);
 /// One servo of it: `link` 1..14 the policy's joints in their order, 15 the mouth (no delay: the
 /// delay belongs to the bus and is set by set_micro_duck_servos).

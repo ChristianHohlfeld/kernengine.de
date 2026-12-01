@@ -91,7 +91,7 @@ constexpr f32 kServoStiffness = kServoTorque * 0.5755f; // N*m/rad, firmware gai
 constexpr f32 kServoDamping = kXl330Kt * kXl330Kt / kXl330R; // electrical, not viscous
 constexpr f32 kServoFriction = 0.0047711832f; // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
-constexpr f32 kArmature = 0.0018f;       // kg*m^2: rotor inertia through the gearbox (MJCF chosen_actuator)
+constexpr f64 kArmature = 0.0018077432831600838; // kg*m^2: BAM M6 reflected rotor; metadata, not body inertia
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
 
@@ -154,6 +154,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.max_motor_force *= s4;
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
+      j.reflected_armature *= units.inertia;
       j.servo_friction *= s4;
       j.servo_loss = scale_servo_loss(j.servo_loss, s4, rs);
     }
@@ -166,14 +167,6 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
   return v;
 }
 
-/// The servo's rotor (armature): MuJoCo adds it to the joint's diagonal; here it is a thin disc on
-/// the joint axis that the link carries: `armature` about the axis, half of it across (a real rigid
-/// body: I = a/2 (E + axis axis^T); an axial-only tensor is not one, and Box3D gains energy with it).
-void add_armature(f32 inertia[6], Vec3 ax, f32 armature) {
-  if (armature <= 0) return;
-  const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-  for (int k = 0; k < 6; ++k) inertia[k] += 0.5f * armature * add[k];
-}
 
 }  // namespace
 
@@ -222,10 +215,7 @@ ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
   Actor& jaw = parts[kMouthLink];
   head.body->mass = h.mass * s3;
   head.body->center_of_mass = h.center * S;
-  f32 inertia[6];
-  std::memcpy(inertia, h.inertia, sizeof inertia);
-  add_armature(inertia, kDuckLinks[kHeadLink].axis, kArmature);
-  for (int i = 0; i < 6; ++i) head.body->inertia[i] = inertia[i] * s5;
+  for (int i = 0; i < 6; ++i) head.body->inertia[i] = h.inertia[i] * s5;
   // Kern's native compound mechanism: a child without a body belongs to its
   // parent. Both meshes/colliders move rigidly with the head; no extra constraint.
   jaw.transform.position = jaw.transform.position - head.transform.position;
@@ -256,13 +246,13 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.source = "Pollen microduck_rl / BAM 7aa9bb8c: plastic XL330 M6, nominal 7.4 V; MJCF armature approximation";
+  p.source = "Pollen microduck_rl b02fdea / BAM 62bd8ce: plastic XL330 M6, nominal 7.4 V; unmodelled rotor metadata";
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
   p.friction = kServoFriction;
   p.loss = xl330_m6_loss();
   p.torque = kServoTorque;
-  p.armature = kArmature;
+  p.armature = static_cast<f32>(kArmature);
   p.delay = kActuatorDelay;
   // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
   // +-10 %, the command's latency 15-30 ms).
@@ -280,21 +270,9 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const RobotSimilarity units(kDuckScale);
   const f32 s4 = units.torque, s5 = units.inertia, rs = units.time;
-  RigidMass head;
-  const f32* base = kDuckLinks[link].inertia;
-  if (link == kHeadLink) {
-    const Actor* jaw = level.find(trunk + kMouthLink);
-    if (jaw && !jaw->body) { head = physical_head_mass(); base = head.inertia; }
-  }
-  if (t->controller->rollers)
-    for (const DuckRollerDef& r : kDuckRollers)
-      if (r.kind < 0 && r.ankle == link) base = r.inertia;
-  f32 inertia[6];
-  std::memcpy(inertia, base, sizeof inertia);
-  add_armature(inertia, kDuckLinks[link].axis, p.armature);
-  for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
+    j.reflected_armature = static_cast<f64>(p.armature) * s5;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
@@ -373,7 +351,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     a.body->mass = blade ? blade->mass : l.mass;
     a.body->center_of_mass = blade ? blade->com : l.com;
     std::memcpy(a.body->inertia, blade ? blade->inertia : l.inertia, sizeof l.inertia);
-    if (i > 0) add_armature(a.body->inertia, l.axis, kArmature);
     a.body->allow_sleep = false;
     a.body->angular_damping = 0;  // MuJoCo bodies have none; the servos damp
     // Its plastic taps when shells and housings touch the floor or each other; the soles step
@@ -409,6 +386,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
       j.servo_loss = xl330_m6_loss();
+      j.reflected_armature = kArmature;
       j.max_motor_force = kServoTorque;
       a.joints.push_back(j);
     }
@@ -467,9 +445,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       wa.body->mass = r.mass;
       wa.body->center_of_mass = r.com;
       std::memcpy(wa.body->inertia, r.inertia, sizeof r.inertia);
-      const Vec3 ax = r.axis;
-      const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-      for (int k = 0; k < 6; ++k) wa.body->inertia[k] += 0.5f * kWheelArmature * add[k];
       wa.body->allow_sleep = false;
       wa.body->angular_damping = 0;
       wa.body->impact_sound = "";
@@ -482,6 +457,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.kind = JointKind::hinge;
       j.target = static_cast<ActorId>(r.ankle + 1);
       j.axis = r.axis;
+      j.reflected_armature = kWheelArmature;
       wa.joints.push_back(j);
       ColliderComponent c;
       c.shape = ColliderShape::hull;

@@ -148,6 +148,7 @@ struct JointComponent {
   f32 servo_damping = 2;         // N*m*s/rad
   f32 servo_friction = 0.1f;     // N*m
   ServoLoss servo_loss;          // additional passive losses, in world units
+  f64 reflected_armature = 0;    // kg*m^2 in world units; metadata only, NOT body inertia
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 
@@ -482,6 +483,10 @@ struct Issue {
 /// True for "", "none", "auto", a known "builtin:<name>" or an imported sound id.
 bool sound_reference_ok(const Level& level, std::string_view ref);
 std::vector<Issue> validate(const Level& level);
+/// Release gate is separate from preview simulation. No user-editable certification flag.
+/// Until physical drivetrain support and real validation are available, release is denied.
+std::vector<Issue> hardware_release_issues(const Level& level);
+bool hardware_release_ready(const Level& level);
 
 /// "#rrggbb" <-> sRGB 0..1.
 std::string hex_color(Vec3 c);

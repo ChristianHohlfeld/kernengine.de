@@ -136,10 +136,10 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   sh.center = Vec3{0, 0, -log.load.arm} * s;
   sh.material.mask_bits = 0;
   w.create_shape(link, sh);
-  // The arm's inertia about its centre of mass plus the rotor (armature) as on the duck's links: a
-  // disc on the axis, `armature` about it and half across.
+  // Only measured rigid-body inertia. The missing generalized rotor inertia
+  // is a release blocker, not a calibration parameter or a body mass patch.
   const f32 i0 = log.load.inertia;
-  f32 inertia[6] = {i0 + 0.5f * p.armature, i0 + p.armature, i0 + 0.5f * p.armature, 0, 0, 0};
+  f32 inertia[6] = {i0, i0, i0, 0, 0, 0};
   for (f32& v : inertia) v *= s5;
   w.set_mass_data(link, log.load.mass * s3, Vec3{0, 0, -log.load.arm} * s, inertia);
   JointSettings j;
@@ -192,7 +192,7 @@ f32 rms_over(const game::ServoProfile& p, const std::vector<ServoLog>& logs) {
   return n ? static_cast<f32>(std::sqrt(e / static_cast<f64>(n))) : 0.0f;
 }
 
-/// The fitted parameters, x = 0 at `start`: the five gains as logarithms of their ratio to the start
+/// The fitted parameters, x = 0 at `start`: the four gains as logarithms of their ratio to the start
 /// (a factor e per unit), the delay in 10 ms units.
 game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64>& x) {
   game::ServoProfile p = start;
@@ -202,8 +202,7 @@ game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64
   p.friction = g(max_of(start.friction, 1e-6f), x[2]);
   p.loss = game::vary_servo_friction(start.loss, p.friction / max_of(start.friction, 1e-6f));
   p.torque = g(start.torque, x[3]);
-  p.armature = g(max_of(start.armature, 1e-7f), x[4]);
-  p.delay = static_cast<f32>(clamp(start.delay + 0.01 * x[5], 0.0, 0.2));
+  p.delay = static_cast<f32>(clamp(start.delay + 0.01 * x[4], 0.0, 0.2));
   return p;
 }
 
@@ -216,7 +215,7 @@ CalibrationReport calibrate_servo(const game::ServoProfile& start, const std::ve
   rep.holdout_rms_before = rms_over(start, holdout);
   const ParallelFor run = thread_pool(max_of(1, threads));
   const CmaesResult r = cmaes_minimise(
-      std::vector<f64>(6, 0.0), 0.5, generations, seed,
+      std::vector<f64>(5, 0.0), 0.5, generations, seed,
       [&](const std::vector<std::vector<f64>>& xs, std::vector<f64>& costs) {
         run(static_cast<i32>(xs.size()), [&](i32 i) {
           costs[static_cast<std::size_t>(i)] = rms_over(from_x(start, xs[static_cast<std::size_t>(i)]), fit);

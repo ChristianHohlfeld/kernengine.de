@@ -6,6 +6,7 @@
 #include <cmath>
 #include "kern/core/base.h"
 #include "kern/core/dmath.h"
+#include "kern/math/math.h"
 
 namespace kern::game {
 
@@ -87,6 +88,19 @@ inline ServoLoss xl330_m6_loss() {
   p.motor_quad = 0.0099724712f; p.external_quad = 0.0049025657f;
   p.speed = 2.8903720941f; p.alpha = 8.6832599076f; p.viscous = 0.0053596683f;
   return p;
+}
+
+// Exact local inertia about a hinge, for a rigid link with a fixed parent.
+// No correction of mass properties and no dynamic torque is generated.
+inline f64 axial_link_inertia(f32 mass, Vec3 com, const f32 i[6], Vec3 anchor, Vec3 axis) {
+  const f64 x0=axis.x, y0=axis.y, z0=axis.z;
+  const f64 norm2=x0*x0+y0*y0+z0*z0;
+  if (!(norm2 > 0) || !std::isfinite(norm2) || !(mass > 0)) return 0;
+  const f64 norm=std::sqrt(norm2), x=x0/norm, y=y0/norm, z=z0/norm;
+  const f64 rx=static_cast<f64>(com.x)-anchor.x, ry=static_cast<f64>(com.y)-anchor.y, rz=static_cast<f64>(com.z)-anchor.z;
+  const f64 cx=ry*z-rz*y, cy=rz*x-rx*z, cz=rx*y-ry*x;
+  const f64 result=x*x*i[0]+y*y*i[1]+z*z*i[2]+2*(x*y*i[3]+x*z*i[4]+y*z*i[5])+mass*(cx*cx+cy*cy+cz*cz);
+  return std::isfinite(result) && result > 0 ? result : 0;
 }
 
 } // namespace kern::game

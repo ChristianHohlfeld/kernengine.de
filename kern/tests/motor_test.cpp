@@ -20,5 +20,9 @@ int main() {
   const auto scaled = scale_servo_loss(p,256,2);
   assert(std::fabs(motor_friction_budget(scaled,base*256,0.8f*256,-0.5f*256,1.3f/2)/256-f) < 1e-6f);
   ServoLoss bad = p; bad.speed = 0; assert(!valid_servo_loss(bad));
-  std::puts("motor: voltage saturation, braking, passive M6 loss, Froude similarity OK");
+  const float inertia[6] = {2,3,4,0,0,0};
+  assert(axial_link_inertia(2,{1,0,0},inertia,{}, {0,0,1}) == 6);
+  assert(axial_link_inertia(2,{1,0,0},inertia,{}, {2,0,0}) == 2);
+  assert(axial_link_inertia(2,{1,0,0},inertia,{}, {}) == 0);
+  std::puts("motor: voltage, friction, Froude similarity, axial inertia OK");
 }
