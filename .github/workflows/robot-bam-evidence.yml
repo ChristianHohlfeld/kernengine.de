@@ -16,7 +16,7 @@ jobs:
         run: |
           mkdir -p evidence
           curl --fail --location --retry 2 --max-time 180 --max-filesize 536870912 -o hd1910.tar.gz https://github.com/sim336/OptiDuck/releases/download/data-v0.1/hd1910_calibration.tar.gz
-          python3 tools/import_bam_evidence.py hd1910.tar.gz --device hd1910 --kp-ref 32 --out evidence/hd1910
+          python3 tools/import_bam_evidence.py hd1910.tar.gz --device hd1910 --kp-ref 10272 --out evidence/hd1910
       - name: Fetch and import original XL330 evidence
         if: always()
         run: |

@@ -85,7 +85,8 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
       return false;
     }
     for (f64 v:r) if (std::fabs(v)>std::numeric_limits<f32>::max()) {
-      if (error) *error="value outside Float32 range"; return false;
+      if (error) *error="value outside Float32 range";
+      return false;
     }
     if (r.size()==6) {
       if (!(r[4]>0) || (r[5]!=0 && r[5]!=1)) {
@@ -231,6 +232,9 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     if (log.time.front()!=0) return {};
     return simulate_physical_rig(p,log);
   }
+  // A point-load source model has no measured positive central inertia.
+  // Never silently fall back to the token collider's computed mass tensor.
+  if (!(log.load.inertia>0)) return {};
   // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
   // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
   using namespace physics;

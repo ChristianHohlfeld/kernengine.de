@@ -34,22 +34,42 @@ def normalize(d, kp_ref, dt, max_gap):
             raise ValueError("conflicting arm-mass metadata")
     arm = number(d["arm_mass"] if "arm_mass" in d else d["arm-mass"], "arm mass")
     kp = number(d["kp"], "kp")
-    if mass < 0 or arm <= 0 or length <= 0 or kp <= 0:
-        raise ValueError("nonpositive arm mass, length or gain; negative tip mass")
+    if mass < 0 or arm < 0 or mass + arm <= 0 or length <= 0 or kp <= 0:
+        raise ValueError(f"invalid load/gain: tip={mass}, arm={arm}, length={length}, kp={kp}")
     # Same ideal uniform-rod + tip-point-mass geometry as BAM Pendulum.
     total = mass + arm
-    com = length * (mass + arm / 2) / total
-    inertia = mass * (length - com)**2 + arm * (length**2 / 12 + (length / 2 - com)**2)
+    com = length if arm == 0 else length * (mass + arm / 2) / total
+    inertia = 0.0 if arm == 0 else mass * (length - com)**2 + arm * (length**2 / 12 + (length / 2 - com)**2)
     entries = d["entries"]
+    source_stream = "entries"
+    voltage_key = "input_volts"
+    # HD1910's archive contains processed/idealized entries plus the original
+    # asynchronous telemetry. Only the latter supplies synchronized position,
+    # command, enable, timestamp and measured terminal voltage.
+    if str(d.get("motor","")).lower() in {"hd1910","hd-1910"} and isinstance(d.get("telemetry"),list):
+        entries = d["telemetry"]
+        source_stream = "telemetry"
+        voltage_key = "vin"
     if not isinstance(entries, list) or not 2 <= len(entries) <= MAX_SAMPLES:
         raise ValueError("invalid number of samples")
     rows = []
-    for e in entries:
-        t = number(e["timestamp"], "timestamp")
+    timestamp_keys = [key for key in ("timestamp", "time", "t") if all(isinstance(e, dict) and key in e for e in entries)]
+    declared_dt = None
+    if not timestamp_keys:
+        if any(any(key in e for key in ("timestamp","time","t")) for e in entries):
+            raise ValueError("partial timestamps")
+        declared_dt = number(d["dt"],"declared dt")
+        if not 0 < declared_dt <= max_gap:
+            raise ValueError("declared dt outside gap limit")
+    time_key = timestamp_keys[0] if timestamp_keys else "declared_dt"
+    # A declared sampling interval is not a measured per-sample timestamp.
+    # Preserve that distinction in the manifest.
+    for index,e in enumerate(entries):
+        t = number(e[time_key], time_key) if timestamp_keys else index*declared_dt
         target = number(e["goal_position"], "goal_position")
         angle = number(e["position"], "position")
         speed = number(e["speed"], "speed")
-        voltage = number(e["input_volts"], "input_volts")
+        voltage = number(e[voltage_key], voltage_key)
         powered = e["torque_enable"]
         if (type(powered) not in (bool, int, float) or powered not in (0, 1)
                 or voltage <= 0 or voltage > 1000 or t < 0):
@@ -81,7 +101,12 @@ def normalize(d, kp_ref, dt, max_gap):
         raise ValueError("sample outside Float32 range")
     return metadata, out, dict(original_samples=len(entries), source_time_origin=origin,
                               source_tip_mass=mass, source_arm_mass=arm, source_length=length,
-                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"),
+                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"), source_time_key=time_key, source_declared_dt=declared_dt,
+                              source_stream=source_stream, source_voltage_key=voltage_key,
+                              source_trace_sha256=hashlib.sha256(json.dumps(
+                                  [mass,arm,length,kp,rows],separators=(",",":"),allow_nan=False).encode()).hexdigest(),
+                              zero_declared_arm_mass=arm==0,
+                              positive_source_load_inertia=arm>0,
                               source_motor=d.get("motor"), source_kd=d.get("kd"))
 
 
@@ -145,9 +170,14 @@ def import_archive(path, output, device, kp_ref, dt, max_gap):
                 records.append(dict(record,status="duplicate"))
                 continue
             meta, rows, info = normalize(d, kp_ref, dt, max_gap)
-            file = record["sha256"]+".csv"
+            identity = info["source_trace_sha256"]
+            if identity in seen:
+                records.append(dict(record,status="duplicate",**info))
+                continue
+            file = identity+".csv"
             (output/file).write_text(csv_text(meta, rows), encoding="utf-8")
             seen.add(record["sha256"])
+            seen.add(identity)
             records.append(dict(record, status="converted", file=file, grid_samples=len(rows), **info))
         except (ValueError, KeyError, TypeError, OverflowError) as e:
             records.append(dict(record,status="rejected",reason=str(e)))
@@ -158,6 +188,10 @@ def import_archive(path, output, device, kp_ref, dt, max_gap):
     (output/"manifest.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     n=sum(r["status"]=="converted" for r in records)
     print(f"{device}: {n} converted unique files, {len(records)-n} rejected/duplicate")
+    from collections import Counter
+    print("Rejection reasons:", Counter(r.get("reason") for r in records if r["status"]=="rejected").most_common(10))
+    print("Declared zero arm mass:", sum(r.get("zero_declared_arm_mass",False) for r in records))
+    print("Source directories:", Counter(str(PurePosixPath(r["member"]).parent) for r in records if r["status"]=="converted").most_common(20))
     return n
 
 
@@ -182,6 +216,17 @@ def self_test():
             pass
         else:
             raise AssertionError("invalid input accepted")
+    zero=dict(d,**{"arm-mass":0.0})
+    m,_,i=normalize(zero,200,.005,.05)
+    assert m["inertia"]==0 and i["zero_declared_arm_mass"] and not i["positive_source_load_inertia"]
+    hd=dict(d,motor="hd1910",dt=.005)
+    hd["telemetry"]=[{**{k:v for k,v in e.items() if k not in ("timestamp","input_volts")},
+                       "t":e["timestamp"],"vin":e["input_volts"]} for e in d["entries"]]
+    hd["entries"]=[{"position":999}]*7
+    m,rr,ii=normalize(hd,32,.005,.05)
+    assert ii["source_stream"]=="telemetry" and ii["source_time_key"]=="t"
+    assert ii["source_voltage_key"]=="vin" and rr[0][2]==0 and rr[0][4]==5
+    assert len(rr)==5 and rr[2][-1]==0
     print("BAM importer self-test passed")
 
 

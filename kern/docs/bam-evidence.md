@@ -23,7 +23,7 @@ Run:
 
     python3 tools/import_bam_evidence.py --self-test
     python3 tools/import_bam_evidence.py xl330.zip --device xl330 --kp-ref 200 --out evidence/xl330
-    python3 tools/import_bam_evidence.py hd1910.tar.gz --device hd1910 --kp-ref 32 --out evidence/hd1910
+    python3 tools/import_bam_evidence.py hd1910.tar.gz --device hd1910 --kp-ref 10272 --out evidence/hd1910
 
 The default 5 ms real-time grid matches the scaled preview. For an explicit
 physical rig use a grid equal to its real-time step (e.g. 10 ms for a scale-1
@@ -45,3 +45,9 @@ Calibration and held-out comparisons remain separate from this acquisition.
 Hardware release remains blocked until measured gear geometry/tensors, whole
 robot convergence, hardware trajectories and all existing acceptance tests
 are verified.
+
+A source-declared zero arm mass is retained as a point-load idealization in the CSV and flagged in the manifest. This is not a measured rigid-body inertia: do not replay a zero-inertia CSV as a physical rigid load without a separately measured rig. A missing arm mass is still rejected.
+
+## Verified archive import
+
+[Acquisition run 46769989250](https://github.com/ChristianHohlfeld/kernengine.de/actions/runs/46769989250) imported 357 unique XL330 recordings (428207 samples) and 73 unique HD1910 recordings (105217 samples), including the pilot, deduplicating 288 redundant HD1910 traces. HD1910 uses the timestamped raw telemetry stream (t, position, speed, goal_position, torque_enable, vin); its separate entries stream does not provide synchronized measured voltage. The source archive SHA-256 values are XL330 d308d126585235264cd4045b4702e35992fe36a9bb6b4a280987ba6ae5f09546 and HD1910 f7acc9dabb0a4b0a7a377e790e9333e446769cf5b5bc5cb732365c0257bd1906. All 73 unique HD1910 records have source arm_mass=0 and kp=10272. Use the same recorded gain code as the reference to preserve a unit relative gain, not a purported P gain of 10272. The raw code is consistent with packed P=32 and D=40, but this encoding has not been independently established by the archive. A physical HD1910 replay still requires an explicitly validated firmware law and positive measured rigid-body mass properties. Do not pass zero-inertia point-load traces to the preview simulator. The published fitted armature and independent rigid-body inertia are different quantities. One XL330 log was rejected for an invalid power, voltage or timestamp; low reported voltages in other recordings are preserved for review.
