@@ -1153,9 +1153,6 @@ void GameWorld::create_joints(const Actor& a) {
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
-      sj->servo_limit = js.enable_limit;
-      sj->servo_lower = js.lower;
-      sj->servo_upper = js.upper;
       sj->servo_target = j.servo_target * kDeg;
       sj->servo_bus = servo_bus_owner(level_,a);
       sj->motor.stiffness = j.servo_stiffness;
@@ -1620,12 +1617,17 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   drive_walkers(h);
   grab_.update(h);
   const i32 substeps=clamp(level_.world.substeps,1,16);
-  bool has_actuator=false;
-  for (const auto& j:joints_) if (j->servo && !j->broken && physics_.joint_valid(j->joint)) { has_actuator=true; break; }
+  bool has_actuator=false, has_transmission=false;
+  for (const auto& j:joints_) if (j->servo) {
+    has_actuator |= !j->broken && physics_.joint_valid(j->joint);
+    has_transmission |= !j->gear_shafts.empty();
+  }
   if (has_actuator)
     physics_.step_controlled(h,substeps,[&](f32 slice) { drive_servos(slice); });
-  else
+  else {
+    if (has_transmission) drive_servos(h); // clear disabled rotor brakes, even on the last broken drive
     physics_.step(h,substeps);
+  }
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;
   sim_time_ = static_cast<f32>(static_cast<f64>(step_count_) / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f)));

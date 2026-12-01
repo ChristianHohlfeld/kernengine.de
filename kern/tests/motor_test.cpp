@@ -35,6 +35,21 @@ int main() {
   ep.current_limit=0.25f;
   assert(motor_electrical(1,0,1,2,ep,10).current==0.25);
   assert(motor_electrical(0,100,1,2,ep,10).torque==-0.5);
+  // The split is exactly the sampled constitutive law, not another gain.
+  // Check positive/negative drives, overspeed, saturation and current limit.
+  for (float limit : {0.0f,0.25f,1.0f}) {
+    ep.current_limit=limit;
+    for (double pwm : {-1.0,-0.5,0.0,0.5,1.0})
+      for (double speed : {-100.0,-2.0,-0.5,0.0,0.5,2.0,100.0}) {
+        const auto m=motor_electrical(pwm,speed,1,2,ep,10);
+        const auto zero=motor_electrical(pwm,0,1,2,ep,10);
+        const double signed_drag=speed<0 ? -m.brake_torque : m.brake_torque;
+        assert(std::fabs(m.drive_torque-zero.torque)<1e-12);
+        assert(std::fabs(m.drive_torque-signed_drag-m.torque)<1e-12);
+        assert(m.brake_torque>=0 && m.brake_torque<=4);
+        assert(speed!=0 || m.brake_torque==0);
+      }
+  }
   ep.current_limit=0; ep.sample_period=0;
   ServoState sa,sb;
   for (int n=0;n<10;++n) {

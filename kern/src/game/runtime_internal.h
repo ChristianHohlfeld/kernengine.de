@@ -47,8 +47,6 @@ struct GameWorld::SimJoint {
   // Hinge servo (JointComponent::servo, see GameWorld::drive_servos): target in radians,
   // stiffness N*m/rad, damping N*m*s/rad, friction and torque limit N*m.
   bool servo = false;
-  bool servo_limit = false;
-  f32 servo_lower = 0, servo_upper = 0;
   f32 servo_target = 0;
   ActorId servo_bus = 0;
   ServoActuatorConfig motor;

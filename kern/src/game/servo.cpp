@@ -152,12 +152,28 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
   const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
   const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,previous_motor,
                    world.joint_external_torque(joint,subtree,contact_dt)/units.torque,speed)*units.torque;
-  world.set_joint_motor(joint,f>0,0,f);
-  const f32 tau=static_cast<f32>(motor.torque*units.torque);
-  if (tau!=0 && enabled) {
+  // Split the voltage source and its electrical loss. The previous explicit
+  // net torque could reverse a light shaft solely through over-integration
+  // of back-EMF. Here the stock solver resolves the *measured-law* passive
+  // budget; no artificial friction, inertia, post-step correction or spring.
+  const f32 brake=enabled ? static_cast<f32>(motor.brake_torque*units.torque/std::fabs(ratio)) : 0;
+  if (drive) {
+    // The electrical brake belongs on the actual rotor, not the output.
+    // The output's mechanical gearbox loss remains its own torque bound.
+    world.set_joint_motor(joint,f>0,0,f);
+    if (world.joint_valid(drive->joint) && drive->joint!=joint)
+      world.set_joint_motor(drive->joint,enabled && brake>0,0,enabled?brake:0);
+  } else {
+    // One native hinge motor can resolve the sum of two opposing passive
+    // budgets. Both are sampled at the beginning of this solver slice.
+    const f32 passive=f+brake;
+    world.set_joint_motor(joint,passive>0,0,passive);
+  }
+  const f32 tau=static_cast<f32>(motor.torque*units.torque); // constitutive sample, not the solved impulse
+  if (motor.drive_torque!=0 && enabled) {
     // Power-conjugate coordinate transformation: T_rotor=T_ref/N,
     // omega_ref=omega_rotor/N. Teeth, not code, transmit output torque.
-    const Vec3 torque=world.pose(motor_a).rotation.rotate(motor_axis)*static_cast<f32>(static_cast<f64>(tau)/ratio);
+    const Vec3 torque=world.pose(motor_a).rotation.rotate(motor_axis)*static_cast<f32>(motor.drive_torque*units.torque/ratio);
     if (world.body_type(motor_a)==physics::BodyType::dynamic) world.apply_torque(motor_a,torque*-1.0f);
     if (world.body_type(motor_b)==physics::BodyType::dynamic) world.apply_torque(motor_b,torque);
   }

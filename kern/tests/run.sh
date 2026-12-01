@@ -45,6 +45,12 @@ printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c '
 cpp_objects=()
 for f in "${sources[@]}"; do cpp_objects+=("$out/obj/$(echo "$f" | sed "s|/|_|g").o"); done
 "$cxx" -fsanitize=address,undefined "${cpp_objects[@]}" "${objects[@]}" -lm -o "$out/kern_tests"
+# A small, independent real-Box3D test of the passive electrical integrator.
+# Run it before the larger motion regressions; no renderer or hardware fixture.
+motor_engine=()
+for f in "${cpp_objects[@]}"; do case "$f" in *test_main.cpp.o) ;; *) motor_engine+=("$f") ;; esac; done
+"$cxx" "${flags[@]}" "$here/motor_solver_test.cpp" "${motor_engine[@]}" "${objects[@]}" -lm -o "$out/motor_solver_test"
+"$out/motor_solver_test"
 if [ -n "${KERN_FINGERPRINT_OUT:-}" ]; then
   (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT"
   (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT.repeat"

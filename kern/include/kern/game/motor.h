@@ -96,6 +96,9 @@ inline f64 servo_supply_voltage(const ServoElectrical& p, f64 previous_bus_curre
 }
 struct MotorElectricalSample {
   f64 duty=0, voltage=0, current=0, bus_current=0, torque=0;
+  // Zero-speed voltage drive and physical back-EMF drag, both at the
+  // sampled PWM command. The latter is a nonnegative torque magnitude.
+  f64 drive_torque=0, brake_torque=0;
 };
 inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 d, f64 t,
                                               const ServoElectrical& p, f64 bus_voltage) {
@@ -106,8 +109,10 @@ inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 
   const f64 kt = p.torque_constant, resistance = kt*p.nominal_voltage/t;
   const f64 emf = d*resistance/kt*speed;
   if (!std::isfinite(resistance) || !(resistance > 0) || !std::isfinite(emf)) return out;
+  f64 zero_pwm=requested_pwm;
   if (p.current_limit > 0) {
     const f64 span = resistance*p.current_limit;
+    zero_pwm=clamp(zero_pwm,-span/bus_voltage,span/bus_voltage);
     requested_pwm = clamp(requested_pwm,(emf-span)/bus_voltage,(emf+span)/bus_voltage);
   }
   out.duty = clamp(requested_pwm,-1.0,1.0);
@@ -118,7 +123,14 @@ inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 
   // current remains the DC-model result; the torque ceiling is explicit.
   const f64 mechanical_limit=p.current_limit>0 ? min_of(t,kt*p.current_limit) : t;
   out.torque = clamp(kt*out.current,-mechanical_limit,mechanical_limit);
-  if (!std::isfinite(out.current) || !std::isfinite(out.bus_current)) return {};
+  // At a frozen command the bounded DC torque is non-increasing in
+  // shaft speed. At that speed, drive minus signed brake equals torque.
+  // Compute both here so invalid electrical samples also fail closed.
+  out.drive_torque=clamp(kt*((bus_voltage*clamp(zero_pwm,-1.0,1.0))/resistance),
+                         -mechanical_limit,mechanical_limit);
+  out.brake_torque=std::fabs(out.torque-out.drive_torque);
+  if (!std::isfinite(out.current) || !std::isfinite(out.bus_current) ||
+      !std::isfinite(out.drive_torque) || !std::isfinite(out.brake_torque)) return {};
   return out;
 }
 inline f32 voltage_motor_torque(f32 target, f32 q, f32 speed, f32 k, f32 d, f32 limit) {

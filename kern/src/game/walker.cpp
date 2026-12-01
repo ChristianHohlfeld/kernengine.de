@@ -1634,7 +1634,18 @@ void GameWorld::drive_servos(f32 h) {
   // Stable actor/joint order and f64 sums avoid dependence on hash iteration.
   struct Bus { const ServoElectrical* parameters=nullptr; f64 current=0; bool valid=true; };
   std::vector<SimJoint*> ordered;
-  for (auto& j:joints_) if (j->servo && !j->broken && j->joint.valid()) ordered.push_back(j.get());
+  for (auto& j:joints_) {
+    if (!j->servo) continue;
+    if (!j->broken && physics_.joint_valid(j->joint)) ordered.push_back(j.get());
+    else if (!j->gear_shafts.empty()) {
+      // If the output joint is gone, do not leave a previously powered
+      // rotor's electrical brake enabled. Physical bearings/teeth remain.
+      for (const auto& edge:joints_)
+        if (edge->actor==j->gear_shafts.front() && edge->kind==JointKind::hinge &&
+            !edge->servo && !edge->broken && edge->a==j->a && physics_.joint_valid(edge->joint))
+          physics_.set_joint_motor(edge->joint,false,0,0);
+    }
+  }
   std::sort(ordered.begin(),ordered.end(),[](const SimJoint* a,const SimJoint* b) {
     return a->actor!=b->actor ? a->actor<b->actor : a->index<b->index;
   });
@@ -1678,10 +1689,15 @@ void GameWorld::drive_servos(f32 h) {
           rotor.ratio=sj->gear_ratio;
         }
       }
-      if (!intact) rotor=ServoRotorDrive{};
+      // Preserve a still-existing first bearing so servo_step can turn its
+      // electrical brake off even if a later transmission stage broke.
+      if (!intact) rotor.ratio=0;
     }
     auto drive = [&](f32 target,bool enabled=true) {
-      if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
+      // The commanded angle is not the mechanical angle limit. A real
+      // powered servo can press against its hard stop; Box3D enforces the
+      // stop itself, while the firmware and torque bounds limit the motor.
+      // Pose authoring already clamps its own keyframe goals.
       servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
                  target,sj->motor,sj->motor_state,h,voltage,
                  Span<const physics::Body>(subtree),contact_dt,enabled,
