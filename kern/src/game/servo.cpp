@@ -28,7 +28,7 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
-  o.set("model", std::string("bam-motor-v5"));
+  o.set("model", std::string("bam-motor-v6"));
   if (!p.source.empty()) o.set("source", p.source);
   o.set("armature", p.armature);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
@@ -46,8 +46,8 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   ServoProfile p;
   const json::Value* model = v.find("model");
-  if (!model || !model->is_string() || model->as_string() != "bam-motor-v5") {
-    if (error) *error = "unsupported servo model; recalibrate as bam-motor-v5";
+  if (!model || !model->is_string() || model->as_string() != "bam-motor-v6") {
+    if (error) *error = "unsupported servo model; recalibrate as bam-motor-v6";
     return false;
   }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();

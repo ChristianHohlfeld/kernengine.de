@@ -6,6 +6,7 @@
 // (x, y, z, w). Handles are plain 64-bit values (Box3D ids packed), 0 = none.
 // A World owns everything created in it; destroying the World frees it all.
 #pragma once
+#include <functional>
 
 #include <unordered_map>
 #include <vector>
@@ -216,6 +217,11 @@ class World {
 
   /// Advances by `dt` seconds with `substeps` solver sub-steps and collects the events of this step.
   void step(f32 dt, i32 substeps);
+  /// Advance the same physical time with one stock solver step per control slice.
+  /// Before each slice, update the continuous actuator force law. Forces submitted
+  /// before this call are held over the outer interval; impulses are never replayed.
+  /// Collect all public events across the interval, counting one outer step.
+  void step_controlled(f32 dt, i32 substeps, const std::function<void(f32)>& before_slice);
 
   Pose pose(Body body) const;
   void set_pose(Body body, const Pose& pose);
@@ -329,6 +335,11 @@ class World {
   std::vector<TouchEvent> contact_begin_, contact_end_, sensor_begin_, sensor_end_;
   std::vector<HitEvent> hits_;
   std::vector<Joint> joint_events_;
+  struct HeldWrench { Body body; Vec3 force, torque; };
+  std::vector<HeldWrench> held_wrenches_;
+  bool inside_slice_=false, has_contact_sample_=false;
+  void clear_step_events();
+  void solve_step(f32 dt,i32 substeps);
   u64 steps_ = 0;
 };
 

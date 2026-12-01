@@ -1481,7 +1481,7 @@ std::vector<Issue> validate(const Level& level) {
         warn(armature_issue(a,j));
         if (j.servo) {
           const f64 inertia=isolated_hinge_inertia(a,j);
-          const f64 dt=1.0/static_cast<f64>(clamp(level.world.step_hz,15.0f,480.0f));
+          const f64 dt=1.0/(static_cast<f64>(clamp(level.world.step_hz,15.0f,480.0f))*clamp(level.world.substeps,1,16));
           if (inertia>0 && dt*j.servo_damping/inertia>2)
             warn("explicit electrical damping exceeds isolated fixed-parent stability bound; preview timestep convergence not established");
         }

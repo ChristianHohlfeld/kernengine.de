@@ -177,6 +177,9 @@ void World::destroy() {
   sensor_begin_.clear();
   sensor_end_.clear();
   hits_.clear();
+  joint_events_.clear();
+  held_wrenches_.clear();
+  inside_slice_=false; has_contact_sample_=false;
   steps_ = 0;
 }
 
@@ -526,16 +529,50 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
   b3Joint_WakeBodies(id);
 }
 
-void World::step(f32 dt, i32 substeps) {
+void World::clear_step_events() {
   contact_begin_.clear();
   contact_end_.clear();
   sensor_begin_.clear();
   sensor_end_.clear();
   hits_.clear();
   joint_events_.clear();
-  if (!valid() || !(dt > 0) || !std::isfinite(dt)) return;
-  b3World_Step(world_id(world_), dt, std::clamp(substeps, 1, 64));
+}
+
+void World::step(f32 dt,i32 substeps) {
+  clear_step_events();
+  if (!valid() || !(dt>0) || !std::isfinite(dt)) return;
+  solve_step(dt,std::clamp(substeps,1,64));
+  held_wrenches_.clear();
   ++steps_;
+}
+
+void World::step_controlled(f32 dt,i32 substeps,const std::function<void(f32)>& before_slice) {
+  clear_step_events();
+  if (!valid() || !(dt>0) || !std::isfinite(dt) || !before_slice) return;
+  const i32 slices=std::clamp(substeps,1,64);
+  const f32 h=dt/static_cast<f32>(slices);
+  // Box3D clears the accumulated force/torque at the end of each public step.
+  // The first slice already has the caller's forces; replay only their original
+  // world-frame wrench for later slices, never the state-dependent motor torque.
+  inside_slice_=true;
+  for (i32 n=0;n<slices;++n) {
+    if (n>0) for (const HeldWrench& w:held_wrenches_) {
+      if (!body_valid(w.body)) continue;
+      const b3BodyId id=body_id(w.body);
+      b3Body_ApplyForceToCenter(id,bv(w.force),true);
+      b3Body_ApplyTorque(id,bv(w.torque),true);
+    }
+    before_slice(h);
+    solve_step(h,1);
+  }
+  inside_slice_=false;
+  held_wrenches_.clear();
+  ++steps_;
+}
+
+void World::solve_step(f32 dt,i32 substeps) {
+  b3World_Step(world_id(world_),dt,substeps);
+  has_contact_sample_=true;
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -588,9 +625,27 @@ Vec3 World::linear_velocity(Body body) const { return body_valid(body) ? kv(b3Bo
 Vec3 World::angular_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetAngularVelocity(body_id(body))) : Vec3{}; }
 void World::set_linear_velocity(Body body, Vec3 v) { if (body_valid(body) && finite_vec(v)) b3Body_SetLinearVelocity(body_id(body), bv(v)); }
 void World::set_angular_velocity(Body body, Vec3 w) { if (body_valid(body) && finite_vec(w)) b3Body_SetAngularVelocity(body_id(body), bv(w)); }
-void World::apply_force(Body body, Vec3 f, Vec3 p) { if (body_valid(body) && finite_vec(f) && finite_vec(p)) b3Body_ApplyForce(body_id(body), bv(f), bv(p), true); }
-void World::apply_force_to_center(Body body, Vec3 f) { if (body_valid(body) && finite_vec(f)) b3Body_ApplyForceToCenter(body_id(body), bv(f), true); }
-void World::apply_torque(Body body, Vec3 t) { if (body_valid(body) && finite_vec(t)) b3Body_ApplyTorque(body_id(body), bv(t), true); }
+void World::apply_force(Body body,Vec3 f,Vec3 p) {
+  if (!body_valid(body)||!finite_vec(f)||!finite_vec(p)) return;
+  const b3BodyId id=body_id(body);
+  b3Body_ApplyForce(id,bv(f),bv(p),true);
+  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) {
+    const b3Vec3 r=b3Sub(bv(p),b3Body_GetWorldCenter(id));
+    held_wrenches_.push_back({body,f,kv(b3Cross(r,bv(f)))});
+  }
+}
+void World::apply_force_to_center(Body body,Vec3 f) {
+  if (!body_valid(body)||!finite_vec(f)) return;
+  const b3BodyId id=body_id(body);
+  b3Body_ApplyForceToCenter(id,bv(f),true);
+  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) held_wrenches_.push_back({body,f,{}});
+}
+void World::apply_torque(Body body,Vec3 t) {
+  if (!body_valid(body)||!finite_vec(t)) return;
+  const b3BodyId id=body_id(body);
+  b3Body_ApplyTorque(id,bv(t),true);
+  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) held_wrenches_.push_back({body,{},t});
+}
 void World::apply_linear_impulse(Body body, Vec3 i, Vec3 p) {
   if (body_valid(body) && finite_vec(i) && finite_vec(p)) b3Body_ApplyLinearImpulse(body_id(body), bv(i), bv(p), true);
 }
@@ -724,7 +779,7 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
   const b3Vec3 anchor=b3Add(b3Body_GetPosition(a),b3RotateVector(b3Body_GetRotation(a),b3Joint_GetLocalFrameA(id).p));
   const b3Vec3 axis=hinge_axis(id);
   const b3Vec3 g=bv(gravity());
-  const bool contacts=steps_>0 && std::isfinite(contact_dt) && contact_dt>0;
+  const bool contacts=has_contact_sample_ && std::isfinite(contact_dt) && contact_dt>0;
   f64 total=0;
   auto contains=[&](Body b) {
     for (Body x:subtree) if (x==b) return true;

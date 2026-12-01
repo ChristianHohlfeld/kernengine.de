@@ -1594,7 +1594,7 @@ void GameWorld::drive_servos(f32 h) {
         if (std::find(subtree.begin(),subtree.end(),edge->b)==subtree.end()) subtree.push_back(edge->b);
       }
     }
-    const f32 contact_dt=h/static_cast<f32>(clamp(level_.world.substeps,1,16));
+    const f32 contact_dt=h; // this is the actual public Box3D slice interval
     const Bus& bus=buses.at(sj->servo_bus);
     const f64 voltage=bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
     auto drive = [&](f32 target,bool enabled=true) {

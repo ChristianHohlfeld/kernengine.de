@@ -12900,6 +12900,63 @@ TEST(robot_bounded_servo_limits_active_torque_and_preserves_reaction) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":1,\"torque\":1}", restored));
 }
 
+TEST(robot_controlled_step_preserves_held_forces_and_impulses) {
+  using namespace physics;
+  World world;
+  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
+  CHECK(world.create(ws));
+  BodySettings bs; bs.enable_sleep=false;
+  const Body body=world.create_body(bs);
+  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
+  CHECK(world.create_shape(body,sh).valid());
+  const f32 inertia[6]={1,1,1,0,0,0};
+  world.set_mass_data(body,2,{},inertia);
+  world.apply_force_to_center(body,{4,0,0});
+  world.apply_linear_impulse_to_center(body,{2,0,0});
+  int calls=0;
+  world.step_controlled(0.1f,10,[&](f32 h) {
+    CHECK_NEAR(h,0.01f,1e-8);
+    ++calls;
+    world.apply_force_to_center(body,{0,6,0});
+  });
+  CHECK(calls==10 && world.step_count()==1);
+  CHECK_NEAR(world.linear_velocity(body).x,1.2f,1e-5);
+  CHECK_NEAR(world.linear_velocity(body).y,0.3f,1e-5);
+  world.step(0.1f,1);
+  CHECK_NEAR(world.linear_velocity(body).x,1.2f,1e-5);
+  CHECK_NEAR(world.linear_velocity(body).y,0.3f,1e-5);
+}
+
+TEST(robot_motor_refresh_resolves_electrical_damping) {
+  using namespace physics;
+  World world;
+  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
+  CHECK(world.create(ws));
+  BodySettings bs; bs.type=BodyType::fixed;
+  const Body a=world.create_body(bs);
+  bs.type=BodyType::dynamic; bs.enable_sleep=false;
+  const Body b=world.create_body(bs);
+  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
+  CHECK(world.create_shape(b,sh).valid());
+  const f32 inertia[6]={0.001f,0.001f,0.001f,0,0,0};
+  world.set_mass_data(b,1,{},inertia);
+  JointSettings js; js.type=JointType::revolute; js.body_a=a; js.body_b=b;
+  const Joint j=world.create_joint(js);
+  CHECK(j.valid());
+  world.set_angular_velocity(b,{0,0,1});
+  game::ServoActuatorConfig motor; motor.stiffness=0; motor.damping=0.1f; motor.torque=1;
+  game::ServoState state;
+  // Analytic viscous-only test: exponential decay with rate D/I=100/s.
+  // The old 0.02 s held torque would reverse velocity in one outer tick.
+  world.step_controlled(0.02f,16,[&](f32 h) {
+    game::servo_step(world,j,a,b,{0,0,1},0,motor,state,h,7.4);
+  });
+  const f32 speed=world.joint_speed(j);
+  CHECK(speed>0);
+  CHECK_NEAR(speed,std::pow(0.875f,16.0f),0.002f);
+  CHECK(state.tick==16);
+}
+
 TEST(robot_subtree_gravity_load_is_projected_about_the_hinge) {
   using namespace physics;
   World world;

@@ -1613,9 +1613,14 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   }
   drive_traffic(h);
   drive_walkers(h);
-  drive_servos(h);
   grab_.update(h);
-  physics_.step(h, clamp(level_.world.substeps, 1, 16));
+  const i32 substeps=clamp(level_.world.substeps,1,16);
+  bool has_actuator=false;
+  for (const auto& j:joints_) if (j->servo && !j->broken && physics_.joint_valid(j->joint)) { has_actuator=true; break; }
+  if (has_actuator)
+    physics_.step_controlled(h,substeps,[&](f32 slice) { drive_servos(slice); });
+  else
+    physics_.step(h,substeps);
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;
   sim_time_ = static_cast<f32>(static_cast<f64>(step_count_) / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f)));
