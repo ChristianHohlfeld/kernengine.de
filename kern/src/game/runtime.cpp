@@ -1153,7 +1153,6 @@ void GameWorld::create_joints(const Actor& a) {
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
-      sj->servo_bounded_torque = j.servo_bounded_torque;
       sj->servo_limit = js.enable_limit;
       sj->servo_lower = js.lower;
       sj->servo_upper = js.upper;

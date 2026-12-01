@@ -7,7 +7,7 @@
 // --kalibrieren) and checked against held-out logs and whole-robot logs (--abgleich).
 //
 // The position servo (a Dynamixel XL330 and its kind) as Kern simulates it:
-//   torque = clamp(K x (target - angle), -T, T) - D x speed, Coulomb friction F at the joint,
+//   torque = clamp(K x (target - angle) - D x speed, -T, T), passive Coulomb friction F at the joint,
 //   the rotor's inertia through the gearbox (armature A) on the joint axis, the command arriving
 //   `delay` seconds after it was sent.
 // All in real units; the walker scale (game::kWalkerScale) is applied at the Box3D boundary.
@@ -31,25 +31,18 @@ struct ServoProfile {
   f32 torque = 0;                // T, N*m: the most the servo pushes (stall torque at its voltage)
   f32 armature = 0;              // A, kg*m^2: rotor inertia through the gearbox, on the joint axis
   f32 delay = 0;                 // s: command -> servo
-  bool bounded_torque = false;   // explicit motor torque law; old profiles remain legacy spring
   // How sure the values are: training draws each servo's values within these (relative +-, and a
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
   f32 delay_min = 0, delay_max = 0;
 };
 
-/// The Micro Duck's XL330-M288 as Pollen trains it (BAM "m6" model at 7.4 V, docs/walker.md
-/// section 4; delay and spreads as in microduck_rl's randomisation).
+/// Nominal bounded-PD approximation of the XL330-M288 (BAM m6 parameters at 7.4 V).
+/// Not the full BAM model; delay and spreads originate in microduck_rl.
 ServoProfile xl330_profile();
 
 std::string to_json(const ServoProfile& p);
 bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::string* error = nullptr);
-
-/// The servo law for one step (GameWorld::drive_servos and the calibration rig use this one
-/// function): Box3D's joint spring toward the target, the error limited so that K x error never
-/// exceeds T, and the friction as a motor at speed 0 with F as its maximum torque. Values in the
-/// world's units (scaled).
-void servo_step(physics::World& world, const physics::Joint& joint, f32 target, f32 stiffness, f32 damping, f32 friction, f32 torque);
 
 /// Bounded PD motor command, without passive joint friction. Invalid input produces no torque.
 /// All parameters are in consistent simulation units; q and speed are radians and rad/s.
@@ -57,7 +50,7 @@ f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 dampin
 /// Stock Box3D: equal and opposite torques on the hinge's two bodies, held over a fixed step.
 /// axis_a is the hinge axis in body A's local coordinates. Passive Coulomb friction is solved
 /// by Box3D's zero-speed motor, independently of the active actuator torque.
-f32 bounded_servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
                        Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit);
 
 /// Gives the Micro Duck `trunk` in `level` the servos of `profile` (all its joints, the rotor

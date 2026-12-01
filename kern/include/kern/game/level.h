@@ -139,10 +139,9 @@ struct JointComponent {
   f32 length = 0;               // distance joint rest length, 0 = the distance at start
   f32 break_force = 0, break_torque = 0;  // N / N*m, 0 = unbreakable
   // Hinge servo (a position-controlled motor, like a Dynamixel): torque
-  //   servo_stiffness x (servo_target - angle) - servo_damping x speed, at most max_motor_force N*m,
-  // with servo_friction N*m of joint friction. Box3D's joint spring and motor (GameWorld::drive_servos).
+  //   clamp(servo_stiffness x (servo_target - angle) - servo_damping x speed, +/- max_motor_force),
+  // with passive servo_friction N*m. Equal and opposite torques + Box3D friction motor.
   bool servo = false;
-  bool servo_bounded_torque = false;  // physical active torque, not an unlimited spring
   f32 servo_target = 0;          // degrees
   f32 servo_stiffness = 50;      // N*m/rad
   f32 servo_damping = 2;         // N*m*s/rad

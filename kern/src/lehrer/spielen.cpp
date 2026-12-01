@@ -187,8 +187,7 @@ void PlayEnv::reset() {
     v.trunk_com = {rng_.uniform(-0.005f, 0.005f), rng_.uniform(-0.005f, 0.005f), rng_.uniform(-0.005f, 0.005f)};
     v.head_com = {rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f)};
     game::vary_micro_duck(l, m.duck, v);
-    game::ServoProfile servo = game::xl330_profile();
-    servo.bounded_torque = false; // legacy game/play morphology, not the reference robotics task
+    const game::ServoProfile servo = game::xl330_profile();
     for (i32 link = 1; link <= kActions + 1; ++link) {
       game::ServoProfile p = servo;
       p.friction *= rng_.uniform(1 - servo.spread_friction, 1 + servo.spread_friction);

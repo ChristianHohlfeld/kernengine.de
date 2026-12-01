@@ -540,7 +540,6 @@ json::Value actor_to_json(const Actor& a) {
       x.set("breakSound", j.break_sound);
       if (j.servo) {
         x.set("servo", true);
-        if (j.servo_bounded_torque) x.set("servoBoundedTorque", true);
         x.set("servoTarget", num(j.servo_target));
         x.set("servoStiffness", num(j.servo_stiffness));
         x.set("servoDamping", num(j.servo_damping));
@@ -818,7 +817,6 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("breakTorque", j.break_torque, 0, 1e12);
         jr.string("breakSound", j.break_sound);
         jr.boolean("servo", j.servo);
-        jr.boolean("servoBoundedTorque", j.servo_bounded_torque);
         jr.number("servoTarget", j.servo_target, -3600, 3600);
         jr.number("servoStiffness", j.servo_stiffness, 0, 1e9);
         jr.number("servoDamping", j.servo_damping, 0, 1e9);
@@ -1409,7 +1407,7 @@ std::vector<Issue> validate(const Level& level) {
       if (j.target == a.id) error("a joint cannot connect an actor to itself");
       else if (j.target && !level.find(j.target)) error("joint target does not exist");
       if (!finite(j.axis) || length(j.axis) < 1e-6f) error("joint axis must be finite and nonzero");
-      if (j.servo_bounded_torque && (!j.servo || j.kind != JointKind::hinge ||
+      if (j.servo && (j.kind != JointKind::hinge ||
           !std::isfinite(j.max_motor_force) || j.max_motor_force <= 0 ||
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||
           !std::isfinite(j.servo_damping) || j.servo_damping < 0 ||

@@ -214,8 +214,6 @@ ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
   // The importer split the real head into two links for the optional game jaw.
   // Reconstruct the original MJCF rigid-body mass, without the invented jaw rotor.
   const RigidMass h = physical_head_mass();
-  for (Actor& a : parts) for (JointComponent& j : a.joints)
-    if (j.servo) j.servo_bounded_torque = true;
   const RobotSimilarity units(kDuckScale);
   const f32 S = units.length, s3 = units.mass, s5 = units.inertia;
   Actor& head = parts[kHeadLink];
@@ -256,7 +254,6 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.bounded_torque = true;
   p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V, MJCF armature";
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
@@ -295,7 +292,6 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
-    j.servo_bounded_torque = p.bounded_torque;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
@@ -1497,12 +1493,9 @@ void GameWorld::drive_walkers(f32 h) {
       for (i32 j = 0; j < kJoints; ++j) {
         const SimJoint& sj = *w.joint[j];
         const f32 tmax = max_of(1e-6f, sj.servo_torque);
-        const f32 err = sj.servo_target - physics_.joint_angle(sj.joint);
-        const f32 tau = sj.servo_bounded_torque
-            ? bounded_servo_torque(sj.servo_limit ? clamp(sj.servo_target, sj.servo_lower, sj.servo_upper) : sj.servo_target,
+        const f32 tau = bounded_servo_torque(sj.servo_limit ? clamp(sj.servo_target, sj.servo_lower, sj.servo_upper) : sj.servo_target,
                                    physics_.joint_angle(sj.joint), physics_.joint_speed(sj.joint),
-                                   sj.servo_stiffness, sj.servo_damping, sj.servo_torque)
-            : clamp(sj.servo_stiffness * err, -tmax, tmax) - sj.servo_damping * physics_.joint_speed(sj.joint);
+                                   sj.servo_stiffness, sj.servo_damping, sj.servo_torque);
         const f32 share = min_of(1.5f, std::fabs(tau) / tmax);
         w.servo_strain += share / kJoints;
         w.servo_drive += share * std::fabs(speed[j]);
@@ -1592,18 +1585,13 @@ void GameWorld::drive_walkers(f32 h) {
 
 void GameWorld::drive_servos(f32 h) {
   (void)h;
-  // All non-authoring robots keep the identical physical XL330 servo law.
+  // One bounded actuator law for all position servos, including pose playback.
   for (auto& sj : joints_) {
     if (!sj->servo || sj->broken || !sj->joint.valid()) continue;
     auto drive = [&](f32 target) {
-      if (sj->servo_bounded_torque) {
-        if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
-        bounded_servo_step(physics_, sj->joint, sj->a, sj->b, sj->frame_a.rotation.rotate({0,0,1}),
-                           target, sj->servo_stiffness, sj->servo_damping, sj->servo_friction, sj->servo_torque);
-      } else {
-        servo_step(physics_, sj->joint, target, sj->servo_stiffness, sj->servo_damping,
-                   sj->servo_friction, sj->servo_torque);
-      }
+      if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
+      servo_step(physics_, sj->joint, sj->a, sj->b, sj->frame_a.rotation.rotate({0,0,1}),
+                 target, sj->servo_stiffness, sj->servo_damping, sj->servo_friction, sj->servo_torque);
     };
     bool posing = false;
     for (const auto& w : walkers_) {
@@ -1630,9 +1618,7 @@ void GameWorld::drive_servos(f32 h) {
         // The other joints, and the released limb, stay put instead of
         // floating/gliding away in zero gravity. This is editor-only.
         const f32 target = joint == kJoints ? w->pose_mouth_hold : w->pose_hold[joint];
-        servo_step(physics_, sj->joint, target, sj->servo_stiffness * 5.0f,
-                   sj->servo_damping * 4.0f, sj->servo_friction * 4.0f,
-                   sj->servo_torque * 12.0f);
+        drive(target);
       }
       break;
     }

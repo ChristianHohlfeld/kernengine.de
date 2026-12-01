@@ -153,18 +153,13 @@ ein anderes S.
 
 - **Immer ein endliches maximales Motormoment bzw. eine maximale Motorkraft setzen**
   (`box3d:docs/simulation.md:1419-1429`).
-- **Positionsservos sind die Gelenkfeder des Revolute-Joints** mit Zielwinkel
-  (`b3RevoluteJoint_SetTargetAngle`, Feder implizit gelöst, bei jeder Steifigkeit stabil).
-  - In Kern: `JointComponent::servo` → `GameWorld::drive_servos`.
-  - Steifigkeit (N·m/rad) und Dämpfung (N·m·s/rad) sind physikalische Servowerte.
-    `World::set_joint_spring` rechnet sie mit der axialen effektiven Masse in Box3Ds Hertz und
-    Dämpfungsgrad um, genau wie `revolute_joint.c` (eine Umrechnung an der Grenze).
-  - Das Haltemoment entsteht durch Begrenzen des Fehlers auf Moment / Steifigkeit, wie die
-    sättigende PWM eines Dynamixel.
-  - Erins anderes Rezept, `motorSpeed = gain × Fehler` mit Maximalmoment
-    (`box3d:docs/simulation.md:1240-1243`), ist eine starre Geschwindigkeitsregelung ohne
-    Nachgiebigkeit. Für Roboter mit trainierter Policy passt es nicht, denn die Policy hat einen
-    nachgiebigen PD-Servo gelernt.
+- **Positionsservos sind drehmomentbegrenzte Aktuatoren.** `game::servo_step` berechnet
+  das gesamte aktive PD-Moment einschließlich Bremsmoment und begrenzt es auf ±T.
+  Box3D erhält ausschließlich die physikalischen, gleich großen Gegenmomente an beiden Körpern.
+  Die Revolute-Feder bleibt deaktiviert; reale passive Federn sind weiterhin erlaubt.
+  Gelenkreibung bleibt ein eigener Zero-Speed-Motor. Die mechanischen Limits bleiben aktiv.
+  Eine explizite Motorintegration muss mit kleineren äußeren Zeitschritten auf Konvergenz geprüft
+  werden; interne Substeps allein genügen dafür nicht.
 - **Die Physik nicht umgehen.** Keine Zusatzmomente, die etwas „nachbilden" sollen. Keine gesetzten
   Geschwindigkeiten an Bodies mit Gelenken oder Kontakten. Keine Gyros, Sperren oder Stützkräfte für
   Roboter. In der echten Welt gibt es sie auch nicht.
@@ -248,4 +243,11 @@ Für jeden Robotertyp sind Quellmodell und Aktuatorparameter, Solver-Stand, Skal
 
 ### Aktive Aktuatormomente
 
-Für die Robotik-Referenz gibt es `servoBoundedTorque` an einem beliebigen Revolutgelenk. `bounded_servo_torque` begrenzt das gesamte aktive PD-Moment (auch im Bremsbetrieb), nicht nur den proportionalen Term. Die Ausführung nutzt ausschließlich Box3Ds öffentliche Körper-Drehmoment-API: gleiches Gegenmoment auf A, Moment auf B, über den Zeitschritt gehalten. Passive Coulomb-Reibung bleibt Box3Ds Zero-Speed-Motor. Die mechanischen Limits bleiben im Solver; das Ziel wird zusätzlich auf den Gelenkbereich begrenzt. Rohaktionen der Policy werden nicht nachträglich gefiltert. Kalibrierung und Referenz nutzen denselben explizit gespeicherten `boundedTorque`-Profilmodus. Ältere Profile behalten den alten Modus, statt stillschweigend ihre kalibrierte Bedeutung zu ändern; Spiel-/Schnabelmodelle behalten ihre bisherige Federmechanik. Das begrenzte PD-Modell ist **nicht** das vollständige BAM-Spannungs-, Strom- und Lastreibungsmodell. Es ist eine messbare Modellklasse und muss für die tatsächliche Hardware kalibriert werden. Explizite Momente werden am äußeren festen Schritt aktualisiert; Konvergenz mit kleineren Schritten ist Teil der Validierung, nicht durch interne Box3D-Substeps garantiert.
+Alle Positionservos verwenden dieselbe drehmomentbegrenzte PD-Implementierung, auch in Spielen,
+Lehrer, Studio und Kalibrierprüfstand. Es gibt keinen Legacy-Federservo und keinen Modellschalter.
+Kalibrierdateien tragen `model: bounded-pd-v1`; alte Profile werden ausdrücklich abgewiesen, da
+deren Koeffizienten mit anderer Dynamik ermittelt wurden. Für die manuelle Posenbearbeitung bleibt
+nur das separate Greifwerkzeug mit passiver Gelenkreibung. Die tatsächliche Pose wird mit dem
+nominalen Aktuatormoment gehalten, ohne künstliche Verstärkung. Das PD-Modell ist noch nicht das
+vollständige BAM-Spannungs-, Strom- und Lastreibungsmodell. Hardwarefreigabe verlangt reale
+Messungen und Konvergenznachweise. Die generalisierte Rotorträgheit ist weiterhin approximiert.

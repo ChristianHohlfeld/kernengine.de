@@ -3,7 +3,7 @@
 //
 //   1. Bench (Prüfstand): one servo with a known load (an arm with a weight) follows a test signal;
 //      its log (time, commanded angle, measured angle) is replayed in Box3D through the same servo
-//      law the robot runs on (game::servo_step) - the rig, built at the walker scale. CMA-ES fits
+//      bounded torque law the robot runs on (game::servo_step) - the rig, built at the walker scale. CMA-ES fits
 //      the profile until the simulated angles meet the measured ones; logs held out of the fit
 //      show whether it generalises.
 //   2. Whole robot (Abgleich): a log of the real duck (what its policy observed and commanded each

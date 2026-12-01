@@ -26,7 +26,7 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
-  o.set("boundedTorque", p.bounded_torque);
+  o.set("model", std::string("bounded-pd-v1"));
   if (!p.source.empty()) o.set("source", p.source);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
   return json::stringify(o, 2) + "\n";
@@ -40,9 +40,10 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     return false;
   }
   ServoProfile p;
-  if (const json::Value* mode = v.find("boundedTorque")) {
-    if (!mode->is_bool()) { if (error) *error = "bad value for boundedTorque"; return false; }
-    p.bounded_torque = mode->as_bool();
+  const json::Value* model = v.find("model");
+  if (!model || !model->is_string() || model->as_string() != "bounded-pd-v1") {
+    if (error) *error = "unsupported servo model; recalibrate old spring profiles as bounded-pd-v1";
+    return false;
   }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
   if (const json::Value* s = v.find("source"); s && s->is_string()) p.source = s->as_string();
@@ -65,21 +66,6 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   return true;
 }
 
-void servo_step(physics::World& world, const physics::Joint& joint, f32 target, f32 stiffness, f32 damping, f32 friction, f32 torque) {
-  // A position servo from Box3D's own joint parts (docs/physics.md section 5):
-  // * torque K x (target - angle) - D x speed: the revolute joint's spring, solved implicitly by
-  //   Box3D's soft step, so it is stable at any stiffness. Box3D sets springs in Hertz relative to
-  //   the joint's effective mass; set_joint_spring converts the servo's N*m/rad once, at the boundary.
-  // * the stall torque: the error is limited so that K x error never exceeds it (a Dynamixel's
-  //   duty cycle saturates the same way).
-  // * friction: a motor at speed 0 whose maximum torque is the friction (Erin's joint friction).
-  const f32 q = world.joint_angle(joint);
-  const f32 k = max_of(1e-6f, stiffness);
-  const f32 reach = torque > 0 ? torque / k : 1e9f;
-  world.set_joint_spring(joint, q + clamp(target - q, -reach, reach), k, max_of(0.0f, damping));
-  world.set_joint_motor(joint, friction > 0, 0, max_of(0.0f, friction));
-}
-
 f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit) {
   if (!std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
       !std::isfinite(stiffness) || !std::isfinite(damping) || !std::isfinite(limit) ||
@@ -91,7 +77,7 @@ f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 dampin
   return static_cast<f32>(clamp(tau, -static_cast<f64>(limit), static_cast<f64>(limit)));
 }
 
-f32 bounded_servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
                        Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit) {
   if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) return 0;
   world.set_joint_spring(joint, 0, 0, 0);

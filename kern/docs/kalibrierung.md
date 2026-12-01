@@ -19,7 +19,7 @@ Reibung, seiner Latenz), ist ein kleines **Gerätemodell** mit Parametern in ech
 Ein Positionsservo wie der Dynamixel XL330 wird so simuliert (`game::servo_step`, dieselbe Funktion
 im Studio, im Lehrer und auf dem Prüfstand):
 
-- Moment = clamp(K × (Ziel − Winkel), −T, T) − D × Geschwindigkeit
+- Aktives Moment = clamp(K × (Ziel − Winkel) − D × Geschwindigkeit, −T, T)
 - dazu Coulomb-Reibung F im Gelenk
 - die Trägheit des Rotors durch das Getriebe (Armature A) auf der Gelenkachse
 - das Kommando kommt `delay` Sekunden nach dem Senden an
@@ -42,12 +42,15 @@ Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):
 ```json
 {
   "kind": "servo",
+  "model": "bounded-pd-v1",
   "name": "xl330",
   "stiffness": 0.554, "damping": 0.053, "friction": 0.0048, "torque": 0.963,
   "armature": 0.0018, "delay": 0.02,
   "spreadArmature": 0.1, "spreadFriction": 0.1, "delayMin": 0.015, "delayMax": 0.03
 }
 ```
+
+Alte Federservo-Profile müssen neu kalibriert werden; der Import lehnt sie ab. Das Modell ist eine begrenzte PD-Approximation, kein vollständiges BAM-Modell.
 
 Ein anderer Servo ist ein anderes Profil. Ein Gerät, das sich grundsätzlich anders verhält (ein
 Motor mit Momentenregelung, ein Linearaktor), bekommt ein eigenes Modell neben `servo_step`.
