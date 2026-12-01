@@ -930,6 +930,13 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
         "Lehrer: its panel takes the side panels' place");
   check(await page.locator("#trainerBar").isVisible() && await page.locator("#trainerBtn.on").count() === 1, "Lehrer: the bar on the stage, its toolbar button lit");
   check(await page.locator("iframe").count() === 0, "Lehrer: one page, no embedded one");
+  const constraints = page.locator("#trConstraints");
+  const originalConstraints = s.viewports[0].flags.joints;
+  check(await constraints.isVisible() && (await constraints.isChecked()) === originalConstraints, "Lehrer: Constraints checkbox reflects the simulation view");
+  await constraints.setChecked(!originalConstraints);
+  check(await until(async () => (await state(page)).viewports[0].flags.joints === !originalConstraints), "Lehrer: Constraints toggles the live joint overlay");
+  await constraints.setChecked(originalConstraints);
+  check(await until(async () => (await state(page)).viewports[0].flags.joints === originalConstraints), "Lehrer: Constraints can be switched off again");
   check(await ink(page) > 12, "Lehrer: the viewport renders the duck on its stage");
   const home = await pose();
   check(home?.length === 14 && home.every(v => Math.abs(v) < 0.03) && s.trainer.motion.keys.length === 1, "Lehrer: the duck stands in its home pose, the motion's first keyframe");
@@ -1007,6 +1014,9 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await page.click("#trTest");
   check(await until(async () => { const t = (await state(page)).trainer; return t.stage === "test" && t.testing === "nod"; }), "Lehrer: the duck tries the network on its training ground");
   check(await until(() => page.locator("#trPosing").isVisible()), "Lehrer: the bar leads back to posing");
+  await constraints.setChecked(!originalConstraints);
+  check(await until(async () => {const t = await state(page); return t.trainer.stage === "test" && t.viewports[0].flags.joints === !originalConstraints;}), "Lehrer: Constraints works during network playback without restarting the stage");
+  await constraints.setChecked(originalConstraints);
   await page.click("#trPosing");
   check(await until(async () => (await state(page)).trainer.stage === "pose"), "Lehrer: back on the posing stage");
   check((await state(page)).trainer.motion.keys.length === 3, "Lehrer: the keyframes are kept while trying");
