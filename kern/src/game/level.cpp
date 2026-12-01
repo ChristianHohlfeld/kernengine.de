@@ -544,6 +544,8 @@ json::Value actor_to_json(const Actor& a) {
         x.set("servoStiffness", num(j.servo_stiffness));
         x.set("servoDamping", num(j.servo_damping));
         x.set("servoFriction", num(j.servo_friction));
+        for (const auto& f : kServoLossFields)
+          x.set(std::string("servoLoss_") + f.name, num(j.servo_loss.*(f.member)));
       }
       list.push(std::move(x));
     }
@@ -821,6 +823,10 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoStiffness", j.servo_stiffness, 0, 1e9);
         jr.number("servoDamping", j.servo_damping, 0, 1e9);
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
+        for (const auto& f : kServoLossFields) {
+          const std::string key = std::string("servoLoss_") + f.name;
+          jr.number(key.c_str(), j.servo_loss.*(f.member), 0, 1e9);
+        }
         jr.number("reference", j.reference, -360, 360);
         if (!jr.done()) return false;
         a.joints.push_back(j);
@@ -1411,7 +1417,7 @@ std::vector<Issue> validate(const Level& level) {
           !std::isfinite(j.max_motor_force) || j.max_motor_force <= 0 ||
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||
           !std::isfinite(j.servo_damping) || j.servo_damping < 0 ||
-          !std::isfinite(j.servo_friction) || j.servo_friction < 0 ||
+          !std::isfinite(j.servo_friction) || j.servo_friction < 0 || !valid_servo_loss(j.servo_loss) ||
           !std::isfinite(j.servo_target) || (j.enable_limit &&
           (!std::isfinite(j.lower) || !std::isfinite(j.upper) || j.lower > j.upper))))
         error("invalid bounded torque hinge servo");

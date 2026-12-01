@@ -85,10 +85,11 @@ constexpr f32 kDuckScale = kWalkerScale;
 // stiffness K = V * kt/R * 0.5755 /rad, damping = back-EMF kt^2/R + viscous friction, Coulomb
 // friction, and the torque at full duty V * kt/R (training runs without the firmware's current
 // limit - microduck_rl scripts/infer_policy.py; with the 1.75 A limit it cannot get up from its back).
-constexpr f32 kServoStiffness = 0.554f;   // N*m/rad
-constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
-constexpr f32 kServoFriction = 0.0048f;   // N*m
-constexpr f32 kServoTorque = 0.963f;     // N*m
+constexpr f32 kXl330Kt = 0.3660134969f, kXl330R = 2.8113923539f;
+constexpr f32 kServoTorque = 7.4f * kXl330Kt / kXl330R; // N*m, nominal voltage
+constexpr f32 kServoStiffness = kServoTorque * 0.5755f; // N*m/rad, firmware gain 200
+constexpr f32 kServoDamping = kXl330Kt * kXl330Kt / kXl330R; // electrical, not viscous
+constexpr f32 kServoFriction = 0.0047711832f; // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
 constexpr f32 kArmature = 0.0018f;       // kg*m^2: rotor inertia through the gearbox (MJCF chosen_actuator)
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
@@ -154,6 +155,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
       j.servo_friction *= s4;
+      j.servo_loss = scale_servo_loss(j.servo_loss, s4, rs);
     }
     if (a.controller) {
       a.controller->max_speed *= rs;
@@ -254,10 +256,11 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V, MJCF armature";
+  p.source = "Pollen microduck_rl / BAM 7aa9bb8c: plastic XL330 M6, nominal 7.4 V; MJCF armature approximation";
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
   p.friction = kServoFriction;
+  p.loss = xl330_m6_loss();
   p.torque = kServoTorque;
   p.armature = kArmature;
   p.delay = kActuatorDelay;
@@ -295,6 +298,7 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
+    j.servo_loss = scale_servo_loss(p.loss, s4, rs);
     j.max_motor_force = p.torque * s4;
   }
 }
@@ -404,6 +408,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_stiffness = kServoStiffness;
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
+      j.servo_loss = xl330_m6_loss();
       j.max_motor_force = kServoTorque;
       a.joints.push_back(j);
     }
@@ -1591,7 +1596,7 @@ void GameWorld::drive_servos(f32 h) {
     auto drive = [&](f32 target) {
       if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
       servo_step(physics_, sj->joint, sj->a, sj->b, sj->frame_a.rotation.rotate({0,0,1}),
-                 target, sj->servo_stiffness, sj->servo_damping, sj->servo_friction, sj->servo_torque);
+                 target, sj->servo_stiffness, sj->servo_damping, sj->servo_friction, sj->servo_torque, sj->servo_loss);
     };
     bool posing = false;
     for (const auto& w : walkers_) {

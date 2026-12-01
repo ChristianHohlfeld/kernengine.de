@@ -1160,6 +1160,7 @@ void GameWorld::create_joints(const Actor& a) {
       sj->servo_stiffness = j.servo_stiffness;
       sj->servo_damping = j.servo_damping;
       sj->servo_friction = j.servo_friction;
+      sj->servo_loss = j.servo_loss;
       sj->servo_torque = j.max_motor_force;
     }
     joints_.push_back(std::move(sj));

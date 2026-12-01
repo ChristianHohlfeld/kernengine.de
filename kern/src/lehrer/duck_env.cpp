@@ -76,6 +76,7 @@ void DuckEnv::reset() {
       p.stiffness = spread(servo.stiffness, servo.spread_stiffness);
       p.damping = spread(servo.damping, servo.spread_damping);
       p.friction = spread(servo.friction, servo.spread_friction);
+      if (servo.friction > 0) p.loss = game::vary_servo_friction(servo.loss, p.friction / servo.friction);
       p.torque = spread(servo.torque, servo.spread_torque);
       p.armature = spread(servo.armature, servo.spread_armature);
       game::set_micro_duck_servo(l, duck_, link, p);

@@ -267,6 +267,9 @@ class World {
   f32 joint_angle(Joint joint) const;
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others.
   f32 joint_speed(Joint joint) const;
+  /// Gravity moment on the immediate driven body B about a revolute axis.
+  /// Not a generalized subtree/contact/Coriolis load; useful as a bounded-scope loss estimate.
+  f32 joint_gravity_torque(Joint joint) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad
   /// and damping N*m*s/rad. Box3D's spring is set in Hertz and a damping ratio relative to the
   /// joint's axial effective mass; this converts with the current mass, so call it every step.

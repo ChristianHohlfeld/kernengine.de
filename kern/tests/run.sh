@@ -37,6 +37,8 @@ cxx="${CXX:-c++}"
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
 flags=(-std=c++20 -O1 -g -ffp-contract=off "${mathflags[@]}" -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-sanitize-recover=undefined
        -Wall -Wextra -Wno-unused-parameter -Werror -I"$root/include" -I"$root/third_party/box3d/include" -I"$here")
+"$cxx" "${flags[@]}" "$here/motor_test.cpp" "$out"/musl_math/*.o -lm -o "$out/motor_test"
+"$out/motor_test"
 mkdir -p "$out/obj"
 export cxx
 printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c 'src="$1"; shift; o="'"$out"'/obj/$(echo "$src" | sed "s|/|_|g").o"; "$cxx" "$@" -c "$src" -o "$o"' _ {} "${flags[@]}"

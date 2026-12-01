@@ -154,6 +154,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   const f32 dt = step_seconds();
   const i32 delay = max_of(0, static_cast<i32>(std::lround(p.delay / dt)));
   const f32 k = p.stiffness * s4, d = p.damping * s4 * rs, f = p.friction * s4, t = p.torque * s4;
+  const game::ServoLoss loss = game::scale_servo_loss(p.loss, s4, rs);
   std::vector<f32> out(log.time.size(), a0);
   std::size_t k_out = 0, k_cmd = 0;
   while (k_out < log.time.size() && log.time[k_out] <= 0) ++k_out;
@@ -162,7 +163,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     const f32 sent = static_cast<f32>(n - delay) * dt;  // the command that arrives now was sent then
     while (k_cmd + 1 < log.time.size() && log.time[k_cmd + 1] <= sent + 1e-6f) ++k_cmd;
     const f32 target = sent < log.time[0] ? log.target[0] : log.target[k_cmd];
-    game::servo_step(w, joint, base, link, axis, target, k, d, f, t);
+    game::servo_step(w, joint, base, link, axis, target, k, d, f, t, loss);
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);
@@ -199,6 +200,7 @@ game::ServoProfile from_x(const game::ServoProfile& start, const std::vector<f64
   p.stiffness = g(start.stiffness, x[0]);
   p.damping = g(max_of(start.damping, 1e-6f), x[1]);
   p.friction = g(max_of(start.friction, 1e-6f), x[2]);
+  p.loss = game::vary_servo_friction(start.loss, p.friction / max_of(start.friction, 1e-6f));
   p.torque = g(start.torque, x[3]);
   p.armature = g(max_of(start.armature, 1e-7f), x[4]);
   p.delay = static_cast<f32>(clamp(start.delay + 0.01 * x[5], 0.0, 0.2));

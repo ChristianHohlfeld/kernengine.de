@@ -26,9 +26,10 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
-  o.set("model", std::string("bounded-pd-v1"));
+  o.set("model", std::string("voltage-motor-v2"));
   if (!p.source.empty()) o.set("source", p.source);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
+  for (const auto& f : kServoLossFields) o.set(f.name, static_cast<f64>(p.loss.*(f.member)));
   return json::stringify(o, 2) + "\n";
 }
 
@@ -41,8 +42,8 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   ServoProfile p;
   const json::Value* model = v.find("model");
-  if (!model || !model->is_string() || model->as_string() != "bounded-pd-v1") {
-    if (error) *error = "unsupported servo model; recalibrate old spring profiles as bounded-pd-v1";
+  if (!model || !model->is_string() || model->as_string() != "voltage-motor-v2") {
+    if (error) *error = "unsupported servo model; recalibrate as voltage-motor-v2";
     return false;
   }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
@@ -57,36 +58,42 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     }
     p.*(f.member) = static_cast<f32>(d);
   }
+  for (const auto& f : kServoLossFields) {
+    const json::Value* x = v.find(f.name);
+    if (!x || !x->is_number() || !(x->as_number(-1) >= 0 && x->as_number(-1) <= 1e9)) {
+      if (error) *error = std::string("missing or bad value for ") + f.name;
+      return false;
+    }
+    p.loss.*(f.member) = static_cast<f32>(x->as_number());
+  }
+  if (!valid_servo_loss(p.loss) || p.delay_max < p.delay_min) {
+    if (error) *error = "invalid motor loss or delay range";
+    return false;
+  }
   if (p.stiffness <= 0 || p.torque <= 0) {
     if (error) *error = "stiffness and torque must be positive";
     return false;
   }
-  if (p.delay_max < p.delay_min) p.delay_max = p.delay_min;
   out = std::move(p);
   return true;
 }
 
 f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit) {
-  if (!std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
-      !std::isfinite(stiffness) || !std::isfinite(damping) || !std::isfinite(limit) ||
-      stiffness < 0 || damping < 0 || !(limit > 0)) return 0;
-  // Evaluate in double so even finite extreme inputs cannot overflow a float
-  // before saturation. Both motoring and braking are limited.
-  const f64 tau = static_cast<f64>(stiffness) * (static_cast<f64>(target) - q)
-                - static_cast<f64>(damping) * speed;
-  return static_cast<f32>(clamp(tau, -static_cast<f64>(limit), static_cast<f64>(limit)));
+  return voltage_motor_torque(target, q, speed, stiffness, damping, limit);
 }
 
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
-                       Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit) {
+                       Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit,
+                       const ServoLoss& loss) {
   if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) return 0;
   world.set_joint_spring(joint, 0, 0, 0);
-  const f32 f = std::isfinite(friction) ? max_of(0.0f, friction) : 0.0f;
-  world.set_joint_motor(joint, f > 0, 0, f);
+
   const f32 axis_length = length(axis_a);
   if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) return 0;
-  const f32 tau = bounded_servo_torque(target, world.joint_angle(joint), world.joint_speed(joint),
-                                       stiffness, damping, limit);
+  const f32 speed = world.joint_speed(joint);
+  const f32 tau = bounded_servo_torque(target, world.joint_angle(joint), speed, stiffness, damping, limit);
+  const f32 f = motor_friction_budget(loss, friction, tau, world.joint_gravity_torque(joint), speed);
+  world.set_joint_motor(joint, f > 0, 0, f);
   if (tau != 0) {
     const Vec3 torque = world.pose(a).rotation.rotate(axis_a / axis_length) * tau;
     if (world.body_type(a) == physics::BodyType::dynamic) world.apply_torque(a, torque * -1.0f);

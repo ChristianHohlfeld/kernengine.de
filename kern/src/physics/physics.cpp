@@ -701,6 +701,19 @@ f32 World::joint_speed(Joint joint) const {
   return b3Dot(w, hinge_axis(id));
 }
 
+f32 World::joint_gravity_torque(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
+  const b3BodyId a = b3Joint_GetBodyA(id), b = b3Joint_GetBodyB(id);
+  if (b3Body_GetType(b) != b3_dynamicBody) return 0;
+  const b3Vec3 anchor = b3Add(b3Body_GetPosition(a), b3RotateVector(b3Body_GetRotation(a), b3Joint_GetLocalFrameA(id).p));
+  const b3Vec3 r = b3Sub(b3Body_GetWorldCenter(b), anchor);
+  const Vec3 g = gravity();
+  const b3Vec3 force = b3MulSV(b3Body_GetMass(b)*b3Body_GetGravityScale(b), b3Vec3{g.x,g.y,g.z});
+  return b3Dot(hinge_axis(id), b3Cross(r, force));
+}
+
 f32 World::hinge_lever(Joint joint, Vec3 point) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);

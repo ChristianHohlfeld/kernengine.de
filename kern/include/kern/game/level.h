@@ -19,6 +19,7 @@
 
 #include "kern/audio/audio.h"
 #include "kern/core/json.h"
+#include "kern/game/motor.h"
 #include "kern/math/math.h"
 
 namespace kern::game {
@@ -139,13 +140,14 @@ struct JointComponent {
   f32 length = 0;               // distance joint rest length, 0 = the distance at start
   f32 break_force = 0, break_torque = 0;  // N / N*m, 0 = unbreakable
   // Hinge servo (a position-controlled motor, like a Dynamixel): torque
-  //   clamp(servo_stiffness x (servo_target - angle) - servo_damping x speed, +/- max_motor_force),
-  // with passive servo_friction N*m. Equal and opposite torques + Box3D friction motor.
+  //   voltage-limited drive, electrical back-EMF, then absolute active torque ceiling.
+  // Passive gearbox friction is solved by Box3D at zero target speed.
   bool servo = false;
   f32 servo_target = 0;          // degrees
   f32 servo_stiffness = 50;      // N*m/rad
   f32 servo_damping = 2;         // N*m*s/rad
   f32 servo_friction = 0.1f;     // N*m
+  ServoLoss servo_loss;          // additional passive losses, in world units
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 

@@ -50,6 +50,7 @@ struct GameWorld::SimJoint {
   bool servo_limit = false;
   f32 servo_lower = 0, servo_upper = 0;
   f32 servo_target = 0, servo_stiffness = 0, servo_damping = 0, servo_friction = 0, servo_torque = 1;
+  ServoLoss servo_loss;
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
