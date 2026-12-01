@@ -45,3 +45,5 @@ Calibration and held-out comparisons remain separate from this acquisition.
 Hardware release remains blocked until measured gear geometry/tensors, whole
 robot convergence, hardware trajectories and all existing acceptance tests
 are verified.
+
+A source-declared zero arm mass is retained as a point-load idealization in the CSV and flagged in the manifest. This is not a measured rigid-body inertia: do not replay a zero-inertia CSV as a physical rigid load without a separately measured rig. A missing arm mass is still rejected.

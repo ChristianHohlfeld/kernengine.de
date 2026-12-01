@@ -34,8 +34,8 @@ def normalize(d, kp_ref, dt, max_gap):
             raise ValueError("conflicting arm-mass metadata")
     arm = number(d["arm_mass"] if "arm_mass" in d else d["arm-mass"], "arm mass")
     kp = number(d["kp"], "kp")
-    if mass < 0 or arm <= 0 or length <= 0 or kp <= 0:
-        raise ValueError("nonpositive arm mass, length or gain; negative tip mass")
+    if mass < 0 or arm < 0 or mass + arm <= 0 or length <= 0 or kp <= 0:
+        raise ValueError(f"invalid load/gain: tip={mass}, arm={arm}, length={length}, kp={kp}")
     # Same ideal uniform-rod + tip-point-mass geometry as BAM Pendulum.
     total = mass + arm
     com = length * (mass + arm / 2) / total
@@ -82,6 +82,8 @@ def normalize(d, kp_ref, dt, max_gap):
     return metadata, out, dict(original_samples=len(entries), source_time_origin=origin,
                               source_tip_mass=mass, source_arm_mass=arm, source_length=length,
                               source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"),
+                              zero_declared_arm_mass=arm==0,
+                              rigid_load_inertia_identified=arm>0,
                               source_motor=d.get("motor"), source_kd=d.get("kd"))
 
 
@@ -158,6 +160,10 @@ def import_archive(path, output, device, kp_ref, dt, max_gap):
     (output/"manifest.json").write_text(json.dumps(report,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     n=sum(r["status"]=="converted" for r in records)
     print(f"{device}: {n} converted unique files, {len(records)-n} rejected/duplicate")
+    from collections import Counter
+    print("Rejection reasons:", Counter(r.get("reason") for r in records if r["status"]=="rejected").most_common(10))
+    print("Declared zero arm mass:", sum(r.get("zero_declared_arm_mass",False) for r in records))
+    print("Source directories:", Counter(str(PurePosixPath(r["member"]).parent) for r in records if r["status"]=="converted").most_common(20))
     return n
 
 
@@ -182,6 +188,9 @@ def self_test():
             pass
         else:
             raise AssertionError("invalid input accepted")
+    zero=dict(d,**{"arm-mass":0.0})
+    m,_,i=normalize(zero,200,.005,.05)
+    assert m["inertia"]==0 and i["zero_declared_arm_mass"] and not i["rigid_load_inertia_identified"]
     print("BAM importer self-test passed")
 
 
