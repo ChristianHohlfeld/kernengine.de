@@ -219,6 +219,11 @@ bool Studio::edit_motion(const char* label, const std::function<bool(MotionAsset
 json::Value Studio::trainer_json() const {
   json::Value o = json::Value::object();
   o.set("stage", trainer_.stage == TrainerStage::test ? "test" : "pose");
+  const auto issues=game::hardware_release_issues(world_->level());
+  o.set("hardwareReleaseReady",issues.empty());
+  json::Value blockers=json::Value::array();
+  for (const auto& issue:issues) blockers.push(issue.text);
+  o.set("hardwareReleaseBlockers",std::move(blockers));
   const MotionAsset& motion = trainer_motion();
   json::Value m = json::Value::object();
   m.set("name", motion.name);

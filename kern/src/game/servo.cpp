@@ -28,7 +28,7 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
-  o.set("model", std::string("bam-motor-v4"));
+  o.set("model", std::string("bam-motor-v5"));
   if (!p.source.empty()) o.set("source", p.source);
   o.set("armature", p.armature);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
@@ -46,8 +46,8 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   ServoProfile p;
   const json::Value* model = v.find("model");
-  if (!model || !model->is_string() || model->as_string() != "bam-motor-v4") {
-    if (error) *error = "unsupported servo model; recalibrate as bam-motor-v4";
+  if (!model || !model->is_string() || model->as_string() != "bam-motor-v5") {
+    if (error) *error = "unsupported servo model; recalibrate as bam-motor-v5";
     return false;
   }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
@@ -102,7 +102,8 @@ f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 dampin
 
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
                Vec3 axis_a, f32 target, const ServoActuatorConfig& c, ServoState& state,
-               f32 world_dt, f64 bus_voltage) {
+               f32 world_dt, f64 bus_voltage, Span<const physics::Body> subtree,
+               f32 contact_dt, bool enabled) {
   if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) {
     state.electrical={}; return 0;
   }
@@ -112,13 +113,14 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
   if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) { state.electrical={}; return 0; }
   world.set_joint_spring(joint,0,0,0);
   const f32 speed=world.joint_speed(joint)*units.time;
+  if (!enabled) state=ServoState{};
   const f32 previous_motor=static_cast<f32>(state.electrical.torque);
-  const auto motor=step_motor(state,c.electrical,target,world.joint_angle(joint),speed,
+  const auto motor=enabled ? step_motor(state,c.electrical,target,world.joint_angle(joint),speed,
                               c.stiffness/units.torque,c.damping/units.angular_damping,c.torque/units.torque,
-                              c.delay,world_dt/units.time,bus_voltage);
+                              c.delay,world_dt/units.time,bus_voltage) : MotorElectricalSample{};
   const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
   const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,previous_motor,
-                   world.joint_gravity_torque(joint)/units.torque,speed)*units.torque;
+                   world.joint_external_torque(joint,subtree,contact_dt)/units.torque,speed)*units.torque;
   world.set_joint_motor(joint,f>0,0,f);
   const f32 tau=static_cast<f32>(motor.torque*units.torque);
   if (tau!=0) {

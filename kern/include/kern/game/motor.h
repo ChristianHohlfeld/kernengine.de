@@ -116,7 +116,8 @@ inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 
   out.bus_current = out.duty*out.current;
   // Output force range, including externally driven braking. The electrical
   // current remains the DC-model result; the torque ceiling is explicit.
-  out.torque = clamp(kt*out.current,-t,t);
+  const f64 mechanical_limit=p.current_limit>0 ? min_of(t,kt*p.current_limit) : t;
+  out.torque = clamp(kt*out.current,-mechanical_limit,mechanical_limit);
   if (!std::isfinite(out.current) || !std::isfinite(out.bus_current)) return {};
   return out;
 }
@@ -187,7 +188,7 @@ struct ServoActuatorConfig {
 };
 
 // CPU BAM M6 friction budget at the measured state. Kern passes its available
-// external load estimate (gravity on the driven link) and present motor torque;
+// external load estimate (subtree gravity and public contact wrenches) and previous motor torque;
 // unlike MuJoCo it has no public generalized bias/constraint-force vector.
 inline f32 motor_friction_budget(const ServoLoss& p, f32 base, f32 motor, f32 external, f32 speed) {
   if (!valid_servo_loss(p) || !std::isfinite(base) || base < 0 ||

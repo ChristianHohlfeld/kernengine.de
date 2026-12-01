@@ -270,6 +270,10 @@ class World {
   /// Gravity moment on the immediate driven body B about a revolute axis.
   /// Not a generalized subtree/contact/Coriolis load; useful as a bounded-scope loss estimate.
   f32 joint_gravity_torque(Joint joint) const;
+  /// Project gravity and last-substep external contact wrenches of a driven subtree onto its hinge.
+  /// A zero contact_dt means no previous contact sample. Tangential contact centre is estimated.
+  /// This is not the complete generalized bias vector (no Coriolis or other joint reaction terms).
+  f32 joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad
   /// and damping N*m*s/rad. Box3D's spring is set in Hertz and a damping ratio relative to the
   /// joint's axial effective mass; this converts with the current mass, so call it every step.

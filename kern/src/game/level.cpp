@@ -1477,7 +1477,15 @@ std::vector<Issue> validate(const Level& level) {
       if (!finite(j.axis) || length(j.axis) < 1e-6f) error("joint axis must be finite and nonzero");
       if (!std::isfinite(j.reflected_armature) || j.reflected_armature < 0 ||
           (j.reflected_armature > 0 && j.kind != JointKind::hinge)) error("invalid reflected rotor inertia");
-      else if (j.reflected_armature > 0) warn(armature_issue(a, j));
+      else if (j.reflected_armature > 0) {
+        warn(armature_issue(a,j));
+        if (j.servo) {
+          const f64 inertia=isolated_hinge_inertia(a,j);
+          const f64 dt=1.0/static_cast<f64>(clamp(level.world.step_hz,15.0f,480.0f));
+          if (inertia>0 && dt*j.servo_damping/inertia>2)
+            warn("explicit electrical damping exceeds isolated fixed-parent stability bound; preview timestep convergence not established");
+        }
+      }
       if (j.servo && (j.kind != JointKind::hinge || j.enable_spring ||
           !std::isfinite(j.max_motor_force) || j.max_motor_force <= 0 ||
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||

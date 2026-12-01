@@ -91,7 +91,6 @@ constexpr f32 kServoTorque = 7.4f * kXl330Kt / kXl330R; // N*m, nominal voltage
 constexpr f32 kServoStiffness = kServoTorque * static_cast<f32>(200.0 * 4096.0 / (2.0 * 3.14159265358979323846 * 256.0 * 885.0)); // BAM firmware gain 200
 constexpr f32 kServoDamping = kXl330Kt * kXl330Kt / kXl330R; // electrical, not viscous
 constexpr f32 kServoFriction = 0.0047711832f; // N*m
-constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
 constexpr f64 kArmature = 0.0018077432831600838; // kg*m^2: BAM M6 reflected rotor; metadata, not body inertia
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
@@ -805,19 +804,16 @@ void GameWorld::hold_walker_pose(WalkerBrain& w) {
   for (i32 j = 0; j < kJoints; ++j) w.pose_hold[j] = physics_.joint_angle(w.joint[j]->joint);
   if (w.mouth) w.pose_mouth_hold = physics_.joint_angle(w.mouth->joint);
   w.pose_servo = false;
-  for (const physics::Body b : w.bodies) {
-    if (!b.valid()) continue;
-    physics_.set_linear_velocity(b, {});
-    physics_.set_angular_velocity(b, {});
-  }
+  // Latch the measured angles only. Do not remove angular or linear momentum.
+  // The actual device and the editor's mouse joint dissipate energy.
 }
 
 bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   if (w->pose_edit != on) {
-    // Authoring is not an idle policy: stop all velocities and hold the physical
-    // hinge angles where the user left them. Normal play and the PPO servo model
+    // Authoring is not an idle policy: hold the measured physical hinge angles
+    // where the user left them. Normal play and the PPO servo model
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
     physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
@@ -1586,12 +1582,26 @@ void GameWorld::drive_servos(f32 h) {
     bus.current+=j->motor_state.electrical.bus_current;
   }
   for (SimJoint* sj:ordered) {
+    // The robot's outliner hierarchy is NOT its physical tree. Walk the
+    // directed hinge/weld graph, from Box3D's A (parent) to B (child).
+    // Only the actual attached descendants contribute. Filter joints are not links.
+    std::vector<physics::Body> subtree{sj->b};
+    for (std::size_t n=0;n<subtree.size();++n) {
+      for (const auto& edge:joints_) {
+        if (edge->broken || !physics_.joint_valid(edge->joint) ||
+            (edge->kind!=JointKind::hinge && edge->kind!=JointKind::fixed) ||
+            !(edge->a==subtree[n]) || edge->b==sj->a) continue;
+        if (std::find(subtree.begin(),subtree.end(),edge->b)==subtree.end()) subtree.push_back(edge->b);
+      }
+    }
+    const f32 contact_dt=h/static_cast<f32>(clamp(level_.world.substeps,1,16));
     const Bus& bus=buses.at(sj->servo_bus);
     const f64 voltage=bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
-    auto drive = [&](f32 target) {
+    auto drive = [&](f32 target,bool enabled=true) {
       if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
       servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
-                 target,sj->motor,sj->motor_state,h,voltage);
+                 target,sj->motor,sj->motor_state,h,voltage,
+                 Span<const physics::Body>(subtree),contact_dt,enabled);
     };
     bool posing = false;
     for (const auto& w : walkers_) {
@@ -1603,15 +1613,9 @@ void GameWorld::drive_servos(f32 h) {
       if (joint < 0) continue;
       posing = true;
       if (grab_.active() && grab_.body() == sj->b) {
-        // One limb is free *only while it is being dragged* by the real
-        // Box3D motor mouse joint. Joint limits continue to constrain it.
-        // It moves against joint friction: a motor at speed 0 with a limited torque (Erin Catto's
-        // joint friction) - a share of the most the hand can turn the hinge with, its strongest
-        // pull times its lever about the axis. So the hand always wins, on a heavy head as on a
-        // light link, and where the hand rests the limb rests: no swinging on at the grab's spring.
-        sj->motor_state=ServoState{}; // torque disabled during explicit editor grab
-        physics_.set_joint_spring(sj->joint, 0, 0, 0);
-        physics_.set_joint_motor(sj->joint, true, 0, kPosingFriction * grab_.max_force() * physics_.hinge_lever(sj->joint, grab_.anchor()));
+        // Explicit editor tool: motor power is off for the grabbed hinge.
+        // The same physical passive friction and mechanical limits remain.
+        drive(physics_.joint_angle(sj->joint),false);
       } else if (w->pose_servo && joint < kJoints) {
         // A pose being shown: the servo's own law takes the joint there, as on the robot.
         drive(w->pose_hold[joint]);

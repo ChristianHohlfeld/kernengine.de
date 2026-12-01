@@ -167,7 +167,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     while (k_cmd+1<log.time.size() && log.time[k_cmd+1]<=sent+1e-6f) ++k_cmd;
     const f32 target=log.target[k_cmd];
     const f64 supply=game::servo_supply_voltage(motor.electrical,state.electrical.bus_current);
-    game::servo_step(w,joint,base,link,axis,target,motor,state,1.0f/hz,supply);
+    game::servo_step(w,joint,base,link,axis,target,motor,state,1.0f/hz,supply,{},1.0f/(hz*substeps));
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);

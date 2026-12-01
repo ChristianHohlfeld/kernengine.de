@@ -34,6 +34,7 @@ int main() {
   assert(std::fabs(motor_electrical(1,0,1,2,ep,7).torque-1.4)<1e-12);
   ep.current_limit=0.25f;
   assert(motor_electrical(1,0,1,2,ep,10).current==0.25);
+  assert(motor_electrical(0,100,1,2,ep,10).torque==-0.5);
   ep.current_limit=0; ep.sample_period=0;
   ServoState sa,sb;
   for (int n=0;n<10;++n) {

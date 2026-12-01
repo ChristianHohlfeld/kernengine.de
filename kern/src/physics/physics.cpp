@@ -714,6 +714,81 @@ f32 World::joint_gravity_torque(Joint joint) const {
   return b3Dot(hinge_axis(id), b3Cross(r, force));
 }
 
+f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id=joint_id(joint);
+  if (b3Joint_GetType(id)!=b3_revoluteJoint) return 0;
+  const b3BodyId a=b3Joint_GetBodyA(id);
+  const Body driven=body_of(b3Joint_GetBodyB(id));
+  if (subtree.empty()) subtree=Span<const Body>(&driven,1);
+  const b3Vec3 anchor=b3Add(b3Body_GetPosition(a),b3RotateVector(b3Body_GetRotation(a),b3Joint_GetLocalFrameA(id).p));
+  const b3Vec3 axis=hinge_axis(id);
+  const b3Vec3 g=bv(gravity());
+  const bool contacts=steps_>0 && std::isfinite(contact_dt) && contact_dt>0;
+  f64 total=0;
+  auto contains=[&](Body b) {
+    for (Body x:subtree) if (x==b) return true;
+    return false;
+  };
+  auto moment=[&](b3Vec3 r,b3Vec3 force) { return static_cast<f64>(b3Dot(axis,b3Cross(r,force))); };
+  for (std::size_t n=0;n<subtree.size;++n) {
+    const Body body=subtree[n];
+    if (!body_valid(body) || body==body_of(a)) continue;
+    bool duplicate=false;
+    for (std::size_t p=0;p<n;++p) if (subtree[p]==body) duplicate=true;
+    if (duplicate) continue;
+    const b3BodyId bid=body_id(body);
+    if (b3Body_GetType(bid)!=b3_dynamicBody) continue;
+    const b3Vec3 r=b3Sub(b3Body_GetWorldCenter(bid),anchor);
+    total+=moment(r,b3MulSV(b3Body_GetMass(bid)*b3Body_GetGravityScale(bid),g));
+    if (!contacts) continue;
+    const int capacity=b3Body_GetContactCapacity(bid);
+    if (capacity<=0) continue;
+    std::vector<b3ContactData> data(static_cast<std::size_t>(capacity));
+    const int count=b3Body_GetContactData(bid,data.data(),capacity);
+    data.resize(static_cast<std::size_t>(count));
+    // Public stable shape IDs; never depend on unordered iteration.
+    std::sort(data.begin(),data.end(),[](const b3ContactData& x,const b3ContactData& y) {
+      const auto xa=b3StoreShapeId(x.shapeIdA),ya=b3StoreShapeId(y.shapeIdA);
+      return xa!=ya ? xa<ya : b3StoreShapeId(x.shapeIdB)<b3StoreShapeId(y.shapeIdB);
+    });
+    for (const b3ContactData& c:data) {
+      if (!b3Shape_IsValid(c.shapeIdA)||!b3Shape_IsValid(c.shapeIdB)) continue;
+      const Body ca=body_of(b3Shape_GetBody(c.shapeIdA)),cb=body_of(b3Shape_GetBody(c.shapeIdB));
+      // Internal contacts cannot load the net subtree as an external wrench.
+      if (contains(ca)&&contains(cb)) continue;
+      if (!(ca==body)&&!(cb==body)) continue;
+      const bool side_a=ca==body;
+      const f32 sign=side_a ? -1.0f : 1.0f;
+      const f64 rate=static_cast<f64>(sign)/contact_dt;
+      for (int mi=0;mi<c.manifoldCount;++mi) {
+        const b3Manifold& man=c.manifolds[mi];
+        if (man.pointCount<=0) continue;
+        b3Vec3 centre=b3Vec3_zero;
+        f32 weight=0;
+        for (int pi=0;pi<man.pointCount;++pi) {
+          const b3ManifoldPoint& mp=man.points[pi];
+          const b3Vec3 local=side_a ? mp.anchorA : mp.anchorB;
+          total+=rate*moment(b3Add(r,local),b3MulSV(mp.normalImpulse,man.normal));
+          // Contact centre of pressure is a documented estimate: Box3D
+          // does not expose the solver's central friction anchor.
+          const f32 normal=max_of(0.0f,mp.normalImpulse);
+          centre=b3MulAdd(centre,normal,local); weight+=normal;
+        }
+        if (weight>0) centre=b3MulSV(1.0f/weight,centre);
+        else {
+          for (int pi=0;pi<man.pointCount;++pi)
+            centre=b3Add(centre,side_a ? man.points[pi].anchorA : man.points[pi].anchorB);
+          centre=b3MulSV(1.0f/static_cast<f32>(man.pointCount),centre);
+        }
+        total+=rate*moment(b3Add(r,centre),man.frictionImpulse);
+        total+=rate*static_cast<f64>(b3Dot(axis,b3MulAdd(man.rollingImpulse,man.twistImpulse,man.normal)));
+      }
+    }
+  }
+  return std::isfinite(total) && std::fabs(total)<=FLT_MAX ? static_cast<f32>(total) : 0;
+}
+
 f32 World::hinge_lever(Joint joint, Vec3 point) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);
