@@ -44,8 +44,12 @@ def normalize(d, kp_ref, dt, max_gap):
     if not isinstance(entries, list) or not 2 <= len(entries) <= MAX_SAMPLES:
         raise ValueError("invalid number of samples")
     rows = []
+    timestamp_keys = [key for key in ("timestamp", "time", "t") if all(isinstance(e, dict) and key in e for e in entries)]
+    if not timestamp_keys:
+        raise ValueError(f"unrecognized time schema: entry keys={sorted(entries[0])}, metadata keys={sorted(d)}, dt={d.get('dt')}, first time fields={ {k:v for k,v in entries[0].items() if k in ('time','t','timestamp','time_s','ts','dt')} }")
+    time_key = timestamp_keys[0]
     for e in entries:
-        t = number(e["timestamp"], "timestamp")
+        t = number(e[time_key], time_key)
         target = number(e["goal_position"], "goal_position")
         angle = number(e["position"], "position")
         speed = number(e["speed"], "speed")
@@ -81,7 +85,7 @@ def normalize(d, kp_ref, dt, max_gap):
         raise ValueError("sample outside Float32 range")
     return metadata, out, dict(original_samples=len(entries), source_time_origin=origin,
                               source_tip_mass=mass, source_arm_mass=arm, source_length=length,
-                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"),
+                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"), source_time_key=time_key,
                               zero_declared_arm_mass=arm==0,
                               rigid_load_inertia_identified=arm>0,
                               source_motor=d.get("motor"), source_kd=d.get("kd"))
