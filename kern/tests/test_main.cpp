@@ -12966,8 +12966,11 @@ TEST(robot_physical_gear_train_derives_ratio_and_inertia_from_native_shafts) {
 }
 
 TEST(robot_physical_gear_contacts_transmit_torque_in_shared_bench_runtime) {
-  // Synthetic mechanical fixture, not an XL330 model. Tooth dimensions,
-  // count and shaft separation follow upstream Box3D GearLift (f36d061b).
+  // Synthetic mechanical fixture, not an XL330 model. Port of the native
+  // GearLift collision geometry: Erin Catto, Box3D f36d061b, sample_joint.cpp.
+  // MIT license and attribution: kern/docs/gear-lift-reference.md.
+  // Keep the paired tooth planes, disk cores and connecting axle on each
+  // single rigid body. Only the bench drive and fixture inertia differ.
   auto rig=std::make_shared<lehrer::ServoRig>();
   auto& level=rig->level;
   level.world.gravity={}; level.world.ground=false;
@@ -12980,16 +12983,32 @@ TEST(robot_physical_gear_contacts_transmit_torque_in_shared_bench_runtime) {
     a.body=game::BodyComponent{}; a.body->mass=1;
     a.body->inertia[0]=a.body->inertia[1]=0.5f; a.body->inertia[2]=1;
     a.body->angular_damping=0; a.body->allow_sleep=false;
-    for (int n=0;n<16;++n) {
+    // MakeZCylinder and BuildGearBody, in the same order as the upstream sample.
+    auto cylinder=[&](f32 r,f32 zmin,f32 zmax,i32 sides) {
+      game::ColliderComponent c; c.shape=game::ColliderShape::hull; c.friction=0.1f;
+      for (i32 i=0;i<sides;++i) {
+        const f32 angle=2*kPi*i/sides;
+        const f32 x=r*std::cos(angle), y=r*std::sin(angle);
+        c.points.push_back({x,y,zmin});
+        c.points.push_back({x,y,zmax});
+      }
+      a.colliders.push_back(std::move(c));
+    };
+    cylinder(1,-1.625f,-1.375f,24);
+    cylinder(1,1.375f,1.625f,24);
+    cylinder(0.2f,-1.5f,1.5f,12);
+    // AddTeeth: both tooth rings are rigidly part of the same shaft.
+    for (f32 z:{-1.5f,1.5f}) for (int n=0;n<16;++n) {
       const auto q=Quat::axis_angle({0,0,1},n*2*kPi/16);
       game::ColliderComponent tooth; tooth.shape=game::ColliderShape::hull; tooth.friction=0.1f;
       const Vec3 local[8]={{-0.11f,-0.09f,-0.125f},{-0.11f,0.09f,-0.125f},
         {-0.11f,0.09f,0.125f},{-0.11f,-0.09f,0.125f},
         {0.11f,-0.06f,-0.125f},{0.11f,0.06f,-0.125f},
         {0.11f,0.06f,0.125f},{0.11f,-0.06f,0.125f}};
-      for (Vec3 v:local) tooth.points.push_back(q.rotate(v+Vec3{radius,0,0}));
+      for (Vec3 v:local) tooth.points.push_back(q.rotate(v+Vec3{radius,0,0})+Vec3{0,0,z});
       a.colliders.push_back(std::move(tooth));
     }
+    CHECK(a.colliders.size()==35);
     game::JointComponent bearing; bearing.target=1;
     a.joints.push_back(bearing); level.add(std::move(a));
   };
