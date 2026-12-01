@@ -401,6 +401,7 @@ export class Trainer {
         `<div class="grp">More goals, joint poses, randomisation and weights as JSON</div><div class="tr-area"><textarea id="scJson" rows="8" spellcheck="false" aria-label="Scenario configuration as JSON"></textarea></div>` +
         `<div class="tr-buttons"><button class="btn small" id="scApply" type="button">Apply JSON</button></div>` +
         `<p class="tr-note">The direction to the goal is a training command in the free inputs 55/56, not an invented IMU sensor: the real robot needs an external position for it. A scenario's network is not a move of the duck; download it as .onnx.</p>`) +
+      sec("simulation", "Simulation", field("Constraints", '<label><input id="trConstraints" type="checkbox" aria-label="Constraints"> <span>Show joint constraints</span></label>')) +
       sec("run", "Training",
         field("Compute backend", '<select class="sel" id="trCompute"><option value="local" selected>Local</option><option value="mag">MAG · CPU + HIP GPUs</option></select>') +
         `<div id="trRemoteSettings" hidden>` +
@@ -480,6 +481,10 @@ export class Trainer {
     // The list is not redrawn under the cursor; it catches up when the cursor leaves it.
     el.trKeys.addEventListener("focusout", () => setTimeout(() => this.sync(), 0));
     el.trTask.onchange = () => { this.task = el.trTask.value; this.sync(); };
+    el.trConstraints.onchange = () => {
+      const r = command({cmd: "showFlag", viewport: 0, flag: "joints", value: el.trConstraints.checked});
+      if (!r?.ok) el.trConstraints.checked = this.stageConstraints;
+    };
     el.trName.onchange = () => {
       // A move's name: a-z, 0-9, _ and - (what Blueprints and file names take).
       const name = el.trName.value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 38);
@@ -549,6 +554,7 @@ export class Trainer {
   render(s) {
     const open = !!s.trainer, wasOpen = !!this.s;
     this.s = s.trainer || null;
+    this.stageConstraints = !!s.viewports?.[0]?.flags?.joints;
     this.motions = s.motions || [];
     this.editable = open || s.play.state === "editing";
     // A network that waited for the level to stop playing goes in now.
@@ -579,6 +585,8 @@ export class Trainer {
     const open = !!s, task = run?.task ?? this.task, motion = s?.motion;
     el.trTask.value = task;
     el.trTask.disabled = !!run;
+    el.trConstraints.checked = this.stageConstraints;
+    el.trConstraints.disabled = !open;
     this.host.querySelector('[data-tsec="motion"]').hidden = task !== "motion" || !!run?.recovered;
     if(el.trRecoveredTask) {
       el.trRecoveredTask.hidden=!run?.recovered;

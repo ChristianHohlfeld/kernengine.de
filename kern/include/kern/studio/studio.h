@@ -550,6 +550,7 @@ class Studio {
       ViewCamera camera;
       Tool tool = Tool::translate;
       std::vector<ActorId> selection;
+      bool joints = false;
     } before;
   } trainer_;
   /// Runs `level` as the workspace's stage (a simulation that is not the level being edited).

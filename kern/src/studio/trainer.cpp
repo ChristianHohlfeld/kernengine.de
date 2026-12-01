@@ -141,7 +141,7 @@ bool Studio::open_trainer() {
   if (trainer_open()) return true;
   if (play_ != PlayState::editing) stop();
   Trainer::Before& b = trainer_.before;
-  b = {prefs_.layout, active_view_, views_[0].type, views_[0].mode, views_[0].camera, tool_, selection_};
+  b = {prefs_.layout, active_view_, views_[0].type, views_[0].mode, views_[0].camera, tool_, selection_, views_[0].flags.joints};
   if (!level_.motion(trainer_.motion)) fresh_motion();
   ActorId duck = 0;
   const game::Level stage = pose_stage(duck);
@@ -180,6 +180,7 @@ void Studio::close_trainer() {
   views_[0].type = b.type;
   views_[0].mode = b.mode;
   views_[0].camera = b.camera;
+  views_[0].flags.joints = b.joints;
   views_[0].grid_key = 0;
   tool_ = b.tool;
   selection_ = b.selection;

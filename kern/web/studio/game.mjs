@@ -382,6 +382,7 @@ const I18N_DE = {
     "Eigene Zielpunkte und physische Hindernisse, Belohnungen nach Wunsch, und ein neues Netz lernt den Parcours. Die Reihenfolge der Zielpunkte ist die Reihenfolge der Aufgabe. Alle Maße in Metern ab dem Start der Ente.",
   "The direction to the goal is a training command in the free inputs 55/56, not an invented IMU sensor: the real robot needs an external position for it. A scenario's network is not a move of the duck; download it as .onnx.":
     "Die Richtung zum Ziel ist ein Trainingskommando in den freien Eingängen 55/56, kein erfundener IMU-Sensor: der echte Roboter braucht dafür eine externe Position. Das Netz eines Szenarios ist keine Bewegung der Ente; lade es als .onnx herunter.",
+  "Show joint constraints": "Gelenke anzeigen",
   "Training": "Training", "Try the network on the duck": "Netz an der Ente testen", "Download .onnx": ".onnx herunterladen", "Expert settings": "Experteneinstellungen",
   "Workers": "Worker", "Ducks per worker": "Enten je Worker", "Iterations": "Iterationen", "Initial action noise": "Aktionsrauschen am Anfang", "Learning rate": "Lernrate",
   "Recipe": "Rezept", "Duck steps": "Entenschritte", "Steps / s": "Schritte / s", "Mean episode return": "Mittlere Episoden-Rückgabe",
