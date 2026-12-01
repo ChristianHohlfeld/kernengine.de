@@ -50,6 +50,7 @@ struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
   std::string rigs, held_rigs, rig_actor, robot_level, convergence;
+  std::string bench_replay;
   std::shared_ptr<const game::Level> physical_model;
   i32 rig_joint=0;
   i32 play = 0;
@@ -242,6 +243,60 @@ bool attach_rigs(const std::string& paths,const std::string& actor,i32 joint,std
 void print_profile(const game::ServoProfile& p) {
   std::printf("  K %.4f N*m/rad  D %.5f N*m*s/rad  F %.5f N*m  T %.4f N*m  armature %.6f kg*m^2  delay %.1f ms\n", p.stiffness, p.damping, p.friction,
               p.torque, p.armature, p.delay * 1000);
+}
+
+// A read-only audit of a frozen profile, without fitting to the test data.
+// This output measures the direct-drive preview's discrepancy, not hardware parity.
+int bench_replay(const Options& o) {
+  game::ServoProfile profile;
+  if (!load_profile(o,profile)) return 1;
+  std::vector<ServoLog> logs;
+  if (!load_bench(o.bench_replay,logs) || logs.empty()) return 1;
+  if (!attach_rigs(o.rigs,o.rig_actor,o.rig_joint,logs)) return 1;
+  json::Value report=json::Value::object(), rows=json::Value::array();
+  std::size_t count=0, rejected=0, samples=0;
+  f64 squared=0,absolute=0;
+  for (const auto& log:logs) {
+    json::Value row=json::Value::object();
+    row.set("file",log.name);
+    const auto simulated=simulate_servo(profile,log);
+    if (simulated.empty() || simulated.size()!=log.angle.size()) {
+      row.set("valid",false); ++rejected;
+      rows.push(std::move(row)); continue;
+    }
+    f64 e2=0,e1=0,peak=0;
+    for (std::size_t i=0;i<simulated.size();++i) {
+      const f64 delta=std::fabs(static_cast<f64>(simulated[i])-log.angle[i]);
+      e2+=delta*delta; e1+=delta; peak=max_of(peak,delta);
+    }
+    if (!std::isfinite(e2)||!std::isfinite(e1)) {
+      row.set("valid",false); ++rejected;
+      rows.push(std::move(row)); continue;
+    }
+    row.set("valid",true);
+    row.set("samples",static_cast<f64>(simulated.size()));
+    row.set("rmsRad",std::sqrt(e2/simulated.size()));
+    row.set("maeRad",e1/simulated.size());
+    row.set("maxRad",peak);
+    ++count; samples+=simulated.size(); squared+=e2; absolute+=e1;
+    rows.push(std::move(row));
+  }
+  report.set("profile",profile.name);
+  report.set("profileSource",profile.source);
+  report.set("mode",std::string(o.rigs.empty()?"direct-drive-preview":"explicit-physical-rig"));
+  report.set("hardwareReleaseReady",false);
+  report.set("validRecordings",static_cast<f64>(count));
+  report.set("rejectedRecordings",static_cast<f64>(rejected));
+  report.set("samples",static_cast<f64>(samples));
+  if (samples) {
+    report.set("rmsRad",std::sqrt(squared/samples));
+    report.set("maeRad",absolute/samples);
+  }
+  report.set("records",std::move(rows));
+  const std::string result=json::stringify(report,2)+"\n";
+  if (o.out.empty()) std::printf("%s",result.c_str());
+  else if (!write_file(o.out,std::vector<u8>(result.begin(),result.end()))) return 1;
+  return rejected==0 && count>0 ? 0 : 1;
 }
 
 int calibrate(const Options& o) {
@@ -658,6 +713,7 @@ int main(int argc, char** argv) {
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
     else if (a == "--trace") o.trace = next();
     else if (a == "--kalibrieren") o.calibrate = next();
+    else if (a == "--bench-replay") o.bench_replay = next();
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--robot-level") o.robot_level=next();
     else if (a == "--pruefstand") o.rigs=next();
@@ -697,6 +753,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
+                   "       kern_lehrer --bench-replay bench1.csv,bench2.csv [--profil frozen.json] [--out audit.json]\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "         physical rigs: --pruefstand rig1.json,rig2.json --pruefstand-pruefen held.json --aktor Output --gelenk 0\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
@@ -760,6 +817,7 @@ int main(int argc, char** argv) {
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
+  if (!o.bench_replay.empty()) return bench_replay(o);
   if (!o.calibrate.empty()) return calibrate(o);
   if (!o.compare.empty()) return compare(o);
   if (!o.convergence.empty()) return convergence(o);

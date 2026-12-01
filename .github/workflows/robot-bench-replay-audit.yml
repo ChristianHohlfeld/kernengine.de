@@ -1,0 +1,42 @@
+name: Robot bench replay audit
+on:
+  push:
+    branches: ['fix/robot-bench-replay-audit']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and import real XL330 observations
+        run: |
+          mkdir -p evidence
+          curl --fail --location --retry 2 --max-time 180 --max-filesize 536870912 -o xl330.zip 'https://huggingface.co/buckets/Gregwar/bam_data/resolve/xl330_raw.zip?download=true'
+          python3 tools/import_bam_evidence.py xl330.zip --device xl330 --kp-ref 200 --out evidence/xl330
+      - name: Build native replay tool
+        run: KERN_NATIVE=0 kern/tools/lehrer.sh build-audit
+      - name: Audit frozen historical profile over all recordings
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, subprocess
+          p=pathlib.Path("evidence/xl330")
+          m=json.loads((p/"manifest.json").read_text())
+          records=[r for r in m["records"] if r["status"]=="converted"]
+          # Entire rod-length cohorts; no fitting or tuning against these data.
+          for length in sorted(set(r["source_length"] for r in records)):
+              paths=",".join(str(p/r["file"]) for r in records if r["source_length"]==length)
+              output="evidence/audit-"+str(length)+".json"
+              subprocess.run(["build-audit/kern_lehrer","--bench-replay",paths,"--out",output],check=True)
+              a=json.loads(pathlib.Path(output).read_text())
+              print(length,{k:v for k,v in a.items() if k!="records"},flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xl330-frozen-preview-audit
+          path: |
+            evidence/audit-*.json
+            evidence/xl330/manifest.json
+          retention-days: 7
