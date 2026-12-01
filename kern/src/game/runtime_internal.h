@@ -47,7 +47,14 @@ struct GameWorld::SimJoint {
   // Hinge servo (JointComponent::servo, see GameWorld::drive_servos): target in radians,
   // stiffness N*m/rad, damping N*m*s/rad, friction and torque limit N*m.
   bool servo = false;
-  f32 servo_target = 0, servo_stiffness = 0, servo_damping = 0, servo_friction = 0, servo_torque = 1;
+  f32 servo_target = 0;
+  bool servo_powered=true;
+  f32 servo_terminal_voltage=-1; // negative: use the simulated shared bus
+  ActorId servo_bus = 0;
+  ServoActuatorConfig motor;
+  ServoState motor_state;
+  std::vector<ActorId> gear_shafts;
+  f64 gear_ratio=0;
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -70,7 +77,7 @@ struct GameWorld::WalkerBrain {
   ActorId actor = 0;
   physics::Body trunk;
   SimJoint* joint[14] = {};        // in the policy's joint order
-  i32 decimation = 4, delay = 4;   // physics steps per control tick; command latency in steps
+  i32 decimation = 4;              // physics steps per policy tick
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
@@ -84,11 +91,17 @@ struct GameWorld::WalkerBrain {
   f32 joint_speed[14] = {};        // joint speeds of the last control tick (real rad/s)
   f32 command[3] = {}, head[4] = {};  // smoothed twist (vx, vy, wz) and head command
   f32 beak_open = 0;               // real seconds the beak stays open for a call
-  std::vector<std::vector<f32>> pending;  // targets on their way to the servos, oldest first
   PlayInput input;
   bool has_input = false;
   static constexpr i32 kBodies = 16;
-  physics::Body bodies[kBodies];   // trunk, the 14 links, the mouth: what its own sensors do not see
+  physics::Body bodies[kBodies];   // trunk, the 14 links, the mouth (policy order)
+  std::vector<physics::Body> all_bodies;
+  std::vector<std::pair<physics::Body,physics::Body>> gear_contacts;
+  bool owns(physics::Body b) const { for (auto x:all_bodies) if (x==b) return true; return false; }
+  bool mesh_contact(physics::Body a,physics::Body b) const {
+    for (const auto& p:gear_contacts) if ((p.first==a && p.second==b)||(p.first==b && p.second==a)) return true;
+    return false;
+  }
   SimJoint* mouth = nullptr;       // the mouth servo (robotd: not part of any policy)
   f32 mouth_open = 0;              // 0 closed (pressed shut) .. 1 open
   f32 servo_strain = 0, servo_drive = 0, servo_speed = 0;  // walker_servo_load, each control tick

@@ -6,6 +6,7 @@
 // (x, y, z, w). Handles are plain 64-bit values (Box3D ids packed), 0 = none.
 // A World owns everything created in it; destroying the World frees it all.
 #pragma once
+#include <functional>
 
 #include <unordered_map>
 #include <vector>
@@ -201,6 +202,8 @@ class World {
   bool valid() const;
 
   Body create_body(const BodySettings& settings);
+  /// Diagnostic name only, copied by the native solver; not simulation state.
+  void set_body_name(Body body,const char* name);
   void destroy_body(Body body);
   bool body_valid(Body body) const;
   /// Adds a shape; on failure returns an invalid handle and sets last_error().
@@ -216,6 +219,11 @@ class World {
 
   /// Advances by `dt` seconds with `substeps` solver sub-steps and collects the events of this step.
   void step(f32 dt, i32 substeps);
+  /// Advance the same physical time with one stock solver step per control slice.
+  /// Before each slice, update the continuous actuator force law. Forces submitted
+  /// before this call are held over the outer interval; impulses are never replayed.
+  /// Collect all public events across the interval, counting one outer step.
+  void step_controlled(f32 dt, i32 substeps, const std::function<void(f32)>& before_slice);
 
   Pose pose(Body body) const;
   void set_pose(Body body, const Pose& pose);
@@ -253,6 +261,8 @@ class World {
   void set_mass(Body body, f32 mass);
   /// Overrides all mass properties: mass (kg), centre of mass (body-local) and the inertia tensor
   /// about it in body axes (kg*m^2: xx yy zz xy xz yz), e.g. from a robot description (MJCF, URDF).
+  /// The explicit data belongs to the body, not its collision approximation: retain it
+  /// across collider edits, motion locks and fixed/kinematic/dynamic transitions.
   void set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]);
   /// Joints whose constraint force (N) or torque (N*m) exceeds these values
   /// are reported in joint_events() after a step (0 = never).
@@ -267,6 +277,13 @@ class World {
   f32 joint_angle(Joint joint) const;
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others.
   f32 joint_speed(Joint joint) const;
+  /// Gravity moment on the immediate driven body B about a revolute axis.
+  /// Not a generalized subtree/contact/Coriolis load; useful as a bounded-scope loss estimate.
+  f32 joint_gravity_torque(Joint joint) const;
+  /// Project gravity and last-substep external contact wrenches of a driven subtree onto its hinge.
+  /// A zero contact_dt means no previous contact sample. Tangential contact centre is estimated.
+  /// This is not the complete generalized bias vector (no Coriolis or other joint reaction terms).
+  f32 joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad
   /// and damping N*m*s/rad. Box3D's spring is set in Hertz and a damping ratio relative to the
   /// joint's axial effective mass; this converts with the current mass, so call it every step.
@@ -316,12 +333,20 @@ class World {
   u32 world_ = 0;  // packed b3WorldId, 0 = none
   WorldSettings settings_;
   std::unordered_map<u64, u64> body_users_, shape_users_;
+  struct MassOverride { f32 mass=0; Vec3 center; f32 inertia[6]={}; };
+  std::unordered_map<u64, MassOverride> mass_overrides_;
+  void restore_mass_override(Body body);
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)
   std::unordered_map<u64, void*> shape_meshes_;
   std::vector<TouchEvent> contact_begin_, contact_end_, sensor_begin_, sensor_end_;
   std::vector<HitEvent> hits_;
   std::vector<Joint> joint_events_;
+  struct HeldWrench { Body body; Vec3 force, torque; };
+  std::vector<HeldWrench> held_wrenches_;
+  bool inside_slice_=false, has_contact_sample_=false;
+  void clear_step_events();
+  void solve_step(f32 dt,i32 substeps);
   u64 steps_ = 0;
 };
 

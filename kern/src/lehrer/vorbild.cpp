@@ -277,7 +277,7 @@ ImitationReport JumpImitation::round_from(Ppo& learner, const std::vector<f32>& 
   learner.set_parallel(parallel);
   rep.mse = learner.imitate(d_->obs, d_->act, 10, 256, 1e-3f, seed_ + static_cast<u64>(r));
   if (evaluate)
-    rep.student = evaluate_jump([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, 5, 1000, d_->recipe.substeps);
+    rep.student = evaluate_jump([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, 5, 1000, d_->recipe.substeps,false,d_->recipe.physical_model.get());
   return rep;
 }
 

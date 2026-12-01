@@ -30,19 +30,42 @@ for c in "$root"/third_party/musl_math/src/*.c "$root"/src/math/*.c; do
 done
 sources=()
 while IFS= read -r f; do sources+=("$f"); done < <(find "$root/src" -name '*.cpp' | sort)
-sources+=("$here/gl_stub.cpp" "$here/test_main.cpp")
+sources+=("$here/gl_stub.cpp" "$here/test_diagnostics.cpp" "$here/test_main.cpp")
 # One object per source, compiled in parallel (all cores).
 cxx="${CXX:-c++}"
 . "$root/third_party/musl_math/flags.sh"   # (kern_math_flags: the engine's mathematics, never computed by the compiler)
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
 flags=(-std=c++20 -O1 -g -ffp-contract=off "${mathflags[@]}" -fno-exceptions -fno-rtti -fsanitize=address,undefined -fno-sanitize-recover=undefined
        -Wall -Wextra -Wno-unused-parameter -Werror -I"$root/include" -I"$root/third_party/box3d/include" -I"$here")
+"$cxx" "${flags[@]}" "$here/motor_test.cpp" "$out"/musl_math/*.o -lm -o "$out/motor_test"
+"$out/motor_test"
 mkdir -p "$out/obj"
 export cxx
 printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c 'src="$1"; shift; o="'"$out"'/obj/$(echo "$src" | sed "s|/|_|g").o"; "$cxx" "$@" -c "$src" -o "$o"' _ {} "${flags[@]}"
 cpp_objects=()
 for f in "${sources[@]}"; do cpp_objects+=("$out/obj/$(echo "$f" | sed "s|/|_|g").o"); done
 "$cxx" -fsanitize=address,undefined "${cpp_objects[@]}" "${objects[@]}" -lm -o "$out/kern_tests"
+# A small, independent real-Box3D test of the passive electrical integrator.
+# Run it before the larger motion regressions; no renderer or hardware fixture.
+motor_engine=()
+for f in "${cpp_objects[@]}"; do case "$f" in *test_main.cpp.o) ;; *) motor_engine+=("$f") ;; esac; done
+"$cxx" "${flags[@]}" "$here/motor_solver_test.cpp" "${motor_engine[@]}" "${objects[@]}" -lm -o "$out/motor_solver_test"
+"$out/motor_solver_test"
+# Keep native traps fatal and make their stack traces visible under ASan.
+export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}handle_sigill=1"
+fingerprint_status=0
+if [ -n "${KERN_FINGERPRINT_OUT:-}" ]; then
+  (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT" || fingerprint_status=$?
+  if [ "$fingerprint_status" -eq 0 ]; then
+    (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT.repeat" || fingerprint_status=$?
+    if [ "$fingerprint_status" -eq 0 ]; then
+      cmp "$KERN_FINGERPRINT_OUT" "$KERN_FINGERPRINT_OUT.repeat" || fingerprint_status=$?
+    fi
+  fi
+  if [ "$fingerprint_status" -ne 0 ]; then
+    echo "Robot fingerprint failed (status $fingerprint_status); running remaining tests for independent diagnostics" >&2
+  fi
+fi
 (cd "$here" && "$out/kern_tests" "$@")
 # Blueprints compiled as C++ must behave exactly like the interpreter.
 if [ $# -eq 0 ]; then
@@ -74,3 +97,6 @@ if [ $# -eq 0 ]; then
   "$cxx" "${flags[@]}" "$here/game_native_test.cpp" "$gam"/*_blueprints.cpp "${engine[@]}" "${objects[@]}" -lm -o "$out/game_native_test"
   "$out/game_native_test" "$gam"
 fi
+
+# A failed fingerprint remains a failed job, even if every other test passed.
+exit "$fingerprint_status"

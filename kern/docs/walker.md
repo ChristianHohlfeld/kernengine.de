@@ -71,27 +71,14 @@ bevor sie ins Netz gehen.
 
 ## 4. Servo (XL330)
 
-Gelernt hat die Policy das BAM-Modell „m6" des XL330 bei 7,4 V:
-
-| Parameter | Wert |
-|---|---|
-| Steifigkeit K = V · kt/R · 0,5755 | 0,554 N·m/rad |
-| Dämpfung (Gegen-EMK kt²/R plus viskose Reibung) | 0,053 N·m·s/rad |
-| Coulomb-Reibung | 0,0048 N·m |
-| Moment bei voller Aussteuerung (V · kt/R) | 0,963 N·m |
-
-In Box3D (`GameWorld::drive_servos`, in jedem Physikschritt):
-
-- **Feder:** Die Gelenkfeder zieht zu `angle + clamp(Ziel − angle, ±Moment/K)`.
-  - `set_joint_spring` rechnet N·m/rad mit der axialen effektiven Masse des Gelenks in Box3Ds
-    Hertz und Dämpfungsgrad um. So rechnet Box3D seine Feder auch intern.
-  - Die Feder ist implizit und bei jeder Steifigkeit stabil.
-  - Die Begrenzung des Fehlers ergibt das Haltemoment, wie die sättigende PWM des Servos.
-- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist.
-
-**Strombegrenzung.** Mit der 1,75-A-Grenze der Firmware (0,64 N·m) kommt die Ente nicht mehr vom
-Rücken hoch. Das Trainings-Repo schreibt in `scripts/infer_policy.py` ausdrücklich, dass ohne diese
-Grenze trainiert wurde. Kern folgt dem.
+Der importierte Pollen-Stand b02fdea pinnt BAM 62bd8ce. Der gemeinsame Motorpfad verwendet eine
+abgetastete PWM-Regelung, Gegen-EMK und Strom, begrenztes aktives Moment einschließlich Bremsmoment,
+native passive Reibung und einen gemeinsamen Spannungsbus. Die Firmwareparameter und M6-Werte
+stehen in [microduck-actuator-reference.md](microduck-actuator-reference.md).
+Die Rotorträgheit wird nicht auf Körperträgheitstensoren addiert; sie ist separat dokumentiert
+und sperrt die Hardwarefreigabe. Alte Kalibrierprofile sind nicht mehr gültig.
+Der Reflexionsterm fehlt im Stock-Box3D-Solver; damit ist die bisherige Pollen-Policy nicht
+automatisch für diese Vorschauphysik validiert. Kein Trainings-Boost und keine Stabilisierungskräfte.
 
 ## 5. Beobachtung und Aktion (velstand, 61 → 14)
 
@@ -536,3 +523,11 @@ apirrone/microduck_sounds portiert. Es gibt keine Samples und kein Netz.
   - Beim Gehen sind es etwa zwei bis drei Schritte pro Sekunde. Ein Tappen kommt erst, wenn sie
     fällt, rollt oder sich selbst berührt.
   - Gemessen im Test `micro_duck_steps_and_taps_sound`.
+
+## Reference morphology for robotics training
+
+The original `robot_allcollisions_backlash.xml` has a 188.766 g rigid head (`jaw_soft`) and fourteen policy joints. The animated game mouth splits that mass into two links and introduces an additional rotor. The Lehrer and its Studio pose/test stages instead use `add_micro_duck_reference`: the original mass and centre are restored with the full parallel-axis tensor; the jaw is a visual/collision child of the head, not a fifteenth dynamic body. The game model (including the separate play/ball/beak training environment) retains the articulated mouth. The generic `merge_rigid_mass` helper works for fixed links of any future robot. This is a model correction, not a head stabilizer. Stock Box3D still lacks MuJoCo's generalized-coordinate armature and BAM's exact load-dependent motor law; the existing rigid-disc rotor approximation, 4x Froude scale and other contact-model differences remain. All servos now use the same bounded PD law. No claim of hardware parity is made. Live episode replay now rejects old DuckEnv version-1 states rather than silently mixing physics models. The cross-platform fingerprint must be revalidated independently before accepting a new reference.
+
+The regression tests compare all six original inertia coefficients independently of the rotor approximation and require the reference morphology to meet the existing stand/walk criteria without increasing peak backwards head pitch relative to the game morphology. A failed gate is a reason to reject the candidate, not to adjust the reference numbers.
+
+**Aktuatoren:** Die ehemalige Federservo-Implementierung ist entfernt. Alle Positionservos (auch die Spiel-/Schnabelmechanik) nutzen `servo_step` mit vollständiger aktiver Drehmomentbegrenzung und passiver Box3D-Gelenkreibung. Die abweichende starre Scheiben-Armature bleibt ausdrücklich ein Modellrisiko. Alte Kalibrierprofile benötigen eine neue Kalibrierung.

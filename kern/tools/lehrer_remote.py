@@ -17,7 +17,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TERMINAL = {"done", "stopped", "error"}
-MAX_BODY = 65536
+MAX_BODY = 8*1024*1024  # bounded authored robot snapshot plus JSON escaping
+MAX_MODEL = 2*1024*1024
 MAX_CHECKPOINT = 512*1024*1024
 ARCHIVE_MAGIC = b"KERNCP1\n"
 
@@ -117,7 +118,7 @@ def atomic_json(path, data):
     finally: os.close(fd)
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","physicalModel"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG builds differ; update one before training")
@@ -137,6 +138,11 @@ def validate(data, build, workers):
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
            "envs":integer("envs",1,min(64,4096//workers)),"seed":integer("seed",1,4294967295)}
+    if "physicalModel" in data:
+        model=data["physicalModel"]
+        if not isinstance(model,str) or not 0<len(model.encode("utf-8"))<=MAX_MODEL or not isinstance(json.loads(model),dict):
+            raise ValueError("invalid physical robot model")
+        cfg["physicalModel"]=model
     for key in ("initStd","learningRate"):
         val = data.get(key)
         if val is not None:
@@ -306,6 +312,11 @@ class Job:
                             for field,flag in (("initStd","--init-std"),("learningRate","--lr")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
+                            if "physicalModel" in cfg:
+                                # Never accept a caller path or substitute a reference robot.
+                                model_path=self.dir/"robot-level.json"
+                                atomic_bytes(model_path,cfg["physicalModel"].encode("utf-8"))
+                                cmd += ["--robot-level",str(model_path)]
                             resume = self.dir/"resume.ckpt"
                             if resume.is_file():cmd += ["--resume",str(resume)]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:

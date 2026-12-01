@@ -1,11 +1,11 @@
 // Walkers: articulated robots that move on their own hinge servos, driven by a control policy.
 //
 // The Micro Duck is Pollen Robotics' 25 cm, 14-servo biped (github.com/pollen-robotics/microduck).
-// It walks, turns, stands and gets up with "velstand", a neural network trained in MuJoCo
-// (pollen-robotics/microduck_rl, Apache-2.0). Kern runs that network unchanged, on the model it was
-// trained on (robot_allcollisions_backlash.xml: bodies, joints, masses, inertia tensors, colliding
-// parts), with the observation, action and servo conventions of training. docs/walker.md has the
-// whole contract, the measurements and what differs from MuJoCo.
+// It uses "velstand", a neural network trained in MuJoCo
+// (pollen-robotics/microduck_rl, Apache-2.0). Kern runs that network unchanged on an
+// imported reference morphology; the unimplemented generalized rotor inertia
+// still prevents hardware equivalence. The reference contacts follow the pinned
+// effective training configuration, not the extra colliders of the game variant.
 //
 // Generated data (tools/micro_duck_import.py): micro_duck_model.inc, micro_duck_velstand.inc.
 #include <algorithm>
@@ -13,8 +13,11 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 #include "kern/game/runtime.h"
+#include "kern/game/rigid_mass.h"
+#include "kern/game/robot_similarity.h"
 #include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
@@ -83,12 +86,12 @@ constexpr f32 kDuckScale = kWalkerScale;
 // stiffness K = V * kt/R * 0.5755 /rad, damping = back-EMF kt^2/R + viscous friction, Coulomb
 // friction, and the torque at full duty V * kt/R (training runs without the firmware's current
 // limit - microduck_rl scripts/infer_policy.py; with the 1.75 A limit it cannot get up from its back).
-constexpr f32 kServoStiffness = 0.554f;   // N*m/rad
-constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
-constexpr f32 kServoFriction = 0.0048f;   // N*m
-constexpr f32 kServoTorque = 0.963f;     // N*m
-constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
-constexpr f32 kArmature = 0.0018f;       // kg*m^2: rotor inertia through the gearbox (MJCF chosen_actuator)
+constexpr f32 kXl330Kt = 0.3660134969f, kXl330R = 2.8113923539f;
+constexpr f32 kServoTorque = 7.4f * kXl330Kt / kXl330R; // N*m, nominal voltage
+constexpr f32 kServoStiffness = kServoTorque * static_cast<f32>(200.0 * 4096.0 / (2.0 * 3.14159265358979323846 * 256.0 * 885.0)); // BAM firmware gain 200
+constexpr f32 kServoDamping = kXl330Kt * kXl330Kt / kXl330R; // electrical, not viscous
+constexpr f32 kServoFriction = 0.0047711832f; // N*m
+constexpr f64 kArmature = 0.0018077432831600838; // kg*m^2: BAM M6 reflected rotor; metadata, not body inertia
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
 
@@ -133,7 +136,8 @@ i32 link_of_joint(const std::string& name) {
 
 /// One conversion factor at the Box3D boundary (see kDuckScale).
 std::vector<Actor> scaled(std::vector<Actor> v) {
-  const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
+  const RobotSimilarity units(kDuckScale);
+  const f32 s = units.length, s3 = units.mass, s4 = units.torque, s5 = units.inertia, rs = units.time;
   for (Actor& a : v) {
     a.transform.position = a.transform.position * s;
     if (a.mesh) { a.mesh->size = a.mesh->size * s; a.mesh->radius *= s; a.mesh->height *= s; }
@@ -148,9 +152,12 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     }
     for (JointComponent& j : a.joints) {
       j.max_motor_force *= s4;
+      if (j.servo) j.servo_scale = kDuckScale;
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
+      j.reflected_armature *= units.inertia;
       j.servo_friction *= s4;
+      j.servo_loss = scale_servo_loss(j.servo_loss, s4, rs);
     }
     if (a.controller) {
       a.controller->max_speed *= rs;
@@ -161,32 +168,142 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
   return v;
 }
 
-/// The servo's rotor (armature): MuJoCo adds it to the joint's diagonal; here it is a thin disc on
-/// the joint axis that the link carries: `armature` about the axis, half of it across (a real rigid
-/// body: I = a/2 (E + axis axis^T); an axial-only tensor is not one, and Box3D gains energy with it).
-void add_armature(f32 inertia[6], Vec3 ax, f32 armature) {
-  if (armature <= 0) return;
-  const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-  for (int k = 0; k < 6; ++k) inertia[k] += 0.5f * armature * add[k];
-}
 
 }  // namespace
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
-  std::vector<Actor> parts = micro_duck_actors(rollers);
+namespace {
+ActorId add_duck_parts(Level& l, Vec3 at, std::vector<Actor> parts) {
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
     a.id = base + static_cast<ActorId>(i);
     if (i == 0) a.transform.position = a.transform.position + at;
     if (a.parent) a.parent = base + a.parent - 1;
-    for (JointComponent& j : a.joints)
+    for (JointComponent& j : a.joints) {
       if (j.target) j.target = base + j.target - 1;
+      for (auto& g:j.gear_train) if (g.shaft) g.shaft=base+g.shaft-1;
+    }
     l.add(std::move(a));
   }
   l.world.step_hz = kWalkerStepHz;
   l.world.substeps = kWalkerSubsteps;
   return base;
+}
+} // namespace
+
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
+  return add_duck_parts(l, at, micro_duck_actors(rollers));
+}
+
+namespace {
+constexpr i32 kHeadLink = 9;
+std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts);
+RigidMass physical_head_mass() {
+  const DuckLinkDef& h = kDuckLinks[kHeadLink];
+  const DuckLinkDef& m = kDuckLinks[kMouthLink];
+  RigidMass a{h.mass, h.com, {}}, b{m.mass, m.com, {}};
+  std::memcpy(a.inertia, h.inertia, sizeof a.inertia);
+  std::memcpy(b.inertia, m.inertia, sizeof b.inertia);
+  return merge_rigid_mass(a, b, m.pos - h.pos);
+}
+} // namespace
+
+ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
+  // The non-roller VelStand reference uses the effective MJCF contact set.
+  // Game shell proxies and TPU grab pads are not enabled by FULL_COLLISION.
+  // The separate rollers variant has its own XML defaults; do not infer its
+  // collision configuration from the non-roller training mask.
+  auto parts = micro_duck_parts(rollers,!rollers);
+  // The importer split the real head into two links for the optional game jaw.
+  // Reconstruct the original MJCF rigid-body mass, without the invented jaw rotor.
+  const RigidMass h = physical_head_mass();
+  const RobotSimilarity units(kDuckScale);
+  const f32 S = units.length, s3 = units.mass, s5 = units.inertia;
+  Actor& head = parts[kHeadLink];
+  Actor& jaw = parts[kMouthLink];
+  head.body->mass = h.mass * s3;
+  head.body->center_of_mass = h.center * S;
+  for (int i = 0; i < 6; ++i) head.body->inertia[i] = h.inertia[i] * s5;
+  // Kern's native compound mechanism: a child without a body belongs to its
+  // parent. Both meshes/colliders move rigidly with the head; no extra constraint.
+  jaw.transform.position = jaw.transform.position - head.transform.position;
+  jaw.parent = kHeadLink + 1;
+  jaw.body.reset();
+  jaw.joints.clear();
+  // The head already has the shell filter pairs (including the trunk); pairs
+  // targeting the now rigid jaw would duplicate those or connect a body to itself.
+  for (Actor& a : parts) {
+    a.joints.erase(std::remove_if(a.joints.begin(), a.joints.end(), [](const JointComponent& j) {
+      return j.kind == JointKind::no_collision && j.target == kMouthLink + 1;
+    }), a.joints.end());
+  }
+  if (!rollers) {
+    // Explicit XML exclusion: body neck_pitch (policy joint head_pitch,
+    // index 7) vs body jaw_soft (head_roll, index 9). Native hinge joints
+    // already suppress direct parent-child collision, as MuJoCo does.
+    JointComponent exclusion;
+    exclusion.kind=JointKind::no_collision;
+    exclusion.target=8; // catalog convention, link index + 1
+    head.joints.push_back(exclusion);
+  }
+  return add_duck_parts(l, at, std::move(parts));
+}
+
+bool has_physical_micro_duck(const Level& level) {
+  for (const Actor& a:level.actors)
+    for (const auto& j:a.joints) if (!j.gear_train.empty()) return true;
+  return false;
+}
+
+bool physical_micro_duck_level(const Level& source,Level& out,ActorId& duck,std::string* error) {
+  auto bad=[&](const std::string& why) { if (error) *error=why; return false; };
+  const Actor* root=nullptr;
+  for (const Actor& a:source.actors) {
+    if (!a.controller || a.controller->mode!=ControlMode::walker || template_of(source,a.id)) continue;
+    if (root) return bad("physical training requires exactly one walker");
+    root=&a;
+  }
+  if (!root || root->parent || !root->body || root->body->motion!=Motion::dynamic)
+    return bad("physical Microduck requires a top-level dynamic walker");
+  if (!(root->transform.scale==Vec3{1,1,1}))
+    return bad("physical Microduck must be authored in world units without root scaling");
+  Level model=source;
+  model.actors.clear();
+  model.logic={};
+  model.world.player=0;
+  model.world.pawn_template.clear();
+  model.world.goal=GameGoal::none;
+  model.world.time_limit=0;
+  model.world.score_target=0;
+  for (const Actor& a:source.actors)
+    if (a.id==root->id || source.is_ancestor(root->id,a.id)) {
+      if (a.logic || (a.id!=root->id && a.controller))
+        return bad("physical walker must have no independent logic or controllers");
+      model.actors.push_back(a);
+    }
+  if (model.world.step_hz!=kWalkerStepHz || model.world.substeps!=kWalkerSubsteps)
+    return bad("physical Microduck requires the canonical 100 Hz / 16 slices");
+  bool found[kJoints]={};
+  for (const Actor& a:model.actors) for (const auto& j:a.joints) {
+    if (!j.servo) continue;
+    const i32 link=link_of_joint(a.name);
+    if (link<1 || link>kMouthLink) return bad("unrecognized physical Microduck actuator: "+a.name);
+    if (j.servo_scale!=kDuckScale) return bad("physical actuator scale must match the walker");
+    if (link<=kJoints) {
+      if (found[link-1]) return bad("duplicate physical actuator: "+a.name);
+      found[link-1]=true;
+      if (std::fabs(j.reference*rt::kDegree-kDuckLinks[link].home)>1e-4f)
+        return bad("physical actuator reference must match policy coordinates: "+a.name);
+    }
+    const auto gear=gear_train_info(model,a,j);
+    if (!gear.valid) return bad(a.name+": "+gear.error);
+  }
+  for (bool b:found) if (!b) return bad("physical Microduck needs all 14 policy actuators");
+  for (const auto& issue:validate(model)) if (issue.error) return bad(issue.text);
+  model.find(root->id)->controller->autonomous=false;
+  duck=root->id;
+  out=std::move(model);
+  return true;
 }
 
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
@@ -203,12 +320,15 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V, MJCF armature";
+  p.source = "Pollen microduck_rl b02fdea / BAM 62bd8ce: plastic XL330 M6, nominal 7.4 V; unmodelled rotor metadata";
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
   p.friction = kServoFriction;
+  p.loss = xl330_m6_loss();
   p.torque = kServoTorque;
   p.armature = kArmature;
+  p.electrical.torque_constant=kXl330Kt;
+  p.supply_min=6.5f; p.supply_max=8.2f;
   p.delay = kActuatorDelay;
   // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
   // +-10 %, the command's latency 15-30 ms).
@@ -224,22 +344,10 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
   if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
-  const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
-  (void)s3;
-  const f32* base = kDuckLinks[link].inertia;
-  if (t->controller->rollers)
-    for (const DuckRollerDef& r : kDuckRollers)
-      if (r.kind < 0 && r.ankle == link) base = r.inertia;
-  f32 inertia[6];
-  std::memcpy(inertia, base, sizeof inertia);
-  add_armature(inertia, kDuckLinks[link].axis, p.armature);
-  for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
-    j.servo_stiffness = p.stiffness * s4;
-    j.servo_damping = p.damping * (s4 * rs);
-    j.servo_friction = p.friction * s4;
-    j.max_motor_force = p.torque * s4;
+    j.servo_scale=kDuckScale;
+    apply_servo_profile(j,p);
   }
 }
 
@@ -293,7 +401,8 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers) {
+namespace {
+std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts) {
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
   const Vec3 root = kDuckLinks[0].pos;
   auto roller_ankle = [&](i32 link) -> const DuckRollerDef* {
@@ -313,7 +422,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     a.body->mass = blade ? blade->mass : l.mass;
     a.body->center_of_mass = blade ? blade->com : l.com;
     std::memcpy(a.body->inertia, blade ? blade->inertia : l.inertia, sizeof l.inertia);
-    if (i > 0) add_armature(a.body->inertia, l.axis, kArmature);
     a.body->allow_sleep = false;
     a.body->angular_damping = 0;  // MuJoCo bodies have none; the servos damp
     // Its plastic taps when shells and housings touch the floor or each other; the soles step
@@ -348,6 +456,10 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_stiffness = kServoStiffness;
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
+      j.servo_loss = xl330_m6_loss();
+      j.servo_electrical.torque_constant=kXl330Kt;
+      j.servo_command_delay=kActuatorDelay;
+      j.reflected_armature = kArmature;
       j.max_motor_force = kServoTorque;
       a.joints.push_back(j);
     }
@@ -365,6 +477,9 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     // servos: what a fallen duck lies and slides on).
     for (const DuckHullDef& h : kDuckHulls) {
       if (h.link != i || (blade && h.sole)) continue;  // the blade has no sole: its wheels touch
+      // The generated set contains the two named soles, the XL330 housings,
+      // and the two extra game grip pads (positive friction, not soles).
+      if (training_contacts && !h.sole && h.friction!=0) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
@@ -376,7 +491,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
       a.colliders.push_back(c);
     }
-    for (const char* shell : kDuckShellBodies)
+    if (!training_contacts) for (const char* shell : kDuckShellBodies)
       if (std::strcmp(shell, l.body) == 0) {
         ColliderComponent c;
         c.shape = ColliderShape::hull;  // the convex hull of the link's mesh
@@ -406,9 +521,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       wa.body->mass = r.mass;
       wa.body->center_of_mass = r.com;
       std::memcpy(wa.body->inertia, r.inertia, sizeof r.inertia);
-      const Vec3 ax = r.axis;
-      const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-      for (int k = 0; k < 6; ++k) wa.body->inertia[k] += 0.5f * kWheelArmature * add[k];
       wa.body->allow_sleep = false;
       wa.body->angular_damping = 0;
       wa.body->impact_sound = "";
@@ -421,6 +533,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.kind = JointKind::hinge;
       j.target = static_cast<ActorId>(r.ankle + 1);
       j.axis = r.axis;
+      j.reflected_armature = kWheelArmature;
       wa.joints.push_back(j);
       ColliderComponent c;
       c.shape = ColliderShape::hull;
@@ -436,6 +549,11 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     out[0].name = "Micro Duck (Rollers)";
   }
   return scaled(std::move(out));
+}
+} // namespace
+
+std::vector<Actor> micro_duck_actors(bool rollers) {
+  return micro_duck_parts(rollers,false);
 }
 
 // ---------------------------------------------------------------------------
@@ -725,6 +843,21 @@ void GameWorld::create_walkers() {
     w->bodies[0] = w->trunk;
     for (i32 j = 0; j < kJoints; ++j) if (w->joint[j]) w->bodies[j + 1] = w->joint[j]->b;
     if (w->mouth) w->bodies[kMouthLink] = w->mouth->b;
+    for (auto b:w->bodies) if (b.valid()) w->all_bodies.push_back(b);
+    auto include_drivetrain=[&](const SimJoint* j) {
+      if (!j) return;
+      physics::Body previous{};
+      for (ActorId id:j->gear_shafts) {
+        const auto shaft=actor_body(id);
+        if (!shaft.valid()) continue;
+        if (!w->owns(shaft)) w->all_bodies.push_back(shaft);
+        if (previous.valid()) w->gear_contacts.emplace_back(previous,shaft);
+        previous=shaft;
+      }
+      if (previous.valid()) w->gear_contacts.emplace_back(previous,j->b);
+    };
+    for (auto* j:w->joint) include_drivetrain(j);
+    include_drivetrain(w->mouth);
     if (found != kJoints) {
       events_.push_back("Walker \"" + a.name + "\" needs the Micro Duck's 14 servo joints - it stands still");
       continue;
@@ -739,12 +872,12 @@ void GameWorld::create_walkers() {
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
     w->decimation = max_of(1, static_cast<i32>(std::lround(kControlPeriod * slow * hz)));
-    w->delay = max_of(0, static_cast<i32>(std::lround(a.controller->servo_delay * slow * hz)));
+    for (i32 j=0;j<kJoints;++j) if (w->joint[j]->gear_shafts.empty()) w->joint[j]->motor.delay=a.controller->servo_delay;
+    if (w->mouth && w->mouth->gear_shafts.empty()) w->mouth->motor.delay=a.controller->servo_delay;
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
       events_.push_back("Walker \"" + a.name + "\": its policy runs at 50 Hz on a " + std::to_string(static_cast<int>(kWalkerStepHz)) +
                         " Hz physics step - set World Settings > Step Rate to " + std::to_string(static_cast<int>(kWalkerStepHz)));
     for (i32 j = 0; j < kJoints; ++j) w->target[j] = kDuckLinks[j + 1].home;
-    w->pending.assign(static_cast<std::size_t>(w->delay + 1), std::vector<f32>(w->target, w->target + kJoints));
     walkers_.push_back(std::move(w));
   }
 }
@@ -760,19 +893,16 @@ void GameWorld::hold_walker_pose(WalkerBrain& w) {
   for (i32 j = 0; j < kJoints; ++j) w.pose_hold[j] = physics_.joint_angle(w.joint[j]->joint);
   if (w.mouth) w.pose_mouth_hold = physics_.joint_angle(w.mouth->joint);
   w.pose_servo = false;
-  for (const physics::Body b : w.bodies) {
-    if (!b.valid()) continue;
-    physics_.set_linear_velocity(b, {});
-    physics_.set_angular_velocity(b, {});
-  }
+  // Latch the measured angles only. Do not remove angular or linear momentum.
+  // The actual device and the editor's mouse joint dissipate energy.
 }
 
 bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   if (w->pose_edit != on) {
-    // Authoring is not an idle policy: stop all velocities and hold the physical
-    // hinge angles where the user left them. Normal play and the PPO servo model
+    // Authoring is not an idle policy: hold the measured physical hinge angles
+    // where the user left them. Normal play and the PPO servo model
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
     physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
@@ -852,20 +982,18 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   out.spin = physics_.angular_velocity(w->trunk) * slow;
   const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
   out.gravity = qi.rotate({0, 0, -1});
-  auto own = [&](physics::Body b) {
-    for (const physics::Body& o : w->bodies) if (o.valid() && o == b) return true;
-    return false;
-  };
+  auto own = [&](physics::Body b) { return w->owns(b); };
   std::vector<std::pair<physics::Body, f32>> touch;
   const i32 feet[2] = {5, 14};  // the ankle links carry the soles (left, right)
   out.self_contact = out.body_contact = false;
-  for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
-    if (!w->bodies[i].valid()) continue;
+  for (physics::Body b:w->all_bodies) {
+    if (!physics_.body_valid(b)) continue;
     touch.clear();
-    physics_.touching(w->bodies[i], touch);
-    for (const auto& [other, impulse] : touch) {
-      if (own(other)) out.self_contact = true;
-      else if (i != feet[0] && i != feet[1]) out.body_contact = true;
+    physics_.touching(b,touch);
+    for (const auto& [other,impulse]:touch) {
+      if (own(other)) {
+        if (!w->mesh_contact(b,other)) out.self_contact=true;
+      } else if (b!=w->bodies[feet[0]] && b!=w->bodies[feet[1]]) out.body_contact=true;
     }
   }
   for (int f = 0; f < 2; ++f) {
@@ -889,8 +1017,8 @@ bool GameWorld::walker_push(ActorId id, Vec3 velocity) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   const Vec3 dv = velocity * (kDuckScale / std::sqrt(kDuckScale));  // real m/s -> world m/s
-  for (const physics::Body& b : w->bodies)
-    if (b.valid()) physics_.set_linear_velocity(b, physics_.linear_velocity(b) + dv);
+  for (const physics::Body& b : w->all_bodies)
+    if (physics_.body_valid(b)) physics_.set_linear_velocity(b, physics_.linear_velocity(b) + dv);
   return true;
 }
 
@@ -1062,7 +1190,7 @@ bool GameWorld::walker_sees(ActorId id, ActorId target, bool& visible, f32& bear
   if (x <= 0) return true;
   const f32 tan_v = kern::dm::tan(cam.fov / 2), tan_h = tan_v * kCameraAspect;
   if (std::fabs(y) > x * tan_h || std::fabs(z) > x * tan_v) return true;
-  const physics::RayHit hit = physics_.cast_ray_ignoring(cam.eye, to, Span<const physics::Body>(w->bodies, WalkerBrain::kBodies));
+  const physics::RayHit hit = physics_.cast_ray_ignoring(cam.eye, to, Span<const physics::Body>(w->all_bodies.data(),w->all_bodies.size()));
   auto it = actor_of_body_.find(hit.body.id);
   // Seen when the first thing on the line is the target itself (or one of its welded parts).
   visible = !hit.hit || (it != actor_of_body_.end() && (it->second == target || level_.body_owner(target) == it->second));
@@ -1164,7 +1292,7 @@ void GameWorld::sense_walker(WalkerBrain& w) {
     const f32 elevation = half - static_cast<f32>(i / kTofSide) * step, azimuth = half - static_cast<f32>(i % kTofSide) * step;
     const Vec3 beam{kern::dm::cos(elevation) * kern::dm::cos(azimuth), kern::dm::cos(elevation) * kern::dm::sin(azimuth), kern::dm::sin(elevation)};
     const Vec3 dir = ax * beam.x + ay * beam.y + az * beam.z;
-    const physics::RayHit hit = physics_.cast_ray_ignoring(origin, dir * (kTofMaxRange * S), Span<const physics::Body>(w.bodies, WalkerBrain::kBodies));
+    const physics::RayHit hit = physics_.cast_ray_ignoring(origin, dir * (kTofMaxRange * S), Span<const physics::Body>(w.all_bodies.data(),w.all_bodies.size()));
     // A beam within 0.3 rad of the trunk's heading observes the walking path (obstacle.rs: a range,
     // the floor, or "nothing there" all say something).
     if (std::fabs(rt::wrap180((kern::dm::atan2(dir.y, dir.x) - heading) / rt::kDegree) * rt::kDegree) < 0.3f && dir.x * fwd.x + dir.y * fwd.y > 0) ++out.forward_observed;
@@ -1436,9 +1564,9 @@ void GameWorld::drive_walkers(f32 h) {
       w.servo_strain = w.servo_drive = w.servo_speed = 0;
       for (i32 j = 0; j < kJoints; ++j) {
         const SimJoint& sj = *w.joint[j];
-        const f32 tmax = max_of(1e-6f, sj.servo_torque);
-        const f32 err = sj.servo_target - physics_.joint_angle(sj.joint);
-        const f32 tau = clamp(sj.servo_stiffness * err, -tmax, tmax) - sj.servo_damping * physics_.joint_speed(sj.joint);
+        const RobotSimilarity u(sj.motor.scale);
+        const f32 tmax=max_of(1e-6f,sj.motor.torque);
+        const f32 tau=static_cast<f32>(sj.motor_state.electrical.torque*u.torque);
         const f32 share = min_of(1.5f, std::fabs(tau) / tmax);
         w.servo_strain += share / kJoints;
         w.servo_drive += share * std::fabs(speed[j]);
@@ -1518,54 +1646,112 @@ void GameWorld::drive_walkers(f32 h) {
       pk.has_previous = watching;
       std::memcpy(w.last_obs, obs, sizeof w.last_obs);
     }
-    // ---- every physics step: the servos get the command sent `delay` steps ago ------------------
-    w.pending.erase(w.pending.begin());
-    w.pending.emplace_back(w.target, w.target + kJoints);
-    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending.front()[static_cast<std::size_t>(j)];
+    // The device's own initialized command ring applies latency in servo_step.
+    for (i32 j=0;j<kJoints;++j) w.joint[j]->servo_target=w.target[j];
     ++w.step;
   }
 }
 
 void GameWorld::drive_servos(f32 h) {
-  (void)h;
-  // All non-authoring robots keep the identical physical XL330 servo law.
-  for (auto& sj : joints_) {
-    if (!sj->servo || sj->broken || !sj->joint.valid()) continue;
+  // Compute one voltage per assembly from the previous complete physics tick.
+  // Stable actor/joint order and f64 sums avoid dependence on hash iteration.
+  struct Bus { const ServoElectrical* parameters=nullptr; f64 current=0; bool valid=true; };
+  std::vector<SimJoint*> ordered;
+  for (auto& j:joints_) {
+    if (!j->servo) continue;
+    if (!j->broken && physics_.joint_valid(j->joint)) ordered.push_back(j.get());
+    else if (!j->gear_shafts.empty()) {
+      // If the output joint is gone, do not leave a previously powered
+      // rotor's electrical brake enabled. Physical bearings/teeth remain.
+      for (const auto& edge:joints_)
+        if (edge->actor==j->gear_shafts.front() && edge->kind==JointKind::hinge &&
+            !edge->servo && !edge->broken && edge->a==j->a && physics_.joint_valid(edge->joint))
+          physics_.set_joint_motor(edge->joint,false,0,0);
+    }
+  }
+  std::sort(ordered.begin(),ordered.end(),[](const SimJoint* a,const SimJoint* b) {
+    return a->actor!=b->actor ? a->actor<b->actor : a->index<b->index;
+  });
+  std::map<ActorId,Bus> buses;
+  for (const SimJoint* j:ordered) {
+    auto& bus=buses[j->servo_bus];
+    if (!bus.parameters) bus.parameters=&j->motor.electrical;
+    else if (!same_servo_supply(*bus.parameters,j->motor.electrical)) bus.valid=false;
+    bus.current+=j->motor_state.electrical.bus_current;
+  }
+  for (SimJoint* sj:ordered) {
+    // The robot's outliner hierarchy is NOT its physical tree. Walk the
+    // directed hinge/weld graph, from Box3D's A (parent) to B (child).
+    // Only the actual attached descendants contribute. Filter joints are not links.
+    std::vector<physics::Body> subtree{sj->b};
+    for (std::size_t n=0;n<subtree.size();++n) {
+      for (const auto& edge:joints_) {
+        if (edge->broken || !physics_.joint_valid(edge->joint) ||
+            (edge->kind!=JointKind::hinge && edge->kind!=JointKind::fixed) ||
+            !(edge->a==subtree[n]) || edge->b==sj->a) continue;
+        if (std::find(subtree.begin(),subtree.end(),edge->b)==subtree.end()) subtree.push_back(edge->b);
+      }
+    }
+    const f32 contact_dt=h; // this is the actual public Box3D slice interval
+    const Bus& bus=buses.at(sj->servo_bus);
+    const f64 voltage=sj->servo_terminal_voltage>0 ? sj->servo_terminal_voltage :
+                      bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
+    ServoRotorDrive rotor;
+    if (!sj->gear_shafts.empty()) {
+      bool intact=sj->gear_ratio!=0;
+      for (std::size_t n=0;n<sj->gear_shafts.size();++n) {
+        const SimJoint* shaft=nullptr;
+        for (const auto& edge:joints_)
+          if (edge->actor==sj->gear_shafts[n] && edge->kind==JointKind::hinge &&
+              !edge->servo && !edge->broken && edge->a==sj->a && physics_.joint_valid(edge->joint)) {
+            shaft=edge.get(); break;
+          }
+        if (!shaft) { intact=false; break; }
+        if (n==0) {
+          rotor.joint=shaft->joint; rotor.housing=shaft->a; rotor.rotor=shaft->b;
+          rotor.axis_housing=shaft->frame_a.rotation.rotate({0,0,1});
+          rotor.ratio=sj->gear_ratio;
+        }
+      }
+      // Preserve a still-existing first bearing so servo_step can turn its
+      // electrical brake off even if a later transmission stage broke.
+      if (!intact) rotor.ratio=0;
+    }
+    auto drive = [&](f32 target,bool enabled=true) {
+      // The commanded angle is not the mechanical angle limit. A real
+      // powered servo can press against its hard stop; Box3D enforces the
+      // stop itself, while the firmware and torque bounds limit the motor.
+      // Pose authoring already clamps its own keyframe goals.
+      servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
+                 target,sj->motor,sj->motor_state,h,voltage,
+                 Span<const physics::Body>(subtree),contact_dt,enabled&&sj->servo_powered,
+                 sj->gear_shafts.empty()?nullptr:&rotor);
+    };
     bool posing = false;
     for (const auto& w : walkers_) {
       if (!w->pose_edit) continue;
       i32 joint = -1;
-      if (w->mouth == sj.get()) joint = kJoints;
+      if (w->mouth == sj) joint = kJoints;
       else for (i32 j = 0; j < kJoints; ++j)
-        if (w->joint[j] == sj.get()) { joint = j; break; }
+        if (w->joint[j] == sj) { joint = j; break; }
       if (joint < 0) continue;
       posing = true;
       if (grab_.active() && grab_.body() == sj->b) {
-        // One limb is free *only while it is being dragged* by the real
-        // Box3D motor mouse joint. Joint limits continue to constrain it.
-        // It moves against joint friction: a motor at speed 0 with a limited torque (Erin Catto's
-        // joint friction) - a share of the most the hand can turn the hinge with, its strongest
-        // pull times its lever about the axis. So the hand always wins, on a heavy head as on a
-        // light link, and where the hand rests the limb rests: no swinging on at the grab's spring.
-        physics_.set_joint_spring(sj->joint, 0, 0, 0);
-        physics_.set_joint_motor(sj->joint, true, 0, kPosingFriction * grab_.max_force() * physics_.hinge_lever(sj->joint, grab_.anchor()));
+        // Explicit editor tool: motor power is off for the grabbed hinge.
+        // The same physical passive friction and mechanical limits remain.
+        drive(physics_.joint_angle(sj->joint),false);
       } else if (w->pose_servo && joint < kJoints) {
         // A pose being shown: the servo's own law takes the joint there, as on the robot.
-        servo_step(physics_, sj->joint, w->pose_hold[joint], sj->servo_stiffness, sj->servo_damping,
-                   sj->servo_friction, sj->servo_torque);
+        drive(w->pose_hold[joint]);
       } else {
         // The other joints, and the released limb, stay put instead of
         // floating/gliding away in zero gravity. This is editor-only.
         const f32 target = joint == kJoints ? w->pose_mouth_hold : w->pose_hold[joint];
-        servo_step(physics_, sj->joint, target, sj->servo_stiffness * 5.0f,
-                   sj->servo_damping * 4.0f, sj->servo_friction * 4.0f,
-                   sj->servo_torque * 12.0f);
+        drive(target);
       }
       break;
     }
-    if (!posing)
-      servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness,
-                 sj->servo_damping, sj->servo_friction, sj->servo_torque);
+    if (!posing) drive(sj->servo_target);
   }
 }
 

@@ -543,8 +543,10 @@ void clone_into(game::Level& level, const std::vector<game::Actor>& source, std:
       a.transform.position = a.transform.position + offset;
       roots.push_back(a.id);
     }
-    for (game::JointComponent& j : a.joints)
+    for (game::JointComponent& j : a.joints) {
       if (map.count(j.target)) j.target = map[j.target];
+      for (auto& g:j.gear_train) if (map.count(g.shaft)) g.shaft=map[g.shaft];
+    }
     level.actors.push_back(std::move(a));
   }
 }
@@ -579,8 +581,12 @@ void Studio::delete_selection(const char* label) {
   edit(label, [&](game::Level& l) {
     l.actors.erase(std::remove_if(l.actors.begin(), l.actors.end(), [&](const game::Actor& a) { return doomed.count(a.id) > 0; }), l.actors.end());
     for (game::Actor& a : l.actors)
-      for (game::JointComponent& j : a.joints)
+      for (game::JointComponent& j : a.joints) {
         if (doomed.count(j.target)) j.target = 0;
+        // A removed shaft makes its explicit train invalid; do not silently
+        // change it to a direct actuator or connect it to another body.
+        for (auto& g:j.gear_train) if (doomed.count(g.shaft)) g.shaft=0;
+      }
     selection_.clear();
     return true;
   });

@@ -62,6 +62,7 @@ Recipe recipe_for(const std::string& task) {
 std::unique_ptr<DuckEnv> make_env(const Recipe& recipe, u64 seed, i32 index) {
   auto env = std::make_unique<DuckEnv>(make_task(recipe), seed * 1000003ull + static_cast<u64>(index), recipe.substeps);
   env->servo = recipe.servo;
+  if (recipe.physical_model && !env->set_physical_model(*recipe.physical_model)) return nullptr;
   return env;
 }
 
@@ -73,6 +74,12 @@ void prepare_env(DuckEnv& env, const Recipe& recipe, i32 iteration) {
 
 std::unique_ptr<Ppo> make_learner(const Recipe& recipe, u64 seed) {
   DuckEnv probe(make_task(recipe), 1, recipe.substeps);
+  if (recipe.physical_model) {
+    if (!probe.set_physical_model(*recipe.physical_model)) return nullptr;
+    probe.task().randomize=false;
+    probe.reset();
+    if (!probe.ready()) return nullptr;
+  }
   PpoConfig cfg = recipe.ppo;
   cfg.seed = seed;
   auto ppo = std::make_unique<Ppo>(cfg, probe.obs_size(), probe.critic_size(), probe.action_size());
@@ -86,8 +93,10 @@ std::unique_ptr<Ppo> make_learner(const Recipe& recipe, u64 seed) {
     std::vector<f32> obs, target;
     for (i32 n = 0; n < 4; ++n) {
       std::unique_ptr<DuckEnv> env = make_env(recipe, seed, 10000 + n);
+      if (!env) return nullptr;
       env->task().randomize = n == 3;
       env->reset();
+      if (!env->ready()) return nullptr;
       const i32 steps = static_cast<i32>(env->task().episode_seconds() / kControlDt);
       for (i32 t = 0; t < steps; ++t) {
         f32 label[kActions] = {};

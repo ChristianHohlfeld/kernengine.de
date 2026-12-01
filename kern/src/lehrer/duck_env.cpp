@@ -28,7 +28,7 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
   l.world.step_hz = game::kWalkerStepHz;
   l.world.ground = true;
   l.world.ground_friction = 1.0f;  // as the example level's floor
-  duck_ = game::add_micro_duck(l, {0, 0, 0});
+  duck_ = game::add_micro_duck_reference(l, {0, 0, 0});
   if (substeps > 0) l.world.substeps = substeps;
   l.find(duck_)->controller->autonomous = false;
   l.world.player = 0;
@@ -38,6 +38,31 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
 }
 
 DuckEnv::~DuckEnv() = default;
+
+bool DuckEnv::set_physical_model(const game::Level& level,std::string* error) {
+  if (ready_ || checkpoint_enabled_) { if (error) *error="physical model must be selected before reset"; return false; }
+  game::Level model;
+  game::ActorId duck=0;
+  if (!game::physical_micro_duck_level(level,model,duck,error)) return false;
+  // Bind replay checkpoints to the exact serialized robot, including the gear
+  // topology, mass tensors and actuator settings. The hash is an identity check,
+  // not a hardware certificate.
+  physical_model_id_=14695981039346656037ull;
+  for (unsigned char c:game::to_text(model,0)) {
+    physical_model_id_^=c;
+    physical_model_id_*=1099511628211ull;
+  }
+  impl_->base=std::move(model);
+  duck_=duck;
+  physical_model_=true;
+  return true;
+}
+
+bool DuckEnv::set_validation_substeps(i32 slices) {
+  if (ready_ || checkpoint_enabled_ || (slices!=16 && slices!=32 && slices!=64)) return false;
+  impl_->base.world.substeps=slices;
+  return true;
+}
 
 game::GameWorld& DuckEnv::world() { return *impl_->world; }
 
@@ -57,13 +82,14 @@ void DuckEnv::reset() {
   game::Level l = impl_->base;
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
   game::Actor* trunk = l.find(duck_);
-  trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
+  if (physical_model_) trunk->transform.rotation+=Vec3{s.roll,s.pitch,s.yaw};
+  else trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
   trunk->transform.position.z += s.dz * game::kWalkerScale;
   for (game::Actor& a : l.actors)
     for (game::ColliderComponent& c : a.colliders)
       if (c.impact_sound == "builtin:plastic_step") c.friction *= s.foot_friction;  // the soles
   const Task::Noise& n = task_->noise;
-  if (task_->randomize) {
+  if (!physical_model_ && task_->randomize) {
     game::DuckVariation v;
     v.trunk_mass = rng_.uniform(n.mass_min, n.mass_max);
     v.trunk_com = {rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com)};
@@ -71,22 +97,25 @@ void DuckEnv::reset() {
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
     auto spread = [&](f32 value, f32 rel) { return rel > 0 ? value * rng_.uniform(1 - rel, 1 + rel) : value; };
-    for (i32 link = 1; link <= kActions + 1; ++link) {
+    const f32 supply=servo.supply_max>servo.supply_min ? rng_.uniform(servo.supply_min,servo.supply_max) : servo.electrical.supply_voltage;
+    for (i32 link = 1; link <= kActions; ++link) {
       game::ServoProfile p = servo;
+      p.electrical.supply_voltage=supply;
       p.stiffness = spread(servo.stiffness, servo.spread_stiffness);
       p.damping = spread(servo.damping, servo.spread_damping);
       p.friction = spread(servo.friction, servo.spread_friction);
+      if (servo.friction > 0) p.loss = game::vary_servo_friction(servo.loss, p.friction / servo.friction);
       p.torque = spread(servo.torque, servo.spread_torque);
-      p.armature = spread(servo.armature, servo.spread_armature);
+      // Generalized rotor inertia is metadata, not a randomised body tensor.
       game::set_micro_duck_servo(l, duck_, link, p);
     }
     l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
-  } else {
+  } else if (!physical_model_) {
     game::set_micro_duck_servos(l, duck_, servo);
   }
   game::GameWorld& w = *impl_->world;
-  w.start(l, game::SimMode::simulate);
-  w.set_walker_external(duck_, true);
+  ready_=w.start(l,game::SimMode::simulate) && w.set_walker_external(duck_,true);
+  if (!ready_) { std::fill(obs_.begin(),obs_.end(),0); std::fill(critic_.begin(),critic_.end(),0); probe_={}; return; }
   step_ = 0;
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
@@ -128,6 +157,7 @@ void DuckEnv::observe() {
 }
 
 Env::Step DuckEnv::step(const f32* action) {
+  if (!ready_) return {0,true,false};
   game::GameWorld& w = *impl_->world;
   std::memcpy(previous_action_, last_action_, sizeof previous_action_);
   for (i32 j = 0; j < kActions; ++j) last_action_[j] = std::isfinite(action[j]) ? action[j] : 0.0f;
@@ -162,9 +192,11 @@ Env::Step DuckEnv::step(const f32* action) {
 // episode from its exact pre-reset seed and curriculum. No physics state is
 // approximated and no previous completed episode needs replaying.
 std::vector<u8> DuckEnv::save_episode() const {
-  if (!checkpoint_enabled_) return {};
+  if (!checkpoint_enabled_ || !ready_) return {};
   checkpoint::Writer w;
-  w.scalar(u32{1}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  // Version 13: use the same-slice motor torque in the BAM gearbox loss.
+  // Old live episode states are not replay-compatible.
+  w.scalar(u32{13}); w.scalar(physical_model_id_); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -173,13 +205,13 @@ std::vector<u8> DuckEnv::save_episode() const {
 
 bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   checkpoint::Reader r{data,size};
-  u32 version=0; u64 seed=0, expected_rng=0;
+  u32 version=0; u64 model_id=0, seed=0, expected_rng=0;
   i32 initial=-1, current=-1;
   f32 initial_push=0, current_push=0, expected_return=0;
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=1 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=13 || !r.scalar(model_id) || model_id!=physical_model_id_ || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||
@@ -201,6 +233,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   rng_.state=seed;
   apply(initial,initial_push);
   reset();
+  if (!ready_) return false;
   for(std::size_t i=0;i<progress.size();++i){
     apply(progress[i],pushes[i]);
     const Step result=step(actions.data()+i*kActions);

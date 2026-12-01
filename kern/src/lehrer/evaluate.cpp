@@ -50,10 +50,11 @@ void finish_report(JumpReport& rep) {
   rep.tilt_deg /= n;
 }
 
-JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 substeps, bool randomized) {
+JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 substeps, bool randomized,const game::Level* physical) {
   JumpReport rep;
   for (i32 e = 0; e < episodes; ++e) {
     DuckEnv env(make_jump_task(), seed + static_cast<u64>(e) * 7919u, substeps > 0 ? substeps : game::kWalkerSubsteps);
+    if (physical && !env.set_physical_model(*physical)) return {};
     env.task().randomize = randomized;
     if (randomized) env.task().progress(100000);  // the curricula at their end: the full ranges
     env.reset();
@@ -132,7 +133,7 @@ std::string evaluate_training(const Recipe& recipe, Ppo& learner, i32 episodes) 
   }
   if (recipe.task != "jump") return {};
   const JumpReport r = evaluate_jump([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, max_of(1, episodes), 1000,
-                                     recipe.substeps);
+                                     recipe.substeps,false,recipe.physical_model.get());
   json::Value v = json::Value::object();
   v.set("jumps", r.jumps);
   v.set("episodes", r.episodes);

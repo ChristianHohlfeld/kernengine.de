@@ -20,6 +20,7 @@ struct Recipe {
   i32 substeps = 0;                 // Box3D sub-steps (0: the Studio's, game::kWalkerSubsteps)
   /// The servos the ducks are built with (a calibrated profile makes the training's robot the real one).
   game::ServoProfile servo = game::xl330_profile();
+  std::shared_ptr<const game::Level> physical_model; // complete authored model, no profile replacement
   /// Before the practice (PPO): imitation of a demonstration (vorbild.h), `imitation_rounds` DAgger
   /// rounds of `imitation_episodes` episodes; then the action noise is `practice_std`.
   bool imitate = false;

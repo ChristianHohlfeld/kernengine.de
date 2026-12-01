@@ -49,6 +49,9 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
+  std::string rigs, held_rigs, rig_actor, robot_level, convergence;
+  std::shared_ptr<const game::Level> physical_model;
+  i32 rig_joint=0;
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
   std::string policies;
@@ -122,6 +125,7 @@ int trace(const Options& o) {
     }
   }
   DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  if (o.physical_model && !env.set_physical_model(*o.physical_model)) return 1;
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
   env.reset();
@@ -151,8 +155,8 @@ int evaluate(const Options& o) {
     std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
     return 1;
   }
-  print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
-  print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps, true));
+  print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps,false,o.physical_model.get()));
+  print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps,true,o.physical_model.get()));
   return 0;
 }
 
@@ -206,6 +210,35 @@ bool load_bench(const std::string& list, std::vector<ServoLog>& out) {
   return true;
 }
 
+bool attach_rigs(const std::string& paths,const std::string& actor,i32 joint,std::vector<ServoLog>& logs) {
+  if (paths.empty()) return true;
+  const auto files=split(paths);
+  if (actor.empty() || joint<0 || files.size()!=logs.size()) {
+    std::fprintf(stderr,"one rig level per log, --aktor name and a nonnegative --gelenk index required\n"); return false;
+  }
+  for (std::size_t i=0;i<files.size();++i) {
+    const auto bytes=read_file(files[i]);
+    auto rig=std::make_shared<ServoRig>();
+    std::string error;
+    if (bytes.empty() || !game::from_text(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),rig->level,&error)) {
+      std::fprintf(stderr,"cannot read rig %s: %s\n",files[i].c_str(),error.c_str()); return false;
+    }
+    const game::Actor* output=nullptr;
+    for (const auto& a:rig->level.actors) if (a.name==actor) {
+      if (output) { std::fprintf(stderr,"ambiguous rig output %s\n",actor.c_str()); return false; }
+      output=&a;
+    }
+    if (!output || static_cast<std::size_t>(joint)>=output->joints.size()) {
+      std::fprintf(stderr,"rig output hinge not found: %s\n",actor.c_str()); return false;
+    }
+    const auto info=game::gear_train_info(rig->level,*output,output->joints[static_cast<std::size_t>(joint)]);
+    if (!info.valid) { std::fprintf(stderr,"invalid physical rig: %s\n",info.error.c_str()); return false; }
+    rig->output=output->id; rig->joint=static_cast<std::size_t>(joint);
+    logs[i].rig=std::move(rig);
+  }
+  return true;
+}
+
 void print_profile(const game::ServoProfile& p) {
   std::printf("  K %.4f N*m/rad  D %.5f N*m*s/rad  F %.5f N*m  T %.4f N*m  armature %.6f kg*m^2  delay %.1f ms\n", p.stiffness, p.damping, p.friction,
               p.torque, p.armature, p.delay * 1000);
@@ -216,15 +249,26 @@ int calibrate(const Options& o) {
   if (!load_profile(o, start)) return 1;
   std::vector<ServoLog> fit, held;
   if (!load_bench(o.calibrate, fit) || !load_bench(o.holdout, held)) return 1;
+  if (!attach_rigs(o.rigs,o.rig_actor,o.rig_joint,fit) || !attach_rigs(o.held_rigs,o.rig_actor,o.rig_joint,held)) return 1;
+  if ((!o.rigs.empty() || !o.held_rigs.empty()) && (o.rigs.empty() || (!held.empty() && o.held_rigs.empty()))) {
+    std::fprintf(stderr,"physical calibration must use explicit models for every fit and holdout log\n"); return 1;
+  }
   const i32 threads = o.threads > 0 ? o.threads : max_of(1, static_cast<i32>(std::thread::hardware_concurrency()));
   std::printf("calibrating %s on %zu bench log(s), %zu held out, %d threads\n", start.name.c_str(), fit.size(), held.size(), threads);
   const CalibrationReport r = calibrate_servo(start, fit, held, o.iterations > 0 && o.iterations != 600 ? o.iterations : 80, o.seed, threads);
+  if (!r.valid) { std::fprintf(stderr,"calibration rejected: %s\n",r.error.c_str()); return 1; }
+  if (r.electrical.valid) {
+    std::printf("electrical: %zu samples, R %.9g ohm, ke %.9g V*s/rad, winding RMS %.6g V\n",r.electrical.samples,r.electrical.resistance,r.electrical.back_emf,r.electrical.voltage_rms);
+    if (r.electrical.bus_valid) std::printf("bus: %.9g ohm, RMS %.6g V\n",r.electrical.bus_resistance,r.electrical.bus_voltage_rms);
+    else std::printf("bus resistance not independently identified\n");
+  } else std::printf("angle-only effective fit; no independent electrical identification\n");
+  std::printf("Hardware release: BLOCKED (independent physical validation required)\n");
   std::printf("fit: %.3f -> %.3f mrad rms;  held out: %.3f -> %.3f mrad rms (%d simulations)\n", r.fit_rms_before * 1000, r.fit_rms * 1000,
               r.holdout_rms_before * 1000, r.holdout_rms * 1000, r.evaluations);
   print_profile(r.profile);
   const std::string out = o.out.empty() ? start.name + "_calibrated.json" : o.out;
   const std::string text = game::to_json(r.profile);
-  write_file(out, std::vector<u8>(text.begin(), text.end()));
+  if (!write_file(out, std::vector<u8>(text.begin(), text.end()))) return 1;
   std::printf("wrote %s\n", out.c_str());
   return 0;
 }
@@ -239,13 +283,51 @@ int compare(const Options& o) {
     std::fprintf(stderr, "cannot read the robot log %s: %s\n", o.compare.c_str(), err.c_str());
     return 1;
   }
-  const LogDelta d = compare_robot_log(log, servo);
+  const LogDelta d = compare_robot_log(log,servo,o.physical_model.get());
+  if (d.ticks!=static_cast<i32>(log.action.size()) || d.ticks==0) { std::fprintf(stderr,"robot replay failed\n"); return 1; }
   std::printf("%s against the simulation (%s), %d ticks (%.2f s):\n", o.compare.c_str(), servo.name.c_str(), d.ticks, d.ticks * kControlDt);
   std::printf("  gyro %.4f rad/s  gravity %.4f  joints %.4f rad  joint speeds %.3f rad/s (rms)\n", d.gyro, d.gravity, d.joint_pos, d.joint_vel);
   static const char* names[kActions] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch",
                                         "head_yaw", "head_roll", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
   for (i32 j = 0; j < kActions; ++j) std::printf("    %-16s %.4f rad\n", names[j], d.joint_pos_each[j]);
   return 0;
+}
+
+int convergence(const Options& o) {
+  game::ServoProfile servo;
+  if (!load_profile(o,servo)) return 1;
+  const auto bytes=read_file(o.convergence);
+  RobotLog log;
+  std::string why;
+  if (bytes.empty() || !parse_robot_log(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),log,&why)) {
+    std::fprintf(stderr,"convergence log rejected: %s\n",why.c_str()); return 1;
+  }
+  const auto r=audit_robot_convergence(log,servo,o.physical_model.get());
+  if (!r.valid) { std::fprintf(stderr,"convergence replay rejected: %s\n",r.error.c_str()); return 1; }
+  const auto delta=[](const ConvergenceDelta& d) {
+    json::Value v=json::Value::object();
+    v.set("positionRmsM",d.position_rms); v.set("positionMaxM",d.position_max);
+    v.set("orientationRmsRad",d.orientation_rms); v.set("orientationMaxRad",d.orientation_max);
+    v.set("jointRmsRad",d.joint_rms); v.set("jointMaxRad",d.joint_max);
+    v.set("jointSpeedRmsRadS",d.speed_rms); v.set("jointSpeedMaxRadS",d.speed_max);
+    v.set("contactMismatchSamples",static_cast<f64>(d.contact_mismatches));
+    json::Value each=json::Value::array();
+    for (f64 q:d.joint_max_each) each.push(json::Value(q));
+    v.set("jointMaxEachRad",std::move(each));
+    return v;
+  };
+  json::Value result=json::Value::object();
+  result.set("kind",std::string("robot-timestep-convergence-v1"));
+  result.set("samples",static_cast<f64>(r.samples));
+  result.set("physicalModel",static_cast<bool>(o.physical_model));
+  result.set("hardwareReleaseReady",false);
+  result.set("16vs32",delta(r.coarse)); result.set("32vs64",delta(r.fine));
+  const std::string report=json::stringify(result,2)+"\n";
+  std::fputs(report.c_str(),stdout);
+  if (!o.out.empty() && !write_file(o.out,std::vector<u8>(report.begin(),report.end()))) {
+    std::fprintf(stderr,"cannot write convergence report\n"); return 1;
+  }
+  return 0; // valid diagnostics, not a passed acceptance tolerance or hardware certification
 }
 
 bool load_demo(const std::string& name, JumpDemo& d) {
@@ -577,8 +659,14 @@ int main(int argc, char** argv) {
     else if (a == "--trace") o.trace = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--pruefen") o.holdout = next();
+    else if (a == "--robot-level") o.robot_level=next();
+    else if (a == "--pruefstand") o.rigs=next();
+    else if (a == "--pruefstand-pruefen") o.held_rigs=next();
+    else if (a == "--aktor") o.rig_actor=next();
+    else if (a == "--gelenk") o.rig_joint=std::atoi(next());
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
+    else if (a == "--konvergenz") o.convergence = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -605,11 +693,14 @@ int main(int argc, char** argv) {
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json]\n"
+                   "       --robot-level measured.json   use a complete physical Microduck for train, eval, trace, abgleich\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
+                   "         physical rigs: --pruefstand rig1.json,rig2.json --pruefstand-pruefen held.json --aktor Output --gelenk 0\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
+                   "       kern_lehrer --konvergenz robot.csv [--robot-level measured.json] [--out convergence.json]\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
@@ -635,7 +726,32 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  if (!o.convergence.empty() && (o.substeps!=0 || !o.compare.empty() || !o.eval.empty() ||
+      !o.trace.empty() || !o.calibrate.empty() || !o.examples.empty() || o.fingerprint>0 ||
+      o.play || !o.demo_search.empty() || !o.demo_check.empty() || !o.play_eval.empty() || !o.play_practice.empty())) {
+    std::fprintf(stderr,"--konvergenz is a standalone diagnostic with fixed 16/32/64 slices\n"); return 2;
+  }
   load_pollen_policies(o.policies);
+  if (!o.robot_level.empty()) {
+    if (!o.profile.empty() || o.substeps!=0 || o.play || !o.examples.empty() || !o.calibrate.empty() ||
+        !o.demo_search.empty() || !o.demo_check.empty() || !o.play_eval.empty() || !o.play_practice.empty() || o.fingerprint>0) {
+      std::fprintf(stderr,"--robot-level cannot be combined with a replacement profile, different solver steps or unsupported command\n"); return 2;
+    }
+    const auto bytes=read_file(o.robot_level);
+    game::Level source,model; game::ActorId duck=0; std::string why;
+    if (bytes.empty() || !game::from_text(std::string_view(reinterpret_cast<const char*>(bytes.data()),bytes.size()),source,&why) ||
+        !game::physical_micro_duck_level(source,model,duck,&why)) {
+      std::fprintf(stderr,"physical model rejected: %s\n",why.c_str()); return 1;
+    }
+    auto physical=std::make_shared<const game::Level>(std::move(model));
+    if (!make_task(o.task)) return 2;
+    DuckEnv preflight(make_task(o.task),o.seed,game::kWalkerSubsteps);
+    preflight.task().randomize=false;
+    if (!preflight.set_physical_model(*physical,&why)) return 1;
+    preflight.reset();
+    if (!preflight.ready()) { std::fprintf(stderr,"physical model runtime rejected\n"); return 1; }
+    o.physical_model=std::move(physical);
+  }
   if (o.fingerprint > 0) {  // the determinism fingerprint (docs/lehrer.md): one hash per control tick
     const std::vector<u64> h = determinism_fingerprint(o.fingerprint);
     for (std::size_t i = 0; i < h.size(); ++i) std::printf("%zu %016llx\n", i, static_cast<unsigned long long>(h[i]));
@@ -646,6 +762,7 @@ int main(int argc, char** argv) {
   if (!o.trace.empty()) return trace(o);
   if (!o.calibrate.empty()) return calibrate(o);
   if (!o.compare.empty()) return compare(o);
+  if (!o.convergence.empty()) return convergence(o);
   if (!o.examples.empty()) return examples(o);
   if (!o.demo_search.empty()) return demo_search(o);
   if (!o.demo_check.empty()) return demo_check(o);
@@ -678,6 +795,7 @@ int main(int argc, char** argv) {
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
   if (!load_profile(o, recipe.servo)) return 1;
+  recipe.physical_model=o.physical_model;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
     else if (!load_demo(o.demo, recipe.demo)) return 1;
@@ -784,7 +902,7 @@ int main(int argc, char** argv) {
     const f64 sps = static_cast<f64>(o.envs) * recipe.ppo.steps_per_env / (s.collect_seconds + s.learn_seconds);
     JumpReport rep;
     const bool evaluated = o.task == "jump" && o.eval_every > 0 && it % o.eval_every == 0;
-    if (evaluated) rep = evaluate_jump(act_ppo, &ppo, 5, 1000, game::kWalkerSubsteps);
+    if (evaluated) rep = evaluate_jump(act_ppo, &ppo, 5, 1000, game::kWalkerSubsteps,false,o.physical_model.get());
     std::printf("it %5d  %8.0f s  return %7.3f  len %5.1f  value %7.4f  std %.3f  lr %.1e  %5.0f steps/s (collect %.2fs, learn %.2fs)", s.iteration, seconds,
                 s.mean_return, s.mean_length, s.value_loss, s.mean_std, s.learning_rate, sps, s.collect_seconds, s.learn_seconds);
     if (evaluated) std::printf("  | jumps %d/5 up %.1f mm rise %.1f mm flight %.2f s tilt %.0f falls %d", rep.jumps, rep.height_mm, rep.rise_mm, rep.flight_s, rep.tilt_deg, rep.falls);

@@ -187,3 +187,11 @@ kern_lehrer --halt-messen       # wie weit die Ente nach „Stopp“ noch geht
 - **Erstes Vorbild:** Die Ente richtete sich auf und zog die Füße an (45° Kippen) – bestand die
   lockere Messung, ist aber kein Sprung. Daraus entstand die strenge Messung.
 - **Vorbild mit strenger Bewertung, Nachahmen, Üben** (Lauf 15): das Netz in `kern/policies/`.
+
+## Authored physical drivetrain
+
+Native `kern_lehrer --robot-level measured.json` uses the full physical Microduck level for training, evaluation, trace and whole-robot comparison. The model must provide all 14 policy-coordinate hinges, complete explicit gear trains and canonical physics settings. No default profile or mass randomization replaces the measured assembly; task start perturbations, floor friction and sensor noise remain separate. Studio pose/test stages preserve the same gear contacts rather than stripping the robot's colliders. Declared internal mesh contacts are not self-collision rewards, and shafts belong to the sensor exclusion and whole-robot push set. Browser/remote training recipe transport of authored models is not yet implemented. This feature does not supply missing real gear geometry or certify the robot.
+
+## Authored physical robot transport
+
+Studio exports the isolated authored robot (without learned motion assets) as a canonical level snapshot. Browser collectors and learner receive the same snapshot through the existing worker ABI; MAG validates the bounded JSON request, persists the snapshot with the job/checkpoint and forwards it to the native `--robot-level` path. Invalid authored models fail rather than silently training the default duck. The 2 MiB snapshot limit is explicit. Live replay checkpoints (episode version 13) bind to the serialized physical model. Studio rejects automatic delivery or preview on a different physical model. These software paths do not certify the physical geometry, motor identification, or hardware equivalence.

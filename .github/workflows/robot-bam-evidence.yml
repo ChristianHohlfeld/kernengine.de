@@ -1,0 +1,32 @@
+name: Robot BAM evidence import
+on:
+  push:
+    branches: ['fix/robot-bam-evidence-import', 'fix/robot-reference-mass-model']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/import_bam_evidence.py --self-test
+      - name: Fetch and import pinned HD1910 evidence
+        run: |
+          mkdir -p evidence
+          curl --fail --location --retry 2 --max-time 180 --max-filesize 536870912 -o hd1910.tar.gz https://github.com/sim336/OptiDuck/releases/download/data-v0.1/hd1910_calibration.tar.gz
+          python3 tools/import_bam_evidence.py hd1910.tar.gz --device hd1910 --kp-ref 10272 --out evidence/hd1910
+      - name: Fetch and import original XL330 evidence
+        if: always()
+        run: |
+          mkdir -p evidence
+          curl --fail --location --retry 2 --max-time 180 --max-filesize 536870912 -o xl330.zip 'https://huggingface.co/buckets/Gregwar/bam_data/resolve/xl330_raw.zip?download=true'
+          python3 tools/import_bam_evidence.py xl330.zip --device xl330 --kp-ref 200 --out evidence/xl330
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bam-measured-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
