@@ -398,6 +398,9 @@ class GameWorld {
   bool set_joint_motor(ActorId id, i32 joint, bool enable, f32 speed, f32 max_force);
   /// Command the same physical position actuator used by the walker. Radians.
   bool set_servo_target(ActorId id,std::size_t joint,f32 radians);
+  /// Replay an externally recorded position/power/terminal-voltage command.
+  /// The voltage is already measured at the actuator, not an unloaded bus.
+  bool set_servo_input(ActorId id,std::size_t joint,f32 radians,bool powered,f32 terminal_voltage);
   /// Read the actual native output hinge, not an imposed gear ratio.
   bool servo_measurement(ActorId id,std::size_t joint,f32& angle,f32& speed) const;
   ActorId find_actor(std::string_view name) const;

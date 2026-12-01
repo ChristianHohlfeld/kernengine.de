@@ -69,6 +69,27 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // Measured terminal voltage, initial speed, per-run firmware gain and
+  // torque-off segments must survive CSV roundtrip and actual bench replay.
+  {
+    using namespace kern::lehrer;
+    ServoLog l,again;
+    const char* data="# mass 0.1\n# arm 0.1\n# inertia 0.0001\n# horizontal 0\n# gain_scale 0.5\ntime,target,angle,speed,voltage,enabled\n0,0.5,0,0,5,0\n0.005,0.5,0,0,5,0\n0.01,0.5,0,0,5,0\n";
+    assert(parse_servo_log(data,l));
+    assert(l.gain_scale==0.5f && l.powered.size()==3 && !l.powered[0]);
+    assert(parse_servo_log(servo_log_csv(l),again));
+    assert(again.powered==l.powered && again.measured_voltage==l.measured_voltage && again.gain_scale==l.gain_scale);
+    auto p=xl330_profile();
+    p.delay=0; p.electrical.sample_period=0;
+    p.friction=0; p.loss=ServoLoss{};
+    const auto off=simulate_servo(p,l);
+    assert(off.size()==3 && std::fabs(off.back())<1e-5f);
+    l.powered.assign(3,1);
+    const auto on=simulate_servo(p,l);
+    assert(on.size()==3 && on.back()>1e-5f);
+    l.powered[1]=2;
+    assert(simulate_servo(p,l).empty());
+  }
   // Exact effective collision set of the pinned non-roller VelStand source.
   // Keep the game contact extensions out of its reference morphology.
   {

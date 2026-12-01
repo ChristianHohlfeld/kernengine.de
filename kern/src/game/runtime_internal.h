@@ -48,6 +48,8 @@ struct GameWorld::SimJoint {
   // stiffness N*m/rad, damping N*m*s/rad, friction and torque limit N*m.
   bool servo = false;
   f32 servo_target = 0;
+  bool servo_powered=true;
+  f32 servo_terminal_voltage=-1; // negative: use the simulated shared bus
   ActorId servo_bus = 0;
   ServoActuatorConfig motor;
   ServoState motor_state;

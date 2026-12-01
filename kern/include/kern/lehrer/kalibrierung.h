@@ -45,13 +45,21 @@ struct ServoLog {
   std::string name;
   ServoLoad load;
   std::vector<f32> time, target, angle;
+  // Measured kinematics, terminal supply voltage and torque-enable command.
+  // Empty vectors retain the historical three-column bench convention.
+  std::vector<f32> measured_speed, measured_voltage;
+  std::vector<u8> powered;
+  f32 gain_scale=1; // logged firmware P gain / profile's reference P gain
   // Optional synchronized winding/bridge and total supply measurements.
   std::vector<ServoElectricalMeasurement> electrical;
   f64 open_circuit_voltage=0; // measured, 0 if not supplied
   std::shared_ptr<const ServoRig> rig; // optional explicit model; CSV stays measurement-only
 };
 
-/// CSV: time,target,angle or time,target,angle,speed,pwm,voltage,motor_current,bus_current.
+/// CSV: time,target,angle; or time,target,angle,speed,voltage,enabled;
+/// or time,target,angle,speed,pwm,voltage,motor_current,bus_current.
+/// The six-column form preserves recorded power-off phases and measured
+/// terminal voltage (not an inferred unloaded source); # gain_scale scales K.
 /// Extended rows are synchronized SI measurements, not inferred from joint motion. Optional
 /// measured # open_circuit_voltage supplies the unloaded source for bus identification. The load comes from
 /// comment lines "# mass 0.05", "# arm 0.05", "# inertia 1e-5", "# horizontal 1".

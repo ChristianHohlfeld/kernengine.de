@@ -1694,7 +1694,8 @@ void GameWorld::drive_servos(f32 h) {
     }
     const f32 contact_dt=h; // this is the actual public Box3D slice interval
     const Bus& bus=buses.at(sj->servo_bus);
-    const f64 voltage=bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
+    const f64 voltage=sj->servo_terminal_voltage>0 ? sj->servo_terminal_voltage :
+                      bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
     ServoRotorDrive rotor;
     if (!sj->gear_shafts.empty()) {
       bool intact=sj->gear_ratio!=0;
@@ -1723,7 +1724,7 @@ void GameWorld::drive_servos(f32 h) {
       // Pose authoring already clamps its own keyframe goals.
       servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
                  target,sj->motor,sj->motor_state,h,voltage,
-                 Span<const physics::Body>(subtree),contact_dt,enabled,
+                 Span<const physics::Body>(subtree),contact_dt,enabled&&sj->servo_powered,
                  sj->gear_shafts.empty()?nullptr:&rotor);
     };
     bool posing = false;

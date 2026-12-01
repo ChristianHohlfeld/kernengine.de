@@ -76,12 +76,25 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
     else if (k == "inertia") log.load.inertia = static_cast<f32>(v);
     else if (k == "horizontal") log.load.horizontal_axis = v != 0;
     else if (k == "open_circuit_voltage") log.open_circuit_voltage=v;
+    else if (k == "gain_scale") log.gain_scale=static_cast<f32>(v);
   }
+  const auto columns=rows.empty()?0:rows.front().size();
   for (const auto& r : rows) {
-    if ((r.size()!=3 && r.size()!=8) ||
-        (!log.time.empty() && (r.size()==8)!=(!log.electrical.empty()))) {
-      if (error) *error="use consistently 3 or 8 columns: time,target,angle[,speed,pwm,voltage,motor_current,bus_current]";
+    if ((columns!=3 && columns!=6 && columns!=8) || r.size()!=columns) {
+      if (error) *error="use consistently 3, 6 (speed,voltage,enabled), or 8 columns";
       return false;
+    }
+    for (f64 v:r) if (std::fabs(v)>std::numeric_limits<f32>::max()) {
+      if (error) *error="value outside Float32 range"; return false;
+    }
+    if (r.size()==6) {
+      if (!(r[4]>0) || (r[5]!=0 && r[5]!=1)) {
+        if (error) *error="invalid recorded terminal voltage or torque-enable flag";
+        return false;
+      }
+      log.measured_speed.push_back(static_cast<f32>(r[3]));
+      log.measured_voltage.push_back(static_cast<f32>(r[4]));
+      log.powered.push_back(static_cast<u8>(r[5]));
     }
     if (r.size()==8) {
       if (std::fabs(r[4])>1 || !(r[5]>0)) {
@@ -90,7 +103,7 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
       }
       log.electrical.push_back({r[3],r[4],r[5],r[6],r[7]});
     }
-    if (!log.time.empty() && r[0] < log.time.back()) {
+    if (r[0]<0 || (!log.time.empty() && !(static_cast<f32>(r[0])>log.time.back()))) {
       if (error) *error = "time goes backwards";
       return false;
     }
@@ -98,7 +111,9 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
     log.target.push_back(static_cast<f32>(r[1]));
     log.angle.push_back(static_cast<f32>(r[2]));
   }
-  if (log.time.size() < 2 || log.load.mass <= 0 || log.load.inertia < 0 ||
+  if (log.time.size() < 2 || !(log.load.mass>0) || !(log.load.arm>=0) || !(log.load.inertia>=0) ||
+      !std::isfinite(log.load.mass) || !std::isfinite(log.load.arm) || !std::isfinite(log.load.inertia) ||
+      !std::isfinite(log.gain_scale) || !(log.gain_scale>0) ||
       !std::isfinite(log.open_circuit_voltage) || log.open_circuit_voltage<0) {
     if (error) *error = log.time.size() < 2 ? "too few samples" : "bad load";
     return false;
@@ -111,6 +126,8 @@ std::string servo_log_csv(const ServoLog& log) {
   std::string s;
   char buf[320];
   const bool extended=log.electrical.size()==log.time.size() && !log.electrical.empty();
+  const bool recorded=log.measured_speed.size()==log.time.size() && log.measured_voltage.size()==log.time.size() &&
+                      log.powered.size()==log.time.size() && !log.powered.empty();
   std::snprintf(buf,sizeof buf,"# mass %.9g\n# arm %.9g\n# inertia %.9g\n# horizontal %d\n",log.load.mass,log.load.arm,
                 log.load.inertia,log.load.horizontal_axis?1:0);
   s+=buf;
@@ -118,13 +135,20 @@ std::string servo_log_csv(const ServoLog& log) {
     std::snprintf(buf,sizeof buf,"# open_circuit_voltage %.17g\n",log.open_circuit_voltage);
     s+=buf;
   }
-  s+=extended?"time,target,angle,speed,pwm,voltage,motor_current,bus_current\n":"time,target,angle\n";
+  if (log.gain_scale!=1) {
+    std::snprintf(buf,sizeof buf,"# gain_scale %.9g\n",log.gain_scale); s+=buf;
+  }
+  s+=extended?"time,target,angle,speed,pwm,voltage,motor_current,bus_current\n":
+     recorded?"time,target,angle,speed,voltage,enabled\n":"time,target,angle\n";
   for (std::size_t i=0;i<log.time.size();++i) {
     std::snprintf(buf,sizeof buf,"%.9g,%.9g,%.9g",log.time[i],log.target[i],log.angle[i]);
     s+=buf;
     if (extended) {
       const auto& m=log.electrical[i];
       std::snprintf(buf,sizeof buf,",%.17g,%.17g,%.17g,%.17g,%.17g",m.speed,m.pwm,m.voltage,m.motor_current,m.bus_current);
+      s+=buf;
+    } else if (recorded) {
+      std::snprintf(buf,sizeof buf,",%.9g,%.9g,%d",log.measured_speed[i],log.measured_voltage[i],static_cast<int>(log.powered[i]));
       s+=buf;
     }
     s+='\n';
@@ -133,7 +157,9 @@ std::string servo_log_csv(const ServoLog& log) {
 }
 
 namespace {
-std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLog& log) {
+std::vector<f32> simulate_physical_rig(const game::ServoProfile& profile,const ServoLog& log) {
+  game::ServoProfile p=profile;
+  p.stiffness*=log.gain_scale;
   game::Level level=log.rig->level;
   auto* output=level.find(log.rig->output);
   if (!output || log.rig->joint>=output->joints.size()) return {};
@@ -153,6 +179,14 @@ std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLo
   f32 angle=0,speed=0;
   if (!world.servo_measurement(log.rig->output,log.rig->joint,angle,speed) ||
       std::fabs(angle-log.angle.front())>1e-4f) return {};
+  if (!log.measured_speed.empty() && std::fabs(speed*units.time-log.measured_speed.front())>1e-3f) return {};
+  // Recorded supply is the voltage at the actuator. It is not the unloaded
+  // supply voltage; no second estimated sag may be applied.
+  if (!log.measured_voltage.empty()) {
+    std::size_t servos=0;
+    for (const auto& a:level.actors) for (const auto& j:a.joints) servos+=j.servo;
+    if (servos!=1) return {};
+  }
   const f64 dt=1.0/(static_cast<f64>(clamp(level.world.step_hz,15.0f,480.0f))*units.time);
   std::vector<f32> out(log.time.size(),angle);
   std::size_t next=0,command=0;
@@ -162,7 +196,10 @@ std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLo
   for (u64 tick=0;next<log.time.size();++tick) {
     const f64 now=tick*dt;
     while (command+1<log.time.size() && log.time[command+1]<=now+1e-6) ++command;
-    if (!world.set_servo_target(log.rig->output,log.rig->joint,log.target[command])) return {};
+    if (log.powered.empty()) {
+      if (!world.set_servo_target(log.rig->output,log.rig->joint,log.target[command])) return {};
+    } else if (!world.set_servo_input(log.rig->output,log.rig->joint,log.target[command],
+                   log.powered[command]!=0,log.measured_voltage[command])) return {};
     world.step_once();
     if (!world.servo_measurement(log.rig->output,log.rig->joint,angle,speed)) return {};
     const f64 after=(tick+1)*dt;
@@ -176,8 +213,17 @@ std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLo
 } // namespace
 
 std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log) {
-  if (log.time.empty() || log.target.size()!=log.time.size() || log.angle.size()!=log.time.size()) return {};
+  if (log.time.empty() || log.target.size()!=log.time.size() || log.angle.size()!=log.time.size() ||
+      !std::isfinite(log.gain_scale) || !(log.gain_scale>0) ||
+      !std::isfinite(log.load.mass) || !(log.load.mass>0) ||
+      !std::isfinite(log.load.arm) || !(log.load.arm>=0) ||
+      !std::isfinite(log.load.inertia) || !(log.load.inertia>=0)) return {};
+  const bool recorded=!log.powered.empty()||!log.measured_speed.empty()||!log.measured_voltage.empty();
+  if (recorded && (log.powered.size()!=log.time.size()||log.measured_speed.size()!=log.time.size()||
+                   log.measured_voltage.size()!=log.time.size()||!log.electrical.empty()||log.time.front()!=0)) return {};
   for (std::size_t n=0;n<log.time.size();++n) {
+    if (recorded && (!std::isfinite(log.measured_speed[n])||!std::isfinite(log.measured_voltage[n])||
+                    !(log.measured_voltage[n]>0)||log.powered[n]>1)) return {};
     if (!std::isfinite(log.time[n]) || !std::isfinite(log.target[n]) || !std::isfinite(log.angle[n]) ||
         log.time[n]<0 || (n>0 && !(log.time[n]>log.time[n-1]))) return {};
   }
@@ -204,6 +250,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   const f32 a0 = log.angle.empty() ? 0.0f : log.angle[0];
   BodySettings ls;
   ls.rotation = Quat::axis_angle(axis, a0);
+  if (recorded) ls.angular_velocity=axis*(log.measured_speed.front()/rs); // initial condition only
   ls.enable_sleep = false;
   const Body link = w.create_body(ls);
   ShapeSettings sh;  // a token shape (it touches nothing); the mass comes from the load
@@ -229,7 +276,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   // Same controller, electrical supply and delay rings as GameWorld.
   const f32 dt=step_seconds();
   game::ServoActuatorConfig motor;
-  motor.stiffness=p.stiffness*s4; motor.damping=p.damping*s4*rs;
+  motor.stiffness=p.stiffness*log.gain_scale*s4; motor.damping=p.damping*s4*rs;
   motor.friction=p.friction*s4; motor.torque=p.torque*s4;
   motor.loss=game::scale_servo_loss(p.loss,s4,rs);
   motor.electrical=p.electrical; motor.scale=kS; motor.delay=p.delay;
@@ -244,14 +291,17 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     while (k_cmd+1<log.time.size() && log.time[k_cmd+1]<=sent+1e-6f) ++k_cmd;
     const f32 target=log.target[k_cmd];
     w.step_controlled(1.0f/hz,substeps,[&](f32 slice) {
-      const f64 supply=game::servo_supply_voltage(motor.electrical,state.electrical.bus_current);
-      game::servo_step(w,joint,base,link,axis,target,motor,state,slice,supply,{},slice);
+      const f64 supply=recorded ? log.measured_voltage[k_cmd] :
+          game::servo_supply_voltage(motor.electrical,state.electrical.bus_current);
+      game::servo_step(w,joint,base,link,axis,target,motor,state,slice,supply,{},slice,
+                       !recorded || log.powered[k_cmd]!=0);
     });
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);
+    if (!std::isfinite(q)) return {};
     while (k_out < log.time.size() && log.time[k_out] <= now + 1e-6f) out[k_out++] = q;
   }
-  return out;
+  return k_out==log.time.size()?out:std::vector<f32>{};
 }
 
 f32 servo_error(const game::ServoProfile& p, const ServoLog& log) {

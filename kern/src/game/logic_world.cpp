@@ -525,6 +525,17 @@ bool GameWorld::set_servo_target(ActorId id,std::size_t joint,f32 radians) {
   return false;
 }
 
+bool GameWorld::set_servo_input(ActorId id,std::size_t joint,f32 radians,bool powered,f32 terminal_voltage) {
+  if (!running() || !std::isfinite(radians) || !std::isfinite(terminal_voltage) ||
+      !(terminal_voltage>0) || terminal_voltage>1000) return false;
+  for (auto& sj:joints_) {
+    if (sj->actor!=id || sj->index!=joint || !sj->servo || sj->broken || !physics_.joint_valid(sj->joint)) continue;
+    sj->servo_target=radians; sj->servo_powered=powered; sj->servo_terminal_voltage=terminal_voltage;
+    return true;
+  }
+  return false;
+}
+
 bool GameWorld::servo_measurement(ActorId id,std::size_t joint,f32& angle,f32& speed) const {
   if (!running()) return false;
   for (const auto& sj:joints_) {
