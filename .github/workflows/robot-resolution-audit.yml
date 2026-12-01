@@ -1,0 +1,45 @@
+name: Robot closed-loop resolution audit
+on:
+  push:
+    branches: ['fix/robot-resolution-audit']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/robot_resolution_audit.py
+      - name: Build sanitized test binary once
+        env:
+          KERN_TEST_OUT: /tmp/robot-audit
+        run: kern/tests/run.sh robot_physical_mass_properties_are_validated
+      - name: Measure all resolutions without weakening acceptance criteria
+        run: |
+          mkdir -p evidence
+          export ASAN_OPTIONS=handle_sigill=1
+          export KERN_DUCK_PRINT=1
+          failed=0
+          cd kern/tests
+          for n in 16 32 64; do
+            export KERN_AUDIT_SUBSTEPS="$n"
+            for t in micro_duck_reference_walk_has_no_head_or_balance_regression micro_duck_stands_walks_and_turns_on_its_policy micro_duck_rolls_forward_on_its_skates; do
+              log="../../evidence/$n-$t.log"
+              set +e
+              /tmp/robot-audit/kern_tests "$t" > "$log" 2>&1
+              rc=$?
+              set -e
+              echo "$n $t exit=$rc"
+              echo "$rc" > "$log.exit"
+              tail -n 15 "$log"
+              if [ "$rc" != 0 ]; then failed=1; fi
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: closed-loop-resolution-audit
+          path: evidence/
+          retention-days: 7
