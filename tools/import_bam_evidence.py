@@ -63,6 +63,9 @@ def normalize(d, kp_ref, dt, max_gap):
         if "input_volts" not in e:
             telemetry=d.get("telemetry")
             shape=sorted(telemetry) if isinstance(telemetry,dict) else type(telemetry).__name__
+            first=telemetry[0] if isinstance(telemetry,list) and telemetry else None
+            if isinstance(first,dict):
+                shape=f"list length={len(telemetry)} entries length={len(entries)} first={first}"
             raise ValueError(f"missing per-sample voltage; telemetry schema={shape}; nominal vin={d.get('vin')}")
         voltage = number(e["input_volts"], "input_volts")
         powered = e["torque_enable"]
