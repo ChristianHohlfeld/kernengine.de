@@ -536,3 +536,7 @@ apirrone/microduck_sounds portiert. Es gibt keine Samples und kein Netz.
   - Beim Gehen sind es etwa zwei bis drei Schritte pro Sekunde. Ein Tappen kommt erst, wenn sie
     fällt, rollt oder sich selbst berührt.
   - Gemessen im Test `micro_duck_steps_and_taps_sound`.
+
+## Reference morphology for robotics training
+
+The original `robot_allcollisions_backlash.xml` has a 188.766 g rigid head (`jaw_soft`) and fourteen policy joints. The animated game mouth splits that mass into two links and introduces an additional rotor. The Lehrer and its Studio pose/test stages instead use `add_micro_duck_reference`: the original mass and centre are restored with the full parallel-axis tensor; the jaw is a visual/collision child of the head, not a fifteenth dynamic body. The game model (including the separate play/ball/beak training environment) retains the articulated mouth. The generic `merge_rigid_mass` helper works for fixed links of any future robot. This is a model correction, not a head stabilizer. Stock Box3D still lacks MuJoCo's generalized-coordinate armature and BAM's exact load-dependent motor law; the existing rigid-disc rotor approximation, 4x Froude scale and other contact-model differences remain. No claim of hardware parity is made. Live episode replay now rejects old DuckEnv version-1 states rather than silently mixing physics models. The cross-platform fingerprint must be revalidated independently before accepting a new reference.

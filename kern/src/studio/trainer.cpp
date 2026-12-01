@@ -50,7 +50,7 @@ std::string seconds_text(f32 t) {
 
 /// The stage's duck: alone, not roaming on its own, nobody's player.
 ActorId stage_duck(game::Level& l) {
-  const ActorId duck = game::add_micro_duck(l, {0, 0, 0});
+  const ActorId duck = game::add_micro_duck_reference(l, {0, 0, 0});
   if (game::Actor* a = l.find(duck); a && a->controller) a->controller->autonomous = false;
   l.world.player = 0;
   l.world.time_of_day = 0.42f;

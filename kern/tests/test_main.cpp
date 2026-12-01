@@ -20,6 +20,7 @@
 #include "kern/game/program.h"
 #include "kern/game/project.h"
 #include "kern/game/walker.h"
+#include "kern/game/rigid_mass.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
 #include "kern/lehrer/ppo.h"
@@ -12819,6 +12820,43 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
   return r;
 }
 }  // namespace
+
+TEST(robot_rigid_mass_preserves_parallel_axis_tensor) {
+  const game::RigidMass a{2, {0,0,0}, {1,2,2,0,0,0}};
+  const game::RigidMass b{2, {0,0,0}, {1,2,2,0,0,0}};
+  const auto m = game::merge_rigid_mass(a, b, {2,2,0});
+  CHECK(m.mass == 4 && m.center.x == 1 && m.center.y == 1);
+  CHECK(m.inertia[0] == 6 && m.inertia[1] == 8 && m.inertia[2] == 12);
+  CHECK(m.inertia[3] == -4 && m.inertia[4] == 0 && m.inertia[5] == 0);
+  const auto rotated = game::merge_rigid_mass(a, b, {}, Quat::axis_angle({0,0,1}, 1.57079632679f));
+  CHECK(std::fabs(rotated.inertia[0] - 3) < 1e-5f);
+  CHECK(std::fabs(rotated.inertia[1] - 3) < 1e-5f);
+  CHECK(std::fabs(rotated.inertia[2] - 4) < 1e-5f);
+}
+
+TEST(micro_duck_reference_restores_original_rigid_head) {
+  game::Level l = game::basic_level();
+  const auto id = game::add_micro_duck_reference(l, {0,0,0});
+  const auto* head = l.find(id + 9);
+  const auto* jaw = l.find(id + 15);
+  CHECK(head && head->body && jaw && !jaw->body && jaw->joints.empty());
+  if (!head || !head->body || !jaw) return;
+  CHECK(jaw->parent == head->id && l.body_owner(jaw->id) == head->id);
+  CHECK(std::fabs(head->body->mass / 64 - 0.188766f) < 1e-6f);
+  const auto com = head->body->center_of_mass / 4;
+  // Original MJCF CoM (rotated into the home-frame axes), recovered from its two
+  // generated rigid parts. Compare against source, not a tuned walking result.
+  CHECK(std::fabs(com.x - 0.0324761f) < 2e-6f);
+  CHECK(std::fabs(com.y - 0.00120047f) < 2e-6f);
+  CHECK(std::fabs(com.z - 0.00460523f) < 2e-6f);
+  const auto initial = *head->body;
+  game::set_micro_duck_servos(l, id, game::xl330_profile());
+  for (int i = 0; i < 6; ++i) CHECK(initial.inertia[i] == head->body->inertia[i]);
+  GameFixture f;
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  CHECK(f.world->walker_joints(id).size() == 14);
+}
 
 TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;

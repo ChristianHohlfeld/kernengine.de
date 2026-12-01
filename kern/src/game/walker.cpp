@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "kern/game/runtime.h"
+#include "kern/game/rigid_mass.h"
 #include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
@@ -172,8 +173,8 @@ void add_armature(f32 inertia[6], Vec3 ax, f32 armature) {
 
 }  // namespace
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
-  std::vector<Actor> parts = micro_duck_actors(rollers);
+namespace {
+ActorId add_duck_parts(Level& l, Vec3 at, std::vector<Actor> parts) {
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -187,6 +188,53 @@ ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
   l.world.step_hz = kWalkerStepHz;
   l.world.substeps = kWalkerSubsteps;
   return base;
+}
+} // namespace
+
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
+  return add_duck_parts(l, at, micro_duck_actors(rollers));
+}
+
+namespace {
+constexpr i32 kHeadLink = 9;
+RigidMass physical_head_mass() {
+  const DuckLinkDef& h = kDuckLinks[kHeadLink];
+  const DuckLinkDef& m = kDuckLinks[kMouthLink];
+  RigidMass a{h.mass, h.com, {}}, b{m.mass, m.com, {}};
+  std::memcpy(a.inertia, h.inertia, sizeof a.inertia);
+  std::memcpy(b.inertia, m.inertia, sizeof b.inertia);
+  return merge_rigid_mass(a, b, m.pos - h.pos);
+}
+} // namespace
+
+ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
+  auto parts = micro_duck_actors(rollers);
+  // The importer split the real head into two links for the optional game jaw.
+  // Reconstruct the original MJCF rigid-body mass, without the invented jaw rotor.
+  const RigidMass h = physical_head_mass();
+  const f32 S = kDuckScale, s3 = S*S*S, s5 = s3*S*S;
+  Actor& head = parts[kHeadLink];
+  Actor& jaw = parts[kMouthLink];
+  head.body->mass = h.mass * s3;
+  head.body->center_of_mass = h.center * S;
+  f32 inertia[6];
+  std::memcpy(inertia, h.inertia, sizeof inertia);
+  add_armature(inertia, kDuckLinks[kHeadLink].axis, kArmature);
+  for (int i = 0; i < 6; ++i) head.body->inertia[i] = inertia[i] * s5;
+  // Kern's native compound mechanism: a child without a body belongs to its
+  // parent. Both meshes/colliders move rigidly with the head; no extra constraint.
+  jaw.transform.position = jaw.transform.position - head.transform.position;
+  jaw.parent = kHeadLink + 1;
+  jaw.body.reset();
+  jaw.joints.clear();
+  // The head already has the shell filter pairs (including the trunk); pairs
+  // targeting the now rigid jaw would duplicate those or connect a body to itself.
+  for (Actor& a : parts) {
+    a.joints.erase(std::remove_if(a.joints.begin(), a.joints.end(), [](const JointComponent& j) {
+      return j.kind == JointKind::no_collision && j.target == kMouthLink + 1;
+    }), a.joints.end());
+  }
+  return add_duck_parts(l, at, std::move(parts));
 }
 
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
@@ -226,7 +274,9 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
   (void)s3;
-  const f32* base = kDuckLinks[link].inertia;
+  const RigidMass head = physical_head_mass();
+  const Actor* jaw = level.find(trunk + kMouthLink);
+  const f32* base = link == kHeadLink && jaw && !jaw->body ? head.inertia : kDuckLinks[link].inertia;
   if (t->controller->rollers)
     for (const DuckRollerDef& r : kDuckRollers)
       if (r.kind < 0 && r.ankle == link) base = r.inertia;
