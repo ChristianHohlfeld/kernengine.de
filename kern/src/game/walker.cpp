@@ -274,9 +274,12 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
   (void)s3;
-  const RigidMass head = physical_head_mass();
-  const Actor* jaw = level.find(trunk + kMouthLink);
-  const f32* base = link == kHeadLink && jaw && !jaw->body ? head.inertia : kDuckLinks[link].inertia;
+  RigidMass head;
+  const f32* base = kDuckLinks[link].inertia;
+  if (link == kHeadLink) {
+    const Actor* jaw = level.find(trunk + kMouthLink);
+    if (jaw && !jaw->body) { head = physical_head_mass(); base = head.inertia; }
+  }
   if (t->controller->rollers)
     for (const DuckRollerDef& r : kDuckRollers)
       if (r.kind < 0 && r.ankle == link) base = r.inertia;

@@ -12782,14 +12782,17 @@ game::ActorId add_sock(game::Level& l, Vec3 at) {
 struct DuckRun {
   Vec3 start, end;
   f32 min_up = 1, heading0 = 0, heading1 = 0;
-  f32 end_up = 1;
+  f32 end_up = 1, max_head_back_pitch = 0;
   std::string driving;  // every network that drove, in order ("walk stand ...")
 };
-DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec3 euler = {}, bool rollers = false, const char* gait = nullptr, const char* actions = nullptr) {
+DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec3 euler = {}, bool rollers = false, const char* gait = nullptr, const char* actions = nullptr, bool reference = false) {
   GameFixture f;
   game::Level l = game::basic_level();
   for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
-  const game::ActorId duck = add_duck(l, {0, 0, euler.y != 0 || euler.x != 0 ? .3f : 0.0f}, false, rollers);
+  const Vec3 at{0, 0, euler.y != 0 || euler.x != 0 ? .3f : 0.0f};
+  const game::ActorId duck = reference ? game::add_micro_duck_reference(l, at, rollers) : add_duck(l, at, false, rollers);
+  l.world.player = duck;
+  l.find(duck)->controller->autonomous = false;
   l.find(duck)->transform.rotation = euler;
   if (gait) l.find(duck)->controller->gait = gait;
   if (actions) l.find(duck)->controller->actions = actions;
@@ -12811,6 +12814,14 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
     f32 h;
     pose(p, up, h);
     r.min_up = min_of(r.min_up, up);
+    // The head's local +X points forward in the imported home frame. Positive
+    // elevation of that axis is the backwards head pitch observed by the user.
+    Mat4 head;
+    if (f.world->actor_matrix(duck + 9, head)) {
+      const f32 pitch = std::atan2(head.m[2], std::hypot(head.m[0], head.m[1]));
+      if (std::isfinite(pitch)) r.max_head_back_pitch = max_of(r.max_head_back_pitch, pitch);
+      else r.max_head_back_pitch = 1e9f;
+    } else r.max_head_back_pitch = 1e9f;
     const std::string d = f.world->walker_driving(duck);
     if (r.driving.size() < d.size() || r.driving.compare(r.driving.size() - d.size(), d.size(), d) != 0) r.driving += (r.driving.empty() ? "" : " ") + d;
     if (print && std::fmod(t, 0.5f) < 1.0f / 60) std::printf("t %.2f pos %.3f %.3f %.3f up %.3f heading %.2f\n", t, p.x, p.y, p.z, up, h);
@@ -12850,12 +12861,35 @@ TEST(micro_duck_reference_restores_original_rigid_head) {
   CHECK(std::fabs(com.y - 0.00120047f) < 2e-6f);
   CHECK(std::fabs(com.z - 0.00460523f) < 2e-6f);
   const auto initial = *head->body;
+  auto profile = game::xl330_profile();
+  profile.armature = 0; // inspect only the actual rigid-body inertia
+  game::set_micro_duck_servos(l, id, profile);
+  constexpr f32 expected[6] = {0.000149882f,0.0002541f,0.000320812f,-4.18475e-6f,-6.57154e-6f,-6.32289e-7f};
+  for (int i = 0; i < 6; ++i) CHECK(std::fabs(head->body->inertia[i] / 1024 - expected[i]) < 1e-8f);
   game::set_micro_duck_servos(l, id, game::xl330_profile());
   for (int i = 0; i < 6; ++i) CHECK(initial.inertia[i] == head->body->inertia[i]);
   GameFixture f;
   f.world->sync(l);
   CHECK(f.world->start(l, game::SimMode::simulate));
   CHECK(f.world->walker_joints(id).size() == 14);
+}
+
+TEST(micro_duck_reference_walk_has_no_head_or_balance_regression) {
+  game::PlayInput fwd;
+  fwd.move_y = 1;
+  const DuckRun old = run_duck(10, fwd);
+  const DuckRun ref = run_duck(10, fwd, false, {}, false, nullptr, nullptr, true);
+  const f32 along = (ref.end.x-ref.start.x)*std::cos(ref.heading0)+(ref.end.y-ref.start.y)*std::sin(ref.heading0);
+  std::printf("  reference morphology: walk %.3f world m, min up %.4f, max backward head pitch %.4f rad (game %.4f)\n",
+              along, ref.min_up, ref.max_head_back_pitch, old.max_head_back_pitch);
+  CHECK(along > .6f && ref.min_up > .8f);
+  // A candidate must not make the reported symptom worse. The baseline is the
+  // same input on the existing game morphology, not an arbitrary head limit.
+  CHECK(ref.max_head_back_pitch <= old.max_head_back_pitch + 1e-5f);
+  const DuckRun stand = run_duck(8, {}, false, {}, false, nullptr, nullptr, true);
+  CHECK(stand.min_up > .9f);
+  CHECK(std::hypot(stand.end.x-stand.start.x, stand.end.y-stand.start.y) < .25f);
+  CHECK(stand.end.z > stand.start.z-.08f);
 }
 
 TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
@@ -13001,7 +13035,8 @@ TEST(micro_duck_holds_itself_steady) {
   const DuckSteadiness s = duck_steadiness();
   if (std::getenv("KERN_DUCK_PRINT"))
     std::printf("steadiness rad/s RMS: stand trunk %.4f head %.4f, walk trunk %.4f head %.4f\n", s.trunk_stand, s.head_stand, s.trunk_walk, s.head_walk);
-  CHECK(s.trunk_stand < 1e9f);
+  CHECK(std::isfinite(s.trunk_stand) && std::isfinite(s.head_stand));
+  CHECK(std::isfinite(s.trunk_walk) && std::isfinite(s.head_walk));
 }
 
 namespace {
