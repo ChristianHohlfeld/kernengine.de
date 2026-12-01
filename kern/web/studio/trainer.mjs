@@ -98,6 +98,15 @@ async function decodeCheckpoint(bytes){
   if(!meta||meta.schema!==1||meta.sha256!==hex(await hashBytes(payload)))throw Error("Invalid checkpoint metadata");
   return {meta,payload};
 }
+function validPhysicalModel(model){
+  if(typeof model!=="string"||!model.length||new TextEncoder().encode(model).length>2*1024*1024)return false;
+  try { const parsed=JSON.parse(model); return !!parsed&&typeof parsed==="object"&&!Array.isArray(parsed); }
+  catch { return false; }
+}
+function workerTask(run){
+  const model=run.config?.physicalModel;
+  return model===undefined ? run.name : JSON.stringify({task:run.name,physicalModel:model});
+}
 function validLocalRecord(r){
   const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
   return r && r.schema===1 && typeof r.token==="string" && r.token.length<=128 &&
@@ -106,6 +115,7 @@ function validLocalRecord(r){
     integer(r.count,1,64)&&integer(r.envs,1,256)&&integer(r.total,1,100000)&&
     integer(r.seed,1,4294967295)&&integer(r.iteration,0,r.total)&&
     r.config && typeof r.config==="object" && Object.keys(r.config).every(k=>
+      k==="physicalModel" ? validPhysicalModel(r.config[k]) :
       ["initStd","learningRate"].includes(k)&&Number.isFinite(r.config[k])&&r.config[k]>0&&r.config[k]<=1) &&
     Array.isArray(r.history)&&r.history.length<=r.iteration&&r.history.every(p=>integer(p.it,1,r.iteration)&&Number.isFinite(p.ret)&&Number.isFinite(p.len));
 }
@@ -787,8 +797,14 @@ export class Trainer {
     if (this.run || this.localBusy || this.checkpointBusy) return;
     const el = this.el, task = this.task;
     // `move`: the level's motion the run's network belongs to (Kern's jump: the level's own "jump").
-    let name = task, move = task === "jump" ? "jump" : null, label = task;
+    let name = task, move = task === "jump" ? "jump" : null, label = task, physicalModel;
     try {
+      const snapshot=this.engine.command({cmd:"trainerModel"});
+      if(!snapshot?.ok||typeof snapshot.model!=="string")throw Error(snapshot?.error||"Robot model could not be exported");
+      if(snapshot.model){
+        if(!validPhysicalModel(snapshot.model))throw Error("Invalid physical robot model");
+        physicalModel=snapshot.model;
+      }
       if (task === "motion") {
         const r = this.engine.command({cmd: "trainerTask"});
         if (!r.ok) throw Error(r.error);
@@ -810,6 +826,8 @@ export class Trainer {
         const build = window.KERN_TRAINER_BUILD;
         if (!/^[a-f0-9]{40}$/.test(build || "")) throw Error("Remote training needs a versioned Studio build.");
         const body = {id: crypto.randomUUID(), build, task: name, iterations: run.total, envs: run.envs, seed: run.seed};
+        if(physicalModel!==undefined)body.physicalModel=physicalModel;
+        run.config=physicalModel===undefined?{}:{physicalModel};
         for (const [field,id] of [["initStd","trInitStd"],["learningRate","trLr"]]) {
           const value = trainerNumber(el[id].value);
           if (value > 0) body[field] = value;
@@ -831,7 +849,7 @@ export class Trainer {
     const live = () => this.run === run;
     try {
       if (run.remote) { await this.remotePractice(run); return; }
-      const config = {};
+      const config = physicalModel===undefined?{}:{physicalModel};
       if (trainerNumber(el.trInitStd.value) > 0) config.initStd = trainerNumber(el.trInitStd.value);
       if (trainerNumber(el.trLr.value) > 0) config.learningRate = trainerNumber(el.trLr.value);
       run.config=config;
@@ -1050,11 +1068,13 @@ export class Trainer {
     run.wake=await navigator.wakeLock?.request("screen").catch(()=>null);
     run.learner=await this.spawn(run);
     run.collectors=await Promise.all(Array.from({length:run.count},()=>this.spawn(run)));
-    await Promise.all(run.collectors.map((w,i)=>trainerCall(w,{type:"collector",task:run.name,
+    const trainingTask=workerTask(run);
+    await Promise.all(run.collectors.map((w,i)=>trainerCall(w,{type:"collector",task:trainingTask,
       envs:run.envs,seed:run.seed,first:i*run.envs},"ready").then(d=>{
       if(!d.ok)throw Error("The Lehrer does not take this task");
     })));
-    const made=await trainerCall(run.learner,{type:"learner",task:run.name,seed:run.seed,config:run.config},"policy");
+    const {physicalModel:ignoredModel,...learnerConfig}=run.config||{};
+    const made=await trainerCall(run.learner,{type:"learner",task:trainingTask,seed:run.seed,config:learnerConfig},"policy");
     run.steps=made.steps||24;run.policy=made.policy;
     let left=made.imitationLeft||0;
     if(saved){
@@ -1127,6 +1147,10 @@ export class Trainer {
     const cfg=data.config || record?.config || {};
     run.name=typeof cfg.task==="string"?cfg.task:data.taskKind;
     run.config={initStd:cfg.initStd,learningRate:cfg.learningRate};
+    if(Object.hasOwn(cfg,"physicalModel")){
+      if(!validPhysicalModel(cfg.physicalModel))throw Error("Invalid recovered robot model");
+      run.config.physicalModel=cfg.physicalModel;
+    }else if(record?.physicalModelRequired)throw Error("Recovered MAG job is missing its robot model");
     run.seed=cfg.seed??"";
     run.label=data.taskKind;
     if(run.name.startsWith("motion:") || run.name.startsWith("scenario:")){
@@ -1161,7 +1185,12 @@ export class Trainer {
   rememberRemote(remote, id = remote.id) {
     if (!id) return;
     try {
-      localStorage.setItem("kern-lehrer.remote-job", JSON.stringify({url:remote.url, id, stopping:!!remote.stopping, config:remote.body || remote.config || (this.remoteRecord(remote.url)?.id===id?this.remoteRecord(remote.url)?.config:undefined)}));
+      const prior=this.remoteRecord(remote.url);
+      const cfg=remote.body||remote.config||(prior?.id===id?prior.config:undefined);
+      const {physicalModel,...smallConfig}=cfg||{};
+      localStorage.setItem("kern-lehrer.remote-job",JSON.stringify({url:remote.url,id,stopping:!!remote.stopping,
+        physicalModelRequired:physicalModel!==undefined||(prior?.id===id&&prior.physicalModelRequired===true),
+        config:cfg?smallConfig:undefined}));
     } catch { /* recovery can still discover the active job on the server */ }
   }
 
@@ -1406,9 +1435,10 @@ export class Trainer {
       try{duration=JSON.parse(run.name.slice(7)).duration;}catch{}
     }
     const preview=Number.isFinite(duration)&&duration>0?{kind:run.task,duration}:null;
-    this.onnx = {bytes, name: run.label, task: run.task, move: null, preview, iteration};
+    const physicalModel=run.config?.physicalModel;
+    this.onnx = {bytes, name: run.label, task: run.task, move: null, preview, iteration, physicalModel};
     if (run.move) {
-      this.handover = {name: run.move, onnx: toBase64(bytes), run: run.token, iteration};
+      this.handover = {name: run.move, onnx: toBase64(bytes), run: run.token, iteration, physicalModel};
       const why = this.deliver();
       if (why) throw Error(why);
     } else {
@@ -1421,7 +1451,7 @@ export class Trainer {
     const net=this.onnx;
     if(!net)return;
     const r=net.move ? this.engine.command({cmd:"trainerTest",move:net.move})
-      : net.preview ? this.engine.command({cmd:"trainerPreview",...net.preview,onnx:toBase64(net.bytes)}) : null;
+      : net.preview ? this.engine.command({cmd:"trainerPreview",...net.preview,onnx:toBase64(net.bytes),...(net.physicalModel===undefined?{}:{physicalModel:net.physicalModel})}) : null;
     if(r&&!r.ok)this.toast(r.error);
   }
 
@@ -1432,7 +1462,7 @@ export class Trainer {
    */
   deliver() {
     const h = this.handover;
-    const r = this.engine.command({cmd: "trainerLearned", name: h.name, onnx: h.onnx, run: h.run});
+    const r = this.engine.command({cmd: "trainerLearned", name: h.name, onnx: h.onnx, run: h.run,...(h.physicalModel===undefined?{}:{physicalModel:h.physicalModel})});
     if (r.ok) {
       this.handover = null;
       if (this.onnx) this.onnx.move = h.name;

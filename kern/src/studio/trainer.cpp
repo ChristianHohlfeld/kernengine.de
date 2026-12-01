@@ -95,6 +95,23 @@ game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions,co
   return l;
 }
 
+// Export the same isolated physical model used by the stage and native trainer.
+// Exclude learned motions: delivering a network must not change the drivetrain identity.
+bool training_model(const game::Level& source, std::string& bytes, std::string& why) {
+  bytes.clear();
+  if (!game::has_physical_micro_duck(source)) return true;
+  game::Level model;
+  ActorId duck=0;
+  if (!game::physical_micro_duck_level(source,model,duck,&why)) return false;
+  model.motions.clear();
+  bytes=game::to_text(model,0);
+  if (bytes.empty() || bytes.size()>2*1024*1024) {
+    why="Physical robot model exceeds the 2 MiB training transport limit";
+    return false;
+  }
+  return true;
+}
+
 json::Value key_json(const MotionKey& k) {
   json::Value e = json::Value::object();
   e.set("time", internal::round_num(k.time, 1000));
@@ -273,6 +290,18 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     const bool open = c["open"].is_bool() ? c["open"].as_bool() : !trainer_open();
     if (!open) { close_trainer(); return ok(); }
     return ok(open_trainer());
+  }
+  if (name == "trainerModel") {
+    std::string model, why;
+    if (!training_model(level_,model,why)) return error(why);
+    json::Value r=ok();
+    r.set("model",model);
+    return r;
+  }
+  if (name == "trainerLearned" || name == "trainerPreview") {
+    std::string model, why;
+    if (!training_model(level_,model,why)) return error(why);
+    if (model!=str("physicalModel")) return error("Training model does not match the current robot");
   }
   if (name == "trainerPlay") {
     // In the level: its first Micro Duck plays the move.

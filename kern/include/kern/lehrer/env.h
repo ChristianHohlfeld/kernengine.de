@@ -197,6 +197,7 @@ class DuckEnv : public Env {
   game::GameWorld::WalkerProbe probe_;
   bool checkpoint_enabled_ = false;
   bool physical_model_=false, ready_=false;
+  u64 physical_model_id_=0;  // deterministic identity of the complete authored model
   i32 training_progress_ = -1, reset_progress_ = -1;
   f32 reset_push_scale_ = 1;
   u64 reset_rng_ = 0;

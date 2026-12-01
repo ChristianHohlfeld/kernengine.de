@@ -189,3 +189,11 @@ for(const task of tasks){
   same(a.save(),b.save(),"next imitation state exact");
 }
 console.log("Full local checkpoint continuation checks passed");
+
+// An explicit invalid physical snapshot must never fall back to the default duck.
+{
+  const bad=enc.encode(JSON.stringify({task:"stand",physicalModel:'{"actors":[]}'}));
+  const bp=put(bad);
+  check(e.kern_lehrer_create(bp,bad.length,1,1,0)===0,"invalid physical collector rejected");
+  check(e.kern_lehrer_learner(bp,bad.length,cp,config.length,1)===0,"invalid physical learner rejected");
+}

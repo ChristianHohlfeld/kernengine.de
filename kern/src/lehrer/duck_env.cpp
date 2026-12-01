@@ -44,6 +44,14 @@ bool DuckEnv::set_physical_model(const game::Level& level,std::string* error) {
   game::Level model;
   game::ActorId duck=0;
   if (!game::physical_micro_duck_level(level,model,duck,error)) return false;
+  // Bind replay checkpoints to the exact serialized robot, including the gear
+  // topology, mass tensors and actuator settings. The hash is an identity check,
+  // not a hardware certificate.
+  physical_model_id_=14695981039346656037ull;
+  for (unsigned char c:game::to_text(model,0)) {
+    physical_model_id_^=c;
+    physical_model_id_*=1099511628211ull;
+  }
   impl_->base=std::move(model);
   duck_=duck;
   physical_model_=true;
@@ -180,9 +188,9 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_ || !ready_) return {};
   checkpoint::Writer w;
-  // Version 6: subtree load and physical passive drag.
+  // Version 10 binds live solver replay to the physical robot snapshot.
   // Old live episode states are not replay-compatible.
-  w.scalar(u32{9}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{10}); w.scalar(physical_model_id_); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -191,13 +199,13 @@ std::vector<u8> DuckEnv::save_episode() const {
 
 bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   checkpoint::Reader r{data,size};
-  u32 version=0; u64 seed=0, expected_rng=0;
+  u32 version=0; u64 model_id=0, seed=0, expected_rng=0;
   i32 initial=-1, current=-1;
   f32 initial_push=0, current_push=0, expected_return=0;
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=9 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=10 || !r.scalar(model_id) || model_id!=physical_model_id_ || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||
@@ -219,6 +227,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   rng_.state=seed;
   apply(initial,initial_push);
   reset();
+  if (!ready_) return false;
   for(std::size_t i=0;i<progress.size();++i){
     apply(progress[i],pushes[i]);
     const Step result=step(actions.data()+i*kActions);
