@@ -45,14 +45,25 @@ def normalize(d, kp_ref, dt, max_gap):
         raise ValueError("invalid number of samples")
     rows = []
     timestamp_keys = [key for key in ("timestamp", "time", "t") if all(isinstance(e, dict) and key in e for e in entries)]
+    declared_dt = None
     if not timestamp_keys:
-        raise ValueError(f"unrecognized time schema: entry keys={sorted(entries[0])}, metadata keys={sorted(d)}, dt={d.get('dt')}, first time fields={ {k:v for k,v in entries[0].items() if k in ('time','t','timestamp','time_s','ts','dt')} }")
-    time_key = timestamp_keys[0]
-    for e in entries:
-        t = number(e[time_key], time_key)
+        if any(any(key in e for key in ("timestamp","time","t")) for e in entries):
+            raise ValueError("partial timestamps")
+        declared_dt = number(d["dt"],"declared dt")
+        if not 0 < declared_dt <= max_gap:
+            raise ValueError("declared dt outside gap limit")
+    time_key = timestamp_keys[0] if timestamp_keys else "declared_dt"
+    # A declared sampling interval is not a measured per-sample timestamp.
+    # Preserve that distinction in the manifest.
+    for index,e in enumerate(entries):
+        t = number(e[time_key], time_key) if timestamp_keys else index*declared_dt
         target = number(e["goal_position"], "goal_position")
         angle = number(e["position"], "position")
         speed = number(e["speed"], "speed")
+        if "input_volts" not in e:
+            telemetry=d.get("telemetry")
+            shape=sorted(telemetry) if isinstance(telemetry,dict) else type(telemetry).__name__
+            raise ValueError(f"missing per-sample voltage; telemetry schema={shape}; nominal vin={d.get('vin')}")
         voltage = number(e["input_volts"], "input_volts")
         powered = e["torque_enable"]
         if (type(powered) not in (bool, int, float) or powered not in (0, 1)
@@ -85,7 +96,7 @@ def normalize(d, kp_ref, dt, max_gap):
         raise ValueError("sample outside Float32 range")
     return metadata, out, dict(original_samples=len(entries), source_time_origin=origin,
                               source_tip_mass=mass, source_arm_mass=arm, source_length=length,
-                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"), source_time_key=time_key,
+                              source_kp=kp, source_vin=d.get("vin"), trajectory=d.get("trajectory"), source_time_key=time_key, source_declared_dt=declared_dt,
                               zero_declared_arm_mass=arm==0,
                               rigid_load_inertia_identified=arm>0,
                               source_motor=d.get("motor"), source_kd=d.get("kd"))
