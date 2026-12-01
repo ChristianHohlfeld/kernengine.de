@@ -49,8 +49,10 @@ struct GameWorld::SimJoint {
   bool servo = false;
   bool servo_limit = false;
   f32 servo_lower = 0, servo_upper = 0;
-  f32 servo_target = 0, servo_stiffness = 0, servo_damping = 0, servo_friction = 0, servo_torque = 1;
-  ServoLoss servo_loss;
+  f32 servo_target = 0;
+  ActorId servo_bus = 0;
+  ServoActuatorConfig motor;
+  ServoState motor_state;
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -73,7 +75,7 @@ struct GameWorld::WalkerBrain {
   ActorId actor = 0;
   physics::Body trunk;
   SimJoint* joint[14] = {};        // in the policy's joint order
-  i32 decimation = 4, delay = 4;   // physics steps per control tick; command latency in steps
+  i32 decimation = 4;              // physics steps per policy tick
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
@@ -87,7 +89,6 @@ struct GameWorld::WalkerBrain {
   f32 joint_speed[14] = {};        // joint speeds of the last control tick (real rad/s)
   f32 command[3] = {}, head[4] = {};  // smoothed twist (vx, vy, wz) and head command
   f32 beak_open = 0;               // real seconds the beak stays open for a call
-  std::vector<std::vector<f32>> pending;  // targets on their way to the servos, oldest first
   PlayInput input;
   bool has_input = false;
   static constexpr i32 kBodies = 16;

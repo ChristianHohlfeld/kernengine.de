@@ -1,9 +1,10 @@
 // Compact, device-independent voltage motor and M6 gearbox loss law.
-// Original BAM reference: Rhoban/bam@7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec,
+// Original BAM reference: Rhoban/bam@62bd8ce12154340be97e06f7f41a0ca8f116d967,
 // bam/actuator.py, bam/model.py and bam/params/xl330/m6.json (Apache-2.0).
 // The equations below are implemented in Kern's units, without modifying Box3D.
 #pragma once
 #include <cmath>
+#include <vector>
 #include "kern/core/base.h"
 #include "kern/core/dmath.h"
 #include "kern/math/math.h"
@@ -45,17 +46,145 @@ inline ServoLoss vary_servo_friction(ServoLoss p, f32 factor) {
   return p;
 }
 
-// K = V*kt/R * firmware gain, D = kt^2/R, T = V*kt/R at full PWM.
-// First saturate the commanded voltage, then subtract back-EMF. The final
-// explicit safety ceiling also bounds externally-driven braking torque.
-inline f32 voltage_motor_torque(f32 target, f32 q, f32 speed, f32 k, f32 d, f32 limit) {
-  if (!std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
-      !std::isfinite(k) || !std::isfinite(d) || !std::isfinite(limit) ||
-      k < 0 || d < 0 || !(limit > 0)) return 0;
-  const f64 t = limit;
-  const f64 drive = clamp(static_cast<f64>(k)*(static_cast<f64>(target)-q), -t, t);
-  return static_cast<f32>(clamp(drive-static_cast<f64>(d)*speed, -t, t));
+// Firmware and supply parameters are in real SI units, independent of world scale.
+// K, D and T are the nominal mechanical coefficients in the existing profile:
+// R = kt*Vnom/T, ke = D*R/kt, PWM position gain = K/T. This is a one-to-one
+// electrical parameterization (for known Vnom and kt), not a second actuator law.
+struct ServoElectrical {
+  f32 nominal_voltage = 7.4f, torque_constant = 1.0f;
+  f32 supply_voltage = 7.4f, supply_resistance = 0, undervoltage = 0;
+  f32 current_limit = 0; // 0: no firmware current limit (as in plastic XL330 training)
+  f32 encoder_offset = 0, sample_period = 0.005f, feedback_delay = 0;
+  f32 integral_gain = 0, derivative_gain = 0; // PWM / (rad*s), PWM / (rad/s)
+};
+struct ServoElectricalField {
+  const char* name;
+  const char* level_key;
+  f32 ServoElectrical::*member;
+  f32 lo, hi;
+};
+inline constexpr ServoElectricalField kServoElectricalFields[] = {
+  {"nominalVoltage","servoNominalVoltage",&ServoElectrical::nominal_voltage,0.001f,1000},
+  {"torqueConstant","servoTorqueConstant",&ServoElectrical::torque_constant,1e-8f,1e6f},
+  {"supplyVoltage","servoSupplyVoltage",&ServoElectrical::supply_voltage,0,1000},
+  {"supplyResistance","servoSupplyResistance",&ServoElectrical::supply_resistance,0,1e4f},
+  {"undervoltage","servoUndervoltage",&ServoElectrical::undervoltage,0,1000},
+  {"currentLimit","servoCurrentLimit",&ServoElectrical::current_limit,0,1e6f},
+  {"encoderOffset","servoEncoderOffset",&ServoElectrical::encoder_offset,-100,100},
+  {"samplePeriod","servoSamplePeriod",&ServoElectrical::sample_period,0,1},
+  {"feedbackDelay","servoFeedbackDelay",&ServoElectrical::feedback_delay,0,1},
+  {"integralGain","servoIntegralGain",&ServoElectrical::integral_gain,0,1e6f},
+  {"derivativeGain","servoDerivativeGain",&ServoElectrical::derivative_gain,0,1e6f}
+};
+inline bool valid_servo_electrical(const ServoElectrical& p) {
+  for (const auto& f : kServoElectricalFields) {
+    const f32 v = p.*(f.member);
+    if (!std::isfinite(v) || v < f.lo || v > f.hi) return false;
+  }
+  return p.undervoltage <= p.supply_voltage;
 }
+inline bool same_servo_supply(const ServoElectrical& a, const ServoElectrical& b) {
+  return a.supply_voltage == b.supply_voltage && a.supply_resistance == b.supply_resistance &&
+         a.undervoltage == b.undervoltage;
+}
+inline f64 servo_supply_voltage(const ServoElectrical& p, f64 previous_bus_current) {
+  if (!valid_servo_electrical(p) || !std::isfinite(previous_bus_current)) return 0;
+  // Ideal bridge input current is signed. No regenerative voltage rise is
+  // modeled; that requires battery charge/overvoltage data.
+  const f64 v = static_cast<f64>(p.supply_voltage) - p.supply_resistance*max_of(0.0,previous_bus_current);
+  return v >= p.undervoltage ? max_of(0.0,v) : 0.0;
+}
+struct MotorElectricalSample {
+  f64 duty=0, voltage=0, current=0, bus_current=0, torque=0;
+};
+inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 d, f64 t,
+                                              const ServoElectrical& p, f64 bus_voltage) {
+  MotorElectricalSample out;
+  if (!valid_servo_electrical(p) || !std::isfinite(requested_pwm) || !std::isfinite(speed) ||
+      !std::isfinite(d) || !std::isfinite(t) || !std::isfinite(bus_voltage) ||
+      d < 0 || !(t > 0) || !(bus_voltage > 0)) return out;
+  const f64 kt = p.torque_constant, resistance = kt*p.nominal_voltage/t;
+  const f64 emf = d*resistance/kt*speed;
+  if (!std::isfinite(resistance) || !(resistance > 0) || !std::isfinite(emf)) return out;
+  if (p.current_limit > 0) {
+    const f64 span = resistance*p.current_limit;
+    requested_pwm = clamp(requested_pwm,(emf-span)/bus_voltage,(emf+span)/bus_voltage);
+  }
+  out.duty = clamp(requested_pwm,-1.0,1.0);
+  out.voltage = bus_voltage*out.duty;
+  out.current = (out.voltage-emf)/resistance;
+  out.bus_current = out.duty*out.current;
+  // Output force range, including externally driven braking. The electrical
+  // current remains the DC-model result; the torque ceiling is explicit.
+  out.torque = clamp(kt*out.current,-t,t);
+  if (!std::isfinite(out.current) || !std::isfinite(out.bus_current)) return {};
+  return out;
+}
+inline f32 voltage_motor_torque(f32 target, f32 q, f32 speed, f32 k, f32 d, f32 limit) {
+  if (!std::isfinite(target) || !std::isfinite(q) || !std::isfinite(k) || k < 0 || !(limit > 0)) return 0;
+  const ServoElectrical p;
+  return static_cast<f32>(motor_electrical(static_cast<f64>(k)*(static_cast<f64>(target)-q)/limit,
+                                          speed,d,limit,p,p.supply_voltage).torque);
+}
+
+// Fixed-tick initialized ring; no wall clock, no uninitialized history.
+struct ServoDelayLine {
+  std::vector<f64> samples;
+  std::size_t next = 0;
+  f64 push(std::size_t lag, f64 input, f64 initial) {
+    if (lag == 0) return input;
+    if (samples.size() != lag) { samples.assign(lag,initial); next=0; }
+    const f64 delayed=samples[next]; samples[next]=input;
+    if (++next==samples.size()) next=0;
+    return delayed;
+  }
+};
+struct ServoState {
+  ServoDelayLine commands, positions, speeds;
+  u64 tick=0;
+  f64 requested_pwm=0, integrated_error=0, initial_position=0, initial_speed=0;
+  MotorElectricalSample electrical;
+};
+inline std::size_t servo_ticks(f64 seconds, f64 dt) {
+  if (!(dt > 0) || !std::isfinite(dt) || !std::isfinite(seconds) || seconds < 0) return 0;
+  return static_cast<std::size_t>(clamp(std::floor(seconds/dt+0.5),0.0,65536.0));
+}
+inline MotorElectricalSample step_motor(ServoState& s, const ServoElectrical& p, f64 target, f64 q, f64 speed,
+                                       f64 k, f64 d, f64 t, f64 delay, f64 dt, f64 bus_voltage) {
+  if (!valid_servo_electrical(p) || !std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
+      !std::isfinite(k) || !std::isfinite(d) || !std::isfinite(t) || !std::isfinite(delay) ||
+      !std::isfinite(dt) || !(dt>0) || k<0 || d<0 || !(t>0) || delay<0 || delay>1) {
+    s.electrical={}; return s.electrical;
+  }
+  if (s.tick==0) { s.initial_position=q; s.initial_speed=speed; }
+  const f64 command=s.commands.push(servo_ticks(delay,dt),target,s.initial_position);
+  const auto feedback_lag=servo_ticks(p.feedback_delay,dt);
+  const f64 measured=s.positions.push(feedback_lag,q,s.initial_position)+p.encoder_offset;
+  const f64 measured_speed=s.speeds.push(feedback_lag,speed,s.initial_speed);
+  const auto period=max_of(std::size_t{1},servo_ticks(p.sample_period,dt));
+  if (s.tick % period == 0) {
+    const f64 error=command-measured;
+    const f64 proportional=k/t*error-p.derivative_gain*measured_speed;
+    // Integrate only if it does not wind farther into PWM saturation.
+    const f64 candidate=clamp(s.integrated_error+p.integral_gain*error*dt*period,-1.0,1.0);
+    const f64 proposed=proportional+candidate;
+    if ((proposed>=-1 && proposed<=1) || (proposed>1 && error<0) || (proposed<-1 && error>0))
+      s.integrated_error=candidate;
+    s.requested_pwm=clamp(proportional+s.integrated_error,-1.0,1.0);
+  }
+  ++s.tick;
+  s.electrical=motor_electrical(s.requested_pwm,speed,d,t,p,bus_voltage);
+  return s.electrical;
+}
+
+// Physical motor state is SI. The existing editor's K/D/T/F fields and loss
+// parameters are world-scaled; servo_step performs their single boundary conversion.
+struct ServoActuatorConfig {
+  f32 stiffness=0, damping=0, friction=0, torque=0;
+  ServoLoss loss;
+  ServoElectrical electrical;
+  f32 scale=1, delay=0;
+};
 
 // CPU BAM M6 friction budget at the measured state. Kern passes its available
 // external load estimate (gravity on the driven link) and present motor torque;

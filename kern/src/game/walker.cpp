@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 
 #include "kern/game/runtime.h"
 #include "kern/game/rigid_mass.h"
@@ -87,7 +88,7 @@ constexpr f32 kDuckScale = kWalkerScale;
 // limit - microduck_rl scripts/infer_policy.py; with the 1.75 A limit it cannot get up from its back).
 constexpr f32 kXl330Kt = 0.3660134969f, kXl330R = 2.8113923539f;
 constexpr f32 kServoTorque = 7.4f * kXl330Kt / kXl330R; // N*m, nominal voltage
-constexpr f32 kServoStiffness = kServoTorque * 0.5755f; // N*m/rad, firmware gain 200
+constexpr f32 kServoStiffness = kServoTorque * static_cast<f32>(200.0 * 4096.0 / (2.0 * 3.14159265358979323846 * 256.0 * 885.0)); // BAM firmware gain 200
 constexpr f32 kServoDamping = kXl330Kt * kXl330Kt / kXl330R; // electrical, not viscous
 constexpr f32 kServoFriction = 0.0047711832f; // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
@@ -152,6 +153,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     }
     for (JointComponent& j : a.joints) {
       j.max_motor_force *= s4;
+      if (j.servo) j.servo_scale = kDuckScale;
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
       j.reflected_armature *= units.inertia;
@@ -252,7 +254,9 @@ ServoProfile xl330_profile() {
   p.friction = kServoFriction;
   p.loss = xl330_m6_loss();
   p.torque = kServoTorque;
-  p.armature = static_cast<f32>(kArmature);
+  p.armature = kArmature;
+  p.electrical.torque_constant=kXl330Kt;
+  p.supply_min=6.5f; p.supply_max=8.2f;
   p.delay = kActuatorDelay;
   // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
   // +-10 %, the command's latency 15-30 ms).
@@ -272,7 +276,9 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   const f32 s4 = units.torque, s5 = units.inertia, rs = units.time;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
-    j.reflected_armature = static_cast<f64>(p.armature) * s5;
+    j.reflected_armature = p.armature * s5;
+    j.servo_electrical=p.electrical;
+    j.servo_scale=kDuckScale; j.servo_command_delay=p.delay;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
@@ -386,6 +392,8 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
       j.servo_loss = xl330_m6_loss();
+      j.servo_electrical.torque_constant=kXl330Kt;
+      j.servo_command_delay=kActuatorDelay;
       j.reflected_armature = kArmature;
       j.max_motor_force = kServoTorque;
       a.joints.push_back(j);
@@ -776,12 +784,12 @@ void GameWorld::create_walkers() {
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
     w->decimation = max_of(1, static_cast<i32>(std::lround(kControlPeriod * slow * hz)));
-    w->delay = max_of(0, static_cast<i32>(std::lround(a.controller->servo_delay * slow * hz)));
+    for (i32 j=0;j<kJoints;++j) w->joint[j]->motor.delay=a.controller->servo_delay;
+    if (w->mouth) w->mouth->motor.delay=a.controller->servo_delay;
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
       events_.push_back("Walker \"" + a.name + "\": its policy runs at 50 Hz on a " + std::to_string(static_cast<int>(kWalkerStepHz)) +
                         " Hz physics step - set World Settings > Step Rate to " + std::to_string(static_cast<int>(kWalkerStepHz)));
     for (i32 j = 0; j < kJoints; ++j) w->target[j] = kDuckLinks[j + 1].home;
-    w->pending.assign(static_cast<std::size_t>(w->delay + 1), std::vector<f32>(w->target, w->target + kJoints));
     walkers_.push_back(std::move(w));
   }
 }
@@ -1473,10 +1481,9 @@ void GameWorld::drive_walkers(f32 h) {
       w.servo_strain = w.servo_drive = w.servo_speed = 0;
       for (i32 j = 0; j < kJoints; ++j) {
         const SimJoint& sj = *w.joint[j];
-        const f32 tmax = max_of(1e-6f, sj.servo_torque);
-        const f32 tau = bounded_servo_torque(sj.servo_limit ? clamp(sj.servo_target, sj.servo_lower, sj.servo_upper) : sj.servo_target,
-                                   physics_.joint_angle(sj.joint), physics_.joint_speed(sj.joint),
-                                   sj.servo_stiffness, sj.servo_damping, sj.servo_torque);
+        const RobotSimilarity u(sj.motor.scale);
+        const f32 tmax=max_of(1e-6f,sj.motor.torque);
+        const f32 tau=static_cast<f32>(sj.motor_state.electrical.torque*u.torque);
         const f32 share = min_of(1.5f, std::fabs(tau) / tmax);
         w.servo_strain += share / kJoints;
         w.servo_drive += share * std::fabs(speed[j]);
@@ -1556,31 +1563,43 @@ void GameWorld::drive_walkers(f32 h) {
       pk.has_previous = watching;
       std::memcpy(w.last_obs, obs, sizeof w.last_obs);
     }
-    // ---- every physics step: the servos get the command sent `delay` steps ago ------------------
-    w.pending.erase(w.pending.begin());
-    w.pending.emplace_back(w.target, w.target + kJoints);
-    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending.front()[static_cast<std::size_t>(j)];
+    // The device's own initialized command ring applies latency in servo_step.
+    for (i32 j=0;j<kJoints;++j) w.joint[j]->servo_target=w.target[j];
     ++w.step;
   }
 }
 
 void GameWorld::drive_servos(f32 h) {
-  (void)h;
-  // One bounded actuator law for all position servos, including pose playback.
-  for (auto& sj : joints_) {
-    if (!sj->servo || sj->broken || !sj->joint.valid()) continue;
+  // Compute one voltage per assembly from the previous complete physics tick.
+  // Stable actor/joint order and f64 sums avoid dependence on hash iteration.
+  struct Bus { const ServoElectrical* parameters=nullptr; f64 current=0; bool valid=true; };
+  std::vector<SimJoint*> ordered;
+  for (auto& j:joints_) if (j->servo && !j->broken && j->joint.valid()) ordered.push_back(j.get());
+  std::sort(ordered.begin(),ordered.end(),[](const SimJoint* a,const SimJoint* b) {
+    return a->actor!=b->actor ? a->actor<b->actor : a->index<b->index;
+  });
+  std::map<ActorId,Bus> buses;
+  for (const SimJoint* j:ordered) {
+    auto& bus=buses[j->servo_bus];
+    if (!bus.parameters) bus.parameters=&j->motor.electrical;
+    else if (!same_servo_supply(*bus.parameters,j->motor.electrical)) bus.valid=false;
+    bus.current+=j->motor_state.electrical.bus_current;
+  }
+  for (SimJoint* sj:ordered) {
+    const Bus& bus=buses.at(sj->servo_bus);
+    const f64 voltage=bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
     auto drive = [&](f32 target) {
       if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
-      servo_step(physics_, sj->joint, sj->a, sj->b, sj->frame_a.rotation.rotate({0,0,1}),
-                 target, sj->servo_stiffness, sj->servo_damping, sj->servo_friction, sj->servo_torque, sj->servo_loss);
+      servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
+                 target,sj->motor,sj->motor_state,h,voltage);
     };
     bool posing = false;
     for (const auto& w : walkers_) {
       if (!w->pose_edit) continue;
       i32 joint = -1;
-      if (w->mouth == sj.get()) joint = kJoints;
+      if (w->mouth == sj) joint = kJoints;
       else for (i32 j = 0; j < kJoints; ++j)
-        if (w->joint[j] == sj.get()) { joint = j; break; }
+        if (w->joint[j] == sj) { joint = j; break; }
       if (joint < 0) continue;
       posing = true;
       if (grab_.active() && grab_.body() == sj->b) {
@@ -1590,6 +1609,7 @@ void GameWorld::drive_servos(f32 h) {
         // joint friction) - a share of the most the hand can turn the hinge with, its strongest
         // pull times its lever about the axis. So the hand always wins, on a heavy head as on a
         // light link, and where the hand rests the limb rests: no swinging on at the grab's spring.
+        sj->motor_state=ServoState{}; // torque disabled during explicit editor grab
         physics_.set_joint_spring(sj->joint, 0, 0, 0);
         physics_.set_joint_motor(sj->joint, true, 0, kPosingFriction * grab_.max_force() * physics_.hinge_lever(sj->joint, grab_.anchor()));
       } else if (w->pose_servo && joint < kJoints) {

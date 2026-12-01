@@ -24,5 +24,29 @@ int main() {
   assert(axial_link_inertia(2,{1,0,0},inertia,{}, {0,0,1}) == 6);
   assert(axial_link_inertia(2,{1,0,0},inertia,{}, {2,0,0}) == 2);
   assert(axial_link_inertia(2,{1,0,0},inertia,{}, {}) == 0);
-  std::puts("motor: voltage, friction, Froude similarity, axial inertia OK");
+  ServoElectrical ep; ep.nominal_voltage=10; ep.supply_voltage=10; ep.torque_constant=2;
+  const auto stall=motor_electrical(1,0,1,2,ep,10);
+  assert(stall.current==1 && stall.torque==2 && stall.voltage==10);
+  assert(motor_electrical(1,2,1,2,ep,10).torque==0);
+  assert(motor_electrical(0,100,1,2,ep,10).torque==-2);
+  ep.supply_resistance=1;
+  assert(servo_supply_voltage(ep,3)==7);
+  assert(std::fabs(motor_electrical(1,0,1,2,ep,7).torque-1.4)<1e-12);
+  ep.current_limit=0.25f;
+  assert(motor_electrical(1,0,1,2,ep,10).current==0.25);
+  ep.current_limit=0; ep.sample_period=0;
+  ServoState sa,sb;
+  for (int n=0;n<10;++n) {
+    const auto va=step_motor(sa,ep,1,0,0,2,1,2,0.02,0.01,10);
+    const auto vb=step_motor(sb,ep,1,0,0,2,1,2,0.02,0.01,10);
+    assert(va.torque==vb.torque && va.current==vb.current);
+    assert(va.torque==(n<2 ? 0 : 2));
+  }
+  ep.encoder_offset=0.5f; ServoState offset;
+  assert(step_motor(offset,ep,1,0,0,2,1,2,0,0.01,10).torque==1);
+  ep.encoder_offset=0; ep.sample_period=0.02f; ServoState sampled;
+  assert(step_motor(sampled,ep,1,0,0,2,1,2,0,0.01,10).torque==2);
+  assert(step_motor(sampled,ep,-1,0,0,2,1,2,0,0.01,10).torque==2);
+  assert(step_motor(sampled,ep,-1,0,0,2,1,2,0,0.01,10).torque==-2);
+  std::puts("motor: DC characteristic, brake bound, bus, current, sampled firmware, deterministic delay, losses and inertia OK");
 }

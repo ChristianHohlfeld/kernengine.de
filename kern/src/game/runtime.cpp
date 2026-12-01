@@ -1058,13 +1058,13 @@ void GameWorld::create_joints(const Actor& a) {
       const Quat back = Quat::axis_angle({0, 0, 1}, -j.reference * kDeg);
       js.frame_a.rotation = quat_normalize(js.frame_a.rotation * back);
     }
-    js.enable_spring = j.enable_spring;
+    js.enable_spring = j.enable_spring && !j.servo;
     // Spring stiffness stays below half the step rate (Box3D "Distance Joint": stiffer springs go unstable).
     const f32 max_hertz = 0.5f * clamp(level_.world.step_hz, 15.0f, 480.0f) * static_cast<f32>(clamp(level_.world.substeps, 1, 16));
     js.hertz = min_of(j.spring_hertz, max_hertz);
     js.damping_ratio = j.spring_damping;
     js.enable_limit = j.enable_limit;
-    js.enable_motor = j.enable_motor;
+    js.enable_motor = j.enable_motor && !j.servo;
     if (j.servo) {
       // Servo chains (small robots) need stiff joints: the default softness lets light links stretch
       // (Box3D clamps this to a quarter of the sub-step rate).
@@ -1157,11 +1157,15 @@ void GameWorld::create_joints(const Actor& a) {
       sj->servo_lower = js.lower;
       sj->servo_upper = js.upper;
       sj->servo_target = j.servo_target * kDeg;
-      sj->servo_stiffness = j.servo_stiffness;
-      sj->servo_damping = j.servo_damping;
-      sj->servo_friction = j.servo_friction;
-      sj->servo_loss = j.servo_loss;
-      sj->servo_torque = j.max_motor_force;
+      sj->servo_bus = servo_bus_owner(level_,a);
+      sj->motor.stiffness = j.servo_stiffness;
+      sj->motor.damping = j.servo_damping;
+      sj->motor.friction = j.servo_friction;
+      sj->motor.loss = j.servo_loss;
+      sj->motor.torque = j.max_motor_force;
+      sj->motor.electrical = j.servo_electrical;
+      sj->motor.scale = j.servo_scale;
+      sj->motor.delay = j.servo_command_delay;
     }
     joints_.push_back(std::move(sj));
   }

@@ -150,20 +150,24 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   j.constraint_hertz = min_of(240.0f, 0.5f * hz * static_cast<f32>(substeps));
   j.constraint_damping_ratio = 2;
   const Joint joint = w.create_joint(j);
-  // As GameWorld feeds it: the command `delay` steps late, held between samples.
-  const f32 dt = step_seconds();
-  const i32 delay = max_of(0, static_cast<i32>(std::lround(p.delay / dt)));
-  const f32 k = p.stiffness * s4, d = p.damping * s4 * rs, f = p.friction * s4, t = p.torque * s4;
-  const game::ServoLoss loss = game::scale_servo_loss(p.loss, s4, rs);
+  // Same controller, electrical supply and delay rings as GameWorld.
+  const f32 dt=step_seconds();
+  game::ServoActuatorConfig motor;
+  motor.stiffness=p.stiffness*s4; motor.damping=p.damping*s4*rs;
+  motor.friction=p.friction*s4; motor.torque=p.torque*s4;
+  motor.loss=game::scale_servo_loss(p.loss,s4,rs);
+  motor.electrical=p.electrical; motor.scale=kS; motor.delay=p.delay;
+  game::ServoState state;
   std::vector<f32> out(log.time.size(), a0);
   std::size_t k_out = 0, k_cmd = 0;
   while (k_out < log.time.size() && log.time[k_out] <= 0) ++k_out;
   const f32 t_end = log.time.back();
   for (i32 n = 0; static_cast<f32>(n) * dt <= t_end + dt; ++n) {
-    const f32 sent = static_cast<f32>(n - delay) * dt;  // the command that arrives now was sent then
-    while (k_cmd + 1 < log.time.size() && log.time[k_cmd + 1] <= sent + 1e-6f) ++k_cmd;
-    const f32 target = sent < log.time[0] ? log.target[0] : log.target[k_cmd];
-    game::servo_step(w, joint, base, link, axis, target, k, d, f, t, loss);
+    const f32 sent=static_cast<f32>(n)*dt;
+    while (k_cmd+1<log.time.size() && log.time[k_cmd+1]<=sent+1e-6f) ++k_cmd;
+    const f32 target=log.target[k_cmd];
+    const f64 supply=game::servo_supply_voltage(motor.electrical,state.electrical.bus_current);
+    game::servo_step(w,joint,base,link,axis,target,motor,state,1.0f/hz,supply);
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);

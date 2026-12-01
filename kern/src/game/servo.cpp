@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "kern/core/json.h"
+#include "kern/game/robot_similarity.h"
 
 namespace kern::game {
 
@@ -13,11 +14,12 @@ struct Field { const char* key; f32 ServoProfile::*member; f32 lo, hi; };
 constexpr Field kFields[] = {
     {"stiffness", &ServoProfile::stiffness, 0, 1e6f},          {"damping", &ServoProfile::damping, 0, 1e6f},
     {"friction", &ServoProfile::friction, 0, 1e6f},            {"torque", &ServoProfile::torque, 0, 1e6f},
-    {"armature", &ServoProfile::armature, 0, 1e3f},            {"delay", &ServoProfile::delay, 0, 1},
+    {"delay", &ServoProfile::delay, 0, 1},
     {"spreadStiffness", &ServoProfile::spread_stiffness, 0, 1}, {"spreadDamping", &ServoProfile::spread_damping, 0, 1},
     {"spreadFriction", &ServoProfile::spread_friction, 0, 1},   {"spreadTorque", &ServoProfile::spread_torque, 0, 1},
     {"spreadArmature", &ServoProfile::spread_armature, 0, 1},   {"delayMin", &ServoProfile::delay_min, 0, 1},
     {"delayMax", &ServoProfile::delay_max, 0, 1},
+    {"supplyMin", &ServoProfile::supply_min, 0, 1000}, {"supplyMax", &ServoProfile::supply_max, 0, 1000},
 };
 
 }  // namespace
@@ -26,9 +28,11 @@ std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
-  o.set("model", std::string("voltage-motor-v3"));
+  o.set("model", std::string("bam-motor-v4"));
   if (!p.source.empty()) o.set("source", p.source);
+  o.set("armature", p.armature);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
+  for (const auto& f : kServoElectricalFields) o.set(f.name, static_cast<f64>(p.electrical.*(f.member)));
   for (const auto& f : kServoLossFields) o.set(f.name, static_cast<f64>(p.loss.*(f.member)));
   return json::stringify(o, 2) + "\n";
 }
@@ -42,15 +46,15 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   ServoProfile p;
   const json::Value* model = v.find("model");
-  if (!model || !model->is_string() || model->as_string() != "voltage-motor-v3") {
-    if (error) *error = "unsupported servo model; recalibrate as voltage-motor-v3";
+  if (!model || !model->is_string() || model->as_string() != "bam-motor-v4") {
+    if (error) *error = "unsupported servo model; recalibrate as bam-motor-v4";
     return false;
   }
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
   if (const json::Value* s = v.find("source"); s && s->is_string()) p.source = s->as_string();
   for (const Field& f : kFields) {
     const json::Value* x = v.find(f.key);
-    if (!x) continue;
+    if (!x) { if (error) *error = std::string("missing ") + f.key; return false; }
     const f64 d = x->as_number(-1);
     if (!x->is_number() || !(d >= f.lo && d <= f.hi)) {
       if (error) *error = std::string("bad value for ") + f.key;
@@ -66,7 +70,20 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     }
     p.loss.*(f.member) = static_cast<f32>(x->as_number());
   }
-  if (!valid_servo_loss(p.loss) || p.delay_max < p.delay_min) {
+  for (const auto& f : kServoElectricalFields) {
+    const json::Value* x=v.find(f.name);
+    if (!x || !x->is_number() || !(x->as_number() >= f.lo && x->as_number() <= f.hi)) {
+      if (error) *error = std::string("missing or invalid ") + f.name;
+      return false;
+    }
+    p.electrical.*(f.member)=static_cast<f32>(x->as_number());
+  }
+  const json::Value* ar=v.find("armature");
+  if (!ar || !ar->is_number() || !(ar->as_number() >= 0 && ar->as_number() <= 1e3)) {
+    if (error) *error = "missing or invalid armature"; return false;
+  }
+  p.armature=ar->as_number();
+  if (!valid_servo_electrical(p.electrical) || !valid_servo_loss(p.loss) || p.delay_max < p.delay_min || p.supply_max < p.supply_min) {
     if (error) *error = "invalid motor loss or delay range";
     return false;
   }
@@ -83,23 +100,40 @@ f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 dampin
 }
 
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
-                       Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit,
-                       const ServoLoss& loss) {
-  if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) return 0;
-  world.set_joint_spring(joint, 0, 0, 0);
-
+               Vec3 axis_a, f32 target, const ServoActuatorConfig& c, ServoState& state,
+               f32 world_dt, f64 bus_voltage) {
+  if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) {
+    state.electrical={}; return 0;
+  }
+  const RobotSimilarity units(c.scale);
+  if (!units.valid()) { state.electrical={}; return 0; }
   const f32 axis_length = length(axis_a);
-  if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) return 0;
-  const f32 speed = world.joint_speed(joint);
-  const f32 tau = bounded_servo_torque(target, world.joint_angle(joint), speed, stiffness, damping, limit);
-  const f32 f = motor_friction_budget(loss, friction, tau, world.joint_gravity_torque(joint), speed);
-  world.set_joint_motor(joint, f > 0, 0, f);
-  if (tau != 0) {
-    const Vec3 torque = world.pose(a).rotation.rotate(axis_a / axis_length) * tau;
-    if (world.body_type(a) == physics::BodyType::dynamic) world.apply_torque(a, torque * -1.0f);
-    if (world.body_type(b) == physics::BodyType::dynamic) world.apply_torque(b, torque);
+  if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) { state.electrical={}; return 0; }
+  world.set_joint_spring(joint,0,0,0);
+  const f32 speed=world.joint_speed(joint)*units.time;
+  const f32 previous_motor=static_cast<f32>(state.electrical.torque);
+  const auto motor=step_motor(state,c.electrical,target,world.joint_angle(joint),speed,
+                              c.stiffness/units.torque,c.damping/units.angular_damping,c.torque/units.torque,
+                              c.delay,world_dt/units.time,bus_voltage);
+  const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
+  const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,previous_motor,
+                   world.joint_gravity_torque(joint)/units.torque,speed)*units.torque;
+  world.set_joint_motor(joint,f>0,0,f);
+  const f32 tau=static_cast<f32>(motor.torque*units.torque);
+  if (tau!=0) {
+    const Vec3 torque=world.pose(a).rotation.rotate(axis_a/axis_length)*tau;
+    if (world.body_type(a)==physics::BodyType::dynamic) world.apply_torque(a,torque*-1.0f);
+    if (world.body_type(b)==physics::BodyType::dynamic) world.apply_torque(b,torque);
   }
   return tau;
 }
 
-}  // namespace kern::game
+f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+               Vec3 axis_a, f32 target, f32 stiffness, f32 damping, f32 friction, f32 limit,
+               const ServoLoss& loss) {
+  ServoActuatorConfig c; c.stiffness=stiffness; c.damping=damping; c.friction=friction; c.torque=limit; c.loss=loss;
+  ServoState state;
+  return servo_step(world,joint,a,b,axis_a,target,c,state,0.005f,c.electrical.supply_voltage);
+}
+
+} // namespace kern::game

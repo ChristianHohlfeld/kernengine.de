@@ -148,6 +148,8 @@ struct JointComponent {
   f32 servo_damping = 2;         // N*m*s/rad
   f32 servo_friction = 0.1f;     // N*m
   ServoLoss servo_loss;          // additional passive losses, in world units
+  ServoElectrical servo_electrical; // real SI motor and supply parameters
+  f32 servo_scale = 1, servo_command_delay = 0; // Froude length scale, real seconds
   f64 reflected_armature = 0;    // kg*m^2 in world units; metadata only, NOT body inertia
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
@@ -487,6 +489,8 @@ std::vector<Issue> validate(const Level& level);
 /// Until physical drivetrain support and real validation are available, release is denied.
 std::vector<Issue> hardware_release_issues(const Level& level);
 bool hardware_release_ready(const Level& level);
+/// Bus owner: nearest walker root, or topmost actor in a generic assembly.
+ActorId servo_bus_owner(const Level& level, const Actor& actor);
 
 /// "#rrggbb" <-> sRGB 0..1.
 std::string hex_color(Vec3 c);

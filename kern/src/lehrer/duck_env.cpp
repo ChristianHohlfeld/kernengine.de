@@ -71,8 +71,10 @@ void DuckEnv::reset() {
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
     auto spread = [&](f32 value, f32 rel) { return rel > 0 ? value * rng_.uniform(1 - rel, 1 + rel) : value; };
+    const f32 supply=servo.supply_max>servo.supply_min ? rng_.uniform(servo.supply_min,servo.supply_max) : servo.electrical.supply_voltage;
     for (i32 link = 1; link <= kActions; ++link) {
       game::ServoProfile p = servo;
+      p.electrical.supply_voltage=supply;
       p.stiffness = spread(servo.stiffness, servo.spread_stiffness);
       p.damping = spread(servo.damping, servo.spread_damping);
       p.friction = spread(servo.friction, servo.spread_friction);
@@ -165,9 +167,9 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_) return {};
   checkpoint::Writer w;
-  // Version 4: voltage motor with unmodified rigid-body inertia.
+  // Version 5: common sampled motor, bus, latency state and unmodified body inertia.
   // Old live episode states are not replay-compatible.
-  w.scalar(u32{4}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{5}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -182,7 +184,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=4 || !r.scalar(seed) || !r.scalar(initial) ||
+  if (!r.scalar(version) || version!=5 || !r.scalar(seed) || !r.scalar(initial) ||
       !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||

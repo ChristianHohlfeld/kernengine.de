@@ -30,13 +30,15 @@ struct ServoProfile {
   f32 damping = 0;               // D, N*m*s/rad (electrical back-EMF only)
   f32 friction = 0;              // F, N*m (Coulomb, at the joint)
   ServoLoss loss;                // extra passive losses in real SI units
+  ServoElectrical electrical;   // electrical/firmware and bus parameters
   f32 torque = 0;                // T, N*m: the most the servo pushes (stall torque at its voltage)
-  f32 armature = 0;              // A, kg*m^2: rotor inertia through the gearbox, on the joint axis
+  f64 armature = 0;              // exact source value; unsupported reflected inertia metadata
   f32 delay = 0;                 // s: command -> servo
   // How sure the values are: training draws each servo's values within these (relative +-, and a
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
   f32 delay_min = 0, delay_max = 0;
+  f32 supply_min = 7.4f, supply_max = 7.4f; // episode-level open-circuit voltage
 };
 
 /// Nominal plastic-gear XL330-M288 at 7.4 V, pinned BAM M6 parameters.
@@ -50,6 +52,10 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
 /// All parameters are in consistent simulation units; q and speed are radians and rad/s.
 f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit);
 /// Stock Box3D: equal and opposite torques on the hinge's two bodies, held over a fixed step.
+f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
+               Vec3 axis_a, f32 target, const ServoActuatorConfig& config, ServoState& state,
+               f32 world_dt, f64 bus_voltage);
+/// Single-tick convenience for direct unit tests: calls the same stateful actuator path.
 /// axis_a is the hinge axis in body A's local coordinates. Passive Coulomb friction is solved
 /// by Box3D's zero-speed motor, independently of the active actuator torque.
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,

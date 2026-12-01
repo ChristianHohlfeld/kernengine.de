@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "kern/game/level.h"
 #include "kern/physics/mass_properties.h"
 #include "kern/game/project.h"
@@ -547,6 +548,9 @@ json::Value actor_to_json(const Actor& a) {
         x.set("servoFriction", num(j.servo_friction));
         for (const auto& f : kServoLossFields)
           x.set(std::string("servoLoss_") + f.name, num(j.servo_loss.*(f.member)));
+        for (const auto& f : kServoElectricalFields) x.set(f.level_key, num(j.servo_electrical.*(f.member)));
+        x.set("servoScale",num(j.servo_scale));
+        x.set("servoCommandDelay",num(j.servo_command_delay));
       }
       list.push(std::move(x));
     }
@@ -833,6 +837,9 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         static_assert(sizeof loss_keys / sizeof *loss_keys == sizeof kServoLossFields / sizeof *kServoLossFields);
         for (std::size_t n = 0; n < sizeof loss_keys / sizeof *loss_keys; ++n)
           jr.number(loss_keys[n], j.servo_loss.*(kServoLossFields[n].member), 0, 1e9);
+        for (const auto& f : kServoElectricalFields) jr.number(f.level_key,j.servo_electrical.*(f.member),f.lo,f.hi);
+        jr.number("servoScale",j.servo_scale,0.001,1000);
+        jr.number("servoCommandDelay",j.servo_command_delay,0,1);
         if (const json::Value* ar = jr.find("reflectedArmature")) {
           if (!ar->is_number() || !std::isfinite(ar->as_number()) || ar->as_number() < 0)
             return jr.fail("reflectedArmature must be a finite nonnegative inertia");
@@ -1396,6 +1403,18 @@ bool sound_reference_ok(const Level& level, std::string_view ref) {
   return level.sound(ref) != nullptr;
 }
 
+ActorId servo_bus_owner(const Level& level, const Actor& actor) {
+  const Actor* a=&actor;
+  // Bounded even for malformed cyclic hierarchies.
+  for (std::size_t n=0; n<level.actors.size(); ++n) {
+    if (a->controller && a->controller->mode==ControlMode::walker) return a->id;
+    const Actor* p=a->parent ? level.find(a->parent) : nullptr;
+    if (!p) return a->id;
+    a=p;
+  }
+  return actor.id;
+}
+
 namespace {
 // Child inertia about the actual local hinge axis, using the parallel-axis
 // theorem. This is the fixed-parent, isolated-link comparison, not the
@@ -1431,6 +1450,7 @@ std::vector<Issue> validate(const Level& level) {
   std::vector<Issue> out;
   if (const std::string e = world_export(level.logic); !e.empty()) out.push_back({true, 0, "the level's graph: " + e});
   std::unordered_set<ActorId> ids;
+  std::unordered_map<ActorId, ServoElectrical> supplies;
   u32 players = 0;
   for (const Actor& a : level.actors) {
     const std::string who = "\"" + (a.name.empty() ? std::string("actor ") + std::to_string(a.id) : a.name) + "\"";
@@ -1463,9 +1483,15 @@ std::vector<Issue> validate(const Level& level) {
           !std::isfinite(j.servo_stiffness) || j.servo_stiffness < 0 ||
           !std::isfinite(j.servo_damping) || j.servo_damping < 0 ||
           !std::isfinite(j.servo_friction) || j.servo_friction < 0 || !valid_servo_loss(j.servo_loss) ||
+          !valid_servo_electrical(j.servo_electrical) || !std::isfinite(j.servo_scale) || j.servo_scale <= 0 ||
+          !std::isfinite(j.servo_command_delay) || j.servo_command_delay < 0 || j.servo_command_delay > 1 ||
           !std::isfinite(j.servo_target) || (j.enable_limit &&
           (!std::isfinite(j.lower) || !std::isfinite(j.upper) || j.lower > j.upper))))
         error("invalid bounded torque hinge servo");
+      if (j.servo) {
+        const auto [it,inserted]=supplies.emplace(servo_bus_owner(level,a),j.servo_electrical);
+        if (!inserted && !same_servo_supply(it->second,j.servo_electrical)) error("conflicting settings on shared servo supply");
+      }
       if (!a.body) warn("a joint needs a body on its actor (it is ignored)");
       if (const Actor* t = j.target ? level.find(j.target) : nullptr) {
         const bool collides = t->body || level.body_owner(t->id) || !t->colliders.empty() || (t->mesh && t->mesh->collision);
