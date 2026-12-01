@@ -17,20 +17,22 @@ jobs:
           python3 tools/import_bam_evidence.py xl330.zip --device xl330 --kp-ref 200 --out evidence/xl330
       - name: Build native replay tool
         run: KERN_NATIVE=0 kern/tools/lehrer.sh build-audit
-      - name: Audit frozen historical profile over all recordings
+      - name: Compare frozen historical and corrected profiles
         run: |
           python3 - <<'PY'
           import json, pathlib, subprocess
           p=pathlib.Path("evidence/xl330")
           m=json.loads((p/"manifest.json").read_text())
           records=[r for r in m["records"] if r["status"]=="converted"]
-          # Entire rod-length cohorts; no fitting or tuning against these data.
-          for length in sorted(set(r["source_length"] for r in records)):
-              paths=",".join(str(p/r["file"]) for r in records if r["source_length"]==length)
-              output="evidence/audit-"+str(length)+".json"
-              subprocess.run(["build-audit/kern_lehrer","--bench-replay",paths,"--out",output],check=True)
-              a=json.loads(pathlib.Path(output).read_text())
-              print(length,{k:v for k,v in a.items() if k!="records"},flush=True)
+          # Compare fixed profiles on identical cohorts; no fitting. The source
+          # data may overlap BAM's identification set, not independent holdout.
+          for label, args in [("historical",[]),("corrected",["--profil","kern/tests/data/xl330-corrected-bam-preview.json"])]:
+              for length in sorted(set(r["source_length"] for r in records)):
+                  paths=",".join(str(p/r["file"]) for r in records if r["source_length"]==length)
+                  output="evidence/audit-"+label+"-"+str(length)+".json"
+                  subprocess.run(["build-audit/kern_lehrer","--bench-replay",paths,"--out",output]+args,check=True)
+                  a=json.loads(pathlib.Path(output).read_text())
+                  print(label,length,{k:v for k,v in a.items() if k!="records"},flush=True)
           PY
       - uses: actions/upload-artifact@v4
         if: always()
