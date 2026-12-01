@@ -197,6 +197,11 @@ class World {
   World& operator=(const World&) = delete;
 
   bool create(const WorldSettings& settings);
+  /// Numerical coordinates only: internal Box3D lengths are multiplied by a power of two.
+  /// Public metres, kilograms, seconds, forces, torques, and angles stay unchanged.
+  /// The scale is immutable until the world is destroyed; no global Box3D settings change.
+  bool create_conditioned(const WorldSettings& settings, f32 length_scale);
+  f32 numerical_length_scale() const { return length_scale_; }
   void destroy();
   bool valid() const;
 
@@ -315,6 +320,7 @@ class World {
  private:
   u32 world_ = 0;  // packed b3WorldId, 0 = none
   WorldSettings settings_;
+  f32 length_scale_ = 1.0f;
   std::unordered_map<u64, u64> body_users_, shape_users_;
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)

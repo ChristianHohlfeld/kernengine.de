@@ -38,8 +38,17 @@ Punkte mit *[gemessen]* sind mit einem Kern-Test belegt.
     Massen ×S³, Momente ×S⁴, Geschwindigkeiten und Zeiten ×√S (Froude-Ähnlichkeit: Posen und Gangart
     bleiben gleich).
   - Siehe `kDuckScale` in `src/game/walker.cpp`.
-- `b3SetLengthUnitsPerMeter` verstellt die Toleranzen für die **ganze** Welt. Kern nutzt das nicht, weil
-  in einem Level Autos und Roboter zusammen vorkommen.
+- `b3SetLengthUnitsPerMeter` ist pro Prozess global und muss vor allen Box3D-Aufrufen gesetzt werden.
+  Kern ändert es nicht: parallele Trainingswelten und gewöhnliche Spielwelten dürfen sich nicht beeinflussen.
+- `physics::World::create_conditioned` hält stattdessen eine unveränderliche **weltlokale numerische
+  Längeneinheit**. Die Schnittstelle bleibt in den bisherigen Einheiten; intern werden Länge, Geschwindigkeit,
+  Beschleunigung, Kraft und linearer Impuls mit L, Trägheit, Moment und Winkelimpuls mit L², Dichte mit 1/L³
+  umgerechnet. Masse, Winkel, Zeit, Frequenz und dimensionslose Materialwerte ändern sich nicht.
+  Abfragen, Kontaktpunkte, Ereignisse und Kräfte werden zurückgerechnet. Der Walker verwendet L=2,
+  normale Welten L=1. Das hält 8-cm-Glieder oberhalb von 0,1 internen Längeneinheiten, ohne Spielzeit,
+  gespeicherte Level, Policy-Kommandos oder die physikalischen Massen zu ändern. Die effektiven Toleranzen
+  am realen 4x-Walker sind damit 0,625 mm (Linear Slop), 2,5 mm (Speculative Distance) und 6,25 mm
+  (Contact Recycling). Der Faktor ist eine numerische Konditionierung, keine Garantie für MuJoCo-Parität.
 
 *[gemessen]* Micro Duck in echter Größe (2–4 cm große Glieder): Der Rumpf sank innerhalb von 10 Frames
 9 cm durch die Beine, selbst mit verschweißten Gelenken. In 4-facher Größe halten die Gelenke.
@@ -80,10 +89,10 @@ Was in echten Einheiten fest eingestellt ist (und deshalb kalibriert wird, nicht
 | Restitutionsschwelle 1 m/s | 0,5 m/s |
 | Gelenkweichheit der Servo-Gelenke 240 Hz, Dämpfung 2 | 480 Hz, Dämpfung 2 |
 
-Die Abweichung zum echten Roboter kommt also nicht aus der Skalierung, sondern aus den Modellen
-(Servo, Kontakt, Massen). Die werden mit Messungen am echten Gerät abgeglichen und über Logs
-nachkorrigiert (`docs/lehrer.md`, digitaler Zwilling). Ein Roboter mit anderer Größe bekommt einfach
-ein anderes S.
+Die ideale Froude-Ähnlichkeit beweist nicht die Parität des vollständigen Roboters. Feststehende
+numerische Toleranzen, Servo-, Kontakt- und Massenmodelle können jeweils Abweichungen verursachen.
+Die weltlokale Konditionierung verbessert die räumliche Auflösung; sie ersetzt weder einen Vergleich
+mit MuJoCo noch eine Kalibrierung anhand realer Roboterlogs (`docs/lehrer.md`).
 
 ## 2. Massenverhältnisse
 

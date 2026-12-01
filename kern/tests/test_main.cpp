@@ -1168,6 +1168,91 @@ TEST(physics_mesh_data_freed_with_its_shape) {
   CHECK(w.mesh_count() == 0);
 }
 
+// An independent numerical coordinate unit, not a change to the robot's physical scale.
+// Both worlds coexist: changing one must not change the other or global Box3D constants.
+TEST(physics_world_local_numerical_units) {
+  using namespace physics;
+  World a, b;
+  WorldSettings ws;
+  ws.gravity = {0, 0, 0};
+  ws.enable_sleep = false;
+  CHECK(a.create(ws));
+  CHECK(b.create_conditioned(ws, 2.0f));
+  CHECK(a.numerical_length_scale() == 1.0f && b.numerical_length_scale() == 2.0f);
+  CHECK(!a.create_conditioned(ws, 1.5f));
+  CHECK(a.valid() && a.numerical_length_scale() == 1.0f);
+  BodySettings bs;
+  bs.position = {0.1f, 0.2f, 0.3f};
+  bs.enable_sleep = false;
+  ShapeSettings sh;
+  sh.kind = ShapeKind::sphere;
+  sh.radius = 0.04f;
+  sh.material.density = 1000;
+  auto make = [&](World& w) {
+    Body body = w.create_body(bs);
+    CHECK(body.valid());
+    CHECK(w.create_shape(body, sh).valid());
+    return body;
+  };
+  Body ba = make(a), bb = make(b);
+  CHECK(std::fabs(a.mass(ba) - b.mass(bb)) < 1e-6f);
+  CHECK(std::fabs(a.mass(ba) - (4.0f / 3.0f * 3.14159265f * 0.04f * 0.04f * 0.04f * 1000.0f)) < 1e-5f);
+  const f32 inertia[6] = {0.0002f, 0.0003f, 0.0004f, 0, 0, 0};
+  a.set_mass_data(ba, 0.25f, {}, inertia);
+  b.set_mass_data(bb, 0.25f, {}, inertia);
+  auto drive = [&](World& w, Body body) {
+    w.apply_linear_impulse_to_center(body, {0.01f, 0, 0});
+    w.apply_angular_impulse(body, {0, 0, 0.0001f});
+    w.apply_force_to_center(body, {0.05f, 0, 0});
+    w.apply_torque(body, {0, 0, 0.0001f});
+    w.step(0.01f, 4);
+  };
+  drive(a, ba);
+  drive(b, bb);
+  CHECK(length(a.pose(ba).position - b.pose(bb).position) < 1e-6f);
+  CHECK(length(a.linear_velocity(ba) - b.linear_velocity(bb)) < 1e-6f);
+  CHECK(length(a.angular_velocity(ba) - b.angular_velocity(bb)) < 1e-6f);
+  CHECK(std::fabs(a.mass(ba) - 0.25f) < 1e-6f && std::fabs(b.mass(bb) - 0.25f) < 1e-6f);
+  const Vec3 local{0.01f, 0.02f, 0.03f};
+  CHECK(length(a.world_point(ba, local) - b.world_point(bb, local)) < 1e-6f);
+  CHECK(length(b.local_point(bb, b.world_point(bb, local)) - local) < 1e-6f);
+  const Vec3 origin = a.pose(ba).position + Vec3{-0.2f, 0, 0};
+  const auto ha = a.cast_ray(origin, {0.4f, 0, 0}), hb = b.cast_ray(origin, {0.4f, 0, 0});
+  CHECK(ha.hit && hb.hit && ha.body == ba && hb.body == bb);
+  CHECK(length(ha.point - hb.point) < 1e-6f && std::fabs(ha.fraction - hb.fraction) < 1e-6f);
+  auto hinge = [&](World& w, Body body) {
+    BodySettings fixed;
+    fixed.type = BodyType::fixed;
+    fixed.position = w.pose(body).position;
+    const Body anchor = w.create_body(fixed);
+    CHECK(anchor.valid());
+    w.set_angular_velocity(body, {});
+    JointSettings js;
+    js.body_a = anchor; js.body_b = body;
+    js.frame_b.rotation = Quat{};
+    js.frame_a.rotation = w.pose(body).rotation;
+    js.enable_limit = true; js.lower = -0.5f; js.upper = 0.5f;
+    const Joint j = w.create_joint(js);
+    CHECK(j.valid());
+    return j;
+  };
+  const Joint ja = hinge(a, ba), jb = hinge(b, bb);
+  for (int i = 0; i < 80; ++i) {
+    a.set_joint_spring(ja, 0.3f, 0.02f, 0.001f);
+    b.set_joint_spring(jb, 0.3f, 0.02f, 0.001f);
+    a.set_joint_motor(ja, true, 0, 0.0001f);
+    b.set_joint_motor(jb, true, 0, 0.0001f);
+    a.step(0.0025f, 4); b.step(0.0025f, 4);
+  }
+  CHECK(std::isfinite(a.joint_angle(ja)) && std::isfinite(b.joint_angle(jb)));
+  CHECK(std::fabs(a.joint_angle(ja) - b.joint_angle(jb)) < 1e-4f);
+  CHECK(std::fabs(a.joint_angle(ja)) <= 0.51f && std::fabs(b.joint_angle(jb)) <= 0.51f);
+  CHECK(length(a.joint_torque(ja) - b.joint_torque(jb)) < 1e-4f);
+  b.destroy();
+  CHECK(a.valid() && a.numerical_length_scale() == 1.0f);
+  CHECK(b.create(ws) && b.numerical_length_scale() == 1.0f);
+}
+
 TEST(physics_hull_mesh) {
   const Vec3 cube[8] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
   MeshData m;

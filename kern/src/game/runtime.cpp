@@ -1295,7 +1295,15 @@ bool GameWorld::start(const Level& given, SimMode mode) {
     if (any) ws.hit_event_threshold = min_of(ws.hit_event_threshold, max_of(kMinImpactThreshold, a.body->impact_threshold));
   }
   shape_sound_.clear();
-  if (!physics_.create(ws)) return false;
+  // The legacy walker is already 4x Froude-scaled. Its smallest 2 cm real links
+  // are still only 8 cm here, below Box3D's recommended moving-shape range.
+  // Use one additional binary numerical length unit for the entire world, not a
+  // second robot scale: all bodies/queries/forces are converted at the physics boundary.
+  // This is local to the world and identical for Studio, native Lehrer and WASM.
+  const bool has_walker = std::any_of(level.actors.begin(), level.actors.end(), [](const Actor& a) {
+    return a.controller && a.controller->mode == ControlMode::walker;
+  });
+  if (!physics_.create_conditioned(ws, has_walker ? 2.0f : 1.0f)) return false;
   mode_ = mode;
   paused_ = false;
   accumulator_ = 0;

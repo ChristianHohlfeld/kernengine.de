@@ -22,7 +22,7 @@ b3Quat bq(Quat q) {
   return {{q.x / n, q.y / n, q.z / n}, q.w / n};
 }
 Quat kq(b3Quat q) { return {q.v.x, q.v.y, q.v.z, q.s}; }
-b3Transform bt(const Pose& p) { return {bv(p.position), bq(p.rotation)}; }
+b3Transform bt(const Pose& p, f32 scale) { return {bv(p.position * scale), bq(p.rotation)}; }
 
 b3WorldId world_id(u32 w) { return b3LoadWorldId(w); }
 #if defined(__wasi__)
@@ -48,11 +48,11 @@ bool finite_quat(Quat q) { return std::isfinite(q.x) && std::isfinite(q.y) && st
 
 Body shape_body_checked(b3ShapeId s) { return b3Shape_IsValid(s) ? body_of(b3Shape_GetBody(s)) : Body{}; }
 
-void fill_base(b3JointDef& base, const JointSettings& s) {
+void fill_base(b3JointDef& base, const JointSettings& s, f32 scale) {
   base.bodyIdA = body_id(s.body_a);
   base.bodyIdB = body_id(s.body_b);
-  base.localFrameA = bt(s.frame_a);
-  base.localFrameB = bt(s.frame_b);
+  base.localFrameA = bt(s.frame_a, scale);
+  base.localFrameB = bt(s.frame_b, scale);
   base.collideConnected = s.collide_connected;
   if (s.constraint_hertz > 0) base.constraintHertz = s.constraint_hertz;
   if (s.constraint_damping_ratio > 0) base.constraintDampingRatio = s.constraint_damping_ratio;
@@ -129,21 +129,26 @@ float pair_friction(float fa, uint64_t ma, float fb, uint64_t mb) {
 // ---------------------------------------------------------------------------
 // world
 
-bool World::create(const WorldSettings& s) {
+bool World::create(const WorldSettings& s) { return create_conditioned(s, 1.0f); }
+
+bool World::create_conditioned(const WorldSettings& s, f32 scale) {
+  // Powers of two preserve floating-point significands; reject arbitrary/invalid units.
+  if (scale != 1.0f && scale != 2.0f && scale != 4.0f && scale != 8.0f)
+    return fail("physics numerical length scale must be 1, 2, 4 or 8");
   destroy();
   if (!finite_vec(s.gravity)) return fail("non-finite gravity");
   b3WorldDef def = b3DefaultWorldDef();
-  def.gravity = bv(s.gravity);
+  def.gravity = bv(s.gravity * scale);
   def.enableSleep = s.enable_sleep;
   def.enableContinuous = s.enable_continuous;
-  def.restitutionThreshold = max_of(0.0f, s.restitution_threshold);
+  def.restitutionThreshold = max_of(0.0f, s.restitution_threshold) * scale;
   def.restitutionIterations = std::clamp(s.restitution_iterations, 0, 63);
   def.enableRestitutionPropagation = s.restitution_propagation;
-  def.hitEventThreshold = max_of(0.0f, s.hit_event_threshold);
+  def.hitEventThreshold = max_of(0.0f, s.hit_event_threshold) * scale;
   if (s.contact_hertz > 0) def.contactHertz = s.contact_hertz;
   if (s.contact_damping_ratio > 0) def.contactDampingRatio = s.contact_damping_ratio;
-  if (s.contact_speed > 0) def.contactSpeed = s.contact_speed;
-  if (s.maximum_linear_speed > 0) def.maximumLinearSpeed = s.maximum_linear_speed;
+  def.contactSpeed = (s.contact_speed > 0 ? s.contact_speed : def.contactSpeed) * scale;
+  def.maximumLinearSpeed = (s.maximum_linear_speed > 0 ? s.maximum_linear_speed : def.maximumLinearSpeed) * scale;
   def.frictionCallback = pair_friction;
   def.workerCount = 1;  // single-threaded WebAssembly: no scheduler threads
   b3WorldId id;
@@ -156,6 +161,7 @@ bool World::create(const WorldSettings& s) {
   if (!b3World_IsValid(id)) return fail("Box3D could not create a world (too many worlds?)");
   world_ = b3StoreWorldId(id);
   settings_ = s;
+  length_scale_ = scale;
   steps_ = 0;
   return true;
 }
@@ -176,6 +182,8 @@ void World::destroy() {
   sensor_begin_.clear();
   sensor_end_.clear();
   hits_.clear();
+  joint_events_.clear();
+  length_scale_ = 1.0f;
   steps_ = 0;
 }
 
@@ -189,13 +197,14 @@ Body World::create_body(const BodySettings& s) {
   }
   b3BodyDef def = b3DefaultBodyDef();
   def.type = s.type == BodyType::fixed ? b3_staticBody : s.type == BodyType::kinematic ? b3_kinematicBody : b3_dynamicBody;
-  def.position = bv(s.position);
+  def.position = bv(s.position * length_scale_);
   def.rotation = bq(s.rotation);
-  def.linearVelocity = bv(s.linear_velocity);
+  def.linearVelocity = bv(s.linear_velocity * length_scale_);
   def.angularVelocity = bv(s.angular_velocity);
   def.linearDamping = max_of(0.0f, s.linear_damping);
   def.angularDamping = max_of(0.0f, s.angular_damping);
   def.gravityScale = std::isfinite(s.gravity_scale) ? s.gravity_scale : 1.0f;
+  def.sleepThreshold *= length_scale_;
   def.enableSleep = s.enable_sleep;
   def.isAwake = s.awake;
   def.isEnabled = s.enabled;
@@ -247,7 +256,8 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   if (!finite_vec(s.center) || !finite_quat(s.rotation)) { fail("non-finite shape placement"); return {}; }
   const ShapeMaterial& m = s.material;
   b3ShapeDef def = b3DefaultShapeDef();
-  def.density = max_of(0.0001f, std::isfinite(m.density) ? m.density : 1.0f);
+  const f32 scale = length_scale_;
+  def.density = max_of(0.0001f, std::isfinite(m.density) ? m.density : 1.0f) / (scale * scale * scale);
   def.baseMaterial.friction = max_of(0.0f, std::isfinite(m.friction) ? m.friction : 0.0f);
   def.baseMaterial.restitution = std::clamp(std::isfinite(m.restitution) ? m.restitution : 0.0f, 0.0f, 1.0f);
   def.baseMaterial.rollingResistance = max_of(0.0f, std::isfinite(m.rolling_resistance) ? m.rolling_resistance : 0.0f);
@@ -264,7 +274,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   switch (s.kind) {
     case ShapeKind::sphere: {
       if (!(s.radius > 0) || !std::isfinite(s.radius)) { fail("sphere radius must be positive"); return {}; }
-      const b3Sphere sphere{bv(s.center), s.radius};
+      const b3Sphere sphere{bv(s.center * scale), s.radius * scale};
       id = b3CreateSphereShape(bid, &def, &sphere);
       break;
     }
@@ -274,13 +284,13 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
         return {};
       }
       const Vec3 axis = s.rotation.rotate(Vec3{0, 0, s.length * 0.5f});
-      const b3Capsule capsule{bv(s.center - axis), bv(s.center + axis), s.radius};
+      const b3Capsule capsule{bv((s.center - axis) * scale), bv((s.center + axis) * scale), s.radius * scale};
       id = b3CreateCapsuleShape(bid, &def, &capsule);
       break;
     }
     case ShapeKind::box: {
       if (!(s.size.x > 0 && s.size.y > 0 && s.size.z > 0) || !finite_vec(s.size)) { fail("box size must be positive"); return {}; }
-      const b3BoxHull box = b3MakeTransformedBoxHull(s.size.x * 0.5f, s.size.y * 0.5f, s.size.z * 0.5f, {bv(s.center), bq(s.rotation)});
+      const b3BoxHull box = b3MakeTransformedBoxHull(s.size.x * 0.5f * scale, s.size.y * 0.5f * scale, s.size.z * 0.5f * scale, {bv(s.center * scale), bq(s.rotation)});
       id = b3CreateHullShape(bid, &def, &box.base);
       break;
     }
@@ -290,7 +300,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
       pts.reserve(s.points.size);
       for (const Vec3& p : s.points) {
         if (!finite_vec(p)) { fail("non-finite hull point"); return {}; }
-        pts.push_back(bv(s.center + s.rotation.rotate(p)));
+        pts.push_back(bv((s.center + s.rotation.rotate(p)) * scale));
       }
       b3HullData* hull = b3CreateHull(pts.data(), static_cast<int>(pts.size()), B3_MAX_HULL_VERTICES);
       if (!hull) { fail("Box3D rejected the hull (flat, degenerate or too many features)"); return {}; }
@@ -306,7 +316,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
       verts.reserve(s.points.size);
       for (const Vec3& p : s.points) {
         if (!finite_vec(p)) { fail("non-finite mesh vertex"); return {}; }
-        verts.push_back(bv(s.center + s.rotation.rotate(p)));
+        verts.push_back(bv((s.center + s.rotation.rotate(p)) * scale));
       }
       std::vector<int32_t> idx;
       idx.reserve(s.indices.size);
@@ -320,7 +330,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
       md.indices = idx.data();
       md.triangleCount = static_cast<int>(idx.size() / 3);
       md.weldVertices = true;
-      md.weldTolerance = 0.0005f;
+      md.weldTolerance = 0.0005f * scale;
       md.identifyEdges = true;  // no ghost collisions on internal edges
       b3MeshData* mesh = b3CreateMesh(&md, nullptr, 0);
       if (!mesh) { fail("Box3D rejected the mesh (degenerate triangles?)"); return {}; }
@@ -341,10 +351,11 @@ Joint World::create_joint(const JointSettings& s) {
   if (s.body_a == s.body_b) { fail("a joint cannot connect a body to itself"); return {}; }
   const b3WorldId w = world_id(world_);
   b3JointId id = b3_nullJointId;
+  const f32 scale = length_scale_, scale2 = scale * scale;
   switch (s.type) {
     case JointType::revolute: {
       b3RevoluteJointDef d = b3DefaultRevoluteJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.enableSpring = s.enable_spring;
       d.hertz = s.hertz;
       d.dampingRatio = s.damping_ratio;
@@ -353,58 +364,58 @@ Joint World::create_joint(const JointSettings& s) {
       d.upperAngle = max_of(s.lower, s.upper);
       d.enableMotor = s.enable_motor;
       d.motorSpeed = s.motor_speed;
-      d.maxMotorTorque = max_of(0.0f, s.max_motor_torque);
+      d.maxMotorTorque = max_of(0.0f, s.max_motor_torque) * scale2;
       id = b3CreateRevoluteJoint(w, &d);
       break;
     }
     case JointType::distance: {
       b3DistanceJointDef d = b3DefaultDistanceJointDef();
-      fill_base(d.base, s);
-      d.length = max_of(0.001f, s.length);
+      fill_base(d.base, s, scale);
+      d.length = max_of(0.001f, s.length) * scale;
       d.enableSpring = s.enable_spring;
       d.hertz = s.hertz;
       d.dampingRatio = s.damping_ratio;
       d.enableLimit = s.enable_limit;
-      d.minLength = max_of(0.0f, s.lower);
-      d.maxLength = max_of(d.minLength + 0.001f, s.upper);
+      d.minLength = max_of(0.0f, s.lower) * scale;
+      d.maxLength = max_of(max_of(0.0f, s.lower) + 0.001f, s.upper) * scale;
       d.enableMotor = s.enable_motor;
-      d.motorSpeed = s.motor_speed;
-      d.maxMotorForce = max_of(0.0f, s.max_motor_force);
+      d.motorSpeed = s.motor_speed * scale;
+      d.maxMotorForce = max_of(0.0f, s.max_motor_force) * scale;
       id = b3CreateDistanceJoint(w, &d);
       break;
     }
     case JointType::prismatic: {
       b3PrismaticJointDef d = b3DefaultPrismaticJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.enableSpring = s.enable_spring;
       d.hertz = s.hertz;
       d.dampingRatio = s.damping_ratio;
       d.enableLimit = s.enable_limit;
-      d.lowerTranslation = min_of(s.lower, s.upper);
-      d.upperTranslation = max_of(s.lower, s.upper);
+      d.lowerTranslation = min_of(s.lower, s.upper) * scale;
+      d.upperTranslation = max_of(s.lower, s.upper) * scale;
       d.enableMotor = s.enable_motor;
-      d.motorSpeed = s.motor_speed;
-      d.maxMotorForce = max_of(0.0f, s.max_motor_force);
+      d.motorSpeed = s.motor_speed * scale;
+      d.maxMotorForce = max_of(0.0f, s.max_motor_force) * scale;
       id = b3CreatePrismaticJoint(w, &d);
       break;
     }
     case JointType::wheel: {
       b3WheelJointDef d = b3DefaultWheelJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.enableSuspensionSpring = s.enable_spring;
       d.suspensionHertz = s.hertz;
       d.suspensionDampingRatio = s.damping_ratio;
       d.enableSuspensionLimit = s.enable_limit;
-      d.lowerSuspensionLimit = min_of(s.lower, s.upper);
-      d.upperSuspensionLimit = max_of(s.lower, s.upper);
+      d.lowerSuspensionLimit = min_of(s.lower, s.upper) * scale;
+      d.upperSuspensionLimit = max_of(s.lower, s.upper) * scale;
       d.enableSpinMotor = s.enable_motor;
       d.spinSpeed = s.motor_speed;
-      d.maxSpinTorque = max_of(0.0f, s.max_motor_torque);
+      d.maxSpinTorque = max_of(0.0f, s.max_motor_torque) * scale2;
       d.enableSteering = s.enable_steering;
       d.steeringHertz = max_of(0.0f, s.steering_hertz);
       d.steeringDampingRatio = max_of(0.0f, s.steering_damping_ratio);
       d.targetSteeringAngle = s.target_steering;
-      d.maxSteeringTorque = max_of(0.0f, s.max_steering_torque);
+      d.maxSteeringTorque = max_of(0.0f, s.max_steering_torque) * scale2;
       d.enableSteeringLimit = s.enable_steering_limit;
       d.lowerSteeringLimit = min_of(s.steering_lower, s.steering_upper);
       d.upperSteeringLimit = max_of(s.steering_lower, s.steering_upper);
@@ -413,7 +424,7 @@ Joint World::create_joint(const JointSettings& s) {
     }
     case JointType::weld: {
       b3WeldJointDef d = b3DefaultWeldJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.linearHertz = max_of(0.0f, s.linear_hertz);
       d.angularHertz = max_of(0.0f, s.angular_hertz);
       d.linearDampingRatio = max_of(0.0f, s.linear_damping_ratio);
@@ -423,23 +434,23 @@ Joint World::create_joint(const JointSettings& s) {
     }
     case JointType::motor: {
       b3MotorJointDef d = b3DefaultMotorJointDef();
-      fill_base(d.base, s);
-      d.linearVelocity = bv(s.linear_velocity);
+      fill_base(d.base, s, scale);
+      d.linearVelocity = bv(s.linear_velocity * scale);
       d.angularVelocity = bv(s.angular_velocity);
-      d.maxVelocityForce = max_of(0.0f, s.max_velocity_force);
-      d.maxVelocityTorque = max_of(0.0f, s.max_velocity_torque);
+      d.maxVelocityForce = max_of(0.0f, s.max_velocity_force) * scale;
+      d.maxVelocityTorque = max_of(0.0f, s.max_velocity_torque) * scale2;
       d.linearHertz = max_of(0.0f, s.linear_hertz);
       d.linearDampingRatio = max_of(0.0f, s.linear_damping_ratio);
-      d.maxSpringForce = max_of(0.0f, s.max_spring_force);
+      d.maxSpringForce = max_of(0.0f, s.max_spring_force) * scale;
       d.angularHertz = max_of(0.0f, s.angular_hertz);
       d.angularDampingRatio = max_of(0.0f, s.angular_damping_ratio);
-      d.maxSpringTorque = max_of(0.0f, s.max_spring_torque);
+      d.maxSpringTorque = max_of(0.0f, s.max_spring_torque) * scale2;
       id = b3CreateMotorJoint(w, &d);
       break;
     }
     case JointType::spherical: {
       b3SphericalJointDef d = b3DefaultSphericalJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.enableSpring = s.enable_spring;
       d.hertz = s.hertz;
       d.dampingRatio = s.damping_ratio;
@@ -447,16 +458,16 @@ Joint World::create_joint(const JointSettings& s) {
       d.coneAngle = max_of(0.0f, s.upper);
       d.enableMotor = s.enable_motor;
       d.motorVelocity = bv(s.motor_velocity);
-      d.maxMotorTorque = max_of(0.0f, s.max_motor_torque);
+      d.maxMotorTorque = max_of(0.0f, s.max_motor_torque) * scale2;
       id = b3CreateSphericalJoint(w, &d);
       break;
     }
     case JointType::parallel: {
       b3ParallelJointDef d = b3DefaultParallelJointDef();
-      fill_base(d.base, s);
+      fill_base(d.base, s, scale);
       d.hertz = max_of(0.0f, s.hertz);
       d.dampingRatio = max_of(0.0f, s.damping_ratio);
-      d.maxTorque = max_of(0.0f, s.max_torque);
+      d.maxTorque = max_of(0.0f, s.max_torque) * scale2;
       id = b3CreateParallelJoint(w, &d);
       break;
     }
@@ -504,21 +515,21 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
     case b3_revoluteJoint:
       b3RevoluteJoint_EnableMotor(id, enable);
       b3RevoluteJoint_SetMotorSpeed(id, speed);
-      b3RevoluteJoint_SetMaxMotorTorque(id, max_force);
+      b3RevoluteJoint_SetMaxMotorTorque(id, max_force * length_scale_ * length_scale_);
       break;
     case b3_prismaticJoint:
       b3PrismaticJoint_EnableMotor(id, enable);
-      b3PrismaticJoint_SetMotorSpeed(id, speed);
-      b3PrismaticJoint_SetMaxMotorForce(id, max_force);
+      b3PrismaticJoint_SetMotorSpeed(id, speed * length_scale_);
+      b3PrismaticJoint_SetMaxMotorForce(id, max_force * length_scale_);
       break;
     case b3_distanceJoint:
       b3DistanceJoint_EnableMotor(id, enable);
-      b3DistanceJoint_SetMotorSpeed(id, speed);
-      b3DistanceJoint_SetMaxMotorForce(id, max_force);
+      b3DistanceJoint_SetMotorSpeed(id, speed * length_scale_);
+      b3DistanceJoint_SetMaxMotorForce(id, max_force * length_scale_);
       break;
     case b3_sphericalJoint:
       b3SphericalJoint_EnableMotor(id, enable);
-      b3SphericalJoint_SetMaxMotorTorque(id, max_force);
+      b3SphericalJoint_SetMaxMotorTorque(id, max_force * length_scale_ * length_scale_);
       break;
     default: break;
   }
@@ -547,7 +558,7 @@ void World::step(f32 dt, i32 substeps) {
   for (int i = 0; i < ce.hitCount; ++i) {
     const b3ContactHitEvent& e = ce.hitEvents[i];
     hits_.push_back({shape_of(e.shapeIdA), shape_of(e.shapeIdB), shape_body_checked(e.shapeIdA), shape_body_checked(e.shapeIdB),
-                     kv(e.point), kv(e.normal), e.approachSpeed});
+                     kv(e.point) / length_scale_, kv(e.normal), e.approachSpeed / length_scale_});
   }
   const b3JointEvents je = b3World_GetJointEvents(world_id(world_));
   for (int i = 0; i < je.count; ++i) joint_events_.push_back(joint_of(je.jointEvents[i].jointId));
@@ -567,11 +578,11 @@ void World::step(f32 dt, i32 substeps) {
 Pose World::pose(Body body) const {
   if (!body_valid(body)) return {};
   const b3WorldTransform t = b3Body_GetTransform(body_id(body));
-  return {kv(t.p), kq(t.q)};
+  return {kv(t.p) / length_scale_, kq(t.q)};
 }
 
 void World::set_pose(Body body, const Pose& p) {
-  if (body_valid(body) && finite_vec(p.position) && finite_quat(p.rotation)) b3Body_SetTransform(body_id(body), bv(p.position), bq(p.rotation));
+  if (body_valid(body) && finite_vec(p.position) && finite_quat(p.rotation)) b3Body_SetTransform(body_id(body), bv(p.position * length_scale_), bq(p.rotation));
 }
 
 void World::set_body_type(Body body, BodyType type) {
@@ -580,21 +591,21 @@ void World::set_body_type(Body body, BodyType type) {
 }
 
 void World::set_target_pose(Body body, const Pose& target, f32 dt) {
-  if (body_valid(body) && finite_vec(target.position) && dt > 0) b3Body_SetTargetTransform(body_id(body), bt(target), dt, true);
+  if (body_valid(body) && finite_vec(target.position) && dt > 0) b3Body_SetTargetTransform(body_id(body), bt(target, length_scale_), dt, true);
 }
 
-Vec3 World::linear_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetLinearVelocity(body_id(body))) : Vec3{}; }
+Vec3 World::linear_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetLinearVelocity(body_id(body))) / length_scale_ : Vec3{}; }
 Vec3 World::angular_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetAngularVelocity(body_id(body))) : Vec3{}; }
-void World::set_linear_velocity(Body body, Vec3 v) { if (body_valid(body) && finite_vec(v)) b3Body_SetLinearVelocity(body_id(body), bv(v)); }
+void World::set_linear_velocity(Body body, Vec3 v) { if (body_valid(body) && finite_vec(v)) b3Body_SetLinearVelocity(body_id(body), bv(v * length_scale_)); }
 void World::set_angular_velocity(Body body, Vec3 w) { if (body_valid(body) && finite_vec(w)) b3Body_SetAngularVelocity(body_id(body), bv(w)); }
-void World::apply_force(Body body, Vec3 f, Vec3 p) { if (body_valid(body) && finite_vec(f) && finite_vec(p)) b3Body_ApplyForce(body_id(body), bv(f), bv(p), true); }
-void World::apply_force_to_center(Body body, Vec3 f) { if (body_valid(body) && finite_vec(f)) b3Body_ApplyForceToCenter(body_id(body), bv(f), true); }
-void World::apply_torque(Body body, Vec3 t) { if (body_valid(body) && finite_vec(t)) b3Body_ApplyTorque(body_id(body), bv(t), true); }
+void World::apply_force(Body body, Vec3 f, Vec3 p) { if (body_valid(body) && finite_vec(f) && finite_vec(p)) b3Body_ApplyForce(body_id(body), bv(f * length_scale_), bv(p * length_scale_), true); }
+void World::apply_force_to_center(Body body, Vec3 f) { if (body_valid(body) && finite_vec(f)) b3Body_ApplyForceToCenter(body_id(body), bv(f * length_scale_), true); }
+void World::apply_torque(Body body, Vec3 t) { if (body_valid(body) && finite_vec(t)) b3Body_ApplyTorque(body_id(body), bv(t * (length_scale_ * length_scale_)), true); }
 void World::apply_linear_impulse(Body body, Vec3 i, Vec3 p) {
-  if (body_valid(body) && finite_vec(i) && finite_vec(p)) b3Body_ApplyLinearImpulse(body_id(body), bv(i), bv(p), true);
+  if (body_valid(body) && finite_vec(i) && finite_vec(p)) b3Body_ApplyLinearImpulse(body_id(body), bv(i * length_scale_), bv(p * length_scale_), true);
 }
-void World::apply_linear_impulse_to_center(Body body, Vec3 i) { if (body_valid(body) && finite_vec(i)) b3Body_ApplyLinearImpulseToCenter(body_id(body), bv(i), true); }
-void World::apply_angular_impulse(Body body, Vec3 i) { if (body_valid(body) && finite_vec(i)) b3Body_ApplyAngularImpulse(body_id(body), bv(i), true); }
+void World::apply_linear_impulse_to_center(Body body, Vec3 i) { if (body_valid(body) && finite_vec(i)) b3Body_ApplyLinearImpulseToCenter(body_id(body), bv(i * length_scale_), true); }
+void World::apply_angular_impulse(Body body, Vec3 i) { if (body_valid(body) && finite_vec(i)) b3Body_ApplyAngularImpulse(body_id(body), bv(i * (length_scale_ * length_scale_)), true); }
 void World::set_awake(Body body, bool a) { if (body_valid(body)) b3Body_SetAwake(body_id(body), a); }
 bool World::awake(Body body) const { return body_valid(body) && b3Body_IsAwake(body_id(body)); }
 f32 World::mass(Body body) const { return body_valid(body) ? b3Body_GetMass(body_id(body)) : 0.0f; }
@@ -622,8 +633,8 @@ void World::set_body_masks(Body body, Span<const u64> masks) {
     b3Shape_SetFilter(shapes[static_cast<std::size_t>(i)], f, true);
   }
 }
-Vec3 World::local_point(Body body, Vec3 p) const { return body_valid(body) ? kv(b3Body_GetLocalPoint(body_id(body), bv(p))) : p; }
-Vec3 World::world_point(Body body, Vec3 p) const { return body_valid(body) ? kv(b3Body_GetWorldPoint(body_id(body), bv(p))) : p; }
+Vec3 World::local_point(Body body, Vec3 p) const { return body_valid(body) ? kv(b3Body_GetLocalPoint(body_id(body), bv(p * length_scale_))) / length_scale_ : p; }
+Vec3 World::world_point(Body body, Vec3 p) const { return body_valid(body) ? kv(b3Body_GetWorldPoint(body_id(body), bv(p * length_scale_))) / length_scale_ : p; }
 Vec3 World::world_vector(Body body, Vec3 v) const { return body_valid(body) ? kv(b3Body_GetWorldVector(body_id(body), bv(v))) : v; }
 u64 World::body_user(Body body) const {
   const auto it = body_users_.find(body.id);
@@ -666,10 +677,11 @@ void World::set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]
   if (!(inertia[0] > 0 && inertia[1] > 0 && inertia[2] > 0)) return;
   b3MassData d{};
   d.mass = mass;
-  d.center = bv(center);
-  d.inertia.cx = {inertia[0], inertia[3], inertia[4]};
-  d.inertia.cy = {inertia[3], inertia[1], inertia[5]};
-  d.inertia.cz = {inertia[4], inertia[5], inertia[2]};
+  d.center = bv(center * length_scale_);
+  const f32 s2 = length_scale_ * length_scale_;
+  d.inertia.cx = {inertia[0] * s2, inertia[3] * s2, inertia[4] * s2};
+  d.inertia.cy = {inertia[3] * s2, inertia[1] * s2, inertia[5] * s2};
+  d.inertia.cz = {inertia[4] * s2, inertia[5] * s2, inertia[2] * s2};
   b3Body_SetMassData(body_id(body), d);
 }
 
@@ -706,8 +718,8 @@ f32 World::hinge_lever(Joint joint, Vec3 point) const {
   const b3BodyId a = b3Joint_GetBodyA(id);
   const b3Vec3 on_axis = b3Add(b3Body_GetPosition(a), b3RotateVector(b3Body_GetRotation(a), b3Joint_GetLocalFrameA(id).p));
   const b3Vec3 axis = hinge_axis(id);
-  const b3Vec3 d = b3Sub(b3Vec3{point.x, point.y, point.z}, on_axis);
-  return b3Length(b3Sub(d, b3MulSV(b3Dot(d, axis), axis)));
+  const b3Vec3 d = b3Sub(bv(point * length_scale_), on_axis);
+  return b3Length(b3Sub(d, b3MulSV(b3Dot(d, axis), axis))) / length_scale_;
 }
 
 void World::set_joint_spring(Joint joint, f32 target, f32 stiffness, f32 damping) {
@@ -725,9 +737,10 @@ void World::set_joint_spring(Joint joint, f32 target, f32 stiffness, f32 damping
   const f32 k = b3Dot(a, b3MulMV(inv, a));
   if (!(k > 0)) { b3RevoluteJoint_EnableSpring(id, false); return; }
   const f32 m = 1 / k;
-  const f32 omega = std::sqrt(stiffness / m);
+  const f32 s2 = length_scale_ * length_scale_;
+  const f32 omega = std::sqrt((stiffness * s2) / m);
   b3RevoluteJoint_SetSpringHertz(id, omega / (2 * 3.14159265358979f));
-  b3RevoluteJoint_SetSpringDampingRatio(id, max_of(0.0f, damping) / (2 * m * omega));
+  b3RevoluteJoint_SetSpringDampingRatio(id, (max_of(0.0f, damping) * s2) / (2 * m * omega));
   b3RevoluteJoint_SetTargetAngle(id, clamp(target, -3.14159265f, 3.14159265f));  // Box3D asserts |target| <= pi
   b3RevoluteJoint_EnableSpring(id, true);
 }
@@ -735,12 +748,12 @@ void World::set_joint_spring(Joint joint, f32 target, f32 stiffness, f32 damping
 void World::set_joint_thresholds(Joint joint, f32 force, f32 torque) {
   if (!joint_valid(joint)) return;
   // Box3D reports a joint when it exceeds the threshold; FLT_MAX disables it.
-  b3Joint_SetForceThreshold(joint_id(joint), force > 0 && std::isfinite(force) ? force : FLT_MAX);
-  b3Joint_SetTorqueThreshold(joint_id(joint), torque > 0 && std::isfinite(torque) ? torque : FLT_MAX);
+  b3Joint_SetForceThreshold(joint_id(joint), force > 0 && std::isfinite(force) ? min_of(FLT_MAX, force * length_scale_) : FLT_MAX);
+  b3Joint_SetTorqueThreshold(joint_id(joint), torque > 0 && std::isfinite(torque) ? min_of(FLT_MAX, torque * length_scale_ * length_scale_) : FLT_MAX);
 }
 
-Vec3 World::joint_force(Joint joint) const { return joint_valid(joint) ? kv(b3Joint_GetConstraintForce(joint_id(joint))) : Vec3{}; }
-Vec3 World::joint_torque(Joint joint) const { return joint_valid(joint) ? kv(b3Joint_GetConstraintTorque(joint_id(joint))) : Vec3{}; }
+Vec3 World::joint_force(Joint joint) const { return joint_valid(joint) ? kv(b3Joint_GetConstraintForce(joint_id(joint))) / length_scale_ : Vec3{}; }
+Vec3 World::joint_torque(Joint joint) const { return joint_valid(joint) ? kv(b3Joint_GetConstraintTorque(joint_id(joint))) / (length_scale_ * length_scale_) : Vec3{}; }
 
 void World::contact_points(Body body, std::vector<ContactPoint>& out) const {
   if (!body_valid(body)) return;
@@ -757,8 +770,8 @@ void World::contact_points(Body body, std::vector<ContactPoint>& out) const {
       const b3Manifold& man = c.manifolds[m];
       for (int p = 0; p < man.pointCount; ++p) {
         const b3ManifoldPoint& mp = man.points[p];
-        out.push_back({{static_cast<f32>(center.x) + mp.anchorA.x, static_cast<f32>(center.y) + mp.anchorA.y, static_cast<f32>(center.z) + mp.anchorA.z},
-                       kv(man.normal), mp.separation, mp.normalImpulse});
+        out.push_back({Vec3{static_cast<f32>(center.x) + mp.anchorA.x, static_cast<f32>(center.y) + mp.anchorA.y, static_cast<f32>(center.z) + mp.anchorA.z} / length_scale_,
+                       kv(man.normal), mp.separation / length_scale_, mp.normalImpulse / length_scale_});
       }
     }
   }
@@ -780,7 +793,7 @@ void World::touching(Body body, std::vector<std::pair<Body, f32>>& out) const {
       for (int p = 0; p < c.manifolds[m].pointCount; ++p, ++points) impulse += c.manifolds[m].points[p].normalImpulse;
     if (!points) continue;
     const Body a = body_of(b3Shape_GetBody(c.shapeIdA)), b = body_of(b3Shape_GetBody(c.shapeIdB));
-    out.push_back({a == body ? b : a, impulse});
+    out.push_back({a == body ? b : a, impulse / length_scale_});
   }
 }
 
@@ -810,12 +823,12 @@ RayHit World::cast_ray_ignoring(Vec3 origin, Vec3 translation, Span<const Body> 
     c->fraction = fraction;
     return fraction;
   };
-  b3World_CastRay(world_id(world_), bv(origin), bv(translation), filter, callback, &closest);
+  b3World_CastRay(world_id(world_), bv(origin * length_scale_), bv(translation * length_scale_), filter, callback, &closest);
   if (B3_IS_NULL(closest.shape)) return hit;
   hit.hit = true;
   hit.shape = shape_of(closest.shape);
   hit.body = shape_body_checked(closest.shape);
-  hit.point = kv(closest.point);
+  hit.point = kv(closest.point) / length_scale_;
   hit.normal = kv(closest.normal);
   hit.fraction = closest.fraction;
   return hit;
@@ -845,12 +858,12 @@ RayHit World::cast_ray(Vec3 origin, Vec3 translation, QueryFilter query, Body ig
     c->fraction = fraction;
     return fraction;
   };
-  b3World_CastRay(world_id(world_), bv(origin), bv(translation), filter, callback, &closest);
+  b3World_CastRay(world_id(world_), bv(origin * length_scale_), bv(translation * length_scale_), filter, callback, &closest);
   if (B3_IS_NULL(closest.shape)) return hit;
   hit.hit = true;
   hit.shape = shape_of(closest.shape);
   hit.body = shape_body_checked(closest.shape);
-  hit.point = kv(closest.point);
+  hit.point = kv(closest.point) / length_scale_;
   hit.normal = kv(closest.normal);
   hit.fraction = closest.fraction;
   return hit;
@@ -863,7 +876,7 @@ RayHit World::cast_sphere(Vec3 origin, f32 radius, Vec3 translation, QueryFilter
   filter.maskBits = query.mask_bits;
   filter.categoryBits = query.category_bits;
   const b3Vec3 point{0, 0, 0};
-  b3ShapeProxy proxy{&point, 1, radius};
+  b3ShapeProxy proxy{&point, 1, radius * length_scale_};
   struct Closest {
     u64 ignore = 0;
     b3ShapeId shape = b3_nullShapeId;
@@ -881,12 +894,12 @@ RayHit World::cast_sphere(Vec3 origin, f32 radius, Vec3 translation, QueryFilter
     c->fraction = fraction;
     return fraction;
   };
-  b3World_CastShape(world_id(world_), bv(origin), &proxy, bv(translation), filter, callback, &closest);
+  b3World_CastShape(world_id(world_), bv(origin * length_scale_), &proxy, bv(translation * length_scale_), filter, callback, &closest);
   if (B3_IS_NULL(closest.shape)) return hit;
   hit.hit = true;
   hit.shape = shape_of(closest.shape);
   hit.body = shape_body_checked(closest.shape);
-  hit.point = kv(closest.point);
+  hit.point = kv(closest.point) / length_scale_;
   hit.normal = kv(closest.normal);
   hit.fraction = closest.fraction;
   return hit;
@@ -897,13 +910,14 @@ struct MoverFilter {
   u64 ignore = 0;
   std::vector<MoverPlane>* out = nullptr;
   Vec3 origin;
+  f32 scale = 1.0f;
 };
 bool mover_accepts(b3ShapeId shape, void* context) {
   const MoverFilter* f = static_cast<const MoverFilter*>(context);
   if (b3Shape_IsSensor(shape)) return false;
   return !(f->ignore && b3StoreBodyId(b3Shape_GetBody(shape)) == f->ignore);
 }
-b3Capsule capsule_of(const Capsule& c) { return {bv(c.center1), bv(c.center2), c.radius}; }
+b3Capsule capsule_of(const Capsule& c, f32 scale) { return {bv(c.center1 * scale), bv(c.center2 * scale), c.radius * scale}; }
 }  // namespace
 
 f32 World::cast_mover(Vec3 origin, const Capsule& capsule, Vec3 translation, QueryFilter query, Body ignore) const {
@@ -913,8 +927,8 @@ f32 World::cast_mover(Vec3 origin, const Capsule& capsule, Vec3 translation, Que
   filter.categoryBits = query.category_bits;
   MoverFilter f;
   f.ignore = ignore.id;
-  const b3Capsule c = capsule_of(capsule);
-  return b3World_CastMover(world_id(world_), bv(origin), &c, bv(translation), filter, &mover_accepts, &f);
+  const b3Capsule c = capsule_of(capsule, length_scale_);
+  return b3World_CastMover(world_id(world_), bv(origin * length_scale_), &c, bv(translation * length_scale_), filter, &mover_accepts, &f);
 }
 
 void World::collide_mover(Vec3 origin, const Capsule& capsule, QueryFilter query, Body ignore, std::vector<MoverPlane>& out) const {
@@ -927,38 +941,41 @@ void World::collide_mover(Vec3 origin, const Capsule& capsule, QueryFilter query
   f.ignore = ignore.id;
   f.out = &out;
   f.origin = origin;
-  const b3Capsule c = capsule_of(capsule);
+  f.scale = length_scale_;
+  const b3Capsule c = capsule_of(capsule, length_scale_);
   auto callback = [](b3ShapeId shape, const b3PlaneResult* planes, int count, void* context) -> bool {
     MoverFilter* f = static_cast<MoverFilter*>(context);
     if (!mover_accepts(shape, context)) return true;
     for (int i = 0; i < count && f->out->size() < 32; ++i) {
       MoverPlane p;
       p.normal = kv(planes[i].plane.normal);
-      p.offset = planes[i].plane.offset;
-      p.point = f->origin + kv(planes[i].point);
+      p.offset = planes[i].plane.offset / f->scale;
+      p.point = f->origin + kv(planes[i].point) / f->scale;
       p.shape = shape_of(shape);
       p.body = body_of(b3Shape_GetBody(shape));
       f->out->push_back(p);
     }
     return true;
   };
-  b3World_CollideMover(world_id(world_), bv(origin), &c, filter, callback, &f);
+  b3World_CollideMover(world_id(world_), bv(origin * length_scale_), &c, filter, callback, &f);
 }
 
 void World::explode(Vec3 center, f32 radius, f32 falloff, f32 impulse_per_area, u64 mask_bits) {
   if (!valid() || !finite_vec(center) || !(radius > 0)) return;
   b3ExplosionDef def = b3DefaultExplosionDef();
   def.maskBits = mask_bits;
-  def.position = bv(center);
-  def.radius = radius;
-  def.falloff = max_of(0.0f, falloff);
-  def.impulsePerArea = impulse_per_area;
+  def.position = bv(center * length_scale_);
+  def.radius = radius * length_scale_;
+  def.falloff = max_of(0.0f, falloff) * length_scale_;
+  def.impulsePerArea = impulse_per_area / length_scale_;
   b3World_Explode(world_id(world_), &def);
 }
 
 void World::push_body(Body body, Vec3 point, Vec3 normal, Vec3 velocity) {
   if (!body_valid(body) || body_type(body) != BodyType::dynamic) return;
   const b3BodyId id = body_id(body);
+  point = point * length_scale_;
+  velocity = velocity * length_scale_;
   const f32 inv_mass = b3Body_GetInverseMass(id);
   const b3Matrix3 inv_i = b3Body_GetWorldInverseRotationalInertia(id);
   const Vec3 r = point - kv(b3Body_GetWorldCenter(id));
@@ -1041,10 +1058,11 @@ bool CharacterMover::step(World& world, f32 dt, Vec3 wish, bool jump, bool sprin
   const Vec3 target = position_ + velocity_ * dt + Vec3{0, 0, pogo_ * dt};
   for (int iteration = 0; iteration < 5; ++iteration) {
     world.collide_mover(position_, cap, s.mask_bits, self, planes_);
+    const f32 scale = world.numerical_length_scale();
     std::vector<b3CollisionPlane> cp(planes_.size());
-    for (std::size_t i = 0; i < planes_.size(); ++i) cp[i] = {{bv(planes_[i].normal), planes_[i].offset}, FLT_MAX, 0, true};
-    const b3PlaneSolverResult r = b3SolvePlanes(bv(target - position_), cp.data(), static_cast<int>(cp.size()));
-    Vec3 delta = kv(r.delta);
+    for (std::size_t i = 0; i < planes_.size(); ++i) cp[i] = {{bv(planes_[i].normal), planes_[i].offset * scale}, FLT_MAX, 0, true};
+    const b3PlaneSolverResult r = b3SolvePlanes(bv((target - position_) * scale), cp.data(), static_cast<int>(cp.size()));
+    Vec3 delta = kv(r.delta) / scale;
     const f32 fraction = world.cast_mover(position_, cap, delta, s.mask_bits, self);
     delta = delta * fraction;
     position_ += delta;
