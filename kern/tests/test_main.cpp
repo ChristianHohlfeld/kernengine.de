@@ -12965,6 +12965,57 @@ TEST(robot_physical_gear_train_derives_ratio_and_inertia_from_native_shafts) {
   CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
 }
 
+TEST(robot_physical_gear_contacts_transmit_torque_in_shared_bench_runtime) {
+  // Synthetic mechanical fixture, not an XL330 model. Tooth dimensions,
+  // count and shaft separation follow upstream Box3D GearLift (f36d061b).
+  auto rig=std::make_shared<lehrer::ServoRig>();
+  auto& level=rig->level;
+  level.world.gravity={}; level.world.ground=false;
+  level.world.step_hz=100; level.world.substeps=16;
+  game::Actor housing; housing.id=1; housing.body=game::BodyComponent{};
+  housing.body->motion=game::Motion::fixed;
+  level.add(housing);
+  auto gear=[&](game::ActorId id,Vec3 at,f32 radius) {
+    game::Actor a; a.id=id; a.parent=1; a.transform.position=at;
+    a.body=game::BodyComponent{}; a.body->mass=1;
+    a.body->inertia[0]=a.body->inertia[1]=0.5f; a.body->inertia[2]=1;
+    a.body->angular_damping=0; a.body->allow_sleep=false;
+    for (int n=0;n<16;++n) {
+      const auto q=Quat::axis_angle({0,0,1},n*2*kPi/16);
+      game::ColliderComponent tooth; tooth.shape=game::ColliderShape::hull; tooth.friction=0.1f;
+      const Vec3 local[8]={{-0.11f,-0.09f,-0.125f},{-0.11f,0.09f,-0.125f},
+        {-0.11f,0.09f,0.125f},{-0.11f,-0.09f,0.125f},
+        {0.11f,-0.06f,-0.125f},{0.11f,0.06f,-0.125f},
+        {0.11f,0.06f,0.125f},{0.11f,-0.06f,0.125f}};
+      for (Vec3 v:local) tooth.points.push_back(q.rotate(v+Vec3{radius,0,0}));
+      a.colliders.push_back(std::move(tooth));
+    }
+    game::JointComponent bearing; bearing.target=1;
+    a.joints.push_back(bearing); level.add(std::move(a));
+  };
+  gear(2,{},1.09f); gear(3,{2,1,0},1.11f);
+  auto& out=level.find(3)->joints[0]; out.servo=true;
+  out.gear_train={{2,16,16,false}}; out.reflected_armature=1;
+  rig->output=3; rig->joint=0;
+  CHECK(game::gear_train_info(level,*level.find(3),out).valid);
+  game::ServoProfile p=game::xl330_profile();
+  p.stiffness=10; p.torque=2; p.damping=0.1f; p.friction=0; p.loss={};
+  p.delay=0; p.armature=1; p.electrical={};
+  lehrer::ServoLog log; log.rig=rig;
+  for (int n=0;n<=100;++n) {
+    log.time.push_back(n*0.01f); log.target.push_back(1); log.angle.push_back(0);
+  }
+  const auto angles=lehrer::simulate_servo(p,log);
+  CHECK(angles.size()==log.time.size());
+  if (angles.size()!=log.time.size()) return;
+  // No direct torque is applied to output: positive rotation requires the
+  // rotating pinion's real contacts to transmit it to the follower.
+  CHECK(angles.back()>0.05f);
+  CHECK(angles==lehrer::simulate_servo(p,log));
+  log.angle=angles;
+  CHECK(lehrer::servo_error(p,log)==0);
+}
+
 TEST(robot_invalid_physical_bench_is_not_a_zero_error_fit) {
   lehrer::ServoLog log;
   log.time={0,0.005f}; log.target={0,1}; log.angle={0,0};

@@ -177,7 +177,14 @@ std::vector<f32> simulate_physical_rig(const game::ServoProfile& p,const ServoLo
 
 std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log) {
   if (log.time.empty() || log.target.size()!=log.time.size() || log.angle.size()!=log.time.size()) return {};
-  if (log.rig) return simulate_physical_rig(p,log);
+  for (std::size_t n=0;n<log.time.size();++n) {
+    if (!std::isfinite(log.time[n]) || !std::isfinite(log.target[n]) || !std::isfinite(log.angle[n]) ||
+        log.time[n]<0 || (n>0 && !(log.time[n]>log.time[n-1]))) return {};
+  }
+  if (log.rig) {
+    if (log.time.front()!=0) return {};
+    return simulate_physical_rig(p,log);
+  }
   // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
   // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
   using namespace physics;
@@ -249,9 +256,14 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
 
 f32 servo_error(const game::ServoProfile& p, const ServoLog& log) {
   const std::vector<f32> sim = simulate_servo(p, log);
-  f64 e = 0;
-  for (std::size_t i = 0; i < sim.size(); ++i) e += static_cast<f64>(sim[i] - log.angle[i]) * (sim[i] - log.angle[i]);
-  return sim.empty() || sim.size()!=log.angle.size() ? std::numeric_limits<f32>::infinity() : static_cast<f32>(std::sqrt(e / static_cast<f64>(sim.size())));
+  if (sim.empty() || sim.size()!=log.angle.size()) return std::numeric_limits<f32>::infinity();
+  f64 e=0;
+  for (std::size_t i=0;i<sim.size();++i) {
+    const f64 delta=static_cast<f64>(sim[i])-log.angle[i];
+    if (!std::isfinite(delta)) return std::numeric_limits<f32>::infinity();
+    e+=delta*delta;
+  }
+  return static_cast<f32>(std::sqrt(e/static_cast<f64>(sim.size())));
 }
 
 ServoElectricalFit fit_servo_electrical(const std::vector<ServoLog>& logs) {
