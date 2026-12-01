@@ -3,6 +3,8 @@
 #include "kern/game/servo.h"
 #include "kern/lehrer/kalibrierung.h"
 #include <limits>
+#include "kern/gfx/renderer.h"
+#include "kern/game/runtime.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -66,6 +68,45 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // An authored physical gear assembly must use its actual geometry, not
+  // the gameplay minimum box dimensions; a rejected hull must not disappear.
+  {
+    kern::game::Level l;
+    l.world.gravity={}; l.world.ground=false;
+    kern::game::Actor housing; housing.id=1; housing.body=kern::game::BodyComponent{};
+    housing.body->motion=kern::game::Motion::fixed;
+    l.add(housing);
+    for (u64 id:{2ull,3ull}) {
+      kern::game::Actor part; part.id=id; part.parent=1;
+      part.body=kern::game::BodyComponent{}; part.body->mass=1;
+      part.body->inertia[0]=part.body->inertia[1]=part.body->inertia[2]=0.1f;
+      kern::game::ColliderComponent tooth; tooth.shape=kern::game::ColliderShape::box; tooth.size={0.005f,0.008f,0.006f};
+      part.colliders.push_back(tooth); tooth.center.x=0.1f; part.colliders.push_back(tooth);
+      kern::game::JointComponent bearing; bearing.target=1;
+      part.joints.push_back(bearing); l.add(part);
+    }
+    auto& out=l.find(3)->joints[0]; out.servo=true; out.gear_train={{2,10,20,false}};
+    assert(kern::game::gear_train_info(l,*l.find(3),out).valid);
+    for (const auto& b:kern::game::plan_bodies(l)) if (b.owner==2||b.owner==3) {
+      assert(b.shapes.size()==2);
+      for (const auto& s:b.shapes) assert(std::fabs(s.size.x-0.005f)<1e-7f);
+    }
+    l.find(2)->transform.scale={2,1,1};
+    assert(!kern::game::gear_train_info(l,*l.find(3),out).valid);
+    l.find(2)->transform.scale={1,1,1};
+    // Exercise the runtime rejection using ordinary-sized boxes and a hull
+    // whose three points are rejected before the public C hull creation call.
+    for (u64 id:{2ull,3ull}) for (auto& c:l.find(id)->colliders) c.size={0.05f,0.05f,0.05f};
+    kern::game::ColliderComponent flat; flat.shape=kern::game::ColliderShape::hull;
+    flat.points={{0,0,0},{1,0,0},{0,1,0}};
+    l.find(2)->colliders.push_back(flat);
+    for (const auto& issue:kern::game::validate(l)) assert(!issue.error);
+    Renderer renderer; renderer.set_headless();
+    kern::game::GameWorld world(renderer);
+    assert(!world.start(l,kern::game::SimMode::simulate));
+    assert(!world.running());
+    assert(std::string(last_error()).find("physical scene incomplete")!=std::string::npos);
+  }
   // Synthetic replay checks only the refinement machinery; it is not evidence
   // for the original robot or its measured gearbox.
   {

@@ -219,7 +219,7 @@ Placement placement_of(const Mat4& m) {
 f32 max3(Vec3 v) { return max_of(std::fabs(v.x), max_of(std::fabs(v.y), std::fabs(v.z))); }
 
 /// Adds the collider `c` of an actor whose matrix relative to the body frame is `rel`.
-void add_shape(BodyPlan& body, ActorId actor, const ColliderComponent& c, const Mat4& rel, const MeshComponent* mesh, bool automatic) {
+void add_shape(BodyPlan& body, ActorId actor, const ColliderComponent& c, const Mat4& rel, const MeshComponent* mesh, bool automatic, bool exact=false) {
   ShapePlan s;
   s.actor = actor;
   s.source = c;
@@ -230,7 +230,10 @@ void add_shape(BodyPlan& body, ActorId actor, const ColliderComponent& c, const 
   s.center = lp.position;
   s.rotation = lp.rotation;
   // Moving shapes stay above 1 cm (Box3D "Units"); static ones may be thinner.
-  const f32 smallest = body.motion == Motion::fixed ? 0.002f : 0.01f;
+  // Measured mechanical assemblies must never acquire thicker teeth, shafts
+  // or other geometry as a gameplay size accommodation. Stock Box3D may
+  // reject an unsupported shape; physical assembly startup must then fail.
+  const f32 smallest = exact ? 0.0f : body.motion == Motion::fixed ? 0.002f : 0.01f;
   switch (c.shape) {
     case ColliderShape::box:
       s.kind = physics::ShapeKind::box;
@@ -322,6 +325,12 @@ std::vector<BodyPlan> plan_bodies(const Level& level) {
     plans.push_back(std::move(b));
   }
   // 3. Shapes: every actor contributes to its body owner (itself, an ancestor or its implicit body).
+  std::unordered_set<ActorId> exact_bodies;
+  for (const Actor& a:level.actors) for (const JointComponent& j:a.joints) if (!j.gear_train.empty()) {
+    exact_bodies.insert(a.id);
+    exact_bodies.insert(level.body_owner(j.target));
+    for (const GearStage& g:j.gear_train) exact_bodies.insert(g.shaft);
+  }
   std::unordered_map<ActorId, bool> has_explicit;
   for (const Actor& a : level.actors) {
     ActorId owner = level.body_owner(a.id);
@@ -343,7 +352,7 @@ std::vector<BodyPlan> plan_bodies(const Level& level) {
           cc.length = fit.length;
           cc.center = cc.center + fit.center;
         }
-        add_shape(b, a.id, cc, rel, a.mesh ? &*a.mesh : nullptr, c.shape == ColliderShape::automatic);
+        add_shape(b, a.id, cc, rel, a.mesh ? &*a.mesh : nullptr, c.shape == ColliderShape::automatic, exact_bodies.count(owner)!=0);
       }
     } else if (a.mesh && (a.mesh->collision || trigger_like)) {
       ColliderComponent fit = fit_collider(*a.mesh);
@@ -352,7 +361,7 @@ std::vector<BodyPlan> plan_bodies(const Level& level) {
       fit.rolling_resistance = a.mesh->rolling_resistance;
       fit.surface = a.mesh->surface;
       if (trigger_like) fit.sensor = true;
-      add_shape(b, a.id, fit, rel, &*a.mesh, true);
+      add_shape(b, a.id, fit, rel, &*a.mesh, true, exact_bodies.count(owner)!=0);
     } else if (trigger_like) {
       ColliderComponent s;
       s.shape = ColliderShape::sphere;
@@ -1235,9 +1244,11 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
     }
   }
   if (owner) {
-    if (owner->body && owner->body->mass > 0 && plan.motion == Motion::dynamic) {
+    if (owner->body && owner->body->mass > 0) {
+      // Install authored data even on an initially fixed/kinematic body.
+      // The public physics wrapper keeps it dormant until the body becomes dynamic.
       if (owner->body->explicit_inertia()) physics_.set_mass_data(body, owner->body->mass, owner->body->center_of_mass, owner->body->inertia);
-      else physics_.set_mass(body, owner->body->mass);
+      else if (plan.motion == Motion::dynamic) physics_.set_mass(body, owner->body->mass);
     }
     physics::MotionLocks locks;
     if (owner->body) for (int i = 0; i < 3; ++i) { locks.linear[i] = owner->body->lock_linear[i]; locks.angular[i] = owner->body->lock_angular[i]; }
@@ -1338,8 +1349,20 @@ bool GameWorld::start(const Level& given, SimMode mode) {
   for (const Actor& a : level_.actors)
     if (!placed.count(a.id)) order_.push_back(a.id);
 
+  // A declared physical transmission is not a best-effort game prop.
+  // An omitted collider or joint anywhere in its simulation scene would
+  // change measured dynamics. Reject incomplete physical scenes before stepping.
+  bool strict_physical=false;
+  for (const Actor& a:level_.actors) for (const JointComponent& j:a.joints)
+    strict_physical |= !j.gear_train.empty();
+  auto physical_start_failure=[&]() {
+    const std::string why=events_.back();
+    stop();
+    return fail("physical scene incomplete: %s",why.c_str());
+  };
   // Bodies.
   for (BodyPlan& plan : plan_bodies(level_)) {
+    const std::size_t before=events_.size();
     auto sb = std::make_unique<SimBody>();
     sb->body = create_body(plan);
     if (!sb->body.valid()) { stop(); return false; }
@@ -1354,10 +1377,15 @@ bool GameWorld::start(const Level& given, SimMode mode) {
     sb->plan = std::move(plan);
     if (sb->plan.owner && !level_.find(sb->plan.owner)->city) body_of_actor_[sb->plan.owner] = sb.get();
     bodies_.push_back(std::move(sb));
+    if (strict_physical && events_.size()!=before) return physical_start_failure();
   }
 
   // Joints.
-  for (const Actor& a : level_.actors) create_joints(a);
+  for (const Actor& a : level_.actors) {
+    const std::size_t before=events_.size();
+    create_joints(a);
+    if (strict_physical && events_.size()!=before) return physical_start_failure();
+  }
   learn_motions();
   create_walkers();
 

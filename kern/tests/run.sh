@@ -30,7 +30,7 @@ for c in "$root"/third_party/musl_math/src/*.c "$root"/src/math/*.c; do
 done
 sources=()
 while IFS= read -r f; do sources+=("$f"); done < <(find "$root/src" -name '*.cpp' | sort)
-sources+=("$here/gl_stub.cpp" "$here/test_main.cpp")
+sources+=("$here/gl_stub.cpp" "$here/test_diagnostics.cpp" "$here/test_main.cpp")
 # One object per source, compiled in parallel (all cores).
 cxx="${CXX:-c++}"
 . "$root/third_party/musl_math/flags.sh"   # (kern_math_flags: the engine's mathematics, never computed by the compiler)
@@ -56,7 +56,8 @@ if [ -n "${KERN_FINGERPRINT_OUT:-}" ]; then
   (cd "$here" && "$out/kern_tests" --robot-fingerprint) > "$KERN_FINGERPRINT_OUT.repeat"
   cmp "$KERN_FINGERPRINT_OUT" "$KERN_FINGERPRINT_OUT.repeat"
 fi
-(cd "$here" && "$out/kern_tests" "$@")
+# Keep native traps fatal and make their stack traces visible under ASan.
+(cd "$here" && ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}handle_sigill=1" "$out/kern_tests" "$@")
 # Blueprints compiled as C++ must behave exactly like the interpreter.
 if [ $# -eq 0 ]; then
   core=()

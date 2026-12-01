@@ -1471,6 +1471,18 @@ GearTrainInfo gear_train_info(const Level& level,const Actor& output,const Joint
   if (!housing || housing==output.id || !output.body || output.body->motion!=Motion::dynamic ||
       !output.body->explicit_inertia())
     return bad("gear output and housing must be distinct explicit rigid bodies");
+  // Body tensors are already in world-scaled SI units; an additional actor
+  // scale (or a mirrored/sheared hierarchy) would change geometry without
+  // transforming the tensor. Reject it instead of repairing the mass.
+  auto rigid_frame=[&](ActorId id) {
+    const Mat4 m=level.world_matrix(id);
+    const Vec3 x=m.transform_vector({1,0,0}),y=m.transform_vector({0,1,0}),z=m.transform_vector({0,0,1});
+    constexpr f32 eps=1e-4f;
+    return std::fabs(dot(x,x)-1)<eps && std::fabs(dot(y,y)-1)<eps && std::fabs(dot(z,z)-1)<eps &&
+           std::fabs(dot(x,y))<eps && std::fabs(dot(x,z))<eps && std::fabs(dot(y,z))<eps &&
+           dot(cross(x,y),z)>1-eps;
+  };
+  if (!rigid_frame(output.id)||!rigid_frame(housing)) return bad("physical gear body frames must be unscaled and right-handed");
   const Vec3 output_axis=normalize(level.world_matrix(output.id).transform_vector(joint.axis));
   auto tooth_shapes=[&](ActorId body) {
     std::vector<const ColliderComponent*> shapes;
@@ -1504,6 +1516,7 @@ GearTrainInfo gear_train_info(const Level& level,const Actor& output,const Joint
         std::find(used.begin(),used.end(),g.shaft)!=used.end() ||
         template_of(level,a->id)!=template_of(level,output.id))
       return bad("gear shaft is missing, repeated, or outside its assembly");
+    if (!rigid_frame(a->id)) return bad("physical shaft frame must be unscaled and right-handed");
     if (!a->body || a->body->motion!=Motion::dynamic || !a->body->explicit_inertia() ||
         !physics::valid_mass_properties(a->body->mass,a->body->center_of_mass,a->body->inertia))
       return bad("gear shaft needs measured positive rigid-body mass properties");
