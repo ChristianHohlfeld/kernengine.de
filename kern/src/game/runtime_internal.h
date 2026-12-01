@@ -53,6 +53,8 @@ struct GameWorld::SimJoint {
   ActorId servo_bus = 0;
   ServoActuatorConfig motor;
   ServoState motor_state;
+  std::vector<ActorId> gear_shafts;
+  f64 gear_ratio=0;
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's

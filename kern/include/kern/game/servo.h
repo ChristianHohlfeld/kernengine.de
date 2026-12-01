@@ -51,11 +51,19 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
 /// Voltage-limited motor command, without passive joint friction. Invalid input produces no torque.
 /// All parameters are in consistent simulation units; q and speed are radians and rad/s.
 f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 damping, f32 limit);
-/// Stock Box3D: equal and opposite torques on the hinge's two bodies, held over a fixed step.
+/// A physically modeled gear train, never an imposed speed ratio. For a
+/// declared but unavailable train, pass an invalid handle: active drive fails closed.
+struct ServoRotorDrive {
+  physics::Joint joint;
+  physics::Body housing, rotor;
+  Vec3 axis_housing;
+  f64 ratio=0; // signed rotor/output speed ratio
+};
+/// Stock Box3D: equal and opposite torques on the motor's physical bodies, held over a fixed step.
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
                Vec3 axis_a, f32 target, const ServoActuatorConfig& config, ServoState& state,
                f32 world_dt, f64 bus_voltage, Span<const physics::Body> subtree = {},
-               f32 contact_dt = 0, bool enabled = true);
+               f32 contact_dt = 0, bool enabled = true, const ServoRotorDrive* drive = nullptr);
 /// Single-tick convenience for direct unit tests: calls the same stateful actuator path.
 /// axis_a is the hinge axis in body A's local coordinates. Passive Coulomb friction is solved
 /// by Box3D's zero-speed motor, independently of the active actuator torque.

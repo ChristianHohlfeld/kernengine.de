@@ -629,7 +629,10 @@ ActorId Studio::spawn(const std::string& item, std::optional<Vec3> at, const std
         while (taken(a.name)) a.name = base + " " + std::to_string(n++);
       }
       if (a.parent) a.parent = ids[a.parent - 1];
-      for (game::JointComponent& j : a.joints) if (j.target) j.target = ids[j.target - 1];
+      for (game::JointComponent& j : a.joints) {
+        if (j.target) j.target = ids[j.target - 1];
+        for (auto& g:j.gear_train) if (g.shaft && g.shaft<=ids.size()) g.shaft=ids[g.shaft-1];
+      }
       l.add(std::move(a));
     }
     root = ids[0];

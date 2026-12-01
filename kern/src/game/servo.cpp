@@ -103,7 +103,7 @@ f32 bounded_servo_torque(f32 target, f32 q, f32 speed, f32 stiffness, f32 dampin
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
                Vec3 axis_a, f32 target, const ServoActuatorConfig& c, ServoState& state,
                f32 world_dt, f64 bus_voltage, Span<const physics::Body> subtree,
-               f32 contact_dt, bool enabled) {
+               f32 contact_dt, bool enabled,const ServoRotorDrive* drive) {
   if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) {
     state.electrical={}; return 0;
   }
@@ -113,9 +113,24 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
   if (!std::isfinite(axis_length) || !(axis_length > 1e-6f)) { state.electrical={}; return 0; }
   world.set_joint_spring(joint,0,0,0);
   const f32 speed=world.joint_speed(joint)*units.time;
+  physics::Body motor_a=a,motor_b=b;
+  Vec3 motor_axis=axis_a/axis_length;
+  f64 ratio=1, electrical_speed=speed;
+  if (drive) {
+    ratio=drive->ratio;
+    const f32 n=length(drive->axis_housing);
+    const bool valid=world.joint_valid(drive->joint)&&world.body_valid(drive->housing)&&world.body_valid(drive->rotor)&&
+                     drive->housing==a&&drive->rotor!=b&&drive->rotor!=a&&
+                     std::isfinite(ratio)&&std::fabs(ratio)>=1e-6&&std::fabs(ratio)<=1e6&&std::isfinite(n)&&n>1e-6f;
+    if (!valid) enabled=false;
+    else {
+      motor_a=drive->housing; motor_b=drive->rotor; motor_axis=drive->axis_housing/n;
+      electrical_speed=world.joint_speed(drive->joint)*units.time/ratio;
+    }
+  }
   if (!enabled) state=ServoState{};
   const f32 previous_motor=static_cast<f32>(state.electrical.torque);
-  const auto motor=enabled ? step_motor(state,c.electrical,target,world.joint_angle(joint),speed,
+  const auto motor=enabled ? step_motor_at_speed(state,c.electrical,target,world.joint_angle(joint),speed,electrical_speed,
                               c.stiffness/units.torque,c.damping/units.angular_damping,c.torque/units.torque,
                               c.delay,world_dt/units.time,bus_voltage) : MotorElectricalSample{};
   const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
@@ -123,10 +138,12 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
                    world.joint_external_torque(joint,subtree,contact_dt)/units.torque,speed)*units.torque;
   world.set_joint_motor(joint,f>0,0,f);
   const f32 tau=static_cast<f32>(motor.torque*units.torque);
-  if (tau!=0) {
-    const Vec3 torque=world.pose(a).rotation.rotate(axis_a/axis_length)*tau;
-    if (world.body_type(a)==physics::BodyType::dynamic) world.apply_torque(a,torque*-1.0f);
-    if (world.body_type(b)==physics::BodyType::dynamic) world.apply_torque(b,torque);
+  if (tau!=0 && enabled) {
+    // Power-conjugate coordinate transformation: T_rotor=T_ref/N,
+    // omega_ref=omega_rotor/N. Teeth, not code, transmit output torque.
+    const Vec3 torque=world.pose(motor_a).rotation.rotate(motor_axis)*static_cast<f32>(static_cast<f64>(tau)/ratio);
+    if (world.body_type(motor_a)==physics::BodyType::dynamic) world.apply_torque(motor_a,torque*-1.0f);
+    if (world.body_type(motor_b)==physics::BodyType::dynamic) world.apply_torque(motor_b,torque);
   }
   return tau;
 }

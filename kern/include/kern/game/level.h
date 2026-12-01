@@ -123,6 +123,15 @@ struct ColliderComponent {
 enum class JointKind : u8 { hinge, slider, ball, fixed, distance, wheel, motor, parallel, no_collision };
 const char* joint_kind_name(JointKind k);
 
+// A fixed-axis physical gear mesh, from an upstream rotating shaft to the
+// next shaft (or the output link for the last mesh). No kinematic constraints
+// are synthesized from these numbers: tooth geometry must actually collide.
+struct GearStage {
+  ActorId shaft = 0;
+  u32 pinion_teeth = 0, wheel_teeth = 0;
+  bool internal_mesh = false;
+};
+
 struct JointComponent {
   JointKind kind = JointKind::hinge;
   ActorId target = 0;           // the other actor (0 = the world)
@@ -150,7 +159,8 @@ struct JointComponent {
   ServoLoss servo_loss;          // additional passive losses, in world units
   ServoElectrical servo_electrical; // real SI motor and supply parameters
   f32 servo_scale = 1, servo_command_delay = 0; // Froude length scale, real seconds
-  f64 reflected_armature = 0;    // kg*m^2 in world units; metadata only, NOT body inertia
+  f64 reflected_armature = 0;    // kg*m^2 in world units; reference metadata, NOT body inertia
+  std::vector<GearStage> gear_train; // actual native shafts, motor -> output; empty = direct drive/preview
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 
@@ -485,6 +495,15 @@ struct Issue {
 /// True for "", "none", "auto", a known "builtin:<name>" or an imported sound id.
 bool sound_reference_ok(const Level& level, std::string_view ref);
 std::vector<Issue> validate(const Level& level);
+struct GearTrainInfo {
+  bool valid=false;
+  f64 ratio=1; // signed rotor speed / output speed
+  f64 reflected_inertia=0; // fixed-housing, extra rotating shafts only, kg*m^2
+  std::string error;
+};
+/// Validates the explicit native-shaft topology and computes the fixed-housing
+/// reference inertia from measured tensors and tooth counts. Does not certify contacts.
+GearTrainInfo gear_train_info(const Level& level,const Actor& output,const JointComponent& joint);
 /// Release gate is separate from preview simulation. No user-editable certification flag.
 /// Until physical drivetrain support and real validation are available, release is denied.
 std::vector<Issue> hardware_release_issues(const Level& level);

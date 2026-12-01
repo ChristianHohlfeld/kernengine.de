@@ -311,8 +311,10 @@ std::vector<ActorId> GameWorld::place_copy(const Actor& src, const Transform& at
     } else {
       copy.parent = remap[copy.parent];
     }
-    for (JointComponent& j : copy.joints)
+    for (JointComponent& j : copy.joints) {
       if (remap.count(j.target)) j.target = remap[j.target];
+      for (auto& g:j.gear_train) if (remap.count(g.shaft)) g.shaft=remap[g.shaft];
+    }
     level_.add(std::move(copy));
     const ActorId made = remap[a->id];
     created.push_back(made);

@@ -179,8 +179,10 @@ ActorId add_duck_parts(Level& l, Vec3 at, std::vector<Actor> parts) {
     a.id = base + static_cast<ActorId>(i);
     if (i == 0) a.transform.position = a.transform.position + at;
     if (a.parent) a.parent = base + a.parent - 1;
-    for (JointComponent& j : a.joints)
+    for (JointComponent& j : a.joints) {
       if (j.target) j.target = base + j.target - 1;
+      for (auto& g:j.gear_train) if (g.shaft) g.shaft=base+g.shaft-1;
+    }
     l.add(std::move(a));
   }
   l.world.step_hz = kWalkerStepHz;
@@ -1597,11 +1599,31 @@ void GameWorld::drive_servos(f32 h) {
     const f32 contact_dt=h; // this is the actual public Box3D slice interval
     const Bus& bus=buses.at(sj->servo_bus);
     const f64 voltage=bus.valid ? servo_supply_voltage(*bus.parameters,bus.current) : 0;
+    ServoRotorDrive rotor;
+    if (!sj->gear_shafts.empty()) {
+      bool intact=sj->gear_ratio!=0;
+      for (std::size_t n=0;n<sj->gear_shafts.size();++n) {
+        const SimJoint* shaft=nullptr;
+        for (const auto& edge:joints_)
+          if (edge->actor==sj->gear_shafts[n] && edge->kind==JointKind::hinge &&
+              !edge->servo && !edge->broken && edge->a==sj->a && physics_.joint_valid(edge->joint)) {
+            shaft=edge.get(); break;
+          }
+        if (!shaft) { intact=false; break; }
+        if (n==0) {
+          rotor.joint=shaft->joint; rotor.housing=shaft->a; rotor.rotor=shaft->b;
+          rotor.axis_housing=shaft->frame_a.rotation.rotate({0,0,1});
+          rotor.ratio=sj->gear_ratio;
+        }
+      }
+      if (!intact) rotor=ServoRotorDrive{};
+    }
     auto drive = [&](f32 target,bool enabled=true) {
       if (sj->servo_limit) target = clamp(target, sj->servo_lower, sj->servo_upper);
       servo_step(physics_,sj->joint,sj->a,sj->b,sj->frame_a.rotation.rotate({0,0,1}),
                  target,sj->motor,sj->motor_state,h,voltage,
-                 Span<const physics::Body>(subtree),contact_dt,enabled);
+                 Span<const physics::Body>(subtree),contact_dt,enabled,
+                 sj->gear_shafts.empty()?nullptr:&rotor);
     };
     bool posing = false;
     for (const auto& w : walkers_) {

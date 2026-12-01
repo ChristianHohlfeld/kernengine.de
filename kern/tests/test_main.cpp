@@ -12900,6 +12900,71 @@ TEST(robot_bounded_servo_limits_active_torque_and_preserves_reaction) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":1,\"torque\":1}", restored));
 }
 
+TEST(robot_physical_rotor_actuation_is_power_conjugate_and_fails_closed) {
+  using namespace physics;
+  World world;
+  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
+  CHECK(world.create(ws));
+  BodySettings bs; bs.enable_sleep=false;
+  const Body housing=world.create_body(bs),output=world.create_body(bs),rotor=world.create_body(bs);
+  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
+  const f32 inertia[6]={1,1,1,0,0,0};
+  for (Body b:{housing,output,rotor}) {
+    CHECK(world.create_shape(b,sh).valid()); world.set_mass_data(b,1,{},inertia);
+  }
+  JointSettings js; js.type=JointType::revolute; js.body_a=housing; js.body_b=output;
+  const Joint out=world.create_joint(js);
+  js.body_b=rotor; const Joint shaft=world.create_joint(js);
+  CHECK(out.valid() && shaft.valid());
+  game::ServoActuatorConfig motor; motor.stiffness=10; motor.torque=2; motor.damping=0;
+  game::ServoState state;
+  game::ServoRotorDrive drive{shaft,housing,rotor,{0,0,1},-4};
+  CHECK_NEAR(game::servo_step(world,out,housing,output,{0,0,1},1,motor,state,0.01f,7.4,{},0,true,&drive),2,1e-6);
+  world.step(0.01f,1);
+  CHECK_NEAR(world.angular_velocity(rotor).z,-0.005f,1e-6);
+  CHECK_NEAR(world.angular_velocity(housing).z,0.005f,1e-6);
+  CHECK_NEAR(world.angular_velocity(output).z,0,1e-6);
+  CHECK(length(world.angular_velocity(housing)+world.angular_velocity(rotor)+world.angular_velocity(output))<1e-6);
+  // A declared broken drivetrain must never apply a direct output torque.
+  world.destroy_joint(shaft);
+  const auto before=world.angular_velocity(output);
+  CHECK(game::servo_step(world,out,housing,output,{0,0,1},1,motor,state,0.01f,7.4,{},0,true,&drive)==0);
+  world.step(0.01f,1);
+  CHECK(length(world.angular_velocity(output)-before)<1e-6);
+}
+
+TEST(robot_physical_gear_train_derives_ratio_and_inertia_from_native_shafts) {
+  game::Level level;
+  game::Actor housing; housing.id=1; housing.body=game::BodyComponent{}; housing.body->motion=game::Motion::fixed;
+  level.add(housing);
+  auto part=[&](game::ActorId id,f32 inertia) {
+    game::Actor a; a.id=id; a.parent=1; a.body=game::BodyComponent{};
+    a.body->mass=1; a.body->inertia[0]=a.body->inertia[1]=a.body->inertia[2]=inertia;
+    game::ColliderComponent tooth; tooth.shape=game::ColliderShape::box; tooth.size={0.1f,0.1f,0.1f};
+    a.colliders.push_back(tooth); tooth.center.x=0.2f; a.colliders.push_back(tooth);
+    game::JointComponent j; j.target=1; a.joints.push_back(j); level.add(a);
+  };
+  part(2,0.125f); part(3,0.25f); part(4,0.5f);
+  auto& output=level.find(4)->joints[0]; output.servo=true;
+  output.gear_train={{2,10,20,false},{3,10,30,false}};
+  output.reflected_armature=6.75;
+  const auto info=game::gear_train_info(level,*level.find(4),output);
+  CHECK(info.valid); CHECK_NEAR(info.ratio,6,1e-12);
+  CHECK_NEAR(info.reflected_inertia,6.75,1e-12); // 36*0.125 + 9*0.25
+  game::Level restored;
+  std::string error;
+  CHECK(game::from_text(game::to_text(level),restored,&error));
+  const auto* out=restored.find(4);
+  CHECK(out && out->joints[0].gear_train.size()==2);
+  if (out) CHECK(game::gear_train_info(restored,*out,out->joints[0]).valid);
+  CHECK(!game::hardware_release_ready(level)); // topology is not real measurement evidence
+  level.find(3)->joints[0].enable_motor=true;
+  CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
+  level.find(3)->joints[0].enable_motor=false;
+  for (auto& c:level.find(3)->colliders) c.mask=0;
+  CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
+}
+
 TEST(robot_controlled_step_preserves_held_forces_and_impulses) {
   using namespace physics;
   World world;

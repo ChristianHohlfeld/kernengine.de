@@ -540,6 +540,16 @@ json::Value actor_to_json(const Actor& a) {
       x.set("breakTorque", num(j.break_torque));
       x.set("breakSound", j.break_sound);
       if (j.reflected_armature != 0) x.set("reflectedArmature", j.reflected_armature);
+      if (!j.gear_train.empty()) {
+        json::Value train=json::Value::array();
+        for (const GearStage& g:j.gear_train) {
+          json::Value stage=json::Value::object();
+          stage.set("shaft",g.shaft); stage.set("pinionTeeth",g.pinion_teeth); stage.set("wheelTeeth",g.wheel_teeth);
+          stage.set("internal",g.internal_mesh);
+          train.push(std::move(stage));
+        }
+        x.set("gearTrain",std::move(train));
+      }
       if (j.servo) {
         x.set("servo", true);
         x.set("servoTarget", num(j.servo_target));
@@ -844,6 +854,25 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
           if (!ar->is_number() || !std::isfinite(ar->as_number()) || ar->as_number() < 0)
             return jr.fail("reflectedArmature must be a finite nonnegative inertia");
           j.reflected_armature = ar->as_number();
+        }
+        if (const json::Value* train=jr.find("gearTrain")) {
+          if (!train->is_array() || train->size()==0 || train->size()>16) return jr.fail("gearTrain must contain 1..16 physical meshes");
+          for (const json::Value& v:train->items()) {
+            Reader gr{v,error,"gearTrain"};
+            GearStage g;
+            if (!v.is_object()) return gr.fail("stage must be an object");
+            auto exact_uint=[&](const char* key,u32& value) {
+              const auto* n=gr.find(key);
+              if (!n || !n->is_number() || !std::isfinite(n->as_number()) || n->as_number()<1 ||
+                  n->as_number()>4294967295.0 || std::floor(n->as_number())!=n->as_number())
+                return gr.fail(std::string(key)+" must be a positive integer");
+              value=static_cast<u32>(n->as_number()); return true;
+            };
+            if (!exact_uint("shaft",g.shaft)||!exact_uint("pinionTeeth",g.pinion_teeth)||!exact_uint("wheelTeeth",g.wheel_teeth)) return false;
+            gr.boolean("internal",g.internal_mesh);
+            if (!gr.done()) return false;
+            j.gear_train.push_back(g);
+          }
         }
         jr.number("reference", j.reference, -360, 360);
         if (!jr.done()) return false;
@@ -1433,12 +1462,100 @@ std::string armature_issue(const Actor& a, const JointComponent& j) {
 }
 } // namespace
 
+GearTrainInfo gear_train_info(const Level& level,const Actor& output,const JointComponent& joint) {
+  GearTrainInfo result;
+  auto bad=[&](const char* message) { result.error=message; return result; };
+  if (joint.gear_train.empty() || joint.gear_train.size()>16 || !joint.servo || joint.kind!=JointKind::hinge)
+    return bad("a physical gear train requires an output hinge servo and 1..16 meshes");
+  const ActorId housing=level.body_owner(joint.target);
+  if (!housing || housing==output.id || !output.body || output.body->motion!=Motion::dynamic ||
+      !output.body->explicit_inertia())
+    return bad("gear output and housing must be distinct explicit rigid bodies");
+  const Vec3 output_axis=normalize(level.world_matrix(output.id).transform_vector(joint.axis));
+  auto tooth_shapes=[&](ActorId body) {
+    std::vector<const ColliderComponent*> shapes;
+    for (const Actor& a:level.actors) if (level.body_owner(a.id)==body)
+      for (const ColliderComponent& c:a.colliders)
+        if (!c.sensor && (c.shape==ColliderShape::box || (c.shape==ColliderShape::hull && c.points.size()>=4)))
+          shapes.push_back(&c);
+    return shapes;
+  };
+  auto meshes_collide=[&](ActorId a,ActorId b) {
+    for (const Actor& x:level.actors) {
+      const ActorId owner=level.body_owner(x.id);
+      if (owner!=a && owner!=b) continue;
+      for (const auto& j:x.joints)
+        if (j.kind==JointKind::no_collision && level.body_owner(j.target)==(owner==a?b:a)) return false;
+    }
+    const auto aa=tooth_shapes(a),bb=tooth_shapes(b);
+    if (aa.size()<2 || bb.size()<2) return false;
+    for (const auto* x:aa) for (const auto* y:bb) {
+      if (x->group!=0 && x->group==y->group) { if (x->group>0) return true; continue; }
+      if ((x->category&y->mask) && (y->category&x->mask)) return true;
+    }
+    return false;
+  };
+  std::vector<ActorId> used;
+  std::vector<f64> inertias;
+  for (std::size_t n=0;n<joint.gear_train.size();++n) {
+    const GearStage& g=joint.gear_train[n];
+    const Actor* a=level.find(g.shaft);
+    if (!a || a->id==output.id || a->id==housing ||
+        std::find(used.begin(),used.end(),g.shaft)!=used.end() ||
+        template_of(level,a->id)!=template_of(level,output.id))
+      return bad("gear shaft is missing, repeated, or outside its assembly");
+    if (!a->body || a->body->motion!=Motion::dynamic || !a->body->explicit_inertia() ||
+        !physics::valid_mass_properties(a->body->mass,a->body->center_of_mass,a->body->inertia))
+      return bad("gear shaft needs measured positive rigid-body mass properties");
+    for (int i=0;i<3;++i) if (a->body->lock_linear[i] || a->body->lock_angular[i])
+      return bad("gear shaft must use its physical bearing, not world-axis locks");
+    const JointComponent* bearing=nullptr;
+    for (const auto& b:a->joints) {
+      if (b.kind==JointKind::no_collision) continue;
+      if (bearing || b.kind!=JointKind::hinge || b.servo || b.enable_spring || b.enable_motor || b.enable_limit ||
+          !b.gear_train.empty() || b.reflected_armature!=0 || level.body_owner(b.target)!=housing)
+        return bad("gear shaft requires exactly one free native hinge on the common housing");
+      bearing=&b;
+    }
+    if (!bearing || !finite(bearing->axis) || length(bearing->axis)<1e-6f)
+      return bad("gear shaft has no valid physical bearing");
+    const Vec3 axis=normalize(level.world_matrix(a->id).transform_vector(bearing->axis));
+    if (dot(axis,output_axis)<0.9999f)
+      return bad("fixed-axis gear shafts must have parallel and consistently oriented axes");
+    if (g.pinion_teeth<3 || g.wheel_teeth<3 || g.pinion_teeth>10000 || g.wheel_teeth>10000 ||
+        (g.internal_mesh && g.wheel_teeth<=g.pinion_teeth))
+      return bad("invalid gear tooth counts");
+    const ActorId driven=n+1<joint.gear_train.size()?joint.gear_train[n+1].shaft:output.id;
+    if (!meshes_collide(g.shaft,driven))
+      return bad("physical tooth colliders missing or collision filtering disables the gear mesh");
+    const f64 inertia=isolated_hinge_inertia(*a,*bearing);
+    if (!(inertia>0)) return bad("invalid rotating shaft inertia");
+    used.push_back(g.shaft); inertias.push_back(inertia);
+  }
+  // The actual shafts supply kinetic energy. The tooth-count ratio is used only
+  // to refer electrical units and audit the fixed-housing energy, not to move bodies.
+  f64 ratio=1;
+  for (std::size_t n=joint.gear_train.size();n>0;--n) {
+    const GearStage& g=joint.gear_train[n-1];
+    ratio*=(g.internal_mesh?1.0:-1.0)*static_cast<f64>(g.wheel_teeth)/g.pinion_teeth;
+    result.reflected_inertia+=ratio*ratio*inertias[n-1];
+  }
+  if (!std::isfinite(ratio)||std::fabs(ratio)<1e-6||std::fabs(ratio)>1e6||
+      !std::isfinite(result.reflected_inertia)) return bad("gear ratio or reflected inertia is outside representable range");
+  result.ratio=ratio; result.valid=true;
+  return result;
+}
+
 std::vector<Issue> hardware_release_issues(const Level& level) {
   std::vector<Issue> out;
   for (const Actor& a : level.actors)
-    for (const JointComponent& j : a.joints)
-      if (!std::isfinite(j.reflected_armature) || j.reflected_armature != 0)
+    for (const JointComponent& j : a.joints) {
+      if (!j.gear_train.empty()) {
+        const auto info=gear_train_info(level,a,j);
+        if (!info.valid) out.push_back({true,a.id,"physical gear train: "+info.error});
+      } else if (!std::isfinite(j.reflected_armature) || j.reflected_armature != 0)
         out.push_back({true, a.id, armature_issue(a, j)});
+    }
   // No evidence ingestion/verification pipeline exists yet. Never accept a
   // serialized boolean or a simulation-only test as hardware certification.
   out.push_back({true, 0, "hardware release blocked: verified physical Sim-to-Real evidence required"});
@@ -1451,6 +1568,7 @@ std::vector<Issue> validate(const Level& level) {
   if (const std::string e = world_export(level.logic); !e.empty()) out.push_back({true, 0, "the level's graph: " + e});
   std::unordered_set<ActorId> ids;
   std::unordered_map<ActorId, ServoElectrical> supplies;
+  std::unordered_set<ActorId> claimed_shafts;
   u32 players = 0;
   for (const Actor& a : level.actors) {
     const std::string who = "\"" + (a.name.empty() ? std::string("actor ") + std::to_string(a.id) : a.name) + "\"";
@@ -1477,7 +1595,7 @@ std::vector<Issue> validate(const Level& level) {
       if (!finite(j.axis) || length(j.axis) < 1e-6f) error("joint axis must be finite and nonzero");
       if (!std::isfinite(j.reflected_armature) || j.reflected_armature < 0 ||
           (j.reflected_armature > 0 && j.kind != JointKind::hinge)) error("invalid reflected rotor inertia");
-      else if (j.reflected_armature > 0) {
+      else if (j.reflected_armature > 0 && j.gear_train.empty()) {
         warn(armature_issue(a,j));
         if (j.servo) {
           const f64 inertia=isolated_hinge_inertia(a,j);
@@ -1496,6 +1614,17 @@ std::vector<Issue> validate(const Level& level) {
           !std::isfinite(j.servo_target) || (j.enable_limit &&
           (!std::isfinite(j.lower) || !std::isfinite(j.upper) || j.lower > j.upper))))
         error("invalid bounded torque hinge servo");
+      if (!j.gear_train.empty()) {
+        const auto info=gear_train_info(level,a,j);
+        if (!info.valid) error("physical gear train: "+info.error);
+        else {
+          for (const auto& g:j.gear_train) if (!claimed_shafts.insert(g.shaft).second)
+            error("a physical gear shaft cannot belong to two actuators");
+          warn("physical gear train ratio "+std::to_string(info.ratio)+
+               "; fixed-housing reflected inertia "+std::to_string(info.reflected_inertia)+
+               "; signed difference to reference "+std::to_string(info.reflected_inertia-j.reflected_armature));
+        }
+      }
       if (j.servo) {
         const auto [it,inserted]=supplies.emplace(servo_bus_owner(level,a),j.servo_electrical);
         if (!inserted && !same_servo_supply(it->second,j.servo_electrical)) error("conflicting settings on shared servo supply");

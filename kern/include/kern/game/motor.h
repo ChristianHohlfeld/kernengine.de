@@ -150,10 +150,10 @@ inline std::size_t servo_ticks(f64 seconds, f64 dt) {
   if (!(dt > 0) || !std::isfinite(dt) || !std::isfinite(seconds) || seconds < 0) return 0;
   return static_cast<std::size_t>(clamp(std::floor(seconds/dt+0.5),0.0,65536.0));
 }
-inline MotorElectricalSample step_motor(ServoState& s, const ServoElectrical& p, f64 target, f64 q, f64 speed,
-                                       f64 k, f64 d, f64 t, f64 delay, f64 dt, f64 bus_voltage) {
+inline MotorElectricalSample step_motor_at_speed(ServoState& s,const ServoElectrical& p,f64 target,f64 q,f64 speed,
+                                       f64 electrical_speed,f64 k,f64 d,f64 t,f64 delay,f64 dt,f64 bus_voltage) {
   if (!valid_servo_electrical(p) || !std::isfinite(target) || !std::isfinite(q) || !std::isfinite(speed) ||
-      !std::isfinite(k) || !std::isfinite(d) || !std::isfinite(t) || !std::isfinite(delay) ||
+      !std::isfinite(electrical_speed) || !std::isfinite(k) || !std::isfinite(d) || !std::isfinite(t) || !std::isfinite(delay) ||
       !std::isfinite(dt) || !(dt>0) || k<0 || d<0 || !(t>0) || delay<0 || delay>1) {
     s.electrical={}; return s.electrical;
   }
@@ -174,8 +174,12 @@ inline MotorElectricalSample step_motor(ServoState& s, const ServoElectrical& p,
     s.requested_pwm=clamp(proportional+s.integrated_error,-1.0,1.0);
   }
   ++s.tick;
-  s.electrical=motor_electrical(s.requested_pwm,speed,d,t,p,bus_voltage);
+  s.electrical=motor_electrical(s.requested_pwm,electrical_speed,d,t,p,bus_voltage);
   return s.electrical;
+}
+inline MotorElectricalSample step_motor(ServoState& s,const ServoElectrical& p,f64 target,f64 q,f64 speed,
+                                       f64 k,f64 d,f64 t,f64 delay,f64 dt,f64 bus_voltage) {
+  return step_motor_at_speed(s,p,target,q,speed,speed,k,d,t,delay,dt,bus_voltage);
 }
 
 // Physical motor state is SI. The existing editor's K/D/T/F fields and loss
