@@ -21,6 +21,8 @@
 #include "kern/game/project.h"
 #include "kern/game/walker.h"
 #include "kern/game/rigid_mass.h"
+#include "kern/game/robot_similarity.h"
+#include "kern/physics/mass_properties.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
 #include "kern/lehrer/ppo.h"
@@ -12831,6 +12833,53 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
   return r;
 }
 }  // namespace
+
+TEST(robot_physical_mass_properties_are_validated) {
+  using physics::valid_mass_properties;
+  const f32 valid[6] = {2,3,4,0.2f,0.1f,0.3f};
+  const f32 flat[6] = {1,1,2,0,0,0};
+  const f32 nonphysical[6] = {1,1,3,0,0,0};
+  const f32 indefinite[6] = {1,1,1,2,0,0};
+  const f32 bad_cross[6] = {1,1,1,0.75f,0,0}; // positive definite, but triangle inequality fails
+  CHECK(valid_mass_properties(1, {}, valid));
+  CHECK(valid_mass_properties(1, {}, flat));
+  CHECK(!valid_mass_properties(1, {}, nonphysical));
+  CHECK(!valid_mass_properties(1, {}, indefinite));
+  CHECK(!valid_mass_properties(1, {}, bad_cross));
+  CHECK(!valid_mass_properties(0, {}, valid));
+  for (const f32 s : {1e-8f, 1.0f, 1e8f}) {
+    f32 scaled[6];
+    for (int i = 0; i < 6; ++i) scaled[i] = valid[i] * s;
+    CHECK(valid_mass_properties(1, {}, scaled));
+  }
+  game::Level l;
+  game::Actor a;
+  a.body = game::BodyComponent{};
+  a.body->mass = 1;
+  for (int i = 0; i < 6; ++i) a.body->inertia[i] = bad_cross[i];
+  l.add(a);
+  bool rejected = false;
+  for (const auto& issue : game::validate(l))
+    rejected |= issue.error && issue.text.find("invalid explicit mass properties") != std::string::npos;
+  CHECK(rejected);
+  GameFixture f;
+  CHECK(!f.world->start(l, game::SimMode::simulate));
+}
+
+TEST(robot_froude_similarity_is_dimensionally_consistent) {
+  const game::RobotSimilarity s(4);
+  CHECK(s.valid() && !game::RobotSimilarity(0).valid() && !game::RobotSimilarity(-1).valid());
+  CHECK(s.length == 4 && s.time == 2 && s.mass == 64 && s.inertia == 1024);
+  CHECK(s.force() == 64 && s.torque == 256 && s.angular_stiffness() == 256);
+  CHECK(s.linear_velocity() == 2 && s.angular_velocity() == 0.5f && s.frequency() == 0.5f);
+  CHECK(s.linear_stiffness() == 16 && s.linear_damping() == 32 && s.angular_damping == 512);
+  CHECK(s.energy() == s.mass*s.linear_velocity()*s.linear_velocity());
+  CHECK(s.power() == s.torque*s.angular_velocity());
+  CHECK(s.force()/s.mass == 1); // gravity unchanged
+  CHECK(s.torque/s.inertia == s.angular_velocity()*s.angular_velocity());
+  const game::RobotSimilarity si(1);
+  CHECK(si.valid() && si.length == 1 && si.time == 1 && si.mass == 1 && si.inertia == 1);
+}
 
 TEST(robot_rigid_mass_preserves_parallel_axis_tensor) {
   const game::RigidMass a{2, {0,0,0}, {1,2,2,0,0,0}};

@@ -1,4 +1,5 @@
 #include "kern/physics/physics.h"
+#include "kern/physics/mass_properties.h"
 #include "kern/core/dmath.h"
 
 #include <algorithm>
@@ -660,10 +661,11 @@ void World::set_mass(Body body, f32 mass) {
 }
 
 void World::set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]) {
-  if (!body_valid(body) || !(mass > 0) || !std::isfinite(mass)) return;
-  for (int i = 0; i < 6; ++i)
-    if (!std::isfinite(inertia[i])) return;
-  if (!(inertia[0] > 0 && inertia[1] > 0 && inertia[2] > 0)) return;
+  if (!body_valid(body)) return;
+  if (!valid_mass_properties(mass, center, inertia)) {
+    fail("set_mass_data: invalid rigid-body mass properties");
+    return;
+  }
   b3MassData d{};
   d.mass = mass;
   d.center = bv(center);

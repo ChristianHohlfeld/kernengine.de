@@ -1,4 +1,5 @@
 #include "kern/game/level.h"
+#include "kern/physics/mass_properties.h"
 #include "kern/game/project.h"
 #include "kern/core/dmath.h"
 
@@ -759,6 +760,10 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       br.vector("centerOfMass", b.center_of_mass);
       br.numbers("inertia", b.inertia, -1e9, 1e9);
       if (!br.done()) return false;
+      if (x->find("inertia") && !physics::valid_mass_properties(b.mass, b.center_of_mass, b.inertia)) {
+        if (error) *error = "body: invalid explicit mass properties (mass, centre or inertia tensor)";
+        return false;
+      }
       a.body = b;
     }
     if (const json::Value* list = cr.find("colliders"); list && list->is_array())
@@ -1391,6 +1396,13 @@ std::vector<Issue> validate(const Level& level) {
     if (!finite(a.transform.position) || !finite(a.transform.rotation) || !finite(a.transform.scale)) error("transform is not finite");
     for (int i = 0; i < 3; ++i)
       if (std::fabs(a.transform.scale[i]) < 1e-4f) { error("scale must not be zero"); break; }
+    if (a.body) {
+      const BodyComponent& b = *a.body;
+      bool explicit_tensor = false;
+      for (f32 v : b.inertia) explicit_tensor |= v != 0;
+      if (explicit_tensor && !physics::valid_mass_properties(b.mass, b.center_of_mass, b.inertia))
+        error("invalid explicit mass properties (mass, centre or inertia tensor)");
+    }
     for (const JointComponent& j : a.joints) {
       if (j.target == a.id) error("a joint cannot connect an actor to itself");
       else if (j.target && !level.find(j.target)) error("joint target does not exist");

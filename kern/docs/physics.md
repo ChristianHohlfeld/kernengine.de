@@ -46,9 +46,12 @@ Punkte mit *[gemessen]* sind mit einem Kern-Test belegt.
 
 ### Ist die 4-fache Ente noch der echte Roboter?
 
-Ja. Die Skalierung ist ein Wechsel der Einheiten, kein größerer Roboter: Wenn jede Größe mit ihrer
-Dimension skaliert wird, rechnet Box3D dieselbe Bewegung. Was nach außen geht, ist in echten
-Einheiten: `walker_probe`, die Beobachtungen der Netze, Logs und Kalibrierung (`docs/lehrer.md`).
+Nur im idealisierten Ähnlichkeitsmodell. Die Froude-Skalierung vergrößert ein Simulationsreplikat,
+ändert Masse und Zeit und ist **kein reiner Einheitenwechsel**. Box3Ds feste Kontakttoleranzen,
+iterative Constraints, Aktuatorapproximationen und Kollisionen sind nicht automatisch ähnlich.
+Die äußere Schnittstelle bleibt in echten Einheiten: `walker_probe`, Netzbeobachtungen, Logs und
+Kalibrierung (`docs/lehrer.md`). `game::RobotSimilarity` liefert die gemeinsamen Dimensionsfaktoren
+für Modell und Kalibrierprüfstand; es wird kein Faktor ohne Roboter-Benchmark neu gewählt.
 
 | Größe | Faktor bei S = 4 | Beispiel |
 |---|---|---|
@@ -236,3 +239,9 @@ ein anderes S.
 7. Eigenkollision mit einer negativen Gruppe filtern (§4).
 8. Einen nativen Test schreiben: Der Preset steht, seine Gelenke halten (Lücke < 1 % der Gliedlänge)
    und er erfüllt seine Aufgabe (läuft, fährt, schwingt), deterministisch.
+
+## Digitale Zwillinge: Modellvalidierung
+
+Explizite Massendaten werden jetzt in Level-Import, Level-Validierung und an der Box3D-Schnittstelle geprüft (`physics/mass_properties.h`). Der volle symmetrische Trägheitstensor muss positiv definit sein und die Hauptträgheitsmomente müssen die Dreiecksungleichungen erfüllen. Dazu wird der zweite Massenmomenttensor geprüft, unabhängig von seiner Orientierung und Größe. Unphysikalische Massendaten dürfen nicht stillschweigend durch eine Collider-Dichte ersetzt werden. Die generische starre Massenaggregation (`game/rigid_mass.h`) erhält Masse, Schwerpunkt und den vollen Tensor. Die Ähnlichkeitsumrechnung (`game/robot_similarity.h`) ändert weder Asset-Messdaten noch die native Box3D-Bibliothek.
+
+Für jeden Robotertyp sind Quellmodell und Aktuatorparameter, Solver-Stand, Skalierung, Sensor-/Aktuatorlatenz und Messdatensatz zu versionieren. Box3D empfiehlt MKS, bewegte Formen 0,1–10 m, >1 cm, und mehr Substeps für Gelenkketten; extreme Massenverhältnisse bleiben ein dokumentiertes Risiko. Keine automatische Massenangleichung und keine zusätzlichen Stützkräfte. Die MuJoCo-Gelenkarmature ist mit einem starren Körperträgheitstensor nicht exakt darstellbar. Stock Box3D hat keinen entsprechenden generalisierten Armature-Parameter; die aktuelle Scheibenapproximation ist daher ausdrücklich eine Modellabweichung. Auch der Feder-Servo garantiert nur eine Begrenzung des proportionalen Anteils, nicht des gesamten Motormoments. Echte Hardwarefreigabe erfordert einen kalibrierten, drehmomentbegrenzten Aktuator und Vergleichstests am vollständigen Roboter. Kein Bestehen von Spieltests allein begründet Sim-to-Real-Parität.

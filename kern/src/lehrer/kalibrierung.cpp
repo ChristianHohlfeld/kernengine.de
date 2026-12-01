@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "kern/game/walker.h"
+#include "kern/game/robot_similarity.h"
 #include "kern/game/walker_policy.h"
 #include "kern/lehrer/cmaes.h"
 #include "kern/lehrer/ppo.h"
@@ -111,7 +112,8 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
   // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
   using namespace physics;
-  const f32 s = kS, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
+  const game::RobotSimilarity units(kS);
+  const f32 s = units.length, s3 = units.mass, s4 = units.torque, s5 = units.inertia, rs = units.time;
   const f32 hz = game::kWalkerStepHz;
   const i32 substeps = game::kWalkerSubsteps;
   World w;

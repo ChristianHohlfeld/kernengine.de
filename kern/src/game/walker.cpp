@@ -16,6 +16,7 @@
 
 #include "kern/game/runtime.h"
 #include "kern/game/rigid_mass.h"
+#include "kern/game/robot_similarity.h"
 #include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
@@ -134,7 +135,8 @@ i32 link_of_joint(const std::string& name) {
 
 /// One conversion factor at the Box3D boundary (see kDuckScale).
 std::vector<Actor> scaled(std::vector<Actor> v) {
-  const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
+  const RobotSimilarity units(kDuckScale);
+  const f32 s = units.length, s3 = units.mass, s4 = units.torque, s5 = units.inertia, rs = units.time;
   for (Actor& a : v) {
     a.transform.position = a.transform.position * s;
     if (a.mesh) { a.mesh->size = a.mesh->size * s; a.mesh->radius *= s; a.mesh->height *= s; }
@@ -212,7 +214,8 @@ ActorId add_micro_duck_reference(Level& l, Vec3 at, bool rollers) {
   // The importer split the real head into two links for the optional game jaw.
   // Reconstruct the original MJCF rigid-body mass, without the invented jaw rotor.
   const RigidMass h = physical_head_mass();
-  const f32 S = kDuckScale, s3 = S*S*S, s5 = s3*S*S;
+  const RobotSimilarity units(kDuckScale);
+  const f32 S = units.length, s3 = units.mass, s5 = units.inertia;
   Actor& head = parts[kHeadLink];
   Actor& jaw = parts[kMouthLink];
   head.body->mass = h.mass * s3;
@@ -272,8 +275,8 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
   if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
-  const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
-  (void)s3;
+  const RobotSimilarity units(kDuckScale);
+  const f32 s4 = units.torque, s5 = units.inertia, rs = units.time;
   RigidMass head;
   const f32* base = kDuckLinks[link].inertia;
   if (link == kHeadLink) {
