@@ -51,6 +51,16 @@ simulationen laufen nach wenigen Schritten auseinander, ein Vergleich Schritt f�
 sinnlos. Verglichen wird, was der Roboter **tut**: Bleibt er stehen, wie schnell läuft und dreht er,
 wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte).
 
+**5. Die Sohlen auf dem Boden.** Gemessen, noch ohne Grenzen: erst messen, dann ändern.
+
+- die Hülle der Sohle auf beiden Seiten (größter Abstand der Hüllen, die Standfläche) und Pollens
+  Kontaktparameter (Reibung, `condim`, `solref`, `solimp`, Löser-Optionen), so wie MuJoCo sie nach
+  dem Laden hält;
+- in jedem Lauf je Fuß: Anteil der Zeit am Boden, Zahl der tragenden Kontaktpunkte, Normalkraft,
+  Druckpunkt und benutzte Fläche auf der Sohle, Eindringtiefe. Die Punkte stehen im Rahmen des
+  Fußes in der Home-Pose, auf beiden Seiten gleich. Die Reibkraft gibt nur das SOLL aus; Box3D
+  hält sie je Kontaktfläche, Kerns Schnittstelle gibt je Punkt nur die Normalkraft.
+
 ## Grenzen und Urteil
 
 Jede Prüfung hat in `toleranzen.json` eine **Freigabegrenze** (`grenze`). Wo Kern sie heute nicht

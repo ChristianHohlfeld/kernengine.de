@@ -323,6 +323,19 @@ int referenz(const Options& o) {
         std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s}", static_cast<double>(j.lower),
                      static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5), j.servo ? "true" : "false");
       }
+      // What collides: the hulls of the link, relative to its position (world axes, home pose).
+      bool any_hull = false;
+      for (const game::ColliderComponent& c : a.colliders) {
+        if (c.shape != game::ColliderShape::hull || c.points.empty()) continue;
+        std::fprintf(f, "%s{\"reibung\":%.9g,\"punkte\":[", any_hull ? "," : ",\"formen\":[", static_cast<double>(c.friction));
+        any_hull = true;
+        for (std::size_t k = 0; k < c.points.size(); ++k) {
+          if (k) std::fputc(',', f);
+          json_vec(f, c.points[k] * (1 / S));
+        }
+        std::fprintf(f, "]}");
+      }
+      if (any_hull) std::fputc(']', f);
       std::fputc('}', f);
     }
     std::fprintf(f, "],\n\"gelenke\":[");
@@ -390,6 +403,16 @@ int referenz(const Options& o) {
     // stood still for a while (GameWorld::idle_walker) - Pollen's simulator has no such thing, and
     // its glances would be counted as joint motion of the standing robot.
     w.walker_look(r.duck, 0, 0, 0, 0);
+    // The soles on the floor (docs/referenzvergleich.md, foot contact): the two ankle links carry them.
+    physics::Body foot[2];
+    Quat foot_start[2];
+    for (const game::Actor& a : r.level.actors) {
+      const int side = a.name == "left_ankle" ? 0 : a.name == "right_ankle" ? 1 : -1;
+      if (side < 0 || a.id < r.duck) continue;
+      foot[side] = w.actor_body(a.id);
+      foot_start[side] = w.physics().pose(foot[side]).rotation;
+    }
+    const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
     std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
                  static_cast<double>(l.wz));
     first_run = false;
@@ -418,7 +441,27 @@ int referenz(const Options& o) {
       json_numbers(f, p.action, 14);
       std::fprintf(f, ",\"obs\":");
       json_numbers(f, obs, 61);
-      std::fprintf(f, ",\"fuss\":[%d,%d]}", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
+      std::fprintf(f, ",\"fuss\":[%d,%d],\"kontakt\":[", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
+      // Each sole's contact points with the floor after this tick's last sub-step: where they are on
+      // the sole (the link's frame of the home pose, real metres) and what each carries (N, real:
+      // Box3D's normal impulse of the sub-step over its time; force scales with S^3).
+      for (int side = 0; side < 2; ++side) {
+        std::vector<physics::ContactPoint> points;
+        if (foot[side].valid()) w.physics().contact_points(foot[side], points);
+        const physics::Pose pose = w.physics().pose(foot[side]);
+        const Quat inv{-pose.rotation.x, -pose.rotation.y, -pose.rotation.z, pose.rotation.w};
+        std::fprintf(f, "%s{\"punkte\":[", side ? "," : "");
+        bool first_point = true;
+        for (const physics::ContactPoint& c : points) {
+          if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * S) continue;  // the floor, not another link
+          const Vec3 local = foot_start[side].rotate(inv.rotate(c.point - pose.position)) * (1 / S);
+          std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
+                       static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+          first_point = false;
+        }
+        std::fprintf(f, "]}");
+      }
+      std::fprintf(f, "]}");
     }
     std::fprintf(f, "]}");
   }

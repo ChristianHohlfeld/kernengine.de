@@ -103,6 +103,57 @@ def run_metrics(run, dt):
             "aktion_rms": float(np.sqrt(np.mean(actions ** 2))), "rumpf_drehung_rms": float(np.sqrt(np.mean(np.sum(spin ** 2, axis=1))))}
 
 
+def sphere_directions(n=600):
+    """n directions spread evenly over the sphere (a Fibonacci lattice)."""
+    i = np.arange(n) + 0.5
+    z = 1 - 2 * i / n
+    r = np.sqrt(1 - z * z)
+    phi = i * math.pi * (3 - math.sqrt(5))
+    return np.stack([r * np.cos(phi), r * np.sin(phi), z], axis=1)
+
+
+def hull_difference(a, b):
+    """How far two convex hulls differ, from their points alone: the largest difference of their
+    support functions over many directions (metres; 0 for the same hull, whatever points give it)."""
+    d = sphere_directions()
+    return float(np.max(np.abs(np.max(np.asarray(a) @ d.T, axis=0) - np.max(np.asarray(b) @ d.T, axis=0))))
+
+
+def sole_face(points, band=0.0003):
+    """The part of a hull that stands on the floor in the home pose: its points within `band` of the lowest."""
+    p = np.asarray(points)
+    low = p[p[:, 2] <= p[:, 2].min() + band]
+    return {"z": float(p[:, 2].min()), "punkte": int(len(low)), "x": [float(low[:, 0].min()), float(low[:, 0].max())],
+            "y": [float(low[:, 1].min()), float(low[:, 1].max())]}
+
+
+def foot_contact_metrics(run, dt):
+    """What the soles do on the floor from 2 s on, per foot (left, right): contact points that carry
+    load ([x, y, z, normal force, distance ...] in the foot's home frame)."""
+    ticks = run["ticks"][min(len(run["ticks"]) - 1, int(round(2.0 / dt))):]
+    out = []
+    for side in range(2):
+        counts, forces, loaded = [], [], []
+        for t in ticks:
+            pts = [p for p in t["kontakt"][side]["punkte"] if p[3] > 1e-6]
+            counts.append(len(pts))
+            forces.append(sum(p[3] for p in pts))
+            loaded += pts
+        counts, forces = np.array(counts), np.array(forces)
+        on = counts > 0
+        m = {"anteil": float(np.mean(on)), "punkte": float(np.mean(counts[on])) if on.any() else 0.0,
+             "kraft": float(np.mean(forces[on])) if on.any() else 0.0, "kraft_mittel": float(np.mean(forces))}
+        if loaded:
+            p = np.array(loaded)
+            w = p[:, 3] / p[:, 3].sum()
+            m.update({"druckpunkt": [float(w @ p[:, 0]), float(w @ p[:, 1])], "x": [float(p[:, 0].min()), float(p[:, 0].max())],
+                      "y": [float(p[:, 1].min()), float(p[:, 1].max())], "tiefe": float(-(w @ p[:, 4]))})
+            if p.shape[1] > 5:
+                m["reibung"] = float(np.mean([sum(q[5] for q in t["kontakt"][side]["punkte"]) for t in ticks]))
+        out.append(m)
+    return out
+
+
 def main():
     args = sys.argv[1:]
     opt = {}
@@ -283,6 +334,59 @@ def main():
     if not soll.get("pruefstand"):
         rep.info("servo", "Prüfstand", "nicht im SOLL")
 
+    # ---------------------------------------------------------------- 5. the soles on the floor
+    # Measured, not yet judged: what stands on the floor and how (docs/referenzvergleich.md).
+    mm = lambda v: f"{1000 * v:.2f}"
+    span = lambda r: f"{mm(r[0])} bis {mm(r[1])}"
+    model = soll.get("kontaktmodell")
+    if model is None or "kontakt" not in ist["laeufe"][0]["ticks"][0]:
+        rep.info("kontakt", "Fußkontakt", "nicht gemessen (kontaktmodell fehlt im SOLL oder kontakt im IST)")
+    else:
+        o, floor = model["option"], model["boden"]
+        soll_geom = {g["name"]: g for g in model["geome"]}
+        rep.info("kontakt", "SOLL: Löser", f"Schritt {o['timestep']:g} s, cone {o['cone']} (0 pyramidal, 1 elliptisch), impratio {o['impratio']:g}, "
+                 f"solver {o['solver']}, {o['iterations']} Iterationen, noslip {o['noslip_iterations']}, integrator {o['integrator']}")
+        rep.info("kontakt", "SOLL: Boden", f"Reibung {floor['reibung']}, condim {floor['condim']}, solref {floor['solref']}, solimp {floor['solimp']}, margin {floor['margin']:g}")
+        ist_body = {b["name"]: b for b in ist["koerper"]}
+        for side, (geom, link) in enumerate((("left_foot_collision", "left_ankle"), ("right_foot_collision", "right_ankle"))):
+            which = ("links", "rechts")[side]
+            g = soll_geom.get(geom)
+            soles = [f for f in ist_body.get(link, {}).get("formen", []) if f["reibung"] > 0]
+            if g is None or "punkte" not in g or not soles:
+                rep.info("kontakt", f"Sohle {which}", "fehlt im SOLL oder im IST")
+                continue
+            a, b = np.array(soles[0]["punkte"]), np.array(g["punkte"])
+            fa, fb = sole_face(a), sole_face(b)
+            rep.info("kontakt", f"Sohle {which}: Parameter im SOLL", f"Reibung {g['reibung']}, condim {g['condim']}, solref {g['solref']}, solimp {g['solimp']}, "
+                     f"margin {g['margin']:g}, priority {g['priority']}; IST Reibung {soles[0]['reibung']:g}")
+            rep.info("kontakt", f"Sohle {which}: Hülle", f"größter Abstand der Hüllen {mm(hull_difference(a, b))} mm; Punkte IST {len(a)}, SOLL {len(b)}; "
+                     f"Ausdehnung x/y/z mm IST {span([a[:, 0].min(), a[:, 0].max()])} / {span([a[:, 1].min(), a[:, 1].max()])} / {span([a[:, 2].min(), a[:, 2].max()])}, "
+                     f"SOLL {span([b[:, 0].min(), b[:, 0].max()])} / {span([b[:, 1].min(), b[:, 1].max()])} / {span([b[:, 2].min(), b[:, 2].max()])}")
+            rep.info("kontakt", f"Sohle {which}: Standfläche (Punkte bis 0,3 mm über dem tiefsten)", f"IST {fa['punkte']} Punkte, x {span(fa['x'])}, y {span(fa['y'])} mm, tiefster {mm(fa['z'])}; "
+                     f"SOLL {fb['punkte']} Punkte, x {span(fb['x'])}, y {span(fb['y'])} mm, tiefster {mm(fb['z'])}")
+        others = sorted({g["koerper"] for g in model["geome"] if g["name"] not in ("left_foot_collision", "right_foot_collision")})
+        mine = sorted(b["name"] for b in ist["koerper"] if b.get("formen"))
+        rep.info("kontakt", "Was sonst kollidiert", f"SOLL (Szene {soll['laeufe'][0].get('szene', '?')}): Körper {', '.join(others)}; IST: Glieder {', '.join(mine)}")
+        weight = 9.81 * sum(b.get("masse", 0.0) for b in ist["koerper"])
+        for run in ist["laeufe"]:
+            other = soll_runs.get(run["name"])
+            if other is None or run["name"] == "home" or "kontakt" not in other["ticks"][0]:
+                continue
+            a, b = foot_contact_metrics(run, dt), foot_contact_metrics(other, dt)
+            values[run["name"]]["kontakt"] = {"ist": a, "soll": b}
+            label = run["name"]
+            both = lambda m, key, f: " / ".join(f(x[key]) if key in x else "-" for x in m)
+            num = lambda digits: (lambda v: f"{v:.{digits}f}")
+            rep.info("kontakt", f"{label}: Anteil der Zeit am Boden (links / rechts)", f"IST {both(a, 'anteil', num(3))}, SOLL {both(b, 'anteil', num(3))}")
+            rep.info("kontakt", f"{label}: tragende Kontaktpunkte je Fuß am Boden", f"IST {both(a, 'punkte', num(2))}, SOLL {both(b, 'punkte', num(2))}")
+            rep.info("kontakt", f"{label}: Normalkraft je Fuß am Boden (N)", f"IST {both(a, 'kraft', num(3))}, SOLL {both(b, 'kraft', num(3))}; "
+                     f"beide Füße im Mittel IST {sum(x['kraft_mittel'] for x in a):.3f}, SOLL {sum(x['kraft_mittel'] for x in b):.3f}, Gewicht {weight:.3f}")
+            rep.info("kontakt", f"{label}: Druckpunkt auf der Sohle x, y (mm)", f"IST {both(a, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}; SOLL {both(b, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}")
+            rep.info("kontakt", f"{label}: benutzte Fläche x und y (mm)", f"IST {both(a, 'x', span)} und {both(a, 'y', span)}; SOLL {both(b, 'x', span)} und {both(b, 'y', span)}")
+            rep.info("kontakt", f"{label}: Eindringtiefe, mit der Kraft gewichtet (mm)", f"IST {both(a, 'tiefe', mm)}, SOLL {both(b, 'tiefe', mm)}")
+            rep.info("kontakt", f"{label}: Reibkraft je Fuß im Mittel (N, nur SOLL: Box3D gibt sie je Punkt nicht aus)", f"SOLL {both(b, 'reibung', num(3))}; "
+                     f"andere Bodenkontakte im SOLL je Tick {np.mean([t.get('boden_sonst', 0) for t in other['ticks']]):.2f}")
+
     unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_") and k != "fehlt"]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",
              f"SOLL: MuJoCo {soll.get('mujoco', '?')} + BAM, Pollens Code. IST: Kern, Box3D, Skala {ist['skala']:g}, {ist['schritt_hz']:g} Hz, {ist['substeps']} Sub-Steps.", ""]
@@ -290,8 +394,9 @@ def main():
     lines += [{"ok": "**Ergebnis: alle Prüfungen innerhalb der Freigabegrenzen.**",
                "offen": "**Ergebnis: keine Prüfung über ihrer Schranke. Freigabe: NEIN - offene Abweichungen unten.**",
                "FEHLER": "**Ergebnis: FEHLER - mindestens eine Prüfung über ihrer Schranke.**"}[state], ""]
-    titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand"}
-    for group in ("modell", "policy", "servo", "lauf"):
+    titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand",
+              "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)"}
+    for group in ("modell", "policy", "servo", "lauf", "kontakt"):
         lines += [f"## {titles[group]}", "", "| Prüfung | Wert | Freigabegrenze | Stand heute | Urteil | Anmerkung |", "|---|---|---|---|---|---|"]
         for g, name, value, grenze, stand, st, note in rep.rows:
             if g != group:

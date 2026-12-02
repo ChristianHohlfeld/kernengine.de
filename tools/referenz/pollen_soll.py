@@ -148,6 +148,81 @@ def bam_values(bam_model):
     return out
 
 
+FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
+
+
+def contact_model(model, data):
+    """What collides and how MuJoCo is told to solve it: every colliding geom with its contact
+    parameters, the meshes' points (relative to their body's position, world axes - the home pose,
+    trunk upright), and the solver options. The floor is the geom "floor"."""
+    def params(g):
+        return {"reibung": model.geom_friction[g].tolist(), "condim": int(model.geom_condim[g]),
+                "solref": model.geom_solref[g].tolist(), "solimp": model.geom_solimp[g].tolist(),
+                "margin": float(model.geom_margin[g]), "gap": float(model.geom_gap[g]),
+                "priority": int(model.geom_priority[g]), "solmix": float(model.geom_solmix[g]),
+                "contype": int(model.geom_contype[g]), "conaffinity": int(model.geom_conaffinity[g])}
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    geoms = []
+    for g in range(model.ngeom):
+        if g == floor or (model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0):
+            continue
+        b = int(model.geom_bodyid[g])
+        entry = {"name": name(model, mujoco.mjtObj.mjOBJ_GEOM, g), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, b),
+                 "typ": int(model.geom_type[g])}
+        entry.update(params(g))
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            m = int(model.geom_dataid[g])
+            v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
+            r = data.geom_xmat[g].reshape(3, 3)
+            entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
+        geoms.append(entry)
+    o = model.opt
+    return {"boden": params(floor), "geome": geoms,
+            "option": {"timestep": float(o.timestep), "cone": int(o.cone), "impratio": float(o.impratio), "solver": int(o.solver),
+                       "iterations": int(o.iterations), "noslip_iterations": int(o.noslip_iterations),
+                       "integrator": int(o.integrator), "tolerance": float(o.tolerance), "gravity": o.gravity.tolist(),
+                       "o_margin": float(o.o_margin), "o_solref": o.o_solref.tolist(), "o_solimp": o.o_solimp.tolist(),
+                       "disableflags": int(o.disableflags), "enableflags": int(o.enableflags)}}
+
+
+def foot_frames(model, data):
+    """The soles: (geom, body, the body's axes in the home pose) for the left and the right foot."""
+    feet = []
+    for geom in FOOT_GEOMS:
+        g = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, geom)
+        if g < 0:
+            raise SystemExit(f"the scene has no geom {geom}")
+        b = int(model.geom_bodyid[g])
+        feet.append((g, b, data.xmat[b].reshape(3, 3).copy()))
+    return feet
+
+
+def foot_contacts(model, data, feet):
+    """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N]
+    per contact, the place in the foot's frame of the home pose (as Kern writes it), and how many
+    other contacts the floor has."""
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    out = [{"punkte": []} for _ in feet]
+    other = 0
+    force = np.zeros(6)
+    for i in range(data.ncon):
+        c = data.contact[i]
+        g1, g2 = int(c.geom[0]), int(c.geom[1])
+        if floor not in (g1, g2):
+            continue
+        mine = g2 if g1 == floor else g1
+        side = next((k for k, (g, _, _) in enumerate(feet) if g == mine), None)
+        if side is None:
+            other += 1
+            continue
+        _, b, home = feet[side]
+        mujoco.mj_contactForce(model, data, i, force)
+        local = home @ (data.xmat[b].reshape(3, 3).T @ (np.array(c.pos) - data.xpos[b]))
+        out[side]["punkte"].append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist),
+                                    float(np.hypot(force[1], force[2]))])
+    return out, other
+
+
 def run(repo, ip, onnx, lauf):
     label, vx, vy, wz, seconds = lauf
     scene = os.path.join(repo, ROBOT_DIR, RUN_SCENE)
@@ -169,6 +244,8 @@ def run(repo, ip, onnx, lauf):
     bam_ctrl.reset(data.qpos)
     policy.set_position_targets(policy.default_pose)
     mujoco.mj_forward(model, data)
+    feet = foot_frames(model, data)
+    kontaktmodell = contact_model(model, data)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
     for _ in range(int(round(seconds / CONTROL_DT))):
@@ -184,6 +261,7 @@ def run(repo, ip, onnx, lauf):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
+        kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -194,8 +272,9 @@ def run(repo, ip, onnx, lauf):
                       "gelenk": (data.qpos[policy.joint_qpos_indices] - policy.default_pose).tolist(),
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
-                      "moment": data.ctrl[:len(policy.default_pose)].tolist()})
-    return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model)
+                      "moment": data.ctrl[:len(policy.default_pose)].tolist(),
+                      "kontakt": kontakt, "boden_sonst": andere})
+    return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
 def signal(kind, size, i):
@@ -249,9 +328,10 @@ def main():
     try:
         runs = []
         for lauf in LAEUFE:
-            one, bam = run(repo, ip, onnx, lauf)
+            one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
             result["aktuator"] = bam
+            result["kontaktmodell"] = kontaktmodell
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
