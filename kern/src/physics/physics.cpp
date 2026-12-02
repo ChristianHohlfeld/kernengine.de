@@ -640,10 +640,19 @@ void World::set_body_type(Body body, BodyType type) {
   const b3BodyId id=body_id(body);
   const b3BodyType next=type==BodyType::dynamic?b3_dynamicBody:type==BodyType::kinematic?b3_kinematicBody:b3_staticBody;
   if (b3Body_GetType(id)==next) return;
+  const b3WorldTransform original=b3Body_GetTransform(id);
   b3Body_SetType(id,next);
+  if (b3Body_GetType(id)!=next) return;
+  // Stock b3UpdateBodyMassData resets localCenter and returns early for a
+  // body without shapes, before updating center/center0. Re-submit the
+  // unchanged transform using the public API so the native joint's two
+  // anchor frames use consistent centres after this explicit type change.
+  // No pose or velocity correction is applied during integration.
+  if (b3Body_GetShapeCount(id)==0)
+    b3Body_SetTransform(id,original.p,original.q);
   // Stock Box3D recomputes mass from collision shapes on a type change.
   // Restore authored SI mass properties only for a dynamic body.
-  if (next==b3_dynamicBody && b3Body_GetType(id)==next) restore_mass_override(body);
+  if (next==b3_dynamicBody) restore_mass_override(body);
 }
 
 void World::set_target_pose(Body body, const Pose& target, f32 dt) {

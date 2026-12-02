@@ -234,6 +234,36 @@ int main() {
     assert(w.create_shape(next,shape).valid());
     assert(std::fabs(w.mass(next)-4)>1);
   }
+  // A collisionless authored body can have a nonzero centre of mass.
+  // Fixing the parent must not create an artificial hinge error in a
+  // weightless pose editor. No motor or external load is needed for this test.
+  {
+    World w;
+    kern::physics::WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
+    assert(w.create(ws));
+    BodySettings settings; settings.position={1,2,3}; settings.enable_sleep=false;
+    const Body parent=w.create_body(settings), child=w.create_body(settings);
+    const f32 inertia[6]={0.02f,0.03f,0.04f,0,0,0};
+    w.set_mass_data(parent,2,{0.08f,-0.03f,0.04f},inertia);
+    w.set_mass_data(child,1,{0.01f,0,0},inertia);
+    JointSettings js; js.type=JointType::revolute;
+    js.body_a=parent; js.body_b=child;
+    const Joint hinge=w.create_joint(js);
+    assert(hinge.valid());
+    const auto initial=w.pose(child);
+    w.set_body_type(parent,BodyType::fixed);
+    assert(w.body_type(parent)==BodyType::fixed);
+    for (int i=0;i<10;++i) w.step(0.01f,4);
+    assert(length(w.pose(child).position-initial.position)<1e-5f);
+    assert(length(w.linear_velocity(child))<1e-5f);
+    assert(length(w.angular_velocity(child))<1e-5f);
+    assert(std::fabs(w.joint_angle(hinge))<1e-5f);
+    w.set_body_type(parent,BodyType::dynamic);
+    assert(std::fabs(w.mass(parent)-2)<1e-6f);
+    for (int i=0;i<10;++i) w.step(0.01f,4);
+    assert(length(w.pose(child).position-initial.position)<1e-5f);
+    assert(length(w.linear_velocity(child))<1e-5f);
+  }
   // A reduced torque limit is a different admissible impulse interval.
   // The previously saturated native motor must respect the new bound
   // immediately, without changing body velocities outside the solve.
