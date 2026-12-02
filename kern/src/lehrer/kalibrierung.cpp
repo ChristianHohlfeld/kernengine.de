@@ -89,7 +89,7 @@ bool parse_servo_log(std::string_view csv, ServoLog& out, std::string* error) {
       return false;
     }
     if (r.size()==6) {
-      if (!(r[4]>0) || (r[5]!=0 && r[5]!=1)) {
+      if (r[4]<0 || r[4]>1000 || (r[5]!=0 && r[5]!=1)) {
         if (error) *error="invalid recorded terminal voltage or torque-enable flag";
         return false;
       }
@@ -224,7 +224,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
                    log.measured_voltage.size()!=log.time.size()||!log.electrical.empty()||log.time.front()!=0)) return {};
   for (std::size_t n=0;n<log.time.size();++n) {
     if (recorded && (!std::isfinite(log.measured_speed[n])||!std::isfinite(log.measured_voltage[n])||
-                    !(log.measured_voltage[n]>0)||log.powered[n]>1)) return {};
+                    log.measured_voltage[n]<0||log.measured_voltage[n]>1000||log.powered[n]>1)) return {};
     if (!std::isfinite(log.time[n]) || !std::isfinite(log.target[n]) || !std::isfinite(log.angle[n]) ||
         log.time[n]<0 || (n>0 && !(log.time[n]>log.time[n-1]))) return {};
   }
