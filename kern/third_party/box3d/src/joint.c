@@ -2041,26 +2041,6 @@ void b3SolveJoints_Overflow( b3StepContext* context, bool useBias )
 	b3TracyCZoneEnd( solve_joints );
 }
 
-// KERN: armature - the rotor rows of all revolute joints, after the contacts of a sub-step
-// (b3SolveRevoluteArmature). In the order of the graph's colours: the same on every machine.
-void b3SolveArmatures( b3StepContext* context )
-{
-	b3ConstraintGraph* graph = context->graph;
-	for ( int colorIndex = 0; colorIndex < B3_GRAPH_COLOR_COUNT; ++colorIndex )
-	{
-		b3JointSim* joints = graph->colors[colorIndex].jointSims.data;
-		int jointCount = graph->colors[colorIndex].jointSims.count;
-		for ( int i = 0; i < jointCount; ++i )
-		{
-			b3JointSim* joint = joints + i;
-			if ( joint->type == b3_revoluteJoint )
-			{
-				b3SolveRevoluteArmature( joint, context );
-			}
-		}
-	}
-}
-
 void b3DrawJoint( b3DebugDraw* draw, b3World* world, b3Joint* joint )
 {
 	b3Body* bodyA = b3Array_Get( world->bodies, joint->edges[0].bodyId );

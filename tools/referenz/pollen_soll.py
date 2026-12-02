@@ -26,7 +26,7 @@ ROBOT_DIR = "src/mjlab_microduck/robot/microduck"
 # The model Kern imported (tools/micro_duck_import.py) and the scene Pollen's CPU simulator runs.
 STATIC_XML = "robot_allcollisions_backlash.xml"
 RUN_SCENE = "scene.xml"
-LAEUFE = [("home", 0.0, 0.0, 0.0, 8.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
+LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
           ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
 CONTROL_DT = 0.02
 DECIMATION = 4

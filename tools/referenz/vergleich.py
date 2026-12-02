@@ -78,18 +78,10 @@ def yaw_of(q):
     return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 
 
-def fall_tick(run):
-    """The first tick at which the trunk is more than 60 degrees from upright; None if it stays up."""
-    for i, t in enumerate(run["ticks"]):
-        if up_of(t["q"]) < 0.5:
-            return i
-    return None
-
-
-def run_metrics(run, dt, settle_s=2.0):
+def run_metrics(run, dt):
     ticks = run["ticks"]
     n = len(ticks)
-    settle = min(n - 1, int(round(settle_s / dt)))   # the first 2 s are the start, not the gait
+    settle = min(n - 1, int(round(2.0 / dt)))   # the first 2 s are the start, not the gait
     p = np.array([t["p"] for t in ticks])
     q = [t["q"] for t in ticks]
     yaw = np.unwrap([yaw_of(x) for x in q])
@@ -245,14 +237,6 @@ def main():
             rep.check("lauf", "fehlt", f"{run['name']}: fehlt im SOLL", 1)
             continue
         a, b = run_metrics(run, dt), run_metrics(other, dt)
-        fa, fb = fall_tick(run), fall_tick(other)
-        if fa is not None and fb is not None:
-            # Both fall (the servos alone do not balance the robot). When an upright robot tips over
-            # is decided by the last bit; what can be compared is how it then lies. So each side is
-            # measured from one second after its own fall - not over a fixed window, in which one
-            # side may still be falling while the other already lies.
-            a, b = run_metrics(run, dt, fa * dt + 1.0), run_metrics(other, dt, fb * dt + 1.0)
-            rep.info("lauf", f"{run['name']}: fällt um", f"IST nach {fa * dt:.2f} s, SOLL nach {fb * dt:.2f} s; verglichen wird je ab 1 s nach dem eigenen Fall")
         values[run["name"]] = {"ist": a, "soll": b}
         if first:
             # Both start at rest in the home pose: the first observations must say the same thing.

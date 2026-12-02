@@ -43,12 +43,6 @@ and the rotor row is solved again right after them, after the warm start, and af
 axis constraints. What one pass leaves of the difference stays in `rotorSpeed` for the next pass,
 so no momentum is lost.
 
-The rotor rows are solved once more after the contacts of each sub-step, before the positions are
-integrated. A contact row sees the link alone (its inverse inertia, not the rotor behind it); with
-joints solved before contacts, the link was integrated with what the contact had just given it, as
-if it had no rotor. A robot thrown on the floor pushed its hip joints 0.033 rad past their limits
-that way; with the extra pass it is 0.0065 rad.
-
 A first version re-based the rotor on the joint speed at every sub-step. It was exact for one joint
 and wrong for chains: whatever a pass had not converged was forgotten, and the rotors lost inertia.
 
@@ -77,7 +71,7 @@ It converges, but slowly: two heavy rotors joined by a light link is the mass-ra
 impulses are weak at. A small biped needs 64 sub-steps to walk as in the reference simulator. The
 direct joint solver on your roadmap would remove that cost; the armature belongs in it.
 
-**Size of the change:** six files, about 180 added lines, no change for joints with armature 0.
+**Size of the change:** five files, about 120 added lines, no change for joints with armature 0.
 
 **Open points we would like your view on**
 
