@@ -41,7 +41,10 @@ class Report:
         self.rows = []      # (group, name, value, grenze, stand, state, note)
         self.used = set()
 
-    def check(self, group, key, name, value, note=""):
+    def check(self, group, key, name, value, note="", lauf=None):
+        own = f"{key}@{lauf}"
+        if lauf is not None and own in self.limits[group]:
+            key = own   # this run's own limit
         limit = self.limits[group][key]
         self.used.add((group, key))
         grenze, stand = limit["grenze"], limit.get("stand")
@@ -131,6 +134,7 @@ def main():
             link_of[b["id"]] = soll_joint[b["name"]]["koerper"]
     merged = {}
     extra = []
+    discs = []
     for b in ist["koerper"]:
         if not b.get("koerper"):
             continue
@@ -142,14 +146,19 @@ def main():
             hops += 1
         if host is not b:
             extra.append(b["name"])
-        m = merged.setdefault(host["id"], {"teile": []})
+        m = merged.setdefault(host["id"], {"teile": [], "scheibe": np.zeros((3, 3))})
         m["teile"].append((b["masse"], np.array(b["position"]) + np.array(b["schwerpunkt"]), full(b["traegheit"])))
+        # What Kern adds for a servo's rotor: a thin disc on the joint axis, carried by the link.
+        if b.get("gelenk", {}).get("servo") and ist["servo"]["armatur"] > 0:
+            n = np.array(soll_joint[b["name"]]["achse"] if b["name"] in soll_joint else b["gelenk"]["achse"], dtype=float)
+            n /= np.linalg.norm(n)
+            m["scheibe"] += 0.5 * ist["servo"]["armatur"] * (np.eye(3) + np.outer(n, n))
+            discs.append(b["name"])
     rep.info("modell", "Zusatzglieder in Kern", (", ".join(extra) + ": mit ihrem Träger verglichen") if extra else "keine")
     worst = {"masse": 0, "schwerpunkt": 0, "position": 0, "traegheit": 0, "armatur": 0}
     kern_total = 0.0
     kern_com = np.zeros(3)
     kern_parts = []
-    disc_bodies = []
     for ident, m in sorted(merged.items()):
         sb = soll_body[link_of[ident]]
         mass = sum(p[0] for p in m["teile"])
@@ -165,13 +174,7 @@ def main():
         worst["position"] = max(worst["position"], float(np.linalg.norm(np.array(by_id[ident]["position"]) - np.array(sb["position"]))))
         diff = inertia - s_inertia
         scale = float(np.linalg.norm(s_inertia))
-        # What Kern adds for the servo's rotor: a thin disc on the joint axis, carried by the link.
-        expected = np.zeros((3, 3))
-        joint = soll_joint.get(by_id[ident]["name"])
-        if joint is not None and ist["servo"]["armatur"] > 0:
-            n = np.array(joint["achse"])
-            expected = 0.5 * joint["armatur"] * (np.eye(3) + np.outer(n, n))
-            disc_bodies.append(by_id[ident]["name"])
+        expected = m["scheibe"]
         worst["traegheit"] = max(worst["traegheit"], float(np.linalg.norm(diff)) / scale)
         worst["armatur"] = max(worst["armatur"], float(np.linalg.norm(diff - expected)) / scale)
     kern_com /= kern_total
@@ -181,7 +184,7 @@ def main():
     rep.check("modell", "position", "Lage der Glieder in der Home-Pose (m)", worst["position"])
     rep.check("modell", "traegheit_import", "Trägheitstensor je Glied ohne Kerns Rotorscheibe (relativ)", worst["armatur"])
     rep.check("modell", "traegheit", "Trägheitstensor je Glied, wie Box3D ihn hält (relativ)", worst["traegheit"],
-              "Kern trägt die Rotorträgheit (MuJoCo: armature am Gelenk) als Scheibe auf dem Glied" if disc_bodies else "")
+              f"Kern trägt die Rotorträgheit (MuJoCo: armature am Gelenk) als Scheibe auf dem Glied: {len(discs)} Scheiben, der Roboter hat {len(servo)} Servos im Modell" if discs else "")
     g = soll["gesamt"]
     rep.check("modell", "gesamtmasse", "Gesamtmasse (relativ)", abs(kern_total - g["masse"]) / g["masse"])
     rep.check("modell", "gesamtschwerpunkt", "Gesamtschwerpunkt (m)", float(np.linalg.norm(kern_com - np.array(g["schwerpunkt"]))))
@@ -247,21 +250,21 @@ def main():
             first = False
         label = run["name"]
         cmd = run["kommando"]
-        rep.check("lauf", "steht", f"{label}: Aufrichtung, 1 - kleinster Wert (IST)", 1 - a["min_auf"], f"SOLL {1 - b['min_auf']:.4f}")
-        rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"])
-        rep.check("lauf", "hoehe", f"{label}: Rumpfhöhe, Abweichung der Absenkung (m)", abs((a["hoehe"] - a["hoehe_start"]) - (b["hoehe"] - b["hoehe_start"])),
-                  f"IST {a['hoehe']:.4f} (Start {a['hoehe_start']:.4f}), SOLL {b['hoehe']:.4f} (Start {b['hoehe_start']:.4f})")
+        rep.check("lauf", "steht", f"{label}: Aufrichtung, 1 - kleinster Wert (IST)", 1 - a["min_auf"], f"SOLL {1 - b['min_auf']:.4f}", lauf=label)
+        rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
+        rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
+                  f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
         if abs(cmd[0]) > 0:
             rep.check("lauf", "tempo", f"{label}: Laufgeschwindigkeit, Abweichung relativ zum SOLL", abs(a["tempo_vor"] - b["tempo_vor"]) / max(abs(b["tempo_vor"]), 1e-6),
-                      f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}")
+                      f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}", lauf=label)
         else:
-            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]), f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}")
+            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]), f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}", lauf=label)
         if abs(cmd[2]) > 0:
             rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
-                      f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}")
+                      f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)
         for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"),
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
-            rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}")
+            rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
 
     unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_")]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",

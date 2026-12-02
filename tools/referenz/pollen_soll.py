@@ -58,19 +58,24 @@ def static_model(repo, ip):
     model = mujoco.MjModel.from_xml_path(xml)
     data = mujoco.MjData(model)
     mujoco.mj_resetData(model, data)
+    # The home pose is the STAND keyframe of Pollen's scene (the pose Kern imported), by joint name.
+    scene = mujoco.MjModel.from_xml_path(os.path.join(repo, ROBOT_DIR, RUN_SCENE))
+    key = mujoco.mj_name2id(scene, mujoco.mjtObj.mjOBJ_KEY, "STAND")
+    if key < 0:
+        raise SystemExit(f"{RUN_SCENE} has no keyframe STAND")
+    stand = {name(scene, mujoco.mjtObj.mjOBJ_JOINT, j): float(scene.key_qpos[key][scene.jnt_qposadr[j]])
+             for j in range(scene.njnt) if scene.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE}
     home = {}
-    actuated = []
     for j in range(model.njnt):
-        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
-            continue
         n = name(model, mujoco.mjtObj.mjOBJ_JOINT, j)
-        if not n.startswith("passive_"):
-            actuated.append(j)
-    if len(actuated) != len(ip.DEFAULT_POSE):
-        raise SystemExit(f"{STATIC_XML}: {len(actuated)} servo joints, the policy has {len(ip.DEFAULT_POSE)}")
-    for k, j in enumerate(actuated):
-        data.qpos[model.jnt_qposadr[j]] = float(ip.DEFAULT_POSE[k])
-        home[j] = float(ip.DEFAULT_POSE[k])
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE or n.startswith("passive_"):
+            continue
+        if n not in stand:
+            raise SystemExit(f"{STATIC_XML}: the joint {n} is not in {RUN_SCENE}'s STAND keyframe")
+        home[j] = stand[n]
+        data.qpos[model.jnt_qposadr[j]] = stand[n]
+    if len(home) != len(ip.DEFAULT_POSE):
+        raise SystemExit(f"{STATIC_XML}: {len(home)} servo joints, the policy has {len(ip.DEFAULT_POSE)}")
     mujoco.mj_forward(model, data)
     trunk = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "trunk_base")
     origin = data.xpos[trunk].copy()

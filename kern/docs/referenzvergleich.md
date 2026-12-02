@@ -86,3 +86,31 @@ entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echte
 Der Bericht des letzten Laufs ist die Wahrheit (Artefakt `pollen-referenz`, `bericht.md`). Diese
 Liste erklärt, was dahinter steht.
 
+**A1 – Rotorträgheit als Scheibe auf dem Glied.** Pollens Motormodell rechnet die Trägheit des
+Servo-Rotors durch das Getriebe mit: 0,0018 kg·m² je Gelenk (MuJoCo: `armature`). Das ist das
+Hundertfache der Trägheit eines Glieds. MuJoCo legt sie auf das **Gelenk**: Sie wirkt nur, wenn
+sich das Gelenk bewegt. Box3D hat dafür keine Schnittstelle und kein Getriebe-Gelenk. Kern legt sie
+deshalb als dünne Scheibe auf das **Glied** (`add_armature` in `walker.cpp`). Am einzelnen Gelenk
+stimmt die Trägheit dann. Der ganze Roboter aber wird träger, auch wenn sich kein Gelenk bewegt:
+gemessen das **4,2-, 5,3- und 14-Fache** um x, y und z. Er kippt und dreht sich also langsamer als
+in Pollens Simulator. Das Spielglied `mouth` trägt zusätzlich eine fünfzehnte Scheibe, die der
+Roboter nicht hat. Der Import selbst ist exakt: Ohne die Scheiben stimmen alle Tensoren.
+
+**A2 – Motor.** SOLL ist BAM: ein spannungsgeführter Gleichstrommotor mit Reibungsmodell M6. Kern
+rechnet einen Positionsregler mit Steifigkeit, Dämpfung, Reibung und Momentgrenze
+(`xl330_profile`). Gemessen:
+
+- Bei Kommando 0,2 m/s läuft der Roboter im SOLL mit 0,06 m/s. In Kern **bleibt er stehen**: Die
+  Policy gibt Aktionen, die Gelenke rühren sich nicht.
+- Im Stand ist es umgekehrt: In Kern zittern die Gelenke mit 0,11 rad/s, im SOLL mit 0,005.
+- Bei 0,4 m/s läuft Kern 16 % langsamer (0,107 gegen 0,127 m/s), beim Drehen 31 % langsamer
+  (0,72 gegen 1,04 rad/s).
+
+**A3 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
+Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
+hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
+
+**Noch nicht verglichen:** ein einzelner Servo am Prüfstand (Pollens `xl330_test_bench`: Drehmoment
+und Winkel über die Zeit bei gleichen Sollwerten), Kontaktkräfte, die Rollen-Ente und die übrigen
+neun Netze. Der Servo-Prüfstand ist der nächste Schritt: Erst wenn ein einzelnes Gelenk das SOLL
+trifft, lohnt sich Arbeit am ganzen Roboter.
