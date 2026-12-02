@@ -119,21 +119,14 @@
    "grenze": 0.25,
    "stand": 0.75
   },
-  "gelenk_rms@stehen": {
-   "grenze": 0.15,
-   "stand": 1.05
-  },
-  "tempo_rms@stehen": {
-   "grenze": 0.2,
-   "stand": 19
-  },
   "aktion_rms@stehen": {
    "grenze": 0.2,
-   "stand": 0.48
+   "stand": 0.38
   },
   "rumpf_drehung_rms@stehen": {
    "grenze": 0.25,
-   "stand": 0.9
+   "stand": 0.97,
+   "was": "neu gemessen ohne das Umsehen des Leerlaufs (vorher 0,795 mit dessen Kopfbewegung im IST): Kerns Rumpf steht still, der des SOLL wiegt sich"
   },
   "hoehe@vor_0.2": {
    "grenze": 0.003,

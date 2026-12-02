@@ -92,32 +92,87 @@ entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echte
 Der Bericht des letzten Laufs ist die Wahrheit (Artefakt `pollen-referenz`, `bericht.md`). Diese
 Liste erklärt, was dahinter steht.
 
-**A1 – Rotorträgheit als Scheibe auf dem Glied.** Pollens Motormodell rechnet die Trägheit des
-Servo-Rotors durch das Getriebe mit: 0,0018 kg·m² je Gelenk (MuJoCo: `armature`). Das ist das
-Hundertfache der Trägheit eines Glieds. MuJoCo legt sie auf das **Gelenk**: Sie wirkt nur, wenn
-sich das Gelenk bewegt. Box3D hat dafür keine Schnittstelle und kein Getriebe-Gelenk. Kern legt sie
-deshalb als dünne Scheibe auf das **Glied** (`add_armature` in `walker.cpp`). Am einzelnen Gelenk
-stimmt die Trägheit dann. Der ganze Roboter aber wird träger, auch wenn sich kein Gelenk bewegt:
-gemessen das **4,2-, 5,3- und 14-Fache** um x, y und z. Er kippt und dreht sich also langsamer als
-in Pollens Simulator. Das Spielglied `mouth` trägt zusätzlich eine fünfzehnte Scheibe, die der
-Roboter nicht hat. Der Import selbst ist exakt: Ohne die Scheiben stimmen alle Tensoren.
+### Erledigt
 
-**A2 – Motor.** SOLL ist BAM: ein spannungsgeführter Gleichstrommotor mit Reibungsmodell M6. Kern
-rechnet einen Positionsregler mit Steifigkeit, Dämpfung, Reibung und Momentgrenze
-(`xl330_profile`). Gemessen:
+**Rotorträgheit.** Pollens Motormodell rechnet die Trägheit des Servo-Rotors durch das Getriebe
+mit: 0,0018 kg·m² je Gelenk (MuJoCo: `armature`), das Hundertfache der Trägheit eines Glieds. Als
+Scheibe auf dem Glied machte sie den ganzen Roboter um x, y und z 4,2-, 5,3- und 14-mal zu träge.
+Heute ist sie ein Zustand des Drehgelenks (`JointComponent::armature`, Box3D-Patch
+`kern/third_party/box3d/kern-armature.patch`): Die Trägheit des ganzen Roboters ist 1,000 / 1,000 /
+1,000 des SOLL.
 
-- Bei Kommando 0,2 m/s läuft der Roboter im SOLL mit 0,06 m/s. In Kern **bleibt er stehen**: Die
-  Policy gibt Aktionen, die Gelenke rühren sich nicht.
-- Im Stand ist es umgekehrt: In Kern zittern die Gelenke mit 0,11 rad/s, im SOLL mit 0,005.
-- Bei 0,4 m/s läuft Kern 16 % langsamer (0,107 gegen 0,127 m/s), beim Drehen 31 % langsamer
-  (0,72 gegen 1,04 rad/s).
+**Motor.** Kern rechnet Pollens BAM-Gesetz (`game::ServoMotor`, Modell `xl330-m6`,
+`servo_motor_step`). Am Prüfstand liegt der Winkel eines Gelenks im Mittel 0,005 rad neben dem SOLL
+(vorher 0,05), Grenze 0,02. Kleine Stufen von 0,05 rad: SOLL 0,027 rad Ausschlag, Kern 0,028.
 
-**A3 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
+**„Gelenkzittern im Stand“ war ein Messfehler.** Gemessen waren 0,105 rad/s gegen 0,006 im SOLL.
+Die Bewegung saß in den vier Kopfgelenken und begann nach 4 s: Der Daemon des Roboters lässt die
+Ente sich umsehen, wenn sie 2 s still steht (`GameWorld::idle_walker`). Pollens Simulator hat das
+nicht. Die Referenzläufe halten den Kopf jetzt gerade (`walker_look` in `kern_lehrer --referenz`).
+Damit: Gelenkgeschwindigkeit 0,0057 gegen 0,0060 rad/s, Gelenkwinkel um Home 0,0428 gegen 0,0447.
+Beides innerhalb der Freigabegrenze.
+
+### Offen
+
+**B1 – Der Rumpf steht in Kern zu still.** Im Stand dreht sich der Rumpf im SOLL mit 0,041 rad/s
+(Effektivwert), während die Gelenke fast ruhen (0,006 rad/s): Der Roboter wiegt sich auf seinen
+Sohlen. In Kern sind es 0,0018 rad/s. Der alte Wert 0,0085 enthielt die Kopfbewegung des Leerlaufs
+und hat die Abweichung kleiner gezeigt, als sie ist; der Stand in `toleranzen.json` ist deshalb neu
+gemessen (0,956 relativ) und nicht aus dem alten fortgeschrieben. Auch die Aktionen sind im Stand
+kleiner (0,0415 gegen 0,0634).
+
+**B2 – Kleine Kommandos, Laufgeschwindigkeit, Drehrate.** Bei Kommando 0,2 m/s läuft der Roboter im
+SOLL mit 0,070 m/s, in Kern bleibt er stehen: Die Policy stellt eine geneigte Pose ein und hält sie.
+Bei 0,4 m/s läuft Kern 0,133 gegen 0,170 m/s, beim Drehen 0,78 gegen 1,29 rad/s. Die Rumpfhöhe
+liegt beim Laufen und Drehen 3 bis 7 mm unter dem SOLL. Schon im Stand sinkt die Ente in den ersten
+0,2 s um 1,7 mm ein, im SOLL bleibt sie auf Starthöhe; Box3Ds Linear Slop (5 mm, im Maßstab 4 also
+1,25 mm des echten Roboters) erklärt davon den größeren Teil.
+
+Was daran dreht, ist gemessen (nur IST, lokal, mit Schaltern, die nicht im Code geblieben sind;
+SOLL-Werte aus dem Bericht). Keines davon ist übernommen, weil jedes eine andere Prüfung
+verschlechtert:
+
+| Änderung (nur im Versuch) | 0,2 m/s: Tempo | 0,4 m/s: Tempo | Drehen | Preis |
+|---|---|---|---|---|
+| heute | 0,000 | 0,133 | 0,780 | |
+| SOLL | 0,070 | 0,170 | 1,292 | |
+| Bodenkontakt weicher: `contact_hertz` 9 statt 30 | 0,068 | 0,147 | 0,855 | Rumpf im Stand 4,5 mm zu tief (heute 1,5) |
+| Rotor nach dem Kontakt-Löser noch einmal an das Gelenk binden, vor und nach dem Lagen-Schritt | 0,074 | 0,146 | 0,772 | die umgefallene Ente („home“) kommt nicht zur Ruhe: Rumpf 1,55 rad/s gegen 0,026 |
+| dasselbe nur am Ende des Sub-Steps | 0,046 | 0,126 | 0,826 | Rumpf beim Laufen 2,2 rad/s gegen 0,95 |
+| Gelenkgeschwindigkeit als Winkeldifferenz über einen Schritt (wie ein Encoder) | 0,000 | 0,141 | 0,660 | |
+| Policy sieht die Gelenkgeschwindigkeit dieses Ticks statt des vorigen | 0,000 | 0,151 | 0,703 | |
+
+Zwei Dinge wirken damit nachweislich, beide im Kontakt. Die Wirkung ist gemessen, die Erklärung
+dahinter ist aus dem Code gelesen und noch nicht einzeln belegt:
+
+1. **Der Boden gibt in MuJoCo nach, in Kern kaum.** MuJoCos Kontakt ist weich (`solref` 0,02 s):
+   Daher das Wiegen im Stand (B1), und daher kippt die geneigte Pose bei 0,2 m/s in den ersten
+   Schritt. Mit weicherem Kontakt läuft Kern bei 0,2 m/s wie das SOLL. Die Ente sinkt
+   dabei aber 3 mm tiefer ein, weit mehr als eine Feder dieser Frequenz unter ihrem Gewicht
+   nachgäbe. Vermutlich, weil Box3D die Weichheit auf die Masse der berührenden Form bezieht, hier
+   der wenige Gramm schweren Sohle, und nicht auf den Roboter darüber. Eine Zahl einzustellen
+   reicht deshalb nicht.
+2. **Rotor und Kontakt konvergieren langsam gegeneinander.** Der Kontakt-Löser sieht nur das
+   leichte Glied, nicht den Rotor dahinter, der das Hundertfache wiegt. Je Sub-Step bekommt das
+   Glied den Kontaktimpuls ganz, der Rotor holt ihn im nächsten zu 99 % zurück. Die Lage wird mit
+   der Geschwindigkeit des Glieds fortgeschrieben, als gäbe es den Rotor nicht: Unter Last geben
+   die Gelenke nach. Das ist der Grund für 64 Sub-Steps und vermutlich für das Überfahren der
+   Gelenkgrenze (B3) und einen Teil des Tempos. Beheben kann das nur ein Löser, der Gelenk und Rotor zusammen
+   rechnet (direkter Gelenk-Löser); eine andere Reihenfolge im Patch tut es nicht (Tabelle).
+
+Dazu ein Unterschied im Aufbau des Vergleichs, kein Physikfehler: Pollens Skript gibt der Policy
+die Gelenkgeschwindigkeit des laufenden Ticks, Kern die des vorigen (wie im Training, mit 20 ms
+Verzögerung). Wirkung siehe letzte Zeile der Tabelle.
+
+**B3 – Gelenkgrenze.** Wird die Ente geworfen oder rollt sie (`roulade`), überfährt ein Gelenk
+seinen Anschlag um bis zu 0,033 rad (Rolle: 0,048), erlaubt sind in den Tests 0,02. Der Anschlag
+selbst ist steif gerechnet (240 Hz, Dämpfung 2). Vermutlich kommt das Überfahren aus Punkt 2: Der
+Kontakt schiebt das leichte Glied je Sub-Step über den Anschlag, bevor der Rotor es hält. Mit den
+Scheiben auf den Gliedern (vor dem Rotor am Gelenk) blieb es unter 0,02.
+
+**B4 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
 Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
 hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
-
-Am Prüfstand (ein Gelenk) liegt Kerns Winkel im Mittel 0,05 rad neben dem SOLL, bei Stufen von
-0,5 rad. Bei kleinen Stufen (0,05 rad) bewegt sich Pollens Servo nur 0,027 rad weit, Kerns 0,041.
 
 **Noch nicht verglichen:** Drehmomente und Kontaktkräfte, die Rollen-Ente und die übrigen neun
 Netze.

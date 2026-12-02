@@ -386,6 +386,10 @@ int referenz(const Options& o) {
       w.set_walker_action(r.duck, zero);
     }
     w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
+    // The head is held straight, as in the reference: the robot's daemon looks around when it has
+    // stood still for a while (GameWorld::idle_walker) - Pollen's simulator has no such thing, and
+    // its glances would be counted as joint motion of the standing robot.
+    w.walker_look(r.duck, 0, 0, 0, 0);
     std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
                  static_cast<double>(l.wz));
     first_run = false;
