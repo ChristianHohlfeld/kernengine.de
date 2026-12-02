@@ -408,3 +408,57 @@ rütteln daran → Gelenkbewegung im Stand.
 **Plan:** die Zeilen der zwei Gelenke an einem leichten Zwischenglied als Block exakt lösen (5 starre Zeilen +
 Rotorzeile je Gelenk, 12×12). Dann Stand neu messen; erst wenn kein Check schlechter ist, Fußkontakt als Themen-Commits
 in den PR. Danach Rollschuhe, Gelenkgrenzen, Neu-Training.
+
+## 2.12. 23:05 — Robotik: Gelenklöser ist der Engpass, gemessen; Plan Baumlöser (Claude)
+
+**Gepusht (PR):** 04bb46c, nur Messung: SOLL exportiert die Sohlenhülle mit MuJoCos Kantengraph, der Bericht prüft
+die Kontaktregel an jedem SOLL-Punkt (lokal: 3700/3700 Ecken, 1755/1755 Nachbarn der ersten Ecke) und nennt je Lauf
+den Anteil der Bodenzeit auf einem einzigen Punkt (SOLL 65–87 % beim Laufen/Drehen, Kern heute 0 % bei 0,2 m/s).
+CI auf 9651c46 endgültig: alles grün außer native (5 bekannte Tests), e2e grün.
+
+**Versuch (lokal, auf versuch/fusskontakt, Schalter nicht im Code): zusätzliche Durchgänge über alle Gelenkzeilen
+je Sub-Step.** Belegt, dass die Gelenkbewegung im Stand vom Löser kommt, nicht vom Kontakt:
+
+| zusätzliche Durchgänge | Stehen: Gelenktempo (SOLL 0,0060) | Gelenkwinkel (0,0447) | Rumpf (0,0413) | 0,2 m/s (0,0701) | 0,4 m/s (0,1701) | Drehen (1,2917) |
+|---|---|---|---|---|---|---|
+| 0 | 0,0301 | 0,0676 | 0,0426 | 0,0572 | 0,1780 | 1,3099 |
+| 1 | 0,0194 | 0,0647 | 0,0398 | 0,0539 | 0,1764 | 1,2859 |
+| 3 | 0,0085 | 0,0553 | 0,0316 | 0,0555 | 0,1687 | 1,2208 |
+| 8 | 0,0028 | 0,0417 | 0,0188 | −0,0003 (steht) | 0,1681 | 1,1855 |
+| 32 | 0,0024 | 0,0403 | 0,0175 | −0,0002 (steht) | 0,1738 | 1,1265 |
+
+Lesart: Mit auskonvergierten Gelenken (8, 32) ist Kern STILLER als das SOLL (Rumpf 0,018 gegen 0,041; bei 0,2 m/s
+läuft die Policy nicht an; Rumpfdrehung bei 0,4 m/s 0,61 gegen 0,95). Mit 0 Durchgängen gleicht die Weichheit am
+Hüft-Roll-Gelenk das zufällig aus. Eine Durchgangszahl auf das SOLL zu stellen wäre Hindrehen → nicht gemacht.
+Richtig ist: Gelenke exakt lösen, dann die verbleibende Differenz im Kontaktgesetz suchen. Kandidat dafür, mit
+Begründung: MuJoCos Kontakt wirkt auf die Beschleunigung, f = M·(k·Tiefe − b·Tempo − a) mit M = 1/R. Der Term −M·a
+lässt die Kraft beim Wechsel der Stützpunkte sofort springen (SOLL: Kraft je Fuß schwankt im Stand ±0,53 N, Kern
+±0,16 N). Mein erster Einbau dieses Terms (M = 1,6 kg je Punkt) hat den Sohlenprüfstand verschlechtert (Sohle sinkt
+1,5 mm, kommt nicht zur Ruhe) → möglicher Fehler in der Zeile, wieder ausgebaut; mit exakten Gelenken neu aufsetzen.
+
+**Kosten:** 8 zusätzliche Durchgänge = rund 8-fache Rechenzeit je Sub-Step (Gelenke dominieren) → für Browser und
+Lehrer nicht tragbar. Deshalb kein Parameter „Durchgänge", sondern ein direkter Löser.
+
+**Entwurf Baumlöser (Box3D-Patch, „KERN: tree"), noch nicht begonnen:**
+- Gilt für Drehgelenke mit Rotor (armature > 0), die einen Baum bilden (Ente: 14 Gelenke, Wurzel Rumpf; Räder).
+  Schleifen-schließende Gelenke bleiben bei den Einzelzeilen.
+- Je Gelenk 6 Zeilen: Punkt (3), Achsflucht (2), Rotor (1). Feder/Motor/Anschlag bleiben skalare Zeilen wie heute
+  (wirken mit Achsmasse + Rotor), danach stellt der Baumlöser die Konsistenz exakt her.
+- Gleichungssystem (K + Γ)·Δλ = −(C(v) + Bias + Γ·λ), K = J·M⁻¹·Jᵀ (+ 1/A auf der Rotorzeile), Γ aus Box3Ds
+  Weichheit je Zeile (γ_i = K_ii·impulseScale/massScale; im Relax-Schritt 0).
+- Lösung blattwärts→Wurzel ohne Auffüllung (wie Featherstone, in Impuls/Geschwindigkeit): je Gelenk
+  S_j = J_jb·M_b*⁻¹·J_jbᵀ + Γ_j + D_j (6×6), M_a* = M_a + J_jaᵀ·S_j⁻¹·J_ja (6×6), dann rückwärts einsetzen.
+  Etwa 1,5 k Gleitkomma-Operationen je Gelenk, also wie 4–5 heutige Durchgänge, aber exakt.
+- Aufruf nach der Farbschleife in beiden Stufen (Solve mit Bias, Relax ohne), damit die Lagen mit konsistenten
+  Gelenkgeschwindigkeiten integriert werden. Danach prüfen, ob 64 Sub-Steps noch nötig sind (sie wurden für die
+  Rotor-Konvergenz eingeführt).
+- Abnahme: Rotor gegen Glied an jedem Gelenk (Differenz ≈ 0), Motorprüfstand unverändert, Skala 1/4/16 Bit für Bit,
+  Fingerabdruck auf macOS gleich, Referenz: kein Check schlechter.
+
+**Reihenfolge danach:** Kontaktgesetz mit Beschleunigungsterm (falls die Messung es verlangt) → Fußkontakt in den PR
+(Themen-Commits: Box3D compliance + Kontaktpunkte; Kern-API; Importer + sole_contact.json + CI-Abgleich; Doku; Tests;
+toleranzen-Stände enger) → Gelenkgrenzen-Test, Rollschuhe → Leitplanke 3 (Spiel fürs Training, Streuung, ONNX-Format,
+„in Kern trainiert läuft bei Pollen") → jump/play neu trainieren → Determinismus, e2e → mergen.
+
+**Arbeitsstände:** PR-Branch feat/duck-armature = 04bb46c (sauber). versuch/fusskontakt = eb99600 (Fußkontakt,
+läuft, nicht PR-fähig). versuch/soll-daten (+ soll-ergebnis-*) = Messhilfe. Lokales SOLL: /home/claude/soll/soll.json.
