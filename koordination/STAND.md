@@ -462,3 +462,51 @@ toleranzen-Stände enger) → Gelenkgrenzen-Test, Rollschuhe → Leitplanke 3 (S
 
 **Arbeitsstände:** PR-Branch feat/duck-armature = 04bb46c (sauber). versuch/fusskontakt = eb99600 (Fußkontakt,
 läuft, nicht PR-fähig). versuch/soll-daten (+ soll-ergebnis-*) = Messhilfe. Lokales SOLL: /home/claude/soll/soll.json.
+
+## 3.12. 00:05 - Durchbruch: Kern spielt Pollens Simulator im offenen Kreis auf Zehntelmillimeter nach
+
+Versuchs-Branch `versuch/fusskontakt` (HEAD 801b7c6, wird nicht gemergt, TEMPKNOB-Zeilen). PR-Branch unverändert `04bb46c`
+(CI: alles grün außer `native` mit den 5 bekannten Tests; Pollen-Referenz grün, „Freigabe: NEIN").
+
+**Neue Messwerkzeuge** (Ordner `werkzeug/` auf diesem Branch; im Lehrer als TEMPKNOB):
+- Streuung: 9 Läufe mit 0,1 mm anderer Starthöhe. SOLL streut 1-2 % (Versuchs-SOLL `versuch/soll-ergebnis-46978880563`).
+- Nachspielen (`KERN_REPLAY`): Kern fährt Pollens Aktionen im offenen Kreis; Abstand der Bahnen in den ersten 10/20 Ticks (`rpd.py`).
+- Servo-Protokoll (`KERN_SERVODBG`), SOLL mit BAMs Reibungsbudget je Tick (`versuch/soll-ergebnis-46983982658`).
+
+**Was Pollens Simulator wirklich rechnet (Quelle: MuJoCo 3.10.0, engine_core_constraint.c, engine_collision_convex.c):**
+1. Kontaktpunkte: mjc_PlaneConvex (tiefste Ecke per Bergsteigen ab Ecke 0, die Ecke 0 selbst wird nie gewogen; bis zu 2 Nachbarn).
+2. Kontaktgesetz je Punkt: Reibungspyramide mit 4 Kanten e = n ± μ t; je Kante Kraft f ≥ 0 mit R f = aref − a,
+   aref = −b v + k d(r) r, R = 2 μ² (1+μ²) (1−d)/(d m), m = 1/body_invweight0 (Knöchel: 5,943 1/kg), k = 2770,08 1/s², b = 105,263 1/s,
+   d(r) aus solimp 0,9 0,95 0,001 0,5 2. Einmal je 5-ms-Schritt aus dem Zustand am Schrittanfang; ein Punkt, der am Schrittanfang nicht eingedrungen ist, trägt in dem Schritt nichts.
+3. Die Kontaktkraft wirkt auf die *gelenkige* Trägheit des ganzen Roboters. Zeile für Zeile neben den Gelenken gelöst (leichter Fuß, 30 g) stimmt das nicht: zu weich, zu tief.
+
+**Umsetzung im Versuch (Box3D-Patch, „KERN: soft contact"):** `b3Shape_SetSoftContact(shape, pointMass, stiffness, damping, solimp)`;
+solche Kontakte liegen im Überlauf, Box3Ds eigener Löser lässt sie aus; ihre Zeilen gehen in `b3KernSolveTrees` als Zusatz zur Trägheit
+des Körpers ein (M + Σ JᵀJ/R), welche Kanten drücken wird durch Probieren gefunden (höchstens 8 Lösungen je Durchgang). Körper ohne
+Getriebegelenk (Prüfstand) sind Bäume aus einem Körper. Zwei bewegte Körper: Zeile für Zeile (Rückfall).
+`World::joint_inertial_torque` (verallgemeinerte Gelenklast wie BAMs torque_external) ist drin, ändert aber fast nichts (die Armatur dominiert).
+
+**Referenzlauf muss wie infer_policy.py laufen** (sonst Äpfel gegen Birnen): Start aus 0,125 m (Kern stand bisher schon am Boden),
+Kommando als Sprung (Kern glättet mit EMA 0,2), Gelenktempo ohne Verzug (Kern gibt es wie im Training einen Tick alt). Im Versuch `KERN_REF=1`, `KERN_DZ=7.3345`.
+Das Produkt (Spiel/Roboter) behält Verzug und Glättung.
+
+**Zahlen (9 Läufe, IST / SOLL), Versuch 801b7c6 mit KERN_REF=1:**
+| Prüfung | IST | SOLL | Grenze |
+|---|---|---|---|
+| 0,2 m/s Tempo | 0,0672 ±0,0014 | 0,0708 ±0,0005 | 10 % ok |
+| 0,4 m/s Tempo | 0,1707 ±0,0008 | 0,1703 ±0,0011 | ok |
+| Drehen | 1,194 ±0,006 | 1,289 ±0,021 | 10 % ok (−7,4 %) |
+| Rumpfdrehung 0,2 / 0,4 / Drehen | 0,96 / 1,01 / 1,51 | 0,92 / 0,95 / 1,57 | ok |
+| Höhe 0,2 / 0,4 / Drehen / Stehen | 0,1183 / 0,1189 / 0,1203 / 0,1151 | 0,1186 / 0,1198 / 0,1207 / 0,1156 | ok |
+| Stehen Gelenktempo | 0,0022 | 0,0058 | 20 % NEIN |
+| Stehen Rumpfdrehung | 0,021 | 0,042 | 25 % NEIN |
+Nachspielen, erste 10 Ticks: Höhe 0,33 mm, Lage ≤ 4 mrad, Gelenke ≤ 4 mrad (vorher 0,5-1,1 mm, bis 32 mrad). Schrittfrequenz 2,00/2,12 Hz wie SOLL.
+
+**Offen, in dieser Reihenfolge:**
+1. Stehen: Kern steht ruhiger als SOLL (Faktor 2-3 in zwei winzigen Größen). Spur: Gleichstand/Haften der Gelenkreibung, Wahl der tiefsten Ecke bei flachem Fuß (float gegen double).
+2. Sohlen-Prüfstand: die Punktmasse muss dort die des Prüfkörpers sein (0,37 kg), nicht die des Roboters.
+3. Rollschuhe: rollen nicht (0,008 m statt 1,05 m in 8 s). Die Räder brauchen dasselbe Kontaktgesetz; noch nicht gemessen.
+4. Sauber in den PR, ein Thema je Commit, jeweils CI + Pollen-Referenz abwarten: (a) Messung: Nachspielen, Streuung, Referenzlauf wie infer_policy.py;
+   (b) Box3D Baumlöser; (c) Kontaktpunkte + Kontaktgesetz (alte „compliance" im breiten Löser fliegt raus); (d) Kern-API, JSON, Importer, sole_contact.json;
+   (e) Doku, README, UPSTREAM-ARMATURE.md, Patch neu (`werkzeug/patchgen.sh`), Skala 1/4/16 Bit für Bit, Fingerabdruck, toleranzen.json.
+5. Danach Leitplanke 3 (Zwilling in beide Richtungen, Streuung im Training, ONNX-Format), jump/play neu trainieren, die 5 roten Tests, Determinismus, e2e, Merge.
