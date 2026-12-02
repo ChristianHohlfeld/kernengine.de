@@ -981,12 +981,12 @@ TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
     if (type == BodyType::dynamic) w.set_mass_data(id, 1, {0, 0, 0}, inertia);
     return id;
   };
-  for (int variant = 0; variant < 3; ++variant) {
+  for (int variant = 0; variant < 5; ++variant) {
     World w;
     WorldSettings ws;
     ws.gravity = {0, 0, 0};
     CHECK(w.create(ws));
-    const Body a = part(w, {0, 0, 0}, variant == 0 ? BodyType::fixed : BodyType::dynamic), b = part(w, {0, 0, 0.5f}, BodyType::dynamic);
+    const Body a = part(w, {0, 0, 0}, variant == 0 || variant >= 3 ? BodyType::fixed : BodyType::dynamic), b = part(w, {0, 0, 0.5f}, BodyType::dynamic);
     JointSettings j;
     j.type = JointType::revolute;
     j.body_a = a;
@@ -997,6 +997,11 @@ TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
     const Joint joint = w.create_joint(j);
     CHECK(joint.valid());
     CHECK_NEAR(w.joint_armature(joint), Ia, 1e-7f);
+    if (variant == 3) {   // joint friction: the joint's motor at speed 0 with the friction torque
+      w.set_angular_velocity(b, {0, 0, 4});
+      w.set_joint_motor(joint, true, 0, 0.05f);
+    }
+    if (variant == 4) w.set_joint_motor(joint, true, 2, 1000);   // a strong motor to 2 rad/s
     if (variant == 2) {
       w.set_angular_velocity(a, {0, 0, 3});
       w.set_angular_velocity(b, {0, 0, 3});
@@ -1012,6 +1017,8 @@ TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
       CHECK_NEAR(wb - wa, tau / (I / 2 + Ia), 1e-3f);                 // two free bodies: their reduced inertia and the rotor's
       CHECK_NEAR(wa + wb, 0.0f, 1e-4f);                               // the motor's torque turns nothing as a whole
     }
+    if (variant == 3) CHECK_NEAR(wb, 4 - 0.05f / (I + Ia), 1e-3f);   // friction brakes link and rotor: 0.05 N*m on I + Ia for a second
+    if (variant == 4) CHECK_NEAR(wb, 2.0f, 1e-4f);                  // and a motor strong enough has both at its speed
     if (variant == 2) {
       CHECK_NEAR(wa, 3.0f, 1e-5f);                                    // turning together: the rotor does not turn in its housing
       CHECK_NEAR(wb, 3.0f, 1e-5f);

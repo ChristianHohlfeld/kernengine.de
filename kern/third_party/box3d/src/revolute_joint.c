@@ -426,6 +426,28 @@ void b3WarmStartRevoluteJoint( b3JointSim* base, b3StepContext* context )
 	}
 }
 
+// KERN: armature. A rotor of inertia I behind a gear resists a change of the joint speed:
+// impulse = -I * (speed - speed0), speed0 the joint speed this sub-step began with (before forces
+// were applied). As a soft row with the sub-step's accumulated impulse a:
+//   speed - speed0 + a / I = 0,   lambda = -(speed - speed0 + a / I) / (k + 1 / I)
+// It acts on the relative rotation only, so the bodies turning together feel nothing of it.
+static void b3SolveArmature( b3RevoluteJoint* joint, b3Matrix3 iA, b3Matrix3 iB, b3Vec3* wA, b3Vec3* wB )
+{
+	b3Vec3 axis = joint->rotationAxisZ;
+	b3Vec3 gA = b3MulMV( iA, axis );
+	b3Vec3 gB = b3MulMV( iB, axis );
+	float k = b3Dot( axis, b3Add( gA, gB ) );
+	if ( k > 0.0f )
+	{
+		float inv = 1.0f / joint->armature;
+		float speed = b3Dot( b3Sub( *wB, *wA ), axis );
+		float lambda = -( speed - joint->armatureSpeed + joint->armatureImpulse * inv ) / ( k + inv );
+		joint->armatureImpulse += lambda;
+		*wA = b3MulSub( *wA, lambda, gA );
+		*wB = b3MulAdd( *wB, lambda, gB );
+	}
+}
+
 void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBias )
 {
 	float mA = base->invMassA;
@@ -457,24 +479,10 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 	b3Quat relQ = b3InvMulQuat( quatA, quatB );
 
-	// KERN: armature. A rotor of inertia I behind a gear resists a change of the joint speed:
-	// impulse = -I * (speed - speed0), speed0 the joint speed this sub-step began with (before
-	// forces were applied). As a soft row with the sub-step's accumulated impulse a:
-	//   speed - speed0 + a / I = 0,   lambda = -(speed - speed0 + a / I) / (k + 1 / I)
-	// It acts on the relative rotation only, so the bodies turning together feel nothing of it.
+	// KERN: armature - the rotor answers what the forces and the other constraints did to the joint speed
 	if ( fixedRotation == false && joint->armature > 0.0f )
 	{
-		b3Vec3 axis = joint->rotationAxisZ;
-		float k = b3Dot( axis, b3Add( b3MulMV( iA, axis ), b3MulMV( iB, axis ) ) );
-		if ( k > 0.0f )
-		{
-			float inv = 1.0f / joint->armature;
-			float speed = b3Dot( b3Sub( wB, wA ), axis );
-			float lambda = -( speed - joint->armatureSpeed + joint->armatureImpulse * inv ) / ( k + inv );
-			joint->armatureImpulse += lambda;
-			wA = b3MulSub( wA, lambda, b3MulMV( iA, axis ) );
-			wB = b3MulAdd( wB, lambda, b3MulMV( iB, axis ) );
-		}
+		b3SolveArmature( joint, iA, iB, &wA, &wB );
 	}
 
 	if ( fixedRotation == false && ( joint->enableSpring || joint->enableMotor || joint->enableLimit ) )
@@ -483,6 +491,15 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 		b3Vec3 gA = b3MulMV( iA, axis );
 		b3Vec3 gB = b3MulMV( iB, axis );
 		float k = b3Dot( axis, b3Add( gA, gB ) );
+
+		// KERN: armature - spring, motor and limits move the rotor with the link: their row has the
+		// inertia of both, and the rotor takes its share of their impulse right after (below).
+		float axialMass = joint->axialMass;
+		if ( joint->armature > 0.0f && k > 0.0f )
+		{
+			axialMass += joint->armature;
+			k = 1.0f / axialMass;
+		}
 		float axialCdot = b3Dot( b3Sub( wB, wA ), axis );
 		float axialImpulse = 0.0f;
 
@@ -500,7 +517,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 			float maxImpulse = context->h * joint->maxSpringTorque;
 			float oldImpulse = joint->springImpulse;
-			float deltaImpulse = -massScale * joint->axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse;
+			float deltaImpulse = -massScale * axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse;
 			float newImpulse = oldImpulse + deltaImpulse;
 			if ( newImpulse < -maxImpulse || maxImpulse < newImpulse )
 			{
@@ -519,7 +536,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 			float oldImpulse = joint->motorImpulse;
 			float maxImpulse = joint->maxMotorTorque * context->h;
 			float deltaImpulse =
-				b3ClampFloat( -joint->axialMass * cdot, -maxImpulse - oldImpulse, maxImpulse - oldImpulse );
+				b3ClampFloat( -axialMass * cdot, -maxImpulse - oldImpulse, maxImpulse - oldImpulse );
 			joint->motorImpulse = oldImpulse + deltaImpulse;
 
 			axialCdot += k * deltaImpulse;
@@ -552,7 +569,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 				float oldImpulse = joint->lowerImpulse;
 				float deltaImpulse = b3MaxFloat(
-					-massScale * joint->axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
+					-massScale * axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
 				joint->lowerImpulse = oldImpulse + deltaImpulse;
 
 				axialCdot += k * deltaImpulse;
@@ -581,7 +598,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 				float cdot = -axialCdot;
 				float oldImpulse = joint->upperImpulse;
 				float deltaImpulse = b3MaxFloat(
-					-massScale * joint->axialMass * ( cdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
+					-massScale * axialMass * ( cdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
 				joint->upperImpulse = oldImpulse + deltaImpulse;
 
 				// sign flipped on applied impulse
@@ -591,6 +608,11 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 		wA = b3MulSub( wA, axialImpulse, gA );
 		wB = b3MulAdd( wB, axialImpulse, gB );
+
+		if ( joint->armature > 0.0f )
+		{
+			b3SolveArmature( joint, iA, iB, &wA, &wB );  // KERN
+		}
 	}
 
 	// Collinearity constraint

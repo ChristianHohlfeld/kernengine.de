@@ -7,7 +7,8 @@ Erin Catto's [Box3D](https://github.com/erincatto/box3d) physics engine, MIT lic
   `kern-armature.patch` (every changed place is marked `KERN`): the revolute joint gets an
   `armature`, the rotor inertia of a geared drive as the joint sees it (MuJoCo's joint armature).
   Box3D has no such thing, and a body's inertia cannot stand in for it: it would also resist the
-  two bodies turning together. One soft row on the joint's axis, per sub-step:
+  two bodies turning together. One soft row on the joint's axis, per sub-step (and the joint's
+  spring, motor and limits move link and rotor together):
   `impulse = -armature * (joint speed - joint speed at the start of the sub-step)`.
   Kern's test `physics_joint_armature_is_inertia_of_the_joint_only` holds it to the formula.
   To update Box3D: copy upstream, then `patch -p1 < kern-armature.patch` in this folder.
