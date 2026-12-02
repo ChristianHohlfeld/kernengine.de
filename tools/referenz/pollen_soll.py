@@ -263,7 +263,7 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf):
+def run(repo, ip, onnx, lauf, anheben=0.0):
     label, vx, vy, wz, seconds = lauf
     rollers = label.startswith("rollen")
     scene = os.path.join(repo, ROBOT_DIR, ROLLER_SCENE if rollers else RUN_SCENE)
@@ -284,7 +284,7 @@ def run(repo, ip, onnx, lauf):
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
     # The start of infer_policy.py's main(), line for line.
-    data.qpos[qadr:qadr + 3] = [0.0, 0.0, ROLLER_START_HEIGHT if rollers else 0.125]
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, (ROLLER_START_HEIGHT if rollers else 0.125) + anheben]
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
@@ -492,6 +492,23 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    # VERSUCH: the same runs started a little higher (0.1 mm steps) - how far a run's numbers move
+    # by themselves.
+    streuung = {}
+    os.chdir(repo)
+    try:
+        for lauf in LAEUFE:
+            if lauf[0] in ("home",) or lauf[0].startswith("rollen"):
+                continue
+            streuung[lauf[0]] = []
+            for k in range(1, 9):
+                one, _, _ = run(repo, ip, onnx, lauf, anheben=1e-4 * k)
+                streuung[lauf[0]].append({"anheben": 1e-4 * k, "ticks": [
+                    {"p": t["p"], "q": t["q"], "w": t["w"], "gelenk": t["gelenk"], "tempo": t["tempo"], "aktion": t["aktion"],
+                     "punkte": [len(t["kontakt"][0]["punkte"]), len(t["kontakt"][1]["punkte"])]} for t in one["ticks"]]})
+    finally:
+        os.chdir(cwd)
+    result["streuung"] = streuung
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
     result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)
