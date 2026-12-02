@@ -296,6 +296,17 @@ def run(repo, ip, onnx, lauf, anheben=0.0):
     kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
+    # VERSUCH: what BAM's friction budget takes and gives, at the last step of each tick
+    servo = {}
+    original = bam_model.compute_frictions
+
+    def recorded(motor, external, speed):
+        loss, damping = original(motor, external, speed)
+        servo.update(tm=np.array(motor, dtype=float).tolist(), te=np.array(external, dtype=float).tolist(),
+                     dq=np.array(speed, dtype=float).tolist(), reibung=(np.zeros(len(speed)) + loss).tolist(),
+                     daempfung=(np.zeros(len(speed)) + damping).tolist())
+        return loss, damping
+    bam_model.compute_frictions = recorded
     for _ in range(int(round(seconds / CONTROL_DT))):
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
@@ -321,7 +332,18 @@ def run(repo, ip, onnx, lauf, anheben=0.0):
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere})
+                      "kontakt": kontakt, "boden_sonst": andere, "servo": dict(servo),
+                      "reibkraft": [float(sum(data.efc_force[k] for k in range(data.nefc)
+                                              if data.efc_type[k] == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF and data.efc_id[k] == j))
+                                    for j in [int(model.jnt_dofadr[model.actuator_trnid[a][0]]) for a in range(len(policy.default_pose))]]})
+    bam_model.compute_frictions = original
+    if not rollers:
+        ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, g) for g in FOOT_GEOMS]
+        kontaktmodell["invweight0"] = {name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[g])): model.body_invweight0[int(model.geom_bodyid[g])].tolist() for g in ids}
+        kontaktmodell["servo_namen"] = [str(x) for x in bam_ctrl.actuator]
+        kontaktmodell["dof_invweight0"] = [float(model.dof_invweight0[d]) for d in bam_ctrl.dof_indexes]
+        kontaktmodell["dof_solref_friction"] = [model.dof_solref[d].tolist() for d in bam_ctrl.dof_indexes]
+        kontaktmodell["dof_solimp_friction"] = [model.dof_solimp[d].tolist() for d in bam_ctrl.dof_indexes]
     return {"name": label, "kommando": [vx, vy, wz], "szene": ROLLER_SCENE if rollers else RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
@@ -501,7 +523,7 @@ def main():
             if lauf[0] in ("home",) or lauf[0].startswith("rollen"):
                 continue
             streuung[lauf[0]] = []
-            for k in range(1, 9):
+            for k in range(1, 3):
                 one, _, _ = run(repo, ip, onnx, lauf, anheben=1e-4 * k)
                 streuung[lauf[0]].append({"anheben": 1e-4 * k, "ticks": [
                     {"p": t["p"], "q": t["q"], "w": t["w"], "gelenk": t["gelenk"], "tempo": t["tempo"], "aktion": t["aktion"],
