@@ -826,7 +826,7 @@ void b3StoreImpulses_Overflow( b3StepContext* context )
 		B3_VALIDATE( contact->contactId == overflow->contacts.data[index].contactId );
 
 		int manifoldCount = contactConstraint->manifoldCount;
-		B3_ASSERT( manifoldCount == contact->manifoldCount );
+		B3_ASSERT( manifoldCount == contact->manifoldCount || contact->softMass > 0.0f );  // KERN: soft contact - stored by its own stage
 
 		bool checkHitEvents = ( contact->flags & b3_simEnableHitEvent ) != 0;
 		bool flagged = false;
@@ -856,6 +856,26 @@ void b3StoreImpulses_Overflow( b3StepContext* context )
 					b3SetBit( hitEventBitSet, contact->contactId );
 					hasHitEvents = true;
 					flagged = true;
+				}
+			}
+		}
+
+		if ( contact->softMass > 0.0f && checkHitEvents )
+		{
+			// KERN: soft contact - its impulses are in the manifolds already (b3KernFinishSoftContacts)
+			for ( int manifoldIndex = 0; manifoldIndex < contact->manifoldCount && flagged == false; ++manifoldIndex )
+			{
+				const b3Manifold* manifold = manifolds + manifoldIndex;
+				for ( int pointIndex = 0; pointIndex < manifold->pointCount; ++pointIndex )
+				{
+					const b3ManifoldPoint* mp = manifold->points + pointIndex;
+					if ( mp->normalVelocity < negHitThreshold && mp->totalNormalImpulse > 0.0f )
+					{
+						b3SetBit( hitEventBitSet, contact->contactId );
+						hasHitEvents = true;
+						flagged = true;
+						break;
+					}
 				}
 			}
 		}

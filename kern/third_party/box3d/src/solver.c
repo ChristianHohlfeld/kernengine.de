@@ -1348,8 +1348,8 @@ static void b3SolverTask( void* taskContext )
 
 
 		// Store impulses
+		b3KernFinishSoftContacts( context );  // KERN: soft contact - before the store: it looks at their impulses
 		b3StoreImpulses_Overflow( context );
-		b3KernFinishSoftContacts( context );  // KERN: soft contact
 		b3KernFinishTrees( context );  // KERN: tree
 
 		syncBits = ( convexSyncIndex << 16 ) | stageIndex;
