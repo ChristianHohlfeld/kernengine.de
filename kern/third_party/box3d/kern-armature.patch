@@ -40,6 +40,22 @@
  
  	int indexA;
  	int indexB;
+@@ -464,6 +468,7 @@
+ void b3PrepareJoints_Overflow( b3StepContext* context );
+ void b3WarmStartJoints_Overflow( b3StepContext* context );
+ void b3SolveJoints_Overflow( b3StepContext* context, bool useBias );
++void b3SolveArmatures( b3StepContext* context );  // KERN
+ 
+ void b3GetJointReaction( b3World* world, b3JointSim* sim, float invTimeStep, float* force, float* torque );
+ 
+@@ -525,6 +530,7 @@
+ void b3SolveParallelJoint( b3JointSim* base, b3StepContext* context );
+ void b3SolvePrismaticJoint( b3JointSim* base, b3StepContext* context, bool useBias );
+ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBias );
++void b3SolveRevoluteArmature( b3JointSim* base, b3StepContext* context );  // KERN
+ void b3SolveSphericalJoint( b3JointSim* base, b3StepContext* context, bool useBias );
+ void b3SolveWeldJoint( b3JointSim* base, b3StepContext* context, bool useBias );
+ void b3SolveWheelJoint( b3JointSim* base, b3StepContext* context, bool useBias );
 --- a/src/joint.c
 +++ b/src/joint.c
 @@ -843,6 +843,7 @@
@@ -60,6 +76,33 @@
  	joint->revoluteJoint.motorSpeed = def->motorSpeed;
  	joint->revoluteJoint.enableSpring = def->enableSpring;
  	joint->revoluteJoint.enableLimit = def->enableLimit;
+@@ -2037,6 +2041,26 @@
+ 	b3TracyCZoneEnd( solve_joints );
+ }
+ 
++// KERN: armature - the rotor rows of all revolute joints, after the contacts of a sub-step
++// (b3SolveRevoluteArmature). In the order of the graph's colours: the same on every machine.
++void b3SolveArmatures( b3StepContext* context )
++{
++	b3ConstraintGraph* graph = context->graph;
++	for ( int colorIndex = 0; colorIndex < B3_GRAPH_COLOR_COUNT; ++colorIndex )
++	{
++		b3JointSim* joints = graph->colors[colorIndex].jointSims.data;
++		int jointCount = graph->colors[colorIndex].jointSims.count;
++		for ( int i = 0; i < jointCount; ++i )
++		{
++			b3JointSim* joint = joints + i;
++			if ( joint->type == b3_revoluteJoint )
++			{
++				b3SolveRevoluteArmature( joint, context );
++			}
++		}
++	}
++}
++
+ void b3DrawJoint( b3DebugDraw* draw, b3World* world, b3Joint* joint )
+ {
+ 	b3Body* bodyA = b3Array_Get( world->bodies, joint->edges[0].bodyId );
 --- a/src/revolute_joint.c
 +++ b/src/revolute_joint.c
 @@ -240,6 +240,24 @@
@@ -127,7 +170,7 @@
  	if ( stateA->flags & b3_dynamicFlag )
  	{
  		stateA->linearVelocity = vA;
-@@ -402,6 +439,31 @@
+@@ -402,6 +439,64 @@
  	}
  }
  
@@ -156,10 +199,43 @@
 +	}
 +}
 +
++// KERN: armature - once more after the contacts of a sub-step (b3SolveArmatures). The contacts were
++// solved for the link alone, as if no rotor stood behind it: without this the link would be moved on
++// by what a contact gave it in this sub-step - through a joint limit, too - and only the next
++// sub-step's joint rows would bring the rotor in. Now the positions are integrated with the speed
++// link and rotor have together; the contact keeps its impulse and goes on pushing.
++void b3SolveRevoluteArmature( b3JointSim* base, b3StepContext* context )
++{
++	B3_ASSERT( base->type == b3_revoluteJoint );
++	b3RevoluteJoint* joint = &base->revoluteJoint;
++	if ( base->fixedRotation || joint->armature <= 0.0f )
++	{
++		return;
++	}
++
++	b3BodyState dummyState = b3_identityBodyState;
++	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
++	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
++	b3Vec3 wA = stateA->angularVelocity;
++	b3Vec3 wB = stateB->angularVelocity;
++
++	b3SolveArmature( joint, base->invIA, base->invIB, &wA, &wB );
++
++	if ( stateA->flags & b3_dynamicFlag )
++	{
++		stateA->angularVelocity = wA;
++	}
++
++	if ( stateB->flags & b3_dynamicFlag )
++	{
++		stateB->angularVelocity = wB;
++	}
++}
++
  void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBias )
  {
  	float mA = base->invMassA;
-@@ -433,12 +495,27 @@
+@@ -433,12 +528,27 @@
  
  	b3Quat relQ = b3InvMulQuat( quatA, quatB );
  
@@ -187,7 +263,7 @@
  		float axialCdot = b3Dot( b3Sub( wB, wA ), axis );
  		float axialImpulse = 0.0f;
  
-@@ -456,7 +533,7 @@
+@@ -456,7 +566,7 @@
  
  			float maxImpulse = context->h * joint->maxSpringTorque;
  			float oldImpulse = joint->springImpulse;
@@ -196,7 +272,7 @@
  			float newImpulse = oldImpulse + deltaImpulse;
  			if ( newImpulse < -maxImpulse || maxImpulse < newImpulse )
  			{
-@@ -475,7 +552,7 @@
+@@ -475,7 +585,7 @@
  			float oldImpulse = joint->motorImpulse;
  			float maxImpulse = joint->maxMotorTorque * context->h;
  			float deltaImpulse =
@@ -205,7 +281,7 @@
  			joint->motorImpulse = oldImpulse + deltaImpulse;
  
  			axialCdot += k * deltaImpulse;
-@@ -508,7 +585,7 @@
+@@ -508,7 +618,7 @@
  
  				float oldImpulse = joint->lowerImpulse;
  				float deltaImpulse = b3MaxFloat(
@@ -214,7 +290,7 @@
  				joint->lowerImpulse = oldImpulse + deltaImpulse;
  
  				axialCdot += k * deltaImpulse;
-@@ -537,7 +614,7 @@
+@@ -537,7 +647,7 @@
  				float cdot = -axialCdot;
  				float oldImpulse = joint->upperImpulse;
  				float deltaImpulse = b3MaxFloat(
@@ -223,7 +299,7 @@
  				joint->upperImpulse = oldImpulse + deltaImpulse;
  
  				// sign flipped on applied impulse
-@@ -547,6 +624,11 @@
+@@ -547,6 +657,11 @@
  
  		wA = b3MulSub( wA, axialImpulse, gA );
  		wB = b3MulAdd( wB, axialImpulse, gB );
@@ -235,7 +311,7 @@
  	}
  
  	// Collinearity constraint
-@@ -624,6 +706,12 @@
+@@ -624,6 +739,12 @@
  		wB = b3Add( wB, b3MulMV( iB, b3Cross( rB, impulse ) ) );
  	}
  
@@ -248,3 +324,15 @@
  	if ( stateA->flags & b3_dynamicFlag )
  	{
  		stateA->linearVelocity = vA;
+--- a/src/solver.c
++++ b/src/solver.c
+@@ -1275,6 +1275,9 @@
+ 				graphSyncIndex += 1;
+ 			}
+ 
++			// KERN: armature - the rotors once more, after the contacts and before the positions
++			b3SolveArmatures( context );
++
+ 			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
+ 
+ 			// Integrate positions

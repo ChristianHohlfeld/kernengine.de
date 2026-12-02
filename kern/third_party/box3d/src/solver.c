@@ -1275,6 +1275,9 @@ static void b3SolverTask( void* taskContext )
 				graphSyncIndex += 1;
 			}
 
+			// KERN: armature - the rotors once more, after the contacts and before the positions
+			b3SolveArmatures( context );
+
 			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
 
 			// Integrate positions

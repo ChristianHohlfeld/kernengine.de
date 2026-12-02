@@ -112,6 +112,20 @@ nicht. Die Referenzläufe halten den Kopf jetzt gerade (`walker_look` in `kern_l
 Damit: Gelenkgeschwindigkeit 0,0057 gegen 0,0060 rad/s, Gelenkwinkel um Home 0,0428 gegen 0,0447.
 Beides innerhalb der Freigabegrenze.
 
+**Gelenkgrenze.** Wurde die Ente geworfen oder rollte sie (`roulade`), überfuhr ein Hüftgelenk
+seinen Anschlag um 0,033 rad (Rolle: 0,048), erlaubt sind in den Tests 0,02. Der Anschlag selbst
+war steif gerechnet (240 Hz). Ursache war die Reihenfolge im Löser: Gelenke vor Kontakten, und der
+Kontakt sieht nur das leichte Glied, nicht den Rotor dahinter. Das Glied wurde mit dem
+fortgeschrieben, was der Kontakt ihm in diesem Sub-Step gegeben hatte. Jetzt wird die Rotor-Zeile
+nach den Kontakten noch einmal gerechnet, bevor die Lagen fortgeschrieben werden
+(`b3SolveArmatures` im Patch): 0,0065 rad (Rolle 0,010).
+
+**Die Ente ohne Policy („home“).** Auf den Servos allein steht sie nicht, im SOLL wie in Kern. Wann
+ein aufrechter Roboter kippt, entscheidet das letzte Bit: Kern fiel bisher nach etwa 1,7 s, seit dem
+Rotor-Schritt nach 2,7 s. Ein festes Fenster misst dann auf einer Seite den Fall und auf der
+anderen das Liegen. Verglichen wird deshalb, wie sie liegt: jede Seite ab 1 s nach dem eigenen
+Fall; die Fallzeiten stehen im Bericht. Der Lauf dauert dafür 8 s statt 4.
+
 ### Offen
 
 **B1 – Der Rumpf steht in Kern zu still.** Im Stand dreht sich der Rumpf im SOLL mit 0,041 rad/s
@@ -121,6 +135,12 @@ und hat die Abweichung kleiner gezeigt, als sie ist; der Stand in `toleranzen.js
 gemessen (0,956 relativ) und nicht aus dem alten fortgeschrieben. Auch die Aktionen sind im Stand
 kleiner (0,0415 gegen 0,0634).
 
+Mit dem Rotor-Schritt nach den Kontakten steht Kern noch stiller: Gelenkgeschwindigkeit 0,0018
+(SOLL 0,0060), Gelenkwinkel um Home 0,034 (SOLL 0,045), Rumpf 0,0006. Die 0,0057 von vorher trafen
+das SOLL zufällig: Es war das Rauschen der nicht auskonvergierten Glieder, nicht das Wiegen des
+SOLL. Mit vierfacher Sub-Step-Rate sinkt es ebenso (0,0038). Beide Prüfungen sind damit offen und
+haben einen Stand bekommen; das ist dieselbe Abweichung wie beim Rumpf, jetzt ehrlich gemessen.
+
 **B2 – Kleine Kommandos, Laufgeschwindigkeit, Drehrate.** Bei Kommando 0,2 m/s läuft der Roboter im
 SOLL mit 0,070 m/s, in Kern bleibt er stehen: Die Policy stellt eine geneigte Pose ein und hält sie.
 Bei 0,4 m/s läuft Kern 0,133 gegen 0,170 m/s, beim Drehen 0,78 gegen 1,29 rad/s. Die Rumpfhöhe
@@ -129,16 +149,19 @@ liegt beim Laufen und Drehen 3 bis 7 mm unter dem SOLL. Schon im Stand sinkt die
 1,25 mm des echten Roboters) erklärt davon den größeren Teil.
 
 Was daran dreht, ist gemessen (nur IST, lokal, mit Schaltern, die nicht im Code geblieben sind;
-SOLL-Werte aus dem Bericht). Keines davon ist übernommen, weil jedes eine andere Prüfung
-verschlechtert:
+SOLL-Werte aus dem Bericht). Die Versuche unter „heute“ sind nicht übernommen, weil jeder eine
+andere Prüfung verschlechtert. Die Zeilen ohne anderen Vermerk sind vor dem Rotor-Schritt gemessen:
 
 | Änderung (nur im Versuch) | 0,2 m/s: Tempo | 0,4 m/s: Tempo | Drehen | Preis |
 |---|---|---|---|---|
-| heute | 0,000 | 0,133 | 0,780 | |
+| vor dem Rotor-Schritt nach den Kontakten | 0,000 | 0,133 | 0,780 | |
+| heute (mit diesem Schritt) | 0,000 | 0,142 | 0,748 | Drift beim Drehen 3,7 cm (SOLL 1,3) |
 | SOLL | 0,070 | 0,170 | 1,292 | |
 | Bodenkontakt weicher: `contact_hertz` 9 statt 30 | 0,068 | 0,147 | 0,855 | Rumpf im Stand 4,5 mm zu tief (heute 1,5) |
-| Rotor nach dem Kontakt-Löser noch einmal an das Gelenk binden, vor und nach dem Lagen-Schritt | 0,074 | 0,146 | 0,772 | die umgefallene Ente („home“) kommt nicht zur Ruhe: Rumpf 1,55 rad/s gegen 0,026 |
-| dasselbe nur am Ende des Sub-Steps | 0,046 | 0,126 | 0,826 | Rumpf beim Laufen 2,2 rad/s gegen 0,95 |
+| Rotor-Zeile zusätzlich am Ende jedes Sub-Steps | 0,074 | 0,146 | 0,772 | ein Hüftgelenk meldet im Stand dauernd 0,15 rad/s, ohne sich zu bewegen |
+| Rotor-Zeile nur am Ende des Sub-Steps | 0,046 | 0,126 | 0,826 | Rumpf beim Laufen 2,2 rad/s gegen 0,95 |
+| vierfache Sub-Step-Rate (fast auskonvergiert) | 0,000 | 0,147 | 0,741 | |
+| heutiger Stand und `contact_hertz` 9 | 0,075 | 0,149 | 0,769 | Rumpf 5 bis 7 mm zu tief |
 | Gelenkgeschwindigkeit als Winkeldifferenz über einen Schritt (wie ein Encoder) | 0,000 | 0,141 | 0,660 | |
 | Policy sieht die Gelenkgeschwindigkeit dieses Ticks statt des vorigen | 0,000 | 0,151 | 0,703 | |
 
@@ -152,25 +175,21 @@ dahinter ist aus dem Code gelesen und noch nicht einzeln belegt:
    nachgäbe. Vermutlich, weil Box3D die Weichheit auf die Masse der berührenden Form bezieht, hier
    der wenige Gramm schweren Sohle, und nicht auf den Roboter darüber. Eine Zahl einzustellen
    reicht deshalb nicht.
-2. **Rotor und Kontakt konvergieren langsam gegeneinander.** Der Kontakt-Löser sieht nur das
-   leichte Glied, nicht den Rotor dahinter, der das Hundertfache wiegt. Je Sub-Step bekommt das
-   Glied den Kontaktimpuls ganz, der Rotor holt ihn im nächsten zu 99 % zurück. Die Lage wird mit
-   der Geschwindigkeit des Glieds fortgeschrieben, als gäbe es den Rotor nicht: Unter Last geben
-   die Gelenke nach. Das ist der Grund für 64 Sub-Steps und vermutlich für das Überfahren der
-   Gelenkgrenze (B3) und einen Teil des Tempos. Beheben kann das nur ein Löser, der Gelenk und Rotor zusammen
-   rechnet (direkter Gelenk-Löser); eine andere Reihenfolge im Patch tut es nicht (Tabelle).
+2. **Der Kontakt rechnet mit der Masse der Sohle, nicht des Roboters.** Box3Ds Kontaktzeile kennt
+   nur die Form, die berührt: ein Glied von wenigen Gramm. Dass dahinter Rotoren stehen, die das
+   Hundertfache wiegen, und der ganze Roboter, erfährt sie erst über die Gelenkzeilen, Sub-Step für
+   Sub-Step. Daran hängen die 64 Sub-Steps. Und daran hängt, dass die Weichheit des Kontakts
+   (`contact_hertz`) sich auf die Sohle bezieht: 9 Hz gibt unter dem ganzen Roboter 3 mm nach statt
+   0,2 mm. MuJoCo rechnet in Gelenkkoordinaten, dort ist die wirksame Masse am Kontakt die des
+   Roboters. Auskonvergieren allein schließt die Lücke nicht (Tabelle, vierfache Rate): Es fehlt
+   die Weichheit, und die lässt sich erst richtig einstellen, wenn der Kontakt die wirksame Masse
+   kennt. Das ist die Aufgabe des direkten Gelenk-Lösers.
 
 Dazu ein Unterschied im Aufbau des Vergleichs, kein Physikfehler: Pollens Skript gibt der Policy
 die Gelenkgeschwindigkeit des laufenden Ticks, Kern die des vorigen (wie im Training, mit 20 ms
 Verzögerung). Wirkung siehe letzte Zeile der Tabelle.
 
-**B3 – Gelenkgrenze.** Wird die Ente geworfen oder rollt sie (`roulade`), überfährt ein Gelenk
-seinen Anschlag um bis zu 0,033 rad (Rolle: 0,048), erlaubt sind in den Tests 0,02. Der Anschlag
-selbst ist steif gerechnet (240 Hz, Dämpfung 2). Vermutlich kommt das Überfahren aus Punkt 2: Der
-Kontakt schiebt das leichte Glied je Sub-Step über den Anschlag, bevor der Rotor es hält. Mit den
-Scheiben auf den Gliedern (vor dem Rotor am Gelenk) blieb es unter 0,02.
-
-**B4 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
+**B3 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
 Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
 hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
 

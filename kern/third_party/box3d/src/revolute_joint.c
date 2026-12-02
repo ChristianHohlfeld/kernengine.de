@@ -464,6 +464,39 @@ static void b3SolveArmature( b3RevoluteJoint* joint, b3Matrix3 iA, b3Matrix3 iB,
 	}
 }
 
+// KERN: armature - once more after the contacts of a sub-step (b3SolveArmatures). The contacts were
+// solved for the link alone, as if no rotor stood behind it: without this the link would be moved on
+// by what a contact gave it in this sub-step - through a joint limit, too - and only the next
+// sub-step's joint rows would bring the rotor in. Now the positions are integrated with the speed
+// link and rotor have together; the contact keeps its impulse and goes on pushing.
+void b3SolveRevoluteArmature( b3JointSim* base, b3StepContext* context )
+{
+	B3_ASSERT( base->type == b3_revoluteJoint );
+	b3RevoluteJoint* joint = &base->revoluteJoint;
+	if ( base->fixedRotation || joint->armature <= 0.0f )
+	{
+		return;
+	}
+
+	b3BodyState dummyState = b3_identityBodyState;
+	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
+	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
+	b3Vec3 wA = stateA->angularVelocity;
+	b3Vec3 wB = stateB->angularVelocity;
+
+	b3SolveArmature( joint, base->invIA, base->invIB, &wA, &wB );
+
+	if ( stateA->flags & b3_dynamicFlag )
+	{
+		stateA->angularVelocity = wA;
+	}
+
+	if ( stateB->flags & b3_dynamicFlag )
+	{
+		stateB->angularVelocity = wB;
+	}
+}
+
 void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBias )
 {
 	float mA = base->invMassA;

@@ -372,7 +372,7 @@ int referenz(const Options& o) {
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
   struct Lauf { const char* name; f32 vx, vy, wz, seconds; };
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
-  const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
+  const Lauf laeufe[] = {{"home", 0, 0, 0, 8}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
   std::fprintf(f, "\"laeufe\":[");
   bool first_run = true;
   for (const Lauf& l : laeufe) {

@@ -468,6 +468,7 @@ void b3SolveJoint( b3JointSim* joint, b3StepContext* context, bool useBias );
 void b3PrepareJoints_Overflow( b3StepContext* context );
 void b3WarmStartJoints_Overflow( b3StepContext* context );
 void b3SolveJoints_Overflow( b3StepContext* context, bool useBias );
+void b3SolveArmatures( b3StepContext* context );  // KERN
 
 void b3GetJointReaction( b3World* world, b3JointSim* sim, float invTimeStep, float* force, float* torque );
 
@@ -529,6 +530,7 @@ void b3SolveTireJoint( b3JointSim* base, b3StepContext* context, bool useBias );
 void b3SolveParallelJoint( b3JointSim* base, b3StepContext* context );
 void b3SolvePrismaticJoint( b3JointSim* base, b3StepContext* context, bool useBias );
 void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBias );
+void b3SolveRevoluteArmature( b3JointSim* base, b3StepContext* context );  // KERN
 void b3SolveSphericalJoint( b3JointSim* base, b3StepContext* context, bool useBias );
 void b3SolveWeldJoint( b3JointSim* base, b3StepContext* context, bool useBias );
 void b3SolveWheelJoint( b3JointSim* base, b3StepContext* context, bool useBias );
