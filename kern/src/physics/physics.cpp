@@ -836,7 +836,8 @@ f32 World::joint_gravity_torque(Joint joint) const {
   return b3Dot(hinge_axis(id), b3Cross(r, force));
 }
 
-f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const {
+f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt,
+                                 Body transmission_peer) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id=joint_id(joint);
   if (b3Joint_GetType(id)!=b3_revoluteJoint) return 0;
@@ -881,6 +882,11 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
       if (contains(ca)&&contains(cb)) continue;
       if (!(ca==body)&&!(cb==body)) continue;
       const bool side_a=ca==body;
+      // Do not feed the output mesh's own transmitted torque back as
+      // external load in the residual gearbox-loss law. No contact is
+      // disabled or changed in the physics solver.
+      if (transmission_peer.valid() && body==driven &&
+          (side_a?cb:ca)==transmission_peer) continue;
       const f32 sign=side_a ? -1.0f : 1.0f;
       const f64 rate=static_cast<f64>(sign)/contact_dt;
       for (int mi=0;mi<c.manifoldCount;++mi) {

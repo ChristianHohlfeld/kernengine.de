@@ -283,7 +283,11 @@ class World {
   /// Project gravity and last-substep external contact wrenches of a driven subtree onto its hinge.
   /// A zero contact_dt means no previous contact sample. Tangential contact centre is estimated.
   /// This is not the complete generalized bias vector (no Coriolis or other joint reaction terms).
-  f32 joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const;
+  /// The optional transmission peer is the final gear meshing with the output
+  /// body. Its tooth-contact wrench is transmitted drive torque, not an
+  /// independent external load; all other subtree contacts remain included.
+  f32 joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt,
+                            Body transmission_peer = {}) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad
   /// and damping N*m*s/rad. Box3D's spring is set in Hertz and a damping ratio relative to the
   /// joint's axial effective mass; this converts with the current mass, so call it every step.

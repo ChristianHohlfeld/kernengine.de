@@ -62,6 +62,7 @@ struct ServoRotorDrive {
   physics::Body housing, rotor;
   Vec3 axis_housing;
   f64 ratio=0; // signed rotor/output speed ratio
+  physics::Body output_mesh_peer{}; // last physical shaft, not a velocity constraint
 };
 /// Stock Box3D: equal and opposite torques on the motor's physical bodies, held over a fixed step.
 f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, physics::Body b,
