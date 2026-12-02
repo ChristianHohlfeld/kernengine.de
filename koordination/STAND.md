@@ -201,7 +201,7 @@ e2e und macOS-Determinismus auf #26 noch nicht gelaufen. Lokaler Testbau: scratc
 (aus dem Repo-Root starten: kern_tests micro_duck).
 Die PRs #15-#21 (auf #14 gebaut) sind überholt.
 
-## 2.12. 17:45 — Robotik: #26, Befunde zu Schritt 1 und 2 (Claude)
+## 2.12. 16:15 — Robotik: #26, Befunde zu Schritt 1 und 2 (Claude)
 
 feat/duck-armature e064fcc: Referenzläufe halten den Kopf gerade, Stände nachgezogen,
 kern/docs/referenzvergleich.md „Offene Abweichungen“ neu (dort alle Zahlen).
