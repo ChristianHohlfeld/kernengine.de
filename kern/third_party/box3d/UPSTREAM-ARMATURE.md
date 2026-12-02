@@ -56,7 +56,7 @@ and wrong for chains: whatever a pass had not converged was forgotten, and the r
 | Joint friction 0.05 N·m (motor at speed 0) from 4 rad/s | 3.50495 rad/s | `4 - 0.05 / (I + Ia)` = 3.50495 |
 | Strong motor to 2 rad/s | 2.00000 rad/s | 2 |
 
-**Chains.** A double pendulum (20 g link, 300 g tip, both hinges with armature 100 times the link's
+**Chains.** A double pendulum (20 g link, 300 g tip, both hinges with an armature far above the link's
 inertia, 0.4 s from horizontal; reference: the Lagrangian mass matrix plus `diag(armature)`):
 
 | Passes per step (sub-steps x iterations) | second joint angle | reference 0.4608 |
@@ -69,7 +69,7 @@ inertia, 0.4 s from horizontal; reference: the Lagrangian mass matrix plus `diag
 
 It converges, but slowly: two heavy rotors joined by a light link is the mass-ratio case sequential
 impulses are weak at. A small biped needs 64 sub-steps to walk as in the reference simulator. The
-direct joint solver on the roadmap (#147) would remove that cost; the armature belongs in it.
+direct joint solver on your roadmap would remove that cost; the armature belongs in it.
 
 **Size of the change:** five files, about 120 added lines, no change for joints with armature 0.
 
