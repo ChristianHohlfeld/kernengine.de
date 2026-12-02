@@ -181,3 +181,22 @@ Kandidat 9 (ac491f28): convert rc=0, 1609/1839 geschrieben, 230 warten (31 an si
 - Inhalt: Projekt/Programm, bind(world), Leser-Fix logic::link, 12 eigene Mathe-Funktionen, Zahl-Typen (+Editor), Konverter-Fixes vom 27.11. (Bibliotheken behalten Konstruktoren/Operatoren, dm f32, Map-Verweis je Runde, u64{1}<<n, Wurzel-Konstante, clamp-Grenzen, WIDE_TEST aus), verkleinertes SpawnCity (Spiel = App, 561/561 geschrieben, 539 verglichen; Level aus mag kandidat-21-101026).
 - NICHT belegt beim Mischen: Spiel-Suite auf mag (kandidat-21 lief noch), CI-Gate 45980184716 auf 13612515 lief noch (native-spawncity, input, e2e, e2e-spawncity nie grün gesehen mit neuem Level). Deploy-Job braucht nur `build` auf main.
 - Offen: Ergebnis CI main; rote Jobs beheben; Engine-Regel „Literal-Zweig neben Wert in ?:" (Leser nimmt an, Klasse nicht); App-Lücken (extensions, WorldSettings), Fassaden/Wasser; Bausteine.
+
+## 2.12. 15:45 — Robotik: Referenzvergleich, Box3D-Update, Rotorträgheit (Claude)
+
+Auf main: #22 (Revert #14), #23 (tools/referenz, Workflow Pollen-Referenz, docs/referenzvergleich.md),
+#24 (Box3D c49bcc6), #25 (Box3D-Patch armature: kern/third_party/box3d/kern-armature.patch,
+UPSTREAM-ARMATURE.md = Text für erincatto/box3d, postet Chris).
+
+Offen: PR #26 (Entwurf, feat/duck-armature, Worktree /home/claude/w-b3): Ente mit Rotor am Gelenk
+(JointComponent::armature), Motor nach BAM (game::ServoMotor "xl330-m6", servo_motor_step),
+kWalkerSubsteps 64. Referenz grün mit offenen Abweichungen (Laufen 0,133 statt 0,170 m/s, Drehen
+0,78 statt 1,29 rad/s, bei 0,2 m/s bleibt sie stehen). Rot sind noch 5 native Tests:
+- micro_duck_rolls_forward_on_its_skates: 0,085 m statt > 0,3 m in 8 s (Rollen noch nicht untersucht)
+- micro_duck_jumps_for_real_in_the_studio, micro_duck_picks_up_a_sock: Kerns eigene Netze jump.onnx
+  und play.onnx sind auf der alten Physik gelernt -> neu trainieren (Lehrer)
+- micro_duck_runs_every_move_of_its_set, micro_duck_joints_stay_in_their_ranges: ein Gelenk
+  überfährt seinen Anschlag um 0,033 rad (Grenze 0,02), seit der Rotor dahinter steht
+e2e und macOS-Determinismus auf #26 noch nicht gelaufen. Lokaler Testbau: scratchpad/tests-b3
+(aus dem Repo-Root starten: kern_tests micro_duck).
+Die PRs #15-#21 (auf #14 gebaut) sind überholt.
