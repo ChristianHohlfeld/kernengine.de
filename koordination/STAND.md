@@ -356,3 +356,55 @@ ruhiger: 0,0026 gegen 0,041 rad/s).
 
 **Sonst:** Workflow „SpawnCity" ist auf main (9351166) und auf dem PR rot (native-spawncity: CityStream_* weichen ab).
 Nicht von diesem PR.
+
+## 2.12. 22:25 — Robotik: Ursache der Drehlücke gefunden, Fußkontakt auf Versuchs-Branch (Claude)
+
+**CI auf 9651c46 (Skala):** skala grün, determinism (macOS/ARM) grün, Pollen-Referenz grün („Freigabe: NEIN", nichts
+schlechter), native rot mit denselben 5 bekannten Tests (63927 Prüfungen, 10 Fehlschläge), sonst grün.
+
+**SOLL-Daten lokal:** Branch `versuch/soll-daten` hat einen Workflow „Versuch-SOLL" (läuft bei jedem Push auf diesen
+Branch), der Pollens SOLL rechnet und als `soll.json.gz` + Prüfstand-CSVs auf `versuch/soll-ergebnis-<Lauf>` ablegt.
+Lokal: /home/claude/soll/soll.json. Damit läuft `tools/referenz/vergleich.py` lokal in Sekunden (ohne --policy).
+Wird nicht gemergt.
+
+**Korrektur:** Getriebespiel ist NICHT der Grund für IST gegen SOLL. Der Referenzlauf nutzt scene.xml
+(robot_groundcontact.xml), das hat keine Spielgelenke. Spiel bleibt Thema für das Training (Leitplanke 3).
+
+**Ursache Drehen (belegt):** MuJoCo mjc_PlaneConvex. Kontaktpunkte einer Netz-Geom auf einer Ebene = tiefster
+Eckpunkt der vollen konvexen Hülle (Bergsteigen über den Kantengraphen ab Ecke 0) + bis zu 2 seiner Graph-Nachbarn,
+die unter der Ebene liegen und mindestens 0,3·rbound (10,65 mm) vom ersten Kontakt entfernt sind. Geprüft an den
+SOLL-Ticks: 100 % der Kontaktpunkte sind Hüllenecken, alle Zusatzpunkte Nachbarn des ersten. Die Sohlenhülle hat
+4964 / 5029 Ecken. Beim Laufen/Drehen steht der Fuß in 70–85 % der Ticks auf EINEM Punkt und dreht frei (condim 3).
+Im Stand wechselt die Punktmenge laufend (3 Punkte, dazwischen einzelne Ticks mit 1 Punkt): daher die Rumpfbewegung
+0,041 rad/s des SOLL. Das ist kein Roboter-, sondern ein Simulator-Verhalten, auf dem die Policies trainiert sind.
+
+**Auf `versuch/fusskontakt` (eb99600, auf 9651c46):** Box3D-Patch „KERN: compliance": b3Shape_SetCompliance
+(Feder/Dämpfer/Schlupfdämpfer je Punkt), b3Shape_SetContactPoints + b3KernPointManifold (obige Regel gegen eine
+Fläche der anderen Hülle; Recycling für solche Kontakte aus). Kern: ShapeSettings::contact_points,
+ColliderComponent::contact_model / contact_scale, game::contact_model("micro_duck/left_foot_collision"),
+kern/third_party/microduck/sole_contact.json (aus dem SOLL, tools/referenz/sohlenkontakt.py), Importer: eine Hülle je
+Sohle (Kegel 30°, 14 Rest) + Kontaktpunkte in micro_duck_model.inc. physics::World::joint_speed für Getriebegelenke
+= Winkeländerung über den Schritt. NOCH NICHT: Doku, Tests, CI-Abgleich sole_contact.json, README/UPSTREAM des Patches.
+
+**Lokal IST / SOLL mit diesem Stand:** Drehen 1,31 / 1,29 rad/s (ok); vor_0.4 0,178 / 0,170 (ok); vor_0.2 0,057 /
+0,070 (18 %, vorher 100 %); Stehen: Rumpf 0,043 / 0,041 (ok), Gelenkwinkel 0,068 / 0,045 (51 %, VORHER OK),
+Gelenkgeschwindigkeit 0,030 / 0,006 (VORHER OK); vor_0.4 Gelenkwinkel 0,163 / 0,141 (16 %, vorher ok). Kontakt:
+Punkte je Fuß 1,2–1,8 / 1,3–1,6; Tiefe 1,13–1,30 / 1,15–1,22 mm; Stand 2,7 / 2,9 Punkte, Tiefe 0,37 / 0,33 gegen
+0,39 / 0,32. Skala 1 / 4 / 16: Bit für Bit gleich. Rollschuhe unverändert (0,05 m).
+
+**Verworfen (gemessen):** Kontaktmasse (MuJoCos −M·a-Term, M = 4424/2770 = 1,6 kg je Punkt): ändert die Läufe nicht
+über ihr Rauschen, verschlechtert den Sohlenprüfstand → wieder ausgebaut. Rotor-Zeile nach den Kontakten
+(alter Versuch 7dc9bfd): Stehen-Gelenkwinkel besser (23 %), Drehen schlechter (1,13). Gelenkgeschwindigkeit =
+Rotorgeschwindigkeit: unbrauchbar (s. u.).
+
+**Blocker, gemessen:** Hüft-Roll. Rotor- und Gliedgeschwindigkeit laufen dort auseinander (Effektivwert der
+Differenz 0,82 bei Rotor 1,07 / Glied 0,62, Korrelation 0,70; alle anderen Gelenke: Differenz ≤ 0,09, Korrelation
+≥ 0,98). Mechanik: Um die Rollachse ist das ganze Bein starr (alle Gelenke darunter sind Nickgelenke), es hängt aber
+über den 6-g-Hüftbügel (hip_l, I ≈ 1e-6 kg·m²) am Roll-Rotor. Die Zeilen werden nacheinander gelöst: je Durchgang
+geht nur Bügelträgheit × Differenz an Drehimpuls hindurch. Das wirkt wie ein Dämpfer von etwa I_Bügel / h_sub ≈
+0,011 N·m·s/rad zwischen Rotor und Bein statt einer starren Kopplung. Die Stützpunktwechsel der neuen Kontaktregel
+rütteln daran → Gelenkbewegung im Stand.
+
+**Plan:** die Zeilen der zwei Gelenke an einem leichten Zwischenglied als Block exakt lösen (5 starre Zeilen +
+Rotorzeile je Gelenk, 12×12). Dann Stand neu messen; erst wenn kein Check schlechter ist, Fußkontakt als Themen-Commits
+in den PR. Danach Rollschuhe, Gelenkgrenzen, Neu-Training.
