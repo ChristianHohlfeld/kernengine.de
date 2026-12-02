@@ -69,6 +69,7 @@ typedef struct b3Shape
 	float contactStiffness;
 	float contactDamping;
 	float slipDamping;
+	float contactMass;
 	// KERN: compliance (b3Shape_SetContactPoints), owned by the shape; NULL: none
 	struct b3KernContactPoints* contactPoints;
 

@@ -507,6 +507,7 @@ json::Value actor_to_json(const Actor& a) {
       if (k.contact_stiffness > 0) x.set("contactStiffness", num(k.contact_stiffness));
       if (k.contact_damping > 0) x.set("contactDamping", num(k.contact_damping));
       if (k.slip_damping > 0) x.set("slipDamping", num(k.slip_damping));
+      if (k.contact_mass > 0) x.set("contactMass", num(k.contact_mass));
       if (!k.contact_model.empty()) { x.set("contactModel", k.contact_model); x.set("contactScale", num(k.contact_scale)); }
       if (!k.surface.empty()) x.set("surface", k.surface);
       x.set("sensor", k.sensor);
@@ -791,6 +792,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         kr.number("contactStiffness", k.contact_stiffness, 0, 1e12);
         kr.number("contactDamping", k.contact_damping, 0, 1e12);
         kr.number("slipDamping", k.slip_damping, 0, 1e12);
+        kr.number("contactMass", k.contact_mass, 0, 1e12);
         kr.string("contactModel", k.contact_model);
         kr.number("contactScale", k.contact_scale, 1e-3f, 1e3f);
         kr.string("surface", k.surface);

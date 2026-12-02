@@ -868,6 +868,7 @@ static bool b3UpdateConvexContact( b3World* world, int workerIndex, b3Contact* c
 	contact->contactStiffness = b3KernSeries( shapeA->contactStiffness, shapeB->contactStiffness );
 	contact->contactDamping = b3KernSeries( shapeA->contactDamping, shapeB->contactDamping );
 	contact->slipDamping = b3KernSeries( shapeA->slipDamping, shapeB->slipDamping );
+	contact->contactMass = b3KernSeries( shapeA->contactMass, shapeB->contactMass );
 
 	if ( materialA->rollingResistance > 0.0f || materialB->rollingResistance > 0.0f )
 	{

@@ -272,7 +272,7 @@ struct ReferenzWorld {
     game::set_walker_world(level);
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
-    duck = game::add_micro_duck(level, {0, 0, 0}, rollers);
+    duck = game::add_micro_duck(level, {0, 0, std::getenv("KERN_DZ") ? static_cast<f32>(std::atof(std::getenv("KERN_DZ"))) * 0.001f * static_cast<f32>(game::kWalkerScale) : 0.0f}, rollers);  // TEMPKNOB
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -391,6 +391,7 @@ int referenz(const Options& o) {
   bool first_run = true;
   for (const Lauf& l : laeufe) {
     if (l.rollers && !game::walker_policy("roller.onnx")) continue;
+    if (const char* dbg = std::getenv("KERN_SERVODBG")) { if (FILE* df = std::fopen(dbg, "ab")) { std::fprintf(df, "RUN %s\n", l.name); std::fclose(df); } }  // TEMPKNOB
     ReferenzWorld r(l.rollers);
     if (!r.start()) { std::fclose(f); return 1; }
     game::GameWorld& w = *r.world;
@@ -399,6 +400,20 @@ int referenz(const Options& o) {
     if (home) {
       w.set_walker_external(r.duck, true);
       w.set_walker_action(r.duck, zero);
+    }
+    // TEMPKNOB: replay the reference's own actions (KERN_REPLAY = text file: per run "name n" then n lines of 14)
+    std::vector<f32> replay;
+    if (const char* rp = std::getenv("KERN_REPLAY")) {
+      if (FILE* rf = std::fopen(rp, "rb")) {
+        char nm[64]; int n = 0;
+        while (std::fscanf(rf, "%63s %d", nm, &n) == 2) {
+          std::vector<f32> a(static_cast<size_t>(n) * 14);
+          for (f32& x : a) { double v = 0; if (std::fscanf(rf, "%lf", &v) != 1) break; x = static_cast<f32>(v); }
+          if (std::strcmp(nm, l.name) == 0) replay = a;
+        }
+        std::fclose(rf);
+      }
+      if (!replay.empty()) { w.set_walker_external(r.duck, true); w.set_walker_action(r.duck, replay.data()); }
     }
     w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
     // The head is held straight, as in the reference: the robot's daemon looks around when it has
@@ -421,6 +436,7 @@ int referenz(const Options& o) {
     const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
     for (int t = 0; t < ticks; ++t) {
       int guard = 0;
+      if (!replay.empty() && static_cast<size_t>(t) * 14 + 14 <= replay.size()) w.set_walker_action(r.duck, replay.data() + static_cast<size_t>(t) * 14);  // TEMPKNOB
       do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
       game::GameWorld::WalkerProbe p;
       f32 obs[61] = {};

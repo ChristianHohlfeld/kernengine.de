@@ -2185,7 +2185,7 @@ const std::vector<EngineFunction>& engine_functions() {
        {{"world", PinType::object, "physics_World", "o"}, {"body", PinType::structure, "physics_Body", "{l}"}},
        {{"result", PinType::boolean, "", "b"}}},
       {"engine.world.create_shape", "kern::physics::World::create_shape", "Create Shape", "Engine: World", "Adds a shape; on failure returns an invalid handle and sets last_error().", false,
-       {{"world", PinType::object, "physics_World", "o"}, {"body", PinType::structure, "physics_Body", "{l}"}, {"settings", PinType::structure, "physics_ShapeSettings", "{e5v{ffff}vff[v][u][v][w][w]f{fffffffbllwbbble4}}"}},
+       {{"world", PinType::object, "physics_World", "o"}, {"body", PinType::structure, "physics_Body", "{l}"}, {"settings", PinType::structure, "physics_ShapeSettings", "{e5v{ffff}vff[v][u][v][w][w]f{ffffffffbllwbbble4}}"}},
        {{"result", PinType::structure, "physics_Shape", "{l}"}}},
       {"engine.world.destroy_shape", "kern::physics::World::destroy_shape", "Destroy Shape", "Engine: World", "Removes one shape from its body (a static body's other shapes stay; a dynamic body's mass follows). A mesh shape's triangle data is freed with it.", false,
        {{"world", PinType::object, "physics_World", "o"}, {"shape", PinType::structure, "physics_Shape", "{l}"}},

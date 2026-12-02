@@ -346,6 +346,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   auto positive = [](f32 v) { return std::isfinite(v) && v > 0 ? v : 0.0f; };
   if (positive(m.contact_stiffness) > 0 || positive(m.slip_damping) > 0)
     b3Shape_SetCompliance(id, positive(m.contact_stiffness), positive(m.contact_damping), positive(m.slip_damping));
+  if (positive(m.contact_stiffness) > 0 && positive(m.contact_mass) > 0) b3Shape_SetContactMass(id, positive(m.contact_mass));
   // Contact points of its own on flat ground (Kern's patch: b3Shape_SetContactPoints). Checked here:
   // every point finite and with a list of neighbours that ends inside the edges.
   if (s.kind == ShapeKind::hull && s.contact_points.size > 0) {

@@ -24,6 +24,8 @@ typedef struct b3ManifoldConstraintPoint
 	float restitutionImpulse;
 	float normalMass;
 	float leverArm;
+	// KERN: compliance - the point's normal speed before the sub-step (its mass resists the change)
+	float kernSpeed;
 } b3ManifoldConstraintPoint;
 
 typedef struct b3ManifoldConstraint
@@ -65,6 +67,9 @@ typedef struct b3ContactConstraint
 	float complianceSigma;
 	float complianceBiasRate;
 	float slipDamping;
+	// and the points' mass m (b3Shape_SetContactMass): sigma has m added, biasRate is h k / sigma, and
+	// memory = m / sigma weighs the speed the point had before the sub-step
+	float complianceMemory;
 	int manifoldCount;
 } b3ContactConstraint;
 

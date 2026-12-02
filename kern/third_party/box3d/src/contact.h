@@ -167,6 +167,7 @@ typedef struct b3Contact
 	float contactStiffness;
 	float contactDamping;
 	float slipDamping;
+	float contactMass;
 
 	// This is monotonically advanced when a contact is allocated in this slot
 	// Used to check for invalid b3ContactId

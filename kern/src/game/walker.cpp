@@ -170,6 +170,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       c.contact_stiffness *= s * s;     // N/m: a force (s^3) per length (s)
       c.contact_damping *= s * s * rs;  // N*s/m: a force per speed (s / sqrt s)
       c.slip_damping *= s * s * rs;
+      c.contact_mass *= s3;
     }
     if (a.body) {
       a.body->mass *= s3;
@@ -431,6 +432,8 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.contact_stiffness = kSoleStiffness;
         c.contact_damping = kSoleDamping;
         c.slip_damping = kSoleSlipDamping;
+        c.contact_mass = std::getenv("KERN_NM") ? static_cast<f32>(std::atof(std::getenv("KERN_NM"))) : 0.0f;  // TEMPKNOB
+        if (std::getenv("KERN_ND")) c.contact_damping = static_cast<f32>(std::atof(std::getenv("KERN_ND")));  // TEMPKNOB
         // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
         for (const DuckContactDef& d : kDuckSoleContacts)
           if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;

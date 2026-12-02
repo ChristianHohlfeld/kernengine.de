@@ -983,6 +983,13 @@ B3_API float b3Shape_GetFriction( b3ShapeId shapeId );
 /// Two compliant surfaces in contact act in series.
 B3_API void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float damping, float slipDamping );
 
+/// KERN: compliance. A compliant surface's contact points can also resist their own acceleration along
+/// the normal, like a mass (kg) at the point: force = stiffness * depth - damping * speed - mass *
+/// acceleration. That is the contact of a simulator that solves accelerations with soft constraints
+/// (MuJoCo's solref and solimp): its constraint of regularisation R is the mass 1 / R, held by a spring
+/// and a damper. With it the force follows at once when the points that carry the load change.
+B3_API void b3Shape_SetContactMass( b3ShapeId shapeId, float mass );
+
 /// KERN: compliance. Give a hull shape the points it touches a flat face with, in the body's frame, and
 /// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
 /// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a

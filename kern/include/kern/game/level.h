@@ -114,6 +114,7 @@ struct ColliderComponent {
   /// (N*s/m) along the normal and a damper along the surface (N*s/m: creep below the friction
   /// limit). 0: rigid, sticks.
   f32 contact_stiffness = 0, contact_damping = 0, slip_damping = 0;
+  f32 contact_mass = 0;         // kg per contact point: the points resist their own acceleration (physics::ShapeMaterial)
   /// Hull: the points it touches flat ground with, by name (game::contact_model: the Micro Duck's
   /// soles as Pollen's simulator has them; physics::ShapeSettings::contact_points). contact_scale:
   /// the scale the collider is built at (the walkers' game::kWalkerScale); the model is real size.

@@ -176,6 +176,7 @@ static b3Shape* b3CreateShapeInternal( b3World* world, b3Body* body, b3WorldTran
 	shape->contactPoints = NULL;
 	shape->contactDamping = 0.0f;
 	shape->slipDamping = 0.0f;
+	shape->contactMass = 0.0f;
 	shape->flags |= def->enableSensorEvents ? b3_enableSensorEvents : 0;
 	shape->flags |= def->enableContactEvents ? b3_enableContactEvents : 0;
 	shape->flags |= def->enableCustomFiltering ? b3_enableCustomFiltering : 0;
@@ -1362,6 +1363,15 @@ void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int coun
 	memcpy( c->edgeStart, edgeStart, count * sizeof( int ) );
 	memcpy( c->edges, edges, edgeCount * sizeof( int ) );
 	shape->contactPoints = c;
+}
+
+void b3Shape_SetContactMass( b3ShapeId shapeId, float mass )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( mass ) && mass >= 0.0f );
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	shape->contactMass = mass;
+	b3InvalidateContactRecycling( world, shape );
 }
 
 void b3Shape_GetCompliance( b3ShapeId shapeId, float* stiffness, float* damping, float* slipDamping )

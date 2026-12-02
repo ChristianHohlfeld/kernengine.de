@@ -126,16 +126,17 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 		{
 			// KERN: compliance (b3Shape_SetCompliance)
 			float stiffness = contact->contactStiffness;
-			float d = contact->contactDamping + context->h * stiffness;
-			contactConstraint->complianceSigma = stiffness > 0.0f ? context->h * d : 0.0f;
-			contactConstraint->complianceBiasRate = stiffness > 0.0f ? stiffness / d : 0.0f;
+			float sigma = context->h * ( contact->contactDamping + context->h * stiffness ) + contact->contactMass;
+			contactConstraint->complianceSigma = stiffness > 0.0f ? sigma : 0.0f;
+			contactConstraint->complianceBiasRate = stiffness > 0.0f ? context->h * stiffness / sigma : 0.0f;
+			contactConstraint->complianceMemory = stiffness > 0.0f ? contact->contactMass / sigma : 0.0f;
 			contactConstraint->slipDamping = contact->slipDamping;
 		}
 
 		// Only sample contact point normal velocity if needed.
 		bool haveRestitution = contact->restitution > 0.0f;
 		bool hitEvents = ( contact->flags & b3_simEnableHitEvent ) != 0;
-		bool sampleVelocity = haveRestitution || hitEvents;
+		bool sampleVelocity = haveRestitution || hitEvents || contactConstraint->complianceMemory > 0.0f;  // KERN: compliance
 		anyRestitution = anyRestitution || haveRestitution;
 
 		b3Vec3 vA = b3Vec3_zero;
@@ -220,11 +221,13 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 					float vn = b3Dot( normal, b3Sub( vrB, vrA ) );
 
 					cp->relativeVelocity = vn;
+					cp->kernSpeed = vn;  // KERN: compliance
 					mp->normalVelocity = hitEvents ? vn : 0.0f;
 				}
 				else
 				{
 					cp->relativeVelocity = 0.0f;
+					cp->kernSpeed = 0.0f;
 					mp->normalVelocity = 0.0f;
 				}
 
@@ -453,7 +456,8 @@ void b3PushContacts_Overflow( b3StepContext* context )
 				{
 					// KERN: compliance - the point's own spring and damper instead of the world's softness
 					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
-					velocityBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
+					velocityBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed ) -
+								   point.massScale * contactConstraint->complianceMemory * cp->kernSpeed;
 					massScale = point.massScale;
 					impulseScale = point.impulseScale;
 				}
@@ -588,7 +592,8 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 				{
 					// KERN: compliance - a spring is a force, not a correction of the position: it acts in this pass too
 					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
-					float springBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
+					float springBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed ) -
+									   point.massScale * contactConstraint->complianceMemory * cp->kernSpeed;
 					deltaImpulse = -cp->normalMass * ( point.massScale * vn + springBias ) - point.impulseScale * cp->normalImpulse;
 				}
 
@@ -604,6 +609,8 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 					loadedPoints += 1.0f;
 					loadedLeverSquared += cp->leverArm * cp->leverArm;
 				}
+				// KERN: compliance - the speed this sub-step leaves the point with
+				cp->kernSpeed = cp->normalMass > 0.0f ? vn + deltaImpulse / cp->normalMass : vn;
 
 				// apply normal impulse
 				b3Vec3 P = b3MulSV( deltaImpulse, normal );

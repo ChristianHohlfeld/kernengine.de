@@ -92,6 +92,10 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   /// contact point: a sole of printed plastic, a tyre, a pad. 0: rigid, sticks (the world's contact
   /// softness applies, which is relative to the mass of the bodies that touch).
   f32 contact_stiffness = 0, contact_damping = 0, slip_damping = 0;
+  /// A compliant surface's points can also resist their own acceleration along the normal, like a
+  /// mass (kg) at each point: the force then follows at once when the points that carry the load
+  /// change (a soft acceleration constraint, as MuJoCo solves a contact).
+  f32 contact_mass = 0;
   bool sensor = false;
   u64 category_bits = 1, mask_bits = ~0ull;
   i32 group_index = 0;
