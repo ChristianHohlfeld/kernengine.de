@@ -151,6 +151,7 @@ def foot_contact_metrics(run, dt):
         counts, forces = np.array(counts), np.array(forces)
         on = counts > 0
         m = {"anteil": float(np.mean(on)), "punkte": float(np.mean(counts[on])) if on.any() else 0.0,
+             "einzeln": float(np.mean(counts[on] == 1)) if on.any() else 0.0,   # of the time on the floor: on a single point
              "kraft": float(np.mean(forces[on])) if on.any() else 0.0, "kraft_mittel": float(np.mean(forces))}
         if loaded:
             m.update({"hebel": float(np.mean(levers)), "breite": float(np.mean(spreads))})
@@ -161,6 +162,51 @@ def foot_contact_metrics(run, dt):
             if p.shape[1] > 5:
                 m["reibung"] = float(np.mean([sum(q[5] for q in t["kontakt"][side]["punkte"]) for t in ticks]))
         out.append(m)
+    return out
+
+
+def plane_rule(soll, dt):
+    """Do the SOLL's contact points follow MuJoCo's rule for a mesh on a plane (mjc_PlaneConvex)?
+    Its first point is the hull's deepest vertex; the others are neighbours of that vertex along the
+    hull's edges, at least 0.3 x the geom's bounding radius away from the first contact; three at
+    most. Checked on every tick of every run from 2 s on, with the hull and its edges as MuJoCo holds
+    them (kontaktmodell.geome[].netz). Returns None without that data."""
+    soles = [g for g in soll["kontaktmodell"]["geome"] if g.get("netz")]
+    if len(soles) != 2:
+        return None
+    out = {"punkte": 0, "ecken": 0, "weitere": 0, "nachbarn": 0, "weit": 0, "meiste": 0, "abstand": [], "ecken_je_sohle": []}
+    for side, g in enumerate(soles):
+        net = g["netz"]
+        hull = np.array(g["punkte"])[net["ecken"]]
+        out["ecken_je_sohle"].append(len(hull))
+        out["abstand"].append(0.3 * net["rbound"])
+        neighbours = {}
+        for run in soll["laeufe"]:
+            if run["name"].startswith("rollen") or "kontakt" not in run["ticks"][0]:
+                continue
+            for t in run["ticks"][int(round(2.0 / dt)):]:
+                pts = t["kontakt"][side]["punkte"]
+                if not pts:
+                    continue
+                ids = []
+                for p in pts:
+                    d = np.linalg.norm(hull - np.array(p[:3]), axis=1)
+                    i = int(np.argmin(d))
+                    out["punkte"] += 1
+                    out["ecken"] += d[i] < 0.5 * abs(p[4]) + 1e-5   # (a contact lies halfway between the vertex and the plane)
+                    ids.append(i)
+                out["meiste"] = max(out["meiste"], len(pts))
+                first = ids[0]
+                if first not in neighbours:
+                    k, near = net["kanten_start"][first], set()
+                    while net["kanten"][k] >= 0:
+                        near.add(net["kanten"][k])
+                        k += 1
+                    neighbours[first] = near
+                for i in ids[1:]:
+                    out["weitere"] += 1
+                    out["nachbarn"] += i in neighbours[first]
+                    out["weit"] += np.linalg.norm(hull[i] - hull[first]) >= 0.3 * net["rbound"] - 1e-3
     return out
 
 
@@ -412,6 +458,15 @@ def main():
         others = sorted({g["koerper"] for g in model["geome"] if g["name"] not in ("left_foot_collision", "right_foot_collision")})
         mine = sorted(b["name"] for b in ist["koerper"] if b.get("formen"))
         rep.info("kontakt", "Was sonst kollidiert", f"SOLL (Szene {soll['laeufe'][0].get('szene', '?')}): Körper {', '.join(others)}; IST: Glieder {', '.join(mine)}")
+        rule = plane_rule(soll, dt)
+        if rule is None:
+            rep.info("kontakt", "SOLL: Regel für die Kontaktpunkte (MuJoCo, Netz auf Ebene)", "nicht geprüft (die Hülle mit ihren Kanten fehlt im SOLL)")
+        else:
+            values["kontaktregel"] = {k: (int(v) if not isinstance(v, list) else v) for k, v in rule.items()}
+            rep.info("kontakt", "SOLL: Regel für die Kontaktpunkte (MuJoCo mjc_PlaneConvex: tiefste Ecke der Sohlenhülle und bis zu zwei ihrer Nachbarn)",
+                     f"Sohlenhülle {rule['ecken_je_sohle'][0]} / {rule['ecken_je_sohle'][1]} Ecken; {rule['punkte']} Kontaktpunkte geprüft: {rule['ecken']} sind Ecken der Hülle; "
+                     f"{rule['weitere']} weitere Punkte neben dem ersten: {rule['nachbarn']} sind Nachbarn der ersten Ecke, {rule['weit']} mindestens "
+                     f"{mm(rule['abstand'][0])} mm (0,3 × Hüllradius) von ihr entfernt; höchstens {rule['meiste']} Punkte je Fuß. Kern stellt die Sohle heute auf die Punkte von Box3Ds Hülle (bis zu 4, verteilt)")
         weight = 9.81 * sum(b.get("masse", 0.0) for b in ist["koerper"])
         for run in ist["laeufe"]:
             other = soll_runs.get(run["name"])
@@ -424,6 +479,7 @@ def main():
             num = lambda digits: (lambda v: f"{v:.{digits}f}")
             rep.info("kontakt", f"{label}: Anteil der Zeit am Boden (links / rechts)", f"IST {both(a, 'anteil', num(3))}, SOLL {both(b, 'anteil', num(3))}")
             rep.info("kontakt", f"{label}: tragende Kontaktpunkte je Fuß am Boden", f"IST {both(a, 'punkte', num(2))}, SOLL {both(b, 'punkte', num(2))}")
+            rep.info("kontakt", f"{label}: Anteil der Bodenzeit auf einem einzigen Punkt (der Fuß dreht dann frei)", f"IST {both(a, 'einzeln', num(2))}, SOLL {both(b, 'einzeln', num(2))}")
             rep.info("kontakt", f"{label}: Normalkraft je Fuß am Boden (N)", f"IST {both(a, 'kraft', num(3))}, SOLL {both(b, 'kraft', num(3))}; "
                      f"beide Füße im Mittel IST {sum(x['kraft_mittel'] for x in a):.3f}, SOLL {sum(x['kraft_mittel'] for x in b):.3f}, Gewicht {weight:.3f}")
             rep.info("kontakt", f"{label}: Druckpunkt auf der Sohle x, y (mm)", f"IST {both(a, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}; SOLL {both(b, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}")

@@ -191,6 +191,32 @@ Dazu ein Unterschied im Aufbau des Vergleichs, kein Physikfehler: Pollens Skript
 die Gelenkgeschwindigkeit des laufenden Ticks, Kern die des vorigen (wie im Training, mit 20 ms
 Verzögerung). Wirkung siehe letzte Zeile der Tabelle.
 
+**Ursache von B1 und B2, gemessen (2.12.2026): die Kontaktpunkte der Sohle.** MuJoCo stellt ein
+Netz nicht mit einer Fläche auf eine Ebene. Seine Regel (`mjc_PlaneConvex`): der tiefste Eckpunkt
+der konvexen Hülle des Netzes, gefunden durch Bergsteigen entlang der Hüllenkanten ab Ecke 0, und
+dazu höchstens zwei seiner Nachbarn entlang dieser Kanten, die unter der Ebene liegen und
+mindestens 0,3 × Hüllradius (10,65 mm) vom ersten Kontakt entfernt sind. Die Sohlenhülle hat 4964
+und 5029 Ecken, ihre Unterseite ist auf 0,1 mm eben. Der Bericht prüft die Regel an jedem
+Kontaktpunkt des SOLL (Abschnitt 5, „Regel für die Kontaktpunkte"): Alle 3700 Punkte sind Ecken der
+Hülle, alle 1755 weiteren Punkte Nachbarn der ersten Ecke, nie mehr als drei je Fuß. Die Folgen:
+
+- Beim Laufen und Drehen steht der Fuß im SOLL in 65 bis 87 % seiner Bodenzeit auf einem einzigen
+  Punkt und dreht frei darauf (condim 3: ein Punkt hält kein Drehmoment um die Hochachse). Kern
+  stellt die Sohle auf bis zu vier verteilte Punkte von Box3Ds Hülle, die das Verdrehen bremsen
+  („Anteil der Bodenzeit auf einem einzigen Punkt" im Bericht).
+- Im Stand wechselt die Punktmenge im SOLL laufend: meist drei Punkte, dazwischen einzelne Ticks
+  mit einem. Jeder Wechsel stößt den Roboter an, das ist die Rumpfbewegung von 0,041 rad/s. Es ist
+  ein Verhalten des Simulators, nicht des Roboters; die Policies sind darauf trainiert.
+
+Lokal gegen dieselben SOLL-Daten gemessen, mit dieser Regel in Kern (Versuchs-Branch
+`versuch/fusskontakt`, nicht in diesem Stand): Drehen 1,31 gegen 1,29 rad/s, Laufen bei 0,4 m/s
+0,178 gegen 0,170 m/s, bei 0,2 m/s 0,057 gegen 0,070, Rumpfbewegung im Stand 0,043 gegen 0,041
+rad/s. Noch nicht übernommen, weil der Stand dabei in Gelenkwinkel und Gelenkgeschwindigkeit
+schlechter wird als heute. Der Grund dafür ist ebenfalls gemessen: Am Hüft-Roll-Gelenk laufen Rotor
+und Glied auseinander, weil das Bein nur über den 6 g schweren Hüftbügel am Rotor hängt und der
+Löser je Durchgang nur dessen Drehimpuls weiterreicht (Rotor gegen Glied: Differenz 0,82 bei
+Geschwindigkeit 1,07; alle anderen Gelenke unter 0,09).
+
 **B3 – Gelenkgrenze.** Wird die Ente geworfen oder rollt sie (`roulade`), überfährt ein Gelenk
 seinen Anschlag um bis zu 0,033 rad (Rolle: 0,048), erlaubt sind in den Tests 0,02. Der Anschlag
 selbst ist steif gerechnet (240 Hz, Dämpfung 2). Vermutlich kommt das Überfahren aus Punkt 2: Der
