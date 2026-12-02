@@ -170,6 +170,8 @@ void World::destroy() {
   for (auto& [k, m] : shape_meshes_) b3DestroyMesh(static_cast<b3MeshData*>(m));
   shape_meshes_.clear();
   body_users_.clear();
+  motion_locks_.clear();
+  lock_anchor_ = 0;
   shape_users_.clear();
   contact_begin_.clear();
   contact_end_.clear();
@@ -225,6 +227,7 @@ void World::destroy_body(Body body) {
   }
   b3DestroyBody(id);
   body_users_.erase(body.id);
+  motion_locks_.erase(body.id);  // (its lock joint went with it)
   // the shapes are gone: their triangle data can go (it was referenced, not copied)
   for (b3MeshData* m : free_after) b3DestroyMesh(m);
 }
@@ -637,14 +640,46 @@ Body World::shape_body(Shape shape) const { return valid() && shape.valid() ? sh
 
 void World::set_motion_locks(Body body, const MotionLocks& l) {
   if (!body_valid(body)) return;
-  b3MotionLocks m{};
-  m.linearX = l.linear[0];
-  m.linearY = l.linear[1];
-  m.linearZ = l.linear[2];
-  m.angularX = l.angular[0];
-  m.angularY = l.angular[1];
-  m.angularZ = l.angular[2];
-  b3Body_SetMotionLocks(body_id(body), m);
+  const b3BodyId id = body_id(body);
+  // Box3D locks motion with a joint to a fixed body (b3MotionLockJoint): translation per axis of
+  // the joint's frame, rotation to that frame's z axis; and a body flag stops all rotation.
+  if (const auto it = motion_locks_.find(body.id); it != motion_locks_.end()) {
+    const b3JointId old = b3LoadJointId(it->second);
+    if (b3Joint_IsValid(old)) b3DestroyJoint(old, true);
+    motion_locks_.erase(it);
+  }
+  const int turning_locked = (l.angular[0] ? 1 : 0) + (l.angular[1] ? 1 : 0) + (l.angular[2] ? 1 : 0);
+  b3Body_SetFixedRotation(id, turning_locked == 3);
+  const bool one_axis = turning_locked == 2;  // (one locked axis alone is not a lock Box3D has: physics.h)
+  if (!one_axis && !l.linear[0] && !l.linear[1] && !l.linear[2]) return;
+  if (!lock_anchor_) {
+    b3BodyDef anchor = b3DefaultBodyDef();
+    anchor.type = b3_staticBody;
+    lock_anchor_ = b3StoreBodyId(b3CreateBody(world_id(world_), &anchor));
+  }
+  // The frame's axes are the world's, turned so that its z is the axis the body may turn about.
+  const int free_axis = one_axis ? (!l.angular[0] ? 0 : !l.angular[1] ? 1 : 2) : 2;
+  const int x_axis = (free_axis + 1) % 3, y_axis = (free_axis + 2) % 3;
+  b3Matrix3 m{};
+  const b3Vec3 unit[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+  m.cx = unit[x_axis];
+  m.cy = unit[y_axis];
+  m.cz = unit[free_axis];
+  const b3Quat q = b3MakeQuatFromMatrix(&m);
+  const b3WorldTransform at = b3Body_GetTransform(id);
+  b3MotionLockJointDef def = b3DefaultMotionLockJointDef();
+  def.base.bodyIdA = b3LoadBodyId(lock_anchor_);
+  def.base.bodyIdB = id;
+  def.base.localFrameA.p = b3Body_GetLocalPoint(def.base.bodyIdA, at.p);
+  def.base.localFrameA.q = q;
+  def.base.localFrameB.q = b3InvMulQuat(at.q, q);  // the pose it has now is the pose it keeps
+  def.base.collideConnected = true;
+  def.lockLinearX = l.linear[x_axis];
+  def.lockLinearY = l.linear[y_axis];
+  def.lockLinearZ = l.linear[free_axis];
+  def.lockAngularXY = one_axis;
+  const b3JointId joint = b3CreateMotionLockJoint(world_id(world_), &def);
+  if (!B3_IS_NULL(joint)) motion_locks_[body.id] = b3StoreJointId(joint);
 }
 
 void World::set_mass(Body body, f32 mass) {

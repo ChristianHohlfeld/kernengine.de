@@ -248,6 +248,8 @@ class World {
   u64 shape_user(Shape shape) const;
   Body shape_body(Shape shape) const;
   /// Restricts translation / rotation per world axis (a body that must stay upright, a 2D plane).
+  /// Rotation: two locked axes leave the third to turn about, three stop it; one locked axis alone
+  /// is not a lock Box3D has and locks nothing.
   void set_motion_locks(Body body, const MotionLocks& locks);
   /// Overrides the mass, scaling the inertia of the shapes' mass data to match.
   void set_mass(Body body, f32 mass);
@@ -319,6 +321,8 @@ class World {
   u32 world_ = 0;  // packed b3WorldId, 0 = none
   WorldSettings settings_;
   std::unordered_map<u64, u64> body_users_, shape_users_;
+  std::unordered_map<u64, u64> motion_locks_;  // body -> its b3MotionLockJoint
+  u64 lock_anchor_ = 0;                        // the fixed body the lock joints hold on to
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)
   std::unordered_map<u64, void*> shape_meshes_;
