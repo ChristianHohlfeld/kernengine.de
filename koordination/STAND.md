@@ -221,7 +221,7 @@ kern/docs/referenzvergleich.md „Offene Abweichungen“ neu (dort alle Zahlen).
 - Lokal: clang ohne Sanitizer-Laufzeit, kein MuJoCo, keine Paketinstallation. SOLL nur in der CI
   (Log des Jobs ist lesbar, Artefakte nicht).
 
-## 2.12. 17:00 — Robotik: Leitplanken des Besitzers für #26, Stand (Claude)
+## 2.12. 16:50 — Robotik: Leitplanken des Besitzers für #26, Stand (Claude)
 
 Leitplanken (Chris, 16:45, verbindlich): Reihenfolge 1 Fußkontakt MESSEN (Sohlengeometrie, Kontaktpunkte,
 Kontaktkräfte, Reibung gegen Verdrehen im Referenzvergleich; erst messen, dann ändern) → 2 Kontaktweichheit aus
