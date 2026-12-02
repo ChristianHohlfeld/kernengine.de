@@ -15,12 +15,17 @@ mkdir -p "$out/obj/box3d" "$out/obj/musl_math" "$out/obj/cpp"
 cc="${CC:-cc}" cxx="${CXX:-c++}"
 jobs="${KERN_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
 hip="${KERN_LEHRER_HIP:-0}"
-# CPU and HIP objects must never share a build cache.
+# KERN_WALKER_SCALE=1|4|16 builds the Micro Duck at another scale (include/kern/game/walker.h): the
+# same robot in other units, to prove that the scale changes nothing (CI job "skala").
+scale="${KERN_WALKER_SCALE:-4}"
+mode="$hip"
+if [ "$scale" != 4 ]; then mode="$hip scale=$scale"; fi
+# CPU and HIP objects, and objects of different scales, must never share a build cache.
 modefile="$out/.lehrer-mode"
-if [ -f "$modefile" ] && [ "$(cat "$modefile")" != "$hip" ]; then
-  echo "Use a separate output directory for CPU and HIP builds" >&2; exit 2
+if [ -f "$modefile" ] && [ "$(cat "$modefile")" != "$mode" ]; then
+  echo "Use a separate output directory for CPU and HIP builds and for each KERN_WALKER_SCALE" >&2; exit 2
 fi
-printf '%s\n' "$hip" > "$modefile"
+printf '%s\n' "$mode" > "$modefile"
 if [ "$hip" = 1 ]; then
   hipcc="${HIPCC:-hipcc}"
   command -v "$hipcc" >/dev/null
@@ -70,6 +75,7 @@ while IFS= read -r f; do sources+=("$f"); done < <(find "$root/src" -name '*.cpp
 sources+=("$root/tests/gl_stub.cpp" "$here/kern_lehrer.cpp")
 flags=(-std=c++20 "${opt[@]}" -fno-exceptions -fno-rtti -I"$root/include" -I"$root/third_party/box3d/include" -I"$root/tests")
 if [ "$hip" = 1 ]; then flags+=(-DKERN_LEHRER_HIP); fi
+if [ "$scale" != 4 ]; then flags+=(-DKERN_WALKER_SCALE="$scale"); fi
 newest_header="$({ ls -t $(find "$root/include" "$root/src" -name '*.h' -o -name '*.inc') || true; } | head -1)"
 objects=()
 for f in "${sources[@]}"; do

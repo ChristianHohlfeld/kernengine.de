@@ -78,3 +78,41 @@ direct joint solver on your roadmap would remove that cost; the armature belongs
 - The setter is not recorded for replay (`B3_REC`); the definition field is not serialised yet.
 - The same term applies to the wheel joint's spin axis and the prismatic joint (reflected mass).
 - A body whose velocity is set directly keeps its rotor's speed; whether that should re-base the rotor.
+
+---
+
+# Second request for Box3D: three tolerances without a unit
+
+The same patch file carries this separate, small correction (marked `KERN: units`). It is its own
+request upstream, independent of the armature.
+
+**Title:** Unit invariance: three absolute epsilons (friction clamp, rolling resistance, shallow distance)
+
+**What happens**
+
+Box3D's tolerances are lengths of its own unit (`b3SetLengthUnitsPerMeter`), so a world can be built
+in other units and step the same. Three places use a bare `FLT_EPSILON` instead:
+
+1. `contact_solver_wide.inl`, central friction: `normalize = maxImpulse / ( sqrt( lengthSquared ) + FLT_EPSILON )`.
+   The epsilon is added to an impulse. For light bodies it is not small: a 0.5 kg robot at a
+   sub-step of 1/12800 s carries about 2e-4 N·s per sub-step.
+2. `contact_solver_wide.inl` and `contact_solver.c`, rolling resistance:
+   `magSqr > maxImpulse * maxImpulse + FLT_EPSILON`. The epsilon is added to an impulse squared: below
+   `sqrt( FLT_EPSILON ) = 3.5e-4` N·s the bound does not act at all.
+3. `convex_manifold.c` (two places) and `triangle_manifold.c`:
+   `distanceOutput.distance > 100.0f * FLT_EPSILON`, a length that does not follow the length unit.
+
+**What we propose**
+
+1. and 2.: compare without the epsilon. Where the mask holds, `lengthSquared > maxImpulse² >= 0`, so
+   the square root is above zero and nothing divides by zero; the other lanes are blended away, as
+   `b3InvertSymW` and `b3PerpW` already do.
+3.: `100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter()`.
+
+**How we tested it**
+
+A 14-joint biped (Pollen Robotics' Micro Duck) with hull feet on a floor, policy-driven: standing,
+walking, turning, roller skates. Built at 1x, 4x and 16x its size (lengths x S, time x sqrt S, masses
+x S^3, the solver's frequencies and speeds converted, the length unit S / 4) it steps the same bit
+for bit over every run with the correction. Without it the runs agree until the first foot slides
+and differ in the last bit from there, which a walking robot amplifies within seconds.

@@ -54,6 +54,13 @@ Kern dieselbe Physik rechnet. Deshalb gilt:
 Die Policy sieht immer echte Einheiten: Kern multipliziert Winkelgeschwindigkeiten mit √4 = 2,
 bevor sie ins Netz gehen.
 
+**Skala.** Der Maßstab ist ein Einheitensystem und ändert die Simulation nicht: in keinem Gelenk,
+keiner Bewegung und keinem Motor. Der CI-Job „skala" baut die Ente in Skala 1, 4 und 16
+(`KERN_WALKER_SCALE`) und verlangt, dass der ganze Referenzlauf Bit für Bit gleich ist
+(`docs/physics.md`, „Die Skala ändert nichts"). Dafür sind auch die Größen des Lösers in echten
+Einheiten festgelegt und werden umgerechnet: Kontaktweichheit 60 Hz und 1,5 m/s, Gelenkbindung
+480 Hz (Radlager 120 Hz), Box3Ds Toleranzen 1,25 mm und 5 mm (`kWalkerLengthUnits`).
+
 ## 3. Zeitschritt und Takt
 
 - Training: Physik alle 5 ms (200 Hz), Policy alle 4 Schritte (50 Hz), Kommandolatenz 15–30 ms.

@@ -1065,7 +1065,10 @@ void GameWorld::create_joints(const Actor& a) {
     js.damping_ratio = j.spring_damping;
     js.enable_limit = j.enable_limit;
     js.enable_motor = j.enable_motor;
-    if (j.servo) {
+    if (j.constraint_hertz > 0) {
+      js.constraint_hertz = min_of(j.constraint_hertz, max_hertz);
+      js.constraint_damping_ratio = j.constraint_damping > 0 ? j.constraint_damping : 2;
+    } else if (j.servo) {
       // Servo chains (small robots) need stiff joints: the default softness lets light links stretch
       // (Box3D clamps this to a quarter of the sub-step rate).
       js.constraint_hertz = min_of(240.0f, max_hertz);

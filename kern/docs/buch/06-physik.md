@@ -114,8 +114,15 @@ Der Test `physics_scale_is_a_unit_system` (`tests/test_main.cpp`) baut ein klein
   Die Faktoren sind Zweierpotenzen, die Gleitkommarundung ist identisch.
 - **Auf dem Boden, in die Knie gehend:** Hier wirken Box3Ds feste Längen (Linear Slop 5 mm,
   Speculative Distance 20 mm), die nicht mitskalieren. 4× und 8× liegen 0,23 mm auseinander, 1× und
-  4× 0,27 mm. Bei 4× entsprechen die Toleranzen 1,25 mm bzw. 5 mm am echten Roboter – feiner als bei
+  4× 0,29 mm. Bei 4× entsprechen die Toleranzen 1,25 mm bzw. 5 mm am echten Roboter – feiner als bei
   echter Größe.
+- **Auf dem Boden, Box3Ds Längeneinheit folgt der Skala** (`physics::set_length_units(S / 4)`): Dann
+  sind auch die Toleranzen an jeder Skala dieselben echten Längen, und 1×, 4× und 16× laufen **Bit
+  für Bit gleich** – mit Kontakt, Reibung und Gelenken.
+
+Am ganzen Roboter beweist das der CI-Job „skala": Die Ente wird in Skala 1, 4 und 16 gebaut
+(`KERN_WALKER_SCALE`), und der vollständige Referenzlauf muss Bit für Bit gleich sein
+(`docs/physics.md`, „Die Skala ändert nichts").
 
 Was in echten Einheiten fest eingestellt ist, wird deshalb **kalibriert, nicht skaliert**:
 
@@ -982,7 +989,7 @@ angepasst werden, in [Kapitel 16](16-kalibrierung.md).
 |---|---|
 | `physics_world_bodies_and_events` | Bodies, Shapes, Benutzerwerte, Sensor- und Kontakt-Events, Raycast (Sensoren ignoriert), Ablehnung ungültiger Formen, Zerstören |
 | `physics_joints_and_grab` | alle neun Gelenktypen, Selbstverbindung abgelehnt, MouseGrab hebt einen Körper, statische nicht greifbar, `frame_from_axis` |
-| `physics_scale_is_a_unit_system` | Skalierung als Einheitenwechsel (Bit für Bit hängend, < 1 mm auf dem Boden) |
+| `physics_scale_is_a_unit_system` | Skalierung als Einheitenwechsel (Bit für Bit hängend; auf dem Boden < 1 mm, und Bit für Bit, wenn Box3Ds Längeneinheit der Skala folgt) |
 | `physics_hull_mesh` | Hull-Dreiecke, Orientierung, flache Punktmengen |
 | `physics_materials_of_meshes_and_the_ground` | Reibung, Restitution, Rollwiderstand und Kontaktweichheit laufen durch Leveldatei und Body-Plan bis zu den Box3D-Formen |
 | `game_world_physics_lab` | Pendel, Drehteller, Lift, Rover, Brücke, Bruch, Debug-Linien, Griff |

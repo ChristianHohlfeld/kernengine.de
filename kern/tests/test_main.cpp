@@ -1098,7 +1098,7 @@ TEST(physics_joints_and_grab) {
 // masses x s^3 (same density), torques and stiffness x s^4, damping x s^4.5, time x sqrt(s), contact
 // and joint stiffness / sqrt(s), contact speeds x sqrt(s) - Kern's walker scale (game::kWalkerScale). Returns,
 // per real millisecond of 1.5 s, the hip angle and the trunk height in real metres.
-static std::vector<std::pair<f32, f32>> scaled_servo_leg(f32 s, bool on_ground) {
+static std::vector<std::pair<f32, f32>> scaled_servo_leg(f32 s, bool on_ground, bool convert_lock = false) {
   using namespace physics;
   const f32 rs = std::sqrt(s);
   World w;
@@ -1131,6 +1131,7 @@ static std::vector<std::pair<f32, f32>> scaled_servo_leg(f32 s, bool on_ground) 
   if (on_ground) {
     MotionLocks locks;  // the trunk moves in x and z only
     locks.linear[1] = locks.angular[0] = locks.angular[1] = locks.angular[2] = true;
+    if (convert_lock) locks.hertz = 120 / rs;  // the lock's own stiffness too: real 120 Hz (Box3D's 60 Hz at 4x)
     w.set_motion_locks(trunk, locks);
   }
   BodySettings lb;
@@ -1173,9 +1174,10 @@ static std::vector<std::pair<f32, f32>> scaled_servo_leg(f32 s, bool on_ground) 
 TEST(physics_scale_is_a_unit_system) {
   // Kern builds the Micro Duck 4x as large (game::kWalkerScale) so that its centimetre links sit
   // where Box3D's tolerances are made for. With every quantity scaled by its dimension that is only
-  // a change of units: the same real motion (docs/physics.md, scale). What does not scale are
-  // Box3D's fixed lengths (linear slop 5 mm, speculative distance 20 mm): at 4x they are 1.25 / 5 mm
-  // of the real robot - finer than the real robot simulated at 1:1 would get.
+  // a change of units: the same real motion (docs/physics.md, scale). What does not scale by itself
+  // are Box3D's fixed lengths (linear slop 5 mm, speculative distance 20 mm): at 4x they are
+  // 1.25 / 5 mm of the real robot - finer than the real robot simulated at 1:1 would get. They are
+  // lengths of Box3D's unit: with that unit following the scale, they are converted too (last block).
   const bool print = std::getenv("KERN_SCALE_PRINT") != nullptr;
   // Joints, springs, friction, gravity: the same motion at any scale (float rounding apart).
   {
@@ -1199,6 +1201,30 @@ TEST(physics_scale_is_a_unit_system) {
       std::printf("  squatting leg: trunk height 4x vs 8x within %.2f mm (hip %.4f rad), 1x vs 4x within %.2f mm\n", d48 * 1000, a48, d14 * 1000);
     CHECK(x4.back().second > 0.07f);  // it stands and squats (did not fall through or over)
     CHECK(d48 < 0.001f);
+  }
+  // With Box3D's length unit following the scale (physics::set_length_units; the walkers build with
+  // game::kWalkerLengthUnits = scale / 4) its tolerances are the same real lengths at every scale,
+  // and nothing is left that the scale could change: the squat on the floor - contacts, friction,
+  // joints - at 1x, 4x and 16x, bit for bit. (The rig's lock that keeps the trunk upright has a
+  // stiffness too, a frequency: converted here like the rest. The whole Micro Duck: CI job "skala".)
+  {
+    const f32 scales[3] = {1, 4, 16};
+    std::vector<std::pair<f32, f32>> x[3];
+    for (int k = 0; k < 3; ++k) {
+      physics::set_length_units(scales[k] / 4);
+      x[k] = scaled_servo_leg(scales[k], true, true);
+    }
+    physics::set_length_units(1);
+    f32 height = 0, angle = 0;
+    for (int k = 1; k < 3; ++k)
+      for (std::size_t i = 0; i < x[0].size(); ++i) {
+        angle = max_of(angle, std::fabs(x[0][i].first - x[k][i].first));
+        height = max_of(height, std::fabs(x[0][i].second - x[k][i].second));
+      }
+    if (print) for (int k = 1; k < 3; ++k) for (std::size_t i = 0; i < x[0].size(); ++i) if (x[0][i] != x[k][i]) { std::printf("  DEBUG scale %g first differs at step %zu: %.9g %.9g vs %.9g %.9g\n", scales[k], i, x[0][i].first, x[0][i].second, x[k][i].first, x[k][i].second); break; }
+    if (print) std::printf("  squatting leg, length unit = scale / 4: 1x, 4x, 16x differ by at most %.2e m, %.2e rad\n", height, angle);
+    CHECK(x[1].back().second > 0.07f);
+    CHECK(height == 0 && angle == 0);
   }
 }
 

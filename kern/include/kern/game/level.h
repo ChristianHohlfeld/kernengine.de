@@ -138,6 +138,9 @@ struct JointComponent {
   f32 spring_hertz = 4, spring_damping = 0.5f;
   f32 length = 0;               // distance joint rest length, 0 = the distance at start
   f32 break_force = 0, break_torque = 0;  // N / N*m, 0 = unbreakable
+  // Stiffness of the joint's rigid rows (Box3D joint "constraint hertz" and damping ratio): how hard
+  // it holds its two bodies together. 0 = the default (Box3D's 60 Hz; a servo: 240 Hz).
+  f32 constraint_hertz = 0, constraint_damping = 0;
   // Hinge servo (a position-controlled motor, like a Dynamixel): torque
   //   servo_stiffness x (servo_target - angle) - servo_damping x speed, at most max_motor_force N*m,
   // with servo_friction N*m of joint friction. Box3D's joint spring and motor (GameWorld::drive_servos).

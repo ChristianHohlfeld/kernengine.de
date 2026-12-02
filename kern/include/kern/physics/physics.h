@@ -40,6 +40,12 @@ struct KERN_BLUEPRINT_TYPE Pose {
   Quat rotation;
 };
 
+/// Box3D's length unit, for the whole process: how many of its units are one metre (Box3D
+/// "b3SetLengthUnitsPerMeter"; default 1). Its tolerances - linear slop, speculative distance, AABB
+/// margins - are fixed lengths of that unit. Call before the first world is created.
+void set_length_units(f32 units_per_metre);
+f32 length_units();
+
 struct KERN_BLUEPRINT_TYPE WorldSettings {
   Vec3 gravity{0, 0, -9.80665f};
   bool enable_sleep = true;
@@ -187,6 +193,7 @@ struct KERN_BLUEPRINT_TYPE Capsule {
 struct KERN_BLUEPRINT_TYPE MotionLocks {
   bool linear[3] = {false, false, false};
   bool angular[3] = {false, false, false};
+  f32 hertz = 0;  // how stiff the lock holds (Box3D joint "constraint hertz"); 0 = Box3D's 60 Hz
 };
 
 struct KERN_BLUEPRINT_TYPE Version { i32 major = 0, minor = 0, revision = 0; };

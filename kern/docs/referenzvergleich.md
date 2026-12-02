@@ -104,6 +104,12 @@ und 4-facher Größe **Bit für Bit gleich** läuft. Umgerechnet wird an einer S
 `b3SetLengthUnitsPerMeter` gilt für die ganze Welt und kommt nicht in Frage, weil in einem Level
 Autos und Roboter zusammen vorkommen.
 
+Für den ganzen Roboter beweist das der CI-Job „skala": Der Referenzlauf dieses Dokuments (IST), gebaut
+in Skala 1, 4 und 16, ist **Bit für Bit gleich** – jedes Gelenk, der Rumpf, der Motorprüfstand, die
+Sohlen, in jedem Tick (`tools/referenz/skala.py`, `docs/physics.md` „Die Skala ändert nichts").
+Umgerechnet werden dafür auch die Größen des Lösers: Kontaktweichheit, Steifigkeit der
+Gelenkbindung und Box3Ds feste Längen.
+
 Was dabei **nicht** mitskaliert, sind Box3Ds feste Längen und Frequenzen. Genau das ist der Zweck:
 In Einheiten des echten Roboters ist der Slop dann 1,25 mm statt 5 mm. Ob das Ergebnis stimmt,
 entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echten Einheiten misst.

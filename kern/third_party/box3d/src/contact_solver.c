@@ -598,7 +598,8 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 
 				float maxImpulse = rollingResistance * totalNormalImpulse;
 				float magSqr = b3Dot( constraint->rollingImpulse, constraint->rollingImpulse );
-				if ( magSqr > maxImpulse * maxImpulse + FLT_EPSILON )
+				// KERN: units - no absolute epsilon (an impulse, squared), as in the wide solver
+				if ( magSqr > maxImpulse * maxImpulse )
 				{
 					constraint->rollingImpulse = b3MulSV( maxImpulse / sqrtf( magSqr ), constraint->rollingImpulse );
 				}

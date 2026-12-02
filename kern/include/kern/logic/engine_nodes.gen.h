@@ -1359,13 +1359,14 @@ struct S_physics_JointSettings {
   };
 };
 struct S_physics_MotionLocks {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::MotionLocks& x) { const auto& [field_0, field_1] = b; ev::Direct<ev::List<ev::Bool>>::from(o, field_0, x.linear); ev::Direct<ev::List<ev::Bool>>::from(o, field_1, x.angular); }
-  template <class B> static B make(EngineObjects& o, const kern::physics::MotionLocks& x) { B b{ev::made<ev::List<ev::Bool>>(o, x.linear), ev::made<ev::List<ev::Bool>>(o, x.angular)}; [[maybe_unused]] const auto& [field_0, field_1] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::List<ev::Bool>>::pass(o, x.linear); ev::Direct<ev::List<ev::Bool>>::pass(o, x.angular); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::MotionLocks& x) { const auto& [field_0, field_1, field_2] = b; ev::Direct<ev::List<ev::Bool>>::from(o, field_0, x.linear); ev::Direct<ev::List<ev::Bool>>::from(o, field_1, x.angular); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.hertz); }
+  template <class B> static B make(EngineObjects& o, const kern::physics::MotionLocks& x) { B b{ev::made<ev::List<ev::Bool>>(o, x.linear), ev::made<ev::List<ev::Bool>>(o, x.angular), ev::made<ev::Num<::kern::f32>>(o, x.hertz)}; [[maybe_unused]] const auto& [field_0, field_1, field_2] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::List<ev::Bool>>::pass(o, x.linear); ev::Direct<ev::List<ev::Bool>>::pass(o, x.angular); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.hertz); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::List<ev::Bool>, C, B, decltype(kern::physics::MotionLocks::linear), decltype(B::linear), &kern::physics::MotionLocks::linear, &B::linear> linear;
     ev::Field<D, ev::List<ev::Bool>, C, B, decltype(kern::physics::MotionLocks::angular), decltype(B::angular), &kern::physics::MotionLocks::angular, &B::angular> angular;
-    explicit Fields(D* kern_d) : linear(kern_d), angular(kern_d) { (void)kern_d; }
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::MotionLocks::hertz), decltype(B::hertz), &kern::physics::MotionLocks::hertz, &B::hertz> hertz;
+    explicit Fields(D* kern_d) : linear(kern_d), angular(kern_d), hertz(kern_d) { (void)kern_d; }
   };
 };
 struct S_physics_MoverPlane {
@@ -14822,6 +14823,25 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<bool>(this->kern_engine("engine.joint.valid", {to_value(::kern::logic::engine_values::input_value(self))}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
   }
+  /// Box3D's length unit, for the whole process: how many of its units are one metre (Box3D "b3SetLengthUnitsPerMeter"; default 1). Its tolerances - linear slop, speculative distance, AABB margins - are fixed lengths of that unit. Call before the first world is created.
+  void engine_physics_set_length_units(f32 units_per_metre) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, units_per_metre, kern_a0);
+      kern::physics::set_length_units(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.physics.set_length_units", {to_value(units_per_metre)}, {});
+  }
+  f32 engine_physics_length_units() const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      decltype(auto) kern_r = kern::physics::length_units();
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.physics.length_units", {}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
   /// Local joint frame at `anchor` whose X (x_axis = true) or Z axis points along `axis`.
   using kern_given_engine_physics_frame_from_axis = ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Pose>, decltype(kern::physics::frame_from_axis(std::declval<kern::Vec3>(), std::declval<kern::Vec3>(), std::declval<bool>()))>;
   kern_given_engine_physics_frame_from_axis engine_physics_frame_from_axis(Vector anchor, Vector axis, bool x_axis) const {
@@ -15572,6 +15592,47 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }
     return from_value<f32>(this->kern_engine("engine.world.joint_angle", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  /// A revolute joint's drive: `torque` (N*m) about the hinge axis on body B and its reaction on body A, for the next step (as apply_torque: a force of one step).
+  template <class T1> void engine_world_apply_joint_torque(::kern::logic::Object<::kern::physics::World> world, const T1& joint, f32 torque) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.apply_joint_torque"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, torque, kern_a1);
+      kern_self->apply_joint_torque(std::move(kern_a0), std::move(kern_a1));
+      return;
+    }
+    this->kern_engine("engine.world.apply_joint_torque", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint)), to_value(torque)}, {});
+  }
+  /// The torque (N*m) a revolute joint's motor gave in the last step (set_joint_motor: with speed 0 it is the joint's friction), about the hinge axis on body B.
+  template <class T1> f32 engine_world_joint_motor_torque(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_motor_torque"); return f32{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_motor_torque(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.world.joint_motor_torque", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  /// What a torque at a revolute joint has to turn, kg*m^2: the two bodies about the hinge axis as the joint sees them, and the armature.
+  template <class T1> f32 engine_world_joint_axial_inertia(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_axial_inertia"); return f32{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_axial_inertia(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.world.joint_axial_inertia", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
   }
   /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
   template <class T1> void engine_world_set_joint_armature(::kern::logic::Object<::kern::physics::World> world, const T1& joint, f32 armature) {

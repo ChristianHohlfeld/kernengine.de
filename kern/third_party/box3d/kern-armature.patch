@@ -248,3 +248,88 @@
  	if ( stateA->flags & b3_dynamicFlag )
  	{
  		stateA->linearVelocity = vA;
+--- a/src/contact_solver.c
++++ b/src/contact_solver.c
+@@ -598,7 +598,8 @@
+ 
+ 				float maxImpulse = rollingResistance * totalNormalImpulse;
+ 				float magSqr = b3Dot( constraint->rollingImpulse, constraint->rollingImpulse );
+-				if ( magSqr > maxImpulse * maxImpulse + FLT_EPSILON )
++				// KERN: units - no absolute epsilon (an impulse, squared), as in the wide solver
++				if ( magSqr > maxImpulse * maxImpulse )
+ 				{
+ 					constraint->rollingImpulse = b3MulSV( maxImpulse / sqrtf( magSqr ), constraint->rollingImpulse );
+ 				}
+--- a/src/contact_solver_wide.inl
++++ b/src/contact_solver_wide.inl
+@@ -1350,7 +1350,7 @@
+ 	b3FloatW inv_h = b3SplatW( context->inv_h );
+ 	b3FloatW oneW = b3SplatW( 1.0f );
+ 	b3FloatW zeroW = b3ZeroW();
+-	b3FloatW epsilonW = b3SplatW( FLT_EPSILON );
++	// KERN: units - no epsilonW (see the two friction clamps below)
+ 
+ 	b3ContactConstraintWide* c = b3GetConstraintW( base, manifoldStarts, block.startIndex, fixedManifoldCount );
+ 	for ( int i = 0; i < block.count; ++i )
+@@ -1434,10 +1434,12 @@
+ 				//	c->rollingImpulse *= maxLambda / sqrtf( magSqr );
+ 				// }
+ 
+-				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulAddW( epsilonW, maxImpulse, maxImpulse ) );
++				// KERN: units - no absolute epsilon (an impulse, squared): a bound below it would not hold at all,
++				// and a change of units would change the result. Where the mask holds, the length is above zero.
++				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulW( maxImpulse, maxImpulse ) );
+ 
+ 				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism
+-				b3FloatW normalize = b3DivW( maxImpulse, b3AddW( b3SqrtW( lengthSquared ), epsilonW ) );
++				b3FloatW normalize = b3DivW( maxImpulse, b3SqrtW( lengthSquared ) );
+ 				b3FloatW scale = b3BlendW( oneW, normalize, mask );
+ 
+ 				// Blend the result to ensure there are no +/-0 determinism problems, since 0 * -1 == -0.
+@@ -1495,9 +1497,9 @@
+ 				// Max impulse can be zero
+ 				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulW( maxImpulse, maxImpulse ) );
+ 
+-				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism. Add epsilon to avoid divide by
+-				// zero.
+-				b3FloatW normalize = b3DivW( maxImpulse, b3AddW( b3SqrtW( lengthSquared ), epsilonW ) );
++				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism.
++				// KERN: units - no absolute epsilon (an impulse) on the length: where the mask holds, it is above zero
++				b3FloatW normalize = b3DivW( maxImpulse, b3SqrtW( lengthSquared ) );
+ 				b3FloatW scale = b3BlendW( oneW, normalize, mask );
+ 				newImpulse = (b3Vec2W){
+ 					b3MulW( scale, newImpulse.x ),
+--- a/src/convex_manifold.c
++++ b/src/convex_manifold.c
+@@ -335,7 +335,8 @@
+ 		return;
+ 	}
+ 
+-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
++	// KERN: units - a length, like every other tolerance
++	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
+ 	{
+ 		// Shallow penetration
+ 		b3Vec3 normal = b3Normalize( b3Sub( distanceOutput.pointB, distanceOutput.pointA ) );
+@@ -671,7 +672,8 @@
+ 		return;
+ 	}
+ 
+-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
++	// KERN: units - a length, like every other tolerance
++	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
+ 	{
+ 		const b3Plane* planes = b3GetHullPlanes( hullA );
+ 
+--- a/src/triangle_manifold.c
++++ b/src/triangle_manifold.c
+@@ -400,7 +400,8 @@
+ 		return;
+ 	}
+ 
+-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
++	// KERN: units - a length, like every other tolerance
++	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
+ 	{
+ 		// Shallow penetration
+ 		b3Vec3 delta = b3Normalize( b3Sub( distanceOutput.pointB, distanceOutput.pointA ) );

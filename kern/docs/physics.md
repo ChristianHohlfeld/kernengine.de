@@ -38,8 +38,11 @@ Punkte mit *[gemessen]* sind mit einem Kern-Test belegt.
     Massen ×S³, Momente ×S⁴, Geschwindigkeiten und Zeiten ×√S (Froude-Ähnlichkeit: Posen und Gangart
     bleiben gleich).
   - Siehe `kDuckScale` in `src/game/walker.cpp`.
-- `b3SetLengthUnitsPerMeter` verstellt die Toleranzen für die **ganze** Welt. Kern nutzt das nicht, weil
-  in einem Level Autos und Roboter zusammen vorkommen.
+- `b3SetLengthUnitsPerMeter` verstellt die Toleranzen für die **ganze** Welt (und den ganzen Prozess).
+  Kern nutzt das nicht, um den Roboter passend zu machen, weil in einem Level Autos und Roboter
+  zusammen vorkommen. Bei S = 4 bleibt Box3D, wie es kommt. Nur der Beweis, dass S nichts ändert,
+  baut den Roboter in anderer Skala und stellt Box3Ds Längeneinheit dazu passend ein
+  (`physics::set_length_units`, siehe unten).
 
 *[gemessen]* Micro Duck in echter Größe (2–4 cm große Glieder): Der Rumpf sank innerhalb von 10 Frames
 9 cm durch die Beine, selbst mit verschweißten Gelenken. In 4-facher Größe halten die Gelenke.
@@ -67,15 +70,46 @@ Federservos mit Reibung) in 1-, 4- und 8-facher Größe:
 - **Frei hängend** (Gelenke, Federn, Reibung, Schwerkraft): 1× und 4× laufen **Bit für Bit gleich**
   (Faktoren sind Zweierpotenzen, Gleitkomma rundet identisch).
 - **Auf dem Boden, in die Knie gehend:** Hier wirken Box3Ds feste Längen (Linear Slop 5 mm,
-  Speculative Distance 20 mm), die nicht mitskalieren. 4× und 8× liegen 0,23 mm auseinander, 1× und
-  4× 0,27 mm. Bei 4× sind die Toleranzen 1,25 mm bzw. 5 mm des echten Roboters, also feiner als bei
-  echter Größe.
+  Speculative Distance 20 mm), die von selbst nicht mitskalieren. 4× und 8× liegen 0,23 mm auseinander,
+  1× und 4× 0,29 mm. Bei 4× sind die Toleranzen 1,25 mm bzw. 5 mm des echten Roboters, also feiner als
+  bei echter Größe.
+- **Auf dem Boden, Box3Ds Längeneinheit folgt der Skala** (`physics::set_length_units(S / 4)`): Dann
+  sind auch die Toleranzen an jeder Skala dieselben echten Längen. 1×, 4× und 16× laufen **Bit für
+  Bit gleich**, mit Kontakt, Reibung und Gelenken.
+
+### Die Skala ändert nichts: der Beweis am ganzen Roboter
+
+*[gemessen, CI-Job „skala"]* `KERN_WALKER_SCALE=1|4|16` baut die Ente in anderer Skala
+(`kern/tools/lehrer.sh`). Der vollständige Referenzlauf (`kern_lehrer --referenz`: Modell,
+Motorprüfstand, Stehen, Laufen, Drehen, Rollschuhe, Sohlenprüfstand, jeder Tick in echten Einheiten)
+ist bei allen drei Skalen **Bit für Bit gleich**. `tools/referenz/skala.py` vergleicht jeden Wert und
+bricht bei der ersten Abweichung ab. Der Deploy hängt an diesem Job.
+
+Dafür wird jede Größe umgerechnet, auch die des Lösers:
+
+| Größe | wo | echter Wert | in der Welt bei S = 4 |
+|---|---|---|---|
+| Körper, Gelenke, Servos | `scaled()` in `walker.cpp` | aus dem MJCF | Tabelle oben |
+| Kontaktweichheit (starre Kontakte) | `add_micro_duck` | 60 Hz, höchstens 1,5 m/s | 30 Hz, 3 m/s |
+| Steifigkeit der Gelenkbindung | `JointComponent::constraint_hertz` | Servos 480 Hz, Radlager 120 Hz | 240 Hz, 60 Hz |
+| Box3Ds feste Längen (Slop, Speculative Distance, Margins) | `kWalkerLengthUnits` = S / 4 | 1,25 mm, 5 mm | 5 mm, 20 mm |
+| Schrittweite | `kWalkerStepHz` = 200 Hz / √S | 5 ms | 10 ms |
+
+Drei Stellen in Box3D rechneten mit einem festen Epsilon ohne Einheit und sind im Patch behoben
+(`third_party/box3d/README.md`, „units"): die Begrenzung der Reibung und des Rollwiderstands
+(`FLT_EPSILON` als Impuls) und die Schwelle „Formen berühren sich" (`100 · FLT_EPSILON` als Länge).
+Ohne diese Korrekturen laufen die Skalen nur bis zum ersten Gleiten eines Fußes gleich und danach
+in der letzten Stelle auseinander, was ein laufender Roboter in Sekunden zu sichtbar anderen Bahnen
+verstärkt. Ohne die Umrechnung der Lösergrößen unterscheiden sich die Skalen grob: Mit nachgiebigen
+Sohlen gemessen (2.12.2026) kamen die Rollschuhe in 8 s bei Skala 4 0,07 m weit und bei Skala 16
+1,04 m, und bei Skala 1 fiel die Ente beim Drehen um.
 
 Was in echten Einheiten fest eingestellt ist (und deshalb kalibriert wird, nicht skaliert):
 
 | Wert in der Welt | im echten Roboter |
 |---|---|
 | Kontaktsteifigkeit 30 Hz, Dämpfung 10 | 60 Hz, Dämpfung 10 |
+| Gelenkweichheit der Radlager (Rollschuhe) 60 Hz, Dämpfung 2 | 120 Hz, Dämpfung 2 |
 | Kontakt-Ausdrückgeschwindigkeit 3 m/s | 1,5 m/s |
 | Restitutionsschwelle 1 m/s | 0,5 m/s |
 | Gelenkweichheit der Servo-Gelenke 240 Hz, Dämpfung 2 | 480 Hz, Dämpfung 2 |

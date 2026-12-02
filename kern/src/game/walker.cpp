@@ -92,6 +92,13 @@ constexpr f32 kArmature = 0.0018077432831600838f;  // kg*m^2: rotor inertia thro
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
 
+// The solver's own quantities are converted like the robot's (walker.h, kWalkerScale). In real units:
+// Box3D's contact softness 60 Hz with a push-out of at most 1.5 m/s (its own tuning - 30 Hz, 3 m/s -
+// at scale 4; the damping ratio has no unit), and how stiff it holds a joint's two bodies together
+// (JointComponent::constraint_hertz): the servo joints 480 Hz, the roller wheels' bearings 120 Hz.
+constexpr f32 kContactHertz = 60.0f, kContactSpeed = 1.5f;
+constexpr f32 kServoJointHertz = 480.0f, kWheelJointHertz = 120.0f;
+
 // Timing in real (unscaled) seconds; Kern's simulation runs sqrt(S) slower.
 constexpr f32 kControlPeriod = 0.02f;     // the policy runs at 50 Hz
 constexpr f32 kActuatorDelay = 0.02f;     // command -> servo latency (training: 15-30 ms)
@@ -152,6 +159,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.servo_damping *= s4 * rs;
       j.servo_friction *= s4;
       j.armature *= s5;
+      j.constraint_hertz /= rs;  // Hz: per time (sqrt s)
       if (j.servo) j.servo_scale = kDuckScale;
     }
     if (a.controller) {
@@ -165,6 +173,13 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
 
 }  // namespace
 
+void set_walker_world(Level& l) {
+  l.world.step_hz = kWalkerStepHz;
+  l.world.substeps = kWalkerSubsteps;
+  l.world.contact_hertz = kContactHertz / kWalkerSlow;
+  l.world.contact_speed = kContactSpeed * kWalkerSlow;
+}
+
 ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
   std::vector<Actor> parts = micro_duck_actors(rollers);
   const ActorId base = l.next_id;
@@ -177,8 +192,7 @@ ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
       if (j.target) j.target = base + j.target - 1;
     l.add(std::move(a));
   }
-  l.world.step_hz = kWalkerStepHz;
-  l.world.substeps = kWalkerSubsteps;
+  set_walker_world(l);
   return base;
 }
 
@@ -340,6 +354,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.armature = kArmature;  // the servo's rotor through its gearbox: on the joint, as MuJoCo has it
       j.enable_motor = true;
       j.servo = true;
+      j.constraint_hertz = kServoJointHertz;
       j.servo_target = i == kMouthLink ? kMouthClosed / rt::kDegree : j.reference;
       j.servo_stiffness = kServoStiffness;
       j.servo_damping = kServoDamping;
@@ -416,6 +431,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.target = static_cast<ActorId>(r.ankle + 1);
       j.axis = r.axis;
       j.armature = kWheelArmature;  // (MJCF passive_wheel: on the joint)
+      j.constraint_hertz = kWheelJointHertz;
       wa.joints.push_back(j);
       ColliderComponent c;
       c.shape = ColliderShape::hull;

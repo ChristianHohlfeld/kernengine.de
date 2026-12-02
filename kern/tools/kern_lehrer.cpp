@@ -269,8 +269,7 @@ struct ReferenzWorld {
     renderer.set_headless();
     world = std::make_unique<game::GameWorld>(renderer);
     level.name = "Referenz";
-    level.world.step_hz = game::kWalkerStepHz;
-    level.world.substeps = game::kWalkerSubsteps;
+    game::set_walker_world(level);
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
     duck = game::add_micro_duck(level, {0, 0, 0}, rollers);
@@ -484,8 +483,7 @@ int referenz(const Options& o) {
     game::GameWorld world(renderer);
     game::Level level;
     level.name = "Sohle";
-    level.world.step_hz = game::kWalkerStepHz;
-    level.world.substeps = game::kWalkerSubsteps;
+    game::set_walker_world(level);
     level.world.ground = true;
     level.world.ground_friction = 1.0f;
     level.world.player = 0;
@@ -849,6 +847,7 @@ void load_pollen_policies(const std::string& dir_in) {
 }
 
 int main(int argc, char** argv) {
+  physics::set_length_units(game::kWalkerLengthUnits);  // Box3D's tolerances in the robot's real size (walker.h)
   for (int i = 1; i < argc; ++i) if (std::strcmp(argv[i], "--progress-json") == 0) {
     std::signal(SIGTERM, request_stop); std::signal(SIGINT, request_stop); break;
   }

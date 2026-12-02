@@ -129,6 +129,11 @@ float pair_friction(float fa, uint64_t ma, float fb, uint64_t mb) {
 // ---------------------------------------------------------------------------
 // world
 
+void set_length_units(f32 units_per_metre) {
+  if (std::isfinite(units_per_metre) && units_per_metre > 0) b3SetLengthUnitsPerMeter(units_per_metre);
+}
+f32 length_units() { return b3GetLengthUnitsPerMeter(); }
+
 bool World::create(const WorldSettings& s) {
   destroy();
   if (!finite_vec(s.gravity)) return fail("non-finite gravity");
@@ -679,6 +684,7 @@ void World::set_motion_locks(Body body, const MotionLocks& l) {
   def.lockLinearY = l.linear[y_axis];
   def.lockLinearZ = l.linear[free_axis];
   def.lockAngularXY = one_axis;
+  if (l.hertz > 0 && std::isfinite(l.hertz)) def.base.constraintHertz = l.hertz;
   const b3JointId joint = b3CreateMotionLockJoint(world_id(world_), &def);
   if (!B3_IS_NULL(joint)) motion_locks_[body.id] = b3StoreJointId(joint);
 }

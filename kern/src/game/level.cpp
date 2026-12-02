@@ -538,6 +538,8 @@ json::Value actor_to_json(const Actor& a) {
       x.set("breakTorque", num(j.break_torque));
       x.set("breakSound", j.break_sound);
       if (j.armature != 0) x.set("armature", num(j.armature));
+      if (j.constraint_hertz > 0) x.set("constraintHertz", num(j.constraint_hertz));
+      if (j.constraint_damping > 0) x.set("constraintDamping", num(j.constraint_damping));
       if (j.servo) {
         x.set("servo", true);
         x.set("servoTarget", num(j.servo_target));
@@ -822,6 +824,8 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoScale", j.servo_scale, 1e-3f, 1e3f);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
+        jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);
+        jr.number("constraintDamping", j.constraint_damping, 0, 1e3f);
         if (!jr.done()) return false;
         a.joints.push_back(j);
       }

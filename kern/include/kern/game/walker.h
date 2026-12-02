@@ -8,25 +8,42 @@
 
 namespace kern::game {
 
+/// The Micro Duck is built this many times its real size, with every quantity converted by its
+/// dimension (lengths x S, time x sqrt S, masses x S^3): a change of units, not of the robot
+/// (docs/walker.md "Skala"). KERN_WALKER_SCALE builds another scale to prove exactly that: the
+/// reference run is the same bit for bit at 1, 4 and 16 (CI job "skala").
+#ifndef KERN_WALKER_SCALE
+#define KERN_WALKER_SCALE 4
+#endif
+constexpr f32 kWalkerScale = KERN_WALKER_SCALE;
+/// sqrt(kWalkerScale): simulated time runs this much slower than real time. A power of four keeps
+/// both factors powers of two, so that the conversion is exact in floating point.
+constexpr f32 kWalkerSlow = KERN_WALKER_SCALE == 1 ? 1.0f : KERN_WALKER_SCALE == 4 ? 2.0f : KERN_WALKER_SCALE == 16 ? 4.0f : 0.0f;
+static_assert(kWalkerSlow > 0, "KERN_WALKER_SCALE must be 1, 4 or 16");
+/// Box3D's tolerances are fixed lengths of its own unit (linear slop 5 mm, speculative distance
+/// 20 mm, AABB margins): the robot is simulated with them at a quarter of that in its real size
+/// (1.25 mm, 5 mm). At scale 4 that is Box3D as it comes; a build at another scale sets Box3D's
+/// length unit to match (physics::set_length_units(kWalkerLengthUnits) at program start).
+constexpr f32 kWalkerLengthUnits = kWalkerScale / 4;
 /// The fixed physics rate a walker's controller is built for: the Micro Duck was trained at 200 Hz
-/// physics / 50 Hz control in real size; Kern builds it 4x larger (time runs 2x slower), so 100 Hz
-/// and a policy step every 4 physics steps reproduce the training timing exactly.
-constexpr f32 kWalkerStepHz = 100;
+/// physics / 50 Hz control in real time, a policy step every 4 physics steps (100 Hz at scale 4).
+constexpr f32 kWalkerStepHz = 200 / kWalkerSlow;
 /// Box3D sub-steps per fixed step for a walker. Its servos carry their rotors on the joints
 /// (JointComponent::armature): in a chain of such joints the rotor rows converge over the sub-steps,
 /// and the legs of a small robot - two rotors joined by a link of a few grams - need this many
 /// (docs/referenzvergleich.md: measured against Pollen's simulator).
 constexpr i32 kWalkerSubsteps = 64;
-/// The Micro Duck is built this many times its real size (Box3D's size range, docs/walker.md).
-constexpr f32 kWalkerScale = 4;
 
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
 std::vector<Actor> micro_duck_actors(bool rollers = false);
+/// Sets a level's world up for a walker: the step rate and sub-steps above, and Box3D's contact
+/// softness in the robot's units (real 60 Hz and 1.5 m/s: at scale 4 Box3D's own 30 Hz and 3 m/s).
+void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
-/// 0) and sets the level's step rate for it; returns the trunk's id.
+/// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
 ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
