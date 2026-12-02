@@ -172,6 +172,10 @@ static b3Shape* b3CreateShapeInternal( b3World* world, b3Body* body, b3WorldTran
 	shape->userData = def->userData;
 	shape->userShape = NULL;
 	shape->flags = 0;
+	shape->contactStiffness = 0.0f;  // KERN: compliance
+	shape->contactPoints = NULL;
+	shape->contactDamping = 0.0f;
+	shape->slipDamping = 0.0f;
 	shape->flags |= def->enableSensorEvents ? b3_enableSensorEvents : 0;
 	shape->flags |= def->enableContactEvents ? b3_enableContactEvents : 0;
 	shape->flags |= def->enableCustomFiltering ? b3_enableCustomFiltering : 0;
@@ -1067,6 +1071,7 @@ static void b3DestroyShapeAllocationForShapeChange( b3World* world, b3Shape* sha
 
 void b3DestroyShapeAllocations( b3World* world, b3Shape* shape )
 {
+	b3KernFreeContactPoints( shape );  // KERN: compliance
 	b3DestroyShapeAllocationForShapeChange( world, shape );
 
 	if ( shape->materials != NULL )
@@ -1294,6 +1299,78 @@ float b3Shape_GetFriction( b3ShapeId shapeId )
 	b3World* world = b3GetWorld( shapeId.world0 );
 	b3Shape* shape = b3GetShape( world, shapeId );
 	return b3GetShapeMaterials( shape )[0].friction;
+}
+
+// KERN: compliance (see box3d.h). The contacts of the shape read it at their next update.
+void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float damping, float slipDamping )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( stiffness ) && stiffness >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( damping ) && damping >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( slipDamping ) && slipDamping >= 0.0f );
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	shape->contactStiffness = stiffness;
+	shape->contactDamping = damping;
+	shape->slipDamping = slipDamping;
+	b3InvalidateContactRecycling( world, shape );
+}
+
+void b3KernFreeContactPoints( b3Shape* shape )
+{
+	b3KernContactPoints* c = shape->contactPoints;
+	if ( c == NULL )
+	{
+		return;
+	}
+	b3Free( c->points, c->count * sizeof( b3Vec3 ) );
+	b3Free( c->edgeStart, c->count * sizeof( int ) );
+	b3Free( c->edges, c->edgeCount * sizeof( int ) );
+	b3Free( c, sizeof( b3KernContactPoints ) );
+	shape->contactPoints = NULL;
+}
+
+// KERN: compliance (see box3d.h). The data is checked here once, so that the narrow phase can trust it.
+void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
+							   int edgeCount, float spacing )
+{
+	B3_CHECK_INPUT( count >= 0 && edgeCount >= 0 && b3IsValidFloat( spacing ) && spacing >= 0.0f );
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	b3KernFreeContactPoints( shape );
+	b3InvalidateContactRecycling( world, shape );
+	if ( count == 0 || shape->type != b3_hullShape )
+	{
+		return;
+	}
+	B3_CHECK_INPUT( points != NULL && edgeStart != NULL && edges != NULL && edgeCount > 0 && edges[edgeCount - 1] < 0 );
+	for ( int i = 0; i < count; ++i )
+	{
+		B3_CHECK_INPUT( b3IsValidVec3( points[i] ) && 0 <= edgeStart[i] && edgeStart[i] < edgeCount );
+	}
+	for ( int i = 0; i < edgeCount; ++i )
+	{
+		B3_CHECK_INPUT( edges[i] < count );
+	}
+	b3KernContactPoints* c = b3Alloc( sizeof( b3KernContactPoints ) );
+	c->count = count;
+	c->edgeCount = edgeCount;
+	c->spacing = spacing;
+	c->points = b3Alloc( count * sizeof( b3Vec3 ) );
+	c->edgeStart = b3Alloc( count * sizeof( int ) );
+	c->edges = b3Alloc( edgeCount * sizeof( int ) );
+	memcpy( c->points, points, count * sizeof( b3Vec3 ) );
+	memcpy( c->edgeStart, edgeStart, count * sizeof( int ) );
+	memcpy( c->edges, edges, edgeCount * sizeof( int ) );
+	shape->contactPoints = c;
+}
+
+void b3Shape_GetCompliance( b3ShapeId shapeId, float* stiffness, float* damping, float* slipDamping )
+{
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	*stiffness = shape->contactStiffness;
+	*damping = shape->contactDamping;
+	*slipDamping = shape->slipDamping;
 }
 
 void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution )

@@ -123,6 +123,14 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 		contactConstraint->friction = contact->friction;
 		contactConstraint->restitution = contact->restitution;
 		contactConstraint->rollingResistance = contact->rollingResistance;
+		{
+			// KERN: compliance (b3Shape_SetCompliance)
+			float stiffness = contact->contactStiffness;
+			float d = contact->contactDamping + context->h * stiffness;
+			contactConstraint->complianceSigma = stiffness > 0.0f ? context->h * d : 0.0f;
+			contactConstraint->complianceBiasRate = stiffness > 0.0f ? stiffness / d : 0.0f;
+			contactConstraint->slipDamping = contact->slipDamping;
+		}
 
 		// Only sample contact point normal velocity if needed.
 		bool haveRestitution = contact->restitution > 0.0f;
@@ -259,6 +267,7 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 				k.cx.y = k.cy.x = b3Dot( rtA1, b3MulMV( iA, rtA2 ) ) + b3Dot( rtB1, b3MulMV( iB, rtB2 ) );
 
 				constraint->tangentMass = b3Invert2( k );
+				constraint->tangentK = k;  // KERN: compliance
 				constraint->frictionImpulse.x = warmStartScale * b3Dot( manifold->frictionImpulse, tangent1 );
 				constraint->frictionImpulse.y = warmStartScale * b3Dot( manifold->frictionImpulse, tangent2 );
 			}
@@ -266,6 +275,7 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 			{
 				float k = b3Dot( normal, b3MulMV( b3AddMM( iA, iB ), normal ) );
 				constraint->twistMass = k > 0.0f ? 1.0f / k : 0.0f;
+				constraint->twistK = k;  // KERN: compliance
 				constraint->twistImpulse = warmStartScale * manifold->twistImpulse;
 			}
 
@@ -407,6 +417,7 @@ void b3PushContacts_Overflow( b3StepContext* context )
 
 		b3Vec3 dp = b3Sub( stateB->deltaPosition, stateA->deltaPosition );
 		b3Softness softness = contactConstraint->softness;
+		float complianceSigma = contactConstraint->complianceSigma;  // KERN: compliance
 
 		for ( int j = 0; j < manifoldCount; ++j )
 		{
@@ -437,6 +448,14 @@ void b3PushContacts_Overflow( b3StepContext* context )
 					velocityBias = s * inv_h;
 					massScale = 1.0f;
 					impulseScale = 0.0f;
+				}
+				else if ( complianceSigma > 0.0f )
+				{
+					// KERN: compliance - the point's own spring and damper instead of the world's softness
+					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
+					velocityBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
+					massScale = point.massScale;
+					impulseScale = point.impulseScale;
 				}
 				else
 				{
@@ -524,6 +543,10 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 		b3Vec3 dp = b3Sub( stateB->deltaPosition, stateA->deltaPosition );
 		float friction = contactConstraint->friction;
 		float rollingResistance = contactConstraint->rollingResistance;
+		// KERN: compliance
+		float complianceSigma = contactConstraint->complianceSigma;
+		float slipDamping = contactConstraint->slipDamping;
+		const float contactSpeed = context->world->contactSpeed;
 
 		for ( int j = 0; j < manifoldCount; ++j )
 		{
@@ -534,6 +557,9 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 
 			float totalNormalImpulse = 0.0f;
 			float totalTwistLimit = 0.0f;
+			// KERN: compliance - the points that carry load: how many, and their levers about the friction centre, squared
+			float loadedPoints = 0.0f;
+			float loadedLeverSquared = 0.0f;
 
 			for ( int pointIndex = 0; pointIndex < pointCount; ++pointIndex )
 			{
@@ -558,6 +584,13 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 
 				// incremental normal impulse
 				float deltaImpulse = -cp->normalMass * ( vn + velocityBias );
+				if ( complianceSigma > 0.0f && s <= 0.0f )
+				{
+					// KERN: compliance - a spring is a force, not a correction of the position: it acts in this pass too
+					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
+					float springBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
+					deltaImpulse = -cp->normalMass * ( point.massScale * vn + springBias ) - point.impulseScale * cp->normalImpulse;
+				}
 
 				// clamp the accumulated impulse
 				float newImpulse = b3MaxFloat( cp->normalImpulse + deltaImpulse, 0.0f );
@@ -566,6 +599,11 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 				cp->totalNormalImpulse += newImpulse;
 				totalNormalImpulse += newImpulse;
 				totalTwistLimit += cp->leverArm * newImpulse;
+				if ( newImpulse > 0.0f )
+				{
+					loadedPoints += 1.0f;
+					loadedLeverSquared += cp->leverArm * cp->leverArm;
+				}
 
 				// apply normal impulse
 				b3Vec3 P = b3MulSV( deltaImpulse, normal );
@@ -582,6 +620,13 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 				float maxImpulse = friction * totalTwistLimit;
 				float deltaImpulse = -constraint->twistMass * twistSpeed;
 				float oldImpulse = constraint->twistImpulse;
+				if ( slipDamping > 0.0f && loadedLeverSquared > 0.0f )
+				{
+					// KERN: compliance - the loaded points' dampers about the friction centre: a damper c in a row of
+					// inverse mass k is the soft row ( k + gamma ) lambda = -( speed + gamma * lambda so far ), gamma = 1 / ( h c )
+					float gamma = inv_h / ( slipDamping * loadedLeverSquared );
+					deltaImpulse = -( twistSpeed + gamma * oldImpulse ) / ( constraint->twistK + gamma );
+				}
 				constraint->twistImpulse = b3ClampFloat( oldImpulse + deltaImpulse, -maxImpulse, maxImpulse );
 				deltaImpulse = constraint->twistImpulse - oldImpulse;
 
@@ -630,6 +675,16 @@ void b3SolveContacts_Overflow( b3StepContext* context )
 
 				// Incremental tangent impulse
 				b3Vec2 tm = b3MulMV2( constraint->tangentMass, vt );
+				if ( slipDamping > 0.0f )
+				{
+					// KERN: compliance - the loaded points' dampers side by side (see the twist row)
+					float gamma = inv_h / ( slipDamping * b3MaxFloat( loadedPoints, 1.0f ) );
+					b3Matrix2 k = constraint->tangentK;
+					k.cx.x += gamma;
+					k.cy.y += gamma;
+					b3Vec2 soft = { vt.x + gamma * constraint->frictionImpulse.x, vt.y + gamma * constraint->frictionImpulse.y };
+					tm = b3MulMV2( b3Invert2( k ), soft );
+				}
 				b3Vec2 deltaImpulse = { -tm.x, -tm.y };
 				b3Vec2 newImpulse = {
 					constraint->frictionImpulse.x + deltaImpulse.x,

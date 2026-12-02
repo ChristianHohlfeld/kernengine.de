@@ -42,6 +42,9 @@ typedef struct b3ManifoldConstraint
 	b3Vec3 rollingImpulse;
 	float tangentVelocity1;
 	float tangentVelocity2;
+	// KERN: compliance - the friction rows' inverse masses before they were inverted (a damper adds to them)
+	b3Matrix2 tangentK;
+	float twistK;
 } b3ManifoldConstraint;
 
 typedef struct b3ContactConstraint
@@ -57,8 +60,22 @@ typedef struct b3ContactConstraint
 	float friction;
 	float restitution;
 	float rollingResistance;
+	// KERN: compliance, for the sub-step h: sigma = h (c + h k) and biasRate = k / (c + h k) of the points'
+	// spring k and damper c (0: rigid), and the damper along the surface per point (0: sticks)
+	float complianceSigma;
+	float complianceBiasRate;
+	float slipDamping;
 	int manifoldCount;
 } b3ContactConstraint;
+
+// KERN: compliance. Box3D's soft-constraint coefficients (b3MakeSoft) for a spring and a damper given in
+// absolute units instead of a frequency: with a point's effective mass m, a2 = h (c + h k) / m.
+static inline b3Softness b3KernPointSoftness( float sigma, float biasRate, float normalMass )
+{
+	float a2 = normalMass > 0.0f ? sigma / normalMass : 0.0f;
+	float a3 = 1.0f / ( 1.0f + a2 );
+	return B3_LITERAL( b3Softness ){ .biasRate = biasRate, .massScale = a2 * a3, .impulseScale = a3 };
+}
 
 int b3GetWideContactConstraintByteCount( int simdWidth );
 

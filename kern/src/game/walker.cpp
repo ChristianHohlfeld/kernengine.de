@@ -45,6 +45,14 @@ struct DuckHullDef {
   i32 first, count;      // points in kDuckHullPoints (x, y, z), relative to the link's pos (world axes)
 };
 
+struct DuckContactDef {
+  i32 link;
+  const char* geom;      // MJCF geom
+  i32 first_point, points;  // in kDuckContactPoints (x, y, z), relative to the link's pos (world axes)
+  i32 first_edge, edges;    // in kDuckContactEdges; kDuckContactEdgeStart[first_point + i] is relative to first_edge
+  f32 spacing;           // metres
+};
+
 struct DuckRollerDef {
   const char* body;      // MJCF body (the ankle with its blade) or the wheel's joint
   const char* joint;     // "" for an ankle replacement, else the free wheel's joint
@@ -88,6 +96,17 @@ constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
 constexpr f32 kServoFriction = 0.0048f;   // N*m
 constexpr f32 kServoTorque = 0.963f;     // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
+// A sole's contact with the floor in Pollen's simulator. MuJoCo solves a contact as a soft constraint
+// on the acceleration of the contact point, relative to the whole robot's effective mass there
+// (solref 0.02 1, solimp 0.9 0.95 0.001): soft along the normal and along the floor. Box3D's own
+// contact softness is relative to the foot link alone (30 g instead of the robot behind it), so the
+// soles carry it as a compliant surface in absolute units, measured in Pollen's simulator point by
+// point on the standing robot (tools/referenz, section 5 of the report, run "stehen"):
+//   normal force   = 4424 N/m x depth + 195 N*s/m x speed,
+//   friction force = 113 N*s/m x sliding speed, below the friction limit.
+// (MuJoCo's rule also has the point resist its own acceleration, like a mass of 1.6 kg at the point.
+// Tried on 2.12.2026: it changes none of the reference runs beyond their noise, so it is left out.)
+constexpr f32 kSoleStiffness = 4424.0f, kSoleDamping = 195.0f, kSoleSlipDamping = 113.0f;
 constexpr f32 kArmature = 0.0018077432831600838f;  // kg*m^2: rotor inertia through the gearbox (BAM m6; the MJCF rounds it to 0.0018)
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
@@ -147,6 +166,10 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     for (ColliderComponent& c : a.colliders) {
       c.center = c.center * s; c.size = c.size * s; c.radius *= s; c.length *= s;
       for (Vec3& p : c.points) p = p * s;
+      if (!c.contact_model.empty()) c.contact_scale = s;
+      c.contact_stiffness *= s * s;     // N/m: a force (s^3) per length (s)
+      c.contact_damping *= s * s * rs;  // N*s/m: a force per speed (s / sqrt s)
+      c.slip_damping *= s * s * rs;
     }
     if (a.body) {
       a.body->mass *= s3;
@@ -172,6 +195,24 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
 }
 
 }  // namespace
+
+const ContactModel* contact_model(const std::string& name) {
+  static const std::vector<std::pair<std::string, ContactModel>> models = [] {
+    std::vector<std::pair<std::string, ContactModel>> v;
+    for (const DuckContactDef& d : kDuckSoleContacts) {
+      ContactModel m;
+      m.points = Span<const f32>(kDuckContactPoints + 3 * d.first_point, static_cast<std::size_t>(3 * d.points));
+      m.edge_start = Span<const u16>(kDuckContactEdgeStart + d.first_point, static_cast<std::size_t>(d.points));
+      m.edges = Span<const i16>(kDuckContactEdges + d.first_edge, static_cast<std::size_t>(d.edges));
+      m.spacing = d.spacing;
+      v.emplace_back(std::string("micro_duck/") + d.geom, m);
+    }
+    return v;
+  }();
+  for (const auto& m : models)
+    if (m.first == name) return &m.second;
+  return nullptr;
+}
 
 void set_walker_world(Level& l) {
   l.world.step_hz = kWalkerStepHz;
@@ -384,7 +425,16 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.points.push_back({p[0], p[1], p[2]});
       }
       c.friction = h.friction;
-      if (h.sole) c.impact_sound = "builtin:plastic_step";
+      if (h.sole) {
+        c.impact_sound = "builtin:plastic_step";
+        // The sole on the floor as Pollen's simulator has it (kSole... above).
+        c.contact_stiffness = kSoleStiffness;
+        c.contact_damping = kSoleDamping;
+        c.slip_damping = kSoleSlipDamping;
+        // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
+        for (const DuckContactDef& d : kDuckSoleContacts)
+          if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;
+      }
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
       a.colliders.push_back(c);
     }

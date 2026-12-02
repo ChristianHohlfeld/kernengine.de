@@ -110,6 +110,15 @@ struct ColliderComponent {
   f32 radius = 0.5f, length = 1;  // sphere, capsule (length between the cap centres, along Z)
   std::vector<Vec3> points;     // hull: its points (actor-local); empty = the hull of the actor's mesh
   f32 density = 1000, friction = 0.6f, restitution = 0, rolling_resistance = 0;
+  /// A compliant surface (physics::ShapeMaterial): per contact point a spring (N/m) and a damper
+  /// (N*s/m) along the normal and a damper along the surface (N*s/m: creep below the friction
+  /// limit). 0: rigid, sticks.
+  f32 contact_stiffness = 0, contact_damping = 0, slip_damping = 0;
+  /// Hull: the points it touches flat ground with, by name (game::contact_model: the Micro Duck's
+  /// soles as Pollen's simulator has them; physics::ShapeSettings::contact_points). contact_scale:
+  /// the scale the collider is built at (the walkers' game::kWalkerScale); the model is real size.
+  std::string contact_model;
+  f32 contact_scale = 1;
   std::string surface;          // "", cloth, tpu, floor: a pair of these has its own friction (physics::Surface)
   bool sensor = false;
   u32 category = 1, mask = 0xffffffffu;  // collision channels

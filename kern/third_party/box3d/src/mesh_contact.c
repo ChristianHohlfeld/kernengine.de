@@ -2022,6 +2022,11 @@ bool b3ComputeMeshManifolds( b3World* world, int workerIndex, b3Contact* contact
 
 	contact->rollingResistance = materialB->rollingResistance * radiusB;
 
+	// KERN: compliance (as in b3UpdateConvexContact)
+	contact->contactStiffness = b3KernSeries( shapeA->contactStiffness, shapeB->contactStiffness );
+	contact->contactDamping = b3KernSeries( shapeA->contactDamping, shapeB->contactDamping );
+	contact->slipDamping = b3KernSeries( shapeA->slipDamping, shapeB->slipDamping );
+
 	b3Vec3 tangentVelocityB = b3RotateVector( xfB.q, materialB->tangentVelocity );
 	contact->tangentVelocity = b3Sub( tangentVelocityA, tangentVelocityB );
 	return true;

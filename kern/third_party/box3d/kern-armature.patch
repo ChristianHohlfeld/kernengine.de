@@ -14,7 +14,35 @@
  } b3RevoluteJointDef;
 --- a/include/box3d/box3d.h
 +++ b/include/box3d/box3d.h
-@@ -1704,6 +1704,12 @@
+@@ -975,6 +975,27 @@
+ /// Get the friction of a shape
+ B3_API float b3Shape_GetFriction( b3ShapeId shapeId );
+ 
++/// KERN: compliance. Make the shape's surface compliant: every contact point of it is a spring and a
++/// damper along the contact normal (stiffness in N/m, damping in N*s/m) and a damper along the surface
++/// (slipDamping in N*s/m: below the friction limit the surfaces creep at friction force / slipDamping;
++/// 0: they stick). All per contact point, in absolute units - not relative to the mass of the bodies
++/// that touch, as the world's contact softness is. Stiffness 0: the surface is rigid again.
++/// Two compliant surfaces in contact act in series.
++B3_API void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float damping, float slipDamping );
++
++/// KERN: compliance. Give a hull shape the points it touches a flat face with, in the body's frame, and
++/// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
++/// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a
++/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane
++/// (mjc_PlaneConvex): the deepest point - found by climbing along the edges from point 0 - and up to two
++/// of its neighbours that are below the face and at least `spacing` away from it. Everywhere else the
++/// shape collides as the hull it is. The data is copied. count 0 takes the points away again.
++B3_API void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
++									  int edgeCount, float spacing );
++
++/// KERN: compliance. Get the shape's compliance (b3Shape_SetCompliance).
++B3_API void b3Shape_GetCompliance( b3ShapeId shapeId, float* stiffness, float* damping, float* slipDamping );
++
+ /// Set the shape restitution (bounciness)
+ B3_API void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution );
+ 
+@@ -1704,6 +1725,12 @@
  /// Get the revolute joint maximum motor torque, usually in newton-meters
  B3_API float b3RevoluteJoint_GetMaxMotorTorque( b3JointId jointId );
  
@@ -248,9 +276,336 @@
  	if ( stateA->flags & b3_dynamicFlag )
  	{
  		stateA->linearVelocity = vA;
+--- a/src/contact.c
++++ b/src/contact.c
+@@ -318,8 +318,9 @@
+ 	}
+ 
+ 	// Disabling speculative collision also disables recycling.
++	// KERN: compliance - a shape with contact points of its own finds them anew in every step (b3KernPointManifold)
+ 	if ( ( bodyA->flags & b3_enableContactRecycling ) != 0 && ( bodyB->flags & b3_enableContactRecycling ) != 0 &&
+-		 ( contact->flags & b3_enableSpeculativePoints ) != 0 )
++		 ( contact->flags & b3_enableSpeculativePoints ) != 0 && shapeA->contactPoints == NULL && shapeB->contactPoints == NULL )
+ 	{
+ 		contact->flags |= b3_contactRecycleFlag;
+ 	}
+@@ -546,6 +547,140 @@
+ 	}
+ }
+ 
++// KERN: compliance (b3Shape_SetContactPoints). A hull with contact points of its own, against a face of
++// the other hull: the manifold MuJoCo makes for a mesh on a plane (mjc_PlaneConvex). Its first point is
++// the point deepest below the face, found by climbing along the edges from point 0: from the current
++// point to the best of its neighbours, until no neighbour is deeper. Up to two more points are taken
++// from that point's neighbours, in their order: those below the face and at least `spacing` away from
++// the first contact. A contact is the middle between the point and the face. Left as it is: a manifold
++// that is not a face contact on the other hull, or whose first point is not over that face.
++static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const b3Shape* shapeA, const b3Shape* shapeB,
++								 b3Transform xfBtoA )
++{
++	const b3KernContactPoints* own = NULL;
++	const b3HullData* ground = NULL;
++	bool ownIsA = false;
++	if ( shapeA->contactPoints != NULL && shapeB->contactPoints == NULL )
++	{
++		own = shapeA->contactPoints;
++		ground = shapeB->hull;
++		ownIsA = true;
++	}
++	else if ( shapeB->contactPoints != NULL && shapeA->contactPoints == NULL )
++	{
++		own = shapeB->contactPoints;
++		ground = shapeA->hull;
++	}
++	else
++	{
++		return;
++	}
++
++	// The face of the ground the manifold stands on, in the ground's frame (the manifold's normal goes from A to B)
++	b3Vec3 toward = ownIsA ? b3InvRotateVector( xfBtoA.q, b3Neg( manifold->normal ) ) : manifold->normal;
++	const b3Plane* planes = b3GetHullPlanes( ground );
++	int face = B3_NULL_INDEX;
++	float best = 0.99f;
++	for ( int i = 0; i < ground->faceCount; ++i )
++	{
++		float d = b3Dot( planes[i].normal, toward );
++		if ( d > best )
++		{
++			best = d;
++			face = i;
++		}
++	}
++	if ( face == B3_NULL_INDEX )
++	{
++		return;
++	}
++
++	// That face as a plane in the frame of the points: height( v ) = normal . v - offset
++	b3Vec3 normal;
++	float offset;
++	if ( ownIsA )
++	{
++		normal = b3RotateVector( xfBtoA.q, planes[face].normal );
++		offset = planes[face].offset + b3Dot( normal, xfBtoA.p );
++	}
++	else
++	{
++		normal = b3InvRotateVector( xfBtoA.q, planes[face].normal );
++		offset = planes[face].offset - b3Dot( planes[face].normal, xfBtoA.p );
++	}
++
++	// The deepest point, MuJoCo's way: in double, a strict comparison, the neighbours in their order
++	const b3Vec3* points = own->points;
++	double nx = normal.x, ny = normal.y, nz = normal.z;
++	int deepest = 0;
++	double depth = -( nx * points[0].x + ny * points[0].y + nz * points[0].z );
++	bool change = true;
++	while ( change )
++	{
++		change = false;
++		for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0; ++i )
++		{
++			int index = own->edges[i];
++			double d = -( nx * points[index].x + ny * points[index].y + nz * points[index].z );
++			if ( d > depth )
++			{
++				depth = d;
++				deepest = index;
++				change = true;
++			}
++		}
++	}
++
++	float height = (float)( -depth - (double)offset );
++	if ( height > B3_SPECULATIVE_DISTANCE )
++	{
++		manifold->pointCount = 0;
++		return;
++	}
++
++	b3Vec3 first = b3MulSub( points[deepest], 0.5f * height, normal );
++
++	// Is the first contact over the face (inside the ground's other faces)?
++	b3Vec3 onGround = ownIsA ? b3InvTransformPoint( xfBtoA, first ) : b3TransformPoint( xfBtoA, first );
++	for ( int i = 0; i < ground->faceCount; ++i )
++	{
++		if ( i != face && b3Dot( planes[i].normal, onGround ) - planes[i].offset > 0.0f )
++		{
++			return;
++		}
++	}
++
++	int indices[3] = { deepest, 0, 0 };
++	float heights[3] = { height, 0.0f, 0.0f };
++	int count = 1;
++	int limit = capacity < 3 ? capacity : 3;
++	for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0 && count < limit; ++i )
++	{
++		int index = own->edges[i];
++		float h = (float)( nx * points[index].x + ny * points[index].y + nz * points[index].z - (double)offset );
++		if ( h < 0.0f && b3Distance( points[index], first ) >= own->spacing )
++		{
++			indices[count] = index;
++			heights[count] = h;
++			count += 1;
++		}
++	}
++
++	manifold->normal = ownIsA ? b3Neg( normal ) : planes[face].normal;
++	manifold->pointCount = count;
++	for ( int i = 0; i < count; ++i )
++	{
++		b3LocalManifoldPoint* point = manifold->points + i;
++		b3Vec3 middle = b3MulSub( points[indices[i]], 0.5f * heights[i], normal );
++		point->point = ownIsA ? middle : b3TransformPoint( xfBtoA, middle );
++		point->separation = heights[i];
++		point->pair = B3_LITERAL( b3FeaturePair ){ 0xC0, (uint8_t)( indices[i] >> 8 ), (uint8_t)( indices[i] >> 16 ), (uint8_t)indices[i] };
++		point->triangleIndex = B3_NULL_INDEX;
++		point->triangleFeature = b3_featureNone;
++		point->meshFlags = 0;
++	}
++}
++
+ static bool b3ComputeConvexManifold( b3World* world, int workerIndex, b3Contact* contact, const b3Shape* shapeA,
+ 									 const b3WorldTransform* xfA, const b3Shape* shapeB, const b3WorldTransform* xfB,
+ 									 const b3Arena* parentArena )
+@@ -604,6 +739,10 @@
+ 								   world->simdWidth );
+ 			world->taskContexts.data[workerIndex].satCallCount += 1;
+ 			world->taskContexts.data[workerIndex].satCacheHitCount += cache->satCache.hit;
++			if ( geomManifold.pointCount > 0 && ( shapeA->contactPoints != NULL || shapeB->contactPoints != NULL ) )
++			{
++				b3KernPointManifold( &geomManifold, pointCapacity, shapeA, shapeB, transformBtoA );  // KERN: compliance
++			}
+ 		}
+ 	}
+ 
+@@ -725,6 +864,11 @@
+ 	contact->restitution = world->restitutionCallback( materialA->restitution, materialA->userMaterialId, materialB->restitution,
+ 													   materialB->userMaterialId );
+ 
++	// KERN: compliance - two compliant surfaces give way in series (a spring on a spring), a rigid one (0) not at all
++	contact->contactStiffness = b3KernSeries( shapeA->contactStiffness, shapeB->contactStiffness );
++	contact->contactDamping = b3KernSeries( shapeA->contactDamping, shapeB->contactDamping );
++	contact->slipDamping = b3KernSeries( shapeA->slipDamping, shapeB->slipDamping );
++
+ 	if ( materialA->rollingResistance > 0.0f || materialB->rollingResistance > 0.0f )
+ 	{
+ 		b3ShapeType typeA = shapeA->type;
+--- a/src/contact.h
++++ b/src/contact.h
+@@ -163,6 +163,11 @@
+ 	float rollingResistance;
+ 	b3Vec3 tangentVelocity;
+ 
++	// KERN: compliance of the two surfaces together (b3Shape_SetCompliance), per contact point
++	float contactStiffness;
++	float contactDamping;
++	float slipDamping;
++
+ 	// This is monotonically advanced when a contact is allocated in this slot
+ 	// Used to check for invalid b3ContactId
+ 	uint32_t generation;
+@@ -190,6 +195,20 @@
+ // manifold update, do it now while the manifolds are being loaded anyway.
+ void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, const b3BodySim* staticSims );
+ 
++// KERN: compliance - two springs (or dampers) in series; 0 stands for rigid
++static inline float b3KernSeries( float a, float b )
++{
++	if ( a <= 0.0f )
++	{
++		return b;
++	}
++	if ( b <= 0.0f )
++	{
++		return a;
++	}
++	return a * b / ( a + b );
++}
++
+ void b3InitializeContactRegisters( void );
+ 
+ void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int childIndex );
 --- a/src/contact_solver.c
 +++ b/src/contact_solver.c
-@@ -598,7 +598,8 @@
+@@ -123,6 +123,14 @@
+ 		contactConstraint->friction = contact->friction;
+ 		contactConstraint->restitution = contact->restitution;
+ 		contactConstraint->rollingResistance = contact->rollingResistance;
++		{
++			// KERN: compliance (b3Shape_SetCompliance)
++			float stiffness = contact->contactStiffness;
++			float d = contact->contactDamping + context->h * stiffness;
++			contactConstraint->complianceSigma = stiffness > 0.0f ? context->h * d : 0.0f;
++			contactConstraint->complianceBiasRate = stiffness > 0.0f ? stiffness / d : 0.0f;
++			contactConstraint->slipDamping = contact->slipDamping;
++		}
+ 
+ 		// Only sample contact point normal velocity if needed.
+ 		bool haveRestitution = contact->restitution > 0.0f;
+@@ -259,6 +267,7 @@
+ 				k.cx.y = k.cy.x = b3Dot( rtA1, b3MulMV( iA, rtA2 ) ) + b3Dot( rtB1, b3MulMV( iB, rtB2 ) );
+ 
+ 				constraint->tangentMass = b3Invert2( k );
++				constraint->tangentK = k;  // KERN: compliance
+ 				constraint->frictionImpulse.x = warmStartScale * b3Dot( manifold->frictionImpulse, tangent1 );
+ 				constraint->frictionImpulse.y = warmStartScale * b3Dot( manifold->frictionImpulse, tangent2 );
+ 			}
+@@ -266,6 +275,7 @@
+ 			{
+ 				float k = b3Dot( normal, b3MulMV( b3AddMM( iA, iB ), normal ) );
+ 				constraint->twistMass = k > 0.0f ? 1.0f / k : 0.0f;
++				constraint->twistK = k;  // KERN: compliance
+ 				constraint->twistImpulse = warmStartScale * manifold->twistImpulse;
+ 			}
+ 
+@@ -407,6 +417,7 @@
+ 
+ 		b3Vec3 dp = b3Sub( stateB->deltaPosition, stateA->deltaPosition );
+ 		b3Softness softness = contactConstraint->softness;
++		float complianceSigma = contactConstraint->complianceSigma;  // KERN: compliance
+ 
+ 		for ( int j = 0; j < manifoldCount; ++j )
+ 		{
+@@ -438,6 +449,14 @@
+ 					massScale = 1.0f;
+ 					impulseScale = 0.0f;
+ 				}
++				else if ( complianceSigma > 0.0f )
++				{
++					// KERN: compliance - the point's own spring and damper instead of the world's softness
++					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
++					velocityBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
++					massScale = point.massScale;
++					impulseScale = point.impulseScale;
++				}
+ 				else
+ 				{
+ 					// overlap bias is negative
+@@ -524,6 +543,10 @@
+ 		b3Vec3 dp = b3Sub( stateB->deltaPosition, stateA->deltaPosition );
+ 		float friction = contactConstraint->friction;
+ 		float rollingResistance = contactConstraint->rollingResistance;
++		// KERN: compliance
++		float complianceSigma = contactConstraint->complianceSigma;
++		float slipDamping = contactConstraint->slipDamping;
++		const float contactSpeed = context->world->contactSpeed;
+ 
+ 		for ( int j = 0; j < manifoldCount; ++j )
+ 		{
+@@ -534,6 +557,9 @@
+ 
+ 			float totalNormalImpulse = 0.0f;
+ 			float totalTwistLimit = 0.0f;
++			// KERN: compliance - the points that carry load: how many, and their levers about the friction centre, squared
++			float loadedPoints = 0.0f;
++			float loadedLeverSquared = 0.0f;
+ 
+ 			for ( int pointIndex = 0; pointIndex < pointCount; ++pointIndex )
+ 			{
+@@ -558,6 +584,13 @@
+ 
+ 				// incremental normal impulse
+ 				float deltaImpulse = -cp->normalMass * ( vn + velocityBias );
++				if ( complianceSigma > 0.0f && s <= 0.0f )
++				{
++					// KERN: compliance - a spring is a force, not a correction of the position: it acts in this pass too
++					b3Softness point = b3KernPointSoftness( complianceSigma, contactConstraint->complianceBiasRate, cp->normalMass );
++					float springBias = b3MaxFloat( point.massScale * point.biasRate * s, -contactSpeed );
++					deltaImpulse = -cp->normalMass * ( point.massScale * vn + springBias ) - point.impulseScale * cp->normalImpulse;
++				}
+ 
+ 				// clamp the accumulated impulse
+ 				float newImpulse = b3MaxFloat( cp->normalImpulse + deltaImpulse, 0.0f );
+@@ -566,6 +599,11 @@
+ 				cp->totalNormalImpulse += newImpulse;
+ 				totalNormalImpulse += newImpulse;
+ 				totalTwistLimit += cp->leverArm * newImpulse;
++				if ( newImpulse > 0.0f )
++				{
++					loadedPoints += 1.0f;
++					loadedLeverSquared += cp->leverArm * cp->leverArm;
++				}
+ 
+ 				// apply normal impulse
+ 				b3Vec3 P = b3MulSV( deltaImpulse, normal );
+@@ -582,6 +620,13 @@
+ 				float maxImpulse = friction * totalTwistLimit;
+ 				float deltaImpulse = -constraint->twistMass * twistSpeed;
+ 				float oldImpulse = constraint->twistImpulse;
++				if ( slipDamping > 0.0f && loadedLeverSquared > 0.0f )
++				{
++					// KERN: compliance - the loaded points' dampers about the friction centre: a damper c in a row of
++					// inverse mass k is the soft row ( k + gamma ) lambda = -( speed + gamma * lambda so far ), gamma = 1 / ( h c )
++					float gamma = inv_h / ( slipDamping * loadedLeverSquared );
++					deltaImpulse = -( twistSpeed + gamma * oldImpulse ) / ( constraint->twistK + gamma );
++				}
+ 				constraint->twistImpulse = b3ClampFloat( oldImpulse + deltaImpulse, -maxImpulse, maxImpulse );
+ 				deltaImpulse = constraint->twistImpulse - oldImpulse;
+ 
+@@ -598,7 +643,8 @@
  
  				float maxImpulse = rollingResistance * totalNormalImpulse;
  				float magSqr = b3Dot( constraint->rollingImpulse, constraint->rollingImpulse );
@@ -260,18 +615,225 @@
  				{
  					constraint->rollingImpulse = b3MulSV( maxImpulse / sqrtf( magSqr ), constraint->rollingImpulse );
  				}
+@@ -629,6 +675,16 @@
+ 
+ 				// Incremental tangent impulse
+ 				b3Vec2 tm = b3MulMV2( constraint->tangentMass, vt );
++				if ( slipDamping > 0.0f )
++				{
++					// KERN: compliance - the loaded points' dampers side by side (see the twist row)
++					float gamma = inv_h / ( slipDamping * b3MaxFloat( loadedPoints, 1.0f ) );
++					b3Matrix2 k = constraint->tangentK;
++					k.cx.x += gamma;
++					k.cy.y += gamma;
++					b3Vec2 soft = { vt.x + gamma * constraint->frictionImpulse.x, vt.y + gamma * constraint->frictionImpulse.y };
++					tm = b3MulMV2( b3Invert2( k ), soft );
++				}
+ 				b3Vec2 deltaImpulse = { -tm.x, -tm.y };
+ 				b3Vec2 newImpulse = {
+ 					constraint->frictionImpulse.x + deltaImpulse.x,
+--- a/src/contact_solver.h
++++ b/src/contact_solver.h
+@@ -42,6 +42,9 @@
+ 	b3Vec3 rollingImpulse;
+ 	float tangentVelocity1;
+ 	float tangentVelocity2;
++	// KERN: compliance - the friction rows' inverse masses before they were inverted (a damper adds to them)
++	b3Matrix2 tangentK;
++	float twistK;
+ } b3ManifoldConstraint;
+ 
+ typedef struct b3ContactConstraint
+@@ -57,9 +60,23 @@
+ 	float friction;
+ 	float restitution;
+ 	float rollingResistance;
++	// KERN: compliance, for the sub-step h: sigma = h (c + h k) and biasRate = k / (c + h k) of the points'
++	// spring k and damper c (0: rigid), and the damper along the surface per point (0: sticks)
++	float complianceSigma;
++	float complianceBiasRate;
++	float slipDamping;
+ 	int manifoldCount;
+ } b3ContactConstraint;
+ 
++// KERN: compliance. Box3D's soft-constraint coefficients (b3MakeSoft) for a spring and a damper given in
++// absolute units instead of a frequency: with a point's effective mass m, a2 = h (c + h k) / m.
++static inline b3Softness b3KernPointSoftness( float sigma, float biasRate, float normalMass )
++{
++	float a2 = normalMass > 0.0f ? sigma / normalMass : 0.0f;
++	float a3 = 1.0f / ( 1.0f + a2 );
++	return B3_LITERAL( b3Softness ){ .biasRate = biasRate, .massScale = a2 * a3, .impulseScale = a3 };
++}
++
+ int b3GetWideContactConstraintByteCount( int simdWidth );
+ 
+ // Overflow contacts don't fit into the constraint graph coloring
 --- a/src/contact_solver_wide.inl
 +++ b/src/contact_solver_wide.inl
-@@ -1350,7 +1350,7 @@
+@@ -150,6 +150,9 @@
+ 	b3FloatW rollingMask;
+ 	b3FloatW tangentVelocity1;
+ 	b3FloatW tangentVelocity2;
++	// KERN: compliance - the friction rows' inverse masses before they were inverted (a damper adds to them)
++	b3SymMatrix2W tangentK;
++	b3FloatW twistK;
+ 
+ 	int pointCount;
+ 
+@@ -171,6 +174,10 @@
+ 	b3FloatW friction;
+ 	b3FloatW rollingResistance;
+ 	b3FloatW restitution;
++	// KERN: compliance (see b3ContactConstraint in contact_solver.h); 0 in a lane: rigid, sticks
++	b3FloatW complianceSigma;
++	b3FloatW complianceBiasRate;
++	b3FloatW slipDamping;
+ 
+ 	int manifoldCount;
+ } b3ContactConstraintWide;
+@@ -749,6 +756,18 @@
+ 	B3_GATHER_LANES( c->friction, contactLanes, friction );
+ 	B3_GATHER_LANES( c->rollingResistance, contactLanes, rollingResistance );
+ 	B3_GATHER_LANES( c->restitution, contactLanes, restitution );
++	{
++		// KERN: compliance (b3Shape_SetCompliance), for the sub-step h
++		b3FloatW stiffness, damping;
++		B3_GATHER_LANES( stiffness, contactLanes, contactStiffness );
++		B3_GATHER_LANES( damping, contactLanes, contactDamping );
++		B3_GATHER_LANES( c->slipDamping, contactLanes, slipDamping );
++		b3FloatW hW = b3SplatW( context->h );
++		b3FloatW compliant = b3GreaterThanW( stiffness, zeroW );
++		b3FloatW d = b3BlendW( oneW, b3AddW( damping, b3MulW( hW, stiffness ) ), compliant );
++		c->complianceSigma = b3BlendW( zeroW, b3MulW( hW, d ), compliant );
++		c->complianceBiasRate = b3BlendW( zeroW, b3DivW( stiffness, d ), compliant );
++	}
+ 	B3_GATHER_LANES( tangentVelocity.X, contactLanes, tangentVelocity.x );
+ 	B3_GATHER_LANES( tangentVelocity.Y, contactLanes, tangentVelocity.y );
+ 	B3_GATHER_LANES( tangentVelocity.Z, contactLanes, tangentVelocity.z );
+@@ -980,11 +999,16 @@
+ 			cm->tangentMass.cxx = b3MulW( invDet, kyy );
+ 			cm->tangentMass.cxy = b3NegW( b3MulW( invDet, kxy ) );
+ 			cm->tangentMass.cyy = b3MulW( invDet, kxx );
++			// KERN: compliance
++			cm->tangentK.cxx = kxx;
++			cm->tangentK.cxy = kxy;
++			cm->tangentK.cyy = kyy;
+ 		}
+ 
+ 		{
+ 			b3FloatW kTwist = b3DotW( normal, b3MulMVW( invIAB, normal ) );
+ 			cm->twistMass = b3BlendW( zeroW, b3DivW( oneW, kTwist ), b3GreaterThanW( kTwist, zeroW ) );
++			cm->twistK = kTwist;  // KERN: compliance
+ 		}
+ 	}
+ 
+@@ -1271,6 +1295,10 @@
+ 		b3FloatW massScale = b3BlendW( dynamicMassScale, staticMassScale, softMask );
+ 		b3FloatW impulseScale = b3BlendW( dynamicImpulseScale, staticImpulseScale, softMask );
+ 
++		// KERN: compliance - in a compliant lane every point has its own spring and damper instead
++		bool anyCompliant = b3AllZeroW( c->complianceSigma ) == false;
++		b3FloatW compliant = b3GreaterThanW( c->complianceSigma, zeroW );
++
+ 		b3Vec3W dp = b3SubVW( bB.dp, bA.dp );
+ 		b3FloatW invMass = b3AddW( c->invMassA, c->invMassB );
+ 
+@@ -1307,10 +1335,24 @@
+ 
+ 				// Overlap bias - negative
+ 				b3FloatW overlapBias = b3MaxW( b3MulW( biasRate, s ), contactSpeed );
++				b3FloatW overlapMassScale = massScale;
++				b3FloatW overlapImpulseScale = impulseScale;
++				if ( anyCompliant )
++				{
++					// KERN: compliance - b3KernPointSoftness, lane by lane
++					b3FloatW hasMass = b3GreaterThanW( cp->normalMasses, zeroW );
++					b3FloatW a2 = b3BlendW( zeroW, b3DivW( c->complianceSigma, b3BlendW( oneW, cp->normalMasses, hasMass ) ), hasMass );
++					b3FloatW a3 = b3DivW( oneW, b3AddW( oneW, a2 ) );
++					b3FloatW springMassScale = b3MulW( a2, a3 );
++					b3FloatW springBias = b3MaxW( b3MulW( b3MulW( springMassScale, c->complianceBiasRate ), s ), contactSpeed );
++					overlapBias = b3BlendW( overlapBias, springBias, compliant );
++					overlapMassScale = b3BlendW( massScale, springMassScale, compliant );
++					overlapImpulseScale = b3BlendW( impulseScale, a3, compliant );
++				}
+ 				b3FloatW velocityBias = b3BlendW( overlapBias, specBias, separated );
+ 
+-				b3FloatW pointMassScale = b3BlendW( massScale, oneW, separated );
+-				b3FloatW pointImpulseScale = b3BlendW( impulseScale, zeroW, separated );
++				b3FloatW pointMassScale = b3BlendW( overlapMassScale, oneW, separated );
++				b3FloatW pointImpulseScale = b3BlendW( overlapImpulseScale, zeroW, separated );
+ 
+ 				b3Vec3W uA = b3CrossW( rA, cm->normal );
+ 				b3Vec3W uB = b3CrossW( rB, cm->normal );
+@@ -1350,7 +1392,8 @@
  	b3FloatW inv_h = b3SplatW( context->inv_h );
  	b3FloatW oneW = b3SplatW( 1.0f );
  	b3FloatW zeroW = b3ZeroW();
 -	b3FloatW epsilonW = b3SplatW( FLT_EPSILON );
 +	// KERN: units - no epsilonW (see the two friction clamps below)
++	b3FloatW contactSpeed = b3SplatW( -context->world->contactSpeed );  // KERN: compliance
  
  	b3ContactConstraintWide* c = b3GetConstraintW( base, manifoldStarts, block.startIndex, fixedManifoldCount );
  	for ( int i = 0; i < block.count; ++i )
-@@ -1434,10 +1434,12 @@
+@@ -1363,6 +1406,13 @@
+ 		b3Vec3W dp = b3SubVW( bB.dp, bA.dp );
+ 		b3FloatW invMass = b3AddW( c->invMassA, c->invMassB );
+ 
++		// KERN: compliance
++		bool anyCompliant = b3AllZeroW( c->complianceSigma ) == false;
++		bool anySlip = b3AllZeroW( c->slipDamping ) == false;
++		b3FloatW compliant = b3GreaterThanW( c->complianceSigma, zeroW );
++		b3FloatW slips = b3GreaterThanW( c->slipDamping, zeroW );
++		b3FloatW slipDamping = b3BlendW( oneW, c->slipDamping, slips );
++
+ 		b3ContactManifoldWide* manifolds = b3GetManifoldsW( c );
+ 		for ( int manifoldIndex = 0; manifoldIndex < manifoldCount; ++manifoldIndex )
+ 		{
+@@ -1381,6 +1431,9 @@
+ 
+ 			b3FloatW totalNormalImpulse = zeroW;
+ 			b3FloatW totalTwistLimit = zeroW;
++			// KERN: compliance - the points that carry load: how many, and their levers about the friction centre, squared
++			b3FloatW loadedPoints = zeroW;
++			b3FloatW loadedLeverSquared = zeroW;
+ 
+ 			// Normal contraints
+ 			for ( int pointIndex = 0; pointIndex < cm->pointCount; ++pointIndex )
+@@ -1405,12 +1458,33 @@
+ 				b3FloatW vn = b3AddW( linearNormalVelocity, b3SubW( b3DotW( uB, bB.w ), b3DotW( uA, bA.w ) ) );
+ 
+ 				b3FloatW negImpulse = b3MulW( cp->normalMasses, b3AddW( vn, velocityBias ) );
++				if ( anyCompliant )
++				{
++					// KERN: compliance - a spring is a force, not a correction of the position: an overlapped
++					// point of a compliant lane has its spring and damper in this pass too (b3KernPointSoftness)
++					b3FloatW hasMass = b3GreaterThanW( cp->normalMasses, zeroW );
++					b3FloatW a2 = b3BlendW( zeroW, b3DivW( c->complianceSigma, b3BlendW( oneW, cp->normalMasses, hasMass ) ), hasMass );
++					b3FloatW a3 = b3DivW( oneW, b3AddW( oneW, a2 ) );
++					b3FloatW springMassScale = b3MulW( a2, a3 );
++					b3FloatW springBias = b3MaxW( b3MulW( b3MulW( springMassScale, c->complianceBiasRate ), s ), contactSpeed );
++					b3FloatW springImpulse = b3AddW( b3MulW( cp->normalMasses, b3AddW( b3MulW( springMassScale, vn ), springBias ) ),
++													 b3MulW( a3, cp->normalImpulses ) );
++					b3FloatW overlapped = b3GreaterThanW( b3SplatW( FLT_MIN ), s );
++					negImpulse = b3BlendW( negImpulse, springImpulse, b3AndW( compliant, overlapped ) );
++				}
+ 				b3FloatW impulse = b3MaxW( b3NegW( negImpulse ), b3NegW( cp->normalImpulses ) );
+ 				b3FloatW newImpulse = b3AddW( cp->normalImpulses, impulse );
+ 				cp->normalImpulses = newImpulse;
+ 				cp->totalNormalImpulses = b3AddW( cp->totalNormalImpulses, newImpulse );
+ 				totalNormalImpulse = b3AddW( totalNormalImpulse, newImpulse );
+ 				totalTwistLimit = b3AddW( totalTwistLimit, b3MulW( cp->leverArms, newImpulse ) );
++				if ( anySlip )
++				{
++					// KERN: compliance
++					b3FloatW loaded = b3GreaterThanW( newImpulse, zeroW );
++					loadedPoints = b3AddW( loadedPoints, b3BlendW( zeroW, oneW, loaded ) );
++					loadedLeverSquared = b3AddW( loadedLeverSquared, b3BlendW( zeroW, b3MulW( cp->leverArms, cp->leverArms ), loaded ) );
++				}
+ 
+ 				linearNormalVelocity = b3MulAddW( linearNormalVelocity, invMass, impulse );
+ 				manifoldImpulse = b3AddW( manifoldImpulse, impulse );
+@@ -1434,10 +1508,12 @@
  				//	c->rollingImpulse *= maxLambda / sqrtf( magSqr );
  				// }
  
@@ -286,7 +848,43 @@
  				b3FloatW scale = b3BlendW( oneW, normalize, mask );
  
  				// Blend the result to ensure there are no +/-0 determinism problems, since 0 * -1 == -0.
-@@ -1495,9 +1497,9 @@
+@@ -1458,6 +1534,15 @@
+ 				b3FloatW maxLambda = b3MulW( c->friction, totalTwistLimit );
+ 				b3FloatW oldImpulse = cm->twistImpulse;
+ 				b3FloatW impulse = b3NegW( b3MulW( cm->twistMass, twistSpeed ) );
++				if ( anySlip )
++				{
++					// KERN: compliance - the loaded points' dampers about the friction centre: a damper c in a row of
++					// inverse mass k is the soft row ( k + gamma ) lambda = -( speed + gamma * lambda so far ), gamma = 1 / ( h c )
++					b3FloatW turns = b3AndW( slips, b3GreaterThanW( loadedLeverSquared, zeroW ) );
++					b3FloatW gamma = b3DivW( inv_h, b3MulW( slipDamping, b3BlendW( oneW, loadedLeverSquared, turns ) ) );
++					b3FloatW soft = b3NegW( b3DivW( b3AddW( twistSpeed, b3MulW( gamma, oldImpulse ) ), b3AddW( cm->twistK, gamma ) ) );
++					impulse = b3BlendW( impulse, soft, turns );
++				}
+ 				impulse = b3MaxW( b3SubW( b3NegW( maxLambda ), oldImpulse ), b3MinW( impulse, b3SubW( maxLambda, oldImpulse ) ) );
+ 				cm->twistImpulse = b3AddW( oldImpulse, impulse );
+ 
+@@ -1484,6 +1569,19 @@
+ 
+ 				// Incremental tangent impulse
+ 				b3Vec2W deltaImpulse = b3MulMV2W( cm->tangentMass, vt );
++				if ( anySlip )
++				{
++					// KERN: compliance - the loaded points' dampers side by side (see the twist row)
++					b3FloatW gamma = b3DivW( inv_h, b3MulW( slipDamping, b3MaxW( loadedPoints, oneW ) ) );
++					b3FloatW kxx = b3AddW( cm->tangentK.cxx, gamma );
++					b3FloatW kyy = b3AddW( cm->tangentK.cyy, gamma );
++					b3FloatW kxy = cm->tangentK.cxy;
++					b3FloatW invDet = b3DivW( oneW, b3SubW( b3MulW( kxx, kyy ), b3MulW( kxy, kxy ) ) );
++					b3FloatW sx = b3AddW( vt.x, b3MulW( gamma, cm->frictionImpulse.x ) );
++					b3FloatW sy = b3AddW( vt.y, b3MulW( gamma, cm->frictionImpulse.y ) );
++					deltaImpulse.x = b3BlendW( deltaImpulse.x, b3MulW( invDet, b3SubW( b3MulW( kyy, sx ), b3MulW( kxy, sy ) ) ), slips );
++					deltaImpulse.y = b3BlendW( deltaImpulse.y, b3MulW( invDet, b3SubW( b3MulW( kxx, sy ), b3MulW( kxy, sx ) ) ), slips );
++				}
+ 				deltaImpulse = (b3Vec2W){ b3NegW( deltaImpulse.x ), b3NegW( deltaImpulse.y ) };
+ 				b3Vec2W newImpulse = b3AddV2W( cm->frictionImpulse, deltaImpulse );
+ 
+@@ -1495,9 +1593,9 @@
  				// Max impulse can be zero
  				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulW( maxImpulse, maxImpulse ) );
  
@@ -321,6 +919,162 @@
  	{
  		const b3Plane* planes = b3GetHullPlanes( hullA );
  
+--- a/src/mesh_contact.c
++++ b/src/mesh_contact.c
+@@ -2022,6 +2022,11 @@
+ 
+ 	contact->rollingResistance = materialB->rollingResistance * radiusB;
+ 
++	// KERN: compliance (as in b3UpdateConvexContact)
++	contact->contactStiffness = b3KernSeries( shapeA->contactStiffness, shapeB->contactStiffness );
++	contact->contactDamping = b3KernSeries( shapeA->contactDamping, shapeB->contactDamping );
++	contact->slipDamping = b3KernSeries( shapeA->slipDamping, shapeB->slipDamping );
++
+ 	b3Vec3 tangentVelocityB = b3RotateVector( xfB.q, materialB->tangentVelocity );
+ 	contact->tangentVelocity = b3Sub( tangentVelocityA, tangentVelocityB );
+ 	return true;
+--- a/src/shape.c
++++ b/src/shape.c
+@@ -172,6 +172,10 @@
+ 	shape->userData = def->userData;
+ 	shape->userShape = NULL;
+ 	shape->flags = 0;
++	shape->contactStiffness = 0.0f;  // KERN: compliance
++	shape->contactPoints = NULL;
++	shape->contactDamping = 0.0f;
++	shape->slipDamping = 0.0f;
+ 	shape->flags |= def->enableSensorEvents ? b3_enableSensorEvents : 0;
+ 	shape->flags |= def->enableContactEvents ? b3_enableContactEvents : 0;
+ 	shape->flags |= def->enableCustomFiltering ? b3_enableCustomFiltering : 0;
+@@ -1067,6 +1071,7 @@
+ 
+ void b3DestroyShapeAllocations( b3World* world, b3Shape* shape )
+ {
++	b3KernFreeContactPoints( shape );  // KERN: compliance
+ 	b3DestroyShapeAllocationForShapeChange( world, shape );
+ 
+ 	if ( shape->materials != NULL )
+@@ -1296,6 +1301,78 @@
+ 	return b3GetShapeMaterials( shape )[0].friction;
+ }
+ 
++// KERN: compliance (see box3d.h). The contacts of the shape read it at their next update.
++void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float damping, float slipDamping )
++{
++	B3_CHECK_INPUT( b3IsValidFloat( stiffness ) && stiffness >= 0.0f );
++	B3_CHECK_INPUT( b3IsValidFloat( damping ) && damping >= 0.0f );
++	B3_CHECK_INPUT( b3IsValidFloat( slipDamping ) && slipDamping >= 0.0f );
++	b3World* world = b3GetWorld( shapeId.world0 );
++	b3Shape* shape = b3GetShape( world, shapeId );
++	shape->contactStiffness = stiffness;
++	shape->contactDamping = damping;
++	shape->slipDamping = slipDamping;
++	b3InvalidateContactRecycling( world, shape );
++}
++
++void b3KernFreeContactPoints( b3Shape* shape )
++{
++	b3KernContactPoints* c = shape->contactPoints;
++	if ( c == NULL )
++	{
++		return;
++	}
++	b3Free( c->points, c->count * sizeof( b3Vec3 ) );
++	b3Free( c->edgeStart, c->count * sizeof( int ) );
++	b3Free( c->edges, c->edgeCount * sizeof( int ) );
++	b3Free( c, sizeof( b3KernContactPoints ) );
++	shape->contactPoints = NULL;
++}
++
++// KERN: compliance (see box3d.h). The data is checked here once, so that the narrow phase can trust it.
++void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
++							   int edgeCount, float spacing )
++{
++	B3_CHECK_INPUT( count >= 0 && edgeCount >= 0 && b3IsValidFloat( spacing ) && spacing >= 0.0f );
++	b3World* world = b3GetWorld( shapeId.world0 );
++	b3Shape* shape = b3GetShape( world, shapeId );
++	b3KernFreeContactPoints( shape );
++	b3InvalidateContactRecycling( world, shape );
++	if ( count == 0 || shape->type != b3_hullShape )
++	{
++		return;
++	}
++	B3_CHECK_INPUT( points != NULL && edgeStart != NULL && edges != NULL && edgeCount > 0 && edges[edgeCount - 1] < 0 );
++	for ( int i = 0; i < count; ++i )
++	{
++		B3_CHECK_INPUT( b3IsValidVec3( points[i] ) && 0 <= edgeStart[i] && edgeStart[i] < edgeCount );
++	}
++	for ( int i = 0; i < edgeCount; ++i )
++	{
++		B3_CHECK_INPUT( edges[i] < count );
++	}
++	b3KernContactPoints* c = b3Alloc( sizeof( b3KernContactPoints ) );
++	c->count = count;
++	c->edgeCount = edgeCount;
++	c->spacing = spacing;
++	c->points = b3Alloc( count * sizeof( b3Vec3 ) );
++	c->edgeStart = b3Alloc( count * sizeof( int ) );
++	c->edges = b3Alloc( edgeCount * sizeof( int ) );
++	memcpy( c->points, points, count * sizeof( b3Vec3 ) );
++	memcpy( c->edgeStart, edgeStart, count * sizeof( int ) );
++	memcpy( c->edges, edges, edgeCount * sizeof( int ) );
++	shape->contactPoints = c;
++}
++
++void b3Shape_GetCompliance( b3ShapeId shapeId, float* stiffness, float* damping, float* slipDamping )
++{
++	b3World* world = b3GetWorld( shapeId.world0 );
++	b3Shape* shape = b3GetShape( world, shapeId );
++	*stiffness = shape->contactStiffness;
++	*damping = shape->contactDamping;
++	*slipDamping = shape->slipDamping;
++}
++
+ void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution )
+ {
+ 	B3_CHECK_INPUT( b3IsValidFloat( restitution ) && restitution >= 0.0f );
+--- a/src/shape.h
++++ b/src/shape.h
+@@ -24,6 +24,17 @@
+ 	b3_enableSpeculative = 0x40,
+ } b3ShapeFlags;
+ 
++// KERN: compliance (b3Shape_SetContactPoints)
++typedef struct b3KernContactPoints
++{
++	int count;
++	int edgeCount;
++	float spacing;
++	b3Vec3* points;
++	int* edgeStart;
++	int* edges;
++} b3KernContactPoints;
++
+ typedef struct b3Shape
+ {
+ 	int id;
+@@ -54,6 +65,13 @@
+ 	// b3ShapeFlags
+ 	uint8_t flags;
+ 
++	// KERN: compliance (b3Shape_SetCompliance), per contact point; all zero: rigid
++	float contactStiffness;
++	float contactDamping;
++	float slipDamping;
++	// KERN: compliance (b3Shape_SetContactPoints), owned by the shape; NULL: none
++	struct b3KernContactPoints* contactPoints;
++
+ 	union
+ 	{
+ 		b3Capsule capsule;
+@@ -97,6 +115,7 @@
+ float b3GetShapeProjectedArea( const b3Shape* shape, b3Vec3 planeNormal );
+ uint64_t b3GetShapeUserMaterialId( const b3Shape* shape, int childIndex, int triangleIndex );
+ 
++void b3KernFreeContactPoints( b3Shape* shape );  // KERN: compliance
+ b3ShapeProxy b3MakeShapeProxy( const b3Shape* shape );
+ b3ShapeProxy b3MakeLocalProxy( const b3ShapeProxy* proxy, b3Transform transform, b3Vec3* buffer );
+ b3AABB b3ComputeProxyAABB( const b3ShapeProxy* proxy );
 --- a/src/triangle_manifold.c
 +++ b/src/triangle_manifold.c
 @@ -400,7 +400,8 @@

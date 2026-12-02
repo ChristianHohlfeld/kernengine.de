@@ -176,6 +176,7 @@ void World::destroy() {
   shape_meshes_.clear();
   body_users_.clear();
   motion_locks_.clear();
+  geared_.clear();
   lock_anchor_ = 0;
   shape_users_.clear();
   contact_begin_.clear();
@@ -341,6 +342,25 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   const Shape shape = shape_of(id);
   if (!shape.valid()) { fail("Box3D rejected the shape"); return {}; }
   shape_users_[shape.id] = m.user;
+  // A compliant surface (Kern's patch of Box3D, kern/third_party/box3d: b3Shape_SetCompliance).
+  auto positive = [](f32 v) { return std::isfinite(v) && v > 0 ? v : 0.0f; };
+  if (positive(m.contact_stiffness) > 0 || positive(m.slip_damping) > 0)
+    b3Shape_SetCompliance(id, positive(m.contact_stiffness), positive(m.contact_damping), positive(m.slip_damping));
+  // Contact points of its own on flat ground (Kern's patch: b3Shape_SetContactPoints). Checked here:
+  // every point finite and with a list of neighbours that ends inside the edges.
+  if (s.kind == ShapeKind::hull && s.contact_points.size > 0) {
+    const std::size_t n = s.contact_points.size, e = s.contact_edges.size;
+    bool ok = s.contact_edge_start.size == n && e > 0 && s.contact_edges[e - 1] < 0 && std::isfinite(s.contact_spacing) && s.contact_spacing >= 0;
+    std::vector<b3Vec3> pts;
+    pts.reserve(n);
+    for (std::size_t i = 0; ok && i < n; ++i) {
+      ok = finite_vec(s.contact_points[i]) && s.contact_edge_start[i] >= 0 && static_cast<std::size_t>(s.contact_edge_start[i]) < e;
+      pts.push_back(bv(s.center + s.rotation.rotate(s.contact_points[i])));
+    }
+    for (std::size_t i = 0; ok && i < e; ++i) ok = s.contact_edges[i] < static_cast<i32>(n);
+    if (!ok) { fail("contact points: every point needs its list of neighbours, ending with -1"); destroy_shape(shape); return {}; }
+    b3Shape_SetContactPoints(id, pts.data(), static_cast<int>(n), s.contact_edge_start.data, s.contact_edges.data, static_cast<int>(e), s.contact_spacing);
+  }
   return shape;
 }
 
@@ -479,10 +499,12 @@ Joint World::create_joint(const JointSettings& s) {
   }
   const Joint joint = joint_of(id);
   if (!joint.valid()) fail("Box3D rejected the joint");
+  else if (s.type == JointType::revolute && std::isfinite(s.armature) && s.armature > 0) geared_[joint.id] = Geared{};
   return joint;
 }
 
 void World::destroy_joint(Joint joint, bool wake_bodies) {
+  geared_.erase(joint.id);
   if (joint_valid(joint)) b3DestroyJoint(joint_id(joint), wake_bodies);
 }
 
@@ -542,8 +564,23 @@ void World::step(f32 dt, i32 substeps) {
   hits_.clear();
   joint_events_.clear();
   if (!valid() || !(dt > 0) || !std::isfinite(dt)) return;
+  for (auto it = geared_.begin(); it != geared_.end();) {
+    const b3JointId id = b3LoadJointId(it->first);
+    if (!b3Joint_IsValid(id)) { it = geared_.erase(it); continue; }   // (went with one of its bodies)
+    it->second.angle = b3RevoluteJoint_GetAngle(id);
+    ++it;
+  }
   b3World_Step(world_id(world_), dt, std::clamp(substeps, 1, 64));
   ++steps_;
+  for (auto& g : geared_) {
+    const b3JointId id = b3LoadJointId(g.first);
+    if (!b3Joint_IsValid(id)) continue;
+    f32 turned = b3RevoluteJoint_GetAngle(id) - g.second.angle;
+    if (turned > 3.14159265f) turned -= 6.28318531f;
+    if (turned < -3.14159265f) turned += 6.28318531f;
+    g.second.speed = turned / dt;
+    g.second.stepped = true;
+  }
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -772,7 +809,10 @@ f32 World::joint_axial_inertia(Joint joint) const {
 void World::set_joint_armature(Joint joint, f32 armature) {
   if (!joint_valid(joint) || !std::isfinite(armature) || armature < 0) return;
   const b3JointId id = joint_id(joint);
-  if (b3Joint_GetType(id) == b3_revoluteJoint) b3RevoluteJoint_SetArmature(id, armature);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return;
+  b3RevoluteJoint_SetArmature(id, armature);
+  if (armature > 0) geared_.try_emplace(joint.id);
+  else geared_.erase(joint.id);
 }
 
 f32 World::joint_armature(Joint joint) const {
@@ -785,6 +825,7 @@ f32 World::joint_speed(Joint joint) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);
   if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
+  if (const auto it = geared_.find(joint.id); it != geared_.end() && it->second.stepped) return it->second.speed;
   const b3Vec3 w = b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(b3Joint_GetBodyA(id)));
   return b3Dot(w, hinge_axis(id));
 }

@@ -163,6 +163,11 @@ typedef struct b3Contact
 	float rollingResistance;
 	b3Vec3 tangentVelocity;
 
+	// KERN: compliance of the two surfaces together (b3Shape_SetCompliance), per contact point
+	float contactStiffness;
+	float contactDamping;
+	float slipDamping;
+
 	// This is monotonically advanced when a contact is allocated in this slot
 	// Used to check for invalid b3ContactId
 	uint32_t generation;
@@ -189,6 +194,20 @@ void b3UpdateRecycledManifolds( b3Contact* contact, const b3BodySim* bodySimA, c
 // Called by the contact solver prepare stage. If the narrow phase deferred the recycled
 // manifold update, do it now while the manifolds are being loaded anyway.
 void b3PrepareRecycledContact( b3Contact* contact, const b3BodySim* awakeSims, const b3BodySim* staticSims );
+
+// KERN: compliance - two springs (or dampers) in series; 0 stands for rigid
+static inline float b3KernSeries( float a, float b )
+{
+	if ( a <= 0.0f )
+	{
+		return b;
+	}
+	if ( b <= 0.0f )
+	{
+		return a;
+	}
+	return a * b / ( a + b );
+}
 
 void b3InitializeContactRegisters( void );
 

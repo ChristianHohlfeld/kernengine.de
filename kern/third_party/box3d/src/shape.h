@@ -24,6 +24,17 @@ typedef enum b3ShapeFlags
 	b3_enableSpeculative = 0x40,
 } b3ShapeFlags;
 
+// KERN: compliance (b3Shape_SetContactPoints)
+typedef struct b3KernContactPoints
+{
+	int count;
+	int edgeCount;
+	float spacing;
+	b3Vec3* points;
+	int* edgeStart;
+	int* edges;
+} b3KernContactPoints;
+
 typedef struct b3Shape
 {
 	int id;
@@ -53,6 +64,13 @@ typedef struct b3Shape
 
 	// b3ShapeFlags
 	uint8_t flags;
+
+	// KERN: compliance (b3Shape_SetCompliance), per contact point; all zero: rigid
+	float contactStiffness;
+	float contactDamping;
+	float slipDamping;
+	// KERN: compliance (b3Shape_SetContactPoints), owned by the shape; NULL: none
+	struct b3KernContactPoints* contactPoints;
 
 	union
 	{
@@ -97,6 +115,7 @@ float b3GetShapeArea( const b3Shape* shape );
 float b3GetShapeProjectedArea( const b3Shape* shape, b3Vec3 planeNormal );
 uint64_t b3GetShapeUserMaterialId( const b3Shape* shape, int childIndex, int triangleIndex );
 
+void b3KernFreeContactPoints( b3Shape* shape );  // KERN: compliance
 b3ShapeProxy b3MakeShapeProxy( const b3Shape* shape );
 b3ShapeProxy b3MakeLocalProxy( const b3ShapeProxy* proxy, b3Transform transform, b3Vec3* buffer );
 b3AABB b3ComputeProxyAABB( const b3ShapeProxy* proxy );

@@ -150,6 +150,9 @@ typedef struct B3_WIDE( b3ContactManifold )
 	b3FloatW rollingMask;
 	b3FloatW tangentVelocity1;
 	b3FloatW tangentVelocity2;
+	// KERN: compliance - the friction rows' inverse masses before they were inverted (a damper adds to them)
+	b3SymMatrix2W tangentK;
+	b3FloatW twistK;
 
 	int pointCount;
 
@@ -171,6 +174,10 @@ typedef struct B3_WIDE( b3ContactConstraint )
 	b3FloatW friction;
 	b3FloatW rollingResistance;
 	b3FloatW restitution;
+	// KERN: compliance (see b3ContactConstraint in contact_solver.h); 0 in a lane: rigid, sticks
+	b3FloatW complianceSigma;
+	b3FloatW complianceBiasRate;
+	b3FloatW slipDamping;
 
 	int manifoldCount;
 } b3ContactConstraintWide;
@@ -749,6 +756,18 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 	B3_GATHER_LANES( c->friction, contactLanes, friction );
 	B3_GATHER_LANES( c->rollingResistance, contactLanes, rollingResistance );
 	B3_GATHER_LANES( c->restitution, contactLanes, restitution );
+	{
+		// KERN: compliance (b3Shape_SetCompliance), for the sub-step h
+		b3FloatW stiffness, damping;
+		B3_GATHER_LANES( stiffness, contactLanes, contactStiffness );
+		B3_GATHER_LANES( damping, contactLanes, contactDamping );
+		B3_GATHER_LANES( c->slipDamping, contactLanes, slipDamping );
+		b3FloatW hW = b3SplatW( context->h );
+		b3FloatW compliant = b3GreaterThanW( stiffness, zeroW );
+		b3FloatW d = b3BlendW( oneW, b3AddW( damping, b3MulW( hW, stiffness ) ), compliant );
+		c->complianceSigma = b3BlendW( zeroW, b3MulW( hW, d ), compliant );
+		c->complianceBiasRate = b3BlendW( zeroW, b3DivW( stiffness, d ), compliant );
+	}
 	B3_GATHER_LANES( tangentVelocity.X, contactLanes, tangentVelocity.x );
 	B3_GATHER_LANES( tangentVelocity.Y, contactLanes, tangentVelocity.y );
 	B3_GATHER_LANES( tangentVelocity.Z, contactLanes, tangentVelocity.z );
@@ -980,11 +999,16 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
 			cm->tangentMass.cxx = b3MulW( invDet, kyy );
 			cm->tangentMass.cxy = b3NegW( b3MulW( invDet, kxy ) );
 			cm->tangentMass.cyy = b3MulW( invDet, kxx );
+			// KERN: compliance
+			cm->tangentK.cxx = kxx;
+			cm->tangentK.cxy = kxy;
+			cm->tangentK.cyy = kyy;
 		}
 
 		{
 			b3FloatW kTwist = b3DotW( normal, b3MulMVW( invIAB, normal ) );
 			cm->twistMass = b3BlendW( zeroW, b3DivW( oneW, kTwist ), b3GreaterThanW( kTwist, zeroW ) );
+			cm->twistK = kTwist;  // KERN: compliance
 		}
 	}
 
@@ -1271,6 +1295,10 @@ B3_FORCE_INLINE void b3PushContactsW( b3SolverBlock block, b3StepContext* contex
 		b3FloatW massScale = b3BlendW( dynamicMassScale, staticMassScale, softMask );
 		b3FloatW impulseScale = b3BlendW( dynamicImpulseScale, staticImpulseScale, softMask );
 
+		// KERN: compliance - in a compliant lane every point has its own spring and damper instead
+		bool anyCompliant = b3AllZeroW( c->complianceSigma ) == false;
+		b3FloatW compliant = b3GreaterThanW( c->complianceSigma, zeroW );
+
 		b3Vec3W dp = b3SubVW( bB.dp, bA.dp );
 		b3FloatW invMass = b3AddW( c->invMassA, c->invMassB );
 
@@ -1307,10 +1335,24 @@ B3_FORCE_INLINE void b3PushContactsW( b3SolverBlock block, b3StepContext* contex
 
 				// Overlap bias - negative
 				b3FloatW overlapBias = b3MaxW( b3MulW( biasRate, s ), contactSpeed );
+				b3FloatW overlapMassScale = massScale;
+				b3FloatW overlapImpulseScale = impulseScale;
+				if ( anyCompliant )
+				{
+					// KERN: compliance - b3KernPointSoftness, lane by lane
+					b3FloatW hasMass = b3GreaterThanW( cp->normalMasses, zeroW );
+					b3FloatW a2 = b3BlendW( zeroW, b3DivW( c->complianceSigma, b3BlendW( oneW, cp->normalMasses, hasMass ) ), hasMass );
+					b3FloatW a3 = b3DivW( oneW, b3AddW( oneW, a2 ) );
+					b3FloatW springMassScale = b3MulW( a2, a3 );
+					b3FloatW springBias = b3MaxW( b3MulW( b3MulW( springMassScale, c->complianceBiasRate ), s ), contactSpeed );
+					overlapBias = b3BlendW( overlapBias, springBias, compliant );
+					overlapMassScale = b3BlendW( massScale, springMassScale, compliant );
+					overlapImpulseScale = b3BlendW( impulseScale, a3, compliant );
+				}
 				b3FloatW velocityBias = b3BlendW( overlapBias, specBias, separated );
 
-				b3FloatW pointMassScale = b3BlendW( massScale, oneW, separated );
-				b3FloatW pointImpulseScale = b3BlendW( impulseScale, zeroW, separated );
+				b3FloatW pointMassScale = b3BlendW( overlapMassScale, oneW, separated );
+				b3FloatW pointImpulseScale = b3BlendW( overlapImpulseScale, zeroW, separated );
 
 				b3Vec3W uA = b3CrossW( rA, cm->normal );
 				b3Vec3W uB = b3CrossW( rB, cm->normal );
@@ -1351,6 +1393,7 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 	b3FloatW oneW = b3SplatW( 1.0f );
 	b3FloatW zeroW = b3ZeroW();
 	// KERN: units - no epsilonW (see the two friction clamps below)
+	b3FloatW contactSpeed = b3SplatW( -context->world->contactSpeed );  // KERN: compliance
 
 	b3ContactConstraintWide* c = b3GetConstraintW( base, manifoldStarts, block.startIndex, fixedManifoldCount );
 	for ( int i = 0; i < block.count; ++i )
@@ -1362,6 +1405,13 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 		bool anyRolling = b3AllZeroW( c->rollingResistance ) == false;
 		b3Vec3W dp = b3SubVW( bB.dp, bA.dp );
 		b3FloatW invMass = b3AddW( c->invMassA, c->invMassB );
+
+		// KERN: compliance
+		bool anyCompliant = b3AllZeroW( c->complianceSigma ) == false;
+		bool anySlip = b3AllZeroW( c->slipDamping ) == false;
+		b3FloatW compliant = b3GreaterThanW( c->complianceSigma, zeroW );
+		b3FloatW slips = b3GreaterThanW( c->slipDamping, zeroW );
+		b3FloatW slipDamping = b3BlendW( oneW, c->slipDamping, slips );
 
 		b3ContactManifoldWide* manifolds = b3GetManifoldsW( c );
 		for ( int manifoldIndex = 0; manifoldIndex < manifoldCount; ++manifoldIndex )
@@ -1381,6 +1431,9 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 
 			b3FloatW totalNormalImpulse = zeroW;
 			b3FloatW totalTwistLimit = zeroW;
+			// KERN: compliance - the points that carry load: how many, and their levers about the friction centre, squared
+			b3FloatW loadedPoints = zeroW;
+			b3FloatW loadedLeverSquared = zeroW;
 
 			// Normal contraints
 			for ( int pointIndex = 0; pointIndex < cm->pointCount; ++pointIndex )
@@ -1405,12 +1458,33 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 				b3FloatW vn = b3AddW( linearNormalVelocity, b3SubW( b3DotW( uB, bB.w ), b3DotW( uA, bA.w ) ) );
 
 				b3FloatW negImpulse = b3MulW( cp->normalMasses, b3AddW( vn, velocityBias ) );
+				if ( anyCompliant )
+				{
+					// KERN: compliance - a spring is a force, not a correction of the position: an overlapped
+					// point of a compliant lane has its spring and damper in this pass too (b3KernPointSoftness)
+					b3FloatW hasMass = b3GreaterThanW( cp->normalMasses, zeroW );
+					b3FloatW a2 = b3BlendW( zeroW, b3DivW( c->complianceSigma, b3BlendW( oneW, cp->normalMasses, hasMass ) ), hasMass );
+					b3FloatW a3 = b3DivW( oneW, b3AddW( oneW, a2 ) );
+					b3FloatW springMassScale = b3MulW( a2, a3 );
+					b3FloatW springBias = b3MaxW( b3MulW( b3MulW( springMassScale, c->complianceBiasRate ), s ), contactSpeed );
+					b3FloatW springImpulse = b3AddW( b3MulW( cp->normalMasses, b3AddW( b3MulW( springMassScale, vn ), springBias ) ),
+													 b3MulW( a3, cp->normalImpulses ) );
+					b3FloatW overlapped = b3GreaterThanW( b3SplatW( FLT_MIN ), s );
+					negImpulse = b3BlendW( negImpulse, springImpulse, b3AndW( compliant, overlapped ) );
+				}
 				b3FloatW impulse = b3MaxW( b3NegW( negImpulse ), b3NegW( cp->normalImpulses ) );
 				b3FloatW newImpulse = b3AddW( cp->normalImpulses, impulse );
 				cp->normalImpulses = newImpulse;
 				cp->totalNormalImpulses = b3AddW( cp->totalNormalImpulses, newImpulse );
 				totalNormalImpulse = b3AddW( totalNormalImpulse, newImpulse );
 				totalTwistLimit = b3AddW( totalTwistLimit, b3MulW( cp->leverArms, newImpulse ) );
+				if ( anySlip )
+				{
+					// KERN: compliance
+					b3FloatW loaded = b3GreaterThanW( newImpulse, zeroW );
+					loadedPoints = b3AddW( loadedPoints, b3BlendW( zeroW, oneW, loaded ) );
+					loadedLeverSquared = b3AddW( loadedLeverSquared, b3BlendW( zeroW, b3MulW( cp->leverArms, cp->leverArms ), loaded ) );
+				}
 
 				linearNormalVelocity = b3MulAddW( linearNormalVelocity, invMass, impulse );
 				manifoldImpulse = b3AddW( manifoldImpulse, impulse );
@@ -1460,6 +1534,15 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 				b3FloatW maxLambda = b3MulW( c->friction, totalTwistLimit );
 				b3FloatW oldImpulse = cm->twistImpulse;
 				b3FloatW impulse = b3NegW( b3MulW( cm->twistMass, twistSpeed ) );
+				if ( anySlip )
+				{
+					// KERN: compliance - the loaded points' dampers about the friction centre: a damper c in a row of
+					// inverse mass k is the soft row ( k + gamma ) lambda = -( speed + gamma * lambda so far ), gamma = 1 / ( h c )
+					b3FloatW turns = b3AndW( slips, b3GreaterThanW( loadedLeverSquared, zeroW ) );
+					b3FloatW gamma = b3DivW( inv_h, b3MulW( slipDamping, b3BlendW( oneW, loadedLeverSquared, turns ) ) );
+					b3FloatW soft = b3NegW( b3DivW( b3AddW( twistSpeed, b3MulW( gamma, oldImpulse ) ), b3AddW( cm->twistK, gamma ) ) );
+					impulse = b3BlendW( impulse, soft, turns );
+				}
 				impulse = b3MaxW( b3SubW( b3NegW( maxLambda ), oldImpulse ), b3MinW( impulse, b3SubW( maxLambda, oldImpulse ) ) );
 				cm->twistImpulse = b3AddW( oldImpulse, impulse );
 
@@ -1486,6 +1569,19 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 
 				// Incremental tangent impulse
 				b3Vec2W deltaImpulse = b3MulMV2W( cm->tangentMass, vt );
+				if ( anySlip )
+				{
+					// KERN: compliance - the loaded points' dampers side by side (see the twist row)
+					b3FloatW gamma = b3DivW( inv_h, b3MulW( slipDamping, b3MaxW( loadedPoints, oneW ) ) );
+					b3FloatW kxx = b3AddW( cm->tangentK.cxx, gamma );
+					b3FloatW kyy = b3AddW( cm->tangentK.cyy, gamma );
+					b3FloatW kxy = cm->tangentK.cxy;
+					b3FloatW invDet = b3DivW( oneW, b3SubW( b3MulW( kxx, kyy ), b3MulW( kxy, kxy ) ) );
+					b3FloatW sx = b3AddW( vt.x, b3MulW( gamma, cm->frictionImpulse.x ) );
+					b3FloatW sy = b3AddW( vt.y, b3MulW( gamma, cm->frictionImpulse.y ) );
+					deltaImpulse.x = b3BlendW( deltaImpulse.x, b3MulW( invDet, b3SubW( b3MulW( kyy, sx ), b3MulW( kxy, sy ) ) ), slips );
+					deltaImpulse.y = b3BlendW( deltaImpulse.y, b3MulW( invDet, b3SubW( b3MulW( kxx, sy ), b3MulW( kxy, sx ) ) ), slips );
+				}
 				deltaImpulse = (b3Vec2W){ b3NegW( deltaImpulse.x ), b3NegW( deltaImpulse.y ) };
 				b3Vec2W newImpulse = b3AddV2W( cm->frictionImpulse, deltaImpulse );
 

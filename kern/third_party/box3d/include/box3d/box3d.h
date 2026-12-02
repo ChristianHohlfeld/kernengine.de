@@ -975,6 +975,27 @@ B3_API void b3Shape_SetFriction( b3ShapeId shapeId, float friction );
 /// Get the friction of a shape
 B3_API float b3Shape_GetFriction( b3ShapeId shapeId );
 
+/// KERN: compliance. Make the shape's surface compliant: every contact point of it is a spring and a
+/// damper along the contact normal (stiffness in N/m, damping in N*s/m) and a damper along the surface
+/// (slipDamping in N*s/m: below the friction limit the surfaces creep at friction force / slipDamping;
+/// 0: they stick). All per contact point, in absolute units - not relative to the mass of the bodies
+/// that touch, as the world's contact softness is. Stiffness 0: the surface is rigid again.
+/// Two compliant surfaces in contact act in series.
+B3_API void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float damping, float slipDamping );
+
+/// KERN: compliance. Give a hull shape the points it touches a flat face with, in the body's frame, and
+/// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
+/// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a
+/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane
+/// (mjc_PlaneConvex): the deepest point - found by climbing along the edges from point 0 - and up to two
+/// of its neighbours that are below the face and at least `spacing` away from it. Everywhere else the
+/// shape collides as the hull it is. The data is copied. count 0 takes the points away again.
+B3_API void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
+									  int edgeCount, float spacing );
+
+/// KERN: compliance. Get the shape's compliance (b3Shape_SetCompliance).
+B3_API void b3Shape_GetCompliance( b3ShapeId shapeId, float* stiffness, float* damping, float* slipDamping );
+
 /// Set the shape restitution (bounciness)
 B3_API void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution );
 
