@@ -246,8 +246,13 @@ def main():
             first = False
         label = run["name"]
         cmd = run["kommando"]
-        rep.check("lauf", "steht", f"{label}: Aufrichtung, 1 - kleinster Wert (IST)", 1 - a["min_auf"], f"SOLL {1 - b['min_auf']:.4f}", lauf=label)
-        rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
+        if b["min_auf"] < 0.9:
+            # The reference itself does not stay up here (the servos alone, no policy): Kern has to do the same.
+            rep.check("lauf", "faellt_wie_soll", f"{label}: Aufrichtung, kleinster Wert, Abweichung vom SOLL", abs(a["min_auf"] - b["min_auf"]),
+                      f"IST {a['min_auf']:.3f}, SOLL {b['min_auf']:.3f}: beide bleiben nicht stehen", lauf=label)
+        else:
+            rep.check("lauf", "steht", f"{label}: Aufrichtung, 1 - kleinster Wert (IST)", 1 - a["min_auf"], f"SOLL {1 - b['min_auf']:.4f}", lauf=label)
+            rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
         rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
                   f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
         if abs(cmd[0]) > 0:
