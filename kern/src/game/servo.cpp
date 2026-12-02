@@ -120,7 +120,7 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
                Vec3 axis_a, f32 target, const ServoActuatorConfig& c, ServoState& state,
                f32 world_dt, f64 bus_voltage, Span<const physics::Body> subtree,
                f32 contact_dt, bool enabled,const ServoRotorDrive* drive) {
-  if (!world.joint_valid(joint) || !world.body_valid(a) || !world.body_valid(b) || a == b) {
+  if (!world.revolute_connects(joint,a,b)) {
     state.electrical={}; return 0;
   }
   const RobotSimilarity units(c.scale);
@@ -132,11 +132,13 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
   physics::Body motor_a=a,motor_b=b;
   Vec3 motor_axis=axis_a/axis_length;
   f64 ratio=1, electrical_speed=speed;
+  bool rotor_bearing_valid=false;
   if (drive) {
     ratio=drive->ratio;
     const f32 n=length(drive->axis_housing);
-    const bool valid=world.joint_valid(drive->joint)&&world.body_valid(drive->housing)&&world.body_valid(drive->rotor)&&
-                     drive->housing==a&&drive->rotor!=b&&drive->rotor!=a&&
+    rotor_bearing_valid=drive->housing==a && drive->rotor!=b &&
+                        world.revolute_connects(drive->joint,drive->housing,drive->rotor);
+    const bool valid=rotor_bearing_valid&&
                      std::isfinite(ratio)&&std::fabs(ratio)>=1e-6&&std::fabs(ratio)<=1e6&&std::isfinite(n)&&n>1e-6f;
     if (!valid) enabled=false;
     else {
@@ -164,7 +166,7 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
     // The electrical brake belongs on the actual rotor, not the output.
     // The output's mechanical gearbox loss remains its own torque bound.
     world.set_joint_motor(joint,f>0,0,f);
-    if (world.joint_valid(drive->joint) && drive->joint!=joint)
+    if (rotor_bearing_valid)
       world.set_joint_motor(drive->joint,enabled && brake>0,0,enabled?brake:0);
   } else {
     // One native hinge motor can resolve the sum of two opposing passive

@@ -492,6 +492,13 @@ void World::destroy_joint(Joint joint, bool wake_bodies) {
 
 bool World::joint_valid(Joint joint) const { return valid() && joint.valid() && b3Joint_IsValid(joint_id(joint)); }
 
+bool World::revolute_connects(Joint joint, Body a, Body b) const {
+  if (!joint_valid(joint) || !body_valid(a) || !body_valid(b) || a==b) return false;
+  const b3JointId id=joint_id(joint);
+  return b3Joint_GetType(id)==b3_revoluteJoint &&
+         body_of(b3Joint_GetBodyA(id))==a && body_of(b3Joint_GetBodyB(id))==b;
+}
+
 void World::set_wheel_steering(Joint joint, f32 target) {
   if (!joint_valid(joint)) return;
   const b3JointId id = joint_id(joint);

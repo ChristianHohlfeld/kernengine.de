@@ -216,6 +216,8 @@ class World {
   Joint create_joint(const JointSettings& settings);
   void destroy_joint(Joint joint, bool wake_bodies = true);
   bool joint_valid(Joint joint) const;
+  /// Check the ordered native hinge endpoints, not just handle validity.
+  bool revolute_connects(Joint joint, Body a, Body b) const;
 
   /// Advances by `dt` seconds with `substeps` solver sub-steps and collects the events of this step.
   void step(f32 dt, i32 substeps);

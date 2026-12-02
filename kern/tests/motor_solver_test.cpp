@@ -69,6 +69,32 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // A stale or miswired rotor descriptor must not apply torque to one
+  // body while commandeering the motor of a different native hinge.
+  {
+    Fixture f(0.01f,0);
+    BodySettings settings; settings.type=BodyType::dynamic; settings.enable_sleep=false;
+    const Body other=f.world.create_body(settings), rotor=f.world.create_body(settings);
+    const f32 inertia[6]={0.01f,0.01f,0.01f,0,0,0};
+    f.world.set_mass_data(other,1,{},inertia);
+    f.world.set_mass_data(rotor,1,{},inertia);
+    JointSettings js; js.type=JointType::revolute; js.body_a=f.housing; js.body_b=other;
+    const Joint other_joint=f.world.create_joint(js);
+    assert(f.world.revolute_connects(other_joint,f.housing,other));
+    assert(!f.world.revolute_connects(other_joint,f.housing,rotor));
+    f.world.set_joint_motor(other_joint,true,2,10);
+    ServoRotorDrive bad; bad.joint=other_joint; bad.housing=f.housing; bad.rotor=rotor;
+    bad.axis_housing={0,0,1}; bad.ratio=10;
+    ServoActuatorConfig c; c.stiffness=1; c.torque=1; c.electrical.sample_period=0;
+    ServoState state;
+    f.world.step_controlled(0.001f,1,[&](f32 dt) {
+      assert(servo_step(f.world,f.joint,f.housing,f.output,{0,0,1},1,c,state,dt,7.4,{},0,true,&bad)==0);
+    });
+    assert(length(f.world.angular_velocity(rotor))<1e-5f);
+    assert(std::fabs(f.speed())<1e-5f);
+    assert(f.world.joint_speed(other_joint)>0.5f);
+    std::puts("stock motor: miswired rotor rejected; independent hinge unaffected");
+  }
   // The output's own gear tooth reaction is not an external load.
   // Use native contact with a known applied torque and an offset surface.
   {
