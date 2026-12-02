@@ -246,6 +246,7 @@ def run(repo, ip, onnx, lauf):
     mujoco.mj_forward(model, data)
     feet = foot_frames(model, data)
     kontaktmodell = contact_model(model, data)
+    kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
     for _ in range(int(round(seconds / CONTROL_DT))):
@@ -281,6 +282,7 @@ def run(repo, ip, onnx, lauf):
 # half the robot's weight, at rest for a second, then turned by a torque about the vertical.
 SOHLE = {"masse": 0.37, "traegheit": 2e-4, "ruhe": 1.0, "rampe": 0.02, "dauer": 6.0,
          "schwerpunkt": [0.007, -0.016, 0.030]}   # above the sole's lowest point, world axes of the home pose
+SOHLE_SCHIEBEN = 0.5   # N per second, the push along x
 SOLE_XML = """<mujoco model="sohle">
   <compiler angle="radian"/>
   <asset><mesh name="sohle" file="{file}"{scale}/></asset>
@@ -296,9 +298,11 @@ SOLE_XML = """<mujoco model="sohle">
 """
 
 
-def sole_bench(repo, folder):
+def sole_bench(repo, folder, push=False):
     """Pollen's left sole - its mesh, placed on the foot as the robot's model places it, the foot
-    turned as in the home pose - alone on MuJoCo's floor with the scene's default contact."""
+    turned as in the home pose - alone on MuJoCo's floor with the scene's default contact. Turned by a
+    torque about the vertical or, with `push`, pushed along x by a force at the height of the floor
+    (no tipping moment), growing by SOHLE_SCHIEBEN N per second."""
     import xml.etree.ElementTree as ET
     robot = os.path.join(repo, ROBOT_DIR, "robot_groundcontact.xml")   # what scene.xml includes
     root = ET.parse(robot).getroot()
@@ -334,10 +338,17 @@ def sole_bench(repo, folder):
     start = data.xmat[body].reshape(3, 3).copy()
     force = np.zeros(6)
     ticks = []
+    ramp = SOHLE_SCHIEBEN if push else SOHLE["rampe"]
+    x0 = float(data.xpos[body][0])
     for n in range(int(round(SOHLE["dauer"] / STEP))):
         t = n * STEP
-        torque = 0.0 if t < SOHLE["ruhe"] else SOHLE["rampe"] * (t - SOHLE["ruhe"])
-        data.xfrc_applied[body, 5] = torque
+        torque = 0.0 if t < SOHLE["ruhe"] else ramp * (t - SOHLE["ruhe"])   # (pushing: the force, N)
+        if push:
+            # xfrc_applied acts at the body's centre of mass: the moment that puts the force on the floor's height.
+            data.xfrc_applied[body, 0] = torque
+            data.xfrc_applied[body, 4] = -float(data.xipos[body][2]) * torque
+        else:
+            data.xfrc_applied[body, 5] = torque
         mujoco.mj_step(model, data)
         turned = data.xmat[body].reshape(3, 3) @ start.T
         points = []
@@ -348,8 +359,31 @@ def sole_bench(repo, folder):
             mujoco.mj_contactForce(model, data, i, force)
             local = np.array(c.pos) - data.xpos[body]   # world axes, relative to the body: it only turns about the vertical
             points.append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist), float(np.hypot(force[1], force[2]))])
-        ticks.append({"t": t + STEP, "moment": torque, "gier": float(np.arctan2(turned[1, 0], turned[0, 0])), "punkte": points})
-    return {"masse": SOHLE["masse"], "traegheit": SOHLE["traegheit"], "ruhe": SOHLE["ruhe"], "rampe": SOHLE["rampe"], "ticks": ticks}
+        ticks.append({"t": t + STEP, "moment": torque, "gier": float(np.arctan2(turned[1, 0], turned[0, 0])),
+                      "x": float(data.xpos[body][0]) - x0, "punkte": points})
+    return {"masse": SOHLE["masse"], "traegheit": SOHLE["traegheit"], "ruhe": SOHLE["ruhe"], "rampe": ramp, "ticks": ticks}
+
+
+def effective_mass(model, data, feet):
+    """How the free robot answers a force on a sole (MuJoCo's A = J M^-1 J^T, the rotors' armature in
+    M): per foot, at the middle of the sole's underside in the pose `data` holds - the inverse mass
+    along x, y and the vertical (1/kg) and the inverse inertia about the vertical (1/(kg m^2)).
+    MuJoCo's contact softness is relative to this, Box3D's to the bodies that touch."""
+    out = []
+    for g, b, _ in feet:
+        m = int(model.geom_dataid[g])
+        v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
+        world = v @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g]
+        low = world[world[:, 2] <= world[:, 2].min() + 0.0003]
+        point = np.array([0.5 * (low[:, 0].min() + low[:, 0].max()), 0.5 * (low[:, 1].min() + low[:, 1].max()), world[:, 2].min()])
+        jacp, jacr = np.zeros((3, model.nv)), np.zeros((3, model.nv))
+        mujoco.mj_jac(model, data, jacp, jacr, point, b)
+        j = np.vstack([jacp, jacr[2:3]])
+        solved = np.zeros_like(j)
+        mujoco.mj_solveM(model, data, solved, j)
+        a = j @ solved.T
+        out.append({"punkt": (point - data.xpos[b]).tolist(), "x": float(a[0, 0]), "y": float(a[1, 1]), "z": float(a[2, 2]), "hochachse": float(a[3, 3])})
+    return out
 
 
 def signal(kind, size, i):
@@ -412,6 +446,7 @@ def main():
     result["laeufe"] = runs
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
+    result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")

@@ -434,6 +434,26 @@ def main():
         rep.info("kontakt", f"{head}: Moment (N·m), bei dem sie 0,01 / 0,1 / 1 rad verdreht ist",
                  f"IST {nm(a['moment_001'])} / {nm(a['moment_01'])} / {nm(a['moment_1'])}, SOLL {nm(b['moment_001'])} / {nm(b['moment_01'])} / {nm(b['moment_1'])}")
 
+    if "sohle_schieben" in ist and "sohle_schieben" in soll:
+        def slide(bench):
+            ticks = bench["ticks"]
+            at = lambda dist: next((t["moment"] for t in ticks if abs(t["x"]) >= dist), None)
+            # the speed while the force is at 1 N and at 2 N (over 0.1 s around it)
+            def speed(force):
+                near = [t for t in ticks if abs(t["moment"] - force) <= 0.05 * bench["rampe"] + 1e-9 or abs(t["moment"] - force) <= 0.025]
+                return (near[-1]["x"] - near[0]["x"]) / (near[-1]["t"] - near[0]["t"]) if len(near) > 1 else float("nan")
+            return at(0.0001), at(0.001), at(0.01), speed(1.0), speed(2.0)
+        a, b = slide(ist["sohle_schieben"]), slide(soll["sohle_schieben"])
+        values["sohle_schieben"] = {"ist": a, "soll": b}
+        nm = lambda v: "rutscht nicht so weit" if v is None else f"{v:.3f}"
+        rep.info("kontakt", f"Sohle am Prüfstand geschoben (Kraft längs x auf Bodenhöhe +{ist['sohle_schieben']['rampe']:g} N/s): Kraft (N), bei der sie 0,1 / 1 / 10 mm gerutscht ist",
+                 f"IST {nm(a[0])} / {nm(a[1])} / {nm(a[2])}, SOLL {nm(b[0])} / {nm(b[1])} / {nm(b[2])}; Geschwindigkeit bei 1 N und 2 N (mm/s) IST {1000 * a[3]:.3f} / {1000 * a[4]:.3f}, "
+                 f"SOLL {1000 * b[3]:.3f} / {1000 * b[4]:.3f}")
+    if model is not None and "wirksame_masse" in model:
+        for which, e in zip(("links", "rechts"), model["wirksame_masse"]):
+            rep.info("kontakt", f"SOLL: wirksame inverse Masse an der Sohle {which} (freier Roboter, Home-Pose)",
+                     f"längs x {e['x']:.3f}, y {e['y']:.3f}, senkrecht {e['z']:.3f} 1/kg (also {1 / e['x']:.4f}, {1 / e['y']:.4f}, {1 / e['z']:.4f} kg); um die Hochachse {e['hochachse']:.1f} 1/(kg·m²) ({1 / e['hochachse']:.6f} kg·m²)")
+
     unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_") and k != "fehlt"]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",
              f"SOLL: MuJoCo {soll.get('mujoco', '?')} + BAM, Pollens Code. IST: Kern, Box3D, Skala {ist['skala']:g}, {ist['schritt_hz']:g} Hz, {ist['substeps']} Sub-Steps.", ""]

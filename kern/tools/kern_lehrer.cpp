@@ -470,9 +470,11 @@ int referenz(const Options& o) {
   // sole alone under half the robot's weight, at rest for a second, then turned by a torque about
   // the vertical that grows by 0.02 N*m per second. What holds a foot against turning - which
   // points carry it and how far apart - without the robot's gait deciding where it stands.
-  {
+  // Then the same again with a force along x at the height of the floor instead (no tipping moment),
+  // growing by 0.5 N per second: how the sole gives way sideways.
+  for (int push = 0; push < 2; ++push) {
     const f32 S4 = S3 * S;
-    const f32 mass = 0.37f, inertia = 2e-4f, rest = 1.0f, ramp = 0.02f, seconds = 6.0f;
+    const f32 mass = 0.37f, inertia = 2e-4f, rest = 1.0f, ramp = push ? 0.5f : 0.02f, seconds = 6.0f;
     const Vec3 com_over_sole{0.007f, -0.016f, 0.030f};  // above the sole's lowest point (real metres)
     Renderer renderer;
     renderer.set_headless();
@@ -510,21 +512,27 @@ int referenz(const Options& o) {
     const physics::Body body = world.actor_body(id);
     const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
     const f32 dt = 1.0f / (game::kWalkerStepHz * std::sqrt(S));  // one step, real seconds
-    std::fprintf(f, ",\n\"sohle\":{\"masse\":%.9g,\"traegheit\":%.9g,\"ruhe\":%.9g,\"rampe\":%.9g,\"ticks\":[", static_cast<double>(mass),
-                 static_cast<double>(inertia), static_cast<double>(rest), static_cast<double>(ramp));
+    std::fprintf(f, ",\n\"%s\":{\"masse\":%.9g,\"traegheit\":%.9g,\"ruhe\":%.9g,\"rampe\":%.9g,\"ticks\":[", push ? "sohle_schieben" : "sohle",
+                 static_cast<double>(mass), static_cast<double>(inertia), static_cast<double>(rest), static_cast<double>(ramp));
     const int steps = static_cast<int>(std::lround(seconds / dt));
     for (int n = 0; n < steps; ++n) {
       const f32 t = static_cast<f32>(n) * dt;
-      const f32 torque = t < rest ? 0.0f : ramp * (t - rest);
-      world.physics().apply_torque(body, {0, 0, torque * S4});
+      const f32 torque = t < rest ? 0.0f : ramp * (t - rest);  // (pushing: the force, N)
+      if (push) {
+        const physics::Pose before = world.physics().pose(body);
+        const Vec3 centre = before.position + before.rotation.rotate(Vec3{com_over_sole.x * S, com_over_sole.y * S, lowest + com_over_sole.z * S});
+        world.physics().apply_force(body, {torque * S3, 0, 0}, {centre.x, centre.y, 0});
+      } else {
+        world.physics().apply_torque(body, {0, 0, torque * S4});
+      }
       world.step_once();
       const physics::Pose pose = world.physics().pose(body);
       const Quat q = pose.rotation;
       const f32 yaw = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
       std::vector<physics::ContactPoint> points;
       world.physics().contact_points(body, points);
-      std::fprintf(f, "%s\n{\"t\":%.9g,\"moment\":%.9g,\"gier\":%.9g,\"punkte\":[", n ? "," : "", static_cast<double>(t + dt), static_cast<double>(torque),
-                   static_cast<double>(yaw));
+      std::fprintf(f, "%s\n{\"t\":%.9g,\"moment\":%.9g,\"gier\":%.9g,\"x\":%.9g,\"punkte\":[", n ? "," : "", static_cast<double>(t + dt), static_cast<double>(torque),
+                   static_cast<double>(yaw), static_cast<double>(pose.position.x / S));
       bool first_point = true;
       for (const physics::ContactPoint& c : points) {
         const Vec3 local = (c.point - pose.position) * (1 / S);  // world axes, relative to the body: it only turns about the vertical
