@@ -481,19 +481,22 @@ template <class T> std::unique_ptr<T> quiet_static() {
 /// One object for each Object (its handle and its world): an object the stand-in hands out (of its world) is never the
 /// one a test drew of the same handle (of the test's world) - a pointer the source keeps stays what it was.
 template <class T> T* engine_object(kern::logic::ObjectRef ref) {
-  static std::map<std::pair<long long, kern::logic::WorldId>, T*> kept;
+  // The cache owns its stand-ins; source pointers remain stable until
+  // test-process shutdown. A raw-pointer map leaked every cached object.
+  static std::map<std::pair<long long, kern::logic::WorldId>, std::unique_ptr<T>> kept;
   const std::pair<long long, kern::logic::WorldId> key{static_cast<long long>(ref.handle), ref.handle ? ref.world : 0};
   // (the test's own objects: no make of the source - g_keeping -, and no memory the function asks for - cost::counting)
-  const bool keeping = g_keeping, counting = kern::test::cost::counting;
-  g_keeping = true;
+  const Quiet quiet_scope;
+  struct RestoreCounting {
+    bool was = kern::test::cost::counting;
+    ~RestoreCounting() { kern::test::cost::counting = was; }
+  } restore_counting;
   kern::test::cost::counting = false;
-  T*& object = kept[key];
-  if (!object) object = new T;
-  g_keeping = keeping;
-  kern::test::cost::counting = counting;
+  auto& object = kept[key];
+  if (!object) object = std::make_unique<T>();
   object->kern_handle = key.first;
   object->kern_world = key.second;
-  return object;
+  return object.get();
 }
 /// ... one the test draws: of the test's world (kTestWorld).
 template <class T> T* engine_object(long long handle) { return engine_object<T>(kern::logic::ObjectRef{handle, handle ? kTestWorld : 0}); }
