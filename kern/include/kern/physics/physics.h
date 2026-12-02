@@ -281,7 +281,9 @@ class World {
   /// Not a generalized subtree/contact/Coriolis load; useful as a bounded-scope loss estimate.
   f32 joint_gravity_torque(Joint joint) const;
   /// Project gravity and last-substep external contact wrenches of a driven subtree onto its hinge.
-  /// A zero contact_dt means no previous contact sample. Tangential contact centre is estimated.
+  /// A positive contact_dt opts into the previous contact sample; zero opts out.
+  /// Its actual duration is recorded by World, never inferred from the next step.
+  /// Tangential contact centre is estimated.
   /// This is not the complete generalized bias vector (no Coriolis or other joint reaction terms).
   /// The optional transmission peer is the final gear meshing with the output
   /// body. Its tooth-contact wrench is transmitted drive torque, not an
@@ -348,7 +350,8 @@ class World {
   std::vector<Joint> joint_events_;
   struct HeldWrench { Body body; Vec3 force, torque; };
   std::vector<HeldWrench> held_wrenches_;
-  bool inside_slice_=false, has_contact_sample_=false;
+  bool inside_slice_=false;
+  f32 last_contact_substep_dt_=0;
   void clear_step_events();
   void solve_step(f32 dt,i32 substeps);
   u64 steps_ = 0;

@@ -180,7 +180,7 @@ void World::destroy() {
   hits_.clear();
   joint_events_.clear();
   held_wrenches_.clear();
-  inside_slice_=false; has_contact_sample_=false;
+  inside_slice_=false; last_contact_substep_dt_=0;
   steps_ = 0;
 }
 
@@ -595,7 +595,9 @@ void World::step_controlled(f32 dt,i32 substeps,const std::function<void(f32)>& 
 
 void World::solve_step(f32 dt,i32 substeps) {
   b3World_Step(world_id(world_),dt,substeps);
-  has_contact_sample_=true;
+  // Public manifold normalImpulse is the final substep's impulse, not the
+  // entire public step (box3d/types.h). Store the interval that produced it.
+  last_contact_substep_dt_=dt/static_cast<f32>(substeps);
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -847,7 +849,7 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
   const b3Vec3 anchor=b3Add(b3Body_GetPosition(a),b3RotateVector(b3Body_GetRotation(a),b3Joint_GetLocalFrameA(id).p));
   const b3Vec3 axis=hinge_axis(id);
   const b3Vec3 g=bv(gravity());
-  const bool contacts=has_contact_sample_ && std::isfinite(contact_dt) && contact_dt>0;
+  const bool contacts=last_contact_substep_dt_>0 && std::isfinite(contact_dt) && contact_dt>0;
   f64 total=0;
   auto contains=[&](Body b) {
     for (Body x:subtree) if (x==b) return true;
@@ -888,7 +890,9 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
       if (transmission_peer.valid() && body==driven &&
           (side_a?cb:ca)==transmission_peer) continue;
       const f32 sign=side_a ? -1.0f : 1.0f;
-      const f64 rate=static_cast<f64>(sign)/contact_dt;
+      // A caller may change the next step length or substep count. That
+      // cannot rescale the force measured in the previous solved interval.
+      const f64 rate=static_cast<f64>(sign)/last_contact_substep_dt_;
       for (int mi=0;mi<c.manifoldCount;++mi) {
         const b3Manifold& man=c.manifolds[mi];
         if (man.pointCount<=0) continue;

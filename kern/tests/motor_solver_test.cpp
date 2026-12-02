@@ -86,6 +86,11 @@ int main() {
     }
     const f32 all=f.world.joint_external_torque(f.joint,{},0.001f);
     assert(std::isfinite(all) && std::fabs(all)>0.01f);
+    // The same native contact sample cannot change force just because the
+    // next step has a different duration. Zero still excludes contacts.
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.004f)-all)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.00025f)-all)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0))<1e-5f);
     const f32 excluded=f.world.joint_external_torque(f.joint,{},0.001f,peer);
     assert(std::fabs(excluded)<1e-5f);
     assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.001f,f.housing)-all)<1e-5f);
