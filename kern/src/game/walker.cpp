@@ -330,6 +330,7 @@ ServoProfile xl330_profile() {
   p.armature = kArmature;
   p.electrical.torque_constant=kXl330Kt;
   p.supply_min=6.5f; p.supply_max=8.2f;
+  p.electrical.effort_limit_voltage=p.supply_max; // pinned BAM mjlab force range
   p.delay = kActuatorDelay;
   // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
   // +-10 %, the command's latency 15-30 ms).
@@ -460,6 +461,7 @@ std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts) {
       j.servo_loss = xl330_m6_loss();
       j.servo_previous_motor_load=true;
       j.servo_electrical.torque_constant=kXl330Kt;
+      j.servo_electrical.effort_limit_voltage=8.2f;
       j.servo_command_delay=kActuatorDelay;
       j.reflected_armature = kArmature;
       j.max_motor_force = kServoTorque;

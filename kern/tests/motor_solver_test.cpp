@@ -158,6 +158,7 @@ int main() {
     const auto p=xl330_profile(); ServoProfile again;
     assert(p.previous_motor_load && servo_profile_from_json(to_json(p),again));
     assert(again.previous_motor_load);
+    assert(again.electrical.effort_limit_voltage==p.supply_max);
     std::puts("stock motor: BAM previous-solve load timing verified");
   }
   // Measured terminal voltage, initial speed, per-run firmware gain and

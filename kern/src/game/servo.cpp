@@ -78,6 +78,8 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   }
   for (const auto& f : kServoElectricalFields) {
     const json::Value* x=v.find(f.name);
+    // Older v6 profiles used the nominal stall torque as the effort cap.
+    if (!x && f.member==&ServoElectrical::effort_limit_voltage) continue;
     if (!x || !x->is_number() || !(x->as_number() >= f.lo && x->as_number() <= f.hi)) {
       if (error) *error = std::string("missing or invalid ") + f.name;
       return false;

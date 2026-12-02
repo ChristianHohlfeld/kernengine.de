@@ -29,6 +29,14 @@ int main() {
   assert(stall.current==1 && stall.torque==2 && stall.voltage==10);
   assert(motor_electrical(1,2,1,2,ep,10).torque==0);
   assert(motor_electrical(0,100,1,2,ep,10).torque==-2);
+  // The maximum actuator effort is independent of the nominal voltage
+  // used to identify R. BAM chooses the upper training supply bound.
+  ep.effort_limit_voltage=12;
+  assert(std::fabs(motor_electrical(1,0,1,2,ep,12).torque-2.4)<1e-12);
+  assert(motor_electrical(1,0,1,2,ep,10).current==stall.current);
+  assert(std::fabs(motor_electrical(1,0,1,2,ep,15).torque-2.4)<1e-12);
+  assert(std::fabs(motor_electrical(0,100,1,2,ep,10).torque+2.4)<1e-12);
+  ep.effort_limit_voltage=0;
   ep.supply_resistance=1;
   assert(servo_supply_voltage(ep,3)==7);
   assert(std::fabs(motor_electrical(1,0,1,2,ep,7).torque-1.4)<1e-12);

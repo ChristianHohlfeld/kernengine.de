@@ -37,6 +37,10 @@ The physical output hinge sees the actual tooth contact reaction from its final 
 
 The pinned BAM 62bd8ce `bam/mujoco.py` and `bam/mjlab.py` both read `qfrc_actuator` from the previous completed solve when calculating load-dependent friction. Kern exposes this convention as `previousMotorLoad` in profiles and `servoPreviousMotorLoad` in levels; the imported XL330 reference selects it. Bench and GameWorld use the same path. The available previous constitutive torque sample is still an approximation to MuJoCo's actual applied actuator force, not an exact generalized load. Other profiles retain their contemporaneous motor-load convention. Neither mode changes mass, applies stabilizing forces or restores the missing reflected inertia.
 
+## Reference effort ceiling
+
+The pinned BAM 62bd8ce `bam/mjlab.py` uses the upper training supply voltage to compute the actuator effort range, independently of the nominal winding-resistance identification. The imported XL330 reference now declares `effortLimitVoltage=8.2` (its source training range is 6.5–8.2 V). `torque` still identifies the nominal stall torque at 7.4 V. Other profiles and legacy files default to their nominal effort ceiling. This is a source-derived simulation limit, not a change to the actual motor's permissible supply voltage or a hardware recommendation.
+
 ## Manufacturer CAD provenance
 
 The official HD-1910-C001-20260902.stp from ftservo/ftservo-wiki, Git blob e33e5477207a627b900348f5e3278793bfff82c3, has internal FILE_NAME and root PRODUCT `HL-2915-C002-20260409_ASM`. It contains `OUTPUTGEAR_1` but not individually identified intermediate gear/rotor solids. This may be a shared integration envelope; it is not evidence for the full HD1910 internal transmission or its material densities. Do not infer stage teeth, shaft inertias or complete motor masses from the file name.

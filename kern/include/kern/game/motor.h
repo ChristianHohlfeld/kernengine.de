@@ -54,6 +54,9 @@ struct ServoElectrical {
   f32 nominal_voltage = 7.4f, torque_constant = 1.0f;
   f32 supply_voltage = 7.4f, supply_resistance = 0, undervoltage = 0;
   f32 current_limit = 0; // 0: no firmware current limit (as in plastic XL330 training)
+  // Effort ceiling expressed as the equivalent stall voltage, independent
+  // of nominal_voltage which identifies winding resistance. Zero = nominal.
+  f32 effort_limit_voltage=0;
   f32 encoder_offset = 0, sample_period = 0.005f, feedback_delay = 0;
   f32 integral_gain = 0, derivative_gain = 0; // PWM / (rad*s), PWM / (rad/s)
 };
@@ -70,6 +73,7 @@ inline constexpr ServoElectricalField kServoElectricalFields[] = {
   {"supplyResistance","servoSupplyResistance",&ServoElectrical::supply_resistance,0,1e4f},
   {"undervoltage","servoUndervoltage",&ServoElectrical::undervoltage,0,1000},
   {"currentLimit","servoCurrentLimit",&ServoElectrical::current_limit,0,1e6f},
+  {"effortLimitVoltage","servoEffortLimitVoltage",&ServoElectrical::effort_limit_voltage,0,1000},
   {"encoderOffset","servoEncoderOffset",&ServoElectrical::encoder_offset,-100,100},
   {"samplePeriod","servoSamplePeriod",&ServoElectrical::sample_period,0,1},
   {"feedbackDelay","servoFeedbackDelay",&ServoElectrical::feedback_delay,0,1},
@@ -121,7 +125,8 @@ inline MotorElectricalSample motor_electrical(f64 requested_pwm, f64 speed, f64 
   out.bus_current = out.duty*out.current;
   // Output force range, including externally driven braking. The electrical
   // current remains the DC-model result; the torque ceiling is explicit.
-  const f64 mechanical_limit=p.current_limit>0 ? min_of(t,kt*p.current_limit) : t;
+  const f64 effort_limit=p.effort_limit_voltage>0 ? t*p.effort_limit_voltage/p.nominal_voltage : t;
+  const f64 mechanical_limit=p.current_limit>0 ? min_of(effort_limit,kt*p.current_limit) : effort_limit;
   out.torque = clamp(kt*out.current,-mechanical_limit,mechanical_limit);
   // At a frozen command the bounded DC torque is non-increasing in
   // shaft speed. At that speed, drive minus signed brake equals torque.
