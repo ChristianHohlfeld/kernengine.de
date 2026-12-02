@@ -239,7 +239,8 @@ void GameWorld::play_walker(WalkerBrain& w, f32 dt) {
     touch.clear();
     if (w.bodies[foot].valid()) physics_.touching(w.bodies[foot], touch);
     for (const auto& [other, impulse] : touch) {
-      const bool own=w.owns(other);
+      bool own = false;
+      for (const physics::Body& b : w.bodies) own = own || (b.valid() && b == other);
       down = down || !own;
     }
     feet_down = feet_down && down;

@@ -46,12 +46,9 @@ Punkte mit *[gemessen]* sind mit einem Kern-Test belegt.
 
 ### Ist die 4-fache Ente noch der echte Roboter?
 
-Nur im idealisierten Ähnlichkeitsmodell. Die Froude-Skalierung vergrößert ein Simulationsreplikat,
-ändert Masse und Zeit und ist **kein reiner Einheitenwechsel**. Box3Ds feste Kontakttoleranzen,
-iterative Constraints, Aktuatorapproximationen und Kollisionen sind nicht automatisch ähnlich.
-Die äußere Schnittstelle bleibt in echten Einheiten: `walker_probe`, Netzbeobachtungen, Logs und
-Kalibrierung (`docs/lehrer.md`). `game::RobotSimilarity` liefert die gemeinsamen Dimensionsfaktoren
-für Modell und Kalibrierprüfstand; es wird kein Faktor ohne Roboter-Benchmark neu gewählt.
+Ja. Die Skalierung ist ein Wechsel der Einheiten, kein größerer Roboter: Wenn jede Größe mit ihrer
+Dimension skaliert wird, rechnet Box3D dieselbe Bewegung. Was nach außen geht, ist in echten
+Einheiten: `walker_probe`, die Beobachtungen der Netze, Logs und Kalibrierung (`docs/lehrer.md`).
 
 | Größe | Faktor bei S = 4 | Beispiel |
 |---|---|---|
@@ -153,13 +150,18 @@ ein anderes S.
 
 - **Immer ein endliches maximales Motormoment bzw. eine maximale Motorkraft setzen**
   (`box3d:docs/simulation.md:1419-1429`).
-- **Positionsservos sind drehmomentbegrenzte Aktuatoren.** `game::servo_step` berechnet
-  das gesamte aktive PD-Moment einschließlich Bremsmoment und begrenzt es auf ±T.
-  Box3D erhält ausschließlich die physikalischen, gleich großen Gegenmomente an beiden Körpern.
-  Die Revolute-Feder bleibt deaktiviert; reale passive Federn sind weiterhin erlaubt.
-  Gelenkreibung bleibt ein eigener Zero-Speed-Motor. Die mechanischen Limits bleiben aktiv.
-  Eine explizite Motorintegration muss mit kleineren äußeren Zeitschritten auf Konvergenz geprüft
-  werden; interne Substeps allein genügen dafür nicht.
+- **Positionsservos sind die Gelenkfeder des Revolute-Joints** mit Zielwinkel
+  (`b3RevoluteJoint_SetTargetAngle`, Feder implizit gelöst, bei jeder Steifigkeit stabil).
+  - In Kern: `JointComponent::servo` → `GameWorld::drive_servos`.
+  - Steifigkeit (N·m/rad) und Dämpfung (N·m·s/rad) sind physikalische Servowerte.
+    `World::set_joint_spring` rechnet sie mit der axialen effektiven Masse in Box3Ds Hertz und
+    Dämpfungsgrad um, genau wie `revolute_joint.c` (eine Umrechnung an der Grenze).
+  - Das Haltemoment entsteht durch Begrenzen des Fehlers auf Moment / Steifigkeit, wie die
+    sättigende PWM eines Dynamixel.
+  - Erins anderes Rezept, `motorSpeed = gain × Fehler` mit Maximalmoment
+    (`box3d:docs/simulation.md:1240-1243`), ist eine starre Geschwindigkeitsregelung ohne
+    Nachgiebigkeit. Für Roboter mit trainierter Policy passt es nicht, denn die Policy hat einen
+    nachgiebigen PD-Servo gelernt.
 - **Die Physik nicht umgehen.** Keine Zusatzmomente, die etwas „nachbilden" sollen. Keine gesetzten
   Geschwindigkeiten an Bodies mit Gelenken oder Kontakten. Keine Gyros, Sperren oder Stützkräfte für
   Roboter. In der echten Welt gibt es sie auch nicht.
@@ -228,33 +230,9 @@ ein anderes S.
 2. Ein Body pro starrem Segment; Kinder, die nur ein Mesh haben, werden als Shapes eingeschweißt.
 3. Nachbarmassen innerhalb von etwa 10:1 halten und eine Mindestmasse pro Glied setzen (§2).
 4. In der Ruhepose bauen, mit Limits um 0 und Achsen im Frame des Actors (§4).
-5. Servos als spannungsbegrenzte, abgetastete Motoren; Gelenkreibung als
+5. Servos als Gelenkfeder mit physikalischer Steifigkeit, Dämpfung und Haltemoment; Gelenkreibung als
    Motor mit Geschwindigkeit 0 (§5). Keine Hilfskräfte.
 6. Für das Level 8–16 Sub-Steps einstellen, oder sie beim Einfügen des Presets erhöhen (§3).
 7. Eigenkollision mit einer negativen Gruppe filtern (§4).
 8. Einen nativen Test schreiben: Der Preset steht, seine Gelenke halten (Lücke < 1 % der Gliedlänge)
    und er erfüllt seine Aufgabe (läuft, fährt, schwingt), deterministisch.
-
-## Digitale Zwillinge: Modellvalidierung
-
-Explizite Massendaten werden jetzt in Level-Import, Level-Validierung und an der Box3D-Schnittstelle geprüft (`physics/mass_properties.h`). Der volle symmetrische Trägheitstensor muss positiv definit sein und die Hauptträgheitsmomente müssen die Dreiecksungleichungen erfüllen. Dazu wird der zweite Massenmomenttensor geprüft, unabhängig von seiner Orientierung und Größe. Unphysikalische Massendaten dürfen nicht stillschweigend durch eine Collider-Dichte ersetzt werden. Die generische starre Massenaggregation (`game/rigid_mass.h`) erhält Masse, Schwerpunkt und den vollen Tensor. Die Ähnlichkeitsumrechnung (`game/robot_similarity.h`) ändert weder Asset-Messdaten noch die native Box3D-Bibliothek.
-
-Für jeden Robotertyp sind Quellmodell und Aktuatorparameter, Solver-Stand, Skalierung, Sensor-/Aktuatorlatenz und Messdatensatz zu versionieren. Box3D empfiehlt MKS, bewegte Formen 0,1–10 m, >1 cm, und mehr Substeps für Gelenkketten; extreme Massenverhältnisse bleiben ein dokumentiertes Risiko. Keine automatische Massenangleichung und keine zusätzlichen Stützkräfte. Die MuJoCo-Gelenkarmature ist mit einem starren Körperträgheitstensor nicht exakt darstellbar. Stock Box3D hat keinen entsprechenden generalisierten Armature-Parameter; die aktuelle Scheibenapproximation ist daher ausdrücklich eine Modellabweichung. Auch der Feder-Servo garantiert nur eine Begrenzung des proportionalen Anteils, nicht des gesamten Motormoments. Echte Hardwarefreigabe erfordert einen kalibrierten, drehmomentbegrenzten Aktuator und Vergleichstests am vollständigen Roboter. Kein Bestehen von Spieltests allein begründet Sim-to-Real-Parität.
-
-### Aktive Aktuatormomente
-
-Alle Positionservos nutzen den gemeinsamen Motorpfad mit hartem Momentenlimit, keine Servofedern.
-Reflektierte Rotorträgheit wird als Metadatum geführt; keine Scheibenapproximation im Massentensor.
-Die Hardwarefreigabe ist fail-closed, siehe [robot-hardware-release.md](robot-hardware-release.md).
-Kalibrierprofile bam-motor-v5 und Episodenformat 6; frühere Versionen sind inkompatibel.
-
-### Authored mass data and body modes
-
-The public Kern wrapper retains explicitly supplied mass, centre of mass and inertia for the lifetime of a body. Stock Box3D can recompute shape-derived mass on collider changes, motion locks or changes between static, kinematic and dynamic types. Whenever an explicit override exists, Kern reinstalls that same physical tensor through the public SetMassData API for a dynamic body. Fixed and kinematic bodies retain their normal stock solver semantics. No synthetic inertia is introduced. Destroying a body discards its override; mass-only edits scale an existing explicit tensor consistently.
-
-
-### Changing motor limits
-
-The revolute motor's previous impulse is a solver warm-start guess. When its permitted torque decreases below the previous solved torque (at the fixed servo slice rate), Kern invalidates that guess through the stock motor enable API. No hinge constraints, physical mass, external forces, torque law or body state are changed. This does not certify whole-robot stability. Native diagnostic names are passed through the public body-name API; test logging is kept separate from fingerprint data.
-
-The BAM load-dependent gearbox loss uses the current sampled constitutive motor torque, not the previous slice's motor torque. External contact wrenches remain an estimate from the last completed solver slice. This removes an additional unphysical delay in the gearbox loss without changing its measured coefficients, adding a force, or altering any body state.

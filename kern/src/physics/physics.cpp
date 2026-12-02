@@ -1,5 +1,4 @@
 #include "kern/physics/physics.h"
-#include "kern/physics/mass_properties.h"
 #include "kern/core/dmath.h"
 
 #include <algorithm>
@@ -172,15 +171,11 @@ void World::destroy() {
   shape_meshes_.clear();
   body_users_.clear();
   shape_users_.clear();
-  mass_overrides_.clear();
   contact_begin_.clear();
   contact_end_.clear();
   sensor_begin_.clear();
   sensor_end_.clear();
   hits_.clear();
-  joint_events_.clear();
-  held_wrenches_.clear();
-  inside_slice_=false; has_contact_sample_=false;
   steps_ = 0;
 }
 
@@ -212,10 +207,6 @@ Body World::create_body(const BodySettings& s) {
   return body;
 }
 
-void World::set_body_name(Body body,const char* name) {
-  if (body_valid(body) && name) b3Body_SetName(body_id(body),name);
-}
-
 void World::destroy_body(Body body) {
   if (!body_valid(body)) return;
   const b3BodyId id = body_id(body);
@@ -234,7 +225,6 @@ void World::destroy_body(Body body) {
   }
   b3DestroyBody(id);
   body_users_.erase(body.id);
-  mass_overrides_.erase(body.id);
   // the shapes are gone: their triangle data can go (it was referenced, not copied)
   for (b3MeshData* m : free_after) b3DestroyMesh(m);
 }
@@ -243,10 +233,8 @@ void World::destroy_shape(Shape shape) {
   if (!valid() || !shape.valid()) return;
   const b3ShapeId id = shape_id(shape);
   if (!b3Shape_IsValid(id)) return;
-  const Body body=body_of(b3Shape_GetBody(id));
-  const bool dynamic = b3Body_GetType(body_id(body)) == b3_dynamicBody;
+  const bool dynamic = b3Body_GetType(b3Shape_GetBody(id)) == b3_dynamicBody;
   b3DestroyShape(id, dynamic);
-  if (dynamic) restore_mass_override(body);
   shape_users_.erase(shape.id);
   auto it = shape_meshes_.find(shape.id);
   if (it != shape_meshes_.end()) { b3DestroyMesh(static_cast<b3MeshData*>(it->second)); shape_meshes_.erase(it); }
@@ -345,7 +333,6 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   const Shape shape = shape_of(id);
   if (!shape.valid()) { fail("Box3D rejected the shape"); return {}; }
   shape_users_[shape.id] = m.user;
-  restore_mass_override(body);
   return shape;
 }
 
@@ -514,25 +501,11 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
   if (!joint_valid(joint)) return;
   const b3JointId id = joint_id(joint);
   switch (b3Joint_GetType(id)) {
-    case b3_revoluteJoint: {
-      if (!std::isfinite(speed) || !std::isfinite(max_force) || max_force<0) {
-        fail("invalid revolute motor command");
-        return;
-      }
-      // A motor's cached impulse is an initial guess for the next constraint
-      // solve, not a physical state. A reduced torque bound invalidates that
-      // guess if the previous solved torque no longer lies in its interval.
-      // Stock EnableMotor resets only the motor impulse, leaving the hinge
-      // and its limits intact. No body state, motor law or limit is changed.
-      if (enable && b3RevoluteJoint_IsMotorEnabled(id) &&
-          max_force<b3RevoluteJoint_GetMaxMotorTorque(id) &&
-          std::fabs(b3RevoluteJoint_GetMotorTorque(id))>max_force)
-        b3RevoluteJoint_EnableMotor(id,false);
+    case b3_revoluteJoint:
+      b3RevoluteJoint_EnableMotor(id, enable);
       b3RevoluteJoint_SetMotorSpeed(id, speed);
       b3RevoluteJoint_SetMaxMotorTorque(id, max_force);
-      b3RevoluteJoint_EnableMotor(id, enable);
       break;
-    }
     case b3_prismaticJoint:
       b3PrismaticJoint_EnableMotor(id, enable);
       b3PrismaticJoint_SetMotorSpeed(id, speed);
@@ -552,50 +525,16 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
   b3Joint_WakeBodies(id);
 }
 
-void World::clear_step_events() {
+void World::step(f32 dt, i32 substeps) {
   contact_begin_.clear();
   contact_end_.clear();
   sensor_begin_.clear();
   sensor_end_.clear();
   hits_.clear();
   joint_events_.clear();
-}
-
-void World::step(f32 dt,i32 substeps) {
-  clear_step_events();
-  if (!valid() || !(dt>0) || !std::isfinite(dt)) return;
-  solve_step(dt,std::clamp(substeps,1,64));
-  held_wrenches_.clear();
+  if (!valid() || !(dt > 0) || !std::isfinite(dt)) return;
+  b3World_Step(world_id(world_), dt, std::clamp(substeps, 1, 64));
   ++steps_;
-}
-
-void World::step_controlled(f32 dt,i32 substeps,const std::function<void(f32)>& before_slice) {
-  clear_step_events();
-  if (!valid() || !(dt>0) || !std::isfinite(dt) || !before_slice) return;
-  const i32 slices=std::clamp(substeps,1,64);
-  const f32 h=dt/static_cast<f32>(slices);
-  // Box3D clears the accumulated force/torque at the end of each public step.
-  // The first slice already has the caller's forces; replay only their original
-  // world-frame wrench for later slices, never the state-dependent motor torque.
-  inside_slice_=true;
-  for (i32 n=0;n<slices;++n) {
-    if (n>0) for (const HeldWrench& w:held_wrenches_) {
-      if (!body_valid(w.body)) continue;
-      const b3BodyId id=body_id(w.body);
-      b3Body_ApplyForceToCenter(id,bv(w.force),true);
-      b3Body_ApplyTorque(id,bv(w.torque),true);
-    }
-    before_slice(h);
-    solve_step(h,1);
-  }
-  inside_slice_=false;
-  held_wrenches_.clear();
-  ++steps_;
-}
-
-void World::solve_step(f32 dt,i32 substeps) {
-  b3World_Step(world_id(world_),dt,substeps);
-  has_contact_sample_=true;
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -637,13 +576,7 @@ void World::set_pose(Body body, const Pose& p) {
 
 void World::set_body_type(Body body, BodyType type) {
   if (!body_valid(body)) return;
-  const b3BodyId id=body_id(body);
-  const b3BodyType next=type==BodyType::dynamic?b3_dynamicBody:type==BodyType::kinematic?b3_kinematicBody:b3_staticBody;
-  if (b3Body_GetType(id)==next) return;
-  b3Body_SetType(id,next);
-  // Stock Box3D recomputes mass from collision shapes on a type change.
-  // Restore authored SI mass properties only for a dynamic body.
-  if (next==b3_dynamicBody && b3Body_GetType(id)==next) restore_mass_override(body);
+  b3Body_SetType(body_id(body), type == BodyType::dynamic ? b3_dynamicBody : type == BodyType::kinematic ? b3_kinematicBody : b3_staticBody);
 }
 
 void World::set_target_pose(Body body, const Pose& target, f32 dt) {
@@ -654,27 +587,9 @@ Vec3 World::linear_velocity(Body body) const { return body_valid(body) ? kv(b3Bo
 Vec3 World::angular_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetAngularVelocity(body_id(body))) : Vec3{}; }
 void World::set_linear_velocity(Body body, Vec3 v) { if (body_valid(body) && finite_vec(v)) b3Body_SetLinearVelocity(body_id(body), bv(v)); }
 void World::set_angular_velocity(Body body, Vec3 w) { if (body_valid(body) && finite_vec(w)) b3Body_SetAngularVelocity(body_id(body), bv(w)); }
-void World::apply_force(Body body,Vec3 f,Vec3 p) {
-  if (!body_valid(body)||!finite_vec(f)||!finite_vec(p)) return;
-  const b3BodyId id=body_id(body);
-  b3Body_ApplyForce(id,bv(f),bv(p),true);
-  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) {
-    const b3Vec3 r=b3Sub(bv(p),b3Body_GetWorldCenter(id));
-    held_wrenches_.push_back({body,f,kv(b3Cross(r,bv(f)))});
-  }
-}
-void World::apply_force_to_center(Body body,Vec3 f) {
-  if (!body_valid(body)||!finite_vec(f)) return;
-  const b3BodyId id=body_id(body);
-  b3Body_ApplyForceToCenter(id,bv(f),true);
-  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) held_wrenches_.push_back({body,f,{}});
-}
-void World::apply_torque(Body body,Vec3 t) {
-  if (!body_valid(body)||!finite_vec(t)) return;
-  const b3BodyId id=body_id(body);
-  b3Body_ApplyTorque(id,bv(t),true);
-  if (!inside_slice_ && b3Body_GetType(id)==b3_dynamicBody) held_wrenches_.push_back({body,{},t});
-}
+void World::apply_force(Body body, Vec3 f, Vec3 p) { if (body_valid(body) && finite_vec(f) && finite_vec(p)) b3Body_ApplyForce(body_id(body), bv(f), bv(p), true); }
+void World::apply_force_to_center(Body body, Vec3 f) { if (body_valid(body) && finite_vec(f)) b3Body_ApplyForceToCenter(body_id(body), bv(f), true); }
+void World::apply_torque(Body body, Vec3 t) { if (body_valid(body) && finite_vec(t)) b3Body_ApplyTorque(body_id(body), bv(t), true); }
 void World::apply_linear_impulse(Body body, Vec3 i, Vec3 p) {
   if (body_valid(body) && finite_vec(i) && finite_vec(p)) b3Body_ApplyLinearImpulse(body_id(body), bv(i), bv(p), true);
 }
@@ -729,25 +644,11 @@ void World::set_motion_locks(Body body, const MotionLocks& l) {
   m.angularX = l.angular[0];
   m.angularY = l.angular[1];
   m.angularZ = l.angular[2];
-  const b3BodyId id=body_id(body);
-  const b3MotionLocks old=b3Body_GetMotionLocks(id);
-  b3Body_SetMotionLocks(id, m);
-  // Box3D recomputes mass when all angular axes are locked or unlocked.
-  if ((old.angularX&&old.angularY&&old.angularZ)!=(m.angularX&&m.angularY&&m.angularZ))
-    restore_mass_override(body);
+  b3Body_SetMotionLocks(body_id(body), m);
 }
 
 void World::set_mass(Body body, f32 mass) {
   if (!body_valid(body) || !(mass > 0) || !std::isfinite(mass)) return;
-  if (const auto it=mass_overrides_.find(body.id); it!=mass_overrides_.end()) {
-    // Scale the authored tensor, even if a temporary angular lock has made
-    // the solver's effective inertia zero. Never read that as a physical mass.
-    MassOverride data=it->second;
-    const f32 ratio=mass/data.mass;
-    for (f32& i:data.inertia) i*=ratio;
-    set_mass_data(body,mass,data.center,data.inertia);
-    return;
-  }
   b3MassData d = b3Body_GetMassData(body_id(body));
   if (!(d.mass > 0)) return;
   const f32 k = mass / d.mass;
@@ -759,33 +660,17 @@ void World::set_mass(Body body, f32 mass) {
 }
 
 void World::set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]) {
-  if (!body_valid(body)) return;
-  if (!valid_mass_properties(mass, center, inertia)) {
-    fail("set_mass_data: invalid rigid-body mass properties");
-    return;
-  }
-  MassOverride data;
-  data.mass=mass;
-  data.center=center;
-  std::copy_n(inertia,6,data.inertia);
-  mass_overrides_[body.id]=data;
-  restore_mass_override(body);
-}
-
-void World::restore_mass_override(Body body) {
-  const auto it=mass_overrides_.find(body.id);
-  if (it==mass_overrides_.end() || !body_valid(body)) return;
-  const b3BodyId id=body_id(body);
-  if (b3Body_GetType(id)!=b3_dynamicBody) return;
-  const auto& m=it->second;
-  const auto* inertia=m.inertia;
+  if (!body_valid(body) || !(mass > 0) || !std::isfinite(mass)) return;
+  for (int i = 0; i < 6; ++i)
+    if (!std::isfinite(inertia[i])) return;
+  if (!(inertia[0] > 0 && inertia[1] > 0 && inertia[2] > 0)) return;
   b3MassData d{};
-  d.mass=m.mass;
-  d.center=bv(m.center);
-  d.inertia.cx={inertia[0],inertia[3],inertia[4]};
-  d.inertia.cy={inertia[3],inertia[1],inertia[5]};
-  d.inertia.cz={inertia[4],inertia[5],inertia[2]};
-  b3Body_SetMassData(id,d);
+  d.mass = mass;
+  d.center = bv(center);
+  d.inertia.cx = {inertia[0], inertia[3], inertia[4]};
+  d.inertia.cy = {inertia[3], inertia[1], inertia[5]};
+  d.inertia.cz = {inertia[4], inertia[5], inertia[2]};
+  b3Body_SetMassData(body_id(body), d);
 }
 
 namespace {
@@ -812,94 +697,6 @@ f32 World::joint_speed(Joint joint) const {
   if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
   const b3Vec3 w = b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(b3Joint_GetBodyA(id)));
   return b3Dot(w, hinge_axis(id));
-}
-
-f32 World::joint_gravity_torque(Joint joint) const {
-  if (!joint_valid(joint)) return 0;
-  const b3JointId id = joint_id(joint);
-  if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
-  const b3BodyId a = b3Joint_GetBodyA(id), b = b3Joint_GetBodyB(id);
-  if (b3Body_GetType(b) != b3_dynamicBody) return 0;
-  const b3Vec3 anchor = b3Add(b3Body_GetPosition(a), b3RotateVector(b3Body_GetRotation(a), b3Joint_GetLocalFrameA(id).p));
-  const b3Vec3 r = b3Sub(b3Body_GetWorldCenter(b), anchor);
-  const Vec3 g = gravity();
-  const b3Vec3 force = b3MulSV(b3Body_GetMass(b)*b3Body_GetGravityScale(b), b3Vec3{g.x,g.y,g.z});
-  return b3Dot(hinge_axis(id), b3Cross(r, force));
-}
-
-f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const {
-  if (!joint_valid(joint)) return 0;
-  const b3JointId id=joint_id(joint);
-  if (b3Joint_GetType(id)!=b3_revoluteJoint) return 0;
-  const b3BodyId a=b3Joint_GetBodyA(id);
-  const Body driven=body_of(b3Joint_GetBodyB(id));
-  if (subtree.empty()) subtree=Span<const Body>(&driven,1);
-  const b3Vec3 anchor=b3Add(b3Body_GetPosition(a),b3RotateVector(b3Body_GetRotation(a),b3Joint_GetLocalFrameA(id).p));
-  const b3Vec3 axis=hinge_axis(id);
-  const b3Vec3 g=bv(gravity());
-  const bool contacts=has_contact_sample_ && std::isfinite(contact_dt) && contact_dt>0;
-  f64 total=0;
-  auto contains=[&](Body b) {
-    for (Body x:subtree) if (x==b) return true;
-    return false;
-  };
-  auto moment=[&](b3Vec3 r,b3Vec3 force) { return static_cast<f64>(b3Dot(axis,b3Cross(r,force))); };
-  for (std::size_t n=0;n<subtree.size;++n) {
-    const Body body=subtree[n];
-    if (!body_valid(body) || body==body_of(a)) continue;
-    bool duplicate=false;
-    for (std::size_t p=0;p<n;++p) if (subtree[p]==body) duplicate=true;
-    if (duplicate) continue;
-    const b3BodyId bid=body_id(body);
-    if (b3Body_GetType(bid)!=b3_dynamicBody) continue;
-    const b3Vec3 r=b3Sub(b3Body_GetWorldCenter(bid),anchor);
-    total+=moment(r,b3MulSV(b3Body_GetMass(bid)*b3Body_GetGravityScale(bid),g));
-    if (!contacts) continue;
-    const int capacity=b3Body_GetContactCapacity(bid);
-    if (capacity<=0) continue;
-    std::vector<b3ContactData> data(static_cast<std::size_t>(capacity));
-    const int count=b3Body_GetContactData(bid,data.data(),capacity);
-    data.resize(static_cast<std::size_t>(count));
-    // Public stable shape IDs; never depend on unordered iteration.
-    std::sort(data.begin(),data.end(),[](const b3ContactData& x,const b3ContactData& y) {
-      const auto xa=b3StoreShapeId(x.shapeIdA),ya=b3StoreShapeId(y.shapeIdA);
-      return xa!=ya ? xa<ya : b3StoreShapeId(x.shapeIdB)<b3StoreShapeId(y.shapeIdB);
-    });
-    for (const b3ContactData& c:data) {
-      if (!b3Shape_IsValid(c.shapeIdA)||!b3Shape_IsValid(c.shapeIdB)) continue;
-      const Body ca=body_of(b3Shape_GetBody(c.shapeIdA)),cb=body_of(b3Shape_GetBody(c.shapeIdB));
-      // Internal contacts cannot load the net subtree as an external wrench.
-      if (contains(ca)&&contains(cb)) continue;
-      if (!(ca==body)&&!(cb==body)) continue;
-      const bool side_a=ca==body;
-      const f32 sign=side_a ? -1.0f : 1.0f;
-      const f64 rate=static_cast<f64>(sign)/contact_dt;
-      for (int mi=0;mi<c.manifoldCount;++mi) {
-        const b3Manifold& man=c.manifolds[mi];
-        if (man.pointCount<=0) continue;
-        b3Vec3 centre=b3Vec3_zero;
-        f32 weight=0;
-        for (int pi=0;pi<man.pointCount;++pi) {
-          const b3ManifoldPoint& mp=man.points[pi];
-          const b3Vec3 local=side_a ? mp.anchorA : mp.anchorB;
-          total+=rate*moment(b3Add(r,local),b3MulSV(mp.normalImpulse,man.normal));
-          // Contact centre of pressure is a documented estimate: Box3D
-          // does not expose the solver's central friction anchor.
-          const f32 normal=max_of(0.0f,mp.normalImpulse);
-          centre=b3MulAdd(centre,normal,local); weight+=normal;
-        }
-        if (weight>0) centre=b3MulSV(1.0f/weight,centre);
-        else {
-          for (int pi=0;pi<man.pointCount;++pi)
-            centre=b3Add(centre,side_a ? man.points[pi].anchorA : man.points[pi].anchorB);
-          centre=b3MulSV(1.0f/static_cast<f32>(man.pointCount),centre);
-        }
-        total+=rate*moment(b3Add(r,centre),man.frictionImpulse);
-        total+=rate*static_cast<f64>(b3Dot(axis,b3MulAdd(man.rollingImpulse,man.twistImpulse,man.normal)));
-      }
-    }
-  }
-  return std::isfinite(total) && std::fabs(total)<=FLT_MAX ? static_cast<f32>(total) : 0;
 }
 
 f32 World::hinge_lever(Joint joint, Vec3 point) const {

@@ -19,7 +19,6 @@
 
 #include "kern/audio/audio.h"
 #include "kern/core/json.h"
-#include "kern/game/motor.h"
 #include "kern/math/math.h"
 
 namespace kern::game {
@@ -123,15 +122,6 @@ struct ColliderComponent {
 enum class JointKind : u8 { hinge, slider, ball, fixed, distance, wheel, motor, parallel, no_collision };
 const char* joint_kind_name(JointKind k);
 
-// A fixed-axis physical gear mesh, from an upstream rotating shaft to the
-// next shaft (or the output link for the last mesh). No kinematic constraints
-// are synthesized from these numbers: tooth geometry must actually collide.
-struct GearStage {
-  ActorId shaft = 0;
-  u32 pinion_teeth = 0, wheel_teeth = 0;
-  bool internal_mesh = false;
-};
-
 struct JointComponent {
   JointKind kind = JointKind::hinge;
   ActorId target = 0;           // the other actor (0 = the world)
@@ -149,18 +139,13 @@ struct JointComponent {
   f32 length = 0;               // distance joint rest length, 0 = the distance at start
   f32 break_force = 0, break_torque = 0;  // N / N*m, 0 = unbreakable
   // Hinge servo (a position-controlled motor, like a Dynamixel): torque
-  //   voltage-limited drive, electrical back-EMF, then absolute active torque ceiling.
-  // Passive gearbox friction is solved by Box3D at zero target speed.
+  //   servo_stiffness x (servo_target - angle) - servo_damping x speed, at most max_motor_force N*m,
+  // with servo_friction N*m of joint friction. Box3D's joint spring and motor (GameWorld::drive_servos).
   bool servo = false;
   f32 servo_target = 0;          // degrees
   f32 servo_stiffness = 50;      // N*m/rad
   f32 servo_damping = 2;         // N*m*s/rad
   f32 servo_friction = 0.1f;     // N*m
-  ServoLoss servo_loss;          // additional passive losses, in world units
-  ServoElectrical servo_electrical; // real SI motor and supply parameters
-  f32 servo_scale = 1, servo_command_delay = 0; // Froude length scale, real seconds
-  f64 reflected_armature = 0;    // kg*m^2 in world units; reference metadata, NOT body inertia
-  std::vector<GearStage> gear_train; // actual native shafts, motor -> output; empty = direct drive/preview
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 
@@ -495,21 +480,6 @@ struct Issue {
 /// True for "", "none", "auto", a known "builtin:<name>" or an imported sound id.
 bool sound_reference_ok(const Level& level, std::string_view ref);
 std::vector<Issue> validate(const Level& level);
-struct GearTrainInfo {
-  bool valid=false;
-  f64 ratio=1; // signed rotor speed / output speed
-  f64 reflected_inertia=0; // fixed-housing, extra rotating shafts only, kg*m^2
-  std::string error;
-};
-/// Validates the explicit native-shaft topology and computes the fixed-housing
-/// reference inertia from measured tensors and tooth counts. Does not certify contacts.
-GearTrainInfo gear_train_info(const Level& level,const Actor& output,const JointComponent& joint);
-/// Release gate is separate from preview simulation. No user-editable certification flag.
-/// Until physical drivetrain support and real validation are available, release is denied.
-std::vector<Issue> hardware_release_issues(const Level& level);
-bool hardware_release_ready(const Level& level);
-/// Bus owner: nearest walker root, or topmost actor in a generic assembly.
-ActorId servo_bus_owner(const Level& level, const Actor& actor);
 
 /// "#rrggbb" <-> sRGB 0..1.
 std::string hex_color(Vec3 c);

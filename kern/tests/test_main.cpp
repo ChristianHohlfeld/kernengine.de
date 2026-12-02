@@ -20,9 +20,6 @@
 #include "kern/game/program.h"
 #include "kern/game/project.h"
 #include "kern/game/walker.h"
-#include "kern/game/rigid_mass.h"
-#include "kern/game/robot_similarity.h"
-#include "kern/physics/mass_properties.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
 #include "kern/lehrer/ppo.h"
@@ -11691,7 +11688,7 @@ TEST(studio_lehrer_poses_the_duck_on_its_stage) {
     return std::pair<f32, f32>{static_cast<f32>(r["x"].as_number()), static_cast<f32>(r["y"].as_number())};
   };
   const auto initial = w.walker_joints(duck);
-  CHECK(initial.size() == 14); // original rigid-jaw reference morphology
+  CHECK(initial.size() == 15);
   const physics::Body head = w.actor_body(duck + 9);
   CHECK(w.physics().body_type(head) == physics::BodyType::dynamic);
   Aabb head_box;
@@ -12784,17 +12781,14 @@ game::ActorId add_sock(game::Level& l, Vec3 at) {
 struct DuckRun {
   Vec3 start, end;
   f32 min_up = 1, heading0 = 0, heading1 = 0;
-  f32 end_up = 1, max_head_back_pitch = 0;
+  f32 end_up = 1;
   std::string driving;  // every network that drove, in order ("walk stand ...")
 };
-DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec3 euler = {}, bool rollers = false, const char* gait = nullptr, const char* actions = nullptr, bool reference = false) {
+DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec3 euler = {}, bool rollers = false, const char* gait = nullptr, const char* actions = nullptr) {
   GameFixture f;
   game::Level l = game::basic_level();
   for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
-  const Vec3 at{0, 0, euler.y != 0 || euler.x != 0 ? .3f : 0.0f};
-  const game::ActorId duck = reference ? game::add_micro_duck_reference(l, at, rollers) : add_duck(l, at, false, rollers);
-  l.world.player = duck;
-  l.find(duck)->controller->autonomous = false;
+  const game::ActorId duck = add_duck(l, {0, 0, euler.y != 0 || euler.x != 0 ? .3f : 0.0f}, false, rollers);
   l.find(duck)->transform.rotation = euler;
   if (gait) l.find(duck)->controller->gait = gait;
   if (actions) l.find(duck)->controller->actions = actions;
@@ -12816,14 +12810,6 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
     f32 h;
     pose(p, up, h);
     r.min_up = min_of(r.min_up, up);
-    // The head's local +X points forward in the imported home frame. Positive
-    // elevation of that axis is the backwards head pitch observed by the user.
-    Mat4 head;
-    if (f.world->actor_matrix(duck + 9, head)) {
-      const f32 pitch = std::atan2(head.m[2], std::hypot(head.m[0], head.m[1]));
-      if (std::isfinite(pitch)) r.max_head_back_pitch = max_of(r.max_head_back_pitch, pitch);
-      else r.max_head_back_pitch = 1e9f;
-    } else r.max_head_back_pitch = 1e9f;
     const std::string d = f.world->walker_driving(duck);
     if (r.driving.size() < d.size() || r.driving.compare(r.driving.size() - d.size(), d.size(), d) != 0) r.driving += (r.driving.empty() ? "" : " ") + d;
     if (print && std::fmod(t, 0.5f) < 1.0f / 60) std::printf("t %.2f pos %.3f %.3f %.3f up %.3f heading %.2f\n", t, p.x, p.y, p.z, up, h);
@@ -12833,408 +12819,6 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
   return r;
 }
 }  // namespace
-
-TEST(robot_physical_mass_properties_are_validated) {
-  using physics::valid_mass_properties;
-  const f32 valid[6] = {2,3,4,0.2f,0.1f,0.3f};
-  const f32 flat[6] = {1,1,2,0,0,0};
-  const f32 nonphysical[6] = {1,1,3,0,0,0};
-  const f32 indefinite[6] = {1,1,1,2,0,0};
-  const f32 bad_cross[6] = {1,1,1,0.75f,0,0}; // positive definite, but triangle inequality fails
-  CHECK(valid_mass_properties(1, {}, valid));
-  CHECK(valid_mass_properties(1, {}, flat));
-  CHECK(!valid_mass_properties(1, {}, nonphysical));
-  CHECK(!valid_mass_properties(1, {}, indefinite));
-  CHECK(!valid_mass_properties(1, {}, bad_cross));
-  CHECK(!valid_mass_properties(0, {}, valid));
-  for (const f32 s : {1e-8f, 1.0f, 1e8f}) {
-    f32 scaled[6];
-    for (int i = 0; i < 6; ++i) scaled[i] = valid[i] * s;
-    CHECK(valid_mass_properties(1, {}, scaled));
-  }
-  game::Level l;
-  game::Actor a;
-  a.body = game::BodyComponent{};
-  a.body->mass = 1;
-  for (int i = 0; i < 6; ++i) a.body->inertia[i] = bad_cross[i];
-  l.add(a);
-  bool rejected = false;
-  for (const auto& issue : game::validate(l))
-    rejected |= issue.error && issue.text.find("invalid explicit mass properties") != std::string::npos;
-  CHECK(rejected);
-  GameFixture f;
-  CHECK(!f.world->start(l, game::SimMode::simulate));
-}
-
-TEST(robot_bounded_servo_limits_active_torque_and_preserves_reaction) {
-  CHECK(game::bounded_servo_torque(10,0,0,2,1,1) == 1);
-  CHECK(game::bounded_servo_torque(-10,0,0,2,1,1) == -1);
-  CHECK(game::bounded_servo_torque(0,0,100,2,1,1) == -1);
-  CHECK(game::bounded_servo_torque(0,0,-100,2,1,1) == 1);
-  CHECK(game::bounded_servo_torque(0.25f,0,0.1f,2,1,1) > 0.399f);
-  CHECK(game::bounded_servo_torque(1,0,0,2,1,0) == 0);
-  const f32 nan = std::numeric_limits<f32>::quiet_NaN();
-  CHECK(game::bounded_servo_torque(nan,0,0,2,1,1) == 0);
-  using namespace physics;
-  World world;
-  WorldSettings ws; ws.gravity = {}; ws.enable_sleep = false;
-  CHECK(world.create(ws));
-  BodySettings bs; bs.enable_sleep = false;
-  const Body a = world.create_body(bs), b = world.create_body(bs);
-  ShapeSettings sh; sh.kind = ShapeKind::sphere; sh.radius = 0.1f; sh.material.mask_bits = 0;
-  CHECK(world.create_shape(a, sh).valid());
-  CHECK(world.create_shape(b, sh).valid());
-  const f32 I[6] = {0.01f,0.01f,0.01f,0,0,0};
-  world.set_mass_data(a,1,{},I); world.set_mass_data(b,1,{},I);
-  JointSettings js; js.type = JointType::revolute; js.body_a = a; js.body_b = b;
-  const Joint j = world.create_joint(js);
-  CHECK(j.valid());
-  CHECK(game::servo_step(world,j,a,b,{0,0,1},10,2,1,0,1) == 1);
-  world.step(0.01f,4);
-  const Vec3 wa = world.angular_velocity(a), wb = world.angular_velocity(b);
-  CHECK(wa.z < -0.5f && wb.z > 0.5f);
-  CHECK(length(wa+wb) < 1e-5f); // no artificial external angular momentum
-  CHECK(world.joint_speed(j) > 0);
-  game::ServoProfile p = game::xl330_profile(), restored;
-  CHECK(game::servo_profile_from_json(game::to_json(p), restored) && restored.torque == p.torque);
-  CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":1,\"torque\":1}", restored));
-}
-
-TEST(robot_physical_rotor_actuation_is_power_conjugate_and_fails_closed) {
-  using namespace physics;
-  World world;
-  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
-  CHECK(world.create(ws));
-  BodySettings bs; bs.enable_sleep=false;
-  const Body housing=world.create_body(bs),output=world.create_body(bs),rotor=world.create_body(bs);
-  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
-  const f32 inertia[6]={1,1,1,0,0,0};
-  for (Body b:{housing,output,rotor}) {
-    CHECK(world.create_shape(b,sh).valid()); world.set_mass_data(b,1,{},inertia);
-  }
-  JointSettings js; js.type=JointType::revolute; js.body_a=housing; js.body_b=output;
-  const Joint out=world.create_joint(js);
-  js.body_b=rotor; const Joint shaft=world.create_joint(js);
-  CHECK(out.valid() && shaft.valid());
-  game::ServoActuatorConfig motor; motor.stiffness=10; motor.torque=2; motor.damping=0;
-  game::ServoState state;
-  game::ServoRotorDrive drive{shaft,housing,rotor,{0,0,1},-4};
-  CHECK_NEAR(game::servo_step(world,out,housing,output,{0,0,1},1,motor,state,0.01f,7.4,{},0,true,&drive),2,1e-6);
-  world.step(0.01f,1);
-  CHECK_NEAR(world.angular_velocity(rotor).z,-0.005f,1e-6);
-  CHECK_NEAR(world.angular_velocity(housing).z,0.005f,1e-6);
-  CHECK_NEAR(world.angular_velocity(output).z,0,1e-6);
-  CHECK(length(world.angular_velocity(housing)+world.angular_velocity(rotor)+world.angular_velocity(output))<1e-6);
-  // A declared broken drivetrain must never apply a direct output torque.
-  world.destroy_joint(shaft);
-  const auto before=world.angular_velocity(output);
-  CHECK(game::servo_step(world,out,housing,output,{0,0,1},1,motor,state,0.01f,7.4,{},0,true,&drive)==0);
-  world.step(0.01f,1);
-  CHECK(length(world.angular_velocity(output)-before)<1e-6);
-}
-
-TEST(robot_physical_gear_train_derives_ratio_and_inertia_from_native_shafts) {
-  game::Level level;
-  game::Actor housing; housing.id=1; housing.body=game::BodyComponent{}; housing.body->motion=game::Motion::fixed;
-  level.add(housing);
-  auto part=[&](game::ActorId id,f32 inertia) {
-    game::Actor a; a.id=id; a.parent=1; a.body=game::BodyComponent{};
-    a.body->mass=1; a.body->inertia[0]=a.body->inertia[1]=a.body->inertia[2]=inertia;
-    game::ColliderComponent tooth; tooth.shape=game::ColliderShape::box; tooth.size={0.1f,0.1f,0.1f};
-    a.colliders.push_back(tooth); tooth.center.x=0.2f; a.colliders.push_back(tooth);
-    game::JointComponent j; j.target=1; a.joints.push_back(j); level.add(a);
-  };
-  part(2,0.125f); part(3,0.25f); part(4,0.5f);
-  auto& output=level.find(4)->joints[0]; output.servo=true;
-  output.gear_train={{2,10,20,false},{3,10,30,false}};
-  output.reflected_armature=6.75;
-  const auto info=game::gear_train_info(level,*level.find(4),output);
-  CHECK(info.valid); CHECK_NEAR(info.ratio,6,1e-12);
-  CHECK_NEAR(info.reflected_inertia,6.75,1e-12); // 36*0.125 + 9*0.25
-  game::Level restored;
-  std::string error;
-  CHECK(game::from_text(game::to_text(level),restored,&error));
-  const auto* out=restored.find(4);
-  CHECK(out && out->joints[0].gear_train.size()==2);
-  if (out) CHECK(game::gear_train_info(restored,*out,out->joints[0]).valid);
-  CHECK(!game::hardware_release_ready(level)); // topology is not real measurement evidence
-  level.find(3)->joints[0].enable_motor=true;
-  CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
-  level.find(3)->joints[0].enable_motor=false;
-  for (auto& c:level.find(3)->colliders) c.mask=0;
-  CHECK(!game::gear_train_info(level,*level.find(4),output).valid);
-}
-
-TEST(robot_physical_gear_contacts_transmit_torque_in_shared_bench_runtime) {
-  // Synthetic mechanical fixture, not an XL330 model. Port of the native
-  // GearLift collision geometry: Erin Catto, Box3D f36d061b, sample_joint.cpp.
-  // MIT license and attribution: kern/docs/gear-lift-reference.md.
-  // Keep the paired tooth planes, disk cores and connecting axle on each
-  // single rigid body. Only the bench drive and fixture inertia differ.
-  auto rig=std::make_shared<lehrer::ServoRig>();
-  auto& level=rig->level;
-  level.world.gravity={}; level.world.ground=false;
-  level.world.step_hz=100; level.world.substeps=16;
-  game::Actor housing; housing.id=1; housing.body=game::BodyComponent{};
-  housing.body->motion=game::Motion::fixed;
-  level.add(housing);
-  auto gear=[&](game::ActorId id,Vec3 at,f32 radius) {
-    game::Actor a; a.id=id; a.parent=1; a.transform.position=at;
-    a.body=game::BodyComponent{}; a.body->mass=1;
-    a.body->inertia[0]=a.body->inertia[1]=0.5f; a.body->inertia[2]=1;
-    a.body->angular_damping=0; a.body->allow_sleep=false;
-    // MakeZCylinder and BuildGearBody, in the same order as the upstream sample.
-    auto cylinder=[&](f32 r,f32 zmin,f32 zmax,i32 sides) {
-      game::ColliderComponent c; c.shape=game::ColliderShape::hull; c.friction=0.1f;
-      for (i32 i=0;i<sides;++i) {
-        const f32 angle=2*kPi*i/sides;
-        const f32 x=r*std::cos(angle), y=r*std::sin(angle);
-        c.points.push_back({x,y,zmin});
-        c.points.push_back({x,y,zmax});
-      }
-      a.colliders.push_back(std::move(c));
-    };
-    cylinder(1,-1.625f,-1.375f,24);
-    cylinder(1,1.375f,1.625f,24);
-    cylinder(0.2f,-1.5f,1.5f,12);
-    // AddTeeth: both tooth rings are rigidly part of the same shaft.
-    for (f32 z:{-1.5f,1.5f}) for (int n=0;n<16;++n) {
-      const auto q=Quat::axis_angle({0,0,1},n*2*kPi/16);
-      game::ColliderComponent tooth; tooth.shape=game::ColliderShape::hull; tooth.friction=0.1f;
-      const Vec3 local[8]={{-0.11f,-0.09f,-0.125f},{-0.11f,0.09f,-0.125f},
-        {-0.11f,0.09f,0.125f},{-0.11f,-0.09f,0.125f},
-        {0.11f,-0.06f,-0.125f},{0.11f,0.06f,-0.125f},
-        {0.11f,0.06f,0.125f},{0.11f,-0.06f,0.125f}};
-      for (Vec3 v:local) tooth.points.push_back(q.rotate(v+Vec3{radius,0,0})+Vec3{0,0,z});
-      a.colliders.push_back(std::move(tooth));
-    }
-    CHECK(a.colliders.size()==35);
-    game::JointComponent bearing; bearing.target=1;
-    a.joints.push_back(bearing); level.add(std::move(a));
-  };
-  gear(2,{},1.09f); gear(3,{2,1,0},1.11f);
-  auto& out=level.find(3)->joints[0]; out.servo=true;
-  out.gear_train={{2,16,16,false}}; out.reflected_armature=1;
-  rig->output=3; rig->joint=0;
-  CHECK(game::gear_train_info(level,*level.find(3),out).valid);
-  game::ServoProfile p=game::xl330_profile();
-  p.stiffness=10; p.torque=2; p.damping=0.1f; p.friction=0; p.loss={};
-  p.delay=0; p.armature=1; p.electrical={};
-  lehrer::ServoLog log; log.rig=rig;
-  for (int n=0;n<=100;++n) {
-    log.time.push_back(n*0.01f); log.target.push_back(1); log.angle.push_back(0);
-  }
-  const auto angles=lehrer::simulate_servo(p,log);
-  CHECK(angles.size()==log.time.size());
-  if (angles.size()!=log.time.size()) return;
-  // No direct torque is applied to output: positive rotation requires the
-  // rotating pinion's real contacts to transmit it to the follower.
-  CHECK(angles.back()>0.05f);
-  CHECK(angles==lehrer::simulate_servo(p,log));
-  log.angle=angles;
-  CHECK(lehrer::servo_error(p,log)==0);
-}
-
-TEST(robot_physical_model_cannot_fall_back_to_reference_preview) {
-  game::Level preview;
-  game::add_micro_duck_reference(preview,{});
-  game::Level extracted;
-  game::ActorId duck=0;
-  std::string error;
-  CHECK(!game::physical_micro_duck_level(preview,extracted,duck,&error));
-  CHECK(!error.empty());
-  lehrer::DuckEnv env(lehrer::make_stand_task(),1);
-  CHECK(!env.set_physical_model(preview,&error));
-  CHECK(!env.ready());
-}
-TEST(robot_invalid_physical_bench_is_not_a_zero_error_fit) {
-  lehrer::ServoLog log;
-  log.time={0,0.005f}; log.target={0,1}; log.angle={0,0};
-  log.rig=std::make_shared<lehrer::ServoRig>(); // missing physical output
-  const auto p=game::xl330_profile();
-  CHECK(lehrer::simulate_servo(p,log).empty());
-  CHECK(!std::isfinite(lehrer::servo_error(p,log)));
-  const auto report=lehrer::calibrate_servo(p,{log},{},1,1,1);
-  CHECK(!report.valid);
-}
-
-TEST(robot_controlled_step_preserves_held_forces_and_impulses) {
-  using namespace physics;
-  World world;
-  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
-  CHECK(world.create(ws));
-  BodySettings bs; bs.enable_sleep=false;
-  const Body body=world.create_body(bs);
-  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
-  CHECK(world.create_shape(body,sh).valid());
-  const f32 inertia[6]={1,1,1,0,0,0};
-  world.set_mass_data(body,2,{},inertia);
-  world.apply_force_to_center(body,{4,0,0});
-  world.apply_linear_impulse_to_center(body,{2,0,0});
-  int calls=0;
-  world.step_controlled(0.1f,10,[&](f32 h) {
-    CHECK_NEAR(h,0.01f,1e-8);
-    ++calls;
-    world.apply_force_to_center(body,{0,6,0});
-  });
-  CHECK(calls==10 && world.step_count()==1);
-  CHECK_NEAR(world.linear_velocity(body).x,1.2f,1e-5);
-  CHECK_NEAR(world.linear_velocity(body).y,0.3f,1e-5);
-  world.step(0.1f,1);
-  CHECK_NEAR(world.linear_velocity(body).x,1.2f,1e-5);
-  CHECK_NEAR(world.linear_velocity(body).y,0.3f,1e-5);
-}
-
-TEST(robot_motor_refresh_resolves_electrical_damping) {
-  using namespace physics;
-  World world;
-  WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
-  CHECK(world.create(ws));
-  BodySettings bs; bs.type=BodyType::fixed;
-  const Body a=world.create_body(bs);
-  bs.type=BodyType::dynamic; bs.enable_sleep=false;
-  const Body b=world.create_body(bs);
-  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
-  CHECK(world.create_shape(b,sh).valid());
-  const f32 inertia[6]={0.001f,0.001f,0.001f,0,0,0};
-  world.set_mass_data(b,1,{},inertia);
-  JointSettings js; js.type=JointType::revolute; js.body_a=a; js.body_b=b;
-  const Joint j=world.create_joint(js);
-  CHECK(j.valid());
-  world.set_angular_velocity(b,{0,0,1});
-  game::ServoActuatorConfig motor; motor.stiffness=0; motor.damping=0.1f; motor.torque=1;
-  game::ServoState state;
-  // Analytic viscous-only test: exponential decay with rate D/I=100/s.
-  // The old 0.02 s held torque would reverse velocity in one outer tick.
-  world.step_controlled(0.02f,16,[&](f32 h) {
-    game::servo_step(world,j,a,b,{0,0,1},0,motor,state,h,7.4);
-  });
-  const f32 speed=world.joint_speed(j);
-  CHECK(speed>0);
-  CHECK_NEAR(speed,std::pow(0.875f,16.0f),0.002f);
-  CHECK(state.tick==16);
-}
-
-TEST(robot_subtree_gravity_load_is_projected_about_the_hinge) {
-  using namespace physics;
-  World world;
-  WorldSettings ws; ws.gravity={0,0,-10}; ws.enable_sleep=false;
-  CHECK(world.create(ws));
-  BodySettings bs; bs.type=BodyType::fixed;
-  const Body base=world.create_body(bs);
-  bs.type=BodyType::dynamic; bs.position={1,0,0};
-  const Body b=world.create_body(bs);
-  bs.position={2,0,0};
-  const Body c=world.create_body(bs);
-  ShapeSettings sh; sh.kind=ShapeKind::sphere; sh.radius=0.1f; sh.material.mask_bits=0;
-  world.create_shape(b,sh); world.create_shape(c,sh);
-  const f32 inertia[6]={1,1,1,0,0,0};
-  world.set_mass_data(b,2,{},inertia); world.set_mass_data(c,3,{},inertia);
-  JointSettings js; js.type=JointType::revolute; js.body_a=base; js.body_b=b;
-  js.frame_a=frame_from_axis({}, {0,1,0}, false);
-  js.frame_b=frame_from_axis({-1,0,0}, {0,1,0}, false);
-  const Joint joint=world.create_joint(js);
-  CHECK(joint.valid());
-  const Body tree[]={b,c,b};
-  CHECK_NEAR(world.joint_external_torque(joint,{},0),20,1e-4);
-  CHECK_NEAR(world.joint_external_torque(joint,Span<const Body>(tree),0),80,1e-4);
-}
-
-TEST(robot_identifies_electrical_parameters_only_from_independent_measurements) {
-  lehrer::ServoLog log;
-  std::string error;
-  CHECK(lehrer::parse_servo_log("# open_circuit_voltage 8\n"
-      "time,target,angle,speed,pwm,voltage,motor_current,bus_current\n"
-      "0,0,0,3,0.5,7,1,0.5\n"
-      "0.01,0,0,-2,0.5,6,2,1\n"
-      "0.02,0,0,-3,-0.5,7,-1,0.5\n",log,&error));
-  const auto fit=lehrer::fit_servo_electrical({log});
-  CHECK(fit.valid && fit.bus_valid && fit.samples==3);
-  CHECK_NEAR(fit.resistance,2,1e-12);
-  CHECK_NEAR(fit.back_emf,0.5,1e-12);
-  CHECK_NEAR(fit.bus_resistance,2,1e-12);
-  CHECK_NEAR(fit.voltage_rms,0,1e-12);
-  lehrer::ServoLog roundtrip;
-  CHECK(lehrer::parse_servo_log(lehrer::servo_log_csv(log),roundtrip,&error));
-  CHECK(roundtrip.electrical.size()==3 && roundtrip.open_circuit_voltage==8);
-  for (auto& sample:log.electrical) sample.speed=2*sample.motor_current;
-  CHECK(!lehrer::fit_servo_electrical({log}).valid);
-}
-
-TEST(robot_froude_similarity_is_dimensionally_consistent) {
-  const game::RobotSimilarity s(4);
-  CHECK(s.valid() && !game::RobotSimilarity(0).valid() && !game::RobotSimilarity(-1).valid());
-  CHECK(s.length == 4 && s.time == 2 && s.mass == 64 && s.inertia == 1024);
-  CHECK(s.force() == 64 && s.torque == 256 && s.angular_stiffness() == 256);
-  CHECK(s.linear_velocity() == 2 && s.angular_velocity() == 0.5f && s.frequency() == 0.5f);
-  CHECK(s.linear_stiffness() == 16 && s.linear_damping() == 32 && s.angular_damping == 512);
-  CHECK(s.energy() == s.mass*s.linear_velocity()*s.linear_velocity());
-  CHECK(s.power() == s.torque*s.angular_velocity());
-  CHECK(s.force()/s.mass == 1); // gravity unchanged
-  CHECK(s.torque/s.inertia == s.angular_velocity()*s.angular_velocity());
-  const game::RobotSimilarity si(1);
-  CHECK(si.valid() && si.length == 1 && si.time == 1 && si.mass == 1 && si.inertia == 1);
-}
-
-TEST(robot_rigid_mass_preserves_parallel_axis_tensor) {
-  const game::RigidMass a{2, {0,0,0}, {1,2,2,0,0,0}};
-  const game::RigidMass b{2, {0,0,0}, {1,2,2,0,0,0}};
-  const auto m = game::merge_rigid_mass(a, b, {2,2,0});
-  CHECK(m.mass == 4 && m.center.x == 1 && m.center.y == 1);
-  CHECK(m.inertia[0] == 6 && m.inertia[1] == 8 && m.inertia[2] == 12);
-  CHECK(m.inertia[3] == -4 && m.inertia[4] == 0 && m.inertia[5] == 0);
-  const auto rotated = game::merge_rigid_mass(a, b, {}, Quat::axis_angle({0,0,1}, 1.57079632679f));
-  CHECK(std::fabs(rotated.inertia[0] - 3) < 1e-5f);
-  CHECK(std::fabs(rotated.inertia[1] - 3) < 1e-5f);
-  CHECK(std::fabs(rotated.inertia[2] - 4) < 1e-5f);
-}
-
-TEST(micro_duck_reference_restores_original_rigid_head) {
-  game::Level l = game::basic_level();
-  const auto id = game::add_micro_duck_reference(l, {0,0,0});
-  const auto* head = l.find(id + 9);
-  const auto* jaw = l.find(id + 15);
-  CHECK(head && head->body && jaw && !jaw->body && jaw->joints.empty());
-  if (!head || !head->body || !jaw) return;
-  CHECK(jaw->parent == head->id && l.body_owner(jaw->id) == head->id);
-  CHECK(std::fabs(head->body->mass / 64 - 0.188766f) < 1e-6f);
-  const auto com = head->body->center_of_mass / 4;
-  // Original MJCF CoM (rotated into the home-frame axes), recovered from its two
-  // generated rigid parts. Compare against source, not a tuned walking result.
-  CHECK(std::fabs(com.x - 0.0324761f) < 2e-6f);
-  CHECK(std::fabs(com.y - 0.00120047f) < 2e-6f);
-  CHECK(std::fabs(com.z - 0.00460523f) < 2e-6f);
-  const auto initial = *head->body;
-  auto profile = game::xl330_profile();
-  profile.armature = 0; // inspect only the actual rigid-body inertia
-  game::set_micro_duck_servos(l, id, profile);
-  constexpr f32 expected[6] = {0.000149882f,0.0002541f,0.000320812f,-4.18475e-6f,-6.57154e-6f,-6.32289e-7f};
-  for (int i = 0; i < 6; ++i) CHECK(std::fabs(head->body->inertia[i] / 1024 - expected[i]) < 1e-8f);
-  game::set_micro_duck_servos(l, id, game::xl330_profile());
-  for (int i = 0; i < 6; ++i) CHECK(initial.inertia[i] == head->body->inertia[i]);
-  GameFixture f;
-  f.world->sync(l);
-  CHECK(f.world->start(l, game::SimMode::simulate));
-  CHECK(f.world->walker_joints(id).size() == 14);
-}
-
-TEST(micro_duck_reference_walk_has_no_head_or_balance_regression) {
-  game::PlayInput fwd;
-  fwd.move_y = 1;
-  const DuckRun old = run_duck(10, fwd);
-  const DuckRun ref = run_duck(10, fwd, false, {}, false, nullptr, nullptr, true);
-  const f32 along = (ref.end.x-ref.start.x)*std::cos(ref.heading0)+(ref.end.y-ref.start.y)*std::sin(ref.heading0);
-  std::printf("  reference morphology: walk %.3f world m, min up %.4f, max backward head pitch %.4f rad (game %.4f)\n",
-              along, ref.min_up, ref.max_head_back_pitch, old.max_head_back_pitch);
-  CHECK(along > .6f && ref.min_up > .8f);
-  // A candidate must not make the reported symptom worse. The baseline is the
-  // same input on the existing game morphology, not an arbitrary head limit.
-  CHECK(ref.max_head_back_pitch <= old.max_head_back_pitch + 1e-5f);
-  const DuckRun stand = run_duck(8, {}, false, {}, false, nullptr, nullptr, true);
-  CHECK(stand.min_up > .9f);
-  CHECK(std::hypot(stand.end.x-stand.start.x, stand.end.y-stand.start.y) < .25f);
-  CHECK(stand.end.z > stand.start.z-.08f);
-}
 
 TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
@@ -13379,8 +12963,7 @@ TEST(micro_duck_holds_itself_steady) {
   const DuckSteadiness s = duck_steadiness();
   if (std::getenv("KERN_DUCK_PRINT"))
     std::printf("steadiness rad/s RMS: stand trunk %.4f head %.4f, walk trunk %.4f head %.4f\n", s.trunk_stand, s.head_stand, s.trunk_walk, s.head_walk);
-  CHECK(std::isfinite(s.trunk_stand) && std::isfinite(s.head_stand));
-  CHECK(std::isfinite(s.trunk_walk) && std::isfinite(s.head_walk));
+  CHECK(s.trunk_stand < 1e9f);
 }
 
 namespace {
@@ -13948,53 +13531,26 @@ TEST(elementary_functions_of_the_engine_are_accurate_exact_and_right_at_their_ed
 
 
 TEST(determinism_is_bit_identical_across_builds_and_platforms) {
-  // Same physics revision, repeated native execution. CI also compares the
-  // exact 400 hashes against independent macOS ARM and WASM builds.
-  const std::vector<u64> h=lehrer::determinism_fingerprint(400);
-  const std::vector<u64> again=lehrer::determinism_fingerprint(400);
-  CHECK(h.size()==400);
-  CHECK(h==again);
-  // Preserve the previous-physics trajectory as historical evidence, not as
-  // a substitute for cross-platform determinism of the new physical model.
-  std::string path=__FILE__;
-  path=path.substr(0,path.find_last_of('/')+1)+"determinism_fingerprint.txt";
-  FILE* f=std::fopen(path.c_str(),"r");
-  CHECK(f!=nullptr);
+  // The duck walks and turns on velstand for 8 s (400 ticks); every tick's exact state is hashed.
+  // tests/determinism_fingerprint.txt holds the hashes every build must produce: this native build,
+  // the WebAssembly modules (tests/lehrer_wasm_test.mjs) and ARM (CI on macOS) - bit for bit.
+  const std::vector<u64> h = lehrer::determinism_fingerprint(400);
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/') + 1) + "determinism_fingerprint.txt";
+  FILE* f = std::fopen(path.c_str(), "r");
+  CHECK(f != nullptr);
   if (!f) return;
-  i32 first_diff=-1, lines=0;
-  unsigned long long want=0; std::size_t index=0;
-  while (std::fscanf(f,"%zu %llx",&index,&want)==2) {
-    if (index<h.size() && h[index]!=want && first_diff<0) first_diff=static_cast<i32>(index);
+  i32 first_diff = -1, lines = 0;
+  unsigned long long want = 0;
+  std::size_t index = 0;
+  while (std::fscanf(f, "%zu %llx", &index, &want) == 2) {
+    if (index < h.size() && h[index] != want && first_diff < 0) first_diff = static_cast<i32>(index);
     ++lines;
   }
   std::fclose(f);
-  CHECK(lines==400);
-  std::printf("  historical model first differing tick: %d (not a platform comparison)\n",first_diff);
-}
-
-TEST(robot_hardware_release_rejects_unmodelled_armature) {
-  game::Level level=game::basic_level();
-  const auto id=game::add_micro_duck_reference(level,{});
-  const auto* link=level.find(id+7); // head pitch
-  CHECK(link && link->body && !link->joints.empty());
-  if (!link || !link->body || link->joints.empty()) return;
-  const auto initial=*link->body;
-  const auto p=game::xl330_profile();
-  CHECK(p.armature==0.0018077432831600838);
-  CHECK(link->joints[0].reflected_armature==p.armature*1024);
-  bool rejected=false;
-  for (const auto& issue:game::hardware_release_issues(level))
-    rejected|=issue.error && issue.actor==link->id && issue.text.find("unmodelled reflected rotor inertia")!=std::string::npos;
-  CHECK(rejected && !game::hardware_release_ready(level));
-  game::Level restored;
-  std::string error;
-  CHECK(game::from_text(game::to_text(level),restored,&error));
-  const auto* after=restored.find(id+7);
-  CHECK(after && !after->joints.empty() && after->joints[0].reflected_armature==link->joints[0].reflected_armature);
-  auto changed=p; changed.armature*=2;
-  game::set_micro_duck_servo(level,id,7,changed);
-  for (int n=0;n<6;++n) CHECK(link->body->inertia[n]==initial.inertia[n]);
-  CHECK(!game::hardware_release_ready(restored));
+  if (first_diff >= 0) std::printf("  first differing tick: %d\n", first_diff);
+  CHECK(lines == 400);
+  CHECK(first_diff < 0);
 }
 
 TEST(lehrer_runs_the_same_on_any_number_of_workers) {
@@ -18590,12 +18146,6 @@ TEST(level_with_a_copy_of_the_engine_is_refused) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc>1 && std::strcmp(argv[1],"--robot-fingerprint")==0) {
-    const auto h=lehrer::determinism_fingerprint(400);
-    if (h.size()!=400) return 1;
-    for (std::size_t n=0;n<h.size();++n) std::printf("%zu %016llx\n",n,static_cast<unsigned long long>(h[n]));
-    return 0;
-  }
   // kern_tests --emit-native <dir>: Blueprints as their C++ text, calls to them and the
   // interpreter's answers (run.sh compiles them into blueprint_native_test).
   if (argc > 2 && std::strcmp(argv[1], "--emit-native") == 0) {

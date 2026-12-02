@@ -43,31 +43,6 @@ struct TrainHost {
 
 TrainHost* g = nullptr;
 
-// Preserve the public worker ABI: a legacy task is still a string; an explicit
-// physical task carries the canonical robot snapshot in a JSON envelope.
-bool worker_recipe(std::string_view request, Recipe& recipe) {
-  std::string task(request), model_text;
-  if (!request.empty() && request.front()=='{') {
-    json::Value envelope;
-    if (request.size()>8*1024*1024 || !json::parse(request,envelope) ||
-        !envelope.is_object() || !envelope["task"].is_string() ||
-        !envelope["physicalModel"].is_string()) return false;
-    task=envelope["task"].as_string();
-    model_text=envelope["physicalModel"].as_string();
-    if (model_text.empty() || model_text.size()>2*1024*1024) return false;
-  }
-  if (!make_task(task)) return false;
-  recipe=recipe_for(task);
-  if (!model_text.empty()) {
-    game::Level source, model;
-    game::ActorId duck=0;
-    if (!game::from_text(model_text,source) ||
-        !game::physical_micro_duck_level(source,model,duck)) return false;
-    recipe.physical_model=std::make_shared<const game::Level>(std::move(model));
-  }
-  return true;
-}
-
 }  // namespace
 
 /// Size in bytes of the last result.
@@ -78,23 +53,18 @@ KERN_EXPORT(kern_lehrer_result_length) u32 kern_lehrer_result_length() { return 
 /// the same as natively with as many environments in all.
 KERN_EXPORT(kern_lehrer_create) i32 kern_lehrer_create(const char* task, u32 task_length, i32 envs, u32 seed, i32 first) {
   if (!g) g = new TrainHost();
+  g->task = std::string(task, task_length);
+  if (!make_task(g->task)) return 0;
+  g->recipe = recipe_for(g->task);
+  g->seed = seed;
   g->envs.clear();
   g->env_ptrs.clear();
-  g->has_policy=false;
-  if (!task || !worker_recipe(std::string_view(task,task_length),g->recipe)) return 0;
-  g->task=g->recipe.task;
-  g->seed = seed;
   g->collector = Collector(seed, first);
   for (i32 i = 0; i < envs; ++i) {
-    auto env=make_env(g->recipe,seed,first+i);
-    if (env) { env->enable_checkpoint(); env->reset(); }
-    if (!env || !env->ready()) {
-      g->env_ptrs.clear();
-      g->envs.clear();
-      return 0;
-    }
-    g->env_ptrs.push_back(env.get());
-    g->envs.push_back(std::move(env));
+    g->envs.push_back(make_env(g->recipe, seed, first + i));
+    g->envs.back()->enable_checkpoint();
+    g->envs.back()->reset();
+    g->env_ptrs.push_back(g->envs.back().get());
   }
   return 1;
 }
@@ -126,11 +96,9 @@ KERN_EXPORT(kern_lehrer_collect) const u8* kern_lehrer_collect(i32 steps) {
 /// initStd, entropyCoef, desiredKl, steps, epochs, minibatches, warmStart "velstand" | "none").
 KERN_EXPORT(kern_lehrer_learner) i32 kern_lehrer_learner(const char* task, u32 task_length, const char* config, u32 config_length, u32 seed) {
   if (!g) g = new TrainHost();
-  g->learner.reset();
-  g->imitation.reset();
-  Recipe r;
-  if (!task || !worker_recipe(std::string_view(task,task_length),r)) return 0;
-  const std::string name=r.task;
+  const std::string name(task, task_length);
+  if (!make_task(name)) return 0;
+  Recipe r = recipe_for(name);
   json::Value c;
   if (config && config_length && json::parse(std::string_view(config, config_length), c) && c.is_object()) {
     auto num = [&](const char* k, f32& v) { if (c[k].is_number()) v = static_cast<f32>(c[k].as_number()); };

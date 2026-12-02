@@ -130,15 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Native unit tests (ASan/UBSan)
-        env:
-          KERN_FINGERPRINT_OUT: ${{ runner.temp }}/robot-fingerprint.txt
         run: CXX=g++ CC=gcc kern/tests/run.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: robot-fingerprint-x86
-          path: ${{ runner.temp }}/robot-fingerprint.txt
-          if-no-files-found: error
 
   # The engine's native build on a minimal project of its own (kern/tools/build_native.sh, kern/docs/app.md 7.).
   native-build:
@@ -150,8 +142,8 @@ jobs:
       - name: build_native.sh on kern/tests/native_build
         run: CXX=clang++ CC=clang kern/tests/native_build/run.sh
 
-  # Same revision, independent exact native x86, native ARM and WASM trajectories.
-  # The historical pre-change fingerprint is kept unchanged as diagnostic evidence.
+  # Bit-identical everywhere (docs/lehrer.md, determinism): the Lehrer built with Apple clang on
+  # ARM must step the duck exactly as GCC on x86 and WebAssembly do (the golden hashes).
   determinism:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: macos-15
@@ -160,40 +152,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the Lehrer (Apple clang, arm64)
         run: KERN_NATIVE=1 kern/tools/lehrer.sh build-mac
-      - name: Repeat ARM fingerprint
-        run: |
-          set -euo pipefail
-          build-mac/kern_lehrer --fingerprint 400 > "$RUNNER_TEMP/robot-fingerprint.txt"
-          build-mac/kern_lehrer --fingerprint 400 > "$RUNNER_TEMP/robot-fingerprint.repeat.txt"
-          cmp "$RUNNER_TEMP/robot-fingerprint.txt" "$RUNNER_TEMP/robot-fingerprint.repeat.txt"
-          test "$(wc -l < "$RUNNER_TEMP/robot-fingerprint.txt" | tr -d ' ')" = 400
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: robot-fingerprint-arm
-          path: ${{ runner.temp }}/robot-fingerprint.txt
-          if-no-files-found: error
+      - name: Same hashes as x86 and wasm
+        run: build-mac/kern_lehrer --fingerprint 400 | diff - kern/tests/determinism_fingerprint.txt
       - name: Complete native checkpoint and exact continuation
         run: python3 kern/tests/lehrer_native_checkpoint_test.py build-mac/kern_lehrer
-
-  determinism-compare:
-    if: ${{ !cancelled() && (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    needs: [native, determinism, build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: robot-fingerprint-*
-          path: fingerprints
-      - name: Require 400 bit-identical hashes across all three independent builds
-        run: |
-          set -euo pipefail
-          for p in x86 arm wasm; do
-            test "$(wc -l < "fingerprints/robot-fingerprint-$p/robot-fingerprint.txt")" -eq 400
-          done
-          diff -u fingerprints/robot-fingerprint-x86/robot-fingerprint.txt fingerprints/robot-fingerprint-arm/robot-fingerprint.txt
-          diff -u fingerprints/robot-fingerprint-x86/robot-fingerprint.txt fingerprints/robot-fingerprint-wasm/robot-fingerprint.txt
 
   build:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
@@ -237,15 +199,7 @@ jobs:
           set -euo pipefail
           build 2>&1 | tee /tmp/build.log
       - name: Lehrer in WebAssembly (one PPO iteration through the workers' C ABI)
-        env:
-          KERN_FINGERPRINT_OUT: ${{ runner.temp }}/robot-fingerprint.txt
         run: node kern/tests/lehrer_wasm_test.mjs generated/kern_lehrer.wasm
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: robot-fingerprint-wasm
-          path: ${{ runner.temp }}/robot-fingerprint.txt
-          if-no-files-found: error
       - name: Logic JIT (graphs compiled to WebAssembly must match the interpreter)
         run: |
           set -euo pipefail
@@ -308,7 +262,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, determinism-compare, e2e, input, murmel, murmel-web]
+    needs: [build, native, native-build, converter-cases, determinism, e2e, input, murmel, murmel-web]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

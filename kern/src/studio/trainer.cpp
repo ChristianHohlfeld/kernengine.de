@@ -50,7 +50,7 @@ std::string seconds_text(f32 t) {
 
 /// The stage's duck: alone, not roaming on its own, nobody's player.
 ActorId stage_duck(game::Level& l) {
-  const ActorId duck = game::add_micro_duck_reference(l, {0, 0, 0});
+  const ActorId duck = game::add_micro_duck(l, {0, 0, 0});
   if (game::Actor* a = l.find(duck); a && a->controller) a->controller->autonomous = false;
   l.world.player = 0;
   l.world.time_of_day = 0.42f;
@@ -60,16 +60,10 @@ ActorId stage_duck(game::Level& l) {
 }
 
 /// The posing stage: the Micro Duck weightless, nothing else to take hold of.
-game::Level pose_stage(ActorId& duck,const game::Level& source) {
+game::Level pose_stage(ActorId& duck) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.gravity = {0, 0, 0};
-  if (game::has_physical_micro_duck(source)) {
-    if (!game::physical_micro_duck_level(source,l,duck)) { duck=0; return {}; }
-    l.name="Lehrer"; l.world.gravity={}; l.world.ground=false;
-    // Never delete the contacts that transmit motor torque.
-    return l;
-  }
   duck = stage_duck(l);
   // Only its hinges limit a pose: there is no floor, and its shells do not collide.
   for (game::Actor& a : l.actors) {
@@ -81,35 +75,14 @@ game::Level pose_stage(ActorId& duck,const game::Level& source) {
 
 /// The stage to try a move on: the ground the duck's networks train on (lehrer/duck_env.cpp),
 /// and what the level taught its ducks.
-game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions,const game::Level& source) {
+game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
-  if (game::has_physical_micro_duck(source)) {
-    if (!game::physical_micro_duck_level(source,l,duck)) { duck=0; return {}; }
-    l.name="Lehrer"; l.motions=motions; return l;
-  }
   l.motions = motions;
   duck = stage_duck(l);
   return l;
-}
-
-// Export the same isolated physical model used by the stage and native trainer.
-// Exclude learned motions: delivering a network must not change the drivetrain identity.
-bool training_model(const game::Level& source, std::string& bytes, std::string& why) {
-  bytes.clear();
-  if (!game::has_physical_micro_duck(source)) return true;
-  game::Level model;
-  ActorId duck=0;
-  if (!game::physical_micro_duck_level(source,model,duck,&why)) return false;
-  model.motions.clear();
-  bytes=game::to_text(model,0);
-  if (bytes.empty() || bytes.size()>2*1024*1024) {
-    why="Physical robot model exceeds the 2 MiB training transport limit";
-    return false;
-  }
-  return true;
 }
 
 json::Value key_json(const MotionKey& k) {
@@ -124,7 +97,6 @@ json::Value key_json(const MotionKey& k) {
 }  // namespace
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck) {
-  if (!duck) { report("Physical robot model is incomplete or invalid","error"); return false; }
   end_gizmo(false);
   for (Viewport& v : views_) end_drag(v);
   if (!world_->start(level, game::SimMode::simulate)) {
@@ -172,7 +144,7 @@ bool Studio::open_trainer() {
   b = {prefs_.layout, active_view_, views_[0].type, views_[0].mode, views_[0].camera, tool_, selection_};
   if (!level_.motion(trainer_.motion)) fresh_motion();
   ActorId duck = 0;
-  const game::Level stage = pose_stage(duck,level_);
+  const game::Level stage = pose_stage(duck);
   if (!start_stage(TrainerStage::pose, stage, duck) || !world_->set_walker_pose_edit(duck, true)) {
     if (play_ != PlayState::editing) end_simulation();
     trainer_.stage = TrainerStage::none;
@@ -247,11 +219,6 @@ bool Studio::edit_motion(const char* label, const std::function<bool(MotionAsset
 json::Value Studio::trainer_json() const {
   json::Value o = json::Value::object();
   o.set("stage", trainer_.stage == TrainerStage::test ? "test" : "pose");
-  const auto issues=game::hardware_release_issues(world_->level());
-  o.set("hardwareReleaseReady",issues.empty());
-  json::Value blockers=json::Value::array();
-  for (const auto& issue:issues) blockers.push(issue.text);
-  o.set("hardwareReleaseBlockers",std::move(blockers));
   const MotionAsset& motion = trainer_motion();
   json::Value m = json::Value::object();
   m.set("name", motion.name);
@@ -290,18 +257,6 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     const bool open = c["open"].is_bool() ? c["open"].as_bool() : !trainer_open();
     if (!open) { close_trainer(); return ok(); }
     return ok(open_trainer());
-  }
-  if (name == "trainerModel") {
-    std::string model, why;
-    if (!training_model(level_,model,why)) return error(why);
-    json::Value r=ok();
-    r.set("model",model);
-    return r;
-  }
-  if (name == "trainerLearned" || name == "trainerPreview") {
-    std::string model, why;
-    if (!training_model(level_,model,why)) return error(why);
-    if (model!=str("physicalModel")) return error("Training model does not match the current robot");
   }
   if (name == "trainerPlay") {
     // In the level: its first Micro Duck plays the move.
@@ -484,7 +439,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
   if (name == "trainerStage") {
     // Posing again, from the home pose.
     ActorId duck = 0;
-    const game::Level stage = pose_stage(duck,level_);
+    const game::Level stage = pose_stage(duck);
     if (!start_stage(TrainerStage::pose, stage, duck) || !world_->set_walker_pose_edit(duck, true)) return error("The Lehrer's stage could not start");
     return ok();
   }
@@ -507,7 +462,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     asset.duration = static_cast<f32>(duration);
     asset.onnx = std::make_shared<const std::string>(std::move(bytes));
     ActorId duck = 0;
-    const game::Level stage = test_stage(duck, {asset},level_);
+    const game::Level stage = test_stage(duck, {asset});
     if (!start_stage(TrainerStage::test, stage, duck)) return error("The Lehrer's stage could not start");
     const std::string why = world_->walker_skill(duck, asset.name);
     if (!why.empty()) return error(why);
@@ -521,7 +476,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     const MotionAsset* taught = level_.motion(move);
     if (!(taught && taught->onnx) && !game::is_walker_move(move)) return error("no such move");
     ActorId duck = 0;
-    const game::Level stage = test_stage(duck, level_.motions,level_);
+    const game::Level stage = test_stage(duck, level_.motions);
     if (!start_stage(TrainerStage::test, stage, duck)) return error("The Lehrer's stage could not start");
     const std::string why = world_->walker_skill(duck, move);
     if (!why.empty()) return error(why);

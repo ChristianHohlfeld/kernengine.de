@@ -34,9 +34,6 @@ def halt(*args):
     stop=True
 signal.signal(signal.SIGTERM,halt)
 args=sys.argv
-if "--robot-level" in args:
-    model=Path(args[args.index("--robot-level")+1])
-    if model.read_text()!='{"actors":[]}':sys.exit(9)
 out=Path(args[args.index("--out")+1])
 ckpt=Path(args[args.index("--checkpoint")+1])
 total=int(args[args.index("--iterations")+1])
@@ -124,16 +121,6 @@ class RemoteTest(unittest.TestCase):
         import fcntl
         for filename in ("gpu.lock","gpu.lock.idol"):
             with (self.root/filename).open("rb") as f:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    def test_physical_model_transport(self):
-        for model in ("not json", "[]", "", {}, " "* (remote.MAX_MODEL+1)):
-            self.assertEqual(self.request("/v1/jobs",{**self.body,"physicalModel":model})[0],400)
-        model='{"actors":[]}'  # transport fixture only; native topology validation is separate
-        body={**self.body,"iterations":2,"physicalModel":model}
-        self.assertEqual(self.request("/v1/jobs",body)[0],200)
-        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
-        self.assertEqual(data["state"],"done")
-        self.assertEqual(data["config"]["physicalModel"],model)
-        self.assertEqual((self.root/"jobs"/self.id/"robot-level.json").read_text(),model)
     def test_cancel_waiting(self):
         import fcntl
         with (self.root/"gpu.lock.idol").open("rb") as f:
