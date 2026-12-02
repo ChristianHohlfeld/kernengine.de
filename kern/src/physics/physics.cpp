@@ -857,7 +857,7 @@ void World::apply_joint_torque(Joint joint, f32 torque) {
 f32 World::joint_motor_torque(Joint joint) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);
-  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetMotorTorque(id) : 0.0f;
+  return b3Joint_GetType(id) == b3_revoluteJoint ? (std::getenv("KERN_FLAST") ? b3RevoluteJoint_GetMotorTorque(id) : b3RevoluteJoint_GetStepMotorTorque(id)) : 0.0f;  // TEMPKNOB
 }
 
 f32 World::joint_axial_inertia(Joint joint) const {

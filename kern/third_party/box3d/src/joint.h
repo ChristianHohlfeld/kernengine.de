@@ -278,6 +278,9 @@ typedef struct b3RevoluteJoint
 	b3Vec2 perpImpulse;
 	float springImpulse;
 	float motorImpulse;
+	// KERN: armature - the motor's impulses of all sub-steps of the step, and how many (b3RevoluteJoint_GetStepMotorTorque)
+	float motorImpulseStep;
+	int motorImpulseCount;
 	float lowerImpulse;
 	float upperImpulse;
 	float hertz;

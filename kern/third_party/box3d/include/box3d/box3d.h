@@ -1729,6 +1729,9 @@ B3_API float b3RevoluteJoint_GetMotorSpeed( b3JointId jointId );
 /// Get the revolute joint current motor torque, usually in newton-meters
 B3_API float b3RevoluteJoint_GetMotorTorque( b3JointId jointId );
 
+/// KERN: armature. The motor torque as its mean over the last step's sub-steps (N*m).
+B3_API float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId );
+
 /// Set the revolute joint maximum motor torque, usually in newton-meters
 B3_API void b3RevoluteJoint_SetMaxMotorTorque( b3JointId jointId, float torque );
 

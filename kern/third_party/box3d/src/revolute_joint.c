@@ -259,6 +259,15 @@ float b3RevoluteJoint_GetArmature( b3JointId jointId )
 	return base->revoluteJoint.armature;
 }
 
+float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId )
+{
+	// KERN: armature
+	b3World* world = b3GetWorld( jointId.world0 );
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	int count = base->revoluteJoint.motorImpulseCount;
+	return count > 0 ? world->inv_h * base->revoluteJoint.motorImpulseStep / (float)count : world->inv_h * base->revoluteJoint.motorImpulse;
+}
+
 float b3RevoluteJoint_GetMotorTorque( b3JointId jointId )
 {
 	b3World* world = b3GetWorld( jointId.world0 );
@@ -362,6 +371,8 @@ void b3PrepareRevoluteJoint( b3JointSim* base, b3StepContext* context )
 	}
 
 	joint->springSoftness = b3MakeSoft( joint->hertz, joint->dampingRatio, context->h );
+	joint->motorImpulseStep = 0.0f;  // KERN: armature
+	joint->motorImpulseCount = 0;
 
 	if ( context->enableWarmStarting == false )
 	{
@@ -558,6 +569,13 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 			axialCdot += k * deltaImpulse;
 			axialImpulse += deltaImpulse;
+		}
+
+		if ( useBias == false )
+		{
+			// KERN: armature - the sub-step ends: what the motor gave in it
+			joint->motorImpulseStep += joint->enableMotor ? joint->motorImpulse : 0.0f;
+			joint->motorImpulseCount += 1;
 		}
 
 		if ( joint->enableLimit )
