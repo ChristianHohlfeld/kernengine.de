@@ -20,6 +20,11 @@
   "eingebaut_gegen_datei": {"grenze": 1e-6},
   "gegen_onnxruntime": {"grenze": 1e-4}
  },
+ "servo": {
+  "fehlt": {"grenze": 0},
+  "winkel_rms": {"grenze": 0.02, "stand": 1e9},
+  "endwinkel": {"grenze": 0.01, "stand": 1e9}
+ },
  "lauf": {
   "beobachtung_start": {"grenze": 1e-6},
   "beobachtung_schwere": {"grenze": 0.02},

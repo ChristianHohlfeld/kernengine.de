@@ -30,6 +30,22 @@ LAEUFE = [("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
           ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
 CONTROL_DT = 0.02
 DECIMATION = 4
+STEP = 0.005
+# One servo on the bench: an arm with a weight on a horizontal axis (kern/lehrer/kalibrierung.h:
+# ServoLoad), 0 = hanging down. name, mass kg, arm m, inertia kg m^2 about its centre, signal.
+PRUEFSTAND = [("stufen", 0.05, 0.05, 1e-5, "stufen", 0.5), ("stufen_klein", 0.05, 0.05, 1e-5, "stufen", 0.05),
+              ("chirp", 0.12, 0.06, 3e-5, "chirp", 0.5), ("halten", 0.12, 0.06, 3e-5, "halten", 1.2),
+              ("leer", 0.002, 0.005, 1e-7, "stufen", 0.5)]
+BENCH_XML = """<mujoco model="pruefstand">
+  <worldbody>
+    <body name="arm">
+      <joint name="servo" type="hinge" axis="0 1 0"/>
+      <inertial pos="0 0 {arm}" mass="{mass}" diaginertia="{inertia} {inertia} {inertia}"/>
+    </body>
+  </worldbody>
+  <actuator><position name="servo" joint="servo" kp="1"/></actuator>
+</mujoco>
+"""
 
 
 def load_infer_policy(repo):
@@ -174,6 +190,44 @@ def run(repo, ip, onnx, lauf):
     return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model)
 
 
+def signal(kind, size, i):
+    """The commanded angle at sample i (5 ms): held over a control tick, as the robot's bus sends it."""
+    t = (i // DECIMATION) * DECIMATION * STEP
+    if kind == "stufen":
+        return size if (i // 80) % 2 else -size
+    if kind == "chirp":
+        return size * float(np.sin(2 * np.pi * (0.5 + 0.6 * t) * t))
+    return size if t >= 0.2 else 0.0   # halten: up against gravity, and stay
+
+
+def bench(ip, folder, spec):
+    """Pollen's actuator (the same setup as on the robot) on one joint with a known load."""
+    label, mass, arm, inertia, kind, size = spec
+    xml = os.path.join(folder, f"pruefstand_{label}.xml")
+    with open(xml, "w") as f:
+        f.write(BENCH_XML.format(arm=-arm, mass=mass, inertia=inertia))
+    bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
+    model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(xml, bam_model, STEP, 0.1, ip.BAM_VIN_MIN)
+    mujoco.mj_forward(model, data)
+    bam_ctrl.reset(data.qpos)
+    time, target, angle, torque = [], [], [], []
+    for i in range(480):
+        goal = signal(kind, size, i)
+        time.append(i * STEP)
+        target.append(goal)
+        angle.append(float(data.qpos[0]))   # the angle at the sample time, before this step
+        bam_ctrl.q_target[:] = goal
+        bam_ctrl.update()
+        torque.append(float(data.ctrl[0]))
+        mujoco.mj_step(model, data)
+    with open(os.path.join(folder, f"pruefstand_{label}.csv"), "w") as f:   # kern/lehrer/kalibrierung.h: a bench log
+        f.write(f"# mass {mass:.9g}\n# arm {arm:.9g}\n# inertia {inertia:.9g}\n# horizontal 1\ntime,target,angle\n")
+        for a, b, c in zip(time, target, angle):
+            f.write(f"{a:.9g},{b:.9g},{c:.9g}\n")
+    return {"name": label, "last": {"masse": mass, "arm": arm, "traegheit": inertia}, "zeit": time, "soll": target,
+            "winkel": angle, "moment": torque, "armatur": float(model.dof_armature[0])}
+
+
 def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
@@ -193,6 +247,7 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")

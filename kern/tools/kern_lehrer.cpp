@@ -49,7 +49,7 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
-  std::string referenz;
+  std::string referenz, pruefstand;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
@@ -411,7 +411,23 @@ int referenz(const Options& o) {
     }
     std::fprintf(f, "]}");
   }
-  std::fprintf(f, "]\n}\n");
+  std::fprintf(f, "]");
+  // 4. One servo on the bench: the reference's commands (--pruefstand, bench logs) replayed on Kern's
+  //    rig through the servo law the robot runs on (lehrer::simulate_servo).
+  if (!o.pruefstand.empty()) {
+    std::vector<ServoLog> logs;
+    if (!load_bench(o.pruefstand, logs)) { std::fclose(f); return 1; }
+    const game::ServoProfile servo = game::xl330_profile();
+    std::fprintf(f, ",\n\"pruefstand\":[");
+    for (std::size_t i = 0; i < logs.size(); ++i) {
+      const std::vector<f32> angle = simulate_servo(servo, logs[i]);
+      std::fprintf(f, "%s\n{\"datei\":\"%s\",\"winkel\":", i ? "," : "", logs[i].name.c_str());
+      json_numbers(f, angle.data(), static_cast<int>(angle.size()));
+      std::fputc('}', f);
+    }
+    std::fprintf(f, "]");
+  }
+  std::fprintf(f, "\n}\n");
   if (std::fclose(f) != 0) { std::fprintf(stderr, "cannot write %s\n", o.referenz.c_str()); return 1; }
   std::printf("wrote %s\n", o.referenz.c_str());
   return 0;
@@ -749,6 +765,7 @@ int main(int argc, char** argv) {
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
     else if (a == "--referenz") o.referenz = next();
+    else if (a == "--pruefstand") o.pruefstand = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -780,7 +797,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
-                   "       kern_lehrer --referenz ist.json [--policies dir]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--pruefstand a.csv,b.csv]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"

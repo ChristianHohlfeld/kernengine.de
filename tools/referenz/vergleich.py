@@ -269,6 +269,22 @@ def main():
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
             rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
 
+    # ---------------------------------------------------------------- 4. one servo on the bench
+    ist_bench = {os.path.basename(b["datei"]): b for b in ist.get("pruefstand", [])}
+    for b in soll.get("pruefstand", []):
+        mine = ist_bench.get(f"pruefstand_{b['name']}.csv")
+        if mine is None:
+            rep.check("servo", "fehlt", f"{b['name']}: fehlt im IST", 1)
+            continue
+        x, y = np.array(mine["winkel"]), np.array(b["winkel"])
+        swing = float(np.max(np.abs(np.array(b["soll"]))))
+        rep.check("servo", "winkel_rms", f"{b['name']}: Winkel über die Zeit, Effektivwert der Abweichung (rad)", float(np.sqrt(np.mean((x - y) ** 2))),
+                  f"Sollwerte bis {swing:.2f} rad, größte Abweichung {float(np.max(np.abs(x - y))):.3f} rad, SOLL-Ausschlag {float(np.max(np.abs(y))):.3f}, IST {float(np.max(np.abs(x))):.3f}",
+                  lauf=b["name"])
+        rep.check("servo", "endwinkel", f"{b['name']}: Winkel am Ende (rad)", abs(float(x[-1] - y[-1])), f"IST {float(x[-1]):.4f}, SOLL {float(y[-1]):.4f}", lauf=b["name"])
+    if not soll.get("pruefstand"):
+        rep.info("servo", "Prüfstand", "nicht im SOLL")
+
     unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_")]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",
              f"SOLL: MuJoCo {soll.get('mujoco', '?')} + BAM, Pollens Code. IST: Kern, Box3D, Skala {ist['skala']:g}, {ist['schritt_hz']:g} Hz, {ist['substeps']} Sub-Steps.", ""]
@@ -276,8 +292,8 @@ def main():
     lines += [{"ok": "**Ergebnis: alle Prüfungen innerhalb der Freigabegrenzen.**",
                "offen": "**Ergebnis: keine Prüfung über ihrer Schranke. Freigabe: NEIN - offene Abweichungen unten.**",
                "FEHLER": "**Ergebnis: FEHLER - mindestens eine Prüfung über ihrer Schranke.**"}[state], ""]
-    titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy"}
-    for group in ("modell", "policy", "lauf"):
+    titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand"}
+    for group in ("modell", "policy", "servo", "lauf"):
         lines += [f"## {titles[group]}", "", "| Prüfung | Wert | Freigabegrenze | Stand heute | Urteil | Anmerkung |", "|---|---|---|---|---|---|"]
         for g, name, value, grenze, stand, st, note in rep.rows:
             if g != group:
