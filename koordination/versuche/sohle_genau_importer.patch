@@ -1,0 +1,158 @@
+diff --git a/tools/mesh_simplify.py b/tools/mesh_simplify.py
+index 7e4c87e..0ae5937 100644
+--- a/tools/mesh_simplify.py
++++ b/tools/mesh_simplify.py
+@@ -205,6 +205,119 @@ def mass_properties(verts, faces, density):
+     return m, com, inertia
+ 
+ 
++def hull_points_fit(verts, count=44, toward=None, cone_deg=30.0, rest=14, directions=40000):
++    """`count` points of the convex hull chosen so that their hull is as close to the whole one as
++    that many points allow: start with the extremes along the axes, then keep adding the point that
++    is farthest outside the hull so far (the direction in which the support functions differ most,
++    over `directions` spread directions). A flat face keeps its outline this way - which the
++    extremes along a few fixed directions (hull_points) do not give.
++
++    toward: the side that matters most (a sole: the floor's direction). All but `rest` of the points
++    go first to the directions within `cone_deg` of it - where a plane can touch the hull - and the
++    last `rest` to the whole hull. Box3D holds a hull in at most 128 edges, about 44 points.
++
++    Returns the points, the largest remaining difference of the support functions within the cone
++    and the largest anywhere (the same units as `verts`)."""
++    verts = np.asarray(verts, dtype=np.float64)
++    k = np.arange(directions) + 0.5
++    phi = np.arccos(1 - 2 * k / directions)
++    theta = np.pi * (1 + 5 ** 0.5) * k
++    dirs = np.c_[np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)]
++    dirs = np.vstack([np.eye(3), -np.eye(3), dirs])
++    extreme = np.empty(len(dirs), dtype=np.int64)   # the hull's vertex along each direction
++    full = np.empty(len(dirs))
++    for a in range(0, len(dirs), 512):
++        d = verts @ dirs[a:a + 512].T
++        extreme[a:a + 512] = np.argmax(d, axis=0)
++        full[a:a + 512] = np.max(d, axis=0)
++    everywhere = np.ones(len(dirs), dtype=bool)
++    cone = everywhere
++    if toward is not None:
++        t = np.asarray(toward, dtype=np.float64)
++        cone = dirs @ (t / np.linalg.norm(t)) >= np.cos(np.radians(cone_deg))
++    chosen = []
++    for i in extreme[:6]:
++        if int(i) not in chosen:
++            chosen.append(int(i))
++    have = np.max(verts[chosen] @ dirs.T, axis=0)
++
++    def add(where, limit):
++        nonlocal have
++        while len(chosen) < limit:
++            miss = np.where(where, full - have, -1.0)
++            worst = int(np.argmax(miss))
++            if miss[worst] <= 1e-12:
++                break
++            chosen.append(int(extreme[worst]))
++            have = np.maximum(have, verts[chosen[-1]] @ dirs.T)
++
++    if toward is not None:
++        add(cone, count - rest)
++    add(everywhere, count)
++    return verts[chosen], float(np.max((full - have)[cone])), float(np.max(full - have))
++
++
++def hull_pieces(verts, toward, floor_tol, rest_tol, cone_deg=45.0, piece_points=44, directions=40000):
++    """A convex hull with more detail than one Box3D hull holds (128 edges, about 44 points), as
++    several convex pieces whose union stands for it: every piece is the hull of the points of one
++    sector around the axis `toward` (neighbouring sectors share their border point) and of one
++    point in the middle of the hull. Each piece lies inside the whole hull, and together
++    they have its support function - to `floor_tol` for directions within `cone_deg` of `toward`
++    (where a floor touches a sole) and to `rest_tol` elsewhere. A plane cannot tell the pieces from
++    the hull they approximate. Towards the middle the pieces fall away from the hull's surface (they
++    meet in the one point inside): only something smaller than the hull could reach in there.
++
++    Returns the pieces (arrays of points), and the largest difference of the support functions
++    within the cone and anywhere."""
++    verts = np.asarray(verts, dtype=np.float64)
++    axis = np.asarray(toward, dtype=np.float64)
++    axis = axis / np.linalg.norm(axis)
++    k = np.arange(directions) + 0.5
++    phi = np.arccos(1 - 2 * k / directions)
++    theta = np.pi * (1 + 5 ** 0.5) * k
++    dirs = np.c_[np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)]
++    dirs = np.vstack([np.eye(3), -np.eye(3), dirs])
++    extreme = np.empty(len(dirs), dtype=np.int64)
++    full = np.empty(len(dirs))
++    for a in range(0, len(dirs), 512):
++        d = verts @ dirs[a:a + 512].T
++        extreme[a:a + 512] = np.argmax(d, axis=0)
++        full[a:a + 512] = np.max(d, axis=0)
++    cone = dirs @ axis >= np.cos(np.radians(cone_deg))
++    chosen = []
++    for i in extreme[:6]:
++        if int(i) not in chosen:
++            chosen.append(int(i))
++    have = np.max(verts[chosen] @ dirs.T, axis=0)
++    limit = np.where(cone, floor_tol, rest_tol)
++    while True:
++        over = full - have - limit
++        worst = int(np.argmax(over))
++        if over[worst] <= 0:
++            break
++        chosen.append(int(extreme[worst]))
++        have = np.maximum(have, verts[chosen[-1]] @ dirs.T)
++    points = verts[chosen]
++    # The middle of the hull: a point well inside it, which every piece shares.
++    centre = 0.5 * (points.min(axis=0) + points.max(axis=0))
++    # Sectors around the axis, by the angle of each point; equal numbers of points, borders shared.
++    u = np.cross(axis, [1.0, 0.0, 0.0] if abs(axis[0]) < 0.9 else [0.0, 1.0, 0.0])
++    u = u / np.linalg.norm(u)
++    w = np.cross(axis, u)
++    rel = points - centre
++    order = np.argsort(np.arctan2(rel @ w, rel @ u), kind="stable")
++    n = len(order)
++    per = piece_points - 1 - 1                       # the middle, one shared border point
++    count = max(3, -(-n // per))
++    pieces = []
++    for s in range(count):
++        a, b = (s * n) // count, ((s + 1) * n) // count
++        idx = [order[i % n] for i in range(a, b + 1)]
++        pieces.append(np.vstack([centre[None, :], points[idx]]))
++    union = np.max(np.vstack(pieces) @ dirs.T, axis=0)
++    return pieces, float(np.max((full - union)[cone])), float(np.max(full - union))
++
++
+ def hull_points(verts, count=30):
+     """Points of the convex hull's silhouette: the extreme vertex along `count` spread directions
+     (a Fibonacci sphere), duplicates removed. Few enough for Box3D's hull limits."""
+diff --git a/tools/micro_duck_import.py b/tools/micro_duck_import.py
+index ed9383b..b078dea 100644
+--- a/tools/micro_duck_import.py
++++ b/tools/micro_duck_import.py
+@@ -186,6 +186,8 @@ GRIP_PADS = {"jaw_soft": "mouth", "soft_mouth_top": "head"}  # the beak's soft p
+ SHELL_LINKS = ("trunk_base", "jaw_soft")  # bodies whose convex shell collides (housings inside)
+ SHELL_FRICTION = 0.5  # PLA shell on a floor
+ PAD_FRICTION = 1.0
++SOLE_FLOOR_TOL = float(os.environ.get("SOLE_FLOOR_TOL", "0.00005"))  # m: the soles' hull within 45 degrees of straight down
++SOLE_REST_TOL = float(os.environ.get("SOLE_REST_TOL", "0.0002"))     # m: and elsewhere
+ MESH_BUDGET = 0.08  # triangles kept per part (vertex clustering, tools/mesh_simplify.py)
+ THIN_PARTS = ("shell", "face_part")  # printed shells: walls of about 1.5 mm
+ THIN_CELL = 0.001  # m: clustering cells on them stay below the wall thickness
+@@ -581,7 +583,19 @@ def main():
+                 mesh_cache[b["path"]] = ms.weld(ms.read_stl(b["path"]))
+             v = mesh_cache[b["path"]][0]
+             pw = part_world(v, l, {"pos": b["gpos"], "R": b["R"]}) - np.array(l["origin"])
+-            hulls.append((remap[i], 1.0 if b["sole"] else 0.0, b["sole"], ms.hull_points(pw, 40)))
++            if b["sole"]:
++                # The soles stand on the floor: their hull to SOLE_FLOOR_TOL where a floor can touch
++                # it and SOLE_REST_TOL elsewhere - more than one Box3D hull holds, so in pieces
++                # (docs/referenzvergleich.md, foot contact: one hull of 40 points was 1.8 mm off on
++                # the floor's side and had no flat underside; standing, walking and turning all
++                # depend on tenths of a millimetre there).
++                pieces, floor_side, anywhere = ms.hull_pieces(pw, (0, 0, -1), SOLE_FLOOR_TOL, SOLE_REST_TOL)
++                print("sole on link %d: %d hulls, %d points, %.3f mm from the mesh's hull on the floor's side, %.3f mm anywhere"
++                      % (remap[i], len(pieces), sum(len(p) for p in pieces), 1000 * floor_side, 1000 * anywhere))
++                for piece in pieces:
++                    hulls.append((remap[i], 1.0, True, piece))
++            else:
++                hulls.append((remap[i], 0.0, False, ms.hull_points(pw, 40)))
+     for li, p in pads:
+         hulls.append((li, PAD_FRICTION, False, p["hull"]))
+     flat = []

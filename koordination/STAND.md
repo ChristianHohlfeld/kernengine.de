@@ -243,3 +243,52 @@ Gemessen, nicht im Code (lokal, nur IST):
 - Rollen-Ente: Pollens Skript setzt 0,003 N·m Lagerreibung je Rad (Kern: keine); Rad-Armatur 1e-4 kg·m².
 - Sprung neu lernen: Vorbild (CMA-ES) → Nachahmen → Üben; Üben rund 20 min auf 2 Kernen.
 - erincatto/box3d#251: bis 16:40 keine Antwort.
+
+## 2.12. 18:32 — Robotik: Schritt 1 „Fußkontakt messen“ fertig, Befunde, nächster Schritt (Claude)
+
+Gepusht auf feat/duck-armature (jeweils Pollen-Referenz grün mit offenen Abweichungen; Haupt-CI rot nur native,
+die 5 bekannten Tests): 017c8ed Fußkontakt je Tick + Kontaktmodell, 83b3a0d Hebel gegen Verdrehen, 1fec8c5 Sohle
+am Prüfstand. Bericht Abschnitt „5. Fußkontakt“. Kein Physik-Code geändert.
+
+**Gemessen in der CI (IST / SOLL):**
+- Sohlenhülle: 39 Punkte, 1,29/1,45 mm neben Pollens Hülle, tiefster Punkt −22,07 / −22,55 mm, unten nicht flach
+  (1 Punkt in der Standfläche / 414; Pollens Unterseite: 42 × 31 mm, eben auf 0,1 mm).
+- Sohle am Prüfstand (0,37 kg, Moment +0,02 N·m/s): verdreht um 0,01 / 0,1 / 1 rad bei 0,0906 / 0,0927 / 0,0968
+  gegen 0,0073 / 0,0232 / 0,0397 N·m. In Ruhe: Hebel 23,5 / 15,9 mm, Eindringtiefe 0,014 / 0,167 mm.
+- Im Lauf: Hebel gegen Verdrehen beim Drehen 10,8 u. 4,5 / 0,5 u. 3,0 mm; tragende Punkte 1,3–1,6 beidseits.
+  Eindringtiefe Stand 0,30 u. 0,27 / 0,39 u. 0,32 mm, beim Laufen 0,6 / 1,2 mm. Normalkraft = Gewicht beidseits.
+- Pollens Kontakt: Reibung [1, 0,005, 0,0001], condim 3, solref [0,02, 1], solimp [0,9, 0,95, 0,001, 0,5, 2],
+  cone pyramidal, impratio 1, Schritt 5 ms. Szene scene.xml kollidiert außer den Sohlen: hip, leg, trunk_base, jaw_soft.
+
+**Lokal gemessen (nur IST, NICHT im Code; Patches in koordination/versuche/):**
+- Genaue Sohle (sohle_genau_importer.patch: mehrere Hüllen je Sohle, 0,05 mm auf der Bodenseite, 0,2 mm sonst;
+  tools/micro_duck_import.py reproduziert vorher alle drei .inc bitgleich): Rumpfhöhe Stand 0,1157 (SOLL 0,1156),
+  Laufen/Drehen 1–2 mm darunter statt 3–7. DAS EINSINKEN WAR DIE SOHLE. Zwischen 0,1 und 0,05 mm ändert sich das
+  Ergebnis nicht mehr; mit EINER Hülle (44 Punkte) hängt es davon ab, wohin die Punkte gehen (nicht brauchbar).
+  Mit genauer Sohle: 0,2 m/s steht (0,000), 0,4 m/s 0,188 (SOLL 0,170), Drehen 0,596 (schlechter), Stand stiller.
+  Deshalb nicht einzeln gepusht.
+- MuJoCos Reibung ist weich. Am Prüfstand passt das Modell „je Kontaktpunkt ein Dämpfer c = β/A, A = wirksame
+  inverse Masse am Punkt“ mit β ≈ 675–700 1/s (aus solref/solimp: d·b/(1−d) = 948 bei d = 0,9): vorhergesagt
+  7,75·Moment rad/s, gemessen 7,4. Haftgrenze dort 0,04 N·m ≈ μ·N·Hebel/√2 (Pyramide).
+- Weiche Reibung im Versuch (reibung_weich_versuch.patch: Reibzeile mit γ, nur tangential wirkt): γ_t 10 → Drehen
+  0,92; γ_t 30 → 1,09 und 0,2 m/s läuft (0,043). Aus Pollens Modell abgeleitet wäre etwa γ_t 3–7: Drehen 0,74–0,85.
+  Weiche Reibung erklärt also einen Teil, nicht alles. Rest vermutlich: MuJoCo stützt den Fuß in Bewegung auf
+  1–2 dicht liegende Punkte (Hebel 0,5–3 mm), Kern mit genauer Sohle auf mehr.
+- Kontaktweichheit (contact_hertz 15–30, Dämpfung 10–14) ändert mit genauer Sohle fast nichts.
+- Vierfache Sub-Step-Rate ändert Laufen/Drehen nicht → ein direkter Gelenk-Löser schließt diese Lücke nicht.
+- Rotor-Zeile nach den Kontakten (7dc9bfd, zurückgenommen): Gelenkgrenze 0,0065 statt 0,033 rad, verschlechtert
+  aber Stand-Prüfungen. Wieder aufnehmen, wenn der Kontakt stimmt.
+
+**Nächster Schritt (Schritt 2 der Leitplanken, als EIN Thema „Fußkontakt wie im SOLL“):**
+1. pollen_soll.py: wirksame inverse Masse A an den Sohlenpunkten (tangential, normal) in Home-Pose und im
+   Einbeinstand ausgeben (mj_jac, M⁻¹); Prüfstand um Schieben (Kraft-Rampe quer) ergänzen. Daraus Schlupf ableiten.
+2. Box3D-Patch, zweite Stelle (KERN): Reibung mit Schlupf als Material-Größe (Vorschlag: Schlupfgeschwindigkeit
+   = s · Reibkraft/Normalkraft, γ = s/λn je Kontaktfläche, damit die Summe nicht von der Zahl der Hüllen abhängt);
+   breiter Pfad contact_solver_wide.inl UND Überlauf-Pfad; physics.h → tools/engine_api.py neu laufen lassen (läuft lokal, 15 s).
+3. Genaue Sohle + Schlupf zusammen pushen, nur wenn keine Prüfung schlechter wird. Dann Kontaktweichheit aus
+   solref (Eindringtiefe 0,37 mm = (1−d)·g·dmax²·τ²/d²), nur im Roboter-Level.
+Danach: Gelenkgrenze, Rollen-Ente im SOLL (Lagerreibung 0,003 N·m je Rad fehlt in Kern), Schritt 3 (Zwilling in
+beide Richtungen, Getriebespiel, Streuung, ONNX-Format, jump/play), Determinismus, e2e, mergen.
+
+Lokal: clang ohne Sanitizer, kein MuJoCo → SOLL nur über die CI (Job-Log lesbar: gh api …/actions/jobs/ID/logs).
+Pollen-Referenz dauert jetzt rund 10 min.

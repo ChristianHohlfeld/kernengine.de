@@ -1,0 +1,50 @@
+diff --git a/kern/third_party/box3d/src/contact_solver.c b/kern/third_party/box3d/src/contact_solver.c
+index 5111c91..4df609e 100644
+--- a/kern/third_party/box3d/src/contact_solver.c
++++ b/kern/third_party/box3d/src/contact_solver.c
+@@ -27,6 +27,9 @@
+ // s_base = s0 + dot(cB0 - cA0, normal)
+ 
+ // Prepare overflow constraints
++#include <stdlib.h>
++float kern_gt( void ) { static float v = -1.0f; if ( v < 0.0f ) { const char* e = getenv( "KERN_GT" ); v = e ? (float)atof( e ) : 0.0f; } return v; }
++float kern_gr( void ) { static float v = -1.0f; if ( v < 0.0f ) { const char* e = getenv( "KERN_GR" ); v = e ? (float)atof( e ) : 0.0f; } return v; }
+ void b3PrepareContacts_Overflow( b3StepContext* context )
+ {
+ 	b3TracyCZoneNC( prepare_contact, "Prepare Contact", b3_colorYellow, true );
+diff --git a/kern/third_party/box3d/src/contact_solver_wide.inl b/kern/third_party/box3d/src/contact_solver_wide.inl
+index 5ad3751..c3b67b8 100644
+--- a/kern/third_party/box3d/src/contact_solver_wide.inl
++++ b/kern/third_party/box3d/src/contact_solver_wide.inl
+@@ -974,6 +974,7 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
+ 			b3FloatW kyy = b3AddW( b3AddW( b3AddW( mA, mB ), b3DotW( rtA2, iArtA2 ) ), b3DotW( rtB2, iBrtB2 ) );
+ 			b3FloatW kxy = b3AddW( b3DotW( rtA1, iArtA2 ), b3DotW( rtB1, iBrtB2 ) );
+ 
++			{ extern float kern_gt( void ); kxx = b3AddW( kxx, b3SplatW( kern_gt() ) ); kyy = b3AddW( kyy, b3SplatW( kern_gt() ) ); }
+ 			b3FloatW det = b3SubW( b3MulW( kxx, kyy ), b3MulW( kxy, kxy ) );
+ 			b3FloatW valid = b3AndW( b3GreaterThanW( b3AbsW( det ), minDet ), frictionValid );
+ 			b3FloatW invDet = b3BlendW( zeroW, b3DivW( oneW, det ), valid );
+@@ -984,6 +985,7 @@ B3_FORCE_INLINE bool b3PrepareConstraintW( b3ContactConstraintWide* c, b3Contact
+ 
+ 		{
+ 			b3FloatW kTwist = b3DotW( normal, b3MulMVW( invIAB, normal ) );
++			{ extern float kern_gr( void ); kTwist = b3AddW( kTwist, b3SplatW( kern_gr() ) ); }
+ 			cm->twistMass = b3BlendW( zeroW, b3DivW( oneW, kTwist ), b3GreaterThanW( kTwist, zeroW ) );
+ 		}
+ 	}
+@@ -1457,6 +1459,7 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
+ 				b3FloatW twistSpeed = b3DotW( cm->normal, b3SubVW( bB.w, bA.w ) );
+ 				b3FloatW maxLambda = b3MulW( c->friction, totalTwistLimit );
+ 				b3FloatW oldImpulse = cm->twistImpulse;
++				{ extern float kern_gr( void ); twistSpeed = b3AddW( twistSpeed, b3MulW( b3SplatW( kern_gr() ), oldImpulse ) ); }
+ 				b3FloatW impulse = b3NegW( b3MulW( cm->twistMass, twistSpeed ) );
+ 				impulse = b3MaxW( b3SubW( b3NegW( maxLambda ), oldImpulse ), b3MinW( impulse, b3SubW( maxLambda, oldImpulse ) ) );
+ 				cm->twistImpulse = b3AddW( oldImpulse, impulse );
+@@ -1482,6 +1485,7 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
+ 					b3AddW( linearTangentVelocity2, b3DotW( angularRelativeVelocity, tangent2 ) ),
+ 				};
+ 
++				{ extern float kern_gt( void ); vt.x = b3AddW( vt.x, b3MulW( b3SplatW( kern_gt() ), cm->frictionImpulse.x ) ); vt.y = b3AddW( vt.y, b3MulW( b3SplatW( kern_gt() ), cm->frictionImpulse.y ) ); }
+ 				// Incremental tangent impulse
+ 				b3Vec2W deltaImpulse = b3MulMV2W( cm->tangentMass, vt );
+ 				deltaImpulse = (b3Vec2W){ b3NegW( deltaImpulse.x ), b3NegW( deltaImpulse.y ) };
