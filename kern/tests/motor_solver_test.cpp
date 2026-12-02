@@ -106,6 +106,16 @@ int main() {
     l.powered.assign(3,1);
     const auto on=simulate_servo(p,l);
     assert(on.size()==3 && on.back()>1e-5f);
+    // A recorded loss of supply is not a request for nominal bus voltage.
+    l.measured_voltage.assign(3,0);
+    assert(parse_servo_log(servo_log_csv(l),again));
+    assert(again.measured_voltage==l.measured_voltage && again.powered==l.powered);
+    const auto dropout=simulate_servo(p,again);
+    assert(dropout.size()==3 && std::fabs(dropout.back())<1e-5f);
+    l.measured_voltage[1]=-1;
+    assert(!parse_servo_log(servo_log_csv(l),again));
+    assert(simulate_servo(p,l).empty());
+    l.measured_voltage[1]=5;
     l.powered[1]=2;
     assert(simulate_servo(p,l).empty());
   }
@@ -172,6 +182,35 @@ int main() {
     assert(!world.start(l,kern::game::SimMode::simulate));
     assert(!world.running());
     assert(std::string(last_error()).find("physical scene incomplete")!=std::string::npos);
+  }
+  // Runtime-level regression: explicit measured zero voltage must never
+  // fall back to the live shared bus. Power restore must still drive.
+  {
+    kern::game::Level l;
+    l.world.gravity={}; l.world.ground=false;
+    l.world.step_hz=100; l.world.substeps=16;
+    kern::game::Actor housing; housing.id=1; housing.body=kern::game::BodyComponent{};
+    housing.body->motion=kern::game::Motion::fixed; l.add(housing);
+    kern::game::Actor output; output.id=2; output.parent=1;
+    output.body=kern::game::BodyComponent{}; output.body->mass=1;
+    output.body->inertia[0]=output.body->inertia[1]=output.body->inertia[2]=0.1f;
+    output.body->allow_sleep=false; output.body->angular_damping=0;
+    kern::game::JointComponent j; j.target=1; j.servo=true;
+    j.servo_stiffness=1; j.servo_damping=0; j.servo_friction=0;
+    j.max_motor_force=1; j.servo_electrical.sample_period=0;
+    output.joints.push_back(j); l.add(output);
+    Renderer renderer; renderer.set_headless();
+    kern::game::GameWorld world(renderer);
+    assert(world.start(l,kern::game::SimMode::simulate));
+    f32 angle=0,speed=0;
+    assert(world.set_servo_input(2,0,0.5f,true,0));
+    world.step_once();
+    assert(world.servo_measurement(2,0,angle,speed));
+    assert(std::fabs(angle)<1e-5f && std::fabs(speed)<1e-5f);
+    assert(!world.set_servo_input(2,0,0.5f,true,-1));
+    assert(world.set_servo_input(2,0,0.5f,true,7.4f));
+    world.step_once();
+    assert(world.servo_measurement(2,0,angle,speed) && speed>1e-4f);
   }
   // Synthetic replay checks only the refinement machinery; it is not evidence
   // for the original robot or its measured gearbox.
