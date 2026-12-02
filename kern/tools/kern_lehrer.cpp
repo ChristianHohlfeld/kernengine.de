@@ -474,7 +474,7 @@ int referenz(const Options& o) {
           if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * S) continue;  // the floor, not another link
           const Vec3 local = foot_start[side].rotate(inv.rotate(c.point - pose.position)) * (1 / S);
           std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
-                       static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+                       static_cast<double>(c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3), static_cast<double>(c.separation / S));
           first_point = false;
         }
         std::fprintf(f, "]}");
@@ -554,7 +554,7 @@ int referenz(const Options& o) {
       for (const physics::ContactPoint& c : points) {
         const Vec3 local = (c.point - pose.position) * (1 / S);  // world axes, relative to the body: it only turns about the vertical
         std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
-                     static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+                     static_cast<double>(c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3), static_cast<double>(c.separation / S));
         first_point = false;
       }
       std::fprintf(f, "]}");

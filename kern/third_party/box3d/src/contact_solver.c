@@ -3,6 +3,10 @@
 
 #include "contact_solver.h"
 
+#include "joint.h"  // KERN: soft contact
+#include <math.h>
+#include <string.h>
+
 #include "body.h"
 #include "constraint_graph.h"
 #include "contact.h"
@@ -110,7 +114,7 @@ void b3PrepareContacts_Overflow( b3StepContext* context )
 
 		int manifoldCount = contact->manifoldCount;
 		contactConstraint->contact = contact;
-		contactConstraint->manifoldCount = manifoldCount;
+		contactConstraint->manifoldCount = contact->softMass > 0.0f ? 0 : manifoldCount;  // KERN: soft contact - not solved here
 		contactConstraint->indexA = indexA;
 		contactConstraint->indexB = indexB;
 		contactConstraint->invIA = iA;
@@ -1118,4 +1122,300 @@ int b3GetWideMeshManifoldByteCount( int simdWidth )
 #endif
 
 	return b3GetWideMeshManifoldByteCountW4();
+}
+
+
+// KERN: soft contact (b3Shape_SetSoftContact). MuJoCo's contact law, as MuJoCo has it
+// (engine_core_constraint.c: mj_diagApprox, mj_makeImpedance, mj_referenceConstraint), for the contact
+// points of a shape that asks for it. Once per step, from the state the step starts with:
+//   a point in touch (separation s < 0, depth r = -s) has a friction pyramid of four edges
+//   e = n +- mu t1, n +- mu t2; each edge is a force f >= 0 with  R f = aref - a,
+//   aref = -b v + k d(r) r   (v: the point's speed along the edge, a: its acceleration along it),
+//   R = 2 mu^2 (1 + mu^2) (1 - d) / (d m)   (m: the point mass, 1 / MuJoCo's body_invweight0),
+//   d(r): the impedance (solimp).
+// Without friction: one row along n with R = (1 - d) / (d m). A point not in touch at the start of
+// the step carries nothing in it. In each sub-step h an edge's impulse p obeys the same law,
+//   v+ + p R = v- + h aref   (v-: the edge speed the last sub-step left),
+// so that over the step the impulses add up to MuJoCo's force times the step.
+typedef struct b3KernSoftPoint
+{
+	b3Vec3 rA, rB;
+	b3Vec3 edge[4];
+	float k[4], aref[4], speed[4], impulse[4];
+	float softness;  // R
+	float total;
+	int rows;
+	b3ManifoldPoint* mp;
+} b3KernSoftPoint;
+
+typedef struct b3KernSoftContact
+{
+	int indexA, indexB;
+	float mA, mB;
+	b3Matrix3 iA, iB;
+	int first, count;
+} b3KernSoftContact;
+
+typedef struct b3KernSoft
+{
+	b3KernSoftContact* contacts;
+	b3KernSoftPoint* points;
+	int contactCount, pointCount;
+} b3KernSoft;
+
+static float b3KernPower( float x, float p )
+{
+	if ( p == 1.0f )
+	{
+		return x;
+	}
+	if ( p == 2.0f )
+	{
+		return x * x;
+	}
+	return powf( x, p );
+}
+
+// MuJoCo's getimpedance
+static float b3KernImpedance( const float* solimp, float depth )
+{
+	if ( solimp[0] == solimp[1] || solimp[2] <= 0.0f )
+	{
+		return 0.5f * ( solimp[0] + solimp[1] );
+	}
+	float x = depth / solimp[2];
+	if ( x >= 1.0f )
+	{
+		return solimp[1];
+	}
+	if ( x <= 0.0f )
+	{
+		return solimp[0];
+	}
+	float y;
+	if ( solimp[4] == 1.0f )
+	{
+		y = x;
+	}
+	else if ( x <= solimp[3] )
+	{
+		y = b3KernPower( x, solimp[4] ) / b3KernPower( solimp[3], solimp[4] - 1.0f );
+	}
+	else
+	{
+		y = 1.0f - b3KernPower( 1.0f - x, solimp[4] ) / b3KernPower( 1.0f - solimp[3], solimp[4] - 1.0f );
+	}
+	return solimp[0] + y * ( solimp[1] - solimp[0] );
+}
+
+void b3KernPrepareSoftContacts( b3StepContext* context )
+{
+	context->kernSoft = NULL;
+	b3World* world = context->world;
+	b3GraphColor* overflow = world->constraintGraph.colors + B3_OVERFLOW_INDEX;
+	b3ContactSpec* specs = overflow->contacts.data;
+	int contactCount = overflow->contacts.count;
+
+	int softCount = 0, pointCount = 0;
+	for ( int index = 0; index < contactCount; ++index )
+	{
+		b3Contact* contact = b3Array_Get( world->contacts, specs[index].contactId );
+		if ( contact->softMass > 0.0f )
+		{
+			softCount += 1;
+			for ( int m = 0; m < contact->manifoldCount; ++m )
+			{
+				pointCount += contact->manifolds[m].pointCount;
+			}
+		}
+	}
+	if ( softCount == 0 || pointCount == 0 )
+	{
+		return;
+	}
+
+	b3KernSoft* soft = b3Alloc( sizeof( b3KernSoft ) );
+	soft->contacts = b3Alloc( softCount * sizeof( b3KernSoftContact ) );
+	soft->points = b3Alloc( pointCount * sizeof( b3KernSoftPoint ) );
+	soft->contactCount = softCount;
+	soft->pointCount = pointCount;
+	context->kernSoft = soft;
+
+	b3BodySim* bodySims = context->sims;
+	b3BodyState* states = context->states;
+	float warmStartScale = world->enableWarmStarting ? 1.0f : 0.0f;
+
+	int c = 0, p = 0;
+	for ( int index = 0; index < contactCount; ++index )
+	{
+		b3Contact* contact = b3Array_Get( world->contacts, specs[index].contactId );
+		if ( contact->softMass <= 0.0f )
+		{
+			continue;
+		}
+		b3KernSoftContact* sc = soft->contacts + c++;
+		sc->indexA = b3DecodeAwakeIndex( contact->encodedBodySimA );
+		sc->indexB = b3DecodeAwakeIndex( contact->encodedBodySimB );
+		sc->mA = sc->indexA == B3_NULL_INDEX ? 0.0f : bodySims[sc->indexA].invMass;
+		sc->mB = sc->indexB == B3_NULL_INDEX ? 0.0f : bodySims[sc->indexB].invMass;
+		sc->iA = sc->indexA == B3_NULL_INDEX ? b3Mat3_zero : bodySims[sc->indexA].invInertiaWorld;
+		sc->iB = sc->indexB == B3_NULL_INDEX ? b3Mat3_zero : bodySims[sc->indexB].invInertiaWorld;
+		sc->first = p;
+		b3Vec3 vA = b3Vec3_zero, wA = b3Vec3_zero, vB = b3Vec3_zero, wB = b3Vec3_zero;
+		if ( sc->indexA != B3_NULL_INDEX )
+		{
+			vA = states[sc->indexA].linearVelocity;
+			wA = states[sc->indexA].angularVelocity;
+		}
+		if ( sc->indexB != B3_NULL_INDEX )
+		{
+			vB = states[sc->indexB].linearVelocity;
+			wB = states[sc->indexB].angularVelocity;
+		}
+		float mu = contact->friction;
+		for ( int m = 0; m < contact->manifoldCount; ++m )
+		{
+			b3Manifold* manifold = contact->manifolds + m;
+			b3Vec3 n = manifold->normal;
+			// the contact frame as MuJoCo makes it (mju_makeFrame): the second axis from world y, or world z
+			b3Vec3 t1 = ( n.y < 0.5f && n.y > -0.5f ) ? b3Vec3_axisY : b3Vec3_axisZ;
+			t1 = b3Normalize( b3Sub( t1, b3MulSV( b3Dot( n, t1 ), n ) ) );
+			b3Vec3 t2 = b3Cross( n, t1 );
+			for ( int i = 0; i < manifold->pointCount; ++i )
+			{
+				b3ManifoldPoint* mp = manifold->points + i;
+				b3KernSoftPoint* sp = soft->points + p++;
+				memset( sp, 0, sizeof( *sp ) );
+				sp->mp = mp;
+				sp->rA = mp->anchorA;
+				sp->rB = mp->anchorB;
+				float depth = -mp->separation;
+				if ( depth <= 0.0f )
+				{
+					continue;
+				}
+				float d = b3KernImpedance( contact->softImpedance, depth );
+				sp->rows = mu > 0.0f ? 4 : 1;
+				sp->softness = ( mu > 0.0f ? 2.0f * mu * mu * ( 1.0f + mu * mu ) : 1.0f ) * ( 1.0f - d ) / ( d * contact->softMass );
+				sp->edge[0] = mu > 0.0f ? b3Add( n, b3MulSV( mu, t1 ) ) : n;
+				sp->edge[1] = b3Sub( n, b3MulSV( mu, t1 ) );
+				sp->edge[2] = b3Add( n, b3MulSV( mu, t2 ) );
+				sp->edge[3] = b3Sub( n, b3MulSV( mu, t2 ) );
+				b3Vec3 relative = b3Sub( b3Add( vB, b3Cross( wB, sp->rB ) ), b3Add( vA, b3Cross( wA, sp->rA ) ) );
+				for ( int row = 0; row < sp->rows; ++row )
+				{
+					b3Vec3 e = sp->edge[row];
+					b3Vec3 uA = b3Cross( sp->rA, e ), uB = b3Cross( sp->rB, e );
+					sp->k[row] = ( sc->mA + sc->mB ) * b3Dot( e, e ) + b3Dot( uA, b3MulMV( sc->iA, uA ) ) + b3Dot( uB, b3MulMV( sc->iB, uB ) );
+					float v = b3Dot( e, relative );
+					sp->speed[row] = v;
+					sp->aref[row] = -contact->softDamping * v + contact->softStiffness * d * depth;
+					sp->impulse[row] = warmStartScale * mp->normalImpulse / (float)sp->rows;
+				}
+			}
+		}
+		sc->count = p - sc->first;
+	}
+}
+
+void b3KernSolveSoftContacts( b3StepContext* context, bool useBias )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	b3BodyState* states = context->states;
+	b3BodyState dummy = b3_identityBodyState;
+	float h = context->h;
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		b3BodyState* stateA = sc->indexA == B3_NULL_INDEX ? &dummy : states + sc->indexA;
+		b3BodyState* stateB = sc->indexB == B3_NULL_INDEX ? &dummy : states + sc->indexB;
+		b3Vec3 vA = stateA->linearVelocity, wA = stateA->angularVelocity;
+		b3Vec3 vB = stateB->linearVelocity, wB = stateB->angularVelocity;
+		for ( int i = 0; i < sc->count; ++i )
+		{
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			if ( sp->rows == 0 )
+			{
+				continue;
+			}
+			if ( useBias )
+			{
+				// a new sub-step: what the last one gave, to begin with
+				b3Vec3 P = b3Vec3_zero;
+				for ( int row = 0; row < sp->rows; ++row )
+				{
+					P = b3Add( P, b3MulSV( sp->impulse[row], sp->edge[row] ) );
+				}
+				vA = b3MulSub( vA, sc->mA, P );
+				wA = b3Sub( wA, b3MulMV( sc->iA, b3Cross( sp->rA, P ) ) );
+				vB = b3MulAdd( vB, sc->mB, P );
+				wB = b3Add( wB, b3MulMV( sc->iB, b3Cross( sp->rB, P ) ) );
+			}
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				b3Vec3 e = sp->edge[row];
+				float v = b3Dot( e, b3Sub( b3Add( vB, b3Cross( wB, sp->rB ) ), b3Add( vA, b3Cross( wA, sp->rA ) ) ) );
+				float target = sp->speed[row] + h * sp->aref[row];
+				float delta = -( v + sp->softness * sp->impulse[row] - target ) / ( sp->k[row] + sp->softness );
+				float impulse = b3MaxFloat( sp->impulse[row] + delta, 0.0f );
+				delta = impulse - sp->impulse[row];
+				sp->impulse[row] = impulse;
+				b3Vec3 P = b3MulSV( delta, e );
+				vA = b3MulSub( vA, sc->mA, P );
+				wA = b3Sub( wA, b3MulMV( sc->iA, b3Cross( sp->rA, P ) ) );
+				vB = b3MulAdd( vB, sc->mB, P );
+				wB = b3Add( wB, b3MulMV( sc->iB, b3Cross( sp->rB, P ) ) );
+			}
+			if ( useBias == false )
+			{
+				// the sub-step ends: the speeds it leaves, and what it gave
+				b3Vec3 relative = b3Sub( b3Add( vB, b3Cross( wB, sp->rB ) ), b3Add( vA, b3Cross( wA, sp->rA ) ) );
+				float sum = 0.0f;
+				for ( int row = 0; row < sp->rows; ++row )
+				{
+					sp->speed[row] = b3Dot( sp->edge[row], relative );
+					sum += sp->impulse[row];
+				}
+				sp->total += sum;
+			}
+		}
+		if ( sc->indexA != B3_NULL_INDEX )
+		{
+			stateA->linearVelocity = vA;
+			stateA->angularVelocity = wA;
+		}
+		if ( sc->indexB != B3_NULL_INDEX )
+		{
+			stateB->linearVelocity = vB;
+			stateB->angularVelocity = wB;
+		}
+	}
+}
+
+void b3KernFinishSoftContacts( b3StepContext* context )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	for ( int i = 0; i < soft->pointCount; ++i )
+	{
+		b3KernSoftPoint* sp = soft->points + i;
+		float sum = 0.0f;
+		for ( int row = 0; row < sp->rows; ++row )
+		{
+			sum += sp->impulse[row];
+		}
+		sp->mp->normalImpulse = sum;
+		sp->mp->totalNormalImpulse = sp->total;
+	}
+	b3Free( soft->points, soft->pointCount * sizeof( b3KernSoftPoint ) );
+	b3Free( soft->contacts, soft->contactCount * sizeof( b3KernSoftContact ) );
+	b3Free( soft, sizeof( b3KernSoft ) );
+	context->kernSoft = NULL;
 }

@@ -96,6 +96,10 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   /// mass (kg) at each point: the force then follows at once when the points that carry the load
   /// change (a soft acceleration constraint, as MuJoCo solves a contact).
   f32 contact_mass = 0;
+  /// MuJoCo's contact law for the shape's contact points (Box3D patch, "KERN: soft contact"):
+  /// the point mass (kg; 0: Box3D's own contact), stiffness (1/s^2), damping (1/s), impedance (solimp).
+  f32 soft_mass = 0, soft_stiffness = 0, soft_damping = 0;
+  f32 soft_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
   bool sensor = false;
   u64 category_bits = 1, mask_bits = ~0ull;
   i32 group_index = 0;
@@ -192,6 +196,7 @@ struct KERN_BLUEPRINT_TYPE ContactPoint {
   Vec3 point, normal;     // world space; normal points from shape A to shape B
   f32 separation = 0;     // negative when penetrating
   f32 impulse = 0;        // normal impulse of the last sub-step
+  f32 step_impulse = 0;   // normal impulse of the whole last step
 };
 
 /// A contact plane of a character mover (relative to the mover's origin).
@@ -308,6 +313,13 @@ class World {
   /// What a torque at a revolute joint has to turn, kg*m^2: the two bodies about the hinge axis as
   /// the joint sees them, and the armature.
   f32 joint_axial_inertia(Joint joint) const;
+  /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it
+  /// (N*m about the hinge axis, positive turns B forward): the change per second of the angular
+  /// momentum of everything beyond the joint, about its hinge, and of its rotor - row j of
+  /// M q'' + c, the sum of all generalized forces on the joint. "Beyond" is the side of the joint
+  /// that hangs on it: the one without a static body, else the lighter one. 0 until the joint has
+  /// been asked for across two steps.
+  f32 joint_inertial_torque(Joint joint);
   /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
   void set_joint_armature(Joint joint, f32 armature);
   f32 joint_armature(Joint joint) const;
@@ -368,6 +380,13 @@ class World {
   std::unordered_map<u64, u64> motion_locks_;  // body -> its b3MotionLockJoint
   struct Geared { f32 angle = 0, speed = 0; bool stepped = false; };
   std::unordered_map<u64, Geared> geared_;     // revolute joints with an armature: joint_speed
+  // joint_inertial_torque: the bodies beyond a joint, and each body's momentum from step to step
+  struct Limb { std::vector<u64> bodies; f32 side = 1, speed = 0, torque = 0; i32 steps = 0; u64 topology = 0; };
+  struct Momentum { f32 v[3] = {}, l[3] = {}, force[3] = {}, torque[3] = {}; i32 steps = 0; };
+  std::unordered_map<u64, Limb> limbs_;
+  std::unordered_map<u64, Momentum> momenta_;
+  u64 topology_ = 1;                           // counts bodies and joints coming and going
+  void find_limb(u64 joint, Limb& limb) const;
   u64 lock_anchor_ = 0;                        // the fixed body the lock joints hold on to
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)

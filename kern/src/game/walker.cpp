@@ -171,6 +171,10 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       c.contact_damping *= s * s * rs;  // N*s/m: a force per speed (s / sqrt s)
       c.slip_damping *= s * s * rs;
       c.contact_mass *= s3;
+      c.soft_mass *= s3;                // kg
+      c.soft_stiffness /= s;            // 1/s^2
+      c.soft_damping /= rs;             // 1/s
+      c.soft_impedance[2] *= s;         // the impedance's width, a length
     }
     if (a.body) {
       a.body->mass *= s3;
@@ -433,6 +437,14 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.contact_damping = kSoleDamping;
         c.slip_damping = kSoleSlipDamping;
         c.contact_mass = std::getenv("KERN_NM") ? static_cast<f32>(std::atof(std::getenv("KERN_NM"))) : 0.0f;  // TEMPKNOB
+        if (!std::getenv("KERN_NOSOFT")) {  // TEMPKNOB
+          // MuJoCo's contact law with Pollen's numbers: solref 0.02 1, solimp 0.9 0.95 0.001 0.5 2,
+          // body_invweight0 of the ankle links 5.943 1/kg.
+          c.contact_stiffness = c.contact_damping = c.slip_damping = c.contact_mass = 0;
+          c.soft_mass = 1.0f / 5.943f;
+          c.soft_stiffness = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f);
+          c.soft_damping = 2.0f / (0.95f * 0.02f);
+        }
         if (std::getenv("KERN_ND")) c.contact_damping = static_cast<f32>(std::atof(std::getenv("KERN_ND")));  // TEMPKNOB
         // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
         for (const DuckContactDef& d : kDuckSoleContacts)

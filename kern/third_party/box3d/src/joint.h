@@ -475,6 +475,10 @@ void b3SolveJoints_Overflow( b3StepContext* context, bool useBias );
 void b3KernPrepareTrees( b3StepContext* context );
 void b3KernSolveTrees( b3StepContext* context, bool useBias );
 void b3KernFinishTrees( b3StepContext* context );
+// KERN: soft contact (contact_solver.c)
+void b3KernPrepareSoftContacts( b3StepContext* context );
+void b3KernSolveSoftContacts( b3StepContext* context, bool useBias );
+void b3KernFinishSoftContacts( b3StepContext* context );
 
 void b3GetJointReaction( b3World* world, b3JointSim* sim, float invTimeStep, float* force, float* torque );
 

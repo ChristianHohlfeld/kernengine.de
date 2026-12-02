@@ -1219,6 +1219,10 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
     ss.material.contact_damping = sp.source.contact_damping;
     ss.material.slip_damping = sp.source.slip_damping;
     ss.material.contact_mass = sp.source.contact_mass;
+    ss.material.soft_mass = sp.source.soft_mass;
+    ss.material.soft_stiffness = sp.source.soft_stiffness;
+    ss.material.soft_damping = sp.source.soft_damping;
+    for (int k = 0; k < 5; ++k) ss.material.soft_impedance[k] = sp.source.soft_impedance[k];
     // Contact points of its own on flat ground, from a named model (real size: scaled here).
     std::vector<Vec3> contact_points;
     std::vector<i32> contact_starts, contact_edges;

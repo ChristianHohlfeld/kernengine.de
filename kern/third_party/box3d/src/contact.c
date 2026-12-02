@@ -3,6 +3,8 @@
 
 #include "contact.h"
 
+#include <float.h>
+
 #include "algorithm.h"
 #include "body.h"
 #include "island.h"
@@ -609,11 +611,12 @@ static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const 
 		offset = planes[face].offset - b3Dot( planes[face].normal, xfBtoA.p );
 	}
 
-	// The deepest point, MuJoCo's way: in double, a strict comparison, the neighbours in their order
+	// The deepest point, MuJoCo's way (mjc_hillclimbSupport): in double, a strict comparison, the
+	// neighbours in their order - and the first point itself is never weighed, only its neighbours
 	const b3Vec3* points = own->points;
 	double nx = normal.x, ny = normal.y, nz = normal.z;
 	int deepest = 0;
-	double depth = -( nx * points[0].x + ny * points[0].y + nz * points[0].z );
+	double depth = -DBL_MAX;
 	bool change = true;
 	while ( change )
 	{
@@ -631,6 +634,7 @@ static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const 
 		}
 	}
 
+	depth = -( nx * points[deepest].x + ny * points[deepest].y + nz * points[deepest].z );
 	float height = (float)( -depth - (double)offset );
 	if ( height > B3_SPECULATIVE_DISTANCE )
 	{
@@ -869,6 +873,14 @@ static bool b3UpdateConvexContact( b3World* world, int workerIndex, b3Contact* c
 	contact->contactDamping = b3KernSeries( shapeA->contactDamping, shapeB->contactDamping );
 	contact->slipDamping = b3KernSeries( shapeA->slipDamping, shapeB->slipDamping );
 	contact->contactMass = b3KernSeries( shapeA->contactMass, shapeB->contactMass );
+	{
+		// KERN: soft contact - the two bodies' inverse weights add up; the law of the first shape that has one
+		const b3Shape* soft = shapeA->softMass > 0.0f ? shapeA : shapeB;
+		contact->softMass = b3KernSeries( shapeA->softMass, shapeB->softMass );
+		contact->softStiffness = soft->softStiffness;
+		contact->softDamping = soft->softDamping;
+		memcpy( contact->softImpedance, soft->softImpedance, sizeof( contact->softImpedance ) );
+	}
 
 	if ( materialA->rollingResistance > 0.0f || materialB->rollingResistance > 0.0f )
 	{

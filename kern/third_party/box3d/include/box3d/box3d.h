@@ -990,6 +990,9 @@ B3_API void b3Shape_SetCompliance( b3ShapeId shapeId, float stiffness, float dam
 /// and a damper. With it the force follows at once when the points that carry the load change.
 B3_API void b3Shape_SetContactMass( b3ShapeId shapeId, float mass );
 
+/// KERN: soft contact. The shape's contact points follow MuJoCo's contact law (see README.md).
+B3_API void b3Shape_SetSoftContact( b3ShapeId shapeId, float pointMass, float stiffness, float damping, const float* impedance );
+
 /// KERN: compliance. Give a hull shape the points it touches a flat face with, in the body's frame, and
 /// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
 /// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a

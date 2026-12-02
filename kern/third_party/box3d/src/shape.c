@@ -177,6 +177,10 @@ static b3Shape* b3CreateShapeInternal( b3World* world, b3Body* body, b3WorldTran
 	shape->contactDamping = 0.0f;
 	shape->slipDamping = 0.0f;
 	shape->contactMass = 0.0f;
+	shape->softMass = 0.0f;  // KERN: soft contact
+	shape->softStiffness = 0.0f;
+	shape->softDamping = 0.0f;
+	memset( shape->softImpedance, 0, sizeof( shape->softImpedance ) );
 	shape->flags |= def->enableSensorEvents ? b3_enableSensorEvents : 0;
 	shape->flags |= def->enableContactEvents ? b3_enableContactEvents : 0;
 	shape->flags |= def->enableCustomFiltering ? b3_enableCustomFiltering : 0;
@@ -1363,6 +1367,24 @@ void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int coun
 	memcpy( c->edgeStart, edgeStart, count * sizeof( int ) );
 	memcpy( c->edges, edges, edgeCount * sizeof( int ) );
 	shape->contactPoints = c;
+}
+
+void b3Shape_SetSoftContact( b3ShapeId shapeId, float pointMass, float stiffness, float damping, const float* impedance )
+{
+	// KERN: soft contact
+	B3_CHECK_INPUT( b3IsValidFloat( pointMass ) && pointMass >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( stiffness ) && stiffness >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( damping ) && damping >= 0.0f );
+	b3World* world = b3GetWorld( shapeId.world0 );
+	b3Shape* shape = b3GetShape( world, shapeId );
+	shape->softMass = pointMass;
+	shape->softStiffness = stiffness;
+	shape->softDamping = damping;
+	for ( int i = 0; i < 5; ++i )
+	{
+		shape->softImpedance[i] = impedance[i];
+	}
+	b3InvalidateContactRecycling( world, shape );
 }
 
 void b3Shape_SetContactMass( b3ShapeId shapeId, float mass )

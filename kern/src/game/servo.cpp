@@ -116,7 +116,8 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   // it, less what the motor and the friction gave (BAM reads this from MuJoCo's bias and constraint
   // forces; here it is Newton's law on the joint's own axis).
   const f32 friction_given = world.joint_motor_torque(joint) / s4;
-  st.external = st.running && h > 0 ? world.joint_axial_inertia(joint) / (s4 * S) * (dq - st.speed) / h - st.motor - st.viscous - friction_given : 0.0f;
+  const f32 turned = std::getenv("KERN_TE_ALT") ? world.joint_axial_inertia(joint) / (s4 * S) * (dq - st.speed) / h : world.joint_inertial_torque(joint) / s4;  // TEMPKNOB
+  st.external = st.running && h > 0 ? turned - st.motor - st.viscous - friction_given : 0.0f;
   // The gearbox's friction budget (bam/model.py compute_frictions, model m6: load dependent,
   // directional, Stribeck, quadratic), from the last step's torques as BAM takes them.
   const f32 tm = st.motor, te = st.external;

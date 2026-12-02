@@ -114,6 +114,8 @@ struct ColliderComponent {
   /// (N*s/m) along the normal and a damper along the surface (N*s/m: creep below the friction
   /// limit). 0: rigid, sticks.
   f32 contact_stiffness = 0, contact_damping = 0, slip_damping = 0;
+  f32 soft_mass = 0, soft_stiffness = 0, soft_damping = 0;   // MuJoCo's contact law (physics::ShapeMaterial)
+  f32 soft_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
   f32 contact_mass = 0;         // kg per contact point: the points resist their own acceleration (physics::ShapeMaterial)
   /// Hull: the points it touches flat ground with, by name (game::contact_model: the Micro Duck's
   /// soles as Pollen's simulator has them; physics::ShapeSettings::contact_points). contact_scale:

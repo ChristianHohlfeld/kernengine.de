@@ -267,6 +267,7 @@ typedef struct b3StepContext
 
 	// KERN: tree - the geared joints solved together this step (revolute_joint.c), or NULL
 	void* kernTree;
+	void* kernSoft;  // KERN: soft contact
 
 	// shortcut to body states from awake set
 	b3BodyState* states;

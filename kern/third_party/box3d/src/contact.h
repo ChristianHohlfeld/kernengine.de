@@ -168,6 +168,9 @@ typedef struct b3Contact
 	float contactDamping;
 	float slipDamping;
 	float contactMass;
+	// KERN: soft contact (b3Shape_SetSoftContact); softMass 0: none
+	float softMass, softStiffness, softDamping;
+	float softImpedance[5];
 
 	// This is monotonically advanced when a contact is allocated in this slot
 	// Used to check for invalid b3ContactId

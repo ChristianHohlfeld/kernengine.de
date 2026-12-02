@@ -1223,6 +1223,7 @@ static void b3SolverTask( void* taskContext )
 		b3PrepareJoints_Overflow( context );
 		b3PrepareContacts_Overflow( context );
 		b3KernPrepareTrees( context );  // KERN: tree
+		b3KernPrepareSoftContacts( context );  // KERN: soft contact
 
 		profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks );
 
@@ -1274,6 +1275,7 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveSoftContacts( context, useBias );  // KERN: soft contact
 				b3KernSolveTrees( context, useBias );  // KERN: tree - after the contacts, before the positions
 			}
 
@@ -1303,6 +1305,7 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveSoftContacts( context, useBias );  // KERN: soft contact
 				b3KernSolveTrees( context, useBias );  // KERN: tree
 			}
 
@@ -1340,6 +1343,7 @@ static void b3SolverTask( void* taskContext )
 
 		// Store impulses
 		b3StoreImpulses_Overflow( context );
+		b3KernFinishSoftContacts( context );  // KERN: soft contact
 
 		syncBits = ( convexSyncIndex << 16 ) | stageIndex;
 		B3_ASSERT( stages[stageIndex].type == b3_stageStoreWideImpulses );
