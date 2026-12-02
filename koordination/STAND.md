@@ -200,3 +200,23 @@ kWalkerSubsteps 64. Referenz grün mit offenen Abweichungen (Laufen 0,133 statt 
 e2e und macOS-Determinismus auf #26 noch nicht gelaufen. Lokaler Testbau: scratchpad/tests-b3
 (aus dem Repo-Root starten: kern_tests micro_duck).
 Die PRs #15-#21 (auf #14 gebaut) sind überholt.
+
+## 2.12. 17:45 — Robotik: #26, Befunde zu Schritt 1 und 2 (Claude)
+
+feat/duck-armature e064fcc: Referenzläufe halten den Kopf gerade, Stände nachgezogen,
+kern/docs/referenzvergleich.md „Offene Abweichungen“ neu (dort alle Zahlen).
+
+- **Gelenkzittern im Stand war ein Messfehler:** die Leerlauf-Animation des Kopfes (idle_walker, ab 4 s).
+  Ohne sie 0,0057 gegen 0,0060 rad/s. Es ist NICHT der Schlüssel für Rollschuhe, kleine Kommandos, Tempo.
+- **Wirksam sind zwei Dinge im Kontakt** (lokale Versuche, nicht im Code): weicherer Bodenkontakt
+  (contact_hertz 9: 0,2 m/s läuft mit 0,068 statt 0, SOLL 0,070; Preis: Rumpf 4,5 mm zu tief) und die
+  langsame Konvergenz Rotor gegen Kontakt (Rotor nach dem Kontakt-Löser binden: 0,074; Preis: die
+  umgefallene Ente kommt nicht zur Ruhe). Keines übernommen.
+- **Gelenkgrenze (0,033 / Rolle 0,048 rad):** Anschlag ist schon steif (240 Hz). Vermutlich dieselbe
+  Ursache (Kontakt schiebt das leichte Glied, bevor der Rotor hält). Schwelle NICHT angehoben.
+- Weiter rot (5 native Tests): Rollschuhe, Sprung, Socke, zweimal Gelenkgrenze. #26 ist nicht mergebar.
+- Nächster Schritt ist damit der direkte Gelenk-Löser (Gelenk und Rotor zusammen), nicht erst nach
+  dem Merge: Er ist die Voraussetzung für Gelenkgrenze und Tempo. Danach Kontaktweichheit gegen das
+  SOLL, danach jump/play neu trainieren.
+- Lokal: clang ohne Sanitizer-Laufzeit, kein MuJoCo, keine Paketinstallation. SOLL nur in der CI
+  (Log des Jobs ist lesbar, Artefakte nicht).
