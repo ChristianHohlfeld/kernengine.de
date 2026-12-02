@@ -159,6 +159,7 @@ struct JointComponent {
   ServoLoss servo_loss;          // additional passive losses, in world units
   ServoElectrical servo_electrical; // real SI motor and supply parameters
   f32 servo_scale = 1, servo_command_delay = 0; // Froude length scale, real seconds
+  bool servo_previous_motor_load=false;
   f64 reflected_armature = 0;    // kg*m^2 in world units; reference metadata, NOT body inertia
   std::vector<GearStage> gear_train; // actual native shafts, motor -> output; empty = direct drive/preview
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)

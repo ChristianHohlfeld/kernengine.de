@@ -201,10 +201,12 @@ struct ServoActuatorConfig {
   ServoLoss loss;
   ServoElectrical electrical;
   f32 scale=1, delay=0;
+  // BAM MuJoCo reads qfrc_actuator from the previous completed solve.
+  bool previous_motor_load=false;
 };
 
 // CPU BAM M6 friction budget at the measured state. Kern passes its available
-// external load estimate (subtree gravity and public contact wrenches) and current sampled motor torque;
+// external load estimate (subtree gravity and public contact wrenches) and selected motor torque sample;
 // unlike MuJoCo it has no public generalized bias/constraint-force vector.
 inline f32 motor_friction_budget(const ServoLoss& p, f32 base, f32 motor, f32 external, f32 speed) {
   if (!valid_servo_loss(p) || !std::isfinite(base) || base < 0 ||

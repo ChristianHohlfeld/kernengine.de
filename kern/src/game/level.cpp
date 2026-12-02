@@ -561,6 +561,7 @@ json::Value actor_to_json(const Actor& a) {
         for (const auto& f : kServoElectricalFields) x.set(f.level_key, num(j.servo_electrical.*(f.member)));
         x.set("servoScale",num(j.servo_scale));
         x.set("servoCommandDelay",num(j.servo_command_delay));
+        x.set("servoPreviousMotorLoad",j.servo_previous_motor_load);
       }
       list.push(std::move(x));
     }
@@ -850,6 +851,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         for (const auto& f : kServoElectricalFields) jr.number(f.level_key,j.servo_electrical.*(f.member),f.lo,f.hi);
         jr.number("servoScale",j.servo_scale,0.001,1000);
         jr.number("servoCommandDelay",j.servo_command_delay,0,1);
+        jr.boolean("servoPreviousMotorLoad",j.servo_previous_motor_load);
         if (const json::Value* ar = jr.find("reflectedArmature")) {
           if (!ar->is_number() || !std::isfinite(ar->as_number()) || ar->as_number() < 0)
             return jr.fail("reflectedArmature must be a finite nonnegative inertia");

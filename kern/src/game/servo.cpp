@@ -32,6 +32,7 @@ std::string to_json(const ServoProfile& p) {
   o.set("model", std::string("bam-motor-v6"));
   if (!p.source.empty()) o.set("source", p.source);
   o.set("armature", p.armature);
+  o.set("previousMotorLoad",p.previous_motor_load);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
   for (const auto& f : kServoElectricalFields) o.set(f.name, static_cast<f64>(p.electrical.*(f.member)));
   for (const auto& f : kServoLossFields) o.set(f.name, static_cast<f64>(p.loss.*(f.member)));
@@ -46,6 +47,10 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
     return false;
   }
   ServoProfile p;
+  if (const auto* v_load=v.find("previousMotorLoad")) {
+    if (!v_load->is_bool()) { if (error) *error="invalid previousMotorLoad"; return false; }
+    p.previous_motor_load=v_load->as_bool();
+  }
   const json::Value* model = v.find("model");
   if (!model || !model->is_string() || model->as_string() != "bam-motor-v6") {
     if (error) *error = "unsupported servo model; recalibrate as bam-motor-v6";
@@ -104,6 +109,7 @@ bool apply_servo_profile(JointComponent& j,const ServoProfile& p) {
   j.reflected_armature=p.armature*units.inertia;
   j.servo_electrical=p.electrical;
   j.servo_command_delay=p.delay;
+  j.servo_previous_motor_load=p.previous_motor_load;
   j.servo_stiffness=p.stiffness*units.torque;
   j.servo_damping=p.damping*units.angular_damping;
   j.servo_friction=p.friction*units.torque;
@@ -146,15 +152,18 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
       electrical_speed=world.joint_speed(drive->joint)*units.time/ratio;
     }
   }
+  const f64 previous_torque=state.electrical.torque;
   if (!enabled) state=ServoState{};
   const auto motor=enabled ? step_motor_at_speed(state,c.electrical,target,world.joint_angle(joint),speed,electrical_speed,
                               c.stiffness/units.torque,c.damping/units.angular_damping,c.torque/units.torque,
                               c.delay,world_dt/units.time,bus_voltage) : MotorElectricalSample{};
   const ServoLoss real_loss=scale_servo_loss(c.loss,1/units.torque,1/units.time);
-  // BAM computes gearbox loss from the motor torque at the same sampled
-  // state and command. Only the contact wrench is necessarily lagged by
-  // one public solver slice; the motor's own torque is already available.
-  const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,static_cast<f32>(motor.torque),
+  // Pinned BAM mujoco.py and mjlab.py read qfrc_actuator from the prior
+  // solve, along with prior constraint forces. Preserve that sampling
+  // convention for profiles fitted/trained with that backend. Other
+  // identified models can use the contemporaneous constitutive sample.
+  const f64 load_torque=c.previous_motor_load?previous_torque:motor.torque;
+  const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,static_cast<f32>(load_torque),
                    world.joint_external_torque(joint,subtree,contact_dt,
                      drive?drive->output_mesh_peer:physics::Body{})/units.torque,speed)*units.torque;
   // Split the voltage source and its electrical loss. The previous explicit

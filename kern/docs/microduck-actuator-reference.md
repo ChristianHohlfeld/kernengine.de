@@ -33,6 +33,10 @@ Pollen b02fdea's `microduck_velstand_env_cfg.py` selects `MICRODUCK_ALLCOLLISION
 
 The physical output hinge sees the actual tooth contact reaction from its final meshing shaft. It is motor-transmitted torque, not an independent external load. The residual output gearbox-loss budget therefore excludes the contact pair between the output body and the final shaft. The native solver still resolves exactly those contacts, including their friction and impulses. External contacts on the output and all descendant links remain included, as do gravity and contacts with other bodies. No mass, step size, artificial force or kinematic constraint changes. The model assumes all contacts between these two named bodies belong to this mesh; authored shaft geometry must meet that assumption. This corrects accounting for explicit gear models only; it cannot supply the missing real Microduck drivetrain.
 
+## Reference load-sampling timing
+
+The pinned BAM 62bd8ce `bam/mujoco.py` and `bam/mjlab.py` both read `qfrc_actuator` from the previous completed solve when calculating load-dependent friction. Kern exposes this convention as `previousMotorLoad` in profiles and `servoPreviousMotorLoad` in levels; the imported XL330 reference selects it. Bench and GameWorld use the same path. The available previous constitutive torque sample is still an approximation to MuJoCo's actual applied actuator force, not an exact generalized load. Other profiles retain their contemporaneous motor-load convention. Neither mode changes mass, applies stabilizing forces or restores the missing reflected inertia.
+
 ## Manufacturer CAD provenance
 
 The official HD-1910-C001-20260902.stp from ftservo/ftservo-wiki, Git blob e33e5477207a627b900348f5e3278793bfff82c3, has internal FILE_NAME and root PRODUCT `HL-2915-C002-20260409_ASM`. It contains `OUTPUTGEAR_1` but not individually identified intermediate gear/rotor solids. This may be a shared integration envelope; it is not evidence for the full HD1910 internal transmission or its material densities. Do not infer stage teeth, shaft inertias or complete motor masses from the file name.

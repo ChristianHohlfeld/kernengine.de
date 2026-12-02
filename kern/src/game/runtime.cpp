@@ -1172,6 +1172,7 @@ void GameWorld::create_joints(const Actor& a) {
       sj->motor.electrical = j.servo_electrical;
       sj->motor.scale = j.servo_scale;
       sj->motor.delay = j.servo_command_delay;
+      sj->motor.previous_motor_load=j.servo_previous_motor_load;
       if (!j.gear_train.empty()) {
         const auto info=gear_train_info(level_,a,j);
         for (const auto& g:j.gear_train) sj->gear_shafts.push_back(g.shaft);

@@ -38,6 +38,7 @@ struct ServoProfile {
   f32 torque = 0;                // T, N*m: the most the servo pushes (stall torque at its voltage)
   f64 armature = 0;              // exact source value; unsupported reflected inertia metadata
   f32 delay = 0;                 // s: command -> servo
+  bool previous_motor_load=false; // identified controller's load-sampling convention
   // How sure the values are: training draws each servo's values within these (relative +-, and a
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
