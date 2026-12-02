@@ -193,7 +193,7 @@ def main():
     values["gesamttraegheit_kern_zu_soll"] = ratio
     rep.check("modell", "gesamttraegheit", "Trägheit des ganzen Roboters um seinen Schwerpunkt, größte Abweichung (relativ)",
               max(abs(r - 1) for r in ratio), "Kern/SOLL um x, y, z: " + ", ".join(f"{r:.3f}" for r in ratio))
-    axis = anchor = limit = home = 0.0
+    axis = anchor = limit = home = home_model = 0.0
     for b in ist["koerper"]:
         j = soll_joint.get(b["name"])
         if j is None or "gelenk" not in b:
@@ -201,6 +201,7 @@ def main():
         a, s = np.array(b["gelenk"]["achse"]), np.array(j["achse"])
         axis = max(axis, math.acos(max(-1.0, min(1.0, float(a @ s) / float(np.linalg.norm(a) * np.linalg.norm(s))))))
         anchor = max(anchor, float(np.linalg.norm(np.array(b["position"]) + np.array(b["gelenk"]["anker"]) - np.array(j["anker"]))))
+        home_model = max(home_model, abs(math.radians(b["gelenk"]["home_grad"]) - j["home"]))
     for j in ist["gelenke"]:
         s = soll_joint.get(j["name"])
         if s is None:
@@ -210,7 +211,8 @@ def main():
     rep.check("modell", "achse", "Gelenkachsen (rad)", axis)
     rep.check("modell", "anker", "Gelenkpunkte (m)", anchor)
     rep.check("modell", "grenzen", "Gelenkgrenzen (rad)", limit)
-    rep.check("modell", "home", "Home-Winkel (rad)", home)
+    rep.check("modell", "home", "Home-Winkel im Modell (rad)", home_model)
+    rep.check("modell", "home_box3d", "Home-Winkel, wie Box3D sie beim Start liest (rad)", home)
     arm = [j["armatur"] for j in servo]
     rep.check("modell", "armatur_wert", "Rotorträgheit, der Wert (relativ)", max(abs(ist["servo"]["armatur"] - a) / a for a in arm))
     rep.info("modell", "Spiel (Backlash)", f"SOLL-Modell {soll['modell']}: {sum(1 for j in soll['gelenke'] if 'backlash' in j['name'])} Spielgelenke; Kern hat keine")

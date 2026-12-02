@@ -12,7 +12,8 @@
   "achse": {"grenze": 1e-5},
   "anker": {"grenze": 2e-6},
   "grenzen": {"grenze": 1e-6},
-  "home": {"grenze": 1e-5},
+  "home": {"grenze": 2e-6},
+  "home_box3d": {"grenze": 5e-5, "was": "32-Bit-Winkel aus Quaternionen: 0,003 Grad"},
   "armatur_wert": {"grenze": 1e-5}
  },
  "policy": {
