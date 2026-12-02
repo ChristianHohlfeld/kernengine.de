@@ -42,7 +42,7 @@ jobs:
           done
       - name: IST - Kern
         run: |
-          KERN_NATIVE=0 CXX=g++ CC=gcc kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
+          KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
           mkdir -p referenz
           "$RUNNER_TEMP/lehrer/kern_lehrer" --referenz referenz/ist.json --policies kern/third_party/microduck
       - name: SOLL - Pollen (MuJoCo + BAM)
