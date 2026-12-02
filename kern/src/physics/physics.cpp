@@ -737,6 +737,32 @@ b3Vec3 hinge_axis(b3JointId id) {
 
 }  // namespace
 
+void World::apply_joint_torque(Joint joint, f32 torque) {
+  if (!joint_valid(joint) || !std::isfinite(torque)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return;
+  const b3Vec3 t = b3MulSV(torque, hinge_axis(id));
+  const b3BodyId a = b3Joint_GetBodyA(id), b = b3Joint_GetBodyB(id);
+  if (b3Body_GetType(b) == b3_dynamicBody) b3Body_ApplyTorque(b, t, true);
+  if (b3Body_GetType(a) == b3_dynamicBody) b3Body_ApplyTorque(a, b3Neg(t), true);
+}
+
+f32 World::joint_motor_torque(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetMotorTorque(id) : 0.0f;
+}
+
+f32 World::joint_axial_inertia(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
+  const b3Vec3 a = hinge_axis(id);
+  const b3Matrix3 inv = b3AddMM(world_inverse_inertia(b3Joint_GetBodyA(id)), world_inverse_inertia(b3Joint_GetBodyB(id)));
+  const f32 k = b3Dot(a, b3MulMV(inv, a));
+  return (k > 0 ? 1 / k : 0.0f) + b3RevoluteJoint_GetArmature(id);
+}
+
 void World::set_joint_armature(Joint joint, f32 armature) {
   if (!joint_valid(joint) || !std::isfinite(armature) || armature < 0) return;
   const b3JointId id = joint_id(joint);

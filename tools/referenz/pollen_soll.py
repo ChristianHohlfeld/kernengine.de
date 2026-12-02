@@ -26,10 +26,11 @@ ROBOT_DIR = "src/mjlab_microduck/robot/microduck"
 # The model Kern imported (tools/micro_duck_import.py) and the scene Pollen's CPU simulator runs.
 STATIC_XML = "robot_allcollisions_backlash.xml"
 RUN_SCENE = "scene.xml"
-LAEUFE = [("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
+LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
           ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
 CONTROL_DT = 0.02
 DECIMATION = 4
+BUS_LAG = 1
 STEP = 0.005
 # One servo on the bench: an arm with a weight on a horizontal axis (kern/lehrer/kalibrierung.h:
 # ServoLoad), 0 = hanging down. name, mass kg, arm m, inertia kg m^2 about its centre, signal.
@@ -152,7 +153,10 @@ def run(repo, ip, onnx, lauf):
     scene = os.path.join(repo, ROBOT_DIR, RUN_SCENE)
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    # The bus: a command reaches the servos one control tick late (infer_policy.py --delay 1; Kern's
+    # game::xl330_profile has the same 20 ms; training draws 15-30 ms).
     policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=1.0,
+                                delay_min_lag=BUS_LAG, delay_max_lag=BUS_LAG,
                                 use_projected_gravity=True, new_cmd_obs=True)
     free = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
     qadr = model.jnt_qposadr[free]
@@ -171,7 +175,11 @@ def run(repo, ip, onnx, lauf):
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
         obs = policy.get_observations()
-        action = policy.infer()
+        if label == "home":   # no policy: the servos hold the home pose
+            action = np.zeros(len(policy.default_pose), dtype=np.float32)
+            policy.last_action = action.copy()
+        else:
+            action = policy.infer()
         policy.apply_action(action)
         for _ in range(DECIMATION):
             bam_ctrl.update()

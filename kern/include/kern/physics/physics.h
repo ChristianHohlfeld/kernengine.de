@@ -273,6 +273,15 @@ class World {
   f32 wheel_steering(Joint joint) const;
   /// Revolute joints: angle of B relative to A (radians, from the reference angle); 0 for others.
   f32 joint_angle(Joint joint) const;
+  /// A revolute joint's drive: `torque` (N*m) about the hinge axis on body B and its reaction on
+  /// body A, for the next step (as apply_torque: a force of one step).
+  void apply_joint_torque(Joint joint, f32 torque);
+  /// The torque (N*m) a revolute joint's motor gave in the last step (set_joint_motor: with speed 0
+  /// it is the joint's friction), about the hinge axis on body B.
+  f32 joint_motor_torque(Joint joint) const;
+  /// What a torque at a revolute joint has to turn, kg*m^2: the two bodies about the hinge axis as
+  /// the joint sees them, and the armature.
+  f32 joint_axial_inertia(Joint joint) const;
   /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
   void set_joint_armature(Joint joint, f32 armature);
   f32 joint_armature(Joint joint) const;

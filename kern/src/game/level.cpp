@@ -544,6 +544,7 @@ json::Value actor_to_json(const Actor& a) {
         x.set("servoStiffness", num(j.servo_stiffness));
         x.set("servoDamping", num(j.servo_damping));
         x.set("servoFriction", num(j.servo_friction));
+        if (!j.servo_motor.empty()) { x.set("servoMotor", j.servo_motor); x.set("servoScale", num(j.servo_scale)); }
       }
       list.push(std::move(x));
     }
@@ -817,6 +818,8 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoStiffness", j.servo_stiffness, 0, 1e9);
         jr.number("servoDamping", j.servo_damping, 0, 1e9);
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
+        jr.string("servoMotor", j.servo_motor);
+        jr.number("servoScale", j.servo_scale, 1e-3f, 1e3f);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         if (!jr.done()) return false;
@@ -1086,7 +1089,7 @@ bool world_from_json(const json::Value& v, WorldSettings& w, std::string* error)
   Reader r{v, error, "world"};
   r.string("channels", w.channels);
   r.vector("gravity", w.gravity);
-  r.integer("substeps", w.substeps, 1, 16);
+  r.integer("substeps", w.substeps, 1, 64);
   r.number("stepHz", w.step_hz, 15, 480);
   r.number("timeOfDay", w.time_of_day, 0, 1);
   r.number("dayLength", w.day_length, 0, 1e6);

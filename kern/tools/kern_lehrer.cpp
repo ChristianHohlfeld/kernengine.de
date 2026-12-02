@@ -371,13 +371,20 @@ int referenz(const Options& o) {
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
   struct Lauf { const char* name; f32 vx, vy, wz, seconds; };
-  const Lauf laeufe[] = {{"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
+  // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
+  const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
   std::fprintf(f, "\"laeufe\":[");
   bool first_run = true;
   for (const Lauf& l : laeufe) {
     ReferenzWorld r;
     if (!r.start()) { std::fclose(f); return 1; }
     game::GameWorld& w = *r.world;
+    const bool home = std::strcmp(l.name, "home") == 0;
+    const f32 zero[14] = {};
+    if (home) {
+      w.set_walker_external(r.duck, true);
+      w.set_walker_action(r.duck, zero);
+    }
     w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
     std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
                  static_cast<double>(l.wz));
@@ -417,7 +424,8 @@ int referenz(const Options& o) {
   if (!o.pruefstand.empty()) {
     std::vector<ServoLog> logs;
     if (!load_bench(o.pruefstand, logs)) { std::fclose(f); return 1; }
-    const game::ServoProfile servo = game::xl330_profile();
+    game::ServoProfile servo = game::xl330_profile();
+    servo.delay = 0;  // (the bench is the motor alone: the reference's commands arrive as they are logged)
     std::fprintf(f, ",\n\"pruefstand\":[");
     for (std::size_t i = 0; i < logs.size(); ++i) {
       const std::vector<f32> angle = simulate_servo(servo, logs[i]);

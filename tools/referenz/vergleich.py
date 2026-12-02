@@ -206,7 +206,8 @@ def main():
     for b in ist["koerper"]:
         j = soll_joint.get(b["name"])
         if j is not None and j["servo"] and "gelenk" in b:
-            arm = max(arm, abs(b["gelenk"]["armatur"] - j["armatur"]) / j["armatur"])
+            want = soll.get("aktuator", {}).get("armature", j["armatur"])   # (BAM sets its own on the dofs it drives)
+            arm = max(arm, abs(b["gelenk"]["armatur"] - want) / want)
     rep.check("modell", "armatur_wert", "Rotorträgheit am Gelenk, je Servo (relativ)", arm)
     rep.info("modell", "Spiel (Backlash)", f"SOLL-Modell {soll['modell']}: {sum(1 for j in soll['gelenke'] if 'backlash' in j['name'])} Spielgelenke; Kern hat keine")
 

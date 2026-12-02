@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "kern/game/runtime.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker_policy.h"
 #include "kern/logic/engine_host.h"
 
@@ -48,6 +49,9 @@ struct GameWorld::SimJoint {
   // stiffness N*m/rad, damping N*m*s/rad, friction and torque limit N*m.
   bool servo = false;
   f32 servo_target = 0, servo_stiffness = 0, servo_damping = 0, servo_friction = 0, servo_torque = 1;
+  const ServoMotor* motor = nullptr;  // its motor model (servo.h), null: the spring law
+  ServoMotorState motor_state;
+  f32 motor_scale = 1;
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's

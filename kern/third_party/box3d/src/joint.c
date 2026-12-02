@@ -870,7 +870,7 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.maxMotorTorque = def->maxMotorTorque;
 	joint->revoluteJoint.armature = def->armature > 0.0f ? def->armature : 0.0f;  // KERN
 	joint->revoluteJoint.armatureSpeed = 0.0f;
-	joint->revoluteJoint.armatureImpulse = 0.0f;
+	joint->revoluteJoint.armatureStarted = false;
 	joint->revoluteJoint.motorSpeed = def->motorSpeed;
 	joint->revoluteJoint.enableSpring = def->enableSpring;
 	joint->revoluteJoint.enableLimit = def->enableLimit;

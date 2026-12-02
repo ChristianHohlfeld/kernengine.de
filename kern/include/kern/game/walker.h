@@ -12,9 +12,11 @@ namespace kern::game {
 /// physics / 50 Hz control in real size; Kern builds it 4x larger (time runs 2x slower), so 100 Hz
 /// and a policy step every 4 physics steps reproduce the training timing exactly.
 constexpr f32 kWalkerStepHz = 100;
-/// Box3D sub-steps per fixed step for a walker: its servo chains need more than the default to keep
-/// the joints from stretching (docs/physics.md section 3, docs/walker.md section 3).
-constexpr i32 kWalkerSubsteps = 16;
+/// Box3D sub-steps per fixed step for a walker. Its servos carry their rotors on the joints
+/// (JointComponent::armature): in a chain of such joints the rotor rows converge over the sub-steps,
+/// and the legs of a small robot - two rotors joined by a link of a few grams - need this many
+/// (docs/referenzvergleich.md: measured against Pollen's simulator).
+constexpr i32 kWalkerSubsteps = 64;
 /// The Micro Duck is built this many times its real size (Box3D's size range, docs/walker.md).
 constexpr f32 kWalkerScale = 4;
 

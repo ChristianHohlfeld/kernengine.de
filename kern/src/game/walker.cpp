@@ -88,7 +88,7 @@ constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
 constexpr f32 kServoFriction = 0.0048f;   // N*m
 constexpr f32 kServoTorque = 0.963f;     // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
-constexpr f32 kArmature = 0.0018f;       // kg*m^2: rotor inertia through the gearbox (MJCF chosen_actuator)
+constexpr f32 kArmature = 0.0018077432831600838f;  // kg*m^2: rotor inertia through the gearbox (BAM m6; the MJCF rounds it to 0.0018)
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
 
@@ -152,6 +152,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.servo_damping *= s4 * rs;
       j.servo_friction *= s4;
       j.armature *= s5;
+      if (j.servo) j.servo_scale = kDuckScale;
     }
     if (a.controller) {
       a.controller->max_speed *= rs;
@@ -195,7 +196,8 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V, MJCF armature";
+  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V";
+  p.motor = "xl330-m6";  // (the motor itself: firmware, battery, DC motor, gearbox friction - servo.h)
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
   p.friction = kServoFriction;
@@ -228,6 +230,8 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;
+    j.servo_motor = p.motor;
+    j.servo_scale = kDuckScale;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
@@ -341,6 +345,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
       j.max_motor_force = kServoTorque;
+      j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
       a.joints.push_back(j);
     }
     // The link as it looks: Pollen's meshes of its parts, merged, in the link's frame (builtin
@@ -1517,8 +1522,17 @@ void GameWorld::drive_walkers(f32 h) {
 }
 
 void GameWorld::drive_servos(f32 h) {
-  (void)h;
-  // All non-authoring robots keep the identical physical XL330 servo law.
+  // One battery per robot: what its servos gave in the last step (N*m, real), for each of them.
+  std::unordered_map<const SimJoint*, f32> bus_load;
+  for (const auto& w : walkers_) {
+    f32 load = 0;
+    for (i32 j = 0; j < kJoints; ++j)
+      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
+    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
+    for (i32 j = 0; j < kJoints; ++j)
+      if (w->joint[j]) bus_load[w->joint[j]] = load;
+    if (w->mouth) bus_load[w->mouth] = load;
+  }
   for (auto& sj : joints_) {
     if (!sj->servo || sj->broken || !sj->joint.valid()) continue;
     bool posing = false;
@@ -1553,9 +1567,17 @@ void GameWorld::drive_servos(f32 h) {
       }
       break;
     }
-    if (!posing)
+    if (!posing && sj->motor) {
+      // Its motor model: the battery sags under what all servos on it gave in the last step.
+      const auto bus = bus_load.find(sj.get());
+      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
+                                          sj->motor_scale, h);
+      (void)torque;
+    } else if (!posing) {
       servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness,
                  sj->servo_damping, sj->servo_friction, sj->servo_torque);
+    }
+    if (posing) sj->motor_state = {};  // (a posed joint was not on its motor: it starts anew)
   }
 }
 

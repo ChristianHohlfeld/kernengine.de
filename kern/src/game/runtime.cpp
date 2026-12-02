@@ -1159,6 +1159,9 @@ void GameWorld::create_joints(const Actor& a) {
       sj->servo_damping = j.servo_damping;
       sj->servo_friction = j.servo_friction;
       sj->servo_torque = j.max_motor_force;
+      sj->motor = servo_motor(j.servo_motor);
+      sj->motor_scale = j.servo_scale;
+      if (!j.servo_motor.empty() && !sj->motor) events_.push_back("Joint on \"" + a.name + "\": no motor model \"" + j.servo_motor + "\", it runs on the spring law");
     }
     joints_.push_back(std::move(sj));
   }
@@ -1608,7 +1611,7 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   drive_walkers(h);
   drive_servos(h);
   grab_.update(h);
-  physics_.step(h, clamp(level_.world.substeps, 1, 16));
+  physics_.step(h, clamp(level_.world.substeps, 1, 64));
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;
   sim_time_ = static_cast<f32>(static_cast<f64>(step_count_) / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f)));

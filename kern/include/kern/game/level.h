@@ -149,6 +149,11 @@ struct JointComponent {
   f32 servo_stiffness = 50;      // N*m/rad
   f32 servo_damping = 2;         // N*m*s/rad
   f32 servo_friction = 0.1f;     // N*m
+  // A motor model in place of the spring law (game::servo_motor, servo.h: "xl330-m6"): the servo's
+  // firmware, battery, motor and gearbox friction in real units. servo_scale: the similarity scale the
+  // joint is built at (the walkers' game::kWalkerScale), which the model converts with.
+  std::string servo_motor;
+  f32 servo_scale = 1;
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 
