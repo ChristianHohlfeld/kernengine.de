@@ -1,0 +1,58 @@
+# A measurement aid on a scratch branch, never merged: Pollen's SOLL (MuJoCo + BAM, pinned) computed
+# once and stored on a branch of its own, so that Kern can be compared against it outside the CI.
+name: Versuch-SOLL
+on:
+  push:
+    branches: ['versuch/soll-daten']
+permissions:
+  contents: write
+jobs:
+  soll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.rl_repo }}
+          ref: ${{ steps.quelle.outputs.rl_commit }}
+          path: _microduck_rl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo, BAM and onnxruntime
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - name: The imported model is the pinned one
+        run: |
+          for f in robot_allcollisions_backlash.xml robot_groundcontact_rollers_backlash.xml; do
+            cmp "kern/third_party/microduck/$f" "_microduck_rl/src/mjlab_microduck/robot/microduck/$f"
+          done
+      - name: SOLL - Pollen (MuJoCo + BAM)
+        run: |
+          mkdir -p referenz
+          python3 -I tools/referenz/pollen_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx referenz/soll.json
+      - name: Store the SOLL on its own branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          gzip -9 -c referenz/soll.json > "$RUNNER_TEMP/out/soll.json.gz"
+          cp referenz/pruefstand_*.csv "$RUNNER_TEMP/out/"
+          cd "$RUNNER_TEMP/out"
+          ls -la
+          git init -q
+          git checkout -q -b "versuch/soll-ergebnis-$GITHUB_RUN_ID"
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "SOLL of $GITHUB_SHA (MuJoCo + BAM, pinned)"
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/soll-ergebnis-$GITHUB_RUN_ID"
