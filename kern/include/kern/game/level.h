@@ -141,6 +141,9 @@ struct JointComponent {
   // Hinge servo (a position-controlled motor, like a Dynamixel): torque
   //   servo_stiffness x (servo_target - angle) - servo_damping x speed, at most max_motor_force N*m,
   // with servo_friction N*m of joint friction. Box3D's joint spring and motor (GameWorld::drive_servos).
+  // Hinge: the rotor inertia of a geared drive as the joint sees it (reflected inertia, MuJoCo's joint
+  // armature), kg*m^2. It resists a change of the joint's speed only (physics::JointSettings::armature).
+  f32 armature = 0;
   bool servo = false;
   f32 servo_target = 0;          // degrees
   f32 servo_stiffness = 50;      // N*m/rad

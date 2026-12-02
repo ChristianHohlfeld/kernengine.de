@@ -1078,6 +1078,7 @@ void GameWorld::create_joints(const Actor& a) {
         js.upper = j.upper * kDeg;
         js.motor_speed = j.motor_speed * kDeg;
         js.max_motor_torque = j.max_motor_force;
+        js.armature = j.armature;
         break;
       case JointKind::slider:
         js.type = physics::JointType::prismatic;

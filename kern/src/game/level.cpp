@@ -537,6 +537,7 @@ json::Value actor_to_json(const Actor& a) {
       x.set("breakForce", num(j.break_force));
       x.set("breakTorque", num(j.break_torque));
       x.set("breakSound", j.break_sound);
+      if (j.armature != 0) x.set("armature", num(j.armature));
       if (j.servo) {
         x.set("servo", true);
         x.set("servoTarget", num(j.servo_target));
@@ -817,6 +818,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoDamping", j.servo_damping, 0, 1e9);
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
         jr.number("reference", j.reference, -360, 360);
+        jr.number("armature", j.armature, 0, 1e9);
         if (!jr.done()) return false;
         a.joints.push_back(j);
       }

@@ -134,10 +134,9 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   sh.center = Vec3{0, 0, -log.load.arm} * s;
   sh.material.mask_bits = 0;
   w.create_shape(link, sh);
-  // The arm's inertia about its centre of mass plus the rotor (armature) as on the duck's links: a
-  // disc on the axis, `armature` about it and half across.
+  // The arm's inertia about its centre of mass; the rotor (armature) is on the joint, as on the duck.
   const f32 i0 = log.load.inertia;
-  f32 inertia[6] = {i0 + 0.5f * p.armature, i0 + p.armature, i0 + 0.5f * p.armature, 0, 0, 0};
+  f32 inertia[6] = {i0, i0, i0, 0, 0, 0};
   for (f32& v : inertia) v *= s5;
   w.set_mass_data(link, log.load.mass * s3, Vec3{0, 0, -log.load.arm} * s, inertia);
   JointSettings j;
@@ -147,6 +146,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   j.frame_b = frame_from_axis({}, axis, false);
   j.constraint_hertz = min_of(240.0f, 0.5f * hz * static_cast<f32>(substeps));
   j.constraint_damping_ratio = 2;
+  j.armature = p.armature * s5;
   const Joint joint = w.create_joint(j);
   // As GameWorld feeds it: the command `delay` steps late, held between samples.
   const f32 dt = step_seconds();

@@ -320,8 +320,8 @@ int referenz(const Options& o) {
         json_vec(f, j.axis);
         std::fprintf(f, ",\"anker\":");
         json_vec(f, j.anchor * (1 / S));
-        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"servo\":%s}", static_cast<double>(j.lower), static_cast<double>(j.upper),
-                     static_cast<double>(j.reference), j.servo ? "true" : "false");
+        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s}", static_cast<double>(j.lower),
+                     static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5), j.servo ? "true" : "false");
       }
       std::fputc('}', f);
     }

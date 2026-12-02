@@ -135,7 +135,6 @@ def main():
             link_of[b["id"]] = soll_joint[b["name"]]["koerper"]
     merged = {}
     extra = []
-    discs = []
     for b in ist["koerper"]:
         if not b.get("koerper"):
             continue
@@ -147,16 +146,10 @@ def main():
             hops += 1
         if host is not b:
             extra.append(b["name"])
-        m = merged.setdefault(host["id"], {"teile": [], "scheibe": np.zeros((3, 3))})
+        m = merged.setdefault(host["id"], {"teile": []})
         m["teile"].append((b["masse"], np.array(b["position"]) + np.array(b["schwerpunkt"]), full(b["traegheit"])))
-        # What Kern adds for a servo's rotor: a thin disc on the joint axis, carried by the link.
-        if b.get("gelenk", {}).get("servo") and ist["servo"]["armatur"] > 0:
-            n = np.array(soll_joint[b["name"]]["achse"] if b["name"] in soll_joint else b["gelenk"]["achse"], dtype=float)
-            n /= np.linalg.norm(n)
-            m["scheibe"] += 0.5 * ist["servo"]["armatur"] * (np.eye(3) + np.outer(n, n))
-            discs.append(b["name"])
     rep.info("modell", "Zusatzglieder in Kern", (", ".join(extra) + ": mit ihrem Träger verglichen") if extra else "keine")
-    worst = {"masse": 0, "schwerpunkt": 0, "position": 0, "traegheit": 0, "armatur": 0}
+    worst = {"masse": 0, "schwerpunkt": 0, "position": 0, "traegheit": 0}
     kern_total = 0.0
     kern_com = np.zeros(3)
     kern_parts = []
@@ -173,19 +166,13 @@ def main():
         worst["masse"] = max(worst["masse"], abs(mass - sb["masse"]) / sb["masse"])
         worst["schwerpunkt"] = max(worst["schwerpunkt"], float(np.linalg.norm(com - s_com)))
         worst["position"] = max(worst["position"], float(np.linalg.norm(np.array(by_id[ident]["position"]) - np.array(sb["position"]))))
-        diff = inertia - s_inertia
-        scale = float(np.linalg.norm(s_inertia))
-        expected = m["scheibe"]
-        worst["traegheit"] = max(worst["traegheit"], float(np.linalg.norm(diff)) / scale)
-        worst["armatur"] = max(worst["armatur"], float(np.linalg.norm(diff - expected)) / scale)
+        worst["traegheit"] = max(worst["traegheit"], float(np.linalg.norm(inertia - s_inertia)) / float(np.linalg.norm(s_inertia)))
     kern_com /= kern_total
     kern_whole = sum(shifted(m, i, c - kern_com) for m, c, i in kern_parts)
     rep.check("modell", "masse", "Masse je Glied (relativ)", worst["masse"])
     rep.check("modell", "schwerpunkt", "Schwerpunkt je Glied (m)", worst["schwerpunkt"])
     rep.check("modell", "position", "Lage der Glieder in der Home-Pose (m)", worst["position"])
-    rep.check("modell", "traegheit_import", "Trägheitstensor je Glied ohne Kerns Rotorscheibe (relativ)", worst["armatur"])
-    rep.check("modell", "traegheit", "Trägheitstensor je Glied, wie Box3D ihn hält (relativ)", worst["traegheit"],
-              f"Kern trägt die Rotorträgheit (MuJoCo: armature am Gelenk) als Scheibe auf dem Glied: {len(discs)} Scheiben, der Roboter hat {len(servo)} Servos im Modell" if discs else "")
+    rep.check("modell", "traegheit", "Trägheitstensor je Glied, wie Box3D ihn hält (relativ)", worst["traegheit"])
     g = soll["gesamt"]
     rep.check("modell", "gesamtmasse", "Gesamtmasse (relativ)", abs(kern_total - g["masse"]) / g["masse"])
     rep.check("modell", "gesamtschwerpunkt", "Gesamtschwerpunkt (m)", float(np.linalg.norm(kern_com - np.array(g["schwerpunkt"]))))
@@ -214,8 +201,13 @@ def main():
     rep.check("modell", "grenzen", "Gelenkgrenzen (rad)", limit)
     rep.check("modell", "home", "Home-Winkel im Modell (rad)", home_model)
     rep.check("modell", "home_box3d", "Home-Winkel, wie Box3D sie beim Start liest (rad)", home)
-    arm = [j["armatur"] for j in servo]
-    rep.check("modell", "armatur_wert", "Rotorträgheit, der Wert (relativ)", max(abs(ist["servo"]["armatur"] - a) / a for a in arm))
+    # The rotor of each servo: on the joint (MuJoCo: armature of the dof), the same value.
+    arm = 0.0
+    for b in ist["koerper"]:
+        j = soll_joint.get(b["name"])
+        if j is not None and j["servo"] and "gelenk" in b:
+            arm = max(arm, abs(b["gelenk"]["armatur"] - j["armatur"]) / j["armatur"])
+    rep.check("modell", "armatur_wert", "Rotorträgheit am Gelenk, je Servo (relativ)", arm)
     rep.info("modell", "Spiel (Backlash)", f"SOLL-Modell {soll['modell']}: {sum(1 for j in soll['gelenke'] if 'backlash' in j['name'])} Spielgelenke; Kern hat keine")
 
     # ---------------------------------------------------------------- 2. the policy alone

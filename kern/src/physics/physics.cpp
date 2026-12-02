@@ -777,12 +777,12 @@ void World::set_joint_spring(Joint joint, f32 target, f32 stiffness, f32 damping
     return;
   }
   // Box3D's soft spring: k = m * w^2, c = 2 * m * zeta * w with m the axial effective mass
-  // 1 / (a . (invI_A + invI_B) a), the same mass revolute_joint.c computes in its prepare step.
+  // 1 / (a . (invI_A + invI_B) a) + the joint's armature, the mass revolute_joint.c solves the row with.
   const b3Vec3 a = hinge_axis(id);
   const b3Matrix3 inv = b3AddMM(world_inverse_inertia(b3Joint_GetBodyA(id)), world_inverse_inertia(b3Joint_GetBodyB(id)));
   const f32 k = b3Dot(a, b3MulMV(inv, a));
   if (!(k > 0)) { b3RevoluteJoint_EnableSpring(id, false); return; }
-  const f32 m = 1 / k;
+  const f32 m = 1 / k + b3RevoluteJoint_GetArmature(id);  // (the spring moves link and rotor together)
   const f32 omega = std::sqrt(stiffness / m);
   b3RevoluteJoint_SetSpringHertz(id, omega / (2 * 3.14159265358979f));
   b3RevoluteJoint_SetSpringDampingRatio(id, max_of(0.0f, damping) / (2 * m * omega));

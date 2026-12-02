@@ -151,6 +151,7 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
       j.servo_friction *= s4;
+      j.armature *= s5;
     }
     if (a.controller) {
       a.controller->max_speed *= rs;
@@ -159,15 +160,6 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     }
   }
   return v;
-}
-
-/// The servo's rotor (armature): MuJoCo adds it to the joint's diagonal; here it is a thin disc on
-/// the joint axis that the link carries: `armature` about the axis, half of it across (a real rigid
-/// body: I = a/2 (E + axis axis^T); an axial-only tensor is not one, and Box3D gains energy with it).
-void add_armature(f32 inertia[6], Vec3 ax, f32 armature) {
-  if (armature <= 0) return;
-  const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-  for (int k = 0; k < 6; ++k) inertia[k] += 0.5f * armature * add[k];
 }
 
 }  // namespace
@@ -232,10 +224,10 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
       if (r.kind < 0 && r.ankle == link) base = r.inertia;
   f32 inertia[6];
   std::memcpy(inertia, base, sizeof inertia);
-  add_armature(inertia, kDuckLinks[link].axis, p.armature);
   for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
+    j.armature = p.armature * s5;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
@@ -313,7 +305,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     a.body->mass = blade ? blade->mass : l.mass;
     a.body->center_of_mass = blade ? blade->com : l.com;
     std::memcpy(a.body->inertia, blade ? blade->inertia : l.inertia, sizeof l.inertia);
-    if (i > 0) add_armature(a.body->inertia, l.axis, kArmature);
     a.body->allow_sleep = false;
     a.body->angular_damping = 0;  // MuJoCo bodies have none; the servos damp
     // Its plastic taps when shells and housings touch the floor or each other; the soles step
@@ -342,6 +333,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.lower = l.lower / rt::kDegree;
       j.upper = l.upper / rt::kDegree;
       j.reference = l.home / rt::kDegree;  // built in the home pose, reading the MJCF angle
+      j.armature = kArmature;  // the servo's rotor through its gearbox: on the joint, as MuJoCo has it
       j.enable_motor = true;
       j.servo = true;
       j.servo_target = i == kMouthLink ? kMouthClosed / rt::kDegree : j.reference;
@@ -406,9 +398,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       wa.body->mass = r.mass;
       wa.body->center_of_mass = r.com;
       std::memcpy(wa.body->inertia, r.inertia, sizeof r.inertia);
-      const Vec3 ax = r.axis;
-      const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-      for (int k = 0; k < 6; ++k) wa.body->inertia[k] += 0.5f * kWheelArmature * add[k];
       wa.body->allow_sleep = false;
       wa.body->angular_damping = 0;
       wa.body->impact_sound = "";
@@ -421,6 +410,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.kind = JointKind::hinge;
       j.target = static_cast<ActorId>(r.ankle + 1);
       j.axis = r.axis;
+      j.armature = kWheelArmature;  // (MJCF passive_wheel: on the joint)
       wa.joints.push_back(j);
       ColliderComponent c;
       c.shape = ColliderShape::hull;
