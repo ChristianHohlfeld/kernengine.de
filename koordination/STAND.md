@@ -318,3 +318,41 @@ rechnet Reibung als Pyramide. Box3D: starre Coulomb-Reibung, Kontaktflächen mit
 bezogen auf die berührende Form. Daran hängen kleine Kommandos, Drehen und Rollschuhe. Abgeleitet aus Pollens Modell
 (β = d·b/(1−d) ≈ 650–950 1/s, c = β · wirksame Masse ≈ 60–80 N·s/m je Punkt) bringt Schlupf das Drehen von 0,60
 auf etwa 0,85 (Versuch), SOLL 1,29. Ganz schließt es die Lücke also nicht.
+
+## 2.12. 21:16 — Robotik: Skala ist bewiesen ein Einheitensystem (Claude)
+
+Vorgabe des Nutzers (20:00): „Scaling darf die Simulation in keinem Freiheitsgrad, Bewegung oder Motor ändern
+und driften [lassen]." Prüfung (lokal): Es änderte sie. Derselbe Bau in Skala 1 / 4 / 16 lief verschieden
+(mit nachgiebigen Sohlen: Stehhöhe 0,1143 m bei 4, 0,1153 bei 16; Rollschuhe 8 s: 0,069 m bei 4, 1,037 m bei 16;
+Skala 1 fiel beim Drehen um).
+
+**Ursachen (einzeln eingegrenzt) und Lösung, gepusht als 9651c46 (ein Thema):**
+1. Gelenkbindung 240 Hz der Welt → JointComponent::constraint_hertz, echte 480 Hz (Servos) / 120 Hz (Radlager),
+   in scaled() umgerechnet. Allein das erklärte die Stehhöhe.
+2. Kontaktweichheit der Welt 30 Hz / 3 m/s → echte 60 Hz / 1,5 m/s, game::set_walker_world() rechnet um.
+3. Box3Ds feste Längen → kWalkerLengthUnits = Skala / 4, physics::set_length_units(). Bei Skala 4 = 1 (Box3D wie es kommt).
+4. Drei Epsilon ohne Einheit in Box3D (Patch, „KERN: units"): Reibungs- und Rollwiderstandsgrenze (FLT_EPSILON auf
+   einen Impuls), 100·FLT_EPSILON als Länge in convex_manifold.c / triangle_manifold.c. UPSTREAM-ARMATURE.md hat dafür
+   einen zweiten Antragstext.
+Bei Skala 4 bleiben alle Werte wie zuvor; nur 4. ändert Ergebnisse in der letzten Stelle ab dem ersten Gleiten →
+Fingerabdruck neu aufgenommen (gleich bis Schritt 161; mein lokales clang-x86 hat die alten Hashes bis dahin exakt
+reproduziert).
+
+**Beweis:** KERN_WALKER_SCALE=1|4|16 (kern/tools/lehrer.sh), tools/referenz/skala.py vergleicht den ganzen
+Referenzlauf Wert für Wert; neuer CI-Job „skala" (der Deploy hängt daran). Lokal: alle Blöcke (Modell, Motorprüfstand,
+home, stehen, vor_0.2, vor_0.4, drehen_1.0, rollen_0.4, beide Sohlenprüfstände) bei 1, 4, 16 Bit für Bit gleich.
+physics_scale_is_a_unit_system: neuer Block, Bein in der Hocke auf dem Boden bei 1x/4x/16x, Abweichung genau 0
+(MotionLocks hat dafür eine Steifigkeit `hertz`; die 60 Hz der Sperre waren die letzte nicht umgerechnete Frequenz).
+kern_tests lokal: dieselben 5 bekannten roten Tests, kein neuer.
+
+**Nebenbefund:** Rundungsrauschen allein verschiebt die Kennwerte eines 8-s-Laufs um einige Prozent (Drehen 0,64 bis
+0,72 rad/s je nach letzter Stelle). Ein „stand" in toleranzen.json braucht also Luft in dieser Größe.
+
+**Noch im Arbeitsverzeichnis (nicht gepusht), auf 9651c46 umgezogen:** nachgiebige Sohle (Box3D-Patch „KERN: compliance",
+ShapeMaterial contact_stiffness / contact_damping / slip_damping) und genaue Sohlenform (eine Hülle, Kegel 30°).
+Offen dabei: Stehen wird in gelenk_rms / tempo_rms schlechter als der gepushte Stand (0,43 / 0,44 über SOLL) → so nicht
+pushbar. Verdacht: fehlendes Getriebespiel (Pollens Modell hat ±1° Spiel, Kern nicht; der Rumpf steht in Kern 16-mal
+ruhiger: 0,0026 gegen 0,041 rad/s).
+
+**Sonst:** Workflow „SpawnCity" ist auf main (9351166) und auf dem PR rot (native-spawncity: CityStream_* weichen ab).
+Nicht von diesem PR.
