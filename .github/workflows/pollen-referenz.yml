@@ -1,0 +1,66 @@
+# IST against SOLL: Kern's Micro Duck (Box3D) against Pollen Robotics' own simulator (MuJoCo + BAM).
+# Both run here, fresh, in every run; nothing is stored between runs. kern/docs/referenzvergleich.md.
+name: Pollen-Referenz
+on:
+  push:
+    branches: [main, 'feat/pollen-reference']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  referenz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.rl_repo }}
+          ref: ${{ steps.quelle.outputs.rl_commit }}
+          path: _microduck_rl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo, BAM and onnxruntime
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - name: The imported model is the pinned one
+        run: |
+          for f in robot_allcollisions_backlash.xml robot_groundcontact_rollers_backlash.xml; do
+            cmp "kern/third_party/microduck/$f" "_microduck_rl/src/mjlab_microduck/robot/microduck/$f"
+          done
+      - name: SOLL - Pollen (MuJoCo + BAM)
+        run: |
+          mkdir -p referenz
+          python3 -I tools/referenz/pollen_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx referenz/soll.json
+      - name: IST - Kern
+        run: |
+          KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --referenz referenz/ist.json --policies kern/third_party/microduck \
+            --pruefstand "$(ls referenz/pruefstand_*.csv | paste -sd, -)"
+      - name: Compare
+        run: |
+          set +e
+          python3 -I tools/referenz/vergleich.py referenz/ist.json referenz/soll.json --policy kern/third_party/microduck/velstand.onnx \
+            --bericht referenz/bericht.md --werte referenz/werte.json
+          status=$?
+          cat referenz/bericht.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pollen-referenz
+          path: referenz/
+          if-no-files-found: warn
+          retention-days: 14

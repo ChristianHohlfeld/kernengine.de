@@ -254,6 +254,9 @@ class World {
   /// Overrides all mass properties: mass (kg), centre of mass (body-local) and the inertia tensor
   /// about it in body axes (kg*m^2: xx yy zz xy xz yz), e.g. from a robot description (MJCF, URDF).
   void set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]);
+  /// The mass properties Box3D holds for the body now, in the form set_mass_data takes them.
+  /// False for a body that is not there.
+  bool mass_data(Body body, f32& mass, Vec3& center, f32 inertia[6]) const;
   /// Joints whose constraint force (N) or torque (N*m) exceeds these values
   /// are reported in joint_events() after a step (0 = never).
   void set_joint_thresholds(Joint joint, f32 force, f32 torque);

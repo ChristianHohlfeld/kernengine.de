@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #endif
 
+#include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
 #include "kern/lehrer/backend.h"
@@ -48,6 +49,7 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 
 struct Options {
   std::string task = "jump", scenario, out, eval, log, checkpoint, resume, warm, trace;
+  std::string referenz, pruefstand;
   std::string calibrate, holdout, profile, compare, examples, demo, demo_search, demo_check, play_eval;
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
@@ -245,6 +247,189 @@ int compare(const Options& o) {
   static const char* names[kActions] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch",
                                         "head_yaw", "head_roll", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
   for (i32 j = 0; j < kActions; ++j) std::printf("    %-16s %.4f rad\n", names[j], d.joint_pos_each[j]);
+  return 0;
+}
+
+// ---- --referenz: the Micro Duck as Kern simulates it (IST), for the comparison with Pollen's
+// simulator (SOLL): tools/referenz, docs/referenzvergleich.md. Everything is written in the robot's
+// real SI units - what Box3D holds, converted back at the one boundary (game::kWalkerScale).
+void json_numbers(FILE* f, const f32* v, int n) {
+  std::fputc('[', f);
+  for (int i = 0; i < n; ++i) std::fprintf(f, "%s%.9g", i ? "," : "", static_cast<double>(v[i]));
+  std::fputc(']', f);
+}
+void json_vec(FILE* f, Vec3 v) { const f32 a[3] = {v.x, v.y, v.z}; json_numbers(f, a, 3); }
+
+struct ReferenzWorld {
+  Renderer renderer;
+  std::unique_ptr<game::GameWorld> world;
+  game::Level level;
+  game::ActorId duck = 0;
+  ReferenzWorld() {
+    renderer.set_headless();
+    world = std::make_unique<game::GameWorld>(renderer);
+    level.name = "Referenz";
+    level.world.step_hz = game::kWalkerStepHz;
+    level.world.substeps = game::kWalkerSubsteps;
+    level.world.ground = true;
+    level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
+    duck = game::add_micro_duck(level, {0, 0, 0});
+    level.find(duck)->controller->autonomous = false;
+    level.world.player = 0;
+  }
+  ~ReferenzWorld() { world.reset(); }
+  bool start() { return world->start(level, game::SimMode::simulate); }
+};
+
+int referenz(const Options& o) {
+  FILE* f = std::fopen(o.referenz.c_str(), "wb");
+  if (!f) { std::fprintf(stderr, "cannot write %s\n", o.referenz.c_str()); return 1; }
+  const f32 S = game::kWalkerScale, S3 = S * S * S, S5 = S3 * S * S;
+  std::fprintf(f, "{\n\"quelle\":\"kern\",\"einheiten\":\"SI\",\"skala\":%.9g,\"schritt_hz\":%.9g,\"substeps\":%d,\"kontroll_dt\":%.9g,\n",
+               static_cast<double>(S), static_cast<double>(game::kWalkerStepHz), game::kWalkerSubsteps, static_cast<double>(kControlDt));
+  // 1. The model at rest in its home pose, as Box3D holds it.
+  {
+    ReferenzWorld r;
+    if (!r.start()) { std::fprintf(stderr, "the reference level does not start\n"); std::fclose(f); return 1; }
+    Mat4 trunk;
+    r.world->actor_matrix(r.duck, trunk);
+    std::fprintf(f, "\"koerper\":[");
+    bool first = true;
+    for (const game::Actor& a : r.level.actors) {
+      if (a.id < r.duck) continue;
+      const physics::Body b = r.world->actor_body(a.id);
+      f32 mass = 0, inertia[6] = {};
+      Vec3 center;
+      Mat4 m;
+      if (!r.world->actor_matrix(a.id, m)) continue;
+      const bool body = r.world->physics().mass_data(b, mass, center, inertia);
+      std::fprintf(f, "%s\n{\"name\":\"%s\",\"id\":%u,\"eltern\":%u,\"koerper\":%s,\"position\":", first ? "" : ",", a.name.c_str(),
+                   static_cast<unsigned>(a.id - r.duck), static_cast<unsigned>(a.parent ? a.parent - r.duck : 0), body ? "true" : "false");
+      first = false;
+      json_vec(f, (m.translation() - trunk.translation()) * (1 / S));
+      if (body) {
+        for (f32& k : inertia) k /= S5;
+        std::fprintf(f, ",\"masse\":%.9g,\"schwerpunkt\":", static_cast<double>(mass / S3));
+        json_vec(f, center * (1 / S));
+        std::fprintf(f, ",\"traegheit\":");
+        json_numbers(f, inertia, 6);
+      }
+      if (!a.joints.empty()) {
+        const game::JointComponent& j = a.joints[0];
+        std::fprintf(f, ",\"gelenk\":{\"ziel\":%u,\"achse\":", static_cast<unsigned>(j.target ? j.target - r.duck : 0));
+        json_vec(f, j.axis);
+        std::fprintf(f, ",\"anker\":");
+        json_vec(f, j.anchor * (1 / S));
+        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"servo\":%s}", static_cast<double>(j.lower), static_cast<double>(j.upper),
+                     static_cast<double>(j.reference), j.servo ? "true" : "false");
+      }
+      std::fputc('}', f);
+    }
+    std::fprintf(f, "],\n\"gelenke\":[");
+    const auto joints = r.world->walker_joints(r.duck);
+    for (std::size_t i = 0; i < joints.size(); ++i)
+      std::fprintf(f, "%s{\"name\":\"%s\",\"winkel\":%.9g,\"unten\":%.9g,\"oben\":%.9g}", i ? "," : "", joints[i].name.c_str(), static_cast<double>(joints[i].angle),
+                   static_cast<double>(joints[i].lower), static_cast<double>(joints[i].upper));
+    const game::ServoProfile servo = game::xl330_profile();
+    std::fprintf(f, "],\n\"servo\":{\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"reibung\":%.9g,\"moment\":%.9g,\"armatur\":%.9g,\"verzoegerung\":%.9g},\n",
+                 static_cast<double>(servo.stiffness), static_cast<double>(servo.damping), static_cast<double>(servo.friction), static_cast<double>(servo.torque),
+                 static_cast<double>(servo.armature), static_cast<double>(servo.delay));
+  }
+  // 2. The policy alone: the same observations through Kern's inference (built in and, with
+  //    --policies, read from the ONNX file), for onnxruntime to answer on the other side.
+  {
+    game::WalkerPolicy loaded;
+    bool have = false;
+    if (!o.policies.empty()) {
+      const std::vector<u8> bytes = read_file(o.policies + "/velstand.onnx");
+      std::string err;
+      have = !bytes.empty() && game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), loaded, &err);
+      if (!have) { std::fprintf(stderr, "cannot read %s/velstand.onnx: %s\n", o.policies.c_str(), err.c_str()); std::fclose(f); return 1; }
+    }
+    std::fprintf(f, "\"policy\":[");
+    u64 state = 0x9E3779B97F4A7C15ull;
+    auto uniform = [&]() {  // (-1, 1), the same sequence everywhere
+      state = state * 6364136223846793005ull + 1442695040888963407ull;
+      return static_cast<f32>(static_cast<double>(state >> 11) / 9007199254740992.0 * 2 - 1);
+    };
+    for (int n = 0; n < 64; ++n) {
+      f32 obs[61], act[14], act2[14];
+      for (int i = 0; i < 61; ++i) obs[i] = (n == 0 ? 0.0f : uniform()) * (i >= 20 && i < 34 ? 4.0f : 1.0f);  // joint speeds reach further
+      game::micro_duck_policy(obs, act);
+      std::fprintf(f, "%s\n{\"beobachtung\":", n ? "," : "");
+      json_numbers(f, obs, 61);
+      std::fprintf(f, ",\"aktion\":");
+      json_numbers(f, act, 14);
+      if (have) {
+        loaded.run(obs, act2);
+        std::fprintf(f, ",\"aktion_onnx\":");
+        json_numbers(f, act2, 14);
+      }
+      std::fputc('}', f);
+    }
+    std::fprintf(f, "],\n");
+  }
+  // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; };
+  const Lauf laeufe[] = {{"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
+  std::fprintf(f, "\"laeufe\":[");
+  bool first_run = true;
+  for (const Lauf& l : laeufe) {
+    ReferenzWorld r;
+    if (!r.start()) { std::fclose(f); return 1; }
+    game::GameWorld& w = *r.world;
+    w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
+    std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
+                 static_cast<double>(l.wz));
+    first_run = false;
+    const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
+    for (int t = 0; t < ticks; ++t) {
+      int guard = 0;
+      do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
+      game::GameWorld::WalkerProbe p;
+      f32 obs[61] = {};
+      w.walker_probe(r.duck, p);
+      w.walker_last_observation(r.duck, obs);
+      const f32 q[4] = {p.rotation.w, p.rotation.x, p.rotation.y, p.rotation.z};
+      std::fprintf(f, "%s\n{\"p\":", t ? "," : "");
+      json_vec(f, p.position);
+      std::fprintf(f, ",\"q\":");
+      json_numbers(f, q, 4);
+      std::fprintf(f, ",\"v\":");
+      json_vec(f, p.velocity);
+      std::fprintf(f, ",\"w\":");
+      json_vec(f, p.spin);
+      std::fprintf(f, ",\"gelenk\":");
+      json_numbers(f, p.joint, 14);
+      std::fprintf(f, ",\"tempo\":");
+      json_numbers(f, p.joint_speed, 14);
+      std::fprintf(f, ",\"aktion\":");
+      json_numbers(f, p.action, 14);
+      std::fprintf(f, ",\"obs\":");
+      json_numbers(f, obs, 61);
+      std::fprintf(f, ",\"fuss\":[%d,%d]}", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
+    }
+    std::fprintf(f, "]}");
+  }
+  std::fprintf(f, "]");
+  // 4. One servo on the bench: the reference's commands (--pruefstand, bench logs) replayed on Kern's
+  //    rig through the servo law the robot runs on (lehrer::simulate_servo).
+  if (!o.pruefstand.empty()) {
+    std::vector<ServoLog> logs;
+    if (!load_bench(o.pruefstand, logs)) { std::fclose(f); return 1; }
+    const game::ServoProfile servo = game::xl330_profile();
+    std::fprintf(f, ",\n\"pruefstand\":[");
+    for (std::size_t i = 0; i < logs.size(); ++i) {
+      const std::vector<f32> angle = simulate_servo(servo, logs[i]);
+      std::fprintf(f, "%s\n{\"datei\":\"%s\",\"winkel\":", i ? "," : "", logs[i].name.c_str());
+      json_numbers(f, angle.data(), static_cast<int>(angle.size()));
+      std::fputc('}', f);
+    }
+    std::fprintf(f, "]");
+  }
+  std::fprintf(f, "\n}\n");
+  if (std::fclose(f) != 0) { std::fprintf(stderr, "cannot write %s\n", o.referenz.c_str()); return 1; }
+  std::printf("wrote %s\n", o.referenz.c_str());
   return 0;
 }
 
@@ -579,6 +764,8 @@ int main(int argc, char** argv) {
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
+    else if (a == "--referenz") o.referenz = next();
+    else if (a == "--pruefstand") o.pruefstand = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -610,6 +797,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--pruefstand a.csv,b.csv]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
@@ -646,6 +834,7 @@ int main(int argc, char** argv) {
   if (!o.trace.empty()) return trace(o);
   if (!o.calibrate.empty()) return calibrate(o);
   if (!o.compare.empty()) return compare(o);
+  if (!o.referenz.empty()) return referenz(o);
   if (!o.examples.empty()) return examples(o);
   if (!o.demo_search.empty()) return demo_search(o);
   if (!o.demo_check.empty()) return demo_check(o);

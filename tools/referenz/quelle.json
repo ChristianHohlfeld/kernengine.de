@@ -1,0 +1,7 @@
+{
+ "_": "Die Referenz (SOLL), festgenagelt. Der Workflow pollen-referenz.yml holt genau diese Stände.",
+ "microduck_rl": {"repo": "pollen-robotics/microduck_rl", "commit": "b02fdea4902c2b93b7d34a83a6f05da4ececb7d3"},
+ "bam": {"repo": "Rhoban/bam", "commit": "62bd8ce12154340be97e06f7f41a0ca8f116d967"},
+ "python": "3.12",
+ "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1"}
+}
