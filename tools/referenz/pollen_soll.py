@@ -172,7 +172,7 @@ def run(repo, ip, onnx, lauf):
 def main():
     if len(sys.argv) != 4:
         raise SystemExit(__doc__)
-    repo, onnx, out = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
+    repo, onnx, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
     ip = load_infer_policy(repo)
     result = {"quelle": "pollen", "einheiten": "SI", "mujoco": mujoco.__version__, "kontroll_dt": CONTROL_DT,
               "home": [float(x) for x in ip.DEFAULT_POSE]}
