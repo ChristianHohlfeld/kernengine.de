@@ -45,6 +45,14 @@ struct DuckHullDef {
   i32 first, count;      // points in kDuckHullPoints (x, y, z), relative to the link's pos (world axes)
 };
 
+struct DuckContactDef {
+  i32 link;
+  const char* geom;      // MJCF geom
+  i32 first_point, points;  // in kDuckContactPoints (x, y, z), relative to the link's pos (world axes)
+  i32 first_edge, edges;    // in kDuckContactEdges; kDuckContactEdgeStart[first_point + i] is relative to first_edge
+  f32 spacing;           // metres
+};
+
 struct DuckRollerDef {
   const char* body;      // MJCF body (the ankle with its blade) or the wheel's joint
   const char* joint;     // "" for an ankle replacement, else the free wheel's joint
@@ -88,6 +96,22 @@ constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
 constexpr f32 kServoFriction = 0.0048f;   // N*m
 constexpr f32 kServoTorque = 0.963f;     // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
+// A sole's contact with the floor as Pollen's simulator has it: MuJoCo's contact law, with the numbers
+// of Pollen's model (physics::ShapeMaterial::soft_mass; docs/physics.md, docs/referenzvergleich.md).
+// * solref 0.02 1 and solimp 0.9 0.95 0.001 0.5 2 (MuJoCo's defaults; the MJCF sets none on the feet):
+//   stiffness K = 1 / (dmax^2 timeconst^2 dampratio^2), damping B = 2 / (dmax timeconst), dmax = 0.95.
+// * the point mass 1 / body_invweight0 of the ankle links (left 5.9430, right 5.9417 1/kg in the
+//   pinned model, tools/referenz/pollen_soll.py "invweight0"; their mean here).
+// tools/referenz/vergleich.py checks these numbers against the pinned simulator in the CI.
+constexpr f32 kSolePointMass = 1.0f / 5.94237f;                                // kg
+constexpr f32 kSoleStiffness = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f * 1.0f);  // 1/s^2
+constexpr f32 kSoleDamping = 2.0f / (0.95f * 0.02f);                           // 1/s
+constexpr f32 kSoleImpedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+// The joints' inverse inertia as MuJoCo takes it for the softness of their friction (dof_invweight0 of
+// the pinned model with BAM's armature, 1/(kg*m^2); tools/referenz/pollen_soll.py "dof_invweight0";
+// in the order of the policy's joints). tools/referenz/vergleich.py checks them in the CI.
+constexpr f32 kDofInvweight[14] = {513.037356f, 483.787275f, 495.837292f, 528.080942f, 549.309156f, 466.606812f, 498.553169f,
+                                   489.214055f, 513.289161f, 513.033931f, 483.760186f, 495.809849f, 528.078005f, 549.309350f};
 constexpr f32 kArmature = 0.0018077432831600838f;  // kg*m^2: rotor inertia through the gearbox (BAM m6; the MJCF rounds it to 0.0018)
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
@@ -147,6 +171,11 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     for (ColliderComponent& c : a.colliders) {
       c.center = c.center * s; c.size = c.size * s; c.radius *= s; c.length *= s;
       for (Vec3& p : c.points) p = p * s;
+      if (!c.contact_model.empty()) c.contact_scale = s;
+      c.soft_mass *= s3;                // kg
+      c.soft_stiffness /= s;            // 1/s^2
+      c.soft_damping /= rs;             // 1/s
+      c.soft_impedance[2] *= s;         // the impedance's width, a length
     }
     if (a.body) {
       a.body->mass *= s3;
@@ -172,6 +201,24 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
 }
 
 }  // namespace
+
+const ContactModel* contact_model(const std::string& name) {
+  static const std::vector<std::pair<std::string, ContactModel>> models = [] {
+    std::vector<std::pair<std::string, ContactModel>> v;
+    for (const DuckContactDef& d : kDuckSoleContacts) {
+      ContactModel m;
+      m.points = Span<const f32>(kDuckContactPoints + 3 * d.first_point, static_cast<std::size_t>(3 * d.points));
+      m.edge_start = Span<const u16>(kDuckContactEdgeStart + d.first_point, static_cast<std::size_t>(d.points));
+      m.edges = Span<const i16>(kDuckContactEdges + d.first_edge, static_cast<std::size_t>(d.edges));
+      m.spacing = d.spacing;
+      v.emplace_back(std::string("micro_duck/") + d.geom, m);
+    }
+    return v;
+  }();
+  for (const auto& m : models)
+    if (m.first == name) return &m.second;
+  return nullptr;
+}
 
 void set_walker_world(Level& l) {
   l.world.step_hz = kWalkerStepHz;
@@ -361,6 +408,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_friction = kServoFriction;
       j.max_motor_force = kServoTorque;
       j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
+      if (i >= 1 && i <= kJoints) j.servo_invweight = kDofInvweight[i - 1];
       a.joints.push_back(j);
     }
     // The link as it looks: Pollen's meshes of its parts, merged, in the link's frame (builtin
@@ -384,7 +432,17 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.points.push_back({p[0], p[1], p[2]});
       }
       c.friction = h.friction;
-      if (h.sole) c.impact_sound = "builtin:plastic_step";
+      if (h.sole) {
+        c.impact_sound = "builtin:plastic_step";
+        // The sole on the floor as Pollen's simulator has it: MuJoCo's contact law (kSole... above).
+        c.soft_mass = kSolePointMass;
+        c.soft_stiffness = kSoleStiffness;
+        c.soft_damping = kSoleDamping;
+        for (int k = 0; k < 5; ++k) c.soft_impedance[k] = kSoleImpedance[k];
+        // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
+        for (const DuckContactDef& d : kDuckSoleContacts)
+          if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;
+      }
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
       a.colliders.push_back(c);
     }
@@ -760,6 +818,13 @@ void GameWorld::create_walkers() {
   }
 }
 
+bool GameWorld::set_walker_script_timing(ActorId id, bool on) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->script_timing = on;
+  return true;
+}
+
 bool GameWorld::set_walker_external(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
@@ -841,7 +906,7 @@ bool GameWorld::walker_observation(ActorId id, f32 obs[61]) const {
   obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
   for (i32 j = 0; j < kJoints; ++j) {
     obs[6 + j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
-    obs[20 + j] = w->joint_speed[j];
+    obs[20 + j] = w->script_timing ? physics_.joint_speed(w->joint[j]->joint) * slow : w->joint_speed[j];
     obs[34 + j] = w->action[j];
   }
   for (int i = 0; i < 3; ++i) obs[48 + i] = w->command[i];
@@ -1402,7 +1467,7 @@ void GameWorld::drive_walkers(f32 h) {
       cmd[1] = clamp(cmd[1], -kMaxStrafe, kMaxStrafe);
       cmd[2] = clamp(cmd[2], -kMaxTurn, kMaxTurn);
       for (int i = 0; i < 4; ++i) head[i] = clamp(head[i], -kHeadRange[i], kHeadRange[i]);
-      for (int i = 0; i < 3; ++i) w.command[i] += kCommandAlpha * (cmd[i] - w.command[i]);
+      for (int i = 0; i < 3; ++i) w.command[i] += (w.script_timing ? 1.0f : kCommandAlpha) * (cmd[i] - w.command[i]);
       for (int i = 0; i < 4; ++i) w.head[i] += head_alpha * (head[i] - w.head[i]);
       // Body pose (robotd: glides at the command rate while held, snaps back when let go).
       for (int i = 0; i < 3; ++i) w.body[i] = body_active ? w.body[i] + kCommandAlpha * (body_target[i] - w.body[i]) : 0.0f;
@@ -1436,8 +1501,8 @@ void GameWorld::drive_walkers(f32 h) {
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
         obs[6 + j] = physics_.joint_angle(w.joint[j]->joint) - kDuckLinks[j + 1].home;
-        obs[20 + j] = w.joint_speed[j];  // one control tick old, as in training
         speed[j] = physics_.joint_speed(w.joint[j]->joint) * slow;
+        obs[20 + j] = w.script_timing ? speed[j] : w.joint_speed[j];  // one control tick old, as in training
         obs[34 + j] = w.action[j];
       }
       std::memcpy(w.joint_speed, speed, sizeof speed);
@@ -1587,7 +1652,7 @@ void GameWorld::drive_servos(f32 h) {
       // Its motor model: the battery sags under what all servos on it gave in the last step.
       const auto bus = bus_load.find(sj.get());
       const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
-                                          sj->motor_scale, h);
+                                          sj->motor_scale, h, sj->motor_invweight);
       (void)torque;
     } else if (!posing) {
       servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness,

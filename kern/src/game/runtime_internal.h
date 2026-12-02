@@ -52,6 +52,7 @@ struct GameWorld::SimJoint {
   const ServoMotor* motor = nullptr;  // its motor model (servo.h), null: the spring law
   ServoMotorState motor_state;
   f32 motor_scale = 1;
+  f32 motor_invweight = 0;   // JointComponent::servo_invweight
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -78,6 +79,7 @@ struct GameWorld::WalkerBrain {
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
+  bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
   bool pose_edit = false;          // set_walker_pose_edit: the trunk pinned, the joints held, a grabbed link free
   bool pose_servo = false;         // ... and the servos drive to pose_hold by their own law (set_walker_pose)
   f32 pose_hold[14] = {};          // the hinge angles held: measured when a link is let go, or a pose shown

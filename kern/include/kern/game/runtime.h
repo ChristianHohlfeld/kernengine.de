@@ -483,6 +483,10 @@ class GameWorld {
   /// of its networks (when no skill, pick or sit runs). The servos take it as trained: home + action,
   /// scale 1, no low-pass, through the actuator delay.
   bool set_walker_external(ActorId id, bool on);
+  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
+  /// given and the joint speeds of this tick. (Otherwise as on the robot and in training: the
+  /// command smoothed, the joint speeds one control tick old.) For the reference comparison.
+  bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
   /// limits and holds where it is let go.

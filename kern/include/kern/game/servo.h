@@ -56,6 +56,11 @@ struct ServoMotor {
   f32 load_motor_quad, load_external_quad;                   // per (N*m)^2, near standstill, motor against load
   f32 speed_stribeck, alpha;                                 // rad/s and exponent of the standstill term
   f32 friction_viscous;                                      // N*m*s/rad
+  // How the simulator applies the friction budget to a joint with an armature: MuJoCo's frictionloss,
+  // a soft row solved once per step (physics::World::set_joint_friction): the rate it takes the
+  // joint's speed away at (1/s) and the row's impedance d (softness R = (1 - d) / d x the joint's
+  // inverse inertia).
+  f32 friction_rate, friction_impedance;
 };
 /// A motor model by its name, nullptr when there is none of that name.
 const ServoMotor* servo_motor(std::string_view name);
@@ -70,7 +75,9 @@ struct ServoMotorState {
 /// battery gave in the last step (N*m, real). `scale`: the similarity scale the joint is built at
 /// (game::kWalkerScale for the walkers, else 1); `step`: the world's step, seconds. Returns the
 /// motor's torque (N*m, real).
-f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& motor, ServoMotorState& state, f32 bus_load, f32 scale, f32 step);
+/// `invweight`: JointComponent::servo_invweight (0: from the joint's own inertia).
+f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& motor, ServoMotorState& state, f32 bus_load, f32 scale, f32 step,
+                     f32 invweight = 0);
 
 /// The Micro Duck's XL330-M288 as Pollen trains it (BAM "m6" model at 7.4 V, docs/walker.md
 /// section 4; delay and spreads as in microduck_rl's randomisation).

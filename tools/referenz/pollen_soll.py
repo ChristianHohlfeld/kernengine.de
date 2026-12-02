@@ -194,7 +194,10 @@ def contact_model(model, data):
             continue
         b = int(model.geom_bodyid[g])
         entry = {"name": name(model, mujoco.mjtObj.mjOBJ_GEOM, g), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, b),
-                 "typ": int(model.geom_type[g])}
+                 "typ": int(model.geom_type[g]),
+                 # what MuJoCo takes as the body's inverse inertia where it scales a contact's softness
+                 # (mj_diagApprox): translation 1/kg, rotation 1/(kg m^2)
+                 "invweight0": model.body_invweight0[b].tolist()}
         entry.update(params(g))
         if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
             m = int(model.geom_dataid[g])

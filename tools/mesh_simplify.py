@@ -205,6 +205,58 @@ def mass_properties(verts, faces, density):
     return m, com, inertia
 
 
+def hull_points_fit(verts, count=44, toward=None, cone_deg=30.0, rest=14, directions=40000):
+    """`count` points of the convex hull chosen so that their hull is as close to the whole one as
+    that many points allow: start with the extremes along the axes, then keep adding the point that
+    is farthest outside the hull so far (the direction in which the support functions differ most,
+    over `directions` spread directions). A flat face keeps its outline this way - which the
+    extremes along a few fixed directions (hull_points) do not give.
+
+    toward: the side that matters most (a sole: the floor's direction). All but `rest` of the points
+    go first to the directions within `cone_deg` of it - where a plane can touch the hull - and the
+    last `rest` to the whole hull. Box3D holds a hull in at most 128 edges, about 44 points.
+
+    Returns the points, the largest remaining difference of the support functions within the cone
+    and the largest anywhere (the same units as `verts`)."""
+    verts = np.asarray(verts, dtype=np.float64)
+    k = np.arange(directions) + 0.5
+    phi = np.arccos(1 - 2 * k / directions)
+    theta = np.pi * (1 + 5 ** 0.5) * k
+    dirs = np.c_[np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)]
+    dirs = np.vstack([np.eye(3), -np.eye(3), dirs])
+    extreme = np.empty(len(dirs), dtype=np.int64)   # the hull's vertex along each direction
+    full = np.empty(len(dirs))
+    for a in range(0, len(dirs), 512):
+        d = verts @ dirs[a:a + 512].T
+        extreme[a:a + 512] = np.argmax(d, axis=0)
+        full[a:a + 512] = np.max(d, axis=0)
+    everywhere = np.ones(len(dirs), dtype=bool)
+    cone = everywhere
+    if toward is not None:
+        t = np.asarray(toward, dtype=np.float64)
+        cone = dirs @ (t / np.linalg.norm(t)) >= np.cos(np.radians(cone_deg))
+    chosen = []
+    for i in extreme[:6]:
+        if int(i) not in chosen:
+            chosen.append(int(i))
+    have = np.max(verts[chosen] @ dirs.T, axis=0)
+
+    def add(where, limit):
+        nonlocal have
+        while len(chosen) < limit:
+            miss = np.where(where, full - have, -1.0)
+            worst = int(np.argmax(miss))
+            if miss[worst] <= 1e-12:
+                break
+            chosen.append(int(extreme[worst]))
+            have = np.maximum(have, verts[chosen[-1]] @ dirs.T)
+
+    if toward is not None:
+        add(cone, count - rest)
+    add(everywhere, count)
+    return verts[chosen], float(np.max((full - have)[cone])), float(np.max(full - have))
+
+
 def hull_points(verts, count=30):
     """Points of the convex hull's silhouette: the extreme vertex along `count` spread directions
     (a Fibonacci sphere), duplicates removed. Few enough for Box3D's hull limits."""

@@ -23,6 +23,7 @@ What is converted, and how (docs/walker.md explains why):
     fitted to its mesh.
   * The policy: obs normaliser (mean, divisor) and the four Gemm layers, as exact hex floats.
 """
+import json
 import math
 import os
 import struct
@@ -155,7 +156,7 @@ def load_robot(xml_path, assets):
             gpos = floats(g.get("pos", "0 0 0"), 3)
             # body-local centre and orientation of the box, then the joint's home rotation
             local_c = add(gpos, mvec(gR, c))
-            boxes.append({"c": local_c, "R": gR, "size": size, "sole": sole, "path": meshes[mesh], "gpos": gpos})
+            boxes.append({"c": local_c, "R": gR, "size": size, "sole": sole, "path": meshes[mesh], "gpos": gpos, "name": g.get("name")})
         visuals = []
         for g in body.findall("geom"):
             if g.get("class") == "visual":
@@ -426,6 +427,48 @@ def box_rotation(R, size):
     return best[1], best[2]
 
 
+def export_sole_contacts(path, sole_links, w):
+    """The soles' contact points on flat ground, as MuJoCo has them (sole_contact.json: the mesh's
+    convex hull with its edges, written by tools/referenz/sohlenkontakt.py from Pollen's simulator -
+    MuJoCo's own data, qhull's at its compile). MuJoCo's rule (mjc_PlaneConvex) picks the deepest of
+    these points and up to two of its neighbours; Kern follows it (physics::ShapeSettings::
+    contact_points). The file's points must be the mesh's own: checked against the STL here."""
+    import numpy as np
+    data = json.load(open(path))
+    w("// The soles' contact points on flat ground: the full convex hull of the sole's mesh as MuJoCo")
+    w("// holds it, with each point's neighbours along the hull's edges in MuJoCo's order (%s)." % data["quelle"])
+    w("// Points relative to the link's origin, world-aligned, home pose; a point's neighbours are")
+    w("// kDuckContactEdges[kDuckContactEdgeStart[first_point + i] + first_edge ...] up to the first -1.")
+    points, starts, edges, defs = [], [], [], []
+    for sole in data["sohlen"]:
+        link, mesh = sole_links[sole["geom"]]
+        p = np.asarray(sole["punkte"], dtype=np.float64)
+        far = max(float(np.min(np.linalg.norm(mesh - q, axis=1))) for q in p[::25])
+        assert far < 5e-6, "sole_contact.json is not this mesh: a point %.4f mm off" % (1000 * far)
+        assert max(sole["kanten"]) < len(p) and sole["kanten"][-1] < 0 and max(sole["kanten_start"]) < len(sole["kanten"])
+        assert len(p) < 32768 and len(sole["kanten"]) < 65536
+        defs.append((link, sole["geom"], len(points) // 3, len(p), len(edges), len(sole["kanten"]), sole["abstand"]))
+        points += [x for q in p for x in q]
+        starts += sole["kanten_start"]
+        edges += sole["kanten"]
+    w("const DuckContactDef kDuckSoleContacts[] = {")
+    for link, name, fp, np_, fe, ne, spacing in defs:
+        w('    {%d, "%s", %d, %d, %d, %d, %s},' % (link, name, fp, np_, fe, ne, cf(spacing)))
+    w("};")
+    w("const float kDuckContactPoints[] = {")
+    for k in range(0, len(points), 12):
+        w("    " + ", ".join(cf(x) for x in points[k:k + 12]) + ",")
+    w("};")
+    w("const unsigned short kDuckContactEdgeStart[] = {")
+    for k in range(0, len(starts), 24):
+        w("    " + ", ".join(str(x) for x in starts[k:k + 24]) + ",")
+    w("};")
+    w("const short kDuckContactEdges[] = {")
+    for k in range(0, len(edges), 24):
+        w("    " + ", ".join(str(x) for x in edges[k:k + 24]) + ",")
+    w("};")
+
+
 def export_rollers(xml_path, assets, links, order, remap, lift, w, mesh_cache, meshes):
     """The roller skates (pollen-robotics/microduck_rl robot_groundcontact_rollers_backlash.xml, what
     roller.onnx and roller_crouch.onnx train on): the ankles carry a blade instead of the foot, and
@@ -574,6 +617,7 @@ def main():
     import numpy as np
     import mesh_simplify as ms
     hulls = []
+    sole_links = {}
     for i in order:
         l = links[i]
         for b in l["boxes"]:
@@ -581,7 +625,19 @@ def main():
                 mesh_cache[b["path"]] = ms.weld(ms.read_stl(b["path"]))
             v = mesh_cache[b["path"]][0]
             pw = part_world(v, l, {"pos": b["gpos"], "R": b["R"]}) - np.array(l["origin"])
-            hulls.append((remap[i], 1.0 if b["sole"] else 0.0, b["sole"], ms.hull_points(pw, 40)))
+            if b["sole"]:
+                # The soles stand on the floor. Their Box3D hull: one hull, its points chosen where a
+                # floor can touch it (within 30 degrees of straight down) - the 40 extremes of
+                # hull_points left it 1.8 mm off there, with a single point in the standing face.
+                # On flat ground the contact does not come from this hull at all but from the
+                # mesh's full hull as MuJoCo holds it (sole_contact.json, below).
+                one, floor_side, anywhere = ms.hull_points_fit(pw, 44, toward=(0, 0, -1), cone_deg=30.0, rest=14)
+                print("sole on link %d: %d points, %.3f mm from the mesh's hull on the floor's side, %.3f mm anywhere"
+                      % (remap[i], len(one), 1000 * floor_side, 1000 * anywhere))
+                hulls.append((remap[i], 1.0, True, one))
+                sole_links[b["name"]] = (remap[i], pw)
+            else:
+                hulls.append((remap[i], 0.0, False, ms.hull_points(pw, 40)))
     for li, p in pads:
         hulls.append((li, PAD_FRICTION, False, p["hull"]))
     flat = []
@@ -594,6 +650,7 @@ def main():
     for k in range(0, len(flat), 12):
         w("    " + ", ".join(cf(x) for x in flat[k:k + 12]) + ",")
     w("};")
+    export_sole_contacts(os.path.join(os.path.dirname(xml_path), "sole_contact.json"), sole_links, w)
     rollers_xml = os.path.join(os.path.dirname(xml_path), "robot_groundcontact_rollers_backlash.xml")
     if os.path.exists(rollers_xml):
         export_rollers(rollers_xml, assets, links, order, remap, lift, w, mesh_cache, meshes)

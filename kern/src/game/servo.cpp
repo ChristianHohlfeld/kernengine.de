@@ -1,4 +1,6 @@
 // Device models (servo.h): profiles as JSON and the position servo's law.
+#include <cstdio>
+#include <cstdlib>
 #include "kern/game/servo.h"
 
 #include <cmath>
@@ -99,22 +101,28 @@ const ServoMotor* servo_motor(std::string_view name) {
                                 1.0722918395099123e-05f, 0.08077928978935671f,
                                 0.009972471242139415f, 0.004902565732332559f,
                                 2.890372094130307f, 8.683259907618984f,
-                                0.005359668274599504f};
+                                0.005359668274599504f,
+                                // scripts/infer_policy.py: BAM_STIFF_SOLREF_FRICTION (-5e4, -200) and
+                                // BAM_STIFF_SOLIMP_FRICTION (0.99, 0.9999, ...): B = 200 / 0.9999, d = 0.99
+                                200.0f / 0.9999f, 0.99f};
   return name == xl330.name ? &xl330 : nullptr;
 }
 
 f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
-                     f32 step) {
+                     f32 step, f32 invweight) {
   // The joint in real units: Box3D holds it at the similarity scale (lengths x S, time x sqrt S).
   const f32 S = scale > 0 ? scale : 1.0f, s4 = S * S * S * S, rs = std::sqrt(S);
   const f32 q = world.joint_angle(joint);
   const f32 dq = world.joint_speed(joint) * rs;
   const f32 h = step / rs;
   // What gravity, contacts and the rest of the robot did to the joint over the last step: what turned
-  // it, less what the motor and the friction gave (BAM reads this from MuJoCo's bias and constraint
-  // forces; here it is Newton's law on the joint's own axis).
-  const f32 friction_given = world.joint_motor_torque(joint) / s4;
-  st.external = st.running && h > 0 ? world.joint_axial_inertia(joint) / (s4 * S) * (dq - st.speed) / h - st.motor - st.viscous - friction_given : 0.0f;
+  // it, less what the motor and the friction gave - both as their mean over the step. (BAM reads
+  // this from MuJoCo: -qfrc_bias + qfrc_constraint without the joint's own friction, which is row j
+  // of M q'' less the actuator, the damping and the friction. World::joint_inertial_torque is that
+  // row: everything beyond the joint about its hinge, and the rotor.)
+  const bool geared = world.joint_armature(joint) > 0;
+  const f32 friction_given = (geared ? world.joint_friction_torque(joint) : world.joint_motor_torque(joint)) / s4;
+  st.external = st.running && h > 0 ? world.joint_inertial_torque(joint) / s4 - st.motor - st.viscous - friction_given : 0.0f;
   // The gearbox's friction budget (bam/model.py compute_frictions, model m6: load dependent,
   // directional, Stribeck, quadratic), from the last step's torques as BAM takes them.
   const f32 tm = st.motor, te = st.external;
@@ -133,7 +141,17 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
   world.apply_joint_torque(joint, (torque + viscous) * s4);
-  world.set_joint_motor(joint, true, 0, friction * s4);
+  if (geared) {
+    // As Pollen's simulator applies the budget (bam/mujoco.py writes dof_frictionloss): MuJoCo's
+    // frictionloss, solved once per step with the robot's joints and contacts and held over the step.
+    const f32 inertia = world.joint_axial_inertia(joint) / (s4 * S);
+    const f32 weight = invweight > 0 ? invweight : (inertia > 0 ? 1 / inertia : 0.0f);
+    const f32 softness = (1 - m.friction_impedance) / m.friction_impedance * weight;  // 1/(kg*m^2), real
+    world.set_joint_motor(joint, false, 0, 0);
+    world.set_joint_friction(joint, friction * s4, m.friction_rate / rs, softness / (s4 * S));
+  } else {
+    world.set_joint_motor(joint, true, 0, friction * s4);
+  }
   st.speed = dq;
   st.motor = torque;
   st.viscous = viscous;

@@ -50,6 +50,9 @@ enum b3BodyFlags
 
 	b3_enableGyroscopicTorque = 0x00000800,
 
+	// KERN: tree - on a body's state for one step: the step's forces are in its speed already (b3KernSolveTrees)
+	b3_kernStepIntegrated = 0x00001000,
+
 	// These flags are transient per time step. These may be different across b3Body, b3BodySim, and b3BodyState.
 	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact,
 };

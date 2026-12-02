@@ -39,6 +39,19 @@ constexpr i32 kWalkerSubsteps = 64;
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
 std::vector<Actor> micro_duck_actors(bool rollers = false);
+/// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
+/// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
+/// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
+/// physics::ShapeSettings::contact_points says what they do. The Micro Duck's soles, as Pollen's
+/// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision".
+struct ContactModel {
+  Span<const f32> points;
+  Span<const u16> edge_start;
+  Span<const i16> edges;
+  f32 spacing = 0;   // metres: how far the further contact points are from the first at least
+};
+const ContactModel* contact_model(const std::string& name);
+
 /// Sets a level's world up for a walker: the step rate and sub-steps above, and Box3D's contact
 /// softness in the robot's units (real 60 Hz and 1.5 m/s: at scale 4 Box3D's own 30 Hz and 3 m/s).
 void set_walker_world(Level& level);
