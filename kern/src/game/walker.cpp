@@ -1699,6 +1699,9 @@ void GameWorld::drive_servos(f32 h) {
     ServoRotorDrive rotor;
     if (!sj->gear_shafts.empty()) {
       bool intact=sj->gear_ratio!=0;
+      // Even if a bearing breaks, the last shaft can still transmit tooth
+      // contacts. Keep its actual body identity for the load accounting.
+      rotor.output_mesh_peer=actor_body(sj->gear_shafts.back());
       for (std::size_t n=0;n<sj->gear_shafts.size();++n) {
         const SimJoint* shaft=nullptr;
         for (const auto& edge:joints_)
