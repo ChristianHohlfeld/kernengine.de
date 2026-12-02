@@ -205,13 +205,15 @@ def foot_frames(model, data):
 
 
 def foot_contacts(model, data, feet):
-    """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N]
-    per contact, the place in the foot's frame of the home pose (as Kern writes it), and how many
-    other contacts the floor has."""
+    """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N,
+    then in the contact's own frame: the foot's speed at the point along the normal and the two
+    tangents (m/s) and the friction force along the two tangents (N)] per contact, the place in the
+    foot's frame of the home pose (as Kern writes it), and how many other contacts the floor has."""
     floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
     out = [{"punkte": []} for _ in feet]
     other = 0
     force = np.zeros(6)
+    jacp = np.zeros((3, model.nv))
     for i in range(data.ncon):
         c = data.contact[i]
         g1, g2 = int(c.geom[0]), int(c.geom[1])
@@ -225,8 +227,11 @@ def foot_contacts(model, data, feet):
         _, b, home = feet[side]
         mujoco.mj_contactForce(model, data, i, force)
         local = home @ (data.xmat[b].reshape(3, 3).T @ (np.array(c.pos) - data.xpos[b]))
+        mujoco.mj_jac(model, data, jacp, None, np.array(c.pos), b)
+        speed = np.array(c.frame).reshape(3, 3) @ (jacp @ data.qvel)   # (rows of the frame: normal, tangent 1, tangent 2)
         out[side]["punkte"].append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist),
-                                    float(np.hypot(force[1], force[2]))])
+                                    float(np.hypot(force[1], force[2])), float(speed[0]), float(speed[1]), float(speed[2]),
+                                    float(force[1]), float(force[2])])
     return out, other
 
 

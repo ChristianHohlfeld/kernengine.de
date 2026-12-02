@@ -434,6 +434,27 @@ def main():
             rep.info("kontakt", f"{label}: Reibkraft je Fuß im Mittel (N, nur SOLL: Box3D gibt sie je Punkt nicht aus)", f"SOLL {both(b, 'reibung', num(3))}; "
                      f"andere Bodenkontakte im SOLL je Tick {np.mean([t.get('boden_sonst', 0) for t in other['ticks']]):.2f}")
 
+    # What one contact point of a sole is in Pollen's simulator, read off its runs: MuJoCo's soft
+    # contact acts, point by point, like a spring and a damper along the normal and a damper along
+    # the floor (docs/referenzvergleich.md). Fitted over all loaded points of each run.
+    for other in soll["laeufe"]:
+        rows = [p for t in other["ticks"][int(round(2.0 / dt)):] for k in t.get("kontakt", []) for p in k["punkte"] if len(p) >= 11 and p[3] > 1e-6]
+        if len(rows) < 50:
+            continue
+        q = np.array(rows)
+        depth, fn = -q[:, 4], q[:, 3]
+        (stiff, damp), *_ = np.linalg.lstsq(np.stack([depth, -q[:, 6]], axis=1), fn, rcond=None)
+        only_spring = float(depth @ fn / (depth @ depth))
+        vt, ft = np.concatenate([q[:, 7], q[:, 8]]), np.concatenate([q[:, 9], q[:, 10]])
+        slip = float(-(vt @ ft) / (vt @ vt)) if vt @ vt > 0 else float("nan")
+        used = q[:, 5] / q[:, 3]
+        pyramid = (np.abs(q[:, 9]) + np.abs(q[:, 10])) / q[:, 3]
+        values.setdefault(other["name"], {})["kontaktpunkt"] = {"steife": float(stiff), "daempfung": float(damp), "steife_allein": only_spring, "schlupf": slip}
+        rep.info("kontakt", f"SOLL {other['name']}: ein Kontaktpunkt als Feder und Dämpfer ({len(q)} Punkte)",
+                 f"Normalkraft = {stiff:.0f} N/m · Tiefe + {damp:.2f} N·s/m · Eindringtempo (nur Feder: {only_spring:.0f} N/m); mittlere Tiefe {1000 * depth.mean():.3f} mm, Kraft {fn.mean():.3f} N; "
+                 f"Reibkraft = {slip:.1f} N·s/m · Gleittempo; Gleittempo im Mittel {1000 * np.abs(vt).mean():.2f} mm/s; "
+                 f"Reibkraft/Normalkraft im Mittel {used.mean():.3f}, größte {used.max():.3f}; (|f1|+|f2|)/Normalkraft größte {pyramid.max():.3f}, Anteil über 0,95: {np.mean(pyramid > 0.95):.3f}")
+
     if "sohle" in ist and "sohle" in soll:
         a, b = sole_bench_metrics(ist["sohle"]), sole_bench_metrics(soll["sohle"])
         values["sohle"] = {"ist": a, "soll": b}
