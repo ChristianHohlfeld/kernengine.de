@@ -69,6 +69,27 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // The output's own gear tooth reaction is not an external load.
+  // Use native contact with a known applied torque and an offset surface.
+  {
+    Fixture f(0.1f,0);
+    ShapeSettings tooth; tooth.size={0.2f,0.2f,0.2f}; tooth.center={0.5f,0,0};
+    assert(f.world.create_shape(f.output,tooth).valid());
+    BodySettings obstacle; obstacle.type=BodyType::fixed;
+    obstacle.position={0.5f,0.2f,0};
+    const Body peer=f.world.create_body(obstacle);
+    tooth.center={};
+    assert(f.world.create_shape(peer,tooth).valid());
+    for (int i=0;i<8;++i) {
+      f.world.apply_torque(f.output,{0,0,1});
+      f.world.step(0.001f,1);
+    }
+    const f32 all=f.world.joint_external_torque(f.joint,{},0.001f);
+    assert(std::isfinite(all) && std::fabs(all)>0.01f);
+    const f32 excluded=f.world.joint_external_torque(f.joint,{},0.001f,peer);
+    assert(std::fabs(excluded)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.001f,f.housing)-all)<1e-5f);
+  }
   // The M6 load-dependent loss uses the torque of this command, not the
   // previous slice. From rest, 1 Nm drive and 0.5 Nm passive loss act on
   // I=0.01 kg m^2 for 1 ms: expected angular velocity is 0.05 rad/s.
