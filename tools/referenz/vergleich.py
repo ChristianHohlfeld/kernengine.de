@@ -47,6 +47,7 @@ class Report:
             key = own   # this run's own limit
         limit = self.limits[group][key]
         self.used.add((group, key))
+        self.used.add((group, key.split("@")[0]))   # (the general limit stands behind a run's own)
         grenze, stand = limit["grenze"], limit.get("stand")
         value = float(value)
         if not math.isfinite(value):
