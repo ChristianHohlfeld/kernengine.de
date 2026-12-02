@@ -13,7 +13,7 @@ const p=Trainer.prototype;
 const field=value=>({value:String(value)});
 function trainer(backend){
   const t=Object.create(p);
-  Object.assign(t,{task:"stand",run:null,module:{},engine:{command:()=>({ok:true,model:""})},el:{
+  Object.assign(t,{task:"stand",run:null,module:{},el:{
     trCompute:field(backend),trRemoteUrl:field("https://mag.test:8443"),
     trWorkers:field(8),trEnvs:field(4),trIterations:field(2),trSeed:field(7),trInitStd:field(""),trLr:field("")
   },host:{querySelectorAll:()=>[]},draw(){},sync(){},status(s){this.message=s},end(run){assert.equal(this.run,run);this.run=null;}});
@@ -37,21 +37,6 @@ mag.remotePractice=async run=>{
 };
 await mag.start();
 assert.equal(mag.run,null);
-const authored='{"actors":[]}';
-for(const backend of ["local","mag"]){
-  const t=trainer(backend);
-  t.engine.command=c=>{assert.equal(c.cmd,"trainerModel");return {ok:true,model:authored};};
-  let seen=false;
-  t.runLocal=async run=>{assert.equal(run.config.physicalModel,authored);seen=true;t.end(run);};
-  t.remotePractice=async run=>{assert.equal(run.remote.body.physicalModel,authored);seen=true;t.end(run);};
-  await t.start();
-  assert.equal(seen,true);
-}
-const rejected=trainer("local");
-rejected.engine.command=()=>({ok:false,error:"Invalid physical robot"});
-rejected.runLocal=()=>assert.fail("invalid robot must not start");
-await rejected.start();
-assert.equal(rejected.message,"Invalid physical robot");
 // Existing progress and network delivery are used for remote results.
 const t=trainer("mag"),id="a".repeat(8)+"-aaaa-aaaa-aaaa-"+"a".repeat(12);
 const run=t.run={remote:{id:null,body:{id}},history:[],iteration:0,total:2};

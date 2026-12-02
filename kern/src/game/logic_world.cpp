@@ -311,10 +311,8 @@ std::vector<ActorId> GameWorld::place_copy(const Actor& src, const Transform& at
     } else {
       copy.parent = remap[copy.parent];
     }
-    for (JointComponent& j : copy.joints) {
+    for (JointComponent& j : copy.joints)
       if (remap.count(j.target)) j.target = remap[j.target];
-      for (auto& g:j.gear_train) if (remap.count(g.shaft)) g.shaft=remap[g.shaft];
-    }
     level_.add(std::move(copy));
     const ActorId made = remap[a->id];
     created.push_back(made);
@@ -505,44 +503,9 @@ bool GameWorld::set_simulate_physics(ActorId id, bool simulate) {
 bool GameWorld::set_joint_motor(ActorId id, i32 joint, bool enable, f32 speed, f32 max_force) {
   for (auto& sj : joints_) {
     if (sj->actor != id || sj->broken || static_cast<i32>(sj->index) != joint) continue;
-    // Do not bypass the physical actuator or motorize a declared gear bearing.
-    if (sj->servo) return false;
-    for (const auto& owner:joints_)
-      if (std::find(owner->gear_shafts.begin(),owner->gear_shafts.end(),id)!=owner->gear_shafts.end()) return false;
     const bool angular = sj->kind == JointKind::hinge || sj->kind == JointKind::wheel || sj->kind == JointKind::ball;
     physics_.set_joint_motor(sj->joint, enable, angular ? speed * kDegree : speed, max_force);
     return true;
-  }
-  return false;
-}
-
-bool GameWorld::set_servo_target(ActorId id,std::size_t joint,f32 radians) {
-  if (!running() || !std::isfinite(radians)) return false;
-  for (auto& sj:joints_) {
-    if (sj->actor!=id || sj->index!=joint || !sj->servo || sj->broken || !physics_.joint_valid(sj->joint)) continue;
-    sj->servo_target=radians; return true;
-  }
-  return false;
-}
-
-bool GameWorld::set_servo_input(ActorId id,std::size_t joint,f32 radians,bool powered,f32 terminal_voltage) {
-  if (!running() || !std::isfinite(radians) || !std::isfinite(terminal_voltage) ||
-      !(terminal_voltage>0) || terminal_voltage>1000) return false;
-  for (auto& sj:joints_) {
-    if (sj->actor!=id || sj->index!=joint || !sj->servo || sj->broken || !physics_.joint_valid(sj->joint)) continue;
-    sj->servo_target=radians; sj->servo_powered=powered; sj->servo_terminal_voltage=terminal_voltage;
-    return true;
-  }
-  return false;
-}
-
-bool GameWorld::servo_measurement(ActorId id,std::size_t joint,f32& angle,f32& speed) const {
-  if (!running()) return false;
-  for (const auto& sj:joints_) {
-    if (sj->actor!=id || sj->index!=joint || !sj->servo || sj->broken || !physics_.joint_valid(sj->joint)) continue;
-    angle=physics_.joint_angle(sj->joint);
-    speed=physics_.joint_speed(sj->joint);
-    return std::isfinite(angle)&&std::isfinite(speed);
   }
   return false;
 }
