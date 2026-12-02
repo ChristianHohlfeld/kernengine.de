@@ -1,0 +1,36 @@
+{
+ "modell": {
+  "gelenke_fehlen": {"grenze": 0},
+  "masse": {"grenze": 1e-5},
+  "schwerpunkt": {"grenze": 2e-6},
+  "position": {"grenze": 2e-6},
+  "traegheit_import": {"grenze": 1e-4},
+  "traegheit": {"grenze": 1e-4, "stand": 1e9},
+  "gesamtmasse": {"grenze": 1e-5},
+  "gesamtschwerpunkt": {"grenze": 2e-6},
+  "gesamttraegheit": {"grenze": 0.01, "stand": 1e9},
+  "achse": {"grenze": 1e-5},
+  "anker": {"grenze": 2e-6},
+  "grenzen": {"grenze": 1e-6},
+  "home": {"grenze": 1e-5},
+  "armatur_wert": {"grenze": 1e-5}
+ },
+ "policy": {
+  "eingebaut_gegen_datei": {"grenze": 1e-6},
+  "gegen_onnxruntime": {"grenze": 1e-4}
+ },
+ "lauf": {
+  "beobachtung_start": {"grenze": 1e-6},
+  "beobachtung_schwere": {"grenze": 0.02},
+  "steht": {"grenze": 0.1},
+  "steht_soll": {"grenze": 0.1},
+  "hoehe": {"grenze": 0.003, "stand": 1e9},
+  "tempo": {"grenze": 0.1, "stand": 1e9},
+  "drift": {"grenze": 0.02, "stand": 1e9},
+  "drehrate": {"grenze": 0.1, "stand": 1e9},
+  "gelenk_rms": {"grenze": 0.15, "stand": 1e9},
+  "tempo_rms": {"grenze": 0.2, "stand": 1e9},
+  "aktion_rms": {"grenze": 0.2, "stand": 1e9},
+  "rumpf_drehung_rms": {"grenze": 0.25, "stand": 1e9}
+ }
+}

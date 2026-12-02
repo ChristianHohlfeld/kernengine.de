@@ -673,6 +673,16 @@ void World::set_mass_data(Body body, f32 mass, Vec3 center, const f32 inertia[6]
   b3Body_SetMassData(body_id(body), d);
 }
 
+bool World::mass_data(Body body, f32& mass, Vec3& center, f32 inertia[6]) const {
+  if (!body_valid(body)) return false;
+  const b3MassData d = b3Body_GetMassData(body_id(body));
+  mass = d.mass;
+  center = kv(d.center);
+  inertia[0] = d.inertia.cx.x; inertia[1] = d.inertia.cy.y; inertia[2] = d.inertia.cz.z;
+  inertia[3] = d.inertia.cx.y; inertia[4] = d.inertia.cx.z; inertia[5] = d.inertia.cy.z;
+  return true;
+}
+
 namespace {
 
 /// World-space inverse inertia of a body (zero for static and kinematic bodies).

@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""SOLL: Pollen Robotics' Micro Duck in Pollen's own simulator (MuJoCo + BAM), written as JSON.
+
+    python3 -I tools/referenz/pollen_soll.py MICRODUCK_RL VELSTAND_ONNX OUT.json
+
+MICRODUCK_RL   a checkout of github.com/pollen-robotics/microduck_rl at the pinned commit
+               (tools/referenz/quelle.json). Its own code runs here, unchanged: the MJCF, the BAM
+               actuator setup and the policy loop of scripts/infer_policy.py (load_bam_model,
+               load_mujoco_with_bam, PolicyInference) - only its window and keyboard are left out.
+VELSTAND_ONNX  the policy (kern/third_party/microduck/velstand.onnx, the file Kern runs).
+
+Needs mujoco, onnxruntime, numpy and BAM (better-actuator-models at the commit microduck_rl pins).
+Kern's side of the comparison is `kern_lehrer --referenz`; tools/referenz/vergleich.py compares
+the two. docs/referenzvergleich.md says what is compared and why.
+"""
+import importlib.util
+import json
+import os
+import sys
+import types
+
+import numpy as np
+import mujoco
+
+ROBOT_DIR = "src/mjlab_microduck/robot/microduck"
+# The model Kern imported (tools/micro_duck_import.py) and the scene Pollen's CPU simulator runs.
+STATIC_XML = "robot_allcollisions_backlash.xml"
+RUN_SCENE = "scene.xml"
+LAEUFE = [("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
+          ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
+CONTROL_DT = 0.02
+DECIMATION = 4
+
+
+def load_infer_policy(repo):
+    """scripts/infer_policy.py as a module, without its viewer (no display here)."""
+    try:
+        import mujoco.viewer  # noqa: F401
+    except Exception:
+        sys.modules["mujoco.viewer"] = types.ModuleType("mujoco.viewer")
+    spec = importlib.util.spec_from_file_location("infer_policy", os.path.join(repo, "scripts", "infer_policy.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def name(model, kind, i):
+    return mujoco.mj_id2name(model, kind, i) or ""
+
+
+def tensor6(m):
+    return [m[0, 0], m[1, 1], m[2, 2], m[0, 1], m[0, 2], m[1, 2]]
+
+
+def static_model(repo, ip):
+    """Masses, centres, inertia tensors and joints in the policy's home pose, world axes, SI."""
+    xml = os.path.join(repo, ROBOT_DIR, STATIC_XML)
+    model = mujoco.MjModel.from_xml_path(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_resetData(model, data)
+    home = {}
+    actuated = []
+    for j in range(model.njnt):
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        n = name(model, mujoco.mjtObj.mjOBJ_JOINT, j)
+        if not n.startswith("passive_"):
+            actuated.append(j)
+    if len(actuated) != len(ip.DEFAULT_POSE):
+        raise SystemExit(f"{STATIC_XML}: {len(actuated)} servo joints, the policy has {len(ip.DEFAULT_POSE)}")
+    for k, j in enumerate(actuated):
+        data.qpos[model.jnt_qposadr[j]] = float(ip.DEFAULT_POSE[k])
+        home[j] = float(ip.DEFAULT_POSE[k])
+    mujoco.mj_forward(model, data)
+    trunk = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "trunk_base")
+    origin = data.xpos[trunk].copy()
+    bodies = []
+    total = 0.0
+    com = np.zeros(3)
+    for b in range(1, model.nbody):
+        mass = float(model.body_mass[b])
+        r = data.ximat[b].reshape(3, 3)
+        inertia = r @ np.diag(model.body_inertia[b]) @ r.T
+        bodies.append({"name": name(model, mujoco.mjtObj.mjOBJ_BODY, b),
+                       "eltern": name(model, mujoco.mjtObj.mjOBJ_BODY, model.body_parentid[b]),
+                       "position": (data.xpos[b] - origin).tolist(), "masse": mass,
+                       "schwerpunkt": (data.xipos[b] - data.xpos[b]).tolist(), "traegheit": tensor6(inertia)})
+        total += mass
+        com += mass * data.xipos[b]
+    com /= total
+    whole = np.zeros((3, 3))
+    for b in range(1, model.nbody):
+        r = data.ximat[b].reshape(3, 3)
+        d = data.xipos[b] - com
+        whole += r @ np.diag(model.body_inertia[b]) @ r.T + model.body_mass[b] * (d @ d * np.eye(3) - np.outer(d, d))
+    joints = []
+    for j in range(model.njnt):
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        dof = model.jnt_dofadr[j]
+        joints.append({"name": name(model, mujoco.mjtObj.mjOBJ_JOINT, j),
+                       "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, model.jnt_bodyid[j]),
+                       "achse": data.xaxis[j].tolist(), "anker": (data.xanchor[j] - origin).tolist(),
+                       "unten": float(model.jnt_range[j, 0]), "oben": float(model.jnt_range[j, 1]),
+                       "begrenzt": bool(model.jnt_limited[j]), "home": home.get(j, 0.0),
+                       "servo": j in home, "armatur": float(model.dof_armature[dof]),
+                       "daempfung": float(model.dof_damping[dof]), "reibung": float(model.dof_frictionloss[dof])})
+    return {"modell": STATIC_XML, "koerper": bodies, "gelenke": joints,
+            "gesamt": {"masse": total, "schwerpunkt": (com - origin).tolist(), "traegheit": tensor6(whole)}}
+
+
+def bam_values(bam_model):
+    """Every plain number the BAM motor model carries (kt, R, friction terms ...)."""
+    out = {}
+    for holder, prefix in ((bam_model, ""), (getattr(bam_model, "actuator", None), "actuator.")):
+        if holder is None:
+            continue
+        for key, value in sorted(vars(holder).items()):
+            value = getattr(value, "value", value)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                out[prefix + key] = float(value)
+    try:
+        out["actuator.extra_inertia"] = float(bam_model.actuator.get_extra_inertia())
+    except Exception:
+        pass
+    return out
+
+
+def run(repo, ip, onnx, lauf):
+    label, vx, vy, wz, seconds = lauf
+    scene = os.path.join(repo, ROBOT_DIR, RUN_SCENE)
+    bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
+    model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=1.0,
+                                use_projected_gravity=True, new_cmd_obs=True)
+    free = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
+    qadr = model.jnt_qposadr[free]
+    vadr = model.jnt_dofadr[free]
+    # The start of infer_policy.py's main(), line for line.
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.125]
+    data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
+    for i, index in enumerate(policy.joint_qpos_indices):
+        data.qpos[index] = policy.default_pose[i]
+    bam_ctrl.reset(data.qpos)
+    policy.set_position_targets(policy.default_pose)
+    mujoco.mj_forward(model, data)
+    policy.set_vel_cmd(vx, vy, wz)
+    ticks = []
+    for _ in range(int(round(seconds / CONTROL_DT))):
+        policy.update_ground_pick_phase(CONTROL_DT)
+        policy.update_behavior(CONTROL_DT)
+        obs = policy.get_observations()
+        action = policy.infer()
+        policy.apply_action(action)
+        for _ in range(DECIMATION):
+            bam_ctrl.update()
+            mujoco.mj_step(model, data)
+        quat = data.qpos[qadr + 3:qadr + 7].copy()
+        rot = np.zeros(9)
+        mujoco.mju_quat2Mat(rot, quat)
+        rot = rot.reshape(3, 3)
+        ticks.append({"p": data.qpos[qadr:qadr + 3].tolist(), "q": quat.tolist(),
+                      "v": data.qvel[vadr:vadr + 3].tolist(),                 # free joint: world frame
+                      "w": (rot @ data.qvel[vadr + 3:vadr + 6]).tolist(),     # free joint: body frame -> world
+                      "gelenk": (data.qpos[policy.joint_qpos_indices] - policy.default_pose).tolist(),
+                      "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
+                      "aktion": action.tolist(), "obs": obs.tolist(),
+                      "moment": data.ctrl[:len(policy.default_pose)].tolist()})
+    return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model)
+
+
+def main():
+    if len(sys.argv) != 4:
+        raise SystemExit(__doc__)
+    repo, onnx, out = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
+    ip = load_infer_policy(repo)
+    result = {"quelle": "pollen", "einheiten": "SI", "mujoco": mujoco.__version__, "kontroll_dt": CONTROL_DT,
+              "home": [float(x) for x in ip.DEFAULT_POSE]}
+    result.update(static_model(repo, ip))
+    cwd = os.getcwd()
+    os.chdir(repo)   # infer_policy.py names its files relative to the repository
+    try:
+        runs = []
+        for lauf in LAEUFE:
+            one, bam = run(repo, ip, onnx, lauf)
+            runs.append(one)
+            result["aktuator"] = bam
+    finally:
+        os.chdir(cwd)
+    result["laeufe"] = runs
+    with open(out, "w") as f:
+        json.dump(result, f)
+    print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")
+
+
+if __name__ == "__main__":
+    main()
