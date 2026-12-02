@@ -1222,6 +1222,7 @@ static void b3SolverTask( void* taskContext )
 		// Single-threaded overflow work. These constraints don't fit in the graph coloring.
 		b3PrepareJoints_Overflow( context );
 		b3PrepareContacts_Overflow( context );
+		b3KernPrepareTrees( context );  // KERN: tree
 
 		profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks );
 
@@ -1273,6 +1274,7 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveTrees( context, useBias );  // KERN: tree - after the contacts, before the positions
 			}
 
 			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
@@ -1301,6 +1303,7 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveTrees( context, useBias );  // KERN: tree
 			}
 
 			profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks );
@@ -1332,6 +1335,8 @@ static void b3SolverTask( void* taskContext )
 		}
 
 		stageIndex += activeColorCount;
+
+		b3KernFinishTrees( context );  // KERN: tree
 
 		// Store impulses
 		b3StoreImpulses_Overflow( context );

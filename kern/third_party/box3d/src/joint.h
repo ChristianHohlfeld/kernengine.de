@@ -292,6 +292,8 @@ typedef struct b3RevoluteJoint
 	float armature;
 	float armatureSpeed;
 	bool armatureStarted;
+	// KERN: tree - this step its point, alignment and rotor rows are solved with its tree (b3KernSolveTrees)
+	bool kernTree;
 
 	int indexA;
 	int indexB;
@@ -468,6 +470,11 @@ void b3SolveJoint( b3JointSim* joint, b3StepContext* context, bool useBias );
 void b3PrepareJoints_Overflow( b3StepContext* context );
 void b3WarmStartJoints_Overflow( b3StepContext* context );
 void b3SolveJoints_Overflow( b3StepContext* context, bool useBias );
+
+// KERN: tree - the geared revolute joints of a robot solved together (revolute_joint.c)
+void b3KernPrepareTrees( b3StepContext* context );
+void b3KernSolveTrees( b3StepContext* context, bool useBias );
+void b3KernFinishTrees( b3StepContext* context );
 
 void b3GetJointReaction( b3World* world, b3JointSim* sim, float invTimeStep, float* force, float* torque );
 

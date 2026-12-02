@@ -265,6 +265,9 @@ typedef struct b3StepContext
 	struct b3World* world;
 	struct b3ConstraintGraph* graph;
 
+	// KERN: tree - the geared joints solved together this step (revolute_joint.c), or NULL
+	void* kernTree;
+
 	// shortcut to body states from awake set
 	b3BodyState* states;
 
