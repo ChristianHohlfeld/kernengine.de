@@ -357,7 +357,7 @@ ruhiger: 0,0026 gegen 0,041 rad/s).
 **Sonst:** Workflow „SpawnCity" ist auf main (9351166) und auf dem PR rot (native-spawncity: CityStream_* weichen ab).
 Nicht von diesem PR.
 
-## 2.12. 22:25 — Robotik: Ursache der Drehlücke gefunden, Fußkontakt auf Versuchs-Branch (Claude)
+## 2.12. 22:17 — Robotik: Ursache der Drehlücke gefunden, Fußkontakt auf Versuchs-Branch (Claude)
 
 **CI auf 9651c46 (Skala):** skala grün, determinism (macOS/ARM) grün, Pollen-Referenz grün („Freigabe: NEIN", nichts
 schlechter), native rot mit denselben 5 bekannten Tests (63927 Prüfungen, 10 Fehlschläge), sonst grün.
@@ -409,7 +409,7 @@ rütteln daran → Gelenkbewegung im Stand.
 Rotorzeile je Gelenk, 12×12). Dann Stand neu messen; erst wenn kein Check schlechter ist, Fußkontakt als Themen-Commits
 in den PR. Danach Rollschuhe, Gelenkgrenzen, Neu-Training.
 
-## 2.12. 23:05 — Robotik: Gelenklöser ist der Engpass, gemessen; Plan Baumlöser (Claude)
+## 2.12. 22:26 — Robotik: Gelenklöser ist der Engpass, gemessen; Plan Baumlöser (Claude)
 
 **Gepusht (PR):** 04bb46c, nur Messung: SOLL exportiert die Sohlenhülle mit MuJoCos Kantengraph, der Bericht prüft
 die Kontaktregel an jedem SOLL-Punkt (lokal: 3700/3700 Ecken, 1755/1755 Nachbarn der ersten Ecke) und nennt je Lauf
