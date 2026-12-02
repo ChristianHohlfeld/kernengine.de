@@ -843,6 +843,7 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->lowerAngle ), (b3JointId){ 0 } );
 	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->upperAngle ), (b3JointId){ 0 } );
 	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->maxMotorTorque ), (b3JointId){ 0 } );
+	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->armature ) && def->armature >= 0.0f, (b3JointId){ 0 } );  // KERN
 	B3_CHECK_INPUT_RETURN( b3IsValidFloat( def->motorSpeed ), (b3JointId){ 0 } );
 
 	b3World* world = b3GetUnlockedWorldFromId( worldId );
@@ -867,6 +868,9 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.upperAngle = b3ClampFloat( upperAngle, -0.99f * B3_PI, 0.99f * B3_PI );
 
 	joint->revoluteJoint.maxMotorTorque = def->maxMotorTorque;
+	joint->revoluteJoint.armature = def->armature > 0.0f ? def->armature : 0.0f;  // KERN
+	joint->revoluteJoint.armatureSpeed = 0.0f;
+	joint->revoluteJoint.armatureImpulse = 0.0f;
 	joint->revoluteJoint.motorSpeed = def->motorSpeed;
 	joint->revoluteJoint.enableSpring = def->enableSpring;
 	joint->revoluteJoint.enableLimit = def->enableLimit;

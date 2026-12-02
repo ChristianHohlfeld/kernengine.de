@@ -1704,6 +1704,12 @@ B3_API void b3RevoluteJoint_SetMaxMotorTorque( b3JointId jointId, float torque )
 /// Get the revolute joint maximum motor torque, usually in newton-meters
 B3_API float b3RevoluteJoint_GetMaxMotorTorque( b3JointId jointId );
 
+/// KERN: Set the revolute joint armature (reflected rotor inertia), in kg*m^2
+B3_API void b3RevoluteJoint_SetArmature( b3JointId jointId, float armature );
+
+/// KERN: Get the revolute joint armature, in kg*m^2
+B3_API float b3RevoluteJoint_GetArmature( b3JointId jointId );
+
 /**@}*/ // revolute_joint
 
 /**

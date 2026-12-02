@@ -288,6 +288,11 @@ typedef struct b3RevoluteJoint
 	float targetAngle;
 	float lowerAngle;
 	float upperAngle;
+	// KERN: armature - the reflected rotor inertia, the joint speed the sub-step began with and the
+	// impulse of this sub-step
+	float armature;
+	float armatureSpeed;
+	float armatureImpulse;
 
 	int indexA;
 	int indexB;

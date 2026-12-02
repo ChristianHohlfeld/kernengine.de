@@ -117,6 +117,9 @@ struct KERN_BLUEPRINT_TYPE JointSettings {
   // motors: revolute and wheel use torque, prismatic and distance use force, spherical uses torque + motor_velocity
   bool enable_motor = false;
   f32 motor_speed = 0, max_motor_torque = 0, max_motor_force = 0;
+  /// Revolute: the rotor inertia of a geared drive as the joint sees it (reflected inertia, MuJoCo's
+  /// armature), kg*m^2. It resists a change of the joint speed, not the two bodies turning together.
+  f32 armature = 0;
   Vec3 motor_velocity;
   f32 length = 1;                // distance joint rest length
   // weld joint softness (0 hertz = rigid)
@@ -270,6 +273,9 @@ class World {
   f32 wheel_steering(Joint joint) const;
   /// Revolute joints: angle of B relative to A (radians, from the reference angle); 0 for others.
   f32 joint_angle(Joint joint) const;
+  /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
+  void set_joint_armature(Joint joint, f32 armature);
+  f32 joint_armature(Joint joint) const;
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others.
   f32 joint_speed(Joint joint) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad

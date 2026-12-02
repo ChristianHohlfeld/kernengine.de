@@ -1032,6 +1032,11 @@ typedef struct b3RevoluteJointDef
 	/// The maximum motor torque, typically in newton-meters.
 	float maxMotorTorque;
 
+	/// KERN: the rotor inertia of a geared drive as the joint sees it (reflected inertia, MuJoCo's
+	/// joint armature), in kg*m^2. It resists a change of the joint speed only - not a rotation of
+	/// both bodies together. Zero: none.
+	float armature;
+
 	/// The desired motor speed in radians per second.
 	float motorSpeed;
 } b3RevoluteJointDef;

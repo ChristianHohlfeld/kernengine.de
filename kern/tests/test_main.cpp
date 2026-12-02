@@ -961,6 +961,66 @@ TEST(physics_world_bodies_and_events) {
   CHECK(!w.valid());
 }
 
+// The rotor of a geared drive (JointSettings::armature, MuJoCo's joint armature): it resists a change of
+// the joint speed with its inertia - and nothing else: two bodies turning together do not feel it, and
+// the spin of the whole is kept. Here it is 100 times the link's own inertia, as in a small servo.
+TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
+  using namespace physics;
+  const f32 I = 1e-3f, Ia = 0.1f, tau = 0.5f;
+  auto part = [&](World& w, Vec3 p, BodyType type) {
+    BodySettings b;
+    b.type = type;
+    b.position = p;
+    b.enable_sleep = false;
+    b.angular_damping = b.linear_damping = 0;
+    const Body id = w.create_body(b);
+    ShapeSettings s;
+    s.size = {0.1f, 0.1f, 0.1f};
+    CHECK(w.create_shape(id, s).valid());
+    const f32 inertia[6] = {I, I, I, 0, 0, 0};
+    if (type == BodyType::dynamic) w.set_mass_data(id, 1, {0, 0, 0}, inertia);
+    return id;
+  };
+  for (int variant = 0; variant < 3; ++variant) {
+    World w;
+    WorldSettings ws;
+    ws.gravity = {0, 0, 0};
+    CHECK(w.create(ws));
+    const Body a = part(w, {0, 0, 0}, variant == 0 ? BodyType::fixed : BodyType::dynamic), b = part(w, {0, 0, 0.5f}, BodyType::dynamic);
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = a;
+    j.body_b = b;
+    j.frame_a.position = {0, 0, 0.25f};   // a hinge about z, between the two
+    j.frame_b.position = {0, 0, -0.25f};
+    j.armature = Ia;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    CHECK_NEAR(w.joint_armature(joint), Ia, 1e-7f);
+    if (variant == 2) {
+      w.set_angular_velocity(a, {0, 0, 3});
+      w.set_angular_velocity(b, {0, 0, 3});
+    }
+    for (int i = 0; i < 100; ++i) {   // one second
+      if (variant < 2) w.apply_torque(b, {0, 0, tau});
+      if (variant == 1) w.apply_torque(a, {0, 0, -tau});
+      w.step(1.0f / 100, 4);
+    }
+    const f32 wa = w.angular_velocity(a).z, wb = w.angular_velocity(b).z;
+    if (variant == 0) CHECK_NEAR(wb, tau / (I + Ia), 1e-3f);          // on a fixed body: the link's inertia and the rotor's (without it: 500 rad/s)
+    if (variant == 1) {
+      CHECK_NEAR(wb - wa, tau / (I / 2 + Ia), 1e-3f);                 // two free bodies: their reduced inertia and the rotor's
+      CHECK_NEAR(wa + wb, 0.0f, 1e-4f);                               // the motor's torque turns nothing as a whole
+    }
+    if (variant == 2) {
+      CHECK_NEAR(wa, 3.0f, 1e-5f);                                    // turning together: the rotor does not turn in its housing
+      CHECK_NEAR(wb, 3.0f, 1e-5f);
+      w.set_joint_armature(joint, 0);
+      CHECK(w.joint_armature(joint) == 0);
+    }
+  }
+}
+
 TEST(physics_joints_and_grab) {
   using namespace physics;
   World w;

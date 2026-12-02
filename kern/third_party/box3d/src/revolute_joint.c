@@ -240,6 +240,20 @@ float b3RevoluteJoint_GetMaxMotorTorque( b3JointId jointId )
 	return base->revoluteJoint.maxMotorTorque;
 }
 
+// KERN: armature (see b3RevoluteJointDef::armature)
+void b3RevoluteJoint_SetArmature( b3JointId jointId, float armature )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( armature ) && armature >= 0.0f );
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	base->revoluteJoint.armature = armature;
+}
+
+float b3RevoluteJoint_GetArmature( b3JointId jointId )
+{
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	return base->revoluteJoint.armature;
+}
+
 float b3RevoluteJoint_GetMotorTorque( b3JointId jointId )
 {
 	b3World* world = b3GetWorld( jointId.world0 );
@@ -314,6 +328,13 @@ void b3PrepareRevoluteJoint( b3JointSim* base, b3StepContext* context )
 		float k = b3Dot( rotationAxisZ, b3MulMV( invInertiaSum, rotationAxisZ ) );
 		joint->axialMass = k > 0.0f ? 1.0f / k : 0.0f;
 		joint->rotationAxisZ = rotationAxisZ;
+
+		// KERN: armature - the joint speed before the first sub-step applies forces
+		b3BodyState dummy = b3_identityBodyState;
+		b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummy : context->states + joint->indexA;
+		b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummy : context->states + joint->indexB;
+		joint->armatureSpeed = b3Dot( b3Sub( stateB->angularVelocity, stateA->angularVelocity ), rotationAxisZ );
+		joint->armatureImpulse = 0.0f;
 	}
 
 	b3Quat quatB = joint->frameB.q;
@@ -366,6 +387,9 @@ void b3WarmStartRevoluteJoint( b3JointSim* base, b3StepContext* context )
 	b3BodyState dummyState = b3_identityBodyState;
 
 	b3RevoluteJoint* joint = &base->revoluteJoint;
+
+	// KERN: armature - its impulse belongs to one sub-step and is not warm started
+	joint->armatureImpulse = 0.0f;
 
 	b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummyState : context->states + joint->indexA;
 	b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummyState : context->states + joint->indexB;
@@ -432,6 +456,26 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 	}
 
 	b3Quat relQ = b3InvMulQuat( quatA, quatB );
+
+	// KERN: armature. A rotor of inertia I behind a gear resists a change of the joint speed:
+	// impulse = -I * (speed - speed0), speed0 the joint speed this sub-step began with (before
+	// forces were applied). As a soft row with the sub-step's accumulated impulse a:
+	//   speed - speed0 + a / I = 0,   lambda = -(speed - speed0 + a / I) / (k + 1 / I)
+	// It acts on the relative rotation only, so the bodies turning together feel nothing of it.
+	if ( fixedRotation == false && joint->armature > 0.0f )
+	{
+		b3Vec3 axis = joint->rotationAxisZ;
+		float k = b3Dot( axis, b3Add( b3MulMV( iA, axis ), b3MulMV( iB, axis ) ) );
+		if ( k > 0.0f )
+		{
+			float inv = 1.0f / joint->armature;
+			float speed = b3Dot( b3Sub( wB, wA ), axis );
+			float lambda = -( speed - joint->armatureSpeed + joint->armatureImpulse * inv ) / ( k + inv );
+			joint->armatureImpulse += lambda;
+			wA = b3MulSub( wA, lambda, b3MulMV( iA, axis ) );
+			wB = b3MulAdd( wB, lambda, b3MulMV( iB, axis ) );
+		}
+	}
 
 	if ( fixedRotation == false && ( joint->enableSpring || joint->enableMotor || joint->enableLimit ) )
 	{
@@ -634,6 +678,12 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 	{
 		stateB->linearVelocity = vB;
 		stateB->angularVelocity = wB;
+	}
+
+	// KERN: armature - the relax pass ends a sub-step: the next one begins with this joint speed
+	if ( useBias == false && joint->armature > 0.0f )
+	{
+		joint->armatureSpeed = b3Dot( b3Sub( wB, wA ), joint->rotationAxisZ );
 	}
 }
 
