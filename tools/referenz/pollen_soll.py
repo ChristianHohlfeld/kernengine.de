@@ -27,7 +27,14 @@ ROBOT_DIR = "src/mjlab_microduck/robot/microduck"
 STATIC_XML = "robot_allcollisions_backlash.xml"
 RUN_SCENE = "scene.xml"
 LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
-          ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
+          ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0),
+          # On its roller skates, as infer_policy.py --roller runs it: the rollers scene, roller.onnx,
+          # the wheels' bearing friction, started 13.5 mm higher; the action scale of Pollen's manifest.
+          ("rollen_0.4", 0.4, 0.0, 0.0, 8.0)]
+ROLLER_SCENE = "scene_rollers.xml"
+ROLLER_ACTION_SCALE = 0.8      # microduck-policies manifest.json: roller.onnx
+ROLLER_BEARING = 0.003         # N*m, infer_policy.py --roller: dof_frictionloss of the passive wheel joints
+ROLLER_START_HEIGHT = 0.1385   # m, infer_policy.py --roller
 CONTROL_DT = 0.02
 DECIMATION = 4
 BUS_LAG = 1
@@ -225,26 +232,33 @@ def foot_contacts(model, data, feet):
 
 def run(repo, ip, onnx, lauf):
     label, vx, vy, wz, seconds = lauf
-    scene = os.path.join(repo, ROBOT_DIR, RUN_SCENE)
+    rollers = label.startswith("rollen")
+    scene = os.path.join(repo, ROBOT_DIR, ROLLER_SCENE if rollers else RUN_SCENE)
+    if rollers:
+        onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    if rollers:
+        for j in range(model.njnt):
+            if name(model, mujoco.mjtObj.mjOBJ_JOINT, j).startswith("passive_"):
+                model.dof_frictionloss[model.jnt_dofadr[j]] = ROLLER_BEARING
     # The bus: a command reaches the servos one control tick late (infer_policy.py --delay 1; Kern's
     # game::xl330_profile has the same 20 ms; training draws 15-30 ms).
-    policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=1.0,
+    policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=ROLLER_ACTION_SCALE if rollers else 1.0,
                                 delay_min_lag=BUS_LAG, delay_max_lag=BUS_LAG,
                                 use_projected_gravity=True, new_cmd_obs=True)
     free = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
     # The start of infer_policy.py's main(), line for line.
-    data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.125]
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, ROLLER_START_HEIGHT if rollers else 0.125]
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
     bam_ctrl.reset(data.qpos)
     policy.set_position_targets(policy.default_pose)
     mujoco.mj_forward(model, data)
-    feet = foot_frames(model, data)
+    feet = [] if rollers else foot_frames(model, data)   # (the skates have no soles)
     kontaktmodell = contact_model(model, data)
     kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
@@ -262,7 +276,7 @@ def run(repo, ip, onnx, lauf):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
-        kontakt, andere = foot_contacts(model, data, feet)
+        kontakt, andere = foot_contacts(model, data, feet) if feet else ([{"punkte": []}, {"punkte": []}], 0)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -275,7 +289,7 @@ def run(repo, ip, onnx, lauf):
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
                       "kontakt": kontakt, "boden_sonst": andere})
-    return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
+    return {"name": label, "kommando": [vx, vy, wz], "szene": ROLLER_SCENE if rollers else RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
 # One sole on the bench (kern/tools/kern_lehrer.cpp writes the same): the left sole alone under
@@ -439,8 +453,9 @@ def main():
         for lauf in LAEUFE:
             one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
-            result["aktuator"] = bam
-            result["kontaktmodell"] = kontaktmodell
+            if not lauf[0].startswith("rollen"):
+                result["aktuator"] = bam
+                result["kontaktmodell"] = kontaktmodell
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs

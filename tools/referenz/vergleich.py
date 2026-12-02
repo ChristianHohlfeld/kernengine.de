@@ -322,6 +322,18 @@ def main():
             continue
         a, b = run_metrics(run, dt), run_metrics(other, dt)
         values[run["name"]] = {"ist": a, "soll": b}
+        if run["name"].startswith("rollen"):
+            # On its roller skates: measured, not yet judged (how far Pollen's simulator rolls decides
+            # what Kern's test may ask for). The way after 4 s and after 8 s, along the start heading.
+            def way(r, seconds):
+                p = np.array([t["p"] for t in r["ticks"]])
+                i = min(len(p) - 1, int(round(seconds / dt)) - 1)
+                return float(np.hypot(p[i][0] - p[0][0], p[i][1] - p[0][1]))
+            rep.info("rollen", f"{run['name']}: Weg nach 4 s und nach 8 s (m)", f"IST {way(run, 4):.3f} / {way(run, 8):.3f}, SOLL {way(other, 4):.3f} / {way(other, 8):.3f}; "
+                     f"Kommando {run['kommando'][0]:.2f} m/s; Tempo ab 2 s (m/s) IST {a['tempo_vor']:.4f}, SOLL {b['tempo_vor']:.4f}")
+            rep.info("rollen", f"{run['name']}: Aufrichtung (kleinster Wert), Rumpfhöhe (m), Gelenkgeschwindigkeit, Aktionen (Effektivwerte)",
+                     f"IST {a['min_auf']:.3f}, {a['hoehe']:.4f}, {a['tempo_rms']:.3f}, {a['aktion_rms']:.3f}; SOLL {b['min_auf']:.3f}, {b['hoehe']:.4f}, {b['tempo_rms']:.3f}, {b['aktion_rms']:.3f}")
+            continue
         if first:
             # Both start at rest in the home pose: the first observations must say the same thing.
             oa, ob = np.array(run["ticks"][0]["obs"]), np.array(other["ticks"][0]["obs"])
@@ -403,7 +415,7 @@ def main():
         weight = 9.81 * sum(b.get("masse", 0.0) for b in ist["koerper"])
         for run in ist["laeufe"]:
             other = soll_runs.get(run["name"])
-            if other is None or run["name"] == "home" or "kontakt" not in other["ticks"][0]:
+            if other is None or run["name"] == "home" or run["name"].startswith("rollen") or "kontakt" not in other["ticks"][0]:
                 continue
             a, b = foot_contact_metrics(run, dt), foot_contact_metrics(other, dt)
             values[run["name"]]["kontakt"] = {"ist": a, "soll": b}
@@ -437,7 +449,8 @@ def main():
     if "sohle_schieben" in ist and "sohle_schieben" in soll:
         def slide(bench):
             ticks = bench["ticks"]
-            at = lambda dist: next((t["moment"] for t in ticks if abs(t["x"]) >= dist), None)
+            x0 = next((t["x"] for t in ticks if t["t"] >= bench["ruhe"]), 0.0)   # where it lies when the push begins
+            at = lambda dist: next((t["moment"] for t in ticks if t["t"] >= bench["ruhe"] and abs(t["x"] - x0) >= dist), None)
             # the speed while the force is at 1 N and at 2 N (over 0.1 s around it)
             def speed(force):
                 near = [t for t in ticks if abs(t["moment"] - force) <= 0.05 * bench["rampe"] + 1e-9 or abs(t["moment"] - force) <= 0.025]
@@ -462,8 +475,8 @@ def main():
                "offen": "**Ergebnis: keine Prüfung über ihrer Schranke. Freigabe: NEIN - offene Abweichungen unten.**",
                "FEHLER": "**Ergebnis: FEHLER - mindestens eine Prüfung über ihrer Schranke.**"}[state], ""]
     titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand",
-              "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)"}
-    for group in ("modell", "policy", "servo", "lauf", "kontakt"):
+              "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)", "rollen": "6. Auf Rollschuhen (gemessen, noch ohne Grenzen)"}
+    for group in ("modell", "policy", "servo", "lauf", "kontakt", "rollen"):
         lines += [f"## {titles[group]}", "", "| Prüfung | Wert | Freigabegrenze | Stand heute | Urteil | Anmerkung |", "|---|---|---|---|---|---|"]
         for g, name, value, grenze, stand, st, note in rep.rows:
             if g != group:

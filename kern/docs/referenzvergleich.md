@@ -67,6 +67,11 @@ wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte
   in Ruhe, dann ein Moment um die Hochachse, das um 0,02 N·m je Sekunde wächst. Wie sie liegt und
   bei welchem Moment sie sich dreht, ohne dass der Gang entscheidet, wie der Fuß steht.
 
+**6. Auf Rollschuhen.** Gemessen, noch ohne Grenzen: die Rollen-Ente mit `roller.onnx` bei Kommando
+0,4 m/s, im SOLL so, wie `infer_policy.py --roller` sie laufen lässt (Szene `scene_rollers.xml`,
+Lagerreibung 0,003 N·m je Rad, Start 13,5 mm höher, Aktionsmaßstab 0,8 aus Pollens Manifest). Der Weg
+nach 4 und 8 s entscheidet, was Kerns Test `micro_duck_rolls_forward_on_its_skates` verlangen darf.
+
 ## Grenzen und Urteil
 
 Jede Prüfung hat in `toleranzen.json` eine **Freigabegrenze** (`grenze`). Wo Kern sie heute nicht

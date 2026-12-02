@@ -265,7 +265,7 @@ struct ReferenzWorld {
   std::unique_ptr<game::GameWorld> world;
   game::Level level;
   game::ActorId duck = 0;
-  ReferenzWorld() {
+  explicit ReferenzWorld(bool rollers = false) {
     renderer.set_headless();
     world = std::make_unique<game::GameWorld>(renderer);
     level.name = "Referenz";
@@ -273,7 +273,7 @@ struct ReferenzWorld {
     level.world.substeps = game::kWalkerSubsteps;
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
-    duck = game::add_micro_duck(level, {0, 0, 0});
+    duck = game::add_micro_duck(level, {0, 0, 0}, rollers);
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -383,13 +383,16 @@ int referenz(const Options& o) {
     std::fprintf(f, "],\n");
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
-  struct Lauf { const char* name; f32 vx, vy, wz, seconds; };
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; };
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
-  const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8}};
+  const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8},
+                         // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies)
+                         {"rollen_0.4", 0.4f, 0, 0, 8, true}};
   std::fprintf(f, "\"laeufe\":[");
   bool first_run = true;
   for (const Lauf& l : laeufe) {
-    ReferenzWorld r;
+    if (l.rollers && !game::walker_policy("roller.onnx")) continue;
+    ReferenzWorld r(l.rollers);
     if (!r.start()) { std::fclose(f); return 1; }
     game::GameWorld& w = *r.world;
     const bool home = std::strcmp(l.name, "home") == 0;
