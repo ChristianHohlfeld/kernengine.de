@@ -357,6 +357,7 @@ Joint World::create_joint(const JointSettings& s) {
       d.enableMotor = s.enable_motor;
       d.motorSpeed = s.motor_speed;
       d.maxMotorTorque = max_of(0.0f, s.max_motor_torque);
+      d.armature = std::isfinite(s.armature) ? max_of(0.0f, s.armature) : 0.0f;
       id = b3CreateRevoluteJoint(w, &d);
       break;
     }
@@ -735,6 +736,18 @@ b3Vec3 hinge_axis(b3JointId id) {
 }
 
 }  // namespace
+
+void World::set_joint_armature(Joint joint, f32 armature) {
+  if (!joint_valid(joint) || !std::isfinite(armature) || armature < 0) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) == b3_revoluteJoint) b3RevoluteJoint_SetArmature(id, armature);
+}
+
+f32 World::joint_armature(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetArmature(id) : 0.0f;
+}
 
 f32 World::joint_speed(Joint joint) const {
   if (!joint_valid(joint)) return 0;
