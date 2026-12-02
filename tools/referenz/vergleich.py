@@ -133,17 +133,27 @@ def foot_contact_metrics(run, dt):
     ticks = run["ticks"][min(len(run["ticks"]) - 1, int(round(2.0 / dt))):]
     out = []
     for side in range(2):
-        counts, forces, loaded = [], [], []
+        counts, forces, loaded, levers, spreads = [], [], [], [], []
         for t in ticks:
             pts = [p for p in t["kontakt"][side]["punkte"] if p[3] > 1e-6]
             counts.append(len(pts))
             forces.append(sum(p[3] for p in pts))
             loaded += pts
+            if pts:
+                # What holds the foot against being turned about the floor's normal, with friction at
+                # the points: each point's load times its distance from the centre of pressure, per
+                # newton of load - a lever (m). 0 for one point: the foot pivots freely on it.
+                q = np.array(pts)
+                centre = (q[:, 3] @ q[:, :2]) / q[:, 3].sum()
+                away = np.linalg.norm(q[:, :2] - centre, axis=1)
+                levers.append(float(q[:, 3] @ away / q[:, 3].sum()))
+                spreads.append(float(2 * away.max()))
         counts, forces = np.array(counts), np.array(forces)
         on = counts > 0
         m = {"anteil": float(np.mean(on)), "punkte": float(np.mean(counts[on])) if on.any() else 0.0,
              "kraft": float(np.mean(forces[on])) if on.any() else 0.0, "kraft_mittel": float(np.mean(forces))}
         if loaded:
+            m.update({"hebel": float(np.mean(levers)), "breite": float(np.mean(spreads))})
             p = np.array(loaded)
             w = p[:, 3] / p[:, 3].sum()
             m.update({"druckpunkt": [float(w @ p[:, 0]), float(w @ p[:, 1])], "x": [float(p[:, 0].min()), float(p[:, 0].max())],
@@ -355,7 +365,7 @@ def main():
             if g is None or "punkte" not in g or not soles:
                 rep.info("kontakt", f"Sohle {which}", "fehlt im SOLL oder im IST")
                 continue
-            a, b = np.array(soles[0]["punkte"]), np.array(g["punkte"])
+            a, b = np.array([p for f in soles for p in f["punkte"]]), np.array(g["punkte"])   # (a sole may be several hulls)
             fa, fb = sole_face(a), sole_face(b)
             rep.info("kontakt", f"Sohle {which}: Parameter im SOLL", f"Reibung {g['reibung']}, condim {g['condim']}, solref {g['solref']}, solimp {g['solimp']}, "
                      f"margin {g['margin']:g}, priority {g['priority']}; IST Reibung {soles[0]['reibung']:g}")
@@ -383,6 +393,8 @@ def main():
                      f"beide Füße im Mittel IST {sum(x['kraft_mittel'] for x in a):.3f}, SOLL {sum(x['kraft_mittel'] for x in b):.3f}, Gewicht {weight:.3f}")
             rep.info("kontakt", f"{label}: Druckpunkt auf der Sohle x, y (mm)", f"IST {both(a, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}; SOLL {both(b, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}")
             rep.info("kontakt", f"{label}: benutzte Fläche x und y (mm)", f"IST {both(a, 'x', span)} und {both(a, 'y', span)}; SOLL {both(b, 'x', span)} und {both(b, 'y', span)}")
+            rep.info("kontakt", f"{label}: Hebel gegen Verdrehen, Last mal Abstand vom Druckpunkt je Newton (mm)", f"IST {both(a, 'hebel', mm)}, SOLL {both(b, 'hebel', mm)}; "
+                     f"Breite der gleichzeitig tragenden Punkte (mm) IST {both(a, 'breite', mm)}, SOLL {both(b, 'breite', mm)}")
             rep.info("kontakt", f"{label}: Eindringtiefe, mit der Kraft gewichtet (mm)", f"IST {both(a, 'tiefe', mm)}, SOLL {both(b, 'tiefe', mm)}")
             rep.info("kontakt", f"{label}: Reibkraft je Fuß im Mittel (N, nur SOLL: Box3D gibt sie je Punkt nicht aus)", f"SOLL {both(b, 'reibung', num(3))}; "
                      f"andere Bodenkontakte im SOLL je Tick {np.mean([t.get('boden_sonst', 0) for t in other['ticks']]):.2f}")
