@@ -325,6 +325,7 @@ ServoProfile xl330_profile() {
   p.damping = kServoDamping;
   p.friction = kServoFriction;
   p.loss = xl330_m6_loss();
+  p.previous_motor_load=true;
   p.torque = kServoTorque;
   p.armature = kArmature;
   p.electrical.torque_constant=kXl330Kt;
@@ -457,6 +458,7 @@ std::vector<Actor> micro_duck_parts(bool rollers,bool training_contacts) {
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
       j.servo_loss = xl330_m6_loss();
+      j.servo_previous_motor_load=true;
       j.servo_electrical.torque_constant=kXl330Kt;
       j.servo_command_delay=kActuatorDelay;
       j.reflected_armature = kArmature;

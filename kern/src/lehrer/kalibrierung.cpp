@@ -284,6 +284,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   motor.friction=p.friction*s4; motor.torque=p.torque*s4;
   motor.loss=game::scale_servo_loss(p.loss,s4,rs);
   motor.electrical=p.electrical; motor.scale=kS; motor.delay=p.delay;
+  motor.previous_motor_load=p.previous_motor_load;
   if (log.open_circuit_voltage>0) motor.electrical.supply_voltage=static_cast<f32>(log.open_circuit_voltage);
   game::ServoState state;
   std::vector<f32> out(log.time.size(), a0);

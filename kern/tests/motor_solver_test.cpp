@@ -140,6 +140,26 @@ int main() {
     });
     assert(std::fabs(f.speed()-0.05f)<1e-4f);
   }
+  // BAM's MuJoCo controllers read qfrc_actuator from the previous solve.
+  // A 1 Nm command on 0.01 kg m^2 first accelerates by 0.1 rad/s;
+  // the next sample includes 0.5 Nm of load loss, giving +0.05 rad/s.
+  {
+    Fixture f(0.01f,0);
+    ServoActuatorConfig c; c.stiffness=1; c.torque=1;
+    c.loss.motor_load=0.5f; c.electrical.sample_period=0;
+    c.previous_motor_load=true;
+    ServoState state;
+    for (int i=0;i<2;++i) {
+      f.world.step_controlled(0.001f,1,[&](f32 dt) {
+        servo_step(f.world,f.joint,f.housing,f.output,{0,0,1},2,c,state,dt,7.4);
+      });
+      assert(std::fabs(f.speed()-(i==0?0.1f:0.15f))<1e-4f);
+    }
+    const auto p=xl330_profile(); ServoProfile again;
+    assert(p.previous_motor_load && servo_profile_from_json(to_json(p),again));
+    assert(again.previous_motor_load);
+    std::puts("stock motor: BAM previous-solve load timing verified");
+  }
   // Measured terminal voltage, initial speed, per-run firmware gain and
   // torque-off segments must survive CSV roundtrip and actual bench replay.
   {
