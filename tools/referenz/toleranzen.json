@@ -141,7 +141,7 @@
   },
   "tempo@vor_0.2": {
    "grenze": 0.1,
-   "stand": 1.0
+   "stand": 1.01
   },
   "gelenk_rms@vor_0.2": {
    "grenze": 0.15,
@@ -149,7 +149,7 @@
   },
   "tempo_rms@vor_0.2": {
    "grenze": 0.2,
-   "stand": 1.0
+   "stand": 1.01
   },
   "aktion_rms@vor_0.2": {
    "grenze": 0.2,
@@ -157,7 +157,7 @@
   },
   "rumpf_drehung_rms@vor_0.2": {
    "grenze": 0.25,
-   "stand": 1.0
+   "stand": 1.01
   },
   "hoehe@vor_0.4": {
    "grenze": 0.003,
