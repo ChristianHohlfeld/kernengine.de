@@ -220,3 +220,26 @@ kern/docs/referenzvergleich.md „Offene Abweichungen“ neu (dort alle Zahlen).
   SOLL, danach jump/play neu trainieren.
 - Lokal: clang ohne Sanitizer-Laufzeit, kein MuJoCo, keine Paketinstallation. SOLL nur in der CI
   (Log des Jobs ist lesbar, Artefakte nicht).
+
+## 2.12. 17:00 — Robotik: Leitplanken des Besitzers für #26, Stand (Claude)
+
+Leitplanken (Chris, 16:45, verbindlich): Reihenfolge 1 Fußkontakt MESSEN (Sohlengeometrie, Kontaktpunkte,
+Kontaktkräfte, Reibung gegen Verdrehen im Referenzvergleich; erst messen, dann ändern) → 2 Kontaktweichheit aus
+Pollens solref ABLEITEN (Quelle im Code, nur im Roboter-Level; Einsinken 5–7 mm erklären) → 3 Zwilling in beide
+Richtungen (CI: in Kern trainierte Policy läuft in Pollens Simulator; Lehrer mit Pollens Streuung: Getriebespiel
+±1°, Bus 15–30 ms, Sensorrauschen, Reibung; ONNX im Format der Firmware; jump/play erst danach) → Determinismus,
+e2e → mergen. Ein Thema je Commit, nach jedem Push CI und Pollen-Referenz abwarten. Verschlechtert eine Änderung
+eine andere Prüfung, kommt sie nicht hinein. Nichts auf eine Zahl hindrehen. Rollschuhe: erst SOLL in 8 s messen.
+
+feat/duck-armature 3b05849 = Stand e064fcc (Referenz ohne Leerlauf-Umsehen). 7dc9bfd (Rotor-Zeile nach den
+Kontakten) ist zurückgenommen: hält die Gelenkgrenzen (0,0065 statt 0,033 rad), verschlechtert aber den Stand im
+Referenzvergleich und machte den PR nicht mischbar.
+
+Gemessen, nicht im Code (lokal, nur IST):
+- Vierfache Sub-Step-Rate: 0,2 m/s bleibt 0,000; 0,4 m/s 0,147; Drehen 0,741. Auskonvergieren schließt die Lücke nicht.
+- contact_hertz 9: 0,2 m/s läuft 0,068 (SOLL 0,070); Rumpf sinkt 3 mm mehr, als eine Feder dieser Frequenz unter
+  dem Roboter nachgäbe (Kontaktzeile rechnet mit der Masse der Sohle).
+- Drehen reagiert auf nichts davon, auch nicht auf die Bodenreibung (0,3 statt 1: 0,74).
+- Rollen-Ente: Pollens Skript setzt 0,003 N·m Lagerreibung je Rad (Kern: keine); Rad-Armatur 1e-4 kg·m².
+- Sprung neu lernen: Vorbild (CMA-ES) → Nachahmen → Üben; Üben rund 20 min auf 2 Kernen.
+- erincatto/box3d#251: bis 16:40 keine Antwort.
