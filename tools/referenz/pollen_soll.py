@@ -158,6 +158,32 @@ def bam_values(bam_model):
 FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
 
 
+def hull_graph(model, g):
+    """A mesh geom's convex hull as MuJoCo collides it with a plane (mjc_PlaneConvex): the hull's
+    vertices in the frame of the geom's body, and for each vertex its neighbours along the hull's
+    edges, in MuJoCo's own order (mjModel.mesh_graph: numvert, numface, vert_edgeadr[numvert],
+    vert_globalid[numvert], edge_localid[numvert + 3 numface], face_globalid[3 numface]; a vertex's
+    edge list ends with -1). rbound is the geom's bounding radius, which MuJoCo's rule uses."""
+    m = int(model.geom_dataid[g])
+    adr = int(model.mesh_graphadr[m])
+    if adr < 0:
+        return None
+    graph = model.mesh_graph[adr:]
+    numvert, numface = int(graph[0]), int(graph[1])
+    edgeadr = [int(x) for x in graph[2:2 + numvert]]
+    globalid = [int(x) for x in graph[2 + numvert:2 + 2 * numvert]]
+    edges = [int(x) for x in graph[2 + 2 * numvert:2 + 2 * numvert + numvert + 3 * numface]]
+    faces = [int(x) for x in graph[2 + 3 * numvert + 3 * numface:2 + 3 * numvert + 6 * numface]]
+    vert = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=np.float64)
+    rot = np.zeros(9)
+    mujoco.mju_quat2Mat(rot, model.geom_quat[g])
+    rot = rot.reshape(3, 3)
+    hull = vert[globalid] @ rot.T + model.geom_pos[g]          # the geom's frame -> its body's frame
+    return {"punkte": hull.tolist(), "kanten_start": edgeadr, "kanten": edges, "flaechen": faces, "globalid": globalid,
+            "rbound": float(model.geom_rbound[g]), "geom_pos": model.geom_pos[g].tolist(), "geom_quat": model.geom_quat[g].tolist(),
+            "mesh_vert_float32": np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]])[globalid].tolist()}
+
+
 def contact_model(model, data):
     """What collides and how MuJoCo is told to solve it: every colliding geom with its contact
     parameters, the meshes' points (relative to their body's position, world axes - the home pose,
@@ -182,6 +208,8 @@ def contact_model(model, data):
             v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
             r = data.geom_xmat[g].reshape(3, 3)
             entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
+            if entry["name"] in FOOT_GEOMS:
+                entry["netz"] = hull_graph(model, g)
         geoms.append(entry)
     o = model.opt
     return {"boden": params(floor), "geome": geoms,
