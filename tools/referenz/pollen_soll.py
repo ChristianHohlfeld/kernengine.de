@@ -277,6 +277,81 @@ def run(repo, ip, onnx, lauf):
     return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
+# One sole on the bench (kern/tools/kern_lehrer.cpp writes the same): the left sole alone under
+# half the robot's weight, at rest for a second, then turned by a torque about the vertical.
+SOHLE = {"masse": 0.37, "traegheit": 2e-4, "ruhe": 1.0, "rampe": 0.02, "dauer": 6.0,
+         "schwerpunkt": [0.007, -0.016, 0.030]}   # above the sole's lowest point, world axes of the home pose
+SOLE_XML = """<mujoco model="sohle">
+  <compiler angle="radian"/>
+  <asset><mesh name="sohle" file="{file}"{scale}/></asset>
+  <worldbody>
+    <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane"/>
+    <body name="fuss" pos="0 0 {height}" quat="{quat}">
+      <freejoint/>
+      <inertial pos="{com}" mass="{mass}" diaginertia="{inertia} {inertia} {inertia}"/>
+      <geom name="left_foot_collision" type="mesh" mesh="sohle" pos="{gpos}" quat="{gquat}"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def sole_bench(repo, folder):
+    """Pollen's left sole - its mesh, placed on the foot as the robot's model places it, the foot
+    turned as in the home pose - alone on MuJoCo's floor with the scene's default contact."""
+    import xml.etree.ElementTree as ET
+    robot = os.path.join(repo, ROBOT_DIR, "robot_groundcontact.xml")   # what scene.xml includes
+    root = ET.parse(robot).getroot()
+    geom = next(g for g in root.iter("geom") if g.get("name") == FOOT_GEOMS[0])
+    # (a mesh without a name is named after its file)
+    mesh = next(m for m in root.iter("mesh") if (m.get("name") or os.path.splitext(os.path.basename(m.get("file", "")))[0]) == geom.get("mesh"))
+    meshdir = root.find("compiler").get("meshdir", "")
+    scale = f' scale="{mesh.get("scale")}"' if mesh.get("scale") else ""
+    # The foot in the home pose: how its body is turned, and how far below it the sole reaches.
+    scene = mujoco.MjModel.from_xml_path(os.path.join(repo, ROBOT_DIR, RUN_SCENE))
+    data = mujoco.MjData(scene)
+    mujoco.mj_resetDataKeyframe(scene, data, mujoco.mj_name2id(scene, mujoco.mjtObj.mjOBJ_KEY, "STAND"))
+    mujoco.mj_forward(scene, data)
+    g = mujoco.mj_name2id(scene, mujoco.mjtObj.mjOBJ_GEOM, FOOT_GEOMS[0])
+    b = int(scene.geom_bodyid[g])
+    m = int(scene.geom_dataid[g])
+    v = np.array(scene.mesh_vert[scene.mesh_vertadr[m]:scene.mesh_vertadr[m] + scene.mesh_vertnum[m]], dtype=float)
+    low = float(np.min((v @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g] - data.xpos[b])[:, 2]))
+    home = data.xmat[b].reshape(3, 3).copy()
+    com = home.T @ (np.array(SOHLE["schwerpunkt"]) + np.array([0.0, 0.0, low]))
+    xml = os.path.join(folder, "sohle.xml")
+    with open(xml, "w") as f:
+        f.write(SOLE_XML.format(file=os.path.join(repo, ROBOT_DIR, meshdir, mesh.get("file")), scale=scale, height=repr(-low + 0.0005),
+                                quat=" ".join(repr(float(x)) for x in data.xquat[b]), com=" ".join(repr(float(x)) for x in com),
+                                mass=SOHLE["masse"], inertia=SOHLE["traegheit"], gpos=geom.get("pos", "0 0 0"), gquat=geom.get("quat", "1 0 0 0")))
+    model = mujoco.MjModel.from_xml_path(xml)
+    model.opt.timestep = STEP
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fuss")
+    sole = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, FOOT_GEOMS[0])
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    start = data.xmat[body].reshape(3, 3).copy()
+    force = np.zeros(6)
+    ticks = []
+    for n in range(int(round(SOHLE["dauer"] / STEP))):
+        t = n * STEP
+        torque = 0.0 if t < SOHLE["ruhe"] else SOHLE["rampe"] * (t - SOHLE["ruhe"])
+        data.xfrc_applied[body, 5] = torque
+        mujoco.mj_step(model, data)
+        turned = data.xmat[body].reshape(3, 3) @ start.T
+        points = []
+        for i in range(data.ncon):
+            c = data.contact[i]
+            if {int(c.geom[0]), int(c.geom[1])} != {floor, sole}:
+                continue
+            mujoco.mj_contactForce(model, data, i, force)
+            local = np.array(c.pos) - data.xpos[body]   # world axes, relative to the body: it only turns about the vertical
+            points.append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist), float(np.hypot(force[1], force[2]))])
+        ticks.append({"t": t + STEP, "moment": torque, "gier": float(np.arctan2(turned[1, 0], turned[0, 0])), "punkte": points})
+    return {"masse": SOHLE["masse"], "traegheit": SOHLE["traegheit"], "ruhe": SOHLE["ruhe"], "rampe": SOHLE["rampe"], "ticks": ticks}
+
+
 def signal(kind, size, i):
     """The commanded angle at sample i (5 ms): held over a control tick, as the robot's bus sends it."""
     t = (i // DECIMATION) * DECIMATION * STEP
@@ -336,6 +411,7 @@ def main():
         os.chdir(cwd)
     result["laeufe"] = runs
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
+    result["sohle"] = sole_bench(repo, os.path.dirname(out))
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")

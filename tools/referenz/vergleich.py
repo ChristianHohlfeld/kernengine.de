@@ -164,6 +164,29 @@ def foot_contact_metrics(run, dt):
     return out
 
 
+def sole_bench_metrics(bench):
+    """The sole on the bench: how it lies before the torque comes, and at which torque it has turned."""
+    ticks = bench["ticks"]
+
+    def lying(t):
+        p = np.array([q for q in t["punkte"] if q[3] > 1e-6])
+        if not len(p):
+            return None
+        centre = (p[:, 3] @ p[:, :2]) / p[:, 3].sum()
+        away = np.linalg.norm(p[:, :2] - centre, axis=1)
+        return [len(p), float(p[:, 3].sum()), float(p[:, 3] @ away / p[:, 3].sum()), float(2 * away.max()), float(-(p[:, 3] @ p[:, 4]) / p[:, 3].sum())]
+
+    still = [x for x in (lying(t) for t in ticks if 0.5 * bench["ruhe"] <= t["t"] <= bench["ruhe"]) if x]
+    m = {}
+    if still:
+        a = np.mean(np.array(still), axis=0)
+        m.update({"punkte": float(a[0]), "kraft": float(a[1]), "hebel": float(a[2]), "breite": float(a[3]), "tiefe": float(a[4])})
+    yaw0 = next((t["gier"] for t in ticks if t["t"] >= bench["ruhe"]), 0.0)
+    for name, angle in (("moment_001", 0.01), ("moment_01", 0.1), ("moment_1", 1.0)):
+        m[name] = next((t["moment"] for t in ticks if abs(t["gier"] - yaw0) >= angle), None)
+    return m
+
+
 def main():
     args = sys.argv[1:]
     opt = {}
@@ -398,6 +421,18 @@ def main():
             rep.info("kontakt", f"{label}: Eindringtiefe, mit der Kraft gewichtet (mm)", f"IST {both(a, 'tiefe', mm)}, SOLL {both(b, 'tiefe', mm)}")
             rep.info("kontakt", f"{label}: Reibkraft je Fuß im Mittel (N, nur SOLL: Box3D gibt sie je Punkt nicht aus)", f"SOLL {both(b, 'reibung', num(3))}; "
                      f"andere Bodenkontakte im SOLL je Tick {np.mean([t.get('boden_sonst', 0) for t in other['ticks']]):.2f}")
+
+    if "sohle" in ist and "sohle" in soll:
+        a, b = sole_bench_metrics(ist["sohle"]), sole_bench_metrics(soll["sohle"])
+        values["sohle"] = {"ist": a, "soll": b}
+        nm = lambda v: "dreht nicht so weit" if v is None else f"{v:.4f}"
+        head = f"Sohle am Prüfstand ({ist['sohle']['masse']:g} kg, Moment um die Hochachse +{ist['sohle']['rampe']:g} N·m/s)"
+        if "kraft" in a and "kraft" in b:
+            rep.info("kontakt", f"{head}: in Ruhe", f"tragende Punkte IST {a['punkte']:.2f}, SOLL {b['punkte']:.2f}; Normalkraft N IST {a['kraft']:.3f}, SOLL {b['kraft']:.3f}; "
+                     f"Hebel gegen Verdrehen mm IST {1000 * a['hebel']:.2f}, SOLL {1000 * b['hebel']:.2f}; Breite mm IST {1000 * a['breite']:.1f}, SOLL {1000 * b['breite']:.1f}; "
+                     f"Eindringtiefe mm IST {1000 * a['tiefe']:.3f}, SOLL {1000 * b['tiefe']:.3f}")
+        rep.info("kontakt", f"{head}: Moment (N·m), bei dem sie 0,01 / 0,1 / 1 rad verdreht ist",
+                 f"IST {nm(a['moment_001'])} / {nm(a['moment_01'])} / {nm(a['moment_1'])}, SOLL {nm(b['moment_001'])} / {nm(b['moment_01'])} / {nm(b['moment_1'])}")
 
     unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_") and k != "fehlt"]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",

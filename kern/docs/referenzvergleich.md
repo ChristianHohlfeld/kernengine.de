@@ -60,6 +60,12 @@ wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte
   Druckpunkt und benutzte Fläche auf der Sohle, Eindringtiefe. Die Punkte stehen im Rahmen des
   Fußes in der Home-Pose, auf beiden Seiten gleich. Die Reibkraft gibt nur das SOLL aus; Box3D
   hält sie je Kontaktfläche, Kerns Schnittstelle gibt je Punkt nur die Normalkraft.
+- je Fuß der Hebel gegen Verdrehen: Last der Punkte mal ihr Abstand vom Druckpunkt, je Newton. Mit
+  Reibung an den Punkten ist das, mal Reibwert und Last, das Moment, das den Fuß am Drehen um die
+  Hochachse hindert. Ein Punkt allein: 0.
+- eine Sohle am Prüfstand: die linke Sohle allein unter 0,37 kg (das halbe Gewicht), eine Sekunde
+  in Ruhe, dann ein Moment um die Hochachse, das um 0,02 N·m je Sekunde wächst. Wie sie liegt und
+  bei welchem Moment sie sich dreht, ohne dass der Gang entscheidet, wie der Fuß steht.
 
 ## Grenzen und Urteil
 

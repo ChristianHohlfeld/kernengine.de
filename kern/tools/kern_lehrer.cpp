@@ -466,6 +466,76 @@ int referenz(const Options& o) {
     std::fprintf(f, "]}");
   }
   std::fprintf(f, "]");
+  // 3b. One sole on the bench (tools/referenz/pollen_soll.py: SOHLE, the same numbers): the left
+  // sole alone under half the robot's weight, at rest for a second, then turned by a torque about
+  // the vertical that grows by 0.02 N*m per second. What holds a foot against turning - which
+  // points carry it and how far apart - without the robot's gait deciding where it stands.
+  {
+    const f32 S4 = S3 * S;
+    const f32 mass = 0.37f, inertia = 2e-4f, rest = 1.0f, ramp = 0.02f, seconds = 6.0f;
+    const Vec3 com_over_sole{0.007f, -0.016f, 0.030f};  // above the sole's lowest point (real metres)
+    Renderer renderer;
+    renderer.set_headless();
+    game::GameWorld world(renderer);
+    game::Level level;
+    level.name = "Sohle";
+    level.world.step_hz = game::kWalkerStepHz;
+    level.world.substeps = game::kWalkerSubsteps;
+    level.world.ground = true;
+    level.world.ground_friction = 1.0f;
+    level.world.player = 0;
+    game::Actor sole;
+    sole.name = "Sohle";
+    f32 lowest = 0;
+    for (const game::Actor& a : game::micro_duck_actors())
+      if (a.name == "left_ankle")
+        for (const game::ColliderComponent& c : a.colliders)
+          if (c.friction > 0) {
+            sole.colliders.push_back(c);
+            sole.colliders.back().impact_sound = "";
+            for (const Vec3& q : c.points) lowest = min_of(lowest, q.z);
+          }
+    sole.transform.position = {0, 0, -lowest + 0.0005f * S};
+    sole.body = game::BodyComponent{};
+    sole.body->mass = mass * S3;
+    sole.body->center_of_mass = Vec3{com_over_sole.x * S, com_over_sole.y * S, lowest + com_over_sole.z * S};
+    sole.body->inertia[0] = sole.body->inertia[1] = sole.body->inertia[2] = inertia * S5;
+    sole.body->angular_damping = 0;
+    sole.body->allow_sleep = false;
+    sole.body->impact_sound = "";
+    sole.id = level.next_id;
+    const game::ActorId id = sole.id;
+    level.add(std::move(sole));
+    if (!world.start(level, game::SimMode::simulate)) { std::fprintf(stderr, "the sole bench does not start\n"); std::fclose(f); return 1; }
+    const physics::Body body = world.actor_body(id);
+    const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
+    const f32 dt = 1.0f / (game::kWalkerStepHz * std::sqrt(S));  // one step, real seconds
+    std::fprintf(f, ",\n\"sohle\":{\"masse\":%.9g,\"traegheit\":%.9g,\"ruhe\":%.9g,\"rampe\":%.9g,\"ticks\":[", static_cast<double>(mass),
+                 static_cast<double>(inertia), static_cast<double>(rest), static_cast<double>(ramp));
+    const int steps = static_cast<int>(std::lround(seconds / dt));
+    for (int n = 0; n < steps; ++n) {
+      const f32 t = static_cast<f32>(n) * dt;
+      const f32 torque = t < rest ? 0.0f : ramp * (t - rest);
+      world.physics().apply_torque(body, {0, 0, torque * S4});
+      world.step_once();
+      const physics::Pose pose = world.physics().pose(body);
+      const Quat q = pose.rotation;
+      const f32 yaw = std::atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+      std::vector<physics::ContactPoint> points;
+      world.physics().contact_points(body, points);
+      std::fprintf(f, "%s\n{\"t\":%.9g,\"moment\":%.9g,\"gier\":%.9g,\"punkte\":[", n ? "," : "", static_cast<double>(t + dt), static_cast<double>(torque),
+                   static_cast<double>(yaw));
+      bool first_point = true;
+      for (const physics::ContactPoint& c : points) {
+        const Vec3 local = (c.point - pose.position) * (1 / S);  // world axes, relative to the body: it only turns about the vertical
+        std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
+                     static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+        first_point = false;
+      }
+      std::fprintf(f, "]}");
+    }
+    std::fprintf(f, "]}");
+  }
   // 4. One servo on the bench: the reference's commands (--pruefstand, bench logs) replayed on Kern's
   //    rig through the servo law the robot runs on (lehrer::simulate_servo).
   if (!o.pruefstand.empty()) {
