@@ -22,8 +22,16 @@
  },
  "servo": {
   "fehlt": {"grenze": 0},
-  "winkel_rms": {"grenze": 0.02, "stand": 1e9},
-  "endwinkel": {"grenze": 0.01, "stand": 1e9}
+  "winkel_rms": {"grenze": 0.02},
+  "winkel_rms@stufen": {"grenze": 0.02, "stand": 0.06},
+  "winkel_rms@chirp": {"grenze": 0.02, "stand": 0.058},
+  "winkel_rms@halten": {"grenze": 0.02, "stand": 0.026},
+  "winkel_rms@leer": {"grenze": 0.02, "stand": 0.059},
+  "endwinkel": {"grenze": 0.01},
+  "endwinkel@stufen": {"grenze": 0.01, "stand": 0.023},
+  "endwinkel@stufen_klein": {"grenze": 0.01, "stand": 0.015},
+  "endwinkel@chirp": {"grenze": 0.01, "stand": 0.064},
+  "endwinkel@leer": {"grenze": 0.01, "stand": 0.018}
  },
  "lauf": {
   "beobachtung_start": {"grenze": 1e-6},

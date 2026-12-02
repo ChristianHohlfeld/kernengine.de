@@ -39,7 +39,13 @@ Ausrede: Die Werte müssen bis auf die Rundung von 32-Bit-Zahlen gleich sein.
 **2. Die Policy allein.** 64 feste Beobachtungen gehen durch Kerns eingebautes Netz, durch Kerns
 ONNX-Leser und durch onnxruntime. Die Aktionen müssen gleich sein.
 
-**3. Der Roboter auf seiner Policy.** Stehen, Laufen mit zwei Kommandos, Drehen: dieselben
+**3. Ein Servo am Prüfstand.** Ein Gelenk, ein Arm mit Gewicht, waagrechte Achse. Pollens Aktuator
+(derselbe Aufbau wie am Roboter) und Kerns Servogesetz (`lehrer::simulate_servo`) bekommen dieselben
+Sollwerte: große und kleine Stufen, ein Chirp, Halten gegen die Schwerkraft, ein fast leerer Arm.
+Verglichen wird der Winkel über die Zeit. **Erst wenn ein einzelnes Gelenk das SOLL trifft, lohnt
+sich Arbeit am ganzen Roboter.**
+
+**4. Der Roboter auf seiner Policy.** Stehen, Laufen mit zwei Kommandos, Drehen: dieselben
 Kommandos auf beiden Seiten, `velstand.onnx`, Aktionen im Maßstab 1 wie im Training. Kontakt­
 simulationen laufen nach wenigen Schritten auseinander, ein Vergleich Schritt für Schritt wäre
 sinnlos. Verglichen wird, was der Roboter **tut**: Bleibt er stehen, wie schnell läuft und dreht er,
@@ -110,7 +116,8 @@ rechnet einen Positionsregler mit Steifigkeit, Dämpfung, Reibung und Momentgren
 Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
 hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
 
-**Noch nicht verglichen:** ein einzelner Servo am Prüfstand (Pollens `xl330_test_bench`: Drehmoment
-und Winkel über die Zeit bei gleichen Sollwerten), Kontaktkräfte, die Rollen-Ente und die übrigen
-neun Netze. Der Servo-Prüfstand ist der nächste Schritt: Erst wenn ein einzelnes Gelenk das SOLL
-trifft, lohnt sich Arbeit am ganzen Roboter.
+Am Prüfstand (ein Gelenk) liegt Kerns Winkel im Mittel 0,05 rad neben dem SOLL, bei Stufen von
+0,5 rad. Bei kleinen Stufen (0,05 rad) bewegt sich Pollens Servo nur 0,027 rad weit, Kerns 0,041.
+
+**Noch nicht verglichen:** Drehmomente und Kontaktkräfte, die Rollen-Ente und die übrigen neun
+Netze.

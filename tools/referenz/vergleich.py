@@ -285,7 +285,7 @@ def main():
     if not soll.get("pruefstand"):
         rep.info("servo", "Prüfstand", "nicht im SOLL")
 
-    unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_")]
+    unused = [f"{g}.{k}" for g in limits for k in limits[g] if (g, k) not in rep.used and not k.startswith("_") and k != "fehlt"]
     lines = ["# Referenzvergleich: Kern (IST) gegen Pollens Simulator (SOLL)", "",
              f"SOLL: MuJoCo {soll.get('mujoco', '?')} + BAM, Pollens Code. IST: Kern, Box3D, Skala {ist['skala']:g}, {ist['schritt_hz']:g} Hz, {ist['substeps']} Sub-Steps.", ""]
     state = rep.worst()
