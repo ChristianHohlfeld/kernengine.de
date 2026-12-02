@@ -1,0 +1,35 @@
+name: Microduck exploratory stand training
+on:
+  push:
+    branches: ['experiment/microduck-stand-training']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unchanged native training runtime
+        run: KERN_NATIVE=0 kern/tools/lehrer.sh build-train
+      - name: Record training provenance
+        run: |
+          mkdir -p evidence
+          printf 'source=%s\nmodel=unvalidated-direct-drive-XL330-preview\ntask=stand\nseed=20261202\n' "$(git rev-parse HEAD)" > evidence/provenance.txt
+      - name: Start stand learning on the actual current simulation
+        run: |
+          set -o pipefail
+          build-train/kern_lehrer --task stand --envs 8 --threads 4 --steps 24 --iterations 64 --seed 20261202 --warm-start none --checkpoint evidence/stand.ckpt --full-checkpoint --save-every 4 --eval-every 8 --log evidence/train.csv --out evidence/stand.onnx 2>&1 | tee evidence/train.log
+          test -s evidence/stand.onnx
+          test -s evidence/stand.ckpt
+      - name: Evaluate learned stand policy with a separate seed
+        run: |
+          set -o pipefail
+          build-train/kern_lehrer --task stand --eval evidence/stand.onnx --episodes 10 --seed 20261203 2>&1 | tee evidence/eval.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-stand-preview-NOT-FOR-HARDWARE
+          path: evidence/
+          retention-days: 7
