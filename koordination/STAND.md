@@ -292,3 +292,29 @@ beide Richtungen, Getriebespiel, Streuung, ONNX-Format, jump/play), Determinismu
 
 Lokal: clang ohne Sanitizer, kein MuJoCo → SOLL nur über die CI (Job-Log lesbar: gh api …/actions/jobs/ID/logs).
 Pollen-Referenz dauert jetzt rund 10 min.
+
+## 2.12. 19:10 — Robotik: Schieben, wirksame Masse, Rollen-Ente gemessen (Claude)
+
+Gepusht (nur Messung, kein Physik-Code): 761c378 Sohle schieben + wirksame Masse, 8e5eab9 Rollen-Ente.
+Pollen-Referenz auf 8e5eab9 grün mit offenen Abweichungen (von Hand gestartet: die pull_request-Läufe kamen
+bei GitHub rund 15 min verspätet; gh api -X POST …/actions/workflows/pollen-referenz.yml/dispatches -f ref=…).
+
+**Gemessen in der CI (IST / SOLL):**
+- Rollen-Ente, roller.onnx, Kommando 0,4 m/s: Weg nach 4 s 0,049 / 0,468 m, nach 8 s 0,069 / 1,053 m; Tempo 0,011 /
+  0,142 m/s; Gelenkgeschwindigkeit 0,297 / 0,877. Der Test (über 0,3 m in 4 s echter Zeit) verlangt also zu Recht:
+  Pollens Simulator rollt 0,47 m. Kern skatet nicht. SCHWELLE NICHT ÄNDERN.
+- Sohle geschoben (+0,5 N/s): SOLL rutscht 0,1 / 1 / 10 mm bei 0,27 / 0,81 / 2,30 N, 1,5 mm/s bei 1 N, 4,2 mm/s bei
+  2 N (viskos, rund 500–650 N·s/m). Kern rutscht bis 2,5 N gar nicht.
+- Wirksame inverse Masse an der Sohlenmitte (freier Roboter, Home-Pose, mit Rotorträgheit): x 10,8, y 8,36,
+  senkrecht 2,15 1/kg (0,093 / 0,120 / 0,465 kg); um die Hochachse 1362 1/(kg·m²) (7,3e-4 kg·m²).
+  Box3Ds Kontaktzeile rechnet stattdessen mit dem Fußglied (0,03 kg): Faktor 15 in der Senkrechten.
+
+**Lokal (nur IST):** Die Starthöhe (Pollens Skript lässt den Roboter 9 mm fallen, die Rollen-Ente 22 mm) ändert
+nichts: 0,2 m/s steht, die Rollen-Ente rollt nicht.
+
+**Bild, das sich daraus ergibt:** MuJoCos Kontakt ist in Normal- UND Reibrichtung weich, bezogen auf die wirksame
+Masse des ganzen Roboters; es stützt eine Sohle auf höchstens 3–4 Punkte, in Bewegung 1–2 dicht liegende, und
+rechnet Reibung als Pyramide. Box3D: starre Coulomb-Reibung, Kontaktflächen mit bis zu 4 Punkten je Hülle, Weichheit
+bezogen auf die berührende Form. Daran hängen kleine Kommandos, Drehen und Rollschuhe. Abgeleitet aus Pollens Modell
+(β = d·b/(1−d) ≈ 650–950 1/s, c = β · wirksame Masse ≈ 60–80 N·s/m je Punkt) bringt Schlupf das Drehen von 0,60
+auf etwa 0,85 (Versuch), SOLL 1,29. Ganz schließt es die Lücke also nicht.
