@@ -153,7 +153,8 @@ f32 servo_step(physics::World& world, physics::Joint joint, physics::Body a, phy
   // state and command. Only the contact wrench is necessarily lagged by
   // one public solver slice; the motor's own torque is already available.
   const f32 f=motor_friction_budget(real_loss,c.friction/units.torque,static_cast<f32>(motor.torque),
-                   world.joint_external_torque(joint,subtree,contact_dt)/units.torque,speed)*units.torque;
+                   world.joint_external_torque(joint,subtree,contact_dt,
+                     drive?drive->output_mesh_peer:physics::Body{})/units.torque,speed)*units.torque;
   // Split the voltage source and its electrical loss. The previous explicit
   // net torque could reverse a light shaft solely through over-integration
   // of back-EMF. Here the stock solver resolves the *measured-law* passive

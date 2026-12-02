@@ -180,7 +180,7 @@ void World::destroy() {
   hits_.clear();
   joint_events_.clear();
   held_wrenches_.clear();
-  inside_slice_=false; has_contact_sample_=false;
+  inside_slice_=false; last_contact_substep_dt_=0;
   steps_ = 0;
 }
 
@@ -595,7 +595,9 @@ void World::step_controlled(f32 dt,i32 substeps,const std::function<void(f32)>& 
 
 void World::solve_step(f32 dt,i32 substeps) {
   b3World_Step(world_id(world_),dt,substeps);
-  has_contact_sample_=true;
+  // Public manifold normalImpulse is the final substep's impulse, not the
+  // entire public step (box3d/types.h). Store the interval that produced it.
+  last_contact_substep_dt_=dt/static_cast<f32>(substeps);
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -640,10 +642,19 @@ void World::set_body_type(Body body, BodyType type) {
   const b3BodyId id=body_id(body);
   const b3BodyType next=type==BodyType::dynamic?b3_dynamicBody:type==BodyType::kinematic?b3_kinematicBody:b3_staticBody;
   if (b3Body_GetType(id)==next) return;
+  const b3WorldTransform original=b3Body_GetTransform(id);
   b3Body_SetType(id,next);
+  if (b3Body_GetType(id)!=next) return;
+  // Stock b3UpdateBodyMassData resets localCenter and returns early for a
+  // body without shapes, before updating center/center0. Re-submit the
+  // unchanged transform using the public API so the native joint's two
+  // anchor frames use consistent centres after this explicit type change.
+  // No pose or velocity correction is applied during integration.
+  if (b3Body_GetShapeCount(id)==0)
+    b3Body_SetTransform(id,original.p,original.q);
   // Stock Box3D recomputes mass from collision shapes on a type change.
   // Restore authored SI mass properties only for a dynamic body.
-  if (next==b3_dynamicBody && b3Body_GetType(id)==next) restore_mass_override(body);
+  if (next==b3_dynamicBody) restore_mass_override(body);
 }
 
 void World::set_target_pose(Body body, const Pose& target, f32 dt) {
@@ -827,7 +838,8 @@ f32 World::joint_gravity_torque(Joint joint) const {
   return b3Dot(hinge_axis(id), b3Cross(r, force));
 }
 
-f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt) const {
+f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 contact_dt,
+                                 Body transmission_peer) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id=joint_id(joint);
   if (b3Joint_GetType(id)!=b3_revoluteJoint) return 0;
@@ -837,7 +849,7 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
   const b3Vec3 anchor=b3Add(b3Body_GetPosition(a),b3RotateVector(b3Body_GetRotation(a),b3Joint_GetLocalFrameA(id).p));
   const b3Vec3 axis=hinge_axis(id);
   const b3Vec3 g=bv(gravity());
-  const bool contacts=has_contact_sample_ && std::isfinite(contact_dt) && contact_dt>0;
+  const bool contacts=last_contact_substep_dt_>0 && std::isfinite(contact_dt) && contact_dt>0;
   f64 total=0;
   auto contains=[&](Body b) {
     for (Body x:subtree) if (x==b) return true;
@@ -872,8 +884,15 @@ f32 World::joint_external_torque(Joint joint, Span<const Body> subtree, f32 cont
       if (contains(ca)&&contains(cb)) continue;
       if (!(ca==body)&&!(cb==body)) continue;
       const bool side_a=ca==body;
+      // Do not feed the output mesh's own transmitted torque back as
+      // external load in the residual gearbox-loss law. No contact is
+      // disabled or changed in the physics solver.
+      if (transmission_peer.valid() && body==driven &&
+          (side_a?cb:ca)==transmission_peer) continue;
       const f32 sign=side_a ? -1.0f : 1.0f;
-      const f64 rate=static_cast<f64>(sign)/contact_dt;
+      // A caller may change the next step length or substep count. That
+      // cannot rescale the force measured in the previous solved interval.
+      const f64 rate=static_cast<f64>(sign)/last_contact_substep_dt_;
       for (int mi=0;mi<c.manifoldCount;++mi) {
         const b3Manifold& man=c.manifolds[mi];
         if (man.pointCount<=0) continue;

@@ -69,6 +69,32 @@ f32 decay(f32 inertia,f32 dt,int count) {
 }
 
 int main() {
+  // The output's own gear tooth reaction is not an external load.
+  // Use native contact with a known applied torque and an offset surface.
+  {
+    Fixture f(0.1f,0);
+    ShapeSettings tooth; tooth.size={0.2f,0.2f,0.2f}; tooth.center={0.5f,0,0};
+    assert(f.world.create_shape(f.output,tooth).valid());
+    BodySettings obstacle; obstacle.type=BodyType::fixed;
+    obstacle.position={0.5f,0.2f,0};
+    const Body peer=f.world.create_body(obstacle);
+    tooth.center={};
+    assert(f.world.create_shape(peer,tooth).valid());
+    for (int i=0;i<8;++i) {
+      f.world.apply_torque(f.output,{0,0,1});
+      f.world.step(0.001f,1);
+    }
+    const f32 all=f.world.joint_external_torque(f.joint,{},0.001f);
+    assert(std::isfinite(all) && std::fabs(all)>0.01f);
+    // The same native contact sample cannot change force just because the
+    // next step has a different duration. Zero still excludes contacts.
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.004f)-all)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.00025f)-all)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0))<1e-5f);
+    const f32 excluded=f.world.joint_external_torque(f.joint,{},0.001f,peer);
+    assert(std::fabs(excluded)<1e-5f);
+    assert(std::fabs(f.world.joint_external_torque(f.joint,{},0.001f,f.housing)-all)<1e-5f);
+  }
   // The M6 load-dependent loss uses the torque of this command, not the
   // previous slice. From rest, 1 Nm drive and 0.5 Nm passive loss act on
   // I=0.01 kg m^2 for 1 ms: expected angular velocity is 0.05 rad/s.
@@ -106,6 +132,16 @@ int main() {
     l.powered.assign(3,1);
     const auto on=simulate_servo(p,l);
     assert(on.size()==3 && on.back()>1e-5f);
+    // A recorded loss of supply is not a request for nominal bus voltage.
+    l.measured_voltage.assign(3,0);
+    assert(parse_servo_log(servo_log_csv(l),again));
+    assert(again.measured_voltage==l.measured_voltage && again.powered==l.powered);
+    const auto dropout=simulate_servo(p,again);
+    assert(dropout.size()==3 && std::fabs(dropout.back())<1e-5f);
+    l.measured_voltage[1]=-1;
+    assert(!parse_servo_log(servo_log_csv(l),again));
+    assert(simulate_servo(p,l).empty());
+    l.measured_voltage[1]=5;
     l.powered[1]=2;
     assert(simulate_servo(p,l).empty());
   }
@@ -173,6 +209,35 @@ int main() {
     assert(!world.running());
     assert(std::string(last_error()).find("physical scene incomplete")!=std::string::npos);
   }
+  // Runtime-level regression: explicit measured zero voltage must never
+  // fall back to the live shared bus. Power restore must still drive.
+  {
+    kern::game::Level l;
+    l.world.gravity={}; l.world.ground=false;
+    l.world.step_hz=100; l.world.substeps=16;
+    kern::game::Actor housing; housing.id=1; housing.body=kern::game::BodyComponent{};
+    housing.body->motion=kern::game::Motion::fixed; l.add(housing);
+    kern::game::Actor output; output.id=2; output.parent=1;
+    output.body=kern::game::BodyComponent{}; output.body->mass=1;
+    output.body->inertia[0]=output.body->inertia[1]=output.body->inertia[2]=0.1f;
+    output.body->allow_sleep=false; output.body->angular_damping=0;
+    kern::game::JointComponent j; j.target=1; j.servo=true;
+    j.servo_stiffness=1; j.servo_damping=0; j.servo_friction=0;
+    j.max_motor_force=1; j.servo_electrical.sample_period=0;
+    output.joints.push_back(j); l.add(output);
+    Renderer renderer; renderer.set_headless();
+    kern::game::GameWorld world(renderer);
+    assert(world.start(l,kern::game::SimMode::simulate));
+    f32 angle=0,speed=0;
+    assert(world.set_servo_input(2,0,0.5f,true,0));
+    world.step_once();
+    assert(world.servo_measurement(2,0,angle,speed));
+    assert(std::fabs(angle)<1e-5f && std::fabs(speed)<1e-5f);
+    assert(!world.set_servo_input(2,0,0.5f,true,-1));
+    assert(world.set_servo_input(2,0,0.5f,true,7.4f));
+    world.step_once();
+    assert(world.servo_measurement(2,0,angle,speed) && speed>1e-4f);
+  }
   // Synthetic replay checks only the refinement machinery; it is not evidence
   // for the original robot or its measured gearbox.
   {
@@ -233,6 +298,36 @@ int main() {
     const Body next=w.create_body(BodySettings{});
     assert(w.create_shape(next,shape).valid());
     assert(std::fabs(w.mass(next)-4)>1);
+  }
+  // A collisionless authored body can have a nonzero centre of mass.
+  // Fixing the parent must not create an artificial hinge error in a
+  // weightless pose editor. No motor or external load is needed for this test.
+  {
+    World w;
+    kern::physics::WorldSettings ws; ws.gravity={}; ws.enable_sleep=false;
+    assert(w.create(ws));
+    BodySettings settings; settings.position={1,2,3}; settings.enable_sleep=false;
+    const Body parent=w.create_body(settings), child=w.create_body(settings);
+    const f32 inertia[6]={0.02f,0.03f,0.04f,0,0,0};
+    w.set_mass_data(parent,2,{0.08f,-0.03f,0.04f},inertia);
+    w.set_mass_data(child,1,{0.01f,0,0},inertia);
+    JointSettings js; js.type=JointType::revolute;
+    js.body_a=parent; js.body_b=child;
+    const Joint hinge=w.create_joint(js);
+    assert(hinge.valid());
+    const auto initial=w.pose(child);
+    w.set_body_type(parent,BodyType::fixed);
+    assert(w.body_type(parent)==BodyType::fixed);
+    for (int i=0;i<10;++i) w.step(0.01f,4);
+    assert(length(w.pose(child).position-initial.position)<1e-5f);
+    assert(length(w.linear_velocity(child))<1e-5f);
+    assert(length(w.angular_velocity(child))<1e-5f);
+    assert(std::fabs(w.joint_angle(hinge))<1e-5f);
+    w.set_body_type(parent,BodyType::dynamic);
+    assert(std::fabs(w.mass(parent)-2)<1e-6f);
+    for (int i=0;i<10;++i) w.step(0.01f,4);
+    assert(length(w.pose(child).position-initial.position)<1e-5f);
+    assert(length(w.linear_velocity(child))<1e-5f);
   }
   // A reduced torque limit is a different admissible impulse interval.
   // The previously saturated native motor must respect the new bound

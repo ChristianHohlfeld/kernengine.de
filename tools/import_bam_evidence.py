@@ -72,7 +72,7 @@ def normalize(d, kp_ref, dt, max_gap):
         voltage = number(e[voltage_key], voltage_key)
         powered = e["torque_enable"]
         if (type(powered) not in (bool, int, float) or powered not in (0, 1)
-                or voltage <= 0 or voltage > 1000 or t < 0):
+                or voltage < 0 or voltage > 1000 or t < 0):
             raise ValueError("invalid power, voltage or timestamp")
         if rows and (t <= rows[-1][0] or t - rows[-1][0] > max_gap):
             raise ValueError("nonmonotonic timestamps or excessive acquisition gap")
@@ -227,6 +227,18 @@ def self_test():
     assert ii["source_stream"]=="telemetry" and ii["source_time_key"]=="t"
     assert ii["source_voltage_key"]=="vin" and rr[0][2]==0 and rr[0][4]==5
     assert len(rr)==5 and rr[2][-1]==0
+    dropout=dict(d,entries=[dict(e,input_volts=0.0) for e in d["entries"]])
+    _, power_rows, _=normalize(dropout,200,.005,.05)
+    assert all(row[4]==0 for row in power_rows)
+    assert power_rows[0][-1]==1 and power_rows[-1][-1]==0
+    for invalid_voltage in (-1.0,1001.0):
+        bad=dict(d,entries=[dict(e,input_volts=invalid_voltage) for e in d["entries"]])
+        try:
+            normalize(bad,200,.005,.05)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("invalid terminal voltage accepted")
     print("BAM importer self-test passed")
 
 
