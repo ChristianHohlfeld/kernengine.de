@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "body.h"
+#include "contact_solver.h"  // KERN: soft contact
 #include "joint.h"
 #include "math_internal.h"
 #include "physics_world.h"
@@ -836,11 +837,12 @@ typedef struct b3KernTreeJoint
 	double sinv[36];
 	double t[36];
 	double r[6];
+	double x[6];
 } b3KernTreeJoint;
 
 typedef struct b3KernTree
 {
-	int capacity;
+	int capacity, bodyCapacity;
 	int bodyCount, jointCount;
 	int* order; // the tree's joints, parents before children
 	b3KernTreeBody* bodies;
@@ -1016,18 +1018,21 @@ void b3KernPrepareTrees( b3StepContext* context )
 			}
 		}
 	}
-	if ( candidates == 0 )
+	// (bodies with soft contacts are solved here too, with or without joints: b3KernSoftFold)
+	int softBodies = b3KernSoftBodyCount( context );
+	if ( candidates == 0 && softBodies == 0 )
 	{
 		return;
 	}
 
 	b3KernTree* tree = b3Alloc( sizeof( b3KernTree ) );
-	tree->capacity = candidates;
+	tree->capacity = candidates > 0 ? candidates : 1;
+	tree->bodyCapacity = 2 * candidates + softBodies + 1;
 	tree->bodyCount = 0;
 	tree->jointCount = 0;
-	tree->order = b3Alloc( candidates * sizeof( int ) );
-	tree->bodies = b3Alloc( 2 * candidates * sizeof( b3KernTreeBody ) );
-	tree->joints = b3Alloc( candidates * sizeof( b3KernTreeJoint ) );
+	tree->order = b3Alloc( tree->capacity * sizeof( int ) );
+	tree->bodies = b3Alloc( tree->bodyCapacity * sizeof( b3KernTreeBody ) );
+	tree->joints = b3Alloc( tree->capacity * sizeof( b3KernTreeJoint ) );
 
 	// the joints with their two bodies, in the order of the graph's colours: the same on every machine
 	b3KernTreeJoint* joints = tree->joints;
@@ -1139,6 +1144,19 @@ void b3KernPrepareTrees( b3StepContext* context )
 		}
 	}
 	tree->jointCount = kept;
+
+	// the bodies with soft contacts that hang on no joint: trees of one body
+	for ( int i = 0; i < softBodies; ++i )
+	{
+		float invMass;
+		b3Matrix3 invI;
+		int state = b3KernSoftBody( context, i, &invMass, &invI );
+		if ( state != B3_NULL_INDEX )
+		{
+			b3KernTreeBodyOf( tree, state, invMass, invI );
+		}
+	}
+
 	context->kernTree = tree;
 }
 
@@ -1150,7 +1168,7 @@ void b3KernFinishTrees( b3StepContext* context )
 		return;
 	}
 	b3Free( tree->order, tree->capacity * sizeof( int ) );
-	b3Free( tree->bodies, 2 * tree->capacity * sizeof( b3KernTreeBody ) );
+	b3Free( tree->bodies, tree->bodyCapacity * sizeof( b3KernTreeBody ) );
 	b3Free( tree->joints, tree->capacity * sizeof( b3KernTreeJoint ) );
 	b3Free( tree, sizeof( b3KernTree ) );
 	context->kernTree = NULL;
@@ -1159,7 +1177,7 @@ void b3KernFinishTrees( b3StepContext* context )
 void b3KernSolveTrees( b3StepContext* context, bool useBias )
 {
 	b3KernTree* tree = (b3KernTree*)context->kernTree;
-	if ( tree == NULL || tree->jointCount == 0 )
+	if ( tree == NULL || tree->bodyCount == 0 )
 	{
 		return;
 	}
@@ -1168,6 +1186,14 @@ void b3KernSolveTrees( b3StepContext* context, bool useBias )
 	b3BodyState identity = b3_identityBodyState;
 	int n = tree->jointCount;
 
+	// Which edges of the soft contacts push is found by trying: solve, switch the rows that are wrong,
+	// solve again (a few times at most; the speeds change only at the end).
+	enum
+	{
+		kAttempts = 8
+	};
+	for ( int attempt = 0; attempt < kAttempts; ++attempt )
+	{
 	for ( int i = 0; i < tree->bodyCount; ++i )
 	{
 		b3KernTreeBody* body = tree->bodies + i;
@@ -1180,6 +1206,7 @@ void b3KernSolveTrees( b3StepContext* context, bool useBias )
 			body->rhs[k] = 0.0;
 			body->dv[k] = 0.0;
 		}
+		b3KernSoftFold( context, body->state, body->work, body->rhs );
 	}
 
 	// the rows and their right-hand sides, with the speeds as they are now
@@ -1445,6 +1472,28 @@ void b3KernSolveTrees( b3StepContext* context, bool useBias )
 			}
 			child->dv[i] = v;
 		}
+		for ( int i = 0; i < 6; ++i )
+		{
+			tj->x[i] = x[i];
+		}
+	}
+
+	bool again = false;
+	for ( int i = 0; i < tree->bodyCount; ++i )
+	{
+		again = b3KernSoftCheck( context, tree->bodies[i].state, tree->bodies[i].dv ) || again;
+	}
+	if ( again == false )
+	{
+		break;
+	}
+	}
+
+	for ( int o = 0; o < n; ++o )
+	{
+		b3KernTreeJoint* tj = tree->joints + tree->order[o];
+		b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
+		const double* x = tj->x;
 		joint->linearImpulse = b3Add( joint->linearImpulse, B3_LITERAL( b3Vec3 ){ (float)x[0], (float)x[1], (float)x[2] } );
 		joint->perpImpulse.x += (float)x[3];
 		joint->perpImpulse.y += (float)x[4];
@@ -1455,6 +1504,7 @@ void b3KernSolveTrees( b3StepContext* context, bool useBias )
 	{
 		b3KernTreeBody* body = tree->bodies + i;
 		b3BodyState* state = states + body->state;
+		b3KernSoftCommit( context, body->state, body->dv );
 		if ( state->flags & b3_dynamicFlag )
 		{
 			state->linearVelocity.x = (float)( (double)state->linearVelocity.x + body->dv[0] );

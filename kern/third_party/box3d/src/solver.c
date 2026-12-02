@@ -1222,8 +1222,8 @@ static void b3SolverTask( void* taskContext )
 		// Single-threaded overflow work. These constraints don't fit in the graph coloring.
 		b3PrepareJoints_Overflow( context );
 		b3PrepareContacts_Overflow( context );
-		b3KernPrepareTrees( context );  // KERN: tree
 		b3KernPrepareSoftContacts( context );  // KERN: soft contact
+		b3KernPrepareTrees( context );  // KERN: tree
 
 		profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks );
 
@@ -1307,6 +1307,7 @@ static void b3SolverTask( void* taskContext )
 				graphSyncIndex += 1;
 				b3KernSolveSoftContacts( context, useBias );  // KERN: soft contact
 				b3KernSolveTrees( context, useBias );  // KERN: tree
+				b3KernRecordSoftContacts( context );  // KERN: soft contact
 			}
 
 			profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks );
@@ -1339,11 +1340,11 @@ static void b3SolverTask( void* taskContext )
 
 		stageIndex += activeColorCount;
 
-		b3KernFinishTrees( context );  // KERN: tree
 
 		// Store impulses
 		b3StoreImpulses_Overflow( context );
 		b3KernFinishSoftContacts( context );  // KERN: soft contact
+		b3KernFinishTrees( context );  // KERN: tree
 
 		syncBits = ( convexSyncIndex << 16 ) | stageIndex;
 		B3_ASSERT( stages[stageIndex].type == b3_stageStoreWideImpulses );

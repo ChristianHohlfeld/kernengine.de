@@ -1467,7 +1467,7 @@ void GameWorld::drive_walkers(f32 h) {
       cmd[1] = clamp(cmd[1], -kMaxStrafe, kMaxStrafe);
       cmd[2] = clamp(cmd[2], -kMaxTurn, kMaxTurn);
       for (int i = 0; i < 4; ++i) head[i] = clamp(head[i], -kHeadRange[i], kHeadRange[i]);
-      for (int i = 0; i < 3; ++i) w.command[i] += kCommandAlpha * (cmd[i] - w.command[i]);
+      for (int i = 0; i < 3; ++i) w.command[i] += (std::getenv("KERN_REF") ? 1.0f : kCommandAlpha) * (cmd[i] - w.command[i]);  // TEMPKNOB
       for (int i = 0; i < 4; ++i) w.head[i] += head_alpha * (head[i] - w.head[i]);
       // Body pose (robotd: glides at the command rate while held, snaps back when let go).
       for (int i = 0; i < 3; ++i) w.body[i] = body_active ? w.body[i] + kCommandAlpha * (body_target[i] - w.body[i]) : 0.0f;
@@ -1501,8 +1501,8 @@ void GameWorld::drive_walkers(f32 h) {
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
         obs[6 + j] = physics_.joint_angle(w.joint[j]->joint) - kDuckLinks[j + 1].home;
-        obs[20 + j] = w.joint_speed[j];  // one control tick old, as in training
         speed[j] = physics_.joint_speed(w.joint[j]->joint) * slow;
+        obs[20 + j] = std::getenv("KERN_REF") ? speed[j] : w.joint_speed[j];  // one control tick old, as in training  TEMPKNOB
         obs[34 + j] = w.action[j];
       }
       std::memcpy(w.joint_speed, speed, sizeof speed);

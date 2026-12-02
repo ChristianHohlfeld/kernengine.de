@@ -1137,32 +1137,9 @@ int b3GetWideMeshManifoldByteCount( int simdWidth )
 // the step carries nothing in it. In each sub-step h an edge's impulse p obeys the same law,
 //   v+ + p R = v- + h aref   (v-: the edge speed the last sub-step left),
 // so that over the step the impulses add up to MuJoCo's force times the step.
-typedef struct b3KernSoftPoint
-{
-	b3Vec3 rA, rB;
-	b3Vec3 edge[4];
-	float k[4], aref[4], speed[4], impulse[4];
-	float softness;  // R
-	float total;
-	int rows;
-	b3ManifoldPoint* mp;
-} b3KernSoftPoint;
-
-typedef struct b3KernSoftContact
-{
-	int indexA, indexB;
-	float mA, mB;
-	b3Matrix3 iA, iB;
-	int first, count;
-} b3KernSoftContact;
-
-typedef struct b3KernSoft
-{
-	b3KernSoftContact* contacts;
-	b3KernSoftPoint* points;
-	int contactCount, pointCount;
-} b3KernSoft;
-
+// How it is solved: a body against one that does not move is solved together with the tree of joints
+// it hangs on (b3KernSolveTrees: the rows add to the body's inertia, exactly; which edges push is found
+// by trying). Two moving bodies: row by row, here.
 static float b3KernPower( float x, float p )
 {
 	if ( p == 1.0f )
@@ -1261,6 +1238,18 @@ void b3KernPrepareSoftContacts( b3StepContext* context )
 		sc->iA = sc->indexA == B3_NULL_INDEX ? b3Mat3_zero : bodySims[sc->indexA].invInertiaWorld;
 		sc->iB = sc->indexB == B3_NULL_INDEX ? b3Mat3_zero : bodySims[sc->indexB].invInertiaWorld;
 		sc->first = p;
+		// one moving body against one that does not move: solved with the trees
+		sc->state = B3_NULL_INDEX;
+		sc->side = 1.0f;
+		if ( sc->mA <= 0.0f && sc->mB > 0.0f )
+		{
+			sc->state = sc->indexB;
+		}
+		else if ( sc->mB <= 0.0f && sc->mA > 0.0f )
+		{
+			sc->state = sc->indexA;
+			sc->side = -1.0f;
+		}
 		b3Vec3 vA = b3Vec3_zero, wA = b3Vec3_zero, vB = b3Vec3_zero, wB = b3Vec3_zero;
 		if ( sc->indexA != B3_NULL_INDEX )
 		{
@@ -1310,7 +1299,16 @@ void b3KernPrepareSoftContacts( b3StepContext* context )
 					float v = b3Dot( e, relative );
 					sp->speed[row] = v;
 					sp->aref[row] = -contact->softDamping * v + contact->softStiffness * d * depth;
-					sp->impulse[row] = warmStartScale * mp->normalImpulse / (float)sp->rows;
+					sp->impulse[row] = sc->state == B3_NULL_INDEX ? warmStartScale * mp->normalImpulse / (float)sp->rows : 0.0f;
+					// the row for the one moving body: its speed along the edge, J ( v, w )
+					b3Vec3 r = sc->side > 0.0f ? sp->rB : sp->rA;
+					b3Vec3 u = b3Cross( r, e );
+					sp->j[row][0] = sc->side * e.x;
+					sp->j[row][1] = sc->side * e.y;
+					sp->j[row][2] = sc->side * e.z;
+					sp->j[row][3] = sc->side * u.x;
+					sp->j[row][4] = sc->side * u.y;
+					sp->j[row][5] = sc->side * u.z;
 				}
 			}
 		}
@@ -1318,6 +1316,7 @@ void b3KernPrepareSoftContacts( b3StepContext* context )
 	}
 }
 
+// Before the trees are solved in a pass: where every row stands.
 void b3KernSolveSoftContacts( b3StepContext* context, bool useBias )
 {
 	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
@@ -1340,6 +1339,22 @@ void b3KernSolveSoftContacts( b3StepContext* context, bool useBias )
 			b3KernSoftPoint* sp = soft->points + sc->first + i;
 			if ( sp->rows == 0 )
 			{
+				continue;
+			}
+			if ( sc->state != B3_NULL_INDEX )
+			{
+				// with the trees: g = target - speed - R * ( impulse so far in this sub-step )
+				b3Vec3 relative = b3Sub( b3Add( vB, b3Cross( wB, sp->rB ) ), b3Add( vA, b3Cross( wA, sp->rA ) ) );
+				for ( int row = 0; row < sp->rows; ++row )
+				{
+					if ( useBias )
+					{
+						sp->impulse[row] = 0.0f;
+					}
+					double target = (double)sp->speed[row] + (double)h * (double)sp->aref[row];
+					sp->g[row] = target - (double)b3Dot( sp->edge[row], relative ) - (double)sp->softness * (double)sp->impulse[row];
+					sp->active[row] = sp->impulse[row] > 0.0f || sp->g[row] > 0.0;
+				}
 				continue;
 			}
 			if ( useBias )
@@ -1370,28 +1385,183 @@ void b3KernSolveSoftContacts( b3StepContext* context, bool useBias )
 				vB = b3MulAdd( vB, sc->mB, P );
 				wB = b3Add( wB, b3MulMV( sc->iB, b3Cross( sp->rB, P ) ) );
 			}
-			if ( useBias == false )
+		}
+		if ( sc->state == B3_NULL_INDEX )
+		{
+			if ( sc->indexA != B3_NULL_INDEX )
 			{
-				// the sub-step ends: the speeds it leaves, and what it gave
-				b3Vec3 relative = b3Sub( b3Add( vB, b3Cross( wB, sp->rB ) ), b3Add( vA, b3Cross( wA, sp->rA ) ) );
-				float sum = 0.0f;
-				for ( int row = 0; row < sp->rows; ++row )
-				{
-					sp->speed[row] = b3Dot( sp->edge[row], relative );
-					sum += sp->impulse[row];
-				}
-				sp->total += sum;
+				stateA->linearVelocity = vA;
+				stateA->angularVelocity = wA;
+			}
+			if ( sc->indexB != B3_NULL_INDEX )
+			{
+				stateB->linearVelocity = vB;
+				stateB->angularVelocity = wB;
 			}
 		}
-		if ( sc->indexA != B3_NULL_INDEX )
+	}
+}
+
+// The bodies whose soft contacts are solved with the trees, for b3KernPrepareTrees.
+int b3KernSoftBodyCount( b3StepContext* context )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	return soft == NULL ? 0 : soft->contactCount;
+}
+
+int b3KernSoftBody( b3StepContext* context, int index, float* invMass, b3Matrix3* invI )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	b3KernSoftContact* sc = soft->contacts + index;
+	*invMass = sc->side > 0.0f ? sc->mB : sc->mA;
+	*invI = sc->side > 0.0f ? sc->iB : sc->iA;
+	return sc->state;
+}
+
+// A body's pushing rows as part of its inertia and of what drives it: ( M + sum J^T J / R ) dv = ... + sum J^T g / R.
+// A row that does not push takes back what it gave earlier in this sub-step.
+void b3KernSoftFold( b3StepContext* context, int state, double* work, double* rhs )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		if ( sc->state != state )
 		{
-			stateA->linearVelocity = vA;
-			stateA->angularVelocity = wA;
+			continue;
 		}
-		if ( sc->indexB != B3_NULL_INDEX )
+		for ( int i = 0; i < sc->count; ++i )
 		{
-			stateB->linearVelocity = vB;
-			stateB->angularVelocity = wB;
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				const double* j = sp->j[row];
+				if ( sp->active[row] )
+				{
+					double inv = 1.0 / (double)sp->softness;
+					for ( int a = 0; a < 6; ++a )
+					{
+						for ( int b = 0; b < 6; ++b )
+						{
+							work[6 * a + b] += inv * j[a] * j[b];
+						}
+						rhs[a] += inv * j[a] * sp->g[row];
+					}
+				}
+				else if ( sp->impulse[row] > 0.0f )
+				{
+					for ( int a = 0; a < 6; ++a )
+					{
+						rhs[a] -= j[a] * (double)sp->impulse[row];
+					}
+				}
+			}
+		}
+	}
+}
+
+// With the body's change of speed dv: does every pushing row push, and does every other row stay away?
+// Rows that do not are switched; true: solve again.
+bool b3KernSoftCheck( b3StepContext* context, int state, const double* dv )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return false;
+	}
+	bool changed = false;
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		if ( sc->state != state )
+		{
+			continue;
+		}
+		for ( int i = 0; i < sc->count; ++i )
+		{
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				const double* j = sp->j[row];
+				double jdv = j[0] * dv[0] + j[1] * dv[1] + j[2] * dv[2] + j[3] * dv[3] + j[4] * dv[4] + j[5] * dv[5];
+				double R = (double)sp->softness, P = (double)sp->impulse[row];
+				if ( sp->active[row] )
+				{
+					if ( P + ( sp->g[row] - jdv ) / R < 0.0 )
+					{
+						sp->active[row] = false;
+						changed = true;
+					}
+				}
+				else if ( sp->g[row] + R * P - jdv > 0.0 )
+				{
+					sp->active[row] = true;
+					changed = true;
+				}
+			}
+		}
+	}
+	return changed;
+}
+
+void b3KernSoftCommit( b3StepContext* context, int state, const double* dv )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		if ( sc->state != state )
+		{
+			continue;
+		}
+		for ( int i = 0; i < sc->count; ++i )
+		{
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				const double* j = sp->j[row];
+				double jdv = j[0] * dv[0] + j[1] * dv[1] + j[2] * dv[2] + j[3] * dv[3] + j[4] * dv[4] + j[5] * dv[5];
+				double P = sp->active[row] ? (double)sp->impulse[row] + ( sp->g[row] - jdv ) / (double)sp->softness : 0.0;
+				sp->impulse[row] = P > 0.0 ? (float)P : 0.0f;
+			}
+		}
+	}
+}
+
+// After the trees are solved in the relax pass: the sub-step ends - the speeds it leaves, and what it gave.
+void b3KernRecordSoftContacts( b3StepContext* context )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	b3BodyState dummy = b3_identityBodyState;
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		b3BodyState* stateA = sc->indexA == B3_NULL_INDEX ? &dummy : context->states + sc->indexA;
+		b3BodyState* stateB = sc->indexB == B3_NULL_INDEX ? &dummy : context->states + sc->indexB;
+		for ( int i = 0; i < sc->count; ++i )
+		{
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			b3Vec3 relative = b3Sub( b3Add( stateB->linearVelocity, b3Cross( stateB->angularVelocity, sp->rB ) ),
+									 b3Add( stateA->linearVelocity, b3Cross( stateA->angularVelocity, sp->rA ) ) );
+			float sum = 0.0f;
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				sp->speed[row] = b3Dot( sp->edge[row], relative );
+				sum += sp->impulse[row];
+			}
+			sp->total += sum;
 		}
 	}
 }
