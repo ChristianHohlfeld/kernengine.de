@@ -1,6 +1,3 @@
 [
-  {"name": "sprung-vorbild-1", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 1 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "sprung-vorbild-2", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 2 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "sprung-vorbild-3", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 3 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "spiel-vorbild", "befehl": "$L --spielen-pruefen vorbild --episodes 16"}
+  {"name": "spiel-nachahmen", "befehl": "$L --spielen --nachahmen 12 --episoden 32 --out play.onnx | while IFS= read -r l; do echo \"$l\"; case \"$l\" in *'round '*) n=$(echo \"$l\" | sed 's/.*round \\([0-9]*\\).*/\\1/'); sleep 3; cp play.onnx play_r$n.onnx;; esac; done; for f in play_r*.onnx; do $L --spielen-pruefen $f --episodes 32; done"}
 ]
