@@ -1,3 +1,4 @@
 [
-  {"name": "spiel-nachahmen", "befehl": "$L --spielen --nachahmen 12 --episoden 32 --out play.onnx | while IFS= read -r l; do echo \"$l\"; case \"$l\" in *'round '*) n=$(echo \"$l\" | sed 's/.*round \\([0-9]*\\).*/\\1/'); sleep 3; cp play.onnx play_r$n.onnx;; esac; done; for f in play_r*.onnx; do $L --spielen-pruefen $f --episodes 32; done"}
+  {"name": "spiel-nachahmen", "befehl": "$L --spielen --nachahmen 12 --episoden 32 --out play.onnx | while IFS= read -r l; do echo \"$l\"; case \"$l\" in *'  round '*) n=$(echo \"$l\" | sed 's/.*round \\([0-9]*\\) .*/\\1/'); sleep 3; cp play.onnx play_r$n.onnx;; esac; done; for n in 7 8 9 10 11; do $L --spielen-pruefen play_r$n.onnx --episodes 32; done"},
+  {"name": "spiel-vorbild", "befehl": "$L --spielen-pruefen vorbild --episodes 32"}
 ]
