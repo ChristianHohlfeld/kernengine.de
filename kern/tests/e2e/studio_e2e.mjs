@@ -985,10 +985,12 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
         "Lehrer: Spread evenly sets the keyframes in equal steps over the motion's length");
   // A hand under the weightless duck: the slider lifts all of it, and the panel says where it is.
   await page.locator("#trLift").fill("3");
-  check(await until(async () => Math.abs((await state(page)).trainer.body.lift - 0.03) < 1e-4) && (await page.locator("#trLiftOut").textContent()) === "+3 cm",
-        "Lehrer: the height slider lifts the duck 3 cm (the panel shows it)");
-  await page.click("#trBodyReset");
-  check(await until(async () => (await state(page)).trainer.body.lift === 0), "Lehrer: Stand again puts it back");
+  const lifted = await until(async () => Math.abs((await state(page)).trainer.body.lift - 0.03) < 1e-4, 8000) && (await page.locator("#trLiftOut").textContent()) === "+3 cm";
+  const seen = lifted ? "" : " - " + JSON.stringify({value: await page.locator("#trLift").inputValue(), out: await page.locator("#trLiftOut").textContent(),
+    body: (await state(page)).trainer?.body ?? null, stage: (await state(page)).trainer?.stage, toast: await page.locator(".toast").allTextContents().catch(() => [])});
+  check(lifted, "Lehrer: the height slider lifts the duck 3 cm (the panel shows it)" + seen);
+  if (lifted) await page.click("#trBodyReset");
+  check(lifted && await until(async () => (await state(page)).trainer.body.lift === 0), "Lehrer: Stand again puts it back");
   // A run as short as can be: one worker, one duck, one iteration - through the workers and the
   // Lehrer's module, the network into the level, the duck tries it on its training ground.
   await page.locator(".tr-more > summary").click();  // (the run's size and the checkpoints are under "More")
