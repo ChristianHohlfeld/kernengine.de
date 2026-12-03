@@ -511,7 +511,7 @@ Nachspielen, erste 10 Ticks: Höhe 0,33 mm, Lage ≤ 4 mrad, Gelenke ≤ 4 mrad 
    (e) Doku, README, UPSTREAM-ARMATURE.md, Patch neu (`werkzeug/patchgen.sh`), Skala 1/4/16 Bit für Bit, Fingerabdruck, toleranzen.json.
 5. Danach Leitplanke 3 (Zwilling in beide Richtungen, Streuung im Training, ONNX-Format), jump/play neu trainieren, die 5 roten Tests, Determinismus, e2e, Merge.
 
-## 3.12. 01:25 - Kern integriert den Roboter jetzt wie MuJoCo: alle Policy-Prüfungen innerhalb der Freigabegrenze (lokal)
+## 3.12. 01:14 - Kern integriert den Roboter jetzt wie MuJoCo: alle Policy-Prüfungen innerhalb der Freigabegrenze (lokal)
 
 Branch **`versuch/mujoco-schritt`** (auf feat/duck-armature 04bb46c aufgesetzt, ohne TEMPKNOB; noch kein PR-Commit, noch keine CI).
 Der ältere `versuch/fusskontakt` ist damit überholt.
