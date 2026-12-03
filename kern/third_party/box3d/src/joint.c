@@ -878,6 +878,7 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.frictionImpulse = 0.0f;
 	joint->revoluteJoint.frictionTorque = 0.0f;
 	joint->revoluteJoint.frictionState = 0;
+	// KERN: tree - the rotor's drive and the gear play (b3RevoluteJoint_SetRotorDrive, b3RevoluteJoint_SetPlay)
 	joint->revoluteJoint.rotorTorque = 0.0f;
 	joint->revoluteJoint.rotorDamping = 0.0f;
 	joint->revoluteJoint.playLower = 0.0f;

@@ -1113,7 +1113,7 @@ static float b3KernPower( float x, float p )
 	return powf( x, p );
 }
 
-// MuJoCo's getimpedance
+// KERN: soft contact - MuJoCo's getimpedance (also for the limits of a joint's gear play, revolute_joint.c)
 float b3KernImpedance( const float* solimp, float depth )
 {
 	if ( solimp[0] == solimp[1] || solimp[2] <= 0.0f )
@@ -1454,8 +1454,8 @@ bool b3KernSoftCheck( b3StepContext* context, int state, const double* dv )
 	return changed;
 }
 
-// What the body's soft rows gave in this step (b3KernSoftCommit), as an impulse on the body: for a pass
-// that takes them as they are.
+// KERN: soft contact - what the body's soft rows gave in this step (b3KernSoftCommit), as an impulse on
+// the body: for the step's last pass, which takes them as they are (revolute_joint.c, b3KernDriveRow).
 void b3KernSoftApply( b3StepContext* context, int state, double* rhs )
 {
 	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;

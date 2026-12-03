@@ -225,28 +225,59 @@ Die Ente läuft dabei in den Maßstäben 1, 4 und 16 Bit für Bit gleich. Dafür
 integriert werden, nicht mehr an Box3Ds kontinuierlicher Kollision teil: Sie griff bei 2 mm
 Sohlenweg je Schritt ein, was es in MuJoCo nicht gibt.
 
+### Mit Getriebespiel, wie trainiert
+
+Pollens Policies sind auf einem Modell mit Getriebespiel trainiert: hinter jedem Servogelenk ein
+zweites Scharnier mit ±1° (`robot_*_backlash.xml`). Pollens Testszene hat es nicht, deshalb liefen
+die Referenzläufe bisher ohne. Jetzt rechnen beide Seiten vier Läufe zusätzlich mit Spiel
+(`scene_backlash.xml`; in Kern `docs/physics.md` 5a). Pollens Skript liest dabei die Motorseite
+des Spiels (Regelkreis und Beobachtung); Kerns Referenzlauf tut dasselbe
+(`set_walker_script_timing`), sonst liest Kern wie das Training am Glied.
+
+| Mit Spiel (IST / SOLL) | Wert | Grenze |
+|---|---|---|
+| home_spiel bis zum Umkippen (0,78 s): Spielwinkel je Servo, Tick für Tick | Effektivwert der Abweichung 0,010°, größte 0,064°; größter Ausschlag 1,248° / 1,249° | (gemessen) |
+| home_spiel: Gelenkwinkel, Tick für Tick; Rumpf | 0,18 mrad; 0,14 mm | (gemessen) |
+| stehen_spiel, Mittel aus 9 Läufen: Gelenkgeschwindigkeit, Rumpf-Drehgeschwindigkeit | 0,0049 / 0,0049; 0,0319 / 0,0321 | 20 %, 25 % |
+| vor_0.4_spiel: Laufgeschwindigkeit | 0,1763 / 0,1804 m/s | 10 % |
+| drehen_1.0_spiel: Drehrate | 1,186 / 1,231 rad/s | 10 % |
+
+Was das Spiel in Pollens Simulator ändert: Laufen bei 0,4 m/s Kommando 0,180 statt 0,169 m/s,
+Drehen 1,23 statt 1,31 rad/s.
+
+### Wie weit die Zahlen von selbst wandern
+
+- **Stehen.** Die Gelenkgeschwindigkeit des stehenden Roboters ist Haften und Gleiten der Knöchel
+  und Knie: wenige kurze Rucke je Sekunde. Der Effektivwert über 6 s wandert von Lauf zu Lauf, auf
+  beiden Seiten: neun Läufe, je 0,1 mm höher gestartet, geben im SOLL 0,0052 bis 0,0062, in Kern
+  0,0045 bis 0,0059. Eine Grenze von 20 % gegen einen einzelnen Lauf ist enger als diese Streuung.
+  Beide Seiten rechnen deshalb die neun Läufe in jedem Vergleich mit („streuung“), und die vier
+  Effektivwerte des Stehens werden am Mittel geprüft, mit den Grenzen wie zuvor; die Einzelwerte
+  stehen in der Anmerkung. Mittel: 0,0050 / 0,0058 (13 %); mit Spiel 0,0049 / 0,0049.
+- **Das SOLL ist nicht auf jeder Maschine dasselbe.** Zwei Läufe desselben Workflows auf demselben
+  Commit ergaben im SOLL eine Drehrate von 1,3498 und von 1,3130 rad/s (Laufen 0,1695 und 0,1692,
+  Rollschuhe 1,181 und 1,182 m). Kerns Werte sind in beiden Läufen dieselben, Bit für Bit. Woran es
+  im SOLL liegt, ist nicht untersucht (naheliegend: die Rechenkerne von onnxruntime oder MuJoCo je
+  Prozessor). Für die Grenzen heißt das: Unter etwa 3 % ist ein Unterschied zum SOLL beim Laufen und
+  Drehen nicht mehr von dessen eigener Streuung zu trennen.
+
 ### Offen
 
-**Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die
-Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; Grenze 25 %, Stand 75 %).
+**Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
+die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und
+0,036; Grenze 25 %, Stand 55 %).
 Hier vergleicht der Bericht zwei verschiedene Modelle: Im Training kollidieren nur die Sohlen (mit
 Reibung) und die Servogehäuse (ohne, `CollisionCfg FULL_COLLISION`), und so baut Kern den Roboter,
 dazu Schalen für Rumpf und Kopf. Pollens Testszene lässt dagegen die Netze des MJCF kollidieren
 (Rumpf, Hüfte, Bein, Schnabel, alle mit Reibung). Solange der Roboter auf den Sohlen steht, ist das
 dasselbe; liegt er, liegt er auf anderen Formen.
 
-**Stehen.** Die Gelenkgeschwindigkeit des stehenden Roboters ist Haften und Gleiten der Knöchel und
-Knie: wenige kurze Rucke je Sekunde. Der Effektivwert über 6 s streut im SOLL selbst zwischen
-0,0047 und 0,0066 (neun Läufe mit 0,1 mm anderer Starthöhe). Kern liegt mit 0,0055 darin; die
-Grenze von 20 % gegen einen einzelnen Lauf ist enger als diese Streuung.
-
 **Integration.** MuJoCos Euler-Schritt lässt einen fallenden Körper je Sekunde Fallzeit um g · dt / 2
 = 24,5 mm/s voreilen. Kern tut das für den Roboter jetzt auch. Für alles andere in der Welt (Bälle,
 Kisten) bleibt Box3Ds genauere Integration in Teilschritten.
 
-**Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
-Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
-hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
+**Rollschuhe mit Spiel.** Das Rollen-Modell des Trainings hat ebenfalls Spielgelenke; in Kern und
+im SOLL fahren die Rollschuhe ohne (Pollens `scene_rollers.xml`).
 
 **Was das für Kerns eigene Inhalte heißt.** Der Lauf „aufheben“ zeigt: In Pollens Simulator kommt
 die Schnabelspitze bis 27,7 mm über den Boden, in Kern jetzt auch (27,6 mm). Mit der alten Physik

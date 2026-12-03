@@ -559,17 +559,17 @@ json::Value actor_to_json(const Actor& a) {
         if (j.servo_invweight > 0) x.set("servoInvweight", num(j.servo_invweight));
       }
       if (j.friction > 0) {
-        x.set("friction", num(j.friction));
-        x.set("frictionRate", num(j.friction_rate));
-        x.set("frictionSoftness", num(j.friction_softness));
+        x.set("friction", sig(j.friction));   // (seven digits: small numbers at a large similarity scale)
+        x.set("frictionRate", sig(j.friction_rate));
+        x.set("frictionSoftness", sig(j.friction_softness));
       }
       if (j.play > 0) {
-        x.set("play", num(j.play));
-        x.set("playArmature", num(j.play_armature));
-        x.set("playDamping", num(j.play_damping));
-        x.set("playStiffness", num(j.play_stiffness));
-        x.set("playRate", num(j.play_rate));
-        x.set("playSoftness", num(j.play_softness));
+        x.set("play", sig(j.play));
+        x.set("playArmature", sig(j.play_armature));
+        x.set("playDamping", sig(j.play_damping));
+        x.set("playStiffness", sig(j.play_stiffness));
+        x.set("playRate", sig(j.play_rate));
+        x.set("playSoftness", sig(j.play_softness));
         json::Value imp = json::Value::array();
         for (f32 v : j.play_impedance) imp.push(sig(v));
         x.set("playImpedance", std::move(imp));

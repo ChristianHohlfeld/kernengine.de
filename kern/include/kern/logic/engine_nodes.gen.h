@@ -164,6 +164,7 @@ struct S_physics_ShapeSettings;
 struct S_physics_TouchEvent;
 struct S_physics_Version;
 struct S_physics_WorldSettings;
+struct S_physics_World_JointPlay;
 struct S_Aabb {
   template <class B> static void from(EngineObjects& o, const B& b, kern::Aabb& x) { const auto& [field_0, field_1] = b; ev::Direct<ev::Vector>::from(o, field_0, x.min); ev::Direct<ev::Vector>::from(o, field_1, x.max); }
   template <class B> static B make(EngineObjects& o, const kern::Aabb& x) { B b{ev::made<ev::Vector>(o, x.min), ev::made<ev::Vector>(o, x.max)}; [[maybe_unused]] const auto& [field_0, field_1] = b; return b; }
@@ -885,9 +886,9 @@ struct S_game_GameWorld_WalkerJoint {
   };
 };
 struct S_game_GameWorld_WalkerProbe {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::game::GameWorld::WalkerProbe& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18] = b; ev::Direct<ev::Vector>::from(o, field_0, x.position); ev::Direct<ev::Struct<S_Quat>>::from(o, field_1, x.rotation); ev::Direct<ev::Vector>::from(o, field_2, x.velocity); ev::Direct<ev::Vector>::from(o, field_3, x.spin); ev::Direct<ev::Vector>::from(o, field_4, x.gravity); ev::Direct<ev::List<ev::Bool>>::from(o, field_5, x.foot_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_6, x.foot_height); ev::Direct<ev::Bool>::from(o, field_7, x.self_contact); ev::Direct<ev::Bool>::from(o, field_8, x.body_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_9, x.joint); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_10, x.joint_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_11, x.action); ev::Direct<ev::Vector>::from(o, field_12, x.beak); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_13, x.servo_motor_before); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_14, x.servo_load); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_15, x.servo_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_16, x.servo_friction); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_17, x.servo_friction_given); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_18, x.servo_motor); }
-  template <class B> static B make(EngineObjects& o, const kern::game::GameWorld::WalkerProbe& x) { B b{ev::made<ev::Vector>(o, x.position), ev::made<ev::Struct<S_Quat>>(o, x.rotation), ev::made<ev::Vector>(o, x.velocity), ev::made<ev::Vector>(o, x.spin), ev::made<ev::Vector>(o, x.gravity), ev::made<ev::List<ev::Bool>>(o, x.foot_contact), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.foot_height), ev::made<ev::Bool>(o, x.self_contact), ev::made<ev::Bool>(o, x.body_contact), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.joint), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.joint_speed), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.action), ev::made<ev::Vector>(o, x.beak), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_motor_before), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_load), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_speed), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_friction), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_friction_given), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_motor)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.position); ev::Direct<ev::Struct<S_Quat>>::pass(o, x.rotation); ev::Direct<ev::Vector>::pass(o, x.velocity); ev::Direct<ev::Vector>::pass(o, x.spin); ev::Direct<ev::Vector>::pass(o, x.gravity); ev::Direct<ev::List<ev::Bool>>::pass(o, x.foot_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.foot_height); ev::Direct<ev::Bool>::pass(o, x.self_contact); ev::Direct<ev::Bool>::pass(o, x.body_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.joint); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.joint_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.action); ev::Direct<ev::Vector>::pass(o, x.beak); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_motor_before); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_load); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_friction); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_friction_given); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_motor); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::game::GameWorld::WalkerProbe& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18, field_19] = b; ev::Direct<ev::Vector>::from(o, field_0, x.position); ev::Direct<ev::Struct<S_Quat>>::from(o, field_1, x.rotation); ev::Direct<ev::Vector>::from(o, field_2, x.velocity); ev::Direct<ev::Vector>::from(o, field_3, x.spin); ev::Direct<ev::Vector>::from(o, field_4, x.gravity); ev::Direct<ev::List<ev::Bool>>::from(o, field_5, x.foot_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_6, x.foot_height); ev::Direct<ev::Bool>::from(o, field_7, x.self_contact); ev::Direct<ev::Bool>::from(o, field_8, x.body_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_9, x.joint); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_10, x.joint_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_11, x.action); ev::Direct<ev::Vector>::from(o, field_12, x.beak); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_13, x.play); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_14, x.servo_motor_before); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_15, x.servo_load); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_16, x.servo_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_17, x.servo_friction); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_18, x.servo_friction_given); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_19, x.servo_motor); }
+  template <class B> static B make(EngineObjects& o, const kern::game::GameWorld::WalkerProbe& x) { B b{ev::made<ev::Vector>(o, x.position), ev::made<ev::Struct<S_Quat>>(o, x.rotation), ev::made<ev::Vector>(o, x.velocity), ev::made<ev::Vector>(o, x.spin), ev::made<ev::Vector>(o, x.gravity), ev::made<ev::List<ev::Bool>>(o, x.foot_contact), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.foot_height), ev::made<ev::Bool>(o, x.self_contact), ev::made<ev::Bool>(o, x.body_contact), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.joint), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.joint_speed), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.action), ev::made<ev::Vector>(o, x.beak), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.play), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_motor_before), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_load), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_speed), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_friction), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_friction_given), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.servo_motor)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18, field_19] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.position); ev::Direct<ev::Struct<S_Quat>>::pass(o, x.rotation); ev::Direct<ev::Vector>::pass(o, x.velocity); ev::Direct<ev::Vector>::pass(o, x.spin); ev::Direct<ev::Vector>::pass(o, x.gravity); ev::Direct<ev::List<ev::Bool>>::pass(o, x.foot_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.foot_height); ev::Direct<ev::Bool>::pass(o, x.self_contact); ev::Direct<ev::Bool>::pass(o, x.body_contact); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.joint); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.joint_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.action); ev::Direct<ev::Vector>::pass(o, x.beak); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.play); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_motor_before); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_load); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_speed); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_friction); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_friction_given); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.servo_motor); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerProbe::position), decltype(B::position), &kern::game::GameWorld::WalkerProbe::position, &B::position> position;
     ev::Field<D, ev::Struct<S_Quat>, C, B, decltype(kern::game::GameWorld::WalkerProbe::rotation), decltype(B::rotation), &kern::game::GameWorld::WalkerProbe::rotation, &B::rotation> rotation;
@@ -902,13 +903,14 @@ struct S_game_GameWorld_WalkerProbe {
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::joint_speed), decltype(B::joint_speed), &kern::game::GameWorld::WalkerProbe::joint_speed, &B::joint_speed> joint_speed;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::action), decltype(B::action), &kern::game::GameWorld::WalkerProbe::action, &B::action> action;
     ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerProbe::beak), decltype(B::beak), &kern::game::GameWorld::WalkerProbe::beak, &B::beak> beak;
+    ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::play), decltype(B::play), &kern::game::GameWorld::WalkerProbe::play, &B::play> play;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_motor_before), decltype(B::servo_motor_before), &kern::game::GameWorld::WalkerProbe::servo_motor_before, &B::servo_motor_before> servo_motor_before;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_load), decltype(B::servo_load), &kern::game::GameWorld::WalkerProbe::servo_load, &B::servo_load> servo_load;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_speed), decltype(B::servo_speed), &kern::game::GameWorld::WalkerProbe::servo_speed, &B::servo_speed> servo_speed;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_friction), decltype(B::servo_friction), &kern::game::GameWorld::WalkerProbe::servo_friction, &B::servo_friction> servo_friction;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_friction_given), decltype(B::servo_friction_given), &kern::game::GameWorld::WalkerProbe::servo_friction_given, &B::servo_friction_given> servo_friction_given;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerProbe::servo_motor), decltype(B::servo_motor), &kern::game::GameWorld::WalkerProbe::servo_motor, &B::servo_motor> servo_motor;
-    explicit Fields(D* kern_d) : position(kern_d), rotation(kern_d), velocity(kern_d), spin(kern_d), gravity(kern_d), foot_contact(kern_d), foot_height(kern_d), self_contact(kern_d), body_contact(kern_d), joint(kern_d), joint_speed(kern_d), action(kern_d), beak(kern_d), servo_motor_before(kern_d), servo_load(kern_d), servo_speed(kern_d), servo_friction(kern_d), servo_friction_given(kern_d), servo_motor(kern_d) { (void)kern_d; }
+    explicit Fields(D* kern_d) : position(kern_d), rotation(kern_d), velocity(kern_d), spin(kern_d), gravity(kern_d), foot_contact(kern_d), foot_height(kern_d), self_contact(kern_d), body_contact(kern_d), joint(kern_d), joint_speed(kern_d), action(kern_d), beak(kern_d), play(kern_d), servo_motor_before(kern_d), servo_load(kern_d), servo_speed(kern_d), servo_friction(kern_d), servo_friction_given(kern_d), servo_motor(kern_d) { (void)kern_d; }
   };
 };
 struct S_game_GameWorld_WalkerSensors {
@@ -1519,6 +1521,22 @@ struct S_physics_WorldSettings {
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::WorldSettings::contact_speed), decltype(B::contact_speed), &kern::physics::WorldSettings::contact_speed, &B::contact_speed> contact_speed;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::WorldSettings::maximum_linear_speed), decltype(B::maximum_linear_speed), &kern::physics::WorldSettings::maximum_linear_speed, &B::maximum_linear_speed> maximum_linear_speed;
     explicit Fields(D* kern_d) : gravity(kern_d), enable_sleep(kern_d), enable_continuous(kern_d), restitution_threshold(kern_d), restitution_iterations(kern_d), restitution_propagation(kern_d), hit_event_threshold(kern_d), contact_hertz(kern_d), contact_damping_ratio(kern_d), contact_speed(kern_d), maximum_linear_speed(kern_d) { (void)kern_d; }
+  };
+};
+struct S_physics_World_JointPlay {
+  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::World::JointPlay& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7] = b; ev::Direct<ev::Num<::kern::f32>>::from(o, field_0, x.lower); ev::Direct<ev::Num<::kern::f32>>::from(o, field_1, x.upper); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.armature); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.damping); ev::Direct<ev::Num<::kern::f32>>::from(o, field_4, x.stiffness); ev::Direct<ev::Num<::kern::f32>>::from(o, field_5, x.rate); ev::Direct<ev::Num<::kern::f32>>::from(o, field_6, x.softness); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_7, x.impedance); }
+  template <class B> static B make(EngineObjects& o, const kern::physics::World::JointPlay& x) { B b{ev::made<ev::Num<::kern::f32>>(o, x.lower), ev::made<ev::Num<::kern::f32>>(o, x.upper), ev::made<ev::Num<::kern::f32>>(o, x.armature), ev::made<ev::Num<::kern::f32>>(o, x.damping), ev::made<ev::Num<::kern::f32>>(o, x.stiffness), ev::made<ev::Num<::kern::f32>>(o, x.rate), ev::made<ev::Num<::kern::f32>>(o, x.softness), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.impedance)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::f32>>::pass(o, x.lower); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.upper); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.armature); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.damping); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.stiffness); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.rate); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.softness); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.impedance); }
+  template <class D, class C, class B> struct Fields {
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::lower), decltype(B::lower), &kern::physics::World::JointPlay::lower, &B::lower> lower;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::upper), decltype(B::upper), &kern::physics::World::JointPlay::upper, &B::upper> upper;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::armature), decltype(B::armature), &kern::physics::World::JointPlay::armature, &B::armature> armature;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::damping), decltype(B::damping), &kern::physics::World::JointPlay::damping, &B::damping> damping;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::stiffness), decltype(B::stiffness), &kern::physics::World::JointPlay::stiffness, &B::stiffness> stiffness;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::rate), decltype(B::rate), &kern::physics::World::JointPlay::rate, &B::rate> rate;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::softness), decltype(B::softness), &kern::physics::World::JointPlay::softness, &B::softness> softness;
+    ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::physics::World::JointPlay::impedance), decltype(B::impedance), &kern::physics::World::JointPlay::impedance, &B::impedance> impedance;
+    explicit Fields(D* kern_d) : lower(kern_d), upper(kern_d), armature(kern_d), damping(kern_d), stiffness(kern_d), rate(kern_d), softness(kern_d), impedance(kern_d) { (void)kern_d; }
   };
 };
 
@@ -8129,7 +8147,7 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_external", {to_value(game_world), to_value(id), to_value(on)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
-  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is given and the joint speeds of this tick. (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control tick old.) For the reference comparison.
+  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the policy read the motor's side of the play. (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control tick old, the encoders at the links.) For the reference comparison.
   void engine_game_world_set_walker_script_timing(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, bool on) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -15713,6 +15731,74 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }
     return from_value<f32>(this->kern_engine("engine.world.joint_friction_torque", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  /// The drive of a revolute joint with an armature: a torque on its rotor (N*m) and a viscous damping of the rotor's speed (N*m*s/rad), until set anew. Solved once per step with the robot's joints; the damping as MuJoCo's Euler integrator takes a joint's (implicitly in the step's last pass). Without gear play the torque acts as apply_joint_torque's would.
+  template <class T1> void engine_world_set_joint_drive(::kern::logic::Object<::kern::physics::World> world, const T1& joint, f32 torque, f32 damping) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.set_joint_drive"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, torque, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, damping, kern_a2);
+      kern_self->set_joint_drive(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2));
+      return;
+    }
+    this->kern_engine("engine.world.set_joint_drive", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint)), to_value(torque), to_value(damping)}, {});
+  }
+  /// The rotor's own speed of a joint with an armature (rad/s): the joint's speed less the play's.
+  template <class T1> f32 engine_world_joint_rotor_speed(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_rotor_speed"); return f32{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_rotor_speed(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.world.joint_rotor_speed", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  template <class T1, class T2> void engine_world_set_joint_play(::kern::logic::Object<::kern::physics::World> world, const T1& joint, const T2& play) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.set_joint_play"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_World_JointPlay>, std::remove_cvref_t<kern::physics::World::JointPlay const&>>(*kern_o, ::kern::logic::engine_values::input_value(play));
+      kern_self->set_joint_play(std::move(kern_a0), kern_a1);
+      return;
+    }
+    this->kern_engine("engine.world.set_joint_play", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint)), to_value(::kern::logic::engine_values::input_value(play))}, {});
+  }
+  /// The play's angle now (rad): the joint's angle less the rotor's.
+  template <class T1> f32 engine_world_joint_play_angle(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_play_angle"); return f32{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_play_angle(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.world.joint_play_angle", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  template <class T1> bool engine_world_joint_has_play(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_has_play"); return bool{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_has_play(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<bool>(*kern_o, kern_r);
+    }
+    return from_value<bool>(this->kern_engine("engine.world.joint_has_play", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
   }
   /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it (N*m about the hinge axis, positive turns B forward): the change per second of the angular momentum of everything beyond the joint, about its hinge, and of its rotor - row j of M q'' + c, the sum of all generalized forces on the joint. "Beyond" is the side of the joint that hangs on it: the one without a static body, else the lighter one. 0 until the joint has been asked for across two steps.
   template <class T1> void engine_world_joint_inertial_torque(::kern::logic::Object<::kern::physics::World> world, const T1& joint) {

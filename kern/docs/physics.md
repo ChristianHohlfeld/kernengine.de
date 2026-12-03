@@ -250,6 +250,23 @@ Was es ist, und woher jede Zahl kommt:
   (`JointComponent::servo_invweight`, MuJoCos `dof_invweight0`).
   Ein freies Gelenk mit Getriebeträgheit (das Lager eines Rads) hat dieselbe Zeile mit festem
   Reibmoment: `JointComponent::friction`, `friction_rate`, `friction_softness`.
+- **Der Antrieb sitzt am Rotor** (`World::set_joint_drive`): das Moment des Motors und seine
+  viskose Dämpfung. Die Dämpfung wird integriert wie in MuJoCos Euler-Schritt: ihre Kraft aus der
+  Geschwindigkeit am Schrittanfang geht in die Lösung ein, und danach rechnet ein letzter Durchgang
+  die Geschwindigkeiten mit (M + h D) neu, die Impulse von Reibung, Anschlägen und Kontakten
+  bleiben dabei, wie die Lösung sie gefunden hat.
+- **Getriebespiel** (`World::set_joint_play`, `JointComponent::play`): MuJoCo-Modelle bilden es als
+  zweites Scharnier in Reihe mit dem Servogelenk ab („backlash“). In Kern sind Rotor und Glied
+  dann zwei Geschwindigkeiten eines Gelenks. Dazwischen liegt das Spiel mit eigener Trägheit und
+  Dämpfung; jenseits eines Endes seines Bereichs schiebt eine weiche Zeile zurück wie MuJoCos
+  Gelenkgrenze (`solreflimit`, `solimplimit`, die inverse Trägheit des Spielgelenks). Rotor,
+  Reibung, Spiel und Anschlag sind eine Kette hinter der einen Achszeile des Gelenks
+  (`b3KernDriveRow`); der Baum wird gelöst wie ohne Spiel.
+  - `joint_angle` und `joint_speed` bleiben die des Glieds: Dort sitzt der Encoder eines Servos, und
+    so sieht es das Training (Regelkreis und Beobachtung lesen durch das Spiel). Gegen-EMK und
+    Reibung gehören dem Rotor (`joint_rotor_speed`).
+  - Die Micro Duck: ±1° an jedem der 14 Policy-Gelenke, `micro_duck_actors(rollers, play)`. So sind
+    Pollens Policies trainiert; Pollens Testszene und Kerns Katalog-Ente haben kein Spiel.
 - **Ein Schritt.** Für diese Körper werden Schwerkraft, Motor, Gelenke, Kontakte und Reibung einmal
   je Physikschritt aus dem Zustand am Schrittanfang gelöst, und die Geschwindigkeit ändert sich
   einmal (halbimplizites Euler, wie MuJoCo). Die Sub-Steps halten danach nur noch die Gelenke

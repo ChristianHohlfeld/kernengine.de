@@ -34,6 +34,14 @@ Erin Catto's [Box3D](https://github.com/erincatto/box3d) physics engine, MIT lic
     move the bodies with the new speeds and keep the joints together.
     `b3RevoluteJoint_SetFrictionLoss` gives such a joint MuJoCo's friction (frictionloss): a soft
     row on the joint's speed, part of that one solve, as a state of the joint's rotor.
+    `b3RevoluteJoint_SetRotorDrive` puts a torque and a viscous damping on the rotor; the damping
+    is taken as MuJoCo's Euler integrator takes a joint's: after the solve one more pass with the
+    friction's, the limits' and the contacts' impulses as found and the damping implicit
+    (`M + h D`). `b3RevoluteJoint_SetPlay` gives the joint gear play, as MuJoCo has a second hinge
+    in series with a servo's ("backlash"): the rotor and the link are two speeds, joined by the
+    play's own inertia and damping and, beyond an end of its range, by a soft row like MuJoCo's
+    joint limit. Rotor, friction, play and limit are one chain behind the joint's axial row
+    (`b3KernDriveRow`), so the tree's solve stays what it was.
   - `KERN: contact points` - `b3Shape_SetContactPoints`: a hull can carry the points it touches a
     flat face with and their neighbours along the hull's edges; against a face of a static hull the
     contact points are then found by MuJoCo's rule for a mesh on a plane (`mjc_PlaneConvex`: the
