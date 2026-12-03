@@ -98,6 +98,11 @@ Die Bewegung im Level (`.klevel`, Feld `motions`; fehlt, wenn dem Level nichts b
   Arbeitsbereich. Das Netz eines Szenarios oder des Schnelltests „Stehen“ ist keine Bewegung der
   Ente; es wird als `.onnx` heruntergeladen.
 
+Ein Keyframe kann zusätzlich `"lift"` und `"pitch"` tragen (beide freiwillig): wo der Körper dann
+ist, in Metern (echte Größe) über dem Stand (−0,08 bis 0,20) und in Radiant Nase nach unten (±1,2).
+Die Aufgabe belohnt Höhe und Lage des Rumpfs dort, wo beide Keyframes um einen Zeitpunkt sie nennen;
+sonst bleibt der Körper den Beinen überlassen.
+
 ## Von der früheren Lehrer-Seite
 
 Bis zu diesem Stand war der Lehrer eine eigene Seite (`/lehrer/`), die ihre Netze im Browser des
