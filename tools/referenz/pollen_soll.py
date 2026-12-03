@@ -271,6 +271,11 @@ def run(repo, ip, onnx, lauf, anheben=0.0):
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    # VERSUCH: bam.mujoco.MujocoController takes a joint's friction force out of qfrc_constraint by
+    # comparing efc_id with the joint's id; efc_id of a friction row is the dof's index (bam/mjlab.py
+    # says so and uses it, in training). With a free joint the two differ by five.
+    if os.environ.get("KERN_REIBUNG_INDEX") == "dof":
+        bam_ctrl.joint_indexes = [int(d) for d in bam_ctrl.dof_indexes]
     if rollers:
         for j in range(model.njnt):
             if name(model, mujoco.mjtObj.mjOBJ_JOINT, j).startswith("passive_"):
@@ -341,6 +346,9 @@ def run(repo, ip, onnx, lauf, anheben=0.0):
         ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, g) for g in FOOT_GEOMS]
         kontaktmodell["invweight0"] = {name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[g])): model.body_invweight0[int(model.geom_bodyid[g])].tolist() for g in ids}
         kontaktmodell["servo_namen"] = [str(x) for x in bam_ctrl.actuator]
+        kontaktmodell["servo_gelenk_id"] = [int(model.actuator(str(x)).trnid[0]) for x in bam_ctrl.actuator]
+        kontaktmodell["servo_dof_id"] = [int(d) for d in bam_ctrl.dof_indexes]
+        kontaktmodell["servo_reibung_index"] = [int(d) for d in bam_ctrl.joint_indexes]
         kontaktmodell["dof_invweight0"] = [float(model.dof_invweight0[d]) for d in bam_ctrl.dof_indexes]
         kontaktmodell["dof_solref_friction"] = [model.dof_solref[d].tolist() for d in bam_ctrl.dof_indexes]
         kontaktmodell["dof_solimp_friction"] = [model.dof_solimp[d].tolist() for d in bam_ctrl.dof_indexes]
