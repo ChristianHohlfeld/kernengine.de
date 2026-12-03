@@ -18,9 +18,11 @@ Kern dieselbe Physik rechnet. Deshalb gilt:
 - **Keine Hilfskräfte, keine gesetzten Geschwindigkeiten.** Es gibt keinen Gyro, keine
   Rumpfsperre und keine Zusatzmomente. Der Roboter steht allein durch seine Servos und Kontakte,
   wie in der echten Welt.
-- **Servos bestehen nur aus Box3Ds eigenen Gelenkteilen.** Die implizit gelöste Gelenkfeder
-  erzeugt Steifigkeit und Dämpfung, ein Motor mit Geschwindigkeit 0 die Reibung
-  (`docs/physics.md` Abschnitt 5).
+- **Gerechnet wird wie im Trainingssimulator.** Gelenke, Kontakte und Gelenkreibung des Roboters
+  löst Kern einmal je 5-ms-Schritt mit MuJoCos Gleichungen, in Box3Ds Solver
+  (`docs/physics.md` Abschnitt 5a); die Servos sind BAMs Motormodell (Abschnitt 4). Jede Zahl
+  darin kommt aus Pollens Modell oder aus dem festgenagelten Simulator, und die CI vergleicht
+  das Ergebnis mit ihm (`docs/referenzvergleich.md`).
 - **Fester Zeitschritt nach Glenn Fiedler („Fix Your Timestep").** Die Policy rechnet alle N
   Physikschritte, gezählt in Schritten statt in Wanduhrzeit. Der Lauf ist deterministisch: gleiche
   Eingaben ergeben Bit für Bit denselben Gang (Test
@@ -64,9 +66,9 @@ Einheiten festgelegt und werden umgerechnet: Kontaktweichheit 60 Hz und 1,5 m/s,
 ## 3. Zeitschritt und Takt
 
 - Training: Physik alle 5 ms (200 Hz), Policy alle 4 Schritte (50 Hz), Kommandolatenz 15–30 ms.
-- In Kern läuft die Zeit 2× langsamer: Physik 10 ms (`kWalkerStepHz` = 100 Hz, 16 Sub-Steps),
+- In Kern läuft die Zeit 2× langsamer: Physik 10 ms (`kWalkerStepHz` = 100 Hz, 64 Sub-Steps),
   Policy alle 4 Physikschritte, Latenz 4 Schritte (entspricht 20 ms echt).
-- Fügt Studio eine Ente ein, stellt es die World Settings auf 100 Hz und 16 Sub-Steps und meldet
+- Fügt Studio eine Ente ein, stellt es die World Settings auf 100 Hz und 64 Sub-Steps und meldet
   das. Bei einer anderen Schrittrate rundet Kern den Takt auf ganze Schritte und meldet die
   Abweichung.
 - `GameWorld::step` folgt „Fix Your Timestep":
@@ -94,7 +96,9 @@ In Box3D (`GameWorld::drive_servos`, in jedem Physikschritt):
     Hertz und Dämpfungsgrad um. So rechnet Box3D seine Feder auch intern.
   - Die Feder ist implizit und bei jeder Steifigkeit stabil.
   - Die Begrenzung des Fehlers ergibt das Haltemoment, wie die sättigende PWM des Servos.
-- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist.
+- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist. An den
+  Getriebegelenken der Ente (Motormodell) ist sie eine Zeile wie MuJoCos `frictionloss`, mit
+  Haften und Gleiten (`docs/physics.md` 5a).
 
 **Strombegrenzung.** Mit der 1,75-A-Grenze der Firmware (0,64 N·m) kommt die Ente nicht mehr vom
 Rücken hoch. Das Trainings-Repo schreibt in `scripts/infer_policy.py` ausdrücklich, dass ohne diese
@@ -400,8 +404,11 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Schnabelpolster: Reibung 1. Sie greifen.
   - Schalen von Rumpf und Kopf: Reibung 0,5. Darauf liegt eine gestürzte Ente und rutscht nicht
     wie auf Eis. Die Schalen berühren die Ente selbst nie.
-- *[gemessen]* Test `micro_duck_stands_on_the_floor`: Die Sohlen stehen 0,3–0,6 mm im Boden. Das
-  liegt innerhalb von Box3Ds Kontakt-Slop von 5 mm. Früher waren die Sohlen Quader aus den
+  - Alle diese Teile berühren nach MuJoCos Kontaktgesetz, jedes Glied mit seiner Punktmasse
+    (`body_invweight0`); Sohlen und Reifen stehen auf den Punkten, die MuJoCo findet
+    (`kern/third_party/microduck/mujoco_constants.json`).
+- *[gemessen]* Die Sohlen stehen 0,3–0,4 mm im Boden, im Stand wie in Pollens Simulator (mit der
+  Kraft gewichtet 0,36 / 0,31 gegen 0,38 / 0,32 mm). Früher waren die Sohlen Quader aus den
   Mesh-Maßen und standen 2,8 mm (echt) zu tief, deshalb schwebte die sichtbare Sohle.
 
 ## 12. Alle Bewegungen (Policy-Set, `manifest.json`)
@@ -443,8 +450,11 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 - **Rollschuhe:** Katalogeintrag „Micro Duck (Rollers)“ (Rollen-MJCF
   `robot_groundcontact_rollers_backlash.xml`).
   - Die Knöchel tragen Kufen statt Füßen.
-  - Je zwei freie Räder sind Scharniere ohne Antrieb, mit Lagerträgheit 0,0001 kg·m².
-  - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1.
+  - Je zwei freie Räder sind Scharniere ohne Antrieb, mit Lagerträgheit 0,0001 kg·m² und der
+    Lagerreibung, mit der Pollens Skript sie fährt (0,003 N·m, `JointComponent::friction`).
+  - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1, nach MuJoCos Kontaktgesetz und auf
+    dem Punkt, den MuJoCo findet (der tiefste der 2952 Hüllenpunkte).
+  - *[gemessen]* Bei 0,4 m/s Kommando rollt sie in 8 s 1,16 m, in Pollens Simulator 1,18 m.
   - Die Ente steht 23,5 mm (echt) höher.
 - **Gelenkgrenzen:** Alle 15 Servo-Gelenke haben harte Box3D-Grenzen aus dem MJCF.
   - *[gemessen]* Test `micro_duck_runs_every_move_of_its_set`: Bei allen Moves überschreitet kein

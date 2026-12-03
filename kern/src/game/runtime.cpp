@@ -1156,6 +1156,8 @@ void GameWorld::create_joints(const Actor& a) {
     sj->joint = physics_.create_joint(js);
     if (!sj->joint.valid()) { events_.push_back("Joint on \"" + a.name + "\" rejected: " + last_error()); continue; }
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
+    // A free geared hinge's bearing (JointComponent::friction).
+    if (!j.servo && j.kind == JointKind::hinge && j.armature > 0 && j.friction > 0) physics_.set_joint_friction(sj->joint, j.friction, j.friction_rate, j.friction_softness);
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
       sj->servo_target = j.servo_target * kDeg;

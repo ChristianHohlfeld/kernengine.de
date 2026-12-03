@@ -320,14 +320,19 @@ int referenz(const Options& o) {
         json_vec(f, j.axis);
         std::fprintf(f, ",\"anker\":");
         json_vec(f, j.anchor * (1 / S));
-        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s}", static_cast<double>(j.lower),
-                     static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5), j.servo ? "true" : "false");
+        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s,\"servo_invweight\":%.9g}",
+                     static_cast<double>(j.lower), static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5),
+                     j.servo ? "true" : "false", static_cast<double>(j.servo_invweight));
       }
       // What collides: the hulls of the link, relative to its position (world axes, home pose).
       bool any_hull = false;
       for (const game::ColliderComponent& c : a.colliders) {
         if (c.shape != game::ColliderShape::hull || c.points.empty()) continue;
-        std::fprintf(f, "%s{\"reibung\":%.9g,\"punkte\":[", any_hull ? "," : ",\"formen\":[", static_cast<double>(c.friction));
+        // (the contact law in real units: the level holds it at the walker scale, walker.cpp scaled())
+        std::fprintf(f, "%s{\"reibung\":%.9g,\"weich\":{\"masse\":%.9g,\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"impedanz\":[%.9g,%.9g,%.9g,%.9g,%.9g]},\"punkte\":[",
+                     any_hull ? "," : ",\"formen\":[", static_cast<double>(c.friction), static_cast<double>(c.soft_mass / S3), static_cast<double>(c.soft_stiffness * S),
+                     static_cast<double>(c.soft_damping * std::sqrt(S)), static_cast<double>(c.soft_impedance[0]), static_cast<double>(c.soft_impedance[1]),
+                     static_cast<double>(c.soft_impedance[2] / S), static_cast<double>(c.soft_impedance[3]), static_cast<double>(c.soft_impedance[4]));
         any_hull = true;
         for (std::size_t k = 0; k < c.points.size(); ++k) {
           if (k) std::fputc(',', f);
@@ -344,9 +349,12 @@ int referenz(const Options& o) {
       std::fprintf(f, "%s{\"name\":\"%s\",\"winkel\":%.9g,\"unten\":%.9g,\"oben\":%.9g}", i ? "," : "", joints[i].name.c_str(), static_cast<double>(joints[i].angle),
                    static_cast<double>(joints[i].lower), static_cast<double>(joints[i].upper));
     const game::ServoProfile servo = game::xl330_profile();
-    std::fprintf(f, "],\n\"servo\":{\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"reibung\":%.9g,\"moment\":%.9g,\"armatur\":%.9g,\"verzoegerung\":%.9g},\n",
+    const game::ServoMotor* motor = game::servo_motor(servo.motor);
+    std::fprintf(f, "],\n\"servo\":{\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"reibung\":%.9g,\"moment\":%.9g,\"armatur\":%.9g,\"verzoegerung\":%.9g,"
+                    "\"reibung_rate\":%.9g,\"reibung_impedanz\":%.9g},\n",
                  static_cast<double>(servo.stiffness), static_cast<double>(servo.damping), static_cast<double>(servo.friction), static_cast<double>(servo.torque),
-                 static_cast<double>(servo.armature), static_cast<double>(servo.delay));
+                 static_cast<double>(servo.armature), static_cast<double>(servo.delay), static_cast<double>(motor ? motor->friction_rate : 0.0f),
+                 static_cast<double>(motor ? motor->friction_impedance : 0.0f));
   }
   // 2. The policy alone: the same observations through Kern's inference (built in and, with
   //    --policies, read from the ONNX file), for onnxruntime to answer on the other side.
@@ -457,6 +465,19 @@ int referenz(const Options& o) {
       json_numbers(f, p.action, 14);
       std::fprintf(f, ",\"obs\":");
       json_numbers(f, obs, 61);
+      // The servos in this tick's last step, as tools/referenz/pollen_soll.py records BAM's.
+      std::fprintf(f, ",\"moment\":");
+      json_numbers(f, p.servo_motor, 14);
+      std::fprintf(f, ",\"servo\":{\"tm\":");
+      json_numbers(f, p.servo_motor_before, 14);
+      std::fprintf(f, ",\"te\":");
+      json_numbers(f, p.servo_load, 14);
+      std::fprintf(f, ",\"dq\":");
+      json_numbers(f, p.servo_speed, 14);
+      std::fprintf(f, ",\"reibung\":");
+      json_numbers(f, p.servo_friction, 14);
+      std::fprintf(f, "},\"reibkraft\":");
+      json_numbers(f, p.servo_friction_given, 14);
       std::fprintf(f, ",\"fuss\":[%d,%d],\"kontakt\":[", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
       // Each sole's contact points with the floor after this tick's last sub-step: where they are on
       // the sole (the link's frame of the home pose, real metres) and what each carries (N, real:

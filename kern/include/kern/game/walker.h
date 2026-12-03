@@ -43,7 +43,8 @@ std::vector<Actor> micro_duck_actors(bool rollers = false);
 /// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
 /// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
 /// physics::ShapeSettings::contact_points says what they do. The Micro Duck's soles, as Pollen's
-/// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision".
+/// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision"; the
+/// skates' tyres: "micro_duck/passive_LF_wheel" (LR, RF, RR).
 struct ContactModel {
   Span<const f32> points;
   Span<const u16> edge_start;

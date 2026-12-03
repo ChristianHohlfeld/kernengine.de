@@ -1,6 +1,4 @@
 // Device models (servo.h): profiles as JSON and the position servo's law.
-#include <cstdio>
-#include <cstdlib>
 #include "kern/game/servo.h"
 
 #include <cmath>
@@ -153,6 +151,8 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
     world.set_joint_motor(joint, true, 0, friction * s4);
   }
   st.speed = dq;
+  st.motor_before = tm;
+  st.friction = friction;
   st.motor = torque;
   st.viscous = viscous;
   st.running = true;

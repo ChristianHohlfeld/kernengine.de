@@ -42,6 +42,15 @@
   },
   "armatur_wert": {
    "grenze": 1e-05
+  },
+  "servo_invweight": {
+   "grenze": 1e-05
+  },
+  "reibung_zeile": {
+   "grenze": 1e-05
+  },
+  "kontaktgesetz": {
+   "grenze": 1e-05
   }
  },
  "policy": {
@@ -167,6 +176,30 @@
   "drehrate@drehen_1.0": {
    "grenze": 0.1,
    "stand": 0.45
+  }
+ },
+ "rollen": {
+  "steht": {
+   "grenze": 0.1
+  },
+  "steht_soll": {
+   "grenze": 0.1
+  },
+  "weg": {
+   "grenze": 0.1,
+   "was": "wie die Laufgeschwindigkeit: 10 %"
+  },
+  "hoehe": {
+   "grenze": 0.003
+  },
+  "gelenk_rms": {
+   "grenze": 0.15
+  },
+  "tempo_rms": {
+   "grenze": 0.2
+  },
+  "aktion_rms": {
+   "grenze": 0.2
   }
  }
 }

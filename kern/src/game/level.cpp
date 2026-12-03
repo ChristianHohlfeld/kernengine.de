@@ -558,6 +558,11 @@ json::Value actor_to_json(const Actor& a) {
         if (!j.servo_motor.empty()) { x.set("servoMotor", j.servo_motor); x.set("servoScale", num(j.servo_scale)); }
         if (j.servo_invweight > 0) x.set("servoInvweight", num(j.servo_invweight));
       }
+      if (j.friction > 0) {
+        x.set("friction", num(j.friction));
+        x.set("frictionRate", num(j.friction_rate));
+        x.set("frictionSoftness", num(j.friction_softness));
+      }
       list.push(std::move(x));
     }
     c.set("joints", std::move(list));
@@ -839,6 +844,9 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.string("servoMotor", j.servo_motor);
         jr.number("servoScale", j.servo_scale, 1e-3f, 1e3f);
         jr.number("servoInvweight", j.servo_invweight, 0, 1e12);
+        jr.number("friction", j.friction, 0, 1e9);
+        jr.number("frictionRate", j.friction_rate, 0, 1e9);
+        jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);

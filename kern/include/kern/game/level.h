@@ -169,6 +169,12 @@ struct JointComponent {
   /// With a motor model on a joint with an armature: the joint's inverse inertia as MuJoCo takes it
   /// for the softness of its friction (dof_invweight0, 1/(kg*m^2), real). 0: from the joint itself.
   f32 servo_invweight = 0;
+  /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
+  /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
+  /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed
+  /// away at `friction_rate` 1/s and yields with `friction_softness` 1/(kg*m^2) - in MuJoCo's terms
+  /// the row's damping and (1 - d) / d x dof_invweight0.
+  f32 friction = 0, friction_rate = 0, friction_softness = 0;
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 

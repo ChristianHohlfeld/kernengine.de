@@ -1028,6 +1028,157 @@ TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
   }
 }
 
+// MuJoCo's contact law on a shape (ShapeMaterial::soft_mass, docs/physics.md 5a): a cube at rest on a
+// floor sinks until its four contact points carry it. A point's normal force is the sum of its four
+// pyramid edges, each (stiffness x d x depth) / R with R = 2 mu^2 (1 + mu^2) (1 - d) / (d x point mass):
+// at friction 1, stiffness x d^2 x depth x point mass / (1 - d), d the impedance at that depth.
+TEST(physics_soft_contact_is_mujocos_law) {
+  using namespace physics;
+  const f32 K = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f), B = 2.0f / (0.95f * 0.02f), mass = 1.0f, step = 0.005f;
+  World w;
+  WorldSettings ws;
+  CHECK(w.create(ws));
+  BodySettings g;
+  g.type = BodyType::fixed;
+  g.position = {0, 0, -0.5f};
+  ShapeSettings gs;
+  gs.size = {4, 4, 1};
+  gs.material.friction = 1;
+  CHECK(w.create_shape(w.create_body(g), gs).valid());
+  BodySettings b;
+  b.type = BodyType::dynamic;
+  b.position = {0, 0, 0.05f};
+  b.enable_sleep = false;
+  const Body box = w.create_body(b);
+  ShapeSettings s;
+  s.size = {0.1f, 0.1f, 0.1f};
+  s.material.friction = 1;
+  s.material.soft_mass = mass;   // (a free body's inverse weight in MuJoCo is 1 / its mass)
+  s.material.soft_stiffness = K;
+  s.material.soft_damping = B;
+  CHECK(w.create_shape(box, s).valid());
+  const f32 inertia[6] = {1.7e-3f, 1.7e-3f, 1.7e-3f, 0, 0, 0};
+  w.set_mass_data(box, mass, {0, 0, 0}, inertia);
+  for (int i = 0; i < 400; ++i) w.step(step, 8);
+  // The depth at which four points carry the cube: solved for by iteration (d depends on the depth).
+  const f32 weight = mass * -ws.gravity.z;
+  f32 depth = 1e-4f;
+  for (int i = 0; i < 50; ++i) {
+    const f32 x = depth / 0.001f, y = x >= 1 ? 1.0f : x <= 0.5f ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x), d = 0.9f + y * 0.05f;
+    depth = weight / 4 * (1 - d) / (K * d * d * mass);
+  }
+  CHECK(depth > 5e-5f && depth < 5e-4f);
+  CHECK_NEAR(0.05f - w.pose(box).position.z, depth, 0.02f * depth);
+  CHECK(std::fabs(w.linear_velocity(box).z) < 1e-4f);
+  std::vector<ContactPoint> points;
+  w.contact_points(box, points);
+  CHECK(points.size() == 4);
+  f32 carried = 0;
+  for (const ContactPoint& c : points) carried += c.step_impulse / step;
+  CHECK_NEAR(carried, weight, 0.01f * weight);
+}
+
+// A geared hinge's friction as MuJoCo has it (World::set_joint_friction, frictionloss): under a load
+// below its limit the joint holds and the friction gives exactly the load; above it the joint slides
+// against the full limit.
+TEST(physics_joint_friction_holds_and_slides) {
+  using namespace physics;
+  const f32 arm = 0.1f, mass = 0.1f, rotor = 0.002f, own = 1e-5f, step = 0.005f;
+  const f32 load = mass * 9.81f * arm, inertia_about_hinge = rotor + mass * arm * arm + own;
+  for (int variant = 0; variant < 2; ++variant) {
+    World w;
+    WorldSettings ws;
+    ws.gravity = {0, 0, -9.81f};
+    CHECK(w.create(ws));
+    BodySettings a;
+    a.type = BodyType::fixed;
+    const Body base = w.create_body(a);
+    BodySettings b;
+    b.type = BodyType::dynamic;
+    b.position = {arm, 0, 0};
+    b.enable_sleep = false;
+    b.angular_damping = b.linear_damping = 0;
+    const Body link = w.create_body(b);
+    ShapeSettings s;
+    s.size = {0.02f, 0.02f, 0.02f};
+    s.material.sensor = true;
+    CHECK(w.create_shape(link, s).valid());
+    const f32 inertia[6] = {own, own, own, 0, 0, 0};
+    w.set_mass_data(link, mass, {0, 0, 0}, inertia);
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = base;
+    j.body_b = link;
+    j.frame_a = frame_from_axis({0, 0, 0}, {0, 1, 0}, false);   // a horizontal hinge: the weight turns it
+    j.frame_b = frame_from_axis({-arm, 0, 0}, {0, 1, 0}, false);
+    j.armature = rotor;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    const f32 limit = variant == 0 ? 2 * load : 0.2f * load;
+    // (as Pollen's simulator sets a servo's friction: rate 200 / 0.9999 per second, impedance 0.99)
+    w.set_joint_friction(joint, limit, 200.0f / 0.9999f, 0.01f / 0.99f / inertia_about_hinge);
+    const int steps = variant == 0 ? 200 : 20;
+    for (int i = 0; i < steps; ++i) w.step(step, 8);
+    if (variant == 0) {
+      CHECK(std::fabs(w.joint_angle(joint)) < 0.005f);                       // held for a second (the soft row creeps a little, as MuJoCo's)
+      CHECK_NEAR(std::fabs(w.joint_friction_torque(joint)), load, 0.02f * load);
+    } else {
+      CHECK_NEAR(std::fabs(w.joint_friction_torque(joint)), limit, 1e-5f);   // sliding: the full limit
+      const f32 expected = (load - limit) / inertia_about_hinge * static_cast<f32>(steps) * step;
+      CHECK_NEAR(std::fabs(w.joint_speed(joint)), expected, 0.03f * expected);   // (the arm has turned 7 degrees: the lever is a little shorter)
+    }
+  }
+}
+
+// What turned a joint (World::joint_inertial_torque) counts everything that hangs on it - also when a
+// joint that only switches a collision off ties the far end back to the near side (a robot's shell and
+// its legs). In free fall that is the weight of everything beyond the joint about its hinge.
+TEST(physics_inertial_torque_counts_everything_beyond_the_joint) {
+  using namespace physics;
+  World w;
+  WorldSettings ws;
+  ws.gravity = {0, 0, -9.81f};
+  CHECK(w.create(ws));
+  auto part = [&](Vec3 p, f32 mass) {
+    BodySettings b;
+    b.type = BodyType::dynamic;
+    b.position = p;
+    b.enable_sleep = false;
+    b.angular_damping = b.linear_damping = 0;
+    const Body id = w.create_body(b);
+    ShapeSettings s;
+    s.size = {0.02f, 0.02f, 0.02f};
+    CHECK(w.create_shape(id, s).valid());
+    const f32 inertia[6] = {1e-5f, 1e-5f, 1e-5f, 0, 0, 0};
+    w.set_mass_data(id, mass, {0, 0, 0}, inertia);
+    return id;
+  };
+  const Body trunk = part({0, 0, 0}, 1.0f), upper = part({0.1f, 0, 0}, 0.1f), lower = part({0.2f, 0, 0}, 0.05f);
+  auto hinge = [&](Body a, Body b, f32 at_a, f32 at_b) {
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = a;
+    j.body_b = b;
+    j.frame_a = frame_from_axis({at_a, 0, 0}, {0, 1, 0}, false);
+    j.frame_b = frame_from_axis({at_b, 0, 0}, {0, 1, 0}, false);
+    j.armature = 0.002f;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    return joint;
+  };
+  const Joint hip = hinge(trunk, upper, 0.05f, -0.05f);
+  hinge(upper, lower, 0.05f, -0.05f);
+  JointSettings f;
+  f.type = JointType::filter;
+  f.body_a = trunk;
+  f.body_b = lower;
+  CHECK(w.create_joint(f).valid());
+  CHECK(w.joint_inertial_torque(hip) == 0);   // (asked for: known after two steps)
+  for (int i = 0; i < 4; ++i) w.step(0.005f, 8);
+  const f32 weight_about_hip = 9.81f * (0.1f * 0.05f + 0.05f * 0.15f);   // both links, 5 and 15 cm from the hip
+  CHECK_NEAR(std::fabs(w.joint_inertial_torque(hip)), weight_about_hip, 0.01f * weight_about_hip);
+}
+
 TEST(physics_joints_and_grab) {
   using namespace physics;
   World w;
@@ -14496,6 +14647,46 @@ TEST(micro_duck_camera_sees_the_floor_in_front_when_looking_down) {
     if (neck < -1.0f) CHECK(seen[0] && seen[1]);   // bowed fully: the sock at the beak's spot is in the picture
     if (neck == 0 && pitch == 0) CHECK(!seen[0]);  // looking ahead it is not
   }
+}
+
+// The contact law of a robot's parts and a free wheel's bearing friction (ColliderComponent::soft_mass
+// ..., JointComponent::friction ...) round-trip through the level file.
+TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
+  game::Level l;
+  game::Actor wheel;
+  wheel.name = "Wheel";
+  wheel.body = game::BodyComponent{};
+  game::ColliderComponent c;
+  c.shape = game::ColliderShape::sphere;
+  c.soft_mass = 0.118f;
+  c.soft_stiffness = 2770.08f;
+  c.soft_damping = 105.263f;
+  c.soft_impedance[0] = 0.8f;
+  c.soft_impedance[2] = 0.002f;
+  c.contact_model = "micro_duck/passive_LF_wheel";
+  wheel.colliders.push_back(c);
+  game::JointComponent j;
+  j.kind = game::JointKind::hinge;
+  j.armature = 1e-4f;
+  j.friction = 0.003f;
+  j.friction_rate = 105.263f;
+  j.friction_softness = 1105.2f;
+  wheel.joints.push_back(j);
+  const game::ActorId id = l.add(wheel).id;
+  game::Level back;
+  std::string error;
+  CHECK(game::from_json(game::to_json(l), back, &error));
+  const game::Actor* a = back.find(id);
+  CHECK(a && a->colliders.size() == 1 && a->joints.size() == 1);
+  if (a && a->colliders.size() == 1 && a->joints.size() == 1) {
+    const game::ColliderComponent& bc = a->colliders[0];
+    CHECK(bc.soft_mass == c.soft_mass && bc.soft_stiffness == c.soft_stiffness && bc.soft_damping == c.soft_damping);
+    CHECK(bc.soft_impedance[0] == 0.8f && bc.soft_impedance[1] == 0.95f && bc.soft_impedance[2] == 0.002f);
+    CHECK(bc.contact_model == c.contact_model);
+    const game::JointComponent& bj = a->joints[0];
+    CHECK(bj.friction == j.friction && bj.friction_rate == j.friction_rate && bj.friction_softness == j.friction_softness);
+  }
+  CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
 }
 
 TEST(physics_materials_of_meshes_and_the_ground) {

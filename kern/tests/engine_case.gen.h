@@ -61,7 +61,7 @@ struct Engine : kern::Blueprint {
   KERN_STRUCT(game_GameWorld_SpawnChange) { Text template_name = ""; u32 id = 0; game_Transform at = game_Transform{Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{1.0, 1.0, 1.0}}; };
   KERN_STRUCT(physics_QueryFilter) { u64 mask_bits = 18446744073709551615u; u64 category_bits = 18446744073709551615u; };
   KERN_STRUCT(game_GameWorld_WalkerSensors) { Fixed<f32, 64> range = List<f32>{}; Fixed<u8, 64> zone = List<u8>{}; f32 nearest = -1.0f; f32 nearest_bearing = 0.0f; f32 free_left = 0.0f; f32 free_right = 0.0f; Vector gravity = Vector{0.0, 0.0, -1.0}; bool fallen = false; f32 speed = 0.0f; f64 tof_time = -1.0; i32 hits = 0; Fixed<Vector, 64> hit = List<Vector>{}; i32 forward_observed = 0; };
-  KERN_STRUCT(game_GameWorld_WalkerProbe) { Vector position = Vector{0.0, 0.0, 0.0}; Quat rotation = Quat{0.0f, 0.0f, 0.0f, 1.0f}; Vector velocity = Vector{0.0, 0.0, 0.0}; Vector spin = Vector{0.0, 0.0, 0.0}; Vector gravity = Vector{0.0, 0.0, 0.0}; Fixed<bool, 2> foot_contact = List<bool>{}; Fixed<f32, 2> foot_height = List<f32>{}; bool self_contact = false; bool body_contact = false; Fixed<f32, 14> joint = List<f32>{}; Fixed<f32, 14> joint_speed = List<f32>{}; Fixed<f32, 14> action = List<f32>{}; };
+  KERN_STRUCT(game_GameWorld_WalkerProbe) { Vector position = Vector{0.0, 0.0, 0.0}; Quat rotation = Quat{0.0f, 0.0f, 0.0f, 1.0f}; Vector velocity = Vector{0.0, 0.0, 0.0}; Vector spin = Vector{0.0, 0.0, 0.0}; Vector gravity = Vector{0.0, 0.0, 0.0}; Fixed<bool, 2> foot_contact = List<bool>{}; Fixed<f32, 2> foot_height = List<f32>{}; bool self_contact = false; bool body_contact = false; Fixed<f32, 14> joint = List<f32>{}; Fixed<f32, 14> joint_speed = List<f32>{}; Fixed<f32, 14> action = List<f32>{}; Fixed<f32, 14> servo_motor_before = List<f32>{}; Fixed<f32, 14> servo_load = List<f32>{}; Fixed<f32, 14> servo_speed = List<f32>{}; Fixed<f32, 14> servo_friction = List<f32>{}; Fixed<f32, 14> servo_friction_given = List<f32>{}; Fixed<f32, 14> servo_motor = List<f32>{}; };
   KERN_STRUCT(game_GameWorld_WalkerJoint) { Text name = ""; f32 angle = 0.0f; f32 lower = 0.0f; f32 upper = 0.0f; };
   KERN_STRUCT(game_GameWorld_DetectorModel) { f32 sigma_abs = 0.0f; f32 sigma_rel = 0.0f; f32 dropout = 0.0f; u64 seed = 1; };
   KERN_STRUCT(game_GameWorld_ArtStats) { u32 rigs = 0; u32 decals = 0; u32 tracers = 0; u32 chips = 0; bool view_model = false; };
@@ -438,9 +438,9 @@ struct Engine : kern::Blueprint {
   bool R325_0 = false;
   bool R326_0 = false;
   bool R327 = false;
-  game_GameWorld_WalkerProbe In49 = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}};
+  game_GameWorld_WalkerProbe In49 = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}};
   bool R328_0 = false;
-  game_GameWorld_WalkerProbe R328_1 = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}};
+  game_GameWorld_WalkerProbe R328_1 = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}};
   bool R329_0 = false;
   Text R330 = "";
   List<game_GameWorld_WalkerJoint> R331 = List<game_GameWorld_WalkerJoint>{};
@@ -3278,7 +3278,7 @@ struct Engine : kern::Blueprint {
   struct { bool result = false; } n106;
   struct { bool result = false; } n107;
   struct { bool result = false; } n108;
-  struct { bool result = false; game_GameWorld_WalkerProbe out = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}}; } n109;
+  struct { bool result = false; game_GameWorld_WalkerProbe out = game_GameWorld_WalkerProbe{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, List<bool>{}, List<f32>{}, false, false, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}, List<f32>{}}; } n109;
   struct { bool result = false; } n110;
   struct { bool result = false; } n111;
   struct { bool result = false; } n112;

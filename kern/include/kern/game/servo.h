@@ -68,6 +68,7 @@ const ServoMotor* servo_motor(std::string_view name);
 /// What a motor model remembers of its joint from the last step (real units).
 struct ServoMotorState {
   f32 speed = 0, motor = 0, viscous = 0, external = 0;
+  f32 motor_before = 0, friction = 0;  // what the friction budget was reckoned from, and the budget
   bool running = false;
 };
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the

@@ -204,11 +204,22 @@ def contact_model(model, data):
             v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
             r = data.geom_xmat[g].reshape(3, 3)
             entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
-            if entry["name"] in FOOT_GEOMS:
-                entry["netz"] = hull_graph(model, g)
+            entry["netz"] = hull_graph(model, g)
         geoms.append(entry)
+    # Every hinge with what MuJoCo solves its friction with (the free wheels of the skates have a
+    # bearing friction of their own, at the default softness), and every body's inverse inertia.
+    joints = []
+    for j in range(model.njnt):
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        d = int(model.jnt_dofadr[j])
+        joints.append({"name": name(model, mujoco.mjtObj.mjOBJ_JOINT, j), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.jnt_bodyid[j])),
+                       "dof_invweight0": float(model.dof_invweight0[d]), "armatur": float(model.dof_armature[d]),
+                       "reibung": float(model.dof_frictionloss[d]), "solref_friction": model.dof_solref[d].tolist(),
+                       "solimp_friction": model.dof_solimp[d].tolist()})
+    bodies = {name(model, mujoco.mjtObj.mjOBJ_BODY, b): model.body_invweight0[b].tolist() for b in range(1, model.nbody)}
     o = model.opt
-    return {"boden": params(floor), "geome": geoms,
+    return {"boden": params(floor), "geome": geoms, "gelenke": joints, "koerper_invweight0": bodies,
             "option": {"timestep": float(o.timestep), "cone": int(o.cone), "impratio": float(o.impratio), "solver": int(o.solver),
                        "iterations": int(o.iterations), "noslip_iterations": int(o.noslip_iterations),
                        "integrator": int(o.integrator), "tolerance": float(o.tolerance), "gravity": o.gravity.tolist(),
@@ -226,6 +237,20 @@ def foot_frames(model, data):
         b = int(model.geom_bodyid[g])
         feet.append((g, b, data.xmat[b].reshape(3, 3).copy()))
     return feet
+
+
+def wheel_frames(model, data):
+    """The skates' tyres like foot_frames: (geom, body, the body's axes in the home pose), every
+    colliding mesh geom on a body that hangs on a free wheel's joint, in the model's order."""
+    wheels = []
+    for g in range(model.ngeom):
+        b = int(model.geom_bodyid[g])
+        if model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0:
+            continue
+        if model.body_jntnum[b] != 1 or not name(model, mujoco.mjtObj.mjOBJ_JOINT, int(model.body_jntadr[b])).endswith("_wheel"):
+            continue
+        wheels.append((g, b, data.xmat[b].reshape(3, 3).copy()))
+    return wheels
 
 
 def foot_contacts(model, data, feet):
@@ -259,7 +284,9 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf):
+def run(repo, ip, onnx, lauf, cpu_index=False):
+    """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
+    without it."""
     label, vx, vy, wz, seconds = lauf
     rollers = label.startswith("rollen")
     scene = os.path.join(repo, ROBOT_DIR, ROLLER_SCENE if rollers else RUN_SCENE)
@@ -267,6 +294,18 @@ def run(repo, ip, onnx, lauf):
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    # The one place where the SOLL is not Pollen's script as it is. BAM's friction grows with the load
+    # a joint carries: -qfrc_bias + qfrc_constraint less the joint's own friction force. The CPU
+    # controller (bam/mujoco.py, MujocoController.update) finds that force by comparing efc_id with
+    # the joint's id - but efc_id of a friction row is the dof's index, and behind a free joint the
+    # two differ by five: the legs' own friction stays in their load, and the other servos lose
+    # another joint's. BAM's actuator for training (bam/mjlab.py, _dof_friction_force: "efc.id of
+    # such a constraint is the DOF index") takes the dof's index, and so does the model's bench (one
+    # hinge, id 0 = dof 0). The policies are trained with the dof's index; the SOLL uses it. What the
+    # runs give with the controller as it ships is recorded next to it ("cpu_regler").
+    reibung_gelenk = [int(j) for j in bam_ctrl.joint_indexes]
+    if not cpu_index:
+        bam_ctrl.joint_indexes = [int(d) for d in bam_ctrl.dof_indexes]
     if rollers:
         for j in range(model.njnt):
             if name(model, mujoco.mjtObj.mjOBJ_JOINT, j).startswith("passive_"):
@@ -287,11 +326,26 @@ def run(repo, ip, onnx, lauf):
     bam_ctrl.reset(data.qpos)
     policy.set_position_targets(policy.default_pose)
     mujoco.mj_forward(model, data)
-    feet = [] if rollers else foot_frames(model, data)   # (the skates have no soles)
+    # What stands on the floor: the two soles, on the skates the four tyres (in the order of the model).
+    feet = wheel_frames(model, data) if rollers else foot_frames(model, data)
     kontaktmodell = contact_model(model, data)
-    kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
+    if not rollers:
+        kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
+    # What BAM's friction model is given and gives in the last step of each tick (bam/model.py
+    # compute_frictions: the motor's torque and the load of the step before, the speed; the budget).
+    servo = {}
+    original = bam_model.compute_frictions
+
+    def recorded(motor, external, speed):
+        loss, damping = original(motor, external, speed)
+        servo.update(tm=np.array(motor, dtype=float).tolist(), te=np.array(external, dtype=float).tolist(),
+                     dq=np.array(speed, dtype=float).tolist(), reibung=(np.zeros(len(speed)) + loss).tolist(),
+                     daempfung=(np.zeros(len(speed)) + damping).tolist())
+        return loss, damping
+    bam_model.compute_frictions = recorded
+    servo_dofs = [int(d) for d in bam_ctrl.dof_indexes]
     for _ in range(int(round(seconds / CONTROL_DT))):
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
@@ -305,7 +359,7 @@ def run(repo, ip, onnx, lauf):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
-        kontakt, andere = foot_contacts(model, data, feet) if feet else ([{"punkte": []}, {"punkte": []}], 0)
+        kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -317,7 +371,17 @@ def run(repo, ip, onnx, lauf):
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere})
+                      "kontakt": kontakt, "boden_sonst": andere, "servo": dict(servo),
+                      # the friction each servo's joint gave in the last step (N*m)
+                      "reibkraft": [float(sum(data.efc_force[k] for k in range(data.nefc)
+                                              if data.efc_type[k] == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF and data.efc_id[k] == d))
+                                    for d in servo_dofs]})
+    bam_model.compute_frictions = original
+    kontaktmodell["servo"] = {"namen": [str(x) for x in bam_ctrl.actuator], "gelenk_id": reibung_gelenk, "dof_id": servo_dofs,
+                              "reibung_index": [int(j) for j in bam_ctrl.joint_indexes],
+                              "dof_invweight0": [float(model.dof_invweight0[d]) for d in servo_dofs],
+                              "dof_solref_friction": [model.dof_solref[d].tolist() for d in servo_dofs],
+                              "dof_solimp_friction": [model.dof_solimp[d].tolist() for d in servo_dofs]}
     return {"name": label, "kommando": [vx, vy, wz], "szene": ROLLER_SCENE if rollers else RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
@@ -478,16 +542,23 @@ def main():
     cwd = os.getcwd()
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
-        runs = []
+        runs, cpu = [], []
         for lauf in LAEUFE:
             one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
+            # The same run with BAM's CPU controller as it ships (measured only: run()).
+            other, _, _ = run(repo, ip, onnx, lauf, cpu_index=True)
+            cpu.append({"name": other["name"], "kommando": other["kommando"],
+                        "ticks": [{k: t[k] for k in ("p", "q", "v", "w", "gelenk", "tempo", "aktion")} for t in other["ticks"]]})
             if not lauf[0].startswith("rollen"):
                 result["aktuator"] = bam
                 result["kontaktmodell"] = kontaktmodell
+            else:
+                result["kontaktmodell_rollen"] = kontaktmodell
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
     result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)

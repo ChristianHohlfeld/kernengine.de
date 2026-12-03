@@ -900,6 +900,7 @@ void World::find_limb(u64 joint, Limb& limb) const {
       const int count = b3Body_GetJoints(body, joints.data(), static_cast<int>(joints.size()));
       for (int k = 0; k < count; ++k) {
         if (B3_ID_EQUALS(joints[static_cast<std::size_t>(k)], id)) continue;
+        if (b3Joint_GetType(joints[static_cast<std::size_t>(k)]) == b3_filterJoint) continue;  // (carries nothing: only switches a collision off)
         const b3BodyId ja = b3Joint_GetBodyA(joints[static_cast<std::size_t>(k)]), jb = b3Joint_GetBodyB(joints[static_cast<std::size_t>(k)]);
         const b3BodyId other = B3_ID_EQUALS(ja, body) ? jb : ja;
         const u64 key = b3StoreBodyId(other);
