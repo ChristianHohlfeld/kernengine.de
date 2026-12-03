@@ -22,7 +22,7 @@ namespace kern::lehrer {
 
 constexpr i32 kPlayObs = game::GameWorld::kPlayObs, kPlayActions = game::GameWorld::kPlayActions;
 /// Where in the ground pick's phase the demonstration has the beak open (measured: --biss-fenster).
-constexpr f32 kPlayBeakOpen = 0.04f, kPlayBeakClose = 0.30f;
+constexpr f32 kPlayBeakOpen = game::kPickBeakOpen, kPlayBeakClose = game::kPickBeakClose;
 
 /// One duck on a floor with a ball, a sock or both (random places, sizes, its heading), driven
 /// through the play layer. An episode ends when the ball was kicked away or a sock was carried off

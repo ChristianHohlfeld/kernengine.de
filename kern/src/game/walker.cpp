@@ -147,7 +147,7 @@ constexpr f32 kCameraAspect = 9.0f / 16.0f;  // width / height, upright
 constexpr f32 kFallGravityZ = -0.5f, kFallDebounce = 0.2f;  // robotd's fall verdict (real seconds)
 // The mouth (duck-control model.rs): closed -5 deg (held shut against the pads), open 30 deg.
 constexpr f32 kMouthClosed = -5 * rt::kDegree, kMouthOpen = 30 * rt::kDegree;
-constexpr f32 kHoldingAngle = 2 * rt::kDegree;  // Kern: shut on nothing the beak rests at its pads (0.0 deg); a sock holds it 3.6-7.8
+constexpr f32 kHoldingAngle = 2 * rt::kDegree;  // Kern: shut on nothing the beak rests at its pads (0.0 deg); a fold of the sock holds it 8.4-9.9
 f32 mouth_target(f32 open) { return kMouthClosed + clamp(std::isfinite(open) ? open : 0.0f, 0.0f, 1.0f) * (kMouthOpen - kMouthClosed); }
 
 const DuckSiteDef* site(const char* name) {
@@ -335,30 +335,35 @@ void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& p) {
 }
 
 std::vector<Actor> micro_duck_sock_actors() {
-  // A crumpled sock, real size x kWalkerScale: seven 12.5 mm lumps of fabric in a loose heap 3.4 cm
-  // high (four on the floor, two on them, one on top), each lump tied to its neighbours by a soft
-  // spring (Box3D distance joints): it gives under the beak, and what the beak pinches pulls the rest
-  // along. 25 g in all (x S^3 in the world).
+  // A balled-up sock, real size x kWalkerScale: nine 12.5 mm folds of fabric, 5.9 cm high (four on
+  // the floor, two on them, three standing on top of each other), each fold tied to its neighbours by
+  // a soft spring (Box3D distance joints): it gives under the beak, and what the beak pinches pulls
+  // the rest along. 25 g in all (x S^3 in the world).
+  // Its shape follows what the beak can do (measured, docs/referenzvergleich.md): at the bottom of
+  // Pollen's ground pick the two pads stand upright, their tips 30 to 33 mm above the floor, and close
+  // sideways - only what stands higher than that comes between them. And a fold is a cube, not a
+  // ball: a ball rolls out of the closing beak, cloth does not.
   const f32 S = kWalkerScale, r = 0.00625f * S, d = 0.0065f * S, h = 0.0107f * S;
-  const Vec3 lumps[] = {{-d, -d, r}, {d, -d, r}, {-d, d, r}, {d, d, r}, {0, -d, r + h}, {0, d, r + h}, {0, 0, r + 2 * h}};
+  const Vec3 lumps[kSockLumps] = {{-d, -d, r}, {d, -d, r}, {-d, d, r}, {d, d, r}, {0, -d, r + h}, {0, d, r + h},
+                                  {0, 0, r + 2 * h}, {0, 0, r + 2 * h + 2 * r}, {0, 0, r + 2 * h + 4 * r}};
   std::vector<Actor> out;
-  for (int k = 0; k < 7; ++k) {
+  for (int k = 0; k < kSockLumps; ++k) {
     Actor a;
     a.name = k == 0 ? "Sock" : "Sock Lump";
     a.tags.push_back("sock");
     a.parent = k == 0 ? 0 : 1;
     a.transform.position = k == 0 ? lumps[0] : lumps[k] - lumps[0];
     a.mesh = MeshComponent{};
-    a.mesh->shape = Shape::sphere;
-    a.mesh->radius = r;
+    a.mesh->shape = Shape::box;
+    a.mesh->size = {2 * r, 2 * r, 2 * r};
     a.mesh->collision = false;
     a.mesh->material.color = {0.93f, 0.36f, 0.45f};
     a.mesh->material.roughness = 0.95f;
     a.body = BodyComponent{};
-    a.body->mass = 0.025f * S * S * S / 7;
+    a.body->mass = 0.025f * S * S * S / kSockLumps;
     ColliderComponent c;
-    c.shape = ColliderShape::sphere;
-    c.radius = r;
+    c.shape = ColliderShape::box;
+    c.size = {2 * r, 2 * r, 2 * r};
     c.friction = 1;
     c.surface = "cloth";  // cotton knit: on the beak's TPU, on itself and on the floor its own measured friction (physics::surface_friction)
     c.rolling_resistance = 0.5f;  // a lump of cloth does not roll (round lumps would, and the heap crawls)
@@ -477,7 +482,13 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
       c.friction = h.friction;
       // Every part touches as in the simulator: MuJoCo's contact law (the housings without friction,
       // as training has them: condim 1).
-      soft_contact(c, kDuckLinkInvweight[model][i]);
+      // The beak's pads are not in Pollen's collision model (its training lets the mouth carry a
+      // force instead of a thing). What they grip is a thing of Kern's world, light against a servo:
+      // they touch it as everything in that world touches, with Box3D's own contact - the lump stops
+      // the jaw, and the joint feels it through its rotor in the sub-steps. (With the simulator's
+      // law the robot is solved against the lump as if it stood still, and the jaw goes through it.)
+      const bool pad = !h.sole && h.friction > 0;
+      if (!pad) soft_contact(c, kDuckLinkInvweight[model][i]);
       if (h.sole) {
         c.impact_sound = "builtin:plastic_step";
         // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
@@ -629,10 +640,10 @@ constexpr f32 kPickupPausePose[14] = {0.0f, -0.100f, 0.038f, -0.145f, 0.044f, -0
                                       0.0f, 0.100f, -0.038f, 0.145f, -0.044f};
 constexpr f32 kActuatorTravel = 3.14159265f;                       // safety.rs ACTUATOR_MIN / MAX (rad)
 // Kern: robotd leaves the beak to the operator's trigger during a ground pick. The controller opens
-// it near the bottom (opened on the way down, the jaw lands on what it should take) and bites while
-// the beak is lowest (docs/walker.md section 12).
-constexpr f32 kPickOpen = 0.16f;
-constexpr f32 kPickClose = 0.24f;
+// it on the way down and bites as the beak arrives at the bottom (kPickBeakOpen, kPickBeakClose in
+// walker.h; docs/walker.md section 12).
+constexpr f32 kPickOpen = kPickBeakOpen;
+constexpr f32 kPickClose = kPickBeakClose;
 
 using SkillDef = WalkerMove;  // (runtime_internal.h)
 // WalkerBrain::skill from here on: a motion the level taught (GameWorld::learned_), not one of the set.

@@ -45,6 +45,12 @@ constexpr i32 kWalkerSubsteps = 16;
 /// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
 /// skates have none (the simulator's numbers for their model with play are not taken over).
 std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
+/// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
+constexpr i32 kSockLumps = 9;
+/// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
+/// and bites as it arrives at the bottom (the beak tip is within a millimetre of its lowest from
+/// phase 0.30; measured with kern_lehrer --biss-fenster, docs/walker.md section 12).
+constexpr f32 kPickBeakOpen = 0.04f, kPickBeakClose = 0.30f;
 /// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
 /// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
 /// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
