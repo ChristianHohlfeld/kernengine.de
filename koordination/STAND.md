@@ -605,3 +605,24 @@ den Boden (`body_contact`). Die Suche braucht einen Start aus dem Stand und flac
 
 **Werkzeug:** Zweig `versuch/training` mit Workflow „Versuch-Training“: Lehrer-Aufträge aus `versuch/auftraege.json` laufen auf CI-Maschinen,
 Ergebnisse auf `versuch/training-ergebnis-<run>-<name>`.
+
+## Nachtrag 3.12. 17:10 — Robotik, PR #26: grün, wartet auf den Merge
+
+**PR-Kopf `5ebf88e`** (Merge von main, Baum = `37f70c1`). Auf `37f70c1`: **CI komplett grün** (Lauf 47138660831: native, build, determinism, skala,
+e2e, input, murmel, murmel-web, converter-cases) und **Pollen-Referenz success** (47138668612). Lokal 63 579 Prüfungen, 0 Fehler.
+**Noch nicht gemergt:** Der PR ist ein Entwurf (Draft); „Ready for review“ geht nur über die Oberfläche (GraphQL ist in der Sitzung gesperrt),
+ein direkter Push auf main wurde der Sitzung verweigert. → Chris: PR #26 auf „Ready for review“ stellen und mergen; die CI auf main deployt dann.
+
+**Seit dem Eintrag 12:40 dazugekommen (alle im PR):**
+- Socke gelöst (`bb8d753`): Polster mit Box3Ds eigenem Kontakt, Knäuel 5,9 cm aus würfelförmigen Falten, ein Bisszeitpunkt (0,04 / 0,30).
+  Biss hält an 33 von 176 Orten (vorher 0). Test `micro_duck_picks_up_a_sock`: Orte nach Messung, 4 von 8 gehoben.
+- Eine Berührung ist eine Kraft (`ca2a2b6`): foot/body/self_contact der Sonde zählen nur mit Impuls.
+- `play.onnx` neu trainiert (`b4b386a`, Runde 9 von 12, CI-Lauf 47107398836): sauber Ball 9/11, Socke 8/21 weggetragen, 0 Stürze;
+  variiert Ball 4/11 (Schwachpunkt), Socke 5/21.
+- Sprung nicht ausgeliefert (`37f70c1`, Entscheidung Chris): Taste/Touch-Knopf/Laden entfernt, Test „springt wirklich“ entfernt, Mechanismus
+  bleibt getestet. jump.onnx (alte Physik) hebt ab und kippt um; 7 Vorbild-Suchen + 8 Übungsläufe ohne Ergebnis. Ansatz fürs Neutrainieren:
+  Oberschenkelgehäuse am Boden in der Hocke nicht als Sturz werten (docs/lehrer.md, Abschnitt 3).
+
+**Offen nach dem Deploy:** Sprung neu trainieren · Spielnetz auf dem variierten Roboter verbessern · CI-Prüfung „in Kern trainierte Policy läuft in
+Pollens Simulator“ · Bücher (`docs/book`, `docs/buch`) auf die neue Physik · Entscheidung zum Dof-Index im SOLL (geprüft, bleibt) ·
+Versuchszweige `versuch/*` aufräumen.
