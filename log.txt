@@ -1,0 +1,342 @@
+imitating the demonstration: 8 rounds of 96 episodes
+  round 0 (5 s): 2357 samples, error 0.01666 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 17 deg, fell 5
+  round 1 (11 s): 4809 samples, error 0.01930 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.7 mm, flight 0.044 s (best 0.060), tilt 62 deg, fell 5
+  round 2 (18 s): 7170 samples, error 0.00870 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 18 deg, fell 5
+  round 3 (25 s): 9577 samples, error 0.00193 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.2 mm, flight 0.036 s (best 0.060), tilt 65 deg, fell 5
+  round 4 (34 s): 11930 samples, error 0.00121 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 1.0 mm, flight 0.020 s (best 0.020), tilt 62 deg, fell 5
+  round 5 (43 s): 14288 samples, error 0.00079 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 64 deg, fell 5
+  round 6 (53 s): 16644 samples, error 0.00108 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 25 deg, fell 5
+  round 7 (64 s): 19002 samples, error 0.00146 | the network: 0 of 5 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.024 s (best 0.040), tilt 32 deg, fell 5
+imitation done in 64 s
+training jump: 64 envs on 4 threads, 48 steps each per iteration, physics 16 sub-steps, warm start /home/runner/work/kernengine.de/kernengine.de/kern/policies/jump.onnx
+it     1         4 s  return   3.698  len  24.5  value  2.4912  std 0.100  lr 1.0e-04    694 steps/s (collect 3.75s, learn 0.68s)
+it     2         9 s  return   3.614  len  24.6  value  1.6892  std 0.100  lr 1.0e-04    685 steps/s (collect 3.81s, learn 0.67s)
+it     3        13 s  return   3.587  len  24.6  value  1.0322  std 0.100  lr 1.0e-04    671 steps/s (collect 3.89s, learn 0.69s)
+it     4        18 s  return   3.530  len  24.6  value  0.6940  std 0.100  lr 1.0e-04    666 steps/s (collect 3.92s, learn 0.69s)
+it     5        23 s  return   3.484  len  24.5  value  0.4219  std 0.100  lr 1.0e-04    663 steps/s (collect 3.93s, learn 0.70s)
+it     6        27 s  return   3.423  len  24.5  value  0.2725  std 0.100  lr 1.0e-04    680 steps/s (collect 3.84s, learn 0.68s)
+it     7        32 s  return   3.348  len  24.5  value  0.1598  std 0.100  lr 1.0e-04    683 steps/s (collect 3.82s, learn 0.67s)
+it     8        36 s  return   3.318  len  24.5  value  0.1111  std 0.100  lr 1.0e-04    683 steps/s (collect 3.82s, learn 0.68s)
+it     9        41 s  return   3.270  len  24.4  value  0.0900  std 0.100  lr 1.0e-04    684 steps/s (collect 3.82s, learn 0.67s)
+it    10        45 s  return   3.193  len  24.5  value  0.0645  std 0.100  lr 1.0e-04    682 steps/s (collect 3.83s, learn 0.68s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it    11        51 s  return   3.087  len  24.5  value  0.0551  std 0.100  lr 1.0e-04    679 steps/s (collect 3.85s, learn 0.68s)
+it    12        55 s  return   3.048  len  24.4  value  0.0485  std 0.100  lr 1.0e-04    683 steps/s (collect 3.83s, learn 0.67s)
+it    13        60 s  return   2.973  len  24.5  value  0.0360  std 0.100  lr 1.0e-04    684 steps/s (collect 3.81s, learn 0.68s)
+it    14        64 s  return   2.915  len  24.4  value  0.0287  std 0.100  lr 1.0e-04    683 steps/s (collect 3.82s, learn 0.68s)
+it    15        69 s  return   2.871  len  24.5  value  0.0252  std 0.100  lr 1.0e-04    683 steps/s (collect 3.82s, learn 0.68s)
+it    16        73 s  return   2.790  len  24.4  value  0.0213  std 0.100  lr 1.0e-04    680 steps/s (collect 3.84s, learn 0.68s)
+it    17        78 s  return   2.704  len  24.4  value  0.0177  std 0.100  lr 1.0e-04    683 steps/s (collect 3.83s, learn 0.67s)
+it    18        82 s  return   2.681  len  24.5  value  0.0145  std 0.100  lr 1.0e-04    676 steps/s (collect 3.84s, learn 0.71s)
+it    19        87 s  return   2.630  len  24.5  value  0.0146  std 0.100  lr 1.0e-04    680 steps/s (collect 3.84s, learn 0.68s)
+it    20        91 s  return   2.540  len  24.5  value  0.0143  std 0.100  lr 1.0e-04    682 steps/s (collect 3.83s, learn 0.68s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it    21        96 s  return   2.516  len  24.5  value  0.0134  std 0.100  lr 1.0e-04    682 steps/s (collect 3.83s, learn 0.68s)
+it    22       101 s  return   2.422  len  24.5  value  0.0129  std 0.100  lr 1.0e-04    685 steps/s (collect 3.81s, learn 0.67s)
+it    23       105 s  return   2.397  len  24.4  value  0.0114  std 0.100  lr 1.0e-04    682 steps/s (collect 3.83s, learn 0.68s)
+it    24       110 s  return   2.348  len  24.4  value  0.0105  std 0.100  lr 1.0e-04    680 steps/s (collect 3.85s, learn 0.67s)
+it    25       114 s  return   2.259  len  24.4  value  0.0122  std 0.100  lr 1.0e-04    683 steps/s (collect 3.83s, learn 0.67s)
+it    26       119 s  return   2.182  len  24.4  value  0.0105  std 0.100  lr 1.0e-04    675 steps/s (collect 3.81s, learn 0.74s)
+it    27       123 s  return   2.154  len  24.5  value  0.0110  std 0.100  lr 1.0e-04    685 steps/s (collect 3.81s, learn 0.67s)
+it    28       128 s  return   2.099  len  24.5  value  0.0095  std 0.100  lr 1.0e-04    686 steps/s (collect 3.80s, learn 0.67s)
+it    29       132 s  return   2.035  len  24.4  value  0.0104  std 0.100  lr 1.0e-04    682 steps/s (collect 3.82s, learn 0.68s)
+it    30       137 s  return   1.917  len  24.4  value  0.0123  std 0.100  lr 1.0e-04    681 steps/s (collect 3.83s, learn 0.68s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it    31       142 s  return   1.827  len  24.4  value  0.0134  std 0.100  lr 1.0e-05    676 steps/s (collect 3.84s, learn 0.71s)
+it    32       147 s  return   1.802  len  24.4  value  0.0130  std 0.100  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it    33       151 s  return   1.768  len  24.4  value  0.0168  std 0.100  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    34       156 s  return   1.698  len  24.4  value  0.0147  std 0.100  lr 3.4e-05    678 steps/s (collect 3.84s, learn 0.69s)
+it    35       160 s  return   1.629  len  24.4  value  0.0122  std 0.099  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it    36       165 s  return   1.586  len  24.3  value  0.0160  std 0.099  lr 3.4e-05    680 steps/s (collect 3.83s, learn 0.69s)
+it    37       169 s  return   1.541  len  24.5  value  0.0111  std 0.099  lr 2.3e-05    672 steps/s (collect 3.87s, learn 0.70s)
+it    38       174 s  return   1.502  len  24.5  value  0.0133  std 0.099  lr 1.5e-05    675 steps/s (collect 3.85s, learn 0.70s)
+it    39       179 s  return   1.421  len  24.4  value  0.0135  std 0.098  lr 1.5e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    40       183 s  return   1.391  len  24.5  value  0.0129  std 0.098  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.71s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it    41       188 s  return   1.319  len  24.5  value  0.0142  std 0.098  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    42       193 s  return   1.264  len  24.5  value  0.0143  std 0.098  lr 1.5e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it    43       197 s  return   1.234  len  24.4  value  0.0122  std 0.098  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    44       202 s  return   1.171  len  24.5  value  0.0143  std 0.098  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.71s)
+it    45       206 s  return   1.129  len  24.4  value  0.0130  std 0.097  lr 1.0e-05    678 steps/s (collect 3.84s, learn 0.70s)
+it    46       211 s  return   1.049  len  24.4  value  0.0155  std 0.097  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    47       215 s  return   1.020  len  24.5  value  0.0134  std 0.097  lr 3.4e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it    48       220 s  return   0.948  len  24.5  value  0.0146  std 0.097  lr 1.0e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    49       225 s  return   0.867  len  24.5  value  0.0151  std 0.097  lr 1.0e-05    676 steps/s (collect 3.83s, learn 0.71s)
+it    50       229 s  return   0.833  len  24.5  value  0.0150  std 0.097  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it    51       234 s  return   0.792  len  24.5  value  0.0144  std 0.096  lr 3.4e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    52       239 s  return   0.705  len  24.4  value  0.0158  std 0.096  lr 2.3e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    53       243 s  return   0.677  len  24.5  value  0.0140  std 0.096  lr 2.3e-05    680 steps/s (collect 3.81s, learn 0.71s)
+it    54       248 s  return   0.595  len  24.5  value  0.0165  std 0.096  lr 3.4e-05    680 steps/s (collect 3.81s, learn 0.70s)
+it    55       252 s  return   0.568  len  24.6  value  0.0145  std 0.095  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    56       257 s  return   0.509  len  24.5  value  0.0137  std 0.095  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    57       261 s  return   0.455  len  24.5  value  0.0127  std 0.095  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    58       266 s  return   0.394  len  24.5  value  0.0148  std 0.095  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it    59       271 s  return   0.329  len  24.5  value  0.0161  std 0.095  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    60       275 s  return   0.272  len  24.5  value  0.0139  std 0.094  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it    61       280 s  return   0.199  len  24.5  value  0.0166  std 0.094  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    62       285 s  return   0.177  len  24.5  value  0.0136  std 0.094  lr 2.3e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it    63       289 s  return   0.113  len  24.6  value  0.0150  std 0.094  lr 1.5e-05    668 steps/s (collect 3.90s, learn 0.70s)
+it    64       294 s  return   0.069  len  24.5  value  0.0146  std 0.094  lr 1.0e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it    65       299 s  return   0.006  len  24.5  value  0.0155  std 0.094  lr 2.3e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    66       303 s  return  -0.083  len  24.5  value  0.0162  std 0.093  lr 1.5e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    67       308 s  return  -0.118  len  24.4  value  0.0155  std 0.093  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    68       312 s  return  -0.160  len  24.6  value  0.0145  std 0.093  lr 1.5e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    69       317 s  return  -0.241  len  24.5  value  0.0149  std 0.093  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    70       321 s  return  -0.297  len  24.5  value  0.0153  std 0.093  lr 5.1e-05    680 steps/s (collect 3.82s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it    71       326 s  return  -0.340  len  24.5  value  0.0149  std 0.092  lr 5.1e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it    72       331 s  return  -0.415  len  24.5  value  0.0166  std 0.092  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    73       335 s  return  -0.470  len  24.5  value  0.0149  std 0.092  lr 3.4e-05    682 steps/s (collect 3.81s, learn 0.70s)
+it    74       340 s  return  -0.532  len  24.6  value  0.0154  std 0.092  lr 1.0e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    75       345 s  return  -0.588  len  24.6  value  0.0170  std 0.092  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    76       349 s  return  -0.628  len  24.5  value  0.0144  std 0.091  lr 2.3e-05    673 steps/s (collect 3.82s, learn 0.74s)
+it    77       354 s  return  -0.670  len  24.5  value  0.0154  std 0.091  lr 5.1e-05    677 steps/s (collect 3.83s, learn 0.71s)
+it    78       358 s  return  -0.742  len  24.5  value  0.0132  std 0.091  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it    79       363 s  return  -0.800  len  24.5  value  0.0152  std 0.091  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    80       367 s  return  -0.865  len  24.5  value  0.0161  std 0.090  lr 5.1e-05    679 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.03 s tilt 31 falls 5
+it    81       372 s  return  -0.907  len  24.5  value  0.0142  std 0.090  lr 2.3e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    82       377 s  return  -1.002  len  24.5  value  0.0155  std 0.090  lr 2.3e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it    83       381 s  return  -1.032  len  24.5  value  0.0146  std 0.090  lr 2.3e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    84       386 s  return  -1.127  len  24.4  value  0.0169  std 0.089  lr 1.5e-05    675 steps/s (collect 3.84s, learn 0.70s)
+it    85       391 s  return  -1.147  len  24.5  value  0.0141  std 0.089  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    86       395 s  return  -1.209  len  24.5  value  0.0150  std 0.089  lr 2.3e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    87       400 s  return  -1.281  len  24.5  value  0.0152  std 0.089  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    88       404 s  return  -1.326  len  24.6  value  0.0162  std 0.089  lr 1.0e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it    89       409 s  return  -1.398  len  24.5  value  0.0185  std 0.089  lr 3.4e-05    675 steps/s (collect 3.83s, learn 0.72s)
+it    90       413 s  return  -1.454  len  24.6  value  0.0174  std 0.089  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it    91       419 s  return  -1.508  len  24.5  value  0.0176  std 0.088  lr 2.3e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it    92       423 s  return  -1.536  len  24.7  value  0.0153  std 0.088  lr 1.5e-05    681 steps/s (collect 3.82s, learn 0.70s)
+it    93       428 s  return  -1.616  len  24.5  value  0.0175  std 0.088  lr 1.0e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it    94       432 s  return  -1.710  len  24.5  value  0.0174  std 0.088  lr 1.5e-05    681 steps/s (collect 3.82s, learn 0.70s)
+it    95       437 s  return  -1.718  len  24.6  value  0.0181  std 0.088  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    96       441 s  return  -1.809  len  24.5  value  0.0163  std 0.088  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it    97       446 s  return  -1.852  len  24.5  value  0.0162  std 0.088  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it    98       450 s  return  -1.901  len  24.5  value  0.0167  std 0.088  lr 3.4e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it    99       455 s  return  -1.978  len  24.5  value  0.0158  std 0.087  lr 2.3e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   100       459 s  return  -2.033  len  24.5  value  0.0179  std 0.087  lr 1.5e-05    681 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   101       464 s  return  -2.094  len  24.5  value  0.0179  std 0.087  lr 1.0e-05    680 steps/s (collect 3.83s, learn 0.70s)
+it   102       469 s  return  -2.166  len  24.5  value  0.0164  std 0.087  lr 3.4e-05    674 steps/s (collect 3.82s, learn 0.74s)
+it   103       473 s  return  -2.195  len  24.6  value  0.0161  std 0.087  lr 2.3e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   104       478 s  return  -2.299  len  24.5  value  0.0180  std 0.087  lr 1.5e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   105       482 s  return  -2.332  len  24.5  value  0.0166  std 0.087  lr 3.4e-05    683 steps/s (collect 3.80s, learn 0.70s)
+it   106       487 s  return  -2.378  len  24.5  value  0.0168  std 0.087  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   107       492 s  return  -2.425  len  24.6  value  0.0174  std 0.086  lr 2.3e-05    680 steps/s (collect 3.81s, learn 0.70s)
+it   108       496 s  return  -2.519  len  24.5  value  0.0181  std 0.086  lr 1.0e-05    678 steps/s (collect 3.84s, learn 0.69s)
+it   109       501 s  return  -2.555  len  24.5  value  0.0177  std 0.086  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   110       505 s  return  -2.632  len  24.5  value  0.0192  std 0.086  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 30 falls 5
+it   111       510 s  return  -2.692  len  24.6  value  0.0187  std 0.086  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.69s)
+it   112       515 s  return  -2.745  len  24.5  value  0.0181  std 0.086  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   113       519 s  return  -2.783  len  24.6  value  0.0179  std 0.085  lr 5.1e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   114       524 s  return  -2.847  len  24.6  value  0.0179  std 0.085  lr 3.4e-05    680 steps/s (collect 3.81s, learn 0.70s)
+it   115       528 s  return  -2.921  len  24.5  value  0.0186  std 0.085  lr 5.1e-05    680 steps/s (collect 3.81s, learn 0.70s)
+it   116       533 s  return  -2.985  len  24.5  value  0.0191  std 0.085  lr 2.3e-05    674 steps/s (collect 3.86s, learn 0.70s)
+it   117       537 s  return  -3.056  len  24.6  value  0.0197  std 0.085  lr 3.4e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   118       542 s  return  -3.083  len  24.6  value  0.0189  std 0.085  lr 2.3e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   119       547 s  return  -3.171  len  24.6  value  0.0174  std 0.084  lr 3.4e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   120       551 s  return  -3.204  len  24.6  value  0.0167  std 0.084  lr 1.0e-05    676 steps/s (collect 3.85s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   121       556 s  return  -3.265  len  24.6  value  0.0184  std 0.084  lr 2.3e-05    673 steps/s (collect 3.86s, learn 0.70s)
+it   122       561 s  return  -3.298  len  24.7  value  0.0148  std 0.084  lr 1.5e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   123       565 s  return  -3.393  len  24.6  value  0.0185  std 0.084  lr 1.0e-05    668 steps/s (collect 3.89s, learn 0.70s)
+it   124       570 s  return  -3.473  len  24.6  value  0.0201  std 0.084  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   125       575 s  return  -3.506  len  24.6  value  0.0177  std 0.084  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   126       579 s  return  -3.599  len  24.6  value  0.0203  std 0.084  lr 1.0e-05    673 steps/s (collect 3.84s, learn 0.72s)
+it   127       584 s  return  -3.645  len  24.6  value  0.0194  std 0.083  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   128       588 s  return  -3.693  len  24.6  value  0.0186  std 0.083  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   129       593 s  return  -3.723  len  24.7  value  0.0176  std 0.083  lr 1.5e-05    672 steps/s (collect 3.88s, learn 0.70s)
+it   130       597 s  return  -3.821  len  24.5  value  0.0203  std 0.083  lr 3.4e-05    673 steps/s (collect 3.86s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   131       603 s  return  -3.882  len  24.5  value  0.0201  std 0.083  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   132       607 s  return  -3.931  len  24.6  value  0.0185  std 0.083  lr 1.5e-05    678 steps/s (collect 3.84s, learn 0.70s)
+it   133       612 s  return  -3.970  len  24.6  value  0.0188  std 0.083  lr 3.4e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   134       616 s  return  -4.049  len  24.5  value  0.0202  std 0.083  lr 2.3e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   135       621 s  return  -4.097  len  24.6  value  0.0187  std 0.082  lr 3.4e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   136       625 s  return  -4.156  len  24.6  value  0.0190  std 0.082  lr 5.1e-05    676 steps/s (collect 3.85s, learn 0.70s)
+it   137       630 s  return  -4.211  len  24.6  value  0.0176  std 0.082  lr 1.5e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   138       634 s  return  -4.282  len  24.5  value  0.0209  std 0.082  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   139       639 s  return  -4.325  len  24.7  value  0.0190  std 0.082  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   140       643 s  return  -4.405  len  24.6  value  0.0194  std 0.082  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   141       649 s  return  -4.479  len  24.6  value  0.0182  std 0.082  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   142       653 s  return  -4.539  len  24.5  value  0.0198  std 0.081  lr 2.3e-05    671 steps/s (collect 3.88s, learn 0.70s)
+it   143       658 s  return  -4.564  len  24.7  value  0.0177  std 0.081  lr 1.5e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   144       662 s  return  -4.628  len  24.6  value  0.0170  std 0.081  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   145       667 s  return  -4.689  len  24.7  value  0.0208  std 0.081  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   146       671 s  return  -4.760  len  24.6  value  0.0230  std 0.081  lr 2.3e-05    676 steps/s (collect 3.84s, learn 0.71s)
+it   147       676 s  return  -4.823  len  24.6  value  0.0213  std 0.081  lr 2.3e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it   148       680 s  return  -4.867  len  24.6  value  0.0223  std 0.081  lr 1.0e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it   149       685 s  return  -4.932  len  24.7  value  0.0191  std 0.081  lr 1.0e-05    675 steps/s (collect 3.86s, learn 0.70s)
+it   150       690 s  return  -4.998  len  24.6  value  0.0208  std 0.081  lr 3.4e-05    660 steps/s (collect 3.95s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   151       695 s  return  -5.053  len  24.6  value  0.0200  std 0.080  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   152       699 s  return  -5.118  len  24.7  value  0.0212  std 0.080  lr 2.3e-05    680 steps/s (collect 3.83s, learn 0.69s)
+it   153       704 s  return  -5.175  len  24.6  value  0.0206  std 0.080  lr 2.3e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   154       709 s  return  -5.247  len  24.6  value  0.0222  std 0.080  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   155       713 s  return  -5.282  len  24.7  value  0.0216  std 0.080  lr 2.3e-05    673 steps/s (collect 3.87s, learn 0.70s)
+it   156       718 s  return  -5.338  len  24.7  value  0.0183  std 0.080  lr 1.5e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   157       722 s  return  -5.417  len  24.7  value  0.0215  std 0.080  lr 3.4e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   158       727 s  return  -5.451  len  24.7  value  0.0180  std 0.079  lr 3.4e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it   159       731 s  return  -5.546  len  24.6  value  0.0230  std 0.079  lr 2.3e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   160       736 s  return  -5.595  len  24.7  value  0.0211  std 0.079  lr 5.1e-05    678 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   161       741 s  return  -5.667  len  24.6  value  0.0240  std 0.079  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   162       745 s  return  -5.719  len  24.6  value  0.0208  std 0.079  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   163       750 s  return  -5.756  len  24.7  value  0.0213  std 0.079  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   164       755 s  return  -5.829  len  24.7  value  0.0207  std 0.079  lr 5.1e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   165       759 s  return  -5.878  len  24.7  value  0.0205  std 0.078  lr 2.3e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   166       764 s  return  -5.944  len  24.6  value  0.0227  std 0.078  lr 1.5e-05    683 steps/s (collect 3.81s, learn 0.69s)
+it   167       768 s  return  -6.018  len  24.7  value  0.0204  std 0.078  lr 2.3e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   168       773 s  return  -6.055  len  24.7  value  0.0181  std 0.078  lr 1.0e-05    671 steps/s (collect 3.88s, learn 0.70s)
+it   169       777 s  return  -6.115  len  24.7  value  0.0180  std 0.078  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   170       782 s  return  -6.189  len  24.6  value  0.0206  std 0.078  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   171       787 s  return  -6.230  len  24.8  value  0.0205  std 0.078  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   172       791 s  return  -6.276  len  24.8  value  0.0190  std 0.078  lr 1.0e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   173       796 s  return  -6.361  len  24.7  value  0.0216  std 0.078  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   174       801 s  return  -6.435  len  24.7  value  0.0228  std 0.078  lr 3.4e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   175       805 s  return  -6.496  len  24.7  value  0.0237  std 0.078  lr 1.0e-05    678 steps/s (collect 3.84s, learn 0.69s)
+it   176       810 s  return  -6.548  len  24.7  value  0.0220  std 0.077  lr 3.4e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   177       814 s  return  -6.612  len  24.7  value  0.0234  std 0.077  lr 5.1e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   178       819 s  return  -6.665  len  24.7  value  0.0214  std 0.077  lr 1.5e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   179       823 s  return  -6.714  len  24.7  value  0.0207  std 0.077  lr 3.4e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   180       828 s  return  -6.785  len  24.7  value  0.0208  std 0.077  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   181       833 s  return  -6.862  len  24.7  value  0.0228  std 0.077  lr 1.0e-05    670 steps/s (collect 3.88s, learn 0.70s)
+it   182       837 s  return  -6.895  len  24.8  value  0.0212  std 0.077  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.69s)
+it   183       842 s  return  -6.987  len  24.7  value  0.0241  std 0.077  lr 1.5e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   184       847 s  return  -7.026  len  24.8  value  0.0226  std 0.077  lr 2.3e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   185       851 s  return  -7.100  len  24.7  value  0.0244  std 0.077  lr 3.4e-05    678 steps/s (collect 3.84s, learn 0.69s)
+it   186       856 s  return  -7.141  len  24.7  value  0.0213  std 0.077  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   187       860 s  return  -7.213  len  24.7  value  0.0233  std 0.076  lr 3.4e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   188       865 s  return  -7.277  len  24.7  value  0.0199  std 0.076  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.71s)
+it   189       869 s  return  -7.326  len  24.7  value  0.0212  std 0.076  lr 3.4e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   190       874 s  return  -7.407  len  24.6  value  0.0242  std 0.076  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   191       879 s  return  -7.472  len  24.7  value  0.0226  std 0.076  lr 2.3e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   192       883 s  return  -7.528  len  24.6  value  0.0231  std 0.076  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   193       888 s  return  -7.585  len  24.7  value  0.0225  std 0.076  lr 3.4e-05    681 steps/s (collect 3.82s, learn 0.70s)
+it   194       893 s  return  -7.638  len  24.7  value  0.0228  std 0.075  lr 1.0e-05    671 steps/s (collect 3.88s, learn 0.70s)
+it   195       897 s  return  -7.685  len  24.8  value  0.0237  std 0.075  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   196       902 s  return  -7.782  len  24.7  value  0.0245  std 0.075  lr 3.4e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   197       906 s  return  -7.814  len  24.7  value  0.0210  std 0.075  lr 1.5e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   198       911 s  return  -7.888  len  24.7  value  0.0229  std 0.075  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   199       915 s  return  -7.939  len  24.7  value  0.0209  std 0.075  lr 3.4e-05    677 steps/s (collect 3.83s, learn 0.70s)
+it   200       920 s  return  -8.017  len  24.7  value  0.0244  std 0.075  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   201       925 s  return  -8.052  len  24.8  value  0.0211  std 0.075  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   202       929 s  return  -8.110  len  24.8  value  0.0244  std 0.075  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   203       934 s  return  -8.178  len  24.8  value  0.0215  std 0.075  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   204       938 s  return  -8.236  len  24.8  value  0.0246  std 0.075  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   205       943 s  return  -8.299  len  24.8  value  0.0216  std 0.075  lr 3.4e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   206       948 s  return  -8.377  len  24.7  value  0.0261  std 0.075  lr 2.3e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   207       952 s  return  -8.403  len  24.9  value  0.0197  std 0.075  lr 3.4e-05    675 steps/s (collect 3.85s, learn 0.70s)
+it   208       957 s  return  -8.471  len  24.8  value  0.0232  std 0.075  lr 2.3e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   209       961 s  return  -8.532  len  24.8  value  0.0238  std 0.074  lr 1.5e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   210       966 s  return  -8.590  len  24.9  value  0.0219  std 0.074  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   211       971 s  return  -8.667  len  24.8  value  0.0242  std 0.074  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   212       975 s  return  -8.730  len  24.8  value  0.0272  std 0.074  lr 1.0e-05    674 steps/s (collect 3.86s, learn 0.70s)
+it   213       980 s  return  -8.775  len  24.8  value  0.0225  std 0.074  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   214       985 s  return  -8.852  len  24.8  value  0.0228  std 0.074  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   215       989 s  return  -8.906  len  24.8  value  0.0237  std 0.074  lr 2.3e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   216       994 s  return  -8.975  len  24.8  value  0.0239  std 0.074  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   217       998 s  return  -9.040  len  24.8  value  0.0251  std 0.074  lr 2.3e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   218      1003 s  return  -9.106  len  24.7  value  0.0265  std 0.074  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   219      1007 s  return  -9.174  len  24.8  value  0.0252  std 0.074  lr 1.0e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   220      1012 s  return  -9.228  len  24.8  value  0.0242  std 0.074  lr 3.4e-05    670 steps/s (collect 3.88s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   221      1017 s  return  -9.258  len  24.8  value  0.0215  std 0.074  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   222      1021 s  return  -9.323  len  24.9  value  0.0229  std 0.074  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   223      1026 s  return  -9.417  len  24.8  value  0.0250  std 0.074  lr 3.4e-05    676 steps/s (collect 3.84s, learn 0.70s)
+it   224      1031 s  return  -9.463  len  24.8  value  0.0251  std 0.073  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   225      1035 s  return  -9.521  len  24.8  value  0.0243  std 0.073  lr 3.4e-05    680 steps/s (collect 3.81s, learn 0.71s)
+it   226      1040 s  return  -9.565  len  24.9  value  0.0236  std 0.073  lr 1.5e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   227      1044 s  return  -9.641  len  24.9  value  0.0253  std 0.073  lr 3.4e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   228      1049 s  return  -9.710  len  24.8  value  0.0260  std 0.073  lr 2.3e-05    679 steps/s (collect 3.83s, learn 0.69s)
+it   229      1053 s  return  -9.749  len  24.9  value  0.0199  std 0.073  lr 1.5e-05    681 steps/s (collect 3.82s, learn 0.69s)
+it   230      1058 s  return  -9.837  len  24.9  value  0.0264  std 0.073  lr 3.4e-05    678 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   231      1063 s  return  -9.865  len  24.9  value  0.0208  std 0.073  lr 2.3e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   232      1067 s  return  -9.925  len  25.0  value  0.0236  std 0.073  lr 2.3e-05    681 steps/s (collect 3.82s, learn 0.69s)
+it   233      1072 s  return  -9.997  len  24.9  value  0.0213  std 0.073  lr 2.3e-05    675 steps/s (collect 3.85s, learn 0.70s)
+it   234      1076 s  return -10.051  len  24.9  value  0.0223  std 0.073  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   235      1081 s  return -10.112  len  25.0  value  0.0215  std 0.072  lr 3.4e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   236      1086 s  return -10.178  len  24.9  value  0.0218  std 0.072  lr 1.0e-05    677 steps/s (collect 3.84s, learn 0.70s)
+it   237      1090 s  return -10.254  len  24.9  value  0.0286  std 0.072  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   238      1095 s  return -10.294  len  24.9  value  0.0238  std 0.072  lr 2.3e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   239      1099 s  return -10.360  len  24.9  value  0.0239  std 0.072  lr 3.4e-05    681 steps/s (collect 3.82s, learn 0.69s)
+it   240      1104 s  return -10.423  len  24.9  value  0.0256  std 0.072  lr 1.0e-05    681 steps/s (collect 3.82s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   241      1109 s  return -10.478  len  25.0  value  0.0223  std 0.072  lr 2.3e-05    681 steps/s (collect 3.82s, learn 0.70s)
+it   242      1113 s  return -10.536  len  25.0  value  0.0221  std 0.072  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   243      1118 s  return -10.609  len  25.0  value  0.0239  std 0.072  lr 1.5e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   244      1122 s  return -10.631  len  25.0  value  0.0204  std 0.071  lr 3.4e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   245      1127 s  return -10.714  len  25.0  value  0.0252  std 0.071  lr 2.3e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   246      1131 s  return -10.789  len  24.9  value  0.0266  std 0.071  lr 3.4e-05    674 steps/s (collect 3.86s, learn 0.69s)
+it   247      1136 s  return -10.858  len  25.0  value  0.0264  std 0.071  lr 1.5e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   248      1141 s  return -10.914  len  24.9  value  0.0241  std 0.071  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   249      1145 s  return -10.971  len  25.0  value  0.0229  std 0.071  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   250      1150 s  return -11.015  len  25.0  value  0.0239  std 0.071  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   251      1155 s  return -11.088  len  25.0  value  0.0221  std 0.071  lr 1.5e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   252      1159 s  return -11.135  len  25.0  value  0.0221  std 0.071  lr 1.0e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   253      1164 s  return -11.192  len  25.0  value  0.0214  std 0.071  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   254      1168 s  return -11.270  len  25.0  value  0.0239  std 0.071  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.69s)
+it   255      1173 s  return -11.332  len  25.0  value  0.0244  std 0.070  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   256      1177 s  return -11.387  len  25.1  value  0.0265  std 0.070  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.69s)
+it   257      1182 s  return -11.458  len  25.0  value  0.0256  std 0.070  lr 1.0e-05    682 steps/s (collect 3.81s, learn 0.70s)
+it   258      1186 s  return -11.520  len  25.0  value  0.0219  std 0.070  lr 1.0e-05    678 steps/s (collect 3.84s, learn 0.69s)
+it   259      1191 s  return -11.586  len  25.0  value  0.0220  std 0.070  lr 1.0e-05    676 steps/s (collect 3.85s, learn 0.70s)
+it   260      1195 s  return -11.623  len  25.1  value  0.0217  std 0.070  lr 2.3e-05    682 steps/s (collect 3.81s, learn 0.70s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   261      1201 s  return -11.694  len  25.1  value  0.0246  std 0.070  lr 3.4e-05    681 steps/s (collect 3.82s, learn 0.70s)
+it   262      1205 s  return -11.740  len  25.1  value  0.0260  std 0.070  lr 5.1e-05    679 steps/s (collect 3.82s, learn 0.70s)
+it   263      1210 s  return -11.808  len  25.1  value  0.0235  std 0.070  lr 2.3e-05    680 steps/s (collect 3.82s, learn 0.70s)
+it   264      1214 s  return -11.890  len  25.0  value  0.0256  std 0.070  lr 1.0e-05    679 steps/s (collect 3.83s, learn 0.70s)
+it   265      1219 s  return -11.932  len  25.1  value  0.0203  std 0.070  lr 2.3e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   266      1223 s  return -11.997  len  25.1  value  0.0233  std 0.070  lr 1.0e-05    678 steps/s (collect 3.83s, learn 0.70s)
+it   267      1228 s  return -12.068  len  25.1  value  0.0267  std 0.070  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   268      1232 s  return -12.121  len  25.1  value  0.0251  std 0.070  lr 2.3e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   269      1237 s  return -12.190  len  25.1  value  0.0251  std 0.070  lr 3.4e-05    682 steps/s (collect 3.81s, learn 0.70s)
+it   270      1241 s  return -12.246  len  25.1  value  0.0228  std 0.070  lr 2.3e-05    683 steps/s (collect 3.81s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   271      1246 s  return -12.311  len  25.1  value  0.0258  std 0.070  lr 1.0e-05    683 steps/s (collect 3.80s, learn 0.69s)
+it   272      1251 s  return -12.371  len  25.1  value  0.0239  std 0.070  lr 2.3e-05    676 steps/s (collect 3.81s, learn 0.73s)
+it   273      1256 s  return -12.436  len  25.1  value  0.0234  std 0.069  lr 2.3e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   274      1260 s  return -12.509  len  25.0  value  0.0291  std 0.069  lr 1.0e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   275      1265 s  return -12.553  len  25.1  value  0.0275  std 0.069  lr 3.4e-05    683 steps/s (collect 3.80s, learn 0.70s)
+it   276      1269 s  return -12.605  len  25.1  value  0.0236  std 0.069  lr 1.5e-05    685 steps/s (collect 3.79s, learn 0.70s)
+it   277      1273 s  return -12.671  len  25.1  value  0.0240  std 0.069  lr 3.4e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   278      1278 s  return -12.741  len  25.1  value  0.0291  std 0.069  lr 1.5e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   279      1282 s  return -12.801  len  25.1  value  0.0241  std 0.069  lr 2.3e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   280      1287 s  return -12.860  len  25.1  value  0.0254  std 0.069  lr 1.0e-05    681 steps/s (collect 3.82s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 31 falls 5
+it   281      1292 s  return -12.922  len  25.1  value  0.0245  std 0.069  lr 1.0e-05    673 steps/s (collect 3.88s, learn 0.69s)
+it   282      1297 s  return -12.986  len  25.1  value  0.0260  std 0.069  lr 1.0e-05    683 steps/s (collect 3.80s, learn 0.70s)
+it   283      1301 s  return -13.064  len  25.1  value  0.0235  std 0.069  lr 1.0e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   284      1306 s  return -13.118  len  25.1  value  0.0257  std 0.069  lr 1.5e-05    682 steps/s (collect 3.80s, learn 0.70s)
+it   285      1310 s  return -13.190  len  25.0  value  0.0240  std 0.069  lr 3.4e-05    679 steps/s (collect 3.79s, learn 0.73s)
+it   286      1315 s  return -13.243  len  25.1  value  0.0266  std 0.069  lr 1.0e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   287      1319 s  return -13.303  len  25.2  value  0.0266  std 0.069  lr 2.3e-05    685 steps/s (collect 3.79s, learn 0.69s)
+it   288      1324 s  return -13.362  len  25.2  value  0.0290  std 0.069  lr 3.4e-05    683 steps/s (collect 3.81s, learn 0.69s)
+it   289      1328 s  return -13.428  len  25.1  value  0.0287  std 0.069  lr 2.3e-05    684 steps/s (collect 3.80s, learn 0.70s)
+it   290      1333 s  return -13.499  len  25.1  value  0.0288  std 0.068  lr 1.0e-05    684 steps/s (collect 3.80s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+it   291      1338 s  return -13.553  len  25.1  value  0.0293  std 0.068  lr 1.0e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   292      1342 s  return -13.616  len  25.2  value  0.0269  std 0.068  lr 1.0e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   293      1347 s  return -13.691  len  25.1  value  0.0236  std 0.068  lr 3.4e-05    680 steps/s (collect 3.82s, learn 0.69s)
+it   294      1351 s  return -13.736  len  25.2  value  0.0294  std 0.068  lr 1.5e-05    681 steps/s (collect 3.81s, learn 0.70s)
+it   295      1356 s  return -13.802  len  25.2  value  0.0279  std 0.068  lr 1.0e-05    684 steps/s (collect 3.80s, learn 0.69s)
+it   296      1360 s  return -13.838  len  25.1  value  0.0300  std 0.068  lr 1.5e-05    683 steps/s (collect 3.80s, learn 0.70s)
+it   297      1365 s  return -13.906  len  25.2  value  0.0260  std 0.068  lr 1.0e-05    683 steps/s (collect 3.80s, learn 0.70s)
+it   298      1369 s  return -13.980  len  25.2  value  0.0270  std 0.068  lr 2.3e-05    682 steps/s (collect 3.81s, learn 0.69s)
+it   299      1374 s  return -14.036  len  25.2  value  0.0288  std 0.068  lr 1.0e-05    675 steps/s (collect 3.85s, learn 0.69s)
+it   300      1378 s  return -14.111  len  25.2  value  0.0255  std 0.068  lr 1.0e-05    683 steps/s (collect 3.81s, learn 0.69s)  | jumps 0/5 up 0.0 mm rise 0.0 mm flight 0.02 s tilt 32 falls 5
+wrote j.onnx
+== s_130836.onnx
+s_130836.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.022 s (best 0.040), tilt 32 deg, fell 10
+s_130836.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 9 deg, fell 10
+== s_131106.onnx
+s_131106.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.022 s (best 0.040), tilt 32 deg, fell 10
+s_131106.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 8 deg, fell 10
+== s_131336.onnx
+s_131336.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.026 s (best 0.080), tilt 30 deg, fell 10
+s_131336.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 8 deg, fell 10
+== s_131606.onnx
+s_131606.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 30 deg, fell 10
+s_131606.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 7 deg, fell 10
+== s_131836.onnx
+s_131836.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.022 s (best 0.040), tilt 31 deg, fell 10
+s_131836.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.024 s (best 0.040), tilt 7 deg, fell 10
+== s_132106.onnx
+s_132106.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.026 s (best 0.040), tilt 32 deg, fell 10
+s_132106.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 6 deg, fell 10
+== s_132336.onnx
+s_132336.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.022 s (best 0.040), tilt 32 deg, fell 10
+s_132336.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 5 deg, fell 10
+== s_132606.onnx
+s_132606.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 32 deg, fell 10
+s_132606.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 5 deg, fell 10
+== s_132836.onnx
+s_132836.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 32 deg, fell 10
+s_132836.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.028 s (best 0.040), tilt 5 deg, fell 10
+== j.onnx
+j.onnx (clean robot): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.020 s (best 0.020), tilt 32 deg, fell 10
+j.onnx (randomised: build, servos, sensors, start): 0 of 10 episodes a real jump, trunk in the air 0.0 mm above standing (best 0.0), rose 0.0 mm, flight 0.028 s (best 0.040), tilt 5 deg, fell 10
