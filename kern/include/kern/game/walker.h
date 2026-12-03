@@ -28,11 +28,12 @@ constexpr f32 kWalkerLengthUnits = kWalkerScale / 4;
 /// The fixed physics rate a walker's controller is built for: the Micro Duck was trained at 200 Hz
 /// physics / 50 Hz control in real time, a policy step every 4 physics steps (100 Hz at scale 4).
 constexpr f32 kWalkerStepHz = 200 / kWalkerSlow;
-/// Box3D sub-steps per fixed step for a walker. Its servos carry their rotors on the joints
-/// (JointComponent::armature): in a chain of such joints the rotor rows converge over the sub-steps,
-/// and the legs of a small robot - two rotors joined by a link of a few grams - need this many
-/// (docs/referenzvergleich.md: measured against Pollen's simulator).
-constexpr i32 kWalkerSubsteps = 64;
+/// Box3D sub-steps per fixed step for a walker. The robot itself is solved once per step (its joints
+/// as a tree, docs/physics.md 5a); the sub-steps then only hold its joints together while Box3D
+/// integrates, and carry everything else in the world (balls, socks). Measured against Pollen's
+/// simulator (docs/referenzvergleich.md, "Teilschritte"): with 64, 16 or 8 the comparison is the
+/// same, with 4 a check fails. (64 it was while the rotor rows still converged over the sub-steps.)
+constexpr i32 kWalkerSubsteps = 16;
 
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets

@@ -250,6 +250,30 @@ Drehen 1,23 statt 1,31 rad/s, und beim Aufheben kommt die Schnabelspitze 6 mm ti
 (`Mjlab-GroundPick-Flat-Backlash-MicroDuck`: Absenken bis Phase 0,375, unten bis 0,425, dann hoch
 mit 10 bis 40 g im Schnabel).
 
+### Teilschritte
+
+Der Roboter wird einmal je Physikschritt gelöst (`docs/physics.md` 5a). Box3Ds Teilschritte halten
+danach nur noch seine Gelenke zusammen, während integriert wird, und tragen alles andere in der Welt
+(Bälle, Socken). Wie viele es braucht, ist gemessen (IST je Zahl der Teilschritte gegen dasselbe
+SOLL):
+
+| | SOLL | 64 | 16 | 8 | 4 |
+|---|---|---|---|---|---|
+| vor_0.4: Laufgeschwindigkeit (m/s) | 0,1692 | 0,1641 | 0,1638 | 0,1636 | 0,1636 |
+| drehen_1.0: Drehrate (rad/s) | 1,313 | 1,318 | 1,327 | 1,338 | 1,329 |
+| vor_0.4_spiel: Laufgeschwindigkeit (m/s) | 0,1804 | 0,1763 | 0,1790 | 0,1780 | 0,1772 |
+| drehen_1.0_spiel: Drehrate (rad/s) | 1,231 | 1,186 | 1,168 | 1,188 | 1,176 |
+| rollen_0.4: Tempo (m/s) | 0,1620 | 0,1596 | 0,1596 | 0,1603 | 0,1585 |
+| home bis zum Umkippen: Gelenkwinkel, Tick für Tick (mrad, Effektivwert der Abweichung) | | 0,299 | 0,299 | 0,298 | 0,32 |
+| aufheben_spiel: tiefster Punkt der Schnabelspitze (mm) | 21,5 | 21,5 | 21,7 | 21,7 | 21,4 |
+| Prüfungen außerhalb der Grenze | | 0 | 0 | 0 | 1 (home: Gelenkgeschwindigkeit 22 %, Grenze 20 %) |
+| Rechenzeit des Referenzlaufs (ein Kern) | | 88 s | 26 s | 15 s | 11 s |
+
+Mit 64, 16 und 8 Teilschritten ist der Vergleich derselbe; die Unterschiede haben keine Richtung und
+liegen in der Streuung des SOLL (nächster Abschnitt). Mit 4 fällt eine Prüfung. Kern rechnet die
+Ente mit 16 (`kWalkerSubsteps`), dem doppelten Abstand zur kleinsten Zahl, die besteht. Die 64 stammen aus
+der Zeit, als die Rotorzeilen der Servos noch über die Teilschritte konvergieren mussten.
+
 ### Wie weit die Zahlen von selbst wandern
 
 - **Stehen.** Die Gelenkgeschwindigkeit des stehenden Roboters ist Haften und Gleiten der Knöchel

@@ -7,7 +7,7 @@ und Handy – dort direkt in Kern Studio, im Arbeitsbereich „Lehrer“ (`docs/
 `docs/keyframe-lehrer.md`). Was die Ente im Studio lernt, wird mit dem Level gespeichert.
 
 Die Ente im Lehrer ist dieselbe wie im Studio: dieselbe GameWorld, dieselben Servos (Gerätemodell,
-`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (64 Sub-Steps, `docs/physics.md` 5a).
+`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (16 Sub-Steps, `docs/physics.md` 5a).
 Ein Netz, das hier lernt, läuft deshalb unverändert im Studio. Es wird im Format von Pollens Netzen
 exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 
