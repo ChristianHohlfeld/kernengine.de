@@ -496,6 +496,11 @@ class GameWorld {
   /// While posing: the servos take walker `id` to `joints` (relative to home, rad) by their own law,
   /// a keyframe shown as the robot reaches it. The next grab holds the measured angles again.
   bool set_walker_pose(ActorId id, const f32 joints[14]);
+  /// While posing: the whole robot, as it is posed, lifted `lift` metres (real size) above where
+  /// posing began and pitched `pitch` radians nose down - a hand under the weightless robot. For a
+  /// keyframe's body (MotionKey::lift, pitch): crouched low, stretched in the air. The robot floats
+  /// there over the next steps (15 cm/s of its size), its limbs coming along on their joints.
+  bool set_walker_pose_body(ActorId id, f32 lift, f32 pitch);
   bool set_walker_action(ActorId id, const f32 action[14]);
   /// The observation walker `id`'s controller builds at its next control tick (robotd's 61, the
   /// command slots 48..60 as last smoothed); no side effects. Exact between ticks: the world is at a

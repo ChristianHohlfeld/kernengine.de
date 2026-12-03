@@ -8243,6 +8243,42 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_pose", {to_value(game_world), to_value(id), to_value(joints)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
+  /// While posing: the whole robot, as it is posed, lifted `lift` metres (real size) above where posing began and pitched `pitch` radians nose down - a hand under the weightless robot. For a keyframe's body (MotionKey::lift, pitch): crouched low, stretched in the air. The robot floats there over the next steps (15 cm/s of its size), its limbs coming along on their joints.
+  void engine_game_world_set_walker_pose_body(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, f32 lift, f32 pitch) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.set_walker_pose_body"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, lift, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, pitch, kern_a2);
+      decltype(auto) kern_r = kern_self->set_walker_pose_body(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.set_walker_pose_body", {to_value(game_world), to_value(id), to_value(lift), to_value(pitch)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_set_walker_pose_body(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, f32 lift, f32 pitch) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.set_walker_pose_body"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, lift, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, pitch, kern_a2);
+      decltype(auto) kern_r = kern_self->set_walker_pose_body(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_pose_body", {to_value(game_world), to_value(id), to_value(lift), to_value(pitch)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
   void engine_game_world_set_walker_action(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& action) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();

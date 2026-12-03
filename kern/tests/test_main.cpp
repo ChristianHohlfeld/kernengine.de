@@ -12134,6 +12134,46 @@ TEST(studio_lehrer_poses_the_duck_on_its_stage) {
 
 // A limb moved by hand on the posing stage moves against joint friction: where the hand rests
 // the limb rests.
+TEST(studio_lehrer_lifts_and_pitches_the_weightless_robot_for_a_keyframe) {
+  // On the posing stage the robot hangs weightless: the whole of it can be lifted and pitched (a
+  // hand under it), and a keyframe taken then says where the body is. Shown again, it goes back there.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  game::GameWorld& w = f.s->world();
+  const game::ActorId duck = f.s->trainer_duck();
+  CHECK(duck != 0);
+  if (!duck) return;
+  f.frames(90);  // (the puppet has come to rest)
+  auto trunk = [&] { Mat4 m; w.actor_matrix(duck, m); return m.translation(); };
+  auto head = [&] { Mat4 m; w.actor_matrix(duck + 9, m); return m.translation(); };
+  const Vec3 t0 = trunk(), h0 = head();
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.03,"pitch":0})")["ok"].as_bool());
+  f.frames(20);
+  // 3 cm of the robot's size: the whole robot went up by that (x the world's scale), nothing swings off
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK_NEAR(head().z - h0.z, 0.03f * game::kWalkerScale, 0.004f);
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), 0.03, 1e-4);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0.5})")["ok"].as_bool());
+  f.frames(60);  // (it floats there: 0.6 degrees a step)
+  // nose down about the trunk: the head (above and ahead of it) goes forward 5 cm of the robot's size and down 1 cm
+  CHECK(head().x > h0.x + 0.03f * game::kWalkerScale);
+  CHECK(head().z < h0.z - 0.005f * game::kWalkerScale);
+  CHECK_NEAR(trunk().z, t0.z, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":1})")["ok"].as_bool());
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 2);
+  if (keys.size() == 2) {
+    CHECK_NEAR(keys[std::size_t{0}]["lift"].as_number(), 0.03, 1e-4);
+    CHECK_NEAR(keys[std::size_t{1}]["pitch"].as_number(), 0.5, 1e-4);
+  }
+  CHECK(f.cmd(R"({"cmd":"trainerShow","index":0})")["ok"].as_bool());
+  f.frames(60);
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":9,"pitch":0})")["ok"].as_bool());  // out of range: as far as it goes
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), game::kMotionMaxLift, 1e-4);
+}
+
 TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
