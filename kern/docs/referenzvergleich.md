@@ -229,7 +229,7 @@ Sohlenweg je Schritt ein, was es in MuJoCo nicht gibt.
 
 Pollens Policies sind auf einem Modell mit Getriebespiel trainiert: hinter jedem Servogelenk ein
 zweites Scharnier mit ±1° (`robot_*_backlash.xml`). Pollens Testszene hat es nicht, deshalb liefen
-die Referenzläufe bisher ohne. Jetzt rechnen beide Seiten vier Läufe zusätzlich mit Spiel
+die Referenzläufe bisher ohne. Jetzt rechnen beide Seiten fünf Läufe zusätzlich mit Spiel
 (`scene_backlash.xml`; in Kern `docs/physics.md` 5a). Pollens Skript liest dabei die Motorseite
 des Spiels (Regelkreis und Beobachtung); Kerns Referenzlauf tut dasselbe
 (`set_walker_script_timing`), sonst liest Kern wie das Training am Glied.
@@ -241,9 +241,14 @@ des Spiels (Regelkreis und Beobachtung); Kerns Referenzlauf tut dasselbe
 | stehen_spiel, Mittel aus 9 Läufen: Gelenkgeschwindigkeit, Rumpf-Drehgeschwindigkeit | 0,0049 / 0,0049; 0,0319 / 0,0321 | 20 %, 25 % |
 | vor_0.4_spiel: Laufgeschwindigkeit | 0,1763 / 0,1804 m/s | 10 % |
 | drehen_1.0_spiel: Drehrate | 1,186 / 1,231 rad/s | 10 % |
+| aufheben_spiel: tiefster Punkt der Schnabelspitze | 21,5 mm nach 2,42 s / 21,5 mm nach 2,42 s; 76,3 / 75,5 mm vor dem Start, 9,4 / 9,1 mm seitlich | (gemessen) |
+| aufheben_spiel: Schnabelspitze, Tick für Tick (Weg im SOLL 207 mm) | Effektivwert der Abweichung 2,1 mm, größte 8,9 mm | (gemessen) |
 
 Was das Spiel in Pollens Simulator ändert: Laufen bei 0,4 m/s Kommando 0,180 statt 0,169 m/s,
-Drehen 1,23 statt 1,31 rad/s.
+Drehen 1,23 statt 1,31 rad/s, und beim Aufheben kommt die Schnabelspitze 6 mm tiefer (21,5 statt
+27,7 mm): Die Gelenke geben unter dem vorgebeugten Körper nach. Das Aufheben ist mit Spiel trainiert
+(`Mjlab-GroundPick-Flat-Backlash-MicroDuck`: Absenken bis Phase 0,375, unten bis 0,425, dann hoch
+mit 10 bis 40 g im Schnabel).
 
 ### Wie weit die Zahlen von selbst wandern
 
@@ -280,12 +285,14 @@ Kisten) bleibt Box3Ds genauere Integration in Teilschritten.
 im SOLL fahren die Rollschuhe ohne (Pollens `scene_rollers.xml`).
 
 **Was das für Kerns eigene Inhalte heißt.** Der Lauf „aufheben“ zeigt: In Pollens Simulator kommt
-die Schnabelspitze bis 27,7 mm über den Boden, in Kern jetzt auch (27,6 mm). Mit der alten Physik
-stand der Rumpf einige Millimeter zu tief und der Schnabel reichte tiefer. Kerns Socke ist ein
-Haufen von 27,5 mm Höhe: Der Schnabel streift ihn jetzt nur noch, in keinem Feld des Bissfensters
-(`kern_lehrer --biss-fenster`) kommt die Socke mit hoch. Dasselbe gilt für die Netze, die Kern selbst
-auf der alten Physik trainiert hat (Sprung, Spielen). Diese Inhalte müssen auf der richtigen Physik
-neu vermessen und neu trainiert werden; bis dahin sind ihre Tests rot.
+die Schnabelspitze ohne Spiel bis 27,7 mm über den Boden, mit Spiel bis 21,5 mm; in Kern ebenso
+(27,7 und 21,5 mm), und sie ist 80 mm (mit Spiel 76 mm) vor dem Rumpf am tiefsten, zwischen Phase
+0,30 und 0,375. Mit der alten Physik stand der Rumpf einige Millimeter zu tief, der Schnabel reichte
+tiefer und kam näher an den Füßen herunter. Kerns Sockenhaufen, der Ort, an dem er liegen muss, und
+der Zeitpunkt des Bisses waren an der alten Physik vermessen: In keinem Feld des Bissfensters
+(`kern_lehrer --biss-fenster`) kommt die Socke jetzt mit hoch. Dasselbe gilt für die Netze, die Kern
+selbst auf der alten Physik trainiert hat (Sprung, Spielen). Diese Inhalte müssen auf der richtigen
+Physik neu vermessen und neu trainiert werden; bis dahin sind ihre Tests rot.
 
 **Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
 Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in
