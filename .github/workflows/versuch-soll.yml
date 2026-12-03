@@ -10,9 +10,6 @@ jobs:
   soll:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy:
-      matrix:
-        index: [gelenk, dof]
     steps:
       - uses: actions/checkout@v4
       - name: Read the pinned reference
@@ -42,8 +39,6 @@ jobs:
             cmp "kern/third_party/microduck/$f" "_microduck_rl/src/mjlab_microduck/robot/microduck/$f"
           done
       - name: SOLL - Pollen (MuJoCo + BAM)
-        env:
-          KERN_REIBUNG_INDEX: ${{ matrix.index }}
         run: |
           mkdir -p referenz
           python3 -I tools/referenz/pollen_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx referenz/soll.json
@@ -57,7 +52,7 @@ jobs:
           cd "$RUNNER_TEMP/out"
           ls -la
           git init -q
-          git checkout -q -b "versuch/soll-ergebnis-$GITHUB_RUN_ID-${{ matrix.index }}"
+          git checkout -q -b "versuch/soll-ergebnis-$GITHUB_RUN_ID"
           git add -A
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "SOLL of $GITHUB_SHA (MuJoCo + BAM, pinned)"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/soll-ergebnis-$GITHUB_RUN_ID-${{ matrix.index }}"
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/soll-ergebnis-$GITHUB_RUN_ID"
