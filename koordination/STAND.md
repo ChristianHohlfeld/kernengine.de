@@ -626,3 +626,19 @@ ein direkter Push auf main wurde der Sitzung verweigert. → Chris: PR #26 auf �
 **Offen nach dem Deploy:** Sprung neu trainieren · Spielnetz auf dem variierten Roboter verbessern · CI-Prüfung „in Kern trainierte Policy läuft in
 Pollens Simulator“ · Bücher (`docs/book`, `docs/buch`) auf die neue Physik · Entscheidung zum Dof-Index im SOLL (geprüft, bleibt) ·
 Versuchszweige `versuch/*` aufräumen.
+
+## Nachtrag 3.12. abends — Robotik: PR #26 gemergt und LIVE
+
+PR #26 gemergt (`224ca92` auf main, über den PR). Auf main: **CI success inkl. deploy** (Lauf 47151156357), **Pollen-Referenz success**
+(47151156105). gh-pages `2319980` („Pages: 224ca92…“, 16:57 UTC). Live geprüft: https://kernengine.de/kern/web/studio/game.mjs liefert den neuen Stand
+(`KERN_POLICIES` nur noch `play.onnx`).
+
+**Offen (in dieser Reihenfolge sinnvoll):**
+1. Sprung neu trainieren (Ansatz: docs/lehrer.md Abschnitt 3 – Oberschenkelgehäuse am Boden in der Hocke nicht als Sturz werten; Start jump.onnx).
+2. CI-Prüfung „in Kern trainierte Policy läuft in Pollens Simulator“ (Skizze: in tools/referenz/pollen_soll.py ein Lauf, der ein Kern-Netz über
+   Pollens ground_pick-Mechanik mit eigener Periode fährt; dazu ein in Kern trainiertes Laufnetz).
+3. Spielnetz auf dem variierten Roboter (Ball 4/11) verbessern (mehr Runden / --spielen-ueben).
+4. SpawnCity-Workflow: Build bricht jetzt an `physics::ShapeSettings` (9 → 13 Felder; Projekt-Schnappschuss in kern/games/spawncity neu erzeugen);
+   war schon vorher rot (native Tests). Von Chris ausgeklammert.
+5. Bücher (`docs/book`, `docs/buch`) auf die neue Physik. 6. `editor/policies/jump.onnx` liegt weiter als Datei auf der Seite (wird nicht geladen).
+7. Versuchszweige `versuch/*` aufräumen; PRs #15–#21 schließen.
