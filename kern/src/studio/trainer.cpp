@@ -521,6 +521,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     if (!world_->set_walker_pose_body(t.duck, lift, pitch)) return error("Open the posing stage first");
     t.lift = clamp(lift, game::kMotionMinLift, game::kMotionMaxLift);
     t.pitch = clamp(pitch, -game::kMotionMaxPitch, game::kMotionMaxPitch);
+    touch();  // the panel shows where the body is
     return ok();
   }
   if (name == "trainerCapture") {
@@ -557,6 +558,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     t.lift = key.body ? key.lift : 0.0f;
     t.pitch = key.body ? key.pitch : 0.0f;
     world_->set_walker_pose_body(t.duck, t.lift, t.pitch);
+    touch();
     return ok(world_->set_walker_pose(t.duck, key.joints));
   }
   return error("unknown command " + name);
