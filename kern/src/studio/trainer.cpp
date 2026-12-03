@@ -240,9 +240,11 @@ json::Value Studio::trainer_json() const {
   m.set("trained", motion.onnx != nullptr);
   o.set("motion", std::move(m));
   if (!trainer_.testing.empty()) o.set("testing", trainer_.testing);
-  json::Value body = json::Value::object();  // the posed robot's body (trainerBody)
-  body.set("lift", internal::round_num(trainer_.lift, 10000));
-  body.set("pitch", internal::round_num(trainer_.pitch, 10000));
+  json::Value body = json::Value::object();  // the posed robot's body (trainerBody, or a hand on its trunk)
+  f32 lift = trainer_.lift, pitch = trainer_.pitch;
+  if (world_) world_->walker_pose_body(trainer_.duck, lift, pitch);
+  body.set("lift", internal::round_num(lift, 10000));
+  body.set("pitch", internal::round_num(pitch, 10000));
   body.set("minLift", game::kMotionMinLift);
   body.set("maxLift", game::kMotionMaxLift);
   body.set("maxPitch", game::kMotionMaxPitch);
@@ -267,6 +269,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
   auto num = [&](const char* k, f64 fallback = 0) { return c[k].is_number() ? c[k].as_number() : fallback; };
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
   Trainer& t = trainer_;
+  if (world_) world_->walker_pose_body(t.duck, t.lift, t.pitch);  // (a hand on the trunk moved it meanwhile)
   // The answer of an edit that did or did not go through (edit() says why not in the status line).
   auto edited = [&](bool done) { return done ? ok() : error("Stop playing to edit the level"); };
 

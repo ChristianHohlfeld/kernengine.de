@@ -985,7 +985,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
         "Lehrer: Spread evenly sets the keyframes in equal steps over the motion's length");
   // A hand under the weightless duck: the slider lifts all of it, and the panel says where it is.
   await page.locator("#trLift").fill("3");
-  const lifted = await until(async () => Math.abs((await state(page)).trainer.body.lift - 0.03) < 1e-4, 8000) && (await page.locator("#trLiftOut").textContent()) === "+3 cm";
+  const lifted = await until(async () => Math.abs((await state(page)).trainer.body.lift - 0.03) < 1e-4 && (await page.locator("#trLiftOut").textContent()) === "+3 cm", 8000);
   const seen = lifted ? "" : " - " + JSON.stringify({value: await page.locator("#trLift").inputValue(), out: await page.locator("#trLiftOut").textContent(),
     body: (await state(page)).trainer?.body ?? null, stage: (await state(page)).trainer?.stage, toast: await page.locator(".toast").allTextContents().catch(() => [])});
   check(lifted, "Lehrer: the height slider lifts the duck 3 cm (the panel shows it)" + seen);

@@ -314,7 +314,7 @@ class GameWorld {
   bool begin_grab(ActorId actor, Vec3 point);
   void move_grab(Vec3 target);
   void end_grab();
-  bool grabbing() const { return grab_.active(); }
+  bool grabbing() const { return grab_.active() || pose_drag_ != 0; }
 
   /// Physics debug geometry as a line list (positions xyz, colours rgb per vertex).
   void debug_lines(bool colliders, bool contacts, bool joints, std::vector<f32>& positions, std::vector<f32>& colors) const;
@@ -501,6 +501,8 @@ class GameWorld {
   /// keyframe's body (MotionKey::lift, pitch): crouched low, stretched in the air. The robot floats
   /// there over the next steps (15 cm/s of its size), its limbs coming along on their joints.
   bool set_walker_pose_body(ActorId id, f32 lift, f32 pitch);
+  /// Where set_walker_pose_body (or a hand on the trunk: begin_grab while posing) takes walker `id`.
+  bool walker_pose_body(ActorId id, f32& lift, f32& pitch) const;
   bool set_walker_action(ActorId id, const f32 action[14]);
   /// The observation walker `id`'s controller builds at its next control tick (robotd's 61, the
   /// command slots 48..60 as last smoothed); no side effects. Exact between ticks: the world is at a
@@ -671,6 +673,11 @@ class GameWorld {
   bool paused_ = false;
   physics::World physics_;
   physics::MouseGrab grab_;
+  // A posed walker taken by its trunk (begin_grab): the hand moves the whole weightless robot - up
+  // and down lifts it, forward and back pitches it (set_walker_pose_body).
+  ActorId pose_drag_ = 0;
+  Vec3 pose_drag_from_{};
+  f32 pose_drag_lift_ = 0, pose_drag_pitch_ = 0;
   std::vector<std::unique_ptr<SimBody>> bodies_;
   std::unordered_map<ActorId, SimBody*> body_of_actor_;   // owner -> body
   std::unordered_map<u64, ActorId> actor_of_body_;

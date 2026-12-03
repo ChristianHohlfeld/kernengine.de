@@ -12172,6 +12172,27 @@ TEST(studio_lehrer_lifts_and_pitches_the_weightless_robot_for_a_keyframe) {
   CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
   CHECK(f.cmd(R"({"cmd":"trainerBody","lift":9,"pitch":0})")["ok"].as_bool());  // out of range: as far as it goes
   CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), game::kMotionMaxLift, 1e-4);
+  // The hand takes the duck by its trunk in the viewport and pulls it up: the whole of it comes.
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(200);
+  json::Value c = json::Value::object(), at = json::Value::array();
+  Aabb box;
+  CHECK(w.actor_bounds(duck, box));
+  c.set("cmd", "project");
+  for (int i = 0; i < 3; ++i) at.push(static_cast<f64>(box.center()[i]));
+  c.set("point", std::move(at));
+  const json::Value r = f.s->command(c);
+  const f32 x = static_cast<f32>(r["x"].as_number()), y = static_cast<f32>(r["y"].as_number());
+  const f32 z0 = trunk().z;
+  f.s->pointer(0, 0, x, y, 0, 1, 0, 0);
+  CHECK(w.grabbing());
+  for (int i = 1; i <= 20; ++i) { f.s->pointer(0, 1, x, y - 3.0f * static_cast<f32>(i), 0, 1, 0, 0); f.frames(1); }
+  f.s->pointer(0, 2, x, y - 60.0f, 0, 0, 0, 0);
+  CHECK(!w.grabbing());
+  f.frames(120);
+  const f64 lifted = f.s->state()["trainer"]["body"]["lift"].as_number();
+  CHECK(lifted > 0.005);                                             // 60 pixels up: some centimetres
+  CHECK_NEAR(trunk().z - z0, static_cast<f32>(lifted) * game::kWalkerScale, 0.004f);  // and it is there
 }
 
 TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {

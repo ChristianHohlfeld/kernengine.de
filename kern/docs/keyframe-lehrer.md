@@ -16,8 +16,9 @@ des Studios, mit **Box3D-Schwerkraft 0**:
 - **Ein Glied:** mit der Maus oder dem Finger ziehen und loslassen, es bleibt stehen (der echte
   `physics::MouseGrab`; die 14 Servos sind dabei aus und halten danach die Pose; Box3Ds
   Gelenkgrenzen gelten).
-- **Die ganze Ente:** mit den Reglern **Höhe** (−8 bis +20 cm über dem Stand) und **Neigung**
-  (±68°, Nase nach unten positiv) heben und kippen: eine Hand unter dem schwerelosen Roboter. Er
+- **Die ganze Ente:** am Körper anfassen und ziehen – hoch und runter hebt sie, vor und zurück neigt
+  sie – oder mit den Reglern **Höhe** (−8 bis +20 cm über dem Stand) und **Neigung** (±68°, Nase
+  nach unten positiv): eine Hand unter dem schwerelosen Roboter. Er
   schwebt als ein Stück dorthin. **Wieder hinstellen** setzt beides zurück.
 - **+ Keyframe** (unten in der Leiste) nimmt die Pose zur angegebenen Zeit auf. War die Ente dabei
   angehoben oder geneigt, hält der Keyframe auch das fest: wo der Körper dann sein soll. Tief in der

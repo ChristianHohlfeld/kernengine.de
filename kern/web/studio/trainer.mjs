@@ -383,7 +383,7 @@ export class Trainer {
         field("Name", `<input class="txt" id="trName" maxlength="38" spellcheck="false" autocomplete="off">`) +
         field("Length", num("trDuration"), "s") +
         `<p class="tr-note" id="trMotion"></p>` +
-        `<p class="tr-note">The duck floats weightless. Drag a limb and let go: it stays. Lift or tilt the whole duck here, then press + Keyframe.</p>` +
+        `<p class="tr-note">The duck floats weightless. Drag a limb and let go: it stays. Drag it by its body to lift (up, down) or tilt (forward, back) all of it - or use the sliders. Then press + Keyframe.</p>` +
         field("Height", `<input type="range" class="tr-range" id="trLift" min="-8" max="20" step="0.5" value="0" aria-label="Height above standing in centimetres"><output class="tr-out" id="trLiftOut">0 cm</output>`) +
         field("Tilt", `<input type="range" class="tr-range" id="trPitch" min="-68" max="68" step="1" value="0" aria-label="Tilt nose down in degrees"><output class="tr-out" id="trPitchOut">0°</output>`) +
         `<div class="tr-buttons"><button class="btn small" id="trBodyReset" type="button">Stand again</button></div>` +

@@ -936,6 +936,16 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
   return true;
 }
 
+bool GameWorld::walker_pose_body(ActorId id, f32& lift, f32& pitch) const {
+  for (const auto& w : walkers_)
+    if (w->actor == id && w->pose_edit) {
+      lift = w->pose_lift_to;
+      pitch = w->pose_pitch_to;
+      return true;
+    }
+  return false;
+}
+
 bool GameWorld::set_walker_pose_body(ActorId id, f32 lift, f32 pitch) {
   WalkerBrain* w = walker_brain(id);
   if (!w || !w->pose_edit || !std::isfinite(lift) || !std::isfinite(pitch)) return false;
