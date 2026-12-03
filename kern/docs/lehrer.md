@@ -168,25 +168,30 @@ Ohne Vorbild folgt der Rumpf zusätzlich einer Referenzhöhe (nur in der Belohnu
 ### Ergebnis
 
 `kern/policies/play.onnx` (12 Runden Nachahmen mit je 32 Episoden zu 60 s, halb sauberer Roboter,
-halb volle Variation; ausgewählt ist Runde 8 von 12 nach Prüfung über 32 Episoden, rund 50 min auf
-2 Kernen). Gemessen über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide dicht
-beieinander:
+halb volle Variation mit Getriebespiel; ausgewählt ist Runde 9 von 12 nach Prüfung über 32 Episoden;
+trainiert auf der Physik des Referenzvergleichs und der neu vermessenen Socke, rund 45 min auf einer
+Maschine der CI). Gemessen über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide
+dicht beieinander:
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 17 s) | 4 von 21 | 1 von 21 | 2 von 14 | 2 von 32 |
-| Netz, volle Variation | 7 von 11 | 13 von 21 | 0 von 21 | 1 von 15 | 10 von 32 |
+| Vorbild, sauberer Roboter | 9 von 11 (im Mittel nach 15 s) | 8 von 21 | 6 von 21 | 8 von 28 | 0 von 32 |
+| Vorbild, volle Variation | 9 von 11 | 8 von 21 | 7 von 21 | 8 von 32 | 0 von 32 |
+| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 20 s) | 9 von 21 | 8 von 21 | 9 von 12 | 0 von 32 |
+| Netz, volle Variation | 4 von 11 | 6 von 21 | 5 von 21 | 6 von 13 | 0 von 32 |
+
+(Vor dem Referenzvergleich, auf der alten Physik: Ball 9 und 7 von 11, Socke weggetragen 1 und 0 von
+21, Stürze 2 und 10 von 32.)
 
 - **Ball:** gelernt. Das Netz geht zum näheren Objekt, stellt den linken Fuß hinter den Ball und
   startet Pollens Kick. Passt es nicht, geht es zurück und kommt neu; es bleibt nicht mehr stehen.
-- **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Mit der gemessenen
-  Reibung der TPU-Polster auf Baumwolle hält der Biss aber selten, und beim Hochheben oder Losgehen
-  rutscht die Socke oft heraus. Das ist der Engpass, nicht die Entscheidung: Der Griff selbst ist in
-  dieser Physik schwer. Das Netz versucht es immer wieder. Nächster Schritt: das Sockenmodell (ein
-  Stoff, der sich in den Schnabel legt, statt starrer Klumpen) und Üben mit Belohnung
-  (`--spielen-ueben`).
-- **Variation:** Mit steiferen Servos und rutschigeren Sohlen fällt Pollens Gang beim Drehen auf der
-  Stelle öfter.
+- **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Wo der Schnabel
+  die Socke trifft, hält der Biss (9 von 12 Griffen), und was gehoben ist, wird fast immer auch
+  weggetragen und ausgespuckt. Der Engpass ist das Hinstellen: Der Biss hält nur in einem Fenster von
+  2 cm Länge vor dem Rumpf (`kern_lehrer --biss-fenster`, `docs/walker.md` Abschnitt 12).
+- **Variation:** Kein Sturz mehr in 64 Episoden. Auf dem variierten Roboter trifft das Netz den
+  Ball seltener als das Vorbild (4 gegen 9 von 11); mehr Runden oder Üben mit Belohnung
+  (`--spielen-ueben`) sind der nächste Schritt.
 - Tests: `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt weg) und
   `micro_duck_goes_for_a_sock_and_bites` (geht zur Socke, steht, hebt auf, beißt) – Studio-Physik,
   Bild für Bild, nur das Netz entscheidet.
