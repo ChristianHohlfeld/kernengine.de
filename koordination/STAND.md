@@ -546,3 +546,38 @@ neu rot plays_with_a_ball (play.onnx ist auf der alten Physik trainiert), neu gr
 **Nächste Schritte:** Skala 1/4/16 bestätigen -> Tests/Fingerabdruck -> Patch-Datei (`werkzeug/patchgen.sh`), README, UPSTREAM-ARMATURE.md, physics.md,
 referenzvergleich.md, walker.md -> toleranzen.json -> CI auf dem Versuchs-Branch (workflow_dispatch) -> erst dann PR-Commits. Rollschuhe (0,11 m statt 1,05 m)
 brauchen das Kontaktgesetz auch an den Rädern. Dann Leitplanke 3, jump/play neu trainieren.
+
+## Nachtrag 3.12. 06:30 — Robotik, PR #26 (feat/duck-armature): Stand nach der Nacht
+
+**Freigabe: NEIN. Nicht gemergt, nicht live.** Rot sind genau drei Tests (alle im Job `native`): `micro_duck_jumps_for_real_in_the_studio`,
+`micro_duck_picks_up_a_sock`, `micro_duck_plays_with_a_ball_on_its_own`. Alles andere grün (build/wasm, determinism macOS, skala, e2e, input, murmel,
+converter-cases; Workflow Pollen-Referenz success).
+
+**PR-Zweig, Commits seit 6709e17** (je Thema einer; Bäume zuerst auf `versuch/getriebespiel` in der CI geprüft):
+b131cfa Referenz „aufheben“ · 01297ee Getriebespiel (Box3D-Patch: Rotor/Spiel/Anschlag als Kette, Antrieb am Rotor, Dämpfung implizit) ·
+ace2042 Referenz „aufheben_spiel“ · 4f515e2 Lehrer: Variation wie Pollens Training (Spiel, Batterie 6,5–8,2 V + Einbruch, Reibungsfaktor, IMU-Einbau),
+Fingerabdruck auch über den variierten Roboter · 81f96e7 16 statt 64 Teilschritte (gegen SOLL dasselbe, 3,4× schneller; Posierbühne behält 64) ·
+5e11e4a Referenz rückwärts, Bissfenster bis 10,5 cm.
+
+**Zahlen (IST / SOLL, CI mit echtem MuJoCo, 4f515e2):** vor_0.4 0,1641 / 0,1692 m/s · Drehen 1,318 / 1,313 rad/s · mit Spiel 0,1763 / 0,1804 und
+1,186 / 1,231 · Aufheben Schnabelspitze 27,7 / 27,7 mm, mit Spiel 21,5 / 21,5 mm · offen bleiben zwei Zeilen des umgefallenen Roboters (home, home_spiel:
+dort vergleicht der Bericht zwei verschiedene Kollisionsmodelle). Skala 1/4/16: alle 14 Läufe Bit für Bit gleich, Fingerabdruck an allen drei gleich.
+
+**Gefunden (gemessen, in docs/referenzvergleich.md):**
+- Getriebespiel senkt den Schnabel beim Aufheben um 6 mm (in Pollens Simulator wie in Kern).
+- velstand läuft auf −0,2 m/s nicht rückwärts (SOLL 0,000 m in 8 s, Kern 0,001 m). Der „Schritt zurück“ der nachgebauten Ballsuche ist eine Bewegung, die
+  das Netz nicht hat.
+- BAMs CPU-Regler verwechselt Gelenk-Id und Dof-Index (Reibzeilen); das SOLL nimmt den Index wie das Training. **Entscheidung von Chris offen.**
+- Socke: In keinem der 176 Felder des Bissfensters hält der Biss, ohne und mit Spiel, auch mit hartem Kontakt an den Schnabelpolstern nicht. Spur: Der
+  Schnabel klemmt den obersten Klumpen kurz (6,7°), beim Schließen rutscht er heraus. Ursache noch nicht gefunden.
+- Sprung: Das eingebaute Vorbild fällt in der neuen Physik (0 von 4). Neue Suche läuft auf der CI (Zweig `versuch/training`, Workflow Versuch-Training;
+  Ergebnisse auf `versuch/training-ergebnis-<run>-<name>`).
+
+**Entscheidung offen (Chris):** Ente des Studios mit oder ohne Getriebespiel? Jetzt: ohne (Pollens Szene zum Ausprobieren), der Lehrer trainiert mit.
+Mit Spiel als Voreinstellung war lokal ein Test mehr rot (`micro_duck_plays_ball_as_pollens_brain_does`: die Ente verliert den Ball nah aus dem Bild und
+soll dann zurücktreten, was velstand nicht kann).
+
+**Nächste Schritte:** 1. Socke: Greifen in der neuen Physik verstehen (Schnabelgeometrie am Biss, Mund-Servo), dann Bissfenster und Testorte neu messen.
+2. Sprung: Vorbild aus der CI → Nachahmen → Üben → jump.onnx. 3. Spielschicht: Vorbild prüfen (läuft auf der CI), Ballsuche ohne Rückwärtsschritt, play.onnx
+neu. 4. CI-Prüfung „in Kern trainierte Policy läuft in Pollens Simulator“ (fehlt noch; es gibt noch keine in Kern trainierte Lauf-Policy). 5. Bücher
+(`docs/book`, `docs/buch`) sprechen noch von der alten Physik.
