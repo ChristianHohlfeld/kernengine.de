@@ -917,7 +917,8 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
     // hinge angles where the user left them. Normal play and the PPO servo model
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
-    physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
+    // (Kinematic, not fixed: the trunk stays where it is put, and set_walker_pose_body can move it.)
+    physics_.set_body_type(w->trunk, on ? physics::BodyType::kinematic : physics::BodyType::dynamic);
     // A pose is the servos' angles: while posing the gear play is taken out, the hand sets the servo
     // itself (and the hold's and the hand's friction act on the joint, not past a loose gear).
     for (i32 j = 0; j <= kJoints; ++j) {
@@ -927,9 +928,33 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
     if (on) {
       hold_walker_pose(*w);
       for (i32 j = 0; j < kJoints; ++j) w->pose_hold[j] = clamp(w->pose_hold[j], kDuckLinks[j + 1].lower, kDuckLinks[j + 1].upper);
+      w->pose_origin = physics_.pose(w->trunk);
+      w->pose_lift = w->pose_pitch = w->pose_lift_to = w->pose_pitch_to = 0;
     }
     w->pose_servo = false;
   }
+  return true;
+}
+
+bool GameWorld::walker_pose_body(ActorId id, f32& lift, f32& pitch) const {
+  for (const auto& w : walkers_)
+    if (w->actor == id && w->pose_edit) {
+      lift = w->pose_lift_to;
+      pitch = w->pose_pitch_to;
+      return true;
+    }
+  return false;
+}
+
+bool GameWorld::set_walker_pose_body(ActorId id, f32 lift, f32 pitch) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w || !w->pose_edit || !std::isfinite(lift) || !std::isfinite(pitch)) return false;
+  lift = clamp(lift, kMotionMinLift, kMotionMaxLift);
+  pitch = clamp(pitch, -kMotionMaxPitch, kMotionMaxPitch);
+  // The hand does not jump: the trunk floats there over the next steps (drive_walkers), and the
+  // limbs come along on their joints.
+  w->pose_lift_to = lift;
+  w->pose_pitch_to = pitch;
   return true;
 }
 
@@ -1482,13 +1507,29 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
 }
 
 void GameWorld::drive_walkers(f32 h) {
-  (void)h;
   const f32 slow = std::sqrt(kDuckScale);  // simulated time runs this much slower than real time
   for (auto& wp : walkers_) {
     WalkerBrain& w = *wp;
     if (w.pose_edit) {
       // No inference, delayed servo targets or autoplay while posing. Only the
       // Box3D MouseGrab and the deliberately held joint angles drive the model.
+      if (w.pose_lift != w.pose_lift_to || w.pose_pitch != w.pose_pitch_to || w.pose_moving) {
+        // The hand under the robot (set_walker_pose_body): the whole robot moves as one piece - every
+        // link gets the speed of a rigid body around the trunk for this step (1.5 mm and 0.6 degrees
+        // at most), so that no joint sees its two links move against each other.
+        const f32 dz = clamp(w.pose_lift_to - w.pose_lift, -0.0015f, 0.0015f), da = clamp(w.pose_pitch_to - w.pose_pitch, -0.01f, 0.01f);
+        w.pose_lift += dz;
+        w.pose_pitch += da;
+        w.pose_moving = dz != 0 || da != 0;
+        const Vec3 v{0, 0, dz * kDuckScale / h};
+        const Vec3 spin = w.pose_origin.rotation.rotate({0, 1, 0}) * (da / h);
+        const Vec3 centre = physics_.pose(w.trunk).position;
+        for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
+          if (!w.bodies[i].valid()) continue;
+          physics_.set_linear_velocity(w.bodies[i], v + cross(spin, physics_.pose(w.bodies[i]).position - centre));
+          physics_.set_angular_velocity(w.bodies[i], spin);
+        }
+      }
       ++w.step;
       continue;
     }

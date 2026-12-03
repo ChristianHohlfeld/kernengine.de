@@ -96,12 +96,17 @@ json::Value key_json(const MotionKey& k) {
   json::Value q = json::Value::array();
   for (f32 a : k.joints) q.push(internal::round_num(a));
   e.set("joints", std::move(q));
+  if (k.body) {
+    e.set("lift", internal::round_num(k.lift, 10000));
+    e.set("pitch", internal::round_num(k.pitch, 10000));
+  }
   return e;
 }
 
 }  // namespace
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck) {
+  trainer_.lift = trainer_.pitch = 0;  // a fresh stage: the robot stands
   end_gizmo(false);
   for (Viewport& v : views_) end_drag(v);
   if (!world_->start(level, game::SimMode::simulate)) {
@@ -235,6 +240,15 @@ json::Value Studio::trainer_json() const {
   m.set("trained", motion.onnx != nullptr);
   o.set("motion", std::move(m));
   if (!trainer_.testing.empty()) o.set("testing", trainer_.testing);
+  json::Value body = json::Value::object();  // the posed robot's body (trainerBody, or a hand on its trunk)
+  f32 lift = trainer_.lift, pitch = trainer_.pitch;
+  if (world_) world_->walker_pose_body(trainer_.duck, lift, pitch);
+  body.set("lift", internal::round_num(lift, 10000));
+  body.set("pitch", internal::round_num(pitch, 10000));
+  body.set("minLift", game::kMotionMinLift);
+  body.set("maxLift", game::kMotionMaxLift);
+  body.set("maxPitch", game::kMotionMaxPitch);
+  o.set("body", std::move(body));
   return o;
 }
 
@@ -255,6 +269,7 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
   auto num = [&](const char* k, f64 fallback = 0) { return c[k].is_number() ? c[k].as_number() : fallback; };
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
   Trainer& t = trainer_;
+  if (world_) world_->walker_pose_body(t.duck, t.lift, t.pitch);  // (a hand on the trunk moved it meanwhile)
   // The answer of an edit that did or did not go through (edit() says why not in the status line).
   auto edited = [&](bool done) { return done ? ok() : error("Stop playing to edit the level"); };
 
@@ -503,6 +518,15 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     r.set("names", std::move(names));
     return r;
   }
+  if (name == "trainerBody") {
+    // A hand under the weightless robot: lifted above its standing height, pitched nose down.
+    const f32 lift = static_cast<f32>(num("lift", t.lift)), pitch = static_cast<f32>(num("pitch", t.pitch));
+    if (!world_->set_walker_pose_body(t.duck, lift, pitch)) return error("Open the posing stage first");
+    t.lift = clamp(lift, game::kMotionMinLift, game::kMotionMaxLift);
+    t.pitch = clamp(pitch, -game::kMotionMaxPitch, game::kMotionMaxPitch);
+    touch();  // the panel shows where the body is
+    return ok();
+  }
   if (name == "trainerCapture") {
     const MotionAsset& now = trainer_motion();
     const f32 time = static_cast<f32>(internal::round_num(num("time", -1), 1000));
@@ -512,6 +536,12 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     for (i32 j = 0; j < 14; ++j) {
       key.joints[j] = static_cast<f32>(internal::round_num(probe.joint[j]));
       if (!std::isfinite(key.joints[j]) || std::fabs(key.joints[j]) > kMotionMaxAngle) return error("The pose is outside what the servos reach");
+    }
+    // The body goes into the keyframe when it was moved, or when the caller says so ("body").
+    key.body = c["body"].is_bool() ? c["body"].as_bool() : (std::fabs(t.lift) > 1e-4f || std::fabs(t.pitch) > 1e-4f);
+    if (key.body) {
+      key.lift = t.lift;
+      key.pitch = t.pitch;
     }
     const bool again = std::any_of(now.keys.begin(), now.keys.end(), [&](const MotionKey& k) { return std::fabs(k.time - time) < kSameTime; });
     if (!again && now.keys.size() >= kMotionMaxKeys) return error("A motion has 32 keyframes at most");
@@ -527,7 +557,12 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     const MotionAsset& m = trainer_motion();
     const f64 i = num("index", -1);
     if (!(i >= 0 && i < static_cast<f64>(m.keys.size())) || i != std::floor(i)) return error("No such keyframe");
-    return ok(world_->set_walker_pose(t.duck, m.keys[static_cast<std::size_t>(i)].joints));
+    const MotionKey& key = m.keys[static_cast<std::size_t>(i)];
+    t.lift = key.body ? key.lift : 0.0f;
+    t.pitch = key.body ? key.pitch : 0.0f;
+    world_->set_walker_pose_body(t.duck, t.lift, t.pitch);
+    touch();
+    return ok(world_->set_walker_pose(t.duck, key.joints));
   }
   return error("unknown command " + name);
 }

@@ -326,6 +326,7 @@ void Studio::apply_drag(Viewport& v, f32 dx, f32 dy, u32 mods) {
       if (!ray(v, v.x, v.y, r)) break;
       const f32 d = distance(camera_of(v).eye, v.pivot);
       world_->move_grab(r.origin + r.direction * d);
+      if (trainer_open()) touch();  // (a hand on the duck's trunk lifts it: the Lehrer's panel shows where it is)
       break;
     }
     case Drag::look:

@@ -45,6 +45,22 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now mag-lehrer.service
 ~~~
 
+## Nach jedem Release des Studios: ein Befehl
+
+Studio und Dienst sprechen nur miteinander, wenn sie derselbe Build sind (das Studio schickt seine
+Build-ID mit, der Dienst lehnt eine andere ab). Nach jedem Release braucht mag deshalb genau einen
+Schritt, auf mag ausgeführt:
+
+~~~bash
+/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # der Build, der auf kernengine.de live ist
+/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh <commit>   # oder ein bestimmter Stand
+~~~
+
+Das Skript holt den Stand, baut `kern_lehrer` (HIP), trägt die Build-ID ein und startet den Dienst
+neu. Ein laufender Auftrag wird dabei angehalten und gesichert (das tut der Dienst beim Stoppen).
+Seit dem Referenzvergleich (3.12.2026) ist das nötig: Die Physik und die Aufgabe „Bewegung aus
+Keyframes“ (Körperlage je Keyframe) haben sich geändert; ein älterer Dienst rechnet anders.
+
 Falls das ROCm-Setup eine eigene Bibliothek benötigt, ergänze im EnvironmentFile
 den tatsächlichen LD_LIBRARY_PATH. Kein HIP_VISIBLE_DEVICES setzen; alle für den Dienst
 sichtbaren GPUs werden erkannt und einzeln geprüft.

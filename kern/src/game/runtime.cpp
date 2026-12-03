@@ -2696,7 +2696,15 @@ bool GameWorld::begin_grab(ActorId actor, Vec3 point) {
   for (const auto& w : walkers_) {
     if (w->trunk != it->second->body) continue;
     trunk = true;
-    if (w->pose_edit) return false;  // the puppet's trunk is pinned by design
+    if (w->pose_edit) {
+      // The puppet taken by its trunk: no mouse joint (the trunk is held, not pulled) - the hand
+      // moves the whole weightless robot (move_grab).
+      pose_drag_ = w->actor;
+      pose_drag_from_ = point;
+      pose_drag_lift_ = w->pose_lift_to;
+      pose_drag_pitch_ = w->pose_pitch_to;
+      return true;
+    }
   }
   for (auto& w : walkers_) {
     if (!w->pose_edit) continue;
@@ -2709,8 +2717,21 @@ bool GameWorld::begin_grab(ActorId actor, Vec3 point) {
   // teleports the link: the solver and physical hinge limits do all movement.
   return grab_.begin(physics_, it->second->body, point, posing ? 16.0f : 7.5f, trunk);
 }
-void GameWorld::move_grab(Vec3 target) { grab_.set_target(target); }
+void GameWorld::move_grab(Vec3 target) {
+  if (pose_drag_) {
+    // Up and down lifts the robot by as much; forward and back pitches it (8 cm of its size: 1 rad).
+    for (const auto& w : walkers_) {
+      if (w->actor != pose_drag_) continue;
+      const Vec3 d = target - pose_drag_from_;
+      const f32 ahead = dot(d, w->pose_origin.rotation.rotate({1, 0, 0}));
+      set_walker_pose_body(pose_drag_, pose_drag_lift_ + d.z / kWalkerScale, pose_drag_pitch_ + ahead / (0.08f * kWalkerScale));
+    }
+    return;
+  }
+  grab_.set_target(target);
+}
 void GameWorld::end_grab() {
+  pose_drag_ = 0;
   if (!grab_.active()) return;
   const physics::Body released = grab_.body();
   grab_.end();

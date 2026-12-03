@@ -541,6 +541,7 @@ class Studio {
     std::string motion;                     // the level's motion being taught ("": the new one below)
     game::MotionAsset fresh;                // a new motion, not in the level before its first change
     std::string testing;                    // the learned move running on the test stage
+    f32 lift = 0, pitch = 0;                // the posed robot's body: metres above standing, radians nose down (trainerBody)
     // What the stage took over in the editor; close_trainer puts it back.
     struct Before {
       Layout layout = Layout::single;

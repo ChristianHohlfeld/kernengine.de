@@ -1228,6 +1228,10 @@ json::Value to_json(const Level& level) {
         json::Value q = json::Value::array();
         for (f32 a : k.joints) q.push(num(a));
         e.set("joints", std::move(q));
+        if (k.body) {
+          e.set("lift", num(k.lift));
+          e.set("pitch", num(k.pitch));
+        }
         keys.push(std::move(e));
       }
       x.set("keys", std::move(keys));
@@ -1392,7 +1396,7 @@ bool from_json(const json::Value& doc, Level& out, std::string* error) {
       const json::Value& v = (*list)[i];
       if (!entry_keys(v, "motions", i, {"name", "duration", "keys", "onnx"})) return false;
       for (std::size_t j = 0; j < v["keys"].size(); ++j)
-        if (!entry_keys(v["keys"][j], ("motions[" + std::to_string(i) + "].keys").c_str(), j, {"time", "joints"})) return false;
+        if (!entry_keys(v["keys"][j], ("motions[" + std::to_string(i) + "].keys").c_str(), j, {"time", "joints", "lift", "pitch"})) return false;
       MotionAsset m;
       m.name = v["name"].as_string();
       if (!motion_name_ok(m.name) || l.motion(m.name)) continue;
@@ -1409,6 +1413,11 @@ bool from_json(const json::Value& doc, Level& out, std::string* error) {
         }
         if (!good) continue;
         k.time = static_cast<f32>(time);
+        if (e["lift"].is_number() || e["pitch"].is_number()) {
+          k.body = true;
+          k.lift = static_cast<f32>(std::clamp(e["lift"].as_number(0), static_cast<f64>(kMotionMinLift), static_cast<f64>(kMotionMaxLift)));
+          k.pitch = static_cast<f32>(std::clamp(e["pitch"].as_number(0), -static_cast<f64>(kMotionMaxPitch), static_cast<f64>(kMotionMaxPitch)));
+        }
         m.keys.push_back(k);
       }
       std::string bytes;

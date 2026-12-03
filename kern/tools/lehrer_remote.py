@@ -120,7 +120,7 @@ def validate(data, build, workers):
     if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
-        raise ValueError("Studio and MAG builds differ; update one before training")
+        raise ValueError("Studio and MAG builds differ. On mag run: /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh")
     if not isinstance(data.get("id"),str) or not JOB_ID.fullmatch(data["id"]):
         raise ValueError("invalid job id")
     task = data.get("task")
