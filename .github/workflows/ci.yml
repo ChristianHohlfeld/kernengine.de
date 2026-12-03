@@ -157,6 +157,37 @@ jobs:
       - name: Complete native checkpoint and exact continuation
         run: python3 kern/tests/lehrer_native_checkpoint_test.py build-mac/kern_lehrer
 
+  # The scale is a unit system (kern/docs/walker.md "Skala"): the Micro Duck built at 1x, 4x and 16x
+  # is the same robot in other units. The whole reference run - the model, the motor bench, every
+  # joint and the trunk in every tick of standing, walking, turning and skating, the sole benches -
+  # must be the same bit for bit.
+  skala:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Lehrer at scale 1, 4 and 16
+        run: |
+          for s in 1 4 16; do
+            KERN_WALKER_SCALE=$s KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer$s"
+          done
+      - name: The reference run at each scale
+        run: |
+          pids=()
+          for s in 1 4 16; do
+            "$RUNNER_TEMP/lehrer$s/kern_lehrer" --referenz "$RUNNER_TEMP/ist$s.json" --policies kern/third_party/microduck > /dev/null &
+            pids+=($!)
+          done
+          for p in "${pids[@]}"; do wait "$p"; done
+      - name: Bit for bit the same
+        run: |
+          set +e
+          python3 -I tools/referenz/skala.py "$RUNNER_TEMP/ist4.json" "$RUNNER_TEMP/ist1.json" "$RUNNER_TEMP/ist16.json" --bericht "$RUNNER_TEMP/skala.md"
+          status=$?
+          cat "$RUNNER_TEMP/skala.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
   build:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: ubuntu-24.04
@@ -262,7 +293,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, e2e, input, murmel, murmel-web]
+    needs: [build, native, native-build, converter-cases, determinism, skala, e2e, input, murmel, murmel-web]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:

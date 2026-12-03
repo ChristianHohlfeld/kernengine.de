@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "kern/game/runtime.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker_policy.h"
 #include "kern/logic/engine_host.h"
 
@@ -48,6 +49,13 @@ struct GameWorld::SimJoint {
   // stiffness N*m/rad, damping N*m*s/rad, friction and torque limit N*m.
   bool servo = false;
   f32 servo_target = 0, servo_stiffness = 0, servo_damping = 0, servo_friction = 0, servo_torque = 1;
+  const ServoMotor* motor = nullptr;  // its motor model (servo.h), null: the spring law
+  ServoMotorState motor_state;
+  f32 motor_scale = 1;
+  f32 motor_invweight = 0;   // JointComponent::servo_invweight
+  bool play = false;         // JointComponent::play: gear play between its drive and its link
+  physics::World::JointPlay play_def;  // (what it is set to; a posed walker's joints have it taken out meanwhile)
+  f32 motor_voltage = 0, motor_voltage_drop = -1, motor_friction_scale = 1;  // JointComponent::servo_voltage ...
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -74,6 +82,7 @@ struct GameWorld::WalkerBrain {
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
+  bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
   bool pose_edit = false;          // set_walker_pose_edit: the trunk pinned, the joints held, a grabbed link free
   bool pose_servo = false;         // ... and the servos drive to pose_hold by their own law (set_walker_pose)
   f32 pose_hold[14] = {};          // the hinge angles held: measured when a link is let go, or a pose shown

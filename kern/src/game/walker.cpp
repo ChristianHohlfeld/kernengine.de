@@ -45,6 +45,14 @@ struct DuckHullDef {
   i32 first, count;      // points in kDuckHullPoints (x, y, z), relative to the link's pos (world axes)
 };
 
+struct DuckContactDef {
+  i32 link;              // a sole: its link; a tyre: its row in kDuckRollers
+  const char* geom;      // a sole: its MJCF geom; a tyre: its wheel's joint
+  i32 first_point, points;  // in kDuckContactPoints (x, y, z), relative to the link's pos (world axes)
+  i32 first_edge, edges;    // in kDuckContactEdges; kDuckContactEdgeStart[first_point + i] is relative to first_edge
+  f32 spacing;           // metres
+};
+
 struct DuckRollerDef {
   const char* body;      // MJCF body (the ankle with its blade) or the wheel's joint
   const char* joint;     // "" for an ankle replacement, else the free wheel's joint
@@ -88,9 +96,33 @@ constexpr f32 kServoDamping = 0.053f;     // N*m*s/rad
 constexpr f32 kServoFriction = 0.0048f;   // N*m
 constexpr f32 kServoTorque = 0.963f;     // N*m
 constexpr f32 kPosingFriction = 0.1f;    // a limb moved by hand on the posing stage: this share of the hand's strongest turn resists
-constexpr f32 kArmature = 0.0018f;       // kg*m^2: rotor inertia through the gearbox (MJCF chosen_actuator)
+// The robot's contacts and joint friction are solved as Pollen's simulator solves them (docs/physics.md
+// 5a): MuJoCo's contact law and its friction row, with the numbers of the pinned simulator
+// (micro_duck_model.inc: kDuckContactSolref ... kDuckWheelDofInvweight, from mujoco_constants.json;
+// tools/referenz/vergleich.py checks what Kern runs with against the simulator in the CI).
+// MuJoCo's mj_makeImpedance: a row's stiffness K (1/s^2) and damping B (1/s) from solref - (time
+// constant, damping ratio), or (-stiffness, -damping) - and the impedance's upper end dmax = solimp[1].
+constexpr f32 row_stiffness(const f32 solref[2], const f32 solimp[5]) {
+  return solref[0] > 0 ? 1.0f / (solimp[1] * solimp[1] * solref[0] * solref[0] * solref[1] * solref[1]) : -solref[0] / (solimp[1] * solimp[1]);
+}
+constexpr f32 row_damping(const f32 solref[2], const f32 solimp[5]) { return solref[0] > 0 ? 2.0f / (solimp[1] * solref[0]) : -solref[1] / solimp[1]; }
+// A collider that touches as in the simulator: `invweight` is its body's (1/kg, real).
+void soft_contact(ColliderComponent& c, f32 invweight) {
+  c.soft_mass = 1 / invweight;
+  c.soft_stiffness = row_stiffness(kDuckContactSolref, kDuckContactSolimp);
+  c.soft_damping = row_damping(kDuckContactSolref, kDuckContactSolimp);
+  for (int k = 0; k < 5; ++k) c.soft_impedance[k] = kDuckContactSolimp[k];
+}
+constexpr f32 kArmature = 0.0018077432831600838f;  // kg*m^2: rotor inertia through the gearbox (BAM m6; the MJCF rounds it to 0.0018)
 constexpr f32 kDuckImpactThreshold = 0.12f;  // m/s: from here a touch sounds (plastic tap, footstep)
 constexpr f32 kWheelArmature = 0.0001f;  // kg*m^2: a roller wheel's bearing (MJCF passive_joint)
+
+// The solver's own quantities are converted like the robot's (walker.h, kWalkerScale). In real units:
+// Box3D's contact softness 60 Hz with a push-out of at most 1.5 m/s (its own tuning - 30 Hz, 3 m/s -
+// at scale 4; the damping ratio has no unit), and how stiff it holds a joint's two bodies together
+// (JointComponent::constraint_hertz): the servo joints 480 Hz, the roller wheels' bearings 120 Hz.
+constexpr f32 kContactHertz = 60.0f, kContactSpeed = 1.5f;
+constexpr f32 kServoJointHertz = 480.0f, kWheelJointHertz = 120.0f;
 
 // Timing in real (unscaled) seconds; Kern's simulation runs sqrt(S) slower.
 constexpr f32 kControlPeriod = 0.02f;     // the policy runs at 50 Hz
@@ -115,7 +147,7 @@ constexpr f32 kCameraAspect = 9.0f / 16.0f;  // width / height, upright
 constexpr f32 kFallGravityZ = -0.5f, kFallDebounce = 0.2f;  // robotd's fall verdict (real seconds)
 // The mouth (duck-control model.rs): closed -5 deg (held shut against the pads), open 30 deg.
 constexpr f32 kMouthClosed = -5 * rt::kDegree, kMouthOpen = 30 * rt::kDegree;
-constexpr f32 kHoldingAngle = 2 * rt::kDegree;  // Kern: shut on nothing the beak rests at its pads (0.0 deg); a sock holds it 3.6-7.8
+constexpr f32 kHoldingAngle = 2 * rt::kDegree;  // Kern: shut on nothing the beak rests at its pads (0.0 deg); a fold of the sock holds it 8.4-9.9
 f32 mouth_target(f32 open) { return kMouthClosed + clamp(std::isfinite(open) ? open : 0.0f, 0.0f, 1.0f) * (kMouthOpen - kMouthClosed); }
 
 const DuckSiteDef* site(const char* name) {
@@ -124,6 +156,16 @@ const DuckSiteDef* site(const char* name) {
   return nullptr;
 }
 
+
+// A servo joint as its encoder reads it. On the robot and in training the encoder sits at the link,
+// behind the gear play (JointComponent::play). Pollen's script for its CPU simulator reads the motor's
+// side of the play; a walker fed as that script feeds it (set_walker_script_timing) does the same.
+f32 encoder_angle(const physics::World& world, const physics::Joint& joint, bool motor_side) {
+  return world.joint_angle(joint) - (motor_side ? world.joint_play_angle(joint) : 0.0f);
+}
+f32 encoder_speed(const physics::World& world, const physics::Joint& joint, bool motor_side) {
+  return motor_side ? world.joint_rotor_speed(joint) : world.joint_speed(joint);
+}
 
 i32 link_of_joint(const std::string& name) {
   for (i32 i = 1; i < kLinkCount; ++i)
@@ -140,6 +182,11 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
     for (ColliderComponent& c : a.colliders) {
       c.center = c.center * s; c.size = c.size * s; c.radius *= s; c.length *= s;
       for (Vec3& p : c.points) p = p * s;
+      if (!c.contact_model.empty()) c.contact_scale = s;
+      c.soft_mass *= s3;                // kg
+      c.soft_stiffness /= s;            // 1/s^2
+      c.soft_damping /= rs;             // 1/s
+      c.soft_impedance[2] *= s;         // the impedance's width, a length
     }
     if (a.body) {
       a.body->mass *= s3;
@@ -151,6 +198,17 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.servo_stiffness *= s4;
       j.servo_damping *= s4 * rs;
       j.servo_friction *= s4;
+      j.armature *= s5;
+      j.friction *= s4;            // N*m
+      j.friction_rate /= rs;       // 1/s
+      j.friction_softness /= s5;   // 1/(kg*m^2)
+      j.play_armature *= s5;       // kg*m^2
+      j.play_damping *= s4 * rs;   // N*m*s/rad
+      j.play_stiffness /= s;       // 1/s^2
+      j.play_rate /= rs;           // 1/s
+      j.play_softness /= s5;       // 1/(kg*m^2)
+      j.constraint_hertz /= rs;  // Hz: per time (sqrt s)
+      if (j.servo) j.servo_scale = kDuckScale;
     }
     if (a.controller) {
       a.controller->max_speed *= rs;
@@ -161,19 +219,37 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
   return v;
 }
 
-/// The servo's rotor (armature): MuJoCo adds it to the joint's diagonal; here it is a thin disc on
-/// the joint axis that the link carries: `armature` about the axis, half of it across (a real rigid
-/// body: I = a/2 (E + axis axis^T); an axial-only tensor is not one, and Box3D gains energy with it).
-void add_armature(f32 inertia[6], Vec3 ax, f32 armature) {
-  if (armature <= 0) return;
-  const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-  for (int k = 0; k < 6; ++k) inertia[k] += 0.5f * armature * add[k];
-}
-
 }  // namespace
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
-  std::vector<Actor> parts = micro_duck_actors(rollers);
+const ContactModel* contact_model(const std::string& name) {
+  static const std::vector<std::pair<std::string, ContactModel>> models = [] {
+    std::vector<std::pair<std::string, ContactModel>> v;
+    auto add = [&v](const DuckContactDef& d) {
+      ContactModel m;
+      m.points = Span<const f32>(kDuckContactPoints + 3 * d.first_point, static_cast<std::size_t>(3 * d.points));
+      m.edge_start = Span<const u16>(kDuckContactEdgeStart + d.first_point, static_cast<std::size_t>(d.points));
+      m.edges = Span<const i16>(kDuckContactEdges + d.first_edge, static_cast<std::size_t>(d.edges));
+      m.spacing = d.spacing;
+      v.emplace_back(std::string("micro_duck/") + d.geom, m);
+    };
+    for (const DuckContactDef& d : kDuckSoleContacts) add(d);
+    for (const DuckContactDef& d : kDuckWheelContacts) add(d);
+    return v;
+  }();
+  for (const auto& m : models)
+    if (m.first == name) return &m.second;
+  return nullptr;
+}
+
+void set_walker_world(Level& l) {
+  l.world.step_hz = kWalkerStepHz;
+  l.world.substeps = kWalkerSubsteps;
+  l.world.contact_hertz = kContactHertz / kWalkerSlow;
+  l.world.contact_speed = kContactSpeed * kWalkerSlow;
+}
+
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play) {
+  std::vector<Actor> parts = micro_duck_actors(rollers, play);
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -184,8 +260,7 @@ ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
       if (j.target) j.target = base + j.target - 1;
     l.add(std::move(a));
   }
-  l.world.step_hz = kWalkerStepHz;
-  l.world.substeps = kWalkerSubsteps;
+  set_walker_world(l);
   return base;
 }
 
@@ -203,19 +278,25 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
-  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V, MJCF armature";
+  p.source = "Pollen Robotics microduck_rl: BAM m6 model of the XL330-M288 at 7.4 V";
+  p.motor = "xl330-m6";  // (the motor itself: firmware, battery, DC motor, gearbox friction - servo.h)
   p.stiffness = kServoStiffness;
   p.damping = kServoDamping;
   p.friction = kServoFriction;
   p.torque = kServoTorque;
   p.armature = kArmature;
   p.delay = kActuatorDelay;
-  // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
-  // +-10 %, the command's latency 15-30 ms).
+  // What training draws around it (microduck_rl's randomisation: rotor inertia and the gearbox's
+  // friction budget +-10 %, the command's latency 15-30 ms, the battery 6.5-8.2 V with a sag of
+  // 0-0.2 V per N*m; microduck_constants.py _BAM_ACTUATOR_KWARGS, microduck_velocity_env_cfg.py).
   p.spread_armature = 0.1f;
   p.spread_friction = 0.1f;
   p.delay_min = 0.015f;
   p.delay_max = 0.030f;
+  p.voltage_min = 6.5f;
+  p.voltage_max = 8.2f;
+  p.voltage_drop_min = 0.0f;
+  p.voltage_drop_max = 0.2f;
   return p;
 }
 
@@ -232,14 +313,19 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
       if (r.kind < 0 && r.ankle == link) base = r.inertia;
   f32 inertia[6];
   std::memcpy(inertia, base, sizeof inertia);
-  add_armature(inertia, kDuckLinks[link].axis, p.armature);
   for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
+    j.armature = p.armature * s5;
+    j.servo_motor = p.motor;
+    j.servo_scale = kDuckScale;
     j.servo_stiffness = p.stiffness * s4;
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
     j.max_motor_force = p.torque * s4;
+    j.servo_voltage = p.voltage;
+    j.servo_voltage_drop = p.voltage_drop;
+    j.servo_friction_scale = p.friction_scale;
   }
 }
 
@@ -249,30 +335,35 @@ void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& p) {
 }
 
 std::vector<Actor> micro_duck_sock_actors() {
-  // A crumpled sock, real size x kWalkerScale: seven 12.5 mm lumps of fabric in a loose heap 3.4 cm
-  // high (four on the floor, two on them, one on top), each lump tied to its neighbours by a soft
-  // spring (Box3D distance joints): it gives under the beak, and what the beak pinches pulls the rest
-  // along. 25 g in all (x S^3 in the world).
+  // A balled-up sock, real size x kWalkerScale: nine 12.5 mm folds of fabric, 5.9 cm high (four on
+  // the floor, two on them, three standing on top of each other), each fold tied to its neighbours by
+  // a soft spring (Box3D distance joints): it gives under the beak, and what the beak pinches pulls
+  // the rest along. 25 g in all (x S^3 in the world).
+  // Its shape follows what the beak can do (measured, docs/referenzvergleich.md): at the bottom of
+  // Pollen's ground pick the two pads stand upright, their tips 30 to 33 mm above the floor, and close
+  // sideways - only what stands higher than that comes between them. And a fold is a cube, not a
+  // ball: a ball rolls out of the closing beak, cloth does not.
   const f32 S = kWalkerScale, r = 0.00625f * S, d = 0.0065f * S, h = 0.0107f * S;
-  const Vec3 lumps[] = {{-d, -d, r}, {d, -d, r}, {-d, d, r}, {d, d, r}, {0, -d, r + h}, {0, d, r + h}, {0, 0, r + 2 * h}};
+  const Vec3 lumps[kSockLumps] = {{-d, -d, r}, {d, -d, r}, {-d, d, r}, {d, d, r}, {0, -d, r + h}, {0, d, r + h},
+                                  {0, 0, r + 2 * h}, {0, 0, r + 2 * h + 2 * r}, {0, 0, r + 2 * h + 4 * r}};
   std::vector<Actor> out;
-  for (int k = 0; k < 7; ++k) {
+  for (int k = 0; k < kSockLumps; ++k) {
     Actor a;
     a.name = k == 0 ? "Sock" : "Sock Lump";
     a.tags.push_back("sock");
     a.parent = k == 0 ? 0 : 1;
     a.transform.position = k == 0 ? lumps[0] : lumps[k] - lumps[0];
     a.mesh = MeshComponent{};
-    a.mesh->shape = Shape::sphere;
-    a.mesh->radius = r;
+    a.mesh->shape = Shape::box;
+    a.mesh->size = {2 * r, 2 * r, 2 * r};
     a.mesh->collision = false;
     a.mesh->material.color = {0.93f, 0.36f, 0.45f};
     a.mesh->material.roughness = 0.95f;
     a.body = BodyComponent{};
-    a.body->mass = 0.025f * S * S * S / 7;
+    a.body->mass = 0.025f * S * S * S / kSockLumps;
     ColliderComponent c;
-    c.shape = ColliderShape::sphere;
-    c.radius = r;
+    c.shape = ColliderShape::box;
+    c.size = {2 * r, 2 * r, 2 * r};
     c.friction = 1;
     c.surface = "cloth";  // cotton knit: on the beak's TPU, on itself and on the floor its own measured friction (physics::surface_friction)
     c.rolling_resistance = 0.5f;  // a lump of cloth does not roll (round lumps would, and the heap crawls)
@@ -293,7 +384,9 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers) {
+std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
+  // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
+  const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
   const Vec3 root = kDuckLinks[0].pos;
   auto roller_ankle = [&](i32 link) -> const DuckRollerDef* {
@@ -313,7 +406,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
     a.body->mass = blade ? blade->mass : l.mass;
     a.body->center_of_mass = blade ? blade->com : l.com;
     std::memcpy(a.body->inertia, blade ? blade->inertia : l.inertia, sizeof l.inertia);
-    if (i > 0) add_armature(a.body->inertia, l.axis, kArmature);
     a.body->allow_sleep = false;
     a.body->angular_damping = 0;  // MuJoCo bodies have none; the servos damp
     // Its plastic taps when shells and housings touch the floor or each other; the soles step
@@ -342,13 +434,29 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.lower = l.lower / rt::kDegree;
       j.upper = l.upper / rt::kDegree;
       j.reference = l.home / rt::kDegree;  // built in the home pose, reading the MJCF angle
+      j.armature = kArmature;  // the servo's rotor through its gearbox: on the joint, as MuJoCo has it
       j.enable_motor = true;
       j.servo = true;
+      j.constraint_hertz = kServoJointHertz;
       j.servo_target = i == kMouthLink ? kMouthClosed / rt::kDegree : j.reference;
       j.servo_stiffness = kServoStiffness;
       j.servo_damping = kServoDamping;
       j.servo_friction = kServoFriction;
       j.max_motor_force = kServoTorque;
+      j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
+      if (i >= 1 && i <= kJoints) {
+        j.servo_invweight = kDuckDofInvweight[model][i - 1];
+        if (model == 2) {
+          // Gear play as training has it: the model's backlash hinge behind this servo.
+          j.play = kDuckPlayRange / rt::kDegree;
+          j.play_armature = kDuckPlayArmature;
+          j.play_damping = kDuckPlayDamping;
+          j.play_stiffness = row_stiffness(kDuckPlaySolref, kDuckPlaySolimp);
+          j.play_rate = row_damping(kDuckPlaySolref, kDuckPlaySolimp);
+          j.play_softness = kDuckPlayInvweight[i - 1];
+          for (int k = 0; k < 5; ++k) j.play_impedance[k] = kDuckPlaySolimp[k];
+        }
+      }
       a.joints.push_back(j);
     }
     // The link as it looks: Pollen's meshes of its parts, merged, in the link's frame (builtin
@@ -372,7 +480,21 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.points.push_back({p[0], p[1], p[2]});
       }
       c.friction = h.friction;
-      if (h.sole) c.impact_sound = "builtin:plastic_step";
+      // Every part touches as in the simulator: MuJoCo's contact law (the housings without friction,
+      // as training has them: condim 1).
+      // The beak's pads are not in Pollen's collision model (its training lets the mouth carry a
+      // force instead of a thing). What they grip is a thing of Kern's world, light against a servo:
+      // they touch it as everything in that world touches, with Box3D's own contact - the lump stops
+      // the jaw, and the joint feels it through its rotor in the sub-steps. (With the simulator's
+      // law the robot is solved against the lump as if it stood still, and the jaw goes through it.)
+      const bool pad = !h.sole && h.friction > 0;
+      if (!pad) soft_contact(c, kDuckLinkInvweight[model][i]);
+      if (h.sole) {
+        c.impact_sound = "builtin:plastic_step";
+        // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
+        for (const DuckContactDef& d : kDuckSoleContacts)
+          if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;
+      }
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
       a.colliders.push_back(c);
     }
@@ -381,6 +503,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         ColliderComponent c;
         c.shape = ColliderShape::hull;  // the convex hull of the link's mesh
         c.friction = kDuckShellFriction;
+        soft_contact(c, kDuckLinkInvweight[model][i]);
         a.colliders.push_back(c);
         // The shell encloses its neighbours' servos and brackets: it never touches its own robot.
         for (i32 k = 0; k < kLinkCount; ++k) {
@@ -396,6 +519,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
   if (rollers) {
     // The four free wheels (rollers model): a hinge with nothing driving it (bearing armature
     // 0.0001 kg m^2), the tyre's hull touching the floor (MuJoCo default friction 1).
+    i32 wheel = 0;  // (kDuckWheelInvweight, kDuckWheelDofInvweight: in kDuckRollers' order of wheels)
     for (const DuckRollerDef& r : kDuckRollers) {
       if (r.kind != 0) continue;
       Actor wa;
@@ -406,9 +530,6 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       wa.body->mass = r.mass;
       wa.body->center_of_mass = r.com;
       std::memcpy(wa.body->inertia, r.inertia, sizeof r.inertia);
-      const Vec3 ax = r.axis;
-      const f32 add[6] = {1 + ax.x * ax.x, 1 + ax.y * ax.y, 1 + ax.z * ax.z, ax.x * ax.y, ax.x * ax.z, ax.y * ax.z};
-      for (int k = 0; k < 6; ++k) wa.body->inertia[k] += 0.5f * kWheelArmature * add[k];
       wa.body->allow_sleep = false;
       wa.body->angular_damping = 0;
       wa.body->impact_sound = "";
@@ -421,6 +542,13 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.kind = JointKind::hinge;
       j.target = static_cast<ActorId>(r.ankle + 1);
       j.axis = r.axis;
+      j.armature = kWheelArmature;  // (MJCF passive_wheel: on the joint)
+      j.constraint_hertz = kWheelJointHertz;
+      // The bearing's friction as the simulator solves it (MuJoCo's frictionloss at the wheel
+      // joints' own solref and solimp; the row's impedance at rest is solimp[0]).
+      j.friction = kDuckBearingFriction;
+      j.friction_rate = row_damping(kDuckBearingSolref, kDuckBearingSolimp);
+      j.friction_softness = (1 - kDuckBearingSolimp[0]) / kDuckBearingSolimp[0] * kDuckWheelDofInvweight[wheel];
       wa.joints.push_back(j);
       ColliderComponent c;
       c.shape = ColliderShape::hull;
@@ -429,8 +557,13 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         c.points.push_back({p[0], p[1], p[2]});
       }
       c.friction = 1.0f;
+      // The tyre on the floor as the simulator has it: MuJoCo's contact law, on the points it finds.
+      soft_contact(c, kDuckWheelInvweight[wheel]);
+      for (const DuckContactDef& d : kDuckWheelContacts)
+        if (&kDuckRollers[d.link] == &r) c.contact_model = std::string("micro_duck/") + d.geom;
       wa.colliders.push_back(c);
       out.push_back(std::move(wa));
+      ++wheel;
     }
     out[0].controller->rollers = true;
     out[0].name = "Micro Duck (Rollers)";
@@ -507,10 +640,10 @@ constexpr f32 kPickupPausePose[14] = {0.0f, -0.100f, 0.038f, -0.145f, 0.044f, -0
                                       0.0f, 0.100f, -0.038f, 0.145f, -0.044f};
 constexpr f32 kActuatorTravel = 3.14159265f;                       // safety.rs ACTUATOR_MIN / MAX (rad)
 // Kern: robotd leaves the beak to the operator's trigger during a ground pick. The controller opens
-// it near the bottom (opened on the way down, the jaw lands on what it should take) and bites while
-// the beak is lowest (docs/walker.md section 12).
-constexpr f32 kPickOpen = 0.16f;
-constexpr f32 kPickClose = 0.24f;
+// it on the way down and bites as the beak arrives at the bottom (kPickBeakOpen, kPickBeakClose in
+// walker.h; docs/walker.md section 12).
+constexpr f32 kPickOpen = kPickBeakOpen;
+constexpr f32 kPickClose = kPickBeakClose;
 
 using SkillDef = WalkerMove;  // (runtime_internal.h)
 // WalkerBrain::skill from here on: a motion the level taught (GameWorld::learned_), not one of the set.
@@ -564,7 +697,9 @@ PolicySet& policy_set() {
     }
     // Kern's own move, trained in Kern (docs/lehrer.md): the jump runs like Pollen's kicks - a hard
     // swap to its network, then back after the episode. (A level whose Lehrer trained a jump of its
-    // own brings it as a learned motion "jump".)
+    // own brings it as a learned motion "jump".) No network for it ships at present: the one trained
+    // before the comparison with Pollen's simulator falls over on landing in the right physics
+    // (kern/policies/README.md); without a network the move answers "jump.onnx is not loaded".
     SkillDef jump;
     jump.name = "jump";
     jump.file = "jump.onnx";
@@ -749,6 +884,13 @@ void GameWorld::create_walkers() {
   }
 }
 
+bool GameWorld::set_walker_script_timing(ActorId id, bool on) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->script_timing = on;
+  return true;
+}
+
 bool GameWorld::set_walker_external(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
@@ -776,6 +918,12 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
     physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
+    // A pose is the servos' angles: while posing the gear play is taken out, the hand sets the servo
+    // itself (and the hold's and the hand's friction act on the joint, not past a loose gear).
+    for (i32 j = 0; j <= kJoints; ++j) {
+      SimJoint* sj = j == kJoints ? w->mouth : w->joint[j];
+      if (sj && sj->play && sj->joint.valid()) physics_.set_joint_play(sj->joint, on ? physics::World::JointPlay{} : sj->play_def);
+    }
     if (on) {
       hold_walker_pose(*w);
       for (i32 j = 0; j < kJoints; ++j) w->pose_hold[j] = clamp(w->pose_hold[j], kDuckLinks[j + 1].lower, kDuckLinks[j + 1].upper);
@@ -829,8 +977,8 @@ bool GameWorld::walker_observation(ActorId id, f32 obs[61]) const {
   obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
   obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
   for (i32 j = 0; j < kJoints; ++j) {
-    obs[6 + j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
-    obs[20 + j] = w->joint_speed[j];
+    obs[6 + j] = encoder_angle(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) - kDuckLinks[j + 1].home;
+    obs[20 + j] = w->script_timing ? encoder_speed(physics_, w->joint[j]->joint, w->joint[j]->play) * slow : w->joint_speed[j];
     obs[34 + j] = w->action[j];
   }
   for (int i = 0; i < 3; ++i) obs[48 + i] = w->command[i];
@@ -863,7 +1011,10 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     if (!w->bodies[i].valid()) continue;
     touch.clear();
     physics_.touching(w->bodies[i], touch);
+    // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
+    // no impulse yet) - a thigh 2 mm above the floor in a crouch does not touch it.
     for (const auto& [other, impulse] : touch) {
+      if (!(impulse > 0)) continue;
       if (own(other)) out.self_contact = true;
       else if (i != feet[0] && i != feet[1]) out.body_contact = true;
     }
@@ -874,13 +1025,27 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     if (!b.valid()) continue;
     touch.clear();
     physics_.touching(b, touch);
-    for (const auto& [other, impulse] : touch) if (!own(other)) out.foot_contact[f] = true;
+    for (const auto& [other, impulse] : touch) if (impulse > 0 && !own(other)) out.foot_contact[f] = true;
     out.foot_height[f] = physics_.pose(b).position.z / S;
   }
+  if (const DuckSiteDef* tip = site("mouth_tip"); tip && w->bodies[tip->link].valid()) {
+    const physics::Pose head = physics_.pose(w->bodies[tip->link]);
+    out.beak = (head.position + head.rotation.rotate(tip->pos * S)) * (1 / S);
+  }
   for (i32 j = 0; j < kJoints; ++j) {
-    out.joint[j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
-    out.joint_speed[j] = physics_.joint_speed(w->joint[j]->joint) * slow;
+    out.joint[j] = encoder_angle(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) - kDuckLinks[j + 1].home;
+    out.joint_speed[j] = encoder_speed(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) * slow;
+    out.play[j] = physics_.joint_play_angle(w->joint[j]->joint);
     out.action[j] = w->action[j];
+    if (w->joint[j]->motor) {
+      const ServoMotorState& m = w->joint[j]->motor_state;
+      out.servo_motor_before[j] = m.motor_before;
+      out.servo_load[j] = m.external;
+      out.servo_speed[j] = m.speed;
+      out.servo_friction[j] = m.friction;
+      out.servo_friction_given[j] = physics_.joint_friction_torque(w->joint[j]->joint) / (S * S * S * S);
+      out.servo_motor[j] = m.motor;
+    }
   }
   return true;
 }
@@ -1356,7 +1521,6 @@ void GameWorld::drive_walkers(f32 h) {
         if (pressed & 8) walker_skill(w.actor, "kick_right");
         if (in.robot & 16) walker_skill(w.actor, "roulade");  // held: rolls on (CHAIN_WINDOW)
         if (pressed & 32) w.mouth_open = w.mouth_open > 0.5f ? 0.0f : 1.0f;
-        if (pressed & 256) walker_skill(w.actor, "jump");  // Kern's own move (kern/policies/jump.onnx)
         if (in.robot) w.manual_left = 2.0f;
         w.robot_held = in.robot;
       }
@@ -1391,7 +1555,7 @@ void GameWorld::drive_walkers(f32 h) {
       cmd[1] = clamp(cmd[1], -kMaxStrafe, kMaxStrafe);
       cmd[2] = clamp(cmd[2], -kMaxTurn, kMaxTurn);
       for (int i = 0; i < 4; ++i) head[i] = clamp(head[i], -kHeadRange[i], kHeadRange[i]);
-      for (int i = 0; i < 3; ++i) w.command[i] += kCommandAlpha * (cmd[i] - w.command[i]);
+      for (int i = 0; i < 3; ++i) w.command[i] += (w.script_timing ? 1.0f : kCommandAlpha) * (cmd[i] - w.command[i]);
       for (int i = 0; i < 4; ++i) w.head[i] += head_alpha * (head[i] - w.head[i]);
       // Body pose (robotd: glides at the command rate while held, snaps back when let go).
       for (int i = 0; i < 3; ++i) w.body[i] = body_active ? w.body[i] + kCommandAlpha * (body_target[i] - w.body[i]) : 0.0f;
@@ -1424,9 +1588,9 @@ void GameWorld::drive_walkers(f32 h) {
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
-        obs[6 + j] = physics_.joint_angle(w.joint[j]->joint) - kDuckLinks[j + 1].home;
-        obs[20 + j] = w.joint_speed[j];  // one control tick old, as in training
-        speed[j] = physics_.joint_speed(w.joint[j]->joint) * slow;
+        obs[6 + j] = encoder_angle(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) - kDuckLinks[j + 1].home;
+        speed[j] = encoder_speed(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) * slow;
+        obs[20 + j] = w.script_timing ? speed[j] : w.joint_speed[j];  // one control tick old, as in training
         obs[34 + j] = w.action[j];
       }
       std::memcpy(w.joint_speed, speed, sizeof speed);
@@ -1527,8 +1691,20 @@ void GameWorld::drive_walkers(f32 h) {
 }
 
 void GameWorld::drive_servos(f32 h) {
-  (void)h;
-  // All non-authoring robots keep the identical physical XL330 servo law.
+  // One battery per robot: what its servos gave in the last step (N*m, real), for each of them.
+  std::unordered_map<const SimJoint*, f32> bus_load;
+  for (const auto& w : walkers_) {
+    f32 load = 0;
+    for (i32 j = 0; j < kJoints; ++j)
+      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
+    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
+    for (i32 j = 0; j < kJoints; ++j)
+      if (w->joint[j]) {
+        bus_load[w->joint[j]] = load;
+        w->joint[j]->motor_state.encoder_at_motor = w->script_timing;
+      }
+    if (w->mouth) bus_load[w->mouth] = load;
+  }
   for (auto& sj : joints_) {
     if (!sj->servo || sj->broken || !sj->joint.valid()) continue;
     bool posing = false;
@@ -1563,9 +1739,20 @@ void GameWorld::drive_servos(f32 h) {
       }
       break;
     }
-    if (!posing)
+    if (!posing && sj->motor) {
+      // Its motor model: the battery sags under what all servos on it gave in the last step.
+      const auto bus = bus_load.find(sj.get());
+      sj->motor_state.voltage = sj->motor_voltage;
+      sj->motor_state.voltage_drop = sj->motor_voltage_drop;
+      sj->motor_state.friction_scale = sj->motor_friction_scale;
+      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
+                                          sj->motor_scale, h, sj->motor_invweight);
+      (void)torque;
+    } else if (!posing) {
       servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness,
                  sj->servo_damping, sj->servo_friction, sj->servo_torque);
+    }
+    if (posing) sj->motor_state = {};  // (a posed joint was not on its motor: it starts anew)
   }
 }
 

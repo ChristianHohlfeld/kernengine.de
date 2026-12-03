@@ -84,7 +84,8 @@ PlayEnv::PlayEnv(u64 seed, bool randomize) : impl_(std::make_unique<Impl>()), rn
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
   l.world.ground_surface = "floor";
-  impl_->duck = game::add_micro_duck(l, {0, 0, 0});
+  // With variation: the robot as Pollen trains on it, with gear play at every servo (docs/lehrer.md).
+  impl_->duck = game::add_micro_duck(l, {0, 0, 0}, false, randomize);
   game::ControllerComponent& c = *l.find(impl_->duck)->controller;
   c.autonomous = true;   // the play layer works where the autonomy works
   c.kern_extras = true;  // Kern's play layer on
@@ -188,10 +189,16 @@ void PlayEnv::reset() {
     v.head_com = {rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f)};
     game::vary_micro_duck(l, m.duck, v);
     const game::ServoProfile servo = game::xl330_profile();
+    // (this robot's gears and battery, as DuckEnv draws them)
+    const f32 friction_scale = servo.friction_scale * rng_.uniform(1 - servo.spread_friction, 1 + servo.spread_friction);
+    const f32 voltage = rng_.uniform(servo.voltage_min, servo.voltage_max), voltage_drop = rng_.uniform(servo.voltage_drop_min, servo.voltage_drop_max);
     for (i32 link = 1; link <= kActions + 1; ++link) {
       game::ServoProfile p = servo;
       p.friction *= rng_.uniform(1 - servo.spread_friction, 1 + servo.spread_friction);
       p.armature *= rng_.uniform(1 - servo.spread_armature, 1 + servo.spread_armature);
+      p.friction_scale = friction_scale;
+      p.voltage = voltage;
+      p.voltage_drop = voltage_drop;
       game::set_micro_duck_servo(l, m.duck, link, p);
     }
     l.find(m.duck)->controller->servo_delay = rng_.uniform(servo.delay_min, servo.delay_max);
@@ -240,7 +247,7 @@ BiteSpot measure_bite(f32 open, f32 close, bool print, const ParallelFor& parall
   // stands, the sock (lying as a heap) is put down in front of it, and the pick runs with the beak
   // open over [open, close) of its phase. A grid of places; per place: did it come up, and is it
   // still in the beak after 3 s of carrying it off?
-  constexpr i32 kLeft = 11, kAhead = 9;
+  constexpr i32 kLeft = 11, kAhead = 16;  // (ahead 4.5 .. 10.5 cm: the beak comes down 8 cm ahead of the trunk)
   std::vector<i32> held(kLeft * kAhead), kept(kLeft * kAhead);
   auto at_left = [](i32 i) { return -0.02f + 0.005f * static_cast<f32>(i); };
   auto at_ahead = [](i32 j) { return 0.045f + 0.004f * static_cast<f32>(j); };

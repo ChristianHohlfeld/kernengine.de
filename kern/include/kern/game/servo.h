@@ -35,7 +35,63 @@ struct ServoProfile {
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
   f32 delay_min = 0, delay_max = 0;
+  // With a motor model: the battery (V; 0: the model's), its sag under load (V per N*m of all servos
+  // on the bus; negative: the model's) and a factor on the gearbox's friction budget - and the ranges
+  // training draws the battery and its sag from (per robot; max below min: not drawn). The friction's
+  // factor is drawn within spread_friction.
+  f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  f32 voltage_min = 0, voltage_max = 0, voltage_drop_min = 0, voltage_drop_max = -1;
+  /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
+  /// With a motor model, stiffness, damping, friction and torque are not used.
+  std::string motor;
 };
+
+/// A voltage-controlled DC servo as Rhoban's BAM models it (better-actuator-models, the model "m6";
+/// docs/referenzvergleich.md): the firmware's P loop gives a PWM duty from the angle error, the
+/// battery a voltage, the motor a torque less its back-EMF; and the gearbox has friction that grows
+/// with what it carries. All in real SI units.
+struct ServoMotor {
+  const char* name;
+  const char* source;
+  f32 kt, resistance;            // N*m/A (and V*s/rad), ohm
+  f32 kp, error_gain, max_pwm;   // the firmware's P gain; duty per rad per kp; the duty's limit
+  f32 vin, vin_min, vin_drop;    // battery V; its floor under load; V per N*m of all servos on the bus
+  f32 friction_base, friction_stribeck;                      // N*m
+  f32 load_motor, load_external;                             // friction per N*m of motor / of load
+  f32 load_motor_stribeck, load_external_stribeck;           // the same, only near standstill
+  f32 load_motor_quad, load_external_quad;                   // per (N*m)^2, near standstill, motor against load
+  f32 speed_stribeck, alpha;                                 // rad/s and exponent of the standstill term
+  f32 friction_viscous;                                      // N*m*s/rad
+  // How the simulator applies the friction budget to a joint with an armature: MuJoCo's frictionloss,
+  // a soft row solved once per step (physics::World::set_joint_friction): the rate it takes the
+  // joint's speed away at (1/s) and the row's impedance d (softness R = (1 - d) / d x the joint's
+  // inverse inertia).
+  f32 friction_rate, friction_impedance;
+};
+/// A motor model by its name, nullptr when there is none of that name.
+const ServoMotor* servo_motor(std::string_view name);
+
+/// What a motor model remembers of its joint from the last step (real units).
+struct ServoMotorState {
+  f32 speed = 0, motor = 0, viscous = 0, external = 0;
+  f32 motor_before = 0, friction = 0;  // what the friction budget was reckoned from, and the budget
+  /// On a joint with gear play: the firmware reads the angle at the motor's side of the play, as
+  /// Pollen's script for its CPU simulator does. false: at the link, where the servo's encoder sits
+  /// (and as training has it).
+  bool encoder_at_motor = false;
+  /// This servo against its model (JointComponent::servo_voltage ...): the battery (V; 0: the
+  /// model's), its sag (V per N*m; negative: the model's), a factor on the friction budget.
+  f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  bool running = false;
+};
+/// One step of a joint on a motor model: the motor's torque on the joint for the next step and the
+/// gearbox's friction (the joint's motor at speed 0). `bus_load`: the sum of what all servos on its
+/// battery gave in the last step (N*m, real). `scale`: the similarity scale the joint is built at
+/// (game::kWalkerScale for the walkers, else 1); `step`: the world's step, seconds. Returns the
+/// motor's torque (N*m, real).
+/// `invweight`: JointComponent::servo_invweight (0: from the joint's own inertia).
+f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& motor, ServoMotorState& state, f32 bus_load, f32 scale, f32 step,
+                     f32 invweight = 0);
 
 /// The Micro Duck's XL330-M288 as Pollen trains it (BAM "m6" model at 7.4 V, docs/walker.md
 /// section 4; delay and spreads as in microduck_rl's randomisation).

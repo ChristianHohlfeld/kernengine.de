@@ -3,6 +3,7 @@
 
 #include <cmath>
 
+#include "kern/core/dmath.h"
 #include "kern/core/json.h"
 
 namespace kern::game {
@@ -18,6 +19,10 @@ constexpr Field kFields[] = {
     {"spreadFriction", &ServoProfile::spread_friction, 0, 1},   {"spreadTorque", &ServoProfile::spread_torque, 0, 1},
     {"spreadArmature", &ServoProfile::spread_armature, 0, 1},   {"delayMin", &ServoProfile::delay_min, 0, 1},
     {"delayMax", &ServoProfile::delay_max, 0, 1},
+    {"voltage", &ServoProfile::voltage, 0, 100},                {"voltageDrop", &ServoProfile::voltage_drop, -1, 100},
+    {"frictionScale", &ServoProfile::friction_scale, 0, 100},   {"voltageMin", &ServoProfile::voltage_min, 0, 100},
+    {"voltageMax", &ServoProfile::voltage_max, 0, 100},         {"voltageDropMin", &ServoProfile::voltage_drop_min, 0, 100},
+    {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
 };
 
 }  // namespace
@@ -27,6 +32,7 @@ std::string to_json(const ServoProfile& p) {
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
   if (!p.source.empty()) o.set("source", p.source);
+  if (!p.motor.empty()) o.set("motor", p.motor);
   for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
   return json::stringify(o, 2) + "\n";
 }
@@ -41,6 +47,13 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   ServoProfile p;
   if (const json::Value* n = v.find("name"); n && n->is_string()) p.name = n->as_string();
   if (const json::Value* s = v.find("source"); s && s->is_string()) p.source = s->as_string();
+  if (const json::Value* m = v.find("motor"); m && m->is_string()) {
+    p.motor = m->as_string();
+    if (!p.motor.empty() && !servo_motor(p.motor)) {
+      if (error) *error = "no motor model " + p.motor;
+      return false;
+    }
+  }
   for (const Field& f : kFields) {
     const json::Value* x = v.find(f.key);
     if (!x) continue;
@@ -73,6 +86,90 @@ void servo_step(physics::World& world, const physics::Joint& joint, f32 target, 
   const f32 reach = torque > 0 ? torque / k : 1e9f;
   world.set_joint_spring(joint, q + clamp(target - q, -reach, reach), k, max_of(0.0f, damping));
   world.set_joint_motor(joint, friction > 0, 0, max_of(0.0f, friction));
+}
+
+
+const ServoMotor* servo_motor(std::string_view name) {
+  // Rhoban BAM @ 62bd8ce, bam/params/xl330/m6.json (the plastic XL330-M288), with the firmware gain and
+  // the battery as pollen-robotics/microduck_rl @ b02fdea runs it (scripts/infer_policy.py: kp 200,
+  // 7.4 V, sag 0.1 V per N*m down to 6 V, no current limit) and the XL330's own constants
+  // (bam/dynamixel/actuator.py: 4096 counts per turn, kp divisor 256, PWM limit 885).
+  static const ServoMotor xl330{"xl330-m6", "Rhoban BAM 62bd8ce params/xl330/m6.json; microduck_rl b02fdea",
+                                0.36601349688984386f, 2.8113923539223227f,
+                                200.0f, (4096.0f / (2 * 3.14159265358979f)) / (256.0f * 885.0f), 1.0f,
+                                7.4f, 6.0f, 0.1f,
+                                0.004771183165566f, 0.004676345799486616f,
+                                0.2667860954283698f, 8.515871897059342e-06f,
+                                1.0722918395099123e-05f, 0.08077928978935671f,
+                                0.009972471242139415f, 0.004902565732332559f,
+                                2.890372094130307f, 8.683259907618984f,
+                                0.005359668274599504f,
+                                // scripts/infer_policy.py: BAM_STIFF_SOLREF_FRICTION (-5e4, -200) and
+                                // BAM_STIFF_SOLIMP_FRICTION (0.99, 0.9999, ...): B = 200 / 0.9999, d = 0.99
+                                200.0f / 0.9999f, 0.99f};
+  return name == xl330.name ? &xl330 : nullptr;
+}
+
+f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
+                     f32 step, f32 invweight) {
+  // The joint in real units: Box3D holds it at the similarity scale (lengths x S, time x sqrt S).
+  const f32 S = scale > 0 ? scale : 1.0f, s4 = S * S * S * S, rs = std::sqrt(S);
+  // With gear play (physics::World::JointPlay) the motor's side and the link's differ: back-EMF and
+  // friction are the rotor's (its own speed); the firmware's loop closes on the encoder, which sits
+  // at the link.
+  const bool geared = world.joint_armature(joint) > 0;
+  const bool play = geared && world.joint_has_play(joint);
+  const f32 q = world.joint_angle(joint) - (play && st.encoder_at_motor ? world.joint_play_angle(joint) : 0.0f);
+  const f32 dq = (play ? world.joint_rotor_speed(joint) : world.joint_speed(joint)) * rs;
+  const f32 h = step / rs;
+  // What gravity, contacts and the rest of the robot did to the joint over the last step: what turned
+  // it, less what the motor and the friction gave - both as their mean over the step. (BAM reads
+  // this from MuJoCo: -qfrc_bias + qfrc_constraint without the joint's own friction, which is row j
+  // of M q'' less the actuator, the damping and the friction. World::joint_inertial_torque is that
+  // row: everything beyond the joint about its hinge, and the rotor.)
+  // (The damping of a geared joint's rotor is taken implicitly, World::set_joint_drive: over the last
+  // step it gave its coefficient times the speed the step ended with.)
+  const f32 friction_given = (geared ? world.joint_friction_torque(joint) : world.joint_motor_torque(joint)) / s4;
+  const f32 viscous_given = geared ? -m.friction_viscous * dq : st.viscous;
+  st.external = st.running && h > 0 ? world.joint_inertial_torque(joint) / s4 - st.motor - viscous_given - friction_given : 0.0f;
+  // The gearbox's friction budget (bam/model.py compute_frictions, model m6: load dependent,
+  // directional, Stribeck, quadratic), from the last step's torques as BAM takes them.
+  const f32 tm = st.motor, te = st.external;
+  const f32 gearbox = std::fabs(te * m.load_external - tm * m.load_motor);
+  const f32 gearbox_still = std::fabs(te * m.load_external_stribeck - tm * m.load_motor_stribeck);
+  const f32 still = kern::dm::exp(-kern::dm::pow(std::fabs(dq / m.speed_stribeck), m.alpha));  // 1 at rest .. 0 moving
+  f32 friction = m.friction_base + gearbox + still * (m.friction_stribeck + gearbox_still);
+  if ((te > 0) != (tm > 0) && te != 0 && tm != 0) {  // motor against load
+    if (std::fabs(te) < std::fabs(tm)) friction += still * m.load_external_quad * te * te;
+    if (std::fabs(te) > std::fabs(tm)) friction += still * m.load_motor_quad * tm * tm;
+  }
+  friction *= st.friction_scale;  // (this unit's gearbox: training draws it, as Pollen's FrictionDRBamActuator)
+  // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
+  const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
+  const f32 duty = clamp((target - q) * m.kp * m.error_gain, -m.max_pwm, m.max_pwm);
+  const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
+  const f32 viscous = -m.friction_viscous * dq;
+  world.set_joint_spring(joint, 0, 0, 0);
+  if (geared) world.set_joint_drive(joint, torque * s4, m.friction_viscous * s4 * rs);   // the motor and its viscous friction: on the rotor
+  else world.apply_joint_torque(joint, (torque + viscous) * s4);
+  if (geared) {
+    // As Pollen's simulator applies the budget (bam/mujoco.py writes dof_frictionloss): MuJoCo's
+    // frictionloss, solved once per step with the robot's joints and contacts and held over the step.
+    const f32 inertia = world.joint_axial_inertia(joint) / (s4 * S);
+    const f32 weight = invweight > 0 ? invweight : (inertia > 0 ? 1 / inertia : 0.0f);
+    const f32 softness = (1 - m.friction_impedance) / m.friction_impedance * weight;  // 1/(kg*m^2), real
+    world.set_joint_motor(joint, false, 0, 0);
+    world.set_joint_friction(joint, friction * s4, m.friction_rate / rs, softness / (s4 * S));
+  } else {
+    world.set_joint_motor(joint, true, 0, friction * s4);
+  }
+  st.speed = dq;
+  st.motor_before = tm;
+  st.friction = friction;
+  st.motor = torque;
+  st.viscous = viscous;
+  st.running = true;
+  return torque;
 }
 
 }  // namespace kern::game

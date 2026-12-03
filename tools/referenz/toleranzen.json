@@ -1,66 +1,150 @@
 {
  "modell": {
-  "gelenke_fehlen": {"grenze": 0},
-  "masse": {"grenze": 1e-5},
-  "schwerpunkt": {"grenze": 2e-6},
-  "position": {"grenze": 2e-6},
-  "traegheit_import": {"grenze": 1e-4},
-  "traegheit": {"grenze": 1e-4, "stand": 1500, "was": "A1: Rotorträgheit als Scheibe auf dem Glied"},
-  "gesamtmasse": {"grenze": 1e-5},
-  "gesamtschwerpunkt": {"grenze": 2e-6},
-  "gesamttraegheit": {"grenze": 0.01, "stand": 13.5},
-  "achse": {"grenze": 1e-5},
-  "anker": {"grenze": 2e-6},
-  "grenzen": {"grenze": 1e-6},
-  "home": {"grenze": 2e-6},
-  "home_box3d": {"grenze": 5e-5, "was": "32-Bit-Winkel aus Quaternionen: 0,003 Grad"},
-  "armatur_wert": {"grenze": 1e-5}
+  "gelenke_fehlen": {
+   "grenze": 0
+  },
+  "masse": {
+   "grenze": 1e-05
+  },
+  "schwerpunkt": {
+   "grenze": 2e-06
+  },
+  "position": {
+   "grenze": 2e-06
+  },
+  "traegheit": {
+   "grenze": 0.0001
+  },
+  "gesamtmasse": {
+   "grenze": 1e-05
+  },
+  "gesamtschwerpunkt": {
+   "grenze": 2e-06
+  },
+  "gesamttraegheit": {
+   "grenze": 0.01
+  },
+  "achse": {
+   "grenze": 1e-05
+  },
+  "anker": {
+   "grenze": 2e-06
+  },
+  "grenzen": {
+   "grenze": 1e-06
+  },
+  "home": {
+   "grenze": 2e-06
+  },
+  "home_box3d": {
+   "grenze": 5e-05,
+   "was": "32-Bit-Winkel aus Quaternionen: 0,003 Grad"
+  },
+  "armatur_wert": {
+   "grenze": 1e-05
+  },
+  "servo_invweight": {
+   "grenze": 1e-05
+  },
+  "reibung_zeile": {
+   "grenze": 1e-05
+  },
+  "kontaktgesetz": {
+   "grenze": 1e-05
+  }
  },
  "policy": {
-  "eingebaut_gegen_datei": {"grenze": 1e-6},
-  "gegen_onnxruntime": {"grenze": 1e-4}
+  "eingebaut_gegen_datei": {
+   "grenze": 1e-06
+  },
+  "gegen_onnxruntime": {
+   "grenze": 0.0001
+  }
  },
  "servo": {
-  "fehlt": {"grenze": 0},
-  "winkel_rms": {"grenze": 0.02},
-  "winkel_rms@stufen": {"grenze": 0.02, "stand": 0.06},
-  "winkel_rms@chirp": {"grenze": 0.02, "stand": 0.058},
-  "winkel_rms@halten": {"grenze": 0.02, "stand": 0.026},
-  "winkel_rms@leer": {"grenze": 0.02, "stand": 0.059},
-  "endwinkel": {"grenze": 0.01},
-  "endwinkel@stufen": {"grenze": 0.01, "stand": 0.023},
-  "endwinkel@stufen_klein": {"grenze": 0.01, "stand": 0.015},
-  "endwinkel@chirp": {"grenze": 0.01, "stand": 0.064},
-  "endwinkel@leer": {"grenze": 0.01, "stand": 0.018}
+  "fehlt": {
+   "grenze": 0
+  },
+  "winkel_rms": {
+   "grenze": 0.02
+  },
+  "endwinkel": {
+   "grenze": 0.01
+  }
  },
  "lauf": {
-  "beobachtung_start": {"grenze": 1e-6},
-  "beobachtung_schwere": {"grenze": 0.02},
-  "steht": {"grenze": 0.1},
-  "steht_soll": {"grenze": 0.1},
-  "hoehe": {"grenze": 0.003},
-  "hoehe@vor_0.2": {"grenze": 0.003, "stand": 0.0056},
-  "drift": {"grenze": 0.02},
-  "tempo": {"grenze": 0.1},
-  "tempo@vor_0.2": {"grenze": 0.1, "stand": 1.0},
-  "tempo@vor_0.4": {"grenze": 0.1, "stand": 0.18},
-  "drehrate": {"grenze": 0.1},
-  "drehrate@drehen_1.0": {"grenze": 0.1, "stand": 0.35},
-  "gelenk_rms": {"grenze": 0.15},
-  "gelenk_rms@stehen": {"grenze": 0.15, "stand": 1.3},
-  "gelenk_rms@vor_0.2": {"grenze": 0.15, "stand": 0.19},
-  "gelenk_rms@vor_0.4": {"grenze": 0.15, "stand": 0.19},
-  "gelenk_rms@drehen_1.0": {"grenze": 0.15, "stand": 0.25},
-  "tempo_rms": {"grenze": 0.2},
-  "tempo_rms@stehen": {"grenze": 0.2, "stand": 25},
-  "tempo_rms@vor_0.2": {"grenze": 0.2, "stand": 1.0},
-  "aktion_rms": {"grenze": 0.2},
-  "aktion_rms@stehen": {"grenze": 0.2, "stand": 0.55},
-  "aktion_rms@vor_0.2": {"grenze": 0.2, "stand": 0.75},
-  "rumpf_drehung_rms": {"grenze": 0.25},
-  "rumpf_drehung_rms@stehen": {"grenze": 0.25, "stand": 1.0},
-  "rumpf_drehung_rms@vor_0.2": {"grenze": 0.25, "stand": 1.0},
-  "rumpf_drehung_rms@vor_0.4": {"grenze": 0.25, "stand": 0.4},
-  "rumpf_drehung_rms@drehen_1.0": {"grenze": 0.25, "stand": 0.32}
+  "beobachtung_start": {
+   "grenze": 1e-06
+  },
+  "beobachtung_schwere": {
+   "grenze": 0.02
+  },
+  "steht": {
+   "grenze": 0.1
+  },
+  "steht_soll": {
+   "grenze": 0.1
+  },
+  "faellt_wie_soll": {
+   "grenze": 0.15
+  },
+  "hoehe": {
+   "grenze": 0.003
+  },
+  "tempo": {
+   "grenze": 0.1
+  },
+  "drehrate": {
+   "grenze": 0.1
+  },
+  "gelenk_rms": {
+   "grenze": 0.15
+  },
+  "tempo_rms": {
+   "grenze": 0.2
+  },
+  "aktion_rms": {
+   "grenze": 0.2
+  },
+  "rumpf_drehung_rms": {
+   "grenze": 0.25
+  },
+  "drift": {
+   "grenze": 0.02
+  },
+  "rumpf_drehung_rms@home": {
+   "grenze": 0.25,
+   "stand": 0.55,
+   "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
+  },
+  "rumpf_drehung_rms@home_spiel": {
+   "grenze": 0.25,
+   "stand": 0.55,
+   "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
+  }
+ },
+ "rollen": {
+  "steht": {
+   "grenze": 0.1
+  },
+  "steht_soll": {
+   "grenze": 0.1
+  },
+  "weg": {
+   "grenze": 0.1,
+   "was": "wie die Laufgeschwindigkeit: 10 %"
+  },
+  "hoehe": {
+   "grenze": 0.003
+  },
+  "gelenk_rms": {
+   "grenze": 0.15
+  },
+  "tempo_rms": {
+   "grenze": 0.2
+  },
+  "aktion_rms": {
+   "grenze": 0.2
+  }
  }
 }

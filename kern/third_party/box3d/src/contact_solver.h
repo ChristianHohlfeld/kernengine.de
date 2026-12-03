@@ -119,3 +119,44 @@ void b3ApplyRestitution_MeshWideW8( b3SolverBlock block, b3StepContext* context 
 void b3StoreImpulses_MeshWideW8( b3SolverBlock block, b3StepContext* context, int workerIndex );
 int b3GetWideMeshConstraintByteCountW8( void );
 int b3GetWideMeshManifoldByteCountW8( void );
+
+// KERN: soft contact (contact_solver.c)
+typedef struct b3KernSoftPoint
+{
+	b3Vec3 rA, rB;
+	b3Vec3 edge[4];
+	float k[4], aref[4], speed[4], impulse[4];
+	float stepImpulse[4]; // against a body that does not move: the edge's impulse for the whole step
+	double j[4][6], g[4];
+	bool active[4];
+	float softness; // R
+	float total;
+	int rows;
+	struct b3ManifoldPoint* mp;
+} b3KernSoftPoint;
+
+typedef struct b3KernSoftContact
+{
+	int indexA, indexB;
+	float mA, mB;
+	b3Matrix3 iA, iB;
+	int first, count;
+	int state;	// the one moving body's state when the other body does not move, else B3_NULL_INDEX
+	float side; // +1: that body is B
+} b3KernSoftContact;
+
+typedef struct b3KernSoft
+{
+	b3KernSoftContact* contacts;
+	b3KernSoftPoint* points;
+	int contactCount, pointCount;
+} b3KernSoft;
+
+int b3KernSoftBodyCount( b3StepContext* context );
+int b3KernSoftBody( b3StepContext* context, int index, float* invMass, b3Matrix3* invI );
+void b3KernSoftFold( b3StepContext* context, int state, const double* vstar, bool first, double* work, double* rhs );
+bool b3KernSoftCheck( b3StepContext* context, int state, const double* dv );
+void b3KernSoftCommit( b3StepContext* context, int state, const double* dv );
+void b3KernSoftApply( b3StepContext* context, int state, double* rhs );
+float b3KernImpedance( const float* solimp, float depth );
+void b3KernRecordSoftContacts( b3StepContext* context );

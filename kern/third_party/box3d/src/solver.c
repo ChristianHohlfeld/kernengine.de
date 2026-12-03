@@ -90,9 +90,15 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 		float gravityScale = sim->invMass > 0.0f ? sim->gravityScale : 0.0f;
 
 		b3Vec3 linearVelocityDelta = b3Blend2( h * sim->invMass, sim->force, h * gravityScale, gravity );
+		b3Vec3 angularVelocityDelta = b3MulSV( h, b3MulMV( sim->invInertiaWorld, sim->torque ) );
+		if ( state->flags & b3_kernStepIntegrated )
+		{
+			// KERN: tree - the step's forces are in the speed already, all at once
+			linearVelocityDelta = b3Vec3_zero;
+			angularVelocityDelta = b3Vec3_zero;
+		}
 		v = b3MulAdd( linearVelocityDelta, linearDamping, v );
 
-		b3Vec3 angularVelocityDelta = b3MulSV( h, b3MulMV( sim->invInertiaWorld, sim->torque ) );
 		w = b3MulAdd( angularVelocityDelta, angularDamping, w );
 
 		// Gyroscopic torque by solving this nonlinear equation using Newton-Raphson.
@@ -765,6 +771,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 
 		// The body state flag knows about speed capping (used for debug draw).
 		body->flags |= ( state->flags & b3_isSpeedCapped );
+		bool kernStepIntegrated = ( state->flags & b3_kernStepIntegrated ) != 0;  // KERN: tree
 		state->flags &= ~b3_bodyTransientFlags;
 
 		if ( enableSleep == false || ( body->flags & b3_enableSleep ) == 0 || sleepVelocity > body->sleepThreshold )
@@ -774,7 +781,8 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 
 			float safetyFactor = body->safetyFactor;
 			float maxMotion = b3MaxFloat( maxDeltaPosition, maxVelocity * timeStep );
-			if ( body->type == b3_dynamicBody && enableContinuous && maxMotion > safetyFactor * sim->minExtent )
+			// KERN: tree - not for a body integrated once per step
+			if ( body->type == b3_dynamicBody && enableContinuous && kernStepIntegrated == false && maxMotion > safetyFactor * sim->minExtent )
 			{
 				// This flag is used for debug draw and contact recycling.
 				sim->flags |= b3_isFast;
@@ -1222,6 +1230,8 @@ static void b3SolverTask( void* taskContext )
 		// Single-threaded overflow work. These constraints don't fit in the graph coloring.
 		b3PrepareJoints_Overflow( context );
 		b3PrepareContacts_Overflow( context );
+		b3KernPrepareSoftContacts( context );  // KERN: soft contact
+		b3KernPrepareTrees( context );  // KERN: tree
 
 		profile->prepareConstraints += b3GetMillisecondsAndReset( &ticks );
 
@@ -1273,6 +1283,8 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveSoftContacts( context, useBias );  // KERN: soft contact
+				b3KernSolveTrees( context, useBias );  // KERN: tree - after the contacts, before the positions
 			}
 
 			profile->solveImpulses += b3GetMillisecondsAndReset( &ticks );
@@ -1301,6 +1313,9 @@ static void b3SolverTask( void* taskContext )
 					iterationStageIndex += 1;
 				}
 				graphSyncIndex += 1;
+				b3KernSolveSoftContacts( context, useBias );  // KERN: soft contact
+				b3KernSolveTrees( context, useBias );  // KERN: tree
+				b3KernRecordSoftContacts( context );  // KERN: soft contact
 			}
 
 			profile->relaxImpulses += b3GetMillisecondsAndReset( &ticks );
@@ -1333,8 +1348,11 @@ static void b3SolverTask( void* taskContext )
 
 		stageIndex += activeColorCount;
 
+
 		// Store impulses
+		b3KernFinishSoftContacts( context );  // KERN: soft contact - before the store: it looks at their impulses
 		b3StoreImpulses_Overflow( context );
+		b3KernFinishTrees( context );  // KERN: tree
 
 		syncBits = ( convexSyncIndex << 16 ) | stageIndex;
 		B3_ASSERT( stages[stageIndex].type == b3_stageStoreWideImpulses );

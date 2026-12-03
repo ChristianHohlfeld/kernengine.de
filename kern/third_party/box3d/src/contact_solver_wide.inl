@@ -1350,7 +1350,7 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 	b3FloatW inv_h = b3SplatW( context->inv_h );
 	b3FloatW oneW = b3SplatW( 1.0f );
 	b3FloatW zeroW = b3ZeroW();
-	b3FloatW epsilonW = b3SplatW( FLT_EPSILON );
+	// KERN: units - no epsilonW (see the two friction clamps below)
 
 	b3ContactConstraintWide* c = b3GetConstraintW( base, manifoldStarts, block.startIndex, fixedManifoldCount );
 	for ( int i = 0; i < block.count; ++i )
@@ -1434,10 +1434,12 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 				//	c->rollingImpulse *= maxLambda / sqrtf( magSqr );
 				// }
 
-				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulAddW( epsilonW, maxImpulse, maxImpulse ) );
+				// KERN: units - no absolute epsilon (an impulse, squared): a bound below it would not hold at all,
+				// and a change of units would change the result. Where the mask holds, the length is above zero.
+				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulW( maxImpulse, maxImpulse ) );
 
 				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism
-				b3FloatW normalize = b3DivW( maxImpulse, b3AddW( b3SqrtW( lengthSquared ), epsilonW ) );
+				b3FloatW normalize = b3DivW( maxImpulse, b3SqrtW( lengthSquared ) );
 				b3FloatW scale = b3BlendW( oneW, normalize, mask );
 
 				// Blend the result to ensure there are no +/-0 determinism problems, since 0 * -1 == -0.
@@ -1495,9 +1497,9 @@ B3_FORCE_INLINE void b3SolveContactsW( b3SolverBlock block, b3StepContext* conte
 				// Max impulse can be zero
 				b3FloatW mask = b3GreaterThanW( lengthSquared, b3MulW( maxImpulse, maxImpulse ) );
 
-				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism. Add epsilon to avoid divide by
-				// zero.
-				b3FloatW normalize = b3DivW( maxImpulse, b3AddW( b3SqrtW( lengthSquared ), epsilonW ) );
+				// No approximate _mm_rsqrt_ps here to maintain cross-platform determinism.
+				// KERN: units - no absolute epsilon (an impulse) on the length: where the mask holds, it is above zero
+				b3FloatW normalize = b3DivW( maxImpulse, b3SqrtW( lengthSquared ) );
 				b3FloatW scale = b3BlendW( oneW, normalize, mask );
 				newImpulse = (b3Vec2W){
 					b3MulW( scale, newImpulse.x ),

@@ -278,6 +278,9 @@ typedef struct b3RevoluteJoint
 	b3Vec2 perpImpulse;
 	float springImpulse;
 	float motorImpulse;
+	// KERN: armature - the motor's impulses of all sub-steps of the step, and how many (b3RevoluteJoint_GetStepMotorTorque)
+	float motorImpulseStep;
+	int motorImpulseCount;
 	float lowerImpulse;
 	float upperImpulse;
 	float hertz;
@@ -292,6 +295,32 @@ typedef struct b3RevoluteJoint
 	float armature;
 	float armatureSpeed;
 	bool armatureStarted;
+	// KERN: tree - this step its point, alignment and rotor rows are solved with its tree (b3KernSolveTrees)
+	bool kernTree;
+	// KERN: tree - the joint's friction as MuJoCo's frictionloss (b3RevoluteJoint_SetFrictionLoss): the
+	// most it gives (N*m), the rate its speed is taken away at (1/s), its softness R (1/(kg*m^2)); and
+	// what the step's solve found: the impulse for the step, the state (0 sticks, +-1 slides), the torque
+	float frictionLoss, frictionRate, frictionSoftness;
+	float frictionImpulse, frictionTorque;
+	int frictionState;
+	// KERN: tree - the drive on the rotor (b3RevoluteJoint_SetRotorDrive): a torque (N*m) and a viscous
+	// damping (N*m*s/rad) on the rotor's own speed, which the step's last pass takes implicitly, as
+	// MuJoCo's Euler integrator takes a joint's damping.
+	float rotorTorque, rotorDamping;
+	// KERN: tree - gear play (b3RevoluteJoint_SetPlay): between the rotor - the servo's side, with the
+	// armature, the friction and the drive - and the link lies a second angle with a range of its own,
+	// as a second hinge in series (MuJoCo: a "backlash" joint behind the servo's). Its inertia and
+	// damping, its limits as a soft row (stiffness 1/s^2, rate 1/s, impedance, softness = the hinge's
+	// inverse inertia); its angle, the rotor's own speed (the joint's speed less the play's), the
+	// weight of the joint's axial row in the sub-steps, and the limit's impulse of the last step.
+	float playLower, playUpper;
+	float playArmature, playDamping;
+	float playStiffness, playRate, playSoftness;
+	float playImpedance[5];
+	float playAngle;
+	float rotorSpeed;
+	float rowInertia;
+	float playImpulse;
 
 	int indexA;
 	int indexB;
@@ -468,6 +497,15 @@ void b3SolveJoint( b3JointSim* joint, b3StepContext* context, bool useBias );
 void b3PrepareJoints_Overflow( b3StepContext* context );
 void b3WarmStartJoints_Overflow( b3StepContext* context );
 void b3SolveJoints_Overflow( b3StepContext* context, bool useBias );
+
+// KERN: tree - the geared revolute joints of a robot solved together (revolute_joint.c)
+void b3KernPrepareTrees( b3StepContext* context );
+void b3KernSolveTrees( b3StepContext* context, bool useBias );
+void b3KernFinishTrees( b3StepContext* context );
+// KERN: soft contact (contact_solver.c)
+void b3KernPrepareSoftContacts( b3StepContext* context );
+void b3KernSolveSoftContacts( b3StepContext* context, bool useBias );
+void b3KernFinishSoftContacts( b3StepContext* context );
 
 void b3GetJointReaction( b3World* world, b3JointSim* sim, float invTimeStep, float* force, float* torque );
 

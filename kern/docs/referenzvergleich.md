@@ -15,7 +15,7 @@ MuJoCo ist dabei **Prüfstand, nicht zweiter Physikkern**: Es läuft nur im Work
 
 | Seite | Wer rechnet | Aufruf |
 |---|---|---|
-| SOLL | Pollens eigener Code, unverändert: das MJCF, der BAM-Aufbau und die Policy-Schleife aus `scripts/infer_policy.py` von `microduck_rl`. Nur Fenster und Tastatur fehlen. | `tools/referenz/pollen_soll.py` |
+| SOLL | Pollens eigener Code, unverändert: das MJCF, der BAM-Aufbau und die Policy-Schleife aus `scripts/infer_policy.py` von `microduck_rl`. Nur Fenster und Tastatur fehlen; eine Stelle ist berichtigt (BAMs Reibungsindex, siehe unten). | `tools/referenz/pollen_soll.py` |
 | IST | Kern: dieselbe Ente wie im Studio und im Lehrer, Box3D. | `kern_lehrer --referenz ist.json --policies kern/third_party/microduck` |
 | Vergleich | Grenzen aus `tools/referenz/toleranzen.json` | `tools/referenz/vergleich.py ist.json soll.json --policy velstand.onnx` |
 
@@ -51,6 +51,27 @@ simulationen laufen nach wenigen Schritten auseinander, ein Vergleich Schritt f�
 sinnlos. Verglichen wird, was der Roboter **tut**: Bleibt er stehen, wie schnell läuft und dreht er,
 wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte).
 
+**5. Die Sohlen auf dem Boden.** Gemessen, noch ohne Grenzen: erst messen, dann ändern.
+
+- die Hülle der Sohle auf beiden Seiten (größter Abstand der Hüllen, die Standfläche) und Pollens
+  Kontaktparameter (Reibung, `condim`, `solref`, `solimp`, Löser-Optionen), so wie MuJoCo sie nach
+  dem Laden hält;
+- in jedem Lauf je Fuß: Anteil der Zeit am Boden, Zahl der tragenden Kontaktpunkte, Normalkraft,
+  Druckpunkt und benutzte Fläche auf der Sohle, Eindringtiefe. Die Punkte stehen im Rahmen des
+  Fußes in der Home-Pose, auf beiden Seiten gleich. Die Reibkraft gibt nur das SOLL aus; Box3D
+  hält sie je Kontaktfläche, Kerns Schnittstelle gibt je Punkt nur die Normalkraft.
+- je Fuß der Hebel gegen Verdrehen: Last der Punkte mal ihr Abstand vom Druckpunkt, je Newton. Mit
+  Reibung an den Punkten ist das, mal Reibwert und Last, das Moment, das den Fuß am Drehen um die
+  Hochachse hindert. Ein Punkt allein: 0.
+- eine Sohle am Prüfstand: die linke Sohle allein unter 0,37 kg (das halbe Gewicht), eine Sekunde
+  in Ruhe, dann ein Moment um die Hochachse, das um 0,02 N·m je Sekunde wächst. Wie sie liegt und
+  bei welchem Moment sie sich dreht, ohne dass der Gang entscheidet, wie der Fuß steht.
+
+**6. Auf Rollschuhen.** Gemessen, noch ohne Grenzen: die Rollen-Ente mit `roller.onnx` bei Kommando
+0,4 m/s, im SOLL so, wie `infer_policy.py --roller` sie laufen lässt (Szene `scene_rollers.xml`,
+Lagerreibung 0,003 N·m je Rad, Start 13,5 mm höher, Aktionsmaßstab 0,8 aus Pollens Manifest). Der Weg
+nach 4 und 8 s entscheidet, was Kerns Test `micro_duck_rolls_forward_on_its_skates` verlangen darf.
+
 ## Grenzen und Urteil
 
 Jede Prüfung hat in `toleranzen.json` eine **Freigabegrenze** (`grenze`). Wo Kern sie heute nicht
@@ -83,6 +104,12 @@ und 4-facher Größe **Bit für Bit gleich** läuft. Umgerechnet wird an einer S
 `b3SetLengthUnitsPerMeter` gilt für die ganze Welt und kommt nicht in Frage, weil in einem Level
 Autos und Roboter zusammen vorkommen.
 
+Für den ganzen Roboter beweist das der CI-Job „skala": Der Referenzlauf dieses Dokuments (IST), gebaut
+in Skala 1, 4 und 16, ist **Bit für Bit gleich** – jedes Gelenk, der Rumpf, der Motorprüfstand, die
+Sohlen, in jedem Tick (`tools/referenz/skala.py`, `docs/physics.md` „Die Skala ändert nichts").
+Umgerechnet werden dafür auch die Größen des Lösers: Kontaktweichheit, Steifigkeit der
+Gelenkbindung und Box3Ds feste Längen.
+
 Was dabei **nicht** mitskaliert, sind Box3Ds feste Längen und Frequenzen. Genau das ist der Zweck:
 In Einheiten des echten Roboters ist der Slop dann 1,25 mm statt 5 mm. Ob das Ergebnis stimmt,
 entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echten Einheiten misst.
@@ -92,32 +119,220 @@ entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echte
 Der Bericht des letzten Laufs ist die Wahrheit (Artefakt `pollen-referenz`, `bericht.md`). Diese
 Liste erklärt, was dahinter steht.
 
-**A1 – Rotorträgheit als Scheibe auf dem Glied.** Pollens Motormodell rechnet die Trägheit des
-Servo-Rotors durch das Getriebe mit: 0,0018 kg·m² je Gelenk (MuJoCo: `armature`). Das ist das
-Hundertfache der Trägheit eines Glieds. MuJoCo legt sie auf das **Gelenk**: Sie wirkt nur, wenn
-sich das Gelenk bewegt. Box3D hat dafür keine Schnittstelle und kein Getriebe-Gelenk. Kern legt sie
-deshalb als dünne Scheibe auf das **Glied** (`add_armature` in `walker.cpp`). Am einzelnen Gelenk
-stimmt die Trägheit dann. Der ganze Roboter aber wird träger, auch wenn sich kein Gelenk bewegt:
-gemessen das **4,2-, 5,3- und 14-Fache** um x, y und z. Er kippt und dreht sich also langsamer als
-in Pollens Simulator. Das Spielglied `mouth` trägt zusätzlich eine fünfzehnte Scheibe, die der
-Roboter nicht hat. Der Import selbst ist exakt: Ohne die Scheiben stimmen alle Tensoren.
+### Erledigt
 
-**A2 – Motor.** SOLL ist BAM: ein spannungsgeführter Gleichstrommotor mit Reibungsmodell M6. Kern
-rechnet einen Positionsregler mit Steifigkeit, Dämpfung, Reibung und Momentgrenze
-(`xl330_profile`). Gemessen:
+**Rotorträgheit.** Pollens Motormodell rechnet die Trägheit des Servo-Rotors durch das Getriebe
+mit: 0,0018 kg·m² je Gelenk (MuJoCo: `armature`), das Hundertfache der Trägheit eines Glieds. Als
+Scheibe auf dem Glied machte sie den ganzen Roboter um x, y und z 4,2-, 5,3- und 14-mal zu träge.
+Heute ist sie ein Zustand des Drehgelenks (`JointComponent::armature`, Box3D-Patch
+`kern/third_party/box3d/kern-armature.patch`): Die Trägheit des ganzen Roboters ist 1,000 / 1,000 /
+1,000 des SOLL.
 
-- Bei Kommando 0,2 m/s läuft der Roboter im SOLL mit 0,06 m/s. In Kern **bleibt er stehen**: Die
-  Policy gibt Aktionen, die Gelenke rühren sich nicht.
-- Im Stand ist es umgekehrt: In Kern zittern die Gelenke mit 0,11 rad/s, im SOLL mit 0,005.
-- Bei 0,4 m/s läuft Kern 16 % langsamer (0,107 gegen 0,127 m/s), beim Drehen 31 % langsamer
-  (0,72 gegen 1,04 rad/s).
+**Motor.** Kern rechnet Pollens BAM-Gesetz (`game::ServoMotor`, Modell `xl330-m6`,
+`servo_motor_step`). Am Prüfstand liegt der Winkel eines Gelenks im Mittel 0,005 rad neben dem SOLL
+(vorher 0,05), Grenze 0,02. Kleine Stufen von 0,05 rad: SOLL 0,027 rad Ausschlag, Kern 0,028.
 
-**A3 – Spiel.** Das Trainingsmodell hat an jedem Servo ein Spielgelenk von ±1°. Kern hat keines.
-Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
-hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
+**„Gelenkzittern im Stand“ war ein Messfehler.** Gemessen waren 0,105 rad/s gegen 0,006 im SOLL.
+Die Bewegung saß in den vier Kopfgelenken und begann nach 4 s: Der Daemon des Roboters lässt die
+Ente sich umsehen, wenn sie 2 s still steht (`GameWorld::idle_walker`). Pollens Simulator hat das
+nicht. Die Referenzläufe halten den Kopf jetzt gerade (`walker_look` in `kern_lehrer --referenz`).
+Damit: Gelenkgeschwindigkeit 0,0057 gegen 0,0060 rad/s, Gelenkwinkel um Home 0,0428 gegen 0,0447.
+Beides innerhalb der Freigabegrenze.
 
-Am Prüfstand (ein Gelenk) liegt Kerns Winkel im Mittel 0,05 rad neben dem SOLL, bei Stufen von
-0,5 rad. Bei kleinen Stufen (0,05 rad) bewegt sich Pollens Servo nur 0,027 rad weit, Kerns 0,041.
+**So rechnet Pollens Simulator - und Kern jetzt auch (3.12.2026).** Die drei großen Abweichungen
+(der Rumpf stand zu still, kleine Kommandos liefen nicht an, Laufen und Drehen zu langsam; früher
+B1 bis B3) hatten eine gemeinsame Ursache: Kern hat andere Gleichungen gelöst als MuJoCo. Gemessen
+wurde das mit drei Werkzeugen: Pollens Aktionen in Kern nachgespielt (offener Kreis, Bahn gegen
+Bahn), die Streuung beider Simulatoren (neun Läufe mit 0,1 mm anderer Starthöhe: das SOLL streut
+1 bis 2 %) und BAMs Reibungsbudget Tick für Tick. Was MuJoCo rechnet, steht in seinem Quelltext
+(3.10.0, `engine_collision_convex.c`, `engine_core_constraint.c`); Kern rechnet es für den Roboter
+jetzt genauso (`docs/physics.md` Abschnitt 5a, Box3D-Patch `KERN: contact points`, `soft contact`,
+`tree`):
 
-**Noch nicht verglichen:** Drehmomente und Kontaktkräfte, die Rollen-Ente und die übrigen neun
-Netze.
+1. **Kontaktpunkte der Sohle.** MuJoCo stellt ein Netz nicht mit einer Fläche auf eine Ebene. Seine
+   Regel (`mjc_PlaneConvex`): der tiefste Eckpunkt der konvexen Hülle, gefunden durch Bergsteigen
+   entlang der Hüllenkanten ab Ecke 0, dazu höchstens zwei seiner Nachbarn, die unter der Ebene
+   liegen und mindestens 0,3 × Hüllradius (10,65 mm) vom ersten Kontakt entfernt sind. Der Bericht
+   prüft die Regel an jedem Kontaktpunkt des SOLL (Abschnitt 5). Beim Laufen steht der Fuß damit
+   in 65 bis 87 % seiner Bodenzeit auf einem einzigen Punkt und dreht frei darauf.
+2. **Kontaktgesetz.** Je Punkt eine Reibungspyramide aus vier Kanten e = n ± μ t; jede Kante ist
+   eine Kraft f ≥ 0 mit R f = aref − a, aref = −b v + k d(r) r. k und b kommen aus `solref`
+   (0,02 s, 1), die Impedanz d(r) aus `solimp` (0,9 bis 0,95 über 1 mm), R = 2 μ² (1 + μ²) (1 − d) /
+   (d m) mit der Punktmasse m = 1 / `body_invweight0` (Knöchel: 5,943 1/kg). Die Kraft wirkt auf
+   die *gelenkige* Trägheit des ganzen Roboters, nicht auf die 30 g des Fußes.
+3. **Gelenkreibung.** BAMs Reibungsbudget ist in MuJoCo eine weiche Zeile auf der Gelenkgeschwindigkeit
+   (`frictionloss`, von Pollen steif gestellt: `BAM_STIFF_SOLREF_FRICTION`), in derselben Lösung wie
+   die Kontakte.
+4. **Ein Schritt.** MuJoCo löst Gelenke, Kontakte und Reibung einmal je 5-ms-Schritt aus dem Zustand
+   am Schrittanfang und ändert dann das Tempo einmal (halbimplizites Euler). Kern hat dieselben
+   Kräfte vorher in 64 Teilschritten gelöst: glatter und physikalisch genauer, aber nicht das, worauf
+   die Policies trainiert sind. Erst mit dem einen Schritt stimmen das Wiegen im Stand und der
+   Sohlen-Prüfstand.
+5. **Die Last am Gelenk.** BAMs Reibung wächst mit der Last, die ein Getriebe trägt. Kern liest sie
+   als Impulsbilanz des Teilbaums hinter dem Gelenk (`World::joint_inertial_torque`). Dort lag ein
+   eigener Fehler: Die Suche nach dem Teilbaum hielt die Gelenke, die nur eine Kollision abschalten
+   (zwischen Rumpfschale und Beinen), für Verbindungen und nahm dann nur das eine Glied hinter dem
+   Gelenk. Gefunden am Servoprotokoll (Abschnitt 7 des Berichts), behoben.
+6. **Alles, was den Boden berührt.** Sohlen, Gehäuse, Schalen, Schnabel und die Reifen der
+   Rollschuhe berühren nach demselben Gesetz, jedes Glied mit seiner eigenen Punktmasse
+   (`body_invweight0`). Die Reifen stehen wie die Sohlen auf den Punkten, die MuJoCo findet (je Rad
+   einer), und ihre Lager haben die Reibung des Skripts (0,003 N·m, als `frictionloss`-Zeile mit der
+   Weichheit der Radgelenke).
+7. **Der Vergleich selbst.** Pollens Skript startet den Roboter 8 mm über dem Stand (Rumpf auf
+   0,125 m), gibt das Kommando als Sprung und der Policy die Gelenkgeschwindigkeit des laufenden
+   Ticks. Kerns Referenzlauf tut jetzt dasselbe (`GameWorld::set_walker_script_timing`, Start in
+   `kern_lehrer --referenz`); das Spiel und der Roboter behalten die Glättung des Kommandos und die
+   einen Tick alte Gelenkgeschwindigkeit des Trainings.
+
+Die Zahlen, mit denen MuJoCo dabei rechnet und die nur es selbst kennt (Hüllen mit Kantengraph,
+`body_invweight0`, `dof_invweight0`, `solref`, `solimp`), stehen in
+`kern/third_party/microduck/mujoco_constants.json`. `tools/referenz/simulatorwerte.py` schreibt die
+Datei aus dem SOLL, der Importer liest sie, und der Workflow prüft sie in jedem Lauf gegen den
+Simulator. Der Bericht prüft außerdem, was Kern daraus macht (Abschnitt 1: Kontaktgesetz je Form,
+Gelenkreibung als Zeile).
+
+### Wo das SOLL nicht Pollens Skript ist, wie es ist
+
+An einer Stelle, und sie ist im SOLL-Skript vermerkt (`pollen_soll.py`, `run`). BAMs Regler für die
+CPU (`bam/mujoco.py`, Stand 62bd8ce) zieht die eigene Reibung eines Gelenks aus dessen Last ab,
+indem er `efc_id` mit der Gelenknummer vergleicht. `efc_id` einer Reibungszeile ist aber die Nummer
+des Freiheitsgrads, und hinter dem freien Gelenk des Rumpfs liegen beide um fünf auseinander: Die
+Beine behalten ihre eigene Reibung in der Last, den übrigen Servos wird die eines anderen Gelenks
+abgezogen. BAMs Aktuator für das Training (`bam/mjlab.py`, `_dof_friction_force`) nimmt die Nummer
+des Freiheitsgrads, und am Prüfstand des Modells (ein Gelenk, Nummer 0) ist beides gleich. Die
+Policies sind also mit dem richtigen Index trainiert, und das SOLL rechnet mit ihm. Was dieselben
+Läufe mit dem Regler geben, wie er ausgeliefert ist, steht daneben (Bericht, Abschnitt 7): Laufen
+0,070 statt 0,072 m/s, Drehen 1,29 statt 1,35 rad/s, auf Rollschuhen 0,142 statt 0,162 m/s.
+
+Gegen dieses SOLL lokal gemessen (IST / SOLL, Stand `versuch/mujoco-schritt`):
+
+| Prüfung | vorher (gegen das SOLL von damals) | jetzt | Grenze |
+|---|---|---|---|
+| 0,2 m/s: Laufgeschwindigkeit | 0,000 / 0,070 | 0,0695 / 0,0721 | 10 % |
+| 0,4 m/s: Laufgeschwindigkeit | 0,139 / 0,170 | 0,1646 / 0,1695 | 10 % |
+| Drehen: Drehrate | 0,77 / 1,29 | 1,332 / 1,350 | 10 % |
+| Stehen: Gelenkgeschwindigkeit | 0,0045 / 0,0060 | 0,0055 / 0,0060 | 20 % |
+| Stehen: Rumpfdrehung | 0,0018 / 0,041 | 0,0387 / 0,0413 | 25 % |
+| Rumpfhöhe Stehen / 0,2 / 0,4 / Drehen | bis 7 mm zu tief | auf 0,5 mm | 3 mm |
+| Rollschuhe: Weg in 8 s | 0,11 / 1,05 m | 1,157 / 1,181 m | 10 % |
+| Aufheben (`alpha_ground_pick`): tiefster Punkt der Schnabelspitze | | 27,6 mm nach 2,36 s / 27,7 mm nach 2,32 s; 81,2 / 80,4 mm vor dem Start | (gemessen) |
+| home bis zum Umkippen (1,06 s), Tick für Tick | | Gelenke auf 0,17 mrad (Effektivwert), Rumpf auf 0,21 mm | (gemessen) |
+| home danach: Rumpfhöhe, Drift, Gelenkwinkel | 4 Zeilen über der Schranke | 1,4 mm, 0,0 mm, 5,6 % | 3 mm, 20 mm, 15 % |
+| Sohlen-Prüfstand: Einsinken | 0,31 / 0,167 mm | 0,167 / 0,167 mm | |
+| Sohlen-Prüfstand: Drehmoment bei 0,01 / 0,1 / 1 rad | | 0,0072 / 0,0231 / 0,0396 gegen 0,0073 / 0,0232 / 0,0397 N·m | |
+
+Die Ente läuft dabei in den Maßstäben 1, 4 und 16 Bit für Bit gleich. Dafür nehmen Körper, die so
+integriert werden, nicht mehr an Box3Ds kontinuierlicher Kollision teil: Sie griff bei 2 mm
+Sohlenweg je Schritt ein, was es in MuJoCo nicht gibt.
+
+### Mit Getriebespiel, wie trainiert
+
+Pollens Policies sind auf einem Modell mit Getriebespiel trainiert: hinter jedem Servogelenk ein
+zweites Scharnier mit ±1° (`robot_*_backlash.xml`). Pollens Testszene hat es nicht, deshalb liefen
+die Referenzläufe bisher ohne. Jetzt rechnen beide Seiten fünf Läufe zusätzlich mit Spiel
+(`scene_backlash.xml`; in Kern `docs/physics.md` 5a). Pollens Skript liest dabei die Motorseite
+des Spiels (Regelkreis und Beobachtung); Kerns Referenzlauf tut dasselbe
+(`set_walker_script_timing`), sonst liest Kern wie das Training am Glied.
+
+| Mit Spiel (IST / SOLL) | Wert | Grenze |
+|---|---|---|
+| home_spiel bis zum Umkippen (0,78 s): Spielwinkel je Servo, Tick für Tick | Effektivwert der Abweichung 0,010°, größte 0,064°; größter Ausschlag 1,248° / 1,249° | (gemessen) |
+| home_spiel: Gelenkwinkel, Tick für Tick; Rumpf | 0,18 mrad; 0,14 mm | (gemessen) |
+| stehen_spiel, Mittel aus 9 Läufen: Gelenkgeschwindigkeit, Rumpf-Drehgeschwindigkeit | 0,0049 / 0,0049; 0,0319 / 0,0321 | 20 %, 25 % |
+| vor_0.4_spiel: Laufgeschwindigkeit | 0,1763 / 0,1804 m/s | 10 % |
+| drehen_1.0_spiel: Drehrate | 1,186 / 1,231 rad/s | 10 % |
+| aufheben_spiel: tiefster Punkt der Schnabelspitze | 21,5 mm nach 2,42 s / 21,5 mm nach 2,42 s; 76,3 / 75,5 mm vor dem Start, 9,4 / 9,1 mm seitlich | (gemessen) |
+| aufheben_spiel: Schnabelspitze, Tick für Tick (Weg im SOLL 207 mm) | Effektivwert der Abweichung 2,1 mm, größte 8,9 mm | (gemessen) |
+
+Was das Spiel in Pollens Simulator ändert: Laufen bei 0,4 m/s Kommando 0,180 statt 0,169 m/s,
+Drehen 1,23 statt 1,31 rad/s, und beim Aufheben kommt die Schnabelspitze 6 mm tiefer (21,5 statt
+27,7 mm): Die Gelenke geben unter dem vorgebeugten Körper nach. Das Aufheben ist mit Spiel trainiert
+(`Mjlab-GroundPick-Flat-Backlash-MicroDuck`: Absenken bis Phase 0,375, unten bis 0,425, dann hoch
+mit 10 bis 40 g im Schnabel).
+
+### Rückwärts
+
+Auf das Kommando −0,2 m/s läuft Pollens velstand nicht rückwärts: Der Roboter bleibt stehen, im
+SOLL (0,000 m in 8 s, mit Spiel 0,002 m) wie in Kern (0,001 und 0,003 m). Beide Seiten rechnen die
+Läufe `rueck_0.2` und `rueck_0.2_spiel` mit; ein Kommando, auf das das SOLL nicht läuft (unter einem
+Zwanzigstel davon), wird wie Stehen beurteilt (Drift am Ort).
+Für Kerns Autonomie heißt das: Der „Schritt zurück“, mit dem die nachgebaute Ballsuche einen aus
+dem Bild geratenen Ball wiederfinden will, ist eine Bewegung, die das Netz nicht hat. In der alten
+Physik ging die Ente dabei zurück; das war falsch.
+
+### Teilschritte
+
+Der Roboter wird einmal je Physikschritt gelöst (`docs/physics.md` 5a). Box3Ds Teilschritte halten
+danach nur noch seine Gelenke zusammen, während integriert wird, und tragen alles andere in der Welt
+(Bälle, Socken). Wie viele es braucht, ist gemessen (IST je Zahl der Teilschritte gegen dasselbe
+SOLL):
+
+| | SOLL | 64 | 16 | 8 | 4 |
+|---|---|---|---|---|---|
+| vor_0.4: Laufgeschwindigkeit (m/s) | 0,1692 | 0,1641 | 0,1638 | 0,1636 | 0,1636 |
+| drehen_1.0: Drehrate (rad/s) | 1,313 | 1,318 | 1,327 | 1,338 | 1,329 |
+| vor_0.4_spiel: Laufgeschwindigkeit (m/s) | 0,1804 | 0,1763 | 0,1790 | 0,1780 | 0,1772 |
+| drehen_1.0_spiel: Drehrate (rad/s) | 1,231 | 1,186 | 1,168 | 1,188 | 1,176 |
+| rollen_0.4: Tempo (m/s) | 0,1620 | 0,1596 | 0,1596 | 0,1603 | 0,1585 |
+| home bis zum Umkippen: Gelenkwinkel, Tick für Tick (mrad, Effektivwert der Abweichung) | | 0,299 | 0,299 | 0,298 | 0,32 |
+| aufheben_spiel: tiefster Punkt der Schnabelspitze (mm) | 21,5 | 21,5 | 21,7 | 21,7 | 21,4 |
+| Prüfungen außerhalb der Grenze | | 0 | 0 | 0 | 1 (home: Gelenkgeschwindigkeit 22 %, Grenze 20 %) |
+| Rechenzeit des Referenzlaufs (ein Kern) | | 88 s | 26 s | 15 s | 11 s |
+
+Mit 64, 16 und 8 Teilschritten ist der Vergleich derselbe; die Unterschiede haben keine Richtung und
+liegen in der Streuung des SOLL (nächster Abschnitt). Mit 4 fällt eine Prüfung. Kern rechnet die
+Ente mit 16 (`kWalkerSubsteps`), dem doppelten Abstand zur kleinsten Zahl, die besteht. Die 64 stammen aus
+der Zeit, als die Rotorzeilen der Servos noch über die Teilschritte konvergieren mussten.
+
+### Wie weit die Zahlen von selbst wandern
+
+- **Stehen.** Die Gelenkgeschwindigkeit des stehenden Roboters ist Haften und Gleiten der Knöchel
+  und Knie: wenige kurze Rucke je Sekunde. Der Effektivwert über 6 s wandert von Lauf zu Lauf, auf
+  beiden Seiten: neun Läufe, je 0,1 mm höher gestartet, geben im SOLL 0,0052 bis 0,0062, in Kern
+  0,0045 bis 0,0059. Eine Grenze von 20 % gegen einen einzelnen Lauf ist enger als diese Streuung.
+  Beide Seiten rechnen deshalb die neun Läufe in jedem Vergleich mit („streuung“), und die vier
+  Effektivwerte des Stehens werden am Mittel geprüft, mit den Grenzen wie zuvor; die Einzelwerte
+  stehen in der Anmerkung. Mittel: 0,0050 / 0,0058 (13 %); mit Spiel 0,0049 / 0,0049.
+- **Das SOLL ist nicht auf jeder Maschine dasselbe.** Zwei Läufe desselben Workflows auf demselben
+  Commit ergaben im SOLL eine Drehrate von 1,3498 und von 1,3130 rad/s (Laufen 0,1695 und 0,1692,
+  Rollschuhe 1,181 und 1,182 m). Kerns Werte sind in beiden Läufen dieselben, Bit für Bit. Woran es
+  im SOLL liegt, ist nicht untersucht (naheliegend: die Rechenkerne von onnxruntime oder MuJoCo je
+  Prozessor). Für die Grenzen heißt das: Unter etwa 3 % ist ein Unterschied zum SOLL beim Laufen und
+  Drehen nicht mehr von dessen eigener Streuung zu trennen.
+
+### Offen
+
+**Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
+die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und
+0,036; Grenze 25 %, Stand 55 %).
+Hier vergleicht der Bericht zwei verschiedene Modelle: Im Training kollidieren nur die Sohlen (mit
+Reibung) und die Servogehäuse (ohne, `CollisionCfg FULL_COLLISION`), und so baut Kern den Roboter,
+dazu Schalen für Rumpf und Kopf. Pollens Testszene lässt dagegen die Netze des MJCF kollidieren
+(Rumpf, Hüfte, Bein, Schnabel, alle mit Reibung). Solange der Roboter auf den Sohlen steht, ist das
+dasselbe; liegt er, liegt er auf anderen Formen.
+
+**Integration.** MuJoCos Euler-Schritt lässt einen fallenden Körper je Sekunde Fallzeit um g · dt / 2
+= 24,5 mm/s voreilen. Kern tut das für den Roboter jetzt auch. Für alles andere in der Welt (Bälle,
+Kisten) bleibt Box3Ds genauere Integration in Teilschritten.
+
+**Rollschuhe mit Spiel.** Das Rollen-Modell des Trainings hat ebenfalls Spielgelenke; in Kern und
+im SOLL fahren die Rollschuhe ohne (Pollens `scene_rollers.xml`).
+
+**Was das für Kerns eigene Inhalte heißt.** Der Lauf „aufheben“ zeigt: In Pollens Simulator kommt
+die Schnabelspitze ohne Spiel bis 27,7 mm über den Boden, mit Spiel bis 21,5 mm; in Kern ebenso
+(27,7 und 21,5 mm), und sie ist 80 mm (mit Spiel 76 mm) vor dem Rumpf am tiefsten, zwischen Phase
+0,30 und 0,375. Mit der alten Physik stand der Rumpf einige Millimeter zu tief, der Schnabel reichte
+tiefer und kam näher an den Füßen herunter. Kerns Sockenhaufen, der Ort, an dem er liegen muss, und
+der Zeitpunkt des Bisses waren an der alten Physik vermessen: In keinem Feld des Bissfensters
+(`kern_lehrer --biss-fenster`) kommt die Socke jetzt mit hoch. Dasselbe gilt für die Netze, die Kern
+selbst auf der alten Physik trainiert hat (Sprung, Spielen). Diese Inhalte müssen auf der richtigen
+Physik neu vermessen und neu trainiert werden.
+
+Die Socke ist neu vermessen (`docs/walker.md`, „Was der Schnabel greifen kann“): Die Polster des
+Schnabels stehen am tiefsten Punkt senkrecht, 30 bis 33 mm über dem Boden. Der alte Haufen (3,4 cm)
+kam nicht zwischen sie; die Socke ist jetzt ein Knäuel von 5,9 cm aus würfelförmigen Falten, und der
+Biss hält an 33 von 176 Orten des Bissfensters.
+
+**Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
+Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in
+Pollens Testszene verschieden.

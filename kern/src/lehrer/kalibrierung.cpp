@@ -134,10 +134,9 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   sh.center = Vec3{0, 0, -log.load.arm} * s;
   sh.material.mask_bits = 0;
   w.create_shape(link, sh);
-  // The arm's inertia about its centre of mass plus the rotor (armature) as on the duck's links: a
-  // disc on the axis, `armature` about it and half across.
+  // The arm's inertia about its centre of mass; the rotor (armature) is on the joint, as on the duck.
   const f32 i0 = log.load.inertia;
-  f32 inertia[6] = {i0 + 0.5f * p.armature, i0 + p.armature, i0 + 0.5f * p.armature, 0, 0, 0};
+  f32 inertia[6] = {i0, i0, i0, 0, 0, 0};
   for (f32& v : inertia) v *= s5;
   w.set_mass_data(link, log.load.mass * s3, Vec3{0, 0, -log.load.arm} * s, inertia);
   JointSettings j;
@@ -147,11 +146,14 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   j.frame_b = frame_from_axis({}, axis, false);
   j.constraint_hertz = min_of(240.0f, 0.5f * hz * static_cast<f32>(substeps));
   j.constraint_damping_ratio = 2;
+  j.armature = p.armature * s5;
   const Joint joint = w.create_joint(j);
   // As GameWorld feeds it: the command `delay` steps late, held between samples.
   const f32 dt = step_seconds();
   const i32 delay = max_of(0, static_cast<i32>(std::lround(p.delay / dt)));
   const f32 k = p.stiffness * s4, d = p.damping * s4 * rs, f = p.friction * s4, t = p.torque * s4;
+  const game::ServoMotor* motor = game::servo_motor(p.motor);  // its motor model, else the spring law
+  game::ServoMotorState motor_state;
   std::vector<f32> out(log.time.size(), a0);
   std::size_t k_out = 0, k_cmd = 0;
   while (k_out < log.time.size() && log.time[k_out] <= 0) ++k_out;
@@ -160,7 +162,8 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     const f32 sent = static_cast<f32>(n - delay) * dt;  // the command that arrives now was sent then
     while (k_cmd + 1 < log.time.size() && log.time[k_cmd + 1] <= sent + 1e-6f) ++k_cmd;
     const f32 target = sent < log.time[0] ? log.target[0] : log.target[k_cmd];
-    game::servo_step(w, joint, target, k, d, f, t);
+    if (motor) game::servo_motor_step(w, joint, target, *motor, motor_state, std::fabs(motor_state.motor), s, 1.0f / hz);
+    else game::servo_step(w, joint, target, k, d, f, t);
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;
     const f32 q = w.joint_angle(joint);

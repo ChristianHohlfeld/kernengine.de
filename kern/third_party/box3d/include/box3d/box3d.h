@@ -975,6 +975,22 @@ B3_API void b3Shape_SetFriction( b3ShapeId shapeId, float friction );
 /// Get the friction of a shape
 B3_API float b3Shape_GetFriction( b3ShapeId shapeId );
 
+/// KERN: soft contact. The shape's contact points follow MuJoCo's contact law instead of Box3D's own
+/// (README.md, "KERN: soft contact"): pointMass in kg (1 / MuJoCo's body_invweight0 of the two bodies;
+/// 0: Box3D's contact again), stiffness in 1/s^2 and damping in 1/s (MuJoCo's K and B of solref),
+/// impedance: the five numbers of solimp (d0, dwidth, width, midpoint, power). Friction is the contact's.
+B3_API void b3Shape_SetSoftContact( b3ShapeId shapeId, float pointMass, float stiffness, float damping, const float* impedance );
+
+/// KERN: contact points. Give a hull shape the points it touches a flat face with, in the body's frame, and
+/// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
+/// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a
+/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane
+/// (mjc_PlaneConvex): the deepest point - found by climbing along the edges from point 0 - and up to two
+/// of its neighbours that are below the face and at least `spacing` away from it. Everywhere else the
+/// shape collides as the hull it is. The data is copied. count 0 takes the points away again.
+B3_API void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
+									  int edgeCount, float spacing );
+
 /// Set the shape restitution (bounciness)
 B3_API void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution );
 
@@ -1697,6 +1713,43 @@ B3_API float b3RevoluteJoint_GetMotorSpeed( b3JointId jointId );
 
 /// Get the revolute joint current motor torque, usually in newton-meters
 B3_API float b3RevoluteJoint_GetMotorTorque( b3JointId jointId );
+
+/// KERN: tree. The joint's friction as MuJoCo has it (frictionloss): a soft row on the joint's speed,
+/// solved once per step together with the tree the joint is part of (a joint with an armature) and
+/// held over the step: at most `torque` (N*m), taking the speed away at `rate` (1/s; MuJoCo's B of the
+/// friction's solref), with the softness R in 1/(kg*m^2) (MuJoCo: (1 - d) / d * dof_invweight0).
+/// torque 0: none. (A joint's motor at speed 0 is Box3D's own friction: per sub-step, rigid.)
+B3_API void b3RevoluteJoint_SetFrictionLoss( b3JointId jointId, float torque, float rate, float softness );
+
+/// KERN: tree. What the joint's friction gave in the last step (N*m, constant over the step).
+B3_API float b3RevoluteJoint_GetFrictionTorque( b3JointId jointId );
+
+/// KERN: tree. The drive on the rotor of a joint with an armature that is part of a tree: a torque (N*m)
+/// and a viscous damping on the rotor's own speed (N*m*s/rad), until set anew. The step's solve takes the
+/// damping as MuJoCo's Euler integrator takes a joint's: its force from the speed at the step's start, and
+/// in the step's last pass implicitly. Without gear play the rotor turns with the joint, and the torque
+/// acts as a torque between the two bodies would.
+B3_API void b3RevoluteJoint_SetRotorDrive( b3JointId jointId, float torque, float damping );
+
+/// KERN: tree. The rotor's own speed (rad/s): the joint's speed less the play's.
+B3_API float b3RevoluteJoint_GetRotorSpeed( b3JointId jointId );
+
+/// KERN: tree. Gear play of a joint with an armature that is part of a tree, as MuJoCo has a second hinge
+/// in series with a servo's (a "backlash" joint): between the rotor - with the armature, the friction and
+/// the drive - and the link lies an angle of its own that is free within [lower, upper] (rad). Its
+/// inertia `armature` (kg*m^2, > 0) and `damping` (N*m*s/rad); beyond an end of the range a soft row
+/// pushes it back as MuJoCo's joint limit does: `stiffness` (1/s^2) and `rate` (1/s) are K and B of the
+/// limit's solref, `impedance` its solimp (5 values), `softness` the play hinge's inverse inertia
+/// (1/(kg*m^2), MuJoCo's dof_invweight0). lower == upper: no play. The joint's angle and speed stay the
+/// link's (the output side).
+B3_API void b3RevoluteJoint_SetPlay( b3JointId jointId, float lower, float upper, float armature, float damping, float stiffness, float rate,
+									 const float* impedance, float softness );
+
+/// KERN: tree. The play's angle now (rad): the joint's angle less the rotor's.
+B3_API float b3RevoluteJoint_GetPlayAngle( b3JointId jointId );
+
+/// KERN: armature. The motor torque as its mean over the last step's sub-steps (N*m).
+B3_API float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId );
 
 /// Set the revolute joint maximum motor torque, usually in newton-meters
 B3_API void b3RevoluteJoint_SetMaxMotorTorque( b3JointId jointId, float torque );

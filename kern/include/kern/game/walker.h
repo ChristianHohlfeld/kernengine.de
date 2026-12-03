@@ -8,24 +8,69 @@
 
 namespace kern::game {
 
+/// The Micro Duck is built this many times its real size, with every quantity converted by its
+/// dimension (lengths x S, time x sqrt S, masses x S^3): a change of units, not of the robot
+/// (docs/walker.md "Skala"). KERN_WALKER_SCALE builds another scale to prove exactly that: the
+/// reference run is the same bit for bit at 1, 4 and 16 (CI job "skala").
+#ifndef KERN_WALKER_SCALE
+#define KERN_WALKER_SCALE 4
+#endif
+constexpr f32 kWalkerScale = KERN_WALKER_SCALE;
+/// sqrt(kWalkerScale): simulated time runs this much slower than real time. A power of four keeps
+/// both factors powers of two, so that the conversion is exact in floating point.
+constexpr f32 kWalkerSlow = KERN_WALKER_SCALE == 1 ? 1.0f : KERN_WALKER_SCALE == 4 ? 2.0f : KERN_WALKER_SCALE == 16 ? 4.0f : 0.0f;
+static_assert(kWalkerSlow > 0, "KERN_WALKER_SCALE must be 1, 4 or 16");
+/// Box3D's tolerances are fixed lengths of its own unit (linear slop 5 mm, speculative distance
+/// 20 mm, AABB margins): the robot is simulated with them at a quarter of that in its real size
+/// (1.25 mm, 5 mm). At scale 4 that is Box3D as it comes; a build at another scale sets Box3D's
+/// length unit to match (physics::set_length_units(kWalkerLengthUnits) at program start).
+constexpr f32 kWalkerLengthUnits = kWalkerScale / 4;
 /// The fixed physics rate a walker's controller is built for: the Micro Duck was trained at 200 Hz
-/// physics / 50 Hz control in real size; Kern builds it 4x larger (time runs 2x slower), so 100 Hz
-/// and a policy step every 4 physics steps reproduce the training timing exactly.
-constexpr f32 kWalkerStepHz = 100;
-/// Box3D sub-steps per fixed step for a walker: its servo chains need more than the default to keep
-/// the joints from stretching (docs/physics.md section 3, docs/walker.md section 3).
+/// physics / 50 Hz control in real time, a policy step every 4 physics steps (100 Hz at scale 4).
+constexpr f32 kWalkerStepHz = 200 / kWalkerSlow;
+/// Box3D sub-steps per fixed step for a walker. The robot itself is solved once per step (its joints
+/// as a tree, docs/physics.md 5a); the sub-steps then only hold its joints together while Box3D
+/// integrates, and carry everything else in the world (balls, socks). Measured against Pollen's
+/// simulator (docs/referenzvergleich.md, "Teilschritte"): with 64, 16 or 8 the comparison is the
+/// same, with 4 a check fails. (64 it was while the rotor rows still converged over the sub-steps.)
 constexpr i32 kWalkerSubsteps = 16;
-/// The Micro Duck is built this many times its real size (Box3D's size range, docs/walker.md).
-constexpr f32 kWalkerScale = 4;
 
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
-std::vector<Actor> micro_duck_actors(bool rollers = false);
+/// play: with gear play at every servo joint (JointComponent::play: +-1 degree), as the robot has it
+/// and as Pollen trains its policies (the model's backlash hinges; the Lehrer trains with it,
+/// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
+/// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
+/// skates have none (the simulator's numbers for their model with play are not taken over).
+std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
+/// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
+constexpr i32 kSockLumps = 9;
+/// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
+/// and bites as it arrives at the bottom (the beak tip is within a millimetre of its lowest from
+/// phase 0.30; measured with kern_lehrer --biss-fenster, docs/walker.md section 12).
+constexpr f32 kPickBeakOpen = 0.04f, kPickBeakClose = 0.30f;
+/// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
+/// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
+/// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
+/// physics::ShapeSettings::contact_points says what they do. The Micro Duck's soles, as Pollen's
+/// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision"; the
+/// skates' tyres: "micro_duck/passive_LF_wheel" (LR, RF, RR).
+struct ContactModel {
+  Span<const f32> points;
+  Span<const u16> edge_start;
+  Span<const i16> edges;
+  f32 spacing = 0;   // metres: how far the further contact points are from the first at least
+};
+const ContactModel* contact_model(const std::string& name);
+
+/// Sets a level's world up for a walker: the step rate and sub-steps above, and Box3D's contact
+/// softness in the robot's units (real 60 Hz and 1.5 m/s: at scale 4 Box3D's own 30 Hz and 3 m/s).
+void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
-/// 0) and sets the level's step rate for it; returns the trunk's id.
-ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false);
+/// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
+ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
 /// body command's x and y, which Pollen's networks never use); the rest of the command is 0.

@@ -252,7 +252,7 @@ constexpr FieldDef kWorld[] = {
     {"groundColor", "Ground color", F::color},
     {"gravity", "Gravity", F::vec3, -1e3, 1e3, 0.1, "m/s²", nullptr, "Physics (Box3D)"},
     {"channels", "Collision channels", F::text},
-    {"substeps", "Sub-steps", F::integer, 1, 16, 1},
+    {"substeps", "Sub-steps", F::integer, 1, 64, 1},
     {"groundFriction", "Ground friction", F::number, 0, 10, 0.05},
     {"groundRestitution", "Ground bounciness", F::number, 0, 1, 0.05},
     {"contactHertz", "Contact stiffness", F::number, 1, 1000, 1, "Hz"},

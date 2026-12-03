@@ -29,25 +29,35 @@ u64 mix(u64 h, const void* data, std::size_t n) {
 }  // namespace
 
 std::vector<u64> determinism_fingerprint(i32 ticks) {
-  auto task = std::make_unique<WalkTask>();
-  task->randomize = false;
-  DuckEnv env(std::move(task), 1, game::kWalkerSubsteps);
-  env.reset();
+  // The first half: the clean robot (the Studio's duck). The second: a robot as training varies it
+  // (Task::randomize - gear play, battery, gears, masses, bus delay, sensor noise, pushes), so that
+  // what the Lehrer trains on is the same everywhere too.
   auto net = game::walker_policy("velstand.onnx");
   std::vector<u64> out;
-  for (i32 t = 0; t < ticks; ++t) {
-    f32 a[kActions];
-    net->run(env.observation(), a);
-    env.step(a);
-    const auto& p = env.probe();
-    u64 h = 1469598103934665603ull;
-    h = mix(h, &p.position, sizeof p.position);
-    h = mix(h, &p.rotation, sizeof p.rotation);
-    h = mix(h, &p.velocity, sizeof p.velocity);
-    h = mix(h, &p.spin, sizeof p.spin);
-    h = mix(h, p.joint, sizeof p.joint);
-    h = mix(h, p.joint_speed, sizeof p.joint_speed);
-    out.push_back(h);
+  for (i32 varied = 0; varied < 2; ++varied) {
+    auto task = std::make_unique<WalkTask>();
+    task->randomize = varied == 1;
+    DuckEnv env(std::move(task), 1, game::kWalkerSubsteps);
+    env.reset();
+    const i32 n = varied ? ticks - ticks / 2 : ticks / 2;
+    for (i32 t = 0; t < n; ++t) {
+      f32 a[kActions];
+      net->run(env.observation(), a);
+      env.step(a);
+      const auto& p = env.probe();
+      u64 h = 1469598103934665603ull;
+      h = mix(h, &p.position, sizeof p.position);
+      h = mix(h, &p.rotation, sizeof p.rotation);
+      h = mix(h, &p.velocity, sizeof p.velocity);
+      h = mix(h, &p.spin, sizeof p.spin);
+      h = mix(h, p.joint, sizeof p.joint);
+      h = mix(h, p.joint_speed, sizeof p.joint_speed);
+      if (varied) {
+        h = mix(h, p.play, sizeof p.play);
+        h = mix(h, env.observation(), sizeof(f32) * kObs);
+      }
+      out.push_back(h);
+    }
   }
   return out;
 }

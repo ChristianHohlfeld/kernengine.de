@@ -78,3 +78,66 @@ direct joint solver on your roadmap would remove that cost; the armature belongs
 - The setter is not recorded for replay (`B3_REC`); the definition field is not serialised yet.
 - The same term applies to the wheel joint's spin axis and the prismatic joint (reflected mass).
 - A body whose velocity is set directly keeps its rotor's speed; whether that should re-base the rotor.
+
+---
+
+# Second request for Box3D: three tolerances without a unit
+
+The same patch file carries this separate, small correction (marked `KERN: units`). It is its own
+request upstream, independent of the armature.
+
+**Title:** Unit invariance: three absolute epsilons (friction clamp, rolling resistance, shallow distance)
+
+**What happens**
+
+Box3D's tolerances are lengths of its own unit (`b3SetLengthUnitsPerMeter`), so a world can be built
+in other units and step the same. Three places use a bare `FLT_EPSILON` instead:
+
+1. `contact_solver_wide.inl`, central friction: `normalize = maxImpulse / ( sqrt( lengthSquared ) + FLT_EPSILON )`.
+   The epsilon is added to an impulse. For light bodies it is not small: a 0.5 kg robot at a
+   sub-step of 1/12800 s carries about 2e-4 N·s per sub-step.
+2. `contact_solver_wide.inl` and `contact_solver.c`, rolling resistance:
+   `magSqr > maxImpulse * maxImpulse + FLT_EPSILON`. The epsilon is added to an impulse squared: below
+   `sqrt( FLT_EPSILON ) = 3.5e-4` N·s the bound does not act at all.
+3. `convex_manifold.c` (two places) and `triangle_manifold.c`:
+   `distanceOutput.distance > 100.0f * FLT_EPSILON`, a length that does not follow the length unit.
+
+**What we propose**
+
+1. and 2.: compare without the epsilon. Where the mask holds, `lengthSquared > maxImpulse² >= 0`, so
+   the square root is above zero and nothing divides by zero; the other lanes are blended away, as
+   `b3InvertSymW` and `b3PerpW` already do.
+3.: `100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter()`.
+
+**How we tested it**
+
+A 14-joint biped (Pollen Robotics' Micro Duck) with hull feet on a floor, policy-driven: standing,
+walking, turning, roller skates. Built at 1x, 4x and 16x its size (lengths x S, time x sqrt S, masses
+x S^3, the solver's frequencies and speeds converted, the length unit S / 4) it steps the same bit
+for bit over every run with the correction. Without it the runs agree until the first foot slides
+and differ in the last bit from there, which a walking robot amplifies within seconds.
+
+# What else the patch file carries (not a request upstream)
+
+`kern-armature.patch` is one file; besides the two requests above it holds what Kern needs to step
+a robot the way MuJoCo steps it, because Pollen Robotics train and test the Micro Duck in MuJoCo and
+a policy has to behave the same in both. These parts are specific to that purpose and are not
+proposed for Box3D; a world that does not call their functions steps as upstream does.
+
+- `KERN: tree` - the joints with an armature that form a tree are solved together, exactly (a direct
+  solve from the leaves to the root, 6 by 6 per joint), and once per step the tree is integrated as
+  MuJoCo integrates (one solve of joints, soft contacts and joint friction for the whole step, the
+  speeds change once, `b3_kernStepIntegrated`). `b3RevoluteJoint_SetFrictionLoss`,
+  `b3RevoluteJoint_GetFrictionTorque`: MuJoCo's frictionloss on such a joint.
+  `b3RevoluteJoint_SetRotorDrive`, `b3RevoluteJoint_GetRotorSpeed`: the drive on the rotor, its
+  damping integrated as MuJoCo's Euler step does. `b3RevoluteJoint_SetPlay`,
+  `b3RevoluteJoint_GetPlayAngle`: gear play between rotor and link (MuJoCo: a "backlash" hinge in
+  series), its limits as soft rows.
+- `KERN: contact points` - `b3Shape_SetContactPoints`: MuJoCo's rule for the contact points of a
+  mesh on a plane (`mjc_PlaneConvex`).
+- `KERN: soft contact` - `b3Shape_SetSoftContact`: MuJoCo's contact law (friction pyramid, solref,
+  solimp, `body_invweight0`).
+- `KERN: armature` - `b3RevoluteJoint_GetStepMotorTorque`.
+
+`README.md` in this folder says what each does; `kern/docs/physics.md` and
+`kern/docs/referenzvergleich.md` how it is tested against the pinned simulator.

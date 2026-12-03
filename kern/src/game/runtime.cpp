@@ -1,5 +1,6 @@
 #include "kern/game/runtime.h"
 #include "kern/game/project.h"
+#include "kern/game/walker.h"
 #include "kern/app/app.h"
 #include "kern/core/dmath.h"
 
@@ -1065,7 +1066,10 @@ void GameWorld::create_joints(const Actor& a) {
     js.damping_ratio = j.spring_damping;
     js.enable_limit = j.enable_limit;
     js.enable_motor = j.enable_motor;
-    if (j.servo) {
+    if (j.constraint_hertz > 0) {
+      js.constraint_hertz = min_of(j.constraint_hertz, max_hertz);
+      js.constraint_damping_ratio = j.constraint_damping > 0 ? j.constraint_damping : 2;
+    } else if (j.servo) {
       // Servo chains (small robots) need stiff joints: the default softness lets light links stretch
       // (Box3D clamps this to a quarter of the sub-step rate).
       js.constraint_hertz = min_of(240.0f, max_hertz);
@@ -1078,6 +1082,7 @@ void GameWorld::create_joints(const Actor& a) {
         js.upper = j.upper * kDeg;
         js.motor_speed = j.motor_speed * kDeg;
         js.max_motor_torque = j.max_motor_force;
+        js.armature = j.armature;
         break;
       case JointKind::slider:
         js.type = physics::JointType::prismatic;
@@ -1151,6 +1156,27 @@ void GameWorld::create_joints(const Actor& a) {
     sj->joint = physics_.create_joint(js);
     if (!sj->joint.valid()) { events_.push_back("Joint on \"" + a.name + "\" rejected: " + last_error()); continue; }
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
+    // A free geared hinge's bearing (JointComponent::friction).
+    if (!j.servo && j.kind == JointKind::hinge && j.armature > 0 && j.friction > 0) physics_.set_joint_friction(sj->joint, j.friction, j.friction_rate, j.friction_softness);
+    // Gear play between a geared hinge's drive and its link (JointComponent::play).
+    // The drive has to sit on the rotor's side of it: a servo with a motor model (servo.h) or no servo.
+    // The spring law turns the link itself; there is no play to take up then.
+    const bool rotor_driven = !j.servo || servo_motor(j.servo_motor) != nullptr;
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && !rotor_driven) events_.push_back("Joint on \"" + a.name + "\": gear play needs the servo's motor model, it runs without play");
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && j.play_armature > 0 && j.play_softness > 0 && rotor_driven) {
+      physics::World::JointPlay play;
+      play.lower = -j.play * kDeg;
+      play.upper = j.play * kDeg;
+      play.armature = j.play_armature;
+      play.damping = j.play_damping;
+      play.stiffness = j.play_stiffness;
+      play.rate = j.play_rate;
+      play.softness = j.play_softness;
+      for (int k = 0; k < 5; ++k) play.impedance[k] = j.play_impedance[k];
+      physics_.set_joint_play(sj->joint, play);
+      sj->play = true;
+      sj->play_def = play;
+    }
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
       sj->servo_target = j.servo_target * kDeg;
@@ -1158,6 +1184,13 @@ void GameWorld::create_joints(const Actor& a) {
       sj->servo_damping = j.servo_damping;
       sj->servo_friction = j.servo_friction;
       sj->servo_torque = j.max_motor_force;
+      sj->motor = servo_motor(j.servo_motor);
+      sj->motor_scale = j.servo_scale;
+      sj->motor_invweight = j.servo_invweight;
+      sj->motor_voltage = j.servo_voltage;
+      sj->motor_voltage_drop = j.servo_voltage_drop;
+      sj->motor_friction_scale = j.servo_friction_scale;
+      if (!j.servo_motor.empty() && !sj->motor) events_.push_back("Joint on \"" + a.name + "\": no motor model \"" + j.servo_motor + "\", it runs on the spring law");
     }
     joints_.push_back(std::move(sj));
   }
@@ -1207,6 +1240,28 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
     ss.material.friction = sp.source.friction;
     ss.material.restitution = sp.source.restitution;
     ss.material.rolling_resistance = sp.source.rolling_resistance;
+    ss.material.soft_mass = sp.source.soft_mass;
+    ss.material.soft_stiffness = sp.source.soft_stiffness;
+    ss.material.soft_damping = sp.source.soft_damping;
+    for (int k = 0; k < 5; ++k) ss.material.soft_impedance[k] = sp.source.soft_impedance[k];
+    // Contact points of its own on flat ground, from a named model (real size: scaled here).
+    std::vector<Vec3> contact_points;
+    std::vector<i32> contact_starts, contact_edges;
+    if (sp.kind == physics::ShapeKind::hull && !sp.source.contact_model.empty()) {
+      if (const ContactModel* m = contact_model(sp.source.contact_model)) {
+        const f32 scale = sp.source.contact_scale > 0 ? sp.source.contact_scale : 1.0f;
+        contact_points.reserve(m->points.size / 3);
+        for (std::size_t k = 0; k + 2 < m->points.size; k += 3) contact_points.push_back(Vec3{m->points[k], m->points[k + 1], m->points[k + 2]} * scale);
+        contact_starts.assign(m->edge_start.begin(), m->edge_start.end());
+        contact_edges.assign(m->edges.begin(), m->edges.end());
+        ss.contact_points = Span<const Vec3>(contact_points.data(), contact_points.size());
+        ss.contact_edge_start = Span<const i32>(contact_starts.data(), contact_starts.size());
+        ss.contact_edges = Span<const i32>(contact_edges.data(), contact_edges.size());
+        ss.contact_spacing = m->spacing * scale;
+      } else {
+        events_.push_back("Collider of \"" + (level_.find(sp.actor) ? level_.find(sp.actor)->name : std::string("?")) + "\": unknown contact model \"" + sp.source.contact_model + "\"");
+      }
+    }
     physics::parse_surface(sp.source.surface, ss.material.surface);
     ss.material.sensor = sp.source.sensor;
     ss.material.category_bits = sp.source.category;
@@ -1607,7 +1662,7 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   drive_walkers(h);
   drive_servos(h);
   grab_.update(h);
-  physics_.step(h, clamp(level_.world.substeps, 1, 16));
+  physics_.step(h, clamp(level_.world.substeps, 1, 64));
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;
   sim_time_ = static_cast<f32>(static_cast<f64>(step_count_) / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f)));

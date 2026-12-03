@@ -26,10 +26,35 @@ ROBOT_DIR = "src/mjlab_microduck/robot/microduck"
 # The model Kern imported (tools/micro_duck_import.py) and the scene Pollen's CPU simulator runs.
 STATIC_XML = "robot_allcollisions_backlash.xml"
 RUN_SCENE = "scene.xml"
-LAEUFE = [("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
-          ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0)]
+LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.2", 0.2, 0.0, 0.0, 10.0),
+          ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0),
+          # On its roller skates, as infer_policy.py --roller runs it: the rollers scene, roller.onnx,
+          # the wheels' bearing friction, started 13.5 mm higher; the action scale of Pollen's manifest.
+          ("rollen_0.4", 0.4, 0.0, 0.0, 8.0),
+          # One of the one-shot moves: it stands a second, then picks from the ground
+          # (alpha_ground_pick.onnx, as infer_policy.py --ground-pick runs it: trigger_ground_pick).
+          ("aufheben", 0.0, 0.0, 0.0, 6.0),
+          # With gear play, as the policies are trained: every servo joint has a second hinge of
+          # +-1 degree in series (scene_backlash.xml). Pollen's script reads the servo's side of it.
+          ("home_spiel", 0.0, 0.0, 0.0, 4.0), ("stehen_spiel", 0.0, 0.0, 0.0, 8.0), ("vor_0.4_spiel", 0.4, 0.0, 0.0, 10.0),
+          ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0),
+          # The pick with gear play, as that policy is trained (Mjlab-GroundPick-Flat-Backlash-MicroDuck).
+          ("aufheben_spiel", 0.0, 0.0, 0.0, 6.0),
+          # Backwards, without and with gear play.
+          ("rueck_0.2", -0.2, 0.0, 0.0, 8.0), ("rueck_0.2_spiel", -0.2, 0.0, 0.0, 8.0)]
+PLAY_SCENE = "scene_backlash.xml"
+STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
+STREUUNG_RUNS = 8
+STREUUNG_STEP = 1e-4           # m
+PICK_AT = 1.0                  # s
+PICK_PERIOD = 4.0              # s, microduck-policies manifest.json: alpha_ground_pick.onnx period_s
+ROLLER_SCENE = "scene_rollers.xml"
+ROLLER_ACTION_SCALE = 0.8      # microduck-policies manifest.json: roller.onnx
+ROLLER_BEARING = 0.003         # N*m, infer_policy.py --roller: dof_frictionloss of the passive wheel joints
+ROLLER_START_HEIGHT = 0.1385   # m, infer_policy.py --roller
 CONTROL_DT = 0.02
 DECIMATION = 4
+BUS_LAG = 1
 STEP = 0.005
 # One servo on the bench: an arm with a weight on a horizontal axis (kern/lehrer/kalibrierung.h:
 # ServoLoad), 0 = hanging down. name, mass kg, arm m, inertia kg m^2 about its centre, signal.
@@ -147,35 +172,227 @@ def bam_values(bam_model):
     return out
 
 
-def run(repo, ip, onnx, lauf):
+FOOT_GEOMS = ("left_foot_collision", "right_foot_collision")
+
+
+def hull_graph(model, g):
+    """A mesh geom's convex hull as MuJoCo collides it with a plane (mjc_PlaneConvex): which of the
+    mesh's points are the hull's (indices into "punkte"), and for each of them its neighbours along
+    the hull's edges, in MuJoCo's own order - the order its rule walks them in. From
+    mjModel.mesh_graph: numvert, numface, vert_edgeadr[numvert], vert_globalid[numvert],
+    edge_localid[numvert + 3 numface], face_globalid[3 numface]; a vertex's edge list ends with -1.
+    rbound is the geom's bounding radius, which the rule measures its spacing with."""
+    m = int(model.geom_dataid[g])
+    adr = int(model.mesh_graphadr[m])
+    if adr < 0:
+        return None
+    graph = model.mesh_graph[adr:]
+    numvert, numface = int(graph[0]), int(graph[1])
+    return {"ecken": [int(x) for x in graph[2 + numvert:2 + 2 * numvert]],
+            "kanten_start": [int(x) for x in graph[2:2 + numvert]],
+            "kanten": [int(x) for x in graph[2 + 2 * numvert:2 + 3 * numvert + 3 * numface]],
+            "rbound": float(model.geom_rbound[g])}
+
+
+def contact_model(model, data):
+    """What collides and how MuJoCo is told to solve it: every colliding geom with its contact
+    parameters, the meshes' points (relative to their body's position, world axes - the home pose,
+    trunk upright), and the solver options. The floor is the geom "floor"."""
+    def params(g):
+        return {"reibung": model.geom_friction[g].tolist(), "condim": int(model.geom_condim[g]),
+                "solref": model.geom_solref[g].tolist(), "solimp": model.geom_solimp[g].tolist(),
+                "margin": float(model.geom_margin[g]), "gap": float(model.geom_gap[g]),
+                "priority": int(model.geom_priority[g]), "solmix": float(model.geom_solmix[g]),
+                "contype": int(model.geom_contype[g]), "conaffinity": int(model.geom_conaffinity[g])}
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    geoms = []
+    for g in range(model.ngeom):
+        if g == floor or (model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0):
+            continue
+        b = int(model.geom_bodyid[g])
+        entry = {"name": name(model, mujoco.mjtObj.mjOBJ_GEOM, g), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, b),
+                 "typ": int(model.geom_type[g]),
+                 # what MuJoCo takes as the body's inverse inertia where it scales a contact's softness
+                 # (mj_diagApprox): translation 1/kg, rotation 1/(kg m^2)
+                 "invweight0": model.body_invweight0[b].tolist()}
+        entry.update(params(g))
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            m = int(model.geom_dataid[g])
+            v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
+            r = data.geom_xmat[g].reshape(3, 3)
+            entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
+            entry["netz"] = hull_graph(model, g)
+        geoms.append(entry)
+    # Every hinge with what MuJoCo solves its friction with (the free wheels of the skates have a
+    # bearing friction of their own, at the default softness), and every body's inverse inertia.
+    joints = []
+    for j in range(model.njnt):
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        d = int(model.jnt_dofadr[j])
+        joints.append({"name": name(model, mujoco.mjtObj.mjOBJ_JOINT, j), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.jnt_bodyid[j])),
+                       "dof_invweight0": float(model.dof_invweight0[d]), "armatur": float(model.dof_armature[d]),
+                       "reibung": float(model.dof_frictionloss[d]), "solref_friction": model.dof_solref[d].tolist(),
+                       "solimp_friction": model.dof_solimp[d].tolist(), "daempfung": float(model.dof_damping[d]),
+                       "begrenzt": bool(model.jnt_limited[j]), "bereich": model.jnt_range[j].tolist(),
+                       "solref_limit": model.jnt_solref[j].tolist(), "solimp_limit": model.jnt_solimp[j].tolist(),
+                       "margin": float(model.jnt_margin[j])})
+    bodies = {name(model, mujoco.mjtObj.mjOBJ_BODY, b): model.body_invweight0[b].tolist() for b in range(1, model.nbody)}
+    o = model.opt
+    return {"boden": params(floor), "geome": geoms, "gelenke": joints, "koerper_invweight0": bodies,
+            "option": {"timestep": float(o.timestep), "cone": int(o.cone), "impratio": float(o.impratio), "solver": int(o.solver),
+                       "iterations": int(o.iterations), "noslip_iterations": int(o.noslip_iterations),
+                       "integrator": int(o.integrator), "tolerance": float(o.tolerance), "gravity": o.gravity.tolist(),
+                       "o_margin": float(o.o_margin), "o_solref": o.o_solref.tolist(), "o_solimp": o.o_solimp.tolist(),
+                       "disableflags": int(o.disableflags), "enableflags": int(o.enableflags)}}
+
+
+def foot_frames(model, data):
+    """The soles: (geom, body, the body's axes in the home pose) for the left and the right foot."""
+    feet = []
+    for geom in FOOT_GEOMS:
+        g = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, geom)
+        if g < 0:
+            raise SystemExit(f"the scene has no geom {geom}")
+        b = int(model.geom_bodyid[g])
+        feet.append((g, b, data.xmat[b].reshape(3, 3).copy()))
+    return feet
+
+
+def wheel_frames(model, data):
+    """The skates' tyres like foot_frames: (geom, body, the body's axes in the home pose), every
+    colliding mesh geom on a body that hangs on a free wheel's joint, in the model's order."""
+    wheels = []
+    for g in range(model.ngeom):
+        b = int(model.geom_bodyid[g])
+        if model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0:
+            continue
+        if model.body_jntnum[b] != 1 or not name(model, mujoco.mjtObj.mjOBJ_JOINT, int(model.body_jntadr[b])).endswith("_wheel"):
+            continue
+        wheels.append((g, b, data.xmat[b].reshape(3, 3).copy()))
+    return wheels
+
+
+def foot_contacts(model, data, feet):
+    """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N,
+    then in the contact's own frame: the foot's speed at the point along the normal and the two
+    tangents (m/s) and the friction force along the two tangents (N)] per contact, the place in the
+    foot's frame of the home pose (as Kern writes it), and how many other contacts the floor has."""
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    out = [{"punkte": []} for _ in feet]
+    other = 0
+    force = np.zeros(6)
+    jacp = np.zeros((3, model.nv))
+    for i in range(data.ncon):
+        c = data.contact[i]
+        g1, g2 = int(c.geom[0]), int(c.geom[1])
+        if floor not in (g1, g2):
+            continue
+        mine = g2 if g1 == floor else g1
+        side = next((k for k, (g, _, _) in enumerate(feet) if g == mine), None)
+        if side is None:
+            other += 1
+            continue
+        _, b, home = feet[side]
+        mujoco.mj_contactForce(model, data, i, force)
+        local = home @ (data.xmat[b].reshape(3, 3).T @ (np.array(c.pos) - data.xpos[b]))
+        mujoco.mj_jac(model, data, jacp, None, np.array(c.pos), b)
+        speed = np.array(c.frame).reshape(3, 3) @ (jacp @ data.qvel)   # (rows of the frame: normal, tangent 1, tangent 2)
+        out[side]["punkte"].append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist),
+                                    float(np.hypot(force[1], force[2])), float(speed[0]), float(speed[1]), float(speed[2]),
+                                    float(force[1]), float(force[2])])
+    return out, other
+
+
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
+    """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
+    without it. `lift`: started this much higher (m)."""
     label, vx, vy, wz, seconds = lauf
-    scene = os.path.join(repo, ROBOT_DIR, RUN_SCENE)
+    rollers = label.startswith("rollen")
+    play = label.endswith("_spiel")
+    scene_name = ROLLER_SCENE if rollers else PLAY_SCENE if play else RUN_SCENE
+    scene = os.path.join(repo, ROBOT_DIR, scene_name)
+    if rollers:
+        onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
-    policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=1.0,
-                                use_projected_gravity=True, new_cmd_obs=True)
+    # The one place where the SOLL is not Pollen's script as it is. BAM's friction grows with the load
+    # a joint carries: -qfrc_bias + qfrc_constraint less the joint's own friction force. The CPU
+    # controller (bam/mujoco.py, MujocoController.update) finds that force by comparing efc_id with
+    # the joint's id - but efc_id of a friction row is the dof's index, and behind a free joint the
+    # two differ by five: the legs' own friction stays in their load, and the other servos lose
+    # another joint's. BAM's actuator for training (bam/mjlab.py, _dof_friction_force: "efc.id of
+    # such a constraint is the DOF index") takes the dof's index, and so does the model's bench (one
+    # hinge, id 0 = dof 0). The policies are trained with the dof's index; the SOLL uses it. What the
+    # runs give with the controller as it ships is recorded next to it ("cpu_regler").
+    reibung_gelenk = [int(j) for j in bam_ctrl.joint_indexes]
+    if not cpu_index:
+        bam_ctrl.joint_indexes = [int(d) for d in bam_ctrl.dof_indexes]
+    if rollers:
+        for j in range(model.njnt):
+            if name(model, mujoco.mjtObj.mjOBJ_JOINT, j).startswith("passive_"):
+                model.dof_frictionloss[model.jnt_dofadr[j]] = ROLLER_BEARING
+    # The bus: a command reaches the servos one control tick late (infer_policy.py --delay 1; Kern's
+    # game::xl330_profile has the same 20 ms; training draws 15-30 ms).
+    pick = label.startswith("aufheben")
+    policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=ROLLER_ACTION_SCALE if rollers else 1.0,
+                                delay_min_lag=BUS_LAG, delay_max_lag=BUS_LAG,
+                                use_projected_gravity=True, new_cmd_obs=True,
+                                ground_pick_onnx_path=os.path.join(os.path.dirname(onnx), "alpha_ground_pick.onnx") if pick else None,
+                                ground_pick_period=PICK_PERIOD)
+    beak = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "mouth_tip")
     free = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
     # The start of infer_policy.py's main(), line for line.
-    data.qpos[qadr:qadr + 3] = [0.0, 0.0, 0.125]
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, (ROLLER_START_HEIGHT if rollers else 0.125) + lift]
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
     bam_ctrl.reset(data.qpos)
     policy.set_position_targets(policy.default_pose)
     mujoco.mj_forward(model, data)
+    # What stands on the floor: the two soles, on the skates the four tyres (in the order of the model).
+    feet = wheel_frames(model, data) if rollers else foot_frames(model, data)
+    kontaktmodell = contact_model(model, data)
+    if not rollers:
+        kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
-    for _ in range(int(round(seconds / CONTROL_DT))):
+    # What BAM's friction model is given and gives in the last step of each tick (bam/model.py
+    # compute_frictions: the motor's torque and the load of the step before, the speed; the budget).
+    servo = {}
+    original = bam_model.compute_frictions
+
+    def recorded(motor, external, speed):
+        loss, damping = original(motor, external, speed)
+        servo.update(tm=np.array(motor, dtype=float).tolist(), te=np.array(external, dtype=float).tolist(),
+                     dq=np.array(speed, dtype=float).tolist(), reibung=(np.zeros(len(speed)) + loss).tolist(),
+                     daempfung=(np.zeros(len(speed)) + damping).tolist())
+        return loss, damping
+    bam_model.compute_frictions = recorded
+    servo_dofs = [int(d) for d in bam_ctrl.dof_indexes]
+    # The play behind each servo (its hinge "passive_<joint>_backlash"), where the model has it.
+    play_adr = []
+    for x in bam_ctrl.actuator:
+        j = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, f"passive_{x}_backlash") if play else -1
+        play_adr.append((int(model.jnt_qposadr[j]), int(model.jnt_dofadr[j])) if j >= 0 else None)
+    for tick in range(int(round(seconds / CONTROL_DT))):
+        if pick and tick == int(round(PICK_AT / CONTROL_DT)):
+            policy.trigger_ground_pick()
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
         obs = policy.get_observations()
-        action = policy.infer()
+        if label in ("home", "home_spiel"):   # no policy: the servos hold the home pose
+            action = np.zeros(len(policy.default_pose), dtype=np.float32)
+            policy.last_action = action.copy()
+        else:
+            action = policy.infer()
         policy.apply_action(action)
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
+        kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -184,10 +401,132 @@ def run(repo, ip, onnx, lauf):
                       "v": data.qvel[vadr:vadr + 3].tolist(),                 # free joint: world frame
                       "w": (rot @ data.qvel[vadr + 3:vadr + 6]).tolist(),     # free joint: body frame -> world
                       "gelenk": (data.qpos[policy.joint_qpos_indices] - policy.default_pose).tolist(),
+                      "schnabel": data.site_xpos[beak].tolist() if beak >= 0 else None,   # the beak's tip (site mouth_tip)
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
-                      "moment": data.ctrl[:len(policy.default_pose)].tolist()})
-    return {"name": label, "kommando": [vx, vy, wz], "szene": RUN_SCENE, "ticks": ticks}, bam_values(bam_model)
+                      "moment": data.ctrl[:len(policy.default_pose)].tolist(),
+                      "kontakt": kontakt, "boden_sonst": andere, "servo": dict(servo),
+                      **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
+                         if play and all(play_adr) else {}),
+                      # the friction each servo's joint gave in the last step (N*m)
+                      "reibkraft": [float(sum(data.efc_force[k] for k in range(data.nefc)
+                                              if data.efc_type[k] == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF and data.efc_id[k] == d))
+                                    for d in servo_dofs]})
+    bam_model.compute_frictions = original
+    kontaktmodell["servo"] = {"namen": [str(x) for x in bam_ctrl.actuator], "gelenk_id": reibung_gelenk, "dof_id": servo_dofs,
+                              "reibung_index": [int(j) for j in bam_ctrl.joint_indexes],
+                              "dof_invweight0": [float(model.dof_invweight0[d]) for d in servo_dofs],
+                              "dof_solref_friction": [model.dof_solref[d].tolist() for d in servo_dofs],
+                              "dof_solimp_friction": [model.dof_solimp[d].tolist() for d in servo_dofs]}
+    return {"name": label, "kommando": [vx, vy, wz], "szene": scene_name, "ticks": ticks}, bam_values(bam_model), kontaktmodell
+
+
+# One sole on the bench (kern/tools/kern_lehrer.cpp writes the same): the left sole alone under
+# half the robot's weight, at rest for a second, then turned by a torque about the vertical.
+SOHLE = {"masse": 0.37, "traegheit": 2e-4, "ruhe": 1.0, "rampe": 0.02, "dauer": 6.0,
+         "schwerpunkt": [0.007, -0.016, 0.030]}   # above the sole's lowest point, world axes of the home pose
+SOHLE_SCHIEBEN = 0.5   # N per second, the push along x
+SOLE_XML = """<mujoco model="sohle">
+  <compiler angle="radian"/>
+  <asset><mesh name="sohle" file="{file}"{scale}/></asset>
+  <worldbody>
+    <geom name="floor" size="0 0 0.05" pos="0 0 0" type="plane"/>
+    <body name="fuss" pos="0 0 {height}" quat="{quat}">
+      <freejoint/>
+      <inertial pos="{com}" mass="{mass}" diaginertia="{inertia} {inertia} {inertia}"/>
+      <geom name="left_foot_collision" type="mesh" mesh="sohle" pos="{gpos}" quat="{gquat}"/>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+
+
+def sole_bench(repo, folder, push=False):
+    """Pollen's left sole - its mesh, placed on the foot as the robot's model places it, the foot
+    turned as in the home pose - alone on MuJoCo's floor with the scene's default contact. Turned by a
+    torque about the vertical or, with `push`, pushed along x by a force at the height of the floor
+    (no tipping moment), growing by SOHLE_SCHIEBEN N per second."""
+    import xml.etree.ElementTree as ET
+    robot = os.path.join(repo, ROBOT_DIR, "robot_groundcontact.xml")   # what scene.xml includes
+    root = ET.parse(robot).getroot()
+    geom = next(g for g in root.iter("geom") if g.get("name") == FOOT_GEOMS[0])
+    # (a mesh without a name is named after its file)
+    mesh = next(m for m in root.iter("mesh") if (m.get("name") or os.path.splitext(os.path.basename(m.get("file", "")))[0]) == geom.get("mesh"))
+    meshdir = root.find("compiler").get("meshdir", "")
+    scale = f' scale="{mesh.get("scale")}"' if mesh.get("scale") else ""
+    # The foot in the home pose: how its body is turned, and how far below it the sole reaches.
+    scene = mujoco.MjModel.from_xml_path(os.path.join(repo, ROBOT_DIR, RUN_SCENE))
+    data = mujoco.MjData(scene)
+    mujoco.mj_resetDataKeyframe(scene, data, mujoco.mj_name2id(scene, mujoco.mjtObj.mjOBJ_KEY, "STAND"))
+    mujoco.mj_forward(scene, data)
+    g = mujoco.mj_name2id(scene, mujoco.mjtObj.mjOBJ_GEOM, FOOT_GEOMS[0])
+    b = int(scene.geom_bodyid[g])
+    m = int(scene.geom_dataid[g])
+    v = np.array(scene.mesh_vert[scene.mesh_vertadr[m]:scene.mesh_vertadr[m] + scene.mesh_vertnum[m]], dtype=float)
+    low = float(np.min((v @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g] - data.xpos[b])[:, 2]))
+    home = data.xmat[b].reshape(3, 3).copy()
+    com = home.T @ (np.array(SOHLE["schwerpunkt"]) + np.array([0.0, 0.0, low]))
+    xml = os.path.join(folder, "sohle.xml")
+    with open(xml, "w") as f:
+        f.write(SOLE_XML.format(file=os.path.join(repo, ROBOT_DIR, meshdir, mesh.get("file")), scale=scale, height=repr(-low + 0.0005),
+                                quat=" ".join(repr(float(x)) for x in data.xquat[b]), com=" ".join(repr(float(x)) for x in com),
+                                mass=SOHLE["masse"], inertia=SOHLE["traegheit"], gpos=geom.get("pos", "0 0 0"), gquat=geom.get("quat", "1 0 0 0")))
+    model = mujoco.MjModel.from_xml_path(xml)
+    model.opt.timestep = STEP
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fuss")
+    sole = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, FOOT_GEOMS[0])
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    start = data.xmat[body].reshape(3, 3).copy()
+    force = np.zeros(6)
+    ticks = []
+    ramp = SOHLE_SCHIEBEN if push else SOHLE["rampe"]
+    x0 = float(data.xpos[body][0])
+    for n in range(int(round(SOHLE["dauer"] / STEP))):
+        t = n * STEP
+        torque = 0.0 if t < SOHLE["ruhe"] else ramp * (t - SOHLE["ruhe"])   # (pushing: the force, N)
+        if push:
+            # xfrc_applied acts at the body's centre of mass: the moment that puts the force on the floor's height.
+            data.xfrc_applied[body, 0] = torque
+            data.xfrc_applied[body, 4] = -float(data.xipos[body][2]) * torque
+        else:
+            data.xfrc_applied[body, 5] = torque
+        mujoco.mj_step(model, data)
+        turned = data.xmat[body].reshape(3, 3) @ start.T
+        points = []
+        for i in range(data.ncon):
+            c = data.contact[i]
+            if {int(c.geom[0]), int(c.geom[1])} != {floor, sole}:
+                continue
+            mujoco.mj_contactForce(model, data, i, force)
+            local = np.array(c.pos) - data.xpos[body]   # world axes, relative to the body: it only turns about the vertical
+            points.append([float(local[0]), float(local[1]), float(local[2]), float(force[0]), float(c.dist), float(np.hypot(force[1], force[2]))])
+        ticks.append({"t": t + STEP, "moment": torque, "gier": float(np.arctan2(turned[1, 0], turned[0, 0])),
+                      "x": float(data.xpos[body][0]) - x0, "punkte": points})
+    return {"masse": SOHLE["masse"], "traegheit": SOHLE["traegheit"], "ruhe": SOHLE["ruhe"], "rampe": ramp, "ticks": ticks}
+
+
+def effective_mass(model, data, feet):
+    """How the free robot answers a force on a sole (MuJoCo's A = J M^-1 J^T, the rotors' armature in
+    M): per foot, at the middle of the sole's underside in the pose `data` holds - the inverse mass
+    along x, y and the vertical (1/kg) and the inverse inertia about the vertical (1/(kg m^2)).
+    MuJoCo's contact softness is relative to this, Box3D's to the bodies that touch."""
+    out = []
+    for g, b, _ in feet:
+        m = int(model.geom_dataid[g])
+        v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
+        world = v @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g]
+        low = world[world[:, 2] <= world[:, 2].min() + 0.0003]
+        point = np.array([0.5 * (low[:, 0].min() + low[:, 0].max()), 0.5 * (low[:, 1].min() + low[:, 1].max()), world[:, 2].min()])
+        jacp, jacr = np.zeros((3, model.nv)), np.zeros((3, model.nv))
+        mujoco.mj_jac(model, data, jacp, jacr, point, b)
+        j = np.vstack([jacp, jacr[2:3]])
+        solved = np.zeros_like(j)
+        mujoco.mj_solveM(model, data, solved, j)
+        a = j @ solved.T
+        out.append({"punkt": (point - data.xpos[b]).tolist(), "x": float(a[0, 0]), "y": float(a[1, 1]), "z": float(a[2, 2]), "hochachse": float(a[3, 3])})
+    return out
 
 
 def signal(kind, size, i):
@@ -239,15 +578,39 @@ def main():
     cwd = os.getcwd()
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
-        runs = []
+        runs, cpu, scatter = [], [], {}
+        # How far a run's numbers move by themselves: the standing robot started a little higher, in
+        # steps of 0.1 mm. (Its joints stick and slip: the joint speed is a few short jerks a second.)
         for lauf in LAEUFE:
-            one, bam = run(repo, ip, onnx, lauf)
+            if lauf[0] in STREUUNG:
+                scatter[lauf[0]] = []
+                for k in range(1, STREUUNG_RUNS + 1):
+                    one, _, _ = run(repo, ip, onnx, lauf, lift=STREUUNG_STEP * k)
+                    scatter[lauf[0]].append({"anheben": STREUUNG_STEP * k,
+                                             "ticks": [{key: t[key] for key in ("p", "q", "v", "w", "gelenk", "tempo", "aktion")} for t in one["ticks"]]})
+        for lauf in LAEUFE:
+            one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
-            result["aktuator"] = bam
+            if lauf[0].endswith("_spiel"):
+                result["kontaktmodell_spiel"] = kontaktmodell
+                continue
+            # The same run with BAM's CPU controller as it ships (measured only: run()).
+            other, _, _ = run(repo, ip, onnx, lauf, cpu_index=True)
+            cpu.append({"name": other["name"], "kommando": other["kommando"],
+                        "ticks": [{k: t[k] for k in ("p", "q", "v", "w", "gelenk", "tempo", "aktion")} for t in other["ticks"]]})
+            if not lauf[0].startswith("rollen"):
+                result["aktuator"] = bam
+                result["kontaktmodell"] = kontaktmodell
+            else:
+                result["kontaktmodell_rollen"] = kontaktmodell
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["streuung"] = scatter
+    result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
+    result["sohle"] = sole_bench(repo, os.path.dirname(out))
+    result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")

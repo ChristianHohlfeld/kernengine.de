@@ -400,7 +400,8 @@ void b3CollideTriangleAndCapsule( b3LocalManifold* manifold, int capacity, const
 		return;
 	}
 
-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
+	// KERN: units - a length, like every other tolerance
+	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
 	{
 		// Shallow penetration
 		b3Vec3 delta = b3Normalize( b3Sub( distanceOutput.pointB, distanceOutput.pointA ) );

@@ -335,7 +335,8 @@ void b3CollideHullAndSphere( b3LocalManifold* manifold, int capacity, const b3Hu
 		return;
 	}
 
-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
+	// KERN: units - a length, like every other tolerance
+	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
 	{
 		// Shallow penetration
 		b3Vec3 normal = b3Normalize( b3Sub( distanceOutput.pointB, distanceOutput.pointA ) );
@@ -671,7 +672,8 @@ void b3CollideHullAndCapsule( b3LocalManifold* manifold, int capacity, const b3H
 		return;
 	}
 
-	if ( distanceOutput.distance > 100.0f * FLT_EPSILON )
+	// KERN: units - a length, like every other tolerance
+	if ( distanceOutput.distance > 100.0f * FLT_EPSILON * b3GetLengthUnitsPerMeter() )
 	{
 		const b3Plane* planes = b3GetHullPlanes( hullA );
 

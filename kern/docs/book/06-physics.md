@@ -112,8 +112,15 @@ trunk, two 5 cm links, spring servos with friction) at 1×, 4× and 8× size:
   The factors are powers of two, so floating-point rounding is identical.
 - **On the ground, bending the knees:** here Box3D's fixed lengths (linear slop 5 mm, speculative
   distance 20 mm) come into play, and they do not scale. 4× and 8× differ by 0.23 mm, 1× and 4× by
-  0.27 mm. At 4×, the tolerances correspond to 1.25 mm and 5 mm on the real robot – finer than at
+  0.29 mm. At 4×, the tolerances correspond to 1.25 mm and 5 mm on the real robot – finer than at
   real size.
+- **On the ground, Box3D's length unit following the scale** (`physics::set_length_units(S / 4)`):
+  then the tolerances are the same real lengths at every scale, and 1×, 4× and 16× run **bit for
+  bit the same** – contacts, friction and joints included.
+
+The CI job "skala" proves it on the whole robot: the duck is built at scale 1, 4 and 16
+(`KERN_WALKER_SCALE`), and the complete reference run must be the same bit for bit
+(`docs/physics.md`, "Die Skala ändert nichts").
 
 Whatever is fixed in real units is therefore **calibrated, not scaled**:
 
@@ -966,7 +973,7 @@ measured and fitted, in [Chapter 16](16-calibration.md).
 |---|---|
 | `physics_world_bodies_and_events` | bodies, shapes, user values, sensor and contact events, raycast (sensors ignored), rejection of invalid shapes, destruction |
 | `physics_joints_and_grab` | all nine joint types, self-connection rejected, MouseGrab lifts a body, static bodies not grabbable, `frame_from_axis` |
-| `physics_scale_is_a_unit_system` | scaling as a change of units (bit for bit when hanging, < 1 mm on the ground) |
+| `physics_scale_is_a_unit_system` | scaling as a change of units (bit for bit when hanging; on the ground < 1 mm, and bit for bit once Box3D's length unit follows the scale) |
 | `physics_hull_mesh` | hull triangles, orientation, flat point sets |
 | `physics_materials_of_meshes_and_the_ground` | friction, restitution, rolling resistance and contact softness pass through level file and body plan down to the Box3D shapes |
 | `game_world_physics_lab` | pendulum, turntable, elevator, rover, bridge, breaking, debug lines, grab |
