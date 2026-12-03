@@ -13489,6 +13489,57 @@ TEST(lehrer_motion_keyframes_are_valid_and_match_the_50hz_controller) {
   CHECK(std::isfinite(step.reward));
 }
 
+TEST(lehrer_motion_keyframes_say_where_the_body_is) {
+  // A keyframe can say where the body is (posed in the weightless stage: lifted, pitched). The
+  // robot has to bring that about itself, and the task pays for it: standing where the keyframes
+  // want the body 4 cm up earns less than standing where they want it standing.
+  const char* zeros = "[0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
+  auto spec = [&](const char* lift) {
+    return std::string(R"({"name":"m","duration":1,"frames":[{"time":0,"joints":)") + zeros + R"(,"lift":0,"pitch":0},{"time":0.5,"joints":)" + zeros +
+           R"(,"lift":)" + lift + R"(,"pitch":0},{"time":1,"joints":)" + zeros + R"(,"lift":0,"pitch":0}]})";
+  };
+  CHECK(lehrer::make_motion_task(spec("0.04")) != nullptr);
+  CHECK(lehrer::make_motion_task(spec("0.5")) == nullptr);    // out of range
+  CHECK(lehrer::make_motion_task(spec("\"up\"")) == nullptr);  // not a number
+  auto earned = [&](const char* lift) {
+    lehrer::DuckEnv env(lehrer::make_motion_task(spec(lift)), 17, game::kWalkerSubsteps);
+    env.task().randomize = false;
+    env.reset();
+    f32 a[14] = {}, sum = 0;
+    for (int i = 0; i < 50; ++i) {
+      const auto step = env.step(a);
+      sum += step.reward;
+      if (step.terminal) break;
+    }
+    return sum;
+  };
+  const f32 standing = earned("0"), wanted_up = earned("0.04");
+  CHECK(std::isfinite(standing) && std::isfinite(wanted_up));
+  CHECK(standing > wanted_up + 0.5f);
+  // The level keeps it.
+  game::Level l = game::basic_level();
+  game::MotionAsset m;
+  m.name = "hop";
+  m.duration = 1;
+  game::MotionKey k0, k1;
+  k1.time = 1;
+  k1.body = true;
+  k1.lift = 0.03f;
+  k1.pitch = -0.2f;
+  m.keys = {k0, k1};
+  l.motions.push_back(m);
+  game::Level back;
+  std::string error;
+  CHECK(game::from_json(game::to_json(l), back, &error));
+  CHECK(back.motions.size() == 1 && back.motions[0].keys.size() == 2);
+  if (back.motions.size() == 1 && back.motions[0].keys.size() == 2) {
+    CHECK(!back.motions[0].keys[0].body);
+    CHECK(back.motions[0].keys[1].body);
+    CHECK_NEAR(back.motions[0].keys[1].lift, 0.03f, 1e-6f);
+    CHECK_NEAR(back.motions[0].keys[1].pitch, -0.2f, 1e-6f);
+  }
+}
+
 TEST(lehrer_ppo_learns_to_reach) {
   lehrer::PpoConfig cfg;
   cfg.actor_hidden = cfg.critic_hidden = {32, 32};

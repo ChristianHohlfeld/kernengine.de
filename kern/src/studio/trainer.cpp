@@ -96,6 +96,10 @@ json::Value key_json(const MotionKey& k) {
   json::Value q = json::Value::array();
   for (f32 a : k.joints) q.push(internal::round_num(a));
   e.set("joints", std::move(q));
+  if (k.body) {
+    e.set("lift", internal::round_num(k.lift, 10000));
+    e.set("pitch", internal::round_num(k.pitch, 10000));
+  }
   return e;
 }
 
