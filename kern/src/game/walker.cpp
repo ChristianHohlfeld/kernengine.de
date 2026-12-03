@@ -1009,7 +1009,10 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     if (!w->bodies[i].valid()) continue;
     touch.clear();
     physics_.touching(w->bodies[i], touch);
+    // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
+    // no impulse yet) - a thigh 2 mm above the floor in a crouch does not touch it.
     for (const auto& [other, impulse] : touch) {
+      if (!(impulse > 0)) continue;
       if (own(other)) out.self_contact = true;
       else if (i != feet[0] && i != feet[1]) out.body_contact = true;
     }
@@ -1020,7 +1023,7 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     if (!b.valid()) continue;
     touch.clear();
     physics_.touching(b, touch);
-    for (const auto& [other, impulse] : touch) if (!own(other)) out.foot_contact[f] = true;
+    for (const auto& [other, impulse] : touch) if (impulse > 0 && !own(other)) out.foot_contact[f] = true;
     out.foot_height[f] = physics_.pose(b).position.z / S;
   }
   if (const DuckSiteDef* tip = site("mouth_tip"); tip && w->bodies[tip->link].valid()) {
