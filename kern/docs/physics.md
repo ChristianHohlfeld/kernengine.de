@@ -262,6 +262,11 @@ Was es ist, und woher jede Zahl kommt:
   Gelenkgrenze (`solreflimit`, `solimplimit`, die inverse Trägheit des Spielgelenks). Rotor,
   Reibung, Spiel und Anschlag sind eine Kette hinter der einen Achszeile des Gelenks
   (`b3KernDriveRow`); der Baum wird gelöst wie ohne Spiel.
+  - Der Antrieb muss auf der Rotorseite des Spiels sitzen: ein Servo mit Motormodell (`servo.h`)
+    oder keiner (freies Scharnier mit Lager). Ein Servo nach dem Federgesetz dreht das Glied selbst;
+    an ihm gibt es kein Spiel aufzunehmen, das Level meldet es und läuft ohne.
+  - Auf der Posierbühne des Studios ist das Spiel herausgenommen: Eine Pose sind die Winkel der
+    Servos, die Hand stellt den Servo selbst (`set_walker_pose_edit`).
   - `joint_angle` und `joint_speed` bleiben die des Glieds: Dort sitzt der Encoder eines Servos, und
     so sieht es das Training (Regelkreis und Beobachtung lesen durch das Spiel). Gegen-EMK und
     Reibung gehören dem Rotor (`joint_rotor_speed`).

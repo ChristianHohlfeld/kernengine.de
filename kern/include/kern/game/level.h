@@ -169,6 +169,10 @@ struct JointComponent {
   /// With a motor model on a joint with an armature: the joint's inverse inertia as MuJoCo takes it
   /// for the softness of its friction (dof_invweight0, 1/(kg*m^2), real). 0: from the joint itself.
   f32 servo_invweight = 0;
+  /// With a motor model, this unit against it: its battery (V; 0: the model's), the battery's sag
+  /// under load (V per N*m of all servos on its bus; negative: the model's) and a factor on the
+  /// gearbox's friction budget. What a robot's battery and gears differ by from unit to unit.
+  f32 servo_voltage = 0, servo_voltage_drop = -1, servo_friction_scale = 1;
   /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
   /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
   /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed
@@ -179,6 +183,8 @@ struct JointComponent {
   /// MuJoCo: a "backlash" hinge in series with the servo's). `play` degrees each way (0: none); the
   /// play's own inertia (kg*m^2) and damping (N*m*s/rad); its ends as a soft row: stiffness (1/s^2),
   /// rate (1/s), impedance, softness (1/(kg*m^2)).
+  /// The drive sits on the rotor's side of the play: a servo with a motor model (servoMotor), or none
+  /// (a free hinge with a bearing). A servo on the spring law turns the link itself and has no play.
   f32 play = 0, play_armature = 0, play_damping = 0;
   f32 play_stiffness = 0, play_rate = 0, play_softness = 0;
   f32 play_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};

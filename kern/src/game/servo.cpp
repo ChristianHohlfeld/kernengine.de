@@ -19,6 +19,10 @@ constexpr Field kFields[] = {
     {"spreadFriction", &ServoProfile::spread_friction, 0, 1},   {"spreadTorque", &ServoProfile::spread_torque, 0, 1},
     {"spreadArmature", &ServoProfile::spread_armature, 0, 1},   {"delayMin", &ServoProfile::delay_min, 0, 1},
     {"delayMax", &ServoProfile::delay_max, 0, 1},
+    {"voltage", &ServoProfile::voltage, 0, 100},                {"voltageDrop", &ServoProfile::voltage_drop, -1, 100},
+    {"frictionScale", &ServoProfile::friction_scale, 0, 100},   {"voltageMin", &ServoProfile::voltage_min, 0, 100},
+    {"voltageMax", &ServoProfile::voltage_max, 0, 100},         {"voltageDropMin", &ServoProfile::voltage_drop_min, 0, 100},
+    {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
 };
 
 }  // namespace
@@ -139,8 +143,9 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
     if (std::fabs(te) < std::fabs(tm)) friction += still * m.load_external_quad * te * te;
     if (std::fabs(te) > std::fabs(tm)) friction += still * m.load_motor_quad * tm * tm;
   }
+  friction *= st.friction_scale;  // (this unit's gearbox: training draws it, as Pollen's FrictionDRBamActuator)
   // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
-  const f32 vin = max_of(m.vin_min, m.vin - m.vin_drop * bus_load);
+  const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
   const f32 duty = clamp((target - q) * m.kp * m.error_gain, -m.max_pwm, m.max_pwm);
   const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
   const f32 viscous = -m.friction_viscous * dq;

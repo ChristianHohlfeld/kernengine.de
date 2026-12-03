@@ -38,8 +38,11 @@ constexpr i32 kWalkerSubsteps = 64;
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
-/// play: with gear play at every servo joint (JointComponent::play: +-1 degree), as Pollen's
-/// policies are trained (the model's backlash hinges). Not on the skates.
+/// play: with gear play at every servo joint (JointComponent::play: +-1 degree), as the robot has it
+/// and as Pollen trains its policies (the model's backlash hinges; the Lehrer trains with it,
+/// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
+/// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
+/// skates have none (the simulator's numbers for their model with play are not taken over).
 std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
 /// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
 /// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the

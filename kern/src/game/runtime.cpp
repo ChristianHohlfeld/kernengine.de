@@ -1159,7 +1159,11 @@ void GameWorld::create_joints(const Actor& a) {
     // A free geared hinge's bearing (JointComponent::friction).
     if (!j.servo && j.kind == JointKind::hinge && j.armature > 0 && j.friction > 0) physics_.set_joint_friction(sj->joint, j.friction, j.friction_rate, j.friction_softness);
     // Gear play between a geared hinge's drive and its link (JointComponent::play).
-    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && j.play_armature > 0 && j.play_softness > 0) {
+    // The drive has to sit on the rotor's side of it: a servo with a motor model (servo.h) or no servo.
+    // The spring law turns the link itself; there is no play to take up then.
+    const bool rotor_driven = !j.servo || servo_motor(j.servo_motor) != nullptr;
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && !rotor_driven) events_.push_back("Joint on \"" + a.name + "\": gear play needs the servo's motor model, it runs without play");
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && j.play_armature > 0 && j.play_softness > 0 && rotor_driven) {
       physics::World::JointPlay play;
       play.lower = -j.play * kDeg;
       play.upper = j.play * kDeg;
@@ -1171,6 +1175,7 @@ void GameWorld::create_joints(const Actor& a) {
       for (int k = 0; k < 5; ++k) play.impedance[k] = j.play_impedance[k];
       physics_.set_joint_play(sj->joint, play);
       sj->play = true;
+      sj->play_def = play;
     }
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
@@ -1182,6 +1187,9 @@ void GameWorld::create_joints(const Actor& a) {
       sj->motor = servo_motor(j.servo_motor);
       sj->motor_scale = j.servo_scale;
       sj->motor_invweight = j.servo_invweight;
+      sj->motor_voltage = j.servo_voltage;
+      sj->motor_voltage_drop = j.servo_voltage_drop;
+      sj->motor_friction_scale = j.servo_friction_scale;
       if (!j.servo_motor.empty() && !sj->motor) events_.push_back("Joint on \"" + a.name + "\": no motor model \"" + j.servo_motor + "\", it runs on the spring law");
     }
     joints_.push_back(std::move(sj));
