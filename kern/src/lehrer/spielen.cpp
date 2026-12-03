@@ -247,7 +247,7 @@ BiteSpot measure_bite(f32 open, f32 close, bool print, const ParallelFor& parall
   // stands, the sock (lying as a heap) is put down in front of it, and the pick runs with the beak
   // open over [open, close) of its phase. A grid of places; per place: did it come up, and is it
   // still in the beak after 3 s of carrying it off?
-  constexpr i32 kLeft = 11, kAhead = 9;
+  constexpr i32 kLeft = 11, kAhead = 16;  // (ahead 4.5 .. 10.5 cm: the beak comes down 8 cm ahead of the trunk)
   std::vector<i32> held(kLeft * kAhead), kept(kLeft * kAhead);
   auto at_left = [](i32 i) { return -0.02f + 0.005f * static_cast<f32>(i); };
   auto at_ahead = [](i32 j) { return 0.045f + 0.004f * static_cast<f32>(j); };

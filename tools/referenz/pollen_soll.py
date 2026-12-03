@@ -39,7 +39,9 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           ("home_spiel", 0.0, 0.0, 0.0, 4.0), ("stehen_spiel", 0.0, 0.0, 0.0, 8.0), ("vor_0.4_spiel", 0.4, 0.0, 0.0, 10.0),
           ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0),
           # The pick with gear play, as that policy is trained (Mjlab-GroundPick-Flat-Backlash-MicroDuck).
-          ("aufheben_spiel", 0.0, 0.0, 0.0, 6.0)]
+          ("aufheben_spiel", 0.0, 0.0, 0.0, 6.0),
+          # Backwards, without and with gear play.
+          ("rueck_0.2", -0.2, 0.0, 0.0, 8.0), ("rueck_0.2_spiel", -0.2, 0.0, 0.0, 8.0)]
 PLAY_SCENE = "scene_backlash.xml"
 STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
 STREUUNG_RUNS = 8

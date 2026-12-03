@@ -435,11 +435,15 @@ def main():
             rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
         rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
                   f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
-        if abs(cmd[0]) > 0:
+        # A command the SOLL does not walk on (under a twentieth of it: velstand stands still when told to
+        # go backwards) is judged as standing - a speed relative to none says nothing.
+        walks = abs(cmd[0]) > 0 and abs(b["tempo_vor"]) >= 0.05 * abs(cmd[0])
+        if walks:
             rep.check("lauf", "tempo", f"{label}: Laufgeschwindigkeit, Abweichung relativ zum SOLL", abs(a["tempo_vor"] - b["tempo_vor"]) / max(abs(b["tempo_vor"]), 1e-6),
                       f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}", lauf=label)
         else:
-            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]), f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}", lauf=label)
+            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]),
+                      f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}" + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
         if abs(cmd[2]) > 0:
             rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
                       f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)

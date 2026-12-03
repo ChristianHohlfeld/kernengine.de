@@ -407,7 +407,9 @@ int referenz(const Options& o) {
                          {"home_spiel", 0, 0, 0, 4, false, nullptr, 0, true}, {"stehen_spiel", 0, 0, 0, 8, false, nullptr, 0, true},
                          {"vor_0.4_spiel", 0.4f, 0, 0, 10, false, nullptr, 0, true}, {"drehen_1.0_spiel", 0, 0, 1.0f, 8, false, nullptr, 0, true},
                          // (the pick with gear play, as that policy is trained: how low the beak gets on the robot as it is)
-                         {"aufheben_spiel", 0, 0, 0, 6, false, "pick", 1.0f, true}};
+                         {"aufheben_spiel", 0, 0, 0, 6, false, "pick", 1.0f, true},
+                         // (backwards, as the autonomy steps back from a ball it lost sight of)
+                         {"rueck_0.2", -0.2f, 0, 0, 8}, {"rueck_0.2_spiel", -0.2f, 0, 0, 8, false, nullptr, 0, true}};
   f32 rest_height[2] = {0, 0};  // the trunk at rest: on its soles, on its skates
   for (int k = 0; k < 2; ++k) {
     if (k == 1 && !game::walker_policy("roller.onnx")) continue;
