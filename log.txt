@@ -1,0 +1,25 @@
+the play network: imitating the demonstration, 12 rounds of 32 episodes, 4 threads
+  the bite, measured in this physics: the sock 6.5 cm ahead, +2.0 cm left (13 places around it held)
+  round 0 (222 s): 25772 samples, error 0.00580 | the network (clean robot): ball kicked away 5 of 6 (19.5 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 1 (411 s): 71845 samples, error 0.00438 | the network (clean robot): ball kicked away 0 of 6 (0.0 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 2 (609 s): 116097 samples, error 0.00446 | the network (clean robot): ball kicked away 0 of 6 (0.0 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 3 (822 s): 163034 samples, error 0.00372 | the network (clean robot): ball kicked away 1 of 6 (27.8 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 4 (1022 s): 204951 samples, error 0.00366 | the network (clean robot): ball kicked away 5 of 6 (16.4 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 5 (1238 s): 246358 samples, error 0.00355 | the network (clean robot): ball kicked away 5 of 6 (17.6 s), sock picked up 0 / carried off and spat out 0 of 10 (0.0 s; 0 of 0 picks held), fell 0 of 16
+  round 6 (1453 s): 285572 samples, error 0.00334 | the network (clean robot): ball kicked away 5 of 6 (13.0 s), sock picked up 3 / carried off and spat out 3 of 10 (30.3 s; 3 of 3 picks held), fell 0 of 16
+  round 7 (1660 s): 316006 samples, error 0.00307 | the network (clean robot): ball kicked away 4 of 6 (21.4 s), sock picked up 4 / carried off and spat out 2 of 10 (24.5 s; 4 of 8 picks held), fell 0 of 16
+  round 8 (1879 s): 350944 samples, error 0.00312 | the network (clean robot): ball kicked away 5 of 6 (16.0 s), sock picked up 4 / carried off and spat out 3 of 10 (26.2 s; 4 of 4 picks held), fell 0 of 16
+  round 9 (2114 s): 385236 samples, error 0.00297 | the network (clean robot): ball kicked away 5 of 6 (14.4 s), sock picked up 4 / carried off and spat out 4 of 10 (26.6 s; 4 of 4 picks held), fell 0 of 16
+  round 10 (2340 s): 415122 samples, error 0.00285 | the network (clean robot): ball kicked away 5 of 6 (13.0 s), sock picked up 4 / carried off and spat out 3 of 10 (18.6 s; 4 of 4 picks held), fell 0 of 16
+  round 11 (2594 s): 447392 samples, error 0.00285 | the network (clean robot): ball kicked away 4 of 6 (42.3 s), sock picked up 2 / carried off and spat out 2 of 10 (23.8 s; 2 of 4 picks held), fell 0 of 16
+wrote play.onnx
+play_r7.onnx (clean): ball kicked away 8 of 11 (28.4 s), sock picked up 8 / carried off and spat out 7 of 21 (28.1 s; 8 of 9 picks held), fell 0 of 32
+play_r7.onnx (randomised): ball kicked away 8 of 11 (31.4 s), sock picked up 4 / carried off and spat out 4 of 21 (27.1 s; 4 of 7 picks held), fell 0 of 32
+play_r8.onnx (clean): ball kicked away 9 of 11 (19.3 s), sock picked up 6 / carried off and spat out 6 of 21 (24.1 s; 6 of 12 picks held), fell 0 of 32
+play_r8.onnx (randomised): ball kicked away 3 of 11 (35.7 s), sock picked up 3 / carried off and spat out 3 of 21 (23.2 s; 3 of 6 picks held), fell 0 of 32
+play_r9.onnx (clean): ball kicked away 9 of 11 (20.0 s), sock picked up 9 / carried off and spat out 8 of 21 (23.4 s; 9 of 12 picks held), fell 0 of 32
+play_r9.onnx (randomised): ball kicked away 4 of 11 (31.1 s), sock picked up 6 / carried off and spat out 5 of 21 (27.3 s; 6 of 13 picks held), fell 0 of 32
+play_r10.onnx (clean): ball kicked away 9 of 11 (19.0 s), sock picked up 8 / carried off and spat out 6 of 21 (25.8 s; 8 of 14 picks held), fell 0 of 32
+play_r10.onnx (randomised): ball kicked away 5 of 11 (23.3 s), sock picked up 5 / carried off and spat out 2 of 21 (19.1 s; 5 of 14 picks held), fell 0 of 32
+play_r11.onnx (clean): ball kicked away 8 of 11 (34.8 s), sock picked up 9 / carried off and spat out 8 of 21 (23.8 s; 9 of 12 picks held), fell 0 of 32
+play_r11.onnx (randomised): ball kicked away 9 of 11 (11.6 s), sock picked up 5 / carried off and spat out 4 of 21 (33.9 s; 5 of 16 picks held), fell 0 of 32
