@@ -1,6 +1,18 @@
 [
-  {"name": "sprung-stand-1", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 1 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "sprung-stand-2", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 2 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "sprung-stand-3", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 3 && $L --vorbild-pruefen demo.json --episodes 16"},
-  {"name": "sprung-stand-4", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 4 && $L --vorbild-pruefen demo.json --episodes 16"}
+ {
+  "name": "sprung-ueben-s1-std01",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 300 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+ },
+ {
+  "name": "sprung-ueben-s2-std01",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 300 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+ },
+ {
+  "name": "sprung-ueben-s1-std025",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.25 --iterations 300 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+ },
+ {
+  "name": "sprung-ueben-s2-std025",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.25 --iterations 300 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+ }
 ]
