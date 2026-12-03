@@ -1130,6 +1130,72 @@ TEST(physics_joint_friction_holds_and_slides) {
   }
 }
 
+// Gear play of a geared hinge (World::set_joint_play; MuJoCo: a second hinge in series with the
+// servo's): a torque on the rotor turns the rotor first and the link only through the play's own
+// inertia, until the play is taken up; from then on rotor and link turn together.
+//   in the play:  rotor' = T (I + b) / det,  link' = T b / det,  det = (I + a)(I + b) - I^2
+//   taken up:     both T / (I + a)
+// (a the rotor's inertia, b the play's, I the link's about the hinge).
+TEST(physics_gear_play_lets_the_rotor_turn_before_the_link) {
+  using namespace physics;
+  const f32 I = 1e-3f, a = 2e-3f, b = 1e-3f, T = 0.01f, step = 0.005f, range = 0.0174532925f;
+  const f32 det = (I + a) * (I + b) - I * I;
+  World w;
+  WorldSettings ws;
+  ws.gravity = {0, 0, 0};
+  CHECK(w.create(ws));
+  BodySettings fixed;
+  fixed.type = BodyType::fixed;
+  const Body base = w.create_body(fixed);
+  BodySettings moving;
+  moving.type = BodyType::dynamic;
+  moving.position = {0, 0, 0.5f};
+  moving.enable_sleep = false;
+  moving.angular_damping = moving.linear_damping = 0;
+  const Body link = w.create_body(moving);
+  ShapeSettings s;
+  s.size = {0.1f, 0.1f, 0.1f};
+  s.material.sensor = true;
+  CHECK(w.create_shape(link, s).valid());
+  const f32 inertia[6] = {I, I, I, 0, 0, 0};
+  w.set_mass_data(link, 1, {0, 0, 0}, inertia);
+  JointSettings j;
+  j.type = JointType::revolute;
+  j.body_a = base;
+  j.body_b = link;
+  j.frame_a.position = {0, 0, 0.5f};   // a hinge about z through the link's centre
+  j.armature = a;
+  const Joint joint = w.create_joint(j);
+  CHECK(joint.valid());
+  World::JointPlay play;
+  play.lower = -range;
+  play.upper = range;
+  play.armature = b;
+  play.stiffness = 1.0f / (0.999f * 0.999f * 0.01f * 0.01f);   // MuJoCo: solreflimit 0.01 1, solimplimit 0.95 0.999 0.0001
+  play.rate = 2.0f / (0.999f * 0.01f);
+  play.softness = (I + a) / det;                               // the play hinge's inverse inertia
+  const f32 impedance[5] = {0.95f, 0.999f, 0.0001f, 0.5f, 2.0f};
+  for (int k = 0; k < 5; ++k) play.impedance[k] = impedance[k];
+  w.set_joint_play(joint, play);
+  CHECK(w.joint_has_play(joint));
+  w.set_joint_drive(joint, T, 0);
+  for (int i = 0; i < 10; ++i) w.step(step, 8);
+  const f32 t = 10 * step;
+  CHECK_NEAR(w.joint_rotor_speed(joint), T * (I + b) / det * t, 0.01f * T * (I + b) / det * t);   // 0.2 rad/s
+  CHECK_NEAR(w.joint_speed(joint), T * b / det * t, 0.01f * T * b / det * t);                     // 0.1 rad/s: half the rotor's
+  CHECK_NEAR(w.joint_play_angle(joint), -T * I / det * step * step * 55, 1e-5f);                  // (the sum of the ten steps)
+  for (int i = 0; i < 70; ++i) w.step(step, 8);   // the play is taken up after 0.13 s
+  const f32 before = w.joint_speed(joint);
+  for (int i = 0; i < 20; ++i) w.step(step, 8);
+  CHECK_NEAR((w.joint_speed(joint) - before) / (20 * step), T / (I + a), 0.03f * T / (I + a));   // together: 3.3 rad/s^2
+  CHECK_NEAR(w.joint_rotor_speed(joint), w.joint_speed(joint), 0.01f);
+  CHECK(w.joint_play_angle(joint) < -range && w.joint_play_angle(joint) > -1.1f * range);         // at its end, a little beyond (a soft row)
+  // A viscous damping of the rotor: the speed settles where it takes the whole torque.
+  w.set_joint_drive(joint, T, 0.02f);
+  for (int i = 0; i < 400; ++i) w.step(step, 8);
+  CHECK_NEAR(w.joint_rotor_speed(joint), T / 0.02f, 0.01f * T / 0.02f);
+}
+
 // What turned a joint (World::joint_inertial_torque) counts everything that hangs on it - also when a
 // joint that only switches a collision off ties the far end back to the near side (a robot's shell and
 // its legs). In free fall that is the weight of everything beyond the joint about its hinge.
@@ -14687,6 +14753,65 @@ TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
     CHECK(bj.friction == j.friction && bj.friction_rate == j.friction_rate && bj.friction_softness == j.friction_softness);
   }
   CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
+}
+
+// Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
+// Pollen's policies are trained: it round-trips through the level file, and the duck stands and
+// walks with it - every joint's play within its degree and what its soft ends give.
+TEST(micro_duck_stands_and_walks_with_gear_play) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  for (int phase = 0; phase < 2; ++phase) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    l.world.player = duck;
+    int with_play = 0;
+    for (const game::Actor& a : l.actors)
+      for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
+    CHECK(with_play == 14);
+    game::Level back;
+    std::string error;
+    CHECK(game::from_json(game::to_json(l), back, &error));
+    bool same = true;
+    auto near = [](f32 x, f32 y) { return std::fabs(x - y) <= 1e-6f * std::fabs(x); };   // (the level file keeps seven digits)
+    for (const game::Actor& a : l.actors) {
+      const game::Actor* b = back.find(a.id);
+      same = same && b && b->joints.size() == a.joints.size();
+      for (std::size_t k = 0; same && k < a.joints.size(); ++k) {
+        const game::JointComponent& x = a.joints[k], &y = b->joints[k];
+        same = near(x.play, y.play) && near(x.play_armature, y.play_armature) && near(x.play_damping, y.play_damping) && near(x.play_stiffness, y.play_stiffness) &&
+               near(x.play_rate, y.play_rate) && near(x.play_softness, y.play_softness) && near(x.play_impedance[1], y.play_impedance[1]) &&
+               near(x.play_impedance[2], y.play_impedance[2]);
+      }
+    }
+    CHECK(same);
+    f.world->sync(back);
+    CHECK(f.world->start(back, game::SimMode::play));
+    game::PlayInput in;
+    if (phase == 1) in.move_y = 1;
+    Mat4 m0, m1;
+    f.world->actor_matrix(duck, m0);
+    f32 min_up = 1, most_play = 0;
+    for (int i = 0; i < 60 * 8; ++i) {
+      f.world->step(1.0f / 60, in);
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      min_up = min_of(min_up, m.m[10]);
+      game::GameWorld::WalkerProbe p;
+      if (f.world->walker_probe(duck, p))
+        for (f32 angle : p.play) most_play = max_of(most_play, std::fabs(angle));
+    }
+    f.world->actor_matrix(duck, m1);
+    const f32 d = std::hypot(m1.translation().x - m0.translation().x, m1.translation().y - m0.translation().y) / game::kWalkerScale;
+    if (print) std::printf("gear play, %s: %.3f m real in 8 s, min up %.3f, most play %.2f deg\n", phase ? "walking" : "standing", d, min_up, most_play * 57.2958f);
+    CHECK(min_up > (phase ? 0.8f : 0.9f));
+    // (The ends of the play are soft rows: standing it goes 1.2 degrees, walking 2 - in Pollen's simulator
+    // 1.21 and 1.90, docs/referenzvergleich.md.)
+    CHECK(most_play > 0.9f * 0.0174533f && most_play < 2.5f * 0.0174533f);
+    if (phase == 1) CHECK(d > 0.3f);
+    else CHECK(d < 0.05f);
+  }
 }
 
 TEST(physics_materials_of_meshes_and_the_ground) {

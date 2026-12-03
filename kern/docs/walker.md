@@ -152,8 +152,11 @@ Grenze trainiert wurde. Kern folgt dem.
     Kerns Scheibe dreht mit dem Glied, also auch mit der Bewegung des Elternglieds um dieselbe
     Achse. Dreht sich das Elternglied, ist die Trägheit dadurch etwas zu groß.
   - Gemessen: Sie läuft und dreht näher am Training (Tabelle) und zappelt viel weniger.
-- **Getriebespiel ±1°:** nicht modelliert. Im Training ist es eine Domain-Randomization, die
-  Policy ist dagegen robust.
+- **Getriebespiel ±1°:** Das Trainingsmodell hat es an jedem Servo (ein zweites Scharnier in
+  Reihe, `robot_*_backlash.xml`). Kern kann es jetzt genauso: `micro_duck_actors(rollers, play)`,
+  `docs/physics.md` 5a; gegen Pollens Simulator mit `scene_backlash.xml` geprüft
+  (`docs/referenzvergleich.md`). Die Ente des Katalogs und der Tests läuft weiter ohne Spiel, wie
+  Pollens Testszene; mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s.
 - **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
   nimmt die Sohle (Priorität).
   - Auf Kerns Boden (0,6) ergibt das 0,77.

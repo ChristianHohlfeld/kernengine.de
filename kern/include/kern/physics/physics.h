@@ -314,6 +314,30 @@ class World {
   void set_joint_friction(Joint joint, f32 torque, f32 rate, f32 softness);
   /// What that friction gave in the last step (N*m, about the hinge axis on body B).
   f32 joint_friction_torque(Joint joint) const;
+  /// The drive of a revolute joint with an armature: a torque on its rotor (N*m) and a viscous damping
+  /// of the rotor's speed (N*m*s/rad), until set anew. Solved once per step with the robot's joints;
+  /// the damping as MuJoCo's Euler integrator takes a joint's (implicitly in the step's last pass).
+  /// Without gear play the torque acts as apply_joint_torque's would.
+  void set_joint_drive(Joint joint, f32 torque, f32 damping);
+  /// The rotor's own speed of a joint with an armature (rad/s): the joint's speed less the play's.
+  f32 joint_rotor_speed(Joint joint) const;
+  /// Gear play of a revolute joint with an armature, as MuJoCo has a second hinge in series with a
+  /// servo's (Pollen's "backlash" joints): between the rotor - armature, friction, drive - and the link
+  /// lies an angle of its own, free within [lower, upper] (rad), with an inertia (kg*m^2, > 0) and a
+  /// damping (N*m*s/rad) of its own; beyond an end of the range a soft row pushes it back as MuJoCo's
+  /// joint limit does: stiffness (1/s^2) and rate (1/s) are K and B of the limit's solref, impedance its
+  /// solimp, softness the play hinge's inverse inertia (dof_invweight0, 1/(kg*m^2)). lower == upper: no
+  /// play. joint_angle and joint_speed stay the link's (where a servo's encoder sits).
+  struct KERN_BLUEPRINT_TYPE JointPlay {
+    f32 lower = 0, upper = 0;
+    f32 armature = 0, damping = 0;
+    f32 stiffness = 0, rate = 0, softness = 0;
+    f32 impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+  };
+  void set_joint_play(Joint joint, const JointPlay& play);
+  /// The play's angle now (rad): the joint's angle less the rotor's.
+  f32 joint_play_angle(Joint joint) const;
+  bool joint_has_play(Joint joint) const;
   /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it
   /// (N*m about the hinge axis, positive turns B forward): the change per second of the angular
   /// momentum of everything beyond the joint, about its hinge, and of its rotor - row j of
@@ -379,7 +403,7 @@ class World {
   WorldSettings settings_;
   std::unordered_map<u64, u64> body_users_, shape_users_;
   std::unordered_map<u64, u64> motion_locks_;  // body -> its b3MotionLockJoint
-  struct Geared { f32 angle = 0, speed = 0; bool stepped = false; };
+  struct Geared { f32 angle = 0, speed = 0; bool stepped = false, play = false; };
   std::unordered_map<u64, Geared> geared_;     // revolute joints with an armature: joint_speed
   // joint_inertial_torque: the bodies beyond a joint, and each body's momentum from step to step
   struct Limb { std::vector<u64> bodies; f32 side = 1, speed = 0, torque = 0; i32 steps = 0; u64 topology = 0; };

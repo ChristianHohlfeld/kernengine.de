@@ -116,6 +116,11 @@
    "grenze": 0.25,
    "stand": 0.55,
    "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
+  },
+  "rumpf_drehung_rms@home_spiel": {
+   "grenze": 0.25,
+   "stand": 0.55,
+   "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
   }
  },
  "rollen": {

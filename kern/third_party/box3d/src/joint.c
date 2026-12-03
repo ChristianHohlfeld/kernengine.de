@@ -878,6 +878,25 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.frictionImpulse = 0.0f;
 	joint->revoluteJoint.frictionTorque = 0.0f;
 	joint->revoluteJoint.frictionState = 0;
+	// KERN: tree - the rotor's drive and the gear play (b3RevoluteJoint_SetRotorDrive, b3RevoluteJoint_SetPlay)
+	joint->revoluteJoint.rotorTorque = 0.0f;
+	joint->revoluteJoint.rotorDamping = 0.0f;
+	joint->revoluteJoint.playLower = 0.0f;
+	joint->revoluteJoint.playUpper = 0.0f;
+	joint->revoluteJoint.playArmature = 0.0f;
+	joint->revoluteJoint.playDamping = 0.0f;
+	joint->revoluteJoint.playStiffness = 0.0f;
+	joint->revoluteJoint.playRate = 0.0f;
+	joint->revoluteJoint.playSoftness = 0.0f;
+	joint->revoluteJoint.playImpedance[0] = 0.9f;
+	joint->revoluteJoint.playImpedance[1] = 0.95f;
+	joint->revoluteJoint.playImpedance[2] = 0.001f;
+	joint->revoluteJoint.playImpedance[3] = 0.5f;
+	joint->revoluteJoint.playImpedance[4] = 2.0f;
+	joint->revoluteJoint.playAngle = 0.0f;
+	joint->revoluteJoint.rotorSpeed = 0.0f;
+	joint->revoluteJoint.rowInertia = joint->revoluteJoint.armature;
+	joint->revoluteJoint.playImpulse = 0.0f;
 	joint->revoluteJoint.motorSpeed = def->motorSpeed;
 	joint->revoluteJoint.enableSpring = def->enableSpring;
 	joint->revoluteJoint.enableLimit = def->enableLimit;

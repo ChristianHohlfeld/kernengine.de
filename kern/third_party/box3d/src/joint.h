@@ -303,6 +303,24 @@ typedef struct b3RevoluteJoint
 	float frictionLoss, frictionRate, frictionSoftness;
 	float frictionImpulse, frictionTorque;
 	int frictionState;
+	// KERN: tree - the drive on the rotor (b3RevoluteJoint_SetRotorDrive): a torque (N*m) and a viscous
+	// damping (N*m*s/rad) on the rotor's own speed, which the step's last pass takes implicitly, as
+	// MuJoCo's Euler integrator takes a joint's damping.
+	float rotorTorque, rotorDamping;
+	// KERN: tree - gear play (b3RevoluteJoint_SetPlay): between the rotor - the servo's side, with the
+	// armature, the friction and the drive - and the link lies a second angle with a range of its own,
+	// as a second hinge in series (MuJoCo: a "backlash" joint behind the servo's). Its inertia and
+	// damping, its limits as a soft row (stiffness 1/s^2, rate 1/s, impedance, softness = the hinge's
+	// inverse inertia); its angle, the rotor's own speed (the joint's speed less the play's), the
+	// weight of the joint's axial row in the sub-steps, and the limit's impulse of the last step.
+	float playLower, playUpper;
+	float playArmature, playDamping;
+	float playStiffness, playRate, playSoftness;
+	float playImpedance[5];
+	float playAngle;
+	float rotorSpeed;
+	float rowInertia;
+	float playImpulse;
 
 	int indexA;
 	int indexB;

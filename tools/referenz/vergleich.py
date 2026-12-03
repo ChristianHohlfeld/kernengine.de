@@ -443,9 +443,24 @@ def main():
         if abs(cmd[2]) > 0:
             rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
                       f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)
+        # A run that both sides repeat from other start heights ("streuung": the standing robot, whose
+        # joints stick and slip - its numbers move by themselves from run to run, on both sides) is
+        # judged by the mean over all its runs; the single runs are named.
+        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
+        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
+        if repeated:
+            all_a = [a] + [run_metrics(r, dt) for r in more_a]
+            all_b = [b] + [run_metrics(r, dt) for r in more_b]
         for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"),
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
-            rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
+            if repeated:
+                va, vb = [m[key] for m in all_a], [m[key] for m in all_b]
+                ma, mb = float(np.mean(va)), float(np.mean(vb))
+                rep.check("lauf", key, f"{label}: {text}, Mittel aus {len(va)} Läufen, Abweichung relativ zum SOLL", abs(ma - mb) / max(abs(mb), 1e-6),
+                          f"IST {ma:.4f} (einzeln {min(va):.4f} bis {max(va):.4f}), SOLL {mb:.4f} (einzeln {min(vb):.4f} bis {max(vb):.4f}); "
+                          f"Starthöhe je Lauf {1000 * more_b[0]['anheben']:g} mm höher", lauf=label)
+            else:
+                rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
 
     # ---------------------------------------------------------------- 3b. the servos in the runs
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
@@ -475,6 +490,23 @@ def main():
                  f"{1000 * float(np.max(np.abs(x[:, 2] - y[:, 2]))):.2f} mm")
     else:
         rep.info("servo_lauf", "Servos im Lauf", "nicht gemessen (Servoprotokoll fehlt im SOLL oder im IST)")
+    # With gear play, tick by tick (measured): the run "home_spiel" until the reference tips over.
+    play_ist, play_soll = next((r for r in ist["laeufe"] if r["name"] == "home_spiel"), None), soll_runs.get("home_spiel")
+    if play_ist and play_soll and "spiel" in play_ist["ticks"][0] and "spiel" in play_soll["ticks"][0]:
+        n = next((k for k, t in enumerate(play_soll["ticks"]) if up_of(t["q"]) < 0.9), len(play_soll["ticks"]))
+        n = min(n, len(play_ist["ticks"]))
+        grab = lambda run, key: np.array([t[key] for t in run["ticks"][1:n]])
+        x, y = grab(play_ist, "spiel"), grab(play_soll, "spiel")
+        rep.info("servo_lauf", "home_spiel bis zum Umkippen des SOLL: Getriebespiel je Servo, Tick für Tick", f"{n} Ticks ({n * dt:.2f} s); Effektivwert der Abweichung "
+                 f"{math.degrees(float(np.sqrt(np.mean((x - y) ** 2)))):.3f}°, größte {math.degrees(float(np.max(np.abs(x - y)))):.3f}°; größter Ausschlag im SOLL "
+                 f"{math.degrees(float(np.max(np.abs(y)))):.3f}°, im IST {math.degrees(float(np.max(np.abs(x)))):.3f}° (Bereich ±1°)")
+        x, y = grab(play_ist, "gelenk"), grab(play_soll, "gelenk")
+        rep.info("servo_lauf", "home_spiel: Gelenkwinkel (Motorseite), Tick für Tick", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((x - y) ** 2))):.3g} mrad, größte "
+                 f"{1000 * float(np.max(np.abs(x - y))):.3g} mrad; Effektivwert im SOLL {1000 * float(np.sqrt(np.mean(y ** 2))):.3g} mrad")
+        x, y = grab(play_ist, "p"), grab(play_soll, "p")
+        rep.info("servo_lauf", "home_spiel: Rumpf, Tick für Tick", f"größte Abweichung der Lage {1000 * float(np.max(np.linalg.norm(x - y, axis=1))):.2f} mm, der Höhe "
+                 f"{1000 * float(np.max(np.abs(x[:, 2] - y[:, 2]))):.2f} mm")
+
     # One of the one-shot moves, tick by tick (measured): the pick from the ground. Where the beak's tip
     # goes decides whether it gets what lies there.
     pick_ist, pick_soll = next((r for r in ist["laeufe"] if r["name"] == "aufheben"), None), soll_runs.get("aufheben")

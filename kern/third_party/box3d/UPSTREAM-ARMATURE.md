@@ -129,6 +129,10 @@ proposed for Box3D; a world that does not call their functions steps as upstream
   MuJoCo integrates (one solve of joints, soft contacts and joint friction for the whole step, the
   speeds change once, `b3_kernStepIntegrated`). `b3RevoluteJoint_SetFrictionLoss`,
   `b3RevoluteJoint_GetFrictionTorque`: MuJoCo's frictionloss on such a joint.
+  `b3RevoluteJoint_SetRotorDrive`, `b3RevoluteJoint_GetRotorSpeed`: the drive on the rotor, its
+  damping integrated as MuJoCo's Euler step does. `b3RevoluteJoint_SetPlay`,
+  `b3RevoluteJoint_GetPlayAngle`: gear play between rotor and link (MuJoCo: a "backlash" hinge in
+  series), its limits as soft rows.
 - `KERN: contact points` - `b3Shape_SetContactPoints`: MuJoCo's rule for the contact points of a
   mesh on a plane (`mjc_PlaneConvex`).
 - `KERN: soft contact` - `b3Shape_SetSoftContact`: MuJoCo's contact law (friction pyramid, solref,

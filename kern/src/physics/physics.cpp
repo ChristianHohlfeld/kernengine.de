@@ -636,8 +636,10 @@ void World::step(f32 dt, i32 substeps) {
       sum += b3Dot(axis, b3Add(b3Cross(arm, force), torque));
     }
     const auto g = geared_.find(entry.first);
-    const f32 speed = g != geared_.end() && g->second.stepped ? g->second.speed
-                                                              : b3Dot(axis, b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(a)));
+    // (the rotor's speed: with gear play its own, else the joint's)
+    const f32 speed = g != geared_.end() && g->second.play ? b3RevoluteJoint_GetRotorSpeed(id)
+                      : g != geared_.end() && g->second.stepped ? g->second.speed
+                      : b3Dot(axis, b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(a)));
     limb.torque = known ? limb.side * sum + b3RevoluteJoint_GetArmature(id) * (speed - limb.speed) / dt : 0.0f;
     limb.speed = speed;
     ++limb.steps;
@@ -862,6 +864,44 @@ void World::set_joint_friction(Joint joint, f32 torque, f32 rate, f32 softness) 
   const b3JointId id = joint_id(joint);
   if (b3Joint_GetType(id) != b3_revoluteJoint) return;
   b3RevoluteJoint_SetFrictionLoss(id, std::max(0.0f, torque), std::max(0.0f, rate), std::max(0.0f, softness));
+}
+
+void World::set_joint_drive(Joint joint, f32 torque, f32 damping) {
+  if (!joint_valid(joint) || !std::isfinite(torque) || !std::isfinite(damping)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint || !(b3RevoluteJoint_GetArmature(id) > 0)) return;
+  b3RevoluteJoint_SetRotorDrive(id, torque, std::max(0.0f, damping));
+}
+
+f32 World::joint_rotor_speed(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetRotorSpeed(id) : 0.0f;
+}
+
+void World::set_joint_play(Joint joint, const JointPlay& play) {
+  if (!joint_valid(joint)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint || !(b3RevoluteJoint_GetArmature(id) > 0)) { fail("gear play needs a revolute joint with an armature"); return; }
+  bool ok = std::isfinite(play.lower) && std::isfinite(play.upper) && play.lower <= play.upper;
+  const f32 numbers[5] = {play.armature, play.damping, play.stiffness, play.rate, play.softness};
+  for (f32 v : numbers) ok = ok && std::isfinite(v) && v >= 0;
+  for (f32 v : play.impedance) ok = ok && std::isfinite(v);
+  const bool some = ok && play.upper > play.lower;
+  if (!ok || (some && !(play.armature > 0 && play.softness > 0))) { fail("gear play: a range, an inertia and a softness above zero"); return; }
+  b3RevoluteJoint_SetPlay(id, play.lower, play.upper, play.armature, play.damping, play.stiffness, play.rate, play.impedance, play.softness);
+  if (const auto g = geared_.find(joint.id); g != geared_.end()) g->second.play = some;
+}
+
+bool World::joint_has_play(Joint joint) const {
+  const auto g = geared_.find(joint.id);
+  return g != geared_.end() && g->second.play;
+}
+
+f32 World::joint_play_angle(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetPlayAngle(id) : 0.0f;
 }
 
 f32 World::joint_friction_torque(Joint joint) const {

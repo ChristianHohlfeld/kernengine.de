@@ -157,6 +157,16 @@ const DuckSiteDef* site(const char* name) {
 }
 
 
+// A servo joint as its encoder reads it. On the robot and in training the encoder sits at the link,
+// behind the gear play (JointComponent::play). Pollen's script for its CPU simulator reads the motor's
+// side of the play; a walker fed as that script feeds it (set_walker_script_timing) does the same.
+f32 encoder_angle(const physics::World& world, const physics::Joint& joint, bool motor_side) {
+  return world.joint_angle(joint) - (motor_side ? world.joint_play_angle(joint) : 0.0f);
+}
+f32 encoder_speed(const physics::World& world, const physics::Joint& joint, bool motor_side) {
+  return motor_side ? world.joint_rotor_speed(joint) : world.joint_speed(joint);
+}
+
 i32 link_of_joint(const std::string& name) {
   for (i32 i = 1; i < kLinkCount; ++i)
     if (name == kDuckLinks[i].joint) return i;
@@ -192,6 +202,11 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.friction *= s4;            // N*m
       j.friction_rate /= rs;       // 1/s
       j.friction_softness /= s5;   // 1/(kg*m^2)
+      j.play_armature *= s5;       // kg*m^2
+      j.play_damping *= s4 * rs;   // N*m*s/rad
+      j.play_stiffness /= s;       // 1/s^2
+      j.play_rate /= rs;           // 1/s
+      j.play_softness /= s5;       // 1/(kg*m^2)
       j.constraint_hertz /= rs;  // Hz: per time (sqrt s)
       if (j.servo) j.servo_scale = kDuckScale;
     }
@@ -233,8 +248,8 @@ void set_walker_world(Level& l) {
   l.world.contact_speed = kContactSpeed * kWalkerSlow;
 }
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers) {
-  std::vector<Actor> parts = micro_duck_actors(rollers);
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play) {
+  std::vector<Actor> parts = micro_duck_actors(rollers, play);
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -356,7 +371,9 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers) {
+std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
+  // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
+  const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
   const Vec3 root = kDuckLinks[0].pos;
   auto roller_ankle = [&](i32 link) -> const DuckRollerDef* {
@@ -414,7 +431,19 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       j.servo_friction = kServoFriction;
       j.max_motor_force = kServoTorque;
       j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
-      if (i >= 1 && i <= kJoints) j.servo_invweight = kDuckDofInvweight[rollers ? 1 : 0][i - 1];
+      if (i >= 1 && i <= kJoints) {
+        j.servo_invweight = kDuckDofInvweight[model][i - 1];
+        if (model == 2) {
+          // Gear play as training has it: the model's backlash hinge behind this servo.
+          j.play = kDuckPlayRange / rt::kDegree;
+          j.play_armature = kDuckPlayArmature;
+          j.play_damping = kDuckPlayDamping;
+          j.play_stiffness = row_stiffness(kDuckPlaySolref, kDuckPlaySolimp);
+          j.play_rate = row_damping(kDuckPlaySolref, kDuckPlaySolimp);
+          j.play_softness = kDuckPlayInvweight[i - 1];
+          for (int k = 0; k < 5; ++k) j.play_impedance[k] = kDuckPlaySolimp[k];
+        }
+      }
       a.joints.push_back(j);
     }
     // The link as it looks: Pollen's meshes of its parts, merged, in the link's frame (builtin
@@ -440,7 +469,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
       c.friction = h.friction;
       // Every part touches as in the simulator: MuJoCo's contact law (the housings without friction,
       // as training has them: condim 1).
-      soft_contact(c, kDuckLinkInvweight[rollers ? 1 : 0][i]);
+      soft_contact(c, kDuckLinkInvweight[model][i]);
       if (h.sole) {
         c.impact_sound = "builtin:plastic_step";
         // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
@@ -455,7 +484,7 @@ std::vector<Actor> micro_duck_actors(bool rollers) {
         ColliderComponent c;
         c.shape = ColliderShape::hull;  // the convex hull of the link's mesh
         c.friction = kDuckShellFriction;
-        soft_contact(c, kDuckLinkInvweight[rollers ? 1 : 0][i]);
+        soft_contact(c, kDuckLinkInvweight[model][i]);
         a.colliders.push_back(c);
         // The shell encloses its neighbours' servos and brackets: it never touches its own robot.
         for (i32 k = 0; k < kLinkCount; ++k) {
@@ -921,8 +950,8 @@ bool GameWorld::walker_observation(ActorId id, f32 obs[61]) const {
   obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
   obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
   for (i32 j = 0; j < kJoints; ++j) {
-    obs[6 + j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
-    obs[20 + j] = w->script_timing ? physics_.joint_speed(w->joint[j]->joint) * slow : w->joint_speed[j];
+    obs[6 + j] = encoder_angle(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) - kDuckLinks[j + 1].home;
+    obs[20 + j] = w->script_timing ? encoder_speed(physics_, w->joint[j]->joint, w->joint[j]->play) * slow : w->joint_speed[j];
     obs[34 + j] = w->action[j];
   }
   for (int i = 0; i < 3; ++i) obs[48 + i] = w->command[i];
@@ -974,8 +1003,9 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     out.beak = (head.position + head.rotation.rotate(tip->pos * S)) * (1 / S);
   }
   for (i32 j = 0; j < kJoints; ++j) {
-    out.joint[j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
-    out.joint_speed[j] = physics_.joint_speed(w->joint[j]->joint) * slow;
+    out.joint[j] = encoder_angle(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) - kDuckLinks[j + 1].home;
+    out.joint_speed[j] = encoder_speed(physics_, w->joint[j]->joint, w->script_timing && w->joint[j]->play) * slow;
+    out.play[j] = physics_.joint_play_angle(w->joint[j]->joint);
     out.action[j] = w->action[j];
     if (w->joint[j]->motor) {
       const ServoMotorState& m = w->joint[j]->motor_state;
@@ -1529,8 +1559,8 @@ void GameWorld::drive_walkers(f32 h) {
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
-        obs[6 + j] = physics_.joint_angle(w.joint[j]->joint) - kDuckLinks[j + 1].home;
-        speed[j] = physics_.joint_speed(w.joint[j]->joint) * slow;
+        obs[6 + j] = encoder_angle(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) - kDuckLinks[j + 1].home;
+        speed[j] = encoder_speed(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) * slow;
         obs[20 + j] = w.script_timing ? speed[j] : w.joint_speed[j];  // one control tick old, as in training
         obs[34 + j] = w.action[j];
       }
@@ -1640,7 +1670,10 @@ void GameWorld::drive_servos(f32 h) {
       if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
     if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
     for (i32 j = 0; j < kJoints; ++j)
-      if (w->joint[j]) bus_load[w->joint[j]] = load;
+      if (w->joint[j]) {
+        bus_load[w->joint[j]] = load;
+        w->joint[j]->motor_state.encoder_at_motor = w->script_timing;
+      }
     if (w->mouth) bus_load[w->mouth] = load;
   }
   for (auto& sj : joints_) {

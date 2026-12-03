@@ -157,4 +157,6 @@ int b3KernSoftBody( b3StepContext* context, int index, float* invMass, b3Matrix3
 void b3KernSoftFold( b3StepContext* context, int state, const double* vstar, bool first, double* work, double* rhs );
 bool b3KernSoftCheck( b3StepContext* context, int state, const double* dv );
 void b3KernSoftCommit( b3StepContext* context, int state, const double* dv );
+void b3KernSoftApply( b3StepContext* context, int state, double* rhs );
+float b3KernImpedance( const float* solimp, float depth );
 void b3KernRecordSoftContacts( b3StepContext* context );

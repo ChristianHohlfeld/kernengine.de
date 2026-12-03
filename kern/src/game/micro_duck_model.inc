@@ -10352,17 +10352,28 @@ constexpr float kDuckFrictionSolimp[5] = {0.99f, 0.9999f, 0.001f, 0.5f, 2.0f};
 constexpr float kDuckBearingSolref[2] = {0.02f, 1.0f};
 constexpr float kDuckBearingSolimp[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
 constexpr float kDuckBearingFriction = 0.003f;
+// Gear play, as the policies are trained with it (the model's backlash hinges): the range each way
+// (rad), the play's own inertia (kg*m^2) and damping (N*m*s/rad), solref and solimp of its limits,
+// and the play hinge's inverse inertia per policy joint (dof_invweight0, 1/(kg*m^2)).
+constexpr float kDuckPlayRange = 0.0174532925f;
+constexpr float kDuckPlayArmature = 0.001f;
+constexpr float kDuckPlayDamping = 0.01f;
+constexpr float kDuckPlaySolref[2] = {0.01f, 1.0f};
+constexpr float kDuckPlaySolimp[5] = {0.95f, 0.999f, 0.0001f, 0.5f, 2.0f};
+constexpr float kDuckPlayInvweight[14] = {891.90905f, 822.332303f, 855.402979f, 932.655252f, 988.33387f, 802.822282f, 866.648673f, 832.910701f, 885.512749f, 891.899789f, 822.252316f, 855.399255f, 932.658923f, 988.334473f};
 // What MuJoCo takes as a body's inverse inertia where it sets a contact's softness
 // (body_invweight0, translation, 1/kg) per link, and as a joint's where it sets its friction's
-// (dof_invweight0, 1/(kg*m^2)) per policy joint: [0] on its feet, [1] on the skates. A link of
-// Kern's own (the mouth) has its carrier's.
-constexpr float kDuckLinkInvweight[2][16] = {
+// (dof_invweight0, 1/(kg*m^2)) per policy joint: [0] on its feet, [1] on the skates, [2] on its feet
+// with gear play. A link of Kern's own (the mouth) has its carrier's.
+constexpr float kDuckLinkInvweight[3][16] = {
     {1.71602859f, 2.0460055f, 2.35753242f, 3.23457869f, 4.39779545f, 5.9430251f, 1.77436683f, 2.14600096f, 2.68840596f, 2.7549682f, 2.04497607f, 2.35576226f, 3.23192112f, 4.39614727f, 5.94171718f, 2.7549682f},
     {1.71839257f, 2.03527754f, 2.33885355f, 3.20394701f, 4.311126f, 5.84246678f, 1.77117668f, 2.14028256f, 2.67856981f, 2.74615754f, 2.0340135f, 2.33656512f, 3.19992964f, 4.3076121f, 5.84642619f, 2.74615754f},
+    {1.91250649f, 2.26480505f, 2.61101706f, 3.76139493f, 5.36134366f, 7.85086879f, 1.97174663f, 2.30228018f, 2.82707891f, 2.83627357f, 2.26321003f, 2.60841325f, 3.75875202f, 5.36076409f, 7.85078262f, 2.83627357f},
 };
-constexpr float kDuckDofInvweight[2][14] = {
+constexpr float kDuckDofInvweight[3][14] = {
     {513.037356f, 483.787275f, 495.837292f, 528.080942f, 549.309156f, 466.606812f, 498.553169f, 489.214055f, 513.289161f, 513.033931f, 483.760186f, 495.809849f, 528.078005f, 549.30935f},
     {511.75149f, 479.308243f, 490.664559f, 522.128089f, 544.522401f, 464.640845f, 498.092914f, 488.929228f, 513.243838f, 511.725161f, 479.235647f, 490.667718f, 522.136711f, 544.523401f},
+    {520.099674f, 498.808941f, 508.928686f, 532.568157f, 549.606013f, 492.838806f, 512.369909f, 502.045969f, 518.142383f, 520.09684f, 498.784465f, 508.927547f, 532.56928f, 549.606197f},
 };
 // The free wheels, in kDuckRollers' order of wheels: body and joint.
 constexpr float kDuckWheelInvweight[4] = {8.46663438f, 8.61214749f, 8.47103178f, 8.6159907f};

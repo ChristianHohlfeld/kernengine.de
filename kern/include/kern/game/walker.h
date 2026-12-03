@@ -38,7 +38,9 @@ constexpr i32 kWalkerSubsteps = 64;
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
-std::vector<Actor> micro_duck_actors(bool rollers = false);
+/// play: with gear play at every servo joint (JointComponent::play: +-1 degree), as Pollen's
+/// policies are trained (the model's backlash hinges). Not on the skates.
+std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
 /// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
 /// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
 /// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
@@ -58,7 +60,7 @@ const ContactModel* contact_model(const std::string& name);
 void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
 /// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
-ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false);
+ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
 /// body command's x and y, which Pollen's networks never use); the rest of the command is 0.

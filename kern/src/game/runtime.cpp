@@ -1158,6 +1158,20 @@ void GameWorld::create_joints(const Actor& a) {
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
     // A free geared hinge's bearing (JointComponent::friction).
     if (!j.servo && j.kind == JointKind::hinge && j.armature > 0 && j.friction > 0) physics_.set_joint_friction(sj->joint, j.friction, j.friction_rate, j.friction_softness);
+    // Gear play between a geared hinge's drive and its link (JointComponent::play).
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.play > 0 && j.play_armature > 0 && j.play_softness > 0) {
+      physics::World::JointPlay play;
+      play.lower = -j.play * kDeg;
+      play.upper = j.play * kDeg;
+      play.armature = j.play_armature;
+      play.damping = j.play_damping;
+      play.stiffness = j.play_stiffness;
+      play.rate = j.play_rate;
+      play.softness = j.play_softness;
+      for (int k = 0; k < 5; ++k) play.impedance[k] = j.play_impedance[k];
+      physics_.set_joint_play(sj->joint, play);
+      sj->play = true;
+    }
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
       sj->servo_target = j.servo_target * kDeg;

@@ -1724,6 +1724,30 @@ B3_API void b3RevoluteJoint_SetFrictionLoss( b3JointId jointId, float torque, fl
 /// KERN: tree. What the joint's friction gave in the last step (N*m, constant over the step).
 B3_API float b3RevoluteJoint_GetFrictionTorque( b3JointId jointId );
 
+/// KERN: tree. The drive on the rotor of a joint with an armature that is part of a tree: a torque (N*m)
+/// and a viscous damping on the rotor's own speed (N*m*s/rad), until set anew. The step's solve takes the
+/// damping as MuJoCo's Euler integrator takes a joint's: its force from the speed at the step's start, and
+/// in the step's last pass implicitly. Without gear play the rotor turns with the joint, and the torque
+/// acts as a torque between the two bodies would.
+B3_API void b3RevoluteJoint_SetRotorDrive( b3JointId jointId, float torque, float damping );
+
+/// KERN: tree. The rotor's own speed (rad/s): the joint's speed less the play's.
+B3_API float b3RevoluteJoint_GetRotorSpeed( b3JointId jointId );
+
+/// KERN: tree. Gear play of a joint with an armature that is part of a tree, as MuJoCo has a second hinge
+/// in series with a servo's (a "backlash" joint): between the rotor - with the armature, the friction and
+/// the drive - and the link lies an angle of its own that is free within [lower, upper] (rad). Its
+/// inertia `armature` (kg*m^2, > 0) and `damping` (N*m*s/rad); beyond an end of the range a soft row
+/// pushes it back as MuJoCo's joint limit does: `stiffness` (1/s^2) and `rate` (1/s) are K and B of the
+/// limit's solref, `impedance` its solimp (5 values), `softness` the play hinge's inverse inertia
+/// (1/(kg*m^2), MuJoCo's dof_invweight0). lower == upper: no play. The joint's angle and speed stay the
+/// link's (the output side).
+B3_API void b3RevoluteJoint_SetPlay( b3JointId jointId, float lower, float upper, float armature, float damping, float stiffness, float rate,
+									 const float* impedance, float softness );
+
+/// KERN: tree. The play's angle now (rad): the joint's angle less the rotor's.
+B3_API float b3RevoluteJoint_GetPlayAngle( b3JointId jointId );
+
 /// KERN: armature. The motor torque as its mean over the last step's sub-steps (N*m).
 B3_API float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId );
 
