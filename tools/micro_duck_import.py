@@ -23,6 +23,7 @@ What is converted, and how (docs/walker.md explains why):
     fitted to its mesh.
   * The policy: obs normaliser (mean, divisor) and the four Gemm layers, as exact hex floats.
 """
+import json
 import math
 import os
 import struct
@@ -155,7 +156,7 @@ def load_robot(xml_path, assets):
             gpos = floats(g.get("pos", "0 0 0"), 3)
             # body-local centre and orientation of the box, then the joint's home rotation
             local_c = add(gpos, mvec(gR, c))
-            boxes.append({"c": local_c, "R": gR, "size": size, "sole": sole, "path": meshes[mesh], "gpos": gpos})
+            boxes.append({"c": local_c, "R": gR, "size": size, "sole": sole, "path": meshes[mesh], "gpos": gpos, "name": g.get("name")})
         visuals = []
         for g in body.findall("geom"):
             if g.get("class") == "visual":
@@ -426,6 +427,109 @@ def box_rotation(R, size):
     return best[1], best[2]
 
 
+def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bodies, w):
+    """What only the simulator knows about the model (mujoco_constants.json, written by
+    tools/referenz/simulatorwerte.py from Pollen's simulator - MuJoCo's own data, made at its compile).
+
+    * The contact points of the soles and the skates' tyres on flat ground: the mesh's convex hull
+      with its edges. MuJoCo's rule (mjc_PlaneConvex) picks the deepest of these points and up to
+      two of its neighbours; Kern follows it (physics::ShapeSettings::contact_points). The file's
+      points must be the mesh's own: checked against the STL here.
+    * The inverse inertias MuJoCo sets the softness of contacts and of joint friction with, and the
+      solver parameters (solref, solimp) of contacts, servo friction and wheel bearings.
+
+    sole_links: geom -> (link, mesh points); wheels: joint -> (index in kDuckRollers, mesh points);
+    link_bodies: the MJCF body of each link in kDuckLinks' order (None: Kern's own link);
+    roller_bodies: the same on the skates."""
+    import numpy as np
+    data = json.load(open(path))
+    w("// What only the simulator knows about the model: %s." % data["quelle"])
+    w("// Contact points on flat ground: the full convex hull of a sole's or tyre's mesh as MuJoCo holds")
+    w("// it, with each point's neighbours along the hull's edges in MuJoCo's order. Points relative to")
+    w("// the link's origin, world-aligned, home pose; a point's neighbours are")
+    w("// kDuckContactEdges[kDuckContactEdgeStart[first_point + i] + first_edge ...] up to the first -1.")
+    points, starts, edges = [], [], []
+
+    def add(p, mesh, starts_of, edges_of, first_edge):
+        far = max(float(np.min(np.linalg.norm(mesh - q, axis=1))) for q in p[::25])
+        assert far < 5e-6, "mujoco_constants.json is not this mesh: a point %.4f mm off" % (1000 * far)
+        assert max(edges_of) < len(p) and edges_of[-1] < 0 and max(starts_of) < len(edges_of)
+        assert len(p) < 32768 and len(edges_of) < 65536
+        first = len(points) // 3
+        points.extend(x for q in p for x in q)
+        starts.extend(starts_of)
+        if first_edge is None:
+            first_edge = len(edges)
+            edges.extend(edges_of)
+        return first, first_edge
+
+    soles = []
+    for sole in data["sohlen"]:
+        link, mesh = sole_links[sole["geom"]]
+        p = np.asarray(sole["punkte"], dtype=np.float64)
+        fp, fe = add(p, mesh, sole["kanten_start"], sole["kanten"], None)
+        soles.append((link, sole["geom"], fp, len(p), fe, len(sole["kanten"]), sole["abstand"]))
+    tyres, shared_edges, known = [], None, []
+    net = data["reifen"]
+    for tyre in net["raeder"]:
+        index, mesh = wheels[tyre["gelenk"]]
+        p = np.asarray(tyre["punkte"], dtype=np.float64)
+        same = next((k for k in known if k[0].shape == p.shape and float(np.max(np.abs(k[0] - p))) == 0.0), None)
+        if same is None:   # (the two tyres of a skate are the same points)
+            fp, shared_edges = add(p, mesh, net["kanten_start"], net["kanten"], shared_edges)
+            known.append((p, fp))
+        else:
+            fp = same[1]
+        tyres.append((index, tyre["gelenk"], fp, len(p), shared_edges, len(net["kanten"]), net["abstand"]))
+    for array, defs in (("kDuckSoleContacts", soles), ("kDuckWheelContacts", tyres)):
+        w("const DuckContactDef %s[] = {  // %s" % (array, "link" if array == "kDuckSoleContacts" else "index in kDuckRollers"))
+        for link, name, fp, np_, fe, ne, spacing in defs:
+            w('    {%d, "%s", %d, %d, %d, %d, %s},' % (link, name, fp, np_, fe, ne, cf(spacing)))
+        w("};")
+    w("const float kDuckContactPoints[] = {")
+    for k in range(0, len(points), 12):
+        w("    " + ", ".join(cf(x) for x in points[k:k + 12]) + ",")
+    w("};")
+    w("const unsigned short kDuckContactEdgeStart[] = {")
+    for k in range(0, len(starts), 24):
+        w("    " + ", ".join(str(x) for x in starts[k:k + 24]) + ",")
+    w("};")
+    w("const short kDuckContactEdges[] = {")
+    for k in range(0, len(edges), 24):
+        w("    " + ", ".join(str(x) for x in edges[k:k + 24]) + ",")
+    w("};")
+    w("// MuJoCo's solver parameters (solref, solimp): the contacts, the servo joints' friction (as")
+    w("// infer_policy.py sets it) and the free wheels' bearings with their friction (N*m).")
+    for name, entry in (("Contact", data["kontakt"]), ("Friction", data["gelenkreibung"]), ("Bearing", data["radlager"])):
+        w("constexpr float kDuck%sSolref[2] = {%s};" % (name, ", ".join(cf(x) for x in entry["solref"])))
+        w("constexpr float kDuck%sSolimp[5] = {%s};" % (name, ", ".join(cf(x) for x in entry["solimp"])))
+    w("constexpr float kDuckBearingFriction = %s;" % cf(data["radlager"]["reibung"]))
+    w("// What MuJoCo takes as a body's inverse inertia where it sets a contact's softness")
+    w("// (body_invweight0, translation, 1/kg) per link, and as a joint's where it sets its friction's")
+    w("// (dof_invweight0, 1/(kg*m^2)) per policy joint: [0] on its feet, [1] on the skates. A link of")
+    w("// Kern's own (the mouth) has its carrier's.")
+    rows = []
+    for model, bodies in (("laufen", link_bodies), ("rollen", roller_bodies)):
+        inv = data["koerper_invweight0"][model]
+        row = []
+        for k, (body, parent) in enumerate(bodies):
+            row.append(inv[body][0] if body in inv else row[parent])
+        rows.append(row)
+    w("constexpr float kDuckLinkInvweight[2][%d] = {" % len(link_bodies))
+    for row in rows:
+        w("    {" + ", ".join(cf(x) for x in row) + "},")
+    w("};")
+    w("constexpr float kDuckDofInvweight[2][%d] = {" % len(POLICY_ORDER))
+    for model in ("laufen", "rollen"):
+        w("    {" + ", ".join(cf(data["dof_invweight0"][model][j]) for j in POLICY_ORDER) + "},")
+    w("};")
+    w("// The free wheels, in kDuckRollers' order of wheels: body and joint.")
+    order = sorted(tyres)
+    w("constexpr float kDuckWheelInvweight[%d] = {%s};" % (len(order), ", ".join(
+        cf(data["koerper_invweight0"]["rollen"][next(t["koerper"] for t in net["raeder"] if t["gelenk"] == name)][0]) for _, name, *_ in order)))
+    w("constexpr float kDuckWheelDofInvweight[%d] = {%s};" % (len(order), ", ".join(cf(data["dof_invweight0"]["rollen"][name]) for _, name, *_ in order)))
+
+
 def export_rollers(xml_path, assets, links, order, remap, lift, w, mesh_cache, meshes):
     """The roller skates (pollen-robotics/microduck_rl robot_groundcontact_rollers_backlash.xml, what
     roller.onnx and roller_crouch.onnx train on): the ankles carry a blade instead of the foot, and
@@ -449,8 +553,8 @@ def export_rollers(xml_path, assets, links, order, remap, lift, w, mesh_cache, m
     w("// stands this much higher on them (metres, real):")
     w("constexpr float kDuckRollerRaise = %s;" % cf(raise_by))
     w("const DuckRollerDef kDuckRollers[] = {")
-    hull_lines = []
     flat = []
+    wheels, ankles, rows = {}, {}, 0   # joint -> (its row in kDuckRollers, the tyre's mesh); ankle link -> its body on the skates
     for name in ("ankle_l_v1", "ankle_r_v1"):
         a = by[name]
         li = joint_link[ankle_of[name]]
@@ -459,6 +563,8 @@ def export_rollers(xml_path, assets, links, order, remap, lift, w, mesh_cache, m
         meshes.append(("roller/" + name, (P, N, C, T, H)))
         w('    {"%s", "", %d, -1, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}, %s, %s, %s, 0, 0},' % (
             name, li, cf(a["mass"]), vec(mvec(a["R"], a["ipos"])), vec([Iw[0][0], Iw[1][1], Iw[2][2], Iw[0][1], Iw[0][2], Iw[1][2]])))
+        rows += 1
+        ankles[li] = name
         for t in rl:
             if t["parent"] != rl.index(a) or not t["joint"]:
                 continue
@@ -471,15 +577,19 @@ def export_rollers(xml_path, assets, links, order, remap, lift, w, mesh_cache, m
             if box["path"] not in mesh_cache:
                 mesh_cache[box["path"]] = ms.weld(ms.read_stl(box["path"]))
             hp = ms.hull_points(part_world(mesh_cache[box["path"]][0], t, {"pos": box["gpos"], "R": box["R"]}) - np.array(t["origin"]), 40)
+            full = part_world(mesh_cache[box["path"]][0], t, {"pos": box["gpos"], "R": box["R"]}) - np.array(t["origin"])
+            wheels[t["joint"][0]] = (rows, full)
             w('    {"%s", "%s", %d, %d, %s, %s, %s, %s, %s, %d, %d},' % (
                 t["joint"][0], t["joint"][0], li, 0, vec(rel), vec(axis), cf(t["mass"]), vec(mvec(t["R"], t["ipos"])),
                 vec([Iw[0][0], Iw[1][1], Iw[2][2], Iw[0][1], Iw[0][2], Iw[1][2]]), len(flat) // 3, len(hp)))
+            rows += 1
             flat += [x for q in hp for x in q]
     w("};")
     w("const float kDuckRollerHullPoints[] = {")
     for k in range(0, len(flat), 12):
         w("    " + ", ".join(cf(x) for x in flat[k:k + 12]) + ",")
     w("};")
+    return wheels, ankles
 
 
 def write_meshes(path, meshes):
@@ -574,6 +684,7 @@ def main():
     import numpy as np
     import mesh_simplify as ms
     hulls = []
+    sole_links = {}
     for i in order:
         l = links[i]
         for b in l["boxes"]:
@@ -581,7 +692,19 @@ def main():
                 mesh_cache[b["path"]] = ms.weld(ms.read_stl(b["path"]))
             v = mesh_cache[b["path"]][0]
             pw = part_world(v, l, {"pos": b["gpos"], "R": b["R"]}) - np.array(l["origin"])
-            hulls.append((remap[i], 1.0 if b["sole"] else 0.0, b["sole"], ms.hull_points(pw, 40)))
+            if b["sole"]:
+                # The soles stand on the floor. Their Box3D hull: one hull, its points chosen where a
+                # floor can touch it (within 30 degrees of straight down) - the 40 extremes of
+                # hull_points left it 1.8 mm off there, with a single point in the standing face.
+                # On flat ground the contact does not come from this hull at all but from the
+                # mesh's full hull as MuJoCo holds it (mujoco_constants.json, below).
+                one, floor_side, anywhere = ms.hull_points_fit(pw, 44, toward=(0, 0, -1), cone_deg=30.0, rest=14)
+                print("sole on link %d: %d points, %.3f mm from the mesh's hull on the floor's side, %.3f mm anywhere"
+                      % (remap[i], len(one), 1000 * floor_side, 1000 * anywhere))
+                hulls.append((remap[i], 1.0, True, one))
+                sole_links[b["name"]] = (remap[i], pw)
+            else:
+                hulls.append((remap[i], 0.0, False, ms.hull_points(pw, 40)))
     for li, p in pads:
         hulls.append((li, PAD_FRICTION, False, p["hull"]))
     flat = []
@@ -595,8 +718,11 @@ def main():
         w("    " + ", ".join(cf(x) for x in flat[k:k + 12]) + ",")
     w("};")
     rollers_xml = os.path.join(os.path.dirname(xml_path), "robot_groundcontact_rollers_backlash.xml")
-    if os.path.exists(rollers_xml):
-        export_rollers(rollers_xml, assets, links, order, remap, lift, w, mesh_cache, meshes)
+    wheels, ankles = export_rollers(rollers_xml, assets, links, order, remap, lift, w, mesh_cache, meshes)
+    # Each link's MJCF body (the mouth is a link of Kern's own: it takes its carrier's values) and its parent.
+    link_bodies = [(links[i]["name"], remap[links[i]["parent"]] if links[i]["parent"] >= 0 else -1) for i in order]
+    roller_bodies = [(ankles.get(k, body), parent) for k, (body, parent) in enumerate(link_bodies)]
+    export_simulator_constants(os.path.join(os.path.dirname(xml_path), "mujoco_constants.json"), sole_links, wheels, link_bodies, roller_bodies, w)
     w("// Links whose convex shell collides (the shell encloses the servos; PLA on a floor).")
     w("constexpr const char* kDuckShellBodies[] = {%s};" % ", ".join('"%s"' % n for n in SHELL_LINKS))
     w("constexpr float kDuckShellFriction = %s;" % cf(SHELL_FRICTION))

@@ -110,6 +110,15 @@ struct ColliderComponent {
   f32 radius = 0.5f, length = 1;  // sphere, capsule (length between the cap centres, along Z)
   std::vector<Vec3> points;     // hull: its points (actor-local); empty = the hull of the actor's mesh
   f32 density = 1000, friction = 0.6f, restitution = 0, rolling_resistance = 0;
+  /// MuJoCo's contact law for the collider's contact points (physics::ShapeMaterial): the point
+  /// mass (kg; 0: Box3D's contact), stiffness (1/s^2), damping (1/s), impedance (solimp).
+  f32 soft_mass = 0, soft_stiffness = 0, soft_damping = 0;
+  f32 soft_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+  /// Hull: the points it touches flat ground with, by name (game::contact_model: the Micro Duck's
+  /// soles as Pollen's simulator has them; physics::ShapeSettings::contact_points). contact_scale:
+  /// the scale the collider is built at (the walkers' game::kWalkerScale); the model is real size.
+  std::string contact_model;
+  f32 contact_scale = 1;
   std::string surface;          // "", cloth, tpu, floor: a pair of these has its own friction (physics::Surface)
   bool sensor = false;
   u32 category = 1, mask = 0xffffffffu;  // collision channels
@@ -157,6 +166,15 @@ struct JointComponent {
   // joint is built at (the walkers' game::kWalkerScale), which the model converts with.
   std::string servo_motor;
   f32 servo_scale = 1;
+  /// With a motor model on a joint with an armature: the joint's inverse inertia as MuJoCo takes it
+  /// for the softness of its friction (dof_invweight0, 1/(kg*m^2), real). 0: from the joint itself.
+  f32 servo_invweight = 0;
+  /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
+  /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
+  /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed
+  /// away at `friction_rate` 1/s and yields with `friction_softness` 1/(kg*m^2) - in MuJoCo's terms
+  /// the row's damping and (1 - d) / d x dof_invweight0.
+  f32 friction = 0, friction_rate = 0, friction_softness = 0;
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 

@@ -86,6 +86,14 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   f32 friction = 0.6f;
   f32 restitution = 0;        // 0..1
   f32 rolling_resistance = 0; // spheres, capsules, hulls (Box3D: a quarter of the inner radius)
+  /// MuJoCo's contact law for the shape's contact points, in place of Box3D's own contact (the Box3D
+  /// patch, "KERN: soft contact"; docs/physics.md): per point a friction pyramid of soft rows,
+  /// R f = aref - a with aref = -damping x speed + stiffness x d x depth, once per step.
+  /// soft_mass: the point mass in kg (1 / MuJoCo's body_invweight0; 0: Box3D's contact),
+  /// soft_stiffness in 1/s^2 and soft_damping in 1/s (MuJoCo's K and B of solref),
+  /// soft_impedance: solimp (d0, dwidth, width in m, midpoint, power).
+  f32 soft_mass = 0, soft_stiffness = 0, soft_damping = 0;
+  f32 soft_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
   bool sensor = false;
   u64 category_bits = 1, mask_bits = ~0ull;
   i32 group_index = 0;
@@ -103,6 +111,15 @@ struct KERN_BLUEPRINT_TYPE ShapeSettings {
   f32 length = 1;            // capsule: distance between the hemisphere centres, along the shape's Z
   Span<const Vec3> points;   // hull: points in shape space (4..128 after hull reduction); mesh: vertices
   Span<const u32> indices;   // mesh: 3 per triangle, counter-clockwise (static bodies only)
+  // Hull: the points it touches a flat face with, in shape space, and each point's neighbours along
+  // the edges of their convex hull - point i's are contact_edges[contact_edge_start[i]...] up to
+  // the first negative entry. On a face of another hull the contact points are then found the way
+  // MuJoCo finds them for a mesh on a plane: the deepest point, reached by climbing along the edges
+  // from point 0, and up to two of its neighbours below the face and at least contact_spacing
+  // away. Elsewhere the shape collides as its hull. Empty: the hull's own contact points.
+  Span<const Vec3> contact_points;
+  Span<const i32> contact_edge_start, contact_edges;
+  f32 contact_spacing = 0;
   ShapeMaterial material;
 };
 
@@ -173,6 +190,7 @@ struct KERN_BLUEPRINT_TYPE ContactPoint {
   Vec3 point, normal;     // world space; normal points from shape A to shape B
   f32 separation = 0;     // negative when penetrating
   f32 impulse = 0;        // normal impulse of the last sub-step
+  f32 step_impulse = 0;   // normal impulse of the whole last step
 };
 
 /// A contact plane of a character mover (relative to the mover's origin).
@@ -289,10 +307,27 @@ class World {
   /// What a torque at a revolute joint has to turn, kg*m^2: the two bodies about the hinge axis as
   /// the joint sees them, and the armature.
   f32 joint_axial_inertia(Joint joint) const;
+  /// A revolute joint's friction as MuJoCo has it (frictionloss), for a joint with an armature: a
+  /// soft row on the joint's speed, solved once per step with the robot's joints and soft contacts
+  /// and held over the step. torque: the most it gives (N*m; 0: none), rate: 1/s, softness:
+  /// 1/(kg*m^2) (MuJoCo: B of the friction's solref; (1 - d) / d x dof_invweight0).
+  void set_joint_friction(Joint joint, f32 torque, f32 rate, f32 softness);
+  /// What that friction gave in the last step (N*m, about the hinge axis on body B).
+  f32 joint_friction_torque(Joint joint) const;
+  /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it
+  /// (N*m about the hinge axis, positive turns B forward): the change per second of the angular
+  /// momentum of everything beyond the joint, about its hinge, and of its rotor - row j of
+  /// M q'' + c, the sum of all generalized forces on the joint. "Beyond" is the side of the joint
+  /// that hangs on it: the one without a static body, else the lighter one. 0 until the joint has
+  /// been asked for across two steps.
+  f32 joint_inertial_torque(Joint joint);
   /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
   void set_joint_armature(Joint joint, f32 armature);
   f32 joint_armature(Joint joint) const;
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others.
+  /// A joint with an armature: its angle's change over the last step, per second - the speed its
+  /// link and rotor had together. (The rotor carries the joint's inertia; the two bodies' relative
+  /// speed at the end of a step still holds what the last contact pass did to the light link alone.)
   f32 joint_speed(Joint joint) const;
   /// Revolute joints: a spring-damper toward `target` (radians) in physical units, stiffness N*m/rad
   /// and damping N*m*s/rad. Box3D's spring is set in Hertz and a damping ratio relative to the
@@ -344,6 +379,15 @@ class World {
   WorldSettings settings_;
   std::unordered_map<u64, u64> body_users_, shape_users_;
   std::unordered_map<u64, u64> motion_locks_;  // body -> its b3MotionLockJoint
+  struct Geared { f32 angle = 0, speed = 0; bool stepped = false; };
+  std::unordered_map<u64, Geared> geared_;     // revolute joints with an armature: joint_speed
+  // joint_inertial_torque: the bodies beyond a joint, and each body's momentum from step to step
+  struct Limb { std::vector<u64> bodies; f32 side = 1, speed = 0, torque = 0; i32 steps = 0; u64 topology = 0; };
+  struct Momentum { f32 v[3] = {}, l[3] = {}, force[3] = {}, torque[3] = {}; i32 steps = 0; };
+  std::unordered_map<u64, Limb> limbs_;
+  std::unordered_map<u64, Momentum> momenta_;
+  u64 topology_ = 1;                           // counts bodies and joints coming and going
+  void find_limb(u64 joint, Limb& limb) const;
   u64 lock_anchor_ = 0;                        // the fixed body the lock joints hold on to
   // b3MeshData of each mesh shape (b3CreateMeshShape keeps a reference: the data lives exactly as
   // long as its shape and is freed after the shape is gone - destroy_shape / destroy_body / destroy)

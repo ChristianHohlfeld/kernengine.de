@@ -871,6 +871,13 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.armature = def->armature > 0.0f ? def->armature : 0.0f;  // KERN
 	joint->revoluteJoint.armatureSpeed = 0.0f;
 	joint->revoluteJoint.armatureStarted = false;
+	joint->revoluteJoint.kernTree = false;
+	joint->revoluteJoint.frictionLoss = 0.0f;
+	joint->revoluteJoint.frictionRate = 0.0f;
+	joint->revoluteJoint.frictionSoftness = 0.0f;
+	joint->revoluteJoint.frictionImpulse = 0.0f;
+	joint->revoluteJoint.frictionTorque = 0.0f;
+	joint->revoluteJoint.frictionState = 0;
 	joint->revoluteJoint.motorSpeed = def->motorSpeed;
 	joint->revoluteJoint.enableSpring = def->enableSpring;
 	joint->revoluteJoint.enableLimit = def->enableLimit;

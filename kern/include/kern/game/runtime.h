@@ -483,6 +483,10 @@ class GameWorld {
   /// of its networks (when no skill, pick or sit runs). The servos take it as trained: home + action,
   /// scale 1, no low-pass, through the actuator delay.
   bool set_walker_external(ActorId id, bool on);
+  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
+  /// given and the joint speeds of this tick. (Otherwise as on the robot and in training: the
+  /// command smoothed, the joint speeds one control tick old.) For the reference comparison.
+  bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
   /// limits and holds where it is let go.
@@ -512,6 +516,11 @@ class GameWorld {
     bool body_contact = false;      // a part other than the soles touches something not the duck
     f32 joint[14] = {}, joint_speed[14] = {};  // relative to home (rad), real rad/s
     f32 action[14] = {};            // the last action
+    // Each servo in the last step (real N*m and rad/s; zero without a motor model): what its
+    // gearbox friction was reckoned from (the motor's and the load's torque of the step before, the
+    // joint's speed), the friction it may give (the budget) and gave, and the motor's torque.
+    f32 servo_motor_before[14] = {}, servo_load[14] = {}, servo_speed[14] = {};
+    f32 servo_friction[14] = {}, servo_friction_given[14] = {}, servo_motor[14] = {};
   };
   bool walker_probe(ActorId id, WalkerProbe& out) const;
   /// A shove: adds `velocity` (real m/s, world frame) to every part of walker `id` (training's

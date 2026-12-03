@@ -1,5 +1,6 @@
 #include "kern/game/runtime.h"
 #include "kern/game/project.h"
+#include "kern/game/walker.h"
 #include "kern/app/app.h"
 #include "kern/core/dmath.h"
 
@@ -1155,6 +1156,8 @@ void GameWorld::create_joints(const Actor& a) {
     sj->joint = physics_.create_joint(js);
     if (!sj->joint.valid()) { events_.push_back("Joint on \"" + a.name + "\" rejected: " + last_error()); continue; }
     physics_.set_joint_thresholds(sj->joint, j.break_force, j.break_torque);
+    // A free geared hinge's bearing (JointComponent::friction).
+    if (!j.servo && j.kind == JointKind::hinge && j.armature > 0 && j.friction > 0) physics_.set_joint_friction(sj->joint, j.friction, j.friction_rate, j.friction_softness);
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
       sj->servo_target = j.servo_target * kDeg;
@@ -1164,6 +1167,7 @@ void GameWorld::create_joints(const Actor& a) {
       sj->servo_torque = j.max_motor_force;
       sj->motor = servo_motor(j.servo_motor);
       sj->motor_scale = j.servo_scale;
+      sj->motor_invweight = j.servo_invweight;
       if (!j.servo_motor.empty() && !sj->motor) events_.push_back("Joint on \"" + a.name + "\": no motor model \"" + j.servo_motor + "\", it runs on the spring law");
     }
     joints_.push_back(std::move(sj));
@@ -1214,6 +1218,28 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
     ss.material.friction = sp.source.friction;
     ss.material.restitution = sp.source.restitution;
     ss.material.rolling_resistance = sp.source.rolling_resistance;
+    ss.material.soft_mass = sp.source.soft_mass;
+    ss.material.soft_stiffness = sp.source.soft_stiffness;
+    ss.material.soft_damping = sp.source.soft_damping;
+    for (int k = 0; k < 5; ++k) ss.material.soft_impedance[k] = sp.source.soft_impedance[k];
+    // Contact points of its own on flat ground, from a named model (real size: scaled here).
+    std::vector<Vec3> contact_points;
+    std::vector<i32> contact_starts, contact_edges;
+    if (sp.kind == physics::ShapeKind::hull && !sp.source.contact_model.empty()) {
+      if (const ContactModel* m = contact_model(sp.source.contact_model)) {
+        const f32 scale = sp.source.contact_scale > 0 ? sp.source.contact_scale : 1.0f;
+        contact_points.reserve(m->points.size / 3);
+        for (std::size_t k = 0; k + 2 < m->points.size; k += 3) contact_points.push_back(Vec3{m->points[k], m->points[k + 1], m->points[k + 2]} * scale);
+        contact_starts.assign(m->edge_start.begin(), m->edge_start.end());
+        contact_edges.assign(m->edges.begin(), m->edges.end());
+        ss.contact_points = Span<const Vec3>(contact_points.data(), contact_points.size());
+        ss.contact_edge_start = Span<const i32>(contact_starts.data(), contact_starts.size());
+        ss.contact_edges = Span<const i32>(contact_edges.data(), contact_edges.size());
+        ss.contact_spacing = m->spacing * scale;
+      } else {
+        events_.push_back("Collider of \"" + (level_.find(sp.actor) ? level_.find(sp.actor)->name : std::string("?")) + "\": unknown contact model \"" + sp.source.contact_model + "\"");
+      }
+    }
     physics::parse_surface(sp.source.surface, ss.material.surface);
     ss.material.sensor = sp.source.sensor;
     ss.material.category_bits = sp.source.category;

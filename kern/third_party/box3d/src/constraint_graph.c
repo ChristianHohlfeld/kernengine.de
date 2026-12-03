@@ -93,7 +93,11 @@ void b3AddContactToGraph( b3World* world, b3Contact* contact )
 	B3_ASSERT( typeA == b3_dynamicBody || typeB == b3_dynamicBody );
 
 #if B3_FORCE_OVERFLOW == 0
-	if ( typeA == b3_dynamicBody && typeB == b3_dynamicBody )
+	if ( contact->softMass > 0.0f )
+	{
+		// KERN: soft contact - solved on its own, in order (b3KernSolveSoftContacts)
+	}
+	else if ( typeA == b3_dynamicBody && typeB == b3_dynamicBody )
 	{
 		// Dynamic constraint colors cannot encroach on colors reserved for static constraints
 		for ( int i = 0; i < B3_DYNAMIC_COLOR_COUNT; ++i )

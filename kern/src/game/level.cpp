@@ -504,6 +504,15 @@ json::Value actor_to_json(const Actor& a) {
       x.set("friction", num(k.friction));
       x.set("restitution", num(k.restitution));
       x.set("rollingResistance", num(k.rolling_resistance));
+      if (k.soft_mass > 0) {
+        x.set("softMass", num(k.soft_mass));
+        x.set("softStiffness", num(k.soft_stiffness));
+        x.set("softDamping", num(k.soft_damping));
+        json::Value imp = json::Value::array();
+        for (f32 v : k.soft_impedance) imp.push(sig(v));
+        x.set("softImpedance", std::move(imp));
+      }
+      if (!k.contact_model.empty()) { x.set("contactModel", k.contact_model); x.set("contactScale", num(k.contact_scale)); }
       if (!k.surface.empty()) x.set("surface", k.surface);
       x.set("sensor", k.sensor);
       x.set("category", k.category);
@@ -547,6 +556,12 @@ json::Value actor_to_json(const Actor& a) {
         x.set("servoDamping", num(j.servo_damping));
         x.set("servoFriction", num(j.servo_friction));
         if (!j.servo_motor.empty()) { x.set("servoMotor", j.servo_motor); x.set("servoScale", num(j.servo_scale)); }
+        if (j.servo_invweight > 0) x.set("servoInvweight", num(j.servo_invweight));
+      }
+      if (j.friction > 0) {
+        x.set("friction", num(j.friction));
+        x.set("frictionRate", num(j.friction_rate));
+        x.set("frictionSoftness", num(j.friction_softness));
       }
       list.push(std::move(x));
     }
@@ -784,6 +799,12 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         kr.number("friction", k.friction, 0, 10);
         kr.number("restitution", k.restitution, 0, 1);
         kr.number("rollingResistance", k.rolling_resistance, 0, 10);
+        kr.number("softMass", k.soft_mass, 0, 1e12);
+        kr.number("softStiffness", k.soft_stiffness, 0, 1e12);
+        kr.number("softDamping", k.soft_damping, 0, 1e12);
+        kr.numbers("softImpedance", k.soft_impedance, 0, 1e6);
+        kr.string("contactModel", k.contact_model);
+        kr.number("contactScale", k.contact_scale, 1e-3f, 1e3f);
         kr.string("surface", k.surface);
         kr.boolean("sensor", k.sensor);
         kr.uinteger("category", k.category);
@@ -822,6 +843,10 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
         jr.string("servoMotor", j.servo_motor);
         jr.number("servoScale", j.servo_scale, 1e-3f, 1e3f);
+        jr.number("servoInvweight", j.servo_invweight, 0, 1e12);
+        jr.number("friction", j.friction, 0, 1e9);
+        jr.number("frictionRate", j.friction_rate, 0, 1e9);
+        jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);

@@ -975,6 +975,22 @@ B3_API void b3Shape_SetFriction( b3ShapeId shapeId, float friction );
 /// Get the friction of a shape
 B3_API float b3Shape_GetFriction( b3ShapeId shapeId );
 
+/// KERN: soft contact. The shape's contact points follow MuJoCo's contact law instead of Box3D's own
+/// (README.md, "KERN: soft contact"): pointMass in kg (1 / MuJoCo's body_invweight0 of the two bodies;
+/// 0: Box3D's contact again), stiffness in 1/s^2 and damping in 1/s (MuJoCo's K and B of solref),
+/// impedance: the five numbers of solimp (d0, dwidth, width, midpoint, power). Friction is the contact's.
+B3_API void b3Shape_SetSoftContact( b3ShapeId shapeId, float pointMass, float stiffness, float damping, const float* impedance );
+
+/// KERN: contact points. Give a hull shape the points it touches a flat face with, in the body's frame, and
+/// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
+/// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a
+/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane
+/// (mjc_PlaneConvex): the deepest point - found by climbing along the edges from point 0 - and up to two
+/// of its neighbours that are below the face and at least `spacing` away from it. Everywhere else the
+/// shape collides as the hull it is. The data is copied. count 0 takes the points away again.
+B3_API void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
+									  int edgeCount, float spacing );
+
 /// Set the shape restitution (bounciness)
 B3_API void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution );
 
@@ -1697,6 +1713,19 @@ B3_API float b3RevoluteJoint_GetMotorSpeed( b3JointId jointId );
 
 /// Get the revolute joint current motor torque, usually in newton-meters
 B3_API float b3RevoluteJoint_GetMotorTorque( b3JointId jointId );
+
+/// KERN: tree. The joint's friction as MuJoCo has it (frictionloss): a soft row on the joint's speed,
+/// solved once per step together with the tree the joint is part of (a joint with an armature) and
+/// held over the step: at most `torque` (N*m), taking the speed away at `rate` (1/s; MuJoCo's B of the
+/// friction's solref), with the softness R in 1/(kg*m^2) (MuJoCo: (1 - d) / d * dof_invweight0).
+/// torque 0: none. (A joint's motor at speed 0 is Box3D's own friction: per sub-step, rigid.)
+B3_API void b3RevoluteJoint_SetFrictionLoss( b3JointId jointId, float torque, float rate, float softness );
+
+/// KERN: tree. What the joint's friction gave in the last step (N*m, constant over the step).
+B3_API float b3RevoluteJoint_GetFrictionTorque( b3JointId jointId );
+
+/// KERN: armature. The motor torque as its mean over the last step's sub-steps (N*m).
+B3_API float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId );
 
 /// Set the revolute joint maximum motor torque, usually in newton-meters
 B3_API void b3RevoluteJoint_SetMaxMotorTorque( b3JointId jointId, float torque );

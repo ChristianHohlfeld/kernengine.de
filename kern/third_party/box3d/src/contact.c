@@ -318,8 +318,9 @@ void b3CreateContact( b3World* world, b3Shape* shapeA, b3Shape* shapeB, int chil
 	}
 
 	// Disabling speculative collision also disables recycling.
+	// KERN: contact points - a shape with contact points of its own finds them anew in every step (b3KernPointManifold)
 	if ( ( bodyA->flags & b3_enableContactRecycling ) != 0 && ( bodyB->flags & b3_enableContactRecycling ) != 0 &&
-		 ( contact->flags & b3_enableSpeculativePoints ) != 0 )
+		 ( contact->flags & b3_enableSpeculativePoints ) != 0 && shapeA->contactPoints == NULL && shapeB->contactPoints == NULL )
 	{
 		contact->flags |= b3_contactRecycleFlag;
 	}
@@ -546,6 +547,141 @@ void b3DestroyContact( b3World* world, b3Contact* contact, bool wakeBodies )
 	}
 }
 
+// KERN: contact points (b3Shape_SetContactPoints). A hull with contact points of its own, against a face of
+// the other hull: the manifold MuJoCo makes for a mesh on a plane (mjc_PlaneConvex). Its first point is
+// the point deepest below the face, found by climbing along the edges from point 0: from the current
+// point to the best of its neighbours, until no neighbour is deeper. Up to two more points are taken
+// from that point's neighbours, in their order: those below the face and at least `spacing` away from
+// the first contact. A contact is the middle between the point and the face. Left as it is: a manifold
+// that is not a face contact on the other hull, or whose first point is not over that face.
+static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const b3Shape* shapeA, const b3Shape* shapeB,
+								 b3Transform xfBtoA )
+{
+	const b3KernContactPoints* own = NULL;
+	const b3HullData* ground = NULL;
+	bool ownIsA = false;
+	if ( shapeA->contactPoints != NULL && shapeB->contactPoints == NULL )
+	{
+		own = shapeA->contactPoints;
+		ground = shapeB->hull;
+		ownIsA = true;
+	}
+	else if ( shapeB->contactPoints != NULL && shapeA->contactPoints == NULL )
+	{
+		own = shapeB->contactPoints;
+		ground = shapeA->hull;
+	}
+	else
+	{
+		return;
+	}
+
+	// The face of the ground the manifold stands on, in the ground's frame (the manifold's normal goes from A to B)
+	b3Vec3 toward = ownIsA ? b3InvRotateVector( xfBtoA.q, b3Neg( manifold->normal ) ) : manifold->normal;
+	const b3Plane* planes = b3GetHullPlanes( ground );
+	int face = B3_NULL_INDEX;
+	float best = 0.99f;
+	for ( int i = 0; i < ground->faceCount; ++i )
+	{
+		float d = b3Dot( planes[i].normal, toward );
+		if ( d > best )
+		{
+			best = d;
+			face = i;
+		}
+	}
+	if ( face == B3_NULL_INDEX )
+	{
+		return;
+	}
+
+	// That face as a plane in the frame of the points: height( v ) = normal . v - offset
+	b3Vec3 normal;
+	float offset;
+	if ( ownIsA )
+	{
+		normal = b3RotateVector( xfBtoA.q, planes[face].normal );
+		offset = planes[face].offset + b3Dot( normal, xfBtoA.p );
+	}
+	else
+	{
+		normal = b3InvRotateVector( xfBtoA.q, planes[face].normal );
+		offset = planes[face].offset - b3Dot( planes[face].normal, xfBtoA.p );
+	}
+
+	// The deepest point, MuJoCo's way (mjccd_support for a mesh with a graph, as mjc_PlaneConvex calls
+	// it): from point 0 along the edges, in double, a strict comparison, the neighbours in their order
+	const b3Vec3* points = own->points;
+	double nx = normal.x, ny = normal.y, nz = normal.z;
+	int deepest = 0;
+	double depth = -( nx * points[0].x + ny * points[0].y + nz * points[0].z );
+	bool change = true;
+	while ( change )
+	{
+		change = false;
+		for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0; ++i )
+		{
+			int index = own->edges[i];
+			double d = -( nx * points[index].x + ny * points[index].y + nz * points[index].z );
+			if ( d > depth )
+			{
+				depth = d;
+				deepest = index;
+				change = true;
+			}
+		}
+	}
+
+	float height = (float)( -depth - (double)offset );
+	if ( height > B3_SPECULATIVE_DISTANCE )
+	{
+		manifold->pointCount = 0;
+		return;
+	}
+
+	b3Vec3 first = b3MulSub( points[deepest], 0.5f * height, normal );
+
+	// Is the first contact over the face (inside the ground's other faces)?
+	b3Vec3 onGround = ownIsA ? b3InvTransformPoint( xfBtoA, first ) : b3TransformPoint( xfBtoA, first );
+	for ( int i = 0; i < ground->faceCount; ++i )
+	{
+		if ( i != face && b3Dot( planes[i].normal, onGround ) - planes[i].offset > 0.0f )
+		{
+			return;
+		}
+	}
+
+	int indices[3] = { deepest, 0, 0 };
+	float heights[3] = { height, 0.0f, 0.0f };
+	int count = 1;
+	int limit = capacity < 3 ? capacity : 3;
+	for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0 && count < limit; ++i )
+	{
+		int index = own->edges[i];
+		float h = (float)( nx * points[index].x + ny * points[index].y + nz * points[index].z - (double)offset );
+		if ( h < 0.0f && b3Distance( points[index], first ) >= own->spacing )
+		{
+			indices[count] = index;
+			heights[count] = h;
+			count += 1;
+		}
+	}
+
+	manifold->normal = ownIsA ? b3Neg( normal ) : planes[face].normal;
+	manifold->pointCount = count;
+	for ( int i = 0; i < count; ++i )
+	{
+		b3LocalManifoldPoint* point = manifold->points + i;
+		b3Vec3 middle = b3MulSub( points[indices[i]], 0.5f * heights[i], normal );
+		point->point = ownIsA ? middle : b3TransformPoint( xfBtoA, middle );
+		point->separation = heights[i];
+		point->pair = B3_LITERAL( b3FeaturePair ){ 0xC0, (uint8_t)( indices[i] >> 8 ), (uint8_t)( indices[i] >> 16 ), (uint8_t)indices[i] };
+		point->triangleIndex = B3_NULL_INDEX;
+		point->triangleFeature = b3_featureNone;
+		point->meshFlags = 0;
+	}
+}
+
 static bool b3ComputeConvexManifold( b3World* world, int workerIndex, b3Contact* contact, const b3Shape* shapeA,
 									 const b3WorldTransform* xfA, const b3Shape* shapeB, const b3WorldTransform* xfB,
 									 const b3Arena* parentArena )
@@ -604,6 +740,10 @@ static bool b3ComputeConvexManifold( b3World* world, int workerIndex, b3Contact*
 								   world->simdWidth );
 			world->taskContexts.data[workerIndex].satCallCount += 1;
 			world->taskContexts.data[workerIndex].satCacheHitCount += cache->satCache.hit;
+			if ( geomManifold.pointCount > 0 && ( shapeA->contactPoints != NULL || shapeB->contactPoints != NULL ) )
+			{
+				b3KernPointManifold( &geomManifold, pointCapacity, shapeA, shapeB, transformBtoA );  // KERN: contact points
+			}
 		}
 	}
 
@@ -724,6 +864,15 @@ static bool b3UpdateConvexContact( b3World* world, int workerIndex, b3Contact* c
 		world->frictionCallback( materialA->friction, materialA->userMaterialId, materialB->friction, materialB->userMaterialId );
 	contact->restitution = world->restitutionCallback( materialA->restitution, materialA->userMaterialId, materialB->restitution,
 													   materialB->userMaterialId );
+
+	{
+		// KERN: soft contact - the two bodies' inverse weights add up; the law of the first shape that has one
+		const b3Shape* soft = shapeA->softMass > 0.0f ? shapeA : shapeB;
+		contact->softMass = b3KernSeries( shapeA->softMass, shapeB->softMass );
+		contact->softStiffness = soft->softStiffness;
+		contact->softDamping = soft->softDamping;
+		memcpy( contact->softImpedance, soft->softImpedance, sizeof( contact->softImpedance ) );
+	}
 
 	if ( materialA->rollingResistance > 0.0f || materialB->rollingResistance > 0.0f )
 	{

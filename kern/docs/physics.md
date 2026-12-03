@@ -203,7 +203,7 @@ ein anderes S.
     Scheibe auf der Gelenkachse, die das Glied trägt (`docs/walker.md` Abschnitt 6). Was Box3D
     gar nicht abbilden kann, wird dokumentiert und nicht vorgetäuscht.
 - **Gelenkreibung** ist ein Motor mit Geschwindigkeit 0 und kleinem Maximalmoment
-  (`box3d:docs/simulation.md:1431-1434`). Erins Ragdoll nutzt 5 N·m × einen Faktor pro Gelenk
+  (`box3d:docs/simulation.md:1431-1434`); an Getriebegelenken eines Roboters ein Zustand, siehe 5a. Erins Ragdoll nutzt 5 N·m × einen Faktor pro Gelenk
   (`box3d:shared/human.c:347-393`).
 - **Kontaktreibung** ist pro Shape eingestellt (`ColliderComponent::friction`, Standard 0,6).
   - Im Editor: Details › Mesh › **Physics** (Reibung, Restitution, Rollwiderstand des automatisch
@@ -217,6 +217,56 @@ ein anderes S.
   - Roboterfüße sind breite flache Quader mit hoher Reibung.
 - Einen Körper weich aufrecht halten: Erin nimmt dafür einen **Parallel-Joint** (Hertz, Dämpfung,
   Maximalmoment), keine überschriebenen Geschwindigkeiten (`box3d:shared/human.c:526-605`).
+
+### 5a. Der Roboter wird gerechnet wie in seinem Trainingssimulator
+
+Eine Policy ist auf die Gleichungen ihres Simulators trainiert, bei der Micro Duck auf MuJoCo mit
+BAM-Servos. Kern rechnet deshalb für Körper, die das verlangen, dieselben Gleichungen. Das ist
+keine zweite Physik-Engine: Es läuft in Box3Ds Solver, in dessen Welt, mit dessen Kollisionserkennung;
+alles steht in der einen Patch-Datei (`KERN: tree`, `KERN: soft contact`, `KERN: contact points`).
+Was es ist, und woher jede Zahl kommt:
+
+- **Baum statt Zeile für Zeile.** Gelenke mit Getriebe (`armature > 0`) und ihre Körper bilden einen
+  Baum. Er wird in einem Stück exakt gelöst (6 × 6 je Gelenk, in `double`), nicht wie Box3Ds übrige
+  Gelenke Zeile für Zeile. Ein 30-g-Fuß an einem 1,3-kg-Roboter spürt so die Trägheit des ganzen
+  Roboters, wie in MuJoCos gelenkigen Koordinaten.
+- **Weicher Kontakt** (`ColliderComponent::soft_mass` > 0, JSON `softMass`, `softStiffness`,
+  `softDamping`, `softImpedance`): MuJoCos Kontaktgesetz. Je Kontaktpunkt eine Reibungspyramide aus
+  vier Kanten; jede Kante trägt eine Kraft f ≥ 0 mit R f = aref − a. Die Steifigkeit kommt aus
+  `solref`, die Impedanz aus `solimp`, die Punktmasse aus `body_invweight0` des Modells
+  (`walker.cpp`, `kSole*`, mit Quelle). Die Zeilen werden in die Trägheit des Baums gefaltet
+  (M + Σ JᵀJ / R) und mit ihm zusammen gelöst; welche Kanten tragen, wird durch Probieren bestimmt.
+  Ein Kontaktpunkt, der am Schrittanfang nicht im Boden steckt, trägt in diesem Schritt nichts.
+- **Kontaktpunkte** (`ColliderComponent::contact_model`): MuJoCos Regel für Netz gegen Ebene, siehe
+  `docs/referenzvergleich.md`. Die Micro Duck hat sie an den Sohlen und an den Reifen der Rollschuhe.
+- **Jede Form des Roboters** hat das weiche Gesetz, nicht nur die Sohlen: Ein Körper, dessen
+  Geschwindigkeit einmal je Schritt gesetzt wird, verträgt sich nicht mit Box3Ds harten Kontakten in
+  Teilschritten. *[gemessen]* Mit harten Kontakten an Rumpf und Kopf rutschte die umgefallene Ente
+  mit 1,5 cm/s über den Boden; mit dem weichen Gesetz liegt sie still (0,4 mm in 2 s, im SOLL 0,5).
+- **Gelenkreibung als Zustand** (`World::set_joint_friction`): Haften oder Gleiten je Gelenk, in
+  derselben Lösung wie die Kontakte (MuJoCos `frictionloss`). Beim Haften zieht eine weiche Zeile
+  die Gelenkgeschwindigkeit auf (1 − B dt) q̇; beim Gleiten wirkt das volle Reibmoment gegen die
+  Bewegung. Die Zahlen stehen an `ServoMotor` (`friction_rate`, `friction_impedance`) und am Gelenk
+  (`JointComponent::servo_invweight`, MuJoCos `dof_invweight0`).
+  Ein freies Gelenk mit Getriebeträgheit (das Lager eines Rads) hat dieselbe Zeile mit festem
+  Reibmoment: `JointComponent::friction`, `friction_rate`, `friction_softness`.
+- **Ein Schritt.** Für diese Körper werden Schwerkraft, Motor, Gelenke, Kontakte und Reibung einmal
+  je Physikschritt aus dem Zustand am Schrittanfang gelöst, und die Geschwindigkeit ändert sich
+  einmal (halbimplizites Euler, wie MuJoCo). Die Sub-Steps halten danach nur noch die Gelenke
+  zusammen. Alles andere in der Welt (Bälle, Kisten, Fahrzeuge) integriert Box3D wie immer in
+  Sub-Steps.
+- **Keine kontinuierliche Kollision für diese Körper.** MuJoCo hat keine; Box3Ds Sweep hielt den
+  dünnen Fuß im kleinsten Maßstab fest (2 mm Weg je Schritt) und machte die Maßstäbe ungleich.
+- Das äußere Moment, das der Servo für seine Reibung braucht, ist jetzt die Impulsbilanz des
+  Teilbaums hinter dem Gelenk (`World::joint_inertial_torque`), wie BAM es aus MuJoCo liest
+  (`qfrc_bias`, `qfrc_constraint`). Gelenke, die nur eine Kollision abschalten, gehören nicht zum
+  Baum.
+- Woher die Zahlen kommen: `kern/third_party/microduck/mujoco_constants.json` (aus dem
+  festgenagelten Simulator, in der CI gegen ihn geprüft) → `tools/micro_duck_import.py` →
+  `micro_duck_model.inc`.
+
+Die Regel aus Abschnitt 5 bleibt: keine Hilfskräfte, keine gesetzten Geschwindigkeiten von außen.
+Gelöst wird im Solver, mit Kräften, die es am Roboter gibt.
 
 ## 6. Kräfte, Geschwindigkeiten, Dämpfung
 
@@ -252,7 +302,8 @@ ein anderes S.
 ## 8. Continuous Collision, Events, Schlaf
 
 - Continuous Collision eingeschaltet lassen. Sie deckt nur dynamisch gegen statisch ab, Bullets
-  zusätzlich dynamische Bodies. Kern macht schnelle Spielerfahrzeuge zu Bullets.
+  zusätzlich dynamische Bodies. Kern macht schnelle Spielerfahrzeuge zu Bullets. Ausnahme: Körper,
+  die wie im Trainingssimulator integriert werden (5a).
 - Events sind standardmäßig aus und werden pro Shape eingeschaltet. Kern schaltet Kontakt-, Sensor-
   und Hit-Events nur an den Shapes ein, deren Events das Spiel liest (`create_body`).
 - Schlaf: Spieler und Roboter schlafen nie. Eine langsame Gangart liegt unter der Schlafschwelle von
