@@ -37,7 +37,9 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           # With gear play, as the policies are trained: every servo joint has a second hinge of
           # +-1 degree in series (scene_backlash.xml). Pollen's script reads the servo's side of it.
           ("home_spiel", 0.0, 0.0, 0.0, 4.0), ("stehen_spiel", 0.0, 0.0, 0.0, 8.0), ("vor_0.4_spiel", 0.4, 0.0, 0.0, 10.0),
-          ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0)]
+          ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0),
+          # The pick with gear play, as that policy is trained (Mjlab-GroundPick-Flat-Backlash-MicroDuck).
+          ("aufheben_spiel", 0.0, 0.0, 0.0, 6.0)]
 PLAY_SCENE = "scene_backlash.xml"
 STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
 STREUUNG_RUNS = 8
@@ -330,7 +332,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
                 model.dof_frictionloss[model.jnt_dofadr[j]] = ROLLER_BEARING
     # The bus: a command reaches the servos one control tick late (infer_policy.py --delay 1; Kern's
     # game::xl330_profile has the same 20 ms; training draws 15-30 ms).
-    pick = label == "aufheben"
+    pick = label.startswith("aufheben")
     policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=ROLLER_ACTION_SCALE if rollers else 1.0,
                                 delay_min_lag=BUS_LAG, delay_max_lag=BUS_LAG,
                                 use_projected_gravity=True, new_cmd_obs=True,
