@@ -30,7 +30,12 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0),
           # On its roller skates, as infer_policy.py --roller runs it: the rollers scene, roller.onnx,
           # the wheels' bearing friction, started 13.5 mm higher; the action scale of Pollen's manifest.
-          ("rollen_0.4", 0.4, 0.0, 0.0, 8.0)]
+          ("rollen_0.4", 0.4, 0.0, 0.0, 8.0),
+          # One of the one-shot moves: it stands a second, then picks from the ground
+          # (alpha_ground_pick.onnx, as infer_policy.py --ground-pick runs it: trigger_ground_pick).
+          ("aufheben", 0.0, 0.0, 0.0, 6.0)]
+PICK_AT = 1.0                  # s
+PICK_PERIOD = 4.0              # s, microduck-policies manifest.json: alpha_ground_pick.onnx period_s
 ROLLER_SCENE = "scene_rollers.xml"
 ROLLER_ACTION_SCALE = 0.8      # microduck-policies manifest.json: roller.onnx
 ROLLER_BEARING = 0.003         # N*m, infer_policy.py --roller: dof_frictionloss of the passive wheel joints
@@ -312,9 +317,13 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
                 model.dof_frictionloss[model.jnt_dofadr[j]] = ROLLER_BEARING
     # The bus: a command reaches the servos one control tick late (infer_policy.py --delay 1; Kern's
     # game::xl330_profile has the same 20 ms; training draws 15-30 ms).
+    pick = label == "aufheben"
     policy = ip.PolicyInference(model, data, bam_ctrl=bam_ctrl, walking_onnx_path=onnx, action_scale=ROLLER_ACTION_SCALE if rollers else 1.0,
                                 delay_min_lag=BUS_LAG, delay_max_lag=BUS_LAG,
-                                use_projected_gravity=True, new_cmd_obs=True)
+                                use_projected_gravity=True, new_cmd_obs=True,
+                                ground_pick_onnx_path=os.path.join(os.path.dirname(onnx), "alpha_ground_pick.onnx") if pick else None,
+                                ground_pick_period=PICK_PERIOD)
+    beak = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, "mouth_tip")
     free = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "trunk_base_freejoint")
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
@@ -346,7 +355,9 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
         return loss, damping
     bam_model.compute_frictions = recorded
     servo_dofs = [int(d) for d in bam_ctrl.dof_indexes]
-    for _ in range(int(round(seconds / CONTROL_DT))):
+    for tick in range(int(round(seconds / CONTROL_DT))):
+        if pick and tick == int(round(PICK_AT / CONTROL_DT)):
+            policy.trigger_ground_pick()
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
         obs = policy.get_observations()
@@ -368,6 +379,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
                       "v": data.qvel[vadr:vadr + 3].tolist(),                 # free joint: world frame
                       "w": (rot @ data.qvel[vadr + 3:vadr + 6]).tolist(),     # free joint: body frame -> world
                       "gelenk": (data.qpos[policy.joint_qpos_indices] - policy.default_pose).tolist(),
+                      "schnabel": data.site_xpos[beak].tolist() if beak >= 0 else None,   # the beak's tip (site mouth_tip)
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
