@@ -642,3 +642,22 @@ PR #26 gemergt (`224ca92` auf main, über den PR). Auf main: **CI success inkl. 
    war schon vorher rot (native Tests). Von Chris ausgeklammert.
 5. Bücher (`docs/book`, `docs/buch`) auf die neue Physik. 6. `editor/policies/jump.onnx` liegt weiter als Datei auf der Seite (wird nicht geladen).
 7. Versuchszweige `versuch/*` aufräumen; PRs #15–#21 schließen.
+
+## Nachtrag 3.12. 23:10 — Lehrer neu: PR #27 gemergt und LIVE
+
+PR #27 (`feat/lehrer-neu`) gemergt (`64a82d7` auf main, über den PR). Auf dem PR-Kopf `cacf9dd`: CI grün (Lauf 47201807497), Pollen-Referenz
+success (47201807665); lokal 63 647 Prüfungen, 0 Fehler. Auf main: **CI success inkl. deploy** (Lauf 47207355815), gh-pages `b965bbc`
+(„Pages: 64a82d7…“, 21:59 UTC). Live geprüft: https://kernengine.de/kern/web/studio/studio.css liefert die neuen Regeln (`.tr-range`, `.tr-out`,
+`.tr-more`).
+
+**Was der Lehrer jetzt ist:** drei Schritte – „1 · Posieren“ (Ente schwerelos; Rumpf mit Maus/Finger anfassen und heben/neigen oder Regler
+Höhe −8…20 cm und Neigung ±68°; Gelenke wie bisher; Keyframes merken Rumpfhöhe und Neigung als `lift`/`pitch`), „2 · Trainieren“ (auf diesem
+Gerät oder auf mag; Checkpoints und Experteneinstellungen unter „Mehr“), „3 · Bewegungen dieses Levels“. Eine Aufgabe: Bewegung aus Keyframes.
+Die Belohnung verfolgt Rumpfhöhe und Neigung, wenn beide Nachbar-Keyframes eine Rumpfpose haben.
+
+**mag:** Nach jedem Studio-Release auf mag einmal `/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh` (holt den Stand aus
+`https://kernengine.de/editor/build.json`, baut `kern_lehrer` mit HIP, setzt `KERN_LEHRER_BUILD`, startet `mag-lehrer.service` neu).
+Die Sitzung erreicht mag nicht; **für `64a82d7` steht das noch aus** – bis dahin lehnt der Dienst das neue Studio ab („builds differ“).
+
+**Offen am Lehrer:** Der ausgeblendete alte Code (Szenario/Sprung/Stehen) steht noch in `kern/web/studio/trainer.mjs` und gehört entfernt ·
+Bedienung auf einem echten Telefon ansehen · Sprung als Keyframe-Bewegung mit angehobenem Rumpf zeigen und trainieren.
