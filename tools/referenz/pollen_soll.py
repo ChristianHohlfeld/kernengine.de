@@ -39,6 +39,9 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           ("home_spiel", 0.0, 0.0, 0.0, 4.0), ("stehen_spiel", 0.0, 0.0, 0.0, 8.0), ("vor_0.4_spiel", 0.4, 0.0, 0.0, 10.0),
           ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0)]
 PLAY_SCENE = "scene_backlash.xml"
+STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
+STREUUNG_RUNS = 8
+STREUUNG_STEP = 1e-4           # m
 PICK_AT = 1.0                  # s
 PICK_PERIOD = 4.0              # s, microduck-policies manifest.json: alpha_ground_pick.onnx period_s
 ROLLER_SCENE = "scene_rollers.xml"
@@ -297,9 +300,9 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf, cpu_index=False):
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
-    without it."""
+    without it. `lift`: started this much higher (m)."""
     label, vx, vy, wz, seconds = lauf
     rollers = label.startswith("rollen")
     play = label.endswith("_spiel")
@@ -338,7 +341,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
     # The start of infer_policy.py's main(), line for line.
-    data.qpos[qadr:qadr + 3] = [0.0, 0.0, ROLLER_START_HEIGHT if rollers else 0.125]
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, (ROLLER_START_HEIGHT if rollers else 0.125) + lift]
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
@@ -571,7 +574,16 @@ def main():
     cwd = os.getcwd()
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
-        runs, cpu = [], []
+        runs, cpu, scatter = [], [], {}
+        # How far a run's numbers move by themselves: the standing robot started a little higher, in
+        # steps of 0.1 mm. (Its joints stick and slip: the joint speed is a few short jerks a second.)
+        for lauf in LAEUFE:
+            if lauf[0] in STREUUNG:
+                scatter[lauf[0]] = []
+                for k in range(1, STREUUNG_RUNS + 1):
+                    one, _, _ = run(repo, ip, onnx, lauf, lift=STREUUNG_STEP * k)
+                    scatter[lauf[0]].append({"anheben": STREUUNG_STEP * k,
+                                             "ticks": [{key: t[key] for key in ("p", "q", "v", "w", "gelenk", "tempo", "aktion")} for t in one["ticks"]]})
         for lauf in LAEUFE:
             one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
@@ -590,6 +602,7 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["streuung"] = scatter
     result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
