@@ -326,7 +326,12 @@ tiefer und kam näher an den Füßen herunter. Kerns Sockenhaufen, der Ort, an d
 der Zeitpunkt des Bisses waren an der alten Physik vermessen: In keinem Feld des Bissfensters
 (`kern_lehrer --biss-fenster`) kommt die Socke jetzt mit hoch. Dasselbe gilt für die Netze, die Kern
 selbst auf der alten Physik trainiert hat (Sprung, Spielen). Diese Inhalte müssen auf der richtigen
-Physik neu vermessen und neu trainiert werden; bis dahin sind ihre Tests rot.
+Physik neu vermessen und neu trainiert werden.
+
+Die Socke ist neu vermessen (`docs/walker.md`, „Was der Schnabel greifen kann“): Die Polster des
+Schnabels stehen am tiefsten Punkt senkrecht, 30 bis 33 mm über dem Boden. Der alte Haufen (3,4 cm)
+kam nicht zwischen sie; die Socke ist jetzt ein Knäuel von 5,9 cm aus würfelförmigen Falten, und der
+Biss hält an 33 von 176 Orten des Bissfensters.
 
 **Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
 Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in
