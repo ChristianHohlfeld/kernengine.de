@@ -545,6 +545,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 			float maxImpulse = context->h * joint->maxSpringTorque;
 			float oldImpulse = joint->springImpulse;
+			// KERN: armature - the axial mass with the rotor
 			float deltaImpulse = -massScale * axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse;
 			float newImpulse = oldImpulse + deltaImpulse;
 			if ( newImpulse < -maxImpulse || maxImpulse < newImpulse )
@@ -604,6 +605,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 
 				float oldImpulse = joint->lowerImpulse;
 				float deltaImpulse = b3MaxFloat(
+					// KERN: armature - the axial mass with the rotor
 					-massScale * axialMass * ( axialCdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
 				joint->lowerImpulse = oldImpulse + deltaImpulse;
 
@@ -633,6 +635,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 				float cdot = -axialCdot;
 				float oldImpulse = joint->upperImpulse;
 				float deltaImpulse = b3MaxFloat(
+					// KERN: armature - the axial mass with the rotor
 					-massScale * axialMass * ( cdot + bias ) - impulseScale * oldImpulse, -oldImpulse );
 				joint->upperImpulse = oldImpulse + deltaImpulse;
 
@@ -697,7 +700,7 @@ void b3SolveRevoluteJoint( b3JointSim* base, b3StepContext* context, bool useBia
 	}
 
 	// Solve point-to-point constraint
-	if ( inTree == false )
+	if ( inTree == false )  // KERN: tree
 	{
 		b3Vec3 rA = b3RotateVector( stateA->deltaRotation, joint->frameA.p );
 		b3Vec3 rB = b3RotateVector( stateB->deltaRotation, joint->frameB.p );

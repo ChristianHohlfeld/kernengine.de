@@ -345,7 +345,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   const Shape shape = shape_of(id);
   if (!shape.valid()) { fail("Box3D rejected the shape"); return {}; }
   shape_users_[shape.id] = m.user;
-  // A compliant surface (Kern's patch of Box3D, kern/third_party/box3d: b3Shape_SetCompliance).
+  // The contact law of the training simulator (Kern's patch of Box3D, kern/third_party/box3d: b3Shape_SetSoftContact).
   auto positive = [](f32 v) { return std::isfinite(v) && v > 0 ? v : 0.0f; };
   if (positive(m.soft_mass) > 0) b3Shape_SetSoftContact(id, m.soft_mass, positive(m.soft_stiffness), positive(m.soft_damping), m.soft_impedance);
   // Contact points of its own on flat ground (Kern's patch: b3Shape_SetContactPoints). Checked here:

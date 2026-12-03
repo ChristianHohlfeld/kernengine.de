@@ -781,6 +781,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 
 			float safetyFactor = body->safetyFactor;
 			float maxMotion = b3MaxFloat( maxDeltaPosition, maxVelocity * timeStep );
+			// KERN: tree - not for a body integrated once per step
 			if ( body->type == b3_dynamicBody && enableContinuous && kernStepIntegrated == false && maxMotion > safetyFactor * sim->minExtent )
 			{
 				// This flag is used for debug draw and contact recycling.
