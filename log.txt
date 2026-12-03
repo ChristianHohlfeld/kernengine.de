@@ -1,0 +1,2 @@
+the demonstration (clean): ball kicked away 3 of 3 (11.2 s), sock picked up 0 / carried off and spat out 0 of 13 (0.0 s; 0 of 34 picks held), fell 0 of 16
+the demonstration (randomised): ball kicked away 3 of 5 (12.1 s), sock picked up 0 / carried off and spat out 0 of 11 (0.0 s; 0 of 61 picks held), fell 0 of 16
