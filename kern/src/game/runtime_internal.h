@@ -54,6 +54,8 @@ struct GameWorld::SimJoint {
   f32 motor_scale = 1;
   f32 motor_invweight = 0;   // JointComponent::servo_invweight
   bool play = false;         // JointComponent::play: gear play between its drive and its link
+  physics::World::JointPlay play_def;  // (what it is set to; a posed walker's joints have it taken out meanwhile)
+  f32 motor_voltage = 0, motor_voltage_drop = -1, motor_friction_scale = 1;  // JointComponent::servo_voltage ...
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's

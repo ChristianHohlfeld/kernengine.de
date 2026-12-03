@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "kern/core/dmath.h"
 #include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/gfx/renderer.h"
@@ -14,7 +15,9 @@ namespace kern::lehrer {
 struct DuckEnv::Impl {
   Renderer renderer;
   std::unique_ptr<game::GameWorld> world;
-  game::Level base;
+  // The level of an episode: the clean robot (the Studio's duck, Pollen's scene for trying policies),
+  // and the robot as Pollen trains on it, with gear play at every servo (Task::randomize).
+  game::Level base, base_play;
   Impl() {
     renderer.set_headless();
     world = std::make_unique<game::GameWorld>(renderer);
@@ -23,15 +26,17 @@ struct DuckEnv::Impl {
 };
 
 DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std::make_unique<Impl>()), task_(std::move(task)), rng_(seed) {
-  game::Level& l = impl_->base;
-  l.name = "Training";
-  l.world.step_hz = game::kWalkerStepHz;
-  l.world.ground = true;
-  l.world.ground_friction = 1.0f;  // as the example level's floor
-  duck_ = game::add_micro_duck(l, {0, 0, 0});
-  if (substeps > 0) l.world.substeps = substeps;
-  l.find(duck_)->controller->autonomous = false;
-  l.world.player = 0;
+  for (int play = 0; play < 2; ++play) {
+    game::Level& l = play ? impl_->base_play : impl_->base;
+    l.name = "Training";
+    l.world.step_hz = game::kWalkerStepHz;
+    l.world.ground = true;
+    l.world.ground_friction = 1.0f;  // as the example level's floor
+    duck_ = game::add_micro_duck(l, {0, 0, 0}, false, play == 1);
+    if (substeps > 0) l.world.substeps = substeps;
+    l.find(duck_)->controller->autonomous = false;
+    l.world.player = 0;
+  }
   max_steps_ = max_of(1, static_cast<i32>(std::lround(task_->episode_seconds() / kControlDt)));
   obs_.assign(kObs, 0.0f);
   critic_.assign(static_cast<std::size_t>(critic_size()), 0.0f);
@@ -54,7 +59,7 @@ void DuckEnv::reset() {
     replay_progress_.clear(); replay_push_.clear(); replay_actions_.clear();
   }
   const Task::Start s = task_->reset(rng_);
-  game::Level l = impl_->base;
+  game::Level l = task_->randomize ? impl_->base_play : impl_->base;
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
   game::Actor* trunk = l.find(duck_);
   trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
@@ -71,6 +76,11 @@ void DuckEnv::reset() {
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
     auto spread = [&](f32 value, f32 rel) { return rel > 0 ? value * rng_.uniform(1 - rel, 1 + rel) : value; };
+    // This robot's gears and battery (Pollen's training: one friction factor, one voltage and one
+    // sag per robot - FrictionDRBamActuator, vin_range, vin_drop_gain_range).
+    const f32 friction_scale = spread(servo.friction_scale, servo.spread_friction);
+    const f32 voltage = servo.voltage_max > servo.voltage_min ? rng_.uniform(servo.voltage_min, servo.voltage_max) : servo.voltage;
+    const f32 voltage_drop = servo.voltage_drop_max > servo.voltage_drop_min ? rng_.uniform(servo.voltage_drop_min, servo.voltage_drop_max) : servo.voltage_drop;
     for (i32 link = 1; link <= kActions + 1; ++link) {
       game::ServoProfile p = servo;
       p.stiffness = spread(servo.stiffness, servo.spread_stiffness);
@@ -78,6 +88,9 @@ void DuckEnv::reset() {
       p.friction = spread(servo.friction, servo.spread_friction);
       p.torque = spread(servo.torque, servo.spread_torque);
       p.armature = spread(servo.armature, servo.spread_armature);
+      p.friction_scale = friction_scale;
+      p.voltage = voltage;
+      p.voltage_drop = voltage_drop;
       game::set_micro_duck_servo(l, duck_, link, p);
     }
     l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
@@ -93,6 +106,14 @@ void DuckEnv::reset() {
   std::memset(last_action_, 0, sizeof last_action_);
   imu_lag_ = imu_lag_left_ = 0;
   for (f32& b : bias_) b = task_->randomize ? rng_.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
+  // The IMU's mounting error: a turn about a random axis (uniform on the sphere) by up to imu_mount degrees.
+  imu_mount_ = Quat{};
+  if (task_->randomize && n.imu_mount > 0) {
+    const f32 z = rng_.uniform(-1.0f, 1.0f), phi = rng_.uniform(0.0f, 6.28318531f), r = std::sqrt(max_of(0.0f, 1 - z * z));
+    const f32 half = 0.5f * rng_.uniform(0.0f, n.imu_mount) * 0.0174532925f;
+    const f32 sn = kern::dm::sin(half);
+    imu_mount_ = Quat{r * kern::dm::cos(phi) * sn, r * kern::dm::sin(phi) * sn, z * sn, kern::dm::cos(half)};
+  }
   next_push_ = push_interval();
   w.walker_probe(duck_, probe_);
   observe();
@@ -114,6 +135,11 @@ void DuckEnv::observe() {
       imu_lag_ = n.imu_lag > 0 ? static_cast<i32>(rng_.next() % static_cast<u64>(n.imu_lag + 1)) : 0;
       imu_lag_left_ = max_of(1, n.imu_lag_period);
     }
+    // The IMU reads the trunk's turning and gravity in its own, slightly turned frame.
+    const Quat to_imu{-imu_mount_.x, -imu_mount_.y, -imu_mount_.z, imu_mount_.w};
+    const Vec3 gyro = to_imu.rotate({obs_[0], obs_[1], obs_[2]}), gravity = to_imu.rotate({obs_[3], obs_[4], obs_[5]});
+    obs_[0] = gyro.x; obs_[1] = gyro.y; obs_[2] = gyro.z;
+    obs_[3] = gravity.x; obs_[4] = gravity.y; obs_[5] = gravity.z;
     f32 now[6];
     std::memcpy(now, obs_.data(), sizeof now);
     if (imu_lag_ > 0 && step_ > 0) std::memcpy(obs_.data(), imu_, sizeof imu_);

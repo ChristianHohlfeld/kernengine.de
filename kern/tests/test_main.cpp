@@ -13091,6 +13091,7 @@ game::ActorId add_sock(game::Level& l, Vec3 at) {
 struct DuckRun {
   Vec3 start, end;
   f32 min_up = 1, heading0 = 0, heading1 = 0;
+  f32 turned = 0;  // the heading's way, every frame's step added up (heading1 - heading0 wraps past half a turn)
   f32 end_up = 1;
   std::string driving;  // every network that drove, in order ("walk stand ...")
 };
@@ -13114,11 +13115,14 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
   DuckRun r;
   f32 up;
   pose(r.start, up, r.heading0);
+  f32 heading = r.heading0;
   for (f32 t = 0; t < seconds; t += 1.0f / 60) {
     f.world->step(1.0f / 60, in);
     Vec3 p;
     f32 h;
     pose(p, up, h);
+    r.turned += std::remainder(h - heading, 6.2831853f);
+    heading = h;
     r.min_up = min_of(r.min_up, up);
     const std::string d = f.world->walker_driving(duck);
     if (r.driving.size() < d.size() || r.driving.compare(r.driving.size() - d.size(), d.size(), d) != 0) r.driving += (r.driving.empty() ? "" : " ") + d;
@@ -13153,7 +13157,9 @@ TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
     left.move_x = -1;
     const DuckRun r = run_duck(6, left, print);
     CHECK(r.min_up > .8f);
-    f32 turned = r.heading1 - r.heading0;
+    // (The heading's way, not the difference of its ends, which wraps past half a turn: with gear
+    // play - add_micro_duck(..., play) - it turns 3.43 rad in these 6 s.)
+    const f32 turned = r.turned;
     if (print) std::printf("turned %.3f rad in 6 s\n", turned);
     CHECK(turned > .8f);
   }
@@ -13841,7 +13847,8 @@ TEST(elementary_functions_of_the_engine_are_accurate_exact_and_right_at_their_ed
 
 
 TEST(determinism_is_bit_identical_across_builds_and_platforms) {
-  // The duck walks and turns on velstand for 8 s (400 ticks); every tick's exact state is hashed.
+  // The duck walks and turns on velstand, 4 s the clean one, 4 s one as training varies it (gear
+  // play, battery, noise ...; 400 ticks in all); every tick's exact state is hashed.
   // tests/determinism_fingerprint.txt holds the hashes every build must produce: this native build,
   // the WebAssembly modules (tests/lehrer_wasm_test.mjs) and ARM (CI on macOS) - bit for bit.
   const std::vector<u64> h = lehrer::determinism_fingerprint(400);
@@ -14811,6 +14818,53 @@ TEST(micro_duck_stands_and_walks_with_gear_play) {
     CHECK(most_play > 0.9f * 0.0174533f && most_play < 2.5f * 0.0174533f);
     if (phase == 1) CHECK(d > 0.3f);
     else CHECK(d < 0.05f);
+  }
+  // Posed (the Studio's posing stage), the play is taken out - a pose is the servos' angles - and it
+  // is back when the posing ends.
+  {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto most = [&](int frames) {
+      f32 m = 0;
+      for (int i = 0; i < frames; ++i) {
+        f.world->step(1.0f / 60, {});
+        game::GameWorld::WalkerProbe p;
+        if (f.world->walker_probe(duck, p))
+          for (f32 angle : p.play) m = max_of(m, std::fabs(angle));
+      }
+      return m;
+    };
+    CHECK(most(120) > 0.5f * 0.0174533f);
+    CHECK(f.world->set_walker_pose_edit(duck, true));
+    CHECK(most(60) == 0.0f);
+    CHECK(f.world->set_walker_pose_edit(duck, false));
+    CHECK(most(120) > 0.5f * 0.0174533f);
+  }
+  // The drive has to sit on the rotor's side of the play: a servo on the spring law (no motor model)
+  // turns the link itself - the level says so and runs without play.
+  {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    for (game::Actor& a : l.actors)
+      for (game::JointComponent& j : a.joints) if (j.servo) j.servo_motor.clear();
+    f.world->sync(l);
+    f.world->events().clear();
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    int told = 0;
+    for (const std::string& e : f.world->events()) told += e.find("gear play needs the servo's motor model") != std::string::npos;
+    CHECK(told == 14);
+    f32 m = 0;
+    for (int i = 0; i < 60; ++i) {
+      f.world->step(1.0f / 60, {});
+      game::GameWorld::WalkerProbe p;
+      if (f.world->walker_probe(duck, p))
+        for (f32 angle : p.play) m = max_of(m, std::fabs(angle));
+    }
+    CHECK(m == 0.0f);
   }
 }
 

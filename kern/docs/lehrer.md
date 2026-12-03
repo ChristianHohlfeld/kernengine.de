@@ -7,7 +7,7 @@ und Handy – dort direkt in Kern Studio, im Arbeitsbereich „Lehrer“ (`docs/
 `docs/keyframe-lehrer.md`). Was die Ente im Studio lernt, wird mit dem Level gespeichert.
 
 Die Ente im Lehrer ist dieselbe wie im Studio: dieselbe GameWorld, dieselben Servos (Gerätemodell,
-`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (16 Substeps).
+`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (64 Sub-Steps, `docs/physics.md` 5a).
 Ein Netz, das hier lernt, läuft deshalb unverändert im Studio. Es wird im Format von Pollens Netzen
 exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 
@@ -44,6 +44,30 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
   Bodenkontakt anderer Teile.
 - **Prüfung:** Pollens velstand-Netz hält die Ente über diesen Weg stehend; gleicher Seed, gleiche
   Episode, Bit für Bit (Test `lehrer_duck_env_runs_episodes_headless`).
+
+### Variation: was jede Episode anders ist
+
+Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduck_constants.py`,
+`tasks/backlash.py`), in `DuckEnv::reset` und `DuckEnv::observe`, abschaltbar mit
+`Task::randomize`:
+
+| Was | Kern | Pollens Training |
+|---|---|---|
+| Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
+| Totzeit des Busses | 15–30 ms je Episode | 3–6 Physikschritte zu 5 ms |
+| Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
+| Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
+| Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
+| Rumpfmasse und -trägheit | 0,95–1,05 | `MASS_INERTIA_RANDOMIZATION_RANGE` |
+| Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das) | `COM_RANDOMIZATION_RANGE`, Kopf ebenso |
+| Sohlenreibung | 0,7–1,3 | `foot_friction` |
+| Stöße | ±0,3 m/s alle 3–6 s | `VELOCITY_PUSH_RANGE` |
+| Encoder-Versatz | ±0,015 rad je Gelenk und Episode | `ENCODER_BIAS_RANGE` |
+| Rauschen der Beobachtung | Gyro ±0,03, Schwerkraft ±0,01, Winkel ±0,001, Gelenkgeschwindigkeit ±0,25 | dieselben `Unoise` |
+| Einbau der IMU | bis 6° um eine zufällige Achse je Episode | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
+| Latenz der IMU | 0 oder 1 Takt | (Kern) |
+
+Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
 
 ## 2. Netze, PPO, Nachahmung (`nn.cpp`, `ppo.cpp`)
 

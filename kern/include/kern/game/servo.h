@@ -35,6 +35,12 @@ struct ServoProfile {
   // delay range), so that the policy does not depend on what the measurement could not pin down.
   f32 spread_stiffness = 0, spread_damping = 0, spread_friction = 0, spread_torque = 0, spread_armature = 0;
   f32 delay_min = 0, delay_max = 0;
+  // With a motor model: the battery (V; 0: the model's), its sag under load (V per N*m of all servos
+  // on the bus; negative: the model's) and a factor on the gearbox's friction budget - and the ranges
+  // training draws the battery and its sag from (per robot; max below min: not drawn). The friction's
+  // factor is drawn within spread_friction.
+  f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  f32 voltage_min = 0, voltage_max = 0, voltage_drop_min = 0, voltage_drop_max = -1;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
@@ -73,6 +79,9 @@ struct ServoMotorState {
   /// Pollen's script for its CPU simulator does. false: at the link, where the servo's encoder sits
   /// (and as training has it).
   bool encoder_at_motor = false;
+  /// This servo against its model (JointComponent::servo_voltage ...): the battery (V; 0: the
+  /// model's), its sag (V per N*m; negative: the model's), a factor on the friction budget.
+  f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
   bool running = false;
 };
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the

@@ -286,12 +286,17 @@ ServoProfile xl330_profile() {
   p.torque = kServoTorque;
   p.armature = kArmature;
   p.delay = kActuatorDelay;
-  // What training draws around it (microduck_rl's randomisation: rotor inertia and joint friction
-  // +-10 %, the command's latency 15-30 ms).
+  // What training draws around it (microduck_rl's randomisation: rotor inertia and the gearbox's
+  // friction budget +-10 %, the command's latency 15-30 ms, the battery 6.5-8.2 V with a sag of
+  // 0-0.2 V per N*m; microduck_constants.py _BAM_ACTUATOR_KWARGS, microduck_velocity_env_cfg.py).
   p.spread_armature = 0.1f;
   p.spread_friction = 0.1f;
   p.delay_min = 0.015f;
   p.delay_max = 0.030f;
+  p.voltage_min = 6.5f;
+  p.voltage_max = 8.2f;
+  p.voltage_drop_min = 0.0f;
+  p.voltage_drop_max = 0.2f;
   return p;
 }
 
@@ -318,6 +323,9 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_damping = p.damping * (s4 * rs);
     j.servo_friction = p.friction * s4;
     j.max_motor_force = p.torque * s4;
+    j.servo_voltage = p.voltage;
+    j.servo_voltage_drop = p.voltage_drop;
+    j.servo_friction_scale = p.friction_scale;
   }
 }
 
@@ -897,6 +905,12 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
     physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
+    // A pose is the servos' angles: while posing the gear play is taken out, the hand sets the servo
+    // itself (and the hold's and the hand's friction act on the joint, not past a loose gear).
+    for (i32 j = 0; j <= kJoints; ++j) {
+      SimJoint* sj = j == kJoints ? w->mouth : w->joint[j];
+      if (sj && sj->play && sj->joint.valid()) physics_.set_joint_play(sj->joint, on ? physics::World::JointPlay{} : sj->play_def);
+    }
     if (on) {
       hold_walker_pose(*w);
       for (i32 j = 0; j < kJoints; ++j) w->pose_hold[j] = clamp(w->pose_hold[j], kDuckLinks[j + 1].lower, kDuckLinks[j + 1].upper);
@@ -1713,6 +1727,9 @@ void GameWorld::drive_servos(f32 h) {
     if (!posing && sj->motor) {
       // Its motor model: the battery sags under what all servos on it gave in the last step.
       const auto bus = bus_load.find(sj.get());
+      sj->motor_state.voltage = sj->motor_voltage;
+      sj->motor_state.voltage_drop = sj->motor_voltage_drop;
+      sj->motor_state.friction_scale = sj->motor_friction_scale;
       const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
                                           sj->motor_scale, h, sj->motor_invweight);
       (void)torque;

@@ -155,8 +155,10 @@ Grenze trainiert wurde. Kern folgt dem.
 - **Getriebespiel ±1°:** Das Trainingsmodell hat es an jedem Servo (ein zweites Scharnier in
   Reihe, `robot_*_backlash.xml`). Kern kann es jetzt genauso: `micro_duck_actors(rollers, play)`,
   `docs/physics.md` 5a; gegen Pollens Simulator mit `scene_backlash.xml` geprüft
-  (`docs/referenzvergleich.md`). Die Ente des Katalogs und der Tests läuft weiter ohne Spiel, wie
-  Pollens Testszene; mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s.
+  (`docs/referenzvergleich.md`). Die Ente des Katalogs und der Tests läuft ohne Spiel, wie Pollens
+  Szene, in der es seine Netze ausprobiert; der Lehrer trainiert mit Spiel, wie Pollen
+  (`docs/lehrer.md`). Mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s und der Schnabel
+  kommt beim Aufheben 6 mm tiefer.
 - **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
   nimmt die Sohle (Priorität).
   - Auf Kerns Boden (0,6) ergibt das 0,77.
