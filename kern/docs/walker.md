@@ -443,7 +443,18 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 
 - **Schnabel beim Aufheben:** Auf dem Roboter öffnet ihn der Mensch mit dem Trigger. Mit Kern extras
   und Spiel-Netz entscheidet das Netz (es hat es gelernt); ohne Netz öffnet Kern ihn beim Absenken
-  bei φ = 0,16 und beißt bei φ = 0,24 zu.
+  bei φ = 0,04 und beißt bei φ = 0,30 zu (`kPickBeakOpen`, `kPickBeakClose`; das Vorbild des
+  Spielnetzes nimmt dieselben Zahlen).
+- **Was der Schnabel greifen kann (gemessen):** Am tiefsten Punkt von Pollens Aufheben stehen die
+  beiden TPU-Polster senkrecht, ihre Spitzen 30 bis 33 mm über dem Boden, und schließen waagrecht;
+  der Mund-Servo drückt bei 8° Öffnung mit etwa 0,08 N·m (rund 1,5 N an den Polstern). Zwischen die
+  Polster kommt nur, was höher als etwa 33 mm steht. Die Socke ist deshalb ein Knäuel von 5,9 cm
+  (neun Stofffalten von 12,5 mm, die oberen drei stehen übereinander) und ihre Falten sind Würfel:
+  Eine Kugel rollt aus dem schließenden Schnabel, Stoff nicht. Die Polster berühren, was sie
+  greifen, mit Box3Ds eigenem Kontakt (sie stehen nicht in Pollens Kollisionsmodell); mit dem
+  Kontaktgesetz des Simulators führe der Kiefer durch die 3 g leichte Falte hindurch.
+  `kern_lehrer --biss-fenster`: Der Biss hält an 33 von 176 Orten, von 5,7 bis 7,7 cm vor dem Rumpf
+  und 1 bis 2,5 cm links davon lückenlos; an 29 davon noch nach 3 s Tragen.
 - **Action-Scale und Filter:** Der Daemon fährt den echten Roboter mit Scale 0,9 und einem
   Tiefpass auf den Sollwerten (Kopf 0,5, Beine 0,7). Das ist Sim-to-Real-Tuning für die Hardware.
   - Kern simuliert die Trainingsphysik und fährt deshalb jedes Netz wie trainiert: Scale 1, kein

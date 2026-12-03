@@ -14604,15 +14604,21 @@ TEST(micro_duck_speaks_with_its_own_voice) {
 
 
 TEST(micro_duck_picks_up_a_sock) {
-  // A crumpled sock (micro_duck_sock_actors: soft lumps of fabric) in front of the feet; the duck
-  // runs alpha_ground_pick with its beak opening at the bottom and biting (robotd: the operator's
+  // A balled-up sock (micro_duck_sock_actors: soft folds of fabric) in front of the feet; the duck
+  // runs alpha_ground_pick with its beak opening on the way down and biting (robotd: the operator's
   // trigger, here the controller's phase window). Where the sock lies decides whether the beak gets
-  // it - the policy brings the beak to the same spot each time, the sock has to be there, 2.4 cm
-  // (real) ahead of the trunk. When it does, the sock comes up with the head and the mouth servo's
-  // encoder says so (walker_holding); when it does not, the encoder says that too.
+  // it - the policy brings the beak to the same spot each time, the sock has to be there. When it
+  // is, the sock comes up with the head and the mouth servo's encoder says so (walker_holding); when
+  // it is not, the encoder says that too.
+  // Where "there" is, is measured against Pollen's simulator (docs/referenzvergleich.md, the run
+  // aufheben): the beak tip comes down 80 mm ahead of the trunk (SOLL 80.4, IST 81.4 mm) and 6 mm to
+  // the left, to 27.7 mm above the floor. On the physics before that comparison it came down 2 cm
+  // nearer to the feet and lower, and the places of this test (5.9 cm ahead, 0.75 cm left, a heap
+  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.7 to
+  // 7.7 cm ahead at 2 cm left; the places below lie before, in and behind that window.
   load_duck_policies();
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  const f32 xs[] = {0.13f, 0.2f, 0.215f, 0.225f, 0.235f, 0.245f, 0.255f, 0.33f};
+  const f32 xs[] = {0.13f, 0.19f, 0.23f, 0.25f, 0.27f, 0.29f, 0.37f, 0.43f};
   int lifted = 0, agree = 0;
   for (f32 x : xs) {
     GameFixture f;
@@ -14620,7 +14626,7 @@ TEST(micro_duck_picks_up_a_sock) {
     for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
     const game::ActorId duck = add_duck(l, {0, 0, 0}, false);
     l.find(duck)->controller->kern_extras = true;  // Kern additions
-    const game::ActorId first = add_sock(l, {x, 0.03f, 0});
+    const game::ActorId first = add_sock(l, {x, 0.08f, 0});
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (int i = 0; i < 100; ++i) f.world->step(1.0f / 100, {});
@@ -14628,7 +14634,7 @@ TEST(micro_duck_picks_up_a_sock) {
     for (int i = 0; i < 100 * 6; ++i) f.world->step(1.0f / 100, {});
     // Up again, the beak shut: where is the sock, what does the encoder say?
     f32 low = 1e9f;
-    for (game::ActorId k = first; k < first + 7; ++k) {
+    for (game::ActorId k = first; k < first + game::kSockLumps; ++k) {
       Mat4 m;
       f.world->actor_matrix(k, m);
       low = min_of(low, m.translation().z);
@@ -15106,7 +15112,7 @@ TEST(micro_duck_goes_for_a_sock_and_bites) {
   auto sock = [&](f32& low) {
     Vec3 sum{};
     low = 1e9f;
-    for (game::ActorId k = first; k < first + 7; ++k) {
+    for (game::ActorId k = first; k < first + game::kSockLumps; ++k) {
       Mat4 m;
       f.world->actor_matrix(k, m);
       sum = sum + m.translation();
