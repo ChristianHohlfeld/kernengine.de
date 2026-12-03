@@ -510,3 +510,39 @@ Nachspielen, erste 10 Ticks: Höhe 0,33 mm, Lage ≤ 4 mrad, Gelenke ≤ 4 mrad 
    (b) Box3D Baumlöser; (c) Kontaktpunkte + Kontaktgesetz (alte „compliance" im breiten Löser fliegt raus); (d) Kern-API, JSON, Importer, sole_contact.json;
    (e) Doku, README, UPSTREAM-ARMATURE.md, Patch neu (`werkzeug/patchgen.sh`), Skala 1/4/16 Bit für Bit, Fingerabdruck, toleranzen.json.
 5. Danach Leitplanke 3 (Zwilling in beide Richtungen, Streuung im Training, ONNX-Format), jump/play neu trainieren, die 5 roten Tests, Determinismus, e2e, Merge.
+
+## 3.12. 01:25 - Kern integriert den Roboter jetzt wie MuJoCo: alle Policy-Prüfungen innerhalb der Freigabegrenze (lokal)
+
+Branch **`versuch/mujoco-schritt`** (auf feat/duck-armature 04bb46c aufgesetzt, ohne TEMPKNOB; noch kein PR-Commit, noch keine CI).
+Der ältere `versuch/fusskontakt` ist damit überholt.
+
+**Was der Stand rechnet (Box3D-Patch, Marken KERN: tree / soft contact / contact points / armature / units):**
+1. Kontaktpunkte der Sohle nach mjc_PlaneConvex (Bergsteigen ab Ecke 0 wie mjccd_support, Ecke 0 wird gewogen - mjc_hillclimbSupport ist es *nicht*).
+2. MuJoCos Kontaktgesetz je Punkt (Reibungspyramide, R aus solimp und body_invweight0, aref aus solref), `b3Shape_SetSoftContact`.
+3. Gelenkreibung als MuJoCos frictionloss: weiche Zeile auf dem Rotor, `b3RevoluteJoint_SetFrictionLoss(torque, rate, softness)`;
+   Zahlen aus infer_policy.py (BAM_STIFF_SOLREF_FRICTION, SOLIMP) und dof_invweight0 je Gelenk (walker.cpp kDofInvweight).
+4. **Einmal je Schritt** (in b3KernPrepareTrees): Gelenkzeilen des Baums + Kontaktzeilen + Reibzeilen in einer Lösung, aus dem Tempo am
+   Schrittanfang und den Kräften des Schritts (Schwerkraft, Motormomente). Das Tempo der Baum-Körper ändert sich einmal (v += dt a,
+   Marke b3_kernStepIntegrated: Box3D addiert keine Kräfte mehr und macht für diese Körper keine kontinuierliche Kollision);
+   die Teilschritte bewegen mit dem neuen Tempo und halten nur noch die Gelenke zusammen. Das ist MuJoCos halbimplizites Euler mit dt = 5 ms.
+   Erst dieser Schritt hat Stehen und den Sohlen-Prüfstand getroffen (vorher: Kräfte je Teilschritt -> zu ruhig, Prüfstand schaukelt).
+5. Servo: te als verallgemeinerte Kraft (`World::joint_inertial_torque`), Reibmoment des letzten Schritts (`joint_friction_torque`).
+6. Referenzlauf wie infer_policy.py: Start aus 0,125 m, Kommando als Sprung, Gelenktempo ohne Verzug (`set_walker_script_timing`).
+
+**Zahlen lokal (IST / SOLL), ein Lauf:** Stehen Höhe 0,1157 / 0,1156, Gelenk 0,0431 / 0,0447, Gelenktempo 0,0050 / 0,0060, Rumpf 0,0362 / 0,0413;
+0,2 m/s 0,0689 / 0,0701; 0,4 m/s 0,1622 / 0,1701; Drehen 1,2643 / 1,2917; Sohlen-Prüfstand Tiefe 0,167 / 0,167 mm, Hebel 15,9 / 15,9 mm,
+Moment 0,0072 / 0,0231 / 0,0396 gegen 0,0073 / 0,0232 / 0,0397. vergleich.py: nur noch die „home"-Zeilen über der Schranke.
+
+**„home" (ohne Policy):** fällt in beiden Simulatoren nach vorn um (Tick 50-60). Bis dahin stimmen die Bahnen (Höhe 0,7 mm, Gelenke 7 mrad,
+Neigung bei 0,8 s 287 / 256 mrad). Die heutigen Prüfzeilen werten ab 2 s aus, also den liegenden Roboter - und schlagen mit der neuen Physik an.
+**Nicht geändert. Vorschlag an Chris (offen):** home bis zum Umfallen Tick für Tick vergleichen (strenger), die Zeilen danach nur noch berichten.
+
+**Unit-Tests lokal:** rot sind rolls_forward_on_its_skates, jumps_for_real, joints_stay_in_their_ranges, picks_up_a_sock (wie bisher),
+neu rot plays_with_a_ball (play.onnx ist auf der alten Physik trainiert), neu grün runs_every_move_of_its_set; Fingerabdruck neu aufzunehmen.
+
+**Skala:** 4 gegen 16 Bit für Bit gleich. 4 gegen 1 wich ab, Ursache gefunden: Box3Ds kontinuierliche Kollision (TOI) griff am Fuß ein
+(dünne Sohle, 2 mm je Schritt) - das gibt es in MuJoCo nicht; für schrittintegrierte Körper abgeschaltet. Prüfung läuft.
+
+**Nächste Schritte:** Skala 1/4/16 bestätigen -> Tests/Fingerabdruck -> Patch-Datei (`werkzeug/patchgen.sh`), README, UPSTREAM-ARMATURE.md, physics.md,
+referenzvergleich.md, walker.md -> toleranzen.json -> CI auf dem Versuchs-Branch (workflow_dispatch) -> erst dann PR-Commits. Rollschuhe (0,11 m statt 1,05 m)
+brauchen das Kontaktgesetz auch an den Rädern. Dann Leitplanke 3, jump/play neu trainieren.
