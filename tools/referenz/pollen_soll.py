@@ -204,11 +204,22 @@ def contact_model(model, data):
             v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
             r = data.geom_xmat[g].reshape(3, 3)
             entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
-            if entry["name"] in FOOT_GEOMS:
-                entry["netz"] = hull_graph(model, g)
+            entry["netz"] = hull_graph(model, g)
         geoms.append(entry)
+    # Every hinge with what MuJoCo solves its friction with (the free wheels of the skates have a
+    # bearing friction of their own, at the default softness), and every body's inverse inertia.
+    joints = []
+    for j in range(model.njnt):
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_HINGE:
+            continue
+        d = int(model.jnt_dofadr[j])
+        joints.append({"name": name(model, mujoco.mjtObj.mjOBJ_JOINT, j), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.jnt_bodyid[j])),
+                       "dof_invweight0": float(model.dof_invweight0[d]), "armatur": float(model.dof_armature[d]),
+                       "reibung": float(model.dof_frictionloss[d]), "solref_friction": model.dof_solref[d].tolist(),
+                       "solimp_friction": model.dof_solimp[d].tolist()})
+    bodies = {name(model, mujoco.mjtObj.mjOBJ_BODY, b): model.body_invweight0[b].tolist() for b in range(1, model.nbody)}
     o = model.opt
-    return {"boden": params(floor), "geome": geoms,
+    return {"boden": params(floor), "geome": geoms, "gelenke": joints, "koerper_invweight0": bodies,
             "option": {"timestep": float(o.timestep), "cone": int(o.cone), "impratio": float(o.impratio), "solver": int(o.solver),
                        "iterations": int(o.iterations), "noslip_iterations": int(o.noslip_iterations),
                        "integrator": int(o.integrator), "tolerance": float(o.tolerance), "gravity": o.gravity.tolist(),
@@ -226,6 +237,20 @@ def foot_frames(model, data):
         b = int(model.geom_bodyid[g])
         feet.append((g, b, data.xmat[b].reshape(3, 3).copy()))
     return feet
+
+
+def wheel_frames(model, data):
+    """The skates' tyres like foot_frames: (geom, body, the body's axes in the home pose), every
+    colliding mesh geom on a body that hangs on a free wheel's joint, in the model's order."""
+    wheels = []
+    for g in range(model.ngeom):
+        b = int(model.geom_bodyid[g])
+        if model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0:
+            continue
+        if model.body_jntnum[b] != 1 or not name(model, mujoco.mjtObj.mjOBJ_JOINT, int(model.body_jntadr[b])).endswith("_wheel"):
+            continue
+        wheels.append((g, b, data.xmat[b].reshape(3, 3).copy()))
+    return wheels
 
 
 def foot_contacts(model, data, feet):
@@ -301,9 +326,11 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
     bam_ctrl.reset(data.qpos)
     policy.set_position_targets(policy.default_pose)
     mujoco.mj_forward(model, data)
-    feet = [] if rollers else foot_frames(model, data)   # (the skates have no soles)
+    # What stands on the floor: the two soles, on the skates the four tyres (in the order of the model).
+    feet = wheel_frames(model, data) if rollers else foot_frames(model, data)
     kontaktmodell = contact_model(model, data)
-    kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
+    if not rollers:
+        kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
     ticks = []
     # What BAM's friction model is given and gives in the last step of each tick (bam/model.py
@@ -332,7 +359,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
-        kontakt, andere = foot_contacts(model, data, feet) if feet else ([{"punkte": []}, {"punkte": []}], 0)
+        kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -526,6 +553,8 @@ def main():
             if not lauf[0].startswith("rollen"):
                 result["aktuator"] = bam
                 result["kontaktmodell"] = kontaktmodell
+            else:
+                result["kontaktmodell_rollen"] = kontaktmodell
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
