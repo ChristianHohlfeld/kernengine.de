@@ -475,6 +475,26 @@ def main():
                  f"{1000 * float(np.max(np.abs(x[:, 2] - y[:, 2]))):.2f} mm")
     else:
         rep.info("servo_lauf", "Servos im Lauf", "nicht gemessen (Servoprotokoll fehlt im SOLL oder im IST)")
+    # One of the one-shot moves, tick by tick (measured): the pick from the ground. Where the beak's tip
+    # goes decides whether it gets what lies there.
+    pick_ist, pick_soll = next((r for r in ist["laeufe"] if r["name"] == "aufheben"), None), soll_runs.get("aufheben")
+    if pick_ist and pick_soll and pick_ist["ticks"][0].get("schnabel") and pick_soll["ticks"][0].get("schnabel"):
+        n = min(len(pick_ist["ticks"]), len(pick_soll["ticks"]))
+        a, b = np.array([t["schnabel"] for t in pick_ist["ticks"][:n]]), np.array([t["schnabel"] for t in pick_soll["ticks"][:n]])
+        ka, kb = int(np.argmin(a[:, 2])), int(np.argmin(b[:, 2]))
+        rep.info("aufheben", "Schnabelspitze am tiefsten Punkt", f"Höhe IST {1000 * a[ka, 2]:.1f} mm nach {ka * dt:.2f} s, SOLL {1000 * b[kb, 2]:.1f} mm nach {kb * dt:.2f} s; "
+                 f"vor dem Start des Rumpfs IST {1000 * a[ka, 0]:.1f} mm, SOLL {1000 * b[kb, 0]:.1f} mm; seitlich IST {1000 * a[ka, 1]:.1f} mm, SOLL {1000 * b[kb, 1]:.1f} mm")
+        rep.info("aufheben", "Schnabelspitze, Tick für Tick", f"größte Abweichung {1000 * float(np.max(np.linalg.norm(a - b, axis=1))):.1f} mm, Effektivwert "
+                 f"{1000 * float(np.sqrt(np.mean(np.sum((a - b) ** 2, axis=1)))):.1f} mm; Weg der Spitze im SOLL {1000 * float(np.max(np.linalg.norm(b - b[0], axis=1))):.0f} mm")
+        ja, jb = np.array([t["gelenk"] for t in pick_ist["ticks"][:n]]), np.array([t["gelenk"] for t in pick_soll["ticks"][:n]])
+        rep.info("aufheben", "Gelenkwinkel, Tick für Tick", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((ja - jb) ** 2))):.1f} mrad, größte "
+                 f"{1000 * float(np.max(np.abs(ja - jb))):.1f} mrad; größter Winkel um Home im SOLL {1000 * float(np.max(np.abs(jb))):.0f} mrad")
+        pa, pb = np.array([t["p"] for t in pick_ist["ticks"][:n]]), np.array([t["p"] for t in pick_soll["ticks"][:n]])
+        rep.info("aufheben", "Rumpf", f"tiefste Höhe IST {1000 * float(pa[:, 2].min()):.1f} mm, SOLL {1000 * float(pb[:, 2].min()):.1f} mm; größte Abweichung der Lage "
+                 f"{1000 * float(np.max(np.linalg.norm(pa - pb, axis=1))):.1f} mm; andere Bodenkontakte im SOLL: {sum(t.get('boden_sonst', 0) for t in pick_soll['ticks'])}")
+    else:
+        rep.info("aufheben", "Aufheben", "nicht gemessen (der Lauf fehlt im SOLL oder im IST)")
+
     # The SOLL takes a joint's own friction out of its load by the dof's index, as BAM's actuator does
     # in training. BAM's CPU controller as it ships compares with the joint's id (pollen_soll.py):
     # what the same runs give with it.
@@ -637,8 +657,8 @@ def main():
                "FEHLER": "**Ergebnis: FEHLER - mindestens eine Prüfung über ihrer Schranke.**"}[state], ""]
     titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand",
               "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)", "rollen": "6. Auf Rollschuhen",
-              "servo_lauf": "7. Die Servos im Lauf (gemessen)"}
-    for group in ("modell", "policy", "servo", "lauf", "kontakt", "rollen", "servo_lauf"):
+              "servo_lauf": "7. Die Servos im Lauf (gemessen)", "aufheben": "8. Vom Boden aufheben (gemessen)"}
+    for group in ("modell", "policy", "servo", "lauf", "kontakt", "rollen", "servo_lauf", "aufheben"):
         lines += [f"## {titles[group]}", "", "| Prüfung | Wert | Freigabegrenze | Stand heute | Urteil | Anmerkung |", "|---|---|---|---|---|---|"]
         for g, name, value, grenze, stand, st, note in rep.rows:
             if g != group:
