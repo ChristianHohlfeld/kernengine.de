@@ -1,4 +1,6 @@
 [
-  {"name": "spiel-nachahmen", "befehl": "$L --spielen --nachahmen 12 --episoden 32 --out play.onnx | while IFS= read -r l; do echo \"$l\"; case \"$l\" in *'  round '*) n=$(echo \"$l\" | sed 's/.*round \\([0-9]*\\) .*/\\1/'); sleep 3; cp play.onnx play_r$n.onnx;; esac; done; for n in 7 8 9 10 11; do $L --spielen-pruefen play_r$n.onnx --episodes 32; done"},
-  {"name": "spiel-vorbild", "befehl": "$L --spielen-pruefen vorbild --episodes 32"}
+  {"name": "sprung-stand-1", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 1 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "sprung-stand-2", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 2 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "sprung-stand-3", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 3 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "sprung-stand-4", "befehl": "$L --vorbild-suchen demo.json --vorbild zero.json --iterations 220 --seed 4 && $L --vorbild-pruefen demo.json --episodes 16"}
 ]
