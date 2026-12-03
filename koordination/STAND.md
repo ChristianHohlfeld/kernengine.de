@@ -581,3 +581,27 @@ soll dann zurücktreten, was velstand nicht kann).
 2. Sprung: Vorbild aus der CI → Nachahmen → Üben → jump.onnx. 3. Spielschicht: Vorbild prüfen (läuft auf der CI), Ballsuche ohne Rückwärtsschritt, play.onnx
 neu. 4. CI-Prüfung „in Kern trainierte Policy läuft in Pollens Simulator“ (fehlt noch; es gibt noch keine in Kern trainierte Lauf-Policy). 5. Bücher
 (`docs/book`, `docs/buch`) sprechen noch von der alten Physik.
+
+## Nachtrag 3.12. 12:40 — Robotik, PR #26: Socke, Sprung, Spielschicht (gemessen, noch nicht gelöst)
+
+PR-Kopf unverändert `5e11e4a`: CI grün bis auf `native` (dieselben drei Tests), Pollen-Referenz success. **Freigabe: NEIN.**
+
+**Spielschicht:** neu nachgeahmt auf der CI (Zweig `versuch/training-ergebnis-47043324969-spiel-nachahmen`, 12 Runden, alle Netze dort):
+Runde 10 kickt den Ball 9 von 11 (sauber) und 8 von 11 (variiert), kein Sturz. Noch nicht übernommen, weil das Netz auch die Socke enthält.
+
+**Socke – Ursache eingekreist (Spuren mit `kern_lehrer --biss-fenster`, Versuchsstand in `scratch/socke-versuch.diff`, nicht committet):**
+1. Am tiefsten Punkt stehen beide Schnabelpolster senkrecht, Spitzen 30–33 mm über dem Boden (ohne Spiel), und schließen waagrecht.
+   Was niedriger als etwa 33 mm ist, kommt nicht zwischen sie. Der Sockenhaufen (34 mm, an der alten Physik vermessen) wird nur plattgedrückt.
+2. Mit einem stehenden Klumpen bei 40 mm liegt Stoff zwischen den Polstern – aber mit dem Kontaktgesetz des Simulators an den Polstern
+   fährt der Kiefer durch den 3-g-Klumpen hindurch (auch mit den steiferen Polsterwerten aus MuJoCo Menagerie, Robotiq 2F-85). Grund: Der Roboter
+   wird gegen den Klumpen gelöst, als stünde der fest; der Klumpen selbst ist nicht Teil der Lösung.
+3. Mit Box3Ds eigenem Kontakt an den Polstern hält der Klumpen den Kiefer auf (8–10°, „hält“), die Socke hebt ab (10 mm) und geht bei Phase 0,5
+   im Rückschwung verloren.
+   → Offen ist also Maschinenarbeit: ein leichter fremder Körper zwischen zwei Robotergliedern muss in der Lösung des Roboters mitgerechnet
+   werden (oder der Polsterkontakt läuft über Box3D und der Baum spürt ihn). Danach Sockenform (über 38 mm) und Bissfenster neu messen.
+
+**Sprung:** Drei Suchen (CMA-ES, 120 Generationen) starten beim alten Vorbild und finden nur Stürze: In der Hocke berühren Rumpf oder Hüfte
+den Boden (`body_contact`). Die Suche braucht einen Start aus dem Stand und flachere Hocke.
+
+**Werkzeug:** Zweig `versuch/training` mit Workflow „Versuch-Training“: Lehrer-Aufträge aus `versuch/auftraege.json` laufen auf CI-Maschinen,
+Ergebnisse auf `versuch/training-ergebnis-<run>-<name>`.
