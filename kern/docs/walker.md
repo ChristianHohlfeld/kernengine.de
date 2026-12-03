@@ -66,9 +66,9 @@ Einheiten festgelegt und werden umgerechnet: Kontaktweichheit 60 Hz und 1,5 m/s,
 ## 3. Zeitschritt und Takt
 
 - Training: Physik alle 5 ms (200 Hz), Policy alle 4 Schritte (50 Hz), Kommandolatenz 15–30 ms.
-- In Kern läuft die Zeit 2× langsamer: Physik 10 ms (`kWalkerStepHz` = 100 Hz, 64 Sub-Steps),
+- In Kern läuft die Zeit 2× langsamer: Physik 10 ms (`kWalkerStepHz` = 100 Hz, 16 Sub-Steps),
   Policy alle 4 Physikschritte, Latenz 4 Schritte (entspricht 20 ms echt).
-- Fügt Studio eine Ente ein, stellt es die World Settings auf 100 Hz und 64 Sub-Steps und meldet
+- Fügt Studio eine Ente ein, stellt es die World Settings auf 100 Hz und 16 Sub-Steps und meldet
   das. Bei einer anderen Schrittrate rundet Kern den Takt auf ganze Schritte und meldet die
   Abweichung.
 - `GameWorld::step` folgt „Fix Your Timestep":

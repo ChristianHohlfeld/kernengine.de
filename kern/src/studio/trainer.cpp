@@ -65,6 +65,11 @@ game::Level pose_stage(ActorId& duck) {
   l.name = "Lehrer";
   l.world.gravity = {0, 0, 0};
   duck = stage_duck(l);
+  // The hand on a limb (Box3D's mouse joint against the joint's friction) is felt out at this many
+  // sub-steps; with the simulation's 16 a slow hand moves a limb eight times less (the test
+  // studio_lehrer_a_posed_limb_rests_where_the_hand_rests: 1 mrad instead of 8.7). Nothing is
+  // simulated here - the stage is for posing - so it keeps them.
+  l.world.substeps = 64;
   // Only its hinges limit a pose: there is no floor, and its shells do not collide.
   for (game::Actor& a : l.actors) {
     a.colliders.clear();
