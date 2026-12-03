@@ -1,0 +1,55 @@
+# A training aid on a scratch branch, never merged: the Lehrer's long runs (demonstration search,
+# imitation, practice) on the CI's machines, one job per line of versuch/auftraege.json. The Lehrer is
+# bit-identical on every machine (docs/lehrer.md, determinism), so what a job finds is what any other
+# machine finds with the same command. Each job stores what it wrote on a branch of its own.
+name: Versuch-Training
+on:
+  push:
+    branches: ['versuch/training']
+permissions:
+  contents: write
+jobs:
+  auftraege:
+    runs-on: ubuntu-24.04
+    outputs:
+      liste: ${{ steps.lesen.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: lesen
+        run: echo "liste=$(python3 -c "import json; print(json.dumps(json.load(open('versuch/auftraege.json'))))")" >> "$GITHUB_OUTPUT"
+  lauf:
+    needs: auftraege
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        auftrag: ${{ fromJson(needs.auftraege.outputs.liste) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Lehrer
+        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
+      - name: ${{ matrix.auftrag.name }}
+        env:
+          BEFEHL: ${{ matrix.auftrag.befehl }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp -r versuch/eingabe/. "$RUNNER_TEMP/out/" 2>/dev/null || true
+          cd "$RUNNER_TEMP/out"
+          export L="$RUNNER_TEMP/lehrer/kern_lehrer" R="$GITHUB_WORKSPACE"
+          nproc
+          set -o pipefail
+          timeout 330m bash -c "$BEFEHL" 2>&1 | tee log.txt || echo "exit $?" >> log.txt
+      - name: Store what it wrote on its own branch
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NAME: ${{ matrix.auftrag.name }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          ls -la
+          git init -q
+          git checkout -q -b "versuch/training-ergebnis-$GITHUB_RUN_ID-$NAME"
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "$NAME of $GITHUB_SHA"
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/training-ergebnis-$GITHUB_RUN_ID-$NAME"

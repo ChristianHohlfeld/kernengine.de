@@ -1,0 +1,6 @@
+[
+  {"name": "sprung-vorbild-1", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 1 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "sprung-vorbild-2", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 2 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "sprung-vorbild-3", "befehl": "$L --vorbild-suchen demo.json --iterations 120 --seed 3 && $L --vorbild-pruefen demo.json --episodes 16"},
+  {"name": "spiel-vorbild", "befehl": "$L --spielen-pruefen vorbild --episodes 16"}
+]
