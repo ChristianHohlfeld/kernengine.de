@@ -175,6 +175,13 @@ struct JointComponent {
   /// away at `friction_rate` 1/s and yields with `friction_softness` 1/(kg*m^2) - in MuJoCo's terms
   /// the row's damping and (1 - d) / d x dof_invweight0.
   f32 friction = 0, friction_rate = 0, friction_softness = 0;
+  /// A hinge with an armature: gear play between the drive and the link (physics::World::JointPlay,
+  /// MuJoCo: a "backlash" hinge in series with the servo's). `play` degrees each way (0: none); the
+  /// play's own inertia (kg*m^2) and damping (N*m*s/rad); its ends as a soft row: stiffness (1/s^2),
+  /// rate (1/s), impedance, softness (1/(kg*m^2)).
+  f32 play = 0, play_armature = 0, play_damping = 0;
+  f32 play_stiffness = 0, play_rate = 0, play_softness = 0;
+  f32 play_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 

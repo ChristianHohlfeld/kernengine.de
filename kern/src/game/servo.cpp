@@ -110,17 +110,24 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
                      f32 step, f32 invweight) {
   // The joint in real units: Box3D holds it at the similarity scale (lengths x S, time x sqrt S).
   const f32 S = scale > 0 ? scale : 1.0f, s4 = S * S * S * S, rs = std::sqrt(S);
-  const f32 q = world.joint_angle(joint);
-  const f32 dq = world.joint_speed(joint) * rs;
+  // With gear play (physics::World::JointPlay) the motor's side and the link's differ: back-EMF and
+  // friction are the rotor's (its own speed); the firmware's loop closes on the encoder, which sits
+  // at the link.
+  const bool geared = world.joint_armature(joint) > 0;
+  const bool play = geared && world.joint_has_play(joint);
+  const f32 q = world.joint_angle(joint) - (play && st.encoder_at_motor ? world.joint_play_angle(joint) : 0.0f);
+  const f32 dq = (play ? world.joint_rotor_speed(joint) : world.joint_speed(joint)) * rs;
   const f32 h = step / rs;
   // What gravity, contacts and the rest of the robot did to the joint over the last step: what turned
   // it, less what the motor and the friction gave - both as their mean over the step. (BAM reads
   // this from MuJoCo: -qfrc_bias + qfrc_constraint without the joint's own friction, which is row j
   // of M q'' less the actuator, the damping and the friction. World::joint_inertial_torque is that
   // row: everything beyond the joint about its hinge, and the rotor.)
-  const bool geared = world.joint_armature(joint) > 0;
+  // (The damping of a geared joint's rotor is taken implicitly, World::set_joint_drive: over the last
+  // step it gave its coefficient times the speed the step ended with.)
   const f32 friction_given = (geared ? world.joint_friction_torque(joint) : world.joint_motor_torque(joint)) / s4;
-  st.external = st.running && h > 0 ? world.joint_inertial_torque(joint) / s4 - st.motor - st.viscous - friction_given : 0.0f;
+  const f32 viscous_given = geared ? -m.friction_viscous * dq : st.viscous;
+  st.external = st.running && h > 0 ? world.joint_inertial_torque(joint) / s4 - st.motor - viscous_given - friction_given : 0.0f;
   // The gearbox's friction budget (bam/model.py compute_frictions, model m6: load dependent,
   // directional, Stribeck, quadratic), from the last step's torques as BAM takes them.
   const f32 tm = st.motor, te = st.external;
@@ -138,7 +145,8 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
-  world.apply_joint_torque(joint, (torque + viscous) * s4);
+  if (geared) world.set_joint_drive(joint, torque * s4, m.friction_viscous * s4 * rs);   // the motor and its viscous friction: on the rotor
+  else world.apply_joint_torque(joint, (torque + viscous) * s4);
   if (geared) {
     // As Pollen's simulator applies the budget (bam/mujoco.py writes dof_frictionloss): MuJoCo's
     // frictionloss, solved once per step with the robot's joints and contacts and held over the step.

@@ -266,14 +266,15 @@ struct ReferenzWorld {
   game::Level level;
   game::ActorId duck = 0;
   /// `lift`: how far above its rest height the robot starts (m, real).
-  explicit ReferenzWorld(bool rollers = false, f32 lift = 0) {
+  /// `play`: with gear play, as the policies are trained (game::micro_duck_actors).
+  explicit ReferenzWorld(bool rollers = false, f32 lift = 0, bool play = false) {
     renderer.set_headless();
     world = std::make_unique<game::GameWorld>(renderer);
     level.name = "Referenz";
     game::set_walker_world(level);
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
-    duck = game::add_micro_duck(level, {0, 0, lift * game::kWalkerScale}, rollers);
+    duck = game::add_micro_duck(level, {0, 0, lift * game::kWalkerScale}, rollers, play);
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -391,13 +392,20 @@ int referenz(const Options& o) {
     std::fprintf(f, "],\n");
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
-  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; };
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; bool play = false; };
+  // How far a run's numbers move by themselves (tools/referenz/pollen_soll.py STREUUNG): the standing
+  // robot started a little higher, 8 times, in steps of 0.1 mm.
+  constexpr int kScatterRuns = 8;
+  constexpr f32 kScatterStep = 1e-4f;
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
   const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8},
                          // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies)
                          {"rollen_0.4", 0.4f, 0, 0, 8, true},
                          // (one of its one-shot moves: it stands a second, then picks from the ground - alpha_ground_pick.onnx)
-                         {"aufheben", 0, 0, 0, 6, false, "pick", 1.0f}};
+                         {"aufheben", 0, 0, 0, 6, false, "pick", 1.0f},
+                         // (with gear play at every servo, as the policies are trained: Pollen's scene_backlash.xml)
+                         {"home_spiel", 0, 0, 0, 4, false, nullptr, 0, true}, {"stehen_spiel", 0, 0, 0, 8, false, nullptr, 0, true},
+                         {"vor_0.4_spiel", 0.4f, 0, 0, 10, false, nullptr, 0, true}, {"drehen_1.0_spiel", 0, 0, 1.0f, 8, false, nullptr, 0, true}};
   f32 rest_height[2] = {0, 0};  // the trunk at rest: on its soles, on its skates
   for (int k = 0; k < 2; ++k) {
     if (k == 1 && !game::walker_policy("roller.onnx")) continue;
@@ -414,10 +422,10 @@ int referenz(const Options& o) {
     if (l.skill && !game::walker_policy("alpha_ground_pick.onnx")) continue;
     // The start of scripts/infer_policy.py, as tools/referenz/pollen_soll.py has it: the trunk at
     // 0.125 m (0.1385 m on the skates) in the home pose, a few millimetres above where it stands.
-    ReferenzWorld r(l.rollers, (l.rollers ? 0.1385f : 0.125f) - rest_height[l.rollers ? 1 : 0]);
+    ReferenzWorld r(l.rollers, (l.rollers ? 0.1385f : 0.125f) - rest_height[l.rollers ? 1 : 0], l.play);
     if (!r.start()) { std::fclose(f); return 1; }
     game::GameWorld& w = *r.world;
-    const bool home = std::strcmp(l.name, "home") == 0;
+    const bool home = std::strncmp(l.name, "home", 4) == 0;
     const f32 zero[14] = {};
     if (home) {
       w.set_walker_external(r.duck, true);
@@ -467,6 +475,10 @@ int referenz(const Options& o) {
       json_vec(f, p.spin);
       std::fprintf(f, ",\"schnabel\":");
       json_vec(f, p.beak);
+      if (l.play) {
+        std::fprintf(f, ",\"spiel\":");
+        json_numbers(f, p.play, 14);
+      }
       std::fprintf(f, ",\"gelenk\":");
       json_numbers(f, p.joint, 14);
       std::fprintf(f, ",\"tempo\":");
@@ -514,6 +526,50 @@ int referenz(const Options& o) {
     std::fprintf(f, "]}");
   }
   std::fprintf(f, "]");
+  // 3a. How far a run's numbers move by themselves: the standing robot from other start heights.
+  std::fprintf(f, ",\n\"streuung\":{");
+  bool first_scatter = true;
+  for (const Lauf& l : laeufe) {
+    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0) continue;
+    std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
+    first_scatter = false;
+    for (int k = 1; k <= kScatterRuns; ++k) {
+      const f32 lift = kScatterStep * static_cast<f32>(k);
+      ReferenzWorld r(false, 0.125f + lift - rest_height[0], l.play);
+      if (!r.start()) { std::fclose(f); return 1; }
+      game::GameWorld& w = *r.world;
+      w.set_walker_script_timing(r.duck, true);
+      w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
+      w.walker_look(r.duck, 0, 0, 0, 0);
+      std::fprintf(f, "%s\n{\"anheben\":%.9g,\"ticks\":[", k > 1 ? "," : "", static_cast<double>(lift));
+      const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
+      for (int t = 0; t < ticks; ++t) {
+        int guard = 0;
+        do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
+        game::GameWorld::WalkerProbe p;
+        w.walker_probe(r.duck, p);
+        const f32 q[4] = {p.rotation.w, p.rotation.x, p.rotation.y, p.rotation.z};
+        std::fprintf(f, "%s{\"p\":", t ? "," : "");
+        json_vec(f, p.position);
+        std::fprintf(f, ",\"q\":");
+        json_numbers(f, q, 4);
+        std::fprintf(f, ",\"v\":");
+        json_vec(f, p.velocity);
+        std::fprintf(f, ",\"w\":");
+        json_vec(f, p.spin);
+        std::fprintf(f, ",\"gelenk\":");
+        json_numbers(f, p.joint, 14);
+        std::fprintf(f, ",\"tempo\":");
+        json_numbers(f, p.joint_speed, 14);
+        std::fprintf(f, ",\"aktion\":");
+        json_numbers(f, p.action, 14);
+        std::fputc('}', f);
+      }
+      std::fprintf(f, "]}");
+    }
+    std::fprintf(f, "]");
+  }
+  std::fprintf(f, "}");
   // 3b. One sole on the bench (tools/referenz/pollen_soll.py: SOHLE, the same numbers): the left
   // sole alone under half the robot's weight, at rest for a second, then turned by a torque about
   // the vertical that grows by 0.02 N*m per second. What holds a foot against turning - which

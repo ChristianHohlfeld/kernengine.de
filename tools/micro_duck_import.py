@@ -504,23 +504,34 @@ def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bod
         w("constexpr float kDuck%sSolref[2] = {%s};" % (name, ", ".join(cf(x) for x in entry["solref"])))
         w("constexpr float kDuck%sSolimp[5] = {%s};" % (name, ", ".join(cf(x) for x in entry["solimp"])))
     w("constexpr float kDuckBearingFriction = %s;" % cf(data["radlager"]["reibung"]))
+    play = data["spiel"]
+    assert play["bereich"][0] == -play["bereich"][1]
+    w("// Gear play, as the policies are trained with it (the model's backlash hinges): the range each way")
+    w("// (rad), the play's own inertia (kg*m^2) and damping (N*m*s/rad), solref and solimp of its limits,")
+    w("// and the play hinge's inverse inertia per policy joint (dof_invweight0, 1/(kg*m^2)).")
+    w("constexpr float kDuckPlayRange = %s;" % cf(play["bereich"][1]))
+    w("constexpr float kDuckPlayArmature = %s;" % cf(play["armatur"]))
+    w("constexpr float kDuckPlayDamping = %s;" % cf(play["daempfung"]))
+    w("constexpr float kDuckPlaySolref[2] = {%s};" % ", ".join(cf(x) for x in play["solref"]))
+    w("constexpr float kDuckPlaySolimp[5] = {%s};" % ", ".join(cf(x) for x in play["solimp"]))
+    w("constexpr float kDuckPlayInvweight[%d] = {%s};" % (len(POLICY_ORDER), ", ".join(cf(play["dof_invweight0"][j]) for j in POLICY_ORDER)))
     w("// What MuJoCo takes as a body's inverse inertia where it sets a contact's softness")
     w("// (body_invweight0, translation, 1/kg) per link, and as a joint's where it sets its friction's")
-    w("// (dof_invweight0, 1/(kg*m^2)) per policy joint: [0] on its feet, [1] on the skates. A link of")
-    w("// Kern's own (the mouth) has its carrier's.")
+    w("// (dof_invweight0, 1/(kg*m^2)) per policy joint: [0] on its feet, [1] on the skates, [2] on its feet")
+    w("// with gear play. A link of Kern's own (the mouth) has its carrier's.")
     rows = []
-    for model, bodies in (("laufen", link_bodies), ("rollen", roller_bodies)):
+    for model, bodies in (("laufen", link_bodies), ("rollen", roller_bodies), ("spiel", link_bodies)):
         inv = data["koerper_invweight0"][model]
         row = []
         for k, (body, parent) in enumerate(bodies):
             row.append(inv[body][0] if body in inv else row[parent])
         rows.append(row)
-    w("constexpr float kDuckLinkInvweight[2][%d] = {" % len(link_bodies))
+    w("constexpr float kDuckLinkInvweight[3][%d] = {" % len(link_bodies))
     for row in rows:
         w("    {" + ", ".join(cf(x) for x in row) + "},")
     w("};")
-    w("constexpr float kDuckDofInvweight[2][%d] = {" % len(POLICY_ORDER))
-    for model in ("laufen", "rollen"):
+    w("constexpr float kDuckDofInvweight[3][%d] = {" % len(POLICY_ORDER))
+    for model in ("laufen", "rollen", "spiel"):
         w("    {" + ", ".join(cf(data["dof_invweight0"][model][j]) for j in POLICY_ORDER) + "},")
     w("};")
     w("// The free wheels, in kDuckRollers' order of wheels: body and joint.")

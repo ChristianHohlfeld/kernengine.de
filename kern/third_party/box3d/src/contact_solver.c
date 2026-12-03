@@ -1114,7 +1114,7 @@ static float b3KernPower( float x, float p )
 }
 
 // MuJoCo's getimpedance
-static float b3KernImpedance( const float* solimp, float depth )
+float b3KernImpedance( const float* solimp, float depth )
 {
 	if ( solimp[0] == solimp[1] || solimp[2] <= 0.0f )
 	{
@@ -1452,6 +1452,36 @@ bool b3KernSoftCheck( b3StepContext* context, int state, const double* dv )
 		}
 	}
 	return changed;
+}
+
+// What the body's soft rows gave in this step (b3KernSoftCommit), as an impulse on the body: for a pass
+// that takes them as they are.
+void b3KernSoftApply( b3StepContext* context, int state, double* rhs )
+{
+	b3KernSoft* soft = (b3KernSoft*)context->kernSoft;
+	if ( soft == NULL )
+	{
+		return;
+	}
+	for ( int c = 0; c < soft->contactCount; ++c )
+	{
+		b3KernSoftContact* sc = soft->contacts + c;
+		if ( sc->state != state )
+		{
+			continue;
+		}
+		for ( int i = 0; i < sc->count; ++i )
+		{
+			b3KernSoftPoint* sp = soft->points + sc->first + i;
+			for ( int row = 0; row < sp->rows; ++row )
+			{
+				for ( int a = 0; a < 6; ++a )
+				{
+					rhs[a] += sp->j[row][a] * (double)sp->stepImpulse[row];
+				}
+			}
+		}
+	}
 }
 
 void b3KernSoftCommit( b3StepContext* context, int state, const double* dv )

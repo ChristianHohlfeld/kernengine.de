@@ -33,7 +33,15 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           ("rollen_0.4", 0.4, 0.0, 0.0, 8.0),
           # One of the one-shot moves: it stands a second, then picks from the ground
           # (alpha_ground_pick.onnx, as infer_policy.py --ground-pick runs it: trigger_ground_pick).
-          ("aufheben", 0.0, 0.0, 0.0, 6.0)]
+          ("aufheben", 0.0, 0.0, 0.0, 6.0),
+          # With gear play, as the policies are trained: every servo joint has a second hinge of
+          # +-1 degree in series (scene_backlash.xml). Pollen's script reads the servo's side of it.
+          ("home_spiel", 0.0, 0.0, 0.0, 4.0), ("stehen_spiel", 0.0, 0.0, 0.0, 8.0), ("vor_0.4_spiel", 0.4, 0.0, 0.0, 10.0),
+          ("drehen_1.0_spiel", 0.0, 0.0, 1.0, 8.0)]
+PLAY_SCENE = "scene_backlash.xml"
+STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
+STREUUNG_RUNS = 8
+STREUUNG_STEP = 1e-4           # m
 PICK_AT = 1.0                  # s
 PICK_PERIOD = 4.0              # s, microduck-policies manifest.json: alpha_ground_pick.onnx period_s
 ROLLER_SCENE = "scene_rollers.xml"
@@ -221,7 +229,10 @@ def contact_model(model, data):
         joints.append({"name": name(model, mujoco.mjtObj.mjOBJ_JOINT, j), "koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.jnt_bodyid[j])),
                        "dof_invweight0": float(model.dof_invweight0[d]), "armatur": float(model.dof_armature[d]),
                        "reibung": float(model.dof_frictionloss[d]), "solref_friction": model.dof_solref[d].tolist(),
-                       "solimp_friction": model.dof_solimp[d].tolist()})
+                       "solimp_friction": model.dof_solimp[d].tolist(), "daempfung": float(model.dof_damping[d]),
+                       "begrenzt": bool(model.jnt_limited[j]), "bereich": model.jnt_range[j].tolist(),
+                       "solref_limit": model.jnt_solref[j].tolist(), "solimp_limit": model.jnt_solimp[j].tolist(),
+                       "margin": float(model.jnt_margin[j])})
     bodies = {name(model, mujoco.mjtObj.mjOBJ_BODY, b): model.body_invweight0[b].tolist() for b in range(1, model.nbody)}
     o = model.opt
     return {"boden": params(floor), "geome": geoms, "gelenke": joints, "koerper_invweight0": bodies,
@@ -289,12 +300,14 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf, cpu_index=False):
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
-    without it."""
+    without it. `lift`: started this much higher (m)."""
     label, vx, vy, wz, seconds = lauf
     rollers = label.startswith("rollen")
-    scene = os.path.join(repo, ROBOT_DIR, ROLLER_SCENE if rollers else RUN_SCENE)
+    play = label.endswith("_spiel")
+    scene_name = ROLLER_SCENE if rollers else PLAY_SCENE if play else RUN_SCENE
+    scene = os.path.join(repo, ROBOT_DIR, scene_name)
     if rollers:
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
@@ -328,7 +341,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
     qadr = model.jnt_qposadr[free]
     vadr = model.jnt_dofadr[free]
     # The start of infer_policy.py's main(), line for line.
-    data.qpos[qadr:qadr + 3] = [0.0, 0.0, ROLLER_START_HEIGHT if rollers else 0.125]
+    data.qpos[qadr:qadr + 3] = [0.0, 0.0, (ROLLER_START_HEIGHT if rollers else 0.125) + lift]
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
@@ -355,13 +368,18 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
         return loss, damping
     bam_model.compute_frictions = recorded
     servo_dofs = [int(d) for d in bam_ctrl.dof_indexes]
+    # The play behind each servo (its hinge "passive_<joint>_backlash"), where the model has it.
+    play_adr = []
+    for x in bam_ctrl.actuator:
+        j = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, f"passive_{x}_backlash") if play else -1
+        play_adr.append((int(model.jnt_qposadr[j]), int(model.jnt_dofadr[j])) if j >= 0 else None)
     for tick in range(int(round(seconds / CONTROL_DT))):
         if pick and tick == int(round(PICK_AT / CONTROL_DT)):
             policy.trigger_ground_pick()
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
         obs = policy.get_observations()
-        if label == "home":   # no policy: the servos hold the home pose
+        if label in ("home", "home_spiel"):   # no policy: the servos hold the home pose
             action = np.zeros(len(policy.default_pose), dtype=np.float32)
             policy.last_action = action.copy()
         else:
@@ -384,6 +402,8 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
                       "kontakt": kontakt, "boden_sonst": andere, "servo": dict(servo),
+                      **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
+                         if play and all(play_adr) else {}),
                       # the friction each servo's joint gave in the last step (N*m)
                       "reibkraft": [float(sum(data.efc_force[k] for k in range(data.nefc)
                                               if data.efc_type[k] == mujoco.mjtConstraint.mjCNSTR_FRICTION_DOF and data.efc_id[k] == d))
@@ -394,7 +414,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False):
                               "dof_invweight0": [float(model.dof_invweight0[d]) for d in servo_dofs],
                               "dof_solref_friction": [model.dof_solref[d].tolist() for d in servo_dofs],
                               "dof_solimp_friction": [model.dof_solimp[d].tolist() for d in servo_dofs]}
-    return {"name": label, "kommando": [vx, vy, wz], "szene": ROLLER_SCENE if rollers else RUN_SCENE, "ticks": ticks}, bam_values(bam_model), kontaktmodell
+    return {"name": label, "kommando": [vx, vy, wz], "szene": scene_name, "ticks": ticks}, bam_values(bam_model), kontaktmodell
 
 
 # One sole on the bench (kern/tools/kern_lehrer.cpp writes the same): the left sole alone under
@@ -554,10 +574,22 @@ def main():
     cwd = os.getcwd()
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
-        runs, cpu = [], []
+        runs, cpu, scatter = [], [], {}
+        # How far a run's numbers move by themselves: the standing robot started a little higher, in
+        # steps of 0.1 mm. (Its joints stick and slip: the joint speed is a few short jerks a second.)
+        for lauf in LAEUFE:
+            if lauf[0] in STREUUNG:
+                scatter[lauf[0]] = []
+                for k in range(1, STREUUNG_RUNS + 1):
+                    one, _, _ = run(repo, ip, onnx, lauf, lift=STREUUNG_STEP * k)
+                    scatter[lauf[0]].append({"anheben": STREUUNG_STEP * k,
+                                             "ticks": [{key: t[key] for key in ("p", "q", "v", "w", "gelenk", "tempo", "aktion")} for t in one["ticks"]]})
         for lauf in LAEUFE:
             one, bam, kontaktmodell = run(repo, ip, onnx, lauf)
             runs.append(one)
+            if lauf[0].endswith("_spiel"):
+                result["kontaktmodell_spiel"] = kontaktmodell
+                continue
             # The same run with BAM's CPU controller as it ships (measured only: run()).
             other, _, _ = run(repo, ip, onnx, lauf, cpu_index=True)
             cpu.append({"name": other["name"], "kommando": other["kommando"],
@@ -570,6 +602,7 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["streuung"] = scatter
     result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))

@@ -27,6 +27,10 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
 * "kontakt", "gelenkreibung", "radlager": solref and solimp of the floor contact, of the servo
   joints' friction (as infer_policy.py sets it) and of the free wheels' bearings; "radlager" also
   has the bearing's friction (N*m, infer_policy.py --roller).
+* "spiel": the gear play the policies are trained with (the model's "backlash" hinges, one in series
+  with every servo joint; the third model, "spiel", has them): the range (rad), the hinge's inertia
+  and damping, solref and solimp of its limits, and per servo joint the play hinge's
+  dof_invweight0.
 """
 import json
 import sys
@@ -63,9 +67,16 @@ def main(argv):
         print(__doc__)
         return 2
     soll = json.load(open(argv[1]))
-    walk, roll = soll["kontaktmodell"], soll.get("kontaktmodell_rollen")
-    if roll is None:
-        print("the SOLL has no run on the skates (kontaktmodell_rollen)")
+    walk, roll, play = soll["kontaktmodell"], soll.get("kontaktmodell_rollen"), soll.get("kontaktmodell_spiel")
+    if roll is None or play is None:
+        print("the SOLL has no run on the skates (kontaktmodell_rollen) or none with gear play (kontaktmodell_spiel)")
+        return 1
+    # the play hinges: all alike but for their inverse inertia
+    behind = {j["name"][len("passive_"):-len("_backlash")]: j for j in play["gelenke"] if j["name"].endswith("_backlash")}
+    one = next(iter(behind.values()))
+    alike = ("bereich", "armatur", "daempfung", "solref_limit", "solimp_limit", "margin", "reibung")
+    if any(j[k] != one[k] for j in behind.values() for k in alike) or one["margin"] != 0 or one["reibung"] != 0 or not one["begrenzt"]:
+        print("the play hinges are not all alike, or have a margin or a friction")
         return 1
     soles = []
     for geom in walk["geome"]:
@@ -91,11 +102,14 @@ def main(argv):
         print(f"expected four tyres in the SOLL's contact model on the skates, found {len(tyres)}")
         return 1
     hinges = lambda model: {j["name"]: j["dof_invweight0"] for j in model["gelenke"] if "backlash" not in j["name"]}
+    if set(behind) != set(hinges(walk)):
+        print("not every servo joint has a play hinge")
+        return 1
     servo = walk["servo"]
     bearing = next(iter(wheel_of.values()))
     geom = soles[0]["geom"]
     sole = next(g for g in walk["geome"] if g["name"] == geom)
-    for g in walk["geome"] + roll["geome"] + [walk["boden"], roll["boden"]]:
+    for g in walk["geome"] + roll["geome"] + play["geome"] + [walk["boden"], roll["boden"], play["boden"]]:
         if (g["solref"], g["solimp"]) != (sole["solref"], sole["solimp"]):
             print("the model's contacts do not all have the same solref and solimp")
             return 1
@@ -103,8 +117,10 @@ def main(argv):
            "kontakt": {"solref": sole["solref"], "solimp": sole["solimp"]},
            "gelenkreibung": {"solref": servo["dof_solref_friction"][0], "solimp": servo["dof_solimp_friction"][0]},
            "radlager": {"reibung": bearing["reibung"], "armatur": bearing["armatur"], "solref": bearing["solref_friction"], "solimp": bearing["solimp_friction"]},
-           "koerper_invweight0": {"laufen": walk["koerper_invweight0"], "rollen": roll["koerper_invweight0"]},
-           "dof_invweight0": {"laufen": hinges(walk), "rollen": hinges(roll)},
+           "koerper_invweight0": {"laufen": walk["koerper_invweight0"], "rollen": roll["koerper_invweight0"], "spiel": play["koerper_invweight0"]},
+           "dof_invweight0": {"laufen": hinges(walk), "rollen": hinges(roll), "spiel": hinges(play)},
+           "spiel": {"bereich": one["bereich"], "armatur": one["armatur"], "daempfung": one["daempfung"], "solref": one["solref_limit"],
+                     "solimp": one["solimp_limit"], "dof_invweight0": {name: j["dof_invweight0"] for name, j in behind.items()}},
            "sohlen": soles, "reifen": {**shared, "raeder": tyres}}
     if check:
         have = json.load(open(argv[2]))

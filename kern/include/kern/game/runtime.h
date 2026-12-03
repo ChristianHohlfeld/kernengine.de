@@ -484,8 +484,10 @@ class GameWorld {
   /// scale 1, no low-pass, through the actuator delay.
   bool set_walker_external(ActorId id, bool on);
   /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
-  /// given and the joint speeds of this tick. (Otherwise as on the robot and in training: the
-  /// command smoothed, the joint speeds one control tick old.) For the reference comparison.
+  /// given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the
+  /// policy read the motor's side of the play. (Otherwise as on the robot and in training: the
+  /// command smoothed, the joint speeds one control tick old, the encoders at the links.) For the
+  /// reference comparison.
   bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
@@ -517,6 +519,7 @@ class GameWorld {
     f32 joint[14] = {}, joint_speed[14] = {};  // relative to home (rad), real rad/s
     f32 action[14] = {};            // the last action
     Vec3 beak;                      // the beak's tip (the model's site mouth_tip), real metres, world frame
+    f32 play[14] = {};              // each servo joint's gear play now (rad; 0 without play)
     // Each servo in the last step (real N*m and rad/s; zero without a motor model): what its
     // gearbox friction was reckoned from (the motor's and the load's torque of the step before, the
     // joint's speed), the friction it may give (the budget) and gave, and the motor's torque.

@@ -69,6 +69,10 @@ const ServoMotor* servo_motor(std::string_view name);
 struct ServoMotorState {
   f32 speed = 0, motor = 0, viscous = 0, external = 0;
   f32 motor_before = 0, friction = 0;  // what the friction budget was reckoned from, and the budget
+  /// On a joint with gear play: the firmware reads the angle at the motor's side of the play, as
+  /// Pollen's script for its CPU simulator does. false: at the link, where the servo's encoder sits
+  /// (and as training has it).
+  bool encoder_at_motor = false;
   bool running = false;
 };
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the

@@ -53,6 +53,7 @@ struct GameWorld::SimJoint {
   ServoMotorState motor_state;
   f32 motor_scale = 1;
   f32 motor_invweight = 0;   // JointComponent::servo_invweight
+  bool play = false;         // JointComponent::play: gear play between its drive and its link
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's

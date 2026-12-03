@@ -563,6 +563,17 @@ json::Value actor_to_json(const Actor& a) {
         x.set("frictionRate", num(j.friction_rate));
         x.set("frictionSoftness", num(j.friction_softness));
       }
+      if (j.play > 0) {
+        x.set("play", num(j.play));
+        x.set("playArmature", num(j.play_armature));
+        x.set("playDamping", num(j.play_damping));
+        x.set("playStiffness", num(j.play_stiffness));
+        x.set("playRate", num(j.play_rate));
+        x.set("playSoftness", num(j.play_softness));
+        json::Value imp = json::Value::array();
+        for (f32 v : j.play_impedance) imp.push(sig(v));
+        x.set("playImpedance", std::move(imp));
+      }
       list.push(std::move(x));
     }
     c.set("joints", std::move(list));
@@ -847,6 +858,13 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("friction", j.friction, 0, 1e9);
         jr.number("frictionRate", j.friction_rate, 0, 1e9);
         jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
+        jr.number("play", j.play, 0, 90);
+        jr.number("playArmature", j.play_armature, 0, 1e9);
+        jr.number("playDamping", j.play_damping, 0, 1e9);
+        jr.number("playStiffness", j.play_stiffness, 0, 1e12);
+        jr.number("playRate", j.play_rate, 0, 1e9);
+        jr.number("playSoftness", j.play_softness, 0, 1e12);
+        jr.numbers("playImpedance", j.play_impedance, 0, 1e6);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);

@@ -350,6 +350,7 @@ void b3PrepareRevoluteJoint( b3JointSim* base, b3StepContext* context )
 			b3BodyState* stateA = joint->indexA == B3_NULL_INDEX ? &dummy : context->states + joint->indexA;
 			b3BodyState* stateB = joint->indexB == B3_NULL_INDEX ? &dummy : context->states + joint->indexB;
 			joint->armatureSpeed = b3Dot( b3Sub( stateB->angularVelocity, stateA->angularVelocity ), rotationAxisZ );
+			joint->rotorSpeed = joint->armatureSpeed; // KERN: tree - no play taken up yet
 			joint->armatureStarted = true;
 		}
 	}
@@ -862,9 +863,17 @@ typedef struct b3KernTreeJoint
 	double x[6];
 	// the step's solve: the joint's friction as a state of its rotor (see b3KernSolveTreesIn)
 	int friction;	  // 0: sticks (softly), +1 / -1: slides with the full friction, 2: none
-	double rotorSpeed;	  // the rotor's speed with what the friction gives for sure
-	double rotorInertia;  // the rotor's inertia with the friction's softness
+	double rotorSpeed;	  // the speed the joint's axial row is held to: the drive train as the link sees it
+	double rotorInertia;  // and what that row weighs (see b3KernDriveRow)
 	double frictionImpulse;
+	// the drive train behind the row: the rotor ( ms w' = cs - lambda ) and, with gear play, the play
+	// ( lambda = -kb q' + cb ); the play's limit ( 0: free, +1: at its lower end, -1: at its upper end,
+	// side: which end it is beyond at all ) as a soft row ( impulse = ( gl - q' ) / rl )
+	double ms, cs, kb, cb;
+	int limit, side;
+	double gl, rl;
+	double limitImpulse;
+	double servoEnd, playEnd; // the rotor's and the play's speed after the step
 } b3KernTreeJoint;
 
 typedef struct b3KernTree
@@ -1025,6 +1034,79 @@ static int b3KernTreeBodyOf( b3KernTree* tree, int state, float invMass, b3Matri
 }
 
 static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step );
+
+// KERN: tree - the drive train of a joint as the one axial row of its tree: lambda = -inertia ( w' - speed )
+// for the joint's speed w' after the step. Behind it, as MuJoCo has a servo joint with a play joint in
+// series: the rotor (armature a, its own speed ws, the drive's torque and damping, the friction as a
+// soft row or at its limit) and, with gear play, the play between rotor and link (its own inertia and
+// damping, a soft row at an end of its range):
+//   rotor:  ms ws' = cs - lambda           play:  lambda = -kb q' + cb,   q' = w' - ws'
+//   =>  lambda = -( kb ms / ( ms + kb ) ) ( w' - ( cs / ms + cb / kb ) )
+// pass 0: a sub-step - the row only holds the joint's speed, with what it weighed in the step.
+// pass 1: the step's solve. pass 2: the step's last pass, as MuJoCo's Euler integrator ends a step: the
+// friction's, the limits' and the contacts' impulses stay as pass 1 found them and the damping is
+// taken implicitly ( M + h D ).
+static void b3KernDriveRow( b3RevoluteJoint* joint, b3KernTreeJoint* tj, double dt, int pass )
+{
+	bool play = joint->playUpper > joint->playLower;
+	if ( pass == 0 )
+	{
+		tj->rotorSpeed = (double)joint->armatureSpeed;
+		tj->rotorInertia = play && joint->rowInertia > 0.0f ? (double)joint->rowInertia : (double)joint->armature;
+		return;
+	}
+	double ws = play ? (double)joint->rotorSpeed : (double)joint->armatureSpeed;
+	double a = (double)joint->armature;
+	double drive = dt * ( (double)joint->rotorTorque - (double)joint->rotorDamping * ws );
+	double ms = a, cs = a * ws + drive;
+	if ( pass == 1 )
+	{
+		if ( tj->friction == 0 )
+		{
+			double held = 1.0 / (double)joint->frictionSoftness;
+			double target = ( 1.0 - (double)joint->frictionRate * dt ) * ws;
+			ms += held;
+			cs += held * target;
+		}
+		else if ( tj->friction != 2 )
+		{
+			cs += (double)tj->friction * (double)joint->frictionLoss * dt;
+		}
+	}
+	else
+	{
+		ms += dt * (double)joint->rotorDamping;
+		cs = ms * ws + drive + tj->frictionImpulse;
+	}
+	tj->ms = ms;
+	tj->cs = cs;
+	if ( play == false )
+	{
+		tj->rotorInertia = ms;
+		tj->rotorSpeed = cs / ms;
+		return;
+	}
+	double q = (double)joint->armatureSpeed - ws; // the play's speed
+	double push = -dt * (double)joint->playDamping * q;
+	double kb = (double)joint->playArmature, cb = kb * q + push;
+	if ( pass == 1 )
+	{
+		if ( tj->limit != 0 )
+		{
+			kb += 1.0 / tj->rl;
+			cb += tj->gl / tj->rl;
+		}
+	}
+	else
+	{
+		kb += dt * (double)joint->playDamping;
+		cb = kb * q + push + tj->limitImpulse;
+	}
+	tj->kb = kb;
+	tj->cb = cb;
+	tj->rotorInertia = kb * ms / ( ms + kb );
+	tj->rotorSpeed = cs / ms + cb / kb;
+}
 
 // Which joints make up the trees of this step, and who is whose parent. Called once per step, after the
 // joints are prepared: until the next step the chosen joints' own point, alignment and rotor rows rest.
@@ -1226,6 +1308,7 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 	b3BodyState identity = b3_identityBodyState;
 	int n = tree->jointCount;
 	double dt = (double)context->dt;
+	bool implicit = false; // a damping that the step's last pass takes implicitly
 
 	if ( step )
 	{
@@ -1249,6 +1332,37 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 			b3KernTreeJoint* tj = tree->joints + tree->order[o];
 			b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
 			tj->friction = joint->frictionLoss > 0.0f && joint->frictionSoftness > 0.0f ? joint->frictionState : 2;
+			tj->frictionImpulse = 0.0;
+			// the play beyond an end of its range at the step's start: a soft row there, as MuJoCo's joint limit
+			// ( R f = aref - a, aref = -rate x speed - stiffness x d x distance, f >= 0 )
+			tj->side = 0;
+			tj->limitImpulse = 0.0;
+			tj->gl = 0.0;
+			tj->rl = 1.0;
+			if ( joint->playUpper > joint->playLower )
+			{
+				double q = (double)joint->armatureSpeed - (double)joint->rotorSpeed;
+				double distance = 0.0;
+				if ( joint->playAngle < joint->playLower )
+				{
+					tj->side = 1;
+					distance = (double)joint->playAngle - (double)joint->playLower;
+				}
+				else if ( joint->playAngle > joint->playUpper )
+				{
+					tj->side = -1;
+					distance = (double)joint->playUpper - (double)joint->playAngle;
+				}
+				if ( tj->side != 0 )
+				{
+					double d = (double)b3KernImpedance( joint->playImpedance, (float)( -distance ) );
+					double aref = -(double)joint->playRate * (double)tj->side * q - (double)joint->playStiffness * d * distance;
+					tj->rl = ( 1.0 - d ) / d * (double)joint->playSoftness;
+					tj->gl = q + (double)tj->side * dt * aref;
+				}
+			}
+			tj->limit = tj->side;
+			implicit = implicit || joint->rotorDamping > 0.0f || ( joint->playUpper > joint->playLower && joint->playDamping > 0.0f );
 		}
 	}
 
@@ -1258,7 +1372,8 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 	{
 		kAttempts = 12
 	};
-	for ( int attempt = 0; attempt < ( step ? kAttempts : 1 ); ++attempt )
+	int pass = step ? 1 : 0; // (b3KernDriveRow)
+	for ( int attempt = 0;; ++attempt )
 	{
 	for ( int i = 0; i < tree->bodyCount; ++i )
 	{
@@ -1272,9 +1387,13 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 			body->rhs[k] = 0.0;
 			body->dv[k] = 0.0;
 		}
-		if ( step )
+		if ( pass == 1 )
 		{
 			b3KernSoftFold( context, body->state, body->vstar, attempt == 0, body->work, body->rhs );
+		}
+		else if ( pass == 2 )
+		{
+			b3KernSoftApply( context, body->state, body->rhs );
 		}
 	}
 
@@ -1329,24 +1448,8 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 		}
 		b3Vec3 point = b3Sub( b3Sub( b3Add( vB, b3Cross( wB, rB ) ), vA ), b3Cross( wA, rA ) );
 		b3Vec3 wRel = b3Sub( wB, wA );
-		// the rotor, with the joint's friction in the step's solve
-		tj->rotorSpeed = (double)joint->armatureSpeed;
-		tj->rotorInertia = (double)joint->armature;
-		if ( step && tj->friction != 2 )
-		{
-			double limit = (double)joint->frictionLoss * dt;
-			if ( tj->friction == 0 )
-			{
-				double target = ( 1.0 - (double)joint->frictionRate * dt ) * (double)joint->armatureSpeed;
-				double held = 1.0 / (double)joint->frictionSoftness;
-				tj->rotorInertia = (double)joint->armature + held;
-				tj->rotorSpeed = ( (double)joint->armature * (double)joint->armatureSpeed + held * target ) / tj->rotorInertia;
-			}
-			else
-			{
-				tj->rotorSpeed += (double)tj->friction * limit / (double)joint->armature;
-			}
-		}
+		// the drive train behind the joint's axial row
+		b3KernDriveRow( joint, tj, dt, pass );
 		double c[6] = { point.x, point.y, point.z, b3Dot( wRel, perpX ), b3Dot( wRel, perpY ), (double)b3Dot( wRel, axis ) - tj->rotorSpeed };
 
 		// Box3D's softness for the point and the alignment: G = ( impulseScale / massScale ) * the rows' own K
@@ -1575,7 +1678,20 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 		}
 	}
 
-	if ( step == false )
+	if ( pass == 0 )
+	{
+		break;
+	}
+	// what the rotor and the play do with the joint's speed after the step
+	for ( int o = 0; o < n; ++o )
+	{
+		b3KernTreeJoint* tj = tree->joints + tree->order[o];
+		b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
+		double end = tj->rotorSpeed - tj->x[5] / tj->rotorInertia;
+		tj->servoEnd = joint->playUpper > joint->playLower ? ( tj->cs - tj->x[5] ) / tj->ms : end;
+		tj->playEnd = end - tj->servoEnd;
+	}
+	if ( pass == 2 )
 	{
 		break;
 	}
@@ -1588,15 +1704,27 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 	{
 		b3KernTreeJoint* tj = tree->joints + tree->order[o];
 		b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
+		if ( tj->side != 0 )
+		{
+			// the limit's row pushes into the range only
+			double wanted = ( tj->gl - tj->playEnd ) / tj->rl;
+			bool pushes = (double)tj->side * wanted > 0.0;
+			tj->limitImpulse = pushes ? wanted : 0.0;
+			if ( pushes != ( tj->limit != 0 ) )
+			{
+				tj->limit = pushes ? tj->side : 0;
+				again = true;
+			}
+		}
 		if ( tj->friction == 2 )
 		{
 			tj->frictionImpulse = 0.0;
 			continue;
 		}
 		double limit = (double)joint->frictionLoss * dt;
-		double end = tj->rotorSpeed - tj->x[5] / tj->rotorInertia; // the rotor's speed after the step
-		double target = ( 1.0 - (double)joint->frictionRate * dt ) * (double)joint->armatureSpeed;
-		double wanted = ( target - end ) / (double)joint->frictionSoftness; // what a sticking row gives there
+		double before = joint->playUpper > joint->playLower ? (double)joint->rotorSpeed : (double)joint->armatureSpeed;
+		double target = ( 1.0 - (double)joint->frictionRate * dt ) * before;
+		double wanted = ( target - tj->servoEnd ) / (double)joint->frictionSoftness; // what a sticking row gives there
 		if ( tj->friction == 0 )
 		{
 			tj->frictionImpulse = wanted;
@@ -1616,10 +1744,33 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 			}
 		}
 	}
-	if ( again == false )
+	if ( again && attempt + 1 < kAttempts )
+	{
+		continue;
+	}
+	// settled: what the friction, the limits and the contacts give in this step
+	for ( int o = 0; o < n; ++o )
+	{
+		b3KernTreeJoint* tj = tree->joints + tree->order[o];
+		b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
+		double limit = (double)joint->frictionLoss * dt;
+		tj->frictionImpulse = tj->friction == 2 ? 0.0 : ( tj->frictionImpulse > limit ? limit : ( tj->frictionImpulse < -limit ? -limit : tj->frictionImpulse ) );
+		if ( tj->limit == 0 )
+		{
+			tj->limitImpulse = 0.0;
+		}
+		// what the axial row weighs in the sub-steps: rotor and play in series, without the friction's hold
+		joint->rowInertia = joint->playUpper > joint->playLower ? (float)( tj->kb * (double)joint->armature / ( (double)joint->armature + tj->kb ) ) : joint->armature;
+	}
+	for ( int i = 0; i < tree->bodyCount; ++i )
+	{
+		b3KernSoftCommit( context, tree->bodies[i].state, tree->bodies[i].dv );
+	}
+	if ( implicit == false )
 	{
 		break;
 	}
+	pass = 2;
 	}
 
 	if ( step )
@@ -1629,18 +1780,22 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 		{
 			b3KernTreeJoint* tj = tree->joints + tree->order[o];
 			b3RevoluteJoint* joint = &tj->sim->revoluteJoint;
-			double limit = (double)joint->frictionLoss * dt;
-			double impulse = tj->frictionImpulse > limit ? limit : ( tj->frictionImpulse < -limit ? -limit : tj->frictionImpulse );
-			joint->frictionImpulse = tj->friction == 2 ? 0.0f : (float)impulse;
-			joint->frictionTorque = tj->friction == 2 ? 0.0f : (float)( impulse / dt );
+			joint->frictionImpulse = (float)tj->frictionImpulse;
+			joint->frictionTorque = (float)( tj->frictionImpulse / dt );
 			joint->frictionState = tj->friction == 2 ? 0 : tj->friction;
 			joint->armatureSpeed = (float)( tj->rotorSpeed - tj->x[5] / tj->rotorInertia );
+			joint->rotorSpeed = (float)tj->servoEnd;
+			if ( joint->playUpper > joint->playLower )
+			{
+				// (the play's angle goes on with its new speed, once per step, as the bodies' places do)
+				joint->playAngle = (float)( (double)joint->playAngle + dt * tj->playEnd );
+				joint->playImpulse = (float)tj->limitImpulse;
+			}
 		}
 		for ( int i = 0; i < tree->bodyCount; ++i )
 		{
 			b3KernTreeBody* body = tree->bodies + i;
 			b3BodyState* state = states + body->state;
-			b3KernSoftCommit( context, body->state, body->dv );
 			if ( state->flags & b3_dynamicFlag )
 			{
 				state->linearVelocity.x = (float)( body->vstar[0] + body->dv[0] );
@@ -1698,6 +1853,64 @@ void b3RevoluteJoint_SetFrictionLoss( b3JointId jointId, float torque, float rat
 	base->revoluteJoint.frictionLoss = torque;
 	base->revoluteJoint.frictionRate = rate;
 	base->revoluteJoint.frictionSoftness = softness;
+}
+
+// KERN: tree - the drive on a geared joint's rotor (see b3KernDriveRow).
+void b3RevoluteJoint_SetRotorDrive( b3JointId jointId, float torque, float damping )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( torque ) );
+	B3_CHECK_INPUT( b3IsValidFloat( damping ) && damping >= 0.0f );
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	base->revoluteJoint.rotorTorque = torque;
+	base->revoluteJoint.rotorDamping = damping;
+}
+
+float b3RevoluteJoint_GetRotorSpeed( b3JointId jointId )
+{
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	const b3RevoluteJoint* joint = &base->revoluteJoint;
+	return joint->playUpper > joint->playLower ? joint->rotorSpeed : joint->armatureSpeed;
+}
+
+// KERN: tree - gear play between a geared joint's rotor and its link (see b3KernDriveRow). lower == upper: none.
+void b3RevoluteJoint_SetPlay( b3JointId jointId, float lower, float upper, float armature, float damping, float stiffness, float rate,
+							  const float* impedance, float softness )
+{
+	B3_CHECK_INPUT( b3IsValidFloat( lower ) && b3IsValidFloat( upper ) && lower <= upper );
+	B3_CHECK_INPUT( b3IsValidFloat( armature ) && ( armature > 0.0f || lower == upper ) );
+	B3_CHECK_INPUT( b3IsValidFloat( damping ) && damping >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( stiffness ) && stiffness >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( rate ) && rate >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( softness ) && ( softness > 0.0f || lower == upper ) );
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	b3RevoluteJoint* joint = &base->revoluteJoint;
+	if ( joint->playUpper == joint->playLower )
+	{
+		// the rotor has turned with the joint so far
+		joint->rotorSpeed = joint->armatureSpeed;
+		joint->playAngle = 0.0f;
+	}
+	joint->playLower = lower;
+	joint->playUpper = upper;
+	joint->playArmature = armature;
+	joint->playDamping = damping;
+	joint->playStiffness = stiffness;
+	joint->playRate = rate;
+	joint->playSoftness = softness;
+	if ( impedance != NULL )
+	{
+		for ( int i = 0; i < 5; ++i )
+		{
+			joint->playImpedance[i] = impedance[i];
+		}
+	}
+	joint->playAngle = b3ClampFloat( joint->playAngle, lower, upper );
+}
+
+float b3RevoluteJoint_GetPlayAngle( b3JointId jointId )
+{
+	b3JointSim* base = b3GetJointSimCheckType( jointId, b3_revoluteJoint );
+	return base->revoluteJoint.playAngle;
 }
 
 float b3RevoluteJoint_GetFrictionTorque( b3JointId jointId )
