@@ -250,6 +250,16 @@ Drehen 1,23 statt 1,31 rad/s, und beim Aufheben kommt die Schnabelspitze 6 mm ti
 (`Mjlab-GroundPick-Flat-Backlash-MicroDuck`: Absenken bis Phase 0,375, unten bis 0,425, dann hoch
 mit 10 bis 40 g im Schnabel).
 
+### Rückwärts
+
+Auf das Kommando −0,2 m/s läuft Pollens velstand nicht rückwärts: Der Roboter bleibt stehen, im
+SOLL (0,000 m in 8 s, mit Spiel 0,002 m) wie in Kern (0,001 und 0,003 m). Beide Seiten rechnen die
+Läufe `rueck_0.2` und `rueck_0.2_spiel` mit; ein Kommando, auf das das SOLL nicht läuft (unter einem
+Zwanzigstel davon), wird wie Stehen beurteilt (Drift am Ort).
+Für Kerns Autonomie heißt das: Der „Schritt zurück“, mit dem die nachgebaute Ballsuche einen aus
+dem Bild geratenen Ball wiederfinden will, ist eine Bewegung, die das Netz nicht hat. In der alten
+Physik ging die Ente dabei zurück; das war falsch.
+
 ### Teilschritte
 
 Der Roboter wird einmal je Physikschritt gelöst (`docs/physics.md` 5a). Box3Ds Teilschritte halten
