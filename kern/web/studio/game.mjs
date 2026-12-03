@@ -629,7 +629,7 @@ function defaultAmbientOcclusion() {
 
 
 /** The networks Kern trained itself (kern/policies/, docs/lehrer.md); all others are Pollen's. */
-const KERN_POLICIES = new Set(["jump.onnx", "play.onnx"]);
+const KERN_POLICIES = new Set(["play.onnx"]);  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
 
 export class StudioEngine {
   constructor(kern) {

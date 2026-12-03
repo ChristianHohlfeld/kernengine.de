@@ -89,6 +89,17 @@ Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort ab
 
 ## 3. Der Sprung
 
+> **Stand 3.12.2026:** Das Sprungnetz `kern/policies/jump.onnx` ist auf der Physik vor dem
+> Referenzvergleich mit Pollens Simulator trainiert. In der richtigen Physik hebt die Ente damit ab
+> (6,5 bis 11 mm, 60 ms Flug) und kippt bei der Landung um. Es wird deshalb nicht ausgeliefert
+> (keine Sprungtaste, das Studio lädt es nicht) und neu trainiert. Was heute versucht ist: sieben
+> Vorbild-Suchen (vom alten Vorbild und aus dem Stand) und acht Übungsläufe vom alten Netz aus,
+> alle auf der CI (Zweig `versuch/training`); die Suchen finden nur ein Anziehen der Beine statt
+> eines Sprungs, beim Üben verlernt das Netz den Sprung. In der Hocke berühren jetzt die Gehäuse der
+> Oberschenkel den Boden (sie kollidieren wie in Pollens Trainingsmodell), was die Aufgabe als Sturz
+> wertet; das ist der Punkt, an dem das Neutrainieren ansetzt. Der Rest dieses Abschnitts beschreibt
+> den Weg, auf dem das alte Netz entstand.
+
 Pollen hat kein Sprung-Netz; dies ist das erste eigene. Die Aufgabe: auf das Kommando aus dem Stand
 mit dem ganzen Körper abheben, landen und wieder stehen.
 
