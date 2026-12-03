@@ -516,6 +516,7 @@ class GameWorld {
     bool body_contact = false;      // a part other than the soles touches something not the duck
     f32 joint[14] = {}, joint_speed[14] = {};  // relative to home (rad), real rad/s
     f32 action[14] = {};            // the last action
+    Vec3 beak;                      // the beak's tip (the model's site mouth_tip), real metres, world frame
     // Each servo in the last step (real N*m and rad/s; zero without a motor model): what its
     // gearbox friction was reckoned from (the motor's and the load's torque of the step before, the
     // joint's speed), the friction it may give (the budget) and gave, and the motor's torque.

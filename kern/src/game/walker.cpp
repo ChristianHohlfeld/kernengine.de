@@ -969,6 +969,10 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
     for (const auto& [other, impulse] : touch) if (!own(other)) out.foot_contact[f] = true;
     out.foot_height[f] = physics_.pose(b).position.z / S;
   }
+  if (const DuckSiteDef* tip = site("mouth_tip"); tip && w->bodies[tip->link].valid()) {
+    const physics::Pose head = physics_.pose(w->bodies[tip->link]);
+    out.beak = (head.position + head.rotation.rotate(tip->pos * S)) * (1 / S);
+  }
   for (i32 j = 0; j < kJoints; ++j) {
     out.joint[j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
     out.joint_speed[j] = physics_.joint_speed(w->joint[j]->joint) * slow;

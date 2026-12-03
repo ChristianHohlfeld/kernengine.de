@@ -215,6 +215,7 @@ Gegen dieses SOLL lokal gemessen (IST / SOLL, Stand `versuch/mujoco-schritt`):
 | Stehen: Rumpfdrehung | 0,0018 / 0,041 | 0,0387 / 0,0413 | 25 % |
 | Rumpfhöhe Stehen / 0,2 / 0,4 / Drehen | bis 7 mm zu tief | auf 0,5 mm | 3 mm |
 | Rollschuhe: Weg in 8 s | 0,11 / 1,05 m | 1,157 / 1,181 m | 10 % |
+| Aufheben (`alpha_ground_pick`): tiefster Punkt der Schnabelspitze | | 27,6 mm nach 2,36 s / 27,7 mm nach 2,32 s; 81,2 / 80,4 mm vor dem Start | (gemessen) |
 | home bis zum Umkippen (1,06 s), Tick für Tick | | Gelenke auf 0,17 mrad (Effektivwert), Rumpf auf 0,21 mm | (gemessen) |
 | home danach: Rumpfhöhe, Drift, Gelenkwinkel | 4 Zeilen über der Schranke | 1,4 mm, 0,0 mm, 5,6 % | 3 mm, 20 mm, 15 % |
 | Sohlen-Prüfstand: Einsinken | 0,31 / 0,167 mm | 0,167 / 0,167 mm | |
@@ -247,6 +248,14 @@ Kisten) bleibt Box3Ds genauere Integration in Teilschritten.
 Pollens CPU-Simulator läuft in der Voreinstellung ebenfalls ohne (`scene.xml`), deshalb ist das
 hier kein Unterschied zwischen IST und SOLL, sondern einer zwischen beiden und dem Training.
 
-**Noch nicht verglichen:** die übrigen neun Netze (Aufstehen, Hinsetzen, Aufheben, Schießen): Sie
-berühren den Boden mit mehr als den Sohlen, also mit Formen, die im Training und in Pollens
-Testszene verschieden sind.
+**Was das für Kerns eigene Inhalte heißt.** Der Lauf „aufheben“ zeigt: In Pollens Simulator kommt
+die Schnabelspitze bis 27,7 mm über den Boden, in Kern jetzt auch (27,6 mm). Mit der alten Physik
+stand der Rumpf einige Millimeter zu tief und der Schnabel reichte tiefer. Kerns Socke ist ein
+Haufen von 27,5 mm Höhe: Der Schnabel streift ihn jetzt nur noch, in keinem Feld des Bissfensters
+(`kern_lehrer --biss-fenster`) kommt die Socke mit hoch. Dasselbe gilt für die Netze, die Kern selbst
+auf der alten Physik trainiert hat (Sprung, Spielen). Diese Inhalte müssen auf der richtigen Physik
+neu vermessen und neu trainiert werden; bis dahin sind ihre Tests rot.
+
+**Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
+Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in
+Pollens Testszene verschieden.

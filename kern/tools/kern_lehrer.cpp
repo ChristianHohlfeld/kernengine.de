@@ -391,11 +391,13 @@ int referenz(const Options& o) {
     std::fprintf(f, "],\n");
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
-  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; };
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; };
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
   const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8},
                          // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies)
-                         {"rollen_0.4", 0.4f, 0, 0, 8, true}};
+                         {"rollen_0.4", 0.4f, 0, 0, 8, true},
+                         // (one of its one-shot moves: it stands a second, then picks from the ground - alpha_ground_pick.onnx)
+                         {"aufheben", 0, 0, 0, 6, false, "pick", 1.0f}};
   f32 rest_height[2] = {0, 0};  // the trunk at rest: on its soles, on its skates
   for (int k = 0; k < 2; ++k) {
     if (k == 1 && !game::walker_policy("roller.onnx")) continue;
@@ -409,6 +411,7 @@ int referenz(const Options& o) {
   bool first_run = true;
   for (const Lauf& l : laeufe) {
     if (l.rollers && !game::walker_policy("roller.onnx")) continue;
+    if (l.skill && !game::walker_policy("alpha_ground_pick.onnx")) continue;
     // The start of scripts/infer_policy.py, as tools/referenz/pollen_soll.py has it: the trunk at
     // 0.125 m (0.1385 m on the skates) in the home pose, a few millimetres above where it stands.
     ReferenzWorld r(l.rollers, (l.rollers ? 0.1385f : 0.125f) - rest_height[l.rollers ? 1 : 0]);
@@ -441,7 +444,12 @@ int referenz(const Options& o) {
                  static_cast<double>(l.wz));
     first_run = false;
     const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
+    const int skill_tick = l.skill ? static_cast<int>(std::lround(l.skill_at / kControlDt)) : -1;
     for (int t = 0; t < ticks; ++t) {
+      if (t == skill_tick) {
+        const std::string refused = w.walker_skill(r.duck, l.skill);
+        if (!refused.empty()) { std::fprintf(stderr, "%s: %s\n", l.name, refused.c_str()); std::fclose(f); return 1; }
+      }
       int guard = 0;
       do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
       game::GameWorld::WalkerProbe p;
@@ -457,6 +465,8 @@ int referenz(const Options& o) {
       json_vec(f, p.velocity);
       std::fprintf(f, ",\"w\":");
       json_vec(f, p.spin);
+      std::fprintf(f, ",\"schnabel\":");
+      json_vec(f, p.beak);
       std::fprintf(f, ",\"gelenk\":");
       json_numbers(f, p.joint, 14);
       std::fprintf(f, ",\"tempo\":");
