@@ -1194,10 +1194,6 @@ void b3KernFinishTrees( b3StepContext* context )
 	{
 		return;
 	}
-	for ( int i = 0; i < tree->bodyCount; ++i )
-	{
-		context->states[tree->bodies[i].state].flags &= ~(uint32_t)b3_kernStepIntegrated;
-	}
 	b3Free( tree->order, tree->capacity * sizeof( int ) );
 	b3Free( tree->bodies, tree->bodyCapacity * sizeof( b3KernTreeBody ) );
 	b3Free( tree->joints, tree->capacity * sizeof( b3KernTreeJoint ) );

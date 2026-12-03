@@ -50,11 +50,13 @@ enum b3BodyFlags
 
 	b3_enableGyroscopicTorque = 0x00000800,
 
-	// KERN: tree - on a body's state for one step: the step's forces are in its speed already (b3KernSolveTrees)
+	// KERN: tree - on a body's state for one step: the step's forces are in its speed already
+	// (b3KernSolveTrees). Such a body takes no part in continuous collision: it is integrated as MuJoCo
+	// integrates, and its soft contacts expect it to sink in.
 	b3_kernStepIntegrated = 0x00001000,
 
 	// These flags are transient per time step. These may be different across b3Body, b3BodySim, and b3BodyState.
-	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact,
+	b3_bodyTransientFlags = b3_isSpeedCapped | b3_hadTimeOfImpact | b3_kernStepIntegrated,  // KERN: tree
 };
 
 // Body organizational details that are not used in the solver.

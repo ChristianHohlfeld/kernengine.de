@@ -771,6 +771,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 
 		// The body state flag knows about speed capping (used for debug draw).
 		body->flags |= ( state->flags & b3_isSpeedCapped );
+		bool kernStepIntegrated = ( state->flags & b3_kernStepIntegrated ) != 0;  // KERN: tree
 		state->flags &= ~b3_bodyTransientFlags;
 
 		if ( enableSleep == false || ( body->flags & b3_enableSleep ) == 0 || sleepVelocity > body->sleepThreshold )
@@ -780,7 +781,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 
 			float safetyFactor = body->safetyFactor;
 			float maxMotion = b3MaxFloat( maxDeltaPosition, maxVelocity * timeStep );
-			if ( body->type == b3_dynamicBody && enableContinuous && maxMotion > safetyFactor * sim->minExtent )
+			if ( body->type == b3_dynamicBody && enableContinuous && kernStepIntegrated == false && maxMotion > safetyFactor * sim->minExtent )
 			{
 				// This flag is used for debug draw and contact recycling.
 				sim->flags |= b3_isFast;
