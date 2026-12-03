@@ -440,6 +440,12 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .btn.go:hover:not(:disabled) { filter: brightness(1.1); background: var(--play); }
 .tr-buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 4px 12px; }
 .tr-note { margin: 0; padding: 4px 12px 6px; color: var(--dim); line-height: 1.5; }
+/* The Lehrer's sliders (lift, tilt): a full row, tall enough for a thumb. */
+.tr-range { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
+.tr-out { flex: none; min-width: 4.5em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+.tr-more { margin: 4px 0 0; }
+.tr-more > summary { padding: 6px 12px; color: var(--dim); cursor: pointer; }
+@media (pointer: coarse) { .tr-range { height: 44px; } .tr-buttons .btn { min-height: 40px; } }
 .tr-status { padding: 2px 12px 4px; min-height: 1.6em; color: var(--text); overflow-wrap: anywhere; }
 .tr-status.err { color: var(--err); }
 .tr-status.tr-saved { color: var(--play); }

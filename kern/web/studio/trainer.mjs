@@ -318,7 +318,9 @@ const TRAINER_SCENARIO = {
   rewards: {progress: 12, waypoint: 8, finish: 20, upright: 2, fall: -12, actionRate: -0.1, contact: -2, height: 0, speed: 0, pose: 0},
 };
 
-const TRAINER_TASKS = [["motion", "Motion from keyframes"], ["jump", "Jump"], ["stand", "Stand (quick test)"], ["scenario", "Free training scenario"]];
+// The Lehrer teaches one thing: a motion from keyframes (a jump is a motion whose keyframes lift the
+// body). The other tasks of the engine (kern_lehrer --task) are not in this panel.
+const TRAINER_TASKS = [["motion", "Motion from keyframes"]];
 const TRAINER_STATS = [["it", "Iteration"], ["steps", "Duck steps"], ["sps", "Steps / s"], ["ret", "Mean episode return"], ["len", "Episode length (s)"],
                        ["std", "Action noise (std)"], ["goal", ""], ["height", "Jump height (mm)"], ["flight", "Flight time (ms)"]];
 const TRAINER_GOAL = {motion: "Pose error (degrees)", jump: "Real jumps (clean robot)", scenario: "Goals reached (evaluation)"};
@@ -377,15 +379,18 @@ export class Trainer {
     const stats = TRAINER_STATS.map(([id, label]) => `<div class="tr-stat" data-stat="${id}"><b>-</b><span>${label}</span></div>`).join("");
     this.host.innerHTML =
       sec("task", "Task", field("Teach", `<select class="sel" id="trTask">${TRAINER_TASKS.map(([id, label]) => `<option value="${id}">${escHtml(tr(label))}</option>`).join("")}</select>`) + '<p class="tr-note" id="trRecoveredTask" hidden></p>') +
-      sec("motion", "Motion from keyframes",
+      sec("motion", "1 · Pose",
         field("Name", `<input class="txt" id="trName" maxlength="38" spellcheck="false" autocomplete="off">`) +
         field("Length", num("trDuration"), "s") +
         `<p class="tr-note" id="trMotion"></p>` +
+        `<p class="tr-note">The duck floats weightless. Drag a limb and let go: it stays. Lift or tilt the whole duck here, then press + Keyframe.</p>` +
+        field("Height", `<input type="range" class="tr-range" id="trLift" min="-8" max="20" step="0.5" value="0" aria-label="Height above standing in centimetres"><output class="tr-out" id="trLiftOut">0 cm</output>`) +
+        field("Tilt", `<input type="range" class="tr-range" id="trPitch" min="-68" max="68" step="1" value="0" aria-label="Tilt nose down in degrees"><output class="tr-out" id="trPitchOut">0°</output>`) +
+        `<div class="tr-buttons"><button class="btn small" id="trBodyReset" type="button">Stand again</button></div>` +
         `<div class="grp">Keyframes</div><div id="trKeys"></div>` +
         `<div class="tr-buttons"><button class="btn small" id="trSpread" type="button" title="All keyframes in equal steps over the motion's length">Spread evenly</button>` +
         `<button class="btn small" id="trClear" type="button">Remove all keyframes</button><button class="btn small" id="trNew" type="button">New motion</button></div>` +
-        `<p class="tr-note">Drag a part of the duck in the viewport and let go: it holds the pose. Add it as a keyframe at its time. The first keyframe is the home pose at 0 s, the last one lies at the motion's end.</p>` +
-        `<p class="tr-note">After each keyframe the time moves on by the same step: after 0.3 and 0.6 it stands at 0.9. Spread evenly sets all keyframes in equal steps over the length.</p>`) +
+        `<p class="tr-note">The first keyframe is at 0 s, the last at the motion's end. A keyframe taken with the duck lifted shows where its body should be then: low and crouched, then up in the air, is a jump.</p>`) +
       sec("scenario", "Scenario",
         `<p class="tr-note">Waypoints and physical obstacles of your own, rewards to taste, and a new network learns the course. The order of the waypoints is the order of the task. All measures in metres from where the duck starts.</p>` +
         field("Name", `<input class="txt" id="scName" maxlength="80" spellcheck="false">`) +
@@ -401,8 +406,8 @@ export class Trainer {
         `<div class="grp">More goals, joint poses, randomisation and weights as JSON</div><div class="tr-area"><textarea id="scJson" rows="8" spellcheck="false" aria-label="Scenario configuration as JSON"></textarea></div>` +
         `<div class="tr-buttons"><button class="btn small" id="scApply" type="button">Apply JSON</button></div>` +
         `<p class="tr-note">The direction to the goal is a training command in the free inputs 55/56, not an invented IMU sensor: the real robot needs an external position for it. A scenario's network is not a move of the duck; download it as .onnx.</p>`) +
-      sec("run", "Training",
-        field("Compute backend", '<select class="sel" id="trCompute"><option value="local" selected>Local</option><option value="mag">MAG · CPU + HIP GPUs</option></select>') +
+      sec("run", "2 · Train",
+        field("Where", '<select class="sel" id="trCompute"><option value="local" selected>On this device</option><option value="mag">On mag (server)</option></select>') +
         `<div id="trRemoteSettings" hidden>` +
         `<details id="trRemoteAddress"><summary>${tr("MAG connection settings")}</summary>` +
         field("MAG URL", '<input class="txt" id="trRemoteUrl" type="url" placeholder="https://mag.…ts.net:8444" spellcheck="false" autocomplete="off">') + `</details>` +
@@ -412,15 +417,16 @@ export class Trainer {
         `<p class="tr-note" id="trLocalSaved"></p>` +
         `<div class="tr-status" id="trStatus"></div><div class="tr-bar"><i id="trProgress"></i></div>` +
         `<div class="tr-buttons"><button class="btn small" id="trTest" type="button">Try the network on the duck</button><button class="btn small" id="trDownload" type="button">Download .onnx</button></div>` +
+        `<details class="tr-more"><summary>${tr("More")}</summary>` +
         `<div class="tr-buttons"><button class="btn small" id="trCheckpointDownload" type="button">Download checkpoint</button><button class="btn small" id="trCheckpointUpload" type="button">Upload checkpoint</button><input id="trCheckpointFile" type="file" accept=".kernckpt" hidden></div>` +
         `<p class="tr-note">ONNX is for playback; a checkpoint contains the complete training state.</p>` +
         `<div class="tr-status tr-saved" id="trNote"></div>` +
         `<div class="grp">Expert settings</div>` +
         field("Workers", num("trWorkers", Math.min(cores, 8))) + field("Ducks per worker", num("trEnvs", 8)) + field("Iterations", num("trIterations", 1500)) + field("Seed", num("trSeed", 1)) +
-        field("Initial action noise", num("trInitStd", "", `placeholder="Recipe"`)) + field("Learning rate", num("trLr", "", `placeholder="Recipe"`))) +
+        field("Initial action noise", num("trInitStd", "", `placeholder="Recipe"`)) + field("Learning rate", num("trLr", "", `placeholder="Recipe"`)) + `</details>`) +
       sec("stats", "Progress", `<div class="tr-stats">${stats}</div><canvas class="tr-chart" id="trChart"></canvas>` +
         `<div class="tr-legend"><span><i style="background:var(--play)"></i>Episode return</span><span><i style="background:var(--accent)"></i>Episode length</span></div>`) +
-      sec("learned", "Motions of this level", `<div id="trLearned"></div>` +
+      sec("learned", "3 · Motions of this level", `<div id="trLearned"></div>` +
         `<div id="trLegacy" hidden><p class="tr-note" id="trLegacyNote"></p><div class="tr-buttons"><button class="btn small" id="trImport" type="button">Import into this level</button></div></div>`) +
       sec("help", "How it works",
         `<p class="tr-note">A motion from keyframes is learned in two steps: first the network imitates the poses you set, played through the servos under gravity; then it practices with PPO and all the variations (masses, centers of mass, servos, sensors) until it holds the motion on its own. The jump imitates a demonstration that a search (CMA-ES) found in the same physics. At run time there is only the network.</p>` +
@@ -501,6 +507,10 @@ export class Trainer {
       if (command({cmd: "trainerCapture", time})?.ok) el.trTime.value = trainerNextTime(keys, duration, time);
     };
     el.trHome.onclick = () => command({cmd: "trainerStage"});
+    // A hand under the weightless duck: the whole of it lifted (cm above standing) and tilted (degrees nose down).
+    const body = () => command({cmd: "trainerBody", lift: Number(el.trLift.value) / 100, pitch: Number(el.trPitch.value) * Math.PI / 180});
+    el.trLift.oninput = el.trPitch.oninput = body;
+    el.trBodyReset.onclick = () => { el.trLift.value = 0; el.trPitch.value = 0; body(); };
     el.trPosing.onclick = () => command({cmd: "trainerStage"});
     el.trAgain.onclick = () => { if (this.s?.testing === "lehrer_preview") this.previewNetwork(); else if (this.s?.testing) command({cmd: "trainerTest", move: this.s.testing}); };
     el.trStart.onclick = () => this.start();
@@ -580,6 +590,15 @@ export class Trainer {
     el.trTask.value = task;
     el.trTask.disabled = !!run;
     this.host.querySelector('[data-tsec="motion"]').hidden = task !== "motion" || !!run?.recovered;
+    this.host.querySelector('[data-tsec="task"]').hidden = !run?.recovered;  // (one task: nothing to choose)
+    if (s?.body) {
+      const cm = Math.round(s.body.lift * 1000) / 10, deg = Math.round(s.body.pitch * 180 / Math.PI);
+      if (document.activeElement !== el.trLift) el.trLift.value = cm;
+      if (document.activeElement !== el.trPitch) el.trPitch.value = deg;
+      el.trLiftOut.textContent = (cm > 0 ? "+" : "") + cm + " cm";
+      el.trPitchOut.textContent = deg + "°";
+      el.trBodyReset.disabled = !cm && !deg;
+    }
     if(el.trRecoveredTask) {
       el.trRecoveredTask.hidden=!run?.recovered;
       this.text(el.trRecoveredTask,run?.recovered ? "Recovered training: "+(run.label||run.task) : "");

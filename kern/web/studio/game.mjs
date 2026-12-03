@@ -363,6 +363,11 @@ const I18N_DE = {
   "Task": "Aufgabe", "Teach": "Beibringen", "Motion from keyframes": "Bewegung aus Keyframes", "Stand (quick test)": "Stehen (Schnelltest)",
   "Free training scenario": "Freies Trainingsszenario", "New motion": "Neue Bewegung", "Length": "Länge", "Keyframes": "Keyframes",
   "Remove all keyframes": "Alle Keyframes löschen", "Time of the keyframe (s)": "Zeitpunkt des Keyframes (s)",
+  "1 · Pose": "1 · Posieren", "2 · Train": "2 · Trainieren", "3 · Motions of this level": "3 · Bewegungen dieses Levels",
+  "Height": "Höhe", "Tilt": "Neigung", "Stand again": "Wieder hinstellen", "Where": "Wo", "On this device": "Auf diesem Gerät", "On mag (server)": "Auf mag (Server)", "More": "Mehr",
+  "The duck floats weightless. Drag a limb and let go: it stays. Lift or tilt the whole duck here, then press + Keyframe.": "Die Ente schwebt schwerelos. Zieh an einem Glied und lass los: Es bleibt stehen. Heb oder neig hier die ganze Ente, dann drück + Keyframe.",
+  "The first keyframe is at 0 s, the last at the motion's end. A keyframe taken with the duck lifted shows where its body should be then: low and crouched, then up in the air, is a jump.": "Der erste Keyframe liegt bei 0 s, der letzte am Ende der Bewegung. Ein Keyframe mit angehobener Ente zeigt, wo ihr Körper dann sein soll: tief in der Hocke, dann oben in der Luft, ist ein Sprung.",
+  "Height above standing in centimetres": "Höhe über dem Stand in Zentimetern", "Tilt nose down in degrees": "Neigung Nase nach unten in Grad",
   "Spread evenly": "Gleichmäßig verteilen", "All keyframes in equal steps over the motion's length": "Alle Keyframes in gleichen Abständen über die Länge der Bewegung",
   "Spread keyframes evenly": "Keyframes gleichmäßig verteilen",
   "After each keyframe the time moves on by the same step: after 0.3 and 0.6 it stands at 0.9. Spread evenly sets all keyframes in equal steps over the length.":
