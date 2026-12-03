@@ -1,18 +1,18 @@
 [
  {
-  "name": "sprung-ueben-s1-std01",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 300 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "sprung-ueben2-s1-std01",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 400 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
  },
  {
-  "name": "sprung-ueben-s2-std01",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 300 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "sprung-ueben2-s2-std01",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 400 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
  },
  {
-  "name": "sprung-ueben-s1-std025",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.25 --iterations 300 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "sprung-ueben2-s1-std02",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.2 --iterations 400 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
  },
  {
-  "name": "sprung-ueben-s2-std025",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --warm-start $R/kern/policies/jump.onnx --init-std 0.25 --iterations 300 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "sprung-ueben2-s2-std02",
+  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.2 --iterations 400 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
  }
 ]
