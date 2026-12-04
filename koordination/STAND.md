@@ -929,3 +929,21 @@ Trainings auf korrigierter Physik neu gestartet: Versuch-Training 47398387729 (`
   bleibt aber (11,8 rad). Kommt als eigener PR (nur Referenzmodus).
 - Der Rest-Unterschied beginnt beim Aufsetzen des gekippten Fußes (t = 0,10 s): Kontaktpunkte [3, 2] in Kern gegen [2, 1] bei Pollen, Kräfte
   5,9/6,9 N gegen 8,0/3,2 N. Nächster Schritt: SOLL je Physikschritt aufzeichnen und das Aufsetzen Schritt für Schritt vergleichen.
+
+## Nachtrag 4.12. 22:00 — Gelenkanschlag live; Drehen eingegrenzt auf einen Rechenschritt
+
+**Live:** kernengine.de `build.json` = sha `d89ff13`, trainer `9577d219…` (geprüft 21:15). CI und Pollen-Referenz auf main grün.
+
+**Drehen (noch offen).** Kern spielt jetzt Pollens Aktionsfolge ohne Netz ab (Versuchs-Lehrer, `KERN_REPLAY`), Pollens Simulator
+liefert jeden Physikschritt (Zweig `versuch/soll-netz-47405824690-…`, Feld `fein`).
+- Bis 0,20 s gleich (Gier 0,239 gegen 0,235 rad; Kontaktpunkte und Normalkräfte auf 1–2 %).
+- Ab 0,215 s (Schritt 42), Einbeinstand rechts, die Ente dreht mit 3,4 rad/s: Das Hüft-Gier-Gelenk des Standbeins läuft in Kern frei
+  (2,3 rad/s, Motormoment ~0), bei Pollen bremst es (0,5–0,9 rad/s, Motor 0,08–0,11 N·m). Äußeres Moment am Gelenk: Kern +0,069,
+  Pollen −0,074 N·m.
+- Im selben Schritt, mit denselben drei Kontaktpunkten und gleicher Normalkraft (4,80 gegen 4,92 N), gibt Kern am Hauptpunkt 2,15 N
+  Reibung, Pollen 2,74 N. Kerns Suche nach den aktiven Zeilen ist dort konvergiert.
+- Also: gleicher Zustand, gleiche Kontakte, anderes Ergebnis eines einzelnen Solves. Verdacht: das gekoppelte System (Haften/Gleiten der
+  Gelenkreibung, letzter Durchgang mit impliziter Dämpfung, Weichheit der Gelenkzeilen). Nächster Schritt: Schritt 42 in beiden Solvern
+  vollständig nebeneinander legen (MuJoCo: alle `efc_force` mit Typ, `qacc`; Kern: Reibzustände, Zeilenimpulse, dv).
+- Nebenbefunde: (1) Sensor-Zeitpunkt in Pollens Skript (Gyro, Lage 5 ms alt) – eigener PR. (2) Im Regelkreis kippt in Schritt 10 die
+  Kontaktpunktwahl (zwei Nachbarpunkte fast gleich tief); das erklärt die Empfindlichkeit, nicht den systematischen Unterschied.
