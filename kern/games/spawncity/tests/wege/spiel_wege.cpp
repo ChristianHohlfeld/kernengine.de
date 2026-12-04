@@ -43,6 +43,8 @@ using namespace kern;
 
 namespace {
 
+constexpr long long kStartStep = 4800;   // (20 s of the simulation at 240 steps a second: the stand-in town stands long before)
+
 bool held[static_cast<u32>(Key::count)] = {};
 void key(Key k, bool down) {
   if (held[static_cast<u32>(k)] == down) return;
@@ -103,7 +105,7 @@ int main(int argc, char** argv) {
   }
   std::vector<std::string> lines;
   const double ms = 1000.0 / 60;
-  int placed_at = -1, settled = 0;
+  int placed_at = -1;
   bool armed_high = false, down = false;
   double top = -1e9, alt0 = 0;
   for (int frame = 0; frame < 60 * 400; ++frame) {
@@ -120,7 +122,15 @@ int main(int argc, char** argv) {
     // collides with does not. Two seconds after it stands RESET puts it anew at the start: from there every run is the same)
     if (placed_at < 0) {
       if (value_of(h, "placed") != "true") continue;
-      if (++settled < 120) continue;
+      // (RESET puts the drone at the start, but the flight controller's clocks run on - its sensors and its motor frames are
+      // read every so many steps: the flight depends on the step RESET comes at. So it comes at a fixed step of the
+      // simulation, the same on every way and every machine - kStartStep, by which the town stands everywhere.)
+      const long long steps = std::atoll(value_of(h, "steps").c_str());
+      if (steps < kStartStep) continue;
+      if (steps != kStartStep) {
+        std::printf("FAIL the drone stood only at step %lld - after step %lld, where the flight begins on every machine\n", steps, kStartStep);
+        return 1;
+      }
       command("reset");
       placed_at = frame;
       alt0 = std::atof(value_of(hud(), "alt").c_str());
@@ -135,7 +145,8 @@ int main(int argc, char** argv) {
       // one line a second: where the drone is and what it does, as the page is told (the times of the city's work and the
       // frame rate are the machine's - not in the line)
       std::string line = std::to_string(frame - placed_at);
-      for (const char* k : {"x", "y", "alt", "agl", "speed", "vz", "steps"}) line += " " + std::string(k) + "=" + value_of(h, k);
+      for (const char* k : {"x", "y", "alt", "agl", "speed", "vz"}) line += " " + std::string(k) + "=" + value_of(h, k);
+      line += " steps=" + std::to_string(std::atoll(value_of(h, "steps").c_str()) - kStartStep);   // (since the start of the flight)
       line += " drone=" + drone + " ctl=" + value_of(value_of(h, "ctl"), "sticks");
       lines.push_back(line);
       if (trace) std::printf("%s\n", line.c_str());
