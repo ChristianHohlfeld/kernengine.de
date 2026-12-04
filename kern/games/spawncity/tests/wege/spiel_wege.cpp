@@ -33,6 +33,7 @@ extern "C" void kern_app_set_args(const char* text, kern::u32 length);
 extern "C" const char* sc_hud(kern::u32* out_len);
 extern "C" const char* sc_command(const char* text, kern::u32 length, kern::u32* out_len);
 
+int kern_main();   // (the program's entry: it hands the engine the App - kern::run)
 #ifndef SC_QUELLE
 // The program's entry (the source's is src/main.cpp's): the project alone - its App is its program Blueprint.
 int kern_main() { return kern::run(kern::game::embedded_project()); }
@@ -92,6 +93,10 @@ int main(int argc, char** argv) {
   jobs::reset();
   const char* args = "offline=1&dem=0&mobile=0";
   kern_app_set_args(args, static_cast<u32>(std::strlen(args)));
+  if (kern_main() != 0) {
+    std::printf("FAIL kern_main: %s\n", last_error());
+    return 1;
+  }
   if (!kern_app_start(320, 240)) {
     std::printf("FAIL the game does not start: %s\n", last_error());
     return 1;
