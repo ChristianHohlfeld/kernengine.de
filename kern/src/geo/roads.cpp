@@ -10,7 +10,8 @@ bool RoadBuilder::begin(const f64* stream, Count<1> length, const RoadOptions& o
       !std::isfinite(options.chunk_size) || !std::isfinite(options.segment_length) || !std::isfinite(options.dash_period))
     return fail("invalid road options");
   if (!stream || length < 1) return fail("empty road stream");
-  stream_ = stream;
+  held_.assign(stream, stream + static_cast<std::size_t>(length));
+  stream_ = held_.data();
   length_ = length;
   cursor_ = 1;
   if (!stream_count(stream[0], 1e9, count_)) return fail("invalid road count");
