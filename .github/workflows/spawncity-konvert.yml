@@ -4,6 +4,8 @@
 name: SpawnCity-Konvertierung
 on:
   workflow_dispatch:
+  push:
+    branches: ['konvert/auftrag-**']   # (an order: push the state to convert as konvert/auftrag-<name>)
 permissions:
   contents: write
 jobs:
