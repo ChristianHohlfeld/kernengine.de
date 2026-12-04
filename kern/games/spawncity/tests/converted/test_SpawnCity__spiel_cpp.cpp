@@ -144,6 +144,11 @@ namespace detail { namespace KeyIndex_types { static constexpr std::size_t npos 
 struct Earcut : converted::EngineObject {
   Earcut();
   void triangulate(const double* xy, const u32& vertex_count, const unsigned int* hole_starts, const u32& hole_count, std::vector<unsigned int>& out) const;
+  ~Earcut();
+  Earcut(const Earcut&) = default;
+  Earcut(Earcut&&) = default;
+  Earcut& operator=(const Earcut&) = default;
+  Earcut& operator=(Earcut&& o) noexcept;
 };
 constexpr f32 kPi = 3.14159265358979323846f;
 Vec3 cross(const Vec3& a, const Vec3& b);
@@ -178,26 +183,46 @@ using BuildingStyle = ::kern::BuildingStyle;
 using BuildingOptions = ::kern::BuildingOptions;
 using GeoChunk = ::kern::GeoChunk;
 struct BuildingBuilder : converted::EngineObject {
-  using converted::EngineObject::EngineObject;
+  ~BuildingBuilder();
+  BuildingBuilder();
+  BuildingBuilder(const BuildingBuilder&) = default;
+  BuildingBuilder(BuildingBuilder&&) = default;
+  BuildingBuilder& operator=(const BuildingBuilder&) = default;
+  BuildingBuilder& operator=(BuildingBuilder&& o) noexcept;
 };
 struct FootprintStream : converted::EngineObject {
   std::vector<double> values() const;
   FootprintStream();
   void begin(const unsigned int& seed_hash, const double& base, const double& top, const double& center_x, const double& center_y) const;
   void ring(const Vec2* points, const u32& count) const;
+  ~FootprintStream();
+  FootprintStream(const FootprintStream&) = default;
+  FootprintStream(FootprintStream&&) = default;
+  FootprintStream& operator=(const FootprintStream&) = default;
+  FootprintStream& operator=(FootprintStream&& o) noexcept;
 };
 using RoadOptions = ::kern::RoadOptions;
 struct RoadBuilder : converted::EngineObject {
-  using converted::EngineObject::EngineObject;
   bool step(const double& budget_ms) const;
   std::vector<GeoChunk>& chunks();
   bool begin(const double* stream, const u32& length, const RoadOptions& options, const HeightSampler& heights) const;
+  ~RoadBuilder();
+  RoadBuilder();
+  RoadBuilder(const RoadBuilder&) = default;
+  RoadBuilder(RoadBuilder&&) = default;
+  RoadBuilder& operator=(const RoadBuilder&) = default;
+  RoadBuilder& operator=(RoadBuilder&& o) noexcept;
 };
 struct RoadStream : converted::EngineObject {
-  using converted::EngineObject::EngineObject;
   const double* data() const;
   unsigned long size() const;
   void road(const Vec2* points, const u32& count, const double& width, const bool& curb, const unsigned int& surface_color, const int& marking_color = -1) const;
+  ~RoadStream();
+  RoadStream();
+  RoadStream(const RoadStream&) = default;
+  RoadStream(RoadStream&&) = default;
+  RoadStream& operator=(const RoadStream&) = default;
+  RoadStream& operator=(RoadStream&& o) noexcept;
 };
 using GeoProjector = ::kern::GeoProjector;
 struct Program : converted::EngineObject {
@@ -3791,7 +3816,7 @@ bool Terrain::run_job(f64 deadline) { using terrain_cpp_local::DemOrigin; using 
       const std::size_t at = in.size();
       in.resize(converted::count(at + sizeof head + t.h.size() * 4));
       std::memcpy(in.data() + at, &head, sizeof head);
-      std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
+      if (!t.h.empty()) std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
     }
     j.id = jobs::submit(kDemJob, std::move(in));
     return false;
@@ -3800,7 +3825,7 @@ bool Terrain::run_job(f64 deadline) { using terrain_cpp_local::DemOrigin; using 
   if (!jobs::take(j.id, out)) return false;
   j.id = 0;
   if (out.size() != static_cast<std::size_t>(g.n) * g.n * 4) { job_.reset(); retry_at_ = ::converted_SpawnCity__spiel_cpp::now_ms() + 1500; return true; }
-  std::memcpy(g.h.data(), out.data(), out.size());
+  if (!out.empty()) std::memcpy(g.h.data(), out.data(), out.size());  // (a grid of no entries: nothing to copy - memcpy takes no null pointer)
   if (j.side) {
     // a far mate's window: kept beside the player's; the ground there is built again from it
     const f32 span = g.step * static_cast<f32>(g.n - 1);
@@ -8609,8 +8634,13 @@ struct State_SpawnCity { const SpawnCity* s; };
 [[maybe_unused]] static std::string text(const WeldStats& s) { return std::string("{") + text(s.source_vertices) + ", " + text(s.unique_vertices) + ", " + text(s.bytes_before) + ", " + text(s.bytes_after) + ", " + text(s.indexed) + "}"; }
 [[maybe_unused]] static void take(WeldStats& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 5) return; converted::take_as<unsigned int>(s.source_vertices, (*v.rows)[0]); converted::take_as<unsigned int>(s.unique_vertices, (*v.rows)[1]); converted::take_as<unsigned long>(s.bytes_before, (*v.rows)[2]); converted::take_as<unsigned long>(s.bytes_after, (*v.rows)[3]); converted::take_as<bool>(s.indexed, (*v.rows)[4]); }
 } namespace converted_SpawnCity__spiel_cpp {
+inline BuildingBuilder::~BuildingBuilder() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.building_builder.release", {converted::value_of(*this)}); }
+inline BuildingBuilder::BuildingBuilder() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.building_builder.make", {}); converted::take_made(*this, kern_out[0]); }
+inline BuildingBuilder& BuildingBuilder::operator=(BuildingBuilder&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.building_builder.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline Earcut::Earcut() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.earcut.make", {}); converted::take_made(*this, kern_out[0]); }
 inline void Earcut::triangulate(const double* xy, const u32& vertex_count, const unsigned int* hole_starts, const u32& hole_count, std::vector<unsigned int>& out) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.earcut.triangulate", {converted::value_of(*this), converted::value_of(std::vector<double>(xy, xy + converted::room(xy, 2 * static_cast<std::size_t>(vertex_count)))), converted::value_of(vertex_count), converted::value_of(std::vector<unsigned int>(hole_starts, hole_starts + converted::room(hole_starts, 1 * static_cast<std::size_t>(hole_count)))), converted::value_of(hole_count), converted::value_of(out)}); converted::take_as<std::vector<unsigned int>>(out, kern_out[0]); }
+inline Earcut::~Earcut() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.earcut.release", {converted::value_of(*this)}); }
+inline Earcut& Earcut::operator=(Earcut&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.earcut.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline double Engine::arg_number(const char* key, const double& fallback) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.arg_number", {converted::value_of(*this), converted::value_of(key), converted::value_of(fallback)}); double kern_result = converted::quiet<double>(); converted::take_as<double>(kern_result, kern_out[0]); return kern_result; }
 inline const char* Engine::arg(const char* key, const char* fallback) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.arg", {converted::value_of(*this), converted::value_of(key), converted::value_of(fallback)}); const char* kern_result = converted::quiet<const char*>(); converted::take_as<const char*>(kern_result, kern_out[0]); return kern_result; }
 inline Renderer& Engine::renderer() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.renderer", {converted::value_of(*this)}); Renderer& kern_result = *converted::engine_object<Renderer>(kern_out[0].as_object()); return kern_result; }
@@ -8622,6 +8652,8 @@ inline std::vector<double> FootprintStream::values() const { const std::vector<c
 inline FootprintStream::FootprintStream() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.make", {}); converted::take_made(*this, kern_out[0]); }
 inline void FootprintStream::begin(const unsigned int& seed_hash, const double& base, const double& top, const double& center_x, const double& center_y) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.begin_2", {converted::value_of(*this), converted::value_of(seed_hash), converted::value_of(base), converted::value_of(top), converted::value_of(center_x), converted::value_of(center_y)}); }
 inline void FootprintStream::ring(const Vec2* points, const u32& count) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.ring", {converted::value_of(*this), converted::value_of(std::vector<Vec2>(points, points + converted::room(points, 1 * static_cast<std::size_t>(count)))), converted::value_of(count)}); }
+inline FootprintStream::~FootprintStream() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.footprint_stream.release", {converted::value_of(*this)}); }
+inline FootprintStream& FootprintStream::operator=(FootprintStream&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.footprint_stream.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline bool Input::button_pressed(const unsigned int& b) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.button_pressed", {converted::value_of(*this), converted::value_of(b)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline bool Input::down(const Key& k) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.down", {converted::value_of(*this), converted::value_of(k)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline bool Input::pressed(const Key& k) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.pressed", {converted::value_of(*this), converted::value_of(k)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
@@ -8634,9 +8666,15 @@ inline bool Renderer::update_instances(const unsigned int& id, Span<const float>
 inline bool RoadBuilder::step(const double& budget_ms) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_builder.step", {converted::value_of(*this), converted::value_of(budget_ms)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline std::vector<GeoChunk>& RoadBuilder::chunks() { return converted::engine_place<std::vector<GeoChunk>, std::vector<GeoChunk>>("engine.road_builder.chunks", {converted::value_of(*this)}); }
 inline bool RoadBuilder::begin(const double* stream, const u32& length, const RoadOptions& options, const HeightSampler& heights) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_builder.begin", {converted::value_of(*this), converted::value_of(std::vector<double>(stream, stream + converted::room(stream, 1 * static_cast<std::size_t>(length)))), converted::value_of(length), converted::value_of(options), converted::value_of(heights)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
+inline RoadBuilder::~RoadBuilder() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_builder.release", {converted::value_of(*this)}); }
+inline RoadBuilder::RoadBuilder() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_builder.make", {}); converted::take_made(*this, kern_out[0]); }
+inline RoadBuilder& RoadBuilder::operator=(RoadBuilder&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_builder.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline const double* RoadStream::data() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.data", {converted::value_of(*this)}); const double* kern_result = converted::quiet<const double*>(); converted::take_as<const double*>(kern_result, kern_out[0]); return kern_result; }
 inline unsigned long RoadStream::size() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.size", {converted::value_of(*this)}); unsigned long kern_result = converted::quiet<unsigned long>(); converted::take_as<unsigned long>(kern_result, kern_out[0]); return kern_result; }
 inline void RoadStream::road(const Vec2* points, const u32& count, const double& width, const bool& curb, const unsigned int& surface_color, const int& marking_color) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.road", {converted::value_of(*this), converted::value_of(std::vector<Vec2>(points, points + converted::room(points, 1 * static_cast<std::size_t>(count)))), converted::value_of(count), converted::value_of(width), converted::value_of(curb), converted::value_of(surface_color), converted::value_of(marking_color)}); }
+inline RoadStream::~RoadStream() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_stream.release", {converted::value_of(*this)}); }
+inline RoadStream::RoadStream() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.make", {}); converted::take_made(*this, kern_out[0]); }
+inline RoadStream& RoadStream::operator=(RoadStream&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_stream.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline bool Mixer::ready() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.ready", {converted::value_of(*this)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline audio::BusSettings& Mixer::bus(const audio::Bus& b) { return converted::engine_place<audio::BusSettings, audio::BusSettings>("engine.mixer.bus", {converted::value_of(*this), converted::value_of(b)}); }
 inline bool Mixer::init(const unsigned int& sample_rate, const unsigned int& max_voices) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.init", {converted::value_of(*this), converted::value_of(sample_rate), converted::value_of(max_voices)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
