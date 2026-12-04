@@ -2326,6 +2326,23 @@ template <class A> constexpr A& pre_dec(A& a) { return a = static_cast<A>(minus(
 template <class A> constexpr A post_inc(A& a) { const A was = a; a = static_cast<A>(plus(a, 1)); return was; }
 template <class A> constexpr A post_dec(A& a) { const A was = a; a = static_cast<A>(minus(a, 1)); return was; }
 
+/// std::fmin / std::fmax in a source: of 0 and -0 C leaves open which of the two the call gives (the compiler's builtin and
+/// the library differ; the language gives -0 and 0 - kern/logic/numbers.h). The converter hands each value of such a call
+/// through mm() and the call through open_minmax(): where the two are zeros of different signs the call is marked.
+inline std::vector<long double> g_minmax;
+template <class A> inline A mm(A a) {
+  g_minmax.push_back(static_cast<long double>(a));
+  return a;
+}
+template <class R> inline R open_minmax(R r) {
+  if (g_minmax.size() >= 2) {
+    const long double y = g_minmax.back(), x = g_minmax[g_minmax.size() - 2];
+    g_minmax.resize(g_minmax.size() - 2);
+    if (x == 0 && y == 0 && std::signbit(x) != std::signbit(y)) g_open = true;
+  }
+  return r;
+}
+
 template <class A, class B> constexpr auto quot(A a, B b) -> decltype(a / b) {
   using R = decltype(a / b);
   if (b == 0 || (std::is_signed_v<R> && static_cast<R>(a) == std::numeric_limits<R>::min() && static_cast<long long>(b) == -1)) {

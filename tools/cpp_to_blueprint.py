@@ -12940,6 +12940,23 @@ class TestWriter:
                     xa, xb = span(ks[1])
                     edits.append((xa, 2, depth, xa, "converted::present("))
                     edits.append((xb, 0, -depth, xb, ")"))
+            if k == "CallExpr" and len(ks) == 3:
+                callee = bare(ks[0])
+                while callee.get("kind") == "ImplicitCastExpr" and kids(callee):
+                    callee = bare(kids(callee)[0])
+                called = self.tree.decl.get((callee.get("referencedDecl") or {}).get("id"), callee.get("referencedDecl") or {})
+                if (called.get("name") in ("fmin", "fmax", "fminf", "fmaxf", "fminl", "fmaxl") and callee.get("kind") == "DeclRefExpr"
+                        and not self.u.world.program(called.get("_file") or "?")):
+                    # std::fmin / std::fmax of 0 and -0: C leaves open which of the two it gives (the builtin and the library
+                    # differ - kern/logic/numbers.h); the call is marked where the two are zeros of different signs
+                    # (converted::open_minmax, its values through converted::mm)
+                    (a, b) = span(n)
+                    edits.append((a, 2, depth, a, "converted::open_minmax("))
+                    for x in ks[1:]:
+                        xa, xb = span(x)
+                        edits.append((xa, 2, depth + 1, xa, "converted::mm("))
+                        edits.append((xb, 0, -depth - 1, xb, ")"))
+                    edits.append((b, 0, -depth, b, ")"))
             name = None
             if k == "CXXOperatorCallExpr" and len(ks) == 3:
                 callee = bare(ks[0])
