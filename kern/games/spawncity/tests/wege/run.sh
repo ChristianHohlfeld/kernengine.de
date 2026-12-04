@@ -21,7 +21,8 @@ rm -rf "$out/quelle" && mkdir -p "$out/quelle"
 # stands in the copy, not in the tree), built as build.sh builds the game
 cp -r "$game/src" "$out/quelle/src"
 ln -s "$game/firmware" "$out/quelle/firmware"
-rm -f "$out/quelle/src"/level_data.cpp "$out/quelle/src"/level_blueprints* && rm -rf "$out/quelle/src/level_blueprints"
+rm -rf "$out/quelle/src/level_blueprints"
+rm -f "$out/quelle/src"/level_data.cpp "$out/quelle/src"/level_blueprints*
 shipped="$out/quelle/spawncity.klevel"
 python3 "$game/tools/ship_level.py" "$game/level/spawncity.klevel" "$shipped" --without Source --project "$game/level/spawncity.kproject" "$out/quelle/spawncity.kproject"
 python3 "$kern/tools/embed_project.py" "$out/quelle/spawncity.kproject" "$out/quelle/src/level_data.cpp" --level spawncity.klevel "$shipped"

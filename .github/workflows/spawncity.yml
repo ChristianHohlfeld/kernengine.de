@@ -67,6 +67,19 @@ jobs:
           SC_TEST_SHARD: ${{ matrix.shard }}/12
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/run_tests.sh
 
+  # The game as a project the engine loads and runs (kern/games/spawncity/tests/wege/run.sh): a native program of the
+  # project alone - its App is the program Blueprint SpawnCity, every Blueprint as its class, no source of src/ - and the
+  # game of the source fly the same flight by keys and the page's exports, line for line.
+  spawncity-wege:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two ways (the project alone, the source), one flight
+        run: CXX=clang++ CC=clang kern/games/spawncity/tests/wege/run.sh
+
   spawncity:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
