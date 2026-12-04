@@ -661,3 +661,27 @@ Die Sitzung erreicht mag nicht; **für `64a82d7` steht das noch aus** – bis da
 
 **Offen am Lehrer:** Der ausgeblendete alte Code (Szenario/Sprung/Stehen) steht noch in `kern/web/studio/trainer.mjs` und gehört entfernt ·
 Bedienung auf einem echten Telefon ansehen · Sprung als Keyframe-Bewegung mit angehobenem Rumpf zeigen und trainieren.
+
+## Nachtrag 4.12. 12:20 — Lehrer aufgeräumt, mag folgt dem Studio-Build von selbst: PR #28 gemergt und LIVE
+
+PR #28 gemergt (`94a92dc` auf main, über den PR). PR-Kopf `2949ab8`: CI grün (Lauf 47313794946), Pollen-Referenz success (47313794527).
+Auf main: **CI success inkl. deploy** (Lauf 47319197790), gh-pages `029ba17`. Live geprüft: `editor/build.json` = `94a92dc…`,
+`trainer.mjs` ohne Szenario-/Aufgaben-/Sprung-Code.
+
+**Im PR:**
+- Panel: Szenario-Formular, Aufgabenauswahl, Sprung-Kacheln und ihre Zweige/Übersetzungen entfernt (−170 Zeilen). Ein gefundener Lauf
+  einer anderen Aufgabe (MAG, Checkpoint) wird weiter angezeigt/angehalten/geladen; danach steht das Panel wieder beim Posieren.
+- mag: `mag-lehrer-update.sh` findet/merkt sich den ROCm-Compiler (auf mag: `/home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc`),
+  richtet ROCm für den Bau ein, meldet Erfolg erst nach Antwort des Dienstes.
+- **mag folgt dem Studio-Build von selbst:** `mag-lehrer-update.timer` (alle 5 min) → `mag-lehrer-update.sh --auto` (als chris, ohne sudo,
+  nie während eines Trainings); Dienst liest seinen Build aus `build-hip/BUILD` (`--build-file`), `Restart=always`. Ändert ein Release eine
+  root-installierte Datei, sagt `--auto` das (Exit 3) → einmal von Hand. Test `kern/tests/mag_update_test.sh` (CI, echter Dienst, CPU-Bau).
+
+**Stand mag:** seit 4.12. 10:50 von Hand auf `64a82d7`. **Noch nötig (Chris, einmal):**
+`HIPCC=/home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh` – richtet Dienst,
+Sperrskript und Timer ein. Der systemd-/HIP-Teil des neuen Skripts ist auf mag noch nicht gelaufen.
+
+**Bekannt offen:** `kern/tools/buch_bilder.mjs` wählt für `lehrer.png` noch die entfernte Aufgabe „jump“ (gehört zum Punkt Bücher) ·
+ein pausiertes Training hält das automatische Update auf (so gewollt, steht noch nicht in der Doku).
+**Nächste Schritte (Top 3, mit Chris abgestimmt):** (1) mag-Handlauf, (2) CI-Prüfung „Kern-Netz läuft in Pollens Simulator“,
+(3) eine Bewegung (Sprung) ganz durch den neuen Lehrer: posieren → auf mag trainieren → testen.
