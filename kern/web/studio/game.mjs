@@ -404,6 +404,15 @@ const I18N_DE = {
     "Das Training läuft weiter, während du bearbeitest, spielst oder diesen Arbeitsbereich verlässt; lass den Tab offen und ein Handy am Ladekabel. Mehr Worker nutzen mehr Kerne. Gleicher Seed und gleich viele Enten ergeben Bit für Bit dasselbe Netz, auf jedem Gerät.",
   "Every 25 iterations the newest network goes into the level: a motion is a move the Blueprint node Robot Move plays by its name. It is saved with the level, and a packaged or exported game has it.":
     "Alle 25 Iterationen kommt das neueste Netz ins Level: Eine Bewegung spielt der Blueprint-Knoten Robot Move unter ihrem Namen. Sie wird mit dem Level gespeichert, und ein verpacktes oder exportiertes Spiel hat sie dabei.",
+  "Continue this training on mag": "Dieses Training auf mag fortsetzen", "Take this training's motion into the level": "Die Bewegung dieses Trainings ins Level holen",
+  "Its keyframes, and its newest network, become this level's motion of that name": "Seine Keyframes und sein neuestes Netz werden die Bewegung dieses Namens in diesem Level",
+  "Fetching the checkpoint from MAG ...": "Hole den Checkpoint von MAG ...", "Continuing on MAG ...": "Setze auf MAG fort ...",
+  "This training has no motion from keyframes": "Dieses Training hat keine Bewegung aus Keyframes", "This training's motion cannot be read": "Die Bewegung dieses Trainings lässt sich nicht lesen",
+  "This training was made with another trainer (the physics or the trainer changed since); it cannot be continued. Its motion can be taught anew.":
+    "Dieses Training stammt von einem anderen Trainer (Physik oder Trainer haben sich seither geändert); es lässt sich nicht fortsetzen. Seine Bewegung kann neu gelehrt werden.",
+  "Studio and MAG have different trainers. MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.":
+    "Studio und MAG haben verschiedene Trainer. MAG zieht nach einem Release innerhalb von Minuten von selbst nach (nach einem laufenden Training); gleich noch einmal versuchen.",
+  "No complete checkpoint saved yet": "Noch kein vollständiger Checkpoint gespeichert", "Not a MAG checkpoint": "Kein MAG-Checkpoint",
   "Loading the Lehrer ...": "Der Lehrer lädt ...", "Paused.": "Pausiert.", "Learning ...": "Lernt ...",
   "The Lehrer does not take this task": "Der Lehrer nimmt diese Aufgabe nicht an",
   "A motion's name is made of a-z, 0-9, _ and -": "Der Name einer Bewegung besteht aus a-z, 0-9, _ und -", "A motion lasts 0.3 to 15 seconds": "Eine Bewegung dauert 0,3 bis 15 Sekunden",
@@ -426,6 +435,7 @@ const I18N_PATTERNS = [
   [/^Learning: iteration (\d+) of (\d+), collecting (\S+) s, learning (\S+) s$/, "Lernt: Iteration $1 von $2, sammeln $3 s, lernen $4 s"],
   [/^Done: (\d+) iterations\. Download the network, or play the move in your level\.$/, "Fertig: $1 Iterationen. Lade das Netz herunter oder spiel die Bewegung in deinem Level."],
   [/^Stopped after (\d+) iterations\.$/, "Angehalten nach $1 Iterationen."],
+  [/^Taken into the level: "(.+)" with its keyframes\.$/, "Ins Level geholt: „%1“ mit ihren Keyframes."],
   [/^The level's ducks know "(.+)" now \(iteration (\d+)\)\.$/, "Die Enten des Levels können jetzt „%1“ (Iteration $2)."],
   [/^"(.+)" is a move of the robot's own$/, "„%1“ ist eine eigene Bewegung des Roboters"], [/^The level has a motion "(.+)" already$/, "Das Level hat schon eine Bewegung „%1“"],
   [/^The motion "(.+)" is no longer in the level$/, "Die Bewegung „%1“ ist nicht mehr im Level"],

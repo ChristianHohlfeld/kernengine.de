@@ -195,3 +195,94 @@ await assert.rejects(decodeCheckpoint(corrupt),/checksum/);
 const badPayload=payload.slice();badPayload[0]=255;
 assert.throws(()=>unframeCheckpoint(badPayload,4),/section/);
 console.log("Checkpoint archive integrity and section framing passed");
+
+// A training that was stopped or interrupted on MAG goes on there: its checkpoint is fetched from
+// the job and given back as a new job. The Studio does not judge the checkpoint's build - MAG
+// knows whether its trainer is the checkpoint's - and what MAG says is what the panel says.
+{
+  store.clear();
+  const nod={name:"nod",duration:1.2,frames:[{time:0,joints:Array(14).fill(0)},{time:1.2,joints:Array(14).fill(0.1),lift:0.05,pitch:0}]};
+  const task="motion:"+JSON.stringify(nod);
+  const config={task,iterations:300,envs:8,seed:3};
+  const ckpt=await encodeCheckpoint({schema:1,backend:"mag",build:"c".repeat(40),workers:56,config,iteration:50,rows:[]},new Uint8Array([9,9,9]));
+  const again=trainer("mag");
+  again.remoteDone={id,state:"stopped",iteration:50,total:300,name:task};
+  let calls=[],reconnected=0;
+  again.remoteRequest=async (_,path,body)=>{
+    calls.push(path.replace(/[a-f0-9-]{36}$/,"<id>"));
+    if(path==="/v1/jobs/"+id+"/checkpoint")return ckpt;
+    assert.match(path,/^\/v1\/checkpoints\/[a-f0-9-]{36}$/);
+    assert.notEqual(path.slice(-36),id);  // a job of its own, not the old one again
+    assert.deepEqual([...body],[...ckpt]);
+    return {};
+  };
+  again.reconnectRemote=async ()=>{reconnected++;};
+  await again.continueRemote();
+  assert.deepEqual(calls,["/v1/jobs/<id>","/v1/checkpoints/<id>"].map((c,i)=>i?c:"/v1/jobs/"+id+"/checkpoint"));
+  assert.equal(reconnected,1);
+  assert.equal(JSON.parse(store.get("kern-lehrer.remote-job")).url,"https://mag.test:8443");
+  assert.equal(store.has("kern-lehrer.pending-upload"),false);
+
+  // MAG refuses (another trainer): said as MAG says it, nothing reconnected, the earlier job's record kept.
+  store.clear();
+  store.set("kern-lehrer.remote-job",JSON.stringify({url:"https://mag.test:8443",id}));
+  const refused=trainer("mag");
+  refused.remoteDone={id,state:"error",iteration:50,total:300,name:task};
+  refused.remoteRequest=async (_,path)=>{
+    if(path.endsWith("/checkpoint"))return ckpt;
+    throw Object.assign(Error("This training was made with another trainer"),{http:400});
+  };
+  refused.reconnectRemote=async ()=>{throw Error("a refused checkpoint is no job to reconnect to");};
+  await refused.continueRemote();
+  assert.equal(refused.message,"This training was made with another trainer");
+  assert.equal(JSON.parse(store.get("kern-lehrer.remote-job")).id,id);
+  // The answer was lost on the way: the job may exist, so the panel looks.
+  const lost=trainer("mag");
+  lost.remoteDone={id,state:"stopped",iteration:50,total:300,name:task};
+  lost.remoteRequest=async (_,path)=>{if(path.endsWith("/checkpoint"))return ckpt;throw Error("Failed to fetch");};
+  let looked=0;
+  lost.reconnectRemote=async ()=>{looked++;};
+  await lost.continueRemote();
+  assert.equal(looked,1);
+
+  // The training's motion against the level's: the same only with the same name, length and keyframes, in the level.
+  const t=trainer("mag");
+  t.s={motion:{name:"nod",duration:1.2,keys:nod.frames,saved:true}};
+  assert.equal(t.sameMotion(task),true);
+  for(const other of [{...t.s.motion,saved:false},{...t.s.motion,name:"wave"},{...t.s.motion,duration:1.5},{...t.s.motion,keys:nod.frames.slice(0,1)}]){
+    t.s={motion:other};
+    assert.equal(t.sameMotion(task),false);
+  }
+  assert.equal(t.sameMotion("motion:{broken"),false);
+  // A found run of that very motion is its run again: its networks go into the level.
+  t.s={motion:{name:"nod",duration:1.2,keys:nod.frames,saved:true}};
+  const same={};
+  t.recoveredConfig(same,{taskKind:"motion",config},null);
+  assert.equal(same.move,"nod");
+  // Another level (or the motion edited since): the run changes nothing until its motion is taken over -
+  // then the level gets the keyframes, the newest network, and what the run learns from there on.
+  t.s={motion:{name:"nod_2",duration:1.2,keys:[],saved:false}};
+  const found={};
+  t.recoveredConfig(found,{taskKind:"motion",config},null);
+  assert.equal(found.move,undefined);
+  t.run=found;found.token="mag-"+id;
+  assert.equal(t.foundTask(),task);
+  let cmds=[];
+  t.engine={command:c=>{cmds.push(c);return c.cmd==="trainerAdopt"?{ok:true,name:"nod"}:{ok:true};}};
+  t.onnx={bytes:new Uint8Array([1,2]),name:"nod",task:"motion",move:null,iteration:50,token:found.token};
+  t.adoptMotion();
+  assert.deepEqual(cmds,[{cmd:"trainerAdopt",task},{cmd:"trainerLearned",name:"nod",onnx:"AQI=",run:"mag-"+id}]);
+  assert.equal(found.move,"nod");
+  assert.equal(t.onnx.move,"nod");
+  // The engine refuses (the level is playing, the task is none it reads): said, nothing else happens.
+  cmds=[];found.move=undefined;t.onnx.move=null;
+  t.engine={command:c=>{cmds.push(c);return {ok:false,error:"Stop playing to edit the level"};}};
+  t.adoptMotion();
+  assert.equal(t.message,"Stop playing to edit the level");
+  assert.equal(cmds.length,1);
+  assert.equal(found.move,undefined);
+  // A training that is not a motion from keyframes has none to take over.
+  t.run={recovered:true,name:"stand"};
+  assert.equal(t.foundTask(),null);
+  console.log("Continuing on MAG and taking a training's motion into the level passed");
+}

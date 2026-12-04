@@ -33,6 +33,20 @@ sind die Vorlage; die Körperlage muss der Roboter selbst erreichen – beim Ler
 ihm – und wird belohnt. Alle 25 Iterationen geht das neueste Netz in den Level. Checkpoints und die
 Größe des Laufs stehen unter **Mehr**.
 
+**Ein Training auf mag fortsetzen.** Ein Training, das auf mag angehalten oder unterbrochen wurde
+(Stopp, Neustart des Dienstes), geht mit **Dieses Training auf mag fortsetzen** dort weiter, ab seinem
+letzten Checkpoint. Der Knopf erscheint unter Start, wenn mag ein solches Training hat. mag setzt es
+fort, wenn sein Trainer noch der des Trainings ist (`docs/lehrer-mag.md`); hat sich seither die
+Physik oder der Trainer geändert, sagt das Studio das, und die Bewegung wird neu gelehrt.
+
+**Die Bewegung eines Trainings zurückholen.** Ein Training kennt seine Bewegung: Name, Länge und
+Keyframes stecken in seinem Auftrag. Findet das Studio ein Training (auf mag oder in einem
+Checkpoint), dessen Bewegung dieses Level nicht oder anders hat – eine neu geladene Seite, ein
+anderes Level, seither geänderte Keyframes –, holt **Die Bewegung dieses Trainings ins Level holen**
+sie zurück: die Keyframes, das neueste Netz und alles, was das Training von da an lernt. Hat das
+Level genau diese Bewegung (gleicher Name, gleiche Länge, gleiche Keyframes), gehören die Netze des
+Trainings von selbst wieder ihr.
+
 **3 · Bewegungen dieses Levels.** Was gelernt ist, gehört zum Level und heißt wie die Bewegung; der
 Blueprint-Knoten *Robot Move* spielt sie. **Netz an der Ente testen** zeigt sie auf der Testbühne,
 mit Schwerkraft.
