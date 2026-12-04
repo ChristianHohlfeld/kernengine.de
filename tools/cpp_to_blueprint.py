@@ -12375,7 +12375,10 @@ class Api:
         words = d["name"].replace("_", " ").title()
         return {"type": self.type_of(d), "cpp": qualified, "label": words, "category": "Engine: " + self.home(d).split("::")[-1].replace("kern", "Engine"),
                 "help": u.comment_of(d), "value": value, "place": place, "ins": ins, "outs": outs, "params": params, "decl": d, "counts": counts, "per": per,
-                "clock": self.reads_clock(d), "raws": raws, "index": index, "printf": None if printf is None else params[all_params.index(printf)][0]}
+                "clock": self.reads_clock(d), "raws": raws, "index": index, "printf": None if printf is None else params[all_params.index(printf)][0],
+                # (a function a header of the engine defines, of values alone - no object of the engine goes in or comes out:
+                # the program's C++ calls it itself, as the node does - EngineFunction::direct)
+                "direct": d["id"] in self.tree.body and self.engine_inline(d) and not self.of_object(d) and all(h is None for _, _, h in ins + outs)}
 
     def printf_format(self, d):
         """The parameter that is the format of a function that formats a text as printf does - its declaration says so

@@ -72,6 +72,11 @@ struct EngineFunction {
   /// is called - the node binds it without asking the engine anything; reading and setting it is "<type>@get" /
   /// "<type>@set" (kern/docs/blueprint_cpp.md, "Felder eines Objekts der Engine").
   bool field = false;
+  /// A function a header of the engine defines, of values alone (`Quat::rotate`, `Mat4::translate`, `Body::valid` - no
+  /// object of the engine goes in or comes out): a program's C++ calls it itself, with nothing of the engine asked - it
+  /// is the same function the node runs. A test that compares a source with its Blueprint (kern/test/blueprint.h) lets
+  /// the node run it too and writes no call down: on neither side it is one.
+  bool direct = false;
 };
 
 /// Every function of the engine that is a node, in the order of the headers.
