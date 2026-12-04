@@ -1196,6 +1196,158 @@ TEST(physics_gear_play_lets_the_rotor_turn_before_the_link) {
   CHECK_NEAR(w.joint_rotor_speed(joint), T / 0.02f, 0.01f * T / 0.02f);
 }
 
+// A geared hinge's limits as MuJoCo has a joint's range (World::set_joint_soft_limit): beyond an end of
+// the range a soft row pushes the rotor back, R f = aref - a with aref = -B v + K d x for the depth x
+// and R = (1 - d) / d x the joint's inverse inertia. A drive that presses into the stop comes to rest
+// where the row carries it: T = K d^2 x / ((1 - d) x softness) - here beyond the impedance's width,
+// so d = 0.95 and x = T x 0.05 x softness / (K x 0.9025) = 2 mrad.
+TEST(physics_soft_joint_limit_holds_as_mujocos_does) {
+  using namespace physics;
+  const f32 I = 1e-3f, a = 2e-3f, T = 0.3f, step = 0.005f, range = 0.1f;
+  const f32 K = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f), B = 2.0f / (0.95f * 0.02f);   // MuJoCo: solreflimit 0.02 1, solimplimit 0.9 0.95 0.001
+  for (int side = 0; side < 2; ++side) {
+    World w;
+    WorldSettings ws;
+    ws.gravity = {0, 0, 0};
+    CHECK(w.create(ws));
+    BodySettings fixed;
+    fixed.type = BodyType::fixed;
+    const Body base = w.create_body(fixed);
+    BodySettings moving;
+    moving.type = BodyType::dynamic;
+    moving.position = {0, 0, 0.5f};
+    moving.enable_sleep = false;
+    moving.angular_damping = moving.linear_damping = 0;
+    const Body link = w.create_body(moving);
+    ShapeSettings s;
+    s.size = {0.1f, 0.1f, 0.1f};
+    s.material.sensor = true;
+    CHECK(w.create_shape(link, s).valid());
+    const f32 inertia[6] = {I, I, I, 0, 0, 0};
+    w.set_mass_data(link, 1, {0, 0, 0}, inertia);
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = base;
+    j.body_b = link;
+    j.frame_a.position = {0, 0, 0.5f};   // a hinge about z through the link's centre
+    j.armature = a;
+    j.enable_limit = true;
+    j.lower = -range;
+    j.upper = range;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    World::JointSoftLimit limit;
+    limit.stiffness = K;
+    limit.rate = B;
+    limit.softness = 1 / (I + a);   // the joint's inverse inertia
+    w.set_joint_soft_limit(joint, limit);
+    const f32 sign = side == 0 ? 1.0f : -1.0f;
+    w.set_joint_drive(joint, sign * T, 0);
+    // Inside the range nothing holds it: the drive alone, T / (I + a) = 100 rad/s^2.
+    for (int i = 0; i < 4; ++i) w.step(step, 8);
+    CHECK_NEAR(w.joint_speed(joint), sign * T / (I + a) * 4 * step, 0.01f);
+    CHECK(w.joint_limit_torque(joint) == 0);
+    for (int i = 0; i < 400; ++i) w.step(step, 8);   // two seconds: at rest in the stop
+    const f32 depth = T * 0.05f * limit.softness / (K * 0.9025f);
+    CHECK_NEAR(w.joint_speed(joint), 0.0f, 1e-4f);
+    CHECK_NEAR(sign * w.joint_angle(joint) - range, depth, 0.02f * depth);   // 2.0 mrad beyond the end
+    CHECK_NEAR(w.joint_limit_torque(joint), -sign * T, 0.001f * T);          // the stop carries the drive
+    // The drive lets go: the row only pushes, the link comes back into its range and nothing holds it there.
+    w.set_joint_drive(joint, 0, 0);
+    for (int i = 0; i < 400; ++i) w.step(step, 8);
+    CHECK(sign * w.joint_angle(joint) < range);
+    CHECK(w.joint_limit_torque(joint) == 0);
+  }
+  // Without an armature there is no such row.
+  World w;
+  WorldSettings ws;
+  CHECK(w.create(ws));
+  BodySettings fixed;
+  fixed.type = BodyType::fixed;
+  BodySettings moving;
+  moving.type = BodyType::dynamic;
+  JointSettings j;
+  j.type = JointType::revolute;
+  j.body_a = w.create_body(fixed);
+  j.body_b = w.create_body(moving);
+  const Joint plain = w.create_joint(j);
+  w.set_joint_soft_limit(plain, {});
+  CHECK(std::string(last_error()).find("armature") != std::string::npos);
+}
+
+// A motor that presses its joint into the stop is held by the stop - the floor feels nothing of it.
+// A block stands on the floor with MuJoCo's contact law (friction 1); on top an arm on a geared hinge
+// about y, driven into its upper stop with 0.3 N*m. The stop is a row of the same solve as the
+// block's contacts (World::set_joint_soft_limit), so the block stays where it stands. (With the
+// engine's rigid limit, a row of the sub-steps after the contacts are solved, the floor's friction
+// answers the drive first and the stop takes it back afterwards: the block then creeps - measured
+// here with the rigid limit: 1.8 mm in the two seconds, at 0.9 mm/s and going on. With the soft
+// limit: 0.002 mm.)
+TEST(physics_a_motor_in_its_stop_does_not_push_the_floor) {
+  using namespace physics;
+  const f32 K = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f), B = 2.0f / (0.95f * 0.02f), step = 0.005f;
+  World w;
+  WorldSettings ws;
+  CHECK(w.create(ws));
+  BodySettings g;
+  g.type = BodyType::fixed;
+  g.position = {0, 0, -0.5f};
+  ShapeSettings gs;
+  gs.size = {4, 4, 1};
+  gs.material.friction = 1;
+  CHECK(w.create_shape(w.create_body(g), gs).valid());
+  BodySettings b;
+  b.type = BodyType::dynamic;
+  b.position = {0, 0, 0.05f};
+  b.enable_sleep = false;
+  b.angular_damping = b.linear_damping = 0;
+  const Body block = w.create_body(b);
+  ShapeSettings s;
+  s.size = {0.1f, 0.1f, 0.1f};
+  s.material.friction = 1;
+  s.material.density = 500;       // 0.5 kg
+  s.material.soft_mass = 0.5f;
+  s.material.soft_stiffness = K;
+  s.material.soft_damping = B;
+  CHECK(w.create_shape(block, s).valid());
+  b.position = {0.03f, 0, 0.13f};
+  const Body arm = w.create_body(b);
+  ShapeSettings as;
+  as.size = {0.06f, 0.02f, 0.02f};
+  as.material.density = 500;      // 12 g, 3 cm in front of its hinge
+  as.material.sensor = true;
+  CHECK(w.create_shape(arm, as).valid());
+  JointSettings j;
+  j.type = JointType::revolute;
+  j.body_a = block;
+  j.body_b = arm;
+  j.frame_a.position = {0, 0, 0.08f};                        // on the block's top, the hinge along y
+  j.frame_a.rotation = Quat::axis_angle({1, 0, 0}, -1.5707963f);
+  j.frame_b.position = {-0.03f, 0, 0};
+  j.frame_b.rotation = j.frame_a.rotation;
+  j.armature = 1.8e-3f;
+  j.enable_limit = true;
+  j.lower = -0.3f;
+  j.upper = 0.3f;
+  const Joint joint = w.create_joint(j);
+  CHECK(joint.valid());
+  World::JointSoftLimit limit;
+  limit.stiffness = K;
+  limit.rate = B;
+  limit.softness = 500;   // about the joint's inverse inertia (the rotor's 1.8e-3 and the arm's)
+  w.set_joint_soft_limit(joint, limit);
+  for (int i = 0; i < 100; ++i) w.step(step, 8);   // it settles
+  const Vec3 start = w.pose(block).position;
+  w.set_joint_drive(joint, 0.3f, 0);
+  for (int i = 0; i < 400; ++i) w.step(step, 8);   // two seconds in the stop
+  const Vec3 end = w.pose(block).position;
+  CHECK(w.joint_angle(joint) > 0.3f && w.joint_angle(joint) < 0.31f);
+  CHECK_NEAR(w.joint_limit_torque(joint), -0.3f, 0.01f);
+  CHECK_NEAR(w.joint_speed(joint), 0.0f, 1e-3f);
+  CHECK(std::fabs(end.x - start.x) < 1e-4f && std::fabs(end.y - start.y) < 1e-4f);   // within 0.1 mm
+  CHECK(std::fabs(w.linear_velocity(block).x) < 1e-4f);
+}
+
 // What turned a joint (World::joint_inertial_torque) counts everything that hangs on it - also when a
 // joint that only switches a collision off ties the far end back to the near side (a robot's shell and
 // its legs). In free fall that is the weight of everything beyond the joint about its hinge.
@@ -14556,7 +14708,9 @@ TEST(micro_duck_runs_every_move_of_its_set) {
     if (print) std::printf("%s%s: drove %d, min up %.2f, end up %.2f, driving %s %s\n", c.move, c.rollers ? " (rollers)" : "", saw, min_up, m.m[10],
                            f.world->walker_driving(duck).c_str(), sit_answer.c_str());
     if (print) std::printf("  worst joint overshoot %.4f rad\n", worst);
-    CHECK(worst < 0.02f);  // no joint leaves its range (Box3D's limit, its slop)
+    // No joint leaves its range by more than its soft stop gives (MuJoCo's joint limit, see
+    // micro_duck_joints_stay_in_their_ranges): measured at most 99 mrad, in the roll over the back.
+    CHECK(worst < 0.15f);
     CHECK(saw);
     CHECK(f.world->walker_driving(duck) == "walk");
     if (std::string(c.move) != "kick_right") CHECK(m.m[10] > 0.5f);  // on its feet (a hard kick can leave it leaning a while)
@@ -14634,8 +14788,11 @@ TEST(micro_duck_steps_and_taps_sound) {
 }
 
 TEST(micro_duck_joints_stay_in_their_ranges) {
-  // Thrown on its back, on its side, spun: every servo joint keeps its MJCF range (Box3D's hard
-  // limit) and never turns round (the angle is tracked unwrapped).
+  // Thrown on its back, on its side, spun: every servo joint keeps its MJCF range and never turns
+  // round (the angle is tracked unwrapped). The range's ends are soft rows, as in Pollen's simulator
+  // (JointComponent::limit_softness; MuJoCo's solreflimit 0.02 s): a joint that is thrown into its
+  // stop goes a little beyond it and comes back - at 5.7 rad/s by 20 mrad (the reference's run
+  // "Gelenkanschlag"). Measured in these four throws: at most 44, 63, 50 and 42 mrad.
   for (const Vec3 euler : {Vec3{0, 90, 0}, Vec3{0, -90, 0}, Vec3{90, 0, 0}, Vec3{180, 0, 30}}) {
     GameFixture f;
     game::Level l = game::basic_level();
@@ -14661,7 +14818,7 @@ TEST(micro_duck_joints_stay_in_their_ranges) {
       }
     }
     if (std::getenv("KERN_DUCK_PRINT")) std::printf("tumble %.0f %.0f %.0f: worst overshoot %.4f rad, net turn %.2f rad\n", euler.x, euler.y, euler.z, worst, turn);
-    CHECK(worst < 0.02f);
+    CHECK(worst < 0.12f);   // (with Box3D's rigid limit this was its slop, under 20 mrad)
     CHECK(turn < 6.0f);  // no joint ever goes round
   }
 }
@@ -14922,7 +15079,10 @@ TEST(micro_duck_stands_and_walks_with_gear_play) {
         const game::JointComponent& x = a.joints[k], &y = b->joints[k];
         same = near(x.play, y.play) && near(x.play_armature, y.play_armature) && near(x.play_damping, y.play_damping) && near(x.play_stiffness, y.play_stiffness) &&
                near(x.play_rate, y.play_rate) && near(x.play_softness, y.play_softness) && near(x.play_impedance[1], y.play_impedance[1]) &&
-               near(x.play_impedance[2], y.play_impedance[2]);
+               near(x.play_impedance[2], y.play_impedance[2]) &&
+               // (and the joint's own stop: JointComponent::limit_softness)
+               near(x.limit_stiffness, y.limit_stiffness) && near(x.limit_rate, y.limit_rate) && near(x.limit_softness, y.limit_softness) &&
+               near(x.limit_impedance[0], y.limit_impedance[0]) && near(x.limit_impedance[1], y.limit_impedance[1]) && near(x.limit_impedance[2], y.limit_impedance[2]);
       }
     }
     CHECK(same);
@@ -15155,6 +15315,55 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   CHECK(stall_8_up);
   CHECK(stall_25_up);
   CHECK(posed >= 2);  // (the two stalls at least: the watch did it, not luck)
+}
+
+// A servo that presses its joint into the stop is held by the stop alone (JointComponent::limit_softness,
+// docs/physics.md "Gelenkanschlag"): the standing duck stays where it stands. Pollen's walking policy
+// drives it from outside, as the Lehrer's learner would, and from the second second on the neck's
+// action asks for a goal 0.15 rad past the joint's range. Measured over the last four seconds: 0.5 mm/s
+// of travel without, 0.8 mm/s with the neck in its stop; with the engine's rigid limit (solved after
+// the contacts) the floor's friction answered the servo's push and the duck crept at 19.5 mm/s.
+TEST(micro_duck_with_a_servo_in_its_stop_stays_where_it_stands) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const std::shared_ptr<const game::WalkerPolicy> net = game::walker_policy("velstand.onnx");
+  CHECK(net != nullptr);
+  if (!net) return;
+  f32 travel[2] = {0, 0};
+  for (int pressed = 0; pressed < 2; ++pressed) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    int soft = 0;
+    for (const game::Actor& a : l.actors)
+      for (const game::JointComponent& j : a.joints) soft += j.servo && j.enable_limit && j.limit_softness > 0;
+    CHECK(soft == 14);   // every policy joint's range is solved as the simulator solves it
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::play));
+    CHECK(f.world->set_walker_external(duck, true));
+    f32 action[14] = {}, obs[61] = {};
+    CHECK(f.world->set_walker_action(duck, action));
+    game::GameWorld::WalkerProbe p;
+    Vec3 from{};
+    f32 neck = 0, up = 1;
+    for (int tick = 0; tick < 400; ++tick) {   // 8 s
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+      CHECK(f.world->walker_last_observation(duck, obs));
+      net->run(obs, action);
+      if (pressed && tick >= 50) action[5] = 0.85f;   // neck_pitch: home 0.349 rad, the range ends at 1.047 rad
+      f.world->set_walker_action(duck, action);
+      CHECK(f.world->walker_probe(duck, p));
+      up = min_of(up, p.rotation.rotate({0, 0, 1}).z);
+      if (tick == 199) from = p.position;
+      if (tick >= 200) neck = max_of(neck, p.joint[5]);
+    }
+    travel[pressed] = std::hypot(p.position.x - from.x, p.position.y - from.y) / 4.0f;   // m/s over the last four seconds
+    if (print) std::printf("  servo in its stop %d: travel %.2f mm/s, neck at most %.4f rad about home, up %.3f\n", pressed, static_cast<double>(1000 * travel[pressed]), static_cast<double>(neck), static_cast<double>(up));
+    CHECK(up > 0.9f);                                    // it stands
+    if (pressed) CHECK(neck > 0.698f && neck < 0.703f);   // in the stop, a little beyond the range (a soft row; measured 0.7002)
+    CHECK(travel[pressed] < 0.003f);                     // within 3 mm/s (measured 0.5 and 0.8; the rigid limit: 19.5)
+  }
 }
 
 TEST(micro_duck_falls_limp_and_is_posed_back_to_standing) {

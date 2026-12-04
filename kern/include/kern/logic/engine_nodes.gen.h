@@ -165,6 +165,7 @@ struct S_physics_TouchEvent;
 struct S_physics_Version;
 struct S_physics_WorldSettings;
 struct S_physics_World_JointPlay;
+struct S_physics_World_JointSoftLimit;
 struct S_Aabb {
   template <class B> static void from(EngineObjects& o, const B& b, kern::Aabb& x) { const auto& [field_0, field_1] = b; ev::Direct<ev::Vector>::from(o, field_0, x.min); ev::Direct<ev::Vector>::from(o, field_1, x.max); }
   template <class B> static B make(EngineObjects& o, const kern::Aabb& x) { B b{ev::made<ev::Vector>(o, x.min), ev::made<ev::Vector>(o, x.max)}; [[maybe_unused]] const auto& [field_0, field_1] = b; return b; }
@@ -1537,6 +1538,18 @@ struct S_physics_World_JointPlay {
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointPlay::softness), decltype(B::softness), &kern::physics::World::JointPlay::softness, &B::softness> softness;
     ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::physics::World::JointPlay::impedance), decltype(B::impedance), &kern::physics::World::JointPlay::impedance, &B::impedance> impedance;
     explicit Fields(D* kern_d) : lower(kern_d), upper(kern_d), armature(kern_d), damping(kern_d), stiffness(kern_d), rate(kern_d), softness(kern_d), impedance(kern_d) { (void)kern_d; }
+  };
+};
+struct S_physics_World_JointSoftLimit {
+  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::World::JointSoftLimit& x) { const auto& [field_0, field_1, field_2, field_3] = b; ev::Direct<ev::Num<::kern::f32>>::from(o, field_0, x.stiffness); ev::Direct<ev::Num<::kern::f32>>::from(o, field_1, x.rate); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.softness); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_3, x.impedance); }
+  template <class B> static B make(EngineObjects& o, const kern::physics::World::JointSoftLimit& x) { B b{ev::made<ev::Num<::kern::f32>>(o, x.stiffness), ev::made<ev::Num<::kern::f32>>(o, x.rate), ev::made<ev::Num<::kern::f32>>(o, x.softness), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.impedance)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::f32>>::pass(o, x.stiffness); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.rate); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.softness); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.impedance); }
+  template <class D, class C, class B> struct Fields {
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointSoftLimit::stiffness), decltype(B::stiffness), &kern::physics::World::JointSoftLimit::stiffness, &B::stiffness> stiffness;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointSoftLimit::rate), decltype(B::rate), &kern::physics::World::JointSoftLimit::rate, &B::rate> rate;
+    ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::World::JointSoftLimit::softness), decltype(B::softness), &kern::physics::World::JointSoftLimit::softness, &B::softness> softness;
+    ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::physics::World::JointSoftLimit::impedance), decltype(B::impedance), &kern::physics::World::JointSoftLimit::impedance, &B::impedance> impedance;
+    explicit Fields(D* kern_d) : stiffness(kern_d), rate(kern_d), softness(kern_d), impedance(kern_d) { (void)kern_d; }
   };
 };
 
@@ -15877,6 +15890,32 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<bool>(*kern_o, kern_r);
     }
     return from_value<bool>(this->kern_engine("engine.world.joint_has_play", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
+  }
+  template <class T1, class T2> void engine_world_set_joint_soft_limit(::kern::logic::Object<::kern::physics::World> world, const T1& joint, const T2& limit) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.set_joint_soft_limit"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_World_JointSoftLimit>, std::remove_cvref_t<kern::physics::World::JointSoftLimit const&>>(*kern_o, ::kern::logic::engine_values::input_value(limit));
+      kern_self->set_joint_soft_limit(std::move(kern_a0), kern_a1);
+      return;
+    }
+    this->kern_engine("engine.world.set_joint_soft_limit", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint)), to_value(::kern::logic::engine_values::input_value(limit))}, {});
+  }
+  /// What the joint's soft limit gave in the last step (N*m; positive pushes the angle up).
+  template <class T1> f32 engine_world_joint_limit_torque(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.joint_limit_torque"); return f32{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      decltype(auto) kern_r = kern_self->joint_limit_torque(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.world.joint_limit_torque", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
   }
   /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it (N*m about the hinge axis, positive turns B forward): the change per second of the angular momentum of everything beyond the joint, about its hinge, and of its rotor - row j of M q'' + c, the sum of all generalized forces on the joint. "Beyond" is the side of the joint that hangs on it: the one without a static body, else the lighter one. 0 until the joint has been asked for across two steps.
   template <class T1> void engine_world_joint_inertial_torque(::kern::logic::Object<::kern::physics::World> world, const T1& joint) {

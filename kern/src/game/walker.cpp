@@ -207,6 +207,9 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.play_stiffness /= s;       // 1/s^2
       j.play_rate /= rs;           // 1/s
       j.play_softness /= s5;       // 1/(kg*m^2)
+      j.limit_stiffness /= s;      // 1/s^2
+      j.limit_rate /= rs;          // 1/s
+      j.limit_softness /= s5;      // 1/(kg*m^2)
       j.constraint_hertz /= rs;  // Hz: per time (sqrt s)
       if (j.servo) j.servo_scale = kDuckScale;
     }
@@ -446,6 +449,13 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
       j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
       if (i >= 1 && i <= kJoints) {
         j.servo_invweight = kDuckDofInvweight[model][i - 1];
+        // The joint's range as the simulator solves it: MuJoCo's joint limit, a row of the step
+        // with the contacts (physics::World::JointSoftLimit) - a servo that presses its joint into
+        // the stop is held by the stop, the soles feel nothing of it.
+        j.limit_stiffness = row_stiffness(kDuckLimitSolref, kDuckLimitSolimp);
+        j.limit_rate = row_damping(kDuckLimitSolref, kDuckLimitSolimp);
+        j.limit_softness = kDuckDofInvweight[model][i - 1];
+        for (int k = 0; k < 5; ++k) j.limit_impedance[k] = kDuckLimitSolimp[k];
         if (model == 2) {
           // Gear play as training has it: the model's backlash hinge behind this servo.
           j.play = kDuckPlayRange / rt::kDegree;
@@ -1489,7 +1499,8 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     w.action[j] = a;  // raw: the observation feeds the policy its own output back
     // The servo's goal stays inside the XL330's travel (robotd safety.rs: one turn, centred), not the
     // joint's range: training leaves the target free (MJCF ctrlrange +-10), a goal past the range
-    // presses the joint into its stop - Box3D's hard limit, the MJCF range, as in MuJoCo.
+    // presses the joint into its stop - the MJCF range, solved as MuJoCo solves a joint limit
+    // (JointComponent::limit_softness).
     f32 t = clamp(kDuckLinks[j + 1].home + scale * a, -kActuatorTravel, kActuatorTravel);
     if (w.has_previous) {
       const f32 alpha = j >= 5 && j < 9 ? (w.robot_actions ? kRobotHeadLowpass : kHeadLowpass) : (w.robot_actions ? kRobotLegsLowpass : kLegsLowpass);

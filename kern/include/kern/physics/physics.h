@@ -338,6 +338,20 @@ class World {
   /// The play's angle now (rad): the joint's angle less the rotor's.
   f32 joint_play_angle(Joint joint) const;
   bool joint_has_play(Joint joint) const;
+  /// The limits of a revolute joint with an armature as MuJoCo has a joint's range: beyond an end of
+  /// the range a soft row of the step's solve pushes the rotor back, solved together with the
+  /// robot's contacts, joint friction and drives - so a motor that presses its joint into the stop is
+  /// held by the stop and not by the floor. stiffness (1/s^2) and rate (1/s) are K and B of the
+  /// limit's solref, impedance its solimp, softness the joint's inverse inertia (dof_invweight0,
+  /// 1/(kg*m^2)). With gear play the range is the rotor's. softness 0: the joint keeps the engine's
+  /// rigid limit (a row of every sub-step).
+  struct KERN_BLUEPRINT_TYPE JointSoftLimit {
+    f32 stiffness = 0, rate = 0, softness = 0;
+    f32 impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+  };
+  void set_joint_soft_limit(Joint joint, const JointSoftLimit& limit);
+  /// What the joint's soft limit gave in the last step (N*m; positive pushes the angle up).
+  f32 joint_limit_torque(Joint joint) const;
   /// What turned a revolute joint over the last step, as a simulator in joint coordinates counts it
   /// (N*m about the hinge axis, positive turns B forward): the change per second of the angular
   /// momentum of everything beyond the joint, about its hinge, and of its rotor - row j of

@@ -10344,13 +10344,16 @@ const short kDuckContactEdges[] = {
     2429, 2880, -1,
 };
 // MuJoCo's solver parameters (solref, solimp): the contacts, the servo joints' friction (as
-// infer_policy.py sets it) and the free wheels' bearings with their friction (N*m).
+// infer_policy.py sets it), the free wheels' bearings with their friction (N*m), and the servo
+// joints' own limits (the ends of their range).
 constexpr float kDuckContactSolref[2] = {0.02f, 1.0f};
 constexpr float kDuckContactSolimp[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
 constexpr float kDuckFrictionSolref[2] = {-50000.0f, -200.0f};
 constexpr float kDuckFrictionSolimp[5] = {0.99f, 0.9999f, 0.001f, 0.5f, 2.0f};
 constexpr float kDuckBearingSolref[2] = {0.02f, 1.0f};
 constexpr float kDuckBearingSolimp[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+constexpr float kDuckLimitSolref[2] = {0.02f, 1.0f};
+constexpr float kDuckLimitSolimp[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
 constexpr float kDuckBearingFriction = 0.003f;
 // Gear play, as the policies are trained with it (the model's backlash hinges): the range each way
 // (rad), the play's own inertia (kg*m^2) and damping (N*m*s/rad), solref and solimp of its limits,

@@ -897,6 +897,16 @@ b3JointId b3CreateRevoluteJoint( b3WorldId worldId, const b3RevoluteJointDef* de
 	joint->revoluteJoint.rotorSpeed = 0.0f;
 	joint->revoluteJoint.rowInertia = joint->revoluteJoint.armature;
 	joint->revoluteJoint.playImpulse = 0.0f;
+	// KERN: tree - the soft limit (b3RevoluteJoint_SetSoftLimit)
+	joint->revoluteJoint.limitStiffness = 0.0f;
+	joint->revoluteJoint.limitRate = 0.0f;
+	joint->revoluteJoint.limitSoftness = 0.0f;
+	joint->revoluteJoint.limitImpedance[0] = 0.9f;
+	joint->revoluteJoint.limitImpedance[1] = 0.95f;
+	joint->revoluteJoint.limitImpedance[2] = 0.001f;
+	joint->revoluteJoint.limitImpedance[3] = 0.5f;
+	joint->revoluteJoint.limitImpedance[4] = 2.0f;
+	joint->revoluteJoint.limitTorque = 0.0f;
 	joint->revoluteJoint.motorSpeed = def->motorSpeed;
 	joint->revoluteJoint.enableSpring = def->enableSpring;
 	joint->revoluteJoint.enableLimit = def->enableLimit;

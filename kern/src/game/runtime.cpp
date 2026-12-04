@@ -1177,6 +1177,15 @@ void GameWorld::create_joints(const Actor& a) {
       sj->play = true;
       sj->play_def = play;
     }
+    // A geared hinge's limits as a soft row of the step's solve (JointComponent::limit_softness).
+    if (j.kind == JointKind::hinge && j.armature > 0 && j.enable_limit && j.limit_softness > 0) {
+      physics::World::JointSoftLimit limit;
+      limit.stiffness = j.limit_stiffness;
+      limit.rate = j.limit_rate;
+      limit.softness = j.limit_softness;
+      for (int k = 0; k < 5; ++k) limit.impedance[k] = j.limit_impedance[k];
+      physics_.set_joint_soft_limit(sj->joint, limit);
+    }
     if (j.servo && j.kind == JointKind::hinge) {
       sj->servo = true;
       sj->servo_target = j.servo_target * kDeg;

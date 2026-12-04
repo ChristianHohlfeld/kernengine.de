@@ -59,6 +59,22 @@ jobs:
           status=$?
           cat referenz/bericht.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # A servo pressed into its joint's stop (kern/docs/referenzvergleich.md, Gelenkanschlag): both
+      # simulators run the same network, Pollen's walking policy with the neck's action held past the stop.
+      - name: Joint stop - the network, SOLL and IST
+        if: always()
+        run: |
+          python3 -I tools/referenz/anschlag_netz.py kern/third_party/microduck/velstand.onnx referenz/anschlag.onnx
+          python3 -I tools/referenz/pollen_soll.py _microduck_rl referenz/anschlag.onnx referenz/soll_anschlag.json --laeufe stehen
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --referenz referenz/ist_anschlag.json --policies kern/third_party/microduck --laufnetz referenz/anschlag.onnx
+      - name: Joint stop - compare
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/anschlag.py referenz/ist_anschlag.json referenz/soll_anschlag.json --bericht referenz/bericht_anschlag.md
+          status=$?
+          cat referenz/bericht_anschlag.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
