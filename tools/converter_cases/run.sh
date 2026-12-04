@@ -42,6 +42,9 @@
 #             function gives, a field of a struct, a list of pointers, unique_ptr<...>::get(), nullptr, `if (p)`, two
 #             compared, a function of the engine called on one - written and compared, and no Handle of Object; its classes
 #             compile (a struct of the program with an Object field is held as that Object - before: as an Actor).
+#   order.cpp a formula in the order C++ works it out (E13): `held(in, space) - ((in.down(l) || in.down(r)) ? 1 : 0)` - the || of calls of
+#             the engine runs as steps before the statement, so the call on the left is held in a variable before them; and
+#             std::fmax as a value of std::fmax (the test's guards of both stand at the same places and are both there).
 #   localobj.cpp an object of the engine made as a local (`kern::Earcut ec; ec.triangulate(...)`): the Object its make
 #             gives, released where its block ends - written, compared, its class compiles (before: "an object of the
 #             engine as another type (Object<kern::Earcut> where Int is wanted)").
@@ -218,6 +221,10 @@ check objects "a function of the engine on an Object" yes 'engine_mixer_sample_r
 check objects "no Object becomes a number (Handle of Object)" no 'object_handle'
 logged objects "all nine are written and compared" '^9 functions of the Blueprints are compared'
 classes objects "the classes compile: a struct's field that is an Object is held as an Object (Held<Rig>), never as an Actor"
+
+convert order
+logged order "a formula whose right part needs steps (|| of calls of the engine) and nested fmin / fmax are written and compared" '^3 functions of the Blueprints are compared'
+check order "the value on the left that calls something is held before the steps of the right part: the engine is asked in the source's order" yes 'arg(_[0-9]+)? = held\(in, Key::space\)\.Result;'
 
 convert localobj
 logged localobj "an object of the engine made as a local (kern::Earcut ec;) is written: an Object, never an Int" '^ +triangles \([0-9]+\): written'
@@ -447,6 +454,6 @@ python3 "$here/libraries.py" || fail=1
 python3 "$here/placement.py" || fail=1
 
 if [ $fail != 0 ]; then
-  for c in pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
+  for c in order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
   exit 1
 fi

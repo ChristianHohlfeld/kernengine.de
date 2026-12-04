@@ -10963,19 +10963,21 @@ class Emit:
         params = ", ".join(f"auto {p}" for p in leaves.values())
         return f"kern::formula<{types}>([]({params}) {{ return {body}; }}, {', '.join(text for (text, _) in leaves)})", t
 
-    def leaf(self, n, leaves, text=None, t=None, force=False):
+    def leaf(self, n, leaves, text=None, t=None, force=False, write=None):
         """A value in a formula that is no computation of its own (a variable, a call, a field): an input of the formula,
         of its type - a number written out stands in the formula itself (`force`: it is an input too - a number
         that does not meet a value of its type, which the formula would take for an i32 or an f64)."""
         if t is None:
             t = self.tp(n)
         if text is None:
+            # (`write`: what writes the value where it is not self.ex(n, t) - a choice or an && / || whose parts need steps)
+            write = write or (lambda: self.ex(n, t))
             done = getattr(self, "formula_done", None)
             if done is None:
-                text = self.ex(n, t)
+                text = write()
             else:
                 before = [e[2] for e in done]
-                text = self.operand(done, n, t, lambda: self.ex(n, t))
+                text = self.operand(done, n if n is not None else {}, t, write)
                 moved = {(was, e[1]): (e[2], e[1]) for was, e in zip(before, done) if was != e[2] and (was, e[1]) in leaves}
                 if moved:   # (a value written before is held in a variable now: the formula takes the variable)
                     renamed = [(moved.get(key, key), name) for key, name in leaves.items()]
@@ -11053,7 +11055,7 @@ class Emit:
                 return self.leaf(b, leaves, text, t, force=True)
             return f"({text})" if text.startswith("-") else text
         if k in CAST and kids(b) and b.get("castKind") == "PointerToBoolean":
-            return self.leaf(b, leaves, self.bx(b), "bool")   # (a pointer asked whether it is there: the question is the value)
+            return self.leaf(b, leaves, t="bool", write=lambda: self.bx(b))   # (a pointer asked whether it is there: the question is the value)
         if k in CAST and kids(b) and self.numeric(b) and self.numeric(kids(b)[-1]):
             inner = kids(b)[-1]
             want, have = t, self.tp(inner)
@@ -11143,21 +11145,30 @@ class Emit:
         C++ evaluates that part; its value is then a leaf of the formula. (Inside a part that does not
         always run itself, the outer part does this.)"""
         mark, kept = len(self.pre), list(leaves.items())
+        done = getattr(self, "formula_done", None)
+        done_texts = [e[2] for e in done] if done is not None else []
         try:
             return inline()
         except Hoists:
+            if done is not None:
+                # (the values written in the attempt are not the formula's, and a value the attempt held in a variable is
+                # not held: its steps are taken back below - it stands in the formula as it was written)
+                del done[len(done_texts):]
+                for e, text in zip(done, done_texts):
+                    e[2] = text
             if not ENGINE_NODES or self.cond_depth:
                 raise
             del self.pre[mark:]
             leaves.clear()
             leaves.update(kept)
+        # (its steps run before the statement: a value of the formula written before it that calls something is held
+        # first - leaf, Emit.operand)
         if b.get("kind") == "ConditionalOperator":
             c, x, y = kids(b)
-            text, t = self.chosen(self.bx(c), x, y, self.tp(b))
-        else:
-            x, y = kids(b)
-            text, t = self.either(b["opcode"], self.bx(x), y)
-        return self.leaf(None, leaves, text, t)
+            t = self.tp(b)
+            return self.leaf(b, leaves, t=t, write=lambda: self.chosen(self.bx(c), x, y, t)[0])
+        x, y = kids(b)
+        return self.leaf(b, leaves, t="bool", write=lambda: self.either(b["opcode"], self.bx(x), y)[0])
 
     def entry_index(self, p, base):
         """`&e - list.data()`, `&d - array`: where an entry stands in its list, counted by addresses (C++: the
