@@ -746,3 +746,23 @@ Befunde für den Umbau auf den Murmel-Weg:
   (2) sc_gamepad über eine Funktion der App statt Feldzugriff. (3) Spiel-Bau wie Murmel: nur Einstieg `kern::run(embedded_project())` +
   Projekt als Klassen; die 13 Quellen + main.cpp bleiben Quelle für Konverter und Vergleichstests. (4) tests/rules_world.h und
   test_spiel starten das Projekt allein. Kriterium: native-spawncity grün.
+
+## Nachtrag 4.12. 14:45 — Fortsetzen auf mag LIVE (PR #30); Ente-Aufstehen fertig, wartet (PR #32)
+
+**PR #30 gemergt und live** (`a2e246e`; CI 47335808512 / main 47340488615 inkl. deploy; Pollen-Referenz 47335808536):
+- **Trainer-Kennung** (`kern/tools/trainer_id.sh`): Studio, `build.json` (`sha`, `trainer`, `mag`), Dienst und Checkpoints nennen ihren
+  Trainer, nicht ihren Commit. `64a82d7`, `94a92dc`, `a2e246e`: alle `e0dfcc21…`. Ein Release ohne Änderung an Trainer und mag-Dateien
+  lässt mag in Ruhe. Checkpoints, die noch ihren Commit nennen, setzt der Dienst fort, wenn dessen Trainer seiner ist.
+- **Studio:** „Dieses Training auf mag fortsetzen“ (Checkpoint holen, als neuen Auftrag zurückgeben) und „Die Bewegung dieses Trainings ins
+  Level holen“ (`trainerAdopt`: Keyframes + neuestes Netz). Anlass: Chris wollte ein Training fortsetzen, „Start“ meldete fehlende Keyframes.
+- mag muss dieses Release selbst holen (keine root-Datei geändert); Übergang in zwei Timer-Läufen. **Auf mag nicht gesehen** (Sitzung erreicht mag nicht).
+- PR #29 (Doku) geschlossen, Inhalt in #30.
+
+**PR #32 offen, CI läuft** (`feat/duck-aufstehen`, `132e52e`): Pollens Antwort auf den Sturz portiert aus `pollen-robotics/microduck` @ `600d1236`
+(`tools/referenz/quelle.json`): weich fallen (Gain 50), Stehpose (0,6 s, Gain 160), Aufsteh-Wächter (3 s, 3 Versuche), Parken.
+Gemessen, 40 Würfe: vorher 3 liegen, nachher 1 („In der Hand“-Pause, Originalverhalten). Nativ 63 770 Prüfungen, 0 Fehler; Fingerabdruck gleich.
+**Nicht mergen, bevor Chris' Training auf mag fortgesetzt oder abgeschlossen ist:** Der Trainer wird `4d8bd131…`, danach setzt mag ein
+angehaltenes Training nicht mehr fort.
+
+**Offen:** `play.onnx` mit dem Daemon neu auswerten · übrige Laufzeit gegen `600d123` abgleichen (nur der Sturz ist neu abgeglichen; autods
+`getup.rs` nicht portiert) · Kern-Netz in Pollens Simulator · Sprung als Keyframe-Bewegung · Bücher, alte PRs, Versuchszweige.
