@@ -57,8 +57,9 @@ sein. mag hält sich deshalb selbst aktuell:
   **kein** Training: Stand holen, `kern_lehrer` (HIP) bauen, `build-hip/BUILD` schreiben, den
   eigenen Dienstprozess beenden – systemd startet ihn neu (`Restart=always`), und er liest seinen
   Build aus `build-hip/BUILD`.
-- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. In dieser Zeit
-  nimmt mag vom neuen Studio keinen neuen Auftrag an.
+- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. Auch ein
+  pausiertes Training gilt als laufend: erst fortsetzen und beenden lassen oder stoppen. In dieser
+  Zeit nimmt mag vom neuen Studio keinen neuen Auftrag an.
 - Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
   `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
   (`journalctl -u mag-lehrer-update.service`) und endet mit 3. Dann einmal von Hand, mit sudo:
@@ -67,6 +68,18 @@ sein. mag hält sich deshalb selbst aktuell:
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # der Build, der auf kernengine.de live ist
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh <commit>   # oder ein bestimmter Stand
 ~~~
+
+Nachsehen, was der Timer getan hat:
+
+~~~bash
+systemctl list-timers mag-lehrer-update.timer              # letzter und nächster Lauf
+journalctl -u mag-lehrer-update.service -n 20 --no-pager   # was die letzten Läufe gesagt haben
+curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/info   # der Build, mit dem der Dienst antwortet
+~~~
+
+Ein Lauf, der nichts zu tun hatte (mag ist aktuell), sagt nichts. Ein Update schreibt
+`building … with …/hipcc` und `running build …`; `waiting for the running training to finish` und
+`Run once by hand` erklären sich selbst.
 
 Derselbe Befehl richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer). Von Hand
 gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
