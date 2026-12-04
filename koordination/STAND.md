@@ -864,3 +864,43 @@ Episoden am Ende volle 10 s). Kern: `--referenz --laufnetz`; Pollen: Versuch-SOL
 **Zweite Runde gestartet** (Versuch-Training 47367887654, `versuch/training` @ `046fce7`): `lauf2-ueben-s1` (velstand, Zieltempo 0,3, 1500 It.,
 fertig ~18:00), `lauf2-neu-s1` (von null, Zieltempo 0,3, 6000 It., fertig ~22:15). Deren IST am Ende fährt das trainierte Netz (`--laufnetz`).
 Folgetermine: 18:06 und 20:59.
+
+## Nachtrag 4.12. 19:30 — Ursache des Kriechens gefunden: der Gelenkanschlag (Zweig `fix/gelenkanschlag`)
+
+**Ursache.** Drückt ein Servo sein Gelenk in den Anschlag, rechnete Kern den Anschlag (Box3Ds harte Grenze, eine Zeile der Sub-Steps) erst
+*nach* der Lösung des Schritts mit Kontakten. Die Bodenreibung antwortete auf das Motormoment, der Anschlag nahm es danach zurück: Nettoschub
+am Boden. MuJoCo löst die Gelenkgrenze als weiche Zeile im selben Solve. Die bestehenden Referenzläufe berühren fast keinen Anschlag (nur
+`rollen_0.4`, Hüfte), deshalb fiel es erst in der Gegenrichtung auf.
+
+**Beleg** (Pollens velstand in Kern, Nacken-Ziel erzwungen; Anschlag bei 1,047 rad): Ziel 0,85+Home (davor): 0,1 mm/s; im Anschlag mit
+wachsendem Druck 3,8 / 7,9 / 11,8 / 13,9 / 17,6 mm/s.
+
+**Fix.** `b3RevoluteJoint_SetSoftLimit` (Patch): Gelenkgrenze als weiche Zeile im Baum-Schritt (wie die des Getriebespiels);
+`World::set_joint_soft_limit`, `JointComponent::limit_*`; Werte aus Pollens Modell (`mujoco_constants.json` „gelenkanschlag“:
+solref 0,02 1, solimp 0,9 0,95 0,001; alle 14 Servogelenke gleich, in der CI gegen das SOLL geprüft).
+
+| Lauf (Netz `lauf-ueben-s1` bzw. Steh-Netz) | Kern vorher | Kern mit Fix | Pollen |
+|---|---|---|---|
+| stehen, Weg | 19,3 mm/s | 0,4 mm/s | 0,4 mm/s |
+| vor 0,2, Endlage x nach 10 s | 0,200 m | 0,011 m | 0,010 m |
+| rück 0,2, Endlage x nach 8 s | 0,203 m | 0,009 m | 0,007 m |
+| vor 0,4 | fällt 1,62 s | fällt 1,24 s | fällt 1,08 s |
+| Steh-Netz: stehen, Endlage x | 0,030 m | 0,063 m | 0,061 m |
+| Steh-Netz: vor 0,2 | fällt 0,90 s | fällt 0,84 s | fällt 0,82 s |
+
+Referenzvergleich mit velstand: alle Prüfungen bestehen weiter; nur `rollen_0.4` und `aufheben_spiel` ändern sich (rollen: Weg 1,0 % → 0,2 %,
+Gelenkgeschwindigkeit 3,0 % → 1,2 % neben dem SOLL).
+
+**Folgen.**
+- Die in Kern trainierten Netze haben den Schub ausgenutzt (Gleiten statt Gehen). Befund 1 und 2 vom 16:45-Nachtrag sind damit erklärt bzw.
+  neu zu bewerten. Trainingsläufe 47351272112 und 47367887654 abgebrochen (alte Physik); nach dem Release neu starten.
+- Die Trainer-Kennung ändert sich (Physik). Alte Checkpoints werden abgelehnt; in Kern trainierte Netze (Spielen, Sprung, Keyframe-Bewegungen)
+  sind auf der alten Physik trainiert.
+- Neuer Dauer-Vergleich im Workflow Pollen-Referenz: `anschlag_netz.py` (velstand mit fester Nacken-Aktion), dieselbe Datei in beiden
+  Simulatoren (`kern_lehrer --referenz --laufnetz`, `pollen_soll.py --laeufe stehen`), `anschlag.py` prüft.
+
+**Offen:** `drehen_1.0` mit dem geübten Netz: Kern dreht weiter (10,8 rad in 8 s; vor dem Fix 13,5), Pollen bleibt nach 0,4 rad stehen.
+Bestand schon vor dem Fix, Ursache unbekannt. Pollens eigenes Netz dreht in beiden gleich.
+
+**Fehler von mir:** `git fetch origin` holt in diesem Klon `main` nicht (Refspec nur feat/duck-armature); der Zweig stand zuerst auf a2e246e,
+jetzt auf 7128864 rebased. Immer `git fetch origin +refs/heads/main:refs/remotes/origin/main`.
