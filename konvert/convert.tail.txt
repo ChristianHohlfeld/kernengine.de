@@ -1,0 +1,48 @@
+round 1: 18 Blueprints - 18 for the first time
+round 2: 6 Blueprints - 6 for the first time
+round 3: 5 Blueprints - 5 for the first time
+round 4: 4 Blueprints - 4 for the first time
+round 5: 2 Blueprints - 2 for the first time
+round 6: 1 Blueprints - 1 for the first time
+concurrent.futures.process._RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/concurrent/futures/process.py", line 263, in _process_worker
+    r = call_item.fn(*call_item.args, **call_item.kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 16937, in convert_timed
+    r = convert_unit(job)
+        ^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 16866, in convert_unit
+    unit.test = writer.write()
+                ^^^^^^^^^^^^^^
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 16139, in write
+    text, where = assemble(dropped)
+                  ^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 16040, in assemble
+    add(key, directives + self.with_usings(there(piece["text"]), piece.get("usings", ()), there, () if piece["kind"] not in ("enum", "alias") else set(re.findall(r"\b(?:enum\s+(?:class\s+|struct\s+)?|using\s+)(\w+)", piece["text"])),
+                                                 ~~~~~^^^^^^^^
+KeyError: 'text'
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 17999, in <module>
+    sys.exit(main(sys.argv))
+             ^^^^^^^^^^^^^^
+  File "/home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/../../../tools/cpp_to_blueprint.py", line 17728, in main
+    took[u], got[u] = futures[u].result()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 456, in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/concurrent/futures/_base.py", line 401, in __get_result
+    raise self._exception
+KeyError: 'text'
+    (test_Arondight45_DroneFC_Core: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_touch_play: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_Arondight45_StateControl: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_Arondight45_FirmwareRuntime: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_city_stream_cpp: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_city_stream_cpp: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
