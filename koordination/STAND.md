@@ -706,3 +706,20 @@ Besitzer 13:45, sinngemäß:
 Stand SpawnCity heute (main 94a92dc): Workflow „SpawnCity" bricht im Bau ab (physics::ShapeSettings 9 → 13 Felder, Projekt-Schnappschuss
 veraltet); davor rot seit 27.11. (Doppel-App: Spiel ist kern::App in C++ UND das Projekt hat dieselbe Klasse als Blueprint-App; Lecks im
 Testrahmen kern/include/kern/test/converted.h). Online ist das Spiel von vor dem 27.11. Seit 27.11. 11:13 kein Commit mehr an Spiel/Konverter.
+
+## 4.12. 14:10 — SpawnCity als Prüfstein: Weg und erster Schritt (Claude, unabhängig von der Robotik)
+
+Zweig feat/spawncity-pruefstein (Worktree /home/claude/w-sc), Entwurf PR #31.
+- Erledigt: kern/src/logic/engine_libraries.gen.cpp war veraltet (physics::ShapeSettings 9 statt 13 Felder; Knoten kannten 13) → jeder
+  Klassen-Bau eines Projekts mit der Physik-Bibliothek brach ab. Neu erzeugt; CI-Job converter-cases schreibt die Tabellen jetzt neu und
+  vergleicht (engine_api.py, engine_api.py --libraries, git diff --exit-code).
+- Entwurfsentscheidung zur Doppel-App (aus dem Code hergeleitet, noch nicht umgesetzt): Maßstab ist Murmel. Dort ist main.cpp nur
+  `kern::run(kern::game::embedded_project())`, die App ist der Programm-Blueprint des Projekts, die Quelle ist nicht im Spiel
+  (kern/games/murmel/build.sh: --project --classes, nur main.cpp). SpawnCity baut dagegen seine 13 Quellen UND die Klassen des Projekts
+  und gibt `kern::run(sc::game(), projekt)` → zwei Apps. Ziel: SpawnCity wie Murmel. Dazu müssen die Exporte der Host-Seite
+  (KERN_EXPORT in src/main.cpp, rufen heute sc::game()) Exporte des Programms werden (KERN_EXPORT_AS an einer konvertierten Quelle;
+  Mechanik: docs/project.md 4., Konverter-Fall `program`), dann Projekt neu konvertieren (CI: workflow_dispatch probe=all_program;
+  mag ist vom Lehrer belegt), build.sh auf den Murmel-Weg, Tests (tests/rules_world.h) starten nur noch das Projekt.
+- Danach: Lecks in kern/include/kern/test/converted.h (Stellvertreter der Engine), 22 nicht verglichene Funktionen, `?:` mit
+  Literal-Zweig neben Wert (Leser nimmt an, Klasse kompiliert nicht → eine Regel für beide), App-Lücken (extensions, WorldSettings),
+  Fassaden/Wasser, Bausteine. SpawnCity bleibt außerhalb der Engine-Auslieferung; Kriterium je Schritt: Workflow „SpawnCity" grün.
