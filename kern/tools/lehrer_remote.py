@@ -116,11 +116,21 @@ def atomic_json(path, data):
     try: os.fsync(fd)
     finally: os.close(fd)
 
+def trainer_of(commit):
+    """The trainer's id of a commit in this checkout (trainer_id.sh), or None. Checkpoints written
+    before the id existed name their commit: such a one is the same trainer when its id is."""
+    if not isinstance(commit,str) or not re.fullmatch(r"[a-f0-9]{40}",commit):return None
+    try:
+        out=subprocess.run([str(Path(__file__).resolve().parent/"trainer_id.sh"),commit],
+                           capture_output=True,text=True,timeout=30,check=True).stdout.strip()
+    except (OSError,subprocess.SubprocessError):return None
+    return out if re.fullmatch(r"[a-f0-9]{40}",out) else None
+
 def validate(data, build, workers):
     if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
-        raise ValueError("Studio and MAG builds differ; update one before training")
+        raise ValueError("Studio and MAG have different trainers. MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
     if not isinstance(data.get("id"),str) or not JOB_ID.fullmatch(data["id"]):
         raise ValueError("invalid job id")
     task = data.get("task")
@@ -384,7 +394,11 @@ class Server(ThreadingHTTPServer):
         self.root = Path(args.jobs).resolve()
         self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
         self.binary = str(Path(args.binary).resolve())
-        self.build = args.build
+        # (A build named by its commit is its trainer: what an update from before the id wrote.)
+        self.build = trainer_of(args.build) or args.build
+        # This file as Git names it: mag's update asks whether the service that runs is the checkout's.
+        script = Path(__file__).read_bytes()
+        self.service = hashlib.sha1(b"blob %d\0" % len(script) + script).hexdigest()
         if not args.tailnet_only:
             raise ValueError("Explicit --tailnet-only required; restrict access using Tailscale ACLs")
         if not re.fullmatch(r"[a-f0-9]{40}",self.build):
@@ -406,6 +420,10 @@ class Server(ThreadingHTTPServer):
             self.job = Job(self,jid,meta["config"],recovered=meta["public"])
             self.job.persist()
         super().__init__(("127.0.0.1",args.port),Handler)
+
+    def same_trainer(self, build):
+        """Is `build` (a trainer's id, or the commit an older checkpoint names) this trainer?"""
+        return build == self.build or trainer_of(build) == self.build
 
     def publish(self, job):
         job.persist()
@@ -461,7 +479,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():return
         server=self.server
         if self.path=="/v1/info":
-            self.reply(200,dict(build=server.build,workers=server.workers,gpuRequired=True));return
+            self.reply(200,dict(build=server.build,service=server.service,workers=server.workers,gpuRequired=True));return
         with server.job_lock:
             job=server.job
         if self.path=="/v1/current":
@@ -522,8 +540,9 @@ class Handler(BaseHTTPRequestHandler):
                 raw=self.rfile.read(length)
                 if len(raw)!=length:raise ValueError("incomplete checkpoint upload")
                 meta,payload=decode_archive(raw)
-                if meta.get("schema")!=1 or meta.get("backend")!="mag" or meta.get("build")!=server.build:
-                    raise ValueError("Checkpoint requires the same MAG build")
+                if meta.get("schema")!=1 or meta.get("backend")!="mag":raise ValueError("Not a MAG checkpoint")
+                if not server.same_trainer(meta.get("build")):
+                    raise ValueError("This training was made with another trainer (the physics or the trainer changed since); it cannot be continued. Its motion can be taught anew.")
                 if meta.get("workers")!=server.workers:raise ValueError("Checkpoint requires the original worker count")
                 cfg=validate({**meta["config"],"id":jid,"build":server.build},server.build,server.workers)
                 it=native_checkpoint_iteration(payload)
@@ -600,7 +619,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--binary",required=True)
-    p.add_argument("--build",required=True)
+    p.add_argument("--build",default="")
+    p.add_argument("--build-file",default="",help="A file holding this build's commit (the build on this machine writes it)")
     p.add_argument("--jobs",required=True)
     p.add_argument("--port",type=int,default=8799)
     p.add_argument("--origin",action="append",default=["https://kernengine.de","https://www.kernengine.de"])
@@ -608,6 +628,8 @@ def main():
     p.add_argument("--hook",default="")
     p.add_argument("--tailnet-only",action="store_true",help="Trust the private Tailscale access policy; no application token")
     args=p.parse_args()
+    if bool(args.build)==bool(args.build_file):p.error("exactly one of --build and --build-file")
+    if args.build_file:args.build=Path(args.build_file).read_text(encoding="utf-8").strip()
     server=Server(args)
     def shutdown(_sig,_frame):
         threading.Thread(target=server.shutdown,daemon=True).start()

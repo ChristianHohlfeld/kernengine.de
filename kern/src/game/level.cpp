@@ -504,6 +504,15 @@ json::Value actor_to_json(const Actor& a) {
       x.set("friction", num(k.friction));
       x.set("restitution", num(k.restitution));
       x.set("rollingResistance", num(k.rolling_resistance));
+      if (k.soft_mass > 0) {
+        x.set("softMass", num(k.soft_mass));
+        x.set("softStiffness", num(k.soft_stiffness));
+        x.set("softDamping", num(k.soft_damping));
+        json::Value imp = json::Value::array();
+        for (f32 v : k.soft_impedance) imp.push(sig(v));
+        x.set("softImpedance", std::move(imp));
+      }
+      if (!k.contact_model.empty()) { x.set("contactModel", k.contact_model); x.set("contactScale", num(k.contact_scale)); }
       if (!k.surface.empty()) x.set("surface", k.surface);
       x.set("sensor", k.sensor);
       x.set("category", k.category);
@@ -547,6 +556,26 @@ json::Value actor_to_json(const Actor& a) {
         x.set("servoDamping", num(j.servo_damping));
         x.set("servoFriction", num(j.servo_friction));
         if (!j.servo_motor.empty()) { x.set("servoMotor", j.servo_motor); x.set("servoScale", num(j.servo_scale)); }
+        if (j.servo_invweight > 0) x.set("servoInvweight", num(j.servo_invweight));
+        if (j.servo_voltage > 0) x.set("servoVoltage", sig(j.servo_voltage));
+        if (j.servo_voltage_drop >= 0) x.set("servoVoltageDrop", sig(j.servo_voltage_drop));
+        if (j.servo_friction_scale != 1) x.set("servoFrictionScale", sig(j.servo_friction_scale));
+      }
+      if (j.friction > 0) {
+        x.set("friction", sig(j.friction));   // (seven digits: small numbers at a large similarity scale)
+        x.set("frictionRate", sig(j.friction_rate));
+        x.set("frictionSoftness", sig(j.friction_softness));
+      }
+      if (j.play > 0) {
+        x.set("play", sig(j.play));
+        x.set("playArmature", sig(j.play_armature));
+        x.set("playDamping", sig(j.play_damping));
+        x.set("playStiffness", sig(j.play_stiffness));
+        x.set("playRate", sig(j.play_rate));
+        x.set("playSoftness", sig(j.play_softness));
+        json::Value imp = json::Value::array();
+        for (f32 v : j.play_impedance) imp.push(sig(v));
+        x.set("playImpedance", std::move(imp));
       }
       list.push(std::move(x));
     }
@@ -784,6 +813,12 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         kr.number("friction", k.friction, 0, 10);
         kr.number("restitution", k.restitution, 0, 1);
         kr.number("rollingResistance", k.rolling_resistance, 0, 10);
+        kr.number("softMass", k.soft_mass, 0, 1e12);
+        kr.number("softStiffness", k.soft_stiffness, 0, 1e12);
+        kr.number("softDamping", k.soft_damping, 0, 1e12);
+        kr.numbers("softImpedance", k.soft_impedance, 0, 1e6);
+        kr.string("contactModel", k.contact_model);
+        kr.number("contactScale", k.contact_scale, 1e-3f, 1e3f);
         kr.string("surface", k.surface);
         kr.boolean("sensor", k.sensor);
         kr.uinteger("category", k.category);
@@ -822,6 +857,20 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoFriction", j.servo_friction, 0, 1e9);
         jr.string("servoMotor", j.servo_motor);
         jr.number("servoScale", j.servo_scale, 1e-3f, 1e3f);
+        jr.number("servoInvweight", j.servo_invweight, 0, 1e12);
+        jr.number("servoVoltage", j.servo_voltage, 0, 100);
+        jr.number("servoVoltageDrop", j.servo_voltage_drop, -1, 100);
+        jr.number("servoFrictionScale", j.servo_friction_scale, 0, 100);
+        jr.number("friction", j.friction, 0, 1e9);
+        jr.number("frictionRate", j.friction_rate, 0, 1e9);
+        jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
+        jr.number("play", j.play, 0, 90);
+        jr.number("playArmature", j.play_armature, 0, 1e9);
+        jr.number("playDamping", j.play_damping, 0, 1e9);
+        jr.number("playStiffness", j.play_stiffness, 0, 1e12);
+        jr.number("playRate", j.play_rate, 0, 1e9);
+        jr.number("playSoftness", j.play_softness, 0, 1e12);
+        jr.numbers("playImpedance", j.play_impedance, 0, 1e6);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);
@@ -1179,6 +1228,10 @@ json::Value to_json(const Level& level) {
         json::Value q = json::Value::array();
         for (f32 a : k.joints) q.push(num(a));
         e.set("joints", std::move(q));
+        if (k.body) {
+          e.set("lift", num(k.lift));
+          e.set("pitch", num(k.pitch));
+        }
         keys.push(std::move(e));
       }
       x.set("keys", std::move(keys));
@@ -1343,7 +1396,7 @@ bool from_json(const json::Value& doc, Level& out, std::string* error) {
       const json::Value& v = (*list)[i];
       if (!entry_keys(v, "motions", i, {"name", "duration", "keys", "onnx"})) return false;
       for (std::size_t j = 0; j < v["keys"].size(); ++j)
-        if (!entry_keys(v["keys"][j], ("motions[" + std::to_string(i) + "].keys").c_str(), j, {"time", "joints"})) return false;
+        if (!entry_keys(v["keys"][j], ("motions[" + std::to_string(i) + "].keys").c_str(), j, {"time", "joints", "lift", "pitch"})) return false;
       MotionAsset m;
       m.name = v["name"].as_string();
       if (!motion_name_ok(m.name) || l.motion(m.name)) continue;
@@ -1360,6 +1413,11 @@ bool from_json(const json::Value& doc, Level& out, std::string* error) {
         }
         if (!good) continue;
         k.time = static_cast<f32>(time);
+        if (e["lift"].is_number() || e["pitch"].is_number()) {
+          k.body = true;
+          k.lift = static_cast<f32>(std::clamp(e["lift"].as_number(0), static_cast<f64>(kMotionMinLift), static_cast<f64>(kMotionMaxLift)));
+          k.pitch = static_cast<f32>(std::clamp(e["pitch"].as_number(0), -static_cast<f64>(kMotionMaxPitch), static_cast<f64>(kMotionMaxPitch)));
+        }
         m.keys.push_back(k);
       }
       std::string bytes;

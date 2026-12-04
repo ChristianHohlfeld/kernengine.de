@@ -7,7 +7,7 @@ und Handy – dort direkt in Kern Studio, im Arbeitsbereich „Lehrer“ (`docs/
 `docs/keyframe-lehrer.md`). Was die Ente im Studio lernt, wird mit dem Level gespeichert.
 
 Die Ente im Lehrer ist dieselbe wie im Studio: dieselbe GameWorld, dieselben Servos (Gerätemodell,
-`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (16 Substeps).
+`docs/kalibrierung.md`), dieselben Sensoren, derselbe 50-Hz-Regler, dieselbe Physik (16 Sub-Steps, `docs/physics.md` 5a).
 Ein Netz, das hier lernt, läuft deshalb unverändert im Studio. Es wird im Format von Pollens Netzen
 exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 
@@ -45,6 +45,30 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 - **Prüfung:** Pollens velstand-Netz hält die Ente über diesen Weg stehend; gleicher Seed, gleiche
   Episode, Bit für Bit (Test `lehrer_duck_env_runs_episodes_headless`).
 
+### Variation: was jede Episode anders ist
+
+Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduck_constants.py`,
+`tasks/backlash.py`), in `DuckEnv::reset` und `DuckEnv::observe`, abschaltbar mit
+`Task::randomize`:
+
+| Was | Kern | Pollens Training |
+|---|---|---|
+| Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
+| Totzeit des Busses | 15–30 ms je Episode | 3–6 Physikschritte zu 5 ms |
+| Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
+| Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
+| Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
+| Rumpfmasse und -trägheit | 0,95–1,05 | `MASS_INERTIA_RANDOMIZATION_RANGE` |
+| Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das) | `COM_RANDOMIZATION_RANGE`, Kopf ebenso |
+| Sohlenreibung | 0,7–1,3 | `foot_friction` |
+| Stöße | ±0,3 m/s alle 3–6 s | `VELOCITY_PUSH_RANGE` |
+| Encoder-Versatz | ±0,015 rad je Gelenk und Episode | `ENCODER_BIAS_RANGE` |
+| Rauschen der Beobachtung | Gyro ±0,03, Schwerkraft ±0,01, Winkel ±0,001, Gelenkgeschwindigkeit ±0,25 | dieselben `Unoise` |
+| Einbau der IMU | bis 6° um eine zufällige Achse je Episode | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
+| Latenz der IMU | 0 oder 1 Takt | (Kern) |
+
+Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
+
 ## 2. Netze, PPO, Nachahmung (`nn.cpp`, `ppo.cpp`)
 
 - **`Mlp`:** ELU zwischen den Schichten, lineare Ausgabe, wie rsl_rls Actor und Critic. Gewichte
@@ -64,6 +88,17 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
   Normalisierer). Die Plätze des Sprung-Phasensignals bekommen Gewicht 0.
 
 ## 3. Der Sprung
+
+> **Stand 3.12.2026:** Das Sprungnetz `kern/policies/jump.onnx` ist auf der Physik vor dem
+> Referenzvergleich mit Pollens Simulator trainiert. In der richtigen Physik hebt die Ente damit ab
+> (6,5 bis 11 mm, 60 ms Flug) und kippt bei der Landung um. Es wird deshalb nicht ausgeliefert
+> (keine Sprungtaste, das Studio lädt es nicht) und neu trainiert. Was heute versucht ist: sieben
+> Vorbild-Suchen (vom alten Vorbild und aus dem Stand) und acht Übungsläufe vom alten Netz aus,
+> alle auf der CI (Zweig `versuch/training`); die Suchen finden nur ein Anziehen der Beine statt
+> eines Sprungs, beim Üben verlernt das Netz den Sprung. In der Hocke berühren jetzt die Gehäuse der
+> Oberschenkel den Boden (sie kollidieren wie in Pollens Trainingsmodell), was die Aufgabe als Sturz
+> wertet; das ist der Punkt, an dem das Neutrainieren ansetzt. Der Rest dieses Abschnitts beschreibt
+> den Weg, auf dem das alte Netz entstand.
 
 Pollen hat kein Sprung-Netz; dies ist das erste eigene. Die Aufgabe: auf das Kommando aus dem Stand
 mit dem ganzen Körper abheben, landen und wieder stehen.
@@ -144,25 +179,30 @@ Ohne Vorbild folgt der Rumpf zusätzlich einer Referenzhöhe (nur in der Belohnu
 ### Ergebnis
 
 `kern/policies/play.onnx` (12 Runden Nachahmen mit je 32 Episoden zu 60 s, halb sauberer Roboter,
-halb volle Variation; ausgewählt ist Runde 8 von 12 nach Prüfung über 32 Episoden, rund 50 min auf
-2 Kernen). Gemessen über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide dicht
-beieinander:
+halb volle Variation mit Getriebespiel; ausgewählt ist Runde 9 von 12 nach Prüfung über 32 Episoden;
+trainiert auf der Physik des Referenzvergleichs und der neu vermessenen Socke, rund 45 min auf einer
+Maschine der CI). Gemessen über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide
+dicht beieinander:
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 17 s) | 4 von 21 | 1 von 21 | 2 von 14 | 2 von 32 |
-| Netz, volle Variation | 7 von 11 | 13 von 21 | 0 von 21 | 1 von 15 | 10 von 32 |
+| Vorbild, sauberer Roboter | 9 von 11 (im Mittel nach 15 s) | 8 von 21 | 6 von 21 | 8 von 28 | 0 von 32 |
+| Vorbild, volle Variation | 9 von 11 | 8 von 21 | 7 von 21 | 8 von 32 | 0 von 32 |
+| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 20 s) | 9 von 21 | 8 von 21 | 9 von 12 | 0 von 32 |
+| Netz, volle Variation | 4 von 11 | 6 von 21 | 5 von 21 | 6 von 13 | 0 von 32 |
+
+(Vor dem Referenzvergleich, auf der alten Physik: Ball 9 und 7 von 11, Socke weggetragen 1 und 0 von
+21, Stürze 2 und 10 von 32.)
 
 - **Ball:** gelernt. Das Netz geht zum näheren Objekt, stellt den linken Fuß hinter den Ball und
   startet Pollens Kick. Passt es nicht, geht es zurück und kommt neu; es bleibt nicht mehr stehen.
-- **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Mit der gemessenen
-  Reibung der TPU-Polster auf Baumwolle hält der Biss aber selten, und beim Hochheben oder Losgehen
-  rutscht die Socke oft heraus. Das ist der Engpass, nicht die Entscheidung: Der Griff selbst ist in
-  dieser Physik schwer. Das Netz versucht es immer wieder. Nächster Schritt: das Sockenmodell (ein
-  Stoff, der sich in den Schnabel legt, statt starrer Klumpen) und Üben mit Belohnung
-  (`--spielen-ueben`).
-- **Variation:** Mit steiferen Servos und rutschigeren Sohlen fällt Pollens Gang beim Drehen auf der
-  Stelle öfter.
+- **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Wo der Schnabel
+  die Socke trifft, hält der Biss (9 von 12 Griffen), und was gehoben ist, wird fast immer auch
+  weggetragen und ausgespuckt. Der Engpass ist das Hinstellen: Der Biss hält nur in einem Fenster von
+  2 cm Länge vor dem Rumpf (`kern_lehrer --biss-fenster`, `docs/walker.md` Abschnitt 12).
+- **Variation:** Kein Sturz mehr in 64 Episoden. Auf dem variierten Roboter trifft das Netz den
+  Ball seltener als das Vorbild (4 gegen 9 von 11); mehr Runden oder Üben mit Belohnung
+  (`--spielen-ueben`) sind der nächste Schritt.
 - Tests: `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt weg) und
   `micro_duck_goes_for_a_sock_and_bites` (geht zur Socke, steht, hebt auf, beißt) – Studio-Physik,
   Bild für Bild, nur das Netz entscheidet.

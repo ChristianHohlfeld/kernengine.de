@@ -74,6 +74,9 @@ class Task {
     f32 com = 0.003f, head_com = 0.003f;
     // The IMU (gyro, gravity) arrives 0..imu_lag ticks late, re-drawn every imu_lag_period ticks.
     i32 imu_lag = 1, imu_lag_period = 64;
+    // The IMU is not mounted exactly: per episode it is turned about a random axis by up to this
+    // many degrees (Pollen's training: 6; the actor's gyro and gravity are read in that frame).
+    f32 imu_mount = 6.0f;
   };
   Noise noise;
   bool randomize = true;  // off: the clean robot (evaluation)
@@ -171,8 +174,9 @@ class DuckEnv : public Env {
   /// The shoves' strength as a share of Task::Noise::push (the curriculum ramps it in).
   f32 push_scale = 1;
   /// The servos' device profile (game/servo.h): the clean robot has exactly these values; with
-  /// randomisation every servo draws its own within the profile's spreads, and the bus its delay,
-  /// each episode.
+  /// randomisation every servo draws its own rotor within the profile's spreads, and the robot its
+  /// gearbox friction, its battery (voltage, sag) and its bus delay, each episode - as Pollen's
+  /// training draws them.
   game::ServoProfile servo = game::xl330_profile();
 
  private:
@@ -189,6 +193,7 @@ class DuckEnv : public Env {
   f32 bias_[kActions] = {};
   i32 next_push_ = 0;
   f32 imu_[6] = {};            // the IMU part of the last observation (for the delay)
+  Quat imu_mount_;             // how the IMU sits against the trunk in this episode (Task::Noise::imu_mount)
   i32 imu_lag_ = 0, imu_lag_left_ = 0;
   std::vector<f32> obs_, critic_;
   game::GameWorld::WalkerProbe probe_;
@@ -236,11 +241,14 @@ JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 subs
 
 namespace kern::lehrer {
 
-/// A reproducibility fingerprint: Pollen's velstand network drives the clean duck (no randomisation)
-/// for `ticks` control ticks in the Studio's physics, walking forward then turning; out[t] is a
-/// hash over the exact bits of the robot's state after tick t (trunk pose and velocity, every joint
-/// angle and speed). Two builds or platforms are bit-identical exactly when the lists are equal; the
-/// first differing index says when they part (docs/lehrer.md, determinism).
+/// A reproducibility fingerprint: Pollen's velstand network drives the duck for `ticks` control ticks
+/// in the Studio's physics, walking forward then turning - the first half of them the clean duck (no
+/// randomisation), the second half a duck as training varies it (Task::randomize: gear play, battery,
+/// gears, masses, bus delay, sensor noise, pushes). out[t] is a hash over the exact bits of the
+/// robot's state after tick t (trunk pose and velocity, every joint angle and speed; of the varied
+/// duck also the play angles and the observation). Two builds or platforms are bit-identical exactly
+/// when the lists are equal; the first differing index says when they part (docs/lehrer.md,
+/// determinism).
 std::vector<u64> determinism_fingerprint(i32 ticks);
 
 }  // namespace kern::lehrer

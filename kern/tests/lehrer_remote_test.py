@@ -169,10 +169,41 @@ class RemoteTest(unittest.TestCase):
         history=self.request("/v1/jobs/"+self.id+"/history")[2]["history"]
         self.assertEqual(history[0]["it"],1)
 
-    def reopen(self):
+    def test_older_checkpoint_of_the_same_trainer_continues(self):
+        # A checkpoint written before trainers had an id names its commit. The service continues it
+        # when that commit's trainer is its own (trainer_id.sh), and refuses every other one.
+        repo=TOOLS.parents[1]
+        head=subprocess.run(["git","-C",str(repo),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
+        trainer=subprocess.run([str(TOOLS/"trainer_id.sh")],capture_output=True,text=True,check=True).stdout.strip()
+        self.assertRegex(trainer,r"^[a-f0-9]{40}$")
+        self.assertEqual(remote.trainer_of(head),trainer)
+        self.assertIsNone(remote.trainer_of("0"*40))
+        self.assertIsNone(remote.trainer_of("HEAD; echo x"))
+        self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
+        self.wait(lambda d:d["stats"] and d["stats"]["iteration"]>=2)
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
+        self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        meta,payload=remote.decode_archive(self.request("/v1/jobs/"+self.id+"/checkpoint")[2])
+        self.reopen(trainer)
+        info=self.request("/v1/info")[2]
+        self.assertEqual(info["build"],trainer)
+        blob=subprocess.run(["git","-C",str(repo),"hash-object",str(TOOLS/"lehrer_remote.py")],capture_output=True,text=True,check=True).stdout.strip()
+        self.assertEqual(info["service"],blob)
+        target="/v1/checkpoints/"+str(uuid.uuid4())
+        code,_,refused=self.request(target,remote.encode_archive(meta,payload))  # (names "bbb...": no commit, no trainer)
+        self.assertEqual(code,400)
+        self.assertIn("another trainer",refused["error"])
+        code,_,resumed=self.request(target,remote.encode_archive({**meta,"build":head},payload))
+        self.assertEqual(code,200)
+        self.assertEqual(resumed["build"],trainer)
+        self.id=resumed["id"]
+        self.wait(lambda d:d["stats"] and d["stats"]["iteration"]>meta["iteration"])
+
+    def reopen(self,build=BUILD):
         old=self.server
         old.shutdown();self.thread.join(5);old.server_close()
-        self.server=remote.Server(SimpleNamespace(jobs=str(self.root/"jobs"),binary=str(self.root/"fake"),build=BUILD,
+        self.server=remote.Server(SimpleNamespace(jobs=str(self.root/"jobs"),binary=str(self.root/"fake"),build=build,
             origin=[ORIGIN],gpu_lock=str(self.root/"gpu.lock"),hook="",port=0,tailnet_only=True))
         self.base="http://127.0.0.1:"+str(self.server.server_address[1])
         self.thread=threading.Thread(target=self.server.serve_forever);self.thread.start()

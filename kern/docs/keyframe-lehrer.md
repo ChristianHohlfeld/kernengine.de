@@ -7,38 +7,53 @@ gehört zum Level.
 
 ## Bedienung
 
-1. Im Studio **Lehrer** in der Werkzeugleiste anklicken (oder Fenster > Lehrer, oder die Adresse
-   `…/editor/?train=1`), als Aufgabe **Bewegung aus Keyframes** wählen.
-2. Die Micro Duck steht auf einer eigenen Bühne in der GameWorld des Studios, mit
-   **Box3D-Schwerkraft 0**. Der echte `physics::MouseGrab` (kinematischer Maus-Body + Motor-Joint,
-   Feder) zieht Gliedmaßen, mit der Maus oder dem Finger. Für Posen ist der Rumpf physikalisch
-   fixiert; die 14 Servo-Motoren sind **ausgeschaltet**, bis ein Glied losgelassen wird: Dann halten
-   sie die Pose. Box3Ds Gelenkgrenzen bleiben erhalten. Die Ente ist kein bloß gerendertes Skelett.
-   Das Level selbst steht dabei still; seine Actors werden nicht verändert.
-3. Der erste Keyframe ist die Grundpose bei `0 s`. Gelenke bewegen und in der Leiste auf der Bühne
-   **+ Keyframe** zu einem Zeitpunkt drücken, etwa Kopf nach unten bei `0,3 s`, nach oben bei
-   `0,6 s`; am Ende bei der Länge der Bewegung die Endpose. **Anzeigen** an einem Keyframe fährt die
-   Ente durch die echten Servos in dessen Pose. Nach jedem Keyframe geht die Zeit im gleichen Schritt weiter (nach `0,3` und `0,6` steht sie bei
-   `0,9`), und **Gleichmäßig verteilen** setzt alle Keyframes in gleichen Abständen über die Länge.
-   Zeitpunkte lassen sich in der Liste ändern, Keyframes
-   löschen. Jede Änderung ist ein Schritt im Verlauf des Levels (Rückgängig / Wiederholen).
-4. **Start**: Der Lehrer übernimmt maximal 32 Keyframes, jeweils 14 **relative Servo-Winkel
-   in Radiant** und ihre absolute Zeit in Sekunden. Die Werte kommen aus den Box3D-Encodern
-   (nicht aus einem animierten 3D-Modell). Die Konfiguration wird für native und WASM-Tasks
-   identisch als `motion:{...}` übergeben.
-5. **Nachahmen**: Unter normaler Gravitation fährt der Lehrer die interpolierten Servo-Targets
-   in einer eigenen GameWorld und sammelt 50-Hz-Beobachtungen mit Sollaktionen. Behaviour Cloning
-   trainiert den Actor auf diese Daten, ausgehend von Pollens `velstand`-Netz.
-   **Üben**: PPO belohnt die gemessene Gelenkpose, die Referenzaktion und das Gleichgewicht.
-   Glieder-Massen, Servo-Verzögerungen und Sensorrauschen werden im Training berücksichtigt.
-   Das Training läuft in Web Workern der Studio-Seite (je Worker ein `kern_lehrer.wasm`) und geht
-   weiter, während im Studio bearbeitet oder gespielt wird.
-6. **Übernehmen/Testen**: Nach dem Nachahmen, alle 25 PPO-Iterationen und zum Schluss wird ein
-   echtes 61→14-ONNX exportiert und **im Level gespeichert** (`Level::motions`, siehe unten); ein
-   Trainingslauf ist ein Schritt im Verlauf. **Netz an der Ente testen** stellt die Ente bei
-   normaler Schwerkraft auf den Boden, auf dem sie trainiert, und startet die Bewegung. **Im
-   Level** simuliert das offene Level und lässt dessen Micro Duck die Bewegung spielen. In
-   Blueprints spielt der Knoten **Robot Move** (`walker.skill`) sie unter ihrem Namen.
+Das Panel hat drei Schritte, auf dem Handy wie am Rechner dieselben.
+
+**1 · Posieren.** Im Studio **Lehrer** in der Werkzeugleiste anklicken (oder Fenster > Lehrer, oder
+die Adresse `…/editor/?train=1`). Die Micro Duck schwebt auf einer eigenen Bühne in der GameWorld
+des Studios, mit **Box3D-Schwerkraft 0**:
+
+- **Ein Glied:** mit der Maus oder dem Finger ziehen und loslassen, es bleibt stehen (der echte
+  `physics::MouseGrab`; die 14 Servos sind dabei aus und halten danach die Pose; Box3Ds
+  Gelenkgrenzen gelten).
+- **Die ganze Ente:** am Körper anfassen und ziehen – hoch und runter hebt sie, vor und zurück neigt
+  sie – oder mit den Reglern **Höhe** (−8 bis +20 cm über dem Stand) und **Neigung** (±68°, Nase
+  nach unten positiv): eine Hand unter dem schwerelosen Roboter. Er
+  schwebt als ein Stück dorthin. **Wieder hinstellen** setzt beides zurück.
+- **+ Keyframe** (unten in der Leiste) nimmt die Pose zur angegebenen Zeit auf. War die Ente dabei
+  angehoben oder geneigt, hält der Keyframe auch das fest: wo der Körper dann sein soll. Tief in der
+  Hocke, dann gestreckt in der Luft, dann wieder im Stand – das ist ein Sprung.
+- Der erste Keyframe liegt bei 0 s, der letzte am Ende der Bewegung. Ein Klick auf einen Keyframe
+  zeigt ihn: Die Servos fahren die Ente dorthin, der Körper schwebt mit.
+
+**2 · Trainieren.** **Wo** wählen – *Auf diesem Gerät* (läuft im Browser, der Tab bleibt offen) oder
+*Auf mag* (der eigene Server, `docs/lehrer-mag.md`) – und **Start**. Der Lehrer ahmt erst die Posen
+nach und übt dann mit PPO auf dem variierten Roboter (`docs/lehrer.md`). Die Servoziele der Keyframes
+sind die Vorlage; die Körperlage muss der Roboter selbst erreichen – beim Lernen ist keine Hand unter
+ihm – und wird belohnt. Alle 25 Iterationen geht das neueste Netz in den Level. Checkpoints und die
+Größe des Laufs stehen unter **Mehr**.
+
+**Ein Training auf mag fortsetzen.** Ein Training, das auf mag angehalten oder unterbrochen wurde
+(Stopp, Neustart des Dienstes), geht mit **Dieses Training auf mag fortsetzen** dort weiter, ab seinem
+letzten Checkpoint. Der Knopf erscheint unter Start, wenn mag ein solches Training hat. mag setzt es
+fort, wenn sein Trainer noch der des Trainings ist (`docs/lehrer-mag.md`); hat sich seither die
+Physik oder der Trainer geändert, sagt das Studio das, und die Bewegung wird neu gelehrt.
+
+**Die Bewegung eines Trainings zurückholen.** Ein Training kennt seine Bewegung: Name, Länge und
+Keyframes stecken in seinem Auftrag. Findet das Studio ein Training (auf mag oder in einem
+Checkpoint), dessen Bewegung dieses Level nicht oder anders hat – eine neu geladene Seite, ein
+anderes Level, seither geänderte Keyframes –, holt **Die Bewegung dieses Trainings ins Level holen**
+sie zurück: die Keyframes, das neueste Netz und alles, was das Training von da an lernt. Hat das
+Level genau diese Bewegung (gleicher Name, gleiche Länge, gleiche Keyframes), gehören die Netze des
+Trainings von selbst wieder ihr.
+
+**3 · Bewegungen dieses Levels.** Was gelernt ist, gehört zum Level und heißt wie die Bewegung; der
+Blueprint-Knoten *Robot Move* spielt sie. **Netz an der Ente testen** zeigt sie auf der Testbühne,
+mit Schwerkraft.
+
+Nicht mehr im Panel: die Aufgabenauswahl (Sprung, Stehen) und das freie Szenario. Die Engine kann sie
+weiter (`kern_lehrer --task …`); ein Sprung wird im Studio jetzt als Bewegung mit angehobenen
+Keyframes gezeigt.
 
 ## Daten und Grenzen
 
@@ -94,9 +109,14 @@ Die Bewegung im Level (`.klevel`, Feld `motions`; fehlt, wenn dem Level nichts b
   einer Bewegung lässt sich aus der Liste „Bewegungen dieses Levels“ als `.onnx` herunterladen.
 - Die Qualität wird über die mittlere physikalisch gemessene Winkelabweichung (Grad) und
   Stürze in sauberen Simulationsläufen überprüft. ONNX-Export garantiert keinen Erfolg.
-- Sprung, Stehen und die freien Wegpunkt-Szenarien (`docs/szenarien.md`) trainiert derselbe
-  Arbeitsbereich. Das Netz eines Szenarios oder des Schnelltests „Stehen“ ist keine Bewegung der
-  Ente; es wird als `.onnx` heruntergeladen.
+- Sprung, Stehen und die freien Wegpunkt-Szenarien (`docs/szenarien.md`) trainiert das Studio
+  nicht mehr; das macht `kern_lehrer` auf der Kommandozeile. Findet das Studio einen solchen Lauf
+  auf MAG oder in einem Checkpoint, zeigt es ihn an, hält ihn an und lädt sein Netz als `.onnx`.
+
+Ein Keyframe kann zusätzlich `"lift"` und `"pitch"` tragen (beide freiwillig): wo der Körper dann
+ist, in Metern (echte Größe) über dem Stand (−0,08 bis 0,20) und in Radiant Nase nach unten (±1,2).
+Die Aufgabe belohnt Höhe und Lage des Rumpfs dort, wo beide Keyframes um einen Zeitpunkt sie nennen;
+sonst bleibt der Körper den Beinen überlassen.
 
 ## Von der früheren Lehrer-Seite
 

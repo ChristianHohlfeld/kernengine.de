@@ -19,6 +19,10 @@ constexpr Field kFields[] = {
     {"spreadFriction", &ServoProfile::spread_friction, 0, 1},   {"spreadTorque", &ServoProfile::spread_torque, 0, 1},
     {"spreadArmature", &ServoProfile::spread_armature, 0, 1},   {"delayMin", &ServoProfile::delay_min, 0, 1},
     {"delayMax", &ServoProfile::delay_max, 0, 1},
+    {"voltage", &ServoProfile::voltage, 0, 100},                {"voltageDrop", &ServoProfile::voltage_drop, -1, 100},
+    {"frictionScale", &ServoProfile::friction_scale, 0, 100},   {"voltageMin", &ServoProfile::voltage_min, 0, 100},
+    {"voltageMax", &ServoProfile::voltage_max, 0, 100},         {"voltageDropMin", &ServoProfile::voltage_drop_min, 0, 100},
+    {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
 };
 
 }  // namespace
@@ -99,22 +103,35 @@ const ServoMotor* servo_motor(std::string_view name) {
                                 1.0722918395099123e-05f, 0.08077928978935671f,
                                 0.009972471242139415f, 0.004902565732332559f,
                                 2.890372094130307f, 8.683259907618984f,
-                                0.005359668274599504f};
+                                0.005359668274599504f,
+                                // scripts/infer_policy.py: BAM_STIFF_SOLREF_FRICTION (-5e4, -200) and
+                                // BAM_STIFF_SOLIMP_FRICTION (0.99, 0.9999, ...): B = 200 / 0.9999, d = 0.99
+                                200.0f / 0.9999f, 0.99f};
   return name == xl330.name ? &xl330 : nullptr;
 }
 
 f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
-                     f32 step) {
+                     f32 step, f32 invweight) {
   // The joint in real units: Box3D holds it at the similarity scale (lengths x S, time x sqrt S).
   const f32 S = scale > 0 ? scale : 1.0f, s4 = S * S * S * S, rs = std::sqrt(S);
-  const f32 q = world.joint_angle(joint);
-  const f32 dq = world.joint_speed(joint) * rs;
+  // With gear play (physics::World::JointPlay) the motor's side and the link's differ: back-EMF and
+  // friction are the rotor's (its own speed); the firmware's loop closes on the encoder, which sits
+  // at the link.
+  const bool geared = world.joint_armature(joint) > 0;
+  const bool play = geared && world.joint_has_play(joint);
+  const f32 q = world.joint_angle(joint) - (play && st.encoder_at_motor ? world.joint_play_angle(joint) : 0.0f);
+  const f32 dq = (play ? world.joint_rotor_speed(joint) : world.joint_speed(joint)) * rs;
   const f32 h = step / rs;
   // What gravity, contacts and the rest of the robot did to the joint over the last step: what turned
-  // it, less what the motor and the friction gave (BAM reads this from MuJoCo's bias and constraint
-  // forces; here it is Newton's law on the joint's own axis).
-  const f32 friction_given = world.joint_motor_torque(joint) / s4;
-  st.external = st.running && h > 0 ? world.joint_axial_inertia(joint) / (s4 * S) * (dq - st.speed) / h - st.motor - st.viscous - friction_given : 0.0f;
+  // it, less what the motor and the friction gave - both as their mean over the step. (BAM reads
+  // this from MuJoCo: -qfrc_bias + qfrc_constraint without the joint's own friction, which is row j
+  // of M q'' less the actuator, the damping and the friction. World::joint_inertial_torque is that
+  // row: everything beyond the joint about its hinge, and the rotor.)
+  // (The damping of a geared joint's rotor is taken implicitly, World::set_joint_drive: over the last
+  // step it gave its coefficient times the speed the step ended with.)
+  const f32 friction_given = (geared ? world.joint_friction_torque(joint) : world.joint_motor_torque(joint)) / s4;
+  const f32 viscous_given = geared ? -m.friction_viscous * dq : st.viscous;
+  st.external = st.running && h > 0 ? world.joint_inertial_torque(joint) / s4 - st.motor - viscous_given - friction_given : 0.0f;
   // The gearbox's friction budget (bam/model.py compute_frictions, model m6: load dependent,
   // directional, Stribeck, quadratic), from the last step's torques as BAM takes them.
   const f32 tm = st.motor, te = st.external;
@@ -126,15 +143,29 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
     if (std::fabs(te) < std::fabs(tm)) friction += still * m.load_external_quad * te * te;
     if (std::fabs(te) > std::fabs(tm)) friction += still * m.load_motor_quad * tm * tm;
   }
+  friction *= st.friction_scale;  // (this unit's gearbox: training draws it, as Pollen's FrictionDRBamActuator)
   // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
-  const f32 vin = max_of(m.vin_min, m.vin - m.vin_drop * bus_load);
-  const f32 duty = clamp((target - q) * m.kp * m.error_gain, -m.max_pwm, m.max_pwm);
+  const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
+  const f32 duty = clamp((target - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
   const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
-  world.apply_joint_torque(joint, (torque + viscous) * s4);
-  world.set_joint_motor(joint, true, 0, friction * s4);
+  if (geared) world.set_joint_drive(joint, torque * s4, m.friction_viscous * s4 * rs);   // the motor and its viscous friction: on the rotor
+  else world.apply_joint_torque(joint, (torque + viscous) * s4);
+  if (geared) {
+    // As Pollen's simulator applies the budget (bam/mujoco.py writes dof_frictionloss): MuJoCo's
+    // frictionloss, solved once per step with the robot's joints and contacts and held over the step.
+    const f32 inertia = world.joint_axial_inertia(joint) / (s4 * S);
+    const f32 weight = invweight > 0 ? invweight : (inertia > 0 ? 1 / inertia : 0.0f);
+    const f32 softness = (1 - m.friction_impedance) / m.friction_impedance * weight;  // 1/(kg*m^2), real
+    world.set_joint_motor(joint, false, 0, 0);
+    world.set_joint_friction(joint, friction * s4, m.friction_rate / rs, softness / (s4 * S));
+  } else {
+    world.set_joint_motor(joint, true, 0, friction * s4);
+  }
   st.speed = dq;
+  st.motor_before = tm;
+  st.friction = friction;
   st.motor = torque;
   st.viscous = viscous;
   st.running = true;

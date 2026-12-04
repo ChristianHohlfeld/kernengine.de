@@ -1028,6 +1028,223 @@ TEST(physics_joint_armature_is_inertia_of_the_joint_only) {
   }
 }
 
+// MuJoCo's contact law on a shape (ShapeMaterial::soft_mass, docs/physics.md 5a): a cube at rest on a
+// floor sinks until its four contact points carry it. A point's normal force is the sum of its four
+// pyramid edges, each (stiffness x d x depth) / R with R = 2 mu^2 (1 + mu^2) (1 - d) / (d x point mass):
+// at friction 1, stiffness x d^2 x depth x point mass / (1 - d), d the impedance at that depth.
+TEST(physics_soft_contact_is_mujocos_law) {
+  using namespace physics;
+  const f32 K = 1.0f / (0.95f * 0.95f * 0.02f * 0.02f), B = 2.0f / (0.95f * 0.02f), mass = 1.0f, step = 0.005f;
+  World w;
+  WorldSettings ws;
+  CHECK(w.create(ws));
+  BodySettings g;
+  g.type = BodyType::fixed;
+  g.position = {0, 0, -0.5f};
+  ShapeSettings gs;
+  gs.size = {4, 4, 1};
+  gs.material.friction = 1;
+  CHECK(w.create_shape(w.create_body(g), gs).valid());
+  BodySettings b;
+  b.type = BodyType::dynamic;
+  b.position = {0, 0, 0.05f};
+  b.enable_sleep = false;
+  const Body box = w.create_body(b);
+  ShapeSettings s;
+  s.size = {0.1f, 0.1f, 0.1f};
+  s.material.friction = 1;
+  s.material.soft_mass = mass;   // (a free body's inverse weight in MuJoCo is 1 / its mass)
+  s.material.soft_stiffness = K;
+  s.material.soft_damping = B;
+  CHECK(w.create_shape(box, s).valid());
+  const f32 inertia[6] = {1.7e-3f, 1.7e-3f, 1.7e-3f, 0, 0, 0};
+  w.set_mass_data(box, mass, {0, 0, 0}, inertia);
+  for (int i = 0; i < 400; ++i) w.step(step, 8);
+  // The depth at which four points carry the cube: solved for by iteration (d depends on the depth).
+  const f32 weight = mass * -ws.gravity.z;
+  f32 depth = 1e-4f;
+  for (int i = 0; i < 50; ++i) {
+    const f32 x = depth / 0.001f, y = x >= 1 ? 1.0f : x <= 0.5f ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x), d = 0.9f + y * 0.05f;
+    depth = weight / 4 * (1 - d) / (K * d * d * mass);
+  }
+  CHECK(depth > 5e-5f && depth < 5e-4f);
+  CHECK_NEAR(0.05f - w.pose(box).position.z, depth, 0.02f * depth);
+  CHECK(std::fabs(w.linear_velocity(box).z) < 1e-4f);
+  std::vector<ContactPoint> points;
+  w.contact_points(box, points);
+  CHECK(points.size() == 4);
+  f32 carried = 0;
+  for (const ContactPoint& c : points) carried += c.step_impulse / step;
+  CHECK_NEAR(carried, weight, 0.01f * weight);
+}
+
+// A geared hinge's friction as MuJoCo has it (World::set_joint_friction, frictionloss): under a load
+// below its limit the joint holds and the friction gives exactly the load; above it the joint slides
+// against the full limit.
+TEST(physics_joint_friction_holds_and_slides) {
+  using namespace physics;
+  const f32 arm = 0.1f, mass = 0.1f, rotor = 0.002f, own = 1e-5f, step = 0.005f;
+  const f32 load = mass * 9.81f * arm, inertia_about_hinge = rotor + mass * arm * arm + own;
+  for (int variant = 0; variant < 2; ++variant) {
+    World w;
+    WorldSettings ws;
+    ws.gravity = {0, 0, -9.81f};
+    CHECK(w.create(ws));
+    BodySettings a;
+    a.type = BodyType::fixed;
+    const Body base = w.create_body(a);
+    BodySettings b;
+    b.type = BodyType::dynamic;
+    b.position = {arm, 0, 0};
+    b.enable_sleep = false;
+    b.angular_damping = b.linear_damping = 0;
+    const Body link = w.create_body(b);
+    ShapeSettings s;
+    s.size = {0.02f, 0.02f, 0.02f};
+    s.material.sensor = true;
+    CHECK(w.create_shape(link, s).valid());
+    const f32 inertia[6] = {own, own, own, 0, 0, 0};
+    w.set_mass_data(link, mass, {0, 0, 0}, inertia);
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = base;
+    j.body_b = link;
+    j.frame_a = frame_from_axis({0, 0, 0}, {0, 1, 0}, false);   // a horizontal hinge: the weight turns it
+    j.frame_b = frame_from_axis({-arm, 0, 0}, {0, 1, 0}, false);
+    j.armature = rotor;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    const f32 limit = variant == 0 ? 2 * load : 0.2f * load;
+    // (as Pollen's simulator sets a servo's friction: rate 200 / 0.9999 per second, impedance 0.99)
+    w.set_joint_friction(joint, limit, 200.0f / 0.9999f, 0.01f / 0.99f / inertia_about_hinge);
+    const int steps = variant == 0 ? 200 : 20;
+    for (int i = 0; i < steps; ++i) w.step(step, 8);
+    if (variant == 0) {
+      CHECK(std::fabs(w.joint_angle(joint)) < 0.005f);                       // held for a second (the soft row creeps a little, as MuJoCo's)
+      CHECK_NEAR(std::fabs(w.joint_friction_torque(joint)), load, 0.02f * load);
+    } else {
+      CHECK_NEAR(std::fabs(w.joint_friction_torque(joint)), limit, 1e-5f);   // sliding: the full limit
+      const f32 expected = (load - limit) / inertia_about_hinge * static_cast<f32>(steps) * step;
+      CHECK_NEAR(std::fabs(w.joint_speed(joint)), expected, 0.03f * expected);   // (the arm has turned 7 degrees: the lever is a little shorter)
+    }
+  }
+}
+
+// Gear play of a geared hinge (World::set_joint_play; MuJoCo: a second hinge in series with the
+// servo's): a torque on the rotor turns the rotor first and the link only through the play's own
+// inertia, until the play is taken up; from then on rotor and link turn together.
+//   in the play:  rotor' = T (I + b) / det,  link' = T b / det,  det = (I + a)(I + b) - I^2
+//   taken up:     both T / (I + a)
+// (a the rotor's inertia, b the play's, I the link's about the hinge).
+TEST(physics_gear_play_lets_the_rotor_turn_before_the_link) {
+  using namespace physics;
+  const f32 I = 1e-3f, a = 2e-3f, b = 1e-3f, T = 0.01f, step = 0.005f, range = 0.0174532925f;
+  const f32 det = (I + a) * (I + b) - I * I;
+  World w;
+  WorldSettings ws;
+  ws.gravity = {0, 0, 0};
+  CHECK(w.create(ws));
+  BodySettings fixed;
+  fixed.type = BodyType::fixed;
+  const Body base = w.create_body(fixed);
+  BodySettings moving;
+  moving.type = BodyType::dynamic;
+  moving.position = {0, 0, 0.5f};
+  moving.enable_sleep = false;
+  moving.angular_damping = moving.linear_damping = 0;
+  const Body link = w.create_body(moving);
+  ShapeSettings s;
+  s.size = {0.1f, 0.1f, 0.1f};
+  s.material.sensor = true;
+  CHECK(w.create_shape(link, s).valid());
+  const f32 inertia[6] = {I, I, I, 0, 0, 0};
+  w.set_mass_data(link, 1, {0, 0, 0}, inertia);
+  JointSettings j;
+  j.type = JointType::revolute;
+  j.body_a = base;
+  j.body_b = link;
+  j.frame_a.position = {0, 0, 0.5f};   // a hinge about z through the link's centre
+  j.armature = a;
+  const Joint joint = w.create_joint(j);
+  CHECK(joint.valid());
+  World::JointPlay play;
+  play.lower = -range;
+  play.upper = range;
+  play.armature = b;
+  play.stiffness = 1.0f / (0.999f * 0.999f * 0.01f * 0.01f);   // MuJoCo: solreflimit 0.01 1, solimplimit 0.95 0.999 0.0001
+  play.rate = 2.0f / (0.999f * 0.01f);
+  play.softness = (I + a) / det;                               // the play hinge's inverse inertia
+  const f32 impedance[5] = {0.95f, 0.999f, 0.0001f, 0.5f, 2.0f};
+  for (int k = 0; k < 5; ++k) play.impedance[k] = impedance[k];
+  w.set_joint_play(joint, play);
+  CHECK(w.joint_has_play(joint));
+  w.set_joint_drive(joint, T, 0);
+  for (int i = 0; i < 10; ++i) w.step(step, 8);
+  const f32 t = 10 * step;
+  CHECK_NEAR(w.joint_rotor_speed(joint), T * (I + b) / det * t, 0.01f * T * (I + b) / det * t);   // 0.2 rad/s
+  CHECK_NEAR(w.joint_speed(joint), T * b / det * t, 0.01f * T * b / det * t);                     // 0.1 rad/s: half the rotor's
+  CHECK_NEAR(w.joint_play_angle(joint), -T * I / det * step * step * 55, 1e-5f);                  // (the sum of the ten steps)
+  for (int i = 0; i < 70; ++i) w.step(step, 8);   // the play is taken up after 0.13 s
+  const f32 before = w.joint_speed(joint);
+  for (int i = 0; i < 20; ++i) w.step(step, 8);
+  CHECK_NEAR((w.joint_speed(joint) - before) / (20 * step), T / (I + a), 0.03f * T / (I + a));   // together: 3.3 rad/s^2
+  CHECK_NEAR(w.joint_rotor_speed(joint), w.joint_speed(joint), 0.01f);
+  CHECK(w.joint_play_angle(joint) < -range && w.joint_play_angle(joint) > -1.1f * range);         // at its end, a little beyond (a soft row)
+  // A viscous damping of the rotor: the speed settles where it takes the whole torque.
+  w.set_joint_drive(joint, T, 0.02f);
+  for (int i = 0; i < 400; ++i) w.step(step, 8);
+  CHECK_NEAR(w.joint_rotor_speed(joint), T / 0.02f, 0.01f * T / 0.02f);
+}
+
+// What turned a joint (World::joint_inertial_torque) counts everything that hangs on it - also when a
+// joint that only switches a collision off ties the far end back to the near side (a robot's shell and
+// its legs). In free fall that is the weight of everything beyond the joint about its hinge.
+TEST(physics_inertial_torque_counts_everything_beyond_the_joint) {
+  using namespace physics;
+  World w;
+  WorldSettings ws;
+  ws.gravity = {0, 0, -9.81f};
+  CHECK(w.create(ws));
+  auto part = [&](Vec3 p, f32 mass) {
+    BodySettings b;
+    b.type = BodyType::dynamic;
+    b.position = p;
+    b.enable_sleep = false;
+    b.angular_damping = b.linear_damping = 0;
+    const Body id = w.create_body(b);
+    ShapeSettings s;
+    s.size = {0.02f, 0.02f, 0.02f};
+    CHECK(w.create_shape(id, s).valid());
+    const f32 inertia[6] = {1e-5f, 1e-5f, 1e-5f, 0, 0, 0};
+    w.set_mass_data(id, mass, {0, 0, 0}, inertia);
+    return id;
+  };
+  const Body trunk = part({0, 0, 0}, 1.0f), upper = part({0.1f, 0, 0}, 0.1f), lower = part({0.2f, 0, 0}, 0.05f);
+  auto hinge = [&](Body a, Body b, f32 at_a, f32 at_b) {
+    JointSettings j;
+    j.type = JointType::revolute;
+    j.body_a = a;
+    j.body_b = b;
+    j.frame_a = frame_from_axis({at_a, 0, 0}, {0, 1, 0}, false);
+    j.frame_b = frame_from_axis({at_b, 0, 0}, {0, 1, 0}, false);
+    j.armature = 0.002f;
+    const Joint joint = w.create_joint(j);
+    CHECK(joint.valid());
+    return joint;
+  };
+  const Joint hip = hinge(trunk, upper, 0.05f, -0.05f);
+  hinge(upper, lower, 0.05f, -0.05f);
+  JointSettings f;
+  f.type = JointType::filter;
+  f.body_a = trunk;
+  f.body_b = lower;
+  CHECK(w.create_joint(f).valid());
+  CHECK(w.joint_inertial_torque(hip) == 0);   // (asked for: known after two steps)
+  for (int i = 0; i < 4; ++i) w.step(0.005f, 8);
+  const f32 weight_about_hip = 9.81f * (0.1f * 0.05f + 0.05f * 0.15f);   // both links, 5 and 15 cm from the hip
+  CHECK_NEAR(std::fabs(w.joint_inertial_torque(hip)), weight_about_hip, 0.01f * weight_about_hip);
+}
+
 TEST(physics_joints_and_grab) {
   using namespace physics;
   World w;
@@ -11917,6 +12134,136 @@ TEST(studio_lehrer_poses_the_duck_on_its_stage) {
 
 // A limb moved by hand on the posing stage moves against joint friction: where the hand rests
 // the limb rests.
+TEST(studio_lehrer_lifts_and_pitches_the_weightless_robot_for_a_keyframe) {
+  // On the posing stage the robot hangs weightless: the whole of it can be lifted and pitched (a
+  // hand under it), and a keyframe taken then says where the body is. Shown again, it goes back there.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  game::GameWorld& w = f.s->world();
+  const game::ActorId duck = f.s->trainer_duck();
+  CHECK(duck != 0);
+  if (!duck) return;
+  f.frames(90);  // (the puppet has come to rest)
+  auto trunk = [&] { Mat4 m; w.actor_matrix(duck, m); return m.translation(); };
+  auto head = [&] { Mat4 m; w.actor_matrix(duck + 9, m); return m.translation(); };
+  const Vec3 t0 = trunk(), h0 = head();
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.03,"pitch":0})")["ok"].as_bool());
+  f.frames(20);
+  // 3 cm of the robot's size: the whole robot went up by that (x the world's scale), nothing swings off
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK_NEAR(head().z - h0.z, 0.03f * game::kWalkerScale, 0.004f);
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), 0.03, 1e-4);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0.5})")["ok"].as_bool());
+  f.frames(60);  // (it floats there: 0.6 degrees a step)
+  // nose down about the trunk: the head (above and ahead of it) goes forward 5 cm of the robot's size and down 1 cm
+  CHECK(head().x > h0.x + 0.03f * game::kWalkerScale);
+  CHECK(head().z < h0.z - 0.005f * game::kWalkerScale);
+  CHECK_NEAR(trunk().z, t0.z, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":1})")["ok"].as_bool());
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 2);
+  if (keys.size() == 2) {
+    CHECK_NEAR(keys[std::size_t{0}]["lift"].as_number(), 0.03, 1e-4);
+    CHECK_NEAR(keys[std::size_t{1}]["pitch"].as_number(), 0.5, 1e-4);
+  }
+  CHECK(f.cmd(R"({"cmd":"trainerShow","index":0})")["ok"].as_bool());
+  f.frames(60);
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":9,"pitch":0})")["ok"].as_bool());  // out of range: as far as it goes
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), game::kMotionMaxLift, 1e-4);
+  // The hand takes the duck by its trunk in the viewport and pulls it up: the whole of it comes.
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(200);
+  json::Value c = json::Value::object(), at = json::Value::array();
+  Aabb box;
+  CHECK(w.actor_bounds(duck, box));
+  c.set("cmd", "project");
+  for (int i = 0; i < 3; ++i) at.push(static_cast<f64>(box.center()[i]));
+  c.set("point", std::move(at));
+  const json::Value r = f.s->command(c);
+  const f32 x = static_cast<f32>(r["x"].as_number()), y = static_cast<f32>(r["y"].as_number());
+  const f32 z0 = trunk().z;
+  f.s->pointer(0, 0, x, y, 0, 1, 0, 0);
+  CHECK(w.grabbing());
+  for (int i = 1; i <= 20; ++i) { f.s->pointer(0, 1, x, y - 3.0f * static_cast<f32>(i), 0, 1, 0, 0); f.frames(1); }
+  f.s->pointer(0, 2, x, y - 60.0f, 0, 0, 0, 0);
+  CHECK(!w.grabbing());
+  f.frames(120);
+  const f64 lifted = f.s->state()["trainer"]["body"]["lift"].as_number();
+  CHECK(lifted > 0.005);                                             // 60 pixels up: some centimetres
+  CHECK_NEAR(trunk().z - z0, static_cast<f32>(lifted) * game::kWalkerScale, 0.004f);  // and it is there
+}
+
+TEST(studio_lehrer_takes_a_trainings_motion_back_into_the_level) {
+  // A training keeps its motion (the task of trainerTask: name, length, keyframes). A run found on MAG
+  // or in a checkpoint gives it back: into the level, keyframe for keyframe, also into a level that
+  // never had it. A task trainerTask could not have written is refused and changes nothing.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  if (!f.s->trainer_duck()) return;
+  f.frames(60);
+  CHECK(f.cmd(R"({"cmd":"trainerMotion","name":"hop","duration":0.8})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.05,"pitch":0.2})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.4})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.8})")["ok"].as_bool());
+  const json::Value made = f.cmd(R"({"cmd":"trainerTask"})");
+  CHECK(made["ok"].as_bool());
+  const std::string task = made["task"].as_string();
+  CHECK(task.rfind("motion:", 0) == 0);
+  auto adopt = [&](const std::string& t) {
+    json::Value c = json::Value::object();
+    c.set("cmd", "trainerAdopt");
+    c.set("task", t);
+    return f.s->command(c);
+  };
+  auto motions = [&] { return f.s->state()["motions"].size(); };
+
+  // The level loses the motion (another level, a page loaded again): the task brings it back as it was.
+  CHECK(f.cmd(R"({"cmd":"trainerRemove","name":"hop"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerNew"})")["ok"].as_bool());
+  CHECK(motions() == 0);
+  const json::Value back = adopt(task);
+  CHECK(back["ok"].as_bool());
+  CHECK(back["name"].as_string() == "hop");
+  CHECK(motions() == 1);
+  CHECK(f.s->state()["trainer"]["motion"]["name"].as_string() == "hop");
+  CHECK(f.s->state()["trainer"]["motion"]["saved"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);  // (the same motion, to the digit)
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 3);
+  if (keys.size() == 3) CHECK_NEAR(keys[std::size_t{1}]["lift"].as_number(), 0.05, 1e-4);
+
+  // A motion of that name the level has (edited since): it gets the training's keyframes; undo gives the edit back.
+  CHECK(f.cmd(R"({"cmd":"trainerKey","index":1,"time":0.3})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+  CHECK(motions() == 1);
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+
+  // What is not such a motion is refused, and nothing changes.
+  const std::string before = f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string();
+  for (const char* bad : {"stand", "jump", "scenario:{}", "motion:", "motion:[]", "motion:{\"name\":\"hop\"}",
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",                   // one keyframe
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // 13 joints
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[9,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // an angle no joint has
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.5,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // ends before its end
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0],"lift":3},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // lifted out of reach
+                          R"(motion:{"name":"Hop!","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // no name of a motion
+                          R"(motion:{"name":"kick_left","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})"}) {  // a move of the robot's own
+    CHECK(!adopt(bad)["ok"].as_bool());
+    CHECK(motions() == 1);
+    CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == before);
+  }
+}
+
 TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
@@ -12874,6 +13221,7 @@ game::ActorId add_sock(game::Level& l, Vec3 at) {
 struct DuckRun {
   Vec3 start, end;
   f32 min_up = 1, heading0 = 0, heading1 = 0;
+  f32 turned = 0;  // the heading's way, every frame's step added up (heading1 - heading0 wraps past half a turn)
   f32 end_up = 1;
   std::string driving;  // every network that drove, in order ("walk stand ...")
 };
@@ -12897,11 +13245,14 @@ DuckRun run_duck(f32 seconds, const game::PlayInput& in, bool print = false, Vec
   DuckRun r;
   f32 up;
   pose(r.start, up, r.heading0);
+  f32 heading = r.heading0;
   for (f32 t = 0; t < seconds; t += 1.0f / 60) {
     f.world->step(1.0f / 60, in);
     Vec3 p;
     f32 h;
     pose(p, up, h);
+    r.turned += std::remainder(h - heading, 6.2831853f);
+    heading = h;
     r.min_up = min_of(r.min_up, up);
     const std::string d = f.world->walker_driving(duck);
     if (r.driving.size() < d.size() || r.driving.compare(r.driving.size() - d.size(), d.size(), d) != 0) r.driving += (r.driving.empty() ? "" : " ") + d;
@@ -12936,7 +13287,9 @@ TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
     left.move_x = -1;
     const DuckRun r = run_duck(6, left, print);
     CHECK(r.min_up > .8f);
-    f32 turned = r.heading1 - r.heading0;
+    // (The heading's way, not the difference of its ends, which wraps past half a turn: with gear
+    // play - add_micro_duck(..., play) - it turns 3.43 rad in these 6 s.)
+    const f32 turned = r.turned;
     if (print) std::printf("turned %.3f rad in 6 s\n", turned);
     CHECK(turned > .8f);
   }
@@ -13264,6 +13617,57 @@ TEST(lehrer_motion_keyframes_are_valid_and_match_the_50hz_controller) {
   CHECK(env.world().set_walker_pose_edit(env.duck(), false));  // re-enable real servo law
   const auto step = env.step(a);
   CHECK(std::isfinite(step.reward));
+}
+
+TEST(lehrer_motion_keyframes_say_where_the_body_is) {
+  // A keyframe can say where the body is (posed in the weightless stage: lifted, pitched). The
+  // robot has to bring that about itself, and the task pays for it: standing where the keyframes
+  // want the body 4 cm up earns less than standing where they want it standing.
+  const char* zeros = "[0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
+  auto spec = [&](const char* lift) {
+    return std::string(R"({"name":"m","duration":1,"frames":[{"time":0,"joints":)") + zeros + R"(,"lift":0,"pitch":0},{"time":0.5,"joints":)" + zeros +
+           R"(,"lift":)" + lift + R"(,"pitch":0},{"time":1,"joints":)" + zeros + R"(,"lift":0,"pitch":0}]})";
+  };
+  CHECK(lehrer::make_motion_task(spec("0.04")) != nullptr);
+  CHECK(lehrer::make_motion_task(spec("0.5")) == nullptr);    // out of range
+  CHECK(lehrer::make_motion_task(spec("\"up\"")) == nullptr);  // not a number
+  auto earned = [&](const char* lift) {
+    lehrer::DuckEnv env(lehrer::make_motion_task(spec(lift)), 17, game::kWalkerSubsteps);
+    env.task().randomize = false;
+    env.reset();
+    f32 a[14] = {}, sum = 0;
+    for (int i = 0; i < 50; ++i) {
+      const auto step = env.step(a);
+      sum += step.reward;
+      if (step.terminal) break;
+    }
+    return sum;
+  };
+  const f32 standing = earned("0"), wanted_up = earned("0.04");
+  CHECK(std::isfinite(standing) && std::isfinite(wanted_up));
+  CHECK(standing > wanted_up + 0.5f);
+  // The level keeps it.
+  game::Level l = game::basic_level();
+  game::MotionAsset m;
+  m.name = "hop";
+  m.duration = 1;
+  game::MotionKey k0, k1;
+  k1.time = 1;
+  k1.body = true;
+  k1.lift = 0.03f;
+  k1.pitch = -0.2f;
+  m.keys = {k0, k1};
+  l.motions.push_back(m);
+  game::Level back;
+  std::string error;
+  CHECK(game::from_json(game::to_json(l), back, &error));
+  CHECK(back.motions.size() == 1 && back.motions[0].keys.size() == 2);
+  if (back.motions.size() == 1 && back.motions[0].keys.size() == 2) {
+    CHECK(!back.motions[0].keys[0].body);
+    CHECK(back.motions[0].keys[1].body);
+    CHECK_NEAR(back.motions[0].keys[1].lift, 0.03f, 1e-6f);
+    CHECK_NEAR(back.motions[0].keys[1].pitch, -0.2f, 1e-6f);
+  }
 }
 
 TEST(lehrer_ppo_learns_to_reach) {
@@ -13624,7 +14028,8 @@ TEST(elementary_functions_of_the_engine_are_accurate_exact_and_right_at_their_ed
 
 
 TEST(determinism_is_bit_identical_across_builds_and_platforms) {
-  // The duck walks and turns on velstand for 8 s (400 ticks); every tick's exact state is hashed.
+  // The duck walks and turns on velstand, 4 s the clean one, 4 s one as training varies it (gear
+  // play, battery, noise ...; 400 ticks in all); every tick's exact state is hashed.
   // tests/determinism_fingerprint.txt holds the hashes every build must produce: this native build,
   // the WebAssembly modules (tests/lehrer_wasm_test.mjs) and ARM (CI on macOS) - bit for bit.
   const std::vector<u64> h = lehrer::determinism_fingerprint(400);
@@ -13773,60 +14178,6 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
     for (int j = 0; j < 14; ++j) worst = max_of(worst, std::fabs(a[j] - b[j]));
   }
   CHECK(worst < 1e-4f);
-}
-
-TEST(micro_duck_jumps_for_real_in_the_studio) {
-  // kern/policies/jump.onnx, trained by the Lehrer (docs/lehrer.md), as the Studio runs it: the
-  // move "jump" on the duck standing in a level, the world stepped frame by frame. A real jump
-  // (JumpMeter's measure): every part of the duck off the floor for at least 60 ms, the trunk rising
-  // at least 5 mm in the air, never tilting past 30 degrees, standing again afterwards.
-  std::string dir = __FILE__;
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../policies/";
-  std::vector<u8> bytes;
-  if (FILE* fp = std::fopen((dir + "jump.onnx").c_str(), "rb")) {
-    u8 buf[65536];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) bytes.insert(bytes.end(), buf, buf + n);
-    std::fclose(fp);
-  }
-  auto p = std::make_shared<game::WalkerPolicy>();
-  std::string error;
-  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *p, &error));
-  p->file = "jump.onnx";
-  game::register_walker_policy(p);
-  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  int jumps = 0;
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    GameFixture f;
-    game::Level l = game::basic_level();
-    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
-    const game::ActorId duck = add_duck(l, {static_cast<f32>(attempt) * 0.4f, 0, 0});
-    f.world->sync(l);
-    CHECK(f.world->start(l, game::SimMode::simulate));
-    f.run(2);  // standing (1 s of the robot's time)
-    CHECK(f.world->walker_skill(duck, "jump").empty());
-    lehrer::JumpMeter m;
-    game::GameWorld::WalkerProbe probe;
-    bool saw = false, fell = false;
-    // The robot's 2 s move and 1 s after it; the meter samples every 20 ms of the robot's time.
-    for (int i = 0; i < 150; ++i) {
-      for (int k = 0; k < 4; ++k) f.world->step(1.0f / 100, {});
-      saw = saw || f.world->walker_driving(duck) == "jump";
-      CHECK(f.world->walker_probe(duck, probe));
-      m.tick(probe);
-      fell = fell || probe.body_contact || probe.gravity.z > -0.5f;
-    }
-    lehrer::JumpReport r;
-    const bool real = m.finish(fell, probe, r);
-    if (print)
-      std::printf("  jump %d: rose %.1f mm, flight %.0f ms, tilt %.0f deg, %s\n", attempt, r.rise_mm, r.flight_s * 1000, r.tilt_deg,
-                  real ? "a real jump" : fell ? "fell" : "no real jump");
-    CHECK(saw);
-    CHECK(!fell);
-    CHECK(f.world->walker_driving(duck) == "walk");
-    jumps += real ? 1 : 0;
-  }
-  CHECK(jumps >= 2);
 }
 
 // What the Lehrer taught belongs to the level: a learned motion (name, length, keyframes, the
@@ -14380,15 +14731,21 @@ TEST(micro_duck_speaks_with_its_own_voice) {
 
 
 TEST(micro_duck_picks_up_a_sock) {
-  // A crumpled sock (micro_duck_sock_actors: soft lumps of fabric) in front of the feet; the duck
-  // runs alpha_ground_pick with its beak opening at the bottom and biting (robotd: the operator's
+  // A balled-up sock (micro_duck_sock_actors: soft folds of fabric) in front of the feet; the duck
+  // runs alpha_ground_pick with its beak opening on the way down and biting (robotd: the operator's
   // trigger, here the controller's phase window). Where the sock lies decides whether the beak gets
-  // it - the policy brings the beak to the same spot each time, the sock has to be there, 2.4 cm
-  // (real) ahead of the trunk. When it does, the sock comes up with the head and the mouth servo's
-  // encoder says so (walker_holding); when it does not, the encoder says that too.
+  // it - the policy brings the beak to the same spot each time, the sock has to be there. When it
+  // is, the sock comes up with the head and the mouth servo's encoder says so (walker_holding); when
+  // it is not, the encoder says that too.
+  // Where "there" is, is measured against Pollen's simulator (docs/referenzvergleich.md, the run
+  // aufheben): the beak tip comes down 80 mm ahead of the trunk (SOLL 80.4, IST 81.4 mm) and 6 mm to
+  // the left, to 27.7 mm above the floor. On the physics before that comparison it came down 2 cm
+  // nearer to the feet and lower, and the places of this test (5.9 cm ahead, 0.75 cm left, a heap
+  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.7 to
+  // 7.7 cm ahead at 2 cm left; the places below lie before, in and behind that window.
   load_duck_policies();
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  const f32 xs[] = {0.13f, 0.2f, 0.215f, 0.225f, 0.235f, 0.245f, 0.255f, 0.33f};
+  const f32 xs[] = {0.13f, 0.19f, 0.23f, 0.25f, 0.27f, 0.29f, 0.37f, 0.43f};
   int lifted = 0, agree = 0;
   for (f32 x : xs) {
     GameFixture f;
@@ -14396,7 +14753,7 @@ TEST(micro_duck_picks_up_a_sock) {
     for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
     const game::ActorId duck = add_duck(l, {0, 0, 0}, false);
     l.find(duck)->controller->kern_extras = true;  // Kern additions
-    const game::ActorId first = add_sock(l, {x, 0.03f, 0});
+    const game::ActorId first = add_sock(l, {x, 0.08f, 0});
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (int i = 0; i < 100; ++i) f.world->step(1.0f / 100, {});
@@ -14404,7 +14761,7 @@ TEST(micro_duck_picks_up_a_sock) {
     for (int i = 0; i < 100 * 6; ++i) f.world->step(1.0f / 100, {});
     // Up again, the beak shut: where is the sock, what does the encoder say?
     f32 low = 1e9f;
-    for (game::ActorId k = first; k < first + 7; ++k) {
+    for (game::ActorId k = first; k < first + game::kSockLumps; ++k) {
       Mat4 m;
       f.world->actor_matrix(k, m);
       low = min_of(low, m.translation().z);
@@ -14495,6 +14852,152 @@ TEST(micro_duck_camera_sees_the_floor_in_front_when_looking_down) {
     if (print) std::printf("\n");
     if (neck < -1.0f) CHECK(seen[0] && seen[1]);   // bowed fully: the sock at the beak's spot is in the picture
     if (neck == 0 && pitch == 0) CHECK(!seen[0]);  // looking ahead it is not
+  }
+}
+
+// The contact law of a robot's parts and a free wheel's bearing friction (ColliderComponent::soft_mass
+// ..., JointComponent::friction ...) round-trip through the level file.
+TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
+  game::Level l;
+  game::Actor wheel;
+  wheel.name = "Wheel";
+  wheel.body = game::BodyComponent{};
+  game::ColliderComponent c;
+  c.shape = game::ColliderShape::sphere;
+  c.soft_mass = 0.118f;
+  c.soft_stiffness = 2770.08f;
+  c.soft_damping = 105.263f;
+  c.soft_impedance[0] = 0.8f;
+  c.soft_impedance[2] = 0.002f;
+  c.contact_model = "micro_duck/passive_LF_wheel";
+  wheel.colliders.push_back(c);
+  game::JointComponent j;
+  j.kind = game::JointKind::hinge;
+  j.armature = 1e-4f;
+  j.friction = 0.003f;
+  j.friction_rate = 105.263f;
+  j.friction_softness = 1105.2f;
+  wheel.joints.push_back(j);
+  const game::ActorId id = l.add(wheel).id;
+  game::Level back;
+  std::string error;
+  CHECK(game::from_json(game::to_json(l), back, &error));
+  const game::Actor* a = back.find(id);
+  CHECK(a && a->colliders.size() == 1 && a->joints.size() == 1);
+  if (a && a->colliders.size() == 1 && a->joints.size() == 1) {
+    const game::ColliderComponent& bc = a->colliders[0];
+    CHECK(bc.soft_mass == c.soft_mass && bc.soft_stiffness == c.soft_stiffness && bc.soft_damping == c.soft_damping);
+    CHECK(bc.soft_impedance[0] == 0.8f && bc.soft_impedance[1] == 0.95f && bc.soft_impedance[2] == 0.002f);
+    CHECK(bc.contact_model == c.contact_model);
+    const game::JointComponent& bj = a->joints[0];
+    CHECK(bj.friction == j.friction && bj.friction_rate == j.friction_rate && bj.friction_softness == j.friction_softness);
+  }
+  CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
+}
+
+// Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
+// Pollen's policies are trained: it round-trips through the level file, and the duck stands and
+// walks with it - every joint's play within its degree and what its soft ends give.
+TEST(micro_duck_stands_and_walks_with_gear_play) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  for (int phase = 0; phase < 2; ++phase) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    l.world.player = duck;
+    int with_play = 0;
+    for (const game::Actor& a : l.actors)
+      for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
+    CHECK(with_play == 14);
+    game::Level back;
+    std::string error;
+    CHECK(game::from_json(game::to_json(l), back, &error));
+    bool same = true;
+    auto near = [](f32 x, f32 y) { return std::fabs(x - y) <= 1e-6f * std::fabs(x); };   // (the level file keeps seven digits)
+    for (const game::Actor& a : l.actors) {
+      const game::Actor* b = back.find(a.id);
+      same = same && b && b->joints.size() == a.joints.size();
+      for (std::size_t k = 0; same && k < a.joints.size(); ++k) {
+        const game::JointComponent& x = a.joints[k], &y = b->joints[k];
+        same = near(x.play, y.play) && near(x.play_armature, y.play_armature) && near(x.play_damping, y.play_damping) && near(x.play_stiffness, y.play_stiffness) &&
+               near(x.play_rate, y.play_rate) && near(x.play_softness, y.play_softness) && near(x.play_impedance[1], y.play_impedance[1]) &&
+               near(x.play_impedance[2], y.play_impedance[2]);
+      }
+    }
+    CHECK(same);
+    f.world->sync(back);
+    CHECK(f.world->start(back, game::SimMode::play));
+    game::PlayInput in;
+    if (phase == 1) in.move_y = 1;
+    Mat4 m0, m1;
+    f.world->actor_matrix(duck, m0);
+    f32 min_up = 1, most_play = 0;
+    for (int i = 0; i < 60 * 8; ++i) {
+      f.world->step(1.0f / 60, in);
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      min_up = min_of(min_up, m.m[10]);
+      game::GameWorld::WalkerProbe p;
+      if (f.world->walker_probe(duck, p))
+        for (f32 angle : p.play) most_play = max_of(most_play, std::fabs(angle));
+    }
+    f.world->actor_matrix(duck, m1);
+    const f32 d = std::hypot(m1.translation().x - m0.translation().x, m1.translation().y - m0.translation().y) / game::kWalkerScale;
+    if (print) std::printf("gear play, %s: %.3f m real in 8 s, min up %.3f, most play %.2f deg\n", phase ? "walking" : "standing", d, min_up, most_play * 57.2958f);
+    CHECK(min_up > (phase ? 0.8f : 0.9f));
+    // (The ends of the play are soft rows: standing it goes 1.2 degrees, walking 2 - in Pollen's simulator
+    // 1.21 and 1.90, docs/referenzvergleich.md.)
+    CHECK(most_play > 0.9f * 0.0174533f && most_play < 2.5f * 0.0174533f);
+    if (phase == 1) CHECK(d > 0.3f);
+    else CHECK(d < 0.05f);
+  }
+  // Posed (the Studio's posing stage), the play is taken out - a pose is the servos' angles - and it
+  // is back when the posing ends.
+  {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto most = [&](int frames) {
+      f32 m = 0;
+      for (int i = 0; i < frames; ++i) {
+        f.world->step(1.0f / 60, {});
+        game::GameWorld::WalkerProbe p;
+        if (f.world->walker_probe(duck, p))
+          for (f32 angle : p.play) m = max_of(m, std::fabs(angle));
+      }
+      return m;
+    };
+    CHECK(most(120) > 0.5f * 0.0174533f);
+    CHECK(f.world->set_walker_pose_edit(duck, true));
+    CHECK(most(60) == 0.0f);
+    CHECK(f.world->set_walker_pose_edit(duck, false));
+    CHECK(most(120) > 0.5f * 0.0174533f);
+  }
+  // The drive has to sit on the rotor's side of the play: a servo on the spring law (no motor model)
+  // turns the link itself - the level says so and runs without play.
+  {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true);
+    for (game::Actor& a : l.actors)
+      for (game::JointComponent& j : a.joints) if (j.servo) j.servo_motor.clear();
+    f.world->sync(l);
+    f.world->events().clear();
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    int told = 0;
+    for (const std::string& e : f.world->events()) told += e.find("gear play needs the servo's motor model") != std::string::npos;
+    CHECK(told == 14);
+    f32 m = 0;
+    for (int i = 0; i < 60; ++i) {
+      f.world->step(1.0f / 60, {});
+      game::GameWorld::WalkerProbe p;
+      if (f.world->walker_probe(duck, p))
+        for (f32 angle : p.play) m = max_of(m, std::fabs(angle));
+    }
+    CHECK(m == 0.0f);
   }
 }
 
@@ -14600,6 +15103,111 @@ TEST(micro_duck_plays_with_a_ball_on_its_own) {
   CHECK(kicked);
   CHECK(!fell);
   CHECK(length(b1.translation() - b0.translation()) > 0.25f * 4);  // and the ball rolls off (25 cm real)
+}
+
+TEST(micro_duck_thrown_down_any_way_gets_up_again) {
+  // Pollen's stress test of the stand-up (robotctl stress, stress/getup.rs), in Kern: the duck dropped
+  // from half a metre (2 m of the world) any way round, forty times from one seed, half of them
+  // autonomous and half held by a player who steers nothing. Up means upright for two seconds.
+  //
+  // Measured 4.12.2026 (this seed, 40 s each): before the daemon's stand-up watch was ported
+  // (docs/walker.md, "Sturz") 3 of 40 stayed down - twice the walking network held a pose it never got
+  // out of (throws 8 and 25), once the pick-up watch held the lying robot for "in a hand" (throw 31).
+  // With the watch the two stalls are posed back to standing and get up; the pick-up pause stays, as
+  // on the robot: its watch runs while the policy stands the robot up, and nothing ends a pause but
+  // the detector itself. So: at most that one stays down.
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  int down = 0, posed = 0;
+  bool stall_8_up = false, stall_25_up = false;
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    const bool autonomous = k % 2 == 0;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, .5f}, autonomous);
+    l.find(duck)->transform.rotation = euler;
+    f.world->sync(l);
+    CHECK(f.world->start(l, autonomous ? game::SimMode::simulate : game::SimMode::play));
+    int upright = 0, poses = 0, holds = 0, i = 0;
+    std::string was;
+    for (; i < 100 * 40 && upright < 200; ++i) {
+      f.world->step(1.0f / 100, {});
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      const std::string d = f.world->walker_driving(duck);
+      if (d != was) { poses += d == "limp_pose"; holds += d == "held"; }
+      was = d;
+    }
+    const bool up = upright >= 200;
+    down += !up;
+    posed += poses > 0;
+    if (k == 8) stall_8_up = up;
+    if (k == 25) stall_25_up = up;
+    if (print) std::printf("%2d %s euler %4.0f %4.0f %4.0f: %s after %5.1f s, posed %d, held %d (%s)\n", k, autonomous ? "auto  " : "player", euler.x, euler.y, euler.z, up ? "up  " : "DOWN", i / 100.0f, poses, holds, was.c_str());
+  }
+  if (print) std::printf("down: %d of 40, posed back to standing: %d\n", down, posed);
+  CHECK(down <= 1);
+  CHECK(stall_8_up);
+  CHECK(stall_25_up);
+  CHECK(posed >= 2);  // (the two stalls at least: the watch did it, not luck)
+}
+
+TEST(micro_duck_falls_limp_and_is_posed_back_to_standing) {
+  // robotd's answer to a fall (limp_fall): pushed over, the duck goes limp before it lands - the
+  // servos at a quarter of their gain, following where they are pushed -, is posed back to the
+  // standing pose once it lies still and handed to the policy, which stands it up. Walking does not
+  // set it off. Pollen's simulator script and the Lehrer's learner have the robot without a daemon.
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  struct Run { std::string sequence; bool limp_before_fallen = false, up = false; };
+  auto run = [&](bool push, bool script, f32 walk) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, 0}, false);
+    game::ActorId head = 0;
+    for (const game::Actor& a : l.actors) if (a.name == "head_roll") head = a.id;
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::play));
+    if (script) CHECK(f.world->set_walker_script_timing(duck, true));
+    Run r;
+    game::PlayInput in;
+    in.move_y = walk;
+    bool limp = false, fallen = false;
+    std::string was;
+    f32 up = 1;
+    for (int i = 0; i < 100 * 30; ++i) {
+      if (push && i >= 300 && i < 310) f.world->push_actor(head, {-(std::getenv("KERN_PUSH_N") ? static_cast<f32>(std::atof(std::getenv("KERN_PUSH_N"))) : 600.0f), 0, 0}, false);  // a hand against its head, from the front, for a tenth of a second
+      f.world->step(1.0f / 100, in);
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      up = m.m[10];
+      const std::string d = f.world->walker_driving(duck);
+      if (d != was) r.sequence += (r.sequence.empty() ? "" : " ") + d;
+      was = d;
+      if (d == "limp_fall" && !fallen) limp = true;
+      game::GameWorld::WalkerSensors sn;
+      if (f.world->walker_sensors(duck, sn) && sn.fallen) { if (!fallen) r.limp_before_fallen = limp; fallen = true; }
+      if (print && i % 100 == 0) std::printf("  %s%s%s %5.1f s %-10s up %.2f%s\n", push ? "push " : "", script ? "script " : "", walk != 0 ? "walk " : "", i / 100.0, d.c_str(), up, fallen ? " (has fallen)" : "");
+    }
+    r.up = up > 0.9f;
+    if (print) std::printf("  -> %s, limp before the fall verdict: %d, up at the end: %d\n", r.sequence.c_str(), r.limp_before_fallen, r.up);
+    return r;
+  };
+  const Run pushed = run(true, false, 0);
+  CHECK(pushed.sequence.rfind("walk limp_fall limp_pose walk", 0) == 0);  // in that order, and first of all
+  CHECK(pushed.limp_before_fallen);  // soft before it is down, not after
+  CHECK(pushed.up);
+  const Run walking = run(false, false, 1);
+  CHECK(walking.sequence == "walk");  // a walk is not a fall
+  CHECK(walking.up);
+  const Run script = run(true, true, 0);
+  CHECK(script.sequence.find("limp") == std::string::npos);  // Pollen's script: the policy alone, as in its simulator
 }
 
 TEST(micro_duck_plays_ball_as_pollens_brain_does) {
@@ -14736,7 +15344,7 @@ TEST(micro_duck_goes_for_a_sock_and_bites) {
   auto sock = [&](f32& low) {
     Vec3 sum{};
     low = 1e9f;
-    for (game::ActorId k = first; k < first + 7; ++k) {
+    for (game::ActorId k = first; k < first + game::kSockLumps; ++k) {
       Mat4 m;
       f.world->actor_matrix(k, m);
       sum = sum + m.translation();

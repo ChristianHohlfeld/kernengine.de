@@ -28,23 +28,49 @@ constexpr f32 kWalkerLengthUnits = kWalkerScale / 4;
 /// The fixed physics rate a walker's controller is built for: the Micro Duck was trained at 200 Hz
 /// physics / 50 Hz control in real time, a policy step every 4 physics steps (100 Hz at scale 4).
 constexpr f32 kWalkerStepHz = 200 / kWalkerSlow;
-/// Box3D sub-steps per fixed step for a walker. Its servos carry their rotors on the joints
-/// (JointComponent::armature): in a chain of such joints the rotor rows converge over the sub-steps,
-/// and the legs of a small robot - two rotors joined by a link of a few grams - need this many
-/// (docs/referenzvergleich.md: measured against Pollen's simulator).
-constexpr i32 kWalkerSubsteps = 64;
+/// Box3D sub-steps per fixed step for a walker. The robot itself is solved once per step (its joints
+/// as a tree, docs/physics.md 5a); the sub-steps then only hold its joints together while Box3D
+/// integrates, and carry everything else in the world (balls, socks). Measured against Pollen's
+/// simulator (docs/referenzvergleich.md, "Teilschritte"): with 64, 16 or 8 the comparison is the
+/// same, with 4 a check fails. (64 it was while the rotor rows still converged over the sub-steps.)
+constexpr i32 kWalkerSubsteps = 16;
 
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
 /// rollers: wearing the roller skates (rollers model: blades and four free wheels).
-std::vector<Actor> micro_duck_actors(bool rollers = false);
+/// play: with gear play at every servo joint (JointComponent::play: +-1 degree), as the robot has it
+/// and as Pollen trains its policies (the model's backlash hinges; the Lehrer trains with it,
+/// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
+/// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
+/// skates have none (the simulator's numbers for their model with play are not taken over).
+std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
+/// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
+constexpr i32 kSockLumps = 9;
+/// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
+/// and bites as it arrives at the bottom (the beak tip is within a millimetre of its lowest from
+/// phase 0.30; measured with kern_lehrer --biss-fenster, docs/walker.md section 12).
+constexpr f32 kPickBeakOpen = 0.04f, kPickBeakClose = 0.30f;
+/// A part's contact points on flat ground, by name (ColliderComponent::contact_model), real size:
+/// `points` x, y, z per point in the collider's space; point i's neighbours along the edges of the
+/// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
+/// physics::ShapeSettings::contact_points says what they do. The Micro Duck's soles, as Pollen's
+/// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision"; the
+/// skates' tyres: "micro_duck/passive_LF_wheel" (LR, RF, RR).
+struct ContactModel {
+  Span<const f32> points;
+  Span<const u16> edge_start;
+  Span<const i16> edges;
+  f32 spacing = 0;   // metres: how far the further contact points are from the first at least
+};
+const ContactModel* contact_model(const std::string& name);
+
 /// Sets a level's world up for a walker: the step rate and sub-steps above, and Box3D's contact
 /// softness in the robot's units (real 60 Hz and 1.5 m/s: at scale 4 Box3D's own 30 Hz and 3 m/s).
 void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
 /// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
-ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false);
+ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
 /// body command's x and y, which Pollen's networks never use); the rest of the command is 0.

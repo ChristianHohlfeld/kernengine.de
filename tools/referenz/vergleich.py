@@ -151,6 +151,7 @@ def foot_contact_metrics(run, dt):
         counts, forces = np.array(counts), np.array(forces)
         on = counts > 0
         m = {"anteil": float(np.mean(on)), "punkte": float(np.mean(counts[on])) if on.any() else 0.0,
+             "einzeln": float(np.mean(counts[on] == 1)) if on.any() else 0.0,   # of the time on the floor: on a single point
              "kraft": float(np.mean(forces[on])) if on.any() else 0.0, "kraft_mittel": float(np.mean(forces))}
         if loaded:
             m.update({"hebel": float(np.mean(levers)), "breite": float(np.mean(spreads))})
@@ -161,6 +162,51 @@ def foot_contact_metrics(run, dt):
             if p.shape[1] > 5:
                 m["reibung"] = float(np.mean([sum(q[5] for q in t["kontakt"][side]["punkte"]) for t in ticks]))
         out.append(m)
+    return out
+
+
+def plane_rule(soll, dt):
+    """Do the SOLL's contact points follow MuJoCo's rule for a mesh on a plane (mjc_PlaneConvex)?
+    Its first point is the hull's deepest vertex; the others are neighbours of that vertex along the
+    hull's edges, at least 0.3 x the geom's bounding radius away from the first contact; three at
+    most. Checked on every tick of every run from 2 s on, with the hull and its edges as MuJoCo holds
+    them (kontaktmodell.geome[].netz). Returns None without that data."""
+    soles = [g for g in soll["kontaktmodell"]["geome"] if g.get("netz")]
+    if len(soles) != 2:
+        return None
+    out = {"punkte": 0, "ecken": 0, "weitere": 0, "nachbarn": 0, "weit": 0, "meiste": 0, "abstand": [], "ecken_je_sohle": []}
+    for side, g in enumerate(soles):
+        net = g["netz"]
+        hull = np.array(g["punkte"])[net["ecken"]]
+        out["ecken_je_sohle"].append(len(hull))
+        out["abstand"].append(0.3 * net["rbound"])
+        neighbours = {}
+        for run in soll["laeufe"]:
+            if run["name"].startswith("rollen") or "kontakt" not in run["ticks"][0]:
+                continue
+            for t in run["ticks"][int(round(2.0 / dt)):]:
+                pts = t["kontakt"][side]["punkte"]
+                if not pts:
+                    continue
+                ids = []
+                for p in pts:
+                    d = np.linalg.norm(hull - np.array(p[:3]), axis=1)
+                    i = int(np.argmin(d))
+                    out["punkte"] += 1
+                    out["ecken"] += d[i] < 0.5 * abs(p[4]) + 1e-5   # (a contact lies halfway between the vertex and the plane)
+                    ids.append(i)
+                out["meiste"] = max(out["meiste"], len(pts))
+                first = ids[0]
+                if first not in neighbours:
+                    k, near = net["kanten_start"][first], set()
+                    while net["kanten"][k] >= 0:
+                        near.add(net["kanten"][k])
+                        k += 1
+                    neighbours[first] = near
+                for i in ids[1:]:
+                    out["weitere"] += 1
+                    out["nachbarn"] += i in neighbours[first]
+                    out["weit"] += np.linalg.norm(hull[i] - hull[first]) >= 0.3 * net["rbound"] - 1e-3
     return out
 
 
@@ -293,6 +339,36 @@ def main():
             want = soll.get("aktuator", {}).get("armature", j["armatur"])   # (BAM sets its own on the dofs it drives)
             arm = max(arm, abs(b["gelenk"]["armatur"] - want) / want)
     rep.check("modell", "armatur_wert", "Rotorträgheit am Gelenk, je Servo (relativ)", arm)
+    # What Kern solves the robot's joint friction and contacts with (docs/physics.md 5a) against what
+    # the simulator solves them with: MuJoCo's own numbers of the pinned model.
+    km = soll.get("kontaktmodell", {})
+    if "servo" in km and "koerper_invweight0" in km:
+        want = dict(zip(km["servo"]["namen"], km["servo"]["dof_invweight0"]))
+        mine = {b["name"]: b["gelenk"]["servo_invweight"] for b in ist["koerper"] if "gelenk" in b and b["name"] in want}
+        rep.check("modell", "servo_invweight", "inverse Trägheit je Servo-Gelenk, mit der die Gelenkreibung gelöst wird (dof_invweight0, relativ)",
+                  max(abs(mine.get(n, 0.0) - v) / v for n, v in want.items()))
+        ref, imp = km["servo"]["dof_solref_friction"][0], km["servo"]["dof_solimp_friction"][0]
+        rate = -ref[1] / imp[1] if ref[0] < 0 else 2 / (imp[1] * ref[0])   # mj_makeImpedance: the row's damping
+        rep.check("modell", "reibung_zeile", "Gelenkreibung als Zeile: Dämpfung und Impedanz in Ruhe (relativ)",
+                  max(abs(ist["servo"]["reibung_rate"] - rate) / rate, abs(ist["servo"]["reibung_impedanz"] - imp[0]) / imp[0]),
+                  f"IST {ist['servo']['reibung_rate']:.3f} 1/s, {ist['servo']['reibung_impedanz']:g}; SOLL solref {ref}, solimp {imp[:2]}")
+        ref, imp = km["boden"]["solref"], km["boden"]["solimp"]
+        stiffness, damping = 1 / (imp[1] ** 2 * ref[0] ** 2 * ref[1] ** 2), 2 / (imp[1] * ref[0])
+        worst, count = 0.0, 0
+        for b in ist["koerper"]:
+            host = b
+            while host["id"] not in link_of:
+                host = by_id[host.get("gelenk", {}).get("ziel", host.get("eltern", 0))]
+            point_mass = 1 / km["koerper_invweight0"][link_of[host["id"]]][0]
+            for f in b.get("formen", []):
+                w = f.get("weich")
+                if not w or w["masse"] <= 0:
+                    continue
+                count += 1
+                worst = max(worst, abs(w["masse"] - point_mass) / point_mass, abs(w["steifigkeit"] - stiffness) / stiffness, abs(w["daempfung"] - damping) / damping,
+                            max(abs(x - y) / y for x, y in zip(w["impedanz"], imp)))
+        rep.check("modell", "kontaktgesetz", "Kontaktgesetz je Form: Punktmasse (1 / body_invweight0), Steifigkeit, Dämpfung, Impedanz (relativ)", worst if count else float("nan"),
+                  f"{count} Formen; SOLL solref {ref}, solimp {imp}")
     rep.info("modell", "Spiel (Backlash)", f"SOLL-Modell {soll['modell']}: {sum(1 for j in soll['gelenke'] if 'backlash' in j['name'])} Spielgelenke; Kern hat keine")
 
     # ---------------------------------------------------------------- 2. the policy alone
@@ -323,12 +399,20 @@ def main():
         a, b = run_metrics(run, dt), run_metrics(other, dt)
         values[run["name"]] = {"ist": a, "soll": b}
         if run["name"].startswith("rollen"):
-            # On its roller skates: measured, not yet judged (how far Pollen's simulator rolls decides
+            # On its roller skates (measured first, then judged: docs/referenzvergleich.md; how far Pollen's simulator rolls decides
             # what Kern's test may ask for). The way after 4 s and after 8 s, along the start heading.
             def way(r, seconds):
                 p = np.array([t["p"] for t in r["ticks"]])
                 i = min(len(p) - 1, int(round(seconds / dt)) - 1)
                 return float(np.hypot(p[i][0] - p[0][0], p[i][1] - p[0][1]))
+            label = run["name"]
+            rep.check("rollen", "steht", f"{label}: Aufrichtung, 1 - kleinster Wert (IST)", 1 - a["min_auf"], f"SOLL {1 - b['min_auf']:.4f}", lauf=label)
+            rep.check("rollen", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
+            rep.check("rollen", "weg", f"{label}: Weg nach 8 s, Abweichung relativ zum SOLL", abs(way(run, 8) - way(other, 8)) / max(way(other, 8), 1e-6),
+                      f"IST {way(run, 8):.3f} m, SOLL {way(other, 8):.3f} m, Kommando {run['kommando'][0]:.2f} m/s", lauf=label)
+            rep.check("rollen", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]), f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
+            for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"), ("aktion_rms", "Aktionen (Effektivwert)")):
+                rep.check("rollen", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
             rep.info("rollen", f"{run['name']}: Weg nach 4 s und nach 8 s (m)", f"IST {way(run, 4):.3f} / {way(run, 8):.3f}, SOLL {way(other, 4):.3f} / {way(other, 8):.3f}; "
                      f"Kommando {run['kommando'][0]:.2f} m/s; Tempo ab 2 s (m/s) IST {a['tempo_vor']:.4f}, SOLL {b['tempo_vor']:.4f}")
             rep.info("rollen", f"{run['name']}: Aufrichtung (kleinster Wert), Rumpfhöhe (m), Gelenkgeschwindigkeit, Aktionen (Effektivwerte)",
@@ -351,17 +435,120 @@ def main():
             rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
         rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
                   f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
-        if abs(cmd[0]) > 0:
+        # A command the SOLL does not walk on (under a twentieth of it: velstand stands still when told to
+        # go backwards) is judged as standing - a speed relative to none says nothing.
+        walks = abs(cmd[0]) > 0 and abs(b["tempo_vor"]) >= 0.05 * abs(cmd[0])
+        if walks:
             rep.check("lauf", "tempo", f"{label}: Laufgeschwindigkeit, Abweichung relativ zum SOLL", abs(a["tempo_vor"] - b["tempo_vor"]) / max(abs(b["tempo_vor"]), 1e-6),
                       f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}", lauf=label)
         else:
-            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]), f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}", lauf=label)
+            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]),
+                      f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}" + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
         if abs(cmd[2]) > 0:
             rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
                       f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)
+        # A run that both sides repeat from other start heights ("streuung": the standing robot, whose
+        # joints stick and slip - its numbers move by themselves from run to run, on both sides) is
+        # judged by the mean over all its runs; the single runs are named.
+        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
+        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
+        if repeated:
+            all_a = [a] + [run_metrics(r, dt) for r in more_a]
+            all_b = [b] + [run_metrics(r, dt) for r in more_b]
         for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"),
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
-            rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
+            if repeated:
+                va, vb = [m[key] for m in all_a], [m[key] for m in all_b]
+                ma, mb = float(np.mean(va)), float(np.mean(vb))
+                rep.check("lauf", key, f"{label}: {text}, Mittel aus {len(va)} Läufen, Abweichung relativ zum SOLL", abs(ma - mb) / max(abs(mb), 1e-6),
+                          f"IST {ma:.4f} (einzeln {min(va):.4f} bis {max(va):.4f}), SOLL {mb:.4f} (einzeln {min(vb):.4f} bis {max(vb):.4f}); "
+                          f"Starthöhe je Lauf {1000 * more_b[0]['anheben']:g} mm höher", lauf=label)
+            else:
+                rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
+
+    # ---------------------------------------------------------------- 3b. the servos in the runs
+    # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
+    # still in the same state - the run "home" (no policy) until the reference tips over.
+    names = km.get("servo", {}).get("namen")
+    home_ist, home_soll = next((r for r in ist["laeufe"] if r["name"] == "home"), None), soll_runs.get("home")
+    if names and home_ist and home_soll and "servo" in home_ist["ticks"][0] and "servo" in home_soll["ticks"][0]:
+        n = next((k for k, t in enumerate(home_soll["ticks"]) if up_of(t["q"]) < 0.9), len(home_soll["ticks"]))
+        n = min(n, len(home_ist["ticks"]))
+        def series(run, get):
+            return np.array([get(t) for t in run["ticks"][1:n]])
+        rep.info("servo_lauf", "home bis zum Umkippen des SOLL", f"{n} Ticks ({n * dt:.2f} s): beide Roboter fallen aus 9 mm auf die Sohlen und kippen langsam nach vorn; "
+                 f"Aufrichtung am Ende IST {up_of(home_ist['ticks'][n - 1]['q']):.3f}, SOLL {up_of(home_soll['ticks'][n - 1]['q']):.3f}")
+        for key, text, unit, scale in (("gelenk", "Gelenkwinkel", "mrad", 1000), ("tempo", "Gelenkgeschwindigkeit", "rad/s", 1)):
+            x, y = series(home_ist, lambda t: t[key]), series(home_soll, lambda t: t[key])
+            rep.info("servo_lauf", f"home: {text}, Tick für Tick", f"Effektivwert der Abweichung {scale * float(np.sqrt(np.mean((x - y) ** 2))):.3g} {unit}, größte "
+                     f"{scale * float(np.max(np.abs(x - y))):.3g} {unit}; Effektivwert im SOLL {scale * float(np.sqrt(np.mean(y ** 2))):.3g} {unit}")
+        for key, text in (("tm", "Motormoment des Schritts davor"), ("te", "Last am Gelenk (BAMs torque_external)"), ("reibung", "Reibungsbudget")):
+            x, y = series(home_ist, lambda t: t["servo"][key]), series(home_soll, lambda t: t["servo"][key])
+            rep.info("servo_lauf", f"home: {text}, Tick für Tick (N·mm)", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((x - y) ** 2))):.3g}, größte "
+                     f"{1000 * float(np.max(np.abs(x - y))):.3g}; Effektivwert im SOLL {1000 * float(np.sqrt(np.mean(y ** 2))):.3g}")
+        x, y = series(home_ist, lambda t: t["reibkraft"]), series(home_soll, lambda t: t["reibkraft"])
+        rep.info("servo_lauf", "home: Reibmoment, das das Gelenk gab, Tick für Tick (N·mm)", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((x - y) ** 2))):.3g}; "
+                 f"Effektivwert im SOLL {1000 * float(np.sqrt(np.mean(y ** 2))):.3g}")
+        x, y = series(home_ist, lambda t: t["p"]), series(home_soll, lambda t: t["p"])
+        rep.info("servo_lauf", "home: Rumpf, Tick für Tick", f"größte Abweichung der Lage {1000 * float(np.max(np.linalg.norm(x - y, axis=1))):.2f} mm, der Höhe "
+                 f"{1000 * float(np.max(np.abs(x[:, 2] - y[:, 2]))):.2f} mm")
+    else:
+        rep.info("servo_lauf", "Servos im Lauf", "nicht gemessen (Servoprotokoll fehlt im SOLL oder im IST)")
+    # With gear play, tick by tick (measured): the run "home_spiel" until the reference tips over.
+    play_ist, play_soll = next((r for r in ist["laeufe"] if r["name"] == "home_spiel"), None), soll_runs.get("home_spiel")
+    if play_ist and play_soll and "spiel" in play_ist["ticks"][0] and "spiel" in play_soll["ticks"][0]:
+        n = next((k for k, t in enumerate(play_soll["ticks"]) if up_of(t["q"]) < 0.9), len(play_soll["ticks"]))
+        n = min(n, len(play_ist["ticks"]))
+        grab = lambda run, key: np.array([t[key] for t in run["ticks"][1:n]])
+        x, y = grab(play_ist, "spiel"), grab(play_soll, "spiel")
+        rep.info("servo_lauf", "home_spiel bis zum Umkippen des SOLL: Getriebespiel je Servo, Tick für Tick", f"{n} Ticks ({n * dt:.2f} s); Effektivwert der Abweichung "
+                 f"{math.degrees(float(np.sqrt(np.mean((x - y) ** 2)))):.3f}°, größte {math.degrees(float(np.max(np.abs(x - y)))):.3f}°; größter Ausschlag im SOLL "
+                 f"{math.degrees(float(np.max(np.abs(y)))):.3f}°, im IST {math.degrees(float(np.max(np.abs(x)))):.3f}° (Bereich ±1°)")
+        x, y = grab(play_ist, "gelenk"), grab(play_soll, "gelenk")
+        rep.info("servo_lauf", "home_spiel: Gelenkwinkel (Motorseite), Tick für Tick", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((x - y) ** 2))):.3g} mrad, größte "
+                 f"{1000 * float(np.max(np.abs(x - y))):.3g} mrad; Effektivwert im SOLL {1000 * float(np.sqrt(np.mean(y ** 2))):.3g} mrad")
+        x, y = grab(play_ist, "p"), grab(play_soll, "p")
+        rep.info("servo_lauf", "home_spiel: Rumpf, Tick für Tick", f"größte Abweichung der Lage {1000 * float(np.max(np.linalg.norm(x - y, axis=1))):.2f} mm, der Höhe "
+                 f"{1000 * float(np.max(np.abs(x[:, 2] - y[:, 2]))):.2f} mm")
+
+    # One of the one-shot moves, tick by tick (measured): the pick from the ground. Where the beak's tip
+    # goes decides whether it gets what lies there.
+    for pick in ("aufheben", "aufheben_spiel"):
+        pick_ist, pick_soll = next((r for r in ist["laeufe"] if r["name"] == pick), None), soll_runs.get(pick)
+        if pick_ist and pick_soll and pick_ist["ticks"][0].get("schnabel") and pick_soll["ticks"][0].get("schnabel"):
+            n = min(len(pick_ist["ticks"]), len(pick_soll["ticks"]))
+            a, b = np.array([t["schnabel"] for t in pick_ist["ticks"][:n]]), np.array([t["schnabel"] for t in pick_soll["ticks"][:n]])
+            ka, kb = int(np.argmin(a[:, 2])), int(np.argmin(b[:, 2]))
+            rep.info("aufheben", f"{pick}: Schnabelspitze am tiefsten Punkt", f"Höhe IST {1000 * a[ka, 2]:.1f} mm nach {ka * dt:.2f} s, SOLL {1000 * b[kb, 2]:.1f} mm nach {kb * dt:.2f} s; "
+                     f"vor dem Start des Rumpfs IST {1000 * a[ka, 0]:.1f} mm, SOLL {1000 * b[kb, 0]:.1f} mm; seitlich IST {1000 * a[ka, 1]:.1f} mm, SOLL {1000 * b[kb, 1]:.1f} mm")
+            rep.info("aufheben", f"{pick}: Schnabelspitze, Tick für Tick", f"größte Abweichung {1000 * float(np.max(np.linalg.norm(a - b, axis=1))):.1f} mm, Effektivwert "
+                     f"{1000 * float(np.sqrt(np.mean(np.sum((a - b) ** 2, axis=1)))):.1f} mm; Weg der Spitze im SOLL {1000 * float(np.max(np.linalg.norm(b - b[0], axis=1))):.0f} mm")
+            ja, jb = np.array([t["gelenk"] for t in pick_ist["ticks"][:n]]), np.array([t["gelenk"] for t in pick_soll["ticks"][:n]])
+            rep.info("aufheben", f"{pick}: Gelenkwinkel, Tick für Tick", f"Effektivwert der Abweichung {1000 * float(np.sqrt(np.mean((ja - jb) ** 2))):.1f} mrad, größte "
+                     f"{1000 * float(np.max(np.abs(ja - jb))):.1f} mrad; größter Winkel um Home im SOLL {1000 * float(np.max(np.abs(jb))):.0f} mrad")
+            pa, pb = np.array([t["p"] for t in pick_ist["ticks"][:n]]), np.array([t["p"] for t in pick_soll["ticks"][:n]])
+            rep.info("aufheben", f"{pick}: Rumpf", f"tiefste Höhe IST {1000 * float(pa[:, 2].min()):.1f} mm, SOLL {1000 * float(pb[:, 2].min()):.1f} mm; größte Abweichung der Lage "
+                     f"{1000 * float(np.max(np.linalg.norm(pa - pb, axis=1))):.1f} mm; andere Bodenkontakte im SOLL: {sum(t.get('boden_sonst', 0) for t in pick_soll['ticks'])}")
+        else:
+            rep.info("aufheben", pick, "nicht gemessen (der Lauf fehlt im SOLL oder im IST)")
+
+    # The SOLL takes a joint's own friction out of its load by the dof's index, as BAM's actuator does
+    # in training. BAM's CPU controller as it ships compares with the joint's id (pollen_soll.py):
+    # what the same runs give with it.
+    servo_ids = km.get("servo", {})
+    if servo_ids:
+        rep.info("servo_lauf", "BAMs Reibung im SOLL", f"Index der Reibungszeile je Servo: {servo_ids['reibung_index']} (die dofs {servo_ids['dof_id']}); "
+                 f"BAMs CPU-Regler (bam/mujoco.py), wie er ausgeliefert ist, vergleicht mit den Gelenknummern {servo_ids['gelenk_id']}")
+    for other in soll.get("cpu_regler", []):
+        mine = soll_runs.get(other["name"])
+        if mine is None:
+            continue
+        a, b = run_metrics(mine, dt), run_metrics(other, dt)
+        cmd = other["kommando"]
+        what = (f"Laufgeschwindigkeit {a['tempo_vor']:.4f} / {b['tempo_vor']:.4f} m/s, " if abs(cmd[0]) > 0 else "") + (f"Drehrate {a['drehrate']:.4f} / {b['drehrate']:.4f} rad/s, " if abs(cmd[2]) > 0 else "")
+        rep.info("servo_lauf", f"{other['name']}: SOLL (Index wie im Training) / mit dem CPU-Regler, wie er ausgeliefert ist",
+                 f"{what}Rumpfhöhe {a['hoehe']:.4f} / {b['hoehe']:.4f} m, Gelenkgeschwindigkeit {a['tempo_rms']:.4f} / {b['tempo_rms']:.4f}, "
+                 f"Rumpf-Drehgeschwindigkeit {a['rumpf_drehung_rms']:.4f} / {b['rumpf_drehung_rms']:.4f}")
 
     # ---------------------------------------------------------------- 4. one servo on the bench
     ist_bench = {os.path.basename(b["datei"]): b for b in ist.get("pruefstand", [])}
@@ -412,6 +599,15 @@ def main():
         others = sorted({g["koerper"] for g in model["geome"] if g["name"] not in ("left_foot_collision", "right_foot_collision")})
         mine = sorted(b["name"] for b in ist["koerper"] if b.get("formen"))
         rep.info("kontakt", "Was sonst kollidiert", f"SOLL (Szene {soll['laeufe'][0].get('szene', '?')}): Körper {', '.join(others)}; IST: Glieder {', '.join(mine)}")
+        rule = plane_rule(soll, dt)
+        if rule is None:
+            rep.info("kontakt", "SOLL: Regel für die Kontaktpunkte (MuJoCo, Netz auf Ebene)", "nicht geprüft (die Hülle mit ihren Kanten fehlt im SOLL)")
+        else:
+            values["kontaktregel"] = {k: (int(v) if not isinstance(v, list) else v) for k, v in rule.items()}
+            rep.info("kontakt", "SOLL: Regel für die Kontaktpunkte (MuJoCo mjc_PlaneConvex: tiefste Ecke der Sohlenhülle und bis zu zwei ihrer Nachbarn)",
+                     f"Sohlenhülle {rule['ecken_je_sohle'][0]} / {rule['ecken_je_sohle'][1]} Ecken; {rule['punkte']} Kontaktpunkte geprüft: {rule['ecken']} sind Ecken der Hülle; "
+                     f"{rule['weitere']} weitere Punkte neben dem ersten: {rule['nachbarn']} sind Nachbarn der ersten Ecke, {rule['weit']} mindestens "
+                     f"{mm(rule['abstand'][0])} mm (0,3 × Hüllradius) von ihr entfernt; höchstens {rule['meiste']} Punkte je Fuß. Kern stellt Sohlen und Reifen nach derselben Regel auf (docs/physics.md 5a)")
         weight = 9.81 * sum(b.get("masse", 0.0) for b in ist["koerper"])
         for run in ist["laeufe"]:
             other = soll_runs.get(run["name"])
@@ -424,6 +620,7 @@ def main():
             num = lambda digits: (lambda v: f"{v:.{digits}f}")
             rep.info("kontakt", f"{label}: Anteil der Zeit am Boden (links / rechts)", f"IST {both(a, 'anteil', num(3))}, SOLL {both(b, 'anteil', num(3))}")
             rep.info("kontakt", f"{label}: tragende Kontaktpunkte je Fuß am Boden", f"IST {both(a, 'punkte', num(2))}, SOLL {both(b, 'punkte', num(2))}")
+            rep.info("kontakt", f"{label}: Anteil der Bodenzeit auf einem einzigen Punkt (der Fuß dreht dann frei)", f"IST {both(a, 'einzeln', num(2))}, SOLL {both(b, 'einzeln', num(2))}")
             rep.info("kontakt", f"{label}: Normalkraft je Fuß am Boden (N)", f"IST {both(a, 'kraft', num(3))}, SOLL {both(b, 'kraft', num(3))}; "
                      f"beide Füße im Mittel IST {sum(x['kraft_mittel'] for x in a):.3f}, SOLL {sum(x['kraft_mittel'] for x in b):.3f}, Gewicht {weight:.3f}")
             rep.info("kontakt", f"{label}: Druckpunkt auf der Sohle x, y (mm)", f"IST {both(a, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}; SOLL {both(b, 'druckpunkt', lambda r: mm(r[0]) + ', ' + mm(r[1]))}")
@@ -496,8 +693,9 @@ def main():
                "offen": "**Ergebnis: keine Prüfung über ihrer Schranke. Freigabe: NEIN - offene Abweichungen unten.**",
                "FEHLER": "**Ergebnis: FEHLER - mindestens eine Prüfung über ihrer Schranke.**"}[state], ""]
     titles = {"modell": "1. Das Modell in Ruhe", "policy": "2. Die Policy allein", "lauf": "3. Der Roboter auf seiner Policy", "servo": "4. Ein Servo am Prüfstand",
-              "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)", "rollen": "6. Auf Rollschuhen (gemessen, noch ohne Grenzen)"}
-    for group in ("modell", "policy", "servo", "lauf", "kontakt", "rollen"):
+              "kontakt": "5. Fußkontakt (gemessen, noch ohne Grenzen)", "rollen": "6. Auf Rollschuhen",
+              "servo_lauf": "7. Die Servos im Lauf (gemessen)", "aufheben": "8. Vom Boden aufheben (gemessen)"}
+    for group in ("modell", "policy", "servo", "lauf", "kontakt", "rollen", "servo_lauf", "aufheben"):
         lines += [f"## {titles[group]}", "", "| Prüfung | Wert | Freigabegrenze | Stand heute | Urteil | Anmerkung |", "|---|---|---|---|---|---|"]
         for g, name, value, grenze, stand, st, note in rep.rows:
             if g != group:

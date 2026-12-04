@@ -314,7 +314,7 @@ class GameWorld {
   bool begin_grab(ActorId actor, Vec3 point);
   void move_grab(Vec3 target);
   void end_grab();
-  bool grabbing() const { return grab_.active(); }
+  bool grabbing() const { return grab_.active() || pose_drag_ != 0; }
 
   /// Physics debug geometry as a line list (positions xyz, colours rgb per vertex).
   void debug_lines(bool colliders, bool contacts, bool joints, std::vector<f32>& positions, std::vector<f32>& colors) const;
@@ -483,6 +483,12 @@ class GameWorld {
   /// of its networks (when no skill, pick or sit runs). The servos take it as trained: home + action,
   /// scale 1, no low-pass, through the actuator delay.
   bool set_walker_external(ActorId id, bool on);
+  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
+  /// given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the
+  /// policy read the motor's side of the play. (Otherwise as on the robot and in training: the
+  /// command smoothed, the joint speeds one control tick old, the encoders at the links.) For the
+  /// reference comparison.
+  bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
   /// limits and holds where it is let go.
@@ -490,6 +496,13 @@ class GameWorld {
   /// While posing: the servos take walker `id` to `joints` (relative to home, rad) by their own law,
   /// a keyframe shown as the robot reaches it. The next grab holds the measured angles again.
   bool set_walker_pose(ActorId id, const f32 joints[14]);
+  /// While posing: the whole robot, as it is posed, lifted `lift` metres (real size) above where
+  /// posing began and pitched `pitch` radians nose down - a hand under the weightless robot. For a
+  /// keyframe's body (MotionKey::lift, pitch): crouched low, stretched in the air. The robot floats
+  /// there over the next steps (15 cm/s of its size), its limbs coming along on their joints.
+  bool set_walker_pose_body(ActorId id, f32 lift, f32 pitch);
+  /// Where set_walker_pose_body (or a hand on the trunk: begin_grab while posing) takes walker `id`.
+  bool walker_pose_body(ActorId id, f32& lift, f32& pitch) const;
   bool set_walker_action(ActorId id, const f32 action[14]);
   /// The observation walker `id`'s controller builds at its next control tick (robotd's 61, the
   /// command slots 48..60 as last smoothed); no side effects. Exact between ticks: the world is at a
@@ -512,6 +525,13 @@ class GameWorld {
     bool body_contact = false;      // a part other than the soles touches something not the duck
     f32 joint[14] = {}, joint_speed[14] = {};  // relative to home (rad), real rad/s
     f32 action[14] = {};            // the last action
+    Vec3 beak;                      // the beak's tip (the model's site mouth_tip), real metres, world frame
+    f32 play[14] = {};              // each servo joint's gear play now (rad; 0 without play)
+    // Each servo in the last step (real N*m and rad/s; zero without a motor model): what its
+    // gearbox friction was reckoned from (the motor's and the load's torque of the step before, the
+    // joint's speed), the friction it may give (the budget) and gave, and the motor's torque.
+    f32 servo_motor_before[14] = {}, servo_load[14] = {}, servo_speed[14] = {};
+    f32 servo_friction[14] = {}, servo_friction_given[14] = {}, servo_motor[14] = {};
   };
   bool walker_probe(ActorId id, WalkerProbe& out) const;
   /// A shove: adds `velocity` (real m/s, world frame) to every part of walker `id` (training's
@@ -653,6 +673,11 @@ class GameWorld {
   bool paused_ = false;
   physics::World physics_;
   physics::MouseGrab grab_;
+  // A posed walker taken by its trunk (begin_grab): the hand moves the whole weightless robot - up
+  // and down lifts it, forward and back pitches it (set_walker_pose_body).
+  ActorId pose_drag_ = 0;
+  Vec3 pose_drag_from_{};
+  f32 pose_drag_lift_ = 0, pose_drag_pitch_ = 0;
   std::vector<std::unique_ptr<SimBody>> bodies_;
   std::unordered_map<ActorId, SimBody*> body_of_actor_;   // owner -> body
   std::unordered_map<u64, ActorId> actor_of_body_;

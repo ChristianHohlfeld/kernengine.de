@@ -176,7 +176,6 @@ game::PlayInput Studio::play_input() const {
     if (held(code)) in.robot |= 1u << k;
   }
   if (held("KeyV")) in.robot |= 128;  // the wheee ride (Space: the chirp, via jump)
-  if (held("Digit7")) in.robot |= 256;  // Kern's jump (trained by the Lehrer, docs/lehrer.md)
   // Engine touch controls (sticks, look drag, buttons; see game/touch.h).
   const game::PlayInput& t = touch_ctl_in_;
   in.move_x = clamp(in.move_x + t.move_x, -1.0f, 1.0f);
@@ -327,6 +326,7 @@ void Studio::apply_drag(Viewport& v, f32 dx, f32 dy, u32 mods) {
       if (!ray(v, v.x, v.y, r)) break;
       const f32 d = distance(camera_of(v).eye, v.pivot);
       world_->move_grab(r.origin + r.direction * d);
+      if (trainer_open()) touch();  // (a hand on the duck's trunk lifts it: the Lehrer's panel shows where it is)
       break;
     }
     case Drag::look:

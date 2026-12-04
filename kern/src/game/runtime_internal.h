@@ -52,6 +52,10 @@ struct GameWorld::SimJoint {
   const ServoMotor* motor = nullptr;  // its motor model (servo.h), null: the spring law
   ServoMotorState motor_state;
   f32 motor_scale = 1;
+  f32 motor_invweight = 0;   // JointComponent::servo_invweight
+  bool play = false;         // JointComponent::play: gear play between its drive and its link
+  physics::World::JointPlay play_def;  // (what it is set to; a posed walker's joints have it taken out meanwhile)
+  f32 motor_voltage = 0, motor_voltage_drop = -1, motor_friction_scale = 1;  // JointComponent::servo_voltage ...
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -78,6 +82,10 @@ struct GameWorld::WalkerBrain {
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
+  bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
+  physics::Pose pose_origin;       // the trunk where posing began (set_walker_pose_body lifts and pitches from here)
+  f32 pose_lift = 0, pose_pitch = 0, pose_lift_to = 0, pose_pitch_to = 0;  // where the body is, and where the hand takes it
+  bool pose_moving = false;        // the hand moved the robot in the last step (its rigid speed is still to be taken out)
   bool pose_edit = false;          // set_walker_pose_edit: the trunk pinned, the joints held, a grabbed link free
   bool pose_servo = false;         // ... and the servos drive to pose_hold by their own law (set_walker_pose)
   f32 pose_hold[14] = {};          // the hinge angles held: measured when a link is let go, or a pose shown
@@ -147,6 +155,25 @@ struct GameWorld::WalkerBrain {
   f64 petted_until = -1;                 // walker_pet: a hand on it until this simulation time
   i32 heard = 0;                         // walker_hear: 1 a noise, 2 a voice, this tick
   std::string state = "";
+  // robotd's answer to a fall (robotd main.rs LimpFall, Landing, StandUp, Parked; duck-control
+  // fall.rs FallPredictor - pollen-robotics/microduck @ 600d123, tools/referenz/quelle.json): the
+  // robot goes limp while it falls, is posed back to standing when it lies still and handed back
+  // to the policy; a stand-up that stalls is posed and handed back again, then parked. Real seconds.
+  struct Fall {
+    enum class Phase : u8 { idle, limp, posing } phase = Phase::idle;
+    f32 since = 0;                         // in this phase
+    f32 still_for = 0;                     // Landing: the gyro under the limit this long
+    f32 from[14] = {};                     // Posing: where the ramp began
+    f32 falling_for = 0, upright_for = 0;  // FallPredictor
+    bool armed = false;
+    bool watching = false;                 // StandUp: the policy has the robot - is it up in time?
+    f32 watch_for = 0, watch_upright_for = 0;
+    i32 retries = 0;
+    bool parked = false;                   // Parked: out of retries, stiff at home until stood on its feet
+    f32 on_feet_for = 0;
+    bool was_driving = false;
+    f32 stopped_for = 1e9f;                // since the policy last drove (a first start: "long ago")
+  } fall;
   // robotd's pick-up watch (robotd pickup.rs, duck-control pickup.rs): the detector's window (the
   // last second of feature rows, a ring), its latch and the pause ramp; real seconds.
   struct Pickup {

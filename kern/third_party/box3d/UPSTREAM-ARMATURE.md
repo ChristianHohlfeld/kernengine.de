@@ -116,3 +116,28 @@ walking, turning, roller skates. Built at 1x, 4x and 16x its size (lengths x S, 
 x S^3, the solver's frequencies and speeds converted, the length unit S / 4) it steps the same bit
 for bit over every run with the correction. Without it the runs agree until the first foot slides
 and differ in the last bit from there, which a walking robot amplifies within seconds.
+
+# What else the patch file carries (not a request upstream)
+
+`kern-armature.patch` is one file; besides the two requests above it holds what Kern needs to step
+a robot the way MuJoCo steps it, because Pollen Robotics train and test the Micro Duck in MuJoCo and
+a policy has to behave the same in both. These parts are specific to that purpose and are not
+proposed for Box3D; a world that does not call their functions steps as upstream does.
+
+- `KERN: tree` - the joints with an armature that form a tree are solved together, exactly (a direct
+  solve from the leaves to the root, 6 by 6 per joint), and once per step the tree is integrated as
+  MuJoCo integrates (one solve of joints, soft contacts and joint friction for the whole step, the
+  speeds change once, `b3_kernStepIntegrated`). `b3RevoluteJoint_SetFrictionLoss`,
+  `b3RevoluteJoint_GetFrictionTorque`: MuJoCo's frictionloss on such a joint.
+  `b3RevoluteJoint_SetRotorDrive`, `b3RevoluteJoint_GetRotorSpeed`: the drive on the rotor, its
+  damping integrated as MuJoCo's Euler step does. `b3RevoluteJoint_SetPlay`,
+  `b3RevoluteJoint_GetPlayAngle`: gear play between rotor and link (MuJoCo: a "backlash" hinge in
+  series), its limits as soft rows.
+- `KERN: contact points` - `b3Shape_SetContactPoints`: MuJoCo's rule for the contact points of a
+  mesh on a plane (`mjc_PlaneConvex`).
+- `KERN: soft contact` - `b3Shape_SetSoftContact`: MuJoCo's contact law (friction pyramid, solref,
+  solimp, `body_invweight0`).
+- `KERN: armature` - `b3RevoluteJoint_GetStepMotorTorque`.
+
+`README.md` in this folder says what each does; `kern/docs/physics.md` and
+`kern/docs/referenzvergleich.md` how it is tested against the pinned simulator.

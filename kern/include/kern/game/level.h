@@ -110,6 +110,15 @@ struct ColliderComponent {
   f32 radius = 0.5f, length = 1;  // sphere, capsule (length between the cap centres, along Z)
   std::vector<Vec3> points;     // hull: its points (actor-local); empty = the hull of the actor's mesh
   f32 density = 1000, friction = 0.6f, restitution = 0, rolling_resistance = 0;
+  /// MuJoCo's contact law for the collider's contact points (physics::ShapeMaterial): the point
+  /// mass (kg; 0: Box3D's contact), stiffness (1/s^2), damping (1/s), impedance (solimp).
+  f32 soft_mass = 0, soft_stiffness = 0, soft_damping = 0;
+  f32 soft_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
+  /// Hull: the points it touches flat ground with, by name (game::contact_model: the Micro Duck's
+  /// soles as Pollen's simulator has them; physics::ShapeSettings::contact_points). contact_scale:
+  /// the scale the collider is built at (the walkers' game::kWalkerScale); the model is real size.
+  std::string contact_model;
+  f32 contact_scale = 1;
   std::string surface;          // "", cloth, tpu, floor: a pair of these has its own friction (physics::Surface)
   bool sensor = false;
   u32 category = 1, mask = 0xffffffffu;  // collision channels
@@ -157,6 +166,28 @@ struct JointComponent {
   // joint is built at (the walkers' game::kWalkerScale), which the model converts with.
   std::string servo_motor;
   f32 servo_scale = 1;
+  /// With a motor model on a joint with an armature: the joint's inverse inertia as MuJoCo takes it
+  /// for the softness of its friction (dof_invweight0, 1/(kg*m^2), real). 0: from the joint itself.
+  f32 servo_invweight = 0;
+  /// With a motor model, this unit against it: its battery (V; 0: the model's), the battery's sag
+  /// under load (V per N*m of all servos on its bus; negative: the model's) and a factor on the
+  /// gearbox's friction budget. What a robot's battery and gears differ by from unit to unit.
+  f32 servo_voltage = 0, servo_voltage_drop = -1, servo_friction_scale = 1;
+  /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
+  /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
+  /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed
+  /// away at `friction_rate` 1/s and yields with `friction_softness` 1/(kg*m^2) - in MuJoCo's terms
+  /// the row's damping and (1 - d) / d x dof_invweight0.
+  f32 friction = 0, friction_rate = 0, friction_softness = 0;
+  /// A hinge with an armature: gear play between the drive and the link (physics::World::JointPlay,
+  /// MuJoCo: a "backlash" hinge in series with the servo's). `play` degrees each way (0: none); the
+  /// play's own inertia (kg*m^2) and damping (N*m*s/rad); its ends as a soft row: stiffness (1/s^2),
+  /// rate (1/s), impedance, softness (1/(kg*m^2)).
+  /// The drive sits on the rotor's side of the play: a servo with a motor model (servoMotor), or none
+  /// (a free hinge with a bearing). A servo on the spring law turns the link itself and has no play.
+  f32 play = 0, play_armature = 0, play_damping = 0;
+  f32 play_stiffness = 0, play_rate = 0, play_softness = 0;
+  f32 play_impedance[5] = {0.9f, 0.95f, 0.001f, 0.5f, 2.0f};
   std::string break_sound = "builtin:break";  // played when the joint breaks ("" = silent)
 };
 
@@ -402,7 +433,14 @@ struct SoundAsset {
 struct MotionKey {
   f32 time = 0;                 // seconds from the start of the motion
   f32 joints[14] = {};          // relative to the home pose, radians, in the policy's joint order
+  /// Where the body is at this keyframe, when it says so (`body`): `lift` metres (real size) above
+  /// where the trunk is when the robot stands, `pitch` radians nose down. Posed in the Lehrer's
+  /// weightless stage by lifting and tilting the robot; a keyframe without it leaves the body to the
+  /// legs. This is how a jump is shown: crouched and low, then stretched and in the air.
+  bool body = false;
+  f32 lift = 0, pitch = 0;
 };
+constexpr f32 kMotionMinLift = -0.08f, kMotionMaxLift = 0.20f, kMotionMaxPitch = 1.2f;
 
 /// A motion the Micro Duck learned in the Studio's Lehrer (docs/lehrer.md): the keyframes it was
 /// taught from and the trained network. The level's walkers know it as a move of that name

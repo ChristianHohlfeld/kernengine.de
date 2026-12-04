@@ -265,14 +265,16 @@ struct ReferenzWorld {
   std::unique_ptr<game::GameWorld> world;
   game::Level level;
   game::ActorId duck = 0;
-  explicit ReferenzWorld(bool rollers = false) {
+  /// `lift`: how far above its rest height the robot starts (m, real).
+  /// `play`: with gear play, as the policies are trained (game::micro_duck_actors).
+  explicit ReferenzWorld(bool rollers = false, f32 lift = 0, bool play = false) {
     renderer.set_headless();
     world = std::make_unique<game::GameWorld>(renderer);
     level.name = "Referenz";
     game::set_walker_world(level);
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
-    duck = game::add_micro_duck(level, {0, 0, 0}, rollers);
+    duck = game::add_micro_duck(level, {0, 0, lift * game::kWalkerScale}, rollers, play);
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -319,14 +321,19 @@ int referenz(const Options& o) {
         json_vec(f, j.axis);
         std::fprintf(f, ",\"anker\":");
         json_vec(f, j.anchor * (1 / S));
-        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s}", static_cast<double>(j.lower),
-                     static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5), j.servo ? "true" : "false");
+        std::fprintf(f, ",\"unten_grad\":%.9g,\"oben_grad\":%.9g,\"home_grad\":%.9g,\"armatur\":%.9g,\"servo\":%s,\"servo_invweight\":%.9g}",
+                     static_cast<double>(j.lower), static_cast<double>(j.upper), static_cast<double>(j.reference), static_cast<double>(j.armature / S5),
+                     j.servo ? "true" : "false", static_cast<double>(j.servo_invweight));
       }
       // What collides: the hulls of the link, relative to its position (world axes, home pose).
       bool any_hull = false;
       for (const game::ColliderComponent& c : a.colliders) {
         if (c.shape != game::ColliderShape::hull || c.points.empty()) continue;
-        std::fprintf(f, "%s{\"reibung\":%.9g,\"punkte\":[", any_hull ? "," : ",\"formen\":[", static_cast<double>(c.friction));
+        // (the contact law in real units: the level holds it at the walker scale, walker.cpp scaled())
+        std::fprintf(f, "%s{\"reibung\":%.9g,\"weich\":{\"masse\":%.9g,\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"impedanz\":[%.9g,%.9g,%.9g,%.9g,%.9g]},\"punkte\":[",
+                     any_hull ? "," : ",\"formen\":[", static_cast<double>(c.friction), static_cast<double>(c.soft_mass / S3), static_cast<double>(c.soft_stiffness * S),
+                     static_cast<double>(c.soft_damping * std::sqrt(S)), static_cast<double>(c.soft_impedance[0]), static_cast<double>(c.soft_impedance[1]),
+                     static_cast<double>(c.soft_impedance[2] / S), static_cast<double>(c.soft_impedance[3]), static_cast<double>(c.soft_impedance[4]));
         any_hull = true;
         for (std::size_t k = 0; k < c.points.size(); ++k) {
           if (k) std::fputc(',', f);
@@ -343,9 +350,12 @@ int referenz(const Options& o) {
       std::fprintf(f, "%s{\"name\":\"%s\",\"winkel\":%.9g,\"unten\":%.9g,\"oben\":%.9g}", i ? "," : "", joints[i].name.c_str(), static_cast<double>(joints[i].angle),
                    static_cast<double>(joints[i].lower), static_cast<double>(joints[i].upper));
     const game::ServoProfile servo = game::xl330_profile();
-    std::fprintf(f, "],\n\"servo\":{\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"reibung\":%.9g,\"moment\":%.9g,\"armatur\":%.9g,\"verzoegerung\":%.9g},\n",
+    const game::ServoMotor* motor = game::servo_motor(servo.motor);
+    std::fprintf(f, "],\n\"servo\":{\"steifigkeit\":%.9g,\"daempfung\":%.9g,\"reibung\":%.9g,\"moment\":%.9g,\"armatur\":%.9g,\"verzoegerung\":%.9g,"
+                    "\"reibung_rate\":%.9g,\"reibung_impedanz\":%.9g},\n",
                  static_cast<double>(servo.stiffness), static_cast<double>(servo.damping), static_cast<double>(servo.friction), static_cast<double>(servo.torque),
-                 static_cast<double>(servo.armature), static_cast<double>(servo.delay));
+                 static_cast<double>(servo.armature), static_cast<double>(servo.delay), static_cast<double>(motor ? motor->friction_rate : 0.0f),
+                 static_cast<double>(motor ? motor->friction_impedance : 0.0f));
   }
   // 2. The policy alone: the same observations through Kern's inference (built in and, with
   //    --policies, read from the ONNX file), for onnxruntime to answer on the other side.
@@ -382,24 +392,51 @@ int referenz(const Options& o) {
     std::fprintf(f, "],\n");
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
-  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; };
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; bool play = false; };
+  // How far a run's numbers move by themselves (tools/referenz/pollen_soll.py STREUUNG): the standing
+  // robot started a little higher, 8 times, in steps of 0.1 mm.
+  constexpr int kScatterRuns = 8;
+  constexpr f32 kScatterStep = 1e-4f;
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
   const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8},
                          // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies)
-                         {"rollen_0.4", 0.4f, 0, 0, 8, true}};
+                         {"rollen_0.4", 0.4f, 0, 0, 8, true},
+                         // (one of its one-shot moves: it stands a second, then picks from the ground - alpha_ground_pick.onnx)
+                         {"aufheben", 0, 0, 0, 6, false, "pick", 1.0f},
+                         // (with gear play at every servo, as the policies are trained: Pollen's scene_backlash.xml)
+                         {"home_spiel", 0, 0, 0, 4, false, nullptr, 0, true}, {"stehen_spiel", 0, 0, 0, 8, false, nullptr, 0, true},
+                         {"vor_0.4_spiel", 0.4f, 0, 0, 10, false, nullptr, 0, true}, {"drehen_1.0_spiel", 0, 0, 1.0f, 8, false, nullptr, 0, true},
+                         // (the pick with gear play, as that policy is trained: how low the beak gets on the robot as it is)
+                         {"aufheben_spiel", 0, 0, 0, 6, false, "pick", 1.0f, true},
+                         // (backwards, as the autonomy steps back from a ball it lost sight of)
+                         {"rueck_0.2", -0.2f, 0, 0, 8}, {"rueck_0.2_spiel", -0.2f, 0, 0, 8, false, nullptr, 0, true}};
+  f32 rest_height[2] = {0, 0};  // the trunk at rest: on its soles, on its skates
+  for (int k = 0; k < 2; ++k) {
+    if (k == 1 && !game::walker_policy("roller.onnx")) continue;
+    ReferenzWorld rest(k == 1);
+    if (!rest.start()) { std::fclose(f); return 1; }
+    game::GameWorld::WalkerProbe p;
+    rest.world->walker_probe(rest.duck, p);
+    rest_height[k] = p.position.z;
+  }
   std::fprintf(f, "\"laeufe\":[");
   bool first_run = true;
   for (const Lauf& l : laeufe) {
     if (l.rollers && !game::walker_policy("roller.onnx")) continue;
-    ReferenzWorld r(l.rollers);
+    if (l.skill && !game::walker_policy("alpha_ground_pick.onnx")) continue;
+    // The start of scripts/infer_policy.py, as tools/referenz/pollen_soll.py has it: the trunk at
+    // 0.125 m (0.1385 m on the skates) in the home pose, a few millimetres above where it stands.
+    ReferenzWorld r(l.rollers, (l.rollers ? 0.1385f : 0.125f) - rest_height[l.rollers ? 1 : 0], l.play);
     if (!r.start()) { std::fclose(f); return 1; }
     game::GameWorld& w = *r.world;
-    const bool home = std::strcmp(l.name, "home") == 0;
+    const bool home = std::strncmp(l.name, "home", 4) == 0;
     const f32 zero[14] = {};
     if (home) {
       w.set_walker_external(r.duck, true);
       w.set_walker_action(r.duck, zero);
     }
+    // The policy is fed as the script feeds it: the command at once, the joint speeds of this tick.
+    w.set_walker_script_timing(r.duck, true);
     w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
     // The head is held straight, as in the reference: the robot's daemon looks around when it has
     // stood still for a while (GameWorld::idle_walker) - Pollen's simulator has no such thing, and
@@ -419,7 +456,12 @@ int referenz(const Options& o) {
                  static_cast<double>(l.wz));
     first_run = false;
     const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
+    const int skill_tick = l.skill ? static_cast<int>(std::lround(l.skill_at / kControlDt)) : -1;
     for (int t = 0; t < ticks; ++t) {
+      if (t == skill_tick) {
+        const std::string refused = w.walker_skill(r.duck, l.skill);
+        if (!refused.empty()) { std::fprintf(stderr, "%s: %s\n", l.name, refused.c_str()); std::fclose(f); return 1; }
+      }
       int guard = 0;
       do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
       game::GameWorld::WalkerProbe p;
@@ -435,6 +477,12 @@ int referenz(const Options& o) {
       json_vec(f, p.velocity);
       std::fprintf(f, ",\"w\":");
       json_vec(f, p.spin);
+      std::fprintf(f, ",\"schnabel\":");
+      json_vec(f, p.beak);
+      if (l.play) {
+        std::fprintf(f, ",\"spiel\":");
+        json_numbers(f, p.play, 14);
+      }
       std::fprintf(f, ",\"gelenk\":");
       json_numbers(f, p.joint, 14);
       std::fprintf(f, ",\"tempo\":");
@@ -443,10 +491,24 @@ int referenz(const Options& o) {
       json_numbers(f, p.action, 14);
       std::fprintf(f, ",\"obs\":");
       json_numbers(f, obs, 61);
+      // The servos in this tick's last step, as tools/referenz/pollen_soll.py records BAM's.
+      std::fprintf(f, ",\"moment\":");
+      json_numbers(f, p.servo_motor, 14);
+      std::fprintf(f, ",\"servo\":{\"tm\":");
+      json_numbers(f, p.servo_motor_before, 14);
+      std::fprintf(f, ",\"te\":");
+      json_numbers(f, p.servo_load, 14);
+      std::fprintf(f, ",\"dq\":");
+      json_numbers(f, p.servo_speed, 14);
+      std::fprintf(f, ",\"reibung\":");
+      json_numbers(f, p.servo_friction, 14);
+      std::fprintf(f, "},\"reibkraft\":");
+      json_numbers(f, p.servo_friction_given, 14);
       std::fprintf(f, ",\"fuss\":[%d,%d],\"kontakt\":[", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
       // Each sole's contact points with the floor after this tick's last sub-step: where they are on
       // the sole (the link's frame of the home pose, real metres) and what each carries (N, real:
-      // Box3D's normal impulse of the sub-step over its time; force scales with S^3).
+      // the normal impulse of the whole step over its time, as MuJoCo's force is one per step;
+      // force scales with S^3).
       for (int side = 0; side < 2; ++side) {
         std::vector<physics::ContactPoint> points;
         if (foot[side].valid()) w.physics().contact_points(foot[side], points);
@@ -458,7 +520,7 @@ int referenz(const Options& o) {
           if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * S) continue;  // the floor, not another link
           const Vec3 local = foot_start[side].rotate(inv.rotate(c.point - pose.position)) * (1 / S);
           std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
-                       static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+                       static_cast<double>(c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3), static_cast<double>(c.separation / S));
           first_point = false;
         }
         std::fprintf(f, "]}");
@@ -468,6 +530,50 @@ int referenz(const Options& o) {
     std::fprintf(f, "]}");
   }
   std::fprintf(f, "]");
+  // 3a. How far a run's numbers move by themselves: the standing robot from other start heights.
+  std::fprintf(f, ",\n\"streuung\":{");
+  bool first_scatter = true;
+  for (const Lauf& l : laeufe) {
+    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0) continue;
+    std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
+    first_scatter = false;
+    for (int k = 1; k <= kScatterRuns; ++k) {
+      const f32 lift = kScatterStep * static_cast<f32>(k);
+      ReferenzWorld r(false, 0.125f + lift - rest_height[0], l.play);
+      if (!r.start()) { std::fclose(f); return 1; }
+      game::GameWorld& w = *r.world;
+      w.set_walker_script_timing(r.duck, true);
+      w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
+      w.walker_look(r.duck, 0, 0, 0, 0);
+      std::fprintf(f, "%s\n{\"anheben\":%.9g,\"ticks\":[", k > 1 ? "," : "", static_cast<double>(lift));
+      const int ticks = static_cast<int>(std::lround(l.seconds / kControlDt));
+      for (int t = 0; t < ticks; ++t) {
+        int guard = 0;
+        do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
+        game::GameWorld::WalkerProbe p;
+        w.walker_probe(r.duck, p);
+        const f32 q[4] = {p.rotation.w, p.rotation.x, p.rotation.y, p.rotation.z};
+        std::fprintf(f, "%s{\"p\":", t ? "," : "");
+        json_vec(f, p.position);
+        std::fprintf(f, ",\"q\":");
+        json_numbers(f, q, 4);
+        std::fprintf(f, ",\"v\":");
+        json_vec(f, p.velocity);
+        std::fprintf(f, ",\"w\":");
+        json_vec(f, p.spin);
+        std::fprintf(f, ",\"gelenk\":");
+        json_numbers(f, p.joint, 14);
+        std::fprintf(f, ",\"tempo\":");
+        json_numbers(f, p.joint_speed, 14);
+        std::fprintf(f, ",\"aktion\":");
+        json_numbers(f, p.action, 14);
+        std::fputc('}', f);
+      }
+      std::fprintf(f, "]}");
+    }
+    std::fprintf(f, "]");
+  }
+  std::fprintf(f, "}");
   // 3b. One sole on the bench (tools/referenz/pollen_soll.py: SOHLE, the same numbers): the left
   // sole alone under half the robot's weight, at rest for a second, then turned by a torque about
   // the vertical that grows by 0.02 N*m per second. What holds a foot against turning - which
@@ -490,12 +596,15 @@ int referenz(const Options& o) {
     game::Actor sole;
     sole.name = "Sohle";
     f32 lowest = 0;
-    for (const game::Actor& a : game::micro_duck_actors())
+    for (const game::Actor& a : game::micro_duck_actors(false, false))
       if (a.name == "left_ankle")
         for (const game::ColliderComponent& c : a.colliders)
           if (c.friction > 0) {
             sole.colliders.push_back(c);
             sole.colliders.back().impact_sound = "";
+            // The contact law's point mass is the body's (MuJoCo: 1 / body_invweight0, for a free
+            // body its mass) - here the bench's weight, not the robot's leg.
+            if (c.soft_mass > 0) sole.colliders.back().soft_mass = mass * S3;
             for (const Vec3& q : c.points) lowest = min_of(lowest, q.z);
           }
     sole.transform.position = {0, 0, -lowest + 0.0005f * S};
@@ -538,7 +647,7 @@ int referenz(const Options& o) {
       for (const physics::ContactPoint& c : points) {
         const Vec3 local = (c.point - pose.position) * (1 / S);  // world axes, relative to the body: it only turns about the vertical
         std::fprintf(f, "%s[%.9g,%.9g,%.9g,%.9g,%.9g]", first_point ? "" : ",", static_cast<double>(local.x), static_cast<double>(local.y), static_cast<double>(local.z),
-                     static_cast<double>(c.impulse / sub_step / S3), static_cast<double>(c.separation / S));
+                     static_cast<double>(c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3), static_cast<double>(c.separation / S));
         first_point = false;
       }
       std::fprintf(f, "]}");

@@ -18,9 +18,11 @@ Kern dieselbe Physik rechnet. Deshalb gilt:
 - **Keine Hilfskräfte, keine gesetzten Geschwindigkeiten.** Es gibt keinen Gyro, keine
   Rumpfsperre und keine Zusatzmomente. Der Roboter steht allein durch seine Servos und Kontakte,
   wie in der echten Welt.
-- **Servos bestehen nur aus Box3Ds eigenen Gelenkteilen.** Die implizit gelöste Gelenkfeder
-  erzeugt Steifigkeit und Dämpfung, ein Motor mit Geschwindigkeit 0 die Reibung
-  (`docs/physics.md` Abschnitt 5).
+- **Gerechnet wird wie im Trainingssimulator.** Gelenke, Kontakte und Gelenkreibung des Roboters
+  löst Kern einmal je 5-ms-Schritt mit MuJoCos Gleichungen, in Box3Ds Solver
+  (`docs/physics.md` Abschnitt 5a); die Servos sind BAMs Motormodell (Abschnitt 4). Jede Zahl
+  darin kommt aus Pollens Modell oder aus dem festgenagelten Simulator, und die CI vergleicht
+  das Ergebnis mit ihm (`docs/referenzvergleich.md`).
 - **Fester Zeitschritt nach Glenn Fiedler („Fix Your Timestep").** Die Policy rechnet alle N
   Physikschritte, gezählt in Schritten statt in Wanduhrzeit. Der Lauf ist deterministisch: gleiche
   Eingaben ergeben Bit für Bit denselben Gang (Test
@@ -94,7 +96,9 @@ In Box3D (`GameWorld::drive_servos`, in jedem Physikschritt):
     Hertz und Dämpfungsgrad um. So rechnet Box3D seine Feder auch intern.
   - Die Feder ist implizit und bei jeder Steifigkeit stabil.
   - Die Begrenzung des Fehlers ergibt das Haltemoment, wie die sättigende PWM des Servos.
-- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist.
+- **Reibung:** ein Motor mit Geschwindigkeit 0, dessen maximales Moment die Reibung ist. An den
+  Getriebegelenken der Ente (Motormodell) ist sie eine Zeile wie MuJoCos `frictionloss`, mit
+  Haften und Gleiten (`docs/physics.md` 5a).
 
 **Strombegrenzung.** Mit der 1,75-A-Grenze der Firmware (0,64 N·m) kommt die Ente nicht mehr vom
 Rücken hoch. Das Trainings-Repo schreibt in `scripts/infer_policy.py` ausdrücklich, dass ohne diese
@@ -148,8 +152,13 @@ Grenze trainiert wurde. Kern folgt dem.
     Kerns Scheibe dreht mit dem Glied, also auch mit der Bewegung des Elternglieds um dieselbe
     Achse. Dreht sich das Elternglied, ist die Trägheit dadurch etwas zu groß.
   - Gemessen: Sie läuft und dreht näher am Training (Tabelle) und zappelt viel weniger.
-- **Getriebespiel ±1°:** nicht modelliert. Im Training ist es eine Domain-Randomization, die
-  Policy ist dagegen robust.
+- **Getriebespiel ±1°:** Das Trainingsmodell hat es an jedem Servo (ein zweites Scharnier in
+  Reihe, `robot_*_backlash.xml`). Kern kann es jetzt genauso: `micro_duck_actors(rollers, play)`,
+  `docs/physics.md` 5a; gegen Pollens Simulator mit `scene_backlash.xml` geprüft
+  (`docs/referenzvergleich.md`). Die Ente des Katalogs und der Tests läuft ohne Spiel, wie Pollens
+  Szene, in der es seine Netze ausprobiert; der Lehrer trainiert mit Spiel, wie Pollen
+  (`docs/lehrer.md`). Mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s und der Schnabel
+  kommt beim Aufheben 6 mm tiefer.
 - **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
   nimmt die Sohle (Priorität).
   - Auf Kerns Boden (0,6) ergibt das 0,77.
@@ -363,6 +372,57 @@ läuft sie weiter und fällt nicht.
 (echte Größe) mit einer Kiste erkundet die Ente in 45 s die Fläche. Sie wendet vor den Wänden und
 fällt nie.
 
+### Sturz (robotd: `limp_fall` und der Aufsteh-Wächter)
+
+Das Aufstehen selbst ist Pollens Laufnetz, unverändert. Es ist ein guter Aufsteher aus der Ruhe und
+ein schlechter aus dem Sturz, und aus der Rückenlage bleibt es manchmal auf halbem Weg in einer Pose
+stehen, aus der es nicht mehr herauskommt – am echten Roboter wie in Kern. Pollens Antwort darauf
+steht nicht im Netz, sondern im Daemon des Roboters; Kern hat sie von dort, Zeile für Zeile:
+`pollen-robotics/microduck` @ `600d1236` (`tools/referenz/quelle.json`), `robotd/src/main.rs`
+(`LimpFall`, `Landing`, `StandUp`, `Parked`), `duck-control/src/fall.rs` (`FallPredictor`), Werte aus
+`robotd-params/src/lib.rs` und `deploy/robotd.toml`. Code: `src/game/walker.cpp`, im 50-Hz-Takt.
+
+1. **Fallen sehen, bevor sie liegt** (`FallPredictor`). Scharf, sobald die Ente 200 ms innerhalb von
+   26° Neigung gestanden hat (Schwerkraft z ≤ −0,90). Löst aus, wenn sie über diese Neigung hinaus
+   ist, weiter kippt (Rate von Schwerkraft-z aus dem Gyro) und die Hochrechnung über 300 ms die
+   Sturzgrenze −0,5 überschreitet – 60 ms lang. Nicht während einer Bewegung, im Sitzen oder wenn sie
+   schon liegt.
+2. **Weich landen** (`limp_fall`). Die Servos bekommen als Ziel, wo sie gerade stehen, bei einem
+   Viertel der Verstärkung (P-Gain 50 statt 200). Das endet, wenn das Gyro 200 ms unter 1 rad/s
+   bleibt, spätestens nach 1,5 s.
+3. **Zurück in die Stehpose** (`limp_pose`). Von dort, wo sie liegt, in 0,6 s linear in die
+   Grundpose, bei Verstärkung 160. Dann bekommt das Netz die Ente zurück, frisch angesetzt
+   (keine alte Aktion in der Beobachtung, kein alter Tiefpass-Anker).
+4. **Aufsteh-Wächter** (`StandUp`). Immer wenn das Netz die Ente übernimmt, hat es 3 s, sie
+   aufzurichten (200 ms innerhalb von 26°). Sonst: noch einmal Schritt 3, bis zu dreimal.
+5. **Geparkt** (`Parked`). Danach hält die Ente steif die Grundpose, das Netz ist aus – bis jemand
+   sie auf die Füße stellt (aufrecht und still, 1 s).
+
+Während 2, 3 und 5 ist das Laufkommando null, und die „In der Hand“-Erkennung ruht. Der Lernende des
+Lehrers und Pollens Simulator-Skript (Referenzvergleich) haben den Roboter ohne Daemon: Für sie gibt
+es nichts davon, der Trainer rechnet wie zuvor (Fingerabdruck unverändert).
+
+*[gemessen]* Test `micro_duck_thrown_down_any_way_gets_up_again`: 40 Würfe aus 0,5 m in zufälliger
+Lage, fester Startwert, je bis zu 20 s (echt). Vor der Portierung blieben 3 liegen (zweimal hing das
+Laufnetz, einmal hielt die „In der Hand“-Erkennung die liegende Ente für gehalten), danach 1.
+Test `micro_duck_falls_limp_and_is_posed_back_to_standing`: am Kopf umgestoßen wird sie weich,
+bevor der Daemon „gestürzt“ meldet, wird in die Stehpose gefahren und steht 2 s (echt) nach dem Stoß
+wieder; Laufen löst nichts aus.
+
+**Was liegen bleibt, und warum es so bleibt** (beides ist Verhalten des Originals):
+- Hält die „In der Hand“-Erkennung eine liegende Ente für gehalten, pausiert das Netz, bis der
+  Detektor selbst loslässt. So auch bei Pollen: Die Erkennung läuft, während das Netz die Ente
+  aufstellt, und nichts anderes beendet eine Pause. Modell und Logik sind dieselben (die Modelldatei
+  ist bitgleich; die Servoströme liest das Modell nicht – nachgerechnet). Ob der echte Roboter im
+  Liegen ebenso oft „gehalten“ meldet, kann nur er zeigen.
+- Fällt die Ente im Sitzen um, fährt das Sitz-Netz weiter, bis jemand Sitzen/Aufstehen drückt.
+  robotd nimmt den sitzenden Roboter ausdrücklich aus Fall-Ablauf und Wächter aus. Auf ebenem Boden
+  kippt die sitzende Ente nicht von selbst (60 s gemessen).
+
+**Nicht portiert:** autods eigener Wächter (`autod/src/getup.rs`: nach 5 s das Netz 2 s abschalten,
+einmal neu versuchen, dann Drehmoment aus und um Hilfe rufen). robotds Wächter greift vorher und
+gilt für jede Ente, nicht nur die autonome.
+
 ## 10. Blueprint-Knoten (Kategorie Robots)
 
 | Knoten | Wirkung |
@@ -400,8 +460,11 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Schnabelpolster: Reibung 1. Sie greifen.
   - Schalen von Rumpf und Kopf: Reibung 0,5. Darauf liegt eine gestürzte Ente und rutscht nicht
     wie auf Eis. Die Schalen berühren die Ente selbst nie.
-- *[gemessen]* Test `micro_duck_stands_on_the_floor`: Die Sohlen stehen 0,3–0,6 mm im Boden. Das
-  liegt innerhalb von Box3Ds Kontakt-Slop von 5 mm. Früher waren die Sohlen Quader aus den
+  - Alle diese Teile berühren nach MuJoCos Kontaktgesetz, jedes Glied mit seiner Punktmasse
+    (`body_invweight0`); Sohlen und Reifen stehen auf den Punkten, die MuJoCo findet
+    (`kern/third_party/microduck/mujoco_constants.json`).
+- *[gemessen]* Die Sohlen stehen 0,3–0,4 mm im Boden, im Stand wie in Pollens Simulator (mit der
+  Kraft gewichtet 0,36 / 0,31 gegen 0,38 / 0,32 mm). Früher waren die Sohlen Quader aus den
   Mesh-Maßen und standen 2,8 mm (echt) zu tief, deshalb schwebte die sichtbare Sohle.
 
 ## 12. Alle Bewegungen (Policy-Set, `manifest.json`)
@@ -424,14 +487,25 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 | Socke aufheben | `alpha_ground_pick.onnx` | Phase cos/sin(2π·φ), Periode 4 s, Ende bei φ = 0,7 | 2 | Y | PICK |
 | Kick links / rechts | `ball_kick_left/right.onnx` | null, 0,5 s | 3 / 4 | | KICK L / R |
 | Rolle | `roulade.onnx` | null, 1 s; gehalten rollt sie weiter (Chain-Fenster 0,15 s) | 5 | X | ROLL |
-| Sprung (Kern) | `kern/policies/jump.onnx` (vom Lehrer trainiert) | | 7 | | HOP |
+| Sprung (Kern) | derzeit nicht ausgeliefert: `kern/policies/jump.onnx` ist auf der Physik vor dem Referenzvergleich trainiert und kippt in der richtigen bei der Landung um; wird neu trainiert (`kern/policies/README.md`) | | | | |
 | Rollschuh fahren | `roller.onnx` (Action-Scale 0,8) | Twist | W A S D | | |
 | Ducken auf Rollen | `roller_crouch.onnx` (0,8) | Phase, Periode 5 s | 2 | Y | PICK |
 | Schnabel auf / zu | Mund-Servo | | 6 | | BEAK |
 
 - **Schnabel beim Aufheben:** Auf dem Roboter öffnet ihn der Mensch mit dem Trigger. Mit Kern extras
   und Spiel-Netz entscheidet das Netz (es hat es gelernt); ohne Netz öffnet Kern ihn beim Absenken
-  bei φ = 0,16 und beißt bei φ = 0,24 zu.
+  bei φ = 0,04 und beißt bei φ = 0,30 zu (`kPickBeakOpen`, `kPickBeakClose`; das Vorbild des
+  Spielnetzes nimmt dieselben Zahlen).
+- **Was der Schnabel greifen kann (gemessen):** Am tiefsten Punkt von Pollens Aufheben stehen die
+  beiden TPU-Polster senkrecht, ihre Spitzen 30 bis 33 mm über dem Boden, und schließen waagrecht;
+  der Mund-Servo drückt bei 8° Öffnung mit etwa 0,08 N·m (rund 1,5 N an den Polstern). Zwischen die
+  Polster kommt nur, was höher als etwa 33 mm steht. Die Socke ist deshalb ein Knäuel von 5,9 cm
+  (neun Stofffalten von 12,5 mm, die oberen drei stehen übereinander) und ihre Falten sind Würfel:
+  Eine Kugel rollt aus dem schließenden Schnabel, Stoff nicht. Die Polster berühren, was sie
+  greifen, mit Box3Ds eigenem Kontakt (sie stehen nicht in Pollens Kollisionsmodell); mit dem
+  Kontaktgesetz des Simulators führe der Kiefer durch die 3 g leichte Falte hindurch.
+  `kern_lehrer --biss-fenster`: Der Biss hält an 33 von 176 Orten, von 5,7 bis 7,7 cm vor dem Rumpf
+  und 1 bis 2,5 cm links davon lückenlos; an 29 davon noch nach 3 s Tragen.
 - **Action-Scale und Filter:** Der Daemon fährt den echten Roboter mit Scale 0,9 und einem
   Tiefpass auf den Sollwerten (Kopf 0,5, Beine 0,7). Das ist Sim-to-Real-Tuning für die Hardware.
   - Kern simuliert die Trainingsphysik und fährt deshalb jedes Netz wie trainiert: Scale 1, kein
@@ -443,8 +517,11 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 - **Rollschuhe:** Katalogeintrag „Micro Duck (Rollers)“ (Rollen-MJCF
   `robot_groundcontact_rollers_backlash.xml`).
   - Die Knöchel tragen Kufen statt Füßen.
-  - Je zwei freie Räder sind Scharniere ohne Antrieb, mit Lagerträgheit 0,0001 kg·m².
-  - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1.
+  - Je zwei freie Räder sind Scharniere ohne Antrieb, mit Lagerträgheit 0,0001 kg·m² und der
+    Lagerreibung, mit der Pollens Skript sie fährt (0,003 N·m, `JointComponent::friction`).
+  - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1, nach MuJoCos Kontaktgesetz und auf
+    dem Punkt, den MuJoCo findet (der tiefste der 2952 Hüllenpunkte).
+  - *[gemessen]* Bei 0,4 m/s Kommando rollt sie in 8 s 1,16 m, in Pollens Simulator 1,18 m.
   - Die Ente steht 23,5 mm (echt) höher.
 - **Gelenkgrenzen:** Alle 15 Servo-Gelenke haben harte Box3D-Grenzen aus dem MJCF.
   - *[gemessen]* Test `micro_duck_runs_every_move_of_its_set`: Bei allen Moves überschreitet kein
@@ -463,6 +540,10 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 
 ## 13. Abweichungen von Pollens Runtime (geprüft 23.10.2026)
 
+Pollens Laufzeit hat sich seit dem 23.10. weiterentwickelt (der Fall-Ablauf unten kam danach). Neu
+abgeglichen wurde am 4.12.2026 nur, was die Zeile „Antwort auf den Sturz“ nennt; die übrigen Zeilen
+sind der Stand vom 23.10.
+
 Verglichen mit `pollen-robotics/microduck` (robotd, duck-control, robotd-params, autod im Branch
 `autonomous-mode`). Kern ist eine eigene Engine auf Box3D; Pollens MJCF und Trainingswerte dienen
 nur als Referenz für die Werte.
@@ -479,6 +560,7 @@ nur als Referenz für die Werte.
 | Kopf-Kommando | ±1,10 / ±1,10 / ±1,40 / ±0,31 rad | gleich |
 | Twist | robot.move unbegrenzt, Pad 0,4 / 0,3 / 1,0 | auf 0,4 / 0,3 / 1,0 begrenzt |
 | Sturz | Schwerkraft z > −0,5 für 200 ms | gleich |
+| Antwort auf den Sturz | robotd `limp_fall`, Aufsteh-Wächter, Parken (Stand `600d123`, 4.12.2026) | portiert am 4.12.2026 (Abschnitt 9, „Sturz“); autods `getup.rs` nicht |
 | In der Hand | robotd `[pickup]`: pickup_detector.onnx, Latch 0,8×5 / 0,35×4, 300 ms | gleich; Ströme 0 (vom Modell nicht gelesen) |
 | Mund | −5° … 30°, nicht Teil der Policy | gleich |
 | Idle-Look-around, Stimme | idle_head.rs, sounds | portiert |

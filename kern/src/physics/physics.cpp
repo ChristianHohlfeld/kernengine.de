@@ -176,6 +176,9 @@ void World::destroy() {
   shape_meshes_.clear();
   body_users_.clear();
   motion_locks_.clear();
+  geared_.clear();
+  limbs_.clear();
+  momenta_.clear();
   lock_anchor_ = 0;
   shape_users_.clear();
   contact_begin_.clear();
@@ -230,6 +233,7 @@ void World::destroy_body(Body body) {
       if (it != shape_meshes_.end()) { free_after.push_back(static_cast<b3MeshData*>(it->second)); shape_meshes_.erase(it); }
     }
   }
+  ++topology_;
   b3DestroyBody(id);
   body_users_.erase(body.id);
   motion_locks_.erase(body.id);  // (its lock joint went with it)
@@ -341,6 +345,24 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   const Shape shape = shape_of(id);
   if (!shape.valid()) { fail("Box3D rejected the shape"); return {}; }
   shape_users_[shape.id] = m.user;
+  // The contact law of the training simulator (Kern's patch of Box3D, kern/third_party/box3d: b3Shape_SetSoftContact).
+  auto positive = [](f32 v) { return std::isfinite(v) && v > 0 ? v : 0.0f; };
+  if (positive(m.soft_mass) > 0) b3Shape_SetSoftContact(id, m.soft_mass, positive(m.soft_stiffness), positive(m.soft_damping), m.soft_impedance);
+  // Contact points of its own on flat ground (Kern's patch: b3Shape_SetContactPoints). Checked here:
+  // every point finite and with a list of neighbours that ends inside the edges.
+  if (s.kind == ShapeKind::hull && s.contact_points.size > 0) {
+    const std::size_t n = s.contact_points.size, e = s.contact_edges.size;
+    bool ok = s.contact_edge_start.size == n && e > 0 && s.contact_edges[e - 1] < 0 && std::isfinite(s.contact_spacing) && s.contact_spacing >= 0;
+    std::vector<b3Vec3> pts;
+    pts.reserve(n);
+    for (std::size_t i = 0; ok && i < n; ++i) {
+      ok = finite_vec(s.contact_points[i]) && s.contact_edge_start[i] >= 0 && static_cast<std::size_t>(s.contact_edge_start[i]) < e;
+      pts.push_back(bv(s.center + s.rotation.rotate(s.contact_points[i])));
+    }
+    for (std::size_t i = 0; ok && i < e; ++i) ok = s.contact_edges[i] < static_cast<i32>(n);
+    if (!ok) { fail("contact points: every point needs its list of neighbours, ending with -1"); destroy_shape(shape); return {}; }
+    b3Shape_SetContactPoints(id, pts.data(), static_cast<int>(n), s.contact_edge_start.data, s.contact_edges.data, static_cast<int>(e), s.contact_spacing);
+  }
   return shape;
 }
 
@@ -478,11 +500,16 @@ Joint World::create_joint(const JointSettings& s) {
     }
   }
   const Joint joint = joint_of(id);
+  ++topology_;
   if (!joint.valid()) fail("Box3D rejected the joint");
+  else if (s.type == JointType::revolute && std::isfinite(s.armature) && s.armature > 0) geared_[joint.id] = Geared{};
   return joint;
 }
 
 void World::destroy_joint(Joint joint, bool wake_bodies) {
+  geared_.erase(joint.id);
+  limbs_.erase(joint.id);
+  ++topology_;
   if (joint_valid(joint)) b3DestroyJoint(joint_id(joint), wake_bodies);
 }
 
@@ -534,6 +561,10 @@ void World::set_joint_motor(Joint joint, bool enable, f32 speed, f32 max_force) 
   b3Joint_WakeBodies(id);
 }
 
+namespace {
+b3Vec3 hinge_axis(b3JointId id);
+}
+
 void World::step(f32 dt, i32 substeps) {
   contact_begin_.clear();
   contact_end_.clear();
@@ -542,8 +573,77 @@ void World::step(f32 dt, i32 substeps) {
   hits_.clear();
   joint_events_.clear();
   if (!valid() || !(dt > 0) || !std::isfinite(dt)) return;
+  for (auto it = geared_.begin(); it != geared_.end();) {
+    const b3JointId id = b3LoadJointId(it->first);
+    if (!b3Joint_IsValid(id)) { it = geared_.erase(it); continue; }   // (went with one of its bodies)
+    it->second.angle = b3RevoluteJoint_GetAngle(id);
+    ++it;
+  }
   b3World_Step(world_id(world_), dt, std::clamp(substeps, 1, 64));
   ++steps_;
+  for (auto& g : geared_) {
+    const b3JointId id = b3LoadJointId(g.first);
+    if (!b3Joint_IsValid(id)) continue;
+    f32 turned = b3RevoluteJoint_GetAngle(id) - g.second.angle;
+    if (turned > 3.14159265f) turned -= 6.28318531f;
+    if (turned < -3.14159265f) turned += 6.28318531f;
+    g.second.speed = turned / dt;
+    g.second.stepped = true;
+  }
+  // joint_inertial_torque: what the step did to the momentum of each body beyond an asked joint,
+  // then each joint's sum about its hinge as it stands now.
+  for (auto it = limbs_.begin(); it != limbs_.end();) {
+    if (!b3Joint_IsValid(b3LoadJointId(it->first))) { it = limbs_.erase(it); continue; }
+    if (it->second.topology != topology_) {
+      find_limb(it->first, it->second);
+      it->second.steps = 0;
+    }
+    for (u64 b : it->second.bodies) momenta_.try_emplace(b);
+    ++it;
+  }
+  for (auto it = momenta_.begin(); it != momenta_.end();) {
+    const b3BodyId id = b3LoadBodyId(it->first);
+    if (!b3Body_IsValid(id)) { it = momenta_.erase(it); continue; }
+    Momentum& m = it->second;
+    const f32 mass = b3Body_GetMass(id);
+    const b3Vec3 v = b3Body_GetLinearVelocity(id);
+    const b3Matrix3 r = b3MakeMatrixFromQuat(b3Body_GetRotation(id));
+    const b3Vec3 l = b3MulMV(r, b3MulMV(b3Body_GetLocalRotationalInertia(id), b3MulMV(b3Transpose(r), b3Body_GetAngularVelocity(id))));
+    const f32 nv[3] = {v.x, v.y, v.z}, nl[3] = {l.x, l.y, l.z};
+    for (int k = 0; k < 3; ++k) {
+      m.force[k] = m.steps > 0 ? mass * (nv[k] - m.v[k]) / dt : 0.0f;
+      m.torque[k] = m.steps > 0 ? (nl[k] - m.l[k]) / dt : 0.0f;
+      m.v[k] = nv[k];
+      m.l[k] = nl[k];
+    }
+    ++m.steps;
+    ++it;
+  }
+  for (auto& entry : limbs_) {
+    Limb& limb = entry.second;
+    const b3JointId id = b3LoadJointId(entry.first);
+    const b3Vec3 axis = hinge_axis(id);
+    const b3BodyId a = b3Joint_GetBodyA(id);
+    const b3Vec3 hinge = b3Add(b3Body_GetPosition(a), b3RotateVector(b3Body_GetRotation(a), b3Joint_GetLocalFrameA(id).p));
+    bool known = limb.steps > 0;
+    f32 sum = 0;
+    for (u64 b : limb.bodies) {
+      const auto m = momenta_.find(b);
+      if (m == momenta_.end() || m->second.steps < 2) { known = false; continue; }
+      const b3Vec3 arm = b3Sub(b3Body_GetWorldCenter(b3LoadBodyId(b)), hinge);
+      const b3Vec3 force = {m->second.force[0], m->second.force[1], m->second.force[2]};
+      const b3Vec3 torque = {m->second.torque[0], m->second.torque[1], m->second.torque[2]};
+      sum += b3Dot(axis, b3Add(b3Cross(arm, force), torque));
+    }
+    const auto g = geared_.find(entry.first);
+    // (the rotor's speed: with gear play its own, else the joint's)
+    const f32 speed = g != geared_.end() && g->second.play ? b3RevoluteJoint_GetRotorSpeed(id)
+                      : g != geared_.end() && g->second.stepped ? g->second.speed
+                      : b3Dot(axis, b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(a)));
+    limb.torque = known ? limb.side * sum + b3RevoluteJoint_GetArmature(id) * (speed - limb.speed) / dt : 0.0f;
+    limb.speed = speed;
+    ++limb.steps;
+  }
   const b3ContactEvents ce = b3World_GetContactEvents(world_id(world_));
   for (int i = 0; i < ce.beginCount; ++i) {
     const b3ContactBeginTouchEvent& e = ce.beginEvents[i];
@@ -756,7 +856,58 @@ void World::apply_joint_torque(Joint joint, f32 torque) {
 f32 World::joint_motor_torque(Joint joint) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);
-  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetMotorTorque(id) : 0.0f;
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetStepMotorTorque(id) : 0.0f;
+}
+
+void World::set_joint_friction(Joint joint, f32 torque, f32 rate, f32 softness) {
+  if (!joint_valid(joint) || !std::isfinite(torque) || !std::isfinite(rate) || !std::isfinite(softness)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return;
+  b3RevoluteJoint_SetFrictionLoss(id, std::max(0.0f, torque), std::max(0.0f, rate), std::max(0.0f, softness));
+}
+
+void World::set_joint_drive(Joint joint, f32 torque, f32 damping) {
+  if (!joint_valid(joint) || !std::isfinite(torque) || !std::isfinite(damping)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint || !(b3RevoluteJoint_GetArmature(id) > 0)) return;
+  b3RevoluteJoint_SetRotorDrive(id, torque, std::max(0.0f, damping));
+}
+
+f32 World::joint_rotor_speed(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetRotorSpeed(id) : 0.0f;
+}
+
+void World::set_joint_play(Joint joint, const JointPlay& play) {
+  if (!joint_valid(joint)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint || !(b3RevoluteJoint_GetArmature(id) > 0)) { fail("gear play needs a revolute joint with an armature"); return; }
+  bool ok = std::isfinite(play.lower) && std::isfinite(play.upper) && play.lower <= play.upper;
+  const f32 numbers[5] = {play.armature, play.damping, play.stiffness, play.rate, play.softness};
+  for (f32 v : numbers) ok = ok && std::isfinite(v) && v >= 0;
+  for (f32 v : play.impedance) ok = ok && std::isfinite(v);
+  const bool some = ok && play.upper > play.lower;
+  if (!ok || (some && !(play.armature > 0 && play.softness > 0))) { fail("gear play: a range, an inertia and a softness above zero"); return; }
+  b3RevoluteJoint_SetPlay(id, play.lower, play.upper, play.armature, play.damping, play.stiffness, play.rate, play.impedance, play.softness);
+  if (const auto g = geared_.find(joint.id); g != geared_.end()) g->second.play = some;
+}
+
+bool World::joint_has_play(Joint joint) const {
+  const auto g = geared_.find(joint.id);
+  return g != geared_.end() && g->second.play;
+}
+
+f32 World::joint_play_angle(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetPlayAngle(id) : 0.0f;
+}
+
+f32 World::joint_friction_torque(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetFrictionTorque(id) : 0.0f;
 }
 
 f32 World::joint_axial_inertia(Joint joint) const {
@@ -769,10 +920,69 @@ f32 World::joint_axial_inertia(Joint joint) const {
   return (k > 0 ? 1 / k : 0.0f) + b3RevoluteJoint_GetArmature(id);
 }
 
+void World::find_limb(u64 joint, Limb& limb) const {
+  // The two sides of the joint: every body reached from A, and from B, without crossing the joint
+  // (and without passing through a body that does not move).
+  const b3JointId id = b3LoadJointId(joint);
+  std::vector<u64> side[2];
+  bool held[2] = {false, false};
+  f32 mass[2] = {0, 0};
+  for (int s = 0; s < 2; ++s) {
+    std::vector<b3BodyId> open{s == 0 ? b3Joint_GetBodyA(id) : b3Joint_GetBodyB(id)};
+    std::vector<u64> seen{b3StoreBodyId(open[0])};
+    while (!open.empty()) {
+      const b3BodyId body = open.back();
+      open.pop_back();
+      if (b3Body_GetType(body) != b3_dynamicBody) { held[s] = true; continue; }
+      side[s].push_back(b3StoreBodyId(body));
+      mass[s] += b3Body_GetMass(body);
+      std::vector<b3JointId> joints(static_cast<std::size_t>(b3Body_GetJointCount(body)));
+      const int count = b3Body_GetJoints(body, joints.data(), static_cast<int>(joints.size()));
+      for (int k = 0; k < count; ++k) {
+        if (B3_ID_EQUALS(joints[static_cast<std::size_t>(k)], id)) continue;
+        if (b3Joint_GetType(joints[static_cast<std::size_t>(k)]) == b3_filterJoint) continue;  // (carries nothing: only switches a collision off)
+        const b3BodyId ja = b3Joint_GetBodyA(joints[static_cast<std::size_t>(k)]), jb = b3Joint_GetBodyB(joints[static_cast<std::size_t>(k)]);
+        const b3BodyId other = B3_ID_EQUALS(ja, body) ? jb : ja;
+        const u64 key = b3StoreBodyId(other);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        open.push_back(other);
+      }
+    }
+  }
+  // Beyond the joint: the side nothing holds; of two free sides the lighter one. (Two sides that
+  // meet again - a loop - or are both held: body B alone, the joint's own far body.)
+  bool loop = false;
+  for (u64 b : side[1]) loop = loop || std::find(side[0].begin(), side[0].end(), b) != side[0].end();
+  int far = 1;
+  if (loop || (held[0] && held[1])) {
+    side[1].assign(1, b3StoreBodyId(b3Joint_GetBodyB(id)));
+    if (b3Body_GetType(b3Joint_GetBodyB(id)) != b3_dynamicBody) side[1].clear();
+  } else if (held[1] != held[0]) {
+    far = held[1] ? 0 : 1;
+  } else {
+    far = mass[0] < mass[1] ? 0 : 1;
+  }
+  limb.bodies = side[far];
+  limb.side = far == 1 ? 1.0f : -1.0f;
+  limb.topology = topology_;
+}
+
+f32 World::joint_inertial_torque(Joint joint) {
+  if (!joint_valid(joint) || b3Joint_GetType(joint_id(joint)) != b3_revoluteJoint) return 0;
+  const auto it = limbs_.find(joint.id);
+  if (it != limbs_.end()) return it->second.steps > 1 ? it->second.torque : 0.0f;
+  limbs_.try_emplace(joint.id);   // (found at the next step, known from the one after)
+  return 0;
+}
+
 void World::set_joint_armature(Joint joint, f32 armature) {
   if (!joint_valid(joint) || !std::isfinite(armature) || armature < 0) return;
   const b3JointId id = joint_id(joint);
-  if (b3Joint_GetType(id) == b3_revoluteJoint) b3RevoluteJoint_SetArmature(id, armature);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return;
+  b3RevoluteJoint_SetArmature(id, armature);
+  if (armature > 0) geared_.try_emplace(joint.id);
+  else geared_.erase(joint.id);
 }
 
 f32 World::joint_armature(Joint joint) const {
@@ -785,6 +995,7 @@ f32 World::joint_speed(Joint joint) const {
   if (!joint_valid(joint)) return 0;
   const b3JointId id = joint_id(joint);
   if (b3Joint_GetType(id) != b3_revoluteJoint) return 0;
+  if (const auto it = geared_.find(joint.id); it != geared_.end() && it->second.stepped) return it->second.speed;
   const b3Vec3 w = b3Sub(b3Body_GetAngularVelocity(b3Joint_GetBodyB(id)), b3Body_GetAngularVelocity(b3Joint_GetBodyA(id)));
   return b3Dot(w, hinge_axis(id));
 }
@@ -848,7 +1059,7 @@ void World::contact_points(Body body, std::vector<ContactPoint>& out) const {
       for (int p = 0; p < man.pointCount; ++p) {
         const b3ManifoldPoint& mp = man.points[p];
         out.push_back({{static_cast<f32>(center.x) + mp.anchorA.x, static_cast<f32>(center.y) + mp.anchorA.y, static_cast<f32>(center.z) + mp.anchorA.z},
-                       kv(man.normal), mp.separation, mp.normalImpulse});
+                       kv(man.normal), mp.separation, mp.normalImpulse, mp.totalNormalImpulse});
       }
     }
   }

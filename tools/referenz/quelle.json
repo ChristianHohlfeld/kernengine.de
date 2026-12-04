@@ -2,6 +2,9 @@
  "_": "Die Referenz (SOLL), festgenagelt. Der Workflow pollen-referenz.yml holt genau diese Stände.",
  "microduck_rl": {"repo": "pollen-robotics/microduck_rl", "commit": "b02fdea4902c2b93b7d34a83a6f05da4ececb7d3"},
  "bam": {"repo": "Rhoban/bam", "commit": "62bd8ce12154340be97e06f7f41a0ca8f116d967"},
+ "microduck": {"repo": "pollen-robotics/microduck", "commit": "600d1236da80cde78352cdf07cb6efb3da3f2020",
+   "wofuer": "Die Laufzeit des Roboters (robotd, autod), nicht Teil des SOLL-Laufs: daraus ist portiert, was der Daemon bei einem Sturz tut (kern/src/game/walker.cpp, docs/walker.md Abschnitt 'Sturz').",
+   "dateien": ["robotd/src/main.rs", "robotd/src/control.rs", "duck-control/src/fall.rs", "duck-control/src/safety.rs", "robotd-params/src/lib.rs", "deploy/robotd.toml", "autod/src/getup.rs", "autod/src/main.rs"]},
  "python": "3.12",
  "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1"}
 }
