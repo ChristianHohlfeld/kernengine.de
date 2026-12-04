@@ -2072,6 +2072,9 @@ struct PadState {
 };
 struct SpawnCity final {
  public:
+  /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
+  /// the city - is a step of the program, written where it is defined - spiel.cpp)
+  
   
   
   
