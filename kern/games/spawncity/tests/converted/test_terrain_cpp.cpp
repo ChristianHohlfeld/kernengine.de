@@ -563,7 +563,7 @@ void dem_grid_job(Span<const u8> in, std::vector<u8>& out) {
   }
   bare_earth(grid, n, step, win.open, win.blur);
   out.resize(converted::count(grid.size() * 4));
-  std::memcpy(out.data(), grid.data(), out.size());
+  if (!out.empty()) std::memcpy(out.data(), grid.data(), out.size());
 }
 void Terrain::start(Renderer* renderer, World* world, const GeoProjector& proj, bool dem) {
   clear();
@@ -790,7 +790,7 @@ bool Terrain::run_job(f64 deadline) {
       const std::size_t at = in.size();
       in.resize(converted::count(at + sizeof head + t.h.size() * 4));
       std::memcpy(in.data() + at, &head, sizeof head);
-      std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
+      if (!t.h.empty()) std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
     }
     j.id = jobs::submit(kDemJob, std::move(in));
     return false;
@@ -799,7 +799,7 @@ bool Terrain::run_job(f64 deadline) {
   if (!jobs::take(j.id, out)) return false;
   j.id = 0;
   if (out.size() != static_cast<std::size_t>(g.n) * g.n * 4) { job_.reset(); retry_at_ = ::converted_terrain_cpp::now_ms() + 1500; return true; }
-  std::memcpy(g.h.data(), out.data(), out.size());
+  if (!out.empty()) std::memcpy(g.h.data(), out.data(), out.size());  // (a grid of no entries: nothing to copy - memcpy takes no null pointer)
   if (j.side) {
     // a far mate's window: kept beside the player's; the ground there is built again from it
     const f32 span = g.step * static_cast<f32>(g.n - 1);
