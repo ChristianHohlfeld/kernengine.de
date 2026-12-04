@@ -692,3 +692,17 @@ Chris hat `mag-lehrer-update.sh` auf mag von Hand ausgeführt (zweimal: der erst
 und endete mit „the service did not start“, weil `build-hip/BUILD` fehlte; der zweite war das neue). Ergebnis: „running build 94a92dc…“,
 `mag-lehrer-update.timer` aktiv (erster Lauf 12:47:56, nächster alle 5 min). **Noch nicht gesehen:** ein echtes automatisches Update auf mag –
 das passiert erst beim nächsten Release. Prüfen dann mit `journalctl -u mag-lehrer-update.service`.
+
+## 4.12. 13:50 — SpawnCity und Blueprint ⇄ C++: Entscheidungen des Besitzers (Claude)
+
+Besitzer 13:45, sinngemäß:
+- SpawnCity ist Prüfstein und gehört NICHT in die Engine. Es ist ein ladbares Projekt, das vollständig in der Engine läuft; es muss nicht mit
+  der Engine ausgeliefert werden.
+- Es muss nicht das ganze Spiel sein: nach und nach, aber jeder Stand lauffähig und hart nach Kriterien umgesetzt.
+- Bücher sind jetzt kein Thema (später ein Buch).
+- Die offenen Punkte vom 27.11. sind sauber zu lösen: 22 geschriebene, nicht verglichene Funktionen; Literal-Zweig neben Wert in `?:`
+  (Leser nimmt an, Klasse kompiliert nicht); App-Lücken (extensions, WorldSettings); Fassaden/Wasser; Bausteine.
+
+Stand SpawnCity heute (main 94a92dc): Workflow „SpawnCity" bricht im Bau ab (physics::ShapeSettings 9 → 13 Felder, Projekt-Schnappschuss
+veraltet); davor rot seit 27.11. (Doppel-App: Spiel ist kern::App in C++ UND das Projekt hat dieselbe Klasse als Blueprint-App; Lecks im
+Testrahmen kern/include/kern/test/converted.h). Online ist das Spiel von vor dem 27.11. Seit 27.11. 11:13 kein Commit mehr an Spiel/Konverter.
