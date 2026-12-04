@@ -378,6 +378,15 @@ bool TouchPlay::pointer(u32 type, i32 id, f32 x, f32 y, f64 t_ms) {
 #undef protected
 #pragma GCC diagnostic pop
 
+[[maybe_unused]] static std::unique_ptr<converted::NoObject> draw_state_SpawnCity(converted::Draw& draw) {
+  auto s = std::make_unique<converted::NoObject>();
+  return s;
+}
+[[maybe_unused]] static converted::Variables variables_SpawnCity(const converted::NoObject& s) { return {}; }
+struct State_SpawnCity { const converted::NoObject* s; };
+[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 0); }
+[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return true; }
+[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "}"; }
 [[maybe_unused]] static TouchLayout draw_TouchLayout(converted::Draw& draw) {
   TouchLayout s{};
   s.mode = converted::enum_value<TouchMode>(draw.below(6));
@@ -531,8 +540,11 @@ KERN_TEST(converted_SpawnCity__touch_play_cpp) {
   {  // TouchPlay::pointer
     converted::Tally tally("TouchPlay_pointer");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] TouchPlay& a0, [[maybe_unused]] unsigned int& a1, [[maybe_unused]] int& a2, [[maybe_unused]] float& a3, [[maybe_unused]] float& a4, [[maybe_unused]] double& a5) { auto r = converted::counted([&] { return a0.pointer(std::move(a1), std::move(a2), std::move(a3), std::move(a4), std::move(a5)); }); return Out_TouchPlay_pointer{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] TouchPlay& a0, [[maybe_unused]] unsigned int& a1, [[maybe_unused]] int& a2, [[maybe_unused]] float& a3, [[maybe_unused]] float& a4, [[maybe_unused]] double& a5) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.pointer(std::move(a1), std::move(a2), std::move(a3), std::move(a4), std::move(a5))); }); return Out_TouchPlay_pointer{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       TouchPlay a0 = draw_TouchPlay(draw);
       unsigned int a1 = static_cast<unsigned int>(draw.below(40));
       int a2 = static_cast<int>(draw.whole());
@@ -540,6 +552,7 @@ KERN_TEST(converted_SpawnCity__touch_play_cpp) {
       float a4 = static_cast<float>(draw.number());
       double a5 = draw.number();
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3), arg(a4), arg(a5)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -551,7 +564,7 @@ KERN_TEST(converted_SpawnCity__touch_play_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
 }
