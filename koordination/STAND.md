@@ -976,3 +976,32 @@ Was dafür am Konverter / Testrahmen / an der Engine geändert wurde (jeweils ei
 
 In Arbeit: build.sh baut das Spiel für den Browser aus dem Projekt (entry.cpp, --project --classes; --from-source bleibt).
 Danach: Liste vom 27.11., SpawnCity zurück ins Deploy erst, wenn der Workflow „SpawnCity" grün ist.
+
+## Nachtrag 4.12. 23:15 — Drehfehler erklärt (kein Physikfehler in Kern); PR #34; erstes Netz der korrigierten Physik läuft in beiden
+
+**Drehen.** Schritt-für-Schritt-Vergleich (Kern spielt Pollens Aktionen ab; Pollen gibt den ganzen Solve aus): In Schritt 42 hat Pollens Solve
+eine Kontaktzeile mehr – zwei Teile des Roboters berühren sich (Geome 9|76, 3,6 N, mit Reibung). Pollens **Testszene** (`scene.xml` →
+`robot_groundcontact.xml`) lässt Rumpf, Hüften, Beine, Kiefer gegeneinander stoßen; das **Training** (`FULL_COLLISION`) nur Sohlen und
+Servogehäuse (reibungsfrei), und so baut Kern den Roboter. Das Netz dreht das Standbein so weit ein, dass in der Testszene das Bein am Rumpf reibt.
+
+| Netz, Lauf | Kern | Pollen, Testszene | Pollen, nur Sohlen |
+|---|---|---|---|
+| A (alte Physik), drehen 1,0, gedreht in 8 s | 10,77 rad | 0,40 rad | 10,67 rad |
+| B (korrigierte Physik), vor 0,2 | 0,279 m/s | 0,227 m/s | 0,290 m/s |
+| B, vor 0,4 | 0,296 m/s | 0,125 m/s | 0,343 m/s |
+| B, drehen 1,0 | 6,81 rad | 3,07 rad | 6,31 rad |
+| B, rück 0,2 | 0,121 m/s | 0,097 m/s | 0,118 m/s |
+| B, stehen | 0,182 m/s | 0,146 m/s | 0,199 m/s |
+
+Netz B = `lauf2-ueben-s1` aus Versuch-Training 47398387729 (Pollens velstand, in Kern auf vor 0,2 / Zieltempo 0,3 geübt, 1500 It.).
+**Es geht in beiden Simulatoren** (statt zu gleiten) – allerdings auf jedes Kommando vorwärts, weil nur ein Kommando geübt wurde.
+
+**PR #34** (`fix/referenz-wie-training`): Sensor-Zeitpunkt im Vergleichsmodus (Gyro/Lage 5 ms alt wie Pollens Skript; Beobachtungsfehler
+5–20-fach kleiner), `pollen_soll.py --nur-sohlen`, Eigenkontakte je Lauf im SOLL, `rueck_0.2(_spiel)` wie „stehen“ aus neun Starts.
+**Nicht gemergt:** ändert die Trainer-Kennung (Quell-Hash), obwohl das Training gleich bleibt → erst mit der Verhaltens-Kennung oder nach Freigabe.
+
+**Offene Frage an Chris (Produktentscheidung, kein Fehler):** Am echten Roboter stoßen Bein und Rumpf wirklich aneinander. Kern und Pollens
+Training kennen das nicht. Soll Kern die Teile des Roboters gegeneinander kollidieren lassen (näher an der Wirklichkeit, weicht dann von
+Pollens Training ab)?
+
+Noch am Rechnen: `lauf2-neu-s1` (Laufen von null, korrigierte Physik).
