@@ -404,6 +404,21 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
                              "tempo": data.qvel[policy.joint_qvel_indices].tolist(), "moment": data.ctrl[:len(policy.default_pose)].tolist(),
                              "kontakt": k,
                              "fuss": [{"p": data.xpos[b].tolist(), "R": data.xmat[b].tolist()} for _, b, _ in feet]})
+                if 36 <= len(FEIN) - 1 <= 47:
+                    # the step's solve, whole: every constraint row and the generalized forces
+                    FEIN[-1]["solve"] = {
+                        "efc_type": [int(x) for x in data.efc_type[:data.nefc]], "efc_id": [int(x) for x in data.efc_id[:data.nefc]],
+                        "efc_force": data.efc_force[:data.nefc].tolist(), "efc_pos": data.efc_pos[:data.nefc].tolist(),
+                        "efc_vel": data.efc_vel[:data.nefc].tolist(), "efc_aref": data.efc_aref[:data.nefc].tolist(),
+                        "efc_R": data.efc_R[:data.nefc].tolist(), "efc_D": data.efc_D[:data.nefc].tolist(),
+                        "efc_frictionloss": data.efc_frictionloss[:data.nefc].tolist(),
+                        "qacc": data.qacc.tolist(), "qvel": data.qvel.tolist(), "qfrc_actuator": data.qfrc_actuator.tolist(),
+                        "qfrc_bias": data.qfrc_bias.tolist(), "qfrc_constraint": data.qfrc_constraint.tolist(),
+                        "qfrc_passive": data.qfrc_passive.tolist(), "qfrc_smooth": data.qfrc_smooth.tolist(),
+                        "dof_frictionloss": model.dof_frictionloss.tolist(), "dof_damping": model.dof_damping.tolist(),
+                        "dof_armature": model.dof_armature.tolist(),
+                        "servo_dofs": [int(d) for d in bam_ctrl.dof_indexes], "ctrl": data.ctrl.tolist(),
+                        "contact_geoms": [[int(c.geom[0]), int(c.geom[1]), int(c.efc_address), int(c.dim)] for c in data.contact[:data.ncon]]}
         kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
