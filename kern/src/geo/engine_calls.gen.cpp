@@ -685,8 +685,17 @@ bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
-// engine.build_terrain_tile: kern::build_terrain_tile
+// engine.road_stream.values: kern::RoadStream::values
 bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::RoadStream>(o, in, 0, "road_stream");
+  if (!self) return false;
+  decltype(auto) r = self->values();
+  ev::give<ev::List<ev::Num<::kern::f64>>>(o, out, 0, r);
+  return true;
+}
+
+// engine.build_terrain_tile: kern::build_terrain_tile
+bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
   ev::take<ev::Num<::kern::f64>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<double>>();
@@ -712,7 +721,7 @@ bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.geo_projector.init: kern::GeoProjector::init
-bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto self = ev::blank<kern::GeoProjector>();
   ev::take<ev::Struct<S_GeoProjector>>(o, in, 0, self);
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -726,7 +735,7 @@ bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.geo_projector.project: kern::GeoProjector::project
-bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto self = ev::blank<kern::GeoProjector>();
   ev::take<ev::Struct<S_GeoProjector>>(o, in, 0, self);
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -744,65 +753,65 @@ bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.building_builder.make: kern::BuildingBuilder::BuildingBuilder
-bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::BuildingBuilder>(std::unique_ptr<kern::BuildingBuilder>(new kern::BuildingBuilder()))));
   return true;
 }
 
 // engine.building_builder.release: kern::BuildingBuilder::~BuildingBuilder
-bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "building_builder", r)) return false;
   return ev::release_of<kern::BuildingBuilder>(o, r, "building_builder", "BuildingBuilder");
 }
 
 // engine.earcut.make: kern::Earcut::Earcut
-bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::Earcut>(std::unique_ptr<kern::Earcut>(new kern::Earcut()))));
   return true;
 }
 
 // engine.earcut.release: kern::Earcut::~Earcut
-bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "earcut", r)) return false;
   return ev::release_of<kern::Earcut>(o, r, "earcut", "Earcut");
 }
 
 // engine.footprint_stream.make: kern::FootprintStream::FootprintStream
-bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::FootprintStream>(std::unique_ptr<kern::FootprintStream>(new kern::FootprintStream()))));
   return true;
 }
 
 // engine.footprint_stream.release: kern::FootprintStream::~FootprintStream
-bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "footprint_stream", r)) return false;
   return ev::release_of<kern::FootprintStream>(o, r, "footprint_stream", "FootprintStream");
 }
 
 // engine.road_builder.make: kern::RoadBuilder::RoadBuilder
-bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::RoadBuilder>(std::unique_ptr<kern::RoadBuilder>(new kern::RoadBuilder()))));
   return true;
 }
 
 // engine.road_builder.release: kern::RoadBuilder::~RoadBuilder
-bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "road_builder", r)) return false;
   return ev::release_of<kern::RoadBuilder>(o, r, "road_builder", "RoadBuilder");
 }
 
 // engine.road_stream.make: kern::RoadStream::RoadStream
-bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::RoadStream>(std::unique_ptr<kern::RoadStream>(new kern::RoadStream()))));
   return true;
 }
 
 // engine.road_stream.release: kern::RoadStream::~RoadStream
-bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "road_stream", r)) return false;
   return ev::release_of<kern::RoadStream>(o, r, "road_stream", "RoadStream");
@@ -860,19 +869,20 @@ const EngineCall kCalls[] = {
     {"engine.road_stream.road", &c48},
     {"engine.road_stream.data", &c49},
     {"engine.road_stream.size", &c50},
-    {"engine.build_terrain_tile", &c51},
-    {"engine.geo_projector.init", &c52},
-    {"engine.geo_projector.project", &c53},
-    {"engine.building_builder.make", &c54},
-    {"engine.building_builder.release", &c55},
-    {"engine.earcut.make", &c56},
-    {"engine.earcut.release", &c57},
-    {"engine.footprint_stream.make", &c58},
-    {"engine.footprint_stream.release", &c59},
-    {"engine.road_builder.make", &c60},
-    {"engine.road_builder.release", &c61},
-    {"engine.road_stream.make", &c62},
-    {"engine.road_stream.release", &c63},
+    {"engine.road_stream.values", &c51},
+    {"engine.build_terrain_tile", &c52},
+    {"engine.geo_projector.init", &c53},
+    {"engine.geo_projector.project", &c54},
+    {"engine.building_builder.make", &c55},
+    {"engine.building_builder.release", &c56},
+    {"engine.earcut.make", &c57},
+    {"engine.earcut.release", &c58},
+    {"engine.footprint_stream.make", &c59},
+    {"engine.footprint_stream.release", &c60},
+    {"engine.road_builder.make", &c61},
+    {"engine.road_builder.release", &c62},
+    {"engine.road_stream.make", &c63},
+    {"engine.road_stream.release", &c64},
     {"engine.building_builder.chunks@get", &c4},
     {"engine.building_builder.chunks@set", &c4_set},
     {"engine.road_builder.chunks@get", &c45},
