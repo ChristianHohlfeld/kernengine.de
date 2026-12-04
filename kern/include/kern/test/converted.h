@@ -1987,6 +1987,12 @@ struct Tally {
         while (k < asked.size() && k < got.size() && asked[k] == got[k]) ++k;
         std::printf("  %s(%s): call %zu of the engine - the source asks %s, the Blueprint %s (%zu and %zu calls)\n", function, describe().c_str(), k + 1,
                     k < asked.size() ? asked[k].c_str() : "nothing more", k < got.size() ? got[k].c_str() : "nothing more", asked.size(), got.size());
+        // (KERN_TEST_CALLS=1: the calls of both sides around the first that differ, each shortened - to see what came before)
+        if (std::getenv("KERN_TEST_CALLS")) {
+          const std::size_t from = k > 12 ? k - 12 : 0;
+          for (std::size_t i = from; i < k + 8 && (i < asked.size() || i < got.size()); ++i)
+            std::printf("    %c %zu: source %.150s | Blueprint %.150s\n", i == k ? '>' : ' ', i + 1, i < asked.size() ? asked[i].c_str() : "-", i < got.size() ? got[i].c_str() : "-");
+        }
       }
       return;
     }

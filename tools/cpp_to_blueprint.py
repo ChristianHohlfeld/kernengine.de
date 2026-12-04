@@ -3272,6 +3272,19 @@ class Unit:
         self.state_types[field] = t
         return name, t
 
+    def actor_variable_name(self, d):
+        """The name of the variable of the state's Blueprint that holds the Actor of an ActorBlueprint of the program bound
+        to a world (state_static names it so): by its namespaces where the whole program shares it, else by its file."""
+        if d["id"] in self.state_statics:
+            return self.state_statics[d["id"]][0]
+        shared = d.get("storageClass") != "static" and "_GLOBAL__N_" not in (d.get("mangledName") or "") and d["id"] in self.tree.scope_of
+        owner = os.path.splitext(os.path.basename(d.get("_file") or "file"))[0]
+        if shared:
+            q = self.tree.scope_of[d["id"]] + (d.get("name") or "")
+            inner = q[len(self.tree.namespace) + 2:] if q.startswith(self.tree.namespace + "::") else q
+            owner = "_".join(inner.split("::")[:-1]) or "program"
+        return sane_name(f"{owner}_{d.get('name') or 'kept'}")
+
     def state_static(self, d, owner, met=False):
         """A variable a method of the state keeps from one call to the next (`static int last_tick = 0;`), or one
         of the file only the state's methods use: there is one object of the state, so this is part of its
@@ -13877,6 +13890,18 @@ class TestWriter:
                     checks.append(f"converted::at_place(same({shown}, (*got.rows)[{len(checks)}]), \".{variable}\")")
                     fine.append(f"defined({shown})")
                     texts.append(f'"{variable} = " + text({shown})')
+                # the Blueprints of actors of a world that a piece of another file of the program holds (controls.cpp's g_rules
+                # in the test of main.cpp, which calls hint_line): variables of the state's Blueprint too - the Actor each holds
+                given = {v.split('"')[1] for v in values}
+                for held, variable in sorted(getattr(self, "foreign_actor_vars", {}).items()):
+                    if variable in given:
+                        continue
+                    given.add(variable)
+                    draws.append(f"  converted::bind_source_world({held});")
+                    values.append(f'{{"{variable}", converted::arg({held})}}')
+                    checks.append(f"converted::at_place(converted::same({held}, (*got.rows)[{len(checks)}]), \".{variable}\")")
+                    fine.append("true")
+                    texts.append(f'"{variable} = " + converted::text({held})')
                 if missing:   # (every variable is set and compared: one the test has no values of, and it cannot compare any)
                     raise Wait(f"the test has no values of the variables of {self.u.name}: {'; '.join(missing)}")
                 n = len(values)
@@ -14795,7 +14820,7 @@ class TestWriter:
             far, near = (other, piece) if other["reach"] >= piece["reach"] else (piece, other)
             # (what both name of it, in one order: the test hands the piece on as it took it, and the tests that take
             # it from each other must come to the same piece - whichever of them had which first)
-            merged = {**far, **{k: sorted({repr(x): x for x in [*far.get(k, ()), *near.get(k, ())]}.values(), key=repr) for k in ("names", "pairs", "actors")}}
+            merged = {**far, **{k: sorted({repr(x): x for x in [*far.get(k, ()), *near.get(k, ())]}.values(), key=repr) for k in ("names", "pairs", "actors", "actor_vars")}}
             if far is other:
                 G.foreign[same] = merged
             else:
@@ -15384,7 +15409,11 @@ class TestWriter:
             # from that declaration - its own, drawn, set and compared (const_pieces) - leaves this piece out: "program")
             program = d.get("kind") == "VarDecl" and here(d) and outside(d) and tree.owner.get(d["id"]) is None
             put(d, {"kind": "const", "program": program, "text": text, "names": [self.ident(x) for x in said], "pairs": pairs, **self.statement_of(d),
-                    "actors": ["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]) for x in said if self.actor_blueprint(qtype(x))]})
+                    "actors": ["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]) for x in said if self.actor_blueprint(qtype(x))],
+                    # (of those, the ones the program binds to a world - actor_binding: the Actor each holds is a variable of the
+                    # Blueprint of the program's state, by this name; a test that takes the piece gives the Blueprint that variable)
+                    "actor_vars": [["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]), self.u.actor_variable_name(x)]
+                                   for x in said if self.actor_blueprint(qtype(x)) and actor_binding(tree, x) in ("world", "both") and self.u.state is not None]})
         for d, text, named in self.unnamed_pieces(G.unnamed, decls, G.records, local_of):
             put(d, {"kind": "unnamed", "text": text, "pairs": named})
         for o, text, pair in aliases:
@@ -15605,7 +15634,8 @@ class TestWriter:
             if v.get("name") and self.actor_blueprint(qtype(v)) and self.inside(v, [tree.records[q] for q in sorted(G.records)]) is None:
                 # (bound to a world - actor_binding -: to the test's world, the runtime of the actors for the source, BlueprintRun)
                 bindings.append(("::".join(classes_of(tree.scope_of.get(first["id"], "")) + [v["name"]]), "world" if actor_binding(tree, v) == "world" or actor_binding(tree, first) == "world" else "logic"))
-        bindings += [(name, "logic") for p in G.foreign.values() for name in p.get("actors", ())]
+        self.foreign_actor_vars = {name: variable for p in G.foreign.values() for name, variable in p.get("actor_vars", ())}
+        bindings += [(name, "world" if name in self.foreign_actor_vars else "logic") for p in G.foreign.values() for name in p.get("actors", ())]
         looked = u.lookup_scope
         for f in u.order:
             d = f.decl
