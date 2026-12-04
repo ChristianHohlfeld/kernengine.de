@@ -44,6 +44,8 @@ SpawnCity& game() {
 // ---------------------------------------------------------------------------------------------
 // start and stop
 
+SpawnCity::SpawnCity() = default;
+
 bool SpawnCity::start(kern::Engine& e) {
   engine_ = &e;
   // (a start again begins as the first: the game is one object for the whole process)

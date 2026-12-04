@@ -45,6 +45,9 @@ bool pad_hit(const PadState& p, int b);
 /// are the game's own (main.cpp hands game() to kern::run).
 class SpawnCity final : public kern::App {
  public:
+  /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
+  /// the city - is a step of the program, written where it is defined - spiel.cpp)
+  SpawnCity();
   bool start(kern::Engine& e) override;
   void update(kern::Engine& e, const kern::Frame& f) override;
   void stop(kern::Engine& e) override;
