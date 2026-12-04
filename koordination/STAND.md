@@ -839,3 +839,28 @@ in Kern in der Schräglage seitlich (0,027 m/s), bei Pollen steht sie. Ursache n
 die Trainingsläufe am Ende schreiben, sind deshalb mit Pollens velstand gerechnet und für die Gegenrichtung wertlos. IST wird mit `--laufnetz`
 neu gerechnet. Auswerteskript: /home/claude/scratch/gegen/auswerten.py (noch nicht im Repo).
 Noch am Rechnen: `lauf-ueben-s1`, `lauf-neu-s1`, `lauf-neu-s2`.
+
+## Nachtrag 4.12. 16:45 — Gegenrichtung, zweites Ergebnis: Pollens Laufnetz, in Kern weitergeübt
+
+Netz: `lauf-ueben-s1` (Versuch-Training 47351272112; Szenario vor 0,2 / Zieltempo 0,1 m/s, von Pollens velstand aus, 1500 Iterationen;
+Episoden am Ende volle 10 s). Kern: `--referenz --laufnetz`; Pollen: Versuch-SOLL 47367116016.
+
+| Lauf | Kern (IST) | Pollen (SOLL) |
+|---|---|---|
+| stehen, 8 s | oben; wandert 0,146 m (0,018 m/s) | oben; 0,005 m |
+| vor 0,2 (das geübte Kommando), 10 s | oben; 0,200 m (0,019 m/s) | oben; 0,010 m (0 m/s) |
+| vor 0,4 (nicht geübt) | fällt bei 1,62 s | fällt bei 1,08 s |
+| vor 0,4 mit Spiel | fällt bei 0,80 s | fällt bei 0,98 s |
+| drehen 1,0 / rück 0,2 | oben | oben |
+
+**Befunde:**
+1. **Das Üben hat das Laufen verlernt.** Pollens velstand geht bei Kommando 0,2 in Kern 0,066 m/s; nach dem Üben in Kern 0,019 m/s. Grund:
+   Die Tempo-Belohnung `exp(-(v-0,1)²/0,15²)` gibt im Stand schon 64 % – Stehen ist sicher und fast voll bezahlt. Das Rezept taugt so nicht.
+2. **Was übrig bleibt, überträgt sich nicht:** In Kern kriecht die Ente mit ~2 cm/s vorwärts, in Pollens Simulator steht sie. Dasselbe Muster
+   wie beim Steh-Netz (dort seitwärts 2,7 cm/s gegen 0). Mit Pollens eigenem velstand im Stand kriecht in Kern nichts (0,001 m in 8 s).
+   → **Abweichung Kern/MuJoCo beim langsamen Rutschen der Füße**, Ursache offen. Das ist der bisher wichtigste Befund der Gegenrichtung.
+3. Stehen/Fallen stimmt in beiden überein (gleiche Läufe oben, gleiche fallen, Zeitpunkte ähnlich).
+
+**Zweite Runde gestartet** (Versuch-Training 47367887654, `versuch/training` @ `046fce7`): `lauf2-ueben-s1` (velstand, Zieltempo 0,3, 1500 It.,
+fertig ~18:00), `lauf2-neu-s1` (von null, Zieltempo 0,3, 6000 It., fertig ~22:15). Deren IST am Ende fährt das trainierte Netz (`--laufnetz`).
+Folgetermine: 18:06 und 20:59.
