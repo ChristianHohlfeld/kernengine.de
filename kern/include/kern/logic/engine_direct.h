@@ -568,7 +568,9 @@ template <class D, class Tag, class C, class B> struct PlaceOps {
     const RefCore<Tag, C, B> r = self().ref();
     const i64 i = static_cast<i64>(index);
     if (i >= 0 && static_cast<std::size_t>(i) < r.kern_count())
-      return Ref<T, CI, BI>(RefCore<T, CI, BI>{r.kern_own ? nullptr : &(*r.kern_at)[static_cast<std::size_t>(i)], r.kern_own ? &(*r.kern_own)[static_cast<std::size_t>(i)] : nullptr, r.kern_o, r.kern_door, r.kern_keep});
+      // (the entry by a number of the language - u64: the Blueprint's own list takes no other, and std::size_t is none of
+      // them where it is 32 bits wide - WebAssembly)
+      return Ref<T, CI, BI>(RefCore<T, CI, BI>{r.kern_own ? nullptr : &(*r.kern_at)[static_cast<u64>(i)], r.kern_own ? &(*r.kern_own)[static_cast<u64>(i)] : nullptr, r.kern_o, r.kern_door, r.kern_keep});
     auto own = std::make_shared<BI>();
     BI* at = own.get();
     return Ref<T, CI, BI>(RefCore<T, CI, BI>{nullptr, at, r.kern_o, r.kern_door, std::move(own)});

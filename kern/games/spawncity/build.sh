@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Builds SpawnCity on Kern: the WebAssembly module and a single-file HTML page.
 #
-#   kern/games/spawncity/build.sh [--skip-wasm] [out.html]   (default: generated/spawncity.html)
+#   kern/games/spawncity/build.sh [--skip-wasm] [--from-source] [out.html]   (default: generated/spawncity.html)
+#
+# The game is built from its project (level/spawncity.kproject: the App is its program Blueprint SpawnCity, every Blueprint
+# compiled in as its C++ class - kern/build.sh --project --classes; the one source is entry.cpp). --from-source builds it
+# from src/*.cpp instead, as it was built until 4.12.2026 (tests/wege/run.sh compares the two ways natively).
 #
 # Output:
 #   kern/games/spawncity/web/spawncity.wasm  the game (Kern engine + Box3D + game runtime +
@@ -33,12 +37,24 @@ if [ "${1:-}" = "--only-blueprints" ]; then
   sed -n 2p "$root/generated/spawncity_gaps.txt"
   exit 0
 fi
-skip_wasm=0
+skip_wasm=0 from_source=0
 if [ "${1:-}" = "--skip-wasm" ]; then skip_wasm=1; shift; fi
+if [ "${1:-}" = "--from-source" ]; then from_source=1; shift; fi
 out="${1:-$root/generated/spawncity.html}"
 mkdir -p "$(dirname "$out")"
 wasm="$here/web/spawncity.wasm"
-if [ "$skip_wasm" = 0 ]; then
+if [ "$skip_wasm" = 0 ] && [ "$from_source" = 0 ]; then
+  # The game is its project (kern/games/murmel is built so): the engine, the project embedded and every Blueprint of it -
+  # the App SpawnCity, the program's libraries, the level's - as its C++ class; the one source is the entry (entry.cpp).
+  # No source of src/ is in the game: the converter writes the project from them, and tests/wege/run.sh flies this
+  # program and the game of the source the same flight. (--from-source builds the game from src/ as before, below.)
+  # (the heap is grown once at start by the game itself; the job workers run the same module and must stay small, so no big
+  # initial memory here: Kern's 32 MiB, and the project and its level the module carries in its data on top - in whole 64 KiB pages)
+  level_bytes=$(( $(wc -c < "$here/level/spawncity.klevel") + $(wc -c < "$here/level/spawncity.kproject") ))
+  initial=$(( (33554432 + level_bytes + 65535) / 65536 * 65536 ))
+  KERN_INITIAL_MEMORY="${KERN_INITIAL_MEMORY:-$initial}" "$root/kern/build.sh" --app --game --commercial --project "$here/level/spawncity.kproject" --classes "$wasm" "$here/entry.cpp"
+fi
+if [ "$skip_wasm" = 0 ] && [ "$from_source" = 1 ]; then
   # The project (level/spawncity.kproject: the settings) and its level (world settings, actors, their Blueprints) as
   # a source the game links (kern/tools/embed_project.py). The built game carries what it runs: not the folder
   # "Source" - the Blueprints written from the game's C++, which stand beside it until their file switches
