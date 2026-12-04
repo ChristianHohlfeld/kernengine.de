@@ -1847,6 +1847,7 @@ struct DroneArt {
 };
 using Key = :: kern :: Key;
 enum class PadButton : u8 { a, b, x, y, lb, rb, lt, rt, back, start, ls, rs, up, down, left, right, home, count };
+enum class PadAxis : u8 { none, left_x, left_y, right_x, right_y, triggers, count };
 struct Engine : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
@@ -2078,6 +2079,8 @@ struct SpawnCity final {
   // ---- what the page hands over (main.cpp: the exports)
   
   PadState pad;
+  /// The page's gamepad poll (sc_gamepad): sticks, triggers, the buttons held - and which went down since the last poll.
+  
   
   void pointer_locked(bool locked) { locked_ = locked; }
   
