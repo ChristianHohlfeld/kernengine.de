@@ -1005,3 +1005,14 @@ Training kennen das nicht. Soll Kern die Teile des Roboters gegeneinander kollid
 Pollens Training ab)?
 
 Noch am Rechnen: `lauf2-neu-s1` (Laufen von null, korrigierte Physik).
+
+## 4.12. 23:20 — SpawnCity-Prüfstein, PR #31: Abschlussstand (Claude)
+
+- build.sh baut das Spiel für den Browser aus dem Projekt (`kern/games/spawncity/entry.cpp`, `--project --classes`);
+  `--from-source` baut wie bisher aus src/. Lokal mit wasi-sdk gebaut (spawncity.wasm 18,2 MB). Dafür zwei Stellen der
+  Engine, an denen ein Listen-Eintrag std::size_t nahm (bei 32 Bit keine Zahl der Sprache).
+- Der erste Browser-Lauf aus dem Projekt hing (placed kam nie): RoadBuilder/BuildingBuilder lasen den Strom aus begin()
+  über einen Zeiger, dessen Liste schon beendet war - auch in der Quelle (ASan: heap-use-after-free). Behoben in der
+  Engine (6bb8dd2e): begin() kopiert den Strom.
+- PR-Beschreibung von #31 neu geschrieben (was erreicht, was geändert, was offen).
+- Offen: Entscheidung des Besitzers zu den drei Differenztests; der CI-Lauf auf 6bb8dd2e; Deploy erst bei grünem Workflow.
