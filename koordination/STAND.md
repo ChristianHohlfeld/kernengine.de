@@ -723,3 +723,26 @@ Zweig feat/spawncity-pruefstein (Worktree /home/claude/w-sc), Entwurf PR #31.
 - Danach: Lecks in kern/include/kern/test/converted.h (Stellvertreter der Engine), 22 nicht verglichene Funktionen, `?:` mit
   Literal-Zweig neben Wert (Leser nimmt an, Klasse kompiliert nicht → eine Regel für beide), App-Lücken (extensions, WorldSettings),
   Fassaden/Wasser, Bausteine. SpawnCity bleibt außerhalb der Engine-Auslieferung; Kriterium je Schritt: Workflow „SpawnCity" grün.
+
+## 4.12. 15:10 — SpawnCity-Prüfstein: Bau geht wieder, Befunde für den Umbau (Claude)
+
+PR #31 (feat/spawncity-pruefstein, Entwurf), zwei Commits:
+- engine_libraries.gen.cpp neu + CI-Prüfung „erzeugte Tabellen aktuell" (converter-cases: grün auf CI-clang).
+- Murmel: `tests/convert.sh --write` (Bibliothek engine_game_runtime hatte neuen Hash; auf main nur grün, weil Bibliothek UND Projekt
+  gleich veraltet waren). Lokal 3 Tests/35 Checks grün, erwartet.txt unberührt. CI darauf lief beim Schreiben noch.
+- Job native-spawncity-build ist damit wieder GRÜN (kein Schnappschuss nötig: die Klassen entstehen beim Bau aus dem Projekt).
+  Die Test-Teile (native-spawncity) fallen damit auf den Stand vom 27.11. zurück: Doppel-App + Lecks.
+
+Befunde für den Umbau auf den Murmel-Weg:
+- Die QUELLE hat schon die Form, die der Konverter kennt (Fall tools/converter_cases/appstate.cpp: `T& spiel(){static T s;}`, Exporte
+  rufen spiel(), `kern_main(){return kern::run(spiel());}`). SpawnCity: sc::game(), Exporte in src/main.cpp.
+- Das PROJEKT auf main hat 33 Programm-Blueprints, aber KEINEN aus main.cpp und 0 Exporte: main.cpp war im Lauf vom 27.11. nicht dabei
+  oder seine 20 Exporte warteten. CI-Probe nur über src/main.cpp (Lauf 47342524643): 0/20 geschrieben; Gründe dort sind Einzeldatei-
+  Artefakte („defined in another file“) plus ein echter: sc_gamepad schreibt Felder von game().pad direkt → „the class SpawnCity has a
+  base class, and it is no state“. Der volle Lauf muss zeigen, was wirklich wartet.
+- Zu tun: (1) vollen Konverter-Lauf über alle Quellen INKLUSIVE main.cpp, Ergebnis (klevel, kproject, Vergleichstests) zurück ins Repo.
+  Die CI-Probe lädt nur ein Artefakt hoch, das von hier nicht abrufbar ist → entweder der Probe einen Schritt geben, der das Ergebnis
+  als Zweig schreibt (contents: write ist da), oder mag `konvert <ref> <kerne>` mit wenigen Kernen (mag ist vom Lehrer belegt: absprechen).
+  (2) sc_gamepad über eine Funktion der App statt Feldzugriff. (3) Spiel-Bau wie Murmel: nur Einstieg `kern::run(embedded_project())` +
+  Projekt als Klassen; die 13 Quellen + main.cpp bleiben Quelle für Konverter und Vergleichstests. (4) tests/rules_world.h und
+  test_spiel starten das Projekt allein. Kriterium: native-spawncity grün.
