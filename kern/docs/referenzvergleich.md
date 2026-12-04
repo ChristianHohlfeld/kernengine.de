@@ -300,7 +300,41 @@ der Zeit, als die Rotorzeilen der Servos noch über die Teilschritte konvergiere
   Prozessor). Für die Grenzen heißt das: Unter etwa 3 % ist ein Unterschied zum SOLL beim Laufen und
   Drehen nicht mehr von dessen eigener Streuung zu trennen.
 
+### Gelenkanschlag
+
+In den Läufen oben berührt nur der Lauf auf Rollschuhen einen Gelenkanschlag (Hüfte, 8 bis 15 mrad).
+Dass Kern den Anschlag anders löste als MuJoCo, fiel deshalb erst in der Gegenrichtung auf: Netze,
+die in Kern trainiert waren, glitten in Kern mit 2 cm/s über den Boden und standen in Pollens
+Simulator still. Die Ursache steht in `docs/physics.md` (Gelenkanschlag): Der Anschlag war keine
+Zeile des Schritts, die Bodenreibung antwortete auf einen Servo, der in den Anschlag drückt.
+
+Seitdem läuft ein eigener Vergleich mit: derselbe Lauf „stehen“, aber mit einem Netz, das den Nacken
+fest hinter seinen Anschlag kommandiert (`tools/referenz/anschlag_netz.py` macht es aus Pollens
+Laufnetz; nur eine Ausgabe der letzten Schicht ist ersetzt). **Beide Simulatoren laden dieselbe
+Datei**: Kern mit `kern_lehrer --referenz --laufnetz`, Pollens Skript mit `--laeufe stehen`.
+`tools/referenz/anschlag.py` prüft: Die Ente steht in beiden, der Nacken sitzt in beiden hinter
+seinem Bereich (höchstens 1 mrad Unterschied), er fährt in beiden gleich weit über den Anschlag
+hinaus, wenn er mit 5,7 rad/s ankommt (höchstens 5 mrad Unterschied), und Kerns Ente wandert
+höchstens 1 mm/s weiter als Pollens. Gemessen in Kern: 0,1 mm/s (vorher 14,6 mm/s), Nacken in Ruhe
+1,6 mrad und beim Einfahren 20,1 mrad hinter dem Anschlag.
+
+Ein weicher Anschlag gibt nach, wenn ein Gelenk hineingeworfen wird. Zwei Tests, die mit Box3Ds
+harter Grenze höchstens 20 mrad erlaubten, messen jetzt beim geworfenen Roboter bis 63 mrad und in
+der Rolle über den Rücken 99 mrad; ihre Grenzen (120 und 150 mrad) stehen mit diesen Messwerten im
+Test.
+
+Am Vergleich oben ändert die neue Zeile zwei Läufe, beide bleiben weit in ihren Grenzen: Auf
+Rollschuhen liegt der Weg nach 8 s jetzt 0,2 % neben dem SOLL (vorher 1,0 %), die
+Gelenkgeschwindigkeit 1,2 % (vorher 3,0 %).
+
 ### Offen
+
+**Drehen mit einem in Kern geübten Netz.** Ein Versuchsnetz (Pollens Laufnetz, in Kern mit der alten
+Physik weitertrainiert) dreht sich auf das Kommando „drehen 1,0 rad/s“ in Kern weiter (10,8 rad in
+8 s), in Pollens Simulator bleibt es nach 0,4 rad stehen. Das war schon vor der Änderung am
+Gelenkanschlag so (13,5 rad) und ist noch nicht erklärt. Stehen, Gehen und Rückwärtsgehen desselben
+Netzes stimmen seit der Änderung überein (Endlage nach 8 bis 10 s auf 2 mm). Pollens eigenes Netz
+dreht in beiden Simulatoren gleich (Lauf „drehen_1.0“ oben).
 
 **Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
 die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und
