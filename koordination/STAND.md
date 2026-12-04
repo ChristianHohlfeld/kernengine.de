@@ -778,3 +778,30 @@ Pollen-Stand **und CI-Prüfung**, (3) Sprung und Spielen. PR #32 (Ente steht auf
 **Danach:** dieselben Netze in Pollens Simulator (Zweig `versuch/soll-daten`, `pollen_soll.py` mit dem Netz als Laufnetz), Vergleich mit
 `tools/referenz/vergleich.py`. Ein Netz, das in Kern läuft und bei Pollen nicht, ist ein Befund und wird so berichtet.
 **Erwartung, ehrlich:** ob PPO von null mit dieser einfachen Belohnung in ~20 Mio. Schritten laufen lernt, ist offen.
+
+## 4.12. 16:50 — SpawnCity-Prüfstein, PR #31: Stand für die nächste Sitzung (Claude)
+
+Zweig feat/spawncity-pruefstein (Worktree /home/claude/w-sc, kann weg sein → neu auschecken). Engine-CI auf dem Zweig ganz grün
+(native, e2e, build, determinism, murmel, converter-cases mit der neuen Prüfung „erzeugte Tabellen aktuell", referenz). main hat seither
+#30 und #32 bekommen → main in den Zweig ziehen, danach `python3 tools/engine_api.py && python3 tools/engine_api.py --libraries` und
+`kern/games/murmel/tests/convert.sh --write` prüfen.
+
+Gemacht:
+- Workflow `SpawnCity-Konvertierung` (.github/workflows/spawncity-konvert.yml): Auftrag = Zweig `konvert/auftrag-<name>` pushen;
+  Ergebnis = Zweig `konvert/ergebnis-<lauf>` (Level, Projekt, tests/converted, konvert/{rc,convert.tail.txt,wartet.txt,convert.log.xz}).
+  Lauf 47344004264: rc 0, 562/562 geschrieben, 540 verglichen, die 20 Exporte der Seite stehen jetzt im Blueprint SpawnCity (implements App).
+  Ergebnis ist eingecheckt. sc_gamepad ruft SpawnCity::gamepad (vorher Feldzugriff, vom Konverter abgelehnt).
+- Lecks: kern/include/kern/test/converted.h engine_object() gibt seine Objekte am Programmende frei → keine LeakSanitizer-Meldungen mehr.
+- Doppel-App: tests/source_project.h `sc::test::source_project()` = eingebettetes Projekt OHNE den Blueprint, der App implementiert
+  (Bibliotheken bleiben); benutzt in rules_world.h und test_spiel.cpp (2×). Das eingebettete Projekt selbst bleibt ganz (die
+  Vergleichstests lesen ihre Blueprints daraus). CI darauf lief beim Schreiben noch (Commit „source_project() nimmt nur die App heraus").
+  Ein Zwischenstand, der ALLE Programm-Blueprints aus dem eingebetteten Projekt nahm, war falsch (44 Tests fanden ihre Blueprints nicht).
+
+Noch rot im letzten ausgewerteten Lauf, unabhängig vom Obigen (einzeln ansehen):
+- AddressSanitizer heap-use-after-free: tests/converted/test_city_stream_cpp.cpp:877
+- AddressSanitizer global-buffer-overflow (Test noch nicht zugeordnet)
+- UndefinedBehaviorSanitizer: tests/converted/test_SpawnCity__spiel_cpp.cpp und tests/lowered/test_city_stream_lowered.cpp
+
+Danach: Spiel-Bau auf den Murmel-Weg (build.sh: nur Einstieg `kern::run(embedded_project())` + Projekt als Klassen, keine src/*.cpp im
+Spiel), dann die Liste vom 27.11. (22 nicht verglichene Funktionen, `?:` Literal-Zweig, App-Lücken, Fassaden/Wasser, Bausteine).
+Kriterium: Workflow „SpawnCity" grün; kein Test abgeschwächt; SpawnCity bleibt außerhalb der Engine-Auslieferung.
