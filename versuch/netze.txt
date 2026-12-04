@@ -1,0 +1,1 @@
+# result branches of Versuch-Training whose networks run in Pollens simulator: "<branch> [file]"

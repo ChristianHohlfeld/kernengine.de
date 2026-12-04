@@ -7,9 +7,24 @@ on:
 permissions:
   contents: write
 jobs:
-  soll:
+  # The other direction: a network trained in Kern (a result branch of Versuch-Training, n.onnx),
+  # run in Pollen's simulator as the walking policy. One job per line of versuch/netze.txt.
+  netze:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    outputs:
+      liste: ${{ steps.lesen.outputs.liste }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: lesen
+        run: echo "liste=$(python3 -c "import json; print(json.dumps([l.strip() for l in open('versuch/netze.txt') if l.strip() and not l.startswith('#')]))")" >> "$GITHUB_OUTPUT"
+  soll:
+    needs: netze
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        netz: ${{ fromJson(needs.netze.outputs.liste) }}
     steps:
       - uses: actions/checkout@v4
       - name: Read the pinned reference
@@ -33,26 +48,31 @@ jobs:
           python-version: ${{ steps.quelle.outputs.python }}
       - name: Install MuJoCo, BAM and onnxruntime
         run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
-      - name: The imported model is the pinned one
+      - name: The network trained in Kern, as the walking policy beside Pollen's other networks
+        env:
+          NETZ: ${{ matrix.netz }}
         run: |
-          for f in robot_allcollisions_backlash.xml robot_groundcontact_rollers_backlash.xml; do
-            cmp "kern/third_party/microduck/$f" "_microduck_rl/src/mjlab_microduck/robot/microduck/$f"
-          done
-      - name: SOLL - Pollen (MuJoCo + BAM)
-        run: |
-          mkdir -p referenz
-          python3 -I tools/referenz/pollen_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx referenz/soll.json
-      - name: Store the SOLL on its own branch
+          # "<result branch> [file]": the branch's n.onnx, or another file of it (an earlier snapshot)
+          set -- $NETZ
+          git fetch --quiet --depth 1 origin "$1"
+          mkdir -p pol referenz
+          cp kern/third_party/microduck/*.onnx pol/
+          git show "FETCH_HEAD:${2:-n.onnx}" > pol/velstand.onnx
+          sha256sum pol/velstand.onnx kern/third_party/microduck/velstand.onnx
+      - name: SOLL - Pollen (MuJoCo + BAM) with that network
+        run: python3 -I tools/referenz/pollen_soll.py _microduck_rl pol/velstand.onnx referenz/soll.json
+      - name: Store it on its own branch
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NETZ: ${{ matrix.netz }}
         run: |
+          set -- $NETZ
+          name="$(echo "${1#versuch/training-ergebnis-}${2:+-$2}" | tr -c 'A-Za-z0-9._\n-' '-')"
           mkdir -p "$RUNNER_TEMP/out"
           gzip -9 -c referenz/soll.json > "$RUNNER_TEMP/out/soll.json.gz"
-          cp referenz/pruefstand_*.csv "$RUNNER_TEMP/out/"
           cd "$RUNNER_TEMP/out"
-          ls -la
           git init -q
-          git checkout -q -b "versuch/soll-ergebnis-$GITHUB_RUN_ID"
+          git checkout -q -b "versuch/soll-netz-$GITHUB_RUN_ID-$name"
           git add -A
-          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "SOLL of $GITHUB_SHA (MuJoCo + BAM, pinned)"
-          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/soll-ergebnis-$GITHUB_RUN_ID"
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -q -m "SOLL with $NETZ ($GITHUB_SHA)"
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "versuch/soll-netz-$GITHUB_RUN_ID-$name"
