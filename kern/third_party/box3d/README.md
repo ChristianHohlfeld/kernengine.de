@@ -42,6 +42,13 @@ Erin Catto's [Box3D](https://github.com/erincatto/box3d) physics engine, MIT lic
     play's own inertia and damping and, beyond an end of its range, by a soft row like MuJoCo's
     joint limit. Rotor, friction, play and limit are one chain behind the joint's axial row
     (`b3KernDriveRow`), so the tree's solve stays what it was.
+    `b3RevoluteJoint_SetSoftLimit` makes the joint's own limits (`enableLimit`, `lowerAngle`,
+    `upperAngle`) such a row too, as MuJoCo has a joint's range: beyond an end of the range, at the
+    step's start, a soft row on the rotor's speed, part of the one solve with the contacts.
+    Box3D's own limit is a row of each sub-step, after that solve: a motor pressing its joint
+    into the stop was first answered by the floor's friction and only then taken back by the
+    stop - a standing robot crept (14.6 mm/s with the Micro Duck's neck in its stop; Pollen's
+    simulator: none). In a tree, a joint with a soft limit leaves Box3D's limit row out.
   - `KERN: contact points` - `b3Shape_SetContactPoints`: a hull can carry the points it touches a
     flat face with and their neighbours along the hull's edges; against a face of a static hull the
     contact points are then found by MuJoCo's rule for a mesh on a plane (`mjc_PlaneConvex`: the

@@ -321,6 +321,12 @@ typedef struct b3RevoluteJoint
 	float rotorSpeed;
 	float rowInertia;
 	float playImpulse;
+	// KERN: tree - the joint's own limits as a soft row of the step's solve, as MuJoCo has a joint's
+	// range (b3RevoluteJoint_SetSoftLimit): stiffness (1/s^2), rate (1/s), impedance, softness (the
+	// joint's inverse inertia, 0: Box3D's own limit), and the row's torque in the last step.
+	float limitStiffness, limitRate, limitSoftness;
+	float limitImpedance[5];
+	float limitTorque;
 
 	int indexA;
 	int indexB;

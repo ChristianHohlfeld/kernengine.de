@@ -499,8 +499,9 @@ def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bod
         w("    " + ", ".join(str(x) for x in edges[k:k + 24]) + ",")
     w("};")
     w("// MuJoCo's solver parameters (solref, solimp): the contacts, the servo joints' friction (as")
-    w("// infer_policy.py sets it) and the free wheels' bearings with their friction (N*m).")
-    for name, entry in (("Contact", data["kontakt"]), ("Friction", data["gelenkreibung"]), ("Bearing", data["radlager"])):
+    w("// infer_policy.py sets it), the free wheels' bearings with their friction (N*m), and the servo")
+    w("// joints' own limits (the ends of their range).")
+    for name, entry in (("Contact", data["kontakt"]), ("Friction", data["gelenkreibung"]), ("Bearing", data["radlager"]), ("Limit", data["gelenkanschlag"])):
         w("constexpr float kDuck%sSolref[2] = {%s};" % (name, ", ".join(cf(x) for x in entry["solref"])))
         w("constexpr float kDuck%sSolimp[5] = {%s};" % (name, ", ".join(cf(x) for x in entry["solimp"])))
     w("constexpr float kDuckBearingFriction = %s;" % cf(data["radlager"]["reibung"]))
