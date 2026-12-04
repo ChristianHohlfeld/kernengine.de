@@ -263,8 +263,11 @@ Physik ging die Ente dabei zurück; das war falsch.
 Auf das Kommando „rückwärts 0,2“ geht Pollens Netz nicht: Der Roboter steht. Seine Gelenke haften
 und rutschen dann wie im Lauf „stehen“, die Gelenkgeschwindigkeit eines einzelnen Laufs ist ein paar
 Rucke (mit Spiel 0,0004 bis 0,0008 rad/s über neun Starts in Kern, also von selbst um das Doppelte
-verschieden). Beide Läufe werden deshalb wie „stehen“ aus neun Starthöhen gerechnet und am Mittel
-gemessen.
+verschieden). Beide Läufe werden deshalb wie „stehen“ aus neun Starthöhen gerechnet. Gemessen wird,
+wie weit Kerns Mittel **außerhalb der Spanne** von Pollens neun Einzelläufen liegt (relativ zu Pollens
+Mittel; innerhalb: 0). Der Abstand zweier Mittelwerte sagt dort nichts: Pollens eigene Läufe streuen
+mit Spiel von 0,0004 bis 0,0043 rad/s (Mittel 0,0014), Kerns von 0,0004 bis 0,0008 (Mittel 0,0005).
+Das gilt für alle Läufe, die aus neun Starthöhen gerechnet werden.
 
 ### Teilschritte
 
