@@ -12134,6 +12134,136 @@ TEST(studio_lehrer_poses_the_duck_on_its_stage) {
 
 // A limb moved by hand on the posing stage moves against joint friction: where the hand rests
 // the limb rests.
+TEST(studio_lehrer_lifts_and_pitches_the_weightless_robot_for_a_keyframe) {
+  // On the posing stage the robot hangs weightless: the whole of it can be lifted and pitched (a
+  // hand under it), and a keyframe taken then says where the body is. Shown again, it goes back there.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  game::GameWorld& w = f.s->world();
+  const game::ActorId duck = f.s->trainer_duck();
+  CHECK(duck != 0);
+  if (!duck) return;
+  f.frames(90);  // (the puppet has come to rest)
+  auto trunk = [&] { Mat4 m; w.actor_matrix(duck, m); return m.translation(); };
+  auto head = [&] { Mat4 m; w.actor_matrix(duck + 9, m); return m.translation(); };
+  const Vec3 t0 = trunk(), h0 = head();
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.03,"pitch":0})")["ok"].as_bool());
+  f.frames(20);
+  // 3 cm of the robot's size: the whole robot went up by that (x the world's scale), nothing swings off
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK_NEAR(head().z - h0.z, 0.03f * game::kWalkerScale, 0.004f);
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), 0.03, 1e-4);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0.5})")["ok"].as_bool());
+  f.frames(60);  // (it floats there: 0.6 degrees a step)
+  // nose down about the trunk: the head (above and ahead of it) goes forward 5 cm of the robot's size and down 1 cm
+  CHECK(head().x > h0.x + 0.03f * game::kWalkerScale);
+  CHECK(head().z < h0.z - 0.005f * game::kWalkerScale);
+  CHECK_NEAR(trunk().z, t0.z, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":1})")["ok"].as_bool());
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 2);
+  if (keys.size() == 2) {
+    CHECK_NEAR(keys[std::size_t{0}]["lift"].as_number(), 0.03, 1e-4);
+    CHECK_NEAR(keys[std::size_t{1}]["pitch"].as_number(), 0.5, 1e-4);
+  }
+  CHECK(f.cmd(R"({"cmd":"trainerShow","index":0})")["ok"].as_bool());
+  f.frames(60);
+  CHECK_NEAR(trunk().z - t0.z, 0.03f * game::kWalkerScale, 0.002f);
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":9,"pitch":0})")["ok"].as_bool());  // out of range: as far as it goes
+  CHECK_NEAR(f.s->state()["trainer"]["body"]["lift"].as_number(), game::kMotionMaxLift, 1e-4);
+  // The hand takes the duck by its trunk in the viewport and pulls it up: the whole of it comes.
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(200);
+  json::Value c = json::Value::object(), at = json::Value::array();
+  Aabb box;
+  CHECK(w.actor_bounds(duck, box));
+  c.set("cmd", "project");
+  for (int i = 0; i < 3; ++i) at.push(static_cast<f64>(box.center()[i]));
+  c.set("point", std::move(at));
+  const json::Value r = f.s->command(c);
+  const f32 x = static_cast<f32>(r["x"].as_number()), y = static_cast<f32>(r["y"].as_number());
+  const f32 z0 = trunk().z;
+  f.s->pointer(0, 0, x, y, 0, 1, 0, 0);
+  CHECK(w.grabbing());
+  for (int i = 1; i <= 20; ++i) { f.s->pointer(0, 1, x, y - 3.0f * static_cast<f32>(i), 0, 1, 0, 0); f.frames(1); }
+  f.s->pointer(0, 2, x, y - 60.0f, 0, 0, 0, 0);
+  CHECK(!w.grabbing());
+  f.frames(120);
+  const f64 lifted = f.s->state()["trainer"]["body"]["lift"].as_number();
+  CHECK(lifted > 0.005);                                             // 60 pixels up: some centimetres
+  CHECK_NEAR(trunk().z - z0, static_cast<f32>(lifted) * game::kWalkerScale, 0.004f);  // and it is there
+}
+
+TEST(studio_lehrer_takes_a_trainings_motion_back_into_the_level) {
+  // A training keeps its motion (the task of trainerTask: name, length, keyframes). A run found on MAG
+  // or in a checkpoint gives it back: into the level, keyframe for keyframe, also into a level that
+  // never had it. A task trainerTask could not have written is refused and changes nothing.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  if (!f.s->trainer_duck()) return;
+  f.frames(60);
+  CHECK(f.cmd(R"({"cmd":"trainerMotion","name":"hop","duration":0.8})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.05,"pitch":0.2})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.4})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.8})")["ok"].as_bool());
+  const json::Value made = f.cmd(R"({"cmd":"trainerTask"})");
+  CHECK(made["ok"].as_bool());
+  const std::string task = made["task"].as_string();
+  CHECK(task.rfind("motion:", 0) == 0);
+  auto adopt = [&](const std::string& t) {
+    json::Value c = json::Value::object();
+    c.set("cmd", "trainerAdopt");
+    c.set("task", t);
+    return f.s->command(c);
+  };
+  auto motions = [&] { return f.s->state()["motions"].size(); };
+
+  // The level loses the motion (another level, a page loaded again): the task brings it back as it was.
+  CHECK(f.cmd(R"({"cmd":"trainerRemove","name":"hop"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerNew"})")["ok"].as_bool());
+  CHECK(motions() == 0);
+  const json::Value back = adopt(task);
+  CHECK(back["ok"].as_bool());
+  CHECK(back["name"].as_string() == "hop");
+  CHECK(motions() == 1);
+  CHECK(f.s->state()["trainer"]["motion"]["name"].as_string() == "hop");
+  CHECK(f.s->state()["trainer"]["motion"]["saved"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);  // (the same motion, to the digit)
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 3);
+  if (keys.size() == 3) CHECK_NEAR(keys[std::size_t{1}]["lift"].as_number(), 0.05, 1e-4);
+
+  // A motion of that name the level has (edited since): it gets the training's keyframes; undo gives the edit back.
+  CHECK(f.cmd(R"({"cmd":"trainerKey","index":1,"time":0.3})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+  CHECK(motions() == 1);
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+
+  // What is not such a motion is refused, and nothing changes.
+  const std::string before = f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string();
+  for (const char* bad : {"stand", "jump", "scenario:{}", "motion:", "motion:[]", "motion:{\"name\":\"hop\"}",
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",                   // one keyframe
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // 13 joints
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[9,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // an angle no joint has
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.5,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // ends before its end
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0],"lift":3},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // lifted out of reach
+                          R"(motion:{"name":"Hop!","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // no name of a motion
+                          R"(motion:{"name":"kick_left","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})"}) {  // a move of the robot's own
+    CHECK(!adopt(bad)["ok"].as_bool());
+    CHECK(motions() == 1);
+    CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == before);
+  }
+}
+
 TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
@@ -13489,6 +13619,57 @@ TEST(lehrer_motion_keyframes_are_valid_and_match_the_50hz_controller) {
   CHECK(std::isfinite(step.reward));
 }
 
+TEST(lehrer_motion_keyframes_say_where_the_body_is) {
+  // A keyframe can say where the body is (posed in the weightless stage: lifted, pitched). The
+  // robot has to bring that about itself, and the task pays for it: standing where the keyframes
+  // want the body 4 cm up earns less than standing where they want it standing.
+  const char* zeros = "[0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
+  auto spec = [&](const char* lift) {
+    return std::string(R"({"name":"m","duration":1,"frames":[{"time":0,"joints":)") + zeros + R"(,"lift":0,"pitch":0},{"time":0.5,"joints":)" + zeros +
+           R"(,"lift":)" + lift + R"(,"pitch":0},{"time":1,"joints":)" + zeros + R"(,"lift":0,"pitch":0}]})";
+  };
+  CHECK(lehrer::make_motion_task(spec("0.04")) != nullptr);
+  CHECK(lehrer::make_motion_task(spec("0.5")) == nullptr);    // out of range
+  CHECK(lehrer::make_motion_task(spec("\"up\"")) == nullptr);  // not a number
+  auto earned = [&](const char* lift) {
+    lehrer::DuckEnv env(lehrer::make_motion_task(spec(lift)), 17, game::kWalkerSubsteps);
+    env.task().randomize = false;
+    env.reset();
+    f32 a[14] = {}, sum = 0;
+    for (int i = 0; i < 50; ++i) {
+      const auto step = env.step(a);
+      sum += step.reward;
+      if (step.terminal) break;
+    }
+    return sum;
+  };
+  const f32 standing = earned("0"), wanted_up = earned("0.04");
+  CHECK(std::isfinite(standing) && std::isfinite(wanted_up));
+  CHECK(standing > wanted_up + 0.5f);
+  // The level keeps it.
+  game::Level l = game::basic_level();
+  game::MotionAsset m;
+  m.name = "hop";
+  m.duration = 1;
+  game::MotionKey k0, k1;
+  k1.time = 1;
+  k1.body = true;
+  k1.lift = 0.03f;
+  k1.pitch = -0.2f;
+  m.keys = {k0, k1};
+  l.motions.push_back(m);
+  game::Level back;
+  std::string error;
+  CHECK(game::from_json(game::to_json(l), back, &error));
+  CHECK(back.motions.size() == 1 && back.motions[0].keys.size() == 2);
+  if (back.motions.size() == 1 && back.motions[0].keys.size() == 2) {
+    CHECK(!back.motions[0].keys[0].body);
+    CHECK(back.motions[0].keys[1].body);
+    CHECK_NEAR(back.motions[0].keys[1].lift, 0.03f, 1e-6f);
+    CHECK_NEAR(back.motions[0].keys[1].pitch, -0.2f, 1e-6f);
+  }
+}
+
 TEST(lehrer_ppo_learns_to_reach) {
   lehrer::PpoConfig cfg;
   cfg.actor_hidden = cfg.critic_hidden = {32, 32};
@@ -13997,60 +14178,6 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
     for (int j = 0; j < 14; ++j) worst = max_of(worst, std::fabs(a[j] - b[j]));
   }
   CHECK(worst < 1e-4f);
-}
-
-TEST(micro_duck_jumps_for_real_in_the_studio) {
-  // kern/policies/jump.onnx, trained by the Lehrer (docs/lehrer.md), as the Studio runs it: the
-  // move "jump" on the duck standing in a level, the world stepped frame by frame. A real jump
-  // (JumpMeter's measure): every part of the duck off the floor for at least 60 ms, the trunk rising
-  // at least 5 mm in the air, never tilting past 30 degrees, standing again afterwards.
-  std::string dir = __FILE__;
-  dir = dir.substr(0, dir.find_last_of('/')) + "/../policies/";
-  std::vector<u8> bytes;
-  if (FILE* fp = std::fopen((dir + "jump.onnx").c_str(), "rb")) {
-    u8 buf[65536];
-    std::size_t n;
-    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) bytes.insert(bytes.end(), buf, buf + n);
-    std::fclose(fp);
-  }
-  auto p = std::make_shared<game::WalkerPolicy>();
-  std::string error;
-  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *p, &error));
-  p->file = "jump.onnx";
-  game::register_walker_policy(p);
-  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  int jumps = 0;
-  for (int attempt = 0; attempt < 3; ++attempt) {
-    GameFixture f;
-    game::Level l = game::basic_level();
-    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
-    const game::ActorId duck = add_duck(l, {static_cast<f32>(attempt) * 0.4f, 0, 0});
-    f.world->sync(l);
-    CHECK(f.world->start(l, game::SimMode::simulate));
-    f.run(2);  // standing (1 s of the robot's time)
-    CHECK(f.world->walker_skill(duck, "jump").empty());
-    lehrer::JumpMeter m;
-    game::GameWorld::WalkerProbe probe;
-    bool saw = false, fell = false;
-    // The robot's 2 s move and 1 s after it; the meter samples every 20 ms of the robot's time.
-    for (int i = 0; i < 150; ++i) {
-      for (int k = 0; k < 4; ++k) f.world->step(1.0f / 100, {});
-      saw = saw || f.world->walker_driving(duck) == "jump";
-      CHECK(f.world->walker_probe(duck, probe));
-      m.tick(probe);
-      fell = fell || probe.body_contact || probe.gravity.z > -0.5f;
-    }
-    lehrer::JumpReport r;
-    const bool real = m.finish(fell, probe, r);
-    if (print)
-      std::printf("  jump %d: rose %.1f mm, flight %.0f ms, tilt %.0f deg, %s\n", attempt, r.rise_mm, r.flight_s * 1000, r.tilt_deg,
-                  real ? "a real jump" : fell ? "fell" : "no real jump");
-    CHECK(saw);
-    CHECK(!fell);
-    CHECK(f.world->walker_driving(duck) == "walk");
-    jumps += real ? 1 : 0;
-  }
-  CHECK(jumps >= 2);
 }
 
 // What the Lehrer taught belongs to the level: a learned motion (name, length, keyframes, the

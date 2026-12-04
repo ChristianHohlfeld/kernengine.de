@@ -28,10 +28,15 @@ fi
 printf '%s\n' "$mode" > "$modefile"
 if [ "$hip" = 1 ]; then
   hipcc="${HIPCC:-hipcc}"
-  command -v "$hipcc" >/dev/null
+  if ! command -v "$hipcc" >/dev/null; then
+    echo "HIP build: the compiler '$hipcc' was not found. Put ROCm's bin directory on PATH or set HIPCC=/path/to/hipcc" >&2; exit 2
+  fi
 fi
 . "$root/third_party/musl_math/flags.sh"   # (kern_math_flags: the engine's mathematics, never computed by the compiler)
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
+# Counted into the trainer's id (tools/trainer_id.sh). Raise it with every change to a flag in this file
+# that changes what kern_lehrer computes; a message or a comment is no such change.
+trainer_flags=1
 opt=(-O3 -DNDEBUG -ffp-contract=off "${mathflags[@]}")
 if [ "${KERN_NATIVE:-1}" = 1 ]; then
   for f in -march=native -mcpu=native; do

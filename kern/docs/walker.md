@@ -436,7 +436,7 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 | Socke aufheben | `alpha_ground_pick.onnx` | Phase cos/sin(2π·φ), Periode 4 s, Ende bei φ = 0,7 | 2 | Y | PICK |
 | Kick links / rechts | `ball_kick_left/right.onnx` | null, 0,5 s | 3 / 4 | | KICK L / R |
 | Rolle | `roulade.onnx` | null, 1 s; gehalten rollt sie weiter (Chain-Fenster 0,15 s) | 5 | X | ROLL |
-| Sprung (Kern) | `kern/policies/jump.onnx` (vom Lehrer trainiert) | | 7 | | HOP |
+| Sprung (Kern) | derzeit nicht ausgeliefert: `kern/policies/jump.onnx` ist auf der Physik vor dem Referenzvergleich trainiert und kippt in der richtigen bei der Landung um; wird neu trainiert (`kern/policies/README.md`) | | | | |
 | Rollschuh fahren | `roller.onnx` (Action-Scale 0,8) | Twist | W A S D | | |
 | Ducken auf Rollen | `roller_crouch.onnx` (0,8) | Phase, Periode 5 s | 2 | Y | PICK |
 | Schnabel auf / zu | Mund-Servo | | 6 | | BEAK |

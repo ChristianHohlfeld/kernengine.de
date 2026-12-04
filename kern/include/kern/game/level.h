@@ -433,7 +433,14 @@ struct SoundAsset {
 struct MotionKey {
   f32 time = 0;                 // seconds from the start of the motion
   f32 joints[14] = {};          // relative to the home pose, radians, in the policy's joint order
+  /// Where the body is at this keyframe, when it says so (`body`): `lift` metres (real size) above
+  /// where the trunk is when the robot stands, `pitch` radians nose down. Posed in the Lehrer's
+  /// weightless stage by lifting and tilting the robot; a keyframe without it leaves the body to the
+  /// legs. This is how a jump is shown: crouched and low, then stretched and in the air.
+  bool body = false;
+  f32 lift = 0, pitch = 0;
 };
+constexpr f32 kMotionMinLift = -0.08f, kMotionMaxLift = 0.20f, kMotionMaxPitch = 1.2f;
 
 /// A motion the Micro Duck learned in the Studio's Lehrer (docs/lehrer.md): the keyframes it was
 /// taught from and the trained network. The level's walkers know it as a move of that name

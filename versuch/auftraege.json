@@ -1,18 +1,18 @@
 [
  {
-  "name": "sprung-ueben2-s1-std01",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 400 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "lauf-neu-s1",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start none --iterations 6000 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
  },
  {
-  "name": "sprung-ueben2-s2-std01",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.1 --iterations 400 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "lauf-neu-s2",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start none --iterations 6000 --seed 2 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
  },
  {
-  "name": "sprung-ueben2-s1-std02",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.2 --iterations 400 --seed 1 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "lauf-ueben-s1",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start velstand --iterations 1500 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
  },
  {
-  "name": "sprung-ueben2-s2-std02",
-  "befehl": "( while sleep 150; do [ -f j.onnx ] && cp -f j.onnx s_$(date +%H%M%S).onnx; done ) & $L --task jump --vorbild none --warm-start $R/kern/policies/jump.onnx --init-std 0.2 --iterations 400 --seed 2 --out j.onnx --save-every 10; kill %1; for f in s_*.onnx j.onnx; do echo \"== $f\"; $L --eval $f --episodes 10; done"
+  "name": "stehen-neu-s1",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --task stand --warm-start none --iterations 1500 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
  }
 ]
