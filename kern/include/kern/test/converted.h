@@ -2349,6 +2349,17 @@ template <class R> inline R open_minmax(R r) {
   return r;
 }
 
+/// So many characters of a text a pointer names (`std::string(text, length)`): up to the text's end C++ defines what is
+/// read; a count beyond it reads what is not the text's - the call is marked and the count is the text's length.
+template <class N> inline N text_count(const char* text, N count) {
+  const std::size_t length = text ? std::strlen(text) : 0;
+  if (static_cast<unsigned long long>(count) > length) {
+    g_open = true;
+    return static_cast<N>(length);
+  }
+  return count;
+}
+
 template <class A, class B> constexpr auto quot(A a, B b) -> decltype(a / b) {
   using R = decltype(a / b);
   if (b == 0 || (std::is_signed_v<R> && static_cast<R>(a) == std::numeric_limits<R>::min() && static_cast<long long>(b) == -1)) {

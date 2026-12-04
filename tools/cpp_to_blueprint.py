@@ -13053,6 +13053,14 @@ class TestWriter:
                 edits.append((xa, 2, depth, xa, "converted_pointed_range("))
                 edits.append((xb, 0, -depth, xb, ")"))
                 self.pointed = True
+            elif (k in ("CXXConstructExpr", "CXXTemporaryObjectExpr") and len([x for x in ks if x.get("kind") != "CXXDefaultArgExpr"]) == 2 and len(ks) >= 2 and whole(ks[1])
+                  and re.fullmatch(r"(?:const\s+)?char\s*\*(?:\s*const)?", self.u.clean(qtype(ks[0])).strip()) and re.match(r"(?:const\s+)?std::(?:__cxx11::)?(?:basic_string|string)\b", self.u.clean(qtype(n)))):
+                # so many characters of a text a pointer names (`std::string(text, length)` of an export's text and its length):
+                # C++ defines it up to the text's end; a count beyond it reads what is not the text's - the call is marked
+                # (C++ leaves it open) and the text ends where it ends (converted::text_count)
+                (ya, yb) = span(ks[1])
+                edits.append((ya, 2, depth + 0.5, ya, "converted::text_count(%s, " % text_of(ks[0])))
+                edits.append((yb, 0, -depth - 0.5, yb, ")"))
             elif k == "ArraySubscriptExpr" or name == "operator[]":
                 base, index = ks[-2:]
                 inner = bare(base)
@@ -16028,6 +16036,8 @@ class TestWriter:
                     continue
                 if key[0] == "foreign":
                     piece = G.foreign[key[1]]
+                    if piece["kind"] == "life":
+                        continue   # (no text of its own: the stand-in of its class has the constructor and the end - more_engine)
                     there = wide_of(piece)   # (a piece of another file alone stands in its namespace: its text says so - see `items`)
                     if piece["kind"] == "engine":
                         add(key, wide(piece["stand_in"][0]))
