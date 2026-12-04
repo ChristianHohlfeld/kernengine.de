@@ -10936,7 +10936,13 @@ class Emit:
     # conversion the compiler makes (ImplicitCastExpr) written as num_cast - the operations are the nodes' (numbers.h).
     def formula(self, n):
         leaves = collections.OrderedDict()   # (value text, type) -> its name in the formula
-        body = self.fx(n, leaves)
+        # (the values of the formula are worked out from the left, as C++ does - E13: one that needs steps before the
+        # statement holds those written before it that call something first - Emit.operand, as for a call's values)
+        outer, self.formula_done = getattr(self, "formula_done", None), []
+        try:
+            body = self.fx(n, leaves)
+        finally:
+            self.formula_done = outer
         t = self.tp(n)
         if not leaves:
             return number_literal(Const(self.u).number(n), t), t   # (everything in it is known: it is its value)
@@ -10951,7 +10957,18 @@ class Emit:
         if t is None:
             t = self.tp(n)
         if text is None:
-            text = self.ex(n, t)
+            done = getattr(self, "formula_done", None)
+            if done is None:
+                text = self.ex(n, t)
+            else:
+                before = [e[2] for e in done]
+                text = self.operand(done, n, t, lambda: self.ex(n, t))
+                moved = {(was, e[1]): (e[2], e[1]) for was, e in zip(before, done) if was != e[2] and (was, e[1]) in leaves}
+                if moved:   # (a value written before is held in a variable now: the formula takes the variable)
+                    renamed = [(moved.get(key, key), name) for key, name in leaves.items()]
+                    leaves.clear()
+                    for key, name in renamed:
+                        leaves.setdefault(key, name)
         if not force and literal_number(text, t) is not None and text != "-9223372036854775807 - 1":
             return f"({text})" if text.startswith("-") else text
         if (text, t) not in leaves:
