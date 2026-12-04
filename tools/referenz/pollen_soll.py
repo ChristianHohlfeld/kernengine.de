@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """SOLL: Pollen Robotics' Micro Duck in Pollen's own simulator (MuJoCo + BAM), written as JSON.
 
-    python3 -I tools/referenz/pollen_soll.py MICRODUCK_RL VELSTAND_ONNX OUT.json
+    python3 -I tools/referenz/pollen_soll.py MICRODUCK_RL VELSTAND_ONNX OUT.json [--laeufe NAME[,NAME...]]
 
 MICRODUCK_RL   a checkout of github.com/pollen-robotics/microduck_rl at the pinned commit
                (tools/referenz/quelle.json). Its own code runs here, unchanged: the MJCF, the BAM
                actuator setup and the policy loop of scripts/infer_policy.py (load_bam_model,
                load_mujoco_with_bam, PolicyInference) - only its window and keyboard are left out.
 VELSTAND_ONNX  the policy (kern/third_party/microduck/velstand.onnx, the file Kern runs).
+--laeufe       only these runs with the given policy, and nothing else of the SOLL (no scatter, no
+               bench): for a second network next to the SOLL - the joint stop's
+               (tools/referenz/anschlag_netz.py) or one trained in Kern.
 
 Needs mujoco, onnxruntime, numpy and BAM (better-actuator-models at the commit microduck_rl pins).
 Kern's side of the comparison is `kern_lehrer --referenz`; tools/referenz/vergleich.py compares
@@ -568,10 +571,34 @@ def bench(ip, folder, spec):
 
 
 def main():
-    if len(sys.argv) != 4:
+    only = None
+    if len(sys.argv) == 6 and sys.argv[4] == "--laeufe":
+        only = sys.argv[5].split(",")
+        if not only or any(name not in [lauf[0] for lauf in LAEUFE] for name in only):
+            raise SystemExit("--laeufe: one of " + ", ".join(lauf[0] for lauf in LAEUFE))
+    elif len(sys.argv) != 4:
         raise SystemExit(__doc__)
     repo, onnx, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2]), os.path.abspath(sys.argv[3])
     ip = load_infer_policy(repo)
+    if only is not None:
+        result = {"quelle": "pollen", "einheiten": "SI", "mujoco": mujoco.__version__, "kontroll_dt": CONTROL_DT,
+                  "home": [float(x) for x in ip.DEFAULT_POSE], "netz": os.path.basename(onnx)}
+        cwd = os.getcwd()
+        os.chdir(repo)   # infer_policy.py names its files relative to the repository
+        try:
+            runs = []
+            for lauf in LAEUFE:
+                if lauf[0] in only:
+                    one, _, kontaktmodell = run(repo, ip, onnx, lauf)
+                    runs.append(one)
+                    result["gelenke"] = [j for j in kontaktmodell["gelenke"] if j["name"] in kontaktmodell["servo"]["namen"]]
+        finally:
+            os.chdir(cwd)
+        result["laeufe"] = runs
+        with open(out, "w") as f:
+            json.dump(result, f)
+        print(f"wrote {out}: {len(runs)} runs with {os.path.basename(onnx)}")
+        return
     result = {"quelle": "pollen", "einheiten": "SI", "mujoco": mujoco.__version__, "kontroll_dt": CONTROL_DT,
               "home": [float(x) for x in ip.DEFAULT_POSE]}
     result.update(static_model(repo, ip))

@@ -577,6 +577,14 @@ json::Value actor_to_json(const Actor& a) {
         for (f32 v : j.play_impedance) imp.push(sig(v));
         x.set("playImpedance", std::move(imp));
       }
+      if (j.limit_softness > 0) {
+        x.set("limitStiffness", sig(j.limit_stiffness));
+        x.set("limitRate", sig(j.limit_rate));
+        x.set("limitSoftness", sig(j.limit_softness));
+        json::Value imp = json::Value::array();
+        for (f32 v : j.limit_impedance) imp.push(sig(v));
+        x.set("limitImpedance", std::move(imp));
+      }
       list.push(std::move(x));
     }
     c.set("joints", std::move(list));
@@ -871,6 +879,10 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("playRate", j.play_rate, 0, 1e9);
         jr.number("playSoftness", j.play_softness, 0, 1e12);
         jr.numbers("playImpedance", j.play_impedance, 0, 1e6);
+        jr.number("limitStiffness", j.limit_stiffness, 0, 1e12);
+        jr.number("limitRate", j.limit_rate, 0, 1e9);
+        jr.number("limitSoftness", j.limit_softness, 0, 1e12);
+        jr.numbers("limitImpedance", j.limit_impedance, 0, 1e6);
         jr.number("reference", j.reference, -360, 360);
         jr.number("armature", j.armature, 0, 1e9);
         jr.number("constraintHertz", j.constraint_hertz, 0, 1e6f);

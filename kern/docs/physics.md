@@ -272,6 +272,25 @@ Was es ist, und woher jede Zahl kommt:
     Reibung gehören dem Rotor (`joint_rotor_speed`).
   - Die Micro Duck: ±1° an jedem der 14 Policy-Gelenke, `micro_duck_actors(rollers, play)`. So sind
     Pollens Policies trainiert; Pollens Testszene und Kerns Katalog-Ente haben kein Spiel.
+- **Gelenkanschlag** (`World::set_joint_soft_limit`, `JointComponent::limit_softness`): Die Grenzen
+  eines Getriebegelenks sind eine weiche Zeile desselben Schritts, wie MuJoCos Gelenkgrenze. Liegt
+  der Rotor am Schrittanfang jenseits eines Endes seines Bereichs, schiebt die Zeile zurück:
+  R f = aref − a mit aref = −B v + K d x (x die Tiefe hinter dem Anschlag, K und B aus `solreflimit`,
+  d aus `solimplimit`, R = (1 − d) / d × die inverse Trägheit des Gelenks, `dof_invweight0`). Sie
+  drückt nur, und sie wird **zusammen mit den Kontakten** gelöst.
+  - Warum: Box3Ds eigene Grenze ist eine Zeile der Sub-Steps, also *nach* der Lösung des Schritts.
+    Drückte ein Servo sein Gelenk in den Anschlag, rechnete der Schritt mit dem Motormoment, aber
+    ohne den Anschlag: Die Bodenreibung an den Sohlen antwortete auf den Schub, erst danach nahm der
+    Anschlag ihn zurück. Übrig blieb in jedem Schritt ein kleiner Schub am Boden, den es am Roboter
+    nicht gibt. Gemessen an der stehenden Micro Duck (Pollens Laufnetz, Nacken 0,15 rad hinter den
+    Anschlag kommandiert): 14,6 mm/s Weg, je stärker der Druck, desto schneller; kurz vor dem
+    Anschlag 0,1 mm/s. In Pollens Simulator steht sie. Mit der weichen Zeile: 0,1 mm/s.
+  - Das Gelenk sitzt im Anschlag ein wenig hinter seinem Bereich (bei der Ente 1,6 mrad unter dem
+    Druck oben), wie in MuJoCo. Mit Getriebespiel gilt der Bereich für die Rotorseite: In MuJoCo
+    trägt ihn das Servogelenk, nicht das Spielgelenk.
+  - Die Micro Duck: `solreflimit` 0,02 1 und `solimplimit` 0,9 0,95 0,001 an allen 14 Servogelenken
+    (`mujoco_constants.json`, „gelenkanschlag“). Ein Gelenk ohne `limit_softness` behält Box3Ds harte
+    Grenze.
 - **Ein Schritt.** Für diese Körper werden Schwerkraft, Motor, Gelenke, Kontakte und Reibung einmal
   je Physikschritt aus dem Zustand am Schrittanfang gelöst, und die Geschwindigkeit ändert sich
   einmal (halbimplizites Euler, wie MuJoCo). Die Sub-Steps halten danach nur noch die Gelenke

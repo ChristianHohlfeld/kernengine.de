@@ -31,6 +31,8 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
   with every servo joint; the third model, "spiel", has them): the range (rad), the hinge's inertia
   and damping, solref and solimp of its limits, and per servo joint the play hinge's
   dof_invweight0.
+* "gelenkanschlag": solref and solimp of the servo joints' own limits (their range), the same for
+  every servo joint of the three models, without a margin.
 """
 import json
 import sys
@@ -105,6 +107,12 @@ def main(argv):
     if set(behind) != set(hinges(walk)):
         print("not every servo joint has a play hinge")
         return 1
+    # the servo joints' own limits: all alike in the three models
+    servos = [j for model in (walk, roll, play) for j in model["gelenke"] if "backlash" not in j["name"] and not j["name"].endswith("_wheel")]
+    stop = servos[0]
+    if any(j[k] != stop[k] for j in servos for k in ("solref_limit", "solimp_limit", "margin")) or stop["margin"] != 0 or not all(j["begrenzt"] for j in servos):
+        print("the servo joints' limits are not all alike, or have a margin, or a servo joint has no range")
+        return 1
     servo = walk["servo"]
     bearing = next(iter(wheel_of.values()))
     geom = soles[0]["geom"]
@@ -121,6 +129,7 @@ def main(argv):
            "dof_invweight0": {"laufen": hinges(walk), "rollen": hinges(roll), "spiel": hinges(play)},
            "spiel": {"bereich": one["bereich"], "armatur": one["armatur"], "daempfung": one["daempfung"], "solref": one["solref_limit"],
                      "solimp": one["solimp_limit"], "dof_invweight0": {name: j["dof_invweight0"] for name, j in behind.items()}},
+           "gelenkanschlag": {"solref": stop["solref_limit"], "solimp": stop["solimp_limit"]},
            "sohlen": soles, "reifen": {**shared, "raeder": tyres}}
     if check:
         have = json.load(open(argv[2]))

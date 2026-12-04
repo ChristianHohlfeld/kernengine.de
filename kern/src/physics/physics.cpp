@@ -893,6 +893,26 @@ void World::set_joint_play(Joint joint, const JointPlay& play) {
   if (const auto g = geared_.find(joint.id); g != geared_.end()) g->second.play = some;
 }
 
+void World::set_joint_soft_limit(Joint joint, const JointSoftLimit& limit) {
+  if (!joint_valid(joint)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint || !(b3RevoluteJoint_GetArmature(id) > 0)) { fail("a soft limit needs a revolute joint with an armature"); return; }
+  bool ok = true;
+  const f32 numbers[3] = {limit.stiffness, limit.rate, limit.softness};
+  for (f32 v : numbers) ok = ok && std::isfinite(v) && v >= 0;
+  for (f32 v : limit.impedance) ok = ok && std::isfinite(v);
+  // (the impedance d as MuJoCo takes it: between 0 and 1 - the row's softness is (1 - d) / d x softness)
+  ok = ok && limit.impedance[0] > 0 && limit.impedance[0] < 1 && limit.impedance[1] > 0 && limit.impedance[1] < 1;
+  if (!ok) { fail("soft limit: stiffness, rate and softness not below zero, an impedance between 0 and 1"); return; }
+  b3RevoluteJoint_SetSoftLimit(id, limit.stiffness, limit.rate, limit.impedance, limit.softness);
+}
+
+f32 World::joint_limit_torque(Joint joint) const {
+  if (!joint_valid(joint)) return 0;
+  const b3JointId id = joint_id(joint);
+  return b3Joint_GetType(id) == b3_revoluteJoint ? b3RevoluteJoint_GetSoftLimitTorque(id) : 0.0f;
+}
+
 bool World::joint_has_play(Joint joint) const {
   const auto g = geared_.find(joint.id);
   return g != geared_.end() && g->second.play;

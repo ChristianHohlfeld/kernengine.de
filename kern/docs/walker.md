@@ -552,7 +552,7 @@ nur als Referenz für die Werte.
 |---|---|---|
 | Observation (61) | duck-control obs.rs | gleich; Inferenz = onnxruntime bis 1e-6 |
 | Gelenkreihenfolge, Default-Pose | model.rs | gleich |
-| Gelenkgrenzen | MJCF `range` | gleich, als harte Box3D-Grenzen |
+| Gelenkgrenzen | MJCF `range`, als weiche Zeile gelöst (`solreflimit`, `solimplimit`) | gleich: eine weiche Zeile im selben Schritt wie die Kontakte (`docs/physics.md`, Gelenkanschlag) |
 | Sollwert-Klemmung | safety.rs ±π | gleich |
 | Regeltakt | 50 Hz, Befehl 1 Tick verzögert | gleich (Physik 4× größer, Zeit √4 langsamer) |
 | Action-Scale / Tiefpass | 0,9 und 0,5 / 0,7 | Standard wie trainiert (1,0, kein Filter); `robot` wählbar |
