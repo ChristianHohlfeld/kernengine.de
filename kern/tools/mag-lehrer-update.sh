@@ -17,16 +17,20 @@ fi
 git fetch --quiet origin
 git checkout --quiet --detach "$sha"
 sha="$(git rev-parse HEAD)"
-# ROCm's compiler: HIPCC if set, else the one on PATH, else the newest /opt/rocm*/bin/hipcc (a login
-# shell on mag does not have ROCm on its PATH).
+# ROCm's compiler: HIPCC if set, else the one the last build here used (build-hip/.hipcc), else the one
+# on PATH, else the newest /opt/rocm*/bin/hipcc. A login shell on mag does not have ROCm on its PATH:
+# name the compiler once (HIPCC=/path/to/hipcc), and every later run finds it by itself.
+remember="$here/build-hip/.hipcc"
 hipcc="${HIPCC:-}"
+if [ -z "$hipcc" ] && [ -f "$remember" ]; then hipcc="$(cat "$remember")"; fi
 if [ -z "$hipcc" ]; then hipcc="$(command -v hipcc || true)"; fi
 if [ -z "$hipcc" ]; then hipcc="$({ ls -d /opt/rocm*/bin/hipcc 2>/dev/null || true; } | sort -V | tail -1)"; fi
 if [ -z "$hipcc" ] || ! command -v "$hipcc" >/dev/null; then
-  echo "Kern Lehrer on mag: no hipcc found (not on PATH, not in /opt/rocm*/bin). Run again with HIPCC=/path/to/hipcc" >&2; exit 2
+  echo "Kern Lehrer on mag: no hipcc found (HIPCC, $remember, PATH, /opt/rocm*/bin). Run again with HIPCC=/path/to/hipcc" >&2; exit 2
 fi
 echo "Kern Lehrer on mag: building $sha with $hipcc"
 HIPCC="$hipcc" KERN_LEHRER_HIP="${KERN_LEHRER_HIP:-1}" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$here/build-hip"
+printf '%s\n' "$hipcc" > "$remember"
 echo "Kern Lehrer on mag: installing the service's files and restarting it (sudo)"
 sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
 sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
