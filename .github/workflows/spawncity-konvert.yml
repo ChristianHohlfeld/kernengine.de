@@ -1,0 +1,43 @@
+# The whole of SpawnCity through the converter (C++ to Blueprint), on request: the level, the project and the
+# comparison tests it writes come back as a branch, konvert/ergebnis-<run>, with the log beside them. Nothing is
+# kept between runs; the branch is the result. (kern/games/spawncity is the engine's touchstone, not part of it.)
+name: SpawnCity-Konvertierung
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  konvert:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Convert every source of the game
+        run: |
+          cd kern/games/spawncity
+          rm -rf tests/converted
+          mkdir -p "$RUNNER_TEMP/texts"
+          set +e
+          KERN_JOBS=4 CLANGXX=clang++ FUNCTIONS=1 TEST_ERRORS=1 python3 ../../../tools/cpp_to_blueprint.py --convert sc --program firmware=fc,hwcontract \
+            -I../../include -I../../third_party/box3d/include -Isrc --project level/spawncity.kproject --folder Source --classes level_blueprints.h --whole-program \
+            --level level/spawncity.klevel --test tests/converted --texts "$RUNNER_TEMP/texts" -- \
+            $(ls src/*.cpp | grep -v "level_data.cpp\|level_blueprints") > "$RUNNER_TEMP/convert.log" 2>&1
+          rc=$?
+          set -e
+          tail -n 120 "$RUNNER_TEMP/convert.log"
+          echo "convert rc=$rc"
+          echo "$rc" > "$RUNNER_TEMP/rc"
+      - name: The result as a branch
+        run: |
+          mkdir -p konvert
+          cp "$RUNNER_TEMP/rc" konvert/rc
+          tail -n 400 "$RUNNER_TEMP/convert.log" > konvert/convert.tail.txt
+          grep -n -A 400 "what the others wait for" "$RUNNER_TEMP/convert.log" | head -n 400 > konvert/wartet.txt || true
+          xz -9 -T0 -c "$RUNNER_TEMP/convert.log" > konvert/convert.log.xz
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q -b "konvert/ergebnis-${GITHUB_RUN_ID}"
+          git add -f konvert kern/games/spawncity/level kern/games/spawncity/tests/converted
+          git commit -q -m "Konvertierung von SpawnCity auf ${GITHUB_SHA} (rc $(cat konvert/rc))"
+          git push -q origin "konvert/ergebnis-${GITHUB_RUN_ID}"
+          exit "$(cat konvert/rc)"
