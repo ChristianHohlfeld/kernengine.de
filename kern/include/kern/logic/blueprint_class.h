@@ -21,6 +21,8 @@
 #include <type_traits>
 #include <vector>
 #include "kern/api/c_api.h"
+#include "kern/core/jobs.h"
+#include "kern/logic/engine_host.h"
 #include "kern/logic/logic.h"
 #include "kern/logic/nodes.h"
 
@@ -144,4 +146,20 @@ template <auto Export, class L> const f32* export_floats_out(const L& floats, u3
   if (out_len) *out_len = static_cast<u32>(held.size());
   return held.empty() ? nullptr : held.data();
 }
+/// A Blueprint's job (Function::job, KERN_JOB_AS; the glue of its class registers it with the engine where the project is
+/// the program - logic::native_glue `jobs`): the engine's job function, which runs the Blueprint's function `Fn` on an
+/// object of its class of its own, with objects of the engine of its own - a job runs on a worker beside the program
+/// (a thread, a web worker with a module of its own) and asks nothing of the world the program runs in. What it is given
+/// comes in as a List<u8>, what it writes into its first input goes out.
+inline constexpr WorldId kJobWorld = 0xfffffffeu;   // (the objects of the engine of one job's call)
+template <class C, auto Fn> void blueprint_job(Span<const u8> input, std::vector<u8>& output) {
+  C object;
+  EngineObjects objects{kJobWorld};
+  object.kern_world.engine = &objects;
+  List<num::Typed<u8>> out;
+  (object.*Fn)(out, export_bytes_in(input.data, static_cast<u32>(input.size)));
+  output.resize(static_cast<std::size_t>(out.size()));
+  for (u64 i = 0; i < out.size(); ++i) output[static_cast<std::size_t>(i)] = num::raw_value(out[i]);
+}
+
 }  // namespace kern::logic

@@ -4440,6 +4440,7 @@ class Emit:
         self.assigned_ids = assigned
         copies = []
         exported = export_name(d)
+        job = job_kind(self.tree, d, self.u)   # (the engine's job the program registers it as: KERN_JOB(kind, fn))
         at_lines = []   # (an export's places as the language's i64: made first)
         # (a function of an interface of the engine the state implements - `void update(kern::Engine&, const kern::Frame&)
         # override` of an App: the engine calls it with values, in the order of its C++ parameters - Graph::implements)
@@ -4597,6 +4598,12 @@ class Emit:
             if len(words) != len(f.params) or list(f.order()) != list(range(len(f.params))):
                 raise Wait(f"the export {exported}: its inputs are not its C parameters one by one")
             mark = f"KERN_EXPORT_AS({text_literal(exported)}, {text_literal(' '.join([*words, *(['->', gives] if gives else [])]))}) "
+        if job is not None:
+            # (the engine's job of that kind - the program's KERN_JOB(kind, fn): Function::job; its inputs as the engine hands
+            # them - the bytes it gives first, by reference, then the bytes it is given - logic::job_ok)
+            if len(f.params) != 2 or f.result is not None or sorted(f.kinds) != ["", "ref"] or any(t != "List<u8>" for _, t in f.params):
+                raise Wait(f"the job {d.get('name')} (KERN_JOB): it is not void f(Span<const u8> in, std::vector<u8>& out)")
+            mark += f"KERN_JOB_AS({job}) "
         head.append(f"  {mark}{'KERN_PURE ' if f.pure else ''}{f.name + 'Result' if f.result is not None else 'void'} {f.name}({params}) {{")
         out = head + [f"    {self.declared(n, t)} {n} = {u.zero(self.declared(n, t))};" for n, t in self.locals] + ["    " + ln for ln in lines] + ["  }"]
         if f.state and d.get("kind") == "CXXConstructorDecl":
@@ -16468,6 +16475,38 @@ def survey_one(job):
     pointer_args = [(key, k, ("param", *params_of[src[1]]) if isinstance(src, tuple) and src[1] in params_of else "other" if isinstance(src, tuple) else src) for key, k, src in pointer_args]
     return {"path": path, "functions": functions, "types": types, "statics": statics, "made": made, "records": records, "pointer_args": pointer_args, "globals": starts,
             "defaulted": sorted(defaulted), "ending": sorted(ending), "constants": constants}
+
+
+def job_kind(tree, d, unit):
+    """The kind of the engine's job the program registers the function `d` as - `KERN_JOB(kind, fn)`, a static of its file
+    whose value is kern::jobs::define(kind, fn) (kern/core/jobs.h) -, or None."""
+    got = getattr(tree, "_job_kinds", None)
+    if got is None:
+        got = {}
+        for v in list(tree.decl.values()):
+            if v.get("kind") != "VarDecl" or not kids(v):
+                continue
+            call = bare(kids(v)[-1])
+            while call.get("kind") in ("ImplicitCastExpr", "ExprWithCleanups") and kids(call):
+                call = bare(kids(call)[0])
+            if call.get("kind") != "CallExpr" or len(kids(call)) != 3 or callee_name(call) != "define":
+                continue
+            ref = callee(call).get("referencedDecl") or {}
+            if not (tree.scope_of.get(ref.get("id"), "") or "").startswith(ENGINE + "::jobs"):
+                continue
+            fn = bare(kids(call)[2])
+            while fn.get("kind") in ("ImplicitCastExpr", "UnaryOperator", "ParenExpr") and kids(fn):
+                fn = bare(kids(fn)[0])
+            target = tree.decl.get((fn.get("referencedDecl") or {}).get("id"))
+            if target is None:
+                continue
+            try:
+                kind = int(Const(unit).number(kids(call)[1]))
+            except Wait:
+                continue
+            got[function_key(tree, target)] = kind
+        tree._job_kinds = got
+    return got.get(function_key(tree, d))
 
 
 def export_name(d):

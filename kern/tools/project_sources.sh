@@ -32,7 +32,8 @@ if [ "$classes" = --classes ]; then
   while IFS= read -r level; do
     [ -n "$level" ] || continue
     c="$out/$(basename "$level" .klevel)_blueprints.cpp"
-    "$here/../../tools/blueprint_cpp.sh" "${own[@]}" "$dir/$level" "$c" >&2
+    # (--jobs: the project is the program here - the jobs of its Blueprints are the program's, kern/core/jobs.h)
+    "$here/../../tools/blueprint_cpp.sh" "${own[@]}" --jobs "$dir/$level" "$c" >&2
     own=()
     echo "$c"
   done < <(python3 -c 'import json,sys; [print(l) for l in json.load(open(sys.argv[1])).get("levels", [])]' "$project")

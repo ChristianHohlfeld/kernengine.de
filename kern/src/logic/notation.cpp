@@ -2083,7 +2083,8 @@ struct Writer {
           line(1, (f.remote.empty() ? std::string("KERN_EXTERN ") : "KERN_EXTERN_AS(" + text_literal(f.remote) + ") ") + (f.outputs.empty() ? std::string("void") : f.name + "Result") + " " + f.name + "(" + args + ");");
           continue;
         }
-        line(1, (f.exported.empty() ? std::string() : "KERN_EXPORT_AS(" + text_literal(f.exported) + ", " + text_literal(f.wire) + ") ") + std::string(f.overrides ? "KERN_OVERRIDE " : "") + std::string(f.pure ? "KERN_PURE " : "") +
+        line(1, (f.exported.empty() ? std::string() : "KERN_EXPORT_AS(" + text_literal(f.exported) + ", " + text_literal(f.wire) + ") ") +
+                    (f.job < 0 ? std::string() : "KERN_JOB_AS(" + std::to_string(f.job) + ") ") + std::string(f.overrides ? "KERN_OVERRIDE " : "") + std::string(f.pure ? "KERN_PURE " : "") +
                     (f.outputs.empty() ? std::string("void") : f.name + "Result") + " " + f.name + "(" + args + ") {");
         // (its local variables: every call starts with them as they stand here)
         for (const FunctionPin& l : f.locals) line(2, cpp_type(declared(l)) + " " + l.name + " = " + literal(Value::from_json(l.value, declared(l), g), declared(l), g) + ";");
@@ -2986,6 +2987,8 @@ struct Reader {
     std::string remote;  // (KERN_EXTERN_AS: the name the other Blueprint has the function under)
     std::string exported, wire;  // (KERN_EXPORT_AS: the C name the program gives the function under, and how its values cross)
     std::size_t export_at = 0;
+    i64 job = -1;  // (KERN_JOB_AS: the kind of the engine's job the function is)
+    std::size_t job_at = 0;
     Item event;
     auto take_docs = [&] {
       std::string r = has_docs ? docs : std::string();
@@ -3161,6 +3164,12 @@ struct Reader {
         if (exported.empty()) return fail(export_at, "KERN_EXPORT_AS names the export: KERN_EXPORT_AS(\"game_hud\", \"-> text\")");
         continue;
       }
+      if (accept("KERN_JOB_AS")) {
+        // KERN_JOB_AS(7) void run_tile(List<u8>& out, List<u8> in) { ... }   (Function::job)
+        job_at = p;
+        if (!expect("(") || !integer(job, "the kind of the engine's job the function is") || !expect(")")) return false;
+        continue;
+      }
       if (accept("KERN_EXTERN")) {
         external = true;
         continue;
@@ -3258,6 +3267,10 @@ struct Reader {
         wire.clear();
         if (std::string why; !export_ok(f, &why)) return fail(export_at ? export_at : at, why);
         export_at = 0;
+        f.job = job < 0 || job > 0x7fffffff ? (job < 0 ? -1 : 0x7fffffff) : static_cast<i32>(job);
+        job = -1;
+        if (std::string why; !job_ok(f, &why)) return fail(job_at ? job_at : at, why);
+        job_at = 0;
         it.kind = Item::function;
         it.fn = fn;
         g.functions.push_back(std::move(f));
@@ -3265,6 +3278,7 @@ struct Reader {
       it.tok = at + 1;
       if (external && it.kind != Item::function) return fail(at, "KERN_EXTERN stands in front of a function of another Blueprint");
       if (!exported.empty()) return fail(export_at, "KERN_EXPORT_AS stands in front of a function");
+      if (job >= 0) return fail(job_at, "KERN_JOB_AS stands in front of a function");
       if (overrides && it.kind != Item::function) return fail(override_at, "KERN_OVERRIDE stands in front of a function of the interface the Blueprint implements");
       pure = false;
       overrides = false;
@@ -5404,7 +5418,7 @@ bool native_ready(const Graph& g, std::string* why, const Library& lib) {
 }
 
 bool native_glue(const Graph& g, const std::string& name, std::string& out, std::string* error, const Library& lib, std::string_view space, const Blueprints& all,
-                 bool held_only) {
+                 bool held_only, bool jobs) {
   // (the class from anywhere: ::Name, or ::space::Name)
   const std::string rooted = "::" + (space.empty() ? std::string() : std::string(space) + "::") + name;
   std::string why;
@@ -5710,6 +5724,17 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     else s += "  return kern::logic::export_out<kern::" + out_word + ">(object->" + f.name + "(" + args + ")." + f.outputs[0].name + ");\n";
     s += "}\n";
   }
+  // The jobs (Function::job) - where the project is the program (`jobs`; a C++ program registers its own: KERN_JOB): the
+  // engine's job function of each, which runs the function on an object of the class of its own (blueprint_job).
+  if (jobs)
+    for (const Function& f : g.functions) {
+      if (f.job < 0 || f.external || !f.from.empty()) continue;
+      if (std::string why; !job_ok(f, &why)) {
+        if (error) *error = "the job " + f.name + ": " + why;
+        return false;
+      }
+      s += "KERN_JOB(" + std::to_string(f.job) + "u, (kern::logic::blueprint_job<" + name + ", &" + name + "::" + f.name + ">));\n";
+    }
   out = std::move(s);
   return true;
 }
