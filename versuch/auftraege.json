@@ -1,18 +1,10 @@
 [
  {
-  "name": "lauf-neu-s1",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start none --iterations 6000 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
+  "name": "lauf2-ueben-s1",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf2.json --warm-start velstand --iterations 1500 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
  },
  {
-  "name": "lauf-neu-s2",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start none --iterations 6000 --seed 2 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
- },
- {
-  "name": "lauf-ueben-s1",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf.json --warm-start velstand --iterations 1500 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
- },
- {
-  "name": "stehen-neu-s1",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --task stand --warm-start none --iterations 1500 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; mkdir -p pol && cp $R/kern/third_party/microduck/*.onnx pol/ && cp n.onnx pol/velstand.onnx && $L --referenz ist.json --policies pol > referenz.log 2>&1; tail -5 referenz.log"
+  "name": "lauf2-neu-s1",
+  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --scenario lauf2.json --warm-start none --iterations 6000 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
  }
 ]
