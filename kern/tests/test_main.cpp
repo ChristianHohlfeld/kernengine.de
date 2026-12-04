@@ -15105,6 +15105,111 @@ TEST(micro_duck_plays_with_a_ball_on_its_own) {
   CHECK(length(b1.translation() - b0.translation()) > 0.25f * 4);  // and the ball rolls off (25 cm real)
 }
 
+TEST(micro_duck_thrown_down_any_way_gets_up_again) {
+  // Pollen's stress test of the stand-up (robotctl stress, stress/getup.rs), in Kern: the duck dropped
+  // from half a metre (2 m of the world) any way round, forty times from one seed, half of them
+  // autonomous and half held by a player who steers nothing. Up means upright for two seconds.
+  //
+  // Measured 4.12.2026 (this seed, 40 s each): before the daemon's stand-up watch was ported
+  // (docs/walker.md, "Sturz") 3 of 40 stayed down - twice the walking network held a pose it never got
+  // out of (throws 8 and 25), once the pick-up watch held the lying robot for "in a hand" (throw 31).
+  // With the watch the two stalls are posed back to standing and get up; the pick-up pause stays, as
+  // on the robot: its watch runs while the policy stands the robot up, and nothing ends a pause but
+  // the detector itself. So: at most that one stays down.
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  int down = 0, posed = 0;
+  bool stall_8_up = false, stall_25_up = false;
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    const bool autonomous = k % 2 == 0;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, .5f}, autonomous);
+    l.find(duck)->transform.rotation = euler;
+    f.world->sync(l);
+    CHECK(f.world->start(l, autonomous ? game::SimMode::simulate : game::SimMode::play));
+    int upright = 0, poses = 0, holds = 0, i = 0;
+    std::string was;
+    for (; i < 100 * 40 && upright < 200; ++i) {
+      f.world->step(1.0f / 100, {});
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      const std::string d = f.world->walker_driving(duck);
+      if (d != was) { poses += d == "limp_pose"; holds += d == "held"; }
+      was = d;
+    }
+    const bool up = upright >= 200;
+    down += !up;
+    posed += poses > 0;
+    if (k == 8) stall_8_up = up;
+    if (k == 25) stall_25_up = up;
+    if (print) std::printf("%2d %s euler %4.0f %4.0f %4.0f: %s after %5.1f s, posed %d, held %d (%s)\n", k, autonomous ? "auto  " : "player", euler.x, euler.y, euler.z, up ? "up  " : "DOWN", i / 100.0f, poses, holds, was.c_str());
+  }
+  if (print) std::printf("down: %d of 40, posed back to standing: %d\n", down, posed);
+  CHECK(down <= 1);
+  CHECK(stall_8_up);
+  CHECK(stall_25_up);
+  CHECK(posed >= 2);  // (the two stalls at least: the watch did it, not luck)
+}
+
+TEST(micro_duck_falls_limp_and_is_posed_back_to_standing) {
+  // robotd's answer to a fall (limp_fall): pushed over, the duck goes limp before it lands - the
+  // servos at a quarter of their gain, following where they are pushed -, is posed back to the
+  // standing pose once it lies still and handed to the policy, which stands it up. Walking does not
+  // set it off. Pollen's simulator script and the Lehrer's learner have the robot without a daemon.
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  struct Run { std::string sequence; bool limp_before_fallen = false, up = false; };
+  auto run = [&](bool push, bool script, f32 walk) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, 0}, false);
+    game::ActorId head = 0;
+    for (const game::Actor& a : l.actors) if (a.name == "head_roll") head = a.id;
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::play));
+    if (script) CHECK(f.world->set_walker_script_timing(duck, true));
+    Run r;
+    game::PlayInput in;
+    in.move_y = walk;
+    bool limp = false, fallen = false;
+    std::string was;
+    f32 up = 1;
+    for (int i = 0; i < 100 * 30; ++i) {
+      if (push && i >= 300 && i < 310) f.world->push_actor(head, {-(std::getenv("KERN_PUSH_N") ? static_cast<f32>(std::atof(std::getenv("KERN_PUSH_N"))) : 600.0f), 0, 0}, false);  // a hand against its head, from the front, for a tenth of a second
+      f.world->step(1.0f / 100, in);
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      up = m.m[10];
+      const std::string d = f.world->walker_driving(duck);
+      if (d != was) r.sequence += (r.sequence.empty() ? "" : " ") + d;
+      was = d;
+      if (d == "limp_fall" && !fallen) limp = true;
+      game::GameWorld::WalkerSensors sn;
+      if (f.world->walker_sensors(duck, sn) && sn.fallen) { if (!fallen) r.limp_before_fallen = limp; fallen = true; }
+      if (print && i % 100 == 0) std::printf("  %s%s%s %5.1f s %-10s up %.2f%s\n", push ? "push " : "", script ? "script " : "", walk != 0 ? "walk " : "", i / 100.0, d.c_str(), up, fallen ? " (has fallen)" : "");
+    }
+    r.up = up > 0.9f;
+    if (print) std::printf("  -> %s, limp before the fall verdict: %d, up at the end: %d\n", r.sequence.c_str(), r.limp_before_fallen, r.up);
+    return r;
+  };
+  const Run pushed = run(true, false, 0);
+  CHECK(pushed.sequence.rfind("walk limp_fall limp_pose walk", 0) == 0);  // in that order, and first of all
+  CHECK(pushed.limp_before_fallen);  // soft before it is down, not after
+  CHECK(pushed.up);
+  const Run walking = run(false, false, 1);
+  CHECK(walking.sequence == "walk");  // a walk is not a fall
+  CHECK(walking.up);
+  const Run script = run(true, true, 0);
+  CHECK(script.sequence.find("limp") == std::string::npos);  // Pollen's script: the policy alone, as in its simulator
+}
+
 TEST(micro_duck_plays_ball_as_pollens_brain_does) {
   // Pollen's software only (no Kern extras): BallPlay of the original runtime - it sees the ball in its
   // head camera's picture, walks up, lines it up in front of its left foot and kicks it with Pollen's
