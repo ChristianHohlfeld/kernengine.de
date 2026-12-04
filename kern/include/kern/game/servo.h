@@ -82,6 +82,9 @@ struct ServoMotorState {
   /// This servo against its model (JointComponent::servo_voltage ...): the battery (V; 0: the
   /// model's), its sag (V per N*m; negative: the model's), a factor on the friction budget.
   f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  /// The firmware's P gain for this step (0: the model's kp). The robot's daemon lowers it while a
+  /// robot falls and while it is posed back to standing (game/walker.cpp, robotd's limp-fall).
+  f32 gain = 0;
   bool running = false;
 };
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the
