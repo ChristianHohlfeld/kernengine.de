@@ -12984,8 +12984,10 @@ class TestWriter:
                     edits.append((a, 2, depth, a, "converted::open_minmax("))
                     for x in ks[1:]:
                         xa, xb = span(x)
-                        edits.append((xa, 2, depth + 1, xa, "converted::mm("))
-                        edits.append((xb, 0, -depth - 1, xb, ")"))
+                        # (between the call's own level and that of a call that is the value itself - fmax(0, fmax(a, b)):
+                        # its edits stand at the same places and are others)
+                        edits.append((xa, 2, depth + 0.5, xa, "converted::mm("))
+                        edits.append((xb, 0, -depth - 0.5, xb, ")"))
                     edits.append((b, 0, -depth, b, ")"))
             name = None
             if k == "CXXOperatorCallExpr" and len(ks) == 3:
