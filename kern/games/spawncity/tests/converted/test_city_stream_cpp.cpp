@@ -843,7 +843,7 @@ namespace terrain_cpp_local { void unkey3(u64 k, i32& level, i32& i, i32& j) {
   j = sx28(k & 0xFFFFFFF);
 } }
 namespace terrain_cpp_local { f32 rect_distance(f32 x, f32 y, f32 x0, f32 y0, f32 x1, f32 y1) {
-  const f32 dx = std::fmax(0.0f, std::fmax(x0 - x, x - x1)), dy = std::fmax(0.0f, std::fmax(y0 - y, y - y1));
+  const f32 dx = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(converted::open_minmax(std::fmax(converted::mm(x0 - x), converted::mm(x - x1)))))), dy = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(converted::open_minmax(std::fmax(converted::mm(y0 - y), converted::mm(y - y1))))));
   return std::sqrt(dx * dx + dy * dy);
 } }
 namespace terrain_cpp_local { f64 merc_y(f64 lat, i32 z) {
@@ -892,13 +892,13 @@ void Terrain::plan_windows(Vec3 focus) {
   if (!needs.empty()) own = converted::at(needs, 0);
   // one window for everybody when they fit in it, else the player's own and one per far mate
   Vec4 all = own;
-  for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) all = {std::fmin(all.x, converted::at(needs, i).x), std::fmin(all.y, converted::at(needs, i).y), std::fmax(all.z, converted::at(needs, i).z), std::fmax(all.w, converted::at(needs, i).w)};
+  for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) all = {converted::open_minmax(std::fmin(converted::mm(all.x), converted::mm(converted::at(needs, i).x))), converted::open_minmax(std::fmin(converted::mm(all.y), converted::mm(converted::at(needs, i).y))), converted::open_minmax(std::fmax(converted::mm(all.z), converted::mm(converted::at(needs, i).z))), converted::open_minmax(std::fmax(converted::mm(all.w), converted::mm(converted::at(needs, i).w)))};
   const bool together = needs.size() > 1 && all.z - all.x < kDemMaxSize - 2 * kDemMargin - 800 && all.w - all.y < kDemMaxSize - 2 * kDemMargin - 800;
   const Vec4 want = together ? all : own;
   // the player's window: a new one when what is needed comes within the slack of its interior's
   // edge (a tile's width ahead is loaded with it, so the next row of tiles is known before the
   // player reaches it)
-  const f32 tile = std::fmax(400.0f, (own.z - own.x) / 3), slack = std::fmin(400.0f, tile * 0.25f);
+  const f32 tile = converted::open_minmax(std::fmax(converted::mm(400.0f), converted::mm((own.z - own.x) / 3))), slack = converted::open_minmax(std::fmin(converted::mm(400.0f), converted::mm(tile * 0.25f)));
   bool planned = false;
   if (!grid_ready_ || !terrain_cpp_local::rect_in({want.x - slack, want.y - slack, want.z + slack, want.w + slack}, interior(grid_))) {
     // (a window that already holds what is needed is only replaced by one that holds more of it)
@@ -907,8 +907,8 @@ void Terrain::plan_windows(Vec3 focus) {
     const f32 lead_max = tile;
     c.x += clampf(lead.x, -lead_max, lead_max);
     c.y += clampf(lead.y, -lead_max, lead_max);
-    const f32 half_need = std::fmax(want.z - want.x, want.w - want.y) / 2 + lead_max + kDemMargin + tile;
-    const f32 half = clampf(std::ceil(std::fmax(kDemSize / 2, half_need) / 50) * 50, kDemSize / 2, kDemMaxSize / 2);
+    const f32 half_need = converted::open_minmax(std::fmax(converted::mm(want.z - want.x), converted::mm(want.w - want.y))) / 2 + lead_max + kDemMargin + tile;
+    const f32 half = clampf(std::ceil(converted::open_minmax(std::fmax(converted::mm(kDemSize / 2), converted::mm(half_need))) / 50) * 50, kDemSize / 2, kDemMaxSize / 2);
     planned = plan_dem(c, half, false);
     if (planned || job_) return;
   }
@@ -921,7 +921,7 @@ void Terrain::plan_windows(Vec3 focus) {
   for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) {
     const Vec4& n = converted::at(needs, i);
     if (covers(n) || side_.size() >= 3) continue;
-    const f32 half = clampf(std::ceil((std::fmax(n.z - n.x, n.w - n.y) / 2 + kDemMargin + 400) / 50) * 50, 1500.0f, kDemMaxSize / 2);
+    const f32 half = clampf(std::ceil((converted::open_minmax(std::fmax(converted::mm(n.z - n.x), converted::mm(n.w - n.y))) / 2 + kDemMargin + 400) / 50) * 50, 1500.0f, kDemMaxSize / 2);
     if (plan_dem({(n.x + n.z) / 2, (n.y + n.w) / 2}, half, true) || job_) return;
   }
 }
@@ -1030,7 +1030,7 @@ bool Terrain::run_job(f64 deadline) { using terrain_cpp_local::DemOrigin; using 
   settled_ = true;
   job_.reset();
   f32 lo = 1e9f, hi = -1e9f;
-  for (f32 v : grid_.h) { lo = std::fmin(lo, v - ref_height_); hi = std::fmax(hi, v - ref_height_); }
+  for (f32 v : grid_.h) { lo = converted::open_minmax(std::fmin(converted::mm(lo), converted::mm(v - ref_height_))); hi = converted::open_minmax(std::fmax(converted::mm(hi), converted::mm(v - ref_height_))); }
   stats_.min_height = lo;
   stats_.max_height = hi;
   ++stats_.windows;
@@ -1092,7 +1092,7 @@ f32 Terrain::road_level(f32 x, f32 y, f32 h) const {
     const f32 ws = w * w * (3 - 2 * w);
     sw += ws;
     sh += ws * (s.ha + (s.hb - s.ha) * t);
-    best = std::fmax(best, w);
+    best = converted::open_minmax(std::fmax(converted::mm(best), converted::mm(w)));
   }
   if (sw <= 0) return h;
   return h + (sh / sw - h) * (best * best * (3 - 2 * best));
@@ -1106,7 +1106,7 @@ f32 Terrain::node_height(f32 x, f32 y) const {
     const f32 r = std::sqrt(dx * dx + dy * dy);
     if (r < c.r) h += crater_profile(r, c.r, c.depth, c.rim);
   }
-  if (!water_.empty() && water_at(x, y)) return std::fmin(h, e - kWaterBed);
+  if (!water_.empty() && water_at(x, y)) return converted::open_minmax(std::fmin(converted::mm(h), converted::mm(e - kWaterBed)));
   return h;
 }
 bool Terrain::water_cell(i32 cx, i32 cy) const {
@@ -1150,7 +1150,7 @@ Vec4 Terrain::image_bounds(const TileKey& k) const {
   f64 ax, ay, bx, by;
   proj_.project(lon0, lat0, ax, ay);
   proj_.project(lon1, lat1, bx, by);
-  return {static_cast<f32>(std::fmin(ax, bx)), static_cast<f32>(std::fmin(ay, by)), static_cast<f32>(std::fmax(ax, bx)), static_cast<f32>(std::fmax(ay, by))};
+  return {static_cast<f32>(converted::open_minmax(std::fmin(converted::mm(ax), converted::mm(bx)))), static_cast<f32>(converted::open_minmax(std::fmin(converted::mm(ay), converted::mm(by)))), static_cast<f32>(converted::open_minmax(std::fmax(converted::mm(ax), converted::mm(bx)))), static_cast<f32>(converted::open_minmax(std::fmax(converted::mm(ay), converted::mm(by))))};
 }
 void Terrain::plan_images(Vec3 focus) {
   // SIZE_M 1600 around the focus (10 m grid of it), REBUILD_MOVE_M 350
@@ -1429,20 +1429,20 @@ void Terrain::build_water_chunk(i32 ci, i32 cj, bool detail) {
         for (i32 i = 0; i < W; converted::pre_inc(i)) {
           if (!converted::at(water, static_cast<std::size_t>(j) * W + i)) continue;
           f32 d = at(i, j);
-          if (i > 0) d = std::fmin(d, at(converted::minus(i, 1), j) + 1);
-          if (j > 0) d = std::fmin(d, at(i, converted::minus(j, 1)) + 1);
-          if (i > 0 && j > 0) d = std::fmin(d, at(converted::minus(i, 1), converted::minus(j, 1)) + 1.414f);
-          if (i < converted::minus(W, 1) && j > 0) d = std::fmin(d, at(converted::plus(i, 1), converted::minus(j, 1)) + 1.414f);
+          if (i > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), j) + 1)));
+          if (j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(i, converted::minus(j, 1)) + 1)));
+          if (i > 0 && j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), converted::minus(j, 1)) + 1.414f)));
+          if (i < converted::minus(W, 1) && j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), converted::minus(j, 1)) + 1.414f)));
           at(i, j) = d;
         }
       for (i32 j = converted::minus(W, 1); j >= 0; converted::pre_dec(j))
         for (i32 i = converted::minus(W, 1); i >= 0; converted::pre_dec(i)) {
           if (!converted::at(water, static_cast<std::size_t>(j) * W + i)) continue;
           f32 d = at(i, j);
-          if (i < converted::minus(W, 1)) d = std::fmin(d, at(converted::plus(i, 1), j) + 1);
-          if (j < converted::minus(W, 1)) d = std::fmin(d, at(i, converted::plus(j, 1)) + 1);
-          if (i < converted::minus(W, 1) && j < converted::minus(W, 1)) d = std::fmin(d, at(converted::plus(i, 1), converted::plus(j, 1)) + 1.414f);
-          if (i > 0 && j < converted::minus(W, 1)) d = std::fmin(d, at(converted::minus(i, 1), converted::plus(j, 1)) + 1.414f);
+          if (i < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), j) + 1)));
+          if (j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(i, converted::plus(j, 1)) + 1)));
+          if (i < converted::minus(W, 1) && j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), converted::plus(j, 1)) + 1.414f)));
+          if (i > 0 && j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), converted::plus(j, 1)) + 1.414f)));
           at(i, j) = d;
         }
       // corners shared by their cells (vtx in world_water.mjs)
@@ -1462,7 +1462,7 @@ void Terrain::build_water_chunk(i32 ci, i32 cj, bool detail) {
           converted::pre_inc(n);
         }
         const f32 x = (converted::plus(cx0, a)) * kWaterCell, y = (converted::plus(cy0, b)) * kWaterCell;
-        const f32 shore = n == 4 ? std::fmin(d / 4 * kWaterCell, 40.0f) : 0;
+        const f32 shore = n == 4 ? converted::open_minmax(std::fmin(converted::mm(d / 4 * kWaterCell), converted::mm(40.0f))) : 0;
         const f32 rec[3] = {shore + 1, n ? fl.x / static_cast<f32>(n) : 0, n ? fl.y / static_cast<f32>(n) : 0};
         v = static_cast<i32>(m.vertex_count());
         m.push({x, y, water_level(x, y) + kWaterRenderZ}, {0, 0, 1}, color, {x * 0.05f, y * 0.05f});
@@ -1925,7 +1925,7 @@ void procedural_city(f64 cx, f64 cy, f64 size, u32 seed, MapFeatures& out) {
       for (int side = 0; side < 4; converted::pre_inc(side)) {
         f32 along = 0;
         while (along < inner - 4) {
-          const f32 w = std::fmin(rng.range(7, 13), inner - along);
+          const f32 w = converted::open_minmax(std::fmin(converted::mm(rng.range(7, 13)), converted::mm(inner - along)));
           f32 ax, ay, bx2, by2;
           switch (side) {
             case 0: ax = a0 + along; ay = b0; bx2 = ax + w; by2 = b0 + depth; break;
@@ -1987,13 +1987,13 @@ namespace tiles_cpp_local { struct FurnishIndex {
     const u32 id = static_cast<u32>(segs.size());
     segs.push_back({a, b, half, road, paved});
     const f32 m = half + 3;
-    for (i32 x = cell(std::fmin(a.x, b.x) - m); x <= cell(std::fmax(a.x, b.x) + m); converted::pre_inc(x))
-      for (i32 y = cell(std::fmin(a.y, b.y) - m); y <= cell(std::fmax(a.y, b.y) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
+    for (i32 x = cell(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - m); x <= cell(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + m); converted::pre_inc(x))
+      for (i32 y = cell(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - m); y <= cell(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
   }
   void add_ring(const std::vector<Vec2>& r, bool apron, u32 index) {
     if (r.size() < 3) return;
     Vec4 box{1e30f, 1e30f, -1e30f, -1e30f};
-    for (Vec2 p : r) box = {std::fmin(box.x, p.x), std::fmin(box.y, p.y), std::fmax(box.z, p.x), std::fmax(box.w, p.y)};
+    for (Vec2 p : r) box = {converted::open_minmax(std::fmin(converted::mm(box.x), converted::mm(p.x))), converted::open_minmax(std::fmin(converted::mm(box.y), converted::mm(p.y))), converted::open_minmax(std::fmax(converted::mm(box.z), converted::mm(p.x))), converted::open_minmax(std::fmax(converted::mm(box.w), converted::mm(p.y)))};
     if (box.z - box.x > 4000 || box.w - box.y > 4000) return;
     const u32 id = static_cast<u32>(rings.size());
     rings.push_back({apron, index, box});
@@ -2136,8 +2136,8 @@ void Terrain::set_corridors(u64 owner, const Vec4& bounds, const std::vector<Map
       const f32 dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
       if (l2 < 1e-4f) continue;
       const CorridorSeg seg{a.x, a.y, dx, dy, l2, converted::at(hs, i), converted::at(hs, i + 1), half};
-      const f32 x0 = std::fmin(a.x, b.x) - reach, x1 = std::fmax(a.x, b.x) + reach, y0 = std::fmin(a.y, b.y) - reach, y1 = std::fmax(a.y, b.y) + reach;
-      converted::present(set)->box = {std::fmin(converted::present(set)->box.x, x0), std::fmin(converted::present(set)->box.y, y0), std::fmax(converted::present(set)->box.z, x1), std::fmax(converted::present(set)->box.w, y1)};
+      const f32 x0 = converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - reach, x1 = converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + reach, y0 = converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - reach, y1 = converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + reach;
+      converted::present(set)->box = {converted::open_minmax(std::fmin(converted::mm(converted::present(set)->box.x), converted::mm(x0))), converted::open_minmax(std::fmin(converted::mm(converted::present(set)->box.y), converted::mm(y0))), converted::open_minmax(std::fmax(converted::mm(converted::present(set)->box.z), converted::mm(x1))), converted::open_minmax(std::fmax(converted::mm(converted::present(set)->box.w), converted::mm(y1)))};
       for (i32 gx = static_cast<i32>(converted::fits<int>(std::floor(x0 / terrain_cpp_local::kRoadGrid))); gx <= static_cast<i32>(converted::fits<int>(std::floor(x1 / terrain_cpp_local::kRoadGrid))); converted::pre_inc(gx))
         for (i32 gy = static_cast<i32>(converted::fits<int>(std::floor(y0 / terrain_cpp_local::kRoadGrid))); gy <= static_cast<i32>(converted::fits<int>(std::floor(y1 / terrain_cpp_local::kRoadGrid))); converted::pre_inc(gy)) converted::present(set)->grid[terrain_cpp_local::road_key(gx, gy)].push_back(seg);
     }
@@ -2146,7 +2146,7 @@ void Terrain::set_corridors(u64 owner, const Vec4& bounds, const std::vector<Map
   corridors_.push_back(std::move(set));
   // the ground of the tile's square changed where its streets run (nobody else's ground did)
   if (box.z > box.x) {
-    const Vec4 c{std::fmax(box.x, bounds.x), std::fmax(box.y, bounds.y), std::fmin(box.z, bounds.z), std::fmin(box.w, bounds.w)};
+    const Vec4 c{converted::open_minmax(std::fmax(converted::mm(box.x), converted::mm(bounds.x))), converted::open_minmax(std::fmax(converted::mm(box.y), converted::mm(bounds.y))), converted::open_minmax(std::fmin(converted::mm(box.z), converted::mm(bounds.z))), converted::open_minmax(std::fmin(converted::mm(box.w), converted::mm(bounds.w)))};
     if (c.z > c.x && c.w > c.y) dirty(c.x, c.y, c.z, c.w, false);
   }
 }
@@ -2156,7 +2156,7 @@ void Terrain::remove_corridors(u64 owner) {
     const Vec4 box = converted::present((*it))->box, bounds = converted::present((*it))->bounds;
       converted::erase(corridors_, it);
     if (box.z > box.x) {
-      const Vec4 c{std::fmax(box.x, bounds.x), std::fmax(box.y, bounds.y), std::fmin(box.z, bounds.z), std::fmin(box.w, bounds.w)};
+      const Vec4 c{converted::open_minmax(std::fmax(converted::mm(box.x), converted::mm(bounds.x))), converted::open_minmax(std::fmax(converted::mm(box.y), converted::mm(bounds.y))), converted::open_minmax(std::fmin(converted::mm(box.z), converted::mm(bounds.z))), converted::open_minmax(std::fmin(converted::mm(box.w), converted::mm(bounds.w)))};
       if (c.z > c.x && c.w > c.y) dirty(c.x, c.y, c.z, c.w, false);
     }
     return;
@@ -2170,7 +2170,7 @@ f32 Terrain::footprint_base(const std::vector<Vec2>& ring) const {
     // (the natural ground, or the street's corridor where it cuts lower: never floating)
     const Vec2 c = (a + b) * 0.5f;
     const f32 ea = elevation(a.x, a.y), ec = elevation(c.x, c.y);
-    m = std::fmin(m, std::fmin(std::fmin(ea, road_level(a.x, a.y, ea)), std::fmin(ec, road_level(c.x, c.y, ec))));
+    m = converted::open_minmax(std::fmin(converted::mm(m), converted::mm(converted::open_minmax(std::fmin(converted::mm(converted::open_minmax(std::fmin(converted::mm(ea), converted::mm(road_level(a.x, a.y, ea))))), converted::mm(converted::open_minmax(std::fmin(converted::mm(ec), converted::mm(road_level(c.x, c.y, ec))))))))));
   }
   return m < 1e8f ? m : 0.0f;
 }
@@ -2224,7 +2224,7 @@ void Terrain::set_water_cell(i32 cx, i32 cy) {
 void Terrain::add_water_polygon(const std::vector<std::vector<Vec2>>& rings) {
   if (rings.empty() || converted::at(rings, 0).size() < 3) return;
   f32 y_lo = 1e9f, y_hi = -1e9f, x_lo = 1e9f, x_hi = -1e9f;
-  for (Vec2 p : converted::at(rings, 0)) { y_lo = std::fmin(y_lo, p.y); y_hi = std::fmax(y_hi, p.y); x_lo = std::fmin(x_lo, p.x); x_hi = std::fmax(x_hi, p.x); }
+  for (Vec2 p : converted::at(rings, 0)) { y_lo = converted::open_minmax(std::fmin(converted::mm(y_lo), converted::mm(p.y))); y_hi = converted::open_minmax(std::fmax(converted::mm(y_hi), converted::mm(p.y))); x_lo = converted::open_minmax(std::fmin(converted::mm(x_lo), converted::mm(p.x))); x_hi = converted::open_minmax(std::fmax(converted::mm(x_hi), converted::mm(p.x))); }
   // Scanline fill (even-odd over all rings: courtyards / islands stay dry), cell centres.
   std::vector<f32> xs;
   const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor(y_lo / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor(y_hi / kWaterCell)));
@@ -2250,8 +2250,8 @@ void Terrain::add_tint(u64 owner, const std::vector<std::vector<Vec2>>& rings, V
   if (rings.empty() || converted::at(rings, 0).size() < 3) return;
   Tint t{owner, {1e30f, 1e30f, -1e30f, -1e30f}, terrain_cpp_local::to_linear(srgb), rings};
   for (Vec2 p : converted::at(rings, 0)) {
-    t.box.x = std::fmin(t.box.x, p.x); t.box.y = std::fmin(t.box.y, p.y);
-    t.box.z = std::fmax(t.box.z, p.x); t.box.w = std::fmax(t.box.w, p.y);
+    t.box.x = converted::open_minmax(std::fmin(converted::mm(t.box.x), converted::mm(p.x))); t.box.y = converted::open_minmax(std::fmin(converted::mm(t.box.y), converted::mm(p.y)));
+    t.box.z = converted::open_minmax(std::fmax(converted::mm(t.box.z), converted::mm(p.x))); t.box.w = converted::open_minmax(std::fmax(converted::mm(t.box.w), converted::mm(p.y)));
   }
   repaint(t.box);
   tints_.push_back(std::move(t));
@@ -2264,10 +2264,10 @@ void Terrain::add_waterway(const std::vector<Vec2>& pts, f32 width, f32 speed) {
     if (l < 0.2f) continue;
     const Vec2 u{(c.x - a.x) / l, (c.y - a.y) / l};
     const f32 half = width / 2, reach = half + 30;  // world_water.mjs: flow felt 30 m beyond the banks
-    const i32 i0 = static_cast<i32>(converted::fits<int>(std::floor((std::fmin(a.x, c.x) - reach) / kWaterCell))), i1 = static_cast<i32>(converted::fits<int>(std::floor((std::fmax(a.x, c.x) + reach) / kWaterCell)));
-    const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor((std::fmin(a.y, c.y) - reach) / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor((std::fmax(a.y, c.y) + reach) / kWaterCell)));
-    x_lo = std::fmin(x_lo, std::fmin(a.x, c.x) - half); x_hi = std::fmax(x_hi, std::fmax(a.x, c.x) + half);
-    y_lo = std::fmin(y_lo, std::fmin(a.y, c.y) - half); y_hi = std::fmax(y_hi, std::fmax(a.y, c.y) + half);
+    const i32 i0 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(c.x))) - reach) / kWaterCell))), i1 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(c.x))) + reach) / kWaterCell)));
+    const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(c.y))) - reach) / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(c.y))) + reach) / kWaterCell)));
+    x_lo = converted::open_minmax(std::fmin(converted::mm(x_lo), converted::mm(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(c.x))) - half))); x_hi = converted::open_minmax(std::fmax(converted::mm(x_hi), converted::mm(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(c.x))) + half)));
+    y_lo = converted::open_minmax(std::fmin(converted::mm(y_lo), converted::mm(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(c.y))) - half))); y_hi = converted::open_minmax(std::fmax(converted::mm(y_hi), converted::mm(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(c.y))) + half)));
     for (i32 i = i0; i <= i1; converted::pre_inc(i))
       for (i32 j = j0; j <= j1; converted::pre_inc(j)) {
         const f32 x = (static_cast<f32>(i) + 0.5f) * kWaterCell, y = (static_cast<f32>(j) + 0.5f) * kWaterCell;
@@ -2361,7 +2361,7 @@ f64 signed_area(const std::vector<Vec2>& r) {
   return a * 0.5;
 }
 f32 rect_distance_to(const Vec4& r, f32 x, f32 y) {
-  const f32 dx = std::fmax(std::fmax(r.x - x, x - r.z), 0.0f), dy = std::fmax(std::fmax(r.y - y, y - r.w), 0.0f);
+  const f32 dx = converted::open_minmax(std::fmax(converted::mm(converted::open_minmax(std::fmax(converted::mm(r.x - x), converted::mm(x - r.z)))), converted::mm(0.0f))), dy = converted::open_minmax(std::fmax(converted::mm(converted::open_minmax(std::fmax(converted::mm(r.y - y), converted::mm(y - r.w)))), converted::mm(0.0f)));
   return std::hypot(dx, dy);
 }
 constexpr f32 kChunk = 160;
@@ -2624,7 +2624,7 @@ void CityStream::finish_features(Tile& t) {
     b.full_top = b.top;
     // destruction outlives the tile: a building that was hit stays as it was left
     if (auto d = damage_.find(b.seed); d != damage_.end()) {
-      b.top = std::fmin(b.top, b.base + d->second.height);
+      b.top = converted::open_minmax(std::fmin(converted::mm(b.top), converted::mm(b.base + d->second.height)));
       b.leveled = d->second.leveled;
     }
     Vec2 c{};
@@ -2803,7 +2803,7 @@ void CityStream::update_collision(Vec3 focus, bool whole) {
         if (k == excl_tile_ && static_cast<i32>(i) == excl_index_) continue;  // an entered interior (M3 life)
         f32 d2 = way_d2(converted::at(t.cent, i));
         // (MP host: the buildings around the mates too - his traffic and people there collide)
-        for (const Vec3& m : extra_foci) { const f32 mx = converted::at(t.cent, i).x - m.x, my = converted::at(t.cent, i).y - m.y; d2 = std::fmin(d2, mx * mx + my * my); }
+        for (const Vec3& m : extra_foci) { const f32 mx = converted::at(t.cent, i).x - m.x, my = converted::at(t.cent, i).y - m.y; d2 = converted::open_minmax(std::fmin(converted::mm(d2), converted::mm(mx * mx + my * my))); }
         if (d2 <= 340.0f * 340.0f) all.push_back({d2, k, i});
       }
     }
@@ -2907,7 +2907,7 @@ bool CityStream::damage_building(u64 tile, u32 index, f32 new_top, bool leveled)
   Tile& t = *converted::present(it->second);
   MapFeatures::Building& b = converted::at(t.features.buildings, index);
   if (!(new_top < b.top - 0.01f)) return false;
-  b.top = std::fmax(b.base + 0.3f, new_top);
+  b.top = converted::open_minmax(std::fmax(converted::mm(b.base + 0.3f), converted::mm(new_top)));
   b.leveled = b.leveled || leveled;
   ++damage_serial_;
   Damage& d = damage_[b.seed];
@@ -2975,7 +2975,7 @@ bool CityStream::merge_damage(const std::vector<DamageRec>& list, bool log) {
     if (it == damage_.end()) {
       damage_[seed] = Damage{r.height, r.leveled};
     } else if (r.height < it->second.height - 0.01f || (r.leveled && !it->second.leveled)) {
-      it->second.height = std::fmin(it->second.height, r.height);
+      it->second.height = converted::open_minmax(std::fmin(converted::mm(it->second.height), converted::mm(r.height)));
       it->second.leveled = it->second.leveled || r.leveled;
     } else {
       continue;
@@ -3207,7 +3207,7 @@ void CityStream::update(Vec3 focus, f64 budget_ms) {
     terrain_.needs.push_back(grown(ring_bounds(focus, ring)));
     for (const Vec3& f : extra_foci) terrain_.needs.push_back(grown(ring_bounds(f, mate_ring)));
   }
-  terrain_.update(focus, anchor, std::fmax(1.0, budget_ms * 0.45));
+  terrain_.update(focus, anchor, converted::open_minmax(std::fmax(converted::mm(1.0), converted::mm(budget_ms * 0.45))));
   step_time("terrain", t0);
   t0 = ::converted_city_stream_cpp::now_ms();
   terrain_.take_changes(terrain_changes_);
@@ -3251,7 +3251,7 @@ void CityStream::update(Vec3 focus, f64 budget_ms) {
   stats_.relays = relays_;
   stats_.last_slice_ms = ::converted_city_stream_cpp::now_ms() - start;
   if (::converted_city_stream_cpp::now_ms() - worst_at_ > 2000) { worst_ = 0; worst_at_ = ::converted_city_stream_cpp::now_ms(); worst_step_ = ""; worst_step_ms_ = 0; }
-  worst_ = std::fmax(worst_, stats_.last_slice_ms);
+  worst_ = converted::open_minmax(std::fmax(converted::mm(worst_), converted::mm(stats_.last_slice_ms)));
   stats_.worst_ms = worst_;
   stats_.worst_step = worst_step_;
   stats_.worst_step_ms = worst_step_ms_;
@@ -3323,7 +3323,7 @@ bool CityStream::street_point(Rng& rng, Vec3 near, f32 radius, Vec3& point, f32&
     if (d > radius || std::hypot(b.x - a.x, b.y - a.y) < 4) continue;
     heading = std::atan2(b.y - a.y, b.x - a.x);
     // Right-hand traffic: the lane centre right of the street's centre line.
-    const f32 off = std::fmin(l.width * 0.25f, 1.8f);
+    const f32 off = converted::open_minmax(std::fmin(converted::mm(l.width * 0.25f), converted::mm(1.8f)));
     point = {p.x + std::sin(heading) * off, p.y - std::cos(heading) * off, ground_height(p.x, p.y)};
     return true;
   }
@@ -3336,7 +3336,7 @@ void CityStream::buildings_near(Vec2 p, f32 radius, std::vector<BuildingRef>& ou
       const MapFeatures::Building& b = converted::at(converted::present(t)->features.buildings, i);
       if (b.rings.empty() || converted::at(b.rings, 0).size() < 3) continue;
       f32 x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-      for (Vec2 q : converted::at(b.rings, 0)) { x0 = std::fmin(x0, q.x); y0 = std::fmin(y0, q.y); x1 = std::fmax(x1, q.x); y1 = std::fmax(y1, q.y); }
+      for (Vec2 q : converted::at(b.rings, 0)) { x0 = converted::open_minmax(std::fmin(converted::mm(x0), converted::mm(q.x))); y0 = converted::open_minmax(std::fmin(converted::mm(y0), converted::mm(q.y))); x1 = converted::open_minmax(std::fmax(converted::mm(x1), converted::mm(q.x))); y1 = converted::open_minmax(std::fmax(converted::mm(y1), converted::mm(q.y))); }
       if (p.x < x0 - radius || p.x > x1 + radius || p.y < y0 - radius || p.y > y1 + radius) continue;
       out.push_back({k, static_cast<u32>(i)});
     }
@@ -3355,7 +3355,7 @@ void CityStream::areas_near(Vec2 p, f32 radius, AreaKind kind, std::vector<AreaR
       const MapFeatures::Area& a = converted::at(converted::present(t)->features.areas, i);
       if (a.kind != kind || a.rings.empty() || converted::at(a.rings, 0).size() < 3) continue;
       f32 x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-      for (Vec2 q : converted::at(a.rings, 0)) { x0 = std::fmin(x0, q.x); y0 = std::fmin(y0, q.y); x1 = std::fmax(x1, q.x); y1 = std::fmax(y1, q.y); }
+      for (Vec2 q : converted::at(a.rings, 0)) { x0 = converted::open_minmax(std::fmin(converted::mm(x0), converted::mm(q.x))); y0 = converted::open_minmax(std::fmin(converted::mm(y0), converted::mm(q.y))); x1 = converted::open_minmax(std::fmax(converted::mm(x1), converted::mm(q.x))); y1 = converted::open_minmax(std::fmax(converted::mm(y1), converted::mm(q.y))); }
       if (p.x < x0 - radius || p.x > x1 + radius || p.y < y0 - radius || p.y > y1 + radius) continue;
       out.push_back({k * 65536 + i, k, static_cast<u32>(i)});
     }

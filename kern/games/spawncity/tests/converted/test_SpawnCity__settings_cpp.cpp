@@ -370,13 +370,17 @@ KERN_TEST(converted_SpawnCity__settings_cpp) {
   {  // Settings::set
     converted::Tally tally("Settings_set");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] Opt& a2, [[maybe_unused]] float& a3) { converted::counted([&] { return a0.set(a1, std::move(a2), std::move(a3)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] Opt& a2, [[maybe_unused]] float& a3) { converted::counted([&] { return (kern_state_now = s.get(), a0.set(a1, std::move(a2), std::move(a3))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       Settings a0 = draw_Settings(draw);
       SettingsTable a1 = draw_SettingsTable(draw);
       Opt a2 = converted::enum_value<Opt>(draw.below(61));
       float a3 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -388,19 +392,23 @@ KERN_TEST(converted_SpawnCity__settings_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Settings::set
     converted::Tally tally("Settings_set_2");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] std::string_view& a2, [[maybe_unused]] std::string_view& a3) { auto r = converted::counted([&] { return a0.set(a1, std::move(a2), std::move(a3)); }); return Out_Settings_set_2{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] std::string_view& a2, [[maybe_unused]] std::string_view& a3) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.set(a1, std::move(a2), std::move(a3))); }); return Out_Settings_set_2{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       Settings a0 = draw_Settings(draw);
       SettingsTable a1 = draw_SettingsTable(draw);
       std::string_view a2 = std::string_view(draw.said_c_word({"Word"}));
       std::string_view a3 = std::string_view(draw.said_c_word({"Word"}));
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -412,18 +420,22 @@ KERN_TEST(converted_SpawnCity__settings_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // Settings::reset_section
     converted::Tally tally("Settings_reset_section");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] std::string_view& a2) { converted::counted([&] { return a0.reset_section(a1, std::move(a2)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] Settings& a0, [[maybe_unused]] SettingsTable& a1, [[maybe_unused]] std::string_view& a2) { converted::counted([&] { return (kern_state_now = s.get(), a0.reset_section(a1, std::move(a2))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       Settings a0 = draw_Settings(draw);
       SettingsTable a1 = draw_SettingsTable(draw);
       std::string_view a2 = std::string_view(draw.said_c_word({"InSection"}));
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -435,7 +447,7 @@ KERN_TEST(converted_SpawnCity__settings_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
 }

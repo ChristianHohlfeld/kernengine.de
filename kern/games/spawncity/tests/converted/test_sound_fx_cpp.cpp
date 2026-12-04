@@ -244,7 +244,7 @@ void SoundFx::update(const SoundState& s, f32 dt) {
   drive(turbine_, s.jet.active, s.jet.position, s.jet.velocity, s.vehicle_mix * 0.45f * clampf(0.2f + s.jet.rate, 0, 1), 0.55f + 0.8f * s.jet.rate, true, 900);
   drive(roar_, s.jet.active, s.jet.position, s.jet.velocity, s.vehicle_mix * 0.9f * s.jet.load, 0.7f + 0.5f * s.jet.load, true, 1500);
   drive(siren_, s.siren.active, s.siren.position, s.siren.velocity, 0.42f, 1.0f, true, 260);
-  drive(wind_, true, {}, {}, clampf((s.wind - 6) / 60, 0, 0.7f), 0.8f + std::fmin(0.6f, s.wind / 120), false, 0);
+  drive(wind_, true, {}, {}, clampf((s.wind - 6) / 60, 0, 0.7f), 0.8f + converted::open_minmax(std::fmin(converted::mm(0.6f), converted::mm(s.wind / 120))), false, 0);
 }
 #undef private
 #undef protected
