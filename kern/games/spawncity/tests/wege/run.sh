@@ -34,7 +34,17 @@ fi
 "$kern/tools/build_native.sh" -o "$out/quelle/spiel" -DSC_QUELLE -I"$out/quelle/src" "$here/spiel_wege.cpp" "$out/quelle/src"/*.cpp
 rc=0
 echo "== the project (the App is the program Blueprint SpawnCity; no source of src/)"
-"$out/projekt" --ergebnis "$out/projekt.txt" "$@" || rc=1
+"$out/projekt" --ergebnis "$out/projekt.txt" "$@" > "$out/projekt.out" 2>&1 || rc=1
+grep -v '^\[status\]' "$out/projekt.out" | grep -v '^engine\.' || true
+# (a call of the engine the program's Blueprints made and the engine refused - "engine.<node>: <why>" - is a fault of the
+# project: the source's call of the same function is C++ and cannot be refused)
+if grep -q '^engine\.' "$out/projekt.out"; then
+  echo "FAIL the engine refused calls of the project's Blueprints:"
+  grep '^engine\.' "$out/projekt.out" | sort | uniq -c | sort -rn | head -10
+  rc=1
+else
+  echo "ok   the engine refused no call of the project's Blueprints"
+fi
 echo "== the source (src/*.cpp, as build.sh builds the game)"
 "$out/quelle/spiel" --ergebnis "$out/quelle.txt" "$@" || rc=1
 if ! cmp -s "$out/projekt.txt" "$out/quelle.txt"; then
