@@ -15455,7 +15455,14 @@ class TestWriter:
                 # (of a free function: its stand-in as this test has it - for a test whose file does not see its header)
                 said = self.free_stand_ins.get(d["id"])
                 out.append(((-1, 0), self.ident(d), {"kind": "engine", **({"stand_in": [said[0], said[1]], "pairs": [said[2]]} if said else {})}))
+        # ... and what they make and end of it without spelling a call (a local `kern::Earcut ec;`, a field of a struct that is
+        # an object, the end of either): the node of the constructor and of the release, by its type - the test that takes
+        # the pieces gives its stand-in of the class the same constructor and destructor (else its source would make and end
+        # the object unseen, and the Blueprint's calls would be more than the source's)
         words = set(re.findall(r"[A-Za-z_]\w*", "\n".join([*sources, *(p.get("text", "") for _, _, p in out)])))
+        for f in u.engine_calls.values():   # (of the classes these pieces name)
+            if f.get("role") in ("make", "release") and f.get("class") and f["class"].split("::")[-1] in words:
+                out.append(((-1, 0), ("life", f["type"]), {"kind": "life", "q": f["class"], "type": f["type"], "role": f["role"]}))
         for q in sorted(u.objects_seen | G.objects):
             if q.split("::")[-1] in words:
                 out.append(((-1, 0), ("object", q), {"kind": "object", "q": q}))
@@ -15925,6 +15932,22 @@ class TestWriter:
                     self.more_engine[i] = u.api().field_node(d) or u.api().function(d)   # (a field of an object of the engine: Api.fields)
                 except Wait:
                     pass
+        # (what the pieces of other files make and end of the engine without a call the source spells - `life`, exports)
+        have = {f["type"] for f in [*u.engine_calls.values(), *self.more_engine.values()]}
+        for piece in G.foreign.values():
+            if piece.get("kind") != "life" or piece["type"] in have or piece["q"] not in tree.records or not u.engine_object(piece["q"]):
+                continue
+            try:
+                if piece["role"] == "release":
+                    made = u.api().releaser(piece["q"])
+                else:
+                    made = next((m for m in (u.api().maker(c) for c in u.api().makers(piece["q"])) if m["type"] == piece["type"]), None)
+            except Wait:
+                made = None
+            if made is not None:
+                have.add(piece["type"])
+                self.more_engine[("life", piece["type"])] = made
+                self.more_objects.add(piece["q"])
         object_chunks, object_defs = self.stand_ins(pairs)
         for place, piece in G.foreign.items():   # (the stand-ins other tests hand on: defined with this test's own)
             if piece["kind"] == "engine":
