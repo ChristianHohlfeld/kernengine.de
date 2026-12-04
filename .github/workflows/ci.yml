@@ -122,6 +122,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Converter cases
         run: CLANGXX=clang++ tools/converter_cases/run.sh
+      # What the engine writes from its own headers (nodes, calls, libraries) is in the repository as it
+      # would be written now: a header changed without them breaks every project built as classes.
+      - name: The engine's generated tables are current
+        run: |
+          python3 tools/engine_api.py
+          python3 tools/engine_api.py --libraries
+          git diff --exit-code -- kern/src kern/include kern/tests
 
   native:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
