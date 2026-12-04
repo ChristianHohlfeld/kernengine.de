@@ -603,6 +603,14 @@ def main():
                 result["kontaktmodell"] = kontaktmodell
             else:
                 result["kontaktmodell_rollen"] = kontaktmodell
+        # SCRATCH: how far one named run moves by itself (KERN_STREUUNG_LAUF), started 0.1 ... 0.8 mm higher
+        extra = os.environ.get("KERN_STREUUNG_LAUF")
+        if extra:
+            lauf = next(l for l in LAEUFE if l[0] == extra)
+            result["streuung_extra"] = {"lauf": extra, "laeufe": []}
+            for k in range(1, 9):
+                one, _, _ = run(repo, ip, onnx, lauf, lift=1e-4 * k)
+                result["streuung_extra"]["laeufe"].append({"anheben": 1e-4 * k, "ticks": [{key: t[key] for key in ("p", "q", "w")} for t in one["ticks"]]})
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs

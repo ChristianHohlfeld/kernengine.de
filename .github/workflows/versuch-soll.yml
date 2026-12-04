@@ -60,6 +60,8 @@ jobs:
           git show "FETCH_HEAD:${2:-n.onnx}" > pol/velstand.onnx
           sha256sum pol/velstand.onnx kern/third_party/microduck/velstand.onnx
       - name: SOLL - Pollen (MuJoCo + BAM) with that network
+        env:
+          KERN_STREUUNG_LAUF: drehen_1.0
         run: python3 -I tools/referenz/pollen_soll.py _microduck_rl pol/velstand.onnx referenz/soll.json
       - name: Store it on its own branch
         env:
