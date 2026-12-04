@@ -6,13 +6,18 @@
 #                                    files for mag, than what runs here and no training is running,
 #                                    fetch it, build kern_lehrer if the trainer changed and let the
 #                                    service start again. Needs no sudo, never interrupts a training,
-#                                    and a release that changes neither is left alone.
+#                                    and a release that changes neither is left alone - whatever its
+#                                    commit, and with a paused training too: its checkpoint stays one
+#                                    this trainer continues.
 #   mag-lehrer-update.sh             by hand, once, and whenever --auto says a file of root's changed:
 #                                    the same, and it installs the service, the GPU hook and the timer
 #                                    (sudo). A training that is running is stopped and saved.
 #   mag-lehrer-update.sh <commit>    by hand, that commit instead of the live build
 # The Studio and the service only talk to each other when they have the same trainer (its id:
-# trainer_id.sh). The service says which one it has from build-hip/BUILD, which the build here writes.
+# trainer_id.sh, over what the build computes - not which commit it is of). The CI names the
+# release's in build.json; the build here names its own in build-hip/BUILD (trainer_id.sh over the
+# kern_lehrer it built), and the service says it from there. The two must be the same: a build here
+# that computes otherwise than the CI's is a fault, said loudly, and the service is left as it is.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$here"
@@ -29,12 +34,18 @@ field() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])'
 ask() { curl -fsS --max-time 15 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
 # The trainer the service answers with, and the service's own file as Git names it ("" when it does not answer).
 running() { ask /v1/info | field "$1"; }
-# Is a training running? (A finished one, or none, is not.)
+# The current job's state ("" when there is none or the service does not answer).
+job_state() { ask /v1/current | field state; }
+# Is a training running? (A paused one, a finished one, or none, is not.)
 training() {
   local state
-  state="$(ask /v1/current | field state)"
-  [ -n "$state" ] && [ "$state" != done ] && [ "$state" != stopped ] && [ "$state" != error ]
+  state="$(job_state)"
+  [ -n "$state" ] && [ "$state" != done ] && [ "$state" != stopped ] && [ "$state" != error ] && [ "$state" != paused ]
 }
+# Is one paused? It holds up only an update to another trainer: with the same one the service saves
+# it when it starts again (as it does on stopping), and the Studio continues it ("Continue this
+# training on mag"); with another its checkpoint could not be continued.
+paused() { [ "$(job_state)" = paused ]; }
 # The files that are installed as root's, as [file in the checkout, where it is installed].
 root_files() {
   printf '%s %s\n' kern/tools/mag-exclusive.py "$lib_dir/mag-exclusive.py" \
@@ -77,6 +88,9 @@ if [ "$auto" = 1 ]; then
     exit 0
   fi
   if training; then say "release ${sha:0:7} is live; waiting for the running training to finish"; exit 0; fi
+  if paused && [ "$live_trainer" != "$(running build)" ]; then
+    say "release ${sha:0:7} is live with another trainer; waiting for the paused training to be continued or stopped"; exit 0
+  fi
 fi
 # One update at a time (the timer's and one by hand never build into the same directory together).
 exec 9>"$here/.git/mag-lehrer-update.lock"
@@ -102,13 +116,12 @@ if [ "$(git hash-object "$0")" != "$self" ]; then
   if [ "$auto" = 1 ]; then exec "$0" --auto "$sha"; fi
   exec "$0" "$sha"
 fi
-trainer="$(kern/tools/trainer_id.sh)"
 service="$(git rev-parse HEAD:kern/tools/lehrer_remote.py)"
-if [ -n "$live_trainer" ] && [ "$live_trainer" != "$trainer" ]; then
-  say "the release names trainer $live_trainer, its sources here make $trainer" >&2; exit 1
-fi
 
-if [ "$(cat "$out/BUILD" 2>/dev/null || true)" = "$trainer" ] && [ -x "$out/kern_lehrer" ]; then
+built="$(cat "$out/BUILD" 2>/dev/null || true)"
+if [ -n "$live_trainer" ] && [ "$built" = "$live_trainer" ] && [ -x "$out/kern_lehrer" ]; then
+  # The build here computes as the release does (whatever commit it was built from).
+  trainer="$built"
   say "trainer $trainer is built already"
 else
   hip="${KERN_LEHRER_HIP:-1}"
@@ -132,15 +145,24 @@ else
       export PATH="$rocm/bin:$PATH" LD_LIBRARY_PATH="$rocm/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
     export HIPCC="$hipcc"
-    say "building trainer $trainer (${sha:0:7}) with $hipcc"
+    say "building ${sha:0:7} with $hipcc"
   else
-    say "building trainer $trainer (${sha:0:7}, CPU)"
+    say "building ${sha:0:7} (CPU)"
   fi
   # From here until BUILD is written the directory holds no build that could be named.
   rm -f "$out/BUILD"
   KERN_LEHRER_HIP="$hip" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$out"
   if [ "$hip" = 1 ]; then printf '%s\n' "$hipcc" > "$out/.hipcc"; fi
+  # What it computes: its behaviour probe and its learner (kern_lehrer --kennung), as the CI reckons it.
+  if ! trainer="$(kern/tools/trainer_id.sh "$out/kern_lehrer")"; then
+    say "the build of ${sha:0:7} gives no trainer's id (its probe, above)" >&2; exit 1
+  fi
   printf '%s\n' "$trainer" > "$out/BUILD"
+  if [ -n "$live_trainer" ] && [ "$live_trainer" != "$trainer" ]; then
+    say "the release names trainer $live_trainer, the build here computes $trainer: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)" >&2
+    exit 1
+  fi
+  say "built trainer $trainer"
 fi
 
 if [ "$auto" = 1 ]; then
@@ -151,6 +173,12 @@ if [ "$auto" = 1 ]; then
   # A training that began while this was building keeps the service it began with; the next run of
   # the timer finds the build ready and only has to do this step.
   if training; then say "release ${sha:0:7} is ready; waiting for the running training to finish"; exit 0; fi
+  if paused; then
+    if [ "$(running build)" != "$trainer" ]; then
+      say "release ${sha:0:7} is ready with another trainer; waiting for the paused training to be continued or stopped"; exit 0
+    fi
+    say "the paused training is saved as the service starts again; the same trainer continues it"
+  fi
   # The service is this user's process: asked to end, it ends, and systemd starts it again
   # (Restart=always) with the checkout and the build that are here now.
   pid="${KERN_LEHRER_PID:-$(systemctl show -p MainPID --value mag-lehrer.service 2>/dev/null || true)}"
