@@ -28,6 +28,13 @@ if [ -z "$hipcc" ]; then hipcc="$({ ls -d /opt/rocm*/bin/hipcc 2>/dev/null || tr
 if [ -z "$hipcc" ] || ! command -v "$hipcc" >/dev/null; then
   echo "Kern Lehrer on mag: no hipcc found (HIPCC, $remember, PATH, /opt/rocm*/bin). Run again with HIPCC=/path/to/hipcc" >&2; exit 2
 fi
+# A ROCm unpacked somewhere of its own (on mag: under the home directory) is found by its tools only
+# when they are told where it is; a ROCm of the system needs none of this.
+rocm="$(cd "$(dirname "$hipcc")/.." && pwd)"
+if ls "$rocm"/lib/libamdhip64.so* >/dev/null 2>&1; then
+  export ROCM_PATH="${ROCM_PATH:-$rocm}" HIP_PATH="${HIP_PATH:-$rocm}"
+  export PATH="$rocm/bin:$PATH" LD_LIBRARY_PATH="$rocm/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 echo "Kern Lehrer on mag: building $sha with $hipcc"
 HIPCC="$hipcc" KERN_LEHRER_HIP="${KERN_LEHRER_HIP:-1}" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$here/build-hip"
 printf '%s\n' "$hipcc" > "$remember"
@@ -38,5 +45,12 @@ sudo sed -i '/^KERN_LEHRER_BUILD=/d' /etc/kern-lehrer.env
 printf 'KERN_LEHRER_BUILD=%s\n' "$sha" | sudo tee -a /etc/kern-lehrer.env >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl restart mag-lehrer.service
-sleep 2
-systemctl is-active --quiet mag-lehrer.service && echo "Kern Lehrer on mag: running build $sha" || { echo "Kern Lehrer on mag: the service did not start (journalctl -u mag-lehrer.service)"; exit 1; }
+# Running means: the service itself answers with this build (it listens on this machine).
+sleep 1
+info="$(curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/info || true)"
+running="$(printf '%s' "$info" | python3 -c 'import json,sys; print(json.load(sys.stdin)["build"])' 2>/dev/null || true)"
+if [ "$running" = "$sha" ]; then
+  echo "Kern Lehrer on mag: running build $sha"
+else
+  echo "Kern Lehrer on mag: the service does not answer with build $sha (journalctl -u mag-lehrer.service)" >&2; exit 1
+fi

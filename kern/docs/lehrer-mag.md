@@ -59,7 +59,11 @@ Schritt, auf mag ausgeführt:
 Das Skript holt den Stand, baut `kern_lehrer` (HIP), trägt die Build-ID ein und startet den Dienst
 neu. Den ROCm-Compiler nimmt es aus `HIPCC`, sonst den des letzten Baus (`build-hip/.hipcc`), sonst
 aus dem PATH, sonst den neuesten unter `/opt/rocm*/bin/hipcc`; findet es keinen, sagt es das und
-ändert nichts. Einmal mit `HIPCC=/pfad/zu/hipcc …/mag-lehrer-update.sh` genannt, merkt es sich den Ort. Steht der Checkout auf einem Stand vor dem
+ändert nichts. Einmal mit `HIPCC=/pfad/zu/hipcc …/mag-lehrer-update.sh` genannt, merkt es sich den Ort
+(auf mag: `/home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc`). Liegt der Compiler in
+einem eigenen ROCm-Verzeichnis, setzt das Skript `ROCM_PATH`, `HIP_PATH`, `PATH` und
+`LD_LIBRARY_PATH` für den Bau selbst. „running build …“ meldet es erst, wenn der Dienst auf
+`127.0.0.1:8799/v1/info` mit genau diesem Build antwortet. Steht der Checkout auf einem Stand vor dem
 3.12.2026, gibt es das Skript dort noch nicht: einmal `git fetch origin && git checkout --detach
 origin/main`, danach der Befehl. Ein laufender Auftrag wird dabei angehalten und gesichert (das tut der Dienst beim Stoppen).
 Seit dem Referenzvergleich (3.12.2026) ist das nötig: Die Physik und die Aufgabe „Bewegung aus
