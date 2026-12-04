@@ -120,7 +120,7 @@ def validate(data, build, workers):
     if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
-        raise ValueError("Studio and MAG builds differ. On mag run: /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh")
+        raise ValueError("Studio and MAG builds differ. MAG follows the Studio's build by itself within minutes of a release (after a running training); try again shortly.")
     if not isinstance(data.get("id"),str) or not JOB_ID.fullmatch(data["id"]):
         raise ValueError("invalid job id")
     task = data.get("task")
@@ -600,7 +600,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--binary",required=True)
-    p.add_argument("--build",required=True)
+    p.add_argument("--build",default="")
+    p.add_argument("--build-file",default="",help="A file holding this build's commit (the build on this machine writes it)")
     p.add_argument("--jobs",required=True)
     p.add_argument("--port",type=int,default=8799)
     p.add_argument("--origin",action="append",default=["https://kernengine.de","https://www.kernengine.de"])
@@ -608,6 +609,8 @@ def main():
     p.add_argument("--hook",default="")
     p.add_argument("--tailnet-only",action="store_true",help="Trust the private Tailscale access policy; no application token")
     args=p.parse_args()
+    if bool(args.build)==bool(args.build_file):p.error("exactly one of --build and --build-file")
+    if args.build_file:args.build=Path(args.build_file).read_text(encoding="utf-8").strip()
     server=Server(args)
     def shutdown(_sig,_frame):
         threading.Thread(target=server.shutdown,daemon=True).start()
