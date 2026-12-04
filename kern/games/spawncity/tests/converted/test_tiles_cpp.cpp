@@ -310,13 +310,13 @@ void extract(const mvt::Tile& tile, const TileKey& key, const GeoProjector& proj
       if (hide >= 0 && converted::at(l.values, static_cast<std::size_t>(hide)).kind == mvt::Value::Kind::boolean && converted::at(l.values, static_cast<std::size_t>(hide)).b) continue;
       f32 top = static_cast<f32>(l.number(f, "render_height", -1));
       if (!(top > 0)) top = 8;  // SpawnCity's default (real_world_bootstrap.mjs:443)
-      const f32 base = static_cast<f32>(std::fmax(0.0, l.number(f, "render_min_height", 0)));
+      const f32 base = static_cast<f32>(converted::open_minmax(std::fmax(converted::mm(0.0), converted::mm(l.number(f, "render_min_height", 0)))));
       polygons(f, polys);
       u32 n = 0;
       for (auto& poly : polys) {
         MapFeatures::Building b;
         b.base = base;
-        b.top = std::fmax(top, base + 1.0f);
+        b.top = converted::open_minmax(std::fmax(converted::mm(top), converted::mm(base + 1.0f)));
         b.seed = hash_u32(f.id * 31 + (n++) + static_cast<u64>(key.x) * 7919 + static_cast<u64>(key.y) * 104729);
         const f32 ext = static_cast<f32>(l.extent);
         if (!poly.empty()) {
@@ -415,7 +415,7 @@ void extract(const mvt::Tile& tile, const TileKey& key, const GeoProjector& proj
   {
     const Projector P(key, proj, 1.0);
     const Vec2 a = P({0, 0}), b = P({1, 1});
-    furnish(out, {std::fmin(a.x, b.x), std::fmin(a.y, b.y), std::fmax(a.x, b.x), std::fmax(a.y, b.y)}, apron);
+    furnish(out, {converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))), converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))), converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))), converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y)))}, apron);
   }
 }
 struct FurnishIndex {
@@ -433,13 +433,13 @@ struct FurnishIndex {
     const u32 id = static_cast<u32>(segs.size());
     segs.push_back({a, b, half, road, paved});
     const f32 m = half + 3;
-    for (i32 x = cell(std::fmin(a.x, b.x) - m); x <= cell(std::fmax(a.x, b.x) + m); converted::pre_inc(x))
-      for (i32 y = cell(std::fmin(a.y, b.y) - m); y <= cell(std::fmax(a.y, b.y) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
+    for (i32 x = cell(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - m); x <= cell(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + m); converted::pre_inc(x))
+      for (i32 y = cell(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - m); y <= cell(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
   }
   void add_ring(const std::vector<Vec2>& r, bool apron, u32 index) {
     if (r.size() < 3) return;
     Vec4 box{1e30f, 1e30f, -1e30f, -1e30f};
-    for (Vec2 p : r) box = {std::fmin(box.x, p.x), std::fmin(box.y, p.y), std::fmax(box.z, p.x), std::fmax(box.w, p.y)};
+    for (Vec2 p : r) box = {converted::open_minmax(std::fmin(converted::mm(box.x), converted::mm(p.x))), converted::open_minmax(std::fmin(converted::mm(box.y), converted::mm(p.y))), converted::open_minmax(std::fmax(converted::mm(box.z), converted::mm(p.x))), converted::open_minmax(std::fmax(converted::mm(box.w), converted::mm(p.y)))};
     if (box.z - box.x > 4000 || box.w - box.y > 4000) return;
     const u32 id = static_cast<u32>(rings.size());
     rings.push_back({apron, index, box});
@@ -633,7 +633,7 @@ void procedural_city(f64 cx, f64 cy, f64 size, u32 seed, MapFeatures& out) {
       for (int side = 0; side < 4; converted::pre_inc(side)) {
         f32 along = 0;
         while (along < inner - 4) {
-          const f32 w = std::fmin(rng.range(7, 13), inner - along);
+          const f32 w = converted::open_minmax(std::fmin(converted::mm(rng.range(7, 13)), converted::mm(inner - along)));
           f32 ax, ay, bx2, by2;
           switch (side) {
             case 0: ax = a0 + along; ay = b0; bx2 = ax + w; by2 = b0 + depth; break;

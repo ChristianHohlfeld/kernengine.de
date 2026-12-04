@@ -1541,7 +1541,7 @@ struct Rng {
   /// Standard normal (Box-Muller), as SpawnCity's sensor noise.
   f32 gaussian() {
     if (has_spare_) { has_spare_ = false; return spare_; }
-    const f32 u = std::fmax(1e-12f, unit()), v = unit();
+    const f32 u = converted::open_minmax(std::fmax(converted::mm(1e-12f), converted::mm(unit()))), v = unit();
     const f32 r = std::sqrt(-2.0f * std::log(u));
     spare_ = r * std::sin(2 * kPi * v);
     has_spare_ = true;
@@ -1685,10 +1685,10 @@ constexpr f32 kNavRayMax = 215.0f;
 constexpr f32 kMinClearance = 0.5f, kMaxClearance = 120.0f;
 f32 battery_ocv(f32 soc, f32 cells) {
   const f32 s = clampf(soc, 0, 1);
-  return cells * std::fmin(4.2f, 3.2625f + 0.9f * s + 0.0375f * std::tanh((s - 0.12f) * 18));
+  return cells * converted::open_minmax(std::fmin(converted::mm(4.2f), converted::mm(3.2625f + 0.9f * s + 0.0375f * std::tanh((s - 0.12f) * 18))));
 }
 f32 battery_under_load(f32 ocv, f32 amps, f32 r, f32 cells) {
-  return clampf(ocv - std::fmax(0.0f, amps) * r, 3 * cells, 4.2f * cells);
+  return clampf(ocv - converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(amps))) * r, 3 * cells, 4.2f * cells);
 }
 void encode_sbus(const std::array<u16, 16>& ch, std::array<u8, 25>& p) {
   p.fill(0);
@@ -1719,7 +1719,7 @@ f32 clearance_rate(f32 axis) {
 f32 clearance_lead(f32 v) {
   const bool up = v >= 0;
   const f32 a = up ? 6.0f : 4.0f, tau = up ? 0.25f : 0.125f, k = 2.0f, s = std::fabs(v);
-  const f32 e = std::fmax(s / k, (s * s + 2 * a * tau * s) / (2 * a));
+  const f32 e = converted::open_minmax(std::fmax(converted::mm(s / k), converted::mm((s * s + 2 * a * tau * s) / (2 * a))));
   return up ? e : -e;
 }
 Drone::Drone(const DroneParams& p) : p_(p) {
@@ -1858,7 +1858,7 @@ void Drone::imu_bytes(f32 dt, const BodyState& s, std::array<u8, 14>& out) {
 }
 void Drone::motor_tick(f32 dt, const BodyState& s, f32 altitude, std::array<f32, 4>& thrust_out, std::array<f32, 4>& torque_out) {
   const f32 ocv = battery_ocv(soc_, p_.cells);
-  const f32 limit = std::fmin(p_.motor_limit_a, p_.esc_limit_a);
+  const f32 limit = converted::open_minmax(std::fmin(converted::mm(p_.motor_limit_a), converted::mm(p_.esc_limit_a)));
   f32 total = 0;
   for (int pass = 0; pass < 2; converted::pre_inc(pass)) {
     total = 0;
@@ -1884,12 +1884,12 @@ void Drone::motor_tick(f32 dt, const BodyState& s, f32 altitude, std::array<f32,
     const f32 motor_torque = back_emf_ * converted::at(current_, i);  // Kt = Ke in SI units
     converted::at(motor_torque_, i) = motor_torque;
     converted::at(prop_torque_, i) = prop_torque;
-    converted::at(omega_, i) = std::fmax(0.0f, converted::at(omega_, i) + (motor_torque - prop_torque - kBearingDrag * converted::at(omega_, i)) * dt / p_.J);
+    converted::at(omega_, i) = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(converted::at(omega_, i) + (motor_torque - prop_torque - kBearingDrag * converted::at(omega_, i)) * dt / p_.J)));
     const f32 n = converted::at(omega_, i) / (2 * kPi);
     f32 thrust = p_.Ct * p_.rho * n * n * d4_;
-    const f32 advance = local_v.z / std::fmax(1.0f, n * p_.prop_d);
+    const f32 advance = local_v.z / converted::open_minmax(std::fmax(converted::mm(1.0f), converted::mm(n * p_.prop_d)));
     thrust *= clampf(1 - 0.12f * advance, 0.55f, 1.25f);
-    thrust *= 1 + p_.ground_effect * std::exp(-altitude / std::fmax(0.02f, 0.75f * p_.prop_d));
+    thrust *= 1 + p_.ground_effect * std::exp(-altitude / converted::open_minmax(std::fmax(converted::mm(0.02f), converted::mm(0.75f * p_.prop_d))));
     converted::at(thrust_out, i) += thrust;
     converted::at(torque_out, i) += converted::at(kMotorYawSign, i) * motor_torque;
     converted::at(rotor_angle_, i) = std::fmod(converted::at(rotor_angle_, i) + (i % 2 ? -1.0f : 1.0f) * converted::at(omega_, i) * dt, 2 * kPi);
@@ -1928,7 +1928,7 @@ void Drone::step(World& world, physics::Body body, f32 h, const DroneSticks& sti
   const f32 true_agl = agl_valid ? range.distance * vertical : 999.0f;
   // Truth altitude above whatever is straight below (ground effect).
   const RayResult below = cast(world, s.position, {0, 0, -1}, 50.0f, body);
-  const f32 altitude = std::fmax(0.001f, below.hit ? below.distance : 50.0f);
+  const f32 altitude = converted::open_minmax(std::fmax(converted::mm(0.001f), converted::mm(below.hit ? below.distance : 50.0f)));
 
   // SBUS channels (simulator.mjs controls()).
   std::array<u16, 16> ch;
@@ -1973,7 +1973,7 @@ void Drone::step(World& world, physics::Body body, f32 h, const DroneSticks& sti
         nav_filtered_[i] += 0.42f * (measured - nav_filtered_[i]);
       }
       f32 agl = 0;
-      if (agl_valid) agl = std::fmax(0.0f, range.distance + nav_noise_.gaussian() * 0.004f) * vertical;
+      if (agl_valid) agl = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(range.distance + nav_noise_.gaussian() * 0.004f))) * vertical;
       const f32 heading = quat_yaw_deg(s.rotation) + heading_noise_.gaussian() * 0.12f;
       hw.navigation_frame = hwcontract::encode_navigation_wire(nav_seq_++, nav_filtered_.x, nav_filtered_.y, nav_filtered_.z, agl, true, agl_valid,
                                                                heading, true);
