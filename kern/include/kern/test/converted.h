@@ -481,7 +481,16 @@ template <class T> std::unique_ptr<T> quiet_static() {
 /// One object for each Object (its handle and its world): an object the stand-in hands out (of its world) is never the
 /// one a test drew of the same handle (of the test's world) - a pointer the source keeps stays what it was.
 template <class T> T* engine_object(kern::logic::ObjectRef ref) {
-  static std::map<std::pair<long long, kern::logic::WorldId>, T*> kept;
+  // (the objects are the test program's until it ends: then they are released, as the test's own - no release of
+  // the source, no memory counted)
+  struct Kept : std::map<std::pair<long long, kern::logic::WorldId>, T*> {
+    ~Kept() {
+      g_keeping = true;
+      kern::test::cost::counting = false;
+      for (auto& entry : *this) delete entry.second;
+    }
+  };
+  static Kept kept;
   const std::pair<long long, kern::logic::WorldId> key{static_cast<long long>(ref.handle), ref.handle ? ref.world : 0};
   // (the test's own objects: no make of the source - g_keeping -, and no memory the function asks for - cost::counting)
   const bool keeping = g_keeping, counting = kern::test::cost::counting;
