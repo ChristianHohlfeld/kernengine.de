@@ -766,3 +766,15 @@ angehaltenes Training nicht mehr fort.
 
 **Offen:** `play.onnx` mit dem Daemon neu auswerten · übrige Laufzeit gegen `600d123` abgleichen (nur der Sturz ist neu abgeglichen; autods
 `getup.rs` nicht portiert) · Kern-Netz in Pollens Simulator · Sprung als Keyframe-Bewegung · Bücher, alte PRs, Versuchszweige.
+
+## Nachtrag 4.12. 15:15 — Gegenrichtung begonnen (Kern-Netz in Pollens Simulator)
+
+Reihenfolge mit Chris und dem zweiten Agenten abgestimmt: (1) Gegenrichtung, (2) vollständiger Laufzeit-Abgleich mit festgenageltem
+Pollen-Stand **und CI-Prüfung**, (3) Sprung und Spielen. PR #32 (Ente steht auf) grün, wartet auf Chris' „merge“.
+
+**Läuft:** Versuch-Training 47351272112 (Zweig `versuch/training` @ `74de199`, Trainer = main `e0dfcc21…`), vier Läufe auf CI-Maschinen:
+`lauf-neu-s1`, `lauf-neu-s2` (Laufen 0,2 m/s von null, 6000 Iterationen), `lauf-ueben-s1` (von Pollens velstand aus in Kern geübt, 1500),
+`stehen-neu-s1` (Stehen von null, 1500). Jeder schreibt sein Netz und den IST-Lauf damit (`kern_lehrer --referenz`).
+**Danach:** dieselben Netze in Pollens Simulator (Zweig `versuch/soll-daten`, `pollen_soll.py` mit dem Netz als Laufnetz), Vergleich mit
+`tools/referenz/vergleich.py`. Ein Netz, das in Kern läuft und bei Pollen nicht, ist ein Befund und wird so berichtet.
+**Erwartung, ehrlich:** ob PPO von null mit dieser einfachen Belohnung in ~20 Mio. Schritten laufen lernt, ist offen.
