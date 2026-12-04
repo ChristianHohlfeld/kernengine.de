@@ -304,6 +304,9 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
+FEIN = []
+
+
 def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
     without it. `lift`: started this much higher (m)."""
@@ -392,6 +395,15 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
+            # SCRATCH: every physics step of the first ticks of one run (KERN_FEIN_LAUF)
+            if os.environ.get("KERN_FEIN_LAUF") == label and lift == 0.0 and not cpu_index and tick < 30:
+                k, _ = foot_contacts(model, data, feet)
+                FEIN.append({"tick": tick, "p": data.qpos[qadr:qadr + 3].tolist(), "q": data.qpos[qadr + 3:qadr + 7].tolist(),
+                             "v": data.qvel[vadr:vadr + 3].tolist(), "wk": data.qvel[vadr + 3:vadr + 6].tolist(),
+                             "gelenk": (data.qpos[policy.joint_qpos_indices] - policy.default_pose).tolist(),
+                             "tempo": data.qvel[policy.joint_qvel_indices].tolist(), "moment": data.ctrl[:len(policy.default_pose)].tolist(),
+                             "kontakt": k,
+                             "fuss": [{"p": data.xpos[b].tolist(), "R": data.xmat[b].tolist()} for _, b, _ in feet]})
         kontakt, andere = foot_contacts(model, data, feet)
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
@@ -614,6 +626,7 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["fein"] = FEIN
     result["streuung"] = scatter
     result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
