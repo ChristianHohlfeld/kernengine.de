@@ -6,15 +6,18 @@
 #include "kern/game/embedded.h"
 #include "kern/game/project.h"
 
+#include <vector>
+
 namespace sc::test {
 
-/// The game's project without its program Blueprints: sc::game() is the App the test hands to the engine, and those
-/// Blueprints are the same program in the other notation - a program has one App (kern/games/murmel/tests/run.sh does
-/// the same for Murmel: "die App ist die Quelle"). The comparison tests keep the whole project (embedded_project()):
-/// they run each Blueprint beside its source, function by function.
+/// The game's project without the Blueprint that is its App: the test hands the engine an App of C++ (sc::game(),
+/// or the test's own beside the level), and the project's App Blueprint is that same App in the other notation - a
+/// program has one App (kern/games/murmel/tests/run.sh does the like for Murmel: "die App ist die Quelle"). The
+/// program's libraries stay: the tests bind and call them as their classes. The comparison tests take the whole
+/// project (embedded_project()): they run each Blueprint beside its source, function by function.
 inline kern::game::Project source_project() {
   kern::game::Project p = kern::game::embedded_project();
-  p.blueprints.clear();
+  std::erase_if(p.blueprints, [](const kern::game::ProgramBlueprint& b) { return !b.logic.library && b.logic.implements == "App"; });
   return p;
 }
 
