@@ -29,7 +29,8 @@ if [ "$skip_wasm" = 0 ]; then "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+
 python3 - "$root" "$wasm" "$out" <<'PY'
 import base64, re, sys, pathlib, subprocess
 root, wasm, out = map(pathlib.Path, sys.argv[1:4])
-version = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], text=True, capture_output=True).stdout.strip()
+# The trainer this Studio is built with (kern/tools/trainer_id.sh): what the Lehrer's service on MAG must be too.
+version = subprocess.run([str(root / "kern/tools/trainer_id.sh")], text=True, capture_output=True).stdout.strip()
 web = root / "kern/web"
 html = (web / "studio/index.html").read_text()
 css = (web / "studio/studio.css").read_text()
