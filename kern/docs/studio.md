@@ -232,6 +232,7 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
 | `trainerSpread` | alle Keyframes in gleichen Abständen über die Länge der Bewegung |
 | `trainerNew`, `trainerSelect {name}`, `trainerRemove {name}` | neue Bewegung; eine des Levels bearbeiten; entfernen |
 | `trainerTask` | die Bewegung als Aufgabe des Lehrers (`motion:{…}`) |
+| `trainerAdopt {task}` | umgekehrt: die Bewegung einer Aufgabe `motion:{…}` (aus einem Lauf auf MAG oder einem Checkpoint) mit ihren Keyframes ins Level; ganz oder gar nicht |
 | `trainerLearned {name, onnx, run}` | ein trainiertes Netz (Base64) ins Level; ein Lauf (`run`) ist ein Verlaufsschritt |
 | `trainerTest {move}`, `trainerStage` | Bewegung auf der Bühne testen; zurück zum Posieren |
 | `trainerPlay {move}` | das Level simulieren, seine Micro Duck spielt die Bewegung |

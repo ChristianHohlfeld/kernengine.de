@@ -12195,6 +12195,75 @@ TEST(studio_lehrer_lifts_and_pitches_the_weightless_robot_for_a_keyframe) {
   CHECK_NEAR(trunk().z - z0, static_cast<f32>(lifted) * game::kWalkerScale, 0.004f);  // and it is there
 }
 
+TEST(studio_lehrer_takes_a_trainings_motion_back_into_the_level) {
+  // A training keeps its motion (the task of trainerTask: name, length, keyframes). A run found on MAG
+  // or in a checkpoint gives it back: into the level, keyframe for keyframe, also into a level that
+  // never had it. A task trainerTask could not have written is refused and changes nothing.
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());
+  if (!f.s->trainer_duck()) return;
+  f.frames(60);
+  CHECK(f.cmd(R"({"cmd":"trainerMotion","name":"hop","duration":0.8})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0.05,"pitch":0.2})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.4})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerBody","lift":0,"pitch":0})")["ok"].as_bool());
+  f.frames(120);
+  CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.8})")["ok"].as_bool());
+  const json::Value made = f.cmd(R"({"cmd":"trainerTask"})");
+  CHECK(made["ok"].as_bool());
+  const std::string task = made["task"].as_string();
+  CHECK(task.rfind("motion:", 0) == 0);
+  auto adopt = [&](const std::string& t) {
+    json::Value c = json::Value::object();
+    c.set("cmd", "trainerAdopt");
+    c.set("task", t);
+    return f.s->command(c);
+  };
+  auto motions = [&] { return f.s->state()["motions"].size(); };
+
+  // The level loses the motion (another level, a page loaded again): the task brings it back as it was.
+  CHECK(f.cmd(R"({"cmd":"trainerRemove","name":"hop"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerNew"})")["ok"].as_bool());
+  CHECK(motions() == 0);
+  const json::Value back = adopt(task);
+  CHECK(back["ok"].as_bool());
+  CHECK(back["name"].as_string() == "hop");
+  CHECK(motions() == 1);
+  CHECK(f.s->state()["trainer"]["motion"]["name"].as_string() == "hop");
+  CHECK(f.s->state()["trainer"]["motion"]["saved"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);  // (the same motion, to the digit)
+  const json::Value keys = f.s->state()["trainer"]["motion"]["keys"];
+  CHECK(keys.size() == 3);
+  if (keys.size() == 3) CHECK_NEAR(keys[std::size_t{1}]["lift"].as_number(), 0.05, 1e-4);
+
+  // A motion of that name the level has (edited since): it gets the training's keyframes; undo gives the edit back.
+  CHECK(f.cmd(R"({"cmd":"trainerKey","index":1,"time":0.3})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+  CHECK(motions() == 1);
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == task);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() != task);
+  CHECK(adopt(task)["ok"].as_bool());
+
+  // What is not such a motion is refused, and nothing changes.
+  const std::string before = f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string();
+  for (const char* bad : {"stand", "jump", "scenario:{}", "motion:", "motion:[]", "motion:{\"name\":\"hop\"}",
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",                   // one keyframe
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // 13 joints
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[9,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // an angle no joint has
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.5,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // ends before its end
+                          R"(motion:{"name":"hop","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0],"lift":3},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // lifted out of reach
+                          R"(motion:{"name":"Hop!","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})",  // no name of a motion
+                          R"(motion:{"name":"kick_left","duration":0.8,"frames":[{"time":0,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]},{"time":0.8,"joints":[0,0,0,0,0,0,0,0,0,0,0,0,0,0]}]})"}) {  // a move of the robot's own
+    CHECK(!adopt(bad)["ok"].as_bool());
+    CHECK(motions() == 1);
+    CHECK(f.cmd(R"({"cmd":"trainerTask"})")["task"].as_string() == before);
+  }
+}
+
 TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"trainer","open":true})")["ok"].as_bool());

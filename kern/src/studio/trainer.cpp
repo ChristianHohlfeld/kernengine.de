@@ -372,6 +372,65 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     return r;
   }
 
+  if (name == "trainerAdopt") {
+    // A motion as a training knows it (the task "motion:{name, duration, frames}" of trainerTask, kept
+    // by a run on MAG or in a checkpoint): into the level, with its keyframes, and the one the Lehrer
+    // shows. A motion of that name the level has already gets these keyframes; its network stays
+    // until the page hands the run's own over. All of it or nothing: a task that trainerTask could
+    // not have written is refused.
+    const std::string task = str("task");
+    json::Value spec;
+    if (task.rfind("motion:", 0) != 0 || !json::parse(std::string_view(task).substr(7), spec) || !spec.is_object())
+      return error("This training has no motion from keyframes");
+    MotionAsset m;
+    m.name = spec["name"].is_string() ? spec["name"].as_string() : std::string();
+    const f64 duration = spec["duration"].as_number(-1);
+    const json::Value& frames = spec["frames"];
+    bool good = game::motion_name_ok(m.name) && !game::is_walker_move(m.name) && duration >= kMotionMinSeconds && duration <= kMotionMaxSeconds &&
+                frames.is_array() && frames.size() >= 2 && frames.size() <= kMotionMaxKeys;
+    m.duration = static_cast<f32>(duration);
+    for (std::size_t i = 0; good && i < frames.size(); ++i) {
+      const json::Value& e = frames[i];
+      const json::Value& q = e["joints"];
+      MotionKey k;
+      const f64 time = e["time"].as_number(-1);
+      good = e.is_object() && q.is_array() && q.size() == 14 && time >= 0 && time <= duration + kSameTime && (m.keys.empty() || time > m.keys.back().time + kSameTime);
+      for (std::size_t j = 0; good && j < 14; ++j) {
+        const f64 angle = q[j].as_number(1e9);
+        good = std::fabs(angle) <= kMotionMaxAngle;
+        k.joints[j] = static_cast<f32>(angle);
+      }
+      if (good && (e["lift"].is_number() || e["pitch"].is_number())) {
+        const f64 lift = e["lift"].as_number(0), pitch = e["pitch"].as_number(0);
+        good = lift >= game::kMotionMinLift && lift <= game::kMotionMaxLift && std::fabs(pitch) <= game::kMotionMaxPitch;
+        k.body = true;
+        k.lift = static_cast<f32>(lift);
+        k.pitch = static_cast<f32>(pitch);
+      }
+      k.time = static_cast<f32>(std::min(time, duration));
+      if (good) m.keys.push_back(k);
+    }
+    good = good && m.keys.front().time < kSameTime && std::fabs(m.keys.back().time - m.duration) < kSameTime;
+    if (!good) return error("This training's motion cannot be read");
+    if (!editable()) return edited(false);
+    const std::string which = m.name;
+    if (!edit("Take over a training's motion", [&](game::Level& l) {
+          if (MotionAsset* have = l.motion(which)) {
+            have->duration = m.duration;
+            have->keys = m.keys;
+          } else {
+            l.motions.push_back(m);
+          }
+          return true;
+        }))
+      return edited(false);
+    t.motion = which;
+    touch();
+    json::Value r = ok();
+    r.set("name", which);
+    return r;
+  }
+
   // ---- the motion being taught ----
   if (name == "trainerMotion") {
     const MotionAsset& now = trainer_motion();
