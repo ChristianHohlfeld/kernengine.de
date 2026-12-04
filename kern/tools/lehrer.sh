@@ -28,7 +28,9 @@ fi
 printf '%s\n' "$mode" > "$modefile"
 if [ "$hip" = 1 ]; then
   hipcc="${HIPCC:-hipcc}"
-  command -v "$hipcc" >/dev/null
+  if ! command -v "$hipcc" >/dev/null; then
+    echo "HIP build: the compiler '$hipcc' was not found. Put ROCm's bin directory on PATH or set HIPCC=/path/to/hipcc" >&2; exit 2
+  fi
 fi
 . "$root/third_party/musl_math/flags.sh"   # (kern_math_flags: the engine's mathematics, never computed by the compiler)
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"

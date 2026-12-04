@@ -1,0 +1,16 @@
+[Unit]
+Description=Kern Lehrer on mag: follow the Studio's live build (mag-lehrer-update.sh --auto)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=chris
+Group=chris
+# The build is a guest on mag: fourteen compilers at low priority, as other work there.
+Environment=KERN_JOBS=14
+Nice=10
+ExecStart=/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh --auto
+# 3: a file of root's changed and wants one run by hand. Said in the journal; not a failed unit.
+SuccessExitStatus=3
+TimeoutStartSec=3600

@@ -204,6 +204,8 @@ jobs:
           python3 kern/tests/lehrer_remote_test.py
           node kern/tests/lehrer_remote_test.mjs
           bash -n kern/tools/lehrer.sh
+      - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
+        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
       - name: Install wasi-sdk 25
         run: |
           set -euo pipefail

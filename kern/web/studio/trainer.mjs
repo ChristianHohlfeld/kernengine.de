@@ -307,23 +307,12 @@ function trainerProposedTime(motion) {
   return trainerNextTime(motion.keys, motion.duration, last);
 }
 
-// A scenario is data, not a generated C++ task. Both the collectors and the PPO learner receive
-// the exact same canonical JSON; the native trainer accepts the same schema with --scenario.
-const TRAINER_SCENARIO = {
-  name: "My course", duration: 8,
-  commands: {forward: 0.15, lateral: 0, turn: 0},
-  start: {yaw: 0, yawSpread: 0},
-  waypoints: [{x: 0.4, y: 0, radius: 0.15}, {x: 0.85, y: 0, radius: 0.15}],
-  objects: [{kind: "box", x: 0.62, y: 0.25, width: 0.15, depth: 0.15, height: 0.20}],
-  rewards: {progress: 12, waypoint: 8, finish: 20, upright: 2, fall: -12, actionRate: -0.1, contact: -2, height: 0, speed: 0, pose: 0},
-};
-
 // The Lehrer teaches one thing: a motion from keyframes (a jump is a motion whose keyframes lift the
-// body). The other tasks of the engine (kern_lehrer --task) are not in this panel.
-const TRAINER_TASKS = [["motion", "Motion from keyframes"]];
+// body). The other tasks of the engine (kern_lehrer --task) are not in this panel; a run of one of
+// them that is found on MAG or in a checkpoint can still be watched, stopped and downloaded.
 const TRAINER_STATS = [["it", "Iteration"], ["steps", "Duck steps"], ["sps", "Steps / s"], ["ret", "Mean episode return"], ["len", "Episode length (s)"],
-                       ["std", "Action noise (std)"], ["goal", ""], ["height", "Jump height (mm)"], ["flight", "Flight time (ms)"]];
-const TRAINER_GOAL = {motion: "Pose error (degrees)", jump: "Real jumps (clean robot)", scenario: "Goals reached (evaluation)"};
+                       ["std", "Action noise (std)"], ["goal", ""]];
+const TRAINER_GOAL = {motion: "Pose error (degrees)"};
 
 export class Trainer {
   /**
@@ -340,7 +329,6 @@ export class Trainer {
     this.s = null;            // the engine's side while the workspace is open (state().trainer)
     this.motions = [];        // the level's motions (state().motions)
     this.editable = true;     // the level takes changes (it is not being played)
-    this.task = "motion";
     this.run = null;          // the training run
     this.onnx = null;         // the newest network of the last run: {bytes, name, task, move}
     this.handover = null;     // a network on its way into the level: {name, onnx (Base64), run, iteration}
@@ -378,7 +366,6 @@ export class Trainer {
     const cores = Math.max(1, (navigator.hardwareConcurrency || 2) - 1);
     const stats = TRAINER_STATS.map(([id, label]) => `<div class="tr-stat" data-stat="${id}"><b>-</b><span>${label}</span></div>`).join("");
     this.host.innerHTML =
-      sec("task", "Task", field("Teach", `<select class="sel" id="trTask">${TRAINER_TASKS.map(([id, label]) => `<option value="${id}">${escHtml(tr(label))}</option>`).join("")}</select>`) + '<p class="tr-note" id="trRecoveredTask" hidden></p>') +
       sec("motion", "1 · Pose",
         field("Name", `<input class="txt" id="trName" maxlength="38" spellcheck="false" autocomplete="off">`) +
         field("Length", num("trDuration"), "s") +
@@ -391,22 +378,8 @@ export class Trainer {
         `<div class="tr-buttons"><button class="btn small" id="trSpread" type="button" title="All keyframes in equal steps over the motion's length">Spread evenly</button>` +
         `<button class="btn small" id="trClear" type="button">Remove all keyframes</button><button class="btn small" id="trNew" type="button">New motion</button></div>` +
         `<p class="tr-note">The first keyframe is at 0 s, the last at the motion's end. A keyframe taken with the duck lifted shows where its body should be then: low and crouched, then up in the air, is a jump.</p>`) +
-      sec("scenario", "Scenario",
-        `<p class="tr-note">Waypoints and physical obstacles of your own, rewards to taste, and a new network learns the course. The order of the waypoints is the order of the task. All measures in metres from where the duck starts.</p>` +
-        field("Name", `<input class="txt" id="scName" maxlength="80" spellcheck="false">`) +
-        field("Episode length", num("scDuration"), "s") +
-        field("Forward command", num("scForward"), "m/s") +
-        `<div class="grp">Rewards</div>` +
-        field("Progress", num("scProgress")) + field("Per waypoint", num("scWaypoint")) + field("On finish", num("scFinish")) +
-        field("Staying upright", num("scUpright")) + field("Fall penalty", num("scFall")) +
-        `<div class="grp">Waypoints: x y radius (one per line)</div><div class="tr-area"><textarea id="scWaypoints" rows="4" spellcheck="false"></textarea></div>` +
-        `<div class="grp">Objects: box x y width depth height, or sphere x y radius</div><div class="tr-area"><textarea id="scObjects" rows="4" spellcheck="false"></textarea></div>` +
-        `<div class="tr-buttons"><button class="btn small" id="scExample" type="button">Load example</button><button class="btn small" id="scSave" type="button">Save scenario as JSON</button>` +
-        `<button class="btn small" id="scImport" type="button">Import scenario JSON</button><input type="file" id="scFile" accept=".json,application/json" hidden></div>` +
-        `<div class="grp">More goals, joint poses, randomisation and weights as JSON</div><div class="tr-area"><textarea id="scJson" rows="8" spellcheck="false" aria-label="Scenario configuration as JSON"></textarea></div>` +
-        `<div class="tr-buttons"><button class="btn small" id="scApply" type="button">Apply JSON</button></div>` +
-        `<p class="tr-note">The direction to the goal is a training command in the free inputs 55/56, not an invented IMU sensor: the real robot needs an external position for it. A scenario's network is not a move of the duck; download it as .onnx.</p>`) +
       sec("run", "2 · Train",
+        '<p class="tr-note" id="trRecoveredTask" hidden></p>' +
         field("Where", '<select class="sel" id="trCompute"><option value="local" selected>On this device</option><option value="mag">On mag (server)</option></select>') +
         `<div id="trRemoteSettings" hidden>` +
         `<details id="trRemoteAddress"><summary>${tr("MAG connection settings")}</summary>` +
@@ -429,10 +402,10 @@ export class Trainer {
       sec("learned", "3 · Motions of this level", `<div id="trLearned"></div>` +
         `<div id="trLegacy" hidden><p class="tr-note" id="trLegacyNote"></p><div class="tr-buttons"><button class="btn small" id="trImport" type="button">Import into this level</button></div></div>`) +
       sec("help", "How it works",
-        `<p class="tr-note">A motion from keyframes is learned in two steps: first the network imitates the poses you set, played through the servos under gravity; then it practices with PPO and all the variations (masses, centers of mass, servos, sensors) until it holds the motion on its own. The jump imitates a demonstration that a search (CMA-ES) found in the same physics. At run time there is only the network.</p>` +
+        `<p class="tr-note">A motion from keyframes is learned in two steps: first the network imitates the poses you set, played through the servos under gravity; then it practices with PPO and all the variations (masses, centers of mass, servos, sensors) until it holds the motion on its own. At run time there is only the network.</p>` +
         `<p class="tr-note">Each worker runs its own ducks in Kern's engine (the same servos, sensors and the same 50 Hz controller as in the viewport) and acts with the current policy. The learner collects their steps and improves the policy with PPO, the recipe Pollen Robotics uses to train the robot's networks. The result is an ONNX file in the format of Pollen's networks; Kern Studio and the robot itself can load it.</p>` +
         `<p class="tr-note">Local training needs the tab open. MAG runs on the server and uses its available CPU threads and HIP GPUs. Local is the default for new training. If a MAG address was saved, the Lehrer checks for an existing job when opened; reloading the page never stops or starts a remote job. CPU determinism is tested; HIP is a separate native build.</p>` +
-        `<p class="tr-note">Every 25 iterations the newest network goes into the level: a motion is a move the Blueprint node Robot Move plays by its name, a jump network is the level's own "jump". They are saved with the level, and a packaged or exported game has them.</p>`, true);
+        `<p class="tr-note">Every 25 iterations the newest network goes into the level: a motion is a move the Blueprint node Robot Move plays by its name. It is saved with the level, and a packaged or exported game has it.</p>`, true);
     this.bar.innerHTML = `<div class="tr-pose"><span class="dim">Keyframe at</span>${num("trTime")}<span class="dim">s</span>` +
       `<button class="btn primary" id="trCapture" type="button">+ Keyframe</button><button class="btn" id="trHome" type="button">Home pose</button></div>` +
       `<div class="tr-test"><span id="trTesting" data-i18n-skip></span><button class="btn primary" id="trAgain" type="button">Again</button><button class="btn" id="trPosing" type="button">Back to posing</button></div>`;
@@ -449,8 +422,6 @@ export class Trainer {
     el.trReconnect.onclick = () => void this.reconnectRemote();
     el.trLocalResume.onclick = () => void this.resumeLocal();
     el.trLocalDiscard.onclick = () => void this.discardLocal();
-    this.setScenario(TRAINER_SCENARIO);
-    el.scName.value = tr(TRAINER_SCENARIO.name);
     this.wire();
   }
 
@@ -471,7 +442,7 @@ export class Trainer {
       if (key && e.target.closest("[data-show]")) command({cmd: "trainerShow", index: +key.dataset.key});
       if (key && e.target.closest("[data-drop]")) command({cmd: "trainerKey", index: +key.dataset.key, remove: true});
       const row = e.target.closest("[data-move]");
-      if (row && e.target.closest("[data-edit]") && command({cmd: "trainerSelect", name: row.dataset.move})?.ok && !this.run) { this.task = "motion"; this.sync(); }
+      if (row && e.target.closest("[data-edit]") && command({cmd: "trainerSelect", name: row.dataset.move})?.ok && !this.run) this.sync();
       if (row && e.target.closest("[data-try]")) command({cmd: "trainerTest", move: row.dataset.move});
       if (row && e.target.closest("[data-level]")) command({cmd: "trainerPlay", move: row.dataset.move});
       if (row && e.target.closest("[data-net]")) this.download(row.dataset.move);
@@ -485,7 +456,6 @@ export class Trainer {
     });
     // The list is not redrawn under the cursor; it catches up when the cursor leaves it.
     el.trKeys.addEventListener("focusout", () => setTimeout(() => this.sync(), 0));
-    el.trTask.onchange = () => { this.task = el.trTask.value; this.sync(); };
     el.trName.onchange = () => {
       // A move's name: a-z, 0-9, _ and - (what Blueprints and file names take).
       const name = el.trName.value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 38);
@@ -523,28 +493,6 @@ export class Trainer {
     el.trCheckpointFile.onchange=()=>{
       const file=el.trCheckpointFile.files?.[0];el.trCheckpointFile.value="";
       if(file)void this.uploadCheckpoint(file);
-    };
-    el.scExample.onclick = () => { this.setScenario(TRAINER_SCENARIO); el.scName.value = tr(TRAINER_SCENARIO.name); };
-    el.scApply.onclick = () => {
-      try { this.setScenario(JSON.parse(el.scJson.value)); this.status("Scenario loaded."); }
-      catch (error) { this.status(error.message, true); }
-    };
-    el.scSave.onclick = () => {
-      try {
-        el.scJson.value = JSON.stringify(this.scenarioConfig(), null, 2);
-        trainerDownload("kern-scenario.json", el.scJson.value, "application/json");
-      } catch (error) { this.status(error.message, true); }
-    };
-    el.scImport.onclick = () => el.scFile.click();
-    el.scFile.onchange = async () => {
-      const file = el.scFile.files?.[0];
-      el.scFile.value = "";
-      if (!file) return;
-      try {
-        if (file.size > 16384) throw Error("The file is too large (16 KiB at most)");
-        this.setScenario(JSON.parse(await file.text()));
-        this.status("Scenario imported.");
-      } catch (error) { this.status(error.message, true); }
     };
     addEventListener("resize", () => this.draw());
     // Android may suspend polling in the background. On return, discover
@@ -586,11 +534,8 @@ export class Trainer {
   sync() {
     const el = this.el, s = this.s, run = this.run;
     if (!el) return;
-    const open = !!s, task = run?.task ?? this.task, motion = s?.motion;
-    el.trTask.value = task;
-    el.trTask.disabled = !!run;
+    const open = !!s, task = run?.task ?? "motion", motion = s?.motion;
     this.host.querySelector('[data-tsec="motion"]').hidden = task !== "motion" || !!run?.recovered;
-    this.host.querySelector('[data-tsec="task"]').hidden = !run?.recovered;  // (one task: nothing to choose)
     if (s?.body) {
       const cm = Math.round(s.body.lift * 1000) / 10, deg = Math.round(s.body.pitch * 180 / Math.PI);
       if (document.activeElement !== el.trLift) el.trLift.value = cm;
@@ -599,11 +544,8 @@ export class Trainer {
       el.trPitchOut.textContent = deg + "°";
       el.trBodyReset.disabled = !cm && !deg;
     }
-    if(el.trRecoveredTask) {
-      el.trRecoveredTask.hidden=!run?.recovered;
-      this.text(el.trRecoveredTask,run?.recovered ? "Recovered training: "+(run.label||run.task) : "");
-    }
-    this.host.querySelector('[data-tsec="scenario"]').hidden = task !== "scenario" || !!run?.recovered;
+    el.trRecoveredTask.hidden = !run?.recovered;
+    this.text(el.trRecoveredTask, run?.recovered ? "Recovered training: " + (run.label || run.task) : "");
     if (motion) {
       if (document.activeElement !== el.trName) el.trName.value = motion.name;
       if (document.activeElement !== el.trDuration) el.trDuration.value = motion.duration;
@@ -653,7 +595,6 @@ export class Trainer {
     for (const tile of this.host.querySelectorAll("[data-stat]")) {
       const id = tile.dataset.stat;
       if (id === "goal") { tile.hidden = !TRAINER_GOAL[shown]; this.text(tile.lastElementChild, TRAINER_GOAL[shown] || ""); }
-      if (id === "height" || id === "flight") tile.hidden = shown !== "jump";
     }
     // What the level's ducks were taught, and what the Lehrer's old page left on this device.
     const motions = this.motions, current = motion?.saved ? motion.name : "";
@@ -722,71 +663,6 @@ export class Trainer {
     this.toast(r.ok ? `Imported into the level: ${r.names.join(", ")}` : r.error);
   }
 
-  // ---- the free scenario's form ------------------------------------------------------------
-  setScenario(cfg) {
-    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw Error("A scenario is a JSON object");
-    const el = this.el;
-    el.scName.value = cfg.name ?? "Scenario";
-    el.scDuration.value = cfg.duration ?? 6;
-    el.scForward.value = cfg.commands?.forward ?? 0;
-    for (const [id, key, fallback] of [["scProgress", "progress", 12], ["scWaypoint", "waypoint", 8], ["scFinish", "finish", 20], ["scUpright", "upright", 2], ["scFall", "fall", -12]])
-      el[id].value = cfg.rewards?.[key] ?? fallback;
-    el.scWaypoints.value = (cfg.waypoints || []).map(p => [p.x, p.y, p.radius ?? 0.15].join(" ")).join("\n");
-    el.scObjects.value = (cfg.objects || []).map(o => o.kind === "sphere" ? ["sphere", o.x, o.y, o.radius ?? 0.08].join(" ")
-      : ["box", o.x, o.y, o.width ?? 0.15, o.depth ?? 0.15, o.height ?? 0.15].join(" ")).join("\n");
-    el.scJson.value = JSON.stringify(cfg, null, 2);
-  }
-
-  scenarioRows(id, waypoint) {
-    const out = [], lines = this.el[id].value.split(/\r?\n/);
-    for (let i = 0; i < lines.length; ++i) {
-      const line = lines[i].replace(/#.*/, "").trim();
-      if (!line) continue;
-      const bits = line.split(/[\s;]+/);
-      if (waypoint) {
-        if (bits.length !== 3 || bits.some(v => !Number.isFinite(Number(v)))) throw Error(`Waypoint line ${i + 1}: x y radius expected`);
-        const [x, y, radius] = bits.map(Number);
-        if (Math.abs(x) > 5 || Math.abs(y) > 5 || radius < 0.03 || radius > 1) throw Error(`Waypoint line ${i + 1} is outside the allowed range`);
-        out.push({x, y, radius});
-      } else {
-        const kind = bits[0];
-        if ((kind !== "box" && kind !== "sphere") || bits.length !== (kind === "box" ? 6 : 4) || bits.slice(1).some(v => !Number.isFinite(Number(v))))
-          throw Error(`Object line ${i + 1}: box x y width depth height, or sphere x y radius`);
-        const n = bits.slice(1).map(Number);
-        const o = kind === "box" ? {kind, x: n[0], y: n[1], width: n[2], depth: n[3], height: n[4]} : {kind, x: n[0], y: n[1], radius: n[2]};
-        if (Math.abs(o.x) > 5 || Math.abs(o.y) > 5 || n.slice(2).some(v => v < 0.01 || v > 2)) throw Error(`Object line ${i + 1} is outside the allowed range`);
-        out.push(o);
-      }
-    }
-    if (out.length > (waypoint ? 16 : 32)) throw Error(waypoint ? "Too many waypoints (16 at most)" : "Too many objects (32 at most)");
-    return out;
-  }
-
-  scenarioConfig() {
-    // The JSON is the source for what has no field of its own (the 14 joint angles, actuation and
-    // speed terms, randomisation, dynamic objects). The fields overwrite only their own keys.
-    const el = this.el;
-    const field = (id, label, lo, hi) => {
-      const n = trainerNumber(el[id].value);
-      if (!el[id].value.trim() || !Number.isFinite(n) || n < lo || n > hi) throw Error(`${label}: a number from ${lo} to ${hi}`);
-      return n;
-    };
-    const cfg = JSON.parse(el.scJson.value);
-    if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw Error("A scenario is a JSON object");
-    cfg.name = el.scName.value.trim().slice(0, 80) || "Scenario";
-    cfg.duration = field("scDuration", "Episode length", 0.5, 60);
-    cfg.commands = {...(cfg.commands || {}), forward: field("scForward", "Forward command", -0.4, 0.4)};
-    cfg.waypoints = this.scenarioRows("scWaypoints", true).map((p, i) => ({...(cfg.waypoints?.[i] || {}), ...p}));
-    cfg.objects = this.scenarioRows("scObjects", false).map((o, i) => ({...(cfg.objects?.[i] || {}), ...o}));
-    cfg.rewards = {...(cfg.rewards || {}),
-      progress: field("scProgress", "Progress", -100, 100), waypoint: field("scWaypoint", "Per waypoint", -100, 100), finish: field("scFinish", "On finish", -100, 100),
-      upright: field("scUpright", "Staying upright", -100, 100), fall: field("scFall", "Fall penalty", -100, 100)};
-    if (cfg.waypoints.length === 0 && !cfg.rewards.pose && !cfg.rewards.height && !cfg.rewards.speed && !cfg.rewards.upright)
-      throw Error("A scenario needs a waypoint or a posture or speed goal");
-    if (JSON.stringify(cfg).length > 16384) throw Error("The scenario is too large (16 KiB at most)");
-    return cfg;
-  }
-
   // ---- the training run ----------------------------------------------------------------------
   /** A worker with the Lehrer loaded: its code as a Blob, kern.mjs from its text or by URL (as kern/web/jobs.mjs). */
   async spawn(run) {
@@ -804,21 +680,12 @@ export class Trainer {
 
   async start() {
     if (this.run || this.localBusy || this.checkpointBusy) return;
-    const el = this.el, task = this.task;
-    // `move`: the level's motion the run's network belongs to (Kern's jump: the level's own "jump").
-    let name = task, move = task === "jump" ? "jump" : null, label = task;
-    try {
-      if (task === "motion") {
-        const r = this.engine.command({cmd: "trainerTask"});
-        if (!r.ok) throw Error(r.error);
-        name = r.task;
-        move = label = r.name;
-      } else if (task === "scenario") {
-        const scenario = this.scenarioConfig();
-        name = "scenario:" + JSON.stringify(scenario);
-        label = "scenario_" + scenario.name.replace(/[^a-z0-9_-]/gi, "_").slice(0, 48);
-      }
-    } catch (error) { this.status(error.message, true); return; }
+    const el = this.el, task = "motion";
+    // The motion as the engine has it: `name` is the task the workers run (the keyframes in it),
+    // `move` the level's motion the run's network belongs to.
+    const r = this.engine.command({cmd: "trainerTask"});
+    if (!r.ok) { this.status(r.error, true); return; }
+    const name = r.task, move = r.name, label = r.name;
     const whole = (id, lo, hi, fallback) => Math.max(lo, Math.min(hi, Math.round(trainerNumber(el[id].value)) || fallback));
     const run = this.run = {task, name, move, label, token: `run-${Date.now().toString(36)}`, workers: [], collectors: [], learner: null, workerUrl: null, wake: null, policy: null, steps: 24,
       count: whole("trWorkers", 1, 64, 1), envs: whole("trEnvs", 1, 256, 8), total: whole("trIterations", 1, 100000, 1), seed: whole("trSeed", 1, 4294967295, 1),
@@ -1135,9 +1002,8 @@ export class Trainer {
   }
 
   restoreRunFields(run) {
-    this.task=run.task;
     const cfg=run.config||{};
-    for(const [id,value] of [["trTask",run.task],["trWorkers",run.count],["trEnvs",run.envs],
+    for(const [id,value] of [["trWorkers",run.count],["trEnvs",run.envs],
       ["trIterations",run.total],["trSeed",run.seed],["trInitStd",cfg.initStd??""],["trLr",cfg.learningRate??""]])
       if(this.el[id] && value!==undefined && value!==null)this.el[id].value=String(value);
   }
@@ -1207,7 +1073,7 @@ export class Trainer {
     try {
       connection = this.remoteConnection();
       record = this.remoteRecord(connection.url);
-      run = this.run = {task: "stand", label: "mag", move: null, workers: [], collectors: [],
+      run = this.run = {task: "motion", label: "mag", move: null, workers: [], collectors: [],
         total: 1, iteration: 0, paused: false, history: [], remote: {...connection,
           state: "waiting", id: null, busy: true, stopping: false, network: null}};
       this.status("Reconnecting to MAG ...");
@@ -1420,7 +1286,6 @@ export class Trainer {
   acceptNetwork(run, bytes, iteration) {
     if (this.run !== run) return;
     let duration=null;
-    if(run.task==="jump")duration=2;
     if(run.task==="motion" && typeof run.name==="string" && run.name.startsWith("motion:")){
       try{duration=JSON.parse(run.name.slice(7)).duration;}catch{}
     }
@@ -1455,7 +1320,7 @@ export class Trainer {
     if (r.ok) {
       this.handover = null;
       if (this.onnx) this.onnx.move = h.name;
-      this.note = h.name === "jump" ? `The level's ducks jump with this network now (iteration ${h.iteration}).` : `The level's ducks know "${h.name}" now (iteration ${h.iteration}).`;
+      this.note = `The level's ducks know "${h.name}" now (iteration ${h.iteration}).`;
     } else if (r.later) {
       this.note = "The network goes into the level when it stops playing.";
     } else {
@@ -1485,12 +1350,7 @@ export class Trainer {
   goal(run, r) {
     if (!r) return;
     const set = (id, text) => this.text(this.host.querySelector(`[data-stat="${id}"] b`), text);
-    if (run.task === "jump") {
-      set("goal", `${r.jumps}/${r.episodes}`);
-      set("height", r.heightMm.toFixed(1));
-      set("flight", Math.round(r.flightS * 1000));
-    } else if (run.task === "motion") set("goal", Number.isFinite(r.meanErrorDeg) ? r.meanErrorDeg.toFixed(1) + "°" : "-");
-    else if (run.task === "scenario") set("goal", `${r.successes}/${r.episodes}`);
+    if (run.task === "motion") set("goal", Number.isFinite(r.meanErrorDeg) ? r.meanErrorDeg.toFixed(1) + "°" : "-");
   }
 
   pause() {

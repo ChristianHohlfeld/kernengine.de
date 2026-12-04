@@ -1,29 +1,142 @@
 #!/usr/bin/env bash
-# Bring the Lehrer's service on mag to the Studio's build (docs/lehrer-mag.md). Run it on mag, in the
+# Bring the Lehrer's service on mag to the Studio's build (docs/lehrer-mag.md). It runs on mag, in the
 # service's own checkout:
-#   /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            the build that is live on kernengine.de
-#   /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh <commit>   that commit (a branch's head, say)
-# The Studio and the service only talk to each other when they are the same build: after every release
-# of the Studio this is the one step mag needs. It fetches, checks the commit out, builds kern_lehrer
-# (HIP), writes the build's id for the service and restarts it. A job that is running is asked to
-# stop and save first (the service does that on its stop); nothing else on mag is touched.
+#   mag-lehrer-update.sh --auto      what mag's timer runs every few minutes (mag-lehrer-update.timer):
+#                                    when kernengine.de has a newer build and no training is running,
+#                                    fetch it, build kern_lehrer and let the service start again with
+#                                    it. Needs no sudo and never interrupts a training.
+#   mag-lehrer-update.sh             by hand, once, and whenever --auto says a file of root's changed:
+#                                    the same, and it installs the service, the GPU hook and the timer
+#                                    (sudo). A training that is running is stopped and saved.
+#   mag-lehrer-update.sh <commit>    by hand, that commit instead of the live build
+# The Studio and the service only talk to each other when they are the same build: the service says
+# which build it is from build-hip/BUILD, which the build here writes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$here"
+auto=0
+if [ "${1:-}" = "--auto" ]; then auto=1; shift; fi
 sha="${1:-}"
+out="$here/build-hip"
+service_url="${KERN_LEHRER_URL:-http://127.0.0.1:8799}"
+live_url="${KERN_STUDIO_BUILD_URL:-https://kernengine.de/editor/build.json}"
+unit_dir="${KERN_LEHRER_UNIT_DIR:-/etc/systemd/system}"
+lib_dir="${KERN_LEHRER_LIB_DIR:-/usr/local/lib/kern-lehrer}"
+say() { echo "Kern Lehrer on mag: $*"; }
+field() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
+ask() { curl -fsS --max-time 15 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
+# The build the service answers with ("" when it does not answer).
+running_build() { ask /v1/info | field build; }
+# Is a training running? (A finished one, or none, is not.)
+training() {
+  local state
+  state="$(ask /v1/current | field state)"
+  [ -n "$state" ] && [ "$state" != done ] && [ "$state" != stopped ] && [ "$state" != error ]
+}
+# The files that are installed as root's, as [file in the checkout, where it is installed].
+root_files() {
+  printf '%s %s\n' kern/tools/mag-exclusive.py "$lib_dir/mag-exclusive.py" \
+    kern/tools/mag-lehrer.service "$unit_dir/mag-lehrer.service" \
+    kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
+    kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
+}
+wait_for_build() {
+  local i
+  for i in $(seq 1 30); do
+    if [ "$(running_build)" = "$sha" ]; then say "running build $sha"; return 0; fi
+    sleep 1
+  done
+  say "the service does not answer with build $sha (journalctl -u mag-lehrer.service)" >&2
+  return 1
+}
+
 if [ -z "$sha" ]; then
-  sha="$(curl -fsS https://kernengine.de/editor/build.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+  sha="$(curl -fsS --max-time 15 "$live_url" 2>/dev/null | field sha || true)"
+  if ! [[ "$sha" =~ ^[a-f0-9]{40}$ ]]; then
+    say "the live build could not be read from $live_url" >&2
+    if [ "$auto" = 1 ]; then exit 0; fi   # (the timer tries again)
+    exit 1
+  fi
+fi
+if [ "$auto" = 1 ]; then
+  if [ "$(running_build)" = "$sha" ]; then exit 0; fi
+  if training; then say "build $sha is live; waiting for the running training to finish"; exit 0; fi
+fi
+# One update at a time (the timer's and one by hand never build into the same directory together).
+exec 9>"$here/.git/mag-lehrer-update.lock"
+if ! flock -n 9; then
+  say "another update is running"
+  if [ "$auto" = 1 ]; then exit 0; fi
+  exit 1
 fi
 git fetch --quiet origin
+if [ "$auto" = 1 ]; then
+  # What root installed is root's to change: say so and leave the service as it is.
+  while read -r file installed; do
+    if ! git show "$sha:$file" 2>/dev/null | cmp -s - "$installed"; then
+      say "build $sha changes $installed. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
+      exit 3
+    fi
+  done < <(root_files)
+fi
 git checkout --quiet --detach "$sha"
 sha="$(git rev-parse HEAD)"
-echo "Kern Lehrer on mag: building $sha"
-KERN_LEHRER_HIP="${KERN_LEHRER_HIP:-1}" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$here/build-hip"
-sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
-sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
-sudo sed -i '/^KERN_LEHRER_BUILD=/d' /etc/kern-lehrer.env
-printf 'KERN_LEHRER_BUILD=%s\n' "$sha" | sudo tee -a /etc/kern-lehrer.env >/dev/null
+
+if [ "$(cat "$out/BUILD" 2>/dev/null || true)" = "$sha" ] && [ -x "$out/kern_lehrer" ]; then
+  say "build $sha is built already"
+else
+  hip="${KERN_LEHRER_HIP:-1}"
+  if [ "$hip" = 1 ]; then
+    # ROCm's compiler: HIPCC if set, else the one the last build here used (build-hip/.hipcc), else the
+    # one on PATH, else the newest /opt/rocm*/bin/hipcc. A shell on mag does not have ROCm on its PATH:
+    # name the compiler once (HIPCC=/path/to/hipcc), and every later run finds it by itself.
+    remember="$out/.hipcc"
+    hipcc="${HIPCC:-}"
+    if [ -z "$hipcc" ] && [ -f "$remember" ]; then hipcc="$(cat "$remember")"; fi
+    if [ -z "$hipcc" ]; then hipcc="$(command -v hipcc || true)"; fi
+    if [ -z "$hipcc" ]; then hipcc="$({ ls -d /opt/rocm*/bin/hipcc 2>/dev/null || true; } | sort -V | tail -1)"; fi
+    if [ -z "$hipcc" ] || ! command -v "$hipcc" >/dev/null; then
+      say "no hipcc found (HIPCC, $remember, PATH, /opt/rocm*/bin). Run again with HIPCC=/path/to/hipcc" >&2; exit 2
+    fi
+    # A ROCm unpacked somewhere of its own (on mag: under the home directory) is found by its tools
+    # only when they are told where it is; a ROCm of the system needs none of this.
+    rocm="$(cd "$(dirname "$hipcc")/.." && pwd)"
+    if ls "$rocm"/lib/libamdhip64.so* >/dev/null 2>&1; then
+      export ROCM_PATH="${ROCM_PATH:-$rocm}" HIP_PATH="${HIP_PATH:-$rocm}"
+      export PATH="$rocm/bin:$PATH" LD_LIBRARY_PATH="$rocm/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+    export HIPCC="$hipcc"
+    say "building $sha with $hipcc"
+  else
+    say "building $sha (CPU)"
+  fi
+  # From here until BUILD is written the directory holds no build that could be named.
+  rm -f "$out/BUILD"
+  KERN_LEHRER_HIP="$hip" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$out"
+  if [ "$hip" = 1 ]; then printf '%s\n' "$hipcc" > "$out/.hipcc"; fi
+  printf '%s\n' "$sha" > "$out/BUILD"
+fi
+
+if [ "$auto" = 1 ]; then
+  # A training that began while this was building keeps the service it began with; the next run of
+  # the timer finds the build ready and only has to do this step.
+  if training; then say "build $sha is ready; waiting for the running training to finish"; exit 0; fi
+  # The service is this user's process: asked to end, it ends, and systemd starts it again
+  # (Restart=always) with the checkout and the build that are here now.
+  pid="${KERN_LEHRER_PID:-$(systemctl show -p MainPID --value mag-lehrer.service 2>/dev/null || true)}"
+  if [ -n "$pid" ] && [ "$pid" != 0 ]; then kill -TERM "$pid" 2>/dev/null || true; fi
+  wait_for_build
+  exit
+fi
+
+say "installing the service, the GPU hook and the timer, and restarting the service (sudo)"
+sudo install -d -m 755 "$lib_dir"
+while read -r file installed; do
+  mode=644
+  if [ "${file##*.}" = py ]; then mode=755; fi
+  sudo install -o root -g root -m "$mode" "$file" "$installed"
+done < <(root_files)
 sudo systemctl daemon-reload
 sudo systemctl restart mag-lehrer.service
-sleep 2
-systemctl is-active --quiet mag-lehrer.service && echo "Kern Lehrer on mag: running build $sha" || { echo "Kern Lehrer on mag: the service did not start (journalctl -u mag-lehrer.service)"; exit 1; }
+sudo systemctl enable --now mag-lehrer-update.timer
+wait_for_build

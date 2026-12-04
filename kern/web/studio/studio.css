@@ -463,9 +463,6 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tr-acts .ph:disabled { opacity: .35; pointer-events: none; }
 .tr-acts [data-net] { margin-left: auto; }
 .tr-key:hover, .tr-learned:hover { background: rgba(255, 255, 255, .02); }
-.tr-area { padding: 2px 6px 4px 12px; }
-.tr-area textarea { display: block; width: 100%; min-height: 60px; resize: vertical; padding: 4px 6px; border: 1px solid var(--line2); border-radius: 3px; background: var(--bg1); color: var(--text-hi); outline: none; font: 11px/1.45 var(--mono); }
-.tr-area textarea:focus { border-color: var(--accent); background: #101012; }
 .tr-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 4px; padding: 6px 8px 4px; }
 .tr-stat { padding: 5px 7px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg1); min-width: 0; }
 .tr-stat b { display: block; font: 600 13px var(--mono); color: var(--text-hi); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }

@@ -35,31 +35,54 @@ sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/s
 printf '%s\n' 'chris ALL=(root) NOPASSWD: /usr/local/lib/kern-lehrer/mag-exclusive.py enter, /usr/local/lib/kern-lehrer/mag-exclusive.py leave' | sudo tee /etc/sudoers.d/kern-lehrer >/dev/null
 sudo chmod 440 /etc/sudoers.d/kern-lehrer
 sudo visudo -cf /etc/sudoers.d/kern-lehrer
-# Build-ID bei jedem Update abgleichen. Alte KERN_LEHRER_TOKEN-Zeilen entfernen.
+# Die Umgebungsdatei des Dienstes muss es geben (sie darf leer sein). Seinen Build liest der Dienst
+# aus build-hip/BUILD; alte KERN_LEHRER_BUILD- und KERN_LEHRER_TOKEN-Zeilen sind ohne Wirkung.
 if ! sudo test -e /etc/kern-lehrer.env; then
   sudo install -m 600 /dev/null /etc/kern-lehrer.env
 fi
-sudo sed -i '/^KERN_LEHRER_BUILD=/d; /^KERN_LEHRER_TOKEN=/d' /etc/kern-lehrer.env
-printf 'KERN_LEHRER_BUILD=%s\n' "$(git rev-parse HEAD)" | sudo tee -a /etc/kern-lehrer.env >/dev/null
-sudo systemctl daemon-reload
-sudo systemctl enable --now mag-lehrer.service
+sudo systemctl enable mag-lehrer.service
+# Bauen, Dienst, GPU-Sperrskript und Timer einrichten, starten (nächster Abschnitt):
+HIPCC=/pfad/zu/hipcc kern/tools/mag-lehrer-update.sh
 ~~~
 
-## Nach jedem Release des Studios: ein Befehl
+## Nach jedem Release des Studios: mag zieht selbst nach
 
 Studio und Dienst sprechen nur miteinander, wenn sie derselbe Build sind (das Studio schickt seine
-Build-ID mit, der Dienst lehnt eine andere ab). Nach jedem Release braucht mag deshalb genau einen
-Schritt, auf mag ausgeführt:
+Build-ID mit, der Dienst lehnt eine andere ab): Physik und Aufgaben müssen auf beiden Seiten dieselben
+sein. mag hält sich deshalb selbst aktuell:
+
+- Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
+  (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
+- Ist auf kernengine.de ein anderer Build live als der, mit dem der Dienst antwortet, und läuft
+  **kein** Training: Stand holen, `kern_lehrer` (HIP) bauen, `build-hip/BUILD` schreiben, den
+  eigenen Dienstprozess beenden – systemd startet ihn neu (`Restart=always`), und er liest seinen
+  Build aus `build-hip/BUILD`.
+- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. In dieser Zeit
+  nimmt mag vom neuen Studio keinen neuen Auftrag an.
+- Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
+  `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
+  (`journalctl -u mag-lehrer-update.service`) und endet mit 3. Dann einmal von Hand, mit sudo:
 
 ~~~bash
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # der Build, der auf kernengine.de live ist
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh <commit>   # oder ein bestimmter Stand
 ~~~
 
-Das Skript holt den Stand, baut `kern_lehrer` (HIP), trägt die Build-ID ein und startet den Dienst
-neu. Ein laufender Auftrag wird dabei angehalten und gesichert (das tut der Dienst beim Stoppen).
-Seit dem Referenzvergleich (3.12.2026) ist das nötig: Die Physik und die Aufgabe „Bewegung aus
-Keyframes“ (Körperlage je Keyframe) haben sich geändert; ein älterer Dienst rechnet anders.
+Derselbe Befehl richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer). Von Hand
+gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
+
+Den ROCm-Compiler nimmt das Skript aus `HIPCC`, sonst den des letzten Baus (`build-hip/.hipcc`),
+sonst aus dem PATH, sonst den neuesten unter `/opt/rocm*/bin/hipcc`; findet es keinen, sagt es das
+und ändert nichts. Einmal mit `HIPCC=/pfad/zu/hipcc …/mag-lehrer-update.sh` genannt, merkt es sich
+den Ort (auf mag: `/home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc`). Liegt der
+Compiler in einem eigenen ROCm-Verzeichnis, setzt das Skript `ROCM_PATH`, `HIP_PATH`, `PATH` und
+`LD_LIBRARY_PATH` für den Bau selbst. „running build …“ meldet es erst, wenn der Dienst auf
+`127.0.0.1:8799/v1/info` mit genau diesem Build antwortet.
+
+Geprüft wird der Ablauf ohne mag in `kern/tests/mag_update_test.sh` (CI): eigener Checkout, der echte
+Dienst, ein „Live“-`build.json`, ein echter CPU-Bau – gleicher Build, Seite nicht erreichbar, Training
+läuft, Datei von root geändert, Update, zwei Updates zugleich. Der HIP-Bau und systemd selbst sind
+nur auf mag zu prüfen.
 
 Falls das ROCm-Setup eine eigene Bibliothek benötigt, ergänze im EnvironmentFile
 den tatsächlichen LD_LIBRARY_PATH. Kein HIP_VISIBLE_DEVICES setzen; alle für den Dienst
@@ -75,6 +98,7 @@ tailscale serve status
 ~~~
 
 Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf den Lehrer-Port zugreifen. Kein Funnel und keine weitere Weiterleitung des Loopback-Ports. Jeder berechtigte Client kann Trainingsaufträge steuern; der feste X-Kern-Lehrer-Header ist kein Geheimnis, sondern verhindert einfache browserbasierte Cross-Origin-Schreibanfragen zusammen mit der Origin-Prüfung. Der Dienst muss ausdrücklich mit --tailnet-only gestartet werden. Im Editor die HTTPS-Adresse aus der Ausgabe (inkl. Port) einmalig in den Verbindungseinstellungen eintragen. Im Browser ggf. den lokalen Netzwerkzugriff erlauben. Die private Adresse bleibt auf dem Gerät und wird nicht in die öffentliche Website eingebaut. HTTP-Status und Methode (ohne Nutzdaten, Header oder Job-IDs) erscheinen im Journal.
+
 
 ## Lauf und Ressourcen
 
