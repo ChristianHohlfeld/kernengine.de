@@ -1016,3 +1016,19 @@ Noch am Rechnen: `lauf2-neu-s1` (Laufen von null, korrigierte Physik).
   Engine (6bb8dd2e): begin() kopiert den Strom.
 - PR-Beschreibung von #31 neu geschrieben (was erreicht, was geändert, was offen).
 - Offen: Entscheidung des Besitzers zu den drei Differenztests; der CI-Lauf auf 6bb8dd2e; Deploy erst bei grünem Workflow.
+
+## Nachtrag 5.12. 00:50 — Verhaltens-Kennung (PR #35), Kriterium Steh-Läufe (PR #34), Laufen von null ausgewertet
+
+**Chris 22:39: „Du entscheidest.“** Entschieden: (1) Steh-Läufe aus neun Starts werden am Abstand von Kerns Mittel zur Spanne
+der SOLL-Einzelläufe gemessen (PR #34, CI und Pollen-Referenz grün); (2) erst die Verhaltens-Kennung, dann #34 mergen;
+(3) Kern kollidiert weiter wie Pollens Training (Sohlen, Gehäuse ohne Reibung), nicht wie Pollens Testszene.
+
+**PR #35 Verhaltens-Kennung.** `kern_lehrer --kennung` = Probelauf (CPU, ~20 s: jede Art Aufgabe, sauber/gestreut, Lehrpläne,
+Zeitende und Sturz, Replay einer gesicherten Episode) + Lern-Einstellungen + Quell-Hash des Lerners. Vollständigkeit erzwungen
+(Ledger: 27 Streugrößen, alle Belohnungsanteile, alle Aufgabenarten). Schärfe-Test als CI-Job (9× ändert, 3× nicht). gcc -march=native
+= clang generisch. mag rechnet aus eigenem Bau; pausiertes Training hält nur bei anderer Kennung auf. Keine Rückwärtsverträglichkeit.
+Trainingslauf nach `kern/tools/lehrer_train.cpp` verschoben (bitgleich). Fertig erst mit Chris' Zeile von mag.
+
+**Laufen von null (lauf2-neu-s1, korrigierte Physik, 6000 It.): hat nicht laufen gelernt.** Es kriecht geduckt (Rumpf 6,7 statt
+11,5 cm) im Kreis, 0,28 m/s; Rückgabe stieg von −10 auf 85. Grund: das Rezept zahlt Tempo ohne Richtung und verlangt keine Höhe.
+Pollens Testszene zeigt dasselbe (0,259 m/s, Rumpf 6,6 cm; „vor 0,4“ fällt in beiden nach 0,26 s) → die Physik stimmt, das Rezept nicht.
