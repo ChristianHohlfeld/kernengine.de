@@ -2459,12 +2459,15 @@ struct Renderer;
 struct ProgramApp : public App {
   using App::App;
 };
+namespace jobs { unsigned int submit(const unsigned int& kind, const std::vector<unsigned char>& input); }
+namespace jobs { void cancel(const unsigned int& id); }
+struct EngineObjects : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+};
 namespace logic { namespace scan { using Kind = :: kern :: logic :: scan :: Kind; } }
 struct AppRuntime : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
-namespace jobs { void cancel(const unsigned int& id); }
-namespace jobs { unsigned int submit(const unsigned int& kind, const std::vector<unsigned char>& input); }
 const std::vector<f32>& SpawnCity::audio_render(u32 frames) {
   audio_out_.resize(converted::count(static_cast<std::size_t>(frames) * 2));
   // the page plays the original's own sound ("audio web 1"): Kern's mix is not heard then
@@ -6497,12 +6500,12 @@ namespace audio { inline void mix_into(std::vector<float>& dst, const std::vecto
 namespace audio { inline std::vector<float> synthesize(const audio::SynthPatch& patch, const unsigned int& rate) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.synthesize", {converted::value_of(patch), converted::value_of(rate)}); std::vector<float> kern_result = converted::quiet<std::vector<float>>(); converted::take_as<std::vector<float>>(kern_result, kern_out[0]); return kern_result; } }
 namespace audio { inline void make_seamless(std::vector<float>& samples, const unsigned int& rate, const float& crossfade) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.make_seamless", {converted::value_of(samples), converted::value_of(rate), converted::value_of(crossfade)}); converted::take_as<std::vector<float>>(samples, kern_out[0]); } }
 namespace audio { inline void normalize(std::vector<float>& samples, const float& peak) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.normalize", {converted::value_of(samples), converted::value_of(peak)}); converted::take_as<std::vector<float>>(samples, kern_out[0]); } }
+namespace jobs { inline void cancel(const unsigned int& id) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.jobs.cancel", {converted::value_of(id)}); } }
 inline double now_ms() { const std::vector<converted::Value> kern_out = converted::engine_call("engine.now_ms", {}); double kern_result = converted::quiet<double>(); converted::take_as<double>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 hex_color(const unsigned int& h) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.hex_color", {converted::value_of(h)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 cross(const Vec3& a, const Vec3& b) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.cross_2", {converted::value_of(a), converted::value_of(b)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 normalize(const Vec3& a, const Vec3& fallback) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.normalize", {converted::value_of(a), converted::value_of(fallback)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 inline float length(const Vec3& a) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.length_2", {converted::value_of(a)}); float kern_result = converted::quiet<float>(); converted::take_as<float>(kern_result, kern_out[0]); return kern_result; }
-namespace jobs { inline void cancel(const unsigned int& id) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.jobs.cancel", {converted::value_of(id)}); } }
 namespace jobs { inline unsigned int submit(const unsigned int& kind, const std::vector<unsigned char>& input) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.jobs.submit", {converted::value_of(kind), converted::value_of(input)}); unsigned int kern_result = converted::quiet<unsigned int>(); converted::take_as<unsigned int>(kern_result, kern_out[0]); return kern_result; } }
 struct Out_sc_tile_requests { State_SpawnCity State; std::string Result; };
 [[maybe_unused]] static bool same(const Out_sc_tile_requests& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.State, (*got.rows)[0]), ".State") && converted::at_place(same(want.Result, (*got.rows)[1]), ".Result"); }
