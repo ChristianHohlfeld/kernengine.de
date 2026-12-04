@@ -819,3 +819,23 @@ nur CPU-Seite) + `trainer_flags` + Hash über Lern-Einstellungen und Quelldateie
 Kennung gleich → mag zieht sofort nach, pausiertes Training wird gesichert, laufendes nie unterbrochen; keine Rückwärtskompatibilität
 (alte Checkpoints abgelehnt, mit Grund). Selbst mergen bei grüner CI; „fertig“ erst, wenn die Kennung von mag (Chris führt den Befehl aus)
 zur CI passt. Wortlaut: /home/claude/scratch/NOTIZEN.md.
+
+## Nachtrag 4.12. 16:30 — Gegenrichtung, erstes Ergebnis: in Kern gelerntes Stehen in Pollens Simulator
+
+Netz: `stehen-neu-s1` (Versuch-Training 47351272112; `kern_lehrer --task stand --warm-start none`, 1500 Iterationen = 2,3 Mio. Schritte, 37 min
+auf einem CI-Rechner; Trainer `e0dfcc21…`). Dasselbe Netz als Laufnetz in Kern (`kern_lehrer --referenz --laufnetz`, Option bisher nur auf
+`versuch/training`) und in Pollens Simulator (Versuch-SOLL 47363348583, `pollen_soll.py` mit dem Netz als VELSTAND_ONNX).
+
+| Lauf | Kern (IST) | Pollen (SOLL) |
+|---|---|---|
+| stehen, 8 s | bleibt oben; tiefste Neigung up 0,642 bei 0,78 s; Mittel up letzte 4 s 0,714; wandert 0,18 m | bleibt oben; 0,643 bei 0,88 s; 0,714; bleibt nach dem ersten Schritt stehen (0,06 m) |
+| stehen mit Getriebespiel, 8 s | bleibt oben; 0,642; Mittel 0,725; 0,065 m | bleibt oben; 0,669; Mittel 0,712; 0,061 m |
+| vor 0,2 (nie trainiert) | fällt bei 0,90 s | fällt bei 0,82 s |
+
+**Befund:** Das Netz ist kein guter Steher (es lehnt sich in der ersten Sekunde um ~45° und hält diese Schräglage) – und genau dieses
+Verhalten zeigt es in beiden Simulatoren, bis auf die dritte Stelle der mittleren Neigung. **Abweichung:** ohne Getriebespiel kriecht die Ente
+in Kern in der Schräglage seitlich (0,027 m/s), bei Pollen steht sie. Ursache nicht untersucht.
+**Falle gefunden:** `kern_lehrer --referenz --policies DIR` ersetzt das eingebaute velstand NICHT (es ist einkompiliert); die `ist.json`, die
+die Trainingsläufe am Ende schreiben, sind deshalb mit Pollens velstand gerechnet und für die Gegenrichtung wertlos. IST wird mit `--laufnetz`
+neu gerechnet. Auswerteskript: /home/claude/scratch/gegen/auswerten.py (noch nicht im Repo).
+Noch am Rechnen: `lauf-ueben-s1`, `lauf-neu-s1`, `lauf-neu-s2`.
