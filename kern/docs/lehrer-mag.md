@@ -57,7 +57,11 @@ Schritt, auf mag ausgeführt:
 ~~~
 
 Das Skript holt den Stand, baut `kern_lehrer` (HIP), trägt die Build-ID ein und startet den Dienst
-neu. Ein laufender Auftrag wird dabei angehalten und gesichert (das tut der Dienst beim Stoppen).
+neu. Den ROCm-Compiler nimmt es aus `HIPCC`, sonst aus dem PATH, sonst den neuesten unter
+`/opt/rocm*/bin/hipcc`; findet es keinen, sagt es das und ändert nichts
+(`HIPCC=/pfad/zu/hipcc …/mag-lehrer-update.sh`). Steht der Checkout auf einem Stand vor dem
+3.12.2026, gibt es das Skript dort noch nicht: einmal `git fetch origin && git checkout --detach
+origin/main`, danach der Befehl. Ein laufender Auftrag wird dabei angehalten und gesichert (das tut der Dienst beim Stoppen).
 Seit dem Referenzvergleich (3.12.2026) ist das nötig: Die Physik und die Aufgabe „Bewegung aus
 Keyframes“ (Körperlage je Keyframe) haben sich geändert; ein älterer Dienst rechnet anders.
 

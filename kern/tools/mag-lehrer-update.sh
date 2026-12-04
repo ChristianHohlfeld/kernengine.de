@@ -17,8 +17,17 @@ fi
 git fetch --quiet origin
 git checkout --quiet --detach "$sha"
 sha="$(git rev-parse HEAD)"
-echo "Kern Lehrer on mag: building $sha"
-KERN_LEHRER_HIP="${KERN_LEHRER_HIP:-1}" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$here/build-hip"
+# ROCm's compiler: HIPCC if set, else the one on PATH, else the newest /opt/rocm*/bin/hipcc (a login
+# shell on mag does not have ROCm on its PATH).
+hipcc="${HIPCC:-}"
+if [ -z "$hipcc" ]; then hipcc="$(command -v hipcc || true)"; fi
+if [ -z "$hipcc" ]; then hipcc="$({ ls -d /opt/rocm*/bin/hipcc 2>/dev/null || true; } | sort -V | tail -1)"; fi
+if [ -z "$hipcc" ] || ! command -v "$hipcc" >/dev/null; then
+  echo "Kern Lehrer on mag: no hipcc found (not on PATH, not in /opt/rocm*/bin). Run again with HIPCC=/path/to/hipcc" >&2; exit 2
+fi
+echo "Kern Lehrer on mag: building $sha with $hipcc"
+HIPCC="$hipcc" KERN_LEHRER_HIP="${KERN_LEHRER_HIP:-1}" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$here/build-hip"
+echo "Kern Lehrer on mag: installing the service's files and restarting it (sudo)"
 sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
 sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
 sudo sed -i '/^KERN_LEHRER_BUILD=/d' /etc/kern-lehrer.env
