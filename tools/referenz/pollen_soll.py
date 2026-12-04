@@ -305,6 +305,8 @@ def foot_contacts(model, data, feet):
 
 
 FEIN = []
+NUR_SOHLEN = False
+EIGEN = {}
 
 
 def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
@@ -319,6 +321,15 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    if NUR_SOHLEN:
+        # SCRATCH: as training collides while the robot is on its feet - the two soles on the floor, no other part
+        # of the robot touches anything (the test scene also collides trunk, hips, legs and jaw, with friction)
+        keep = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, n) for n in ("floor", "left_foot_collision", "right_foot_collision")}
+        for g in range(model.ngeom):
+            if g not in keep:
+                model.geom_contype[g] = 0
+                model.geom_conaffinity[g] = 0
+        mujoco.mj_forward(model, data)
     # The one place where the SOLL is not Pollen's script as it is. BAM's friction grows with the load
     # a joint carries: -qfrc_bias + qfrc_constraint less the joint's own friction force. The CPU
     # controller (bam/mujoco.py, MujocoController.update) finds that force by comparing efc_id with
@@ -420,6 +431,8 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
                         "servo_dofs": [int(d) for d in bam_ctrl.dof_indexes], "ctrl": data.ctrl.tolist(),
                         "contact_geoms": [[int(c.geom[0]), int(c.geom[1]), int(c.efc_address), int(c.dim)] for c in data.contact[:data.ncon]]}
         kontakt, andere = foot_contacts(model, data, feet)
+        floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        EIGEN.setdefault(label + ("|nur_sohlen" if NUR_SOHLEN else ""), []).append(int(sum(1 for c in data.contact[:data.ncon] if floor_id not in (int(c.geom[0]), int(c.geom[1])))))
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -642,11 +655,25 @@ def main():
         os.chdir(cwd)
     result["laeufe"] = runs
     result["fein"] = FEIN
+    # SCRATCH: the same runs with only the soles colliding, and how many contacts of the robot with itself the runs above had
+    global NUR_SOHLEN
+    NUR_SOHLEN = True
+    os.chdir(repo)
+    try:
+        result["nur_sohlen"] = []
+        for lauf in LAEUFE:
+            if lauf[0] in ("stehen", "vor_0.2", "vor_0.4", "drehen_1.0", "rueck_0.2"):
+                one, _, _ = run(repo, ip, onnx, lauf)
+                result["nur_sohlen"].append({"name": one["name"], "ticks": [{key: t[key] for key in ("p", "q", "v", "w", "gelenk", "aktion", "kontakt")} for t in one["ticks"]]})
+    finally:
+        os.chdir(cwd)
+        NUR_SOHLEN = False
     result["streuung"] = scatter
     result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
     result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)
+    result["eigenkontakte"] = EIGEN
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")
