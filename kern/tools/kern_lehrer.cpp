@@ -40,6 +40,10 @@
 #include "kern/gfx/renderer.h"
 #include "lehrer_train.h"
 
+namespace kern::lehrer {
+int print_kennung(i32 threads);  // lehrer_kennung.cpp
+}
+
 using namespace kern;
 using namespace kern::lehrer;
 
@@ -939,6 +943,7 @@ int main(int argc, char** argv) {
     else if (a == "--eval-every") o.eval_every = std::atoi(next());
     else if (a == "--stop-after-jump") o.stop_after_jump = 1;
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
+    else if (a == "--kennung") o.kennung = true;
     else if (a == "--trace") o.trace = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--pruefen") o.holdout = next();
@@ -974,6 +979,7 @@ int main(int argc, char** argv) {
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
+                   "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
@@ -1018,6 +1024,11 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "walking network: %s (in place of velstand)\n", o.walking.c_str());
   }
   load_pollen_policies(o.policies);
+  if (o.kennung) {
+    // (the id is the build's own: no network or policy from outside)
+    if (!o.walking.empty() || !o.policies.empty()) { std::fprintf(stderr, "--kennung takes no --laufnetz and no --policies\n"); return 2; }
+    return print_kennung(o.threads);
+  }
   if (o.fingerprint > 0) {  // the determinism fingerprint (docs/lehrer.md): one hash per control tick
     const std::vector<u64> h = determinism_fingerprint(o.fingerprint);
     for (std::size_t i = 0; i < h.size(); ++i) std::printf("%zu %016llx\n", i, static_cast<unsigned long long>(h[i]));

@@ -420,6 +420,9 @@ class BowTask : public Task {
     if (terminal) r.add("fall", fall_, 1, false);       // one-off, not x dt
     return r.sum();
   }
+  // Every term reward() can give: the trainer's id only counts a training whose probe saw each give
+  // something (docs/lehrer-mag.md, "Die Kennung des Trainers").
+  std::vector<std::string> reward_terms() const override { return {"upright", "action_rate", "fall"}; }
  private:
   f32 fall_ = -2;
 };
@@ -433,11 +436,13 @@ factory function `make_bow_task()` and its declaration in `env.h` make the class
 In `src/lehrer/recipe.cpp`:
 
 ```cpp
-std::unique_ptr<Task> make_task(const std::string& name) {
-  if (name == "jump") return make_jump_task();
-  if (name == "stand") return make_stand_task();
-  if (name == "bow") return make_bow_task();          // new
-  return nullptr;
+const std::vector<TaskKind>& task_kinds() {
+  static const std::vector<TaskKind> kinds = {
+      {"jump", false, [](const std::string&) { return make_jump_task(); }, {"jump"}},
+      ...
+      {"bow", false, [](const std::string&) { return make_bow_task(); }, {"bow"}},  // new
+  };
+  return kinds;
 }
 
 Recipe recipe_for(const std::string& task) {
