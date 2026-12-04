@@ -685,3 +685,10 @@ Sperrskript und Timer ein. Der systemd-/HIP-Teil des neuen Skripts ist auf mag n
 ein pausiertes Training hält das automatische Update auf (so gewollt, steht noch nicht in der Doku).
 **Nächste Schritte (Top 3, mit Chris abgestimmt):** (1) mag-Handlauf, (2) CI-Prüfung „Kern-Netz läuft in Pollens Simulator“,
 (3) eine Bewegung (Sprung) ganz durch den neuen Lehrer: posieren → auf mag trainieren → testen.
+
+## Nachtrag 4.12. 12:50 — mag auf `94a92dc`, Timer läuft
+
+Chris hat `mag-lehrer-update.sh` auf mag von Hand ausgeführt (zweimal: der erste Lauf war noch das alte Skript aus dem Checkout `64a82d7`
+und endete mit „the service did not start“, weil `build-hip/BUILD` fehlte; der zweite war das neue). Ergebnis: „running build 94a92dc…“,
+`mag-lehrer-update.timer` aktiv (erster Lauf 12:47:56, nächster alle 5 min). **Noch nicht gesehen:** ein echtes automatisches Update auf mag –
+das passiert erst beim nächsten Release. Prüfen dann mit `journalctl -u mag-lehrer-update.service`.
