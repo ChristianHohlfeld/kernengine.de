@@ -485,9 +485,12 @@ class GameWorld {
   bool set_walker_external(ActorId id, bool on);
   /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
   /// given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the
-  /// policy read the motor's side of the play. (Otherwise as on the robot and in training: the
-  /// command smoothed, the joint speeds one control tick old, the encoders at the links.) For the
-  /// reference comparison.
+  /// policy read the motor's side of the play; the gyro and the trunk's attitude are those of the
+  /// state the last physics step started with (the script reads MuJoCo's sensor data and xquat, which
+  /// a step computes before it moves the bodies: one physics step older than the joints' angles).
+  /// (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control
+  /// tick old, the encoders at the links, gyro and attitude as they are.) For the reference
+  /// comparison.
   bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
