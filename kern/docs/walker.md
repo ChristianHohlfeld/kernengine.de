@@ -372,6 +372,57 @@ läuft sie weiter und fällt nicht.
 (echte Größe) mit einer Kiste erkundet die Ente in 45 s die Fläche. Sie wendet vor den Wänden und
 fällt nie.
 
+### Sturz (robotd: `limp_fall` und der Aufsteh-Wächter)
+
+Das Aufstehen selbst ist Pollens Laufnetz, unverändert. Es ist ein guter Aufsteher aus der Ruhe und
+ein schlechter aus dem Sturz, und aus der Rückenlage bleibt es manchmal auf halbem Weg in einer Pose
+stehen, aus der es nicht mehr herauskommt – am echten Roboter wie in Kern. Pollens Antwort darauf
+steht nicht im Netz, sondern im Daemon des Roboters; Kern hat sie von dort, Zeile für Zeile:
+`pollen-robotics/microduck` @ `600d1236` (`tools/referenz/quelle.json`), `robotd/src/main.rs`
+(`LimpFall`, `Landing`, `StandUp`, `Parked`), `duck-control/src/fall.rs` (`FallPredictor`), Werte aus
+`robotd-params/src/lib.rs` und `deploy/robotd.toml`. Code: `src/game/walker.cpp`, im 50-Hz-Takt.
+
+1. **Fallen sehen, bevor sie liegt** (`FallPredictor`). Scharf, sobald die Ente 200 ms innerhalb von
+   26° Neigung gestanden hat (Schwerkraft z ≤ −0,90). Löst aus, wenn sie über diese Neigung hinaus
+   ist, weiter kippt (Rate von Schwerkraft-z aus dem Gyro) und die Hochrechnung über 300 ms die
+   Sturzgrenze −0,5 überschreitet – 60 ms lang. Nicht während einer Bewegung, im Sitzen oder wenn sie
+   schon liegt.
+2. **Weich landen** (`limp_fall`). Die Servos bekommen als Ziel, wo sie gerade stehen, bei einem
+   Viertel der Verstärkung (P-Gain 50 statt 200). Das endet, wenn das Gyro 200 ms unter 1 rad/s
+   bleibt, spätestens nach 1,5 s.
+3. **Zurück in die Stehpose** (`limp_pose`). Von dort, wo sie liegt, in 0,6 s linear in die
+   Grundpose, bei Verstärkung 160. Dann bekommt das Netz die Ente zurück, frisch angesetzt
+   (keine alte Aktion in der Beobachtung, kein alter Tiefpass-Anker).
+4. **Aufsteh-Wächter** (`StandUp`). Immer wenn das Netz die Ente übernimmt, hat es 3 s, sie
+   aufzurichten (200 ms innerhalb von 26°). Sonst: noch einmal Schritt 3, bis zu dreimal.
+5. **Geparkt** (`Parked`). Danach hält die Ente steif die Grundpose, das Netz ist aus – bis jemand
+   sie auf die Füße stellt (aufrecht und still, 1 s).
+
+Während 2, 3 und 5 ist das Laufkommando null, und die „In der Hand“-Erkennung ruht. Der Lernende des
+Lehrers und Pollens Simulator-Skript (Referenzvergleich) haben den Roboter ohne Daemon: Für sie gibt
+es nichts davon, der Trainer rechnet wie zuvor (Fingerabdruck unverändert).
+
+*[gemessen]* Test `micro_duck_thrown_down_any_way_gets_up_again`: 40 Würfe aus 0,5 m in zufälliger
+Lage, fester Startwert, je bis zu 20 s (echt). Vor der Portierung blieben 3 liegen (zweimal hing das
+Laufnetz, einmal hielt die „In der Hand“-Erkennung die liegende Ente für gehalten), danach 1.
+Test `micro_duck_falls_limp_and_is_posed_back_to_standing`: am Kopf umgestoßen wird sie weich,
+bevor der Daemon „gestürzt“ meldet, wird in die Stehpose gefahren und steht 2 s (echt) nach dem Stoß
+wieder; Laufen löst nichts aus.
+
+**Was liegen bleibt, und warum es so bleibt** (beides ist Verhalten des Originals):
+- Hält die „In der Hand“-Erkennung eine liegende Ente für gehalten, pausiert das Netz, bis der
+  Detektor selbst loslässt. So auch bei Pollen: Die Erkennung läuft, während das Netz die Ente
+  aufstellt, und nichts anderes beendet eine Pause. Modell und Logik sind dieselben (die Modelldatei
+  ist bitgleich; die Servoströme liest das Modell nicht – nachgerechnet). Ob der echte Roboter im
+  Liegen ebenso oft „gehalten“ meldet, kann nur er zeigen.
+- Fällt die Ente im Sitzen um, fährt das Sitz-Netz weiter, bis jemand Sitzen/Aufstehen drückt.
+  robotd nimmt den sitzenden Roboter ausdrücklich aus Fall-Ablauf und Wächter aus. Auf ebenem Boden
+  kippt die sitzende Ente nicht von selbst (60 s gemessen).
+
+**Nicht portiert:** autods eigener Wächter (`autod/src/getup.rs`: nach 5 s das Netz 2 s abschalten,
+einmal neu versuchen, dann Drehmoment aus und um Hilfe rufen). robotds Wächter greift vorher und
+gilt für jede Ente, nicht nur die autonome.
+
 ## 10. Blueprint-Knoten (Kategorie Robots)
 
 | Knoten | Wirkung |
@@ -489,6 +540,10 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 
 ## 13. Abweichungen von Pollens Runtime (geprüft 23.10.2026)
 
+Pollens Laufzeit hat sich seit dem 23.10. weiterentwickelt (der Fall-Ablauf unten kam danach). Neu
+abgeglichen wurde am 4.12.2026 nur, was die Zeile „Antwort auf den Sturz“ nennt; die übrigen Zeilen
+sind der Stand vom 23.10.
+
 Verglichen mit `pollen-robotics/microduck` (robotd, duck-control, robotd-params, autod im Branch
 `autonomous-mode`). Kern ist eine eigene Engine auf Box3D; Pollens MJCF und Trainingswerte dienen
 nur als Referenz für die Werte.
@@ -497,7 +552,7 @@ nur als Referenz für die Werte.
 |---|---|---|
 | Observation (61) | duck-control obs.rs | gleich; Inferenz = onnxruntime bis 1e-6 |
 | Gelenkreihenfolge, Default-Pose | model.rs | gleich |
-| Gelenkgrenzen | MJCF `range` | gleich, als harte Box3D-Grenzen |
+| Gelenkgrenzen | MJCF `range`, als weiche Zeile gelöst (`solreflimit`, `solimplimit`) | gleich: eine weiche Zeile im selben Schritt wie die Kontakte (`docs/physics.md`, Gelenkanschlag) |
 | Sollwert-Klemmung | safety.rs ±π | gleich |
 | Regeltakt | 50 Hz, Befehl 1 Tick verzögert | gleich (Physik 4× größer, Zeit √4 langsamer) |
 | Action-Scale / Tiefpass | 0,9 und 0,5 / 0,7 | Standard wie trainiert (1,0, kein Filter); `robot` wählbar |
@@ -505,6 +560,7 @@ nur als Referenz für die Werte.
 | Kopf-Kommando | ±1,10 / ±1,10 / ±1,40 / ±0,31 rad | gleich |
 | Twist | robot.move unbegrenzt, Pad 0,4 / 0,3 / 1,0 | auf 0,4 / 0,3 / 1,0 begrenzt |
 | Sturz | Schwerkraft z > −0,5 für 200 ms | gleich |
+| Antwort auf den Sturz | robotd `limp_fall`, Aufsteh-Wächter, Parken (Stand `600d123`, 4.12.2026) | portiert am 4.12.2026 (Abschnitt 9, „Sturz“); autods `getup.rs` nicht |
 | In der Hand | robotd `[pickup]`: pickup_detector.onnx, Latch 0,8×5 / 0,35×4, 300 ms | gleich; Ströme 0 (vom Modell nicht gelesen) |
 | Mund | −5° … 30°, nicht Teil der Policy | gleich |
 | Idle-Look-around, Stimme | idle_head.rs, sounds | portiert |

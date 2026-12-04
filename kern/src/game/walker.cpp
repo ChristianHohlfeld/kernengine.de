@@ -207,6 +207,9 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
       j.play_stiffness /= s;       // 1/s^2
       j.play_rate /= rs;           // 1/s
       j.play_softness /= s5;       // 1/(kg*m^2)
+      j.limit_stiffness /= s;      // 1/s^2
+      j.limit_rate /= rs;          // 1/s
+      j.limit_softness /= s5;      // 1/(kg*m^2)
       j.constraint_hertz /= rs;  // Hz: per time (sqrt s)
       if (j.servo) j.servo_scale = kDuckScale;
     }
@@ -446,6 +449,13 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
       j.servo_motor = "xl330-m6";  // the XL330 itself (servo.h): firmware, battery, motor, gearbox friction
       if (i >= 1 && i <= kJoints) {
         j.servo_invweight = kDuckDofInvweight[model][i - 1];
+        // The joint's range as the simulator solves it: MuJoCo's joint limit, a row of the step
+        // with the contacts (physics::World::JointSoftLimit) - a servo that presses its joint into
+        // the stop is held by the stop, the soles feel nothing of it.
+        j.limit_stiffness = row_stiffness(kDuckLimitSolref, kDuckLimitSolimp);
+        j.limit_rate = row_damping(kDuckLimitSolref, kDuckLimitSolimp);
+        j.limit_softness = kDuckDofInvweight[model][i - 1];
+        for (int k = 0; k < 5; ++k) j.limit_impedance[k] = kDuckLimitSolimp[k];
         if (model == 2) {
           // Gear play as training has it: the model's backlash hinge behind this servo.
           j.play = kDuckPlayRange / rt::kDegree;
@@ -638,6 +648,17 @@ constexpr f32 kPickupPauseAbove = 0.8f, kPickupResumeBelow = 0.35f, kPickupMinPa
 constexpr i32 kPickupPauseTicks = 5, kPickupResumeTicks = 4;
 constexpr f32 kPickupPausePose[14] = {0.0f, -0.100f, 0.038f, -0.145f, 0.044f, -0.096f, 0.008f, 0.0f, 0.0f,
                                       0.0f, 0.100f, -0.038f, 0.145f, -0.044f};
+// robotd's limp-fall, its landing, the pose back to standing and the stand-up watch (robotd-params
+// lib.rs SafetyParams::default, duck-control fall.rs FallPredictorConfig::default and safety.rs
+// gain_limp; pollen-robotics/microduck @ 600d123). Gains are the firmware's P gain: the policy's 200
+// (robotd-params gain; the servo model's kp), 50 while it falls, 160 while it is posed.
+constexpr f32 kPolicyGain = 200, kLimpGain = 50, kLimpPoseGain = 160;
+constexpr f32 kLimpTiltZ = -0.90f, kLimpPredictZ = -0.5f;          // gravity z: 26 degrees of tilt; "will be fallen"
+constexpr f32 kLimpLookahead = 0.3f, kLimpDebounce = 0.06f, kLimpArm = 0.2f;
+constexpr f32 kLimpStillRate = 1.0f, kLimpStill = 0.2f, kLimpMax = 1.5f, kLimpPose = 0.6f;  // rad/s, s
+constexpr f32 kStandUpTimeout = 3.0f, kStandUpResume = 1.0f;       // limp_fall_standup_ms, _resume_ms
+constexpr i32 kStandUpRetries = 3;
+constexpr f32 kResetAfterPause = 0.2f;                             // main.rs RESET_AFTER_PAUSE
 constexpr f32 kActuatorTravel = 3.14159265f;                       // safety.rs ACTUATOR_MIN / MAX (rad)
 // Kern: robotd leaves the beak to the operator's trigger during a ground pick. The controller opens
 // it on the way down and bites as the beak arrives at the bottom (kPickBeakOpen, kPickBeakClose in
@@ -1478,7 +1499,8 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     w.action[j] = a;  // raw: the observation feeds the policy its own output back
     // The servo's goal stays inside the XL330's travel (robotd safety.rs: one turn, centred), not the
     // joint's range: training leaves the target free (MJCF ctrlrange +-10), a goal past the range
-    // presses the joint into its stop - Box3D's hard limit, the MJCF range, as in MuJoCo.
+    // presses the joint into its stop - the MJCF range, solved as MuJoCo solves a joint limit
+    // (JointComponent::limit_softness).
     f32 t = clamp(kDuckLinks[j + 1].home + scale * a, -kActuatorTravel, kActuatorTravel);
     if (w.has_previous) {
       const f32 alpha = j >= 5 && j < 9 ? (w.robot_actions ? kRobotHeadLowpass : kHeadLowpass) : (w.robot_actions ? kRobotLegsLowpass : kLegsLowpass);
@@ -1658,9 +1680,110 @@ void GameWorld::drive_walkers(f32 h) {
       // ---- robotd's pick-up watch (robotd pickup.rs Watch::tick): only while the walking and
       // standing networks have the robot - a move, a sit, roller skates (the model never saw
       // wheels) or the Lehrer's learner own it outright, end a pause and forget the window.
+      // ---- robotd's answer to a fall (main.rs, the block "limp_fall"; duck-control fall.rs), in its
+      // order: the fall sequence, the stand-up watch, the park. The Lehrer's learner and Pollen's
+      // simulator script (set_walker_script_timing) have the robot without a daemon.
+      WalkerBrain::Fall& fl = w.fall;
+      using FallPhase = WalkerBrain::Fall::Phase;
+      const bool daemon = !w.external && !w.script_timing;
+      const bool owned = w.skill >= 0 || w.pick_phase >= 0 || w.sit != WalkerBrain::Sit::up;  // controller.busy() || is_sitting()
+      const f32 gyro_rate = length(gyro);
+      auto measured = [&](f32 out[kJoints]) { for (i32 j = 0; j < kJoints; ++j) out[j] = obs[6 + j] + kDuckLinks[j + 1].home; };
+      auto forget_fall = [&] { fl.falling_for = fl.upright_for = 0; fl.armed = false; };  // FallPredictor::reset
+      auto pose_from_here = [&] { fl.phase = FallPhase::posing; fl.since = 0; measured(fl.from); };
+      if (!daemon) {
+        fl = {};
+      } else {
+        switch (fl.phase) {
+          case FallPhase::idle: {
+            // A roulade tips the robot over on purpose, a ground pick pitches it forward, a sit is
+            // not a fall; and a robot that is already down has no fall left to catch.
+            if (fl.was_driving && !w.sensors.fallen && !owned) {
+              // FallPredictor::observe: armed once it has stood inside the tilt gate; fires when it is
+              // tilted past the gate, still tipping (the rate of gravity z from the gyro: -(w x g).z)
+              // and will be past the fall limit after the lookahead, for the debounce.
+              if (gravity.z <= kLimpTiltZ) {
+                fl.upright_for += kControlPeriod;
+                if (fl.upright_for >= kLimpArm - 1e-4f) fl.armed = true;
+              } else {
+                fl.upright_for = 0;
+              }
+              const f32 rate = -(gyro.x * gravity.y - gyro.y * gravity.x);
+              const bool going_down = gravity.z > kLimpTiltZ && rate > 0 && gravity.z + rate * kLimpLookahead > kLimpPredictZ;
+              if (!going_down || !fl.armed) {
+                fl.falling_for = 0;
+              } else if ((fl.falling_for += kControlPeriod) >= kLimpDebounce - 1e-4f) {
+                forget_fall();
+                fl.phase = FallPhase::limp;  // "falling - going limp to land soft"
+                fl.since = fl.still_for = 0;
+              }
+            } else {
+              forget_fall();
+            }
+            break;
+          }
+          case FallPhase::limp: {
+            // Landing::observe: the limp ends when the robot has gone still (the gyro, debounced), or
+            // at the latest after limp_fall_max_ms - then from where it lies back to the standing pose.
+            fl.since += kControlPeriod;
+            fl.still_for = gyro_rate < kLimpStillRate ? fl.still_for + kControlPeriod : 0.0f;
+            if (fl.still_for >= kLimpStill - 1e-4f || fl.since >= kLimpMax - 1e-4f) pose_from_here();
+            break;
+          }
+          case FallPhase::posing: {
+            fl.since += kControlPeriod;
+            if (fl.since >= kLimpPose - 1e-4f) {  // "posed - handing back to the standing policy"
+              fl.phase = FallPhase::idle;
+              forget_fall();
+            }
+            break;
+          }
+        }
+        // A stand-up that stalls (StandUp): the policy has limp_fall_standup_ms from taking the robot
+        // to having it up - inside the tilt gate for limp_fall_arm_ms. If not: posed back to standing
+        // and handed over again, limp_fall_standup_retries times; then parked.
+        if (fl.watching) {
+          if (owned) {
+            fl.watching = false;  // a skill, a sit: somebody else has the robot
+          } else if (fl.phase != FallPhase::idle || !fl.was_driving) {
+            fl.watch_for = fl.watch_upright_for = 0;  // posing for a retry, limp, paused: not the policy failing
+          } else {
+            fl.watch_for += kControlPeriod;
+            fl.watch_upright_for = gravity.z <= kLimpTiltZ ? fl.watch_upright_for + kControlPeriod : 0.0f;
+            if (fl.watch_upright_for >= kLimpArm - 1e-4f) {
+              fl.watching = false;  // up
+            } else if (fl.watch_for >= kStandUpTimeout - 1e-4f) {
+              if (fl.retries < kStandUpRetries) {
+                ++fl.retries;  // "stand-up stalled - posing back to standing and handing over again"
+                fl.watch_for = fl.watch_upright_for = 0;
+              } else {
+                fl.watching = false;  // "still stalled - parking at the home pose"
+                fl.parked = true;
+                fl.on_feet_for = 0;
+              }
+              pose_from_here();
+              forget_fall();
+            }
+          }
+        }
+        // Parked: stiff at the home pose, the policy off, until somebody has stood it on its feet -
+        // upright and still for limp_fall_standup_resume_ms.
+        if (fl.parked && fl.phase == FallPhase::idle) {
+          fl.on_feet_for = gravity.z <= kLimpTiltZ && gyro_rate < kLimpStillRate ? fl.on_feet_for + kControlPeriod : 0.0f;
+          if (fl.on_feet_for >= kStandUpResume - 1e-4f) fl.parked = false;
+        }
+      }
+      const bool in_limp_fall = fl.phase != FallPhase::idle;
+      if (in_limp_fall)
+        for (int i = 0; i < 3; ++i) w.command[i] = 0;  // the twist is held at zero through the whole sequence
+      // The firmware's gain: soft while it falls, softened while it is posed, else the policy's.
+      for (i32 j = 0; j < kJoints; ++j)
+        w.joint[j]->motor_state.gain = fl.phase == FallPhase::limp ? kLimpGain : fl.phase == FallPhase::posing ? kLimpPoseGain : 0.0f;
+
       WalkerBrain::Pickup& pk = w.pickup;
       const PickupDetector* detector = pickup_detector();
-      const bool watching = detector && !w.rollers && !w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up;
+      // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
+      const bool watching = detector && !w.rollers && !w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {
         pk.paused = false;
         pk.run = pk.filled = pk.next = 0;
@@ -1698,7 +1821,41 @@ void GameWorld::drive_walkers(f32 h) {
           }
         }
       }
-      if (pk.paused) {
+      // The policy drives unless the fall sequence, the park or a hand has the robot (robotd: driving).
+      const bool driving = !in_limp_fall && !fl.parked && !pk.paused;
+      auto reset_controller = [&] {
+        // robotd: controller.reset - no stale action in the observation, no low-pass anchored where
+        // the robot was before.
+        std::fill(std::begin(w.action), std::end(w.action), 0.0f);
+        for (i32 j = 0; j < kJoints; ++j) obs[34 + j] = 0;
+        w.has_previous = false;
+      };
+      if (daemon && driving && !fl.was_driving) {
+        if (fl.stopped_for >= kResetAfterPause - 1e-4f) reset_controller();
+        // Every time the policy takes the robot, watch it get up (one that stands passes at once).
+        // Kept across a retry's own hand-back, or the retries would never run out.
+        if (!fl.watching) {
+          fl.watching = true;
+          fl.watch_for = fl.watch_upright_for = 0;
+          fl.retries = 0;
+        }
+      }
+      fl.stopped_for = driving ? 0.0f : fl.stopped_for + kControlPeriod;
+      fl.was_driving = daemon && driving;
+      if (fl.phase == FallPhase::limp) {
+        // Limp: the joints are commanded where they already are, at the limp gain - following the
+        // measurement is what makes it soft.
+        measured(w.target);
+        w.driving = "limp_fall";
+      } else if (fl.phase == FallPhase::posing) {
+        // From where it landed back to the standing pose, a linear ramp, at the softened gain.
+        const f32 t = clamp(fl.since / kLimpPose, 0.0f, 1.0f);
+        for (i32 j = 0; j < kJoints; ++j) w.target[j] = fl.from[j] + (kDuckLinks[j + 1].home - fl.from[j]) * t;
+        w.driving = "limp_pose";
+      } else if (fl.parked) {
+        for (i32 j = 0; j < kJoints; ++j) w.target[j] = kDuckLinks[j + 1].home;  // hold = the home pose
+        w.driving = "held";
+      } else if (pk.paused) {
         // Held: ramp from the last target to the pause pose, at the policy gain; no network runs.
         const f32 t = clamp(pk.paused_for / kPickupRamp, 0.0f, 1.0f);
         for (i32 j = 0; j < kJoints; ++j) {
@@ -1707,13 +1864,9 @@ void GameWorld::drive_walkers(f32 h) {
         }
         w.driving = "held";
       } else {
-        if (pk.was_paused) {
-          // Put down: the networks start fresh (robotd: controller.reset after a pause) - no stale
-          // action in the observation, no low-pass anchored where the robot was before.
-          std::fill(std::begin(w.action), std::end(w.action), 0.0f);
-          for (i32 j = 0; j < kJoints; ++j) obs[34 + j] = 0;
-          w.has_previous = false;
-        }
+        // Put down, or without a daemon (the Lehrer's learner, Pollen's script): the networks start
+        // fresh after a pause (robotd: controller.reset).
+        if (pk.was_paused && !daemon) reset_controller();
         run_controller(w, obs);
       }
       pk.was_paused = pk.paused;
@@ -1790,7 +1943,10 @@ void GameWorld::drive_servos(f32 h) {
                                           sj->motor_scale, h, sj->motor_invweight);
       (void)torque;
     } else if (!posing) {
-      servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness,
+      // (Without a motor model the servo's stiffness is the firmware's gain: a gain the daemon
+      // lowers lowers it by the same share.)
+      const f32 gain = sj->motor_state.gain > 0 ? sj->motor_state.gain / kPolicyGain : 1.0f;
+      servo_step(physics_, sj->joint, sj->servo_target, sj->servo_stiffness * gain,
                  sj->servo_damping, sj->servo_friction, sj->servo_torque);
     }
     if (posing) sj->motor_state = {};  // (a posed joint was not on its motor: it starts anew)

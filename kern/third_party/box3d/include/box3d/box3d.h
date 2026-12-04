@@ -1748,6 +1748,21 @@ B3_API void b3RevoluteJoint_SetPlay( b3JointId jointId, float lower, float upper
 /// KERN: tree. The play's angle now (rad): the joint's angle less the rotor's.
 B3_API float b3RevoluteJoint_GetPlayAngle( b3JointId jointId );
 
+/// KERN: tree. The limits of a joint with an armature that is part of a tree (enableLimit, lowerAngle,
+/// upperAngle) as MuJoCo has a joint's range: beyond an end, at the step's start, a soft row of the
+/// step's solve pushes the rotor back ( R f = aref - a, aref = -rate x speed - stiffness x d x distance,
+/// f >= 0 ), solved together with the soft contacts, the joints' friction and the drives - a motor that
+/// presses its joint into the stop is held by the stop, not by the floor. `stiffness` (1/s^2) and
+/// `rate` (1/s) are K and B of the limit's solref, `impedance` its solimp (5 values), `softness` the
+/// joint's inverse inertia (1/(kg*m^2), MuJoCo's dof_invweight0). With gear play the range is the
+/// rotor's (the servo's hinge has it in MuJoCo, not the play's). softness 0: Box3D's own rigid limit,
+/// a row of each sub-step. In a step the joint is in no tree it has Box3D's own limit as well.
+B3_API void b3RevoluteJoint_SetSoftLimit( b3JointId jointId, float stiffness, float rate, const float* impedance, float softness );
+
+/// KERN: tree. What the joint's soft limit gave in the last step (N*m, constant over the step; positive
+/// pushes the angle up).
+B3_API float b3RevoluteJoint_GetSoftLimitTorque( b3JointId jointId );
+
 /// KERN: armature. The motor torque as its mean over the last step's sub-steps (N*m).
 B3_API float b3RevoluteJoint_GetStepMotorTorque( b3JointId jointId );
 

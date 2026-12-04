@@ -1043,7 +1043,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
-                   "       kern_lehrer --referenz ist.json [--policies dir] [--pruefstand a.csv,b.csv]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
