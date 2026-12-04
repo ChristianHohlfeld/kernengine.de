@@ -200,8 +200,9 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
 
 - **Bühne:** Der Arbeitsbereich simuliert ein eigenes kleines Level in der GameWorld des Studios
   (`src/studio/trainer.cpp`); das offene Level steht still, Viewport, Werkzeug und Auswahl kommen beim
-  Schließen so zurück, wie sie waren. Posieren: Ente schwerelos, Rumpf fest, Glieder mit Box3Ds
-  Maus-Gelenk ziehen (Maus oder Finger), sie halten, wo man loslässt. Das Gelenk des geführten
+  Schließen so zurück, wie sie waren. Posieren: Ente schwerelos; Glieder mit Box3Ds
+  Maus-Gelenk ziehen (Maus oder Finger), sie halten, wo man loslässt. Am Rumpf gezogen hebt oder neigt sich
+  die ganze Ente (auch über die Regler Höhe und Neigung im Panel); die Glieder kommen starr mit. Das Gelenk des geführten
   Glieds bewegt sich dabei gegen Gelenkreibung (ein Gelenkmotor mit Tempo 0 und begrenztem Drehmoment: ein
   Zehntel dessen, womit die Hand das Gelenk höchstens drehen kann): es bleibt stehen, wo die Hand stehen bleibt. Das gilt nur beim Posieren – Training, Testen und Spiel haben das
   unveränderte Servo-Gesetz. Testen: Ente bei normaler Schwerkraft auf ihrem Trainingsboden, sie
@@ -209,10 +210,12 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
 - **Kamera der Bühne:** die des Studios mit denselben Bedienungen und Tempo-Stufen, im Maßstab der
   Ente: ein Vierzigstel der Wege im Level (Stufe 4: ein Rad-Klick 25 cm statt 10 m).
 - **Panel** (`web/studio/trainer.mjs`, anstelle von Outliner und Details; auf dem Telefon das Blatt
-  über der Bühne): Aufgabe (Bewegung aus Keyframes, Sprung, Stehen, freies Szenario), Keyframes,
-  Start / Pause / Stopp, Experteneinstellungen, Fortschritt mit Kurve, „Bewegungen dieses Levels“.
+  über der Bühne): drei Schritte – „1 · Posieren“ (Name, Länge, Höhe und Neigung des Rumpfs, Keyframes),
+  „2 · Trainieren“ (auf diesem Gerät oder auf mag; Start / Pause / Stopp; Checkpoints und
+  Experteneinstellungen unter „Mehr“), Fortschritt mit Kurve, „3 · Bewegungen dieses Levels“.
+  Das Panel lehrt eine Aufgabe: eine Bewegung aus Keyframes (`docs/keyframe-lehrer.md`).
 - **Training:** standardmäßig lokal in Web Workern der Seite, je Worker ein `kern_lehrer.wasm` (Sammler und ein Lerner).
-  Unter Training → Rechenbackend ist optional MAG als privater nativer Trainingsserver wählbar ([Installation und Grenzen](lehrer-mag.md)).
+  Unter „2 · Trainieren“ → Wo ist optional MAG als privater nativer Trainingsserver wählbar ([Installation und Grenzen](lehrer-mag.md)).
   Es läuft weiter, während man bearbeitet, spielt oder den Arbeitsbereich verlässt; der Knopf in der
   Werkzeugleiste zeigt den Fortschritt.
 - **Ergebnis im Level:** Eine Bewegung (Name, Länge, Keyframes, trainiertes Netz) steht im Level unter
@@ -224,6 +227,7 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
 |---|---|
 | `trainer {open?}` | Arbeitsbereich öffnen / schließen |
 | `trainerPose`, `trainerCapture {time}`, `trainerShow {index}` | gemessene Gelenkwinkel; Pose als Keyframe; Servos fahren in einen Keyframe |
+| `trainerBody {lift, pitch}` | den schwerelosen Rumpf heben (Meter über dem Stand) und neigen (Radiant, Nase nach unten); ein Keyframe merkt sich beides |
 | `trainerMotion {name?, duration?}`, `trainerKey {index, time \| remove}`, `trainerClear` | die Bewegung, die gerade gelehrt wird |
 | `trainerSpread` | alle Keyframes in gleichen Abständen über die Länge der Bewegung |
 | `trainerNew`, `trainerSelect {name}`, `trainerRemove {name}` | neue Bewegung; eine des Levels bearbeiten; entfernen |

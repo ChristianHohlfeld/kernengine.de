@@ -95,9 +95,9 @@ Die Bewegung im Level (`.klevel`, Feld `motions`; fehlt, wenn dem Level nichts b
   einer Bewegung lässt sich aus der Liste „Bewegungen dieses Levels“ als `.onnx` herunterladen.
 - Die Qualität wird über die mittlere physikalisch gemessene Winkelabweichung (Grad) und
   Stürze in sauberen Simulationsläufen überprüft. ONNX-Export garantiert keinen Erfolg.
-- Sprung, Stehen und die freien Wegpunkt-Szenarien (`docs/szenarien.md`) trainiert derselbe
-  Arbeitsbereich. Das Netz eines Szenarios oder des Schnelltests „Stehen“ ist keine Bewegung der
-  Ente; es wird als `.onnx` heruntergeladen.
+- Sprung, Stehen und die freien Wegpunkt-Szenarien (`docs/szenarien.md`) trainiert das Studio
+  nicht mehr; das macht `kern_lehrer` auf der Kommandozeile. Findet das Studio einen solchen Lauf
+  auf MAG oder in einem Checkpoint, zeigt es ihn an, hält ihn an und lädt sein Netz als `.onnx`.
 
 Ein Keyframe kann zusätzlich `"lift"` und `"pitch"` tragen (beide freiwillig): wo der Körper dann
 ist, in Metern (echte Größe) über dem Stand (−0,08 bis 0,20) und in Radiant Nase nach unten (±1,2).
