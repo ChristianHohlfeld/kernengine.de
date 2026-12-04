@@ -904,3 +904,28 @@ Bestand schon vor dem Fix, Ursache unbekannt. Pollens eigenes Netz dreht in beid
 
 **Fehler von mir:** `git fetch origin` holt in diesem Klon `main` nicht (Refspec nur feat/duck-armature); der Zweig stand zuerst auf a2e246e,
 jetzt auf 7128864 rebased. Immer `git fetch origin +refs/heads/main:refs/remotes/origin/main`.
+
+## Nachtrag 4.12. 19:30 (2) — PR #33 gemergt (main d89ff13), Anschlag gegen echtes MuJoCo bestätigt; Drehen: Zwischenstand
+
+**PR #33** (Gelenkanschlag) – CI grün, Pollen-Referenz grün, gemergt; Deploy läuft (CI 47398300768). Neue Trainer-Kennung `9577d219…`.
+Der neue Anschlag-Vergleich im Workflow (dasselbe Netz in beiden Simulatoren, MuJoCo in der CI):
+
+| | Kern | Pollen |
+|---|---|---|
+| Nacken in Ruhe hinter dem Anschlag | 1,58 mrad | 1,62 mrad |
+| größte Tiefe beim Einfahren (5,7 rad/s) | 20,14 mrad | 19,94 mrad |
+| Weg ab Sekunde 4 | 0,11 mm/s | 0,04 mm/s |
+| Motormoment am Nacken | 0,083 N·m | 0,083 N·m |
+
+Skala 1 und Skala 4 geben lokal dieselben Zahlen. Native Suite 65 440 Prüfungen, 0 Fehler.
+Trainings auf korrigierter Physik neu gestartet: Versuch-Training 47398387729 (`lauf2-ueben-s1`, `lauf2-neu-s1`).
+
+**Drehen (geübtes Netz, Kommando 1,0 rad/s) – noch nicht gelöst.**
+- Systematisch, kein Zufall: Pollen in 9 Starts (je 0,1 mm höher) 0,39–0,43 rad und Stillstand im Doppelstand; Kern in 7 Starts 9,6–11,0 rad
+  (trippelt auf je einem Kontaktpunkt, 98 % Einbeinstand).
+- **Gefunden, aber nicht die Ursache:** Pollens Skript liest den Gyro aus `data.sensordata` und die Lage aus `data.xquat`. Beide sind vom Zustand
+  am Anfang des letzten Physikschritts (5 ms alt), die Gelenke aus `qpos`/`qvel` sind aktuell. Kerns Referenzmodus (`script_timing`) nahm Gyro und
+  Lage aktuell. Im Versuchsbaum nachgebaut: Die Gyro-Beobachtungen stimmen dann (Tick 5: 0,218 gegen 0,266 statt 0,080 gegen 0,266), das Drehen
+  bleibt aber (11,8 rad). Kommt als eigener PR (nur Referenzmodus).
+- Der Rest-Unterschied beginnt beim Aufsetzen des gekippten Fußes (t = 0,10 s): Kontaktpunkte [3, 2] in Kern gegen [2, 1] bei Pollen, Kräfte
+  5,9/6,9 N gegen 8,0/3,2 N. Nächster Schritt: SOLL je Physikschritt aufzeichnen und das Aufsetzen Schritt für Schritt vergleichen.
