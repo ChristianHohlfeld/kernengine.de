@@ -155,6 +155,25 @@ struct GameWorld::WalkerBrain {
   f64 petted_until = -1;                 // walker_pet: a hand on it until this simulation time
   i32 heard = 0;                         // walker_hear: 1 a noise, 2 a voice, this tick
   std::string state = "";
+  // robotd's answer to a fall (robotd main.rs LimpFall, Landing, StandUp, Parked; duck-control
+  // fall.rs FallPredictor - pollen-robotics/microduck @ 600d123, tools/referenz/quelle.json): the
+  // robot goes limp while it falls, is posed back to standing when it lies still and handed back
+  // to the policy; a stand-up that stalls is posed and handed back again, then parked. Real seconds.
+  struct Fall {
+    enum class Phase : u8 { idle, limp, posing } phase = Phase::idle;
+    f32 since = 0;                         // in this phase
+    f32 still_for = 0;                     // Landing: the gyro under the limit this long
+    f32 from[14] = {};                     // Posing: where the ramp began
+    f32 falling_for = 0, upright_for = 0;  // FallPredictor
+    bool armed = false;
+    bool watching = false;                 // StandUp: the policy has the robot - is it up in time?
+    f32 watch_for = 0, watch_upright_for = 0;
+    i32 retries = 0;
+    bool parked = false;                   // Parked: out of retries, stiff at home until stood on its feet
+    f32 on_feet_for = 0;
+    bool was_driving = false;
+    f32 stopped_for = 1e9f;                // since the policy last drove (a first start: "long ago")
+  } fall;
   // robotd's pick-up watch (robotd pickup.rs, duck-control pickup.rs): the detector's window (the
   // last second of feature rows, a ring), its latch and the pause ramp; real seconds.
   struct Pickup {

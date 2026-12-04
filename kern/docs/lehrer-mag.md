@@ -47,42 +47,77 @@ HIPCC=/pfad/zu/hipcc kern/tools/mag-lehrer-update.sh
 
 ## Nach jedem Release des Studios: mag zieht selbst nach
 
-Studio und Dienst sprechen nur miteinander, wenn sie derselbe Build sind (das Studio schickt seine
-Build-ID mit, der Dienst lehnt eine andere ab): Physik und Aufgaben müssen auf beiden Seiten dieselben
-sein. mag hält sich deshalb selbst aktuell:
+Studio und Dienst sprechen nur miteinander, wenn sie **denselben Trainer** haben: Physik und
+Aufgaben müssen auf beiden Seiten dieselben sein. Verglichen wird nicht der Commit, sondern die
+Kennung des Trainers (`kern/tools/trainer_id.sh`): Gits Hash über alles, woraus `kern_lehrer` gebaut
+wird – die Quellen der Engine ohne Studio und App, Box3D, die Mathematik, die Daten des Roboters, die
+eigenen Dateien des Trainers – und die Zeile `trainer_flags=` in `lehrer.sh`. Ein Release, das davon
+nichts ändert (das Panel, ein Dokument, ein Skript), lässt den Trainer, ein laufendes Training und
+seine Checkpoints, wie sie sind. Das Studio schickt die Kennung mit jedem Auftrag, der Dienst nennt
+seine unter `/v1/info`, und jeder Checkpoint trägt die seines Trainings.
+
+Jedes Release veröffentlicht in `editor/build.json` drei Werte: `sha` (der Commit), `trainer` (die
+Kennung des Trainers) und `mag` (dieselbe Art Hash über die Dateien, die auf mag neben dem Trainer
+laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich danach selbst aktuell:
 
 - Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
   (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
-- Ist auf kernengine.de ein anderer Build live als der, mit dem der Dienst antwortet, und läuft
-  **kein** Training: Stand holen, `kern_lehrer` (HIP) bauen, `build-hip/BUILD` schreiben, den
-  eigenen Dienstprozess beenden – systemd startet ihn neu (`Restart=always`), und er liest seinen
-  Build aus `build-hip/BUILD`.
-- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. In dieser Zeit
-  nimmt mag vom neuen Studio keinen neuen Auftrag an.
+- Nennt das Release denselben Trainer und dieselben mag-Dateien wie die, die hier laufen: nichts
+  geschieht, nichts wird geholt, der Lauf sagt nichts.
+- Sonst, und nur wenn **kein** Training läuft: Stand holen und auschecken; hat sich der Trainer
+  geändert, `kern_lehrer` (HIP) bauen und seine Kennung nach `build-hip/BUILD` schreiben; hat sich
+  Trainer oder Dienst geändert, den eigenen Dienstprozess beenden – systemd startet ihn neu
+  (`Restart=always`), und er liest seinen Trainer aus `build-hip/BUILD`. Bringt das Release ein
+  neueres Update-Skript mit, führt dieses den Lauf zu Ende.
+- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. Auch ein
+  pausiertes Training gilt als laufend: erst fortsetzen und beenden lassen oder stoppen. Ändert das
+  Release den Trainer, nimmt mag in dieser Zeit vom neuen Studio keinen neuen Auftrag an.
 - Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
   `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
-  (`journalctl -u mag-lehrer-update.service`) und endet mit 3. Dann einmal von Hand, mit sudo:
+  und endet mit 3. Dann einmal von Hand, mit sudo:
 
 ~~~bash
-/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # der Build, der auf kernengine.de live ist
+/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # das Release, das auf kernengine.de live ist
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh <commit>   # oder ein bestimmter Stand
 ~~~
 
-Derselbe Befehl richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer). Von Hand
-gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
+Nachsehen, was der Timer getan hat:
+
+~~~bash
+systemctl list-timers mag-lehrer-update.timer              # letzter und nächster Lauf
+journalctl -u mag-lehrer-update.service -n 20 --no-pager   # was die letzten Läufe gesagt haben
+curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/info   # Trainer und Dienst, mit denen mag antwortet
+~~~
+
+Ein Lauf, der nichts zu tun hatte, sagt nichts. Ein Update schreibt `building trainer …` und
+`running <commit>, trainer …`; `waiting for the running training to finish` und `Run once by hand`
+erklären sich selbst.
+
+Derselbe Befehl von Hand richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer).
+Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
+
+**Ein angehaltenes oder unterbrochenes Training fortsetzen.** Der Dienst hebt von jedem Auftrag das
+letzte Netz und den vollständigen Checkpoint auf (alle 25 Iterationen und beim Stoppen). Im Studio
+setzt „Dieses Training auf mag fortsetzen“ ihn fort: Das Studio holt den Checkpoint
+(`GET /v1/jobs/<id>/checkpoint`) und gibt ihn als neuen Auftrag zurück (`POST /v1/checkpoints/<neue id>`).
+Der Dienst nimmt ihn an, wenn der Checkpoint von seinem Trainer stammt. Ein Checkpoint aus der Zeit
+vor der Kennung nennt seinen Commit; der Dienst rechnet dessen Trainer-Kennung aus dem Checkout nach
+(`trainer_id.sh <commit>`) und setzt ihn fort, wenn sie seine ist. Jeden anderen lehnt er ab, mit dem
+Grund: Mit anderer Physik weiterzurechnen wäre kein Fortsetzen.
 
 Den ROCm-Compiler nimmt das Skript aus `HIPCC`, sonst den des letzten Baus (`build-hip/.hipcc`),
 sonst aus dem PATH, sonst den neuesten unter `/opt/rocm*/bin/hipcc`; findet es keinen, sagt es das
 und ändert nichts. Einmal mit `HIPCC=/pfad/zu/hipcc …/mag-lehrer-update.sh` genannt, merkt es sich
 den Ort (auf mag: `/home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc`). Liegt der
 Compiler in einem eigenen ROCm-Verzeichnis, setzt das Skript `ROCM_PATH`, `HIP_PATH`, `PATH` und
-`LD_LIBRARY_PATH` für den Bau selbst. „running build …“ meldet es erst, wenn der Dienst auf
-`127.0.0.1:8799/v1/info` mit genau diesem Build antwortet.
+`LD_LIBRARY_PATH` für den Bau selbst. „running …“ meldet es erst, wenn der Dienst auf
+`127.0.0.1:8799/v1/info` mit diesem Trainer und dieser Dienstdatei antwortet.
 
 Geprüft wird der Ablauf ohne mag in `kern/tests/mag_update_test.sh` (CI): eigener Checkout, der echte
-Dienst, ein „Live“-`build.json`, ein echter CPU-Bau – gleicher Build, Seite nicht erreichbar, Training
-läuft, Datei von root geändert, Update, zwei Updates zugleich. Der HIP-Bau und systemd selbst sind
-nur auf mag zu prüfen.
+Dienst, ein „Live“-`build.json`, ein echter CPU-Bau. Die Fälle: dasselbe Release; Seite nicht
+erreichbar; Release ohne Änderung für mag (ein Dokument); Training läuft; Datei von root geändert;
+anderer Dienst bei gleichem Trainer (kein Bau); anderer Trainer (Bau); neueres Update-Skript; Seite
+ohne Kennungen; zwei Updates zugleich. Der HIP-Bau und systemd selbst sind nur auf mag zu prüfen.
 
 Falls das ROCm-Setup eine eigene Bibliothek benötigt, ergänze im EnvironmentFile
 den tatsächlichen LD_LIBRARY_PATH. Kein HIP_VISIBLE_DEVICES setzen; alle für den Dienst

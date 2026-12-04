@@ -146,7 +146,7 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   friction *= st.friction_scale;  // (this unit's gearbox: training draws it, as Pollen's FrictionDRBamActuator)
   // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
   const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
-  const f32 duty = clamp((target - q) * m.kp * m.error_gain, -m.max_pwm, m.max_pwm);
+  const f32 duty = clamp((target - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
   const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);

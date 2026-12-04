@@ -345,6 +345,7 @@ export class Trainer {
     this.remoteProbeTimer = null;
     this.localSaved = null;
     this.localBusy = false;
+    this.remoteDone = null;   // the MAG training that ended last: {id, state, iteration, total, name}
   }
 
   /** Sets an element's text when it changed (the page's translation rewrites text nodes: no needless writes). */
@@ -388,6 +389,8 @@ export class Trainer {
         `<div class="tr-buttons"><button class="btn go" id="trStart" type="button">Start</button><button class="btn" id="trPause" type="button">Pause</button><button class="btn" id="trStop" type="button">Stop</button></div>` +
         `<div class="tr-buttons" id="trLocalRecovery" hidden><button class="btn small" id="trLocalResume" type="button">Continue saved training</button><button class="btn small" id="trLocalDiscard" type="button">Discard checkpoint</button></div>` +
         `<p class="tr-note" id="trLocalSaved"></p>` +
+        `<div class="tr-buttons" id="trRemoteDone" hidden><button class="btn small" id="trRemoteContinue" type="button">Continue this training on mag</button></div>` +
+        `<div class="tr-buttons" id="trAdoptRow" hidden><button class="btn small" id="trAdopt" type="button" title="Its keyframes, and its newest network, become this level's motion of that name">Take this training's motion into the level</button></div>` +
         `<div class="tr-status" id="trStatus"></div><div class="tr-bar"><i id="trProgress"></i></div>` +
         `<div class="tr-buttons"><button class="btn small" id="trTest" type="button">Try the network on the duck</button><button class="btn small" id="trDownload" type="button">Download .onnx</button></div>` +
         `<details class="tr-more"><summary>${tr("More")}</summary>` +
@@ -421,6 +424,8 @@ export class Trainer {
     };
     el.trReconnect.onclick = () => void this.reconnectRemote();
     el.trLocalResume.onclick = () => void this.resumeLocal();
+    el.trRemoteContinue.onclick = () => void this.continueRemote();
+    el.trAdopt.onclick = () => this.adoptMotion();
     el.trLocalDiscard.onclick = () => void this.discardLocal();
     this.wire();
   }
@@ -578,6 +583,14 @@ export class Trainer {
       this.text(el.trLocalResume,this.localSaved?.iteration===this.localSaved?.total?"Open saved result":"Continue saved training");
       this.text(el.trLocalSaved,!remoteSelected && this.localSaved ? "Saved checkpoint: iteration "+this.localSaved.iteration+" / "+this.localSaved.total : "");
     }
+    // A training on MAG that was stopped or interrupted goes on from its checkpoint; one that ran to its end has none to go on from.
+    const done = this.remoteDone;
+    el.trRemoteDone.hidden = !remoteSelected || !!run || !done || !["stopped", "error"].includes(done.state) || !(done.iteration > 0 && done.iteration < done.total);
+    el.trRemoteContinue.disabled = !!this.localBusy || !!this.checkpointBusy;
+    // The motion a found training was given (its keyframes), when this level's is not that one.
+    const theirs = this.foundTask();
+    el.trAdoptRow.hidden = !theirs || !open || this.sameMotion(theirs);
+    el.trAdopt.disabled = !this.editable;
     el.trPause.disabled = !run || !!run.localStopping || !!(run.remote && (!run.remote.id || run.remote.busy || run.remote.stopping || !["running", "paused"].includes(run.remote.state)));
     el.trStop.disabled = !run || !!run?.localStopping || !!run?.remote?.stopping || !!(run?.remote?.busy && !run.remote.id);
     this.text(el.trPause, run?.paused ? "Resume" : "Pause");
@@ -687,6 +700,7 @@ export class Trainer {
     if (!r.ok) { this.status(r.error, true); return; }
     const name = r.task, move = r.name, label = r.name;
     const whole = (id, lo, hi, fallback) => Math.max(lo, Math.min(hi, Math.round(trainerNumber(el[id].value)) || fallback));
+    this.remoteDone = null;
     const run = this.run = {task, name, move, label, token: `run-${Date.now().toString(36)}`, workers: [], collectors: [], learner: null, workerUrl: null, wake: null, policy: null, steps: 24,
       count: whole("trWorkers", 1, 64, 1), envs: whole("trEnvs", 1, 256, 8), total: whole("trIterations", 1, 100000, 1), seed: whole("trSeed", 1, 4294967295, 1),
       iteration: 0, paused: false, history: []};
@@ -786,32 +800,8 @@ export class Trainer {
         this.el.trCompute.value="local";
         localReady=true;
       }else if(meta.backend==="mag"){
-        if(meta.build!==window.KERN_TRAINER_BUILD)throw Error("Checkpoint requires the original Studio/MAG build.");
-        const connection=this.remoteConnection(),digest=hex(await hashBytes(bytes));
-        const pendingKey="kern-lehrer.pending-upload";
-        let pending=null;
-        try{pending=JSON.parse(localStorage.getItem(pendingKey)||"null");}catch{}
-        const id=pending?.url===connection.url&&pending.digest===digest&&/^[a-f0-9-]{36}$/.test(pending.id)?pending.id:crypto.randomUUID();
-        const previous=this.remoteRecord(connection.url);
-        this.el.trCompute.value="mag";
-        const remote={...connection,id,config:meta.config,stopping:false};
-        // A lost response must not create another training job on retry.
-        try{localStorage.setItem(pendingKey,JSON.stringify({url:connection.url,digest,id}));}catch{}
-        this.rememberRemote(remote);
-        try{
-          await this.remoteRequest({remote},"/v1/checkpoints/"+id,bytes,false,120000);
-          remoteReconnect=true;
-          try{localStorage.removeItem(pendingKey);}catch{}
-        }catch(error){
-          if(error.http && error.http<500){
-            try{
-              localStorage.removeItem(pendingKey);
-              if(previous)localStorage.setItem("kern-lehrer.remote-job",JSON.stringify(previous));
-              else this.forgetRemote(connection.url,id);
-            }catch{}
-          }else remoteReconnect=true;
-          throw error;
-        }
+        try{await this.resumeRemote(bytes,meta);remoteReconnect=true;}
+        catch(error){remoteReconnect=!!error.reconnect;throw error;}
       }else throw Error("Unsupported checkpoint backend");
     }catch(error){
       this.status(error.message,true);
@@ -991,6 +981,90 @@ export class Trainer {
     this.status(stopped?"Local training saved. Continue whenever ready.":"Local training complete. Result and checkpoint saved.");
   }
 
+  /** The task of the training that was found (a recovered run) or that ended last on MAG, when it is a motion from keyframes. */
+  foundTask() {
+    const name = this.run?.recovered ? this.run.name : !this.run ? this.remoteDone?.name : null;
+    return typeof name === "string" && name.startsWith("motion:") ? name : null;
+  }
+
+  /** Is the motion the Lehrer shows, in this level, the one of this task: the same name, length and keyframes? */
+  sameMotion(task) {
+    const m = this.s?.motion;
+    if (!m?.saved) return false;
+    try {
+      const spec = JSON.parse(task.slice(7));
+      return spec.name === m.name && spec.duration === m.duration && JSON.stringify(spec.frames) === JSON.stringify(m.keys);
+    } catch { return false; }
+  }
+
+  /** The found training's motion into the level (trainerAdopt), and its newest network with it. */
+  adoptMotion() {
+    const task = this.foundTask();
+    if (!task) return;
+    const r = this.engine.command({cmd: "trainerAdopt", task});
+    if (!r.ok) { this.status(r.error, true); return; }
+    this.status(`Taken into the level: "${r.name}" with its keyframes.`);
+    if (this.run?.recovered) this.run.move = r.name;  // (what it learns from here on is this motion's)
+    if (this.onnx && !this.onnx.move && this.onnx.task === "motion" && this.onnx.name === r.name) {
+      this.handover = {name: r.name, onnx: toBase64(this.onnx.bytes), run: this.onnx.token, iteration: this.onnx.iteration};
+      const why = this.deliver();
+      if (why) this.status(why, true);
+    }
+    this.sync();
+  }
+
+  /**
+   * A new MAG job from a complete MAG checkpoint. MAG continues it when its trainer is the
+   * checkpoint's, and says so when it is not. An error whose outcome is unknown (the connection
+   * broke) carries `reconnect`: the job may exist.
+   */
+  async resumeRemote(bytes, meta) {
+    const connection=this.remoteConnection(),digest=hex(await hashBytes(bytes));
+    const pendingKey="kern-lehrer.pending-upload";
+    let pending=null;
+    try{pending=JSON.parse(localStorage.getItem(pendingKey)||"null");}catch{}
+    const id=pending?.url===connection.url&&pending.digest===digest&&/^[a-f0-9-]{36}$/.test(pending.id)?pending.id:crypto.randomUUID();
+    const previous=this.remoteRecord(connection.url);
+    this.el.trCompute.value="mag";
+    const remote={...connection,id,config:meta.config,stopping:false};
+    // A lost response must not create another training job on retry.
+    try{localStorage.setItem(pendingKey,JSON.stringify({url:connection.url,digest,id}));}catch{}
+    this.rememberRemote(remote);
+    try{
+      await this.remoteRequest({remote},"/v1/checkpoints/"+id,bytes,false,120000);
+      try{localStorage.removeItem(pendingKey);}catch{}
+    }catch(error){
+      if(error.http && error.http<500){
+        try{
+          localStorage.removeItem(pendingKey);
+          if(previous)localStorage.setItem("kern-lehrer.remote-job",JSON.stringify(previous));
+          else this.forgetRemote(connection.url,id);
+        }catch{}
+      }else error.reconnect=true;
+      throw error;
+    }
+  }
+
+  /** The training that was stopped or interrupted on MAG goes on there, from its last checkpoint. */
+  async continueRemote() {
+    const last=this.remoteDone;
+    if(this.run||this.localBusy||this.checkpointBusy||!last)return;
+    this.checkpointBusy=true;this.sync();
+    let reconnect=false;
+    try{
+      this.status("Fetching the checkpoint from MAG ...");
+      const bytes=await this.remoteRequest({remote:this.remoteConnection()},"/v1/jobs/"+last.id+"/checkpoint",undefined,true,120000);
+      const {meta}=await decodeCheckpoint(bytes);
+      this.status("Continuing on MAG ...");
+      await this.resumeRemote(bytes,meta);
+      reconnect=true;
+    }catch(error){
+      reconnect=!!error.reconnect;
+      this.status(error.message,true);
+    }finally{this.checkpointBusy=false;this.sync();}
+    if(reconnect)await this.reconnectRemote();
+  }
+
   remoteConnection() {
     if (!this.el.trRemoteUrl.value.trim()) throw Error("Enter the MAG HTTPS address once in the connection settings.");
     const url = new URL(this.el.trRemoteUrl.value);
@@ -1018,6 +1092,8 @@ export class Trainer {
       try{run.label=JSON.parse(run.name.slice(run.name.indexOf(":")+1)).name||run.label;}catch{}
     }
     run.recovered=true;
+    // The motion this level has, to the keyframe: the run's networks are its networks again.
+    if(run.name.startsWith("motion:") && this.sameMotion(run.name))run.move=run.label;
     this.restoreRunFields(run);
   }
 
@@ -1101,6 +1177,7 @@ export class Trainer {
         return;
       }
       this.el.trCompute.value = "mag";
+      this.remoteDone = null;
       run.remote.id = data.id; run.remote.busy = false;
       run.remote.state = data.state;
       run.remote.stopping = !terminal && record?.id === data.id && !!record.stopping;
@@ -1217,6 +1294,7 @@ export class Trainer {
         if (["done", "stopped", "error"].includes(data.state)) {
           if(data.config)await this.restoreRemoteHistory(run);
           remote.stopping=false;
+          this.remoteDone={id:remote.id,state:data.state,iteration:data.stats?.iteration??run.iteration,total:data.total??run.total,name:run.name};
           this.lastRemoteResult=remote.id;
           this.rememberRemote(remote);
           this.end(run); this.status(data.message, data.state === "error"); return;
@@ -1290,7 +1368,7 @@ export class Trainer {
       try{duration=JSON.parse(run.name.slice(7)).duration;}catch{}
     }
     const preview=Number.isFinite(duration)&&duration>0?{kind:run.task,duration}:null;
-    this.onnx = {bytes, name: run.label, task: run.task, move: null, preview, iteration};
+    this.onnx = {bytes, name: run.label, task: run.task, move: null, preview, iteration, token: run.token};
     if (run.move) {
       this.handover = {name: run.move, onnx: toBase64(bytes), run: run.token, iteration};
       const why = this.deliver();

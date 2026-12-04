@@ -2,15 +2,17 @@
 # Bring the Lehrer's service on mag to the Studio's build (docs/lehrer-mag.md). It runs on mag, in the
 # service's own checkout:
 #   mag-lehrer-update.sh --auto      what mag's timer runs every few minutes (mag-lehrer-update.timer):
-#                                    when kernengine.de has a newer build and no training is running,
-#                                    fetch it, build kern_lehrer and let the service start again with
-#                                    it. Needs no sudo and never interrupts a training.
+#                                    when the release on kernengine.de has another trainer, or other
+#                                    files for mag, than what runs here and no training is running,
+#                                    fetch it, build kern_lehrer if the trainer changed and let the
+#                                    service start again. Needs no sudo, never interrupts a training,
+#                                    and a release that changes neither is left alone.
 #   mag-lehrer-update.sh             by hand, once, and whenever --auto says a file of root's changed:
 #                                    the same, and it installs the service, the GPU hook and the timer
 #                                    (sudo). A training that is running is stopped and saved.
 #   mag-lehrer-update.sh <commit>    by hand, that commit instead of the live build
-# The Studio and the service only talk to each other when they are the same build: the service says
-# which build it is from build-hip/BUILD, which the build here writes.
+# The Studio and the service only talk to each other when they have the same trainer (its id:
+# trainer_id.sh). The service says which one it has from build-hip/BUILD, which the build here writes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$here"
@@ -25,8 +27,8 @@ lib_dir="${KERN_LEHRER_LIB_DIR:-/usr/local/lib/kern-lehrer}"
 say() { echo "Kern Lehrer on mag: $*"; }
 field() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
 ask() { curl -fsS --max-time 15 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
-# The build the service answers with ("" when it does not answer).
-running_build() { ask /v1/info | field build; }
+# The trainer the service answers with, and the service's own file as Git names it ("" when it does not answer).
+running() { ask /v1/info | field "$1"; }
 # Is a training running? (A finished one, or none, is not.)
 training() {
   local state
@@ -40,18 +42,27 @@ root_files() {
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
     kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
 }
-wait_for_build() {
+# Waits until the service answers as what is checked out here: this trainer, this service file.
+wait_for_service() {
   local i
   for i in $(seq 1 30); do
-    if [ "$(running_build)" = "$sha" ]; then say "running build $sha"; return 0; fi
+    if [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
+      say "running ${sha:0:7}, trainer $trainer"; return 0
+    fi
     sleep 1
   done
-  say "the service does not answer with build $sha (journalctl -u mag-lehrer.service)" >&2
+  say "the service does not answer as ${sha:0:7}, trainer $trainer (journalctl -u mag-lehrer.service)" >&2
   return 1
 }
+self="$(git hash-object "$0")"
+args=("$@")
 
+live_trainer="" live_mag=""
 if [ -z "$sha" ]; then
-  sha="$(curl -fsS --max-time 15 "$live_url" 2>/dev/null | field sha || true)"
+  live="$(curl -fsS --max-time 15 "$live_url" 2>/dev/null || true)"
+  sha="$(printf '%s' "$live" | field sha)"
+  live_trainer="$(printf '%s' "$live" | field trainer)"
+  live_mag="$(printf '%s' "$live" | field mag)"
   if ! [[ "$sha" =~ ^[a-f0-9]{40}$ ]]; then
     say "the live build could not be read from $live_url" >&2
     if [ "$auto" = 1 ]; then exit 0; fi   # (the timer tries again)
@@ -59,8 +70,13 @@ if [ -z "$sha" ]; then
   fi
 fi
 if [ "$auto" = 1 ]; then
-  if [ "$(running_build)" = "$sha" ]; then exit 0; fi
-  if training; then say "build $sha is live; waiting for the running training to finish"; exit 0; fi
+  # The release names its trainer and its files for mag. Both as they are here, and the service
+  # running as the checkout's: nothing to do, and nothing is fetched.
+  if [ -n "$live_trainer" ] && [ "$live_trainer" = "$(running build)" ] && [ "$live_trainer" = "$(cat "$out/BUILD" 2>/dev/null || true)" ] &&
+     [ "$live_mag" = "$(kern/tools/trainer_id.sh --mag)" ] && [ "$(running service)" = "$(git rev-parse HEAD:kern/tools/lehrer_remote.py)" ]; then
+    exit 0
+  fi
+  if training; then say "release ${sha:0:7} is live; waiting for the running training to finish"; exit 0; fi
 fi
 # One update at a time (the timer's and one by hand never build into the same directory together).
 exec 9>"$here/.git/mag-lehrer-update.lock"
@@ -74,16 +90,26 @@ if [ "$auto" = 1 ]; then
   # What root installed is root's to change: say so and leave the service as it is.
   while read -r file installed; do
     if ! git show "$sha:$file" 2>/dev/null | cmp -s - "$installed"; then
-      say "build $sha changes $installed. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
+      say "release ${sha:0:7} changes $installed. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
       exit 3
     fi
   done < <(root_files)
 fi
 git checkout --quiet --detach "$sha"
 sha="$(git rev-parse HEAD)"
+# The release may have brought a newer one of this very script: that one goes on from here.
+if [ "$(git hash-object "$0")" != "$self" ]; then
+  if [ "$auto" = 1 ]; then exec "$0" --auto "$sha"; fi
+  exec "$0" "$sha"
+fi
+trainer="$(kern/tools/trainer_id.sh)"
+service="$(git rev-parse HEAD:kern/tools/lehrer_remote.py)"
+if [ -n "$live_trainer" ] && [ "$live_trainer" != "$trainer" ]; then
+  say "the release names trainer $live_trainer, its sources here make $trainer" >&2; exit 1
+fi
 
-if [ "$(cat "$out/BUILD" 2>/dev/null || true)" = "$sha" ] && [ -x "$out/kern_lehrer" ]; then
-  say "build $sha is built already"
+if [ "$(cat "$out/BUILD" 2>/dev/null || true)" = "$trainer" ] && [ -x "$out/kern_lehrer" ]; then
+  say "trainer $trainer is built already"
 else
   hip="${KERN_LEHRER_HIP:-1}"
   if [ "$hip" = 1 ]; then
@@ -106,26 +132,30 @@ else
       export PATH="$rocm/bin:$PATH" LD_LIBRARY_PATH="$rocm/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
     export HIPCC="$hipcc"
-    say "building $sha with $hipcc"
+    say "building trainer $trainer (${sha:0:7}) with $hipcc"
   else
-    say "building $sha (CPU)"
+    say "building trainer $trainer (${sha:0:7}, CPU)"
   fi
   # From here until BUILD is written the directory holds no build that could be named.
   rm -f "$out/BUILD"
   KERN_LEHRER_HIP="$hip" KERN_HIP_ARCH="${KERN_HIP_ARCH:-gfx906}" kern/tools/lehrer.sh "$out"
   if [ "$hip" = 1 ]; then printf '%s\n' "$hipcc" > "$out/.hipcc"; fi
-  printf '%s\n' "$sha" > "$out/BUILD"
+  printf '%s\n' "$trainer" > "$out/BUILD"
 fi
 
 if [ "$auto" = 1 ]; then
+  if [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
+    say "release ${sha:0:7} is checked out; the service runs as it is"   # (only scripts changed)
+    exit 0
+  fi
   # A training that began while this was building keeps the service it began with; the next run of
   # the timer finds the build ready and only has to do this step.
-  if training; then say "build $sha is ready; waiting for the running training to finish"; exit 0; fi
+  if training; then say "release ${sha:0:7} is ready; waiting for the running training to finish"; exit 0; fi
   # The service is this user's process: asked to end, it ends, and systemd starts it again
   # (Restart=always) with the checkout and the build that are here now.
   pid="${KERN_LEHRER_PID:-$(systemctl show -p MainPID --value mag-lehrer.service 2>/dev/null || true)}"
   if [ -n "$pid" ] && [ "$pid" != 0 ]; then kill -TERM "$pid" 2>/dev/null || true; fi
-  wait_for_build
+  wait_for_service
   exit
 fi
 
@@ -139,4 +169,4 @@ done < <(root_files)
 sudo systemctl daemon-reload
 sudo systemctl restart mag-lehrer.service
 sudo systemctl enable --now mag-lehrer-update.timer
-wait_for_build
+wait_for_service
