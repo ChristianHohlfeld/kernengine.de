@@ -11,9 +11,11 @@ const {Trainer,encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoi
   "data:text/javascript;base64,"+Buffer.from(src+"\nexport {encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord};").toString("base64"));
 const p=Trainer.prototype;
 const field=value=>({value:String(value)});
+// The panel teaches one task: the motion as the engine hands it out (trainerTask).
+const motionTask="motion:"+JSON.stringify({name:"wave",duration:1.5,frames:[]});
 function trainer(backend){
   const t=Object.create(p);
-  Object.assign(t,{task:"stand",run:null,module:{},el:{
+  Object.assign(t,{run:null,module:{},engine:{command:c=>{assert.equal(c.cmd,"trainerTask");return {ok:true,task:motionTask,name:"wave"};}},el:{
     trCompute:field(backend),trRemoteUrl:field("https://mag.test:8443"),
     trWorkers:field(8),trEnvs:field(4),trIterations:field(2),trSeed:field(7),trInitStd:field(""),trLr:field("")
   },host:{querySelectorAll:()=>[]},draw(){},sync(){},status(s){this.message=s},end(run){assert.equal(this.run,run);this.run=null;}});
@@ -32,11 +34,23 @@ mag.remotePractice=async run=>{
   assert.equal(run.remote.body.seed,7);
   assert.equal(run.remote.url,"https://mag.test:8443");
   assert.equal("token" in run.remote,false);
-  assert.equal(run.remote.body.task,"stand");
+  assert.equal(run.remote.body.task,motionTask);
+  assert.equal(run.task,"motion");
+  assert.equal(run.move,"wave");
+  assert.equal(run.label,"wave");
   mag.end(run);
 };
 await mag.start();
 assert.equal(mag.run,null);
+// A motion the engine does not hand out (no keyframes yet) starts nothing, here or on MAG.
+for(const backend of ["local","mag"]){
+  const refused=trainer(backend);
+  refused.engine={command:()=>({ok:false,error:"A motion needs keyframes"})};
+  refused.runLocal=refused.remotePractice=()=>{throw Error("a refused motion must not start")};
+  await refused.start();
+  assert.equal(refused.message,"A motion needs keyframes");
+  assert.equal(refused.run,null);
+}
 // Existing progress and network delivery are used for remote results.
 const t=trainer("mag"),id="a".repeat(8)+"-aaaa-aaaa-aaaa-"+"a".repeat(12);
 const run=t.run={remote:{id:null,body:{id}},history:[],iteration:0,total:2};
@@ -104,7 +118,7 @@ resumed.remoteRequest=async (_,path)=>{
   throw Error("unexpected request "+path);
 };
 resumed.remotePractice=async run=>{
-  assert.equal(resumed.task,"motion");
+  assert.equal(run.task,"motion");
   assert.equal(resumed.el.trSeed.value,"42");
   assert.equal(resumed.el.trIterations.value,"1500");
   assert.equal(resumed.el.trWorkers.value,"56");
