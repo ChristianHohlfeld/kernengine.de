@@ -260,6 +260,12 @@ Für Kerns Autonomie heißt das: Der „Schritt zurück“, mit dem die nachgeba
 dem Bild geratenen Ball wiederfinden will, ist eine Bewegung, die das Netz nicht hat. In der alten
 Physik ging die Ente dabei zurück; das war falsch.
 
+Auf das Kommando „rückwärts 0,2“ geht Pollens Netz nicht: Der Roboter steht. Seine Gelenke haften
+und rutschen dann wie im Lauf „stehen“, die Gelenkgeschwindigkeit eines einzelnen Laufs ist ein paar
+Rucke (mit Spiel 0,0004 bis 0,0008 rad/s über neun Starts in Kern, also von selbst um das Doppelte
+verschieden). Beide Läufe werden deshalb wie „stehen“ aus neun Starthöhen gerechnet und am Mittel
+gemessen.
+
 ### Teilschritte
 
 Der Roboter wird einmal je Physikschritt gelöst (`docs/physics.md` 5a). Box3Ds Teilschritte halten
@@ -327,14 +333,53 @@ Am Vergleich oben ändert die neue Zeile zwei Läufe, beide bleiben weit in ihre
 Rollschuhen liegt der Weg nach 8 s jetzt 0,2 % neben dem SOLL (vorher 1,0 %), die
 Gelenkgeschwindigkeit 1,2 % (vorher 3,0 %).
 
-### Offen
+### Gegenrichtung: ein in Kern trainiertes Netz in Pollens Simulator
 
-**Drehen mit einem in Kern geübten Netz.** Ein Versuchsnetz (Pollens Laufnetz, in Kern mit der alten
-Physik weitertrainiert) dreht sich auf das Kommando „drehen 1,0 rad/s“ in Kern weiter (10,8 rad in
-8 s), in Pollens Simulator bleibt es nach 0,4 rad stehen. Das war schon vor der Änderung am
-Gelenkanschlag so (13,5 rad) und ist noch nicht erklärt. Stehen, Gehen und Rückwärtsgehen desselben
-Netzes stimmen seit der Änderung überein (Endlage nach 8 bis 10 s auf 2 mm). Pollens eigenes Netz
-dreht in beiden Simulatoren gleich (Lauf „drehen_1.0“ oben).
+Dieselbe Netzdatei läuft in beiden Simulatoren: in Kern mit `kern_lehrer --referenz --laufnetz`, in
+Pollens Simulator mit `pollen_soll.py … --laeufe … [--nur-sohlen]`. Drei Dinge musste dieser
+Vergleich erst richtigstellen. Jedes ist gemessen.
+
+**1. Der Gelenkanschlag** (oben): ein Fehler in Kern, behoben.
+
+**2. Wann das Skript Gyro und Lage liest.** Pollens `infer_policy.py` nimmt die Drehrate aus
+MuJoCos Sensordaten und die Lage des Rumpfs aus `xquat`. Beides rechnet ein Schritt aus, *bevor* er
+die Körper bewegt: Nach dem Schritt sind diese Werte einen Physikschritt (5 ms) alt, die
+Gelenkwinkel aus `qpos` aber aktuell. Kerns Vergleichsmodus (`set_walker_script_timing`) gab Gyro
+und Lage aktuell. Jetzt gibt er sie wie das Skript. In ruhigen Läufen fällt das nicht auf, bei
+heftiger Bewegung schon: Die Abweichung der beobachteten Drehrate in den ersten 25 Ticks sinkt im
+Lauf „drehen_1.0“ von 0,44 auf 0,04 rad/s, die der Schwerkraftrichtung von 0,021 auf 0,001, in
+allen Läufen um das 5- bis 20-Fache. Das betrifft nur den Vergleichsmodus: Im Spiel, im Lehrer und
+auf dem Roboter liest die Policy Gyro und Lage, wie sie sind.
+
+**3. Was miteinander kollidiert.** Pollens Testszene (`scene.xml`) lässt Rumpf, Hüften, Beine und
+Kiefer des Roboters auch **gegeneinander** stoßen, mit Reibung. Das Training (mjlab,
+`FULL_COLLISION`) kennt nur die Sohlen (Reibung 1) und die Servogehäuse (ohne Reibung), und so baut
+Kern den Roboter. Pollens eigenes Netz berührt sich in den Läufen oben nicht selbst; ein Netz, das
+ein Bein weit eindreht, reibt in der Testszene mit dem Bein am Rumpf (im Versuch 3,6 N) und bleibt
+hängen. Das ist ein Unterschied zwischen Pollens Testszene und Pollens Training, kein Unterschied
+der Physik: Mit `--nur-sohlen` stoßen in Pollens Simulator nur die Sohlen, wie im Training, solange
+der Roboter steht.
+
+Gemessen mit zwei Versuchsnetzen (Pollens Laufnetz, in Kern weitertrainiert; A auf der alten Physik,
+B nach der Korrektur des Gelenkanschlags auf Vorwärtsgehen mit 0,3 m/s):
+
+| Netz, Lauf | Kern | Pollen, Testszene | Pollen, nur Sohlen |
+|---|---|---|---|
+| A, drehen 1,0: gedreht in 8 s | 10,77 rad | 0,40 rad (Bein am Rumpf) | 10,67 rad |
+| B, vor 0,2: Tempo | 0,279 m/s | 0,227 m/s | 0,290 m/s |
+| B, vor 0,4: Tempo | 0,296 m/s | 0,125 m/s | 0,343 m/s |
+| B, drehen 1,0: gedreht in 8 s | 6,81 rad | 3,07 rad | 6,31 rad |
+| B, rück 0,2: Tempo | 0,121 m/s | 0,097 m/s | 0,118 m/s |
+| B, stehen: Tempo | 0,182 m/s | 0,146 m/s | 0,199 m/s |
+
+(Netz B geht auf jedes Kommando vorwärts: Es wurde nur auf ein Kommando geübt. Hier zählt, dass es in
+beiden Simulatoren dasselbe tut.) Das SOLL nennt jetzt je Lauf, in wie vielen Ticks der Roboter sich
+selbst berührt (`eigenkontakte`), und der Bericht führt es auf.
+
+Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Ein in Kern
+trainiertes Netz erfährt davon so wenig wie eines aus Pollens Training.
+
+### Offen
 
 **Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
 die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und

@@ -467,6 +467,14 @@ def main():
                 rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
 
     # ---------------------------------------------------------------- 3b. the servos in the runs
+    # Named, not judged: where the robot of the SOLL touches itself. Pollen's test scene collides trunk,
+    # hips, legs and jaw with one another (with friction); Kern has the robot as training has it (soles,
+    # and the servo housings without friction). A run in which that happens compares two models there.
+    own = soll.get("eigenkontakte")
+    if own is not None:
+        touched = {name: n for name, n in own.items() if n > 0}
+        rep.info("lauf", "SOLL: der Roboter berührt sich selbst (Ticks je Lauf)",
+                 ", ".join(f"{name} {n}" for name, n in touched.items()) if touched else "in keinem Lauf")
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
     # still in the same state - the run "home" (no policy) until the reference tips over.
     names = km.get("servo", {}).get("namen")

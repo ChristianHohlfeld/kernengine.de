@@ -535,7 +535,9 @@ int referenz(const Options& o) {
   std::fprintf(f, ",\n\"streuung\":{");
   bool first_scatter = true;
   for (const Lauf& l : laeufe) {
-    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0) continue;
+    // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too -
+    // tools/referenz/pollen_soll.py STREUUNG)
+    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0 && std::strcmp(l.name, "rueck_0.2") != 0 && std::strcmp(l.name, "rueck_0.2_spiel") != 0) continue;
     std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
     first_scatter = false;
     for (int k = 1; k <= kScatterRuns; ++k) {
