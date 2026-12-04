@@ -179,8 +179,7 @@ struct RoadBuilder : converted::EngineObject {
 };
 struct RoadStream : converted::EngineObject {
   void road(const Vec2* points, const u32& count, const double& width, const bool& curb, const unsigned int& surface_color, const int& marking_color = -1) const;
-  const double* data() const;
-  unsigned long size() const;
+  std::vector<double> values() const;
   ~RoadStream();
   RoadStream();
   RoadStream(const RoadStream&) = default;
@@ -3718,7 +3717,10 @@ void CityStream::begin_roads(Tile& t) {
   ro.palette = city_stream_cpp_local::road_palette();
   // over a crater the ribbon is draped finely (0.9 m quads): it lies in the bowl, not over it
   ro.deformed = [this](f64 x, f64 y, f64 r) { return terrain_.deformed(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(r)); };
-  t.road_builder.begin(t.roads.data(), t.roads.size(), ro, terrain_.sampler());
+  // (the stream as a list - RoadStream::values: every number of it, also for the Blueprint, whose node of data() gives
+  // what a pointer shows - one number - and whose begin was refused: "the list stream has fewer entries than length says")
+  const std::vector<f64> stream(t.roads.values());
+  t.road_builder.begin(stream.data(), static_cast<u32>(stream.size()), ro, terrain_.sampler());
   t.roads_at = mid;
   ++relays_;
   t.upload_next = 0;
@@ -6454,8 +6456,7 @@ inline RoadBuilder::~RoadBuilder() { if (kern_owned && kern_handle && !converted
 inline RoadBuilder::RoadBuilder() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_builder.make", {}); converted::take_made(*this, kern_out[0]); }
 inline RoadBuilder& RoadBuilder::operator=(RoadBuilder&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_builder.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline void RoadStream::road(const Vec2* points, const u32& count, const double& width, const bool& curb, const unsigned int& surface_color, const int& marking_color) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.road", {converted::value_of(*this), converted::value_of(std::vector<Vec2>(points, points + converted::room(points, 1 * static_cast<std::size_t>(count)))), converted::value_of(count), converted::value_of(width), converted::value_of(curb), converted::value_of(surface_color), converted::value_of(marking_color)}); }
-inline const double* RoadStream::data() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.data", {converted::value_of(*this)}); const double* kern_result = converted::quiet<const double*>(); converted::take_as<const double*>(kern_result, kern_out[0]); return kern_result; }
-inline unsigned long RoadStream::size() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.size", {converted::value_of(*this)}); unsigned long kern_result = converted::quiet<unsigned long>(); converted::take_as<unsigned long>(kern_result, kern_out[0]); return kern_result; }
+inline std::vector<double> RoadStream::values() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.values", {converted::value_of(*this)}); std::vector<double> kern_result = converted::quiet<std::vector<double>>(); converted::take_as<std::vector<double>>(kern_result, kern_out[0]); return kern_result; }
 inline RoadStream::~RoadStream() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_stream.release", {converted::value_of(*this)}); }
 inline RoadStream::RoadStream() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.road_stream.make", {}); converted::take_made(*this, kern_out[0]); }
 inline RoadStream& RoadStream::operator=(RoadStream&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.road_stream.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
