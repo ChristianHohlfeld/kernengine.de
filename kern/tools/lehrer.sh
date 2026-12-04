@@ -77,7 +77,7 @@ for c in "$root"/third_party/musl_math/src/*.c "$root"/src/math/*.c; do
 done
 sources=()
 while IFS= read -r f; do sources+=("$f"); done < <(find "$root/src" -name '*.cpp' -not -path "*/studio/*" -not -path "*/app/*" | sort)
-sources+=("$root/tests/gl_stub.cpp" "$here/kern_lehrer.cpp")
+sources+=("$root/tests/gl_stub.cpp" "$here/kern_lehrer.cpp" "$here/lehrer_train.cpp")
 flags=(-std=c++20 "${opt[@]}" -fno-exceptions -fno-rtti -I"$root/include" -I"$root/third_party/box3d/include" -I"$root/tests")
 if [ "$hip" = 1 ]; then flags+=(-DKERN_LEHRER_HIP); fi
 if [ "$scale" != 4 ]; then flags+=(-DKERN_WALKER_SCALE="$scale"); fi
