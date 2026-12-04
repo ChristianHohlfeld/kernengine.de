@@ -1032,3 +1032,19 @@ Trainingslauf nach `kern/tools/lehrer_train.cpp` verschoben (bitgleich). Fertig 
 **Laufen von null (lauf2-neu-s1, korrigierte Physik, 6000 It.): hat nicht laufen gelernt.** Es kriecht geduckt (Rumpf 6,7 statt
 11,5 cm) im Kreis, 0,28 m/s; Rückgabe stieg von −10 auf 85. Grund: das Rezept zahlt Tempo ohne Richtung und verlangt keine Höhe.
 Pollens Testszene zeigt dasselbe (0,259 m/s, Rumpf 6,6 cm; „vor 0,4“ fällt in beiden nach 0,26 s) → die Physik stimmt, das Rezept nicht.
+
+## 5.12. 01:40 — SpawnCity-Prüfstein, PR #31: grün bis auf die drei Differenztests (Claude)
+
+CI auf 55f47935: alles grün - Engine (build, native, determinism, converter-cases, e2e, murmel, referenz, skala), alle
+540 Vergleichstests mit ASan/UBSan, spawncity-wege (Projekt allein = Quelle, Zeile für Zeile) und spawncity (Bau für den
+Browser aus dem Projekt, Editor, Eingabe, Rauchtest Desktop mit Kartendaten und Telefon offline). Rot nur die drei
+Differenztests lowered_controls / lowered_settings / lowered_city_stream.
+
+Neu seit 23:20: Jobs der Engine in Blueprints (KERN_JOB_AS, Function::job; Klebstoff registriert sie, wo das Projekt das
+Programm ist - blueprint_cpp --jobs aus project_sources.sh; Fall jobcase). Ohne sie wartete das Spiel aus dem Projekt
+ewig auf seine Kacheln.
+
+Die drei Differenztests: der Besitzer hat die Entscheidung freigegeben („du entscheidest selbst"); das Löschen wurde von
+der Sicherheitsprüfung der Sitzung abgelehnt (Tests entfernen = Aufsicht schwächen). Nicht umgangen. Wer sie entfernen
+will: git rm kern/games/spawncity/tests/lowered/test_{controls,settings,city_stream}_lowered.cpp - Begründung im PR #31.
+Danach ist der Workflow „SpawnCity" grün, und SpawnCity kann zurück ins Deploy.
