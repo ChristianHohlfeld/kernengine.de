@@ -914,12 +914,17 @@ namespace audio { using Rolloff = :: kern :: audio :: Rolloff; }
 namespace audio { using ClipId = u32; }
 namespace audio { using VoiceId = u64; }
 struct Mixer : converted::EngineObject {
-  using converted::EngineObject::EngineObject;
   bool ready() const;
   void render(float* out, const u32& frames) const;
   unsigned int sample_rate() const;
   unsigned int adopt_clip(const std::vector<float>& samples, const unsigned int& channels, const std::string& name, const bool& loopable = false) const;
   bool init(const unsigned int& sample_rate, const unsigned int& max_voices = 64) const;
+  Mixer();
+  ~Mixer();
+  Mixer(const Mixer&) = default;
+  Mixer(Mixer&&) = default;
+  Mixer& operator=(const Mixer&) = default;
+  Mixer& operator=(Mixer&& o) noexcept;
 };
 namespace game { using ActorId = u32; }
 namespace game { using Shape = :: kern :: game :: Shape; }
@@ -949,8 +954,8 @@ struct GameWorld : converted::EngineObject {
   bool teleport(const unsigned int& id, const Vec3& position, const Vec3* rotation_deg = nullptr) const;
   bool set_actor_velocity(const unsigned int& id, const Vec3& velocity) const;
   Vec3 actor_velocity(const unsigned int& id) const;
-  GameWorld(Engine& engine);
   ~GameWorld();
+  GameWorld(Engine& engine);
   GameWorld(const GameWorld&) = default;
   GameWorld(GameWorld&&) = default;
   GameWorld& operator=(const GameWorld&) = default;
@@ -2364,6 +2369,9 @@ struct PadState {
 };
 struct SpawnCity final {
  public:
+  /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
+  /// the city - is a step of the program, written where it is defined - spiel.cpp)
+  
   
   
   
@@ -6456,6 +6464,9 @@ inline void Mixer::render(float* out, const u32& frames) const { const std::vect
 inline unsigned int Mixer::sample_rate() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.sample_rate", {converted::value_of(*this)}); unsigned int kern_result = converted::quiet<unsigned int>(); converted::take_as<unsigned int>(kern_result, kern_out[0]); return kern_result; }
 inline unsigned int Mixer::adopt_clip(const std::vector<float>& samples, const unsigned int& channels, const std::string& name, const bool& loopable) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.adopt_clip", {converted::value_of(*this), converted::value_of(samples), converted::value_of(channels), converted::value_of(name), converted::value_of(loopable)}); unsigned int kern_result = converted::quiet<unsigned int>(); converted::take_as<unsigned int>(kern_result, kern_out[0]); return kern_result; }
 inline bool Mixer::init(const unsigned int& sample_rate, const unsigned int& max_voices) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.init", {converted::value_of(*this), converted::value_of(sample_rate), converted::value_of(max_voices)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
+inline Mixer::Mixer() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.mixer.make", {}); converted::take_made(*this, kern_out[0]); }
+inline Mixer::~Mixer() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.mixer.release", {converted::value_of(*this)}); }
+inline Mixer& Mixer::operator=(Mixer&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.mixer.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline GameAudio::GameAudio(Mixer& mixer, SoundBank& bank) { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_audio.make", {converted::value_of(mixer), converted::value_of(bank)}); converted::take_made(*this, kern_out[0]); }
 inline void GameAudio::begin(const GameWorld& world) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_audio.begin", {converted::value_of(*this), converted::value_of(world)}); }
 inline GameAudio::~GameAudio() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.game_audio.release", {converted::value_of(*this)}); }
@@ -6467,8 +6478,8 @@ inline physics::Body GameWorld::actor_body(const unsigned int& actor) const { co
 inline bool GameWorld::teleport(const unsigned int& id, const Vec3& position, const Vec3* rotation_deg) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_world.teleport", {converted::value_of(*this), converted::value_of(id), converted::value_of(position), converted::value_of((rotation_deg ? std::vector<Vec3>{*rotation_deg} : std::vector<Vec3>{}))}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline bool GameWorld::set_actor_velocity(const unsigned int& id, const Vec3& velocity) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_world.set_actor_velocity", {converted::value_of(*this), converted::value_of(id), converted::value_of(velocity)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 GameWorld::actor_velocity(const unsigned int& id) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_world.actor_velocity", {converted::value_of(*this), converted::value_of(id)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
-inline GameWorld::GameWorld(Engine& engine) { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_world.make_2", {converted::value_of(engine)}); converted::take_made(*this, kern_out[0]); }
 inline GameWorld::~GameWorld() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.game_world.release", {converted::value_of(*this)}); }
+inline GameWorld::GameWorld(Engine& engine) { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.game_world.make_2", {converted::value_of(engine)}); converted::take_made(*this, kern_out[0]); }
 inline GameWorld& GameWorld::operator=(GameWorld&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.game_world.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
 inline SoundBank::SoundBank(Mixer& mixer) { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.sound_bank.make", {converted::value_of(mixer)}); converted::take_made(*this, kern_out[0]); }
 inline SoundBank::~SoundBank() { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.sound_bank.release", {converted::value_of(*this)}); }
