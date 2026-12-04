@@ -54,6 +54,7 @@ struct Options {
   i32 play = 0;
   bool progress_json = false, full_checkpoint = false;
   std::string policies;
+  std::string walking;  // --laufnetz: this network walks in place of velstand (the other direction: a network trained in Kern)
   i32 rounds = 0, round_episodes = 0, keep_every = 0, randomized = 0;
   std::string play_net, play_practice;
   f32 practice_std = 0, imitate_reward = -1;
@@ -1023,6 +1024,7 @@ int main(int argc, char** argv) {
     else if (a == "--spielen-ueben") o.play_practice = next();
     else if (a == "--spielen") o.play = 1;
     else if (a == "--policies") o.policies = next();
+    else if (a == "--laufnetz") o.walking = next();
     else if (a == "--spielen-spur") o.play = 2;
     else if (a == "--netz") o.play_net = next();
     else if (a == "--biss-fenster") o.play = 3;
@@ -1066,6 +1068,19 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "invalid scenario JSON: %s\n", o.scenario.c_str());
       return 2;
     }
+  }
+  if (!o.walking.empty()) {
+    // In place of the built-in velstand: registered under its name before anything asks for it.
+    const std::vector<u8> bytes = read_file(o.walking);
+    auto pol = std::make_shared<game::WalkerPolicy>();
+    std::string err;
+    if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *pol, &err) || pol->dims.empty() || pol->dims.front() != 61 || pol->dims.back() != 14) {
+      std::fprintf(stderr, "cannot use %s as the walking network: %s\n", o.walking.c_str(), err.c_str());
+      return 1;
+    }
+    pol->file = "velstand.onnx";
+    game::register_walker_policy(pol);
+    std::fprintf(stderr, "walking network: %s (in place of velstand)\n", o.walking.c_str());
   }
   load_pollen_policies(o.policies);
   if (o.fingerprint > 0) {  // the determinism fingerprint (docs/lehrer.md): one hash per control tick
