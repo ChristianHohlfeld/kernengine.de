@@ -1945,6 +1945,7 @@ class Function:
         self.on_actors = []   # (actor, function): what it calls on the Blueprint of an actor of the level (Call on Actor)
         self.pointers = []    # the parameters (by place) that are a pointer into a list: the list, read where it stands - the next parameter is the place in it (Unit.pointed)
         self.state = False    # a method of a state (World.states): a function of that Blueprint, its fields are the Blueprint's variables
+        self.shares_state = False   # a method of another class of the program among the state's functions (World.state_functions): its test starts the Blueprint's variables from the state's
         self.sees_state = False   # it reaches the one object of the state through a field that holds it (Unit.state_pointers): its variables are the Blueprint's
         self.logic = []       # the parameters of the C++ (by their place among its parameters) that are the logic the Blueprint runs in (Unit.is_logic): no input
 
@@ -4342,6 +4343,7 @@ class Emit:
             # a method of another class of the program that shares a variable of the state (World: movable): a function of the
             # state's Blueprint whose object is its first input (below) - the state's variables are the Blueprint's
             f.sees_state = True
+            f.shares_state = True   # (its test hands the Blueprint the state's variables, as for a function of the state)
             for x in walk(d):
                 if x.get("kind") == "DeclRefExpr" and (x.get("referencedDecl") or {}).get("kind") == "VarDecl":
                     v = self.tree.decl.get(x["referencedDecl"]["id"])
@@ -15614,6 +15616,12 @@ class TestWriter:
                         decl_lines += ["made_state.reset();", f"s = converted::quiet_static<{self.names[u.state]}>();"]
                     else:
                         decl_lines.append(f"s = {state['draw']}(draw);")
+                elif f.shares_state:
+                    # a method of another class of the program that reads the state's variables (Devices::input, which calls
+                    # the Blueprint of an actor the program holds - World.state_functions): the Blueprint's variables start
+                    # from the state's as for a function of the state itself
+                    state = self.state_helpers()
+                    decl_lines += [f"s = {state['draw']}(draw);", "kern_state_now = s.get();"]
                 if owner and f.self_type is not None and not f.ctor and not static:
                     types.append(self.names[owner])
                     decl_lines.append(f"{types[-1]} a0 = {self.helpers(owner)}(draw);")
@@ -15693,6 +15701,7 @@ class TestWriter:
                 target = (f"{self.names[owner]}({args})" if f.ctor else f"(void)(made_state = converted::made_static<{self.names[owner]}>())" if state_made
                           else f"{self.names[owner]}::{d['name']}({args})" if owner and static
                           else f"s->{d['name']}({args})" if f.state and owner
+                          else f"(kern_state_now = s.get(), a0.{d['name']}({args}))" if owner and f.self_type is not None and f.shares_state
                           else f"a0.{d['name']}({args})" if owner and f.self_type is not None else f"{self.names[owner]}{{}}.{d['name']}({args})" if owner
                           else f"(kern_state_now = s.get(), {here}{free or self.function_name(d)}({args}))" if f.state else f"{here}{free or self.function_name(d)}({args})")
                 parts = {"self": "a0", "result": "r"}   # (what the call changed: run's own values, handed back as they are)
@@ -15756,7 +15765,7 @@ class TestWriter:
                 f"  {{  // {f.cpp}",
                 f'    converted::Tally tally("{f.name}");',
                 "    converted::Draw draw;   // (every function its own arguments, the same in every run)",
-                *([f"    std::unique_ptr<{state['object']}> s;   // (the object of the state: drawn for every call)"] if f.state else []),
+                *([f"    std::unique_ptr<{state['object']}> s;   // (the object of the state: drawn for every call)"] if f.state or f.shares_state else []),
                 *([f"    std::unique_ptr<{state['object']}> made_state;   // (the one its constructor makes: compared after the call)"] if state_made else []),
                 # (run takes the drawn values by reference: what the call does not take over stays the test's and ends
                 # after the comparison, outside what is recorded of the call - a destructor of the test's own copy,
@@ -15766,7 +15775,7 @@ class TestWriter:
                 "    for (int i = 0; tally.more(i); ++i) {",
                 *[f"      {x}" for x in decl_lines],
                 f"      const std::vector<converted::Value> given = {{{given_args}}};   // (what the Blueprint is given: before the call)",
-                *([f"      const converted::Variables vars = {state['variables']}(*s);   // (and the variables of its state)"] if f.state else []),
+                *([f"      const converted::Variables vars = {state['variables']}(*s);   // (and the variables of its state)"] if f.state or f.shares_state else []),
                 "      const converted::Watch watch;",
                 "      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)",
                 "      converted::g_can_bail = true;",
@@ -15783,7 +15792,7 @@ class TestWriter:
                 "      converted::g_can_bail = false;",
                 "      converted::may_bail(false);",
                 f"      tally.take(bp, given, want, watch.left(), [&] {{ return converted::shown_all(given); }}, {{{', '.join(str(k) for k in order)}}}"
-                + (f", &vars, {'true' if f.mutates else 'false'}" if f.state else "") + ");",
+                + (f", &vars, {'true' if f.mutates else 'false'}" if f.state else ", &vars, false" if f.shares_state else "") + ");",
                 "    }",
                 "  }"])))
         u.lookup_scope = looked
