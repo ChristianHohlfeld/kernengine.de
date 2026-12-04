@@ -947,3 +947,32 @@ liefert jeden Physikschritt (Zweig `versuch/soll-netz-47405824690-…`, Feld `fe
   vollständig nebeneinander legen (MuJoCo: alle `efc_force` mit Typ, `qacc`; Kern: Reibzustände, Zeilenimpulse, dv).
 - Nebenbefunde: (1) Sensor-Zeitpunkt in Pollens Skript (Gyro, Lage 5 ms alt) – eigener PR. (2) Im Regelkreis kippt in Schritt 10 die
   Kontaktpunktwahl (zwei Nachbarpunkte fast gleich tief); das erklärt die Empfindlichkeit, nicht den systematischen Unterschied.
+
+## 4.12. 22:30 — SpawnCity-Prüfstein, PR #31: das Spiel fliegt allein aus dem Projekt wie die Quelle (Claude)
+
+Zweig feat/spawncity-pruefstein. Erreicht:
+- **Zwei Wege, ein Flug** (`kern/games/spawncity/tests/wege/run.sh`, Job `spawncity-wege`): das Programm allein aus
+  `level/spawncity.kproject` (App = Programm-Blueprint SpawnCity, alle Blueprints als Klassen, keine Quelle aus src/) und das
+  Spiel der Quelle fliegen über Tasten und die Exporte sc_hud/sc_command denselben Flug, 40 Zeilen gleich (lokal, clang 18).
+  Der Flug beginnt an einem festen Schritt (4800) - RESET setzt die Uhren des Flugreglers nicht zurück.
+- **Alle Vergleichstests Quelle gegen Blueprint grün** (letzter voller CI-Lauf, 24 Gruppen mit ASan/UBSan); rot nur noch die
+  drei Differenztests lowered_controls / lowered_settings / lowered_city_stream (Entscheidung des Besitzers offen:
+  entfernen oder rot lassen - tools/source_diff.py läuft wieder, schreibt für diese drei aber keinen Test mehr, die Quelle
+  ist seit der Basis mehr als abgesenkt worden).
+- Konvertierung ohne mag: Zweig `konvert/auftrag-<n>` pushen, Ergebnis `konvert/ergebnis-<lauf>` (zuletzt 47411280175).
+
+Was dafür am Konverter / Testrahmen / an der Engine geändert wurde (jeweils eigener Commit mit Begründung):
+- EngineFunction::direct: Header-Funktionen der Engine auf Werten sind im Test auf keiner Seite ein Aufruf.
+- run_tests.sh: kern/src/math gehört zum Testprogramm.
+- Konverter: Test einer Methode, die den Zustand teilt, bekommt dessen Variablen; Regel-Akteure aus Stücken anderer
+  Dateien (actor_vars); Konstruktor/Ende der Engine-Klassen aus Stücken anderer Dateien (life); Formel von links her
+  (Emit.operand auch für Formel-Werte, Fall `order`); fmin/fmax von 0 und -0 und std::string(text, n) als offene Stellen.
+- Engine: RoadStream::values (wie FootprintStream::values); der Stellvertreter ruft beim Ende eines Objekts keine Callbacks.
+- Quelle: SpawnCity() = default erklärt (sonst macht der Blueprint Mixer, Drohne, Stadt nie); terrain.cpp memcpy ohne
+  Null-Zeiger; city_stream.cpp gibt road_builder.begin den Strom als Liste.
+- CI: converter-cases prüft, dass die erzeugten Tabellen aktuell sind - hat gemeldet, dass main nach #33 (physics.h)
+  engine_libraries.gen.cpp nicht neu erzeugt hatte (im Zweig nachgezogen). **An den Robotik-Agenten: nach Änderungen an
+  Headern mit KERN_BLUEPRINT_TYPE `python3 tools/engine_api.py && python3 tools/engine_api.py --libraries` laufen lassen.**
+
+In Arbeit: build.sh baut das Spiel für den Browser aus dem Projekt (entry.cpp, --project --classes; --from-source bleibt).
+Danach: Liste vom 27.11., SpawnCity zurück ins Deploy erst, wenn der Workflow „SpawnCity" grün ist.
