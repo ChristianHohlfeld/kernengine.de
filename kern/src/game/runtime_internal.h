@@ -83,12 +83,9 @@ struct GameWorld::WalkerBrain {
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
   bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
-<<<<<<< HEAD
-=======
   physics::Pose pose_origin;       // the trunk where posing began (set_walker_pose_body lifts and pitches from here)
   f32 pose_lift = 0, pose_pitch = 0, pose_lift_to = 0, pose_pitch_to = 0;  // where the body is, and where the hand takes it
   bool pose_moving = false;        // the hand moved the robot in the last step (its rigid speed is still to be taken out)
->>>>>>> a2e246ea8461cee896677f0c6fe059b646f5e898
   bool pose_edit = false;          // set_walker_pose_edit: the trunk pinned, the joints held, a grabbed link free
   bool pose_servo = false;         // ... and the servos drive to pose_hold by their own law (set_walker_pose)
   f32 pose_hold[14] = {};          // the hinge angles held: measured when a link is let go, or a pose shown

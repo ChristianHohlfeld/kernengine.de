@@ -917,12 +917,8 @@ bool GameWorld::set_walker_pose_edit(ActorId id, bool on) {
     // hinge angles where the user left them. Normal play and the PPO servo model
     // are untouched. Box3D's revolute joint limits stay enabled throughout.
     w->pose_edit = on;
-<<<<<<< HEAD
-    physics_.set_body_type(w->trunk, on ? physics::BodyType::fixed : physics::BodyType::dynamic);
-=======
     // (Kinematic, not fixed: the trunk stays where it is put, and set_walker_pose_body can move it.)
     physics_.set_body_type(w->trunk, on ? physics::BodyType::kinematic : physics::BodyType::dynamic);
->>>>>>> a2e246ea8461cee896677f0c6fe059b646f5e898
     // A pose is the servos' angles: while posing the gear play is taken out, the hand sets the servo
     // itself (and the hold's and the hand's friction act on the joint, not past a loose gear).
     for (i32 j = 0; j <= kJoints; ++j) {
