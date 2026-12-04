@@ -2505,6 +2505,7 @@ struct DroneArt {
 };
 using Key = :: kern :: Key;
 enum class PadButton : u8 { a, b, x, y, lb, rb, lt, rt, back, start, ls, rs, up, down, left, right, home, count };
+enum class PadAxis : u8 { none, left_x, left_y, right_x, right_y, triggers, count };
 struct Input : converted::EngineObject {
   using converted::EngineObject::EngineObject;
   bool button_pressed(const unsigned int& b) const;
@@ -2790,6 +2791,8 @@ struct SpawnCity final {
   // ---- what the page hands over (main.cpp: the exports)
   
   PadState pad;
+  /// The page's gamepad poll (sc_gamepad): sticks, triggers, the buttons held - and which went down since the last poll.
+  void gamepad(bool connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, bool active);
   void mouse_move(f32 dx, f32 dy);
   
   void set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32 dpr);
@@ -6529,6 +6532,18 @@ void SpawnCity::read_input(Engine& e, f32 dt) {
     if (have_agl) sticks_.clearance = clampf(agl + clearance_lead(t.vz), 0.5f, 120);
   }
 }
+void SpawnCity::gamepad(bool connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, bool active) {
+  pad.pressed = buttons & ~pad.buttons;
+  pad.connected = connected;
+  pad.lx = lx;
+  pad.ly = ly;
+  pad.rx = rx;
+  pad.ry = ry;
+  pad.lt = lt;
+  pad.rt = rt;
+  pad.buttons = buttons;
+  pad.active = active;
+}
 void SpawnCity::mouse_move(f32 dx, f32 dy) {
   if (!locked_) return;
   mouse_px_.x += dx;
@@ -8427,6 +8442,10 @@ struct State_SpawnCity { const SpawnCity* s; };
   s.friction = static_cast<float>(draw.number());
   s.restitution = static_cast<float>(draw.number());
   s.rolling_resistance = static_cast<float>(draw.number());
+  s.soft_mass = static_cast<float>(draw.number());
+  s.soft_stiffness = static_cast<float>(draw.number());
+  s.soft_damping = static_cast<float>(draw.number());
+  converted::fill_array(s.soft_impedance, [&]() -> float { return static_cast<float>(draw.number()); });
   s.sensor = draw.flag();
   s.category_bits = static_cast<u64>(draw.bits());
   s.mask_bits = static_cast<u64>(draw.bits());
@@ -8439,11 +8458,11 @@ struct State_SpawnCity { const SpawnCity* s; };
   return s;
 }
 } namespace kern::physics { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
-[[maybe_unused]] static converted::Value arg(const physics::ShapeMaterial& s) { return converted::Value::structure({arg(s.density), arg(s.friction), arg(s.restitution), arg(s.rolling_resistance), arg(s.sensor), arg(s.category_bits), arg(s.mask_bits), arg(s.group_index), arg(s.contact_events), arg(s.sensor_events), arg(s.hit_events), arg(s.user), arg(s.surface)}); }
-[[maybe_unused]] static bool same(const physics::ShapeMaterial& want, const converted::Value& got) { return converted::rows_of(got, 13) && converted::at_place(same(want.density, (*got.rows)[0]), ".density") && converted::at_place(same(want.friction, (*got.rows)[1]), ".friction") && converted::at_place(same(want.restitution, (*got.rows)[2]), ".restitution") && converted::at_place(same(want.rolling_resistance, (*got.rows)[3]), ".rolling_resistance") && converted::at_place(same(want.sensor, (*got.rows)[4]), ".sensor") && converted::at_place(same(want.category_bits, (*got.rows)[5]), ".category_bits") && converted::at_place(same(want.mask_bits, (*got.rows)[6]), ".mask_bits") && converted::at_place(same(want.group_index, (*got.rows)[7]), ".group_index") && converted::at_place(same(want.contact_events, (*got.rows)[8]), ".contact_events") && converted::at_place(same(want.sensor_events, (*got.rows)[9]), ".sensor_events") && converted::at_place(same(want.hit_events, (*got.rows)[10]), ".hit_events") && converted::at_place(same(want.user, (*got.rows)[11]), ".user") && converted::at_place(same(want.surface, (*got.rows)[12]), ".surface"); }
-[[maybe_unused]] static bool defined(const physics::ShapeMaterial& s) { return defined(s.density) && defined(s.friction) && defined(s.restitution) && defined(s.rolling_resistance) && defined(s.sensor) && defined(s.category_bits) && defined(s.mask_bits) && defined(s.group_index) && defined(s.contact_events) && defined(s.sensor_events) && defined(s.hit_events) && defined(s.user) && defined(s.surface); }
-[[maybe_unused]] static std::string text(const physics::ShapeMaterial& s) { return std::string("{") + text(s.density) + ", " + text(s.friction) + ", " + text(s.restitution) + ", " + text(s.rolling_resistance) + ", " + text(s.sensor) + ", " + text(s.category_bits) + ", " + text(s.mask_bits) + ", " + text(s.group_index) + ", " + text(s.contact_events) + ", " + text(s.sensor_events) + ", " + text(s.hit_events) + ", " + text(s.user) + ", " + text(s.surface) + "}"; }
-[[maybe_unused]] static void take(physics::ShapeMaterial& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 13) return; converted::take_as<float>(s.density, (*v.rows)[0]); converted::take_as<float>(s.friction, (*v.rows)[1]); converted::take_as<float>(s.restitution, (*v.rows)[2]); converted::take_as<float>(s.rolling_resistance, (*v.rows)[3]); converted::take_as<bool>(s.sensor, (*v.rows)[4]); converted::take_as<u64>(s.category_bits, (*v.rows)[5]); converted::take_as<u64>(s.mask_bits, (*v.rows)[6]); converted::take_as<int>(s.group_index, (*v.rows)[7]); converted::take_as<bool>(s.contact_events, (*v.rows)[8]); converted::take_as<bool>(s.sensor_events, (*v.rows)[9]); converted::take_as<bool>(s.hit_events, (*v.rows)[10]); converted::take_as<u64>(s.user, (*v.rows)[11]); converted::take_as<physics::Surface>(s.surface, (*v.rows)[12]); }
+[[maybe_unused]] static converted::Value arg(const physics::ShapeMaterial& s) { return converted::Value::structure({arg(s.density), arg(s.friction), arg(s.restitution), arg(s.rolling_resistance), arg(s.soft_mass), arg(s.soft_stiffness), arg(s.soft_damping), arg(converted::array_list(s.soft_impedance)), arg(s.sensor), arg(s.category_bits), arg(s.mask_bits), arg(s.group_index), arg(s.contact_events), arg(s.sensor_events), arg(s.hit_events), arg(s.user), arg(s.surface)}); }
+[[maybe_unused]] static bool same(const physics::ShapeMaterial& want, const converted::Value& got) { return converted::rows_of(got, 17) && converted::at_place(same(want.density, (*got.rows)[0]), ".density") && converted::at_place(same(want.friction, (*got.rows)[1]), ".friction") && converted::at_place(same(want.restitution, (*got.rows)[2]), ".restitution") && converted::at_place(same(want.rolling_resistance, (*got.rows)[3]), ".rolling_resistance") && converted::at_place(same(want.soft_mass, (*got.rows)[4]), ".soft_mass") && converted::at_place(same(want.soft_stiffness, (*got.rows)[5]), ".soft_stiffness") && converted::at_place(same(want.soft_damping, (*got.rows)[6]), ".soft_damping") && converted::at_place(same(converted::array_list(want.soft_impedance), (*got.rows)[7]), ".soft_impedance") && converted::at_place(same(want.sensor, (*got.rows)[8]), ".sensor") && converted::at_place(same(want.category_bits, (*got.rows)[9]), ".category_bits") && converted::at_place(same(want.mask_bits, (*got.rows)[10]), ".mask_bits") && converted::at_place(same(want.group_index, (*got.rows)[11]), ".group_index") && converted::at_place(same(want.contact_events, (*got.rows)[12]), ".contact_events") && converted::at_place(same(want.sensor_events, (*got.rows)[13]), ".sensor_events") && converted::at_place(same(want.hit_events, (*got.rows)[14]), ".hit_events") && converted::at_place(same(want.user, (*got.rows)[15]), ".user") && converted::at_place(same(want.surface, (*got.rows)[16]), ".surface"); }
+[[maybe_unused]] static bool defined(const physics::ShapeMaterial& s) { return defined(s.density) && defined(s.friction) && defined(s.restitution) && defined(s.rolling_resistance) && defined(s.soft_mass) && defined(s.soft_stiffness) && defined(s.soft_damping) && defined(converted::array_list(s.soft_impedance)) && defined(s.sensor) && defined(s.category_bits) && defined(s.mask_bits) && defined(s.group_index) && defined(s.contact_events) && defined(s.sensor_events) && defined(s.hit_events) && defined(s.user) && defined(s.surface); }
+[[maybe_unused]] static std::string text(const physics::ShapeMaterial& s) { return std::string("{") + text(s.density) + ", " + text(s.friction) + ", " + text(s.restitution) + ", " + text(s.rolling_resistance) + ", " + text(s.soft_mass) + ", " + text(s.soft_stiffness) + ", " + text(s.soft_damping) + ", " + text(converted::array_list(s.soft_impedance)) + ", " + text(s.sensor) + ", " + text(s.category_bits) + ", " + text(s.mask_bits) + ", " + text(s.group_index) + ", " + text(s.contact_events) + ", " + text(s.sensor_events) + ", " + text(s.hit_events) + ", " + text(s.user) + ", " + text(s.surface) + "}"; }
+[[maybe_unused]] static void take(physics::ShapeMaterial& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 17) return; converted::take_as<float>(s.density, (*v.rows)[0]); converted::take_as<float>(s.friction, (*v.rows)[1]); converted::take_as<float>(s.restitution, (*v.rows)[2]); converted::take_as<float>(s.rolling_resistance, (*v.rows)[3]); converted::take_as<float>(s.soft_mass, (*v.rows)[4]); converted::take_as<float>(s.soft_stiffness, (*v.rows)[5]); converted::take_as<float>(s.soft_damping, (*v.rows)[6]); { std::vector<float> items; converted::take_as<std::vector<float>>(items, (*v.rows)[7]); converted::array_from(s.soft_impedance, items); } converted::take_as<bool>(s.sensor, (*v.rows)[8]); converted::take_as<u64>(s.category_bits, (*v.rows)[9]); converted::take_as<u64>(s.mask_bits, (*v.rows)[10]); converted::take_as<int>(s.group_index, (*v.rows)[11]); converted::take_as<bool>(s.contact_events, (*v.rows)[12]); converted::take_as<bool>(s.sensor_events, (*v.rows)[13]); converted::take_as<bool>(s.hit_events, (*v.rows)[14]); converted::take_as<u64>(s.user, (*v.rows)[15]); converted::take_as<physics::Surface>(s.surface, (*v.rows)[16]); }
 } namespace converted_SpawnCity__spiel_cpp {
 [[maybe_unused]] static physics::ShapeSettings draw_kern__physics__ShapeSettings(converted::Draw& draw) {
   physics::ShapeSettings s{};
@@ -8459,15 +8478,25 @@ struct State_SpawnCity { const SpawnCity* s; };
   static std::deque<std::vector<unsigned int>> kept_indices;
   kept_indices.push_back(draw_list(draw, [&]() -> unsigned int { return static_cast<unsigned int>(draw.below(40)); }));
   s.indices = {kept_indices.back().data(), kept_indices.back().size()};
+  static std::deque<std::vector<Vec3>> kept_contact_points;
+  kept_contact_points.push_back(draw_list(draw, [&]() -> Vec3 { return draw.vector(); }));
+  s.contact_points = {kept_contact_points.back().data(), kept_contact_points.back().size()};
+  static std::deque<std::vector<int>> kept_contact_edge_start;
+  kept_contact_edge_start.push_back(draw_list(draw, [&]() -> int { return static_cast<int>(draw.whole()); }));
+  s.contact_edge_start = {kept_contact_edge_start.back().data(), kept_contact_edge_start.back().size()};
+  static std::deque<std::vector<int>> kept_contact_edges;
+  kept_contact_edges.push_back(draw_list(draw, [&]() -> int { return static_cast<int>(draw.whole()); }));
+  s.contact_edges = {kept_contact_edges.back().data(), kept_contact_edges.back().size()};
+  s.contact_spacing = static_cast<float>(draw.number());
   s.material = draw_kern__physics__ShapeMaterial(draw);
   return s;
 }
 } namespace kern::physics { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
-[[maybe_unused]] static converted::Value arg(const physics::ShapeSettings& s) { return converted::Value::structure({arg(s.kind), arg(s.center), arg(s.rotation), arg(s.size), arg(s.radius), arg(s.length), arg(std::vector<Vec3>(s.points.begin(), s.points.end())), arg(std::vector<unsigned int>(s.indices.begin(), s.indices.end())), arg(s.material)}); }
-[[maybe_unused]] static bool same(const physics::ShapeSettings& want, const converted::Value& got) { return converted::rows_of(got, 9) && converted::at_place(same(want.kind, (*got.rows)[0]), ".kind") && converted::at_place(same(want.center, (*got.rows)[1]), ".center") && converted::at_place(same(want.rotation, (*got.rows)[2]), ".rotation") && converted::at_place(same(want.size, (*got.rows)[3]), ".size") && converted::at_place(same(want.radius, (*got.rows)[4]), ".radius") && converted::at_place(same(want.length, (*got.rows)[5]), ".length") && converted::at_place(same(std::vector<Vec3>(want.points.begin(), want.points.end()), (*got.rows)[6]), ".points") && converted::at_place(same(std::vector<unsigned int>(want.indices.begin(), want.indices.end()), (*got.rows)[7]), ".indices") && converted::at_place(same(want.material, (*got.rows)[8]), ".material"); }
-[[maybe_unused]] static bool defined(const physics::ShapeSettings& s) { return defined(s.kind) && defined(s.center) && defined(s.rotation) && defined(s.size) && defined(s.radius) && defined(s.length) && defined(std::vector<Vec3>(s.points.begin(), s.points.end())) && defined(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) && defined(s.material); }
-[[maybe_unused]] static std::string text(const physics::ShapeSettings& s) { return std::string("{") + text(s.kind) + ", " + text(s.center) + ", " + text(s.rotation) + ", " + text(s.size) + ", " + text(s.radius) + ", " + text(s.length) + ", " + text(std::vector<Vec3>(s.points.begin(), s.points.end())) + ", " + text(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) + ", " + text(s.material) + "}"; }
-[[maybe_unused]] static void take(physics::ShapeSettings& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 9) return; converted::take_as<physics::ShapeKind>(s.kind, (*v.rows)[0]); converted::take_as<Vec3>(s.center, (*v.rows)[1]); converted::take_as<Quat>(s.rotation, (*v.rows)[2]); converted::take_as<Vec3>(s.size, (*v.rows)[3]); converted::take_as<float>(s.radius, (*v.rows)[4]); converted::take_as<float>(s.length, (*v.rows)[5]); converted::take_as<physics::ShapeMaterial>(s.material, (*v.rows)[8]); }
+[[maybe_unused]] static converted::Value arg(const physics::ShapeSettings& s) { return converted::Value::structure({arg(s.kind), arg(s.center), arg(s.rotation), arg(s.size), arg(s.radius), arg(s.length), arg(std::vector<Vec3>(s.points.begin(), s.points.end())), arg(std::vector<unsigned int>(s.indices.begin(), s.indices.end())), arg(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())), arg(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())), arg(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())), arg(s.contact_spacing), arg(s.material)}); }
+[[maybe_unused]] static bool same(const physics::ShapeSettings& want, const converted::Value& got) { return converted::rows_of(got, 13) && converted::at_place(same(want.kind, (*got.rows)[0]), ".kind") && converted::at_place(same(want.center, (*got.rows)[1]), ".center") && converted::at_place(same(want.rotation, (*got.rows)[2]), ".rotation") && converted::at_place(same(want.size, (*got.rows)[3]), ".size") && converted::at_place(same(want.radius, (*got.rows)[4]), ".radius") && converted::at_place(same(want.length, (*got.rows)[5]), ".length") && converted::at_place(same(std::vector<Vec3>(want.points.begin(), want.points.end()), (*got.rows)[6]), ".points") && converted::at_place(same(std::vector<unsigned int>(want.indices.begin(), want.indices.end()), (*got.rows)[7]), ".indices") && converted::at_place(same(std::vector<Vec3>(want.contact_points.begin(), want.contact_points.end()), (*got.rows)[8]), ".contact_points") && converted::at_place(same(std::vector<int>(want.contact_edge_start.begin(), want.contact_edge_start.end()), (*got.rows)[9]), ".contact_edge_start") && converted::at_place(same(std::vector<int>(want.contact_edges.begin(), want.contact_edges.end()), (*got.rows)[10]), ".contact_edges") && converted::at_place(same(want.contact_spacing, (*got.rows)[11]), ".contact_spacing") && converted::at_place(same(want.material, (*got.rows)[12]), ".material"); }
+[[maybe_unused]] static bool defined(const physics::ShapeSettings& s) { return defined(s.kind) && defined(s.center) && defined(s.rotation) && defined(s.size) && defined(s.radius) && defined(s.length) && defined(std::vector<Vec3>(s.points.begin(), s.points.end())) && defined(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) && defined(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())) && defined(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())) && defined(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())) && defined(s.contact_spacing) && defined(s.material); }
+[[maybe_unused]] static std::string text(const physics::ShapeSettings& s) { return std::string("{") + text(s.kind) + ", " + text(s.center) + ", " + text(s.rotation) + ", " + text(s.size) + ", " + text(s.radius) + ", " + text(s.length) + ", " + text(std::vector<Vec3>(s.points.begin(), s.points.end())) + ", " + text(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) + ", " + text(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())) + ", " + text(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())) + ", " + text(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())) + ", " + text(s.contact_spacing) + ", " + text(s.material) + "}"; }
+[[maybe_unused]] static void take(physics::ShapeSettings& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 13) return; converted::take_as<physics::ShapeKind>(s.kind, (*v.rows)[0]); converted::take_as<Vec3>(s.center, (*v.rows)[1]); converted::take_as<Quat>(s.rotation, (*v.rows)[2]); converted::take_as<Vec3>(s.size, (*v.rows)[3]); converted::take_as<float>(s.radius, (*v.rows)[4]); converted::take_as<float>(s.length, (*v.rows)[5]); converted::take_as<float>(s.contact_spacing, (*v.rows)[11]); converted::take_as<physics::ShapeMaterial>(s.material, (*v.rows)[12]); }
 } namespace converted_SpawnCity__spiel_cpp {
 [[maybe_unused]] static physics::Pose draw_kern__physics__Pose(converted::Draw& draw) {
   physics::Pose s{};
@@ -9044,6 +9073,39 @@ KERN_TEST(converted_SpawnCity__spiel_cpp) {
       bp.before_source();   // (the Blueprints of the actors it calls, as they started)
       converted::zero_stack();
       const converted::Zeroed<decltype(run(a0, a1))> held([&] { return run(a0, a1); });
+      const auto& made = held.get();
+      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
+      const auto& want = made;
+      converted::g_can_bail = false;
+      converted::may_bail(false);
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, true);
+    }
+  }
+  {  // SpawnCity::gamepad
+    converted::Tally tally("gamepad");
+    converted::Draw draw;   // (every function its own arguments, the same in every run)
+    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] bool& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3, [[maybe_unused]] float& a4, [[maybe_unused]] float& a5, [[maybe_unused]] float& a6, [[maybe_unused]] unsigned int& a7, [[maybe_unused]] bool& a8) { converted::counted([&] { return s->gamepad(std::move(a0), std::move(a1), std::move(a2), std::move(a3), std::move(a4), std::move(a5), std::move(a6), std::move(a7), std::move(a8)); }); return State_SpawnCity{s.get()}; };
+    for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      bool a0 = draw.flag();
+      float a1 = static_cast<float>(draw.number());
+      float a2 = static_cast<float>(draw.number());
+      float a3 = static_cast<float>(draw.number());
+      float a4 = static_cast<float>(draw.number());
+      float a5 = static_cast<float>(draw.number());
+      float a6 = static_cast<float>(draw.number());
+      unsigned int a7 = static_cast<unsigned int>(draw.below(40));
+      bool a8 = draw.flag();
+      const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3), arg(a4), arg(a5), arg(a6), arg(a7), arg(a8)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
+      const converted::Watch watch;
+      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
+      converted::g_can_bail = true;
+      converted::may_bail(true);
+      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
+      converted::zero_stack();
+      const converted::Zeroed<decltype(run(a0, a1, a2, a3, a4, a5, a6, a7, a8))> held([&] { return run(a0, a1, a2, a3, a4, a5, a6, a7, a8); });
       const auto& made = held.get();
       converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
       const auto& want = made;

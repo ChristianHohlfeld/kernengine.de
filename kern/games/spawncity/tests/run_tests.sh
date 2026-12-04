@@ -48,7 +48,18 @@ for c in "$kern"/third_party/musl_math/src/*.c "$kern"/src/math/*.c; do
 done
 for p in "${pids[@]}"; do wait "$p"; done
 # The project and its level (world settings, actors, their Blueprints) as a source the game links - the whole level.
-python3 "$kern/tools/embed_project.py" "$game/level/spawncity.kproject" "$game/src/level_data.cpp"
+# The tests run the SOURCE as the program (sc::game() is the App they hand to the engine), so the project they start
+# is the game's without its program Blueprints - those are the same program in the other notation, and a program has
+# one App (kern/games/murmel/tests/run.sh, "die App ist die Quelle"). The classes below are still written from the
+# whole project: the comparison tests call them function by function.
+rm -rf "$out/quelle" && mkdir -p "$out/quelle" && cp "$game/level/spawncity.klevel" "$out/quelle/spawncity.klevel"
+python3 - "$game/level/spawncity.kproject" "$out/quelle/spawncity.kproject" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1], encoding="utf-8"))
+p["blueprints"] = []
+json.dump(p, open(sys.argv[2], "w", encoding="utf-8"), indent=2)
+PY
+python3 "$kern/tools/embed_project.py" "$out/quelle/spawncity.kproject" "$game/src/level_data.cpp"
 # ... and its Blueprints as C++ classes, as the game links them: the tests run the rules as the game does
 # (and call the project's - the program's - as their classes, level_blueprints.h, as the game does). The tests
 # call the Blueprints of the program's files as their classes too, wherever they stand: what they prove binds
