@@ -805,3 +805,17 @@ Noch rot im letzten ausgewerteten Lauf, unabhängig vom Obigen (einzeln ansehen)
 Danach: Spiel-Bau auf den Murmel-Weg (build.sh: nur Einstieg `kern::run(embedded_project())` + Projekt als Klassen, keine src/*.cpp im
 Spiel), dann die Liste vom 27.11. (22 nicht verglichene Funktionen, `?:` Literal-Zweig, App-Lücken, Fassaden/Wasser, Bausteine).
 Kriterium: Workflow „SpawnCity" grün; kein Test abgeschwächt; SpawnCity bleibt außerhalb der Engine-Auslieferung.
+
+## Nachtrag 4.12. 16:02 — Ente steht wieder auf: PR #32 gemergt und LIVE
+
+PR #32 gemergt um 15:20 auf Chris' „merge“ (`7128864` auf main). CI auf main success inkl. deploy (Lauf 47352811158), Pollen-Referenz success,
+gh-pages `6eda808`. Live geprüft: `editor/build.json` = sha `7128864…`, trainer `4d8bd131…`, mag `505dc330…` (mag-Dateien unverändert).
+mag muss wegen des neuen Trainers selbst neu bauen, sobald dort kein Training läuft – **auf mag nicht gesehen**.
+
+**Nächster Auftrag von Chris (15:23/15:25/15:31), nach der Auswertung der Gegenrichtung, eigenes Release:** Verhaltens-Kennung statt
+Quellcode-Hash – Hash über einen erweiterten Probelauf des gebauten Trainers (jede Aufgabe, Streuung, Stürze, Episodenanfang/-ende, Belohnung;
+nur CPU-Seite) + `trainer_flags` + Hash über Lern-Einstellungen und Quelldateien des Lerners; Schärfe-Test (Physik, Belohnung, Streuung ändern
+→ Kennung ändert sich; Umbenennung nicht); Vollständigkeits-Test (Probelauf berührt jede Aufgabe, jeden Belohnungsanteil, jede Streuungsgröße);
+Kennung gleich → mag zieht sofort nach, pausiertes Training wird gesichert, laufendes nie unterbrochen; keine Rückwärtskompatibilität
+(alte Checkpoints abgelehnt, mit Grund). Selbst mergen bei grüner CI; „fertig“ erst, wenn die Kennung von mag (Chris führt den Befehl aus)
+zur CI passt. Wortlaut: /home/claude/scratch/NOTIZEN.md.
