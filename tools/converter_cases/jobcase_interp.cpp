@@ -1,23 +1,16 @@
 // The case jobcase as a program of its project with its Blueprints in the interpreter (kern/tools/build_native.sh
-// --project, no --classes): the job of kind 3 is the Blueprint's function (KERN_JOB_AS), which no class registers - the
-// program (kern::game::Program) defines it while it runs, run by the interpreter (jobs::define_here). The same sum as the
-// class's (jobcase_run.cpp), on the engine's workers and in its pump; after the program's end the kind is defined no more.
+// --project, no --classes): the job of kind 3 is the function of the level's Blueprint (KERN_JOB_AS), which no class
+// registers - the world that runs the level (kern::game::GameWorld) defines it while its logic runs, run by the
+// interpreter (jobs::define_here, kern/game/interpreted_jobs.h). The same sum as the class's (jobcase_run.cpp), on the
+// engine's workers and in its pump; after the world's stop the kind is defined no more.
 #include <cstdio>
-#include <string>
 #include <vector>
-#include "kern/app/app.h"
 #include "kern/core/jobs.h"
 #include "kern/game/embedded.h"
-#include "kern/game/program.h"
+#include "kern/game/runtime.h"
+#include "kern/gfx/renderer.h"
 
 namespace {
-/// The program's App is C++ here (the project has none): the program is its Blueprints beside it.
-class Host final : public kern::App {
- public:
-  bool start(kern::Engine&) override { return true; }
-  void update(kern::Engine&, const kern::Frame&) override {}
-};
-
 kern::u32 sum_of(const std::vector<kern::u8>& bytes, std::size_t& length) {
   const kern::u32 id = kern::jobs::submit(3, bytes);
   std::vector<kern::u8> out;
@@ -29,11 +22,11 @@ kern::u32 sum_of(const std::vector<kern::u8>& bytes, std::size_t& length) {
 
 int kern_main() { return 0; }
 int main() {
-  Host host;
-  kern::game::Program program;
-  std::string why;
-  if (!program.start(kern::game::embedded_project(), host, &why)) {
-    std::printf("FAIL the program of the project does not start: %s\n", why.c_str());
+  kern::Renderer renderer;   // (not started: the world draws nothing here)
+  kern::game::GameWorld world(renderer);
+  world.set_project(&kern::game::embedded_project());
+  if (!world.start_level("cases.klevel", kern::game::SimMode::simulate)) {
+    std::printf("FAIL the level of the project does not start: %s\n", kern::last_error());
     return 1;
   }
   for (const bool threads : {true, false}) {
@@ -58,13 +51,13 @@ int main() {
     std::printf("FAIL with the page's workers the interpreter's job is not run here (%u bytes handed out, %u bytes back)\n", static_cast<unsigned>(handed.size()), static_cast<unsigned>(out.size()));
     return 1;
   }
-  program.end();
+  world.stop();
   std::size_t length = 0;
   sum_of({1}, length);
   if (length != 0) {
-    std::printf("FAIL after the program's end its job of kind 3 still runs (%u bytes)\n", static_cast<unsigned>(length));
+    std::printf("FAIL after the world's stop its job of kind 3 still runs (%u bytes)\n", static_cast<unsigned>(length));
     return 1;
   }
-  std::printf("ok   the interpreter runs the Blueprint's job of kind 3 while the program runs (563), here with the page's workers, and not after its end\n");
+  std::printf("ok   the interpreter runs the Blueprint's job of kind 3 while the world runs (563), here with the page's workers, and not after its stop\n");
   return 0;
 }

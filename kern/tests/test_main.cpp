@@ -2765,7 +2765,7 @@ TEST(logic_formulas) {
   CHECK((value("a - b - c", "i32 i32 i32", {10, 4, 3}).second == 3 && value("a * b % c", "i32 i32 i32", {2, 3, 4}).second == 2));
   CHECK((value("a << b + c", "u32 u32 u32", {1, 2, 3}).second == 32 && value("a & b | c ^ d", "u8 u8 u8 u8", {12, 10, 3, 5}).second == 14));
   CHECK((value("a < b == c", "i32 i32 bool", {1, 2, 1}) == std::pair{Kind::boolean, u64{1}} && value("a > 0 && b || c", "i64 bool bool", {0, 1, 0}).second == 0));
-  CHECK((value("c ? a : b", "bool i64 i64", {1, 5, 6}).second == 5 && value("c ? a : d ? b : 9", "bool i64 bool i64", {0, 5, 0, 6}).second == 9));
+  CHECK((value("c ? a : b", "bool i64 i64", {1, 5, 6}).second == 5 && value("c ? a : d ? b : e", "bool i64 bool i64 i64", {0, 5, 0, 6, 9}).second == 9));
   // each operation is the node's of its type (numbers.h): whole numbers go round, / and % by 0 give 0, a shift by its rest
   CHECK((value("a + b", "u8 u8", {255, 1}) == std::pair{Kind::u8, u64{0}} && value("a + 1", "u8", {255}).second == 0));
   CHECK((value("a + b", "i32 i32", {2147483647, 1}).second == bits_of(i32{-2147483647 - 1}) && value("a * b", "u32 u32", {65536, 65536}).second == 0));
@@ -2792,6 +2792,7 @@ TEST(logic_formulas) {
   // ? : between a number written out and a value of a type: C++ (the class, kern::formula) takes them as two types and
   // neither - the formula neither; between two numbers written out, or two values, it chooses
   CHECK((said("b ? 1 : a", "bool i32", "a number written out and a value of a type") && said("b ? a : 0.5f", "bool f32", "give the number as an input")));
+  CHECK((said("c ? a : d ? b : 9", "bool i64 bool i64", "a number written out and a value of a type")));
   CHECK((said("b ? a : (b ? 1 : 2)", "bool i32", "a number written out and a value of a type") && value("b ? a : c", "bool i32 i32", {0, 4, 9}).second == 9));
   CHECK((value("a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0)", "f64", {bits_of(-2.0)}) == std::pair{Kind::f64, bits_of(-1.0)}));
   CHECK((said("a + 300", "u8", "300 is not a u8") && said("a + 7u", "i32", "7u is unsigned") && said("a * 2", "f32", "2.0f") && said("a * 0.5", "f32", "is an f64, and it meets an f32")));

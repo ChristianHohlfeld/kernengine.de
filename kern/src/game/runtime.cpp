@@ -1526,6 +1526,7 @@ void GameWorld::init_combat(ActorId id) {
 void GameWorld::stop() {
   if (!running()) return;
   if (logic_) logic_->end();   // (End Play: while the world still is what it was)
+  logic_jobs_.clear();   // (the jobs of its Blueprints the interpreter ran end with it: none runs on a thread when this returns)
   release_soldier_art();
   grab_.end();
   walkers_.clear();
