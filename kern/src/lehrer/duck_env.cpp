@@ -225,12 +225,6 @@ Env::Step DuckEnv::step(const f32* action) {
     w.step_once();
   } while (!w.walker_tick_due(duck_) && ++guard < 64);
   ++step_;
-  if (task_->randomize && step_ >= next_push_) {
-    const f32 p = task_->noise.push * push_scale;
-    if (p > 0) note_varied("push");
-    w.walker_push(duck_, {rng_.uniform(-p, p), rng_.uniform(-p, p), 0});
-    next_push_ = step_ + push_interval();
-  }
   w.walker_probe(duck_, probe_);
   Step r;
   r.reward = task_->reward(Tick{probe_, last_action_, previous_action_, step_}, r.terminal);
@@ -244,6 +238,15 @@ Env::Step DuckEnv::step(const f32* action) {
   if (!std::isfinite(r.reward)) { r.reward = 0; r.terminal = true; }
   r.timeout = !r.terminal && step_ >= max_steps_;
   return_ += r.reward;
+  // A shove after the reward, before the next observation (mjlab's step: rewards, then the interval
+  // events): the reward scores what the action did, the policy sees the shove.
+  if (task_->randomize && step_ >= next_push_) {
+    const f32 p = task_->noise.push * push_scale;
+    if (p > 0) note_varied("push");
+    w.walker_push(duck_, {rng_.uniform(-p, p), rng_.uniform(-p, p), 0});
+    next_push_ = step_ + push_interval();
+    w.walker_probe(duck_, probe_);
+  }
   observe();
   return r;
 }
