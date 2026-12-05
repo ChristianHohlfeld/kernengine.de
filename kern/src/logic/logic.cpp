@@ -3870,18 +3870,22 @@ Instance* Runtime::add(const Graph& own, ActorRef self, std::string name) {
     host_.error(inst->name() + ": " + unlinked);
     inst->disabled_ = true;
   }
-  for (const Issue& i : check(graph, lib_))
-    if (i.error) {
-      host_.error(inst->name() + ": " + i.text);
-      inst->disabled_ = true;
-    }
+  // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is of a graph the
+  // rules were checked on when it was written (tools/blueprint_cpp refuses one they refuse): the same graph - the same
+  // content, graph_hash - is not checked again here.
+  const auto cls = whole && native ? blueprint_registry().find(graph_hash(graph)) : blueprint_registry().end();
+  const bool compiled = cls != blueprint_registry().end();
+  if (!compiled)
+    for (const Issue& i : check(graph, lib_))
+      if (i.error) {
+        host_.error(inst->name() + ": " + i.text);
+        inst->disabled_ = true;
+      }
   Instance* added = inst.get();
   instances_.push_back(std::move(inst));
   if (!added->disabled_) {
-    // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT.
-    auto own = blueprint_registry().find(graph_hash(graph));
-    if (native && own != blueprint_registry().end()) {
-      added->blueprint_ = own->second();
+    if (compiled) {
+      added->blueprint_ = cls->second();
       added->blueprint_->attach({&host_, this, added, self, counters_, host_.engine_objects()});
     } else if (jit && added->jit_fits_) {
       added->jit_pending_ = host_.jit_compile(compile_wasm(*added), added->id_);

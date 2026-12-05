@@ -500,6 +500,17 @@ int main(int argc, char** argv) {
       out += ": runs in the interpreter -\n// " + why + "\n";
       continue;
     }
+    // (a class is the Blueprint as the engine's rules have it: the runtime trusts the class of the same graph and does not
+    // check it again when it runs it - logic::Runtime::add -, so a graph the rules refuse gets none; it is refused here)
+    {
+      std::string refused;
+      for (const logic::Issue& i : logic::check(whole))
+        if (i.error) refused += (refused.empty() ? "" : "; ") + i.text + (i.node ? " (node " + std::to_string(i.node) + ")" : "");
+      if (!refused.empty()) {
+        std::fprintf(stderr, "%s: the Blueprint of %s breaks the rules of the language, it gets no class: %s\n", argv[1], owner.c_str(), refused.c_str());
+        return 1;
+      }
+    }
     std::string uses;
     for (const std::string& used : g.uses) {
       if (!classes_of.count(used)) why = "its library " + used + " is not written as a class";
