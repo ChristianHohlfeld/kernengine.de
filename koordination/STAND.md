@@ -1050,3 +1050,19 @@ will: git rm kern/games/spawncity/tests/lowered/test_{controls,settings,city_str
 Danach ist der Workflow „SpawnCity" grün, und SpawnCity kann zurück ins Deploy.
 
 - 2026-12-05 (SpawnCity-Sitzung): PR #31 auf 84d9f5cc, alle 39 Checks grün (main #37 eingemergt, SpawnCity neu konvertiert, murmel.kproject mit convert.sh --write neu). Wartet auf: Entwurf aufheben (Chris, Klick), Merge-Freigabe von Chris.
+
+## 5.12. 21:00 — SpawnCity live, Online-Fehler, Liste vom 27.11. (Claude, SpawnCity-Sitzung)
+
+- PR #31 gemergt (1dfadfe8), Deploy grün. Online blieb das Spiel bei „wird gestartet“ stehen: kern/web/audio.mjs (und
+  studio/game.mjs) fehlten auf der Seite (ci.yml veröffentlichte nur drei Module). PR #40: kern/games/spawncity/tools/site.sh
+  legt die Seite an wie veröffentlicht und prüft alle relativen Importe; Rauchtest läuft in genau dieser Seite (SC_ROOT) und
+  scheitert an jeder fehlenden Datei; Deploy veröffentlicht diese Seite; build.json/BUILD_SHA wieder da.
+- PR #41 (feat/sc-regeln): Jobs eines Blueprints im Interpreter (jobs::define_here, game::InterpretedJobs in Program und
+  GameWorld; Tests); ?:-Regel (Zahl neben Wert: Leser lehnt ab wie C++); Konverter nennt die Orts-Namen (die „22 nicht
+  verglichenen“ = an der Aufrufstelle verglichen); Getter eines anderen Zustands im Test als Definition.
+- Fassaden/Wasser: Zweig feat/sc-fassaden (Quellen zurück, SpawnCity::extensions = {&facades(), &water_look()}). Offen: im
+  Test ist ein Zustand, der eine Engine-Schnittstelle implementiert, ohne Basis, das Feld der App hält Stellvertreter
+  (ShaderExtension : converted::EngineObject) - `&facades()` passt nicht hinein; Vergleich von Zeigern auf Objekte anderer
+  Zustände braucht ein Design (Handle des Objekts der Engine des Blueprints = Stellvertreter im Test). Auch Fall lookapp hat
+  das (0/4 geschrieben - der Fall prüfte nur Log-Zeilen).
+- Bausteine: Schritt 0 (Schicht L17 + grund/spielelemente) als Nächstes.
