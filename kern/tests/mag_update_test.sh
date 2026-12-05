@@ -16,7 +16,9 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
   touch "$work/stop"
-  for p in "${pids[@]}" $(cat "$work/service.pid" 2>/dev/null || true); do kill "$p" 2>/dev/null || true; done
+  # (KILL: the mocks answer TERM as the real service does - they go on, "stopped" - and would
+  # otherwise outlive the test on its ports)
+  for p in "${pids[@]}" $(cat "$work/service.pid" 2>/dev/null || true); do kill -KILL "$p" 2>/dev/null || true; done
 }
 trap cleanup EXIT
 
@@ -49,9 +51,16 @@ update="$co/kern/tools/mag-lehrer-update.sh"
 export KERN_LEHRER_HIP=0
 export KERN_LEHRER_URL="http://127.0.0.1:$port" KERN_STUDIO_BUILD_URL="http://127.0.0.1:$live_port/build.json"
 export KERN_LEHRER_UNIT_DIR="$work/units" KERN_LEHRER_LIB_DIR="$work/lib"
-mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs"
+# root, as mag-root-install.sh meets it: systemctl and visudo answer yes, sudoers is a file here, and
+# sudo runs what it is given - unless "$work/sudo-refuses" exists (a mag whose sudoers does not yet
+# let the timer install).
+export KERN_LEHRER_SYSTEMCTL=true KERN_LEHRER_VISUDO=true KERN_LEHRER_SUDOERS="$work/sudoers" KERN_LEHRER_USER="$(id -un)"
+mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs" "$work/bin"
+printf '%s\n' '#!/usr/bin/env bash' "[ -e '$work/sudo-refuses' ] && exit 1" '[ "$1" = -n ] && shift' '[ "$1" = -l ] && exit 0' 'exec "$@"' > "$work/bin/sudo"
+chmod +x "$work/bin/sudo"
+export PATH="$work/bin:$PATH"
 install_root_files() {
-  cp "$co/kern/tools/mag-exclusive.py" "$work/lib/"
+  cp "$co/kern/tools/mag-exclusive.py" "$co/kern/tools/mag-root-install.sh" "$work/lib/"
   cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
 }
 install_root_files
@@ -133,21 +142,24 @@ is "$x" "$t1" || fail "document changed something"
 
 live "$s"
 echo "4. a release for mag while a training runs: it waits, mag stays"
-out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" auto 2>&1)" || fail "busy: exit $?"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" auto 2>&1)" || fail "busy: exit $? ($out)"
 case "$out" in *"waiting for the running training"*) ;; *) fail "busy said: $out";; esac
 is "$x" "$t1" || fail "busy changed something"
 
-echo "5. a release that changes a file of root's: said, exit 3, mag stays"
+echo "5. a release that changes a file of root's, and sudo does not let the timer install it (a mag not yet set up): said, exit 3, mag stays"
 echo "# changed" >> "$work/units/mag-lehrer.service"
+touch "$work/sudo-refuses"
 set +e; out="$(auto 2>&1)"; code=$?; set -e
+rm "$work/sudo-refuses"
 [ "$code" = 3 ] || fail "root's file: exit $code ($out)"
 case "$out" in *"Run once by hand"*) ;; *) fail "root's file said: $out";; esac
 is "$x" "$t1" || fail "root's file changed something"
-install_root_files
 
-echo "6. a release with another service file, the same trainer, a paused training: checked out, nothing built, the paused training saved, the service starts again as it"
+echo "6. a release with another service file, the same trainer, a paused training, root's file changed (sudo lets the timer install): checked out, nothing built, root's files installed, the paused training saved, the service starts again as it"
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port" KERN_LEHRER_PID="$paused_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "service: exit $?"; }
-case "$out" in *"is built already"*"the paused training is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+case "$out" in *"is built already"*"installed root's files of ${s:0:7}"*"the paused training is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+cmp -s "$work/units/mag-lehrer.service" "$co/kern/tools/mag-lehrer.service" || fail "root's file was not installed"
+grep -q "mag-root-install.sh" "$work/sudoers" || fail "no sudoers line for the installer"
 # (the real service of this test, started again as the checkout's, as systemd would)
 kill -TERM "$(cat "$work/service.pid")"
 for _ in $(seq 1 50); do [ "$(answers service)" = "$(service_of "$s")" ] && break; sleep 0.2; done

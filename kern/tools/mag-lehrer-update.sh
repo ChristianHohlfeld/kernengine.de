@@ -4,14 +4,15 @@
 #   mag-lehrer-update.sh --auto      what mag's timer runs every few minutes (mag-lehrer-update.timer):
 #                                    when the release on kernengine.de has another trainer, or other
 #                                    files for mag, than what runs here and no training is running,
-#                                    fetch it, build kern_lehrer if the trainer changed and let the
-#                                    service start again. Needs no sudo, never interrupts a training,
+#                                    fetch it, build kern_lehrer if the trainer changed, install what
+#                                    of it is root's (mag-root-install.sh, the one command sudoers lets
+#                                    it run) and let the service start again. Never interrupts a training,
 #                                    and a release that changes neither is left alone - whatever its
 #                                    commit, and with a paused training too: its checkpoint stays one
 #                                    this trainer continues.
-#   mag-lehrer-update.sh             by hand, once, and whenever --auto says a file of root's changed:
-#                                    the same, and it installs the service, the GPU hook and the timer
-#                                    (sudo). A training that is running is stopped and saved.
+#   mag-lehrer-update.sh             by hand, once on a new mag (sudo, with a password): the same, and it
+#                                    installs root's files and the sudoers line that lets --auto do it
+#                                    from then on, a reboot included. A running training is stopped and saved.
 #   mag-lehrer-update.sh <commit>    by hand, that commit instead of the live build
 # The Studio and the service only talk to each other when they have the same trainer (its id:
 # trainer_id.sh, over what the build computes - not which commit it is of). The CI names the
@@ -49,6 +50,7 @@ paused() { [ "$(job_state)" = paused ]; }
 # The files that are installed as root's, as [file in the checkout, where it is installed].
 root_files() {
   printf '%s %s\n' kern/tools/mag-exclusive.py "$lib_dir/mag-exclusive.py" \
+    kern/tools/mag-root-install.sh "$lib_dir/mag-root-install.sh" \
     kern/tools/mag-lehrer.service "$unit_dir/mag-lehrer.service" \
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
     kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
@@ -100,14 +102,16 @@ if ! flock -n 9; then
   exit 1
 fi
 git fetch --quiet origin
-if [ "$auto" = 1 ]; then
-  # What root installed is root's to change: say so and leave the service as it is.
-  while read -r file installed; do
-    if ! git show "$sha:$file" 2>/dev/null | cmp -s - "$installed"; then
-      say "release ${sha:0:7} changes $installed. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
-      exit 3
-    fi
-  done < <(root_files)
+# Does the release change a file of root's? (--auto installs it with mag-root-install.sh.)
+root_changed=0
+while read -r file installed; do
+  if ! git show "$sha:$file" 2>/dev/null | cmp -s - "$installed"; then root_changed=1; fi
+done < <(root_files)
+# A mag whose sudoers does not yet let this install them (set up before the installer existed):
+# leave everything as it is, before anything is checked out.
+if [ "$auto" = 1 ] && [ "$root_changed" = 1 ] && ! sudo -n -l "$lib_dir/mag-root-install.sh" >/dev/null 2>&1; then
+  say "release ${sha:0:7} changes root's files, and sudo does not let this install them. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
+  exit 3
 fi
 git checkout --quiet --detach "$sha"
 sha="$(git rev-parse HEAD)"
@@ -166,7 +170,17 @@ else
 fi
 
 if [ "$auto" = 1 ]; then
-  if [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
+  # Root's files: installed by the root-owned installer, the one command sudoers allows here - never
+  # under a running training (its GPU hook is in use).
+  if [ "$root_changed" = 1 ]; then
+    if training; then say "release ${sha:0:7} is ready; waiting for the running training to finish"; exit 0; fi
+    if ! sudo -n "$lib_dir/mag-root-install.sh" "$here" "$sha"; then
+      say "release ${sha:0:7} changes root's files, and sudo does not let this install them. Run once by hand: $here/kern/tools/mag-lehrer-update.sh" >&2
+      exit 3
+    fi
+    say "installed root's files of ${sha:0:7}"
+  fi
+  if [ "$root_changed" = 0 ] && [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
     say "release ${sha:0:7} is checked out; the service runs as it is"   # (only scripts changed)
     exit 0
   fi
@@ -187,14 +201,7 @@ if [ "$auto" = 1 ]; then
   exit
 fi
 
-say "installing the service, the GPU hook and the timer, and restarting the service (sudo)"
-sudo install -d -m 755 "$lib_dir"
-while read -r file installed; do
-  mode=644
-  if [ "${file##*.}" = py ]; then mode=755; fi
-  sudo install -o root -g root -m "$mode" "$file" "$installed"
-done < <(root_files)
-sudo systemctl daemon-reload
-sudo systemctl restart mag-lehrer.service
-sudo systemctl enable --now mag-lehrer-update.timer
+say "installing root's files (the service, the GPU hook, the timer, the installer, sudoers) and restarting the service (sudo)"
+sudo "$here/kern/tools/mag-root-install.sh" "$here" "$sha"
+sudo "${KERN_LEHRER_SYSTEMCTL:-systemctl}" restart mag-lehrer.service
 wait_for_service
