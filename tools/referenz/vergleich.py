@@ -460,13 +460,27 @@ def main():
             if repeated:
                 va, vb = [m[key] for m in all_a], [m[key] for m in all_b]
                 ma, mb = float(np.mean(va)), float(np.mean(vb))
-                rep.check("lauf", key, f"{label}: {text}, Mittel aus {len(va)} Läufen, Abweichung relativ zum SOLL", abs(ma - mb) / max(abs(mb), 1e-6),
+                # Judged against the SOLL's own scatter: how far IST's mean lies outside the span of the
+                # SOLL's single runs, relative to the SOLL's mean (0 inside it). A standing robot's joints
+                # stick and slip; the SOLL itself moves by an order of magnitude from start to start
+                # (measured, rueck_0.2_spiel: 0.0004 to 0.0043 rad/s over nine starts, mean 0.0014),
+                # so the distance between two means says nothing there.
+                outside = max(0.0, min(vb) - ma, ma - max(vb))
+                rep.check("lauf", key, f"{label}: {text}, Mittel aus {len(va)} Läufen, Abstand zur Spanne der SOLL-Läufe relativ zum SOLL", outside / max(abs(mb), 1e-6),
                           f"IST {ma:.4f} (einzeln {min(va):.4f} bis {max(va):.4f}), SOLL {mb:.4f} (einzeln {min(vb):.4f} bis {max(vb):.4f}); "
                           f"Starthöhe je Lauf {1000 * more_b[0]['anheben']:g} mm höher", lauf=label)
             else:
                 rep.check("lauf", key, f"{label}: {text}, Abweichung relativ zum SOLL", abs(a[key] - b[key]) / max(abs(b[key]), 1e-6), f"IST {a[key]:.4f}, SOLL {b[key]:.4f}", lauf=label)
 
     # ---------------------------------------------------------------- 3b. the servos in the runs
+    # Named, not judged: where the robot of the SOLL touches itself. Pollen's test scene collides trunk,
+    # hips, legs and jaw with one another (with friction); Kern has the robot as training has it (soles,
+    # and the servo housings without friction). A run in which that happens compares two models there.
+    own = soll.get("eigenkontakte")
+    if own is not None:
+        touched = {name: n for name, n in own.items() if n > 0}
+        rep.info("lauf", "SOLL: der Roboter berührt sich selbst (Ticks je Lauf)",
+                 ", ".join(f"{name} {n}" for name, n in touched.items()) if touched else "in keinem Lauf")
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
     # still in the same state - the run "home" (no policy) until the reference tips over.
     names = km.get("servo", {}).get("namen")

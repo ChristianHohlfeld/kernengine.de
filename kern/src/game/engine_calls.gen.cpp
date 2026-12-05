@@ -28,6 +28,7 @@ struct S_game_GameWorld_ArtStats { [[maybe_unused]] static Value to(EngineObject
 struct S_game_GameWorld_DetectorModel { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::DetectorModel& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::DetectorModel& x); };
 struct S_game_GameWorld_SpawnChange { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::SpawnChange& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::SpawnChange& x); };
 struct S_game_GameWorld_WalkerJoint { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::WalkerJoint& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerJoint& x); };
+struct S_game_GameWorld_WalkerMotion { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::WalkerMotion& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerMotion& x); };
 struct S_game_GameWorld_WalkerProbe { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::WalkerProbe& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerProbe& x); };
 struct S_game_GameWorld_WalkerSensors { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::GameWorld::WalkerSensors& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerSensors& x); };
 struct S_game_Hud { [[maybe_unused]] static Value to(EngineObjects& o, const kern::game::Hud& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::game::Hud& x); };
@@ -59,6 +60,8 @@ Value S_game_GameWorld_SpawnChange::to(EngineObjects& o, const kern::game::GameW
 void S_game_GameWorld_SpawnChange::from(EngineObjects& o, const Value& v, kern::game::GameWorld::SpawnChange& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Text>::from(o, *f, x.template_name); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::u32>>::from(o, *f, x.id); if (const Value* f = v.field(2)) ev::Conv<ev::Struct<S_game_Transform>>::from(o, *f, x.at); }
 Value S_game_GameWorld_WalkerJoint::to(EngineObjects& o, const kern::game::GameWorld::WalkerJoint& x) { return Value::structure({ev::Conv<ev::Text>::to(o, x.name), ev::Conv<ev::Num<::kern::f32>>::to(o, x.angle), ev::Conv<ev::Num<::kern::f32>>::to(o, x.lower), ev::Conv<ev::Num<::kern::f32>>::to(o, x.upper)}); }
 void S_game_GameWorld_WalkerJoint::from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerJoint& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Text>::from(o, *f, x.name); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.angle); if (const Value* f = v.field(2)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.lower); if (const Value* f = v.field(3)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.upper); }
+Value S_game_GameWorld_WalkerMotion::to(EngineObjects& o, const kern::game::GameWorld::WalkerMotion& x) { return Value::structure({ev::Conv<ev::Vector>::to(o, x.root_velocity), ev::Conv<ev::Vector>::to(o, x.root_spin), ev::Conv<ev::List<ev::Vector>>::to(o, x.foot_position), ev::Conv<ev::List<ev::Vector>>::to(o, x.foot_velocity), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.foot_clearance), ev::Conv<ev::List<ev::Bool>>::to(o, x.foot_contact), ev::Conv<ev::List<ev::Vector>>::to(o, x.foot_force), ev::Conv<ev::Vector>::to(o, x.angular_momentum), ev::Conv<ev::Num<::kern::i32>>::to(o, x.self_contacts)}); }
+void S_game_GameWorld_WalkerMotion::from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerMotion& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Vector>::from(o, *f, x.root_velocity); if (const Value* f = v.field(1)) ev::Conv<ev::Vector>::from(o, *f, x.root_spin); if (const Value* f = v.field(2)) ev::Conv<ev::List<ev::Vector>>::from(o, *f, x.foot_position); if (const Value* f = v.field(3)) ev::Conv<ev::List<ev::Vector>>::from(o, *f, x.foot_velocity); if (const Value* f = v.field(4)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.foot_clearance); if (const Value* f = v.field(5)) ev::Conv<ev::List<ev::Bool>>::from(o, *f, x.foot_contact); if (const Value* f = v.field(6)) ev::Conv<ev::List<ev::Vector>>::from(o, *f, x.foot_force); if (const Value* f = v.field(7)) ev::Conv<ev::Vector>::from(o, *f, x.angular_momentum); if (const Value* f = v.field(8)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.self_contacts); }
 Value S_game_GameWorld_WalkerProbe::to(EngineObjects& o, const kern::game::GameWorld::WalkerProbe& x) { return Value::structure({ev::Conv<ev::Vector>::to(o, x.position), ev::Conv<ev::Struct<S_Quat>>::to(o, x.rotation), ev::Conv<ev::Vector>::to(o, x.velocity), ev::Conv<ev::Vector>::to(o, x.spin), ev::Conv<ev::Vector>::to(o, x.gravity), ev::Conv<ev::List<ev::Bool>>::to(o, x.foot_contact), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.foot_height), ev::Conv<ev::Bool>::to(o, x.self_contact), ev::Conv<ev::Bool>::to(o, x.body_contact), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.joint), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.joint_speed), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.action), ev::Conv<ev::Vector>::to(o, x.beak), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.play), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_motor_before), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_load), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_speed), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_friction), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_friction_given), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.servo_motor)}); }
 void S_game_GameWorld_WalkerProbe::from(EngineObjects& o, const Value& v, kern::game::GameWorld::WalkerProbe& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Vector>::from(o, *f, x.position); if (const Value* f = v.field(1)) ev::Conv<ev::Struct<S_Quat>>::from(o, *f, x.rotation); if (const Value* f = v.field(2)) ev::Conv<ev::Vector>::from(o, *f, x.velocity); if (const Value* f = v.field(3)) ev::Conv<ev::Vector>::from(o, *f, x.spin); if (const Value* f = v.field(4)) ev::Conv<ev::Vector>::from(o, *f, x.gravity); if (const Value* f = v.field(5)) ev::Conv<ev::List<ev::Bool>>::from(o, *f, x.foot_contact); if (const Value* f = v.field(6)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.foot_height); if (const Value* f = v.field(7)) ev::Conv<ev::Bool>::from(o, *f, x.self_contact); if (const Value* f = v.field(8)) ev::Conv<ev::Bool>::from(o, *f, x.body_contact); if (const Value* f = v.field(9)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.joint); if (const Value* f = v.field(10)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.joint_speed); if (const Value* f = v.field(11)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.action); if (const Value* f = v.field(12)) ev::Conv<ev::Vector>::from(o, *f, x.beak); if (const Value* f = v.field(13)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.play); if (const Value* f = v.field(14)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_motor_before); if (const Value* f = v.field(15)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_load); if (const Value* f = v.field(16)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_speed); if (const Value* f = v.field(17)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_friction); if (const Value* f = v.field(18)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_friction_given); if (const Value* f = v.field(19)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.servo_motor); }
 Value S_game_GameWorld_WalkerSensors::to(EngineObjects& o, const kern::game::GameWorld::WalkerSensors& x) { return Value::structure({ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.range), ev::Conv<ev::List<ev::Num<::kern::u8>>>::to(o, x.zone), ev::Conv<ev::Num<::kern::f32>>::to(o, x.nearest), ev::Conv<ev::Num<::kern::f32>>::to(o, x.nearest_bearing), ev::Conv<ev::Num<::kern::f32>>::to(o, x.free_left), ev::Conv<ev::Num<::kern::f32>>::to(o, x.free_right), ev::Conv<ev::Vector>::to(o, x.gravity), ev::Conv<ev::Bool>::to(o, x.fallen), ev::Conv<ev::Num<::kern::f32>>::to(o, x.speed), ev::Conv<ev::Num<::kern::f64>>::to(o, x.tof_time), ev::Conv<ev::Num<::kern::i32>>::to(o, x.hits), ev::Conv<ev::List<ev::Vector>>::to(o, x.hit), ev::Conv<ev::Num<::kern::i32>>::to(o, x.forward_observed)}); }
@@ -1821,8 +1824,22 @@ bool c146(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
   return true;
 }
 
-// engine.game_world.walker_push: kern::game::GameWorld::walker_push
+// engine.game_world.walker_motion: kern::game::GameWorld::walker_motion
 bool c147(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  auto a1 = ev::blank<std::remove_cvref_t<kern::game::GameWorld::WalkerMotion&>>();
+  ev::take<ev::Struct<S_game_GameWorld_WalkerMotion>>(o, in, 2, a1);
+  decltype(auto) r = self->walker_motion(std::move(a0), a1);
+  ev::give<ev::Bool>(o, out, 0, r);
+  ev::give<ev::Struct<S_game_GameWorld_WalkerMotion>>(o, out, 1, a1);
+  return true;
+}
+
+// engine.game_world.walker_push: kern::game::GameWorld::walker_push
+bool c148(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1835,7 +1852,7 @@ bool c147(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_said: kern::game::GameWorld::walker_said
-bool c148(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c149(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1846,7 +1863,7 @@ bool c148(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_joints: kern::game::GameWorld::walker_joints
-bool c149(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c150(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1857,7 +1874,7 @@ bool c149(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.set_walker_play_external: kern::game::GameWorld::set_walker_play_external
-bool c150(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c151(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1870,7 +1887,7 @@ bool c150(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.set_walker_play_action: kern::game::GameWorld::set_walker_play_action
-bool c151(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c152(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1883,7 +1900,7 @@ bool c151(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.set_walker_detector: kern::game::GameWorld::set_walker_detector
-bool c152(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c153(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1896,7 +1913,7 @@ bool c152(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_play_due: kern::game::GameWorld::walker_play_due
-bool c153(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c154(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1907,7 +1924,7 @@ bool c153(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_playing: kern::game::GameWorld::walker_playing
-bool c154(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c155(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1918,7 +1935,7 @@ bool c154(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_sees: kern::game::GameWorld::walker_sees
-bool c155(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c156(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1940,7 +1957,7 @@ bool c155(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walker_state: kern::game::GameWorld::walker_state
-bool c156(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c157(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1951,7 +1968,7 @@ bool c156(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.walkers: kern::game::GameWorld::walkers
-bool c157(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c158(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   decltype(auto) r = self->walkers();
@@ -1960,7 +1977,7 @@ bool c157(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.art_stats: kern::game::GameWorld::art_stats
-bool c158(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c159(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   decltype(auto) r = self->art_stats();
@@ -1969,7 +1986,7 @@ bool c158(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game.blueprints_running: kern::game::blueprints_running
-bool c159(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c160(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::logic::Runtime* a0 = ev::object<kern::logic::Runtime>(o, in, 0, "logic");
   if (!a0) return false;
   decltype(auto) r = kern::game::blueprints_running(*a0);
@@ -1978,7 +1995,7 @@ bool c159(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.mixer: kern::game::SoundBank::mixer
-bool c160(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c161(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   decltype(auto) r = self->mixer();
@@ -1987,7 +2004,7 @@ bool c160(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.clip: kern::game::SoundBank::clip
-bool c161(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c162(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -1998,7 +2015,7 @@ bool c161(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.request: kern::game::SoundBank::request
-bool c162(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c163(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2008,7 +2025,7 @@ bool c162(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.request_world: kern::game::SoundBank::request_world
-bool c163(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c164(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   kern::game::GameWorld* a0 = ev::object<kern::game::GameWorld>(o, in, 1, "world");
@@ -2018,7 +2035,7 @@ bool c163(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.prepare: kern::game::SoundBank::prepare
-bool c164(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c165(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -2029,7 +2046,7 @@ bool c164(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.ready: kern::game::SoundBank::ready
-bool c165(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c166(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2040,7 +2057,7 @@ bool c165(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.failed: kern::game::SoundBank::failed
-bool c166(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c167(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2051,7 +2068,7 @@ bool c166(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.pending_imports: kern::game::SoundBank::pending_imports
-bool c167(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c168(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   decltype(auto) r = self->pending_imports();
@@ -2060,7 +2077,7 @@ bool c167(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.source: kern::game::SoundBank::source
-bool c168(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c169(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2071,7 +2088,7 @@ bool c168(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.set_pcm: kern::game::SoundBank::set_pcm
-bool c169(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c170(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2091,7 +2108,7 @@ bool c169(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.set_failed: kern::game::SoundBank::set_failed
-bool c170(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c171(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2103,7 +2120,7 @@ bool c170(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.duration: kern::game::SoundBank::duration
-bool c171(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c172(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   std::string a0;
@@ -2114,7 +2131,7 @@ bool c171(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.clear: kern::game::SoundBank::clear
-bool c172(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c173(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   self->clear();
@@ -2122,7 +2139,7 @@ bool c172(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.queued: kern::game::SoundBank::queued
-bool c173(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c174(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::SoundBank>(o, in, 0, "sound_bank");
   if (!self) return false;
   decltype(auto) r = self->queued();
@@ -2131,7 +2148,7 @@ bool c173(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.begin: kern::game::GameAudio::begin
-bool c174(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c175(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   kern::game::GameWorld* a0 = ev::object<kern::game::GameWorld>(o, in, 1, "world");
@@ -2141,7 +2158,7 @@ bool c174(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.update: kern::game::GameAudio::update
-bool c175(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c176(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   kern::game::GameWorld* a0 = ev::object<kern::game::GameWorld>(o, in, 1, "world");
@@ -2155,7 +2172,7 @@ bool c175(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.end: kern::game::GameAudio::end
-bool c176(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c177(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -2165,7 +2182,7 @@ bool c176(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.active: kern::game::GameAudio::active
-bool c177(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c178(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   decltype(auto) r = self->active();
@@ -2174,7 +2191,7 @@ bool c177(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.set_muted: kern::game::GameAudio::set_muted
-bool c178(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c179(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -2184,7 +2201,7 @@ bool c178(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.muted: kern::game::GameAudio::muted
-bool c179(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c180(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   decltype(auto) r = self->muted();
@@ -2193,7 +2210,7 @@ bool c179(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.cues_played: kern::game::GameAudio::cues_played
-bool c180(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c181(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   decltype(auto) r = self->cues_played();
@@ -2202,7 +2219,7 @@ bool c180(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.cues_dropped: kern::game::GameAudio::cues_dropped
-bool c181(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c182(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameAudio>(o, in, 0, "game_audio");
   if (!self) return false;
   decltype(auto) r = self->cues_dropped();
@@ -2211,7 +2228,7 @@ bool c181(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.make: kern::game::GameAudio::GameAudio
-bool c182(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c183(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::audio::Mixer* a0 = ev::object<kern::audio::Mixer>(o, in, 0, "mixer");
   if (!a0) return false;
   kern::game::SoundBank* a1 = ev::object<kern::game::SoundBank>(o, in, 1, "bank");
@@ -2221,14 +2238,14 @@ bool c182(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_audio.release: kern::game::GameAudio::~GameAudio
-bool c183(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c184(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "game_audio", r)) return false;
   return ev::release_of<kern::game::GameAudio>(o, r, "game_audio", "GameAudio");
 }
 
 // engine.game_world.make: kern::game::GameWorld::GameWorld
-bool c184(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c185(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::Renderer* a0 = ev::object<kern::Renderer>(o, in, 0, "renderer");
   if (!a0) return false;
   kern::game::NightWindows* a1 = ev::maybe<kern::game::NightWindows>(o, in, 1, "windows");
@@ -2238,7 +2255,7 @@ bool c184(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.make_2: kern::game::GameWorld::GameWorld
-bool c185(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c186(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::Engine* a0 = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!a0) return false;
   out[0] = Value::object(o.ref(o.own<kern::game::GameWorld>(std::unique_ptr<kern::game::GameWorld>(new kern::game::GameWorld(*a0)))));
@@ -2246,14 +2263,14 @@ bool c185(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.release: kern::game::GameWorld::~GameWorld
-bool c186(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c187(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "game_world", r)) return false;
   return ev::release_of<kern::game::GameWorld>(o, r, "game_world", "GameWorld");
 }
 
 // engine.game_world.logic_native: kern::game::GameWorld::logic_native
-bool c187(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c188(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   ev::give<ev::Bool>(o, out, 0, self->logic_native);
@@ -2261,7 +2278,7 @@ bool c187(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.game_world.logic_native@set: what stands at the place kern::game::GameWorld::logic_native gives
-bool c187_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c188_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::game::GameWorld>(o, in, 0, "game_world");
   if (!self) return false;
   ev::take<ev::Bool>(o, in, 1, self->logic_native);
@@ -2269,20 +2286,20 @@ bool c187_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.property_change.make: kern::game::GameWorld::PropertyChange::PropertyChange
-bool c188(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c189(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::game::GameWorld::PropertyChange>(std::unique_ptr<kern::game::GameWorld::PropertyChange>(new kern::game::GameWorld::PropertyChange()))));
   return true;
 }
 
 // engine.property_change.release: kern::game::GameWorld::PropertyChange::~PropertyChange
-bool c189(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c190(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "property_change", r)) return false;
   return ev::release_of<kern::game::GameWorld::PropertyChange>(o, r, "property_change", "PropertyChange");
 }
 
 // engine.property_change.actor: kern::game::GameWorld::PropertyChange::actor
-bool c190(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c191(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld::PropertyChange>(o, in, 0, "property_change");
   if (!self) return false;
   ev::give<ev::Num<::kern::u32>>(o, out, 0, self->actor);
@@ -2290,7 +2307,7 @@ bool c190(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.property_change.actor@set: what stands at the place kern::game::GameWorld::PropertyChange::actor gives
-bool c190_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c191_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::game::GameWorld::PropertyChange>(o, in, 0, "property_change");
   if (!self) return false;
   ev::take<ev::Num<::kern::u32>>(o, in, 1, self->actor);
@@ -2298,7 +2315,7 @@ bool c190_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.property_change.path: kern::game::GameWorld::PropertyChange::path
-bool c191(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c192(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::GameWorld::PropertyChange>(o, in, 0, "property_change");
   if (!self) return false;
   ev::give<ev::Text>(o, out, 0, self->path);
@@ -2306,7 +2323,7 @@ bool c191(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.property_change.path@set: what stands at the place kern::game::GameWorld::PropertyChange::path gives
-bool c191_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c192_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::game::GameWorld::PropertyChange>(o, in, 0, "property_change");
   if (!self) return false;
   ev::take<ev::Text>(o, in, 1, self->path);
@@ -2314,20 +2331,20 @@ bool c191_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.night_windows.make: kern::game::NightWindows::NightWindows
-bool c192(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c193(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::game::NightWindows, kern::ShaderExtension>(std::unique_ptr<kern::game::NightWindows>(new kern::game::NightWindows()))));
   return true;
 }
 
 // engine.night_windows.release: kern::game::NightWindows::~NightWindows
-bool c193(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c194(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "night_windows", r)) return false;
   return ev::release_of<kern::game::NightWindows>(o, r, "night_windows", "NightWindows");
 }
 
 // engine.night_windows.night: kern::game::NightWindows::night
-bool c194(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c195(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::game::NightWindows>(o, in, 0, "night_windows");
   if (!self) return false;
   ev::give<ev::Num<::kern::f32>>(o, out, 0, self->night);
@@ -2335,7 +2352,7 @@ bool c194(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.night_windows.night@set: what stands at the place kern::game::NightWindows::night gives
-bool c194_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c195_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::game::NightWindows>(o, in, 0, "night_windows");
   if (!self) return false;
   ev::take<ev::Num<::kern::f32>>(o, in, 1, self->night);
@@ -2343,7 +2360,7 @@ bool c194_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.sound_bank.make: kern::game::SoundBank::SoundBank
-bool c195(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c196(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::audio::Mixer* a0 = ev::object<kern::audio::Mixer>(o, in, 0, "mixer");
   if (!a0) return false;
   out[0] = Value::object(o.ref(o.own<kern::game::SoundBank>(std::unique_ptr<kern::game::SoundBank>(new kern::game::SoundBank(*a0)))));
@@ -2351,7 +2368,7 @@ bool c195(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.sound_bank.release: kern::game::SoundBank::~SoundBank
-bool c196(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c197(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "sound_bank", r)) return false;
   return ev::release_of<kern::game::SoundBank>(o, r, "sound_bank", "SoundBank");
@@ -2523,56 +2540,57 @@ const EngineCall kCalls[] = {
     {"engine.game_world.set_walker_action", &c144},
     {"engine.game_world.walker_tick_due", &c145},
     {"engine.game_world.walker_probe", &c146},
-    {"engine.game_world.walker_push", &c147},
-    {"engine.game_world.walker_said", &c148},
-    {"engine.game_world.walker_joints", &c149},
-    {"engine.game_world.set_walker_play_external", &c150},
-    {"engine.game_world.set_walker_play_action", &c151},
-    {"engine.game_world.set_walker_detector", &c152},
-    {"engine.game_world.walker_play_due", &c153},
-    {"engine.game_world.walker_playing", &c154},
-    {"engine.game_world.walker_sees", &c155},
-    {"engine.game_world.walker_state", &c156},
-    {"engine.game_world.walkers", &c157},
-    {"engine.game_world.art_stats", &c158},
-    {"engine.game.blueprints_running", &c159},
-    {"engine.sound_bank.mixer", &c160},
-    {"engine.sound_bank.clip", &c161},
-    {"engine.sound_bank.request", &c162},
-    {"engine.sound_bank.request_world", &c163},
-    {"engine.sound_bank.prepare", &c164},
-    {"engine.sound_bank.ready", &c165},
-    {"engine.sound_bank.failed", &c166},
-    {"engine.sound_bank.pending_imports", &c167},
-    {"engine.sound_bank.source", &c168},
-    {"engine.sound_bank.set_pcm", &c169},
-    {"engine.sound_bank.set_failed", &c170},
-    {"engine.sound_bank.duration", &c171},
-    {"engine.sound_bank.clear", &c172},
-    {"engine.sound_bank.queued", &c173},
-    {"engine.game_audio.begin", &c174},
-    {"engine.game_audio.update", &c175},
-    {"engine.game_audio.end", &c176},
-    {"engine.game_audio.active", &c177},
-    {"engine.game_audio.set_muted", &c178},
-    {"engine.game_audio.muted", &c179},
-    {"engine.game_audio.cues_played", &c180},
-    {"engine.game_audio.cues_dropped", &c181},
-    {"engine.game_audio.make", &c182},
-    {"engine.game_audio.release", &c183},
-    {"engine.game_world.make", &c184},
-    {"engine.game_world.make_2", &c185},
-    {"engine.game_world.release", &c186},
-    {"engine.game_world.logic_native", &c187},
-    {"engine.property_change.make", &c188},
-    {"engine.property_change.release", &c189},
-    {"engine.property_change.actor", &c190},
-    {"engine.property_change.path", &c191},
-    {"engine.night_windows.make", &c192},
-    {"engine.night_windows.release", &c193},
-    {"engine.night_windows.night", &c194},
-    {"engine.sound_bank.make", &c195},
-    {"engine.sound_bank.release", &c196},
+    {"engine.game_world.walker_motion", &c147},
+    {"engine.game_world.walker_push", &c148},
+    {"engine.game_world.walker_said", &c149},
+    {"engine.game_world.walker_joints", &c150},
+    {"engine.game_world.set_walker_play_external", &c151},
+    {"engine.game_world.set_walker_play_action", &c152},
+    {"engine.game_world.set_walker_detector", &c153},
+    {"engine.game_world.walker_play_due", &c154},
+    {"engine.game_world.walker_playing", &c155},
+    {"engine.game_world.walker_sees", &c156},
+    {"engine.game_world.walker_state", &c157},
+    {"engine.game_world.walkers", &c158},
+    {"engine.game_world.art_stats", &c159},
+    {"engine.game.blueprints_running", &c160},
+    {"engine.sound_bank.mixer", &c161},
+    {"engine.sound_bank.clip", &c162},
+    {"engine.sound_bank.request", &c163},
+    {"engine.sound_bank.request_world", &c164},
+    {"engine.sound_bank.prepare", &c165},
+    {"engine.sound_bank.ready", &c166},
+    {"engine.sound_bank.failed", &c167},
+    {"engine.sound_bank.pending_imports", &c168},
+    {"engine.sound_bank.source", &c169},
+    {"engine.sound_bank.set_pcm", &c170},
+    {"engine.sound_bank.set_failed", &c171},
+    {"engine.sound_bank.duration", &c172},
+    {"engine.sound_bank.clear", &c173},
+    {"engine.sound_bank.queued", &c174},
+    {"engine.game_audio.begin", &c175},
+    {"engine.game_audio.update", &c176},
+    {"engine.game_audio.end", &c177},
+    {"engine.game_audio.active", &c178},
+    {"engine.game_audio.set_muted", &c179},
+    {"engine.game_audio.muted", &c180},
+    {"engine.game_audio.cues_played", &c181},
+    {"engine.game_audio.cues_dropped", &c182},
+    {"engine.game_audio.make", &c183},
+    {"engine.game_audio.release", &c184},
+    {"engine.game_world.make", &c185},
+    {"engine.game_world.make_2", &c186},
+    {"engine.game_world.release", &c187},
+    {"engine.game_world.logic_native", &c188},
+    {"engine.property_change.make", &c189},
+    {"engine.property_change.release", &c190},
+    {"engine.property_change.actor", &c191},
+    {"engine.property_change.path", &c192},
+    {"engine.night_windows.make", &c193},
+    {"engine.night_windows.release", &c194},
+    {"engine.night_windows.night", &c195},
+    {"engine.sound_bank.make", &c196},
+    {"engine.sound_bank.release", &c197},
     {"engine.game_world.hud_mut@get", &c66},
     {"engine.game_world.hud_mut@set", &c66_set},
     {"engine.game_world.events@get", &c79},
@@ -2581,14 +2599,14 @@ const EngineCall kCalls[] = {
     {"engine.game_world.sound_cues@set", &c80_set},
     {"engine.game_world.shots@get", &c81},
     {"engine.game_world.shots@set", &c81_set},
-    {"engine.game_world.logic_native@get", &c187},
-    {"engine.game_world.logic_native@set", &c187_set},
-    {"engine.property_change.actor@get", &c190},
-    {"engine.property_change.actor@set", &c190_set},
-    {"engine.property_change.path@get", &c191},
-    {"engine.property_change.path@set", &c191_set},
-    {"engine.night_windows.night@get", &c194},
-    {"engine.night_windows.night@set", &c194_set},
+    {"engine.game_world.logic_native@get", &c188},
+    {"engine.game_world.logic_native@set", &c188_set},
+    {"engine.property_change.actor@get", &c191},
+    {"engine.property_change.actor@set", &c191_set},
+    {"engine.property_change.path@get", &c192},
+    {"engine.property_change.path@set", &c192_set},
+    {"engine.night_windows.night@get", &c195},
+    {"engine.night_windows.night@set", &c195_set},
 };
 const EngineCalls kAll(kCalls, std::size(kCalls));
 

@@ -90,6 +90,13 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v);
 /// in the same convention.
 std::vector<Actor> micro_duck_sock_actors();
 
+/// The model's numbers a training reads (Pollen's MJCF, real units): how high the trunk's origin
+/// stands at home with the soles on the floor (metres), and policy joint `joint`'s range and home
+/// angle (0..13 in the policy's order; radians, the MJCF angle).
+f32 micro_duck_standing_height();
+struct KERN_BLUEPRINT_TYPE MicroDuckJoint { f32 lower = 0, upper = 0, home = 0; };
+MicroDuckJoint micro_duck_joint(i32 joint);
+
 /// The velstand policy (Pollen Robotics' trained network): 61 observations -> 14 joint actions.
 /// Exposed for tests; the runtime calls it from GameWorld::drive_walkers.
 void micro_duck_policy(const f32 observation[61], f32 action[14]);

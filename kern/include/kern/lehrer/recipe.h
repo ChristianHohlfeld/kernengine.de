@@ -30,11 +30,24 @@ struct Recipe {
   f32 imitate_reward = 0;
   /// After imitation, iterations in which only the critic learns (the actor waits for it).
   i32 critic_warmup = 30;
-  /// The shoves' strength over the training (Pollen's kick: in once the move has formed).
+  /// The shoves' strength over the training (Pollen's kick: in once the move has formed; without
+  /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
+  bool push_ramp = true;
   f32 push_scale(i32 iteration) const;
 };
 
-/// "jump" or "stand"; nullptr for anything else.
+/// Every kind of task a training can run: its name ("jump", "stand") or the prefix of a task that
+/// carries its own description ("scenario:", "motion:"), how it is made, and what the trainer's
+/// probe runs of it (kennung.h): a few tasks of this kind that touch everything it can do. A new
+/// kind of task goes here, and with it into the probe.
+struct TaskKind {
+  const char* name;
+  bool takes_spec;  // the name is a prefix, the rest of the task's name is its description
+  std::unique_ptr<Task> (*make)(const std::string& spec);
+  std::vector<std::string> probe;  // whole task names, as make_task takes them
+};
+const std::vector<TaskKind>& task_kinds();
+/// The task named `name` (a kind of task_kinds(), with its description); nullptr for anything else.
 std::unique_ptr<Task> make_task(const std::string& name);
 /// The recipe's task (with its demonstration's imitation reward when it has one).
 std::unique_ptr<Task> make_task(const Recipe& recipe);
@@ -50,6 +63,10 @@ std::unique_ptr<Ppo> make_learner(const Recipe& recipe, u64 seed);
 void begin_practice(Ppo& learner, const Recipe& recipe);
 /// Before each PPO iteration: the actor joins in once the critic has warmed up.
 void before_learning(Ppo& learner, const Recipe& recipe);
+
+/// The recipe's learning settings as text (the trainer's id counts them, kennung.h): PPO, the
+/// network's shape, the learning rate, the warm start, imitation and practice, the servo profile.
+std::string recipe_text(const Recipe& recipe);
 
 /// Common clean-robot evaluation for native and WASM trainers; empty for stand.
 std::string evaluate_training(const Recipe& recipe, Ppo& learner, i32 episodes);

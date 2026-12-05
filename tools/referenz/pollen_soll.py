@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SOLL: Pollen Robotics' Micro Duck in Pollen's own simulator (MuJoCo + BAM), written as JSON.
 
-    python3 -I tools/referenz/pollen_soll.py MICRODUCK_RL VELSTAND_ONNX OUT.json [--laeufe NAME[,NAME...]]
+    python3 -I tools/referenz/pollen_soll.py MICRODUCK_RL VELSTAND_ONNX OUT.json [--laeufe NAME[,NAME...] [--nur-sohlen]]
 
 MICRODUCK_RL   a checkout of github.com/pollen-robotics/microduck_rl at the pinned commit
                (tools/referenz/quelle.json). Its own code runs here, unchanged: the MJCF, the BAM
@@ -11,6 +11,13 @@ VELSTAND_ONNX  the policy (kern/third_party/microduck/velstand.onnx, the file Ke
 --laeufe       only these runs with the given policy, and nothing else of the SOLL (no scatter, no
                bench): for a second network next to the SOLL - the joint stop's
                (tools/referenz/anschlag_netz.py) or one trained in Kern.
+--nur-sohlen   with --laeufe: only the two soles collide, as training has the robot while it is on its
+               feet. Pollen's test scene (scene.xml) also collides trunk, hips, legs and jaw with one
+               another, with friction; training (mjlab, FULL_COLLISION) collides the soles and the
+               servo housings, without friction. A policy that turns a leg far enough rubs its leg on
+               its trunk in the test scene and nowhere else ("eigenkontakte" counts those ticks). For
+               a policy trained in Kern, which has the robot as training has it. Not for a robot that
+               lies on the floor: there the housings carry it.
 
 Needs mujoco, onnxruntime, numpy and BAM (better-actuator-models at the commit microduck_rl pins).
 Kern's side of the comparison is `kern_lehrer --referenz`; tools/referenz/vergleich.py compares
@@ -46,7 +53,10 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           # Backwards, without and with gear play.
           ("rueck_0.2", -0.2, 0.0, 0.0, 8.0), ("rueck_0.2_spiel", -0.2, 0.0, 0.0, 8.0)]
 PLAY_SCENE = "scene_backlash.xml"
-STREUUNG = ("stehen", "stehen_spiel")   # the runs that are repeated from other start heights
+# The runs that are repeated from other start heights: those in which the robot stands. Its joints stick
+# and slip, a single run's joint speed is a few jerks (0.0004 to 0.005 rad/s) and moves by itself.
+# Backwards at 0.2 m/s is such a run too: Pollen's policy does not walk on that command.
+STREUUNG = ("stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel")
 STREUUNG_RUNS = 8
 STREUUNG_STEP = 1e-4           # m
 PICK_AT = 1.0                  # s
@@ -307,7 +317,7 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
     without it. `lift`: started this much higher (m)."""
     label, vx, vy, wz, seconds = lauf
@@ -319,6 +329,14 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
     bam_model = ip.load_bam_model(ip.BAM_KP_FW, 7.4, 0.0)
     model, data, bam_ctrl, _ = ip.load_mujoco_with_bam(scene, bam_model, 0.005, 0.1, ip.BAM_VIN_MIN)
+    if soles_only:
+        keep = {mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, n) for n in ("floor", "left_foot_collision", "right_foot_collision")}
+        assert -1 not in keep
+        for g in range(model.ngeom):
+            if g not in keep:
+                model.geom_contype[g] = 0
+                model.geom_conaffinity[g] = 0
+        mujoco.mj_forward(model, data)
     # The one place where the SOLL is not Pollen's script as it is. BAM's friction grows with the load
     # a joint carries: -qfrc_bias + qfrc_constraint less the joint's own friction force. The CPU
     # controller (bam/mujoco.py, MujocoController.update) finds that force by comparing efc_id with
@@ -361,6 +379,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
     if not rollers:
         kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
     policy.set_vel_cmd(vx, vy, wz)
+    floor_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
     ticks = []
     # What BAM's friction model is given and gives in the last step of each tick (bam/model.py
     # compute_frictions: the motor's torque and the load of the step before, the speed; the budget).
@@ -396,6 +415,8 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
         kontakt, andere = foot_contacts(model, data, feet)
+        # the robot touching itself (two of its own geoms): Pollen's test scene has that, training's model less
+        selbst = int(sum(1 for c in data.contact[:data.ncon] if floor_geom not in (int(c.geom[0]), int(c.geom[1]))))
         quat = data.qpos[qadr + 3:qadr + 7].copy()
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, quat)
@@ -408,7 +429,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0):
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere, "servo": dict(servo),
+                      "kontakt": kontakt, "boden_sonst": andere, "selbst": selbst, "servo": dict(servo),
                       **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
                          if play and all(play_adr) else {}),
                       # the friction each servo's joint gave in the last step (N*m)
@@ -572,7 +593,8 @@ def bench(ip, folder, spec):
 
 def main():
     only = None
-    if len(sys.argv) == 6 and sys.argv[4] == "--laeufe":
+    soles_only = len(sys.argv) == 7 and sys.argv[6] == "--nur-sohlen"
+    if len(sys.argv) in (6, 7) and sys.argv[4] == "--laeufe" and (len(sys.argv) == 6 or soles_only):
         only = sys.argv[5].split(",")
         if not only or any(name not in [lauf[0] for lauf in LAEUFE] for name in only):
             raise SystemExit("--laeufe: one of " + ", ".join(lauf[0] for lauf in LAEUFE))
@@ -589,15 +611,18 @@ def main():
             runs = []
             for lauf in LAEUFE:
                 if lauf[0] in only:
-                    one, _, kontaktmodell = run(repo, ip, onnx, lauf)
+                    one, _, kontaktmodell = run(repo, ip, onnx, lauf, soles_only=soles_only)
                     runs.append(one)
                     result["gelenke"] = [j for j in kontaktmodell["gelenke"] if j["name"] in kontaktmodell["servo"]["namen"]]
         finally:
             os.chdir(cwd)
         result["laeufe"] = runs
+        result["nur_sohlen"] = soles_only
+        # in how many ticks of each run the robot touched itself
+        result["eigenkontakte"] = {r["name"]: sum(1 for t in r["ticks"] if t["selbst"] > 0) for r in runs}
         with open(out, "w") as f:
             json.dump(result, f)
-        print(f"wrote {out}: {len(runs)} runs with {os.path.basename(onnx)}")
+        print(f"wrote {out}: {len(runs)} runs with {os.path.basename(onnx)}" + (", only the soles collide" if soles_only else "") + f"; ticks with the robot touching itself: {result['eigenkontakte']}")
         return
     result = {"quelle": "pollen", "einheiten": "SI", "mujoco": mujoco.__version__, "kontroll_dt": CONTROL_DT,
               "home": [float(x) for x in ip.DEFAULT_POSE]}
@@ -633,6 +658,7 @@ def main():
     finally:
         os.chdir(cwd)
     result["laeufe"] = runs
+    result["eigenkontakte"] = {r["name"]: sum(1 for t in r["ticks"] if t["selbst"] > 0) for r in runs}
     result["streuung"] = scatter
     result["cpu_regler"] = cpu
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]

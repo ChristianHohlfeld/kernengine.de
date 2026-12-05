@@ -50,6 +50,7 @@ class Terms {
 class StandTask : public Task {
  public:
   std::string name() const override { return "stand"; }
+  std::vector<std::string> reward_terms() const override { return {"upright", "pose_legs", "pose_neck", "height", "action_rate", "fall"}; }
   f32 episode_seconds() const override { return 4; }
   Start reset(Rng& rng) override {
     Start s;
@@ -83,6 +84,11 @@ class JumpTask : public Task {
     if (teacher_) teacher_->act(o, p, step, label_);
   }
   std::string name() const override { return "jump"; }
+  std::vector<std::string> reward_terms() const override {
+    std::vector<std::string> t = {teacher_ ? "imitate" : "track_height", "airborne", "lift", "landed", "extra_hop", "upright", "tilt", "pose_legs", "pose_neck",
+                                  "drift", "action_rate", "body_ang_vel", "self_collisions", "fall"};
+    return t;
+  }
   f32 episode_seconds() const override { return game::kJumpSeconds; }
   i32 privileged() const override { return 9; }
   void progress(i32 iteration) override {
