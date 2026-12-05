@@ -3,6 +3,8 @@
 #include "kern/lehrer/checkpoint.h"
 
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "kern/core/dmath.h"
@@ -148,7 +150,12 @@ void DuckEnv::reset() {
     game::set_micro_duck_servos(l, duck_, servo);
   }
   game::GameWorld& w = *impl_->world;
-  w.start(l, game::SimMode::simulate);
+  if (!w.start(l, game::SimMode::simulate)) {
+    // A duck without a world would train on nothing (its probe reads nothing, every episode ends at
+    // once): a training never goes on like that.
+    std::fprintf(stderr, "kern_lehrer: a duck's world did not start: %s\n", kern::last_error());
+    std::abort();
+  }
   w.set_walker_external(duck_, true);
   task_->started(w, duck_);
   step_ = 0;

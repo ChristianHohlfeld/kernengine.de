@@ -134,6 +134,8 @@ void set_length_units(f32 units_per_metre) {
 }
 f32 length_units() { return b3GetLengthUnitsPerMeter(); }
 
+i32 World::capacity() { return B3_MAX_WORLDS; }
+
 bool World::create(const WorldSettings& s) {
   destroy();
   if (!finite_vec(s.gravity)) return fail("non-finite gravity");

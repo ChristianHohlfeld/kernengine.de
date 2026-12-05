@@ -41,13 +41,22 @@ fi
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
 # Counted into the trainer's id (the learner's part, below). Raise it with every change to a flag in
 # this file that changes what kern_lehrer computes; a message or a comment is no such change.
-trainer_flags=1
-opt=(-O3 -DNDEBUG -ffp-contract=off "${mathflags[@]}")
+trainer_flags=2
+# Box3D keeps its worlds in a table of B3_MAX_WORLDS (128 by default); the trainer gives every duck a
+# world of its own, and mag runs thousands (workers x 64). Beyond the table a duck had no world.
+worlds=8192
+opt=(-O3 -DNDEBUG -ffp-contract=off "${mathflags[@]}" -DB3_MAX_WORLDS=$worlds)
 if [ "${KERN_NATIVE:-1}" = 1 ]; then
   for f in -march=native -mcpu=native; do
     if echo 'int main(){return 0;}' | "$cxx" -x c++ "$f" -o /dev/null - 2>/dev/null; then opt+=("$f"); break; fi
   done
 fi
+
+# Objects built with other flags are not reused: a changed flag builds everything again.
+flagfile="$out/.lehrer-flags"
+if [ ! -f "$flagfile" ] || [ "$(cat "$flagfile")" != "${opt[*]}" ]; then rm -rf "$out/obj"; fi
+mkdir -p "$out/obj/box3d" "$out/obj/musl_math" "$out/obj/cpp"
+printf '%s\n' "${opt[*]}" > "$flagfile"
 
 # A small job pool (portable to macOS' bash 3.2 and BSD tools): at most $jobs compilers at once,
 # and any failing one fails the build.

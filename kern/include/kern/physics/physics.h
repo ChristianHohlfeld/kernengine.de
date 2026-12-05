@@ -225,6 +225,9 @@ class World {
   World& operator=(const World&) = delete;
 
   bool create(const WorldSettings& settings);
+  /// How many worlds can exist at once (Box3D's table, B3_MAX_WORLDS: 128 unless the build sets it;
+  /// the Lehrer's build sets it for thousands of ducks, a world each).
+  static i32 capacity();
   void destroy();
   bool valid() const;
 

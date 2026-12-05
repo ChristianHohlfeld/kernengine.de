@@ -284,7 +284,9 @@ Schritte je Umgebung, Lernrate 1e-3 adaptiv, KL 0,01, Entropie 0,01). Der Critic
 was mjlabs Critic sieht: Rumpfgeschwindigkeit, Fußhöhen, Luftzeiten, Kontakte und Kontaktkräfte
 (sign · log1p|F|). Pollen lernt mit 4096 Umgebungen je Iteration; Kern mit so vielen, wie die
 Maschine trägt (auf mag bis 64 je Worker) – das Rezept ist dasselbe, die Stichprobe je Iteration
-kleiner.
+kleiner. Jede Ente hat eine eigene Box3D-Welt; `lehrer.sh` baut den Trainer für bis zu 8192
+(`B3_MAX_WORLDS`, sonst 128), mehr Enten lehnt er ab (`kern/tests/lehrer_viele_enten_test.sh`).
+Bis 5.12.2026 bekam jede Ente über der 128. keine Welt: ihre Episoden endeten im ersten Takt.
 
 **Gegenprobe:** Pollens velstand-Netz in dieser Aufgabe (`kern_lehrer --trace velstand.onnx --task
 velocity [--randomized]`, je 20 s): sauberer Roboter Ertrag 154–160 (Spurhalten linear 19–22 von 40,
