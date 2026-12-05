@@ -2185,6 +2185,22 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
   std::vector<Issue> out;
   auto err = [&](u32 node, std::string text) { out.push_back({node, true, std::move(text)}); };
   auto warn = [&](u32 node, std::string text) { out.push_back({node, false, std::move(text)}); };
+  // (A node by its id - the first of that id, as Graph::find gives it -, the wires of the graph and the wires out of a
+  // node, in the order of the links: looked up, not searched for among all of them at every node - a Blueprint linked
+  // with its libraries has thousands of nodes, and the rules below ask for nodes and wires again and again.)
+  std::unordered_map<u32, const Node*> node_at;
+  node_at.reserve(g.nodes.size());
+  for (const Node& n : g.nodes) node_at.emplace(n.id, &n);
+  const auto node_of = [&](u32 id) -> const Node* {
+    const auto at = node_at.find(id);
+    return at == node_at.end() ? nullptr : at->second;
+  };
+  std::unordered_map<u32, std::vector<const Link*>> wires_out;
+  for (const Link& l : g.links) wires_out[l.from].push_back(&l);
+  const Wiring wiring(g);
+  std::unordered_map<std::string, std::vector<const Node*>> called_on;   // (the Call on Actor nodes, by the function they name)
+  for (const Node& n : g.nodes)
+    if (n.type == "func.call_on") called_on[n.param("function")].push_back(&n);
   std::unordered_map<u32, std::pair<std::vector<PinDef>, std::vector<PinDef>>> pins;
   // A value that is held somewhere (a default, a typed-in value): where it is an enum's - itself,
   // in a list, in a struct's field - it is one of the enum's values.
@@ -2396,8 +2412,8 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
       // A function of a library: called directly. Where the Blueprint uses the library it holds
       // what the function looks like - the library has its body; in the one graph a Blueprint is
       // with its libraries (logic::link) the body is there.
-      for (const Node& n : g.nodes)
-        if (n.type == "func.call_on" && n.param("function") == f.name) err(n.id, f.name + " is a function of the library " + f.from + ": it is called directly (Call Function), not on an actor");
+      if (const auto called = called_on.find(f.name); called != called_on.end())
+        for (const Node* n : called->second) err(n->id, f.name + " is a function of the library " + f.from + ": it is called directly (Call Function), not on an actor");
       if (entries == 0) {
         if (!g.uses_library(f.from)) err(0, f.name + " is a function of the library " + f.from + ", which the Blueprint does not use");
         if (returns != 0) err(0, f.name + " is a function of the library " + f.from + ": its body is there, not here");
@@ -2546,17 +2562,19 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
   // nothing of the world on its way - the engine calls it whenever it wants, as often as it wants.
   {
     std::unordered_map<std::string, std::string> worldly;  // function -> why it needs the world ("": it does not)
+    std::unordered_map<std::string, const Node*> entry_of;  // function -> its Function Entry (the last of that name)
+    for (const Node& m : g.nodes)
+      if (m.type == "func.entry") entry_of[m.param("function")] = &m;
     std::function<std::string(const std::string&, int)> needs = [&](const std::string& name, int depth) -> std::string {
       if (auto it = worldly.find(name); it != worldly.end()) return it->second;
       worldly[name] = "";  // (a call of itself: no further world)
       std::string why;
-      const Node* entry = nullptr;
-      for (const Node& m : g.nodes)
-        if (m.type == "func.entry" && m.param("function") == name) entry = &m;
+      const auto found = entry_of.find(name);
+      const Node* entry = found == entry_of.end() ? nullptr : found->second;
       if (!entry) return "";  // (a library's function this Blueprint calls: the library's own check judges its body)
-      for (u32 id : body_nodes(g, entry->id, lib)) {
+      for (u32 id : body_nodes(g, wiring, entry->id, lib)) {
         if (!why.empty()) break;
-        const Node& m = *g.find(id);
+        const Node& m = *node_of(id);
         const NodeDef* d = lib.find(m.type);
         if (!d) continue;
         const bool core = Library::core().find(m.type) != nullptr;
@@ -2629,15 +2647,6 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
     if (i->type != PinType::exec && ++data_in_links[std::to_string(l.to) + ":" + l.in] > 1) err(l.to, "input \"" + i->label + "\" has more than one wire");
   }
   // Pure nodes must not depend on themselves.
-  // (A node by its id - the first of that id, as Graph::find gives it - and the wires into a node, in the order
-  // of the links: looked up, not searched for among all of them at every node.)
-  std::unordered_map<u32, const Node*> node_at;
-  node_at.reserve(g.nodes.size());
-  for (const Node& n : g.nodes) node_at.emplace(n.id, &n);
-  const auto node_of = [&](u32 id) -> const Node* {
-    const auto at = node_at.find(id);
-    return at == node_at.end() ? nullptr : at->second;
-  };
   std::unordered_map<u32, std::vector<const Link*>> wires_into;
   for (const Link& l : g.links) wires_into[l.to].push_back(&l);
   std::unordered_map<u32, int> mark;
@@ -2707,16 +2716,20 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
       else readers[l.from].push_back(l.to);
     }
     auto is_exec = [&](u32 id) {
-      const Node* n = g.find(id);
+      const Node* n = node_of(id);
       const NodeDef* d = n ? lib.find(n->type) : nullptr;
       return d && d->kind != NodeKind::pure;
     };
+    std::vector<u32> starts;   // (where a chain starts: a step no exec wire leads into, in the order of the nodes)
+    for (const Node& m : g.nodes)
+      if (is_exec(m.id) && !into.count(m.id)) starts.push_back(m.id);
     for (const Node& n : g.nodes) {
       for (const auto& [key, value] : n.params)
         if (key.size() > 6 && key.ends_with(".bound") && !value.empty()) err(n.id, lib.title(n) + ": a place of the engine is not given to a function as a reference");
       if (const EngineFunction* f = engine_function(n.type); f && f->place)
-        for (const Link& l : g.links)
-          if (l.from == n.id && l.out == f->outputs[0].id) err(l.to, lib.title(n) + ": its output \"" + l.out + "\" is a place of the engine - read it with a node that names the place (bound " + std::to_string(n.id) + "), not through a wire");
+        if (const auto wires = wires_out.find(n.id); wires != wires_out.end())
+          for (const Link* wire : wires->second)
+            if (const Link& l = *wire; l.out == f->outputs[0].id) err(l.to, lib.title(n) + ": its output \"" + l.out + "\" is a place of the engine - read it with a node that names the place (bound " + std::to_string(n.id) + "), not through a wire");
       if (n.param("bound").empty()) continue;
       const Node* binder = nullptr;
       const NodeDef* d = lib.find(n.type);
@@ -2738,8 +2751,8 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
       }
       // reached from where a chain starts without the binder?
       std::set<u32> reach;
-      for (const Node& m : g.nodes)
-        if (m.id != binder->id && is_exec(m.id) && !into.count(m.id)) todo.push_back(m.id);
+      for (u32 start : starts)
+        if (start != binder->id) todo.push_back(start);
       while (!todo.empty()) {
         const u32 x = todo.back();
         todo.pop_back();
@@ -2754,7 +2767,7 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
         const u32 x = todo.back();
         todo.pop_back();
         if (x == binder->id || !walked.insert(x).second) continue;
-        const Node* xn = g.find(x);
+        const Node* xn = node_of(x);
         const NodeDef* xd = xn ? lib.find(xn->type) : nullptr;
         if (xd && xd->latent)
           for (u32 y : next[x]) late.insert(y);
