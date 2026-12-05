@@ -1,0 +1,17 @@
+1167:what the others wait for: functions (lines)
+1168-    23 (   527)   its test cannot compare it yet (its source does not compile: use of undeclared identifier 'SpawnCity'; did you mean 'sc::SpawnCity'? - that went with SpawnCity: use of undeclared identifier 'facades'; did you mean 'Facades'?)
+1169-     1 (    53)   it calls SpawnCity::apply_settings(), which waits
+1170-    10 (    16)   its test cannot compare it yet (its source does not compile: unknown type name 'SpawnCity'; did you mean 'sc::SpawnCity'? - that went with SpawnCity: use of undeclared identifier 'facades'; did you mean 'Facades'?)
+1171-     1 (     4)   it calls SpawnCity::touch(), which waits
+1172-     4 (     4)   its test cannot compare it yet (its source does not compile: use of undeclared identifier 'SpawnCity' - that went with SpawnCity: use of undeclared identifier 'facades'; did you mean 'Facades'?)
+1173-     1 (     3)   it calls SpawnCity::gamepad(), which waits
+1174-     1 (     3)   it calls SpawnCity::set_touch_frame(), which waits
+1175-     1 (     1)   it calls SpawnCity::mouse_move(), which waits
+1176-     1 (     1)   it calls SpawnCity::pointer_locked(), which waits
+1177-     1 (     1)   it calls SpawnCity::touch_view_json(), which waits
+1178-     1 (     1)   it calls SpawnCity::hud_json(), which waits
+1179-     1 (     1)   it calls SpawnCity::command(), which waits
+1180-     1 (     1)   it calls SpawnCity::audio_init(), which waits
+1181-     1 (     1)   it calls SpawnCity::audio_render(), which waits
+1182-     1 (     1)   its test cannot compare it yet (its source does not compile: unknown type name 'State_SpawnCity')
+1183-     1 (     1)   its test cannot compare it yet (its source does not compile: use of undeclared identifier 'SpawnCity'; did you mean 'sc::SpawnCity'?)
