@@ -125,6 +125,9 @@ struct BuildingBuilder : converted::EngineObject {
 struct FootprintStream : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
+struct InterpretedJobs : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+};
 struct Program : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };

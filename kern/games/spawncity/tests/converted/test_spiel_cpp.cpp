@@ -116,6 +116,9 @@ struct Context : converted::EngineObject {
 struct Mixer : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
+struct InterpretedJobs : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+};
 struct Particles : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
