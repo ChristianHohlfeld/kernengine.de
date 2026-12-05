@@ -127,9 +127,14 @@ class Task {
   virtual std::vector<std::string> reward_terms() const = 0;
   /// The training's progress (PPO iterations so far): curricula ramp weights and ranges with it.
   virtual void progress(i32 iteration) { (void)iteration; }
+  /// The iteration from which progress() changes nothing more (the probe runs the task there too).
+  virtual i32 curriculum_end() const { return 1000; }
   /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
   /// backlash model; its velocity recipe on robot_walk.xml, without).
   virtual bool gear_play() const { return true; }
+  /// Whether only the soles collide (Pollen's robot_walk.xml under FULL_COLLISION, the velocity
+  /// recipe's model) - else the soles, the housings and the shells, as the Studio's duck.
+  virtual bool soles_only() const { return false; }
   /// When an episode's world has started (after reset(), before the first observation).
   virtual void started(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
   /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures

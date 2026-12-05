@@ -159,6 +159,9 @@ Grenze trainiert wurde. Kern folgt dem.
   Szene, in der es seine Netze ausprobiert; der Lehrer trainiert mit Spiel, wie Pollen
   (`docs/lehrer.md`). Mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s und der Schnabel
   kommt beim Aufheben 6 mm tiefer.
+- **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
+  `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
+  Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
 - **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
   nimmt die Sohle (Priorität).
   - Auf Kerns Boden (0,6) ergibt das 0,77.
