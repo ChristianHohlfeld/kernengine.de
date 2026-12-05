@@ -1555,6 +1555,15 @@ void GameWorld::drive_walkers(f32 h) {
       ++w.step;
       continue;
     }
+    {
+      const Quat now = physics_.pose(w.trunk).rotation;
+      const Vec3 spin = physics_.angular_velocity(w.trunk);
+      w.trunk_before = w.trunk_seen ? w.trunk_now : now;
+      w.spin_before = w.trunk_seen ? w.spin_now : spin;
+      w.trunk_now = now;
+      w.spin_now = spin;
+      w.trunk_seen = true;
+    }
     if (w.step % w.decimation == 0) {
       // ---- one control tick (50 Hz real): observation -> policy -> joint targets ----------------
       // Who drives: the player's stick, then a Logic command, then the autonomous brain.
@@ -1642,10 +1651,12 @@ void GameWorld::drive_walkers(f32 h) {
       if (w.drive_left > 0) w.drive_left = max_of(0.0f, w.drive_left - kControlPeriod);  // < 0 holds until the next command
       if (w.look_left > 0) w.look_left = max_of(0.0f, w.look_left - kControlPeriod);
 
-      const physics::Pose tp = physics_.pose(w.trunk);
-      const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
+      // (fed as Pollen's script feeds it, set_walker_script_timing: gyro and attitude of the state the last
+      // physics step started with - MuJoCo's sensor data and xquat after a step are from before its integration)
+      const Quat tq = w.script_timing ? w.trunk_before : physics_.pose(w.trunk).rotation;
+      const Quat qi{-tq.x, -tq.y, -tq.z, tq.w};
       f32 obs[61] = {};
-      const Vec3 gyro = qi.rotate(physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
+      const Vec3 gyro = qi.rotate(w.script_timing ? w.spin_before : physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
       const Vec3 gravity = qi.rotate({0, 0, -1});
       obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;

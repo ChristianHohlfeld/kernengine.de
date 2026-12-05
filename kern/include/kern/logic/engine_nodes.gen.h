@@ -8160,7 +8160,7 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_external", {to_value(game_world), to_value(id), to_value(on)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
-  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the policy read the motor's side of the play. (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control tick old, the encoders at the links.) For the reference comparison.
+  /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the policy read the motor's side of the play; the gyro and the trunk's attitude are those of the state the last physics step started with (the script reads MuJoCo's sensor data and xquat, which a step computes before it moves the bodies: one physics step older than the joints' angles). (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control tick old, the encoders at the links, gyro and attitude as they are.) For the reference comparison.
   void engine_game_world_set_walker_script_timing(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, bool on) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
