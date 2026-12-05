@@ -1315,6 +1315,9 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
+/// Has the binary the class of this graph (register_native_blueprint)? A Runtime with `native` on then runs it as that
+/// class - its jobs too are the class's (KERN_JOB, its glue).
+bool has_native_blueprint(const Graph& g);
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test
@@ -1454,6 +1457,8 @@ class Instance {
   /// Runs as machine code (its own C++ class, or JIT-compiled WebAssembly) instead of the
   /// interpreter.
   bool compiled() const { return blueprint_ || jit_fn_ >= 0; }
+  /// It runs as its class, compiled into the program (kern/logic/blueprint_class.h) - not in the interpreter.
+  bool native() const { return blueprint_ != nullptr; }
   const char* tier() const { return blueprint_ ? "native C++" : jit_fn_ >= 0 ? "compiled (WebAssembly)" : jit_pending_ ? "compiling" : "interpreter"; }
   /// Where it runs as its compiled class T, the object of that class (null: it runs otherwise, or as
   /// another class) - what the program's own C++ calls directly (kern/logic/blueprint_class.h).

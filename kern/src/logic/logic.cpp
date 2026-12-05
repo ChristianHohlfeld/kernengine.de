@@ -2804,6 +2804,7 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
   return r;
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
+bool has_native_blueprint(const Graph& g) { return blueprint_registry().count(graph_hash(g)) > 0; }
 
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).

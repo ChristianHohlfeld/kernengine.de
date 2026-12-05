@@ -151,7 +151,6 @@ template <auto Export, class L> const f32* export_floats_out(const L& floats, u3
 /// object of its class of its own, with objects of the engine of its own - a job runs on a worker beside the program
 /// (a thread, a web worker with a module of its own) and asks nothing of the world the program runs in. What it is given
 /// comes in as a List<u8>, what it writes into its first input goes out.
-inline constexpr WorldId kJobWorld = 0xfffffffeu;   // (the objects of the engine of one job's call)
 template <class C, auto Fn> void blueprint_job(Span<const u8> input, std::vector<u8>& output) {
   C object;
   EngineObjects objects{kJobWorld};

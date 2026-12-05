@@ -481,6 +481,12 @@ struct FormulaParser {
     if (!num::is_floating(k)) { fail_at(term(op).at, std::string(name) + " is a function of floating numbers (f32, f64), this is " + a_kind(k)); return false; }
     return true;
   }
+  /// Is the value at t a number written out, as C++ has it - a number, or ? : between two of them -, not a value of the
+  /// language (an input, or what an operation or a function makes of one: num::Typed in the class)?
+  bool written_out(int t) {
+    const Formula::Term& n = term(t);
+    return n.code == kConst || (n.code == kSelect && written_out(n.b) && written_out(n.c));
+  }
   /// The type of the value at t (and of all under it); false when the formula does not suit its types.
   bool type(int t) {
     if (t < 0 || failed()) return false;
@@ -537,6 +543,13 @@ struct FormulaParser {
         break;
       case kSelect:
         if (term(a).loose || term(a).kind != Kind::boolean) { fail_at(term(a).at, "what ? asks is a bool"); return false; }
+        if (written_out(b) != written_out(c)) {
+          // (in C++ - the class, kern::formula - a value of the language is a num::Typed, a number written out is C++'s own:
+          // ? : finds each converts to the other and takes neither. So the formula does not either: one rule for both)
+          const int number = written_out(b) ? b : c;
+          fail_at(term(number).at, "? : chooses between a number written out and a value of a type, which C++ takes as two types: give the number as an input of the formula");
+          return false;
+        }
         if (!same(t, {b, c}, k)) return false;
         break;
       case kCast: case kBitCast: {
