@@ -150,6 +150,9 @@ std::unique_ptr<Task> make_stand_task();
 /// Pollen's velocity recipe (microduck_velocity_env_cfg.py on mjlab 1.3.0), term for term: walk at a
 /// commanded velocity, hold a commanded head pose (docs/lehrer.md, "velocity").
 std::unique_ptr<Task> make_velocity_task();
+/// How many ducks can train at once: every duck has a Box3D world of its own, and Box3D keeps its
+/// worlds in a table of B3_MAX_WORLDS (128 unless the build sets it; kern/tools/lehrer.sh: 8192).
+i32 world_capacity();
 /// Runtime-defined scenario JSON; rejected unless the schema and numeric limits are valid.
 std::unique_ptr<Task> make_scenario_task(const std::string& spec);
 /// Physically tracked keyframe motion, authored using the Studio MouseGrab.

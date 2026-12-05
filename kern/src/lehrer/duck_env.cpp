@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "box3d/constants.h"
 #include "kern/core/dmath.h"
 #include "kern/game/servo.h"
 #include "kern/game/walker.h"
@@ -54,6 +55,8 @@ struct DuckEnv::Impl {
   }
   ~Impl() { world.reset(); }
 };
+
+i32 world_capacity() { return B3_MAX_WORLDS; }
 
 DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std::make_unique<Impl>()), task_(std::move(task)), rng_(seed) {
   for (int play = 0; play < 2; ++play) {
