@@ -24,6 +24,13 @@ git checkout --detach "$STUDIO_SHA"
 KERN_LEHRER_HIP=1 KERN_HIP_ARCH=gfx906 kern/tools/lehrer.sh /opt/kern-lehrer/build-hip
 ~~~
 
+**Ein Training hat Vorrang.** Bekommt ein Training die beiden GPU-Sperren nicht binnen 5 s, nimmt
+es sich die GPU: `mag-exclusive.py take` stoppt `mag-idol.service` und `mag-h3d.service` (ihre
+Aufträge stehen in der Warteschlange und laufen danach weiter) und vermerkt das im selben Journal wie
+`enter`; `leave` startet sie nach dem Training wieder. Ohne die `take`-Zeile in
+`/etc/sudoers.d/kern-lehrer` (ältere Einrichtung) wartet ein Training wie früher, bis mag die GPU
+freigibt; nachtragen mit dem `printf`-Befehl unten und `sudo visudo -cf /etc/sudoers.d/kern-lehrer`.
+
 Vor dem Dienststart prüfen, dass beide Sperrdateien des bestehenden MAG-Stacks vorhanden und
 für chris zugänglich sind: /var/lib/mag-idol/gpu.lock und /var/lib/mag-idol/gpu.lock.idol.
 Sie **nicht** ersetzen oder neu erzeugen, solange MAG läuft.
@@ -32,7 +39,7 @@ Sie **nicht** ersetzen oder neu erzeugen, solange MAG läuft.
 sudo install -d -m 755 /usr/local/lib/kern-lehrer
 sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
 sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
-printf '%s\n' 'chris ALL=(root) NOPASSWD: /usr/local/lib/kern-lehrer/mag-exclusive.py enter, /usr/local/lib/kern-lehrer/mag-exclusive.py leave' | sudo tee /etc/sudoers.d/kern-lehrer >/dev/null
+printf '%s\n' 'chris ALL=(root) NOPASSWD: /usr/local/lib/kern-lehrer/mag-exclusive.py take, /usr/local/lib/kern-lehrer/mag-exclusive.py enter, /usr/local/lib/kern-lehrer/mag-exclusive.py leave' | sudo tee /etc/sudoers.d/kern-lehrer >/dev/null
 sudo chmod 440 /etc/sudoers.d/kern-lehrer
 sudo visudo -cf /etc/sudoers.d/kern-lehrer
 # Die Umgebungsdatei des Dienstes muss es geben (sie darf leer sein). Seinen Build liest der Dienst

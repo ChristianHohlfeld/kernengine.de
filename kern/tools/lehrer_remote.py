@@ -103,6 +103,7 @@ def training_rows(job,limit):
     return [rows[i] for i in sorted(rows)]
 
 STOP_GRACE = 90
+TAKE_AFTER = 5  # seconds a training waits for MAG's GPU before it takes it
 JOB_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 def atomic_json(path, data):
@@ -237,15 +238,30 @@ class Job:
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(proc.pid,signal.SIGKILL)
 
-    def acquire(self, stack, filename):
+    def acquire(self, stack, filename, seconds=None):
+        """The lock on filename, or None when stopped or after `seconds` (None: no limit)."""
         file = stack.enter_context(open(filename,"rb"))
+        deadline = None if seconds is None else time.monotonic()+seconds
         while not self.stop.is_set():
             try:
                 fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
                 return file
             except BlockingIOError:
+                if deadline is not None and time.monotonic() >= deadline:
+                    return None
                 self.stop.wait(0.25)
         return None
+    def take(self):
+        """A training comes first on MAG: Idol and 3D work give up the GPU (the hook stops their units
+        and journals it; leave starts them again). A failed take leaves waiting as before."""
+        with self.lock:
+            self.change("waiting","Taking MAG's GPU: Idol and 3D work pause until the training ends")
+        try:
+            subprocess.run(self.server.hook+["take"],check=True,timeout=180,capture_output=True,text=True)
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError) as exc:
+            print("MAG take failed (waiting for the GPU instead):",repr(exc),getattr(exc,"stderr",""),flush=True)
+            with self.lock:
+                self.change("waiting","Waiting for MAG's GPU lease")
     def snapshot(self):
         path = self.dir/"network.onnx"
         if path.is_file() and path.stat().st_size:
@@ -262,20 +278,37 @@ class Job:
         try:
             with contextlib.ExitStack() as stack:
                 # The existing MAG GPU guard yields when .idol is locked; active
-                # Idol work holds it shared. Drain that work, never kill it.
+                # Idol work holds it shared. A training comes first: when the
+                # locks do not come within TAKE_AFTER seconds, the hook stops
+                # Idol and 3D work (take) and leave starts them again.
                 lease_fds = ()
+                taken = False
+                def restore():
+                    if taken:
+                        subprocess.run(server.hook+["leave"],check=True,timeout=120)
                 if server.gpu_lock:
-                    priority = self.acquire(stack,server.gpu_lock+".idol")
-                    gpu = self.acquire(stack,server.gpu_lock) if priority else None
+                    grace = TAKE_AFTER if server.hook else None
+                    priority = self.acquire(stack,server.gpu_lock+".idol",grace)
+                    gpu = self.acquire(stack,server.gpu_lock,grace) if priority else None
+                    if (not priority or not gpu) and server.hook and not self.stop.is_set():
+                        taken = True  # leave restores even when take partially failed
+                        self.take()
+                        if not priority:
+                            priority = self.acquire(stack,server.gpu_lock+".idol")
+                        if priority and not gpu:
+                            gpu = self.acquire(stack,server.gpu_lock)
                     if not priority or not gpu:
+                        restore()
                         state,message = "stopped","Stopped before GPU allocation"
                         return
                     # The child retains both leases even if the Python
                     # service is killed before systemd reaps the trainer.
                     lease_fds = (priority.fileno(),gpu.fileno())
                 if self.stop.is_set():
+                    restore()
                     state,message = "stopped","Stopped before training"
                     return
+                entered = taken
                 try:
                     if server.hook:
                         entered = True  # restore even when enter partially failed
