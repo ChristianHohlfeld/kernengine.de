@@ -83,8 +83,10 @@ int main(int argc, char** argv) {
   jobs::reset();
   const char* args = "dem=0&mobile=0";
   kern_app_set_args(args, static_cast<u32>(std::strlen(args)));
-  if (kern_main() != 0 || !kern_app_start(320, 240)) { std::printf("FAIL the game does not start: %s\n", last_error()); return 1; }
   using clock = std::chrono::steady_clock;
+  const auto begun = clock::now();
+  if (kern_main() != 0 || !kern_app_start(320, 240)) { std::printf("FAIL the game does not start: %s\n", last_error()); return 1; }
+  std::printf("started in %.0f ms (the program and its level)\n", std::chrono::duration<double, std::milli>(clock::now() - begun).count());
   const auto t0 = clock::now();
   double worst = 0;
   int tiles = 0, frame = 0;
