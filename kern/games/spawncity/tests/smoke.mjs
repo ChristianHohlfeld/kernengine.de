@@ -7,7 +7,8 @@
 // (Until 26.11.2026 it also walked, drove, flew the jet and played two tabs of multiplayer: out of the small game with
 // them - BLUEPRINTS.md, "Herausgenommen am 26.11.".)
 //
-// Serves the repository root itself (python3 -m http.server). Two runs:
+// Serves the repository root itself (python3 -m http.server) - or, with SC_ROOT, the page as it is published
+// (kern/games/spawncity/tools/site.sh lays it out: what the page lacks, the test lacks). Two runs:
 //   * desktop with map data: the page's TileJSON and tile requests are answered by the test with
 //     synthetic OpenMapTiles vector tiles (gzip, as OpenFreeMap serves them) - the real MVT path - and
 //     a synthetic elevation (Terrarium PNG)
@@ -28,7 +29,8 @@ const kernView = q => (q && q.startsWith("?") ? `${q}&view=kern` : `?view=kern${
 const shots = path.resolve(process.argv[2] || process.env.SC_SHOTS || path.join(root, "generated/spawncity-shots"));
 fs.mkdirSync(shots, {recursive: true});
 const port = 8700 + Math.floor(Math.random() * 200);
-const server = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1"], {cwd: root, stdio: "ignore"});
+const served = process.env.SC_ROOT ? path.resolve(process.env.SC_ROOT) : root;
+const server = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1"], {cwd: served, stdio: "ignore"});
 await new Promise(r => setTimeout(r, 800));
 let failures = 0, checks = 0;
 const check = (ok, what) => { checks++; if (!ok) { failures++; console.log("FAIL", what); } else console.log("ok  ", what); };
@@ -137,6 +139,20 @@ async function run({name, url, context, mapped}) {
   // (every line of the page's console, the last ones kept: said when the world does not come - what the engine refused, why)
   const lines = [];
   page.on("console", m => { lines.push(`${m.type()}: ${m.text()}`); if (lines.length > 400) lines.shift(); });
+  // (a file of the page it asks for and does not get - a module, the wasm, a sound -: the page is broken for the
+  // player, the test says so at once. Only ./build.json is not there when the repository root is served: the update
+  // check's, which site.sh writes with the build's commit)
+  const missing = [];
+  page.on("response", r => {
+    const u = new URL(r.url());
+    if (u.hostname === "127.0.0.1" && r.status() >= 400 && !(served === root && u.pathname.endsWith("/build.json"))) missing.push(`${r.status()} ${u.pathname}`);
+  });
+  // (a request that fails without an answer - the server gone -; one the page itself gave up is none: the browser stops
+  // streaming a sound it has enough of, net::ERR_ABORTED - what it did not get answers with its status above)
+  page.on("requestfailed", r => {
+    const u = new URL(r.url()), why = r.failure()?.errorText || "";
+    if (u.hostname === "127.0.0.1" && why !== "net::ERR_ABORTED") missing.push(`${why} ${u.pathname}`);
+  });
   let tileRequests = 0, demRequests = 0;
   if (mapped) {
     await page.route("https://tiles.test/planet", r => r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}));
@@ -154,12 +170,17 @@ async function run({name, url, context, mapped}) {
   const t0 = Date.now();
   await page.goto(`http://127.0.0.1:${port}/kern/games/spawncity/web/index.html${kernView(url)}`);
   try {
-    await page.waitForFunction(() => window.SpawnCity?.hud()?.placed, null, {timeout: 300000});
+    const end = Date.now() + 300000;
+    while (!(await page.evaluate(() => !!window.SpawnCity?.hud()?.placed).catch(() => false))) {
+      if (missing.length) throw new Error(`the page lacks what it asks for: ${missing.join(", ")}`);
+      if (Date.now() > end) throw new Error("the world is not placed after 300 s");
+      await page.waitForTimeout(250);
+    }
   } catch (e) {
     // (the world did not come: what the game says of itself, and what the page's console said - the engine's refusals
     // stand there as "engine.<node>: <why>")
     const h = await page.evaluate(() => { try { return JSON.stringify(window.SpawnCity?.hud()); } catch (x) { return String(x); } }).catch(x => String(x));
-    console.log(`[${name}] the world is not placed after 300 s - the HUD: ${h}`);
+    console.log(`[${name}] ${e.message} - the HUD: ${h}`);
     const seen = new Map();
     for (const l of lines) seen.set(l.replace(/[0-9.]{4,}/g, "N"), (seen.get(l.replace(/[0-9.]{4,}/g, "N")) || 0) + 1);
     console.log(`[${name}] the page's console (each line once, how often):`);
@@ -284,6 +305,7 @@ async function run({name, url, context, mapped}) {
   check(await until(h => h.ui.resets === resets + 1 && !h.drone.armed && h.agl < 1.5, 60000), `[${name}] RESET: the drone back at the start, on the ground (${JSON.stringify((await hud()).drone)}, ${(await hud()).agl} m)`);
   await shot("4-reset");
   check(errors.length === 0, `[${name}] no page errors ${errors.length ? JSON.stringify(errors.slice(0, 5)) : ""}`);
+  check(missing.length === 0, `[${name}] the page has every file it asks for ${missing.length ? JSON.stringify(missing.slice(0, 5)) : ""}`);
   await ctx.close();
 }
 
