@@ -581,6 +581,7 @@ void World::step(f32 dt, i32 substeps) {
   }
   b3World_Step(world_id(world_), dt, std::clamp(substeps, 1, 64));
   ++steps_;
+  last_substep_dt_ = dt / static_cast<f32>(std::clamp(substeps, 1, 64));
   for (auto& g : geared_) {
     const b3JointId id = b3LoadJointId(g.first);
     if (!b3Joint_IsValid(id)) continue;
@@ -1103,6 +1104,36 @@ void World::touching(Body body, std::vector<std::pair<Body, f32>>& out) const {
     const Body a = body_of(b3Shape_GetBody(c.shapeIdA)), b = body_of(b3Shape_GetBody(c.shapeIdB));
     out.push_back({a == body ? b : a, impulse});
   }
+}
+
+Vec3 World::contact_force(Body body, Span<const Body> ignore) const {
+  Vec3 force{};
+  if (!body_valid(body) || !(last_substep_dt_ > 0)) return force;
+  const b3BodyId id = body_id(body);
+  const int capacity = b3Body_GetContactCapacity(id);
+  if (capacity <= 0) return force;
+  std::vector<b3ContactData> data(static_cast<std::size_t>(capacity));
+  const int n = b3Body_GetContactData(id, data.data(), capacity);
+  for (int i = 0; i < n; ++i) {
+    const b3ContactData& c = data[static_cast<std::size_t>(i)];
+    if (!b3Shape_IsValid(c.shapeIdA) || !b3Shape_IsValid(c.shapeIdB)) continue;
+    const Body a = body_of(b3Shape_GetBody(c.shapeIdA)), b = body_of(b3Shape_GetBody(c.shapeIdB));
+    const Body other = a == body ? b : a;
+    bool skip = false;
+    for (const Body& o : ignore) skip = skip || o == other;
+    if (skip) continue;
+    // The solver gives B the impulse (normal from A to B, the central friction), A its opposite.
+    b3Vec3 impulse = b3Vec3_zero;
+    for (int m = 0; m < c.manifoldCount; ++m) {
+      const b3Manifold& mf = c.manifolds[m];
+      f32 normal = 0;
+      for (int p = 0; p < mf.pointCount; ++p) normal += mf.points[p].normalImpulse;
+      impulse = b3Add(impulse, b3MulAdd(mf.frictionImpulse, normal, mf.normal));
+    }
+    const Vec3 f = kv(impulse) * (1 / last_substep_dt_);
+    force = b == body ? force + f : force - f;
+  }
+  return force;
 }
 
 RayHit World::cast_ray_ignoring(Vec3 origin, Vec3 translation, Span<const Body> ignore, QueryFilter query) const {

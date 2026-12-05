@@ -86,7 +86,7 @@ POLICY_ORDER = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", 
 SERVO_MESH = "xl330"
 TIRE_MESH = "tire"  # the roller skates' wheels (robot_groundcontact_rollers_backlash.xml)
 SOLES = {"left_foot_collision", "right_foot_collision"}
-SENSOR_SITES = {"head_camera", "tof", "imu", "mouth_tip"}  # the robot's camera, ToF, trunk IMU and beak tip
+SENSOR_SITES = {"head_camera", "tof", "imu", "mouth_tip", "left_foot", "right_foot"}  # camera, ToF, trunk IMU, beak tip, the feet (velocity rewards)
 
 
 def stl_extent(path):

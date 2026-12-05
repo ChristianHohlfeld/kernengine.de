@@ -83,6 +83,12 @@ struct GameWorld::WalkerBrain {
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
   bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
+  // The trunk at the start of this physics step and of the one before (drive_walkers): Pollen's
+  // script reads the gyro from MuJoCo's sensor data and the trunk's attitude from xquat, and both
+  // are of the state the last step started with, one physics step older than the joints' angles.
+  Quat trunk_now{0, 0, 0, 1}, trunk_before{0, 0, 0, 1};
+  Vec3 spin_now{}, spin_before{};
+  bool trunk_seen = false;
   physics::Pose pose_origin;       // the trunk where posing began (set_walker_pose_body lifts and pitches from here)
   f32 pose_lift = 0, pose_pitch = 0, pose_lift_to = 0, pose_pitch_to = 0;  // where the body is, and where the hand takes it
   bool pose_moving = false;        // the hand moved the robot in the last step (its rigid speed is still to be taken out)

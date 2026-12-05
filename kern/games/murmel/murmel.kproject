@@ -958,7 +958,7 @@
           }
         ],
         "engine": {
-          "engine_game_runtime": "aa499a351a89acd4"
+          "engine_game_runtime": "f8da81a7927a5c41"
         }
       }
     },
@@ -968,7 +968,7 @@
       "logic": {
         "kind": "kern-logic",
         "version": 1,
-        "nextId": 1048963,
+        "nextId": 1048961,
         "variables": [
           {
             "name": "renderer_",
@@ -3661,8 +3661,7 @@
             "x": 15280,
             "y": 3280,
             "params": {
-              "variable": "arg",
-              "scope": "update"
+              "variable": "toene_"
             }
           },
           {
@@ -4516,25 +4515,6 @@
             "params": {
               "variable": "old_3",
               "scope": "stop"
-            }
-          },
-          {
-            "id": 1048961,
-            "type": "var.set",
-            "x": 14848,
-            "y": 3096,
-            "params": {
-              "variable": "arg",
-              "scope": "update"
-            }
-          },
-          {
-            "id": 1048962,
-            "type": "var.get",
-            "x": 14800,
-            "y": 3248,
-            "params": {
-              "variable": "toene_"
             }
           }
         ],
@@ -6360,7 +6340,7 @@
           [
             1048858,
             "then",
-            1048961,
+            1048601,
             "exec"
           ],
           [
@@ -6986,18 +6966,6 @@
             "value",
             1048959,
             "game_world"
-          ],
-          [
-            1048961,
-            "then",
-            1048601,
-            "exec"
-          ],
-          [
-            1048962,
-            "value",
-            1048961,
-            "value"
           ]
         ],
         "machines": [],
@@ -7608,11 +7576,6 @@
                 "value": []
               },
               {
-                "name": "arg",
-                "type": "u32",
-                "value": 0
-              },
-              {
                 "name": "prepare",
                 "type": "bool",
                 "value": false
@@ -7753,7 +7716,7 @@
           "engine_app_app": "c2634db37af23232",
           "engine_audio_audio": "939eed1076ce340e",
           "engine_core_base": "238d0fb70627ea81",
-          "engine_game_runtime": "aa499a351a89acd4",
+          "engine_game_runtime": "f8da81a7927a5c41",
           "engine_math_math": "cb9e20bbcf172921"
         }
       }

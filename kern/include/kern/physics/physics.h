@@ -381,6 +381,10 @@ class World {
   /// The bodies `body` touches now (a manifold with points), each with the summed normal impulse of
   /// the last sub-step (N*s): what a contact sensor reports (a sole on the floor, a link on a link).
   void touching(Body body, std::vector<std::pair<Body, f32>>& out) const;
+  /// The net contact force on `body` from every body not in `ignore` (world frame, N): normal and
+  /// friction impulses of the last sub-step over its length - what MuJoCo's contact sensor gives as
+  /// a net force ("netforce"). Zero before the first step.
+  Vec3 contact_force(Body body, Span<const Body> ignore) const;
 
   /// Closest hit along origin + translation (non-sensor shapes whose category matches
   /// mask_bits; shapes of `ignore` are skipped, e.g. the body the ray starts in).
@@ -434,6 +438,7 @@ class World {
   std::vector<HitEvent> hits_;
   std::vector<Joint> joint_events_;
   u64 steps_ = 0;
+  f32 last_substep_dt_ = 0;  // the length of the last step's sub-steps (contact_force)
 };
 
 /// Drags a dynamic body with a spring: a kinematic "mouse" body and a motor

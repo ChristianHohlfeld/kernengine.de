@@ -127,6 +127,14 @@ class Task {
   virtual std::vector<std::string> reward_terms() const = 0;
   /// The training's progress (PPO iterations so far): curricula ramp weights and ranges with it.
   virtual void progress(i32 iteration) { (void)iteration; }
+  /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
+  /// backlash model; its velocity recipe on robot_walk.xml, without).
+  virtual bool gear_play() const { return true; }
+  /// When an episode's world has started (after reset(), before the first observation).
+  virtual void started(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
+  /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures
+  /// at the physics' rate (mjlab updates its sensors every sub-step: contact and air time).
+  virtual void physics_step(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
   /// The reward terms of the last call, weight x term x dt each (for the report).
   std::vector<std::pair<const char*, f32>> terms;
 };
@@ -139,6 +147,9 @@ struct JumpDemo;
 std::unique_ptr<Task> make_jump_task(const JumpDemo* demo = nullptr, f32 imitate = 0);
 /// Stand still at home (the pipeline's smoke test: quick to learn, easy to check).
 std::unique_ptr<Task> make_stand_task();
+/// Pollen's velocity recipe (microduck_velocity_env_cfg.py on mjlab 1.3.0), term for term: walk at a
+/// commanded velocity, hold a commanded head pose (docs/lehrer.md, "velocity").
+std::unique_ptr<Task> make_velocity_task();
 /// Runtime-defined scenario JSON; rejected unless the schema and numeric limits are valid.
 std::unique_ptr<Task> make_scenario_task(const std::string& spec);
 /// Physically tracked keyframe motion, authored using the Studio MouseGrab.

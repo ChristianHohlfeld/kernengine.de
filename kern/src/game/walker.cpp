@@ -1096,6 +1096,108 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   return true;
 }
 
+f32 micro_duck_standing_height() { return kDuckLinks[0].pos.z; }
+
+MicroDuckJoint micro_duck_joint(i32 joint) {
+  if (joint < 0 || joint >= kJoints) return {};
+  const DuckLinkDef& l = kDuckLinks[joint + 1];
+  return {l.lower, l.upper, l.home};
+}
+
+bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {
+  const WalkerBrain* w = walker_brain(id);
+  if (!w || !w->trunk.valid()) return false;
+  const f32 S = kDuckScale, slow = std::sqrt(S);
+  out = WalkerMotion{};
+  // A body's centre of mass (world) and the velocity of one of its points (Box3D's linear velocity
+  // is its centre of mass's).
+  auto centre = [&](physics::Body b) {
+    f32 m = 0, I[6];
+    Vec3 c;
+    physics_.mass_data(b, m, c, I);
+    const physics::Pose p = physics_.pose(b);
+    return p.position + p.rotation.rotate(c);
+  };
+  auto point_velocity = [&](physics::Body b, Vec3 point) {
+    return physics_.linear_velocity(b) + cross(physics_.angular_velocity(b), point - centre(b));
+  };
+  const physics::Pose tp = physics_.pose(w->trunk);
+  const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
+  out.root_velocity = qi.rotate(point_velocity(w->trunk, tp.position)) * (slow / S);
+  out.root_spin = qi.rotate(physics_.angular_velocity(w->trunk)) * slow;
+  std::vector<physics::Body> own;
+  for (const physics::Body& b : w->bodies) if (b.valid()) own.push_back(b);
+  std::vector<std::pair<physics::Body, f32>> touch;
+  const char* names[2] = {"left_foot", "right_foot"};
+  for (int f = 0; f < 2; ++f) {
+    const DuckSiteDef* site_def = site(names[f]);
+    if (!site_def || !w->bodies[site_def->link].valid()) continue;
+    const physics::Body b = w->bodies[site_def->link];
+    const physics::Pose lp = physics_.pose(b);
+    const Vec3 at = lp.position + lp.rotation.rotate(site_def->pos * S);
+    out.foot_position[f] = at * (1 / S);
+    out.foot_velocity[f] = point_velocity(b, at) * (slow / S);
+    // The foot_height_scan on a flat floor: every ray of its ring goes straight down to the floor
+    // (z = 0); a site below the floor's surface reads 0.
+    out.foot_clearance[f] = max_of(0.0f, at.z / S);
+    touch.clear();
+    physics_.touching(b, touch);
+    for (const auto& [other, impulse] : touch) {
+      bool mine = false;
+      for (const physics::Body& o : own) mine = mine || o == other;
+      if (impulse > 0 && !mine) out.foot_contact[f] = true;
+    }
+    // A world newton is S^3 real ones (mass S^3, length S, time sqrt(S)).
+    out.foot_force[f] = physics_.contact_force(b, Span<const physics::Body>(own.data(), own.size())) * (1 / (S * S * S));
+  }
+  // Pairs of its own parts in contact (each counted once: the lower index lists it).
+  for (std::size_t i = 0; i < own.size(); ++i) {
+    touch.clear();
+    physics_.touching(own[i], touch);
+    for (const auto& [other, impulse] : touch) {
+      if (!(impulse > 0)) continue;
+      for (std::size_t j = i + 1; j < own.size(); ++j)
+        if (own[j] == other) { ++out.self_contacts; break; }
+    }
+  }
+  // The whole robot's angular momentum about its centre of mass (MuJoCo's subtreeangmom).
+  f32 mass = 0;
+  Vec3 com, momentum;
+  struct Part { f32 m; Vec3 c, v, w; f32 I[6]; Quat q; };
+  std::vector<Part> parts;
+  for (const physics::Body& b : own) {
+    Part p;
+    Vec3 local;
+    physics_.mass_data(b, p.m, local, p.I);
+    const physics::Pose pose = physics_.pose(b);
+    p.c = pose.position + pose.rotation.rotate(local);
+    p.v = physics_.linear_velocity(b);
+    p.w = physics_.angular_velocity(b);
+    p.q = pose.rotation;
+    mass += p.m;
+    com = com + p.c * p.m;
+    momentum = momentum + p.v * p.m;
+    parts.push_back(p);
+  }
+  if (mass > 0) {
+    com = com * (1 / mass);
+    const Vec3 v_com = momentum * (1 / mass);
+    Vec3 L;
+    for (const Part& p : parts) {
+      L = L + cross(p.c - com, p.v - v_com) * p.m;
+      // R I R^T w: the body's spin in its own frame, through its inertia, back to the world.
+      const Quat qi_body{-p.q.x, -p.q.y, -p.q.z, p.q.w};
+      const Vec3 wl = qi_body.rotate(p.w);
+      const Vec3 Iw{p.I[0] * wl.x + p.I[3] * wl.y + p.I[4] * wl.z,
+                    p.I[3] * wl.x + p.I[1] * wl.y + p.I[5] * wl.z,
+                    p.I[4] * wl.x + p.I[5] * wl.y + p.I[2] * wl.z};
+      L = L + p.q.rotate(Iw);
+    }
+    out.angular_momentum = L * (slow / (S * S * S * S * S));
+  }
+  return true;
+}
+
 bool GameWorld::walker_push(ActorId id, Vec3 velocity) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
@@ -1555,6 +1657,15 @@ void GameWorld::drive_walkers(f32 h) {
       ++w.step;
       continue;
     }
+    {
+      const Quat now = physics_.pose(w.trunk).rotation;
+      const Vec3 spin = physics_.angular_velocity(w.trunk);
+      w.trunk_before = w.trunk_seen ? w.trunk_now : now;
+      w.spin_before = w.trunk_seen ? w.spin_now : spin;
+      w.trunk_now = now;
+      w.spin_now = spin;
+      w.trunk_seen = true;
+    }
     if (w.step % w.decimation == 0) {
       // ---- one control tick (50 Hz real): observation -> policy -> joint targets ----------------
       // Who drives: the player's stick, then a Logic command, then the autonomous brain.
@@ -1642,10 +1753,12 @@ void GameWorld::drive_walkers(f32 h) {
       if (w.drive_left > 0) w.drive_left = max_of(0.0f, w.drive_left - kControlPeriod);  // < 0 holds until the next command
       if (w.look_left > 0) w.look_left = max_of(0.0f, w.look_left - kControlPeriod);
 
-      const physics::Pose tp = physics_.pose(w.trunk);
-      const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
+      // (fed as Pollen's script feeds it, set_walker_script_timing: gyro and attitude of the state the last
+      // physics step started with - MuJoCo's sensor data and xquat after a step are from before its integration)
+      const Quat tq = w.script_timing ? w.trunk_before : physics_.pose(w.trunk).rotation;
+      const Quat qi{-tq.x, -tq.y, -tq.z, tq.w};
       f32 obs[61] = {};
-      const Vec3 gyro = qi.rotate(physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
+      const Vec3 gyro = qi.rotate(w.script_timing ? w.spin_before : physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
       const Vec3 gravity = qi.rotate({0, 0, -1});
       obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;

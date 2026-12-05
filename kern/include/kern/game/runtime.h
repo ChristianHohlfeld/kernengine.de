@@ -485,9 +485,12 @@ class GameWorld {
   bool set_walker_external(ActorId id, bool on);
   /// The walker's policy is fed as Pollen's scripts/infer_policy.py feeds it: the command as it is
   /// given and the joint speeds of this tick; with gear play (JointComponent::play) the servos and the
-  /// policy read the motor's side of the play. (Otherwise as on the robot and in training: the
-  /// command smoothed, the joint speeds one control tick old, the encoders at the links.) For the
-  /// reference comparison.
+  /// policy read the motor's side of the play; the gyro and the trunk's attitude are those of the
+  /// state the last physics step started with (the script reads MuJoCo's sensor data and xquat, which
+  /// a step computes before it moves the bodies: one physics step older than the joints' angles).
+  /// (Otherwise as on the robot and in training: the command smoothed, the joint speeds one control
+  /// tick old, the encoders at the links, gyro and attitude as they are.) For the reference
+  /// comparison.
   bool set_walker_script_timing(ActorId id, bool on);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
@@ -534,6 +537,22 @@ class GameWorld {
     f32 servo_friction[14] = {}, servo_friction_given[14] = {}, servo_motor[14] = {};
   };
   bool walker_probe(ActorId id, WalkerProbe& out) const;
+  /// What Pollen's velocity recipe measures beyond the probe (mjlab's sensors on the robot), in real
+  /// units and the world frame unless named otherwise: the trunk's own frame (its MJCF body frame,
+  /// trunk_base: velocities of its origin, not of its centre of mass), the feet at their sites
+  /// left_foot / right_foot (position, velocity, clearance above the floor as the foot_height_scan
+  /// gives it on flat ground), each sole's contact with something not the duck and its net force,
+  /// and the whole robot's angular momentum about its centre of mass (subtreeangmom of trunk_base).
+  struct KERN_BLUEPRINT_TYPE WalkerMotion {
+    Vec3 root_velocity, root_spin;  // the trunk's origin, in the trunk's frame (root_link_*_vel_b)
+    Vec3 foot_position[2], foot_velocity[2];
+    f32 foot_clearance[2] = {};
+    bool foot_contact[2] = {};
+    Vec3 foot_force[2];             // N, the floor (or what it stands on) on the sole
+    Vec3 angular_momentum;          // kg*m^2/s
+    i32 self_contacts = 0;          // pairs of its own parts that touch (the self_collision sensor's found)
+  };
+  bool walker_motion(ActorId id, WalkerMotion& out) const;
   /// A shove: adds `velocity` (real m/s, world frame) to every part of walker `id` (training's
   /// push_by_setting_velocity on the whole robot).
   bool walker_push(ActorId id, Vec3 velocity);
