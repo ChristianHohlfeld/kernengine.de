@@ -63,6 +63,9 @@ class ScenarioTask final : public Task {
   }
 
   std::string name() const override { return label_; }
+  std::vector<std::string> reward_terms() const override {
+    return {"upright", "height", "speed", "pose", "action_rate", "contact", "progress", "waypoint", "finish", "fall"};
+  }
   f32 episode_seconds() const override { return duration_; }
   bool succeeded() const override { return completed_; }
 

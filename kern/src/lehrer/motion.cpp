@@ -31,6 +31,7 @@ class MotionTask final : public Task {
     noise.push = 0.12f;
   }
   std::string name() const override { return "motion"; }
+  std::vector<std::string> reward_terms() const override { return {"motion", "fall"}; }
   f32 episode_seconds() const override { return duration_; }
   Start reset(Rng& rng) override {
     Start s;

@@ -12,6 +12,31 @@
 
 namespace kern::lehrer {
 
+Ledger*& ledger() {
+#if defined(__wasi__)  // (one thread)
+  static Ledger* open = nullptr;
+#else
+  thread_local Ledger* open = nullptr;
+#endif
+  return open;
+}
+
+const std::vector<const char*>& varied_quantities() {
+  static const std::vector<const char*> names = {
+      // the start (Task::reset) and a task's own scene
+      "start_yaw", "start_roll", "start_pitch", "start_height", "sole_friction", "scene",
+      // the build (game::vary_micro_duck)
+      "trunk_mass", "trunk_com", "head_com",
+      // each servo, the gears, the battery, the bus (ServoProfile's spreads and ranges)
+      "servo_stiffness", "servo_damping", "servo_friction", "servo_torque", "servo_armature",
+      "gear_friction", "battery_voltage", "battery_sag", "bus_delay",
+      // the sensors (Task::Noise)
+      "encoder_bias", "imu_mount", "imu_lag", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
+      // the shoves
+      "push", "push_interval"};
+  return names;
+}
+
 struct DuckEnv::Impl {
   Renderer renderer;
   std::unique_ptr<game::GameWorld> world;
@@ -48,6 +73,7 @@ game::GameWorld& DuckEnv::world() { return *impl_->world; }
 
 i32 DuckEnv::push_interval() {
   const Task::Noise& n = task_->noise;
+  if (n.push_every_max > n.push_every_min) note_varied("push_interval");
   return static_cast<i32>(std::lround(rng_.uniform(n.push_every_min, n.push_every_max) / kControlDt));
 }
 
@@ -60,7 +86,18 @@ void DuckEnv::reset() {
   }
   const Task::Start s = task_->reset(rng_);
   game::Level l = task_->randomize ? impl_->base_play : impl_->base;
+  const std::size_t actors = l.actors.size();
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
+  if (ledger()) {
+    // (the start is the task's to draw: what it gave other than the plain start)
+    if (s.yaw != 0) note_varied("start_yaw");
+    if (s.roll != 0) note_varied("start_roll");
+    if (s.pitch != 0) note_varied("start_pitch");
+    if (s.dz != 0) note_varied("start_height");
+    if (s.foot_friction != 1) note_varied("sole_friction");
+    if (l.actors.size() != actors) note_varied("scene");
+    for (const std::string& t : task_->reward_terms()) ledger()->declared.insert(ledger()->task + "/" + t);
+  }
   game::Actor* trunk = l.find(duck_);
   trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
   trunk->transform.position.z += s.dz * game::kWalkerScale;
@@ -70,29 +107,39 @@ void DuckEnv::reset() {
   const Task::Noise& n = task_->noise;
   if (task_->randomize) {
     game::DuckVariation v;
+    if (n.mass_max > n.mass_min) note_varied("trunk_mass");
+    if (n.com > 0) note_varied("trunk_com");
+    if (n.head_com > 0) note_varied("head_com");
     v.trunk_mass = rng_.uniform(n.mass_min, n.mass_max);
     v.trunk_com = {rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com)};
     v.head_com = {rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com)};
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
-    auto spread = [&](f32 value, f32 rel) { return rel > 0 ? value * rng_.uniform(1 - rel, 1 + rel) : value; };
+    auto spread = [&](f32 value, f32 rel, const char* name) {
+      if (rel <= 0) return value;
+      note_varied(name);
+      return value * rng_.uniform(1 - rel, 1 + rel);
+    };
     // This robot's gears and battery (Pollen's training: one friction factor, one voltage and one
     // sag per robot - FrictionDRBamActuator, vin_range, vin_drop_gain_range).
-    const f32 friction_scale = spread(servo.friction_scale, servo.spread_friction);
+    const f32 friction_scale = spread(servo.friction_scale, servo.spread_friction, "gear_friction");
+    if (servo.voltage_max > servo.voltage_min) note_varied("battery_voltage");
+    if (servo.voltage_drop_max > servo.voltage_drop_min) note_varied("battery_sag");
     const f32 voltage = servo.voltage_max > servo.voltage_min ? rng_.uniform(servo.voltage_min, servo.voltage_max) : servo.voltage;
     const f32 voltage_drop = servo.voltage_drop_max > servo.voltage_drop_min ? rng_.uniform(servo.voltage_drop_min, servo.voltage_drop_max) : servo.voltage_drop;
     for (i32 link = 1; link <= kActions + 1; ++link) {
       game::ServoProfile p = servo;
-      p.stiffness = spread(servo.stiffness, servo.spread_stiffness);
-      p.damping = spread(servo.damping, servo.spread_damping);
-      p.friction = spread(servo.friction, servo.spread_friction);
-      p.torque = spread(servo.torque, servo.spread_torque);
-      p.armature = spread(servo.armature, servo.spread_armature);
+      p.stiffness = spread(servo.stiffness, servo.spread_stiffness, "servo_stiffness");
+      p.damping = spread(servo.damping, servo.spread_damping, "servo_damping");
+      p.friction = spread(servo.friction, servo.spread_friction, "servo_friction");
+      p.torque = spread(servo.torque, servo.spread_torque, "servo_torque");
+      p.armature = spread(servo.armature, servo.spread_armature, "servo_armature");
       p.friction_scale = friction_scale;
       p.voltage = voltage;
       p.voltage_drop = voltage_drop;
       game::set_micro_duck_servo(l, duck_, link, p);
     }
+    if (servo.delay_max > servo.delay_min) note_varied("bus_delay");
     l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
   } else {
     game::set_micro_duck_servos(l, duck_, servo);
@@ -105,10 +152,12 @@ void DuckEnv::reset() {
   std::memset(previous_action_, 0, sizeof previous_action_);
   std::memset(last_action_, 0, sizeof last_action_);
   imu_lag_ = imu_lag_left_ = 0;
+  if (task_->randomize && n.encoder_bias > 0) note_varied("encoder_bias");
   for (f32& b : bias_) b = task_->randomize ? rng_.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
   // The IMU's mounting error: a turn about a random axis (uniform on the sphere) by up to imu_mount degrees.
   imu_mount_ = Quat{};
   if (task_->randomize && n.imu_mount > 0) {
+    note_varied("imu_mount");
     const f32 z = rng_.uniform(-1.0f, 1.0f), phi = rng_.uniform(0.0f, 6.28318531f), r = std::sqrt(max_of(0.0f, 1 - z * z));
     const f32 half = 0.5f * rng_.uniform(0.0f, n.imu_mount) * 0.0174532925f;
     const f32 sn = kern::dm::sin(half);
@@ -132,6 +181,7 @@ void DuckEnv::observe() {
     const Task::Noise& n = task_->noise;
     // The IMU's latency: this tick's reading or the last one (re-drawn every imu_lag_period ticks).
     if (--imu_lag_left_ <= 0) {
+      if (n.imu_lag > 0) note_varied("imu_lag");
       imu_lag_ = n.imu_lag > 0 ? static_cast<i32>(rng_.next() % static_cast<u64>(n.imu_lag + 1)) : 0;
       imu_lag_left_ = max_of(1, n.imu_lag_period);
     }
@@ -144,6 +194,12 @@ void DuckEnv::observe() {
     std::memcpy(now, obs_.data(), sizeof now);
     if (imu_lag_ > 0 && step_ > 0) std::memcpy(obs_.data(), imu_, sizeof imu_);
     std::memcpy(imu_, now, sizeof imu_);
+    if (ledger()) {
+      if (n.gyro > 0) note_varied("gyro_noise");
+      if (n.gravity > 0) note_varied("gravity_noise");
+      if (n.joint_pos > 0) note_varied("joint_pos_noise");
+      if (n.joint_vel > 0) note_varied("joint_vel_noise");
+    }
     for (i32 i = 0; i < 3; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gyro, n.gyro);
     for (i32 i = 3; i < 6; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gravity, n.gravity);
     for (i32 j = 0; j < kActions; ++j) {
@@ -171,12 +227,20 @@ Env::Step DuckEnv::step(const f32* action) {
   ++step_;
   if (task_->randomize && step_ >= next_push_) {
     const f32 p = task_->noise.push * push_scale;
+    if (p > 0) note_varied("push");
     w.walker_push(duck_, {rng_.uniform(-p, p), rng_.uniform(-p, p), 0});
     next_push_ = step_ + push_interval();
   }
   w.walker_probe(duck_, probe_);
   Step r;
   r.reward = task_->reward(Tick{probe_, last_action_, previous_action_, step_}, r.terminal);
+  if (Ledger* led = ledger()) {
+    for (const auto& term : task_->terms) {
+      const std::string key = led->task + "/" + term.first;
+      if (!led->declared.count(key)) led->undeclared.insert(key);
+      if (term.second != 0) ++led->given[key];
+    }
+  }
   if (!std::isfinite(r.reward)) { r.reward = 0; r.terminal = true; }
   r.timeout = !r.terminal && step_ >= max_steps_;
   return_ += r.reward;

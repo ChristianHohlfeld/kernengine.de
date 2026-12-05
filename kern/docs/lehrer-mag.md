@@ -47,14 +47,58 @@ HIPCC=/pfad/zu/hipcc kern/tools/mag-lehrer-update.sh
 
 ## Nach jedem Release des Studios: mag zieht selbst nach
 
-Studio und Dienst sprechen nur miteinander, wenn sie **denselben Trainer** haben: Physik und
-Aufgaben müssen auf beiden Seiten dieselben sein. Verglichen wird nicht der Commit, sondern die
-Kennung des Trainers (`kern/tools/trainer_id.sh`): Gits Hash über alles, woraus `kern_lehrer` gebaut
-wird – die Quellen der Engine ohne Studio und App, Box3D, die Mathematik, die Daten des Roboters, die
-eigenen Dateien des Trainers – und die Zeile `trainer_flags=` in `lehrer.sh`. Ein Release, das davon
-nichts ändert (das Panel, ein Dokument, ein Skript), lässt den Trainer, ein laufendes Training und
-seine Checkpoints, wie sie sind. Das Studio schickt die Kennung mit jedem Auftrag, der Dienst nennt
-seine unter `/v1/info`, und jeder Checkpoint trägt die seines Trainings.
+Studio und Dienst sprechen nur miteinander, wenn sie **denselben Trainer** haben: Ein Training muss
+auf beiden Seiten dasselbe rechnen. Verglichen wird weder der Commit noch der Quellcode, sondern die
+**Kennung des Trainers** – sie sagt, ob ein Bau dasselbe rechnet.
+
+### Die Kennung des Trainers
+
+`kern_lehrer --kennung` gibt einen Text aus, `kern/tools/trainer_id.sh pfad/zu/kern_lehrer` macht
+daraus 40 Hex-Ziffern (Gits Hash über den Text). Der Text hat zwei Teile:
+
+- **Was ein Training rechnet, gerechnet** (`kern/src/lehrer/kennung.cpp`, der Probelauf): jede Art
+  Aufgabe, die ein Training kennt (`task_kinds()` in `recipe.cpp`: Sprung mit und ohne Vorbild,
+  Stehen, zwei Szenarien, eine Keyframe-Bewegung), der saubere und der gestreute Roboter, die
+  Lehrpläne am Anfang, in der Mitte und voll, Episoden, die auslaufen, und Episoden, die mit einem
+  Sturz enden; gehandelt wird mit Pollens Laufnetz, mit Rauschen, mit dem Vorbild der Aufgabe, wild
+  und mit eingedrehten Beinen. Jeder Tick geht Bit für Bit in einen Hash: Zustand, beide
+  Beobachtungen, Belohnung, jeder Belohnungsanteil. Dazu eine Episode, die mitten im Lauf gesichert
+  und wieder eingespielt wird, wie es das Fortsetzen eines Checkpoints tut; sie muss Bit für Bit
+  gleich weitergehen. Der Probelauf rechnet nur die CPU-Seite und dauert etwa 20 Sekunden.
+- **Wie gelernt wird, verglichen**: je Art Aufgabe die Lern-Einstellungen (PPO, Netzform, Lernrate,
+  Warmstart, Nachahmen, das Servo-Profil) und Gits Hash über die Quellen des Lerners (PPO, das Netz,
+  sein Export, die Rezepte, das Nachahmen des Sprungs, die GPU-Kernel `lehrer_hip.hip`, der
+  Trainingslauf `lehrer_train.cpp`, die Mathematik) mit der Zeile `trainer_flags=` aus `lehrer.sh`.
+  Das wird nicht gerechnet, weil eine GPU nicht dieselben Bits rechnen muss wie eine CPU.
+
+**Vollständig.** Der Probelauf führt Buch, was er berührt, und gibt **keine Kennung**, wenn ihm etwas
+fehlt: eine Art Aufgabe, die er nicht gerechnet hat; eine gestreute Größe (`varied_quantities()` in
+`duck_env.cpp`: Start, Bau, jeder Servo, Getriebe, Akku, Bus, Sensoren, Stöße, die Szene einer
+Aufgabe), die er nie aus einem Bereich gezogen hat; ein Belohnungsanteil, den eine Aufgabe nennt
+(`Task::reward_terms`) und der nie etwas gab; einer, der etwas gab, ohne genannt zu sein. Wer eine
+Aufgabe, einen Anteil oder eine Streuung einbaut, muss sie also in den Probelauf bringen, sonst hat
+der Bau keine Kennung. Wie knapp er an einer Lücke vorbeigeht, schreibt `--kennung` auf stderr („the
+probe's least touched“).
+
+**Scharf.** `kern/tests/kennung_test.sh` (CI-Job `kennung`) baut eine Kopie des Stands und ändert je
+eine Zeile: die Reibung der Servos und die des Bodens (Physik), zwei Belohnungen, zwei Streuungen,
+eine Lern-Einstellung, PPOs Quelle und die GPU-Kernel – jede muss die Kennung ändern. Eine
+umbenannte Variable in einer Aufgabe, ein Kommentar in der Umgebung und ein Werkzeug neben dem
+Training (`kern_lehrer.cpp`) dürfen es nicht.
+
+**Woher die Kennung kommt.** Die CI rechnet sie aus ihrem eigenen Bau (clang, ohne
+CPU-Optimierung), schreibt sie in `editor/build.json` und ins Studio
+(`window.KERN_TRAINER_BUILD`). mag rechnet sie aus seinem eigenen HIP-Bau und schreibt sie nach
+`build-hip/BUILD`, der Dienst nennt sie unter `/v1/info`, jeder Checkpoint trägt die seines
+Trainings. Beide Bauten müssen dieselbe Kennung ergeben (gemessen: gcc mit `-march=native` und clang
+ohne geben denselben Text); tun sie es nicht, sagt das Update es laut und lässt mag, wie es ist.
+Eine Stichprobe ist kein Beweis: Was der Probelauf nicht trifft, sieht die Kennung nicht.
+
+**Keine Rückwärtsverträglichkeit.** Ein Checkpoint, der eine andere Kennung trägt – auch einer von vor
+der Verhaltens-Kennung, der einen Commit oder den alten Quellcode-Hash nennt –, wird abgelehnt, mit
+dem Grund.
+
+### Wie mag nachzieht
 
 Jedes Release veröffentlicht in `editor/build.json` drei Werte: `sha` (der Commit), `trainer` (die
 Kennung des Trainers) und `mag` (dieselbe Art Hash über die Dateien, die auf mag neben dem Trainer
@@ -63,15 +107,22 @@ laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich dan
 - Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
   (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
 - Nennt das Release denselben Trainer und dieselben mag-Dateien wie die, die hier laufen: nichts
-  geschieht, nichts wird geholt, der Lauf sagt nichts.
-- Sonst, und nur wenn **kein** Training läuft: Stand holen und auschecken; hat sich der Trainer
-  geändert, `kern_lehrer` (HIP) bauen und seine Kennung nach `build-hip/BUILD` schreiben; hat sich
-  Trainer oder Dienst geändert, den eigenen Dienstprozess beenden – systemd startet ihn neu
-  (`Restart=always`), und er liest seinen Trainer aus `build-hip/BUILD`. Bringt das Release ein
-  neueres Update-Skript mit, führt dieses den Lauf zu Ende.
-- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen. Auch ein
-  pausiertes Training gilt als laufend: erst fortsetzen und beenden lassen oder stoppen. Ändert das
-  Release den Trainer, nimmt mag in dieser Zeit vom neuen Studio keinen neuen Auftrag an.
+  geschieht, nichts wird geholt, der Lauf sagt nichts – gleich, welcher Commit es ist. Ein Release,
+  das am Quellcode des Trainers etwas ändert, ohne dass sich ändert, was er rechnet, gehört dazu:
+  ein laufendes und ein pausiertes Training bleiben, wie sie sind.
+- Sonst, und nur wenn **kein** Training läuft: Stand holen und auschecken; rechnet der Bau hier nicht
+  schon wie das Release, `kern_lehrer` (HIP) bauen, seine Kennung ausrechnen (`trainer_id.sh`) und
+  nach `build-hip/BUILD` schreiben. Weicht sie von der des Releases ab, sagt das Update das, endet mit
+  1 und lässt den Dienst, wie er ist (`kern_lehrer --kennung` hier und in der CI zeigen, wo sie
+  auseinandergehen). Hat sich Trainer oder Dienst geändert, den eigenen Dienstprozess beenden –
+  systemd startet ihn neu (`Restart=always`), und er liest seinen Trainer aus `build-hip/BUILD`.
+  Bringt das Release ein neueres Update-Skript mit, führt dieses den Lauf zu Ende.
+- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen.
+- Ein **pausiertes** Training hält nur ein Release mit **anderem** Trainer auf (sein Checkpoint ließe
+  sich danach nicht fortsetzen): erst fortsetzen und beenden lassen oder stoppen. Bei gleichem
+  Trainer zieht mag sofort nach: Der Dienst sichert das pausierte Training, wenn er neu startet (wie
+  beim Stoppen), und „Dieses Training auf mag fortsetzen“ setzt es danach fort. Ändert das Release
+  den Trainer, nimmt mag in der Wartezeit vom neuen Studio keinen neuen Auftrag an.
 - Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
   `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
   und endet mit 3. Dann einmal von Hand, mit sudo:
@@ -89,9 +140,17 @@ journalctl -u mag-lehrer-update.service -n 20 --no-pager   # was die letzten Lä
 curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/info   # Trainer und Dienst, mit denen mag antwortet
 ~~~
 
-Ein Lauf, der nichts zu tun hatte, sagt nichts. Ein Update schreibt `building trainer …` und
-`running <commit>, trainer …`; `waiting for the running training to finish` und `Run once by hand`
-erklären sich selbst.
+Ein Lauf, der nichts zu tun hatte, sagt nichts. Ein Update schreibt `building <commit>`, `built
+trainer …` und `running <commit>, trainer …`; `waiting for the running training to finish`, `waiting
+for the paused training to be continued or stopped`, `the release names trainer …, the build here
+computes …` und `Run once by hand` erklären sich selbst.
+
+Die Kennung von mag selbst ansehen (sie muss die in `editor/build.json` sein):
+
+~~~bash
+cat /opt/kern-lehrer/build-hip/BUILD
+/opt/kern-lehrer/kern/tools/trainer_id.sh /opt/kern-lehrer/build-hip/kern_lehrer   # neu gerechnet
+~~~
 
 Derselbe Befehl von Hand richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer).
 Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
@@ -100,10 +159,9 @@ Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut de
 letzte Netz und den vollständigen Checkpoint auf (alle 25 Iterationen und beim Stoppen). Im Studio
 setzt „Dieses Training auf mag fortsetzen“ ihn fort: Das Studio holt den Checkpoint
 (`GET /v1/jobs/<id>/checkpoint`) und gibt ihn als neuen Auftrag zurück (`POST /v1/checkpoints/<neue id>`).
-Der Dienst nimmt ihn an, wenn der Checkpoint von seinem Trainer stammt. Ein Checkpoint aus der Zeit
-vor der Kennung nennt seinen Commit; der Dienst rechnet dessen Trainer-Kennung aus dem Checkout nach
-(`trainer_id.sh <commit>`) und setzt ihn fort, wenn sie seine ist. Jeden anderen lehnt er ab, mit dem
-Grund: Mit anderer Physik weiterzurechnen wäre kein Fortsetzen.
+Der Dienst nimmt ihn an, wenn der Checkpoint die Kennung seines Trainers trägt – gleich, von welchem
+Commit. Jeden anderen lehnt er ab, mit dem Grund: Mit anderer Physik, anderen Aufgaben oder einem
+anderen Lerner weiterzurechnen wäre kein Fortsetzen.
 
 Den ROCm-Compiler nimmt das Skript aus `HIPCC`, sonst den des letzten Baus (`build-hip/.hipcc`),
 sonst aus dem PATH, sonst den neuesten unter `/opt/rocm*/bin/hipcc`; findet es keinen, sagt es das

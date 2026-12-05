@@ -1,6 +1,9 @@
 // Training recipes (recipe.h).
 #include "kern/lehrer/recipe.h"
 
+#include <cstdio>
+#include <cstring>
+
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
 
@@ -8,11 +11,33 @@ namespace kern::lehrer {
 
 f32 Recipe::push_scale(i32 iteration) const { return iteration < 300 ? 0.0f : iteration < 500 ? 0.27f : 1.0f; }
 
+const std::vector<TaskKind>& task_kinds() {
+  static const std::vector<TaskKind> kinds = {
+      {"jump", false, [](const std::string&) { return make_jump_task(); }, {"jump"}},
+      {"stand", false, [](const std::string&) { return make_stand_task(); }, {"stand"}},
+      // The probe's scenarios: every reward term weighed, two waypoints (the first where the duck
+      // starts, the second ahead of it: progress, waypoint, finish), a box and a ball that rolls.
+      {"scenario:", true, [](const std::string& spec) { return make_scenario_task(spec); },
+       {"scenario:{\"name\":\"probe\",\"duration\":4,\"commands\":{\"forward\":0.15},\"targetSpeed\":0.1,\"targetHeight\":0.11,"
+        "\"rewards\":{\"height\":1,\"speed\":1,\"pose\":1,\"contact\":-2},\"waypoints\":[{\"x\":0,\"y\":0,\"radius\":0.15},"
+        "{\"x\":0.2,\"y\":0,\"radius\":0.15}],\"objects\":[{\"kind\":\"box\",\"x\":0.6,\"y\":0.3},"
+        "{\"kind\":\"sphere\",\"x\":0.5,\"y\":-0.3,\"dynamic\":true}],\"pose\":[0,0,0.1,0,0,0,0,0,0,0,0,0.1,0,0]}",
+        // and standing long enough for the shoves (every 3 to 6 s)
+        "scenario:{\"name\":\"probe_long\",\"duration\":8,\"rewards\":{\"upright\":2,\"height\":1}}"}},
+      // The probe's motion: a nod with the body lifted and pitched in its middle keyframe.
+      {"motion:", true, [](const std::string& spec) { return make_motion_task(spec); },
+       {"motion:{\"duration\":1.2,\"frames\":[{\"time\":0,\"joints\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"lift\":0,\"pitch\":0},"
+        "{\"time\":0.6,\"joints\":[0,0,-0.3,0.5,-0.2,0.4,0.3,0,0,0,0,-0.3,0.5,-0.2],\"lift\":-0.01,\"pitch\":0.1},"
+        "{\"time\":1.2,\"joints\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0],\"lift\":0,\"pitch\":0}]}"}},
+  };
+  return kinds;
+}
+
 std::unique_ptr<Task> make_task(const std::string& name) {
-  if (name == "jump") return make_jump_task();
-  if (name == "stand") return make_stand_task();
-  if (name.compare(0, 9, "scenario:") == 0) return make_scenario_task(name.substr(9));
-  if (name.compare(0, 7, "motion:") == 0) return make_motion_task(name.substr(7));
+  for (const TaskKind& k : task_kinds()) {
+    const std::size_t n = std::strlen(k.name);
+    if (k.takes_spec ? name.compare(0, n, k.name) == 0 : name == k.name) return k.make(k.takes_spec ? name.substr(n) : std::string());
+  }
   return nullptr;
 }
 
@@ -101,6 +126,42 @@ std::unique_ptr<Ppo> make_learner(const Recipe& recipe, u64 seed) {
     if (!obs.empty()) ppo->imitate(obs, target, 8, 128, 7e-4f, seed + 42);
   }
   return ppo;
+}
+
+std::string recipe_text(const Recipe& r) {
+  std::string out;
+  char line[256];
+  auto dims = [](const std::vector<i32>& v) {
+    std::string s;
+    for (i32 d : v) s += (s.empty() ? "" : ",") + std::to_string(d);
+    return s;
+  };
+  const PpoConfig& p = r.ppo;
+  // (%a: every bit of a number, as the learner gets it)
+  std::snprintf(line, sizeof line, "ppo actor %s critic %s", dims(p.actor_hidden).c_str(), dims(p.critic_hidden).c_str());
+  out += line;
+  std::snprintf(line, sizeof line, " init_std %a steps %d epochs %d minibatches %d clip %a gamma %a lam %a", p.init_std, p.steps_per_env, p.epochs,
+                p.minibatches, p.clip, p.gamma, p.lam);
+  out += line;
+  std::snprintf(line, sizeof line, " value %a entropy %a lr %a kl %a grad %a adaptive %d clipped %d frozen_normalizer %d", p.value_coef, p.entropy_coef,
+                p.learning_rate, p.desired_kl, p.max_grad_norm, p.adaptive_lr ? 1 : 0, p.clipped_value_loss ? 1 : 0, p.freeze_actor_normalizer ? 1 : 0);
+  out += line;
+  std::snprintf(line, sizeof line, " | warm %s substeps %d imitate %d rounds %d episodes %d practice_std %a imitate_reward %a critic_warmup %d", r.warm_start.c_str(),
+                r.substeps, r.imitate ? 1 : 0, r.imitation_rounds, r.imitation_episodes, r.practice_std, r.imitate_reward, r.critic_warmup);
+  out += line;
+  for (i32 it : {0, 300, 499, 500, 1000}) {
+    std::snprintf(line, sizeof line, " push@%d %a", it, r.push_scale(it));
+    out += line;
+  }
+  // (the profile as its file has it, on one line)
+  std::string servo;
+  for (char c : game::to_json(r.servo)) {
+    if (c == '\n') continue;
+    if (c == ' ' && !servo.empty() && servo.back() == ' ') continue;
+    servo += c;
+  }
+  out += " | servo " + servo;
+  return out;
 }
 
 void begin_practice(Ppo& learner, const Recipe& recipe) {

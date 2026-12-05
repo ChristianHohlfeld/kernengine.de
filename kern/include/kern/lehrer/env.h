@@ -6,7 +6,9 @@
 
 #include "kern/core/dmath.h"
 #include <cmath>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -37,6 +39,24 @@ struct Rng {
 
 constexpr i32 kObs = 61, kActions = 14;
 constexpr f32 kControlDt = 0.02f;  // real seconds per control tick (50 Hz)
+
+/// The probe's ledger (behaviour_probe in kennung.h; docs/lehrer-mag.md, "Die Kennung des Trainers"):
+/// what of the training a run exercised. Which randomised quantities it drew from a range
+/// (varied_quantities() names them all), and per task which reward terms it declares
+/// (Task::reward_terms), gave something other than 0, or gave without declaring them. Only the
+/// probe opens one, for its own thread; while none is open, noting costs one test.
+struct Ledger {
+  std::string task;                       // the probe's name of the task it runs now
+  std::map<std::string, i32> varied;      // quantities drawn from a range (how often)
+  std::set<std::string> declared;         // "task/term": declared
+  std::map<std::string, i32> given;       // "task/term": gave something other than 0 (in how many ticks)
+  std::set<std::string> undeclared;       // "task/term": gave a term its task does not declare
+};
+Ledger*& ledger();
+inline void note_varied(const char* name) { if (Ledger* l = ledger()) ++l->varied[name]; }
+/// Every quantity the training draws at random (duck_env.cpp): the start, the build, the servos,
+/// the battery, the bus, the sensors, the shoves, a task's scene.
+const std::vector<const char*>& varied_quantities();
 
 /// One control tick as the task sees it: the state after the last action, in real units.
 struct Tick {
@@ -102,6 +122,9 @@ class Task {
   virtual void before_action(const f32* observation, const game::GameWorld::WalkerProbe& probe, i32 step) { (void)observation; (void)probe; (void)step; }
   /// The reward for the last tick; terminal when the episode failed (no value after it).
   virtual f32 reward(const Tick& t, bool& terminal) = 0;
+  /// The names of every term reward() can put into `terms`. The trainer's id is only sure of a
+  /// term the probe saw give something (kennung.h): a task names all of its own here.
+  virtual std::vector<std::string> reward_terms() const = 0;
   /// The training's progress (PPO iterations so far): curricula ramp weights and ranges with it.
   virtual void progress(i32 iteration) { (void)iteration; }
   /// The reward terms of the last call, weight x term x dt each (for the report).

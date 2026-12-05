@@ -1,0 +1,45 @@
+// The Lehrer's training run (kern_lehrer --task ...): the learner, its recipe, its checkpoints and its
+// network. Everything this file and its header say counts into the trainer's id - the learner's part
+// of it (docs/lehrer-mag.md, "Die Kennung des Trainers"); what kern_lehrer does beside training (the
+// reference, calibration, the play network's tools) lives in kern_lehrer.cpp and does not.
+#pragma once
+
+#include <atomic>
+#include <string>
+#include <vector>
+
+#include "kern/game/servo.h"
+#include "kern/lehrer/env.h"
+#include "kern/lehrer/vorbild.h"
+
+namespace kern::lehrer {
+
+/// What a training is told from the command line (0, -1 or empty: the recipe's, recipe.h).
+struct TrainOptions {
+  std::string task = "jump", out, log, checkpoint, resume, warm, profile, demo;
+  bool progress_json = false, full_checkpoint = false;
+  i32 rounds = 0, round_episodes = 0, keep_every = 0;
+  f32 practice_std = 0, imitate_reward = -1;
+  i32 envs = 0, threads = 0, iterations = 600, steps = 0, save_every = 25;
+  i32 substeps = 0, eval_every = 10, stop_after_jump = 0;
+  f32 init_std = 0, learning_rate = 0, entropy = -1;
+  std::vector<i32> critic, actor;
+  i32 epochs = 0, minibatches = 0, adaptive = -1;
+  f32 kl = 0;
+  u64 seed = 1;
+};
+
+/// Trains `o.task` into `o.out` (and `o.checkpoint`); `stop` asks it to save and end. Returns the exit code.
+int train(TrainOptions o, const std::atomic<bool>& stop);
+
+/// Writes durably (a temporary file, fsync, rename, fsync of the directory).
+bool write_file(const std::string& path, const std::vector<u8>& bytes);
+std::vector<u8> read_file(const std::string& path);
+void act_ppo(void* user, const f32* o, f32* a);
+/// The servo profile in `path` (empty: the XL330's).
+bool load_profile(const std::string& path, game::ServoProfile& p);
+/// "builtin" or a demonstration file.
+bool load_demo(const std::string& name, JumpDemo& d);
+void print_report(const char* what, const JumpReport& r);
+
+}  // namespace kern::lehrer
