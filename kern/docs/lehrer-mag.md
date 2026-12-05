@@ -29,19 +29,20 @@ es sich die GPU: `mag-exclusive.py take` stoppt `mag-idol.service` und `mag-h3d.
 Aufträge stehen in der Warteschlange und laufen danach weiter) und vermerkt das im selben Journal wie
 `enter`; `leave` startet sie nach dem Training wieder. Ohne die `take`-Zeile in
 `/etc/sudoers.d/kern-lehrer` (ältere Einrichtung) wartet ein Training wie früher, bis mag die GPU
-freigibt; nachtragen mit dem `printf`-Befehl unten und `sudo visudo -cf /etc/sudoers.d/kern-lehrer`.
+freigibt; `mag-root-install.sh` schreibt die Zeile.
 
 Vor dem Dienststart prüfen, dass beide Sperrdateien des bestehenden MAG-Stacks vorhanden und
 für chris zugänglich sind: /var/lib/mag-idol/gpu.lock und /var/lib/mag-idol/gpu.lock.idol.
 Sie **nicht** ersetzen oder neu erzeugen, solange MAG läuft.
 
+Was root gehört – der GPU-Hook, die Units des Dienstes und seines Updates, das Installationsskript
+selbst und die sudoers-Zeile – installiert `kern/tools/mag-root-install.sh <checkout> <commit>` aus
+den Objekten des Commits (`git show`, nicht aus dem Arbeitsbaum), prüft die sudoers-Zeile mit
+`visudo` und aktiviert Dienst und Timer (nach einem Neustart läuft beides wieder). Die sudoers-Zeile
+erlaubt chris ohne Passwort genau `mag-exclusive.py take|enter|leave` und `mag-root-install.sh`:
+
 ~~~bash
-sudo install -d -m 755 /usr/local/lib/kern-lehrer
-sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
-sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
-printf '%s\n' 'chris ALL=(root) NOPASSWD: /usr/local/lib/kern-lehrer/mag-exclusive.py take, /usr/local/lib/kern-lehrer/mag-exclusive.py enter, /usr/local/lib/kern-lehrer/mag-exclusive.py leave' | sudo tee /etc/sudoers.d/kern-lehrer >/dev/null
-sudo chmod 440 /etc/sudoers.d/kern-lehrer
-sudo visudo -cf /etc/sudoers.d/kern-lehrer
+sudo kern/tools/mag-root-install.sh /opt/kern-lehrer "$(git rev-parse HEAD)"
 # Die Umgebungsdatei des Dienstes muss es geben (sie darf leer sein). Seinen Build liest der Dienst
 # aus build-hip/BUILD; alte KERN_LEHRER_BUILD- und KERN_LEHRER_TOKEN-Zeilen sind ohne Wirkung.
 if ! sudo test -e /etc/kern-lehrer.env; then
@@ -131,8 +132,11 @@ laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich dan
   beim Stoppen), und „Dieses Training auf mag fortsetzen“ setzt es danach fort. Ändert das Release
   den Trainer, nimmt mag in der Wartezeit vom neuen Studio keinen neuen Auftrag an.
 - Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
-  `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
-  und endet mit 3. Dann einmal von Hand, mit sudo:
+  `mag-exclusive.py`, `mag-root-install.sh`, die beiden Update-Units), installiert `--auto` sie
+  selbst: `sudo -n mag-root-install.sh` (das root gehörende Skript, die eine Sache, die sudoers dem
+  Timer erlaubt), nie unter einem laufenden Training. Nur ein mag, dessen sudoers das noch nicht
+  erlaubt (eingerichtet vor dem 5.12.2026), endet mit 3 und `Run once by hand`; dann einmal von
+  Hand, mit sudo – danach nie wieder:
 
 ~~~bash
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # das Release, das auf kernengine.de live ist
