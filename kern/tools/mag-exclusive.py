@@ -14,6 +14,10 @@ LOCK=Path("/run/mag-lehrer-exclusive.lock")
 FREEZE=("mag-modeld.service","mag-model@lena.service","mag-model@noah.service",
         "mag-model@qwen.service","mag-idol.service","mag-stt.service","mag-scene.service")
 STOP=("mag-h3d.service",)
+# A training comes first on MAG (Chris, 5.12.2026): when Idol or 3D work holds the GPU, the trainer
+# takes it. Stopping the units ends their GPU work and frees the GPU locks (their jobs are queued and
+# resumable); they start again when the training's lease ends (leave).
+TAKE=("mag-idol.service","mag-h3d.service")
 
 def ctl(*args):
     return subprocess.run(["/usr/bin/systemctl",*args],check=True,text=True,capture_output=True).stdout.strip()
@@ -56,7 +60,7 @@ def leave():
     # Refuse unknown operations/units, even in a damaged journal.
     if not isinstance(entries,list) or any(
         not isinstance(e,list) or len(e)!=2 or
-        not ((e[1]=="freeze" and e[0] in FREEZE) or (e[1]=="stop" and e[0] in STOP))
+        not ((e[1]=="freeze" and e[0] in FREEZE) or (e[1]=="stop" and (e[0] in STOP or e[0] in TAKE)))
         for e in entries):
         raise RuntimeError("invalid MAG restoration journal")
     errors=[]
@@ -77,10 +81,32 @@ def leave():
         raise RuntimeError("MAG restoration incomplete")
     STATE.unlink()
 
-def enter():
-    if STATE.exists():
+def taken():
+    """The journal of a take() before this lease: units it stopped, nothing else; else None."""
+    if not STATE.exists():return []
+    entries=json.loads(STATE.read_text())
+    if isinstance(entries,list) and all(isinstance(e,list) and len(e)==2 and e[1]=="stop" and e[0] in TAKE for e in entries):
+        return entries
+    return None
+
+def take():
+    entries=taken()
+    if entries is None:
         raise RuntimeError("previous lease needs restoration")
-    entries=[]
+    save(entries)
+    try:
+        for unit in TAKE:
+            if settled(unit)!="active" or [unit,"stop"] in entries:continue
+            entries.append([unit,"stop"]);save(entries)
+            ctl("stop",unit)
+            wait_state(unit,"ActiveState",("inactive",))
+    except BaseException:
+        leave();raise
+
+def enter():
+    entries=taken()
+    if entries is None:
+        raise RuntimeError("previous lease needs restoration")
     save(entries)
     try:
         # The remote job holds the priority and GPU locks before calling
@@ -110,9 +136,9 @@ def enter():
         leave();raise
 
 if __name__=="__main__":
-    if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ("enter","leave"):
-        sys.exit("root: mag-lehrer-exclusive enter|leave")
+    if os.geteuid()!=0 or len(sys.argv)!=2 or sys.argv[1] not in ("take","enter","leave"):
+        sys.exit("root: mag-lehrer-exclusive take|enter|leave")
     os.umask(0o077)
     with LOCK.open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        (enter if sys.argv[1]=="enter" else leave)()
+        {"take":take,"enter":enter,"leave":leave}[sys.argv[1]]()
