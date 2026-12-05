@@ -1,0 +1,8 @@
+{
+  "name": "Laufen 0.2 schnell",
+  "duration": 10,
+  "start": {"yaw": 0, "yawSpread": 0},
+  "commands": {"forward": 0.2, "lateral": 0, "turn": 0},
+  "targetHeight": 0.115, "targetSpeed": 0.3, "push": 0.3, "endOnContact": false,
+  "rewards": {"progress": 0, "waypoint": 0, "finish": 0, "upright": 2, "fall": -12, "contact": -2, "actionRate": -0.1, "height": 0, "speed": 8, "pose": 0}
+}
