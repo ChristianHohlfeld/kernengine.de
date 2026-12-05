@@ -1,10 +1,10 @@
 [
  {
-  "name": "velocity-s1",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --task velocity --iterations 6000 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; for s in 1 2 3; do $L --trace n.onnx --task velocity --seed $s > trace_$s.txt; $L --trace n.onnx --task velocity --seed $s --randomized > trace_r$s.txt; tail -1 trace_$s.txt trace_r$s.txt; done; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
+  "name": "velocity256-s1",
+  "befehl": "( while sleep 1200; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & timeout 318m $L --task velocity --iterations 10000 --envs 256 --seed 1 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; for s in 1 2 3; do $L --trace n.onnx --task velocity --seed $s > trace_$s.txt; $L --trace n.onnx --task velocity --seed $s --randomized > trace_r$s.txt; tail -1 trace_$s.txt trace_r$s.txt; done; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
  },
  {
-  "name": "velocity-s2",
-  "befehl": "( while sleep 1500; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & $L --task velocity --iterations 6000 --seed 2 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; for s in 1 2 3; do $L --trace n.onnx --task velocity --seed $s > trace_$s.txt; $L --trace n.onnx --task velocity --seed $s --randomized > trace_r$s.txt; tail -1 trace_$s.txt trace_r$s.txt; done; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
+  "name": "velocity256-s2",
+  "befehl": "( while sleep 1200; do [ -f n.onnx ] && cp -f n.onnx s_$(date +%H%M).onnx; done ) & timeout 318m $L --task velocity --iterations 10000 --envs 256 --seed 2 --out n.onnx --log n.csv --checkpoint n.ckpt --save-every 25; kill %1; for s in 1 2 3; do $L --trace n.onnx --task velocity --seed $s > trace_$s.txt; $L --trace n.onnx --task velocity --seed $s --randomized > trace_r$s.txt; tail -1 trace_$s.txt trace_r$s.txt; done; $L --referenz ist.json --laufnetz n.onnx --policies $R/kern/third_party/microduck > referenz.log 2>&1; tail -3 referenz.log"
  }
 ]
