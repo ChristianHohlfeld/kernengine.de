@@ -1048,3 +1048,5 @@ Die drei Differenztests: der Besitzer hat die Entscheidung freigegeben („du en
 der Sicherheitsprüfung der Sitzung abgelehnt (Tests entfernen = Aufsicht schwächen). Nicht umgangen. Wer sie entfernen
 will: git rm kern/games/spawncity/tests/lowered/test_{controls,settings,city_stream}_lowered.cpp - Begründung im PR #31.
 Danach ist der Workflow „SpawnCity" grün, und SpawnCity kann zurück ins Deploy.
+
+- 2026-12-05 (SpawnCity-Sitzung): PR #31 auf 84d9f5cc, alle 39 Checks grün (main #37 eingemergt, SpawnCity neu konvertiert, murmel.kproject mit convert.sh --write neu). Wartet auf: Entwurf aufheben (Chris, Klick), Merge-Freigabe von Chris.
