@@ -7,6 +7,12 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-05",time:"10:30",title:"SpawnCity läuft aus seinen Blueprints",items:[
+    "Das Spiel auf dieser Seite ist sein Projekt: die App und alle Teile laufen als Blueprints, keine Zeile seines Quelltexts ist mehr im Spiel.",
+    "Ein Test fliegt die Drohne einmal aus dem Projekt und einmal aus dem Quelltext - beide Flüge sind Zeile für Zeile gleich.",
+    "Blueprints können jetzt Hintergrund-Arbeiten der Engine sein (Kacheln, Gebäude, Gelände laden): die Stadt baut sich wie vorher im Hintergrund.",
+    "Behoben: Straßen und Gebäude konnten beim Bauen Daten lesen, die schon freigegeben waren.",
+  ]},
   {date:"2026-11-27",time:"11:15",title:"Kern: Zahl-Typen, Projekt und ein kleineres SpawnCity",items:[
     "SpawnCity ist vorerst die Drohne über der Stadt: zu Fuß, Waffen, Fahrzeuge, Jet, Mehrspieler und VR sind herausgenommen und kommen als Bausteine der Engine zurück.",
     "Das ganze Spiel steht jetzt als Blueprints: 561 von 561 Funktionen, 539 davon vergleicht ein Test Bit für Bit mit ihrem Quelltext.",
