@@ -9,6 +9,7 @@
 
 #include "kern/game/geometry.h"
 #include "kern/game/runtime.h"
+#include "kern/game/interpreted_jobs.h"
 #include "runtime_internal.h"
 
 namespace kern::game {
@@ -24,7 +25,7 @@ logic::Value act(logic::WorldId world, ActorId id) { return logic::Value::actor(
 logic::WorldId GameWorld::world_id() const { return world_id_; }
 
 void GameWorld::start_logic() {
-  logic_jobs_.clear();
+  if (logic_jobs_) logic_jobs_->clear();
   logic_.reset();
   logic_host_.reset();
   world_id_ = logic::new_world();   // (a new world at every start: an actor of the level before names nothing in this one)
@@ -59,7 +60,8 @@ void GameWorld::start_logic() {
     }
   if (project_)
     for (const ProgramBlueprint& b : project_->blueprints) all.emplace_back(b.name, &b.logic);
-  logic_jobs_.define(interpreted, all, project_ ? project_->settings.loop_budget : logic_->budget);
+  if (!logic_jobs_) logic_jobs_ = std::make_unique<InterpretedJobs>();
+  logic_jobs_->define(interpreted, all, project_ ? project_->settings.loop_budget : logic_->budget);
 }
 
 void GameWorld::logic_fire(const char* type, ActorId actor, ActorId other, std::vector<std::pair<std::string, logic::Value>> extra, std::string key) {

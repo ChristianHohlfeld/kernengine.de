@@ -1,6 +1,8 @@
 // The program's runtime (kern/game/program.h): the project's program Blueprints, without a world.
 #include "kern/game/program.h"
 
+#include "kern/game/interpreted_jobs.h"
+
 #include <memory>
 #include <string>
 

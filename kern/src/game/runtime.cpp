@@ -1,4 +1,5 @@
 #include "kern/game/runtime.h"
+#include "kern/game/interpreted_jobs.h"
 #include "kern/game/project.h"
 #include "kern/game/walker.h"
 #include "kern/app/app.h"
@@ -1454,7 +1455,7 @@ bool GameWorld::start(const Level& given, SimMode mode) {
         if (possessable(a)) { player_ = a.id; break; }
   }
   pawns_.clear();
-  logic_jobs_.clear();
+  if (logic_jobs_) logic_jobs_->clear();
   logic_.reset();
   logic_host_.reset();
   overlaps_.clear();
@@ -1526,7 +1527,7 @@ void GameWorld::init_combat(ActorId id) {
 void GameWorld::stop() {
   if (!running()) return;
   if (logic_) logic_->end();   // (End Play: while the world still is what it was)
-  logic_jobs_.clear();   // (the jobs of its Blueprints the interpreter ran end with it: none runs on a thread when this returns)
+  if (logic_jobs_) logic_jobs_->clear();   // (the jobs of its Blueprints the interpreter ran end with it: none runs on a thread when this returns)
   release_soldier_art();
   grab_.end();
   walkers_.clear();
