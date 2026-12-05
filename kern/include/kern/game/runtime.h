@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "kern/game/geometry.h"
+#include "kern/game/interpreted_jobs.h"
 #include "kern/game/level.h"
 #include "kern/game/logic_nodes.h"
 #include "kern/gfx/particles.h"
@@ -813,6 +814,7 @@ class GameWorld {
   void interact(Pawn& pawn);
   std::unique_ptr<LogicHost> logic_host_;
   std::unique_ptr<logic::Runtime> logic_;
+  InterpretedJobs logic_jobs_;   // (the jobs of its Blueprints the interpreter runs: defined while its logic runs)
   u32 logic_seed_ = 0x9e3779b9u;
   logic::WorldId world_id_ = 0;   // (world_id: new at every start)
   bool logic_events_ = false;

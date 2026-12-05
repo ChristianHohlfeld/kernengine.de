@@ -24,6 +24,7 @@ logic::Value act(logic::WorldId world, ActorId id) { return logic::Value::actor(
 logic::WorldId GameWorld::world_id() const { return world_id_; }
 
 void GameWorld::start_logic() {
+  logic_jobs_.clear();
   logic_.reset();
   logic_host_.reset();
   world_id_ = logic::new_world();   // (a new world at every start: an actor of the level before names nothing in this one)
@@ -48,6 +49,17 @@ void GameWorld::start_logic() {
   if (!level_.logic.empty()) logic_->add(level_.logic, 0, "Level");
   for (const Actor& a : level_.actors)
     if (a.logic && !a.logic->empty()) logic_->add(*a.logic, static_cast<logic::ActorRef>(a.id), a.name);
+  // the jobs (Function::job) of its Blueprints the interpreter runs - one that runs as its class has them in the program
+  // already (KERN_JOB): defined while its logic runs, on what it finds as it finds it (the level's, then the project's)
+  InterpretedJobs::Named interpreted, all;
+  for (const Actor& a : level_.actors)
+    if (a.logic && !a.logic->empty()) {
+      all.emplace_back(a.name, &*a.logic);
+      if (!(logic_->native && logic::has_native_blueprint(*a.logic))) interpreted.emplace_back(a.name, &*a.logic);
+    }
+  if (project_)
+    for (const ProgramBlueprint& b : project_->blueprints) all.emplace_back(b.name, &b.logic);
+  logic_jobs_.define(interpreted, all, project_ ? project_->settings.loop_budget : logic_->budget);
 }
 
 void GameWorld::logic_fire(const char* type, ActorId actor, ActorId other, std::vector<std::pair<std::string, logic::Value>> extra, std::string key) {

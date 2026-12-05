@@ -8180,6 +8180,68 @@ TEST(jobs_reset_begins_again) {
   jobs::set_threads(true);
 }
 
+// A Blueprint's job in the interpreter (kern/game/interpreted_jobs.h): the class of a Blueprint is a KERN_JOB of the
+// program; one the interpreter runs has its jobs from the program that runs it, while it runs - the same function on an
+// object of its own, the same result, on the threads and in pump, and with the page's workers here (they would not know
+// it). When the program ends, the kind is what it was before: here job_double above (KERN_JOB(61)).
+const char* const kJobLibrary = R"(struct Summing : virtual kern::Library {
+  KERN_JOB_AS(61) void sum_job(List<u8>& out, List<u8> in = List<u8>{}) {
+    u32 s = 0;
+    for (auto it1 = flow_for(n1, 0, math_sub<i64>(list_length<u8>(in), 1)); it1.next();) {
+      s += num_cast<u32, u8>(in[n1.index]);
+    }
+    list_clear(out);
+    for (auto it2 = flow_for(n2, 0, 3); it2.next();) {
+      list_add(out, kern::formula<u32, i64>([](auto s, auto index) { return num_cast<u8, u32>(((s >> (8 * num_cast<u32, i64>(index))) & 255)); }, s, n2.index));
+    }
+  }
+  struct : kern::Node<1> { i64 index = 0; } n1;
+  struct : kern::Node<2> { i64 index = 0; } n2;
+};)";
+
+TEST(jobs_of_a_blueprint_in_the_interpreter) {
+  logic::Graph g;
+  std::string error;
+  CHECK(logic::from_cpp(kJobLibrary, g, nullptr, &error) && g.library && g.functions.size() == 1 && g.functions[0].job == 61);
+  game::Project pr;
+  pr.name = "Jobs";
+  game::ProgramBlueprint b;
+  b.name = "Summing";
+  b.logic = g;
+  pr.blueprints = {b};
+  struct Host final : App {
+    bool start(Engine&) override { return true; }
+    void update(Engine&, const Frame&) override {}
+  } host;
+  const auto run = [](std::vector<u8> in) {
+    const u32 id = jobs::submit(61, std::move(in));
+    std::vector<u8> out;
+    for (int k = 0; k < 100000 && !jobs::take(id, out); ++k) jobs::pump(1);
+    return out;
+  };
+  game::Program program;
+  CHECK(program.start(pr, host, &error));
+  for (const bool threaded : {true, false}) {
+    jobs::set_threads(threaded);
+    jobs::reset();
+    CHECK(run({200, 100, 7, 255, 1}) == std::vector<u8>({0x33, 0x02, 0, 0}));   // (563)
+  }
+  // with the page's workers: not handed out, run here
+  jobs::set_threads(false);
+  jobs::set_external(true);
+  const u32 id = jobs::submit(61, {1, 2});
+  const std::vector<u8> handed = jobs::take_queued();
+  std::vector<u8> out;
+  for (int k = 0; k < 1000 && !jobs::take(id, out); ++k) jobs::pump(1);
+  jobs::set_external(false);
+  CHECK(handed == std::vector<u8>({0, 0, 0, 0}) && out == std::vector<u8>({3, 0, 0, 0}));
+  // ended: the kind is job_double's again
+  program.end();
+  CHECK(run({5, 6}) == std::vector<u8>({5, 6, 5, 6}));
+  jobs::reset();
+  jobs::set_threads(true);
+}
+
 TEST(engine_stand_in_fixed_length) {
   using logic::Value;
   // a field that is an array of C++ (`f32 m[16]` of Mat4) has as many entries in the form - and so in every answer of

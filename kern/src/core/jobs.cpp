@@ -22,8 +22,15 @@ struct Job {
   bool done = false, cancelled = false;
 };
 
+struct Defined {
+  Fn fn = nullptr;
+  Runner runner = nullptr;   // (define_here: what this module holds - it runs here, never in a worker)
+  const void* context = nullptr;
+};
+
 struct State {
-  Fn fns[64] = {};
+  Defined fns[64] = {};
+  Defined under[64] = {};                // (what a kind was before define_here: back when it ends)
   u32 next_id = 1;
   std::deque<u32> queue;                 // waiting (ids)
   std::unordered_map<u32, Job> jobs;     // waiting, running or done
@@ -33,6 +40,8 @@ struct State {
   bool threaded = true;                  // the jobs run on the threads (set_threads)
   std::mutex mutex;
   std::condition_variable wake;
+  std::condition_variable idle;          // (a thread finished a job: define_here waits for those of a kind it ends)
+  u32 running[64] = {};                  // (jobs of each kind the threads run now)
   std::vector<std::thread> threads;
   bool stopping = false;
   ~State() {
@@ -48,10 +57,17 @@ State& S() {
   return s;
 }
 
-Fn fn_of(u32 kind) { return kind < 64 ? S().fns[kind] : nullptr; }
+Defined fn_of(u32 kind) { return kind < 64 ? S().fns[kind] : Defined{}; }
+/// A job of this module's own: define_here.
+bool here_only(u32 kind) { return fn_of(kind).runner != nullptr; }
 
-void execute(Job& j) {
-  if (Fn f = fn_of(j.kind)) f(Span<const u8>(j.input.data(), j.input.size()), j.output);
+void call(const Defined& d, Span<const u8> input, std::vector<u8>& output) {
+  if (d.runner) d.runner(d.context, input, output);
+  else if (d.fn) d.fn(input, output);
+}
+
+void execute(Job& j, const Defined& d) {
+  call(d, Span<const u8>(j.input.data(), j.input.size()), j.output);
   j.input.clear();
   j.input.shrink_to_fit();
   j.done = true;
@@ -62,7 +78,8 @@ void worker_loop() {
   State& s = S();
   for (;;) {
     u32 id = 0;
-    Job* job = nullptr;
+    Job local;
+    Defined what;
     {
       std::unique_lock<std::mutex> lock(s.mutex);
       s.wake.wait(lock, [&] { return s.stopping || !s.queue.empty(); });
@@ -71,18 +88,18 @@ void worker_loop() {
       s.queue.pop_front();
       auto it = s.jobs.find(id);
       if (it == s.jobs.end()) continue;
-      job = &it->second;
+      // (the input is this thread's from now until done is set under the lock; what is defined is read under it too:
+      // define_here may change it)
+      local.kind = it->second.kind;
+      local.input = std::move(it->second.input);
+      what = fn_of(local.kind);
+      if (local.kind < 64) ++s.running[local.kind];
     }
-    // The input is only touched by this thread until done is set under the lock.
-    Job local;
+    execute(local, what);
     {
       std::lock_guard<std::mutex> lock(s.mutex);
-      local.kind = job->kind;
-      local.input = std::move(job->input);
-    }
-    execute(local);
-    {
-      std::lock_guard<std::mutex> lock(s.mutex);
+      if (local.kind < 64) --s.running[local.kind];
+      s.idle.notify_all();
       auto it = s.jobs.find(id);
       if (it == s.jobs.end()) continue;
       if (it->second.cancelled) { s.jobs.erase(it); continue; }
@@ -105,7 +122,27 @@ void put_u32(std::vector<u8>& b, u32 v) { const std::size_t n = b.size(); b.resi
 
 bool define(u32 kind, Fn fn) {
   if (kind >= 64) return false;
-  S().fns[kind] = fn;
+  S().fns[kind] = Defined{fn, nullptr, nullptr};
+  return true;
+}
+
+bool define_here(u32 kind, Runner run, const void* context) {
+  if (kind >= 64) return false;
+  State& s = S();
+#if !defined(__wasm__)
+  std::unique_lock<std::mutex> lock(s.mutex);   // (a thread reads what is defined when it takes a job)
+#endif
+  if (run) {
+    if (!s.fns[kind].runner) s.under[kind] = s.fns[kind];
+    s.fns[kind] = Defined{nullptr, run, context};
+  } else {
+    s.fns[kind] = s.under[kind];
+    s.under[kind] = Defined{};
+  }
+#if !defined(__wasm__)
+  // (ended: what a thread runs of it still reads its context - it is finished first)
+  if (!run) s.idle.wait(lock, [&] { return s.running[kind] == 0; });
+#endif
   return true;
 }
 
@@ -159,15 +196,16 @@ void pump(f64 budget_ms) {
 #if !defined(__wasm__)
   if (s.threaded) return;  // the threads run them (none run while it is off: here is the only thread with jobs)
 #endif
-  if (s.external) return;
+  // (with the page's workers, those of this module's own still run here: the workers do not know them - define_here)
   const f64 end = now_ms() + budget_ms;
-  while (!s.queue.empty()) {
-    const u32 id = s.queue.front();
-    s.queue.pop_front();
+  for (std::size_t at = 0; at < s.queue.size();) {
+    const u32 id = s.queue[at];
     auto it = s.jobs.find(id);
-    if (it == s.jobs.end()) continue;
+    if (it == s.jobs.end()) { s.queue.erase(s.queue.begin() + static_cast<std::ptrdiff_t>(at)); continue; }
+    if (s.external && !here_only(it->second.kind)) { ++at; continue; }
+    s.queue.erase(s.queue.begin() + static_cast<std::ptrdiff_t>(at));
     if (it->second.cancelled) { s.jobs.erase(it); continue; }
-    execute(it->second);
+    execute(it->second, fn_of(it->second.kind));
     if (now_ms() >= end) break;   // (a budget of 0: one job)
   }
 }
@@ -242,12 +280,14 @@ const std::vector<u8>& take_queued() {
   s.handout.clear();
   put_u32(s.handout, 0);
   u32 count = 0;
+  std::deque<u32> kept;   // (jobs of this module's own stay: pump runs them - define_here)
   while (!s.queue.empty()) {
     const u32 id = s.queue.front();
     s.queue.pop_front();
     auto it = s.jobs.find(id);
     if (it == s.jobs.end()) continue;
     if (it->second.cancelled) { s.jobs.erase(it); continue; }
+    if (here_only(it->second.kind)) { kept.push_back(id); continue; }
     Job& j = it->second;
     put_u32(s.handout, j.id);
     put_u32(s.handout, j.kind);
@@ -257,13 +297,14 @@ const std::vector<u8>& take_queued() {
     j.input.shrink_to_fit();
     ++count;
   }
+  s.queue = std::move(kept);
   std::memcpy(s.handout.data(), &count, 4);
   return s.handout;
 }
 
 void run(u32 kind, Span<const u8> input, std::vector<u8>& output) {
   output.clear();
-  if (Fn f = fn_of(kind)) f(input, output);
+  call(fn_of(kind), input, output);
 }
 
 void done(u32 id, Span<const u8> output) {

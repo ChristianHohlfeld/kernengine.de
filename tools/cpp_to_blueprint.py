@@ -14791,7 +14791,15 @@ class TestWriter:
         def want_function(i):
             e = tree.template_of.get(i) or tree.body.get(i) or tree.decl.get(i) or {}
             if e.get("kind") == "FunctionDecl" and function_key(tree, e) in u.world.getters:
-                return   # (the getter of a state's one object: in the test the object a call is compared on - guard)
+                # (the getter of this test's state's one object: in the test the object a call is compared on - guard; the
+                # getter of another state - `&facades()` in a field of the App, `facades().set_night(n)` - is in the test as
+                # in the program, its one object of its own)
+                try:
+                    gives = u.find_type(u.clean(re.sub(r"\s*&\s*\(.*$", "", qtype(e)).strip()))
+                except Wait:
+                    gives = None
+                if gives is None or gives == u.state:
+                    return
             held = tree.owner.get(e.get("id")) or tree.owner.get(i)
             if held and held.startswith(ENGINE + "::") and (held in u.objects_seen or u.object_of(held + "*")):
                 return   # (a method of a class of the engine with a life of its own: its stand-in has what the source calls - stand_ins)

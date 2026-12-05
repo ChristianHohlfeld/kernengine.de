@@ -1454,6 +1454,7 @@ bool GameWorld::start(const Level& given, SimMode mode) {
         if (possessable(a)) { player_ = a.id; break; }
   }
   pawns_.clear();
+  logic_jobs_.clear();
   logic_.reset();
   logic_host_.reset();
   overlaps_.clear();

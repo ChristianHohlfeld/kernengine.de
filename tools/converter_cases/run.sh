@@ -45,6 +45,8 @@
 #   jobcase.cpp a job of the engine (kern/core/jobs.h): `KERN_JOB(kSum, sum_job)` - the function is the Blueprint's
 #             KERN_JOB_AS(3), and where the project is the program (build_native.sh --project --classes) the glue of its
 #             class registers it: jobcase_run.cpp submits the job and gets the sum, on the engine's workers and in its pump.
+#             Without --classes the program (kern::game::Program) defines the job while it runs, the interpreter runs it
+#             (jobcase_interp.cpp: the same sum, here also with the page's workers, and no more after the program's end).
 #   order.cpp a formula in the order C++ works it out (E13): `held(in, space) - ((in.down(l) || in.down(r)) ? 1 : 0)` - the || of calls of
 #             the engine runs as steps before the statement, so the call on the left is held in a variable before them; and
 #             std::fmax as a value of std::fmax (the test's guards of both stand at the same places and are both there).
@@ -237,6 +239,12 @@ if (cd "$top/jobcase" && CXX="${CLANGXX:-clang++}" CC="$(dirname "$(command -v "
    "$top/jobcase/prog" | grep -q '^ok '
 then echo "ok   jobcase: the program of the project runs the Blueprint's job"
 else echo "FAIL jobcase: the program of the project runs the Blueprint's job: $("$top/jobcase/prog" 2>&1 | tail -1; grep -m1 'error' "$top/jobcase/build.log" | cut -c1-300)"; fail=1; fi
+# (the same project, its Blueprints in the interpreter: the program defines the job while it runs - jobs::define_here)
+if (cd "$top/jobcase" && CXX="${CLANGXX:-clang++}" CC="$(dirname "$(command -v "${CLANGXX:-clang++}")")/$(basename "${CLANGXX:-clang++}" | sed 's/clang++/clang/')" \
+      "$root/kern/tools/build_native.sh" --project cases.kproject -o "$top/jobcase/interp" "$here/jobcase_interp.cpp" > build_interp.log 2>&1) &&
+   "$top/jobcase/interp" | grep -q '^ok '
+then echo "ok   jobcase: the program of the project runs the Blueprint's job in the interpreter"
+else echo "FAIL jobcase: the program of the project runs the Blueprint's job in the interpreter: $("$top/jobcase/interp" 2>&1 | tail -1; grep -m1 'error' "$top/jobcase/build_interp.log" | cut -c1-300)"; fail=1; fi
 
 convert order
 logged order "a formula whose right part needs steps (|| of calls of the engine) and nested fmin / fmax are written and compared" '^3 functions of the Blueprints are compared'
