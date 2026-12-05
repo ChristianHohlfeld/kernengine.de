@@ -273,6 +273,26 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(log.read_text().split(),["take","enter","leave"])
         finally:
             holder.kill();holder.wait();holder.stdout.close()
+    def test_a_training_that_cannot_take_the_gpu_ends_with_the_reason(self):
+        # No waiting in its place: the job ends as an error that says why, and whatever take did is
+        # restored (leave).
+        holder=subprocess.Popen([sys.executable,"-c","import fcntl,sys,time\nf=open(sys.argv[1],'rb');fcntl.flock(f,fcntl.LOCK_SH);print('held',flush=True);time.sleep(60)",
+                                 str(self.root/"gpu.lock")+".idol"],stdout=subprocess.PIPE,text=True)
+        self.assertEqual(holder.stdout.readline().strip(),"held")
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n"
+                                               "if sys.argv[2]=='take':sys.exit('sudo: a password is required')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        try:
+            with patch.object(remote,"TAKE_AFTER",0.5):
+                self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+                data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+            self.server.job.thread.join(5)
+            self.assertEqual(data["state"],"error")
+            self.assertIn("a password is required",data["message"])
+            self.assertEqual(log.read_text().split(),["take","leave"])
+        finally:
+            holder.kill();holder.wait();holder.stdout.close()
     def test_a_free_gpu_is_not_taken(self):
         log=self.root/"hook.log"
         hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
