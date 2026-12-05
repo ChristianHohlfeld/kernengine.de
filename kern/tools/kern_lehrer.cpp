@@ -100,7 +100,7 @@ int trace(const Options& o) {
     std::printf("%4d  z %+6.1f mm  feet %d%d body %d  up %.2f  tilt x %+.2f y %+.2f |", env.steps(), (q.position.z - z0) * 1000, q.foot_contact[0], q.foot_contact[1],
                 q.body_contact, -q.gravity.z, q.gravity.x, q.gravity.y);
     for (const auto& [name, v] : env.task().terms)
-      if (v != 0) std::printf(" %s %.3f", name, v);
+      if (v != 0) std::printf(" %s %.4g", name, v);
     std::printf("\n");
     if (s.terminal || s.timeout) break;
   }
