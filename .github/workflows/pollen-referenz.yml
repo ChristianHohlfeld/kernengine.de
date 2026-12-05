@@ -85,6 +85,9 @@ jobs:
           status=${PIPESTATUS[0]}
           { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      - name: TEMP - a network trained in Kern (velocity, 64 ducks) in both simulators
+        if: always()
+        run: python3 -I tools/referenz/belohnung_soll.py _microduck_rl versuch_tmp/velocity64_s1.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" | tee referenz/belohnung_kernnetz.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
