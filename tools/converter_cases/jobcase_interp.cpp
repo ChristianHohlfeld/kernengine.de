@@ -3,7 +3,9 @@
 // registers - the world that runs the level (kern::game::GameWorld) defines it while its logic runs, run by the
 // interpreter (jobs::define_here, kern/game/interpreted_jobs.h). The same sum as the class's (jobcase_run.cpp), on the
 // engine's workers and in its pump; after the world's stop the kind is defined no more.
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include <vector>
 #include "kern/core/jobs.h"
 #include "kern/game/embedded.h"
@@ -14,7 +16,11 @@ namespace {
 kern::u32 sum_of(const std::vector<kern::u8>& bytes, std::size_t& length) {
   const kern::u32 id = kern::jobs::submit(3, bytes);
   std::vector<kern::u8> out;
-  for (int k = 0; k < 100000 && !kern::jobs::take(id, out); ++k) kern::jobs::pump(1);
+  // (a job on a thread takes the time it takes: waited for up to a minute - a count of tries would end before a slow one)
+  for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60); !kern::jobs::take(id, out) && std::chrono::steady_clock::now() < end;) {
+    kern::jobs::pump(1);
+    if (kern::jobs::threads()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   length = out.size();
   return out.size() == 4 ? out[0] | (out[1] << 8) | (out[2] << 16) | (static_cast<kern::u32>(out[3]) << 24) : 0;
 }

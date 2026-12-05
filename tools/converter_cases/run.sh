@@ -115,8 +115,10 @@
 #             caller's, and so has the node "bound" names - read, compared, its classes compile (before: "\"bound\" names no
 #             node that binds a place of the engine (10)", the Blueprints not read - as a game's library with
 #             RoadBuilder::chunks()).
-#   views.cpp views of the program's own and the engine's: kern::Span<const f32> and const f32* (to read) are inputs by
-#             value, handed an array of a fixed length, a list, a pointer into a list - both in one program; kern::Span<f32>
+#   views.cpp views of the program's own and the engine's: kern::Span<const f32> (to read) is a const reference input -
+#             read where the entries stand, never copied at a call (tests/tempo: a map tile copied for each of its features) -
+#             and const f32* an input by value and its place; handed an array of a fixed length, a list, a pointer into a
+#             list - both in one program; kern::Span<f32>
 #             (to write through) is a reference input. A range-for over a view only reads: sum_of is a value.
 #   hyperbolic.cpp std::sinh, cosh, tanh, asinh of f64 and f32: the engine's own (kern/src/math/hyperbolic.c) - written and the same as the source.
 #   numbers_same.cpp, numbers_engine.cpp, numbers_f32.cpp, numbers_sum.cpp, numbers_i64.cpp  the comparison with the source as C++
@@ -282,7 +284,7 @@ check meshextra "push_extra's record (Span<const f32>, a view to read) is the ar
 logged meshextra "extra_of_the_shore (hands an array) is written" '^ +extra_of_the_shore \([0-9]+\): written'
 
 convert views
-check views "Span<const f32> is an input by value" yes 'sum_ofResult sum_of\(List<f32> values = List<f32>\{\}\)'
+check views "Span<const f32> is a const reference input (read where the entries stand, no copy)" yes 'sum_ofResult sum_of\(const List<f32>& values\)'
 check views "const f32* is an input by value and its place" yes 'first_ofResult first_of\(List<f32> values = List<f32>\{\}, i64 values_at = 0\)'
 check views "Span<f32> (to write through) is a reference input" yes 'void fill\(List<f32>& out, f32 v = 0\.0f\)'
 logged views "sum_of (a range-for over a view) is a value" '^ +sum_of \([0-9]+\): written$'
