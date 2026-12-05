@@ -121,6 +121,12 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   // result depends on the number of ducks, not on the number of threads.
   const i32 per_worker = max_of(1, o.envs / threads);
   o.envs = per_worker * threads;
+  // Every duck has a world of its own; a duck past Box3D's table would get none and train on nothing.
+  if (o.envs > world_capacity()) {
+    std::fprintf(stderr, "kern_lehrer: %d ducks, but this build holds at most %d physics worlds (B3_MAX_WORLDS, kern/tools/lehrer.sh)\n",
+                 o.envs, world_capacity());
+    return 1;
+  }
   ThreadBackend backend(
       threads, per_worker, o.seed,
       [&](i32 first, i32 count, u64 seed) {

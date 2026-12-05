@@ -191,6 +191,8 @@ jobs:
           for s in 1 4 16; do
             KERN_WALKER_SCALE=$s KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer$s"
           done
+      - name: Every duck of a training has a world, however many
+        run: kern/tests/lehrer_viele_enten_test.sh "$RUNNER_TEMP/lehrer4/kern_lehrer"
       - name: The reference run at each scale
         run: |
           pids=()
