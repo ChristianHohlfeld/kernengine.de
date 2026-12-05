@@ -130,6 +130,10 @@ class Task {
   /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
   /// backlash model; its velocity recipe on robot_walk.xml, without).
   virtual bool gear_play() const { return true; }
+  /// A fixed command for a comparison run (kern_lehrer --trace --kommando): the task holds this twist
+  /// (vx, vy m/s, wz rad/s), the head and body commands at 0, and starts level, facing x. False: the
+  /// task has no such command.
+  virtual bool hold_command(const f32 twist[3]) { (void)twist; return false; }
   /// When an episode's world has started (after reset(), before the first observation).
   virtual void started(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
   /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures

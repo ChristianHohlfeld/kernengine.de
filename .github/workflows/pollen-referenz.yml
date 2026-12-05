@@ -75,6 +75,16 @@ jobs:
           status=$?
           cat referenz/bericht_anschlag.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # The velocity recipe's rewards (kern/src/lehrer/velocity.cpp) term for term in both simulators:
+      # velstand under the same commands, mjlab's formulas on MuJoCo's own quantities beside Kern's task.
+      - name: Velocity rewards - Kern as Pollen's simulator
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/belohnung_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" | tee referenz/belohnung.txt
+          status=${PIPESTATUS[0]}
+          { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
