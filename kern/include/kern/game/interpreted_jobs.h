@@ -20,6 +20,9 @@ namespace game {
 /// defined while it runs (jobs::define_here). Each call of a job runs the function on an object of its Blueprint of its
 /// own - a runtime of its own, with the libraries as they were when the jobs were defined (a copy: a job runs on any
 /// thread, and a level may change while one runs) - and gives what it put into its first input, as the class's does.
+/// Has the graph a job (a function of a kind of the engine's jobs - Function::job)?
+bool has_jobs(const logic::Graph& graph);
+
 class InterpretedJobs {
  public:
   using Named = std::vector<std::pair<std::string, const logic::Graph*>>;
