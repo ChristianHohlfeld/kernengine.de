@@ -15120,6 +15120,32 @@ TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
   CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
 }
 
+// The duck of Pollen's velocity recipe (robot_walk.xml under FULL_COLLISION): only the two soles
+// collide, with the soles' friction 1 - no housing, shell or pad to lie on. The Studio's duck has them.
+TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
+  auto colliders = [](const std::vector<game::Actor>& parts, int& soles, int& friction_one) {
+    int n = 0;
+    soles = friction_one = 0;
+    for (const game::Actor& a : parts) {
+      n += static_cast<int>(a.colliders.size());
+      if (!a.colliders.empty()) ++soles;
+      for (const game::ColliderComponent& c : a.colliders) friction_one += c.friction == 1.0f;
+    }
+    return n;
+  };
+  int links = 0, ones = 0;
+  const int only = colliders(game::micro_duck_actors(false, false, true), links, ones);
+  CHECK(only == 2);
+  CHECK(links == 2);
+  CHECK(ones == 2);
+  const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
+  CHECK(full > 2);
+  int with_play = 0;
+  for (const game::Actor& a : game::micro_duck_actors(false, true, true))
+    for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
+  CHECK(with_play == 14);  // (soles_only leaves the joints as they are)
+}
+
 // Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
 // Pollen's policies are trained: it round-trips through the level file, and the duck stands and
 // walks with it - every joint's play within its degree and what its soft ends give.

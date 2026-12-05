@@ -44,7 +44,10 @@ constexpr i32 kWalkerSubsteps = 16;
 /// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
 /// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
 /// skates have none (the simulator's numbers for their model with play are not taken over).
-std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false);
+/// soles_only: only the two soles collide - Pollen's robot_walk.xml under mjlab's FULL_COLLISION, the
+/// model its velocity recipe trains on (CollisionCfg disables every geom it does not name: the soles
+/// are the only named ones; no housing, shell or pad touches anything).
+std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false, bool soles_only = false);
 /// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
 constexpr i32 kSockLumps = 9;
 /// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
@@ -70,7 +73,7 @@ const ContactModel* contact_model(const std::string& name);
 void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
 /// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
-ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false);
+ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false, bool soles_only = false);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
 /// body command's x and y, which Pollen's networks never use); the rest of the command is 0.
