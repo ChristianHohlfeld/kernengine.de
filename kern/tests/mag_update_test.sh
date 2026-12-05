@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 paused_port2=18803
+port=18799 live_port=18800 busy_port=18801 paused_port=18802
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -112,7 +112,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
   pids+=($!)
 }
-mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$x")"
+mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$s")"
+busy_pid=$!
 mock "$paused_port" "$t1" "$(service_of "$x")" paused "$(service_of "$s")"
 paused_pid=$!
 answers() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/info" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
@@ -141,23 +142,23 @@ out="$(auto 2>&1)" || fail "document: exit $?"
 is "$x" "$t1" || fail "document changed something"
 
 live "$s"
-echo "4. a release for mag while a training runs: it waits, mag stays"
-out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" auto 2>&1)" || fail "busy: exit $? ($out)"
-case "$out" in *"waiting for the running training"*) ;; *) fail "busy said: $out";; esac
-is "$x" "$t1" || fail "busy changed something"
+echo "4. a release for mag while a training runs: at once - checked out, the training saved as the service ends, the service starts again as it"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" KERN_LEHRER_PID="$busy_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "busy: exit $?"; }
+case "$out" in *"the training on mag is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "busy said: $out";; esac
+[ "$(head_of)" = "$s" ] || fail "busy: not checked out"
 
-echo "5. a release that changes a file of root's, and sudo does not let the timer install it (a mag not yet set up): said, exit 3, mag stays"
+echo "5. a release that changes a file of root's on a mag that is not set up (sudo does not let the timer install): an error, nothing installed"
 echo "# changed" >> "$work/units/mag-lehrer.service"
 touch "$work/sudo-refuses"
 set +e; out="$(auto 2>&1)"; code=$?; set -e
 rm "$work/sudo-refuses"
-[ "$code" = 3 ] || fail "root's file: exit $code ($out)"
-case "$out" in *"Run once by hand"*) ;; *) fail "root's file said: $out";; esac
-is "$x" "$t1" || fail "root's file changed something"
+[ "$code" = 1 ] || fail "root's file: exit $code ($out)"
+case "$out" in *"mag is not set up"*) ;; *) fail "root's file said: $out";; esac
+grep -q '# changed' "$work/units/mag-lehrer.service" || fail "root's file: something was installed"
 
-echo "6. a release with another service file, the same trainer, a paused training, root's file changed (sudo lets the timer install): checked out, nothing built, root's files installed, the paused training saved, the service starts again as it"
+echo "6. the same release on a mag that is set up, a training paused: nothing built, root's files installed, the training saved, the service starts again as the release's"
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port" KERN_LEHRER_PID="$paused_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "service: exit $?"; }
-case "$out" in *"is built already"*"installed root's files of ${s:0:7}"*"the paused training is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+case "$out" in *"is built already"*"installed root's files of ${s:0:7}"*"the training on mag is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
 cmp -s "$work/units/mag-lehrer.service" "$co/kern/tools/mag-lehrer.service" || fail "root's file was not installed"
 grep -q "mag-root-install.sh" "$work/sudoers" || fail "no sudoers line for the installer"
 # (the real service of this test, started again as the checkout's, as systemd would)
@@ -171,13 +172,6 @@ live "$r"
 out="$(auto 2>&1)" || fail "same trainer: exit $?"
 [ -z "$out" ] || fail "same trainer said: $out"
 is "$s" "$t1" || fail "same trainer changed something"
-
-echo "8a. a release with another trainer while a training is paused: it waits (the paused training's checkpoint would not continue), mag stays"
-live "$z"
-mock "$paused_port2" "$t1" "$(service_of "$s")" paused "$(service_of "$s")"
-out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port2" auto 2>&1)" || fail "paused, other trainer: exit $?"
-case "$out" in *"another trainer; waiting for the paused training"*) ;; *) fail "paused, other trainer said: $out";; esac
-is "$s" "$t1" || fail "paused, other trainer changed something"
 
 echo "8. a release with another trainer: built, and the service answers with it"
 live "$z"

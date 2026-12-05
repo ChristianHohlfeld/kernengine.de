@@ -253,15 +253,16 @@ class Job:
         return None
     def take(self):
         """A training comes first on MAG: Idol and 3D work give up the GPU (the hook stops their units
-        and journals it; leave starts them again). A failed take leaves waiting as before."""
+        and journals it; leave starts them again). Returns why it failed, or None."""
         with self.lock:
             self.change("waiting","Taking MAG's GPU: Idol and 3D work pause until the training ends")
         try:
             subprocess.run(self.server.hook+["take"],check=True,timeout=180,capture_output=True,text=True)
+            return None
         except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError) as exc:
-            print("MAG take failed (waiting for the GPU instead):",repr(exc),getattr(exc,"stderr",""),flush=True)
-            with self.lock:
-                self.change("waiting","Waiting for MAG's GPU lease")
+            reason = (getattr(exc,"stderr","") or "").strip() or repr(exc)
+            print("MAG take failed:",reason,flush=True)
+            return reason
     def snapshot(self):
         path = self.dir/"network.onnx"
         if path.is_file() and path.stat().st_size:
@@ -292,7 +293,11 @@ class Job:
                     gpu = self.acquire(stack,server.gpu_lock,grace) if priority else None
                     if (not priority or not gpu) and server.hook and not self.stop.is_set():
                         taken = True  # leave restores even when take partially failed
-                        self.take()
+                        failed = self.take()
+                        if failed:
+                            restore()
+                            state,message = "error","MAG's GPU could not be taken: "+failed[-300:]
+                            return
                         if not priority:
                             priority = self.acquire(stack,server.gpu_lock+".idol")
                         if priority and not gpu:

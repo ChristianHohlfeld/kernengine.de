@@ -11,6 +11,4 @@ Group=chris
 Environment=KERN_JOBS=14
 Nice=10
 ExecStart=/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh --auto
-# 3: a file of root's changed and wants one run by hand. Said in the journal; not a failed unit.
-SuccessExitStatus=3
 TimeoutStartSec=3600
