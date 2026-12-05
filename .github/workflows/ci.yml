@@ -157,6 +157,18 @@ jobs:
       - name: Complete native checkpoint and exact continuation
         run: python3 kern/tests/lehrer_native_checkpoint_test.py build-mac/kern_lehrer
 
+  # The trainer's id (kern/docs/lehrer-mag.md, "Die Kennung des Trainers") is sharp: a change to the
+  # physics, a reward, the randomisation or the learner changes it; a renamed variable, a comment, a
+  # tool beside the training do not. Each change built in a copy of this commit.
+  kennung:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The trainer's id is sharp
+        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/kennung_test.sh "$RUNNER_TEMP/kennung"
+
   # The scale is a unit system (kern/docs/walker.md "Skala"): the Micro Duck built at 1x, 4x and 16x
   # is the same robot in other units. The whole reference run - the model, the motor bench, every
   # joint and the trunk in every tick of standing, walking, turning and skating, the sole benches -
@@ -206,6 +218,15 @@ jobs:
           bash -n kern/tools/lehrer.sh
       - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
         run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
+      - name: The trainer's id (kern_lehrer --kennung, docs/lehrer-mag.md) - what the Studio and build.json name
+        run: |
+          set -euo pipefail
+          KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer" > /dev/null
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --kennung > "$RUNNER_TEMP/kennung.txt"
+          id="$(kern/tools/trainer_id.sh "$RUNNER_TEMP/lehrer/kern_lehrer")"
+          [ "$id" = "$(git hash-object "$RUNNER_TEMP/kennung.txt")" ]
+          echo "KERN_TRAINER_ID=$id" >> "$GITHUB_ENV"
+          { echo "Trainer's id: \`$id\`"; echo; echo '```'; cut -c1-160 "$RUNNER_TEMP/kennung.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Install wasi-sdk 25
         run: |
           set -euo pipefail
@@ -259,7 +280,7 @@ jobs:
           # the update check, the manifest, the service worker and the icons (site/editor).
           { echo "<!--BUILD_SHA:${GITHUB_SHA}-->"; cat generated/studio.html; } > _site/editor/index.html
           # (trainer, mag: what mag follows by itself - kern/tools/mag-lehrer-update.sh)
-          printf '{"sha":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$(kern/tools/trainer_id.sh)" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
+          printf '{"sha":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$KERN_TRAINER_ID" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
           cp -r site/editor/. _site/editor/
           # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
           mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx _site/editor/microduck/
@@ -296,7 +317,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, skala, e2e, input, murmel, murmel-web]
+    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -447,7 +468,7 @@ jobs:
           set -euo pipefail
           export WASI_SDK=/home/runner/wasi-sdk
           kern/games/murmel/build.sh
-          tools/build_studio.sh
+          KERN_TRAINER_ID=none tools/build_studio.sh   # (a test page: it names no trainer for MAG)
           # the export of a project with its App: one page for itself (kern/docs/app.md 7.)
           tools/export_game.sh kern/games/murmel/murmel.kproject generated/murmel.html kern/games/murmel/src/main.cpp
       - name: Murmel e2e

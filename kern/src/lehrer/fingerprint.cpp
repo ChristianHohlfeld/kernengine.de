@@ -10,6 +10,7 @@ namespace {
 class WalkTask : public Task {
  public:
   std::string name() const override { return "fingerprint"; }
+  std::vector<std::string> reward_terms() const override { return {}; }
   f32 episode_seconds() const override { return 1e6f; }
   Start reset(Rng&) override { return {}; }
   void command(f32 o[kObs], i32 step) override {

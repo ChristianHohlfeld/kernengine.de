@@ -10,6 +10,11 @@
 #      kern/web/studio/game.mjs, logic.mjs, trainer.mjs and studio.mjs and the
 #      wasm (base64) into the markup of kern/web/studio/index.html.
 #
+# The trainer this Studio names (window.KERN_TRAINER_BUILD, what the Lehrer's service on MAG must
+# be): KERN_TRAINER_ID if set (the CI reckons it from its own build of kern_lehrer), else this
+# checkout's, from a build of kern_lehrer into kern/build (kern/tools/trainer_id.sh). "none": a page
+# for tests that names no trainer (MAG then takes no training from it).
+#
 # The result runs from file:// or any static host without network access.
 # The page runs the module sources as one inline module; kern.mjs and game.mjs
 # are also embedded as text, from which packaged games are written and which
@@ -24,13 +29,19 @@ out="${1:-$root/generated/studio.html}"
 wasm="$root/generated/kern_studio.wasm"
 mkdir -p "$(dirname "$out")" "$root/generated"
 if [ "$skip_wasm" = 0 ]; then "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "$wasm"; fi
+trainer="${KERN_TRAINER_ID:-}"
+if [ -z "$trainer" ]; then
+  "$root/kern/tools/lehrer.sh" "$root/kern/build" >/dev/null
+  trainer="$("$root/kern/tools/trainer_id.sh" "$root/kern/build/kern_lehrer")"
+fi
+[[ "$trainer" =~ ^[a-f0-9]{40}$ ]] || [ "$trainer" = none ] || { echo "no trainer's id: $trainer" >&2; exit 1; }
 [ -s "$wasm" ] || { echo "missing $wasm (run without --skip-wasm)" >&2; exit 1; }
 
-python3 - "$root" "$wasm" "$out" <<'PY'
+python3 - "$root" "$wasm" "$out" "$trainer" <<'PY'
 import base64, re, sys, pathlib, subprocess
 root, wasm, out = map(pathlib.Path, sys.argv[1:4])
 # The trainer this Studio is built with (kern/tools/trainer_id.sh): what the Lehrer's service on MAG must be too.
-version = subprocess.run([str(root / "kern/tools/trainer_id.sh")], text=True, capture_output=True).stdout.strip()
+version = sys.argv[4]
 web = root / "kern/web"
 html = (web / "studio/index.html").read_text()
 css = (web / "studio/studio.css").read_text()

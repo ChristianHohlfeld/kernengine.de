@@ -2,14 +2,16 @@
 # mag follows the Studio's build by itself (kern/tools/mag-lehrer-update.sh --auto, docs/lehrer-mag.md).
 # The whole of it without mag: a checkout of its own at this commit, the real service
 # (lehrer_remote.py --build-file) kept running the way systemd keeps it (started again when it
-# ends), a "live" build.json, and a real build of kern_lehrer (CPU). Run from the repository:
+# ends), a "live" build.json, and real builds of kern_lehrer (CPU) - the trainer's id is what a
+# build computes (trainer_id.sh, kern_lehrer --kennung), so every id here comes from a build. Run
+# from the repository:
 #   kern/tests/mag_update_test.sh [work-dir]
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 paused_port2=18803
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -18,23 +20,27 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# "GitHub": this commit X and four releases after it - D changes a document, S the service's file,
-# Z a source of the trainer, U the update's own script.
+# "GitHub": this commit X and five releases after it - D changes a document, S the service's file,
+# R a source of the trainer without changing what it computes (a comment, a renamed variable), Z what
+# the trainer computes (a reward's weight), U the update's own script.
 git clone --quiet --no-hardlinks "$repo" "$work/origin"
 og() { git -C "$work/origin" -c user.name=test -c user.email=test@example.com "$@"; }
 release() { og add -A; og commit --quiet -m "$1"; og rev-parse HEAD; }
 x="$(og rev-parse HEAD)"
 echo "a note" > "$work/origin/kern/docs/a-note.md";                           d="$(release "a document")"
 echo "# a remark" >> "$work/origin/kern/tools/lehrer_remote.py";              s="$(release "the service")"
-echo "// a remark" >> "$work/origin/kern/tools/kern_lehrer.cpp";              z="$(release "the trainer")"
+tasks="$work/origin/kern/src/lehrer/tasks.cpp"
+grep -q 'const f32 ph = phase(t.step), dz = p.position.z - z0_, up = upright(p);' "$tasks" || fail "R: the line to rename is not there"
+sed -i 's/const f32 ph = phase(t.step), dz = p.position.z - z0_, up = upright(p);/const f32 phase_now = phase(t.step), dz = p.position.z - z0_, up = upright(p);\n    const f32 ph = phase_now;  \/\/ (renamed)/' "$tasks"
+r="$(release "the trainer, the same")"
+grep -q 'r.add("upright", 2, upright(p));' "$tasks" || fail "Z: the line to change is not there"
+sed -i 's/r.add("upright", 2, upright(p));/r.add("upright", 2.5f, upright(p));/' "$tasks"
+z="$(release "the trainer, another")"
 sed -i 's/^say() { echo "Kern Lehrer on mag: /say() { echo "Kern Lehrer on mag (newer script): /' "$work/origin/kern/tools/mag-lehrer-update.sh"
 u="$(release "the update itself")"
-trainer_of() { "$work/origin/kern/tools/trainer_id.sh" "$1"; }
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
-t1="$(trainer_of "$x")" t2="$(trainer_of "$z")"
-[ "$(trainer_of "$d")" = "$t1" ] && [ "$(trainer_of "$s")" = "$t1" ] && [ "$t2" != "$t1" ] && [ "$(trainer_of "$u")" = "$t2" ] || fail "the trainer's id does not follow the trainer's sources"
-[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$z")" = "$(mag_of "$s")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] || fail "mag's id does not follow mag's files"
+[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" = "$(mag_of "$s")" ] && [ "$(mag_of "$z")" = "$(mag_of "$s")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] || fail "mag's id does not follow mag's files"
 # mag's checkout, at X, with X built.
 git clone --quiet "$work/origin" "$work/kern-lehrer"
 co="$work/kern-lehrer"
@@ -51,7 +57,20 @@ install_root_files() {
 install_root_files
 echo "building $x (CPU) ..."
 "$co/kern/tools/lehrer.sh" "$co/build-hip" > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; fail "the first build"; }
+t1="$("$co/kern/tools/trainer_id.sh" "$co/build-hip/kern_lehrer")" || fail "X gives no trainer's id"
 printf '%s\n' "$t1" > "$co/build-hip/BUILD"
+# The ids of the other releases, as the CI would reckon them: each built (from a copy of X's build:
+# only what the release changed is compiled again).
+id_of() {
+  rm -rf "$work/ci"; cp -r "$co" "$work/ci"
+  git -C "$work/ci" checkout --quiet --detach "$1"
+  "$work/ci/kern/tools/lehrer.sh" "$work/ci/build-hip" >> "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; fail "the build of $1"; }
+  "$work/ci/kern/tools/trainer_id.sh" "$work/ci/build-hip/kern_lehrer"
+}
+echo "building R and Z (CPU) ..."
+tr="$(id_of "$r")" t2="$(id_of "$z")"
+[ "$tr" = "$t1" ] || fail "R computes as X does but has another trainer's id"
+[ "$t2" != "$t1" ] || fail "Z computes otherwise than X but has the same trainer's id"
 
 # The service, as systemd keeps it: started again five... here half a second after it ends.
 ( while [ ! -e "$work/stop" ]; do
@@ -64,24 +83,36 @@ printf '%s\n' "$t1" > "$co/build-hip/BUILD"
 pids+=($!)
 ( cd "$work/live" && exec python3 -m http.server "$live_port" --bind 127.0.0.1 > "$work/live.log" 2>&1 ) &
 pids+=($!)
-# A service that has a training running (only what the update asks: its build and the job's state).
-python3 - "$busy_port" "$t1" "$(service_of "$x")" > "$work/busy.log" 2>&1 <<'EOF' &
-import json, sys
+# A service with a training (only what the update asks: its build, its file and the job's state):
+# one running, one paused. The paused one, asked to end, does what the real service does: it saves
+# the training (stopped) and comes back as the checkout's service (the fifth argument).
+mock() {
+  python3 - "$@" > "$work/mock-$1.log" 2>&1 <<'EOF' &
+import json, signal, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+now = {"service": sys.argv[3], "state": sys.argv[4]}
+def ended(*_):
+    now["service"], now["state"] = sys.argv[5], "stopped"
+signal.signal(signal.SIGTERM, ended)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({"build": sys.argv[2], "service": sys.argv[3]} if self.path == "/v1/info" else {"id": "a", "state": "running"}).encode()
+        body = json.dumps({"build": sys.argv[2], "service": now["service"]} if self.path == "/v1/info" else {"id": "a", "state": now["state"]}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
-pids+=($!)
+  pids+=($!)
+}
+mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$x")"
+mock "$paused_port" "$t1" "$(service_of "$x")" paused "$(service_of "$s")"
+paused_pid=$!
 answers() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/info" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
 for _ in $(seq 1 50); do [ "$(answers build)" = "$t1" ] && break; sleep 0.2; done
 [ "$(answers build)" = "$t1" ] && [ "$(answers service)" = "$(service_of "$x")" ] || { cat "$work/service.log"; fail "the service does not answer as X"; }
 head_of() { git -C "$co" rev-parse HEAD; }
 auto() { KERN_LEHRER_PID="$(cat "$work/service.pid")" "$update" --auto; }
-live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "$(trainer_of "$1")" "$(mag_of "$1")" > "$work/live/build.json"; }
+trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r") echo "$t1";; "$z"|"$u") echo "$t2";; esac; }
+live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "${2:-$(trainer_of "$1")}" "$(mag_of "$1")" > "$work/live/build.json"; }
 # What mag is: the commit checked out, the trainer and the service file the service answers with, the trainer built.
 is() { [ "$(head_of)" = "$1" ] && [ "$(answers build)" = "$2" ] && [ "$(answers service)" = "$(service_of "$1")" ] && [ "$(cat "$co/build-hip/BUILD")" = "$2" ]; }
 
@@ -114,19 +145,35 @@ case "$out" in *"Run once by hand"*) ;; *) fail "root's file said: $out";; esac
 is "$x" "$t1" || fail "root's file changed something"
 install_root_files
 
-echo "6. a release with another service file, the same trainer: checked out, nothing built, the service starts again as it"
-out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "service: exit $?"; }
-case "$out" in *"is built already"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+echo "6. a release with another service file, the same trainer, a paused training: checked out, nothing built, the paused training saved, the service starts again as it"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port" KERN_LEHRER_PID="$paused_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "service: exit $?"; }
+case "$out" in *"is built already"*"the paused training is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+# (the real service of this test, started again as the checkout's, as systemd would)
+kill -TERM "$(cat "$work/service.pid")"
+for _ in $(seq 1 50); do [ "$(answers service)" = "$(service_of "$s")" ] && break; sleep 0.2; done
 case "$out" in *"building"*) fail "service: it built";; esac
 is "$s" "$t1" || fail "service: mag is not S with the trainer it had"
 
-echo "7. a release with another trainer: built, and the service answers with it"
+echo "7. a release that changes the trainer's sources but not what it computes: the same trainer - nothing happens (a paused training's checkpoint stays this trainer's)"
+live "$r"
+out="$(auto 2>&1)" || fail "same trainer: exit $?"
+[ -z "$out" ] || fail "same trainer said: $out"
+is "$s" "$t1" || fail "same trainer changed something"
+
+echo "8a. a release with another trainer while a training is paused: it waits (the paused training's checkpoint would not continue), mag stays"
+live "$z"
+mock "$paused_port2" "$t1" "$(service_of "$s")" paused "$(service_of "$s")"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port2" auto 2>&1)" || fail "paused, other trainer: exit $?"
+case "$out" in *"another trainer; waiting for the paused training"*) ;; *) fail "paused, other trainer said: $out";; esac
+is "$s" "$t1" || fail "paused, other trainer changed something"
+
+echo "8. a release with another trainer: built, and the service answers with it"
 live "$z"
 out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "trainer: exit $?"; }
-case "$out" in *"building trainer $t2"*"running ${z:0:7}, trainer $t2"*) ;; *) echo "$out" | tail -20; fail "trainer: not as expected";; esac
+case "$out" in *"building ${z:0:7}"*"built trainer $t2"*"running ${z:0:7}, trainer $t2"*) ;; *) echo "$out" | tail -20; fail "trainer: not as expected";; esac
 is "$z" "$t2" || fail "trainer: mag is not Z with its trainer"
 
-echo "8. the next run of the timer: nothing happens"
+echo "8b. the next run of the timer: nothing happens"
 out="$(auto 2>&1)" || fail "after the update: exit $?"
 [ -z "$out" ] || fail "after the update said: $out"
 
@@ -143,7 +190,16 @@ out="$(auto 2>&1)" || fail "no ids: exit $?"
 case "$out" in *"the service runs as it is"*) ;; *) fail "no ids said: $out";; esac
 is "$u" "$t2" || fail "no ids changed something"
 
-echo "11. two updates at once: the second one leaves"
+echo "11. a release whose trainer the build here does not compute (the CI's id differs from mag's): said, exit 1, the service stays"
+live "$u" "$(printf 'e%.0s' $(seq 1 40))"
+pid="$(cat "$work/service.pid")"
+set +e; out="$(auto 2>&1)"; code=$?; set -e
+[ "$code" = 1 ] || { echo "$out" | tail -20; fail "other id: exit $code"; }
+case "$out" in *"the release names trainer eeee"*"the build here computes $t2"*) ;; *) echo "$out" | tail -20; fail "other id said: $out";; esac
+[ "$(answers build)" = "$t2" ] && [ "$(cat "$work/service.pid")" = "$pid" ] || fail "other id: the service was touched"
+printf '%s\n' "$t2" > "$co/build-hip/BUILD"   # (the next release's update sees its own build again)
+
+echo "12. two updates at once: the second one leaves"
 ( flock 9; sleep 3 ) 9>"$co/.git/mag-lehrer-update.lock" &
 sleep 0.5
 live "$x"

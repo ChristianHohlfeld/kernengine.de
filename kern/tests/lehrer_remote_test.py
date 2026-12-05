@@ -169,36 +169,48 @@ class RemoteTest(unittest.TestCase):
         history=self.request("/v1/jobs/"+self.id+"/history")[2]["history"]
         self.assertEqual(history[0]["it"],1)
 
-    def test_older_checkpoint_of_the_same_trainer_continues(self):
-        # A checkpoint written before trainers had an id names its commit. The service continues it
-        # when that commit's trainer is its own (trainer_id.sh), and refuses every other one.
+    def test_checkpoint_follows_the_trainer_not_the_commit(self):
+        # The trainer's id says what a build computes (trainer_id.sh, kern_lehrer --kennung). A
+        # service of another commit but the same id continues a paused training's checkpoint; one of
+        # another id refuses it and says why - also a checkpoint of before the id (it names a commit).
         repo=TOOLS.parents[1]
         head=subprocess.run(["git","-C",str(repo),"rev-parse","HEAD"],capture_output=True,text=True,check=True).stdout.strip()
-        trainer=subprocess.run([str(TOOLS/"trainer_id.sh")],capture_output=True,text=True,check=True).stdout.strip()
-        self.assertRegex(trainer,r"^[a-f0-9]{40}$")
-        self.assertEqual(remote.trainer_of(head),trainer)
-        self.assertIsNone(remote.trainer_of("0"*40))
-        self.assertIsNone(remote.trainer_of("HEAD; echo x"))
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
         self.wait(lambda d:d["stats"] and d["stats"]["iteration"]>=2)
         self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
         self.wait(lambda d:d["state"] in remote.TERMINAL)
         self.server.job.thread.join(5)
         meta,payload=remote.decode_archive(self.request("/v1/jobs/"+self.id+"/checkpoint")[2])
-        self.reopen(trainer)
+        self.assertEqual(meta["build"],BUILD)
+        # (an update to another commit that computes the same: the same id)
+        self.reopen(BUILD)
         info=self.request("/v1/info")[2]
-        self.assertEqual(info["build"],trainer)
+        self.assertEqual(info["build"],BUILD)
         blob=subprocess.run(["git","-C",str(repo),"hash-object",str(TOOLS/"lehrer_remote.py")],capture_output=True,text=True,check=True).stdout.strip()
         self.assertEqual(info["service"],blob)
         target="/v1/checkpoints/"+str(uuid.uuid4())
-        code,_,refused=self.request(target,remote.encode_archive(meta,payload))  # (names "bbb...": no commit, no trainer)
-        self.assertEqual(code,400)
-        self.assertIn("another trainer",refused["error"])
-        code,_,resumed=self.request(target,remote.encode_archive({**meta,"build":head},payload))
+        for other in ("c"*40,head):
+            code,_,refused=self.request(target,remote.encode_archive({**meta,"build":other},payload))
+            self.assertEqual(code,400)
+            self.assertIn("another trainer",refused["error"])
+            self.assertIn("what training computes has changed",refused["error"])
+        code,_,resumed=self.request(target,remote.encode_archive(meta,payload))
         self.assertEqual(code,200)
-        self.assertEqual(resumed["build"],trainer)
+        self.assertEqual(resumed["build"],BUILD)
         self.id=resumed["id"]
         self.wait(lambda d:d["stats"] and d["stats"]["iteration"]>meta["iteration"])
+        # A service of another trainer refuses it.
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
+        self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        self.reopen("d"*40)
+        code,_,refused=self.request("/v1/checkpoints/"+str(uuid.uuid4()),remote.encode_archive(meta,payload))
+        self.assertEqual(code,400)
+        self.assertIn("another trainer",refused["error"])
+        # And a Studio of another trainer gets no job, with the reason.
+        code,_,refused=self.request("/v1/jobs",{**self.body,"id":str(uuid.uuid4())})
+        self.assertEqual(code,400)
+        self.assertIn("different trainers",refused["error"])
 
     def reopen(self,build=BUILD):
         old=self.server
