@@ -8,6 +8,11 @@
 # The CPU-specific flags (KERN_NATIVE=1, the default) only let the compiler pick instructions; they
 # never change a result.
 set -euo pipefail
+# The C locale: a list of files (a glob, find | sort) comes in the same order on every machine. In a
+# German locale the order is another (de_DE sorts "__cos.c" among the c's, C before "a"), and with
+# it the learner's hash in the trainer's id (on mag, German: 4c06865a... against the CI's 01938ea3...;
+# the learner's files in de_DE's order give exactly mag's id).
+export LC_ALL=C
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
 out="${1:-$root/build}"
