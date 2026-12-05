@@ -14,10 +14,8 @@
 
 namespace sc {
 
-// The game is the App the engine runs (kern::App, spiel.h): game(). (The city's
-// shader extensions - the facades' wall records, the water - are out of the small game for now: an App's extensions
-// are pointers to objects of the engine, which a Blueprint cannot hand on yet - BLUEPRINTS.md, "Herausgenommen am
-// 26.11.".)
+// The game is the App the engine runs (kern::App, spiel.h): game() - with the city's shader extensions, the facades and
+// the water (SpawnCity::extensions).
 }  // namespace sc
 
 // The program's entry (kern/docs/project.md 4.): the App, with the project the game carries - its settings (the

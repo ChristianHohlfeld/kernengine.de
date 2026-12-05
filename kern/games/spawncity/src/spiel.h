@@ -18,6 +18,7 @@
 #include "controls.h"
 #include "drone.h"
 #include "drone_art.h"
+#include "facades.h"
 #include "kern/app/app.h"  // (kern::Engine, kern::Frame)
 #include "kern/audio/audio.h"
 #include "kern/game/runtime.h"
@@ -25,6 +26,7 @@
 #include "settings.h"
 #include "sound_fx.h"
 #include "touch_play.h"
+#include "water_look.h"
 
 namespace sc {
 
@@ -48,6 +50,9 @@ class SpawnCity final : public kern::App {
   /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
   /// the city - is a step of the program, written where it is defined - spiel.cpp)
   SpawnCity();
+  /// The shader extensions of the city: Kern's wall records (stream 0: the facades), the water (stream 1:
+  /// terrain.cpp build_water_chunk).
+  kern::Span<kern::ShaderExtension* const> extensions() override { return {extensions_, 2}; }
   bool start(kern::Engine& e) override;
   void update(kern::Engine& e, const kern::Frame& f) override;
   void stop(kern::Engine& e) override;
@@ -119,6 +124,7 @@ class SpawnCity final : public kern::App {
   Vec3 focus_prev_;
   bool focus_prev_valid_ = false;
   f32 fps_ = 60, time_ = 0;
+  kern::ShaderExtension* extensions_[2] = {&facades(), &water_look()};
   std::string toast_;
   f32 toast_age_ = 99;
   u32 resets_ = 0, moves_ = 0;

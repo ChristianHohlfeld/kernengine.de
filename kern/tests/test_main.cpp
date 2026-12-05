@@ -2789,6 +2789,11 @@ TEST(logic_formulas) {
   CHECK((value("a + 7", "u8", {1}).second == 8 && value("a + -1", "i64", {0}).second == ~u64{0} && value("a + 18446744073709551615u", "u64", {1}).second == 0));
   CHECK((value("1 << b", "i64", {31}) == std::pair{Kind::i32, bits_of(i32{-2147483647 - 1})} && value("b ? 1 : 2", "bool", {1}) == std::pair{Kind::i32, u64{1}}));
   CHECK((said("b ? 1 : 2u", "bool", "an i32 and a u32")));
+  // ? : between a number written out and a value of a type: C++ (the class, kern::formula) takes them as two types and
+  // neither - the formula neither; between two numbers written out, or two values, it chooses
+  CHECK((said("b ? 1 : a", "bool i32", "a number written out and a value of a type") && said("b ? a : 0.5f", "bool f32", "give the number as an input")));
+  CHECK((said("b ? a : (b ? 1 : 2)", "bool i32", "a number written out and a value of a type") && value("b ? a : c", "bool i32 i32", {0, 4, 9}).second == 9));
+  CHECK((value("a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0)", "f64", {bits_of(-2.0)}) == std::pair{Kind::f64, bits_of(-1.0)}));
   CHECK((said("a + 300", "u8", "300 is not a u8") && said("a + 7u", "i32", "7u is unsigned") && said("a * 2", "f32", "2.0f") && said("a * 0.5", "f32", "is an f64, and it meets an f32")));
   CHECK((said("a * 0.5f", "f64", "is an f32, and it meets an f64") && said("a + 2 * 3", "i32", "numbers written out only") && said("a + -(2)", "i32", "written out")));
   CHECK((said("a + 9223372036854775808", "u64", "beyond i64") && said("a + 017", "i32", "octal")));

@@ -222,7 +222,8 @@ void SpawnCity::update(kern::Engine& e, const kern::Frame& f) {
   update_camera(e, dt);
   e.renderer().set_camera(cam_);
   world_->set_view(cam_);
-  world_->apply_lighting(cam_.eye);
+  facades().set_night(world_->apply_lighting(cam_.eye));
+  water_look().set_time(time_);
   world_->present(f.time * 1000.0, cam_.eye);
   if (placed_) {
     std::array<Vec3, 4> motors;

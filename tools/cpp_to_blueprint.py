@@ -16948,7 +16948,7 @@ def convert_unit(job):
         headers = [header] if os.path.exists(header) and world.program(header) and world.unit_of(header) not in own else []
     unit.interface_constants(headers)
     variables, functions, members, types = unit.parts()
-    return {"size_t": dict(SIZE_T_HINTS), "name": name, "path": main_file, "program": world.program(main_file), "total": len(fs), "done": len(written), "total_lines": sum(f.lines for f in fs),
+    return {"size_t": dict(SIZE_T_HINTS), "name": name, "path": main_file, "program": world.program(main_file), "total": len(fs), "done": len(written), "places": sum(1 for f in written if f.place and not f.text), "total_lines": sum(f.lines for f in fs),
             "done_lines": sum(f.lines for f in written), "waits": [(f.wait, f.lines) for f in fs if f.wait],
             "said": [f"    {f.cpp} ({f.lines}): " + (("written" + ("" if f.pure else f" (a step: {'; '.join(f.effects)})")) if f.text else "a name for a place - written where it is called" if f.place else f.wait) for f in fs],
             "table": {f.key: unit.entry_of(f) for f in unit.functions.values() if not f.lifted and f.key}, "written": len(unit.order),
@@ -17970,6 +17970,7 @@ def main(argv):
     total = done_n = total_lines = done_lines = 0
     waits, wait_lines = collections.Counter(), collections.Counter()
     compared, not_compared, tests_written = 0, collections.Counter(), set()
+    places = sum(results[u].get("places", 0) for u in results if u in program)   # (written where they are called: compared in their callers)
     for u in sorted(results, key=lambda u: (u not in program, u)):
         r = results[u]
         if u in program:
@@ -18037,7 +18038,7 @@ def main(argv):
                     os.unlink(os.path.join(test, name))
         nothing = not_compared.pop("it gives nothing", 0)
         print(f"{compared} functions of the Blueprints are compared with their source, bit for bit, by the tests in {test} - each once, in the Blueprint it stands in"
-              + (f"; {nothing} give nothing" if nothing else "") + ("; not compared: " + ", ".join(f"{n} ({w})" for w, n in not_compared.most_common()) if not_compared else ""))
+              + (f"; {nothing} give nothing" if nothing else "") + (f"; {places} names for a place are written where they are called - compared in the functions that call them" if places else "") + ("; not compared: " + ", ".join(f"{n} ({w})" for w, n in not_compared.most_common()) if not_compared else ""))
     print("\nwhat the others wait for: functions (lines)")
     for w, n in sorted(waits.items(), key=lambda kv: -wait_lines[kv[0]])[:int(os.environ.get("TOP", "40"))]:
         print(f"  {n:4} ({wait_lines[w]:6})   {w}")
