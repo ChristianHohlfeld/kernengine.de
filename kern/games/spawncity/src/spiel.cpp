@@ -44,6 +44,8 @@ SpawnCity& game() {
 // ---------------------------------------------------------------------------------------------
 // start and stop
 
+SpawnCity::SpawnCity() = default;
+
 bool SpawnCity::start(kern::Engine& e) {
   engine_ = &e;
   // (a start again begins as the first: the game is one object for the whole process)
@@ -324,6 +326,19 @@ void SpawnCity::read_input(kern::Engine& e, f32 dt) {
     height_held_ = false;
     if (have_agl) sticks_.clearance = clampf(agl + clearance_lead(t.vz), 0.5f, 120);
   }
+}
+
+void SpawnCity::gamepad(bool connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, bool active) {
+  pad.pressed = buttons & ~pad.buttons;
+  pad.connected = connected;
+  pad.lx = lx;
+  pad.ly = ly;
+  pad.rx = rx;
+  pad.ry = ry;
+  pad.lt = lt;
+  pad.rt = rt;
+  pad.buttons = buttons;
+  pad.active = active;
 }
 
 void SpawnCity::mouse_move(f32 dx, f32 dy) {

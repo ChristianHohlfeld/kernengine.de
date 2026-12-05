@@ -48,6 +48,9 @@ class RoadBuilder {
   void tri(const f64* a, const f64* b, const f64* c, f64 z, Vec3 color);
   GeoChunk& chunk_for(f64 x, f64 y);
 
+  // (the builder's own copy of the stream begin() was given: it reads it in every step, long after the call - a caller's
+  // list may be gone by then, and a Blueprint's is: the engine's door hands begin a list of that one call)
+  std::vector<f64> held_;
   const f64* stream_ = nullptr;
   std::size_t length_ = 0, cursor_ = 0;
   u32 count_ = 0, index_ = 0;
@@ -71,6 +74,9 @@ class RoadStream {
   }
   const f64* data() const { return data_.data(); }
   std::size_t size() const { return data_.size(); }
+  /// The whole stream as a list (data() and size() as one value: what a Blueprint reads of it - its node gives every
+  /// number, not what a pointer shows; FootprintStream::values is the same).
+  const std::vector<f64>& values() const { return data_; }
 
  private:
   std::vector<f64> data_;

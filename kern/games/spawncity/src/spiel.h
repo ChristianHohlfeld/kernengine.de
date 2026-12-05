@@ -45,6 +45,9 @@ bool pad_hit(const PadState& p, int b);
 /// are the game's own (main.cpp hands game() to kern::run).
 class SpawnCity final : public kern::App {
  public:
+  /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
+  /// the city - is a step of the program, written where it is defined - spiel.cpp)
+  SpawnCity();
   bool start(kern::Engine& e) override;
   void update(kern::Engine& e, const kern::Frame& f) override;
   void stop(kern::Engine& e) override;
@@ -52,6 +55,8 @@ class SpawnCity final : public kern::App {
   // ---- what the page hands over (main.cpp: the exports)
   CityStream& city() { return city_; }
   PadState pad;
+  /// The page's gamepad poll (sc_gamepad): sticks, triggers, the buttons held - and which went down since the last poll.
+  void gamepad(bool connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, bool active);
   void mouse_move(f32 dx, f32 dy);
   void pointer_locked(bool locked) { locked_ = locked; }
   void set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32 dpr);

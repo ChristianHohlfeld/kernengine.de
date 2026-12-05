@@ -122,6 +122,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Converter cases
         run: CLANGXX=clang++ tools/converter_cases/run.sh
+      # What the engine writes from its own headers (nodes, calls, libraries) is in the repository as it
+      # would be written now: a header changed without them breaks every project built as classes.
+      - name: The engine's generated tables are current
+        run: |
+          python3 tools/engine_api.py
+          python3 tools/engine_api.py --libraries
+          git diff --exit-code -- kern/src kern/include kern/tests
 
   native:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
@@ -184,6 +191,8 @@ jobs:
           for s in 1 4 16; do
             KERN_WALKER_SCALE=$s KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer$s"
           done
+      - name: Every duck of a training has a world, however many
+        run: kern/tests/lehrer_viele_enten_test.sh "$RUNNER_TEMP/lehrer4/kern_lehrer"
       - name: The reference run at each scale
         run: |
           pids=()
@@ -295,7 +304,7 @@ jobs:
           for old in lehrer train; do
             mkdir -p _site/$old && printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../editor/?train=1"><a href="../editor/?train=1">Kern Studio: Lehrer</a>\n' > _site/$old/index.html
           done
-          cp kern/web/kern.mjs kern/web/app.mjs kern/web/jobs.mjs _site/kern/web/
+          cp kern/web/*.mjs _site/kern/web/   # (every module of the engine's page: the games import them, kern/games/spawncity/tools/site.sh)
           cp kern/web/studio/*.mjs kern/web/studio/*.html kern/web/studio/*.css _site/kern/web/studio/
           for g in hello orbrun; do
             mkdir -p _site/kern/examples/$g

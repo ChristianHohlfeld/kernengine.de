@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <memory>
 
+#include "source_project.h"
 #include "kern/app/app.h"
 #include "kern/app/runtime.h"
 #include "kern/game/embedded.h"
@@ -31,7 +32,7 @@ struct RulesWorld {
   kern::AppRuntime rt{renderer};
   bool ok = false;
   RulesWorld() {
-    program.project = kern::game::embedded_project();
+    program.project = sc::test::source_project();
     program.given = &app;
     ok = rt.give(program, program.project.settings) == 0 && rt.start(320, 240) && app.world != nullptr;
     if (!ok) std::printf("the level's world does not start: %s\n", kern::last_error());

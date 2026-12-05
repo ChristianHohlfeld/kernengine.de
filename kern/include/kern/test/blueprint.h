@@ -65,6 +65,9 @@ inline Clocks g_clocks;
 /// One call of the engine on one side: written down in `kept`, answered by the stand-in or the engine.
 inline bool test_engine(kern::logic::EngineStandIn& kept, kern::logic::EngineObjects& objects, std::string_view function, const std::vector<kern::logic::Value>& in,
                         std::vector<kern::logic::Value>& out) {
+  // (a function of values a header of the engine defines - EngineFunction::direct - is no call of the engine: the source
+  // runs it itself, so the Blueprint's node runs it too, against the stand-in as on the engine itself; not written down)
+  if (const kern::logic::EngineFunction* direct = kern::logic::engine_function(function); direct && direct->direct) return kern::logic::call_engine(objects, function, in, out);
   if (!real_engine()) return kept.engine(function, in, out);
   // (a place of the engine read or set - "<function>@get", "@set" - is no call of the source: not written down)
   if (function.ends_with("@get") || function.ends_with("@set")) return kern::logic::call_engine(objects, function, in, out);

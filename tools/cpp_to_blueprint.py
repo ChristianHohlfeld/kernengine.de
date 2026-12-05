@@ -1945,6 +1945,7 @@ class Function:
         self.on_actors = []   # (actor, function): what it calls on the Blueprint of an actor of the level (Call on Actor)
         self.pointers = []    # the parameters (by place) that are a pointer into a list: the list, read where it stands - the next parameter is the place in it (Unit.pointed)
         self.state = False    # a method of a state (World.states): a function of that Blueprint, its fields are the Blueprint's variables
+        self.shares_state = False   # a method of another class of the program among the state's functions (World.state_functions): its test starts the Blueprint's variables from the state's
         self.sees_state = False   # it reaches the one object of the state through a field that holds it (Unit.state_pointers): its variables are the Blueprint's
         self.logic = []       # the parameters of the C++ (by their place among its parameters) that are the logic the Blueprint runs in (Unit.is_logic): no input
 
@@ -3271,6 +3272,19 @@ class Unit:
         self.state_types[field] = t
         return name, t
 
+    def actor_variable_name(self, d):
+        """The name of the variable of the state's Blueprint that holds the Actor of an ActorBlueprint of the program bound
+        to a world (state_static names it so): by its namespaces where the whole program shares it, else by its file."""
+        if d["id"] in self.state_statics:
+            return self.state_statics[d["id"]][0]
+        shared = d.get("storageClass") != "static" and "_GLOBAL__N_" not in (d.get("mangledName") or "") and d["id"] in self.tree.scope_of
+        owner = os.path.splitext(os.path.basename(d.get("_file") or "file"))[0]
+        if shared:
+            q = self.tree.scope_of[d["id"]] + (d.get("name") or "")
+            inner = q[len(self.tree.namespace) + 2:] if q.startswith(self.tree.namespace + "::") else q
+            owner = "_".join(inner.split("::")[:-1]) or "program"
+        return sane_name(f"{owner}_{d.get('name') or 'kept'}")
+
     def state_static(self, d, owner, met=False):
         """A variable a method of the state keeps from one call to the next (`static int last_tick = 0;`), or one
         of the file only the state's methods use: there is one object of the state, so this is part of its
@@ -4342,6 +4356,7 @@ class Emit:
             # a method of another class of the program that shares a variable of the state (World: movable): a function of the
             # state's Blueprint whose object is its first input (below) - the state's variables are the Blueprint's
             f.sees_state = True
+            f.shares_state = True   # (its test hands the Blueprint the state's variables, as for a function of the state)
             for x in walk(d):
                 if x.get("kind") == "DeclRefExpr" and (x.get("referencedDecl") or {}).get("kind") == "VarDecl":
                     v = self.tree.decl.get(x["referencedDecl"]["id"])
@@ -4425,6 +4440,7 @@ class Emit:
         self.assigned_ids = assigned
         copies = []
         exported = export_name(d)
+        job = job_kind(self.tree, d, self.u)   # (the engine's job the program registers it as: KERN_JOB(kind, fn))
         at_lines = []   # (an export's places as the language's i64: made first)
         # (a function of an interface of the engine the state implements - `void update(kern::Engine&, const kern::Frame&)
         # override` of an App: the engine calls it with values, in the order of its C++ parameters - Graph::implements)
@@ -4582,6 +4598,12 @@ class Emit:
             if len(words) != len(f.params) or list(f.order()) != list(range(len(f.params))):
                 raise Wait(f"the export {exported}: its inputs are not its C parameters one by one")
             mark = f"KERN_EXPORT_AS({text_literal(exported)}, {text_literal(' '.join([*words, *(['->', gives] if gives else [])]))}) "
+        if job is not None:
+            # (the engine's job of that kind - the program's KERN_JOB(kind, fn): Function::job; its inputs as the engine hands
+            # them - the bytes it gives first, by reference, then the bytes it is given - logic::job_ok)
+            if len(f.params) != 2 or f.result is not None or sorted(f.kinds) != ["", "ref"] or any(t != "List<u8>" for _, t in f.params):
+                raise Wait(f"the job {d.get('name')} (KERN_JOB): it is not void f(Span<const u8> in, std::vector<u8>& out)")
+            mark += f"KERN_JOB_AS({job}) "
         head.append(f"  {mark}{'KERN_PURE ' if f.pure else ''}{f.name + 'Result' if f.result is not None else 'void'} {f.name}({params}) {{")
         out = head + [f"    {self.declared(n, t)} {n} = {u.zero(self.declared(n, t))};" for n, t in self.locals] + ["    " + ln for ln in lines] + ["  }"]
         if f.state and d.get("kind") == "CXXConstructorDecl":
@@ -10934,7 +10956,13 @@ class Emit:
     # conversion the compiler makes (ImplicitCastExpr) written as num_cast - the operations are the nodes' (numbers.h).
     def formula(self, n):
         leaves = collections.OrderedDict()   # (value text, type) -> its name in the formula
-        body = self.fx(n, leaves)
+        # (the values of the formula are worked out from the left, as C++ does - E13: one that needs steps before the
+        # statement holds those written before it that call something first - Emit.operand, as for a call's values)
+        outer, self.formula_done = getattr(self, "formula_done", None), []
+        try:
+            body = self.fx(n, leaves)
+        finally:
+            self.formula_done = outer
         t = self.tp(n)
         if not leaves:
             return number_literal(Const(self.u).number(n), t), t   # (everything in it is known: it is its value)
@@ -10942,14 +10970,27 @@ class Emit:
         params = ", ".join(f"auto {p}" for p in leaves.values())
         return f"kern::formula<{types}>([]({params}) {{ return {body}; }}, {', '.join(text for (text, _) in leaves)})", t
 
-    def leaf(self, n, leaves, text=None, t=None, force=False):
+    def leaf(self, n, leaves, text=None, t=None, force=False, write=None):
         """A value in a formula that is no computation of its own (a variable, a call, a field): an input of the formula,
         of its type - a number written out stands in the formula itself (`force`: it is an input too - a number
         that does not meet a value of its type, which the formula would take for an i32 or an f64)."""
         if t is None:
             t = self.tp(n)
         if text is None:
-            text = self.ex(n, t)
+            # (`write`: what writes the value where it is not self.ex(n, t) - a choice or an && / || whose parts need steps)
+            write = write or (lambda: self.ex(n, t))
+            done = getattr(self, "formula_done", None)
+            if done is None:
+                text = write()
+            else:
+                before = [e[2] for e in done]
+                text = self.operand(done, n if n is not None else {}, t, write)
+                moved = {(was, e[1]): (e[2], e[1]) for was, e in zip(before, done) if was != e[2] and (was, e[1]) in leaves}
+                if moved:   # (a value written before is held in a variable now: the formula takes the variable)
+                    renamed = [(moved.get(key, key), name) for key, name in leaves.items()]
+                    leaves.clear()
+                    for key, name in renamed:
+                        leaves.setdefault(key, name)
         if not force and literal_number(text, t) is not None and text != "-9223372036854775807 - 1":
             return f"({text})" if text.startswith("-") else text
         if (text, t) not in leaves:
@@ -11021,7 +11062,7 @@ class Emit:
                 return self.leaf(b, leaves, text, t, force=True)
             return f"({text})" if text.startswith("-") else text
         if k in CAST and kids(b) and b.get("castKind") == "PointerToBoolean":
-            return self.leaf(b, leaves, self.bx(b), "bool")   # (a pointer asked whether it is there: the question is the value)
+            return self.leaf(b, leaves, t="bool", write=lambda: self.bx(b))   # (a pointer asked whether it is there: the question is the value)
         if k in CAST and kids(b) and self.numeric(b) and self.numeric(kids(b)[-1]):
             inner = kids(b)[-1]
             want, have = t, self.tp(inner)
@@ -11111,21 +11152,30 @@ class Emit:
         C++ evaluates that part; its value is then a leaf of the formula. (Inside a part that does not
         always run itself, the outer part does this.)"""
         mark, kept = len(self.pre), list(leaves.items())
+        done = getattr(self, "formula_done", None)
+        done_texts = [e[2] for e in done] if done is not None else []
         try:
             return inline()
         except Hoists:
+            if done is not None:
+                # (the values written in the attempt are not the formula's, and a value the attempt held in a variable is
+                # not held: its steps are taken back below - it stands in the formula as it was written)
+                del done[len(done_texts):]
+                for e, text in zip(done, done_texts):
+                    e[2] = text
             if not ENGINE_NODES or self.cond_depth:
                 raise
             del self.pre[mark:]
             leaves.clear()
             leaves.update(kept)
+        # (its steps run before the statement: a value of the formula written before it that calls something is held
+        # first - leaf, Emit.operand)
         if b.get("kind") == "ConditionalOperator":
             c, x, y = kids(b)
-            text, t = self.chosen(self.bx(c), x, y, self.tp(b))
-        else:
-            x, y = kids(b)
-            text, t = self.either(b["opcode"], self.bx(x), y)
-        return self.leaf(None, leaves, text, t)
+            t = self.tp(b)
+            return self.leaf(b, leaves, t=t, write=lambda: self.chosen(self.bx(c), x, y, t)[0])
+        x, y = kids(b)
+        return self.leaf(b, leaves, t="bool", write=lambda: self.either(b["opcode"], self.bx(x), y)[0])
 
     def entry_index(self, p, base):
         """`&e - list.data()`, `&d - array`: where an entry stands in its list, counted by addresses (C++: the
@@ -12375,7 +12425,10 @@ class Api:
         words = d["name"].replace("_", " ").title()
         return {"type": self.type_of(d), "cpp": qualified, "label": words, "category": "Engine: " + self.home(d).split("::")[-1].replace("kern", "Engine"),
                 "help": u.comment_of(d), "value": value, "place": place, "ins": ins, "outs": outs, "params": params, "decl": d, "counts": counts, "per": per,
-                "clock": self.reads_clock(d), "raws": raws, "index": index, "printf": None if printf is None else params[all_params.index(printf)][0]}
+                "clock": self.reads_clock(d), "raws": raws, "index": index, "printf": None if printf is None else params[all_params.index(printf)][0],
+                # (a function a header of the engine defines, of values alone - no object of the engine goes in or comes out:
+                # the program's C++ calls it itself, as the node does - EngineFunction::direct)
+                "direct": d["id"] in self.tree.body and self.engine_inline(d) and not self.of_object(d) and all(h is None for _, _, h in ins + outs)}
 
     def printf_format(self, d):
         """The parameter that is the format of a function that formats a text as printf does - its declaration says so
@@ -12580,6 +12633,7 @@ class Held:
         self.wanted = set()     # the places of all pieces of other files' tests that are taken
         self.kept = set()       # methods declared in their class here whose body is a piece of another file
         self.declared = {}      # functions declared here whose body is a piece of another file: id -> the declaration
+        self.getters = {}       # the getters of other states' one objects the source calls (`&facades()`): id -> the declaration
         self.engine = {}        # the engine's functions those pieces call: id -> the declaration here
         self.objects = set()    # the engine's classes with a life of their own those pieces hold
 
@@ -12646,6 +12700,15 @@ class TestWriter:
         if defaulted_maker(d):   # (the compiler's tree ends `Game::Game() = default;` before `= default`)
             text = re.sub(r"\s*(=\s*default\s*)?;?\s*$", "", text) + " = default;"
         return text
+
+    def getter_text(self, d):
+        """The getter of a state's one object (`Facades& facades();`, World.getters) as a test that calls it holds it: as the
+        program defines it - its one object, made where it is first asked for. (Its body stands in its own file; what it
+        does is said by what it is.)"""
+        head = re.sub(r"\s*;\s*$", "", self.piece(d)).strip()
+        kept = re.sub(r"\s*&\s*[A-Za-z_]\w*\s*\(\s*\)\s*$", "", head)
+        kept = re.sub(r"^(inline|static)\s+", "", kept)
+        return f"{head} {{ static {kept} kern_one; return kern_one; }}"
 
     def cut(self, file, a, b, edits=None):
         """The bytes of a file from a to b, with the guards of `guard` in them (or the changes `edits`)."""
@@ -12935,6 +12998,25 @@ class TestWriter:
                     xa, xb = span(ks[1])
                     edits.append((xa, 2, depth, xa, "converted::present("))
                     edits.append((xb, 0, -depth, xb, ")"))
+            if k == "CallExpr" and len(ks) == 3:
+                callee = bare(ks[0])
+                while callee.get("kind") == "ImplicitCastExpr" and kids(callee):
+                    callee = bare(kids(callee)[0])
+                called = self.tree.decl.get((callee.get("referencedDecl") or {}).get("id"), callee.get("referencedDecl") or {})
+                if (called.get("name") in ("fmin", "fmax", "fminf", "fmaxf", "fminl", "fmaxl") and callee.get("kind") == "DeclRefExpr"
+                        and not self.u.world.program(called.get("_file") or "?")):
+                    # std::fmin / std::fmax of 0 and -0: C leaves open which of the two it gives (the builtin and the library
+                    # differ - kern/logic/numbers.h); the call is marked where the two are zeros of different signs
+                    # (converted::open_minmax, its values through converted::mm)
+                    (a, b) = span(n)
+                    edits.append((a, 2, depth, a, "converted::open_minmax("))
+                    for x in ks[1:]:
+                        xa, xb = span(x)
+                        # (between the call's own level and that of a call that is the value itself - fmax(0, fmax(a, b)):
+                        # its edits stand at the same places and are others)
+                        edits.append((xa, 2, depth + 0.5, xa, "converted::mm("))
+                        edits.append((xb, 0, -depth - 0.5, xb, ")"))
+                    edits.append((b, 0, -depth, b, ")"))
             name = None
             if k == "CXXOperatorCallExpr" and len(ks) == 3:
                 callee = bare(ks[0])
@@ -12988,6 +13070,14 @@ class TestWriter:
                 edits.append((xa, 2, depth, xa, "converted_pointed_range("))
                 edits.append((xb, 0, -depth, xb, ")"))
                 self.pointed = True
+            elif (k in ("CXXConstructExpr", "CXXTemporaryObjectExpr") and len([x for x in ks if x.get("kind") != "CXXDefaultArgExpr"]) == 2 and len(ks) >= 2 and whole(ks[1])
+                  and re.fullmatch(r"(?:const\s+)?char\s*\*(?:\s*const)?", self.u.clean(qtype(ks[0])).strip()) and re.match(r"(?:const\s+)?std::(?:__cxx11::)?(?:basic_string|string)\b", self.u.clean(qtype(n)))):
+                # so many characters of a text a pointer names (`std::string(text, length)` of an export's text and its length):
+                # C++ defines it up to the text's end; a count beyond it reads what is not the text's - the call is marked
+                # (C++ leaves it open) and the text ends where it ends (converted::text_count)
+                (ya, yb) = span(ks[1])
+                edits.append((ya, 2, depth + 0.5, ya, "converted::text_count(%s, " % text_of(ks[0])))
+                edits.append((yb, 0, -depth - 0.5, yb, ")"))
             elif k == "ArraySubscriptExpr" or name == "operator[]":
                 base, index = ks[-2:]
                 inner = bare(base)
@@ -13838,6 +13928,18 @@ class TestWriter:
                     checks.append(f"converted::at_place(same({shown}, (*got.rows)[{len(checks)}]), \".{variable}\")")
                     fine.append(f"defined({shown})")
                     texts.append(f'"{variable} = " + text({shown})')
+                # the Blueprints of actors of a world that a piece of another file of the program holds (controls.cpp's g_rules
+                # in the test of main.cpp, which calls hint_line): variables of the state's Blueprint too - the Actor each holds
+                given = {v.split('"')[1] for v in values}
+                for held, variable in sorted(getattr(self, "foreign_actor_vars", {}).items()):
+                    if variable in given:
+                        continue
+                    given.add(variable)
+                    draws.append(f"  converted::bind_source_world({held});")
+                    values.append(f'{{"{variable}", converted::arg({held})}}')
+                    checks.append(f"converted::at_place(converted::same({held}, (*got.rows)[{len(checks)}]), \".{variable}\")")
+                    fine.append("true")
+                    texts.append(f'"{variable} = " + converted::text({held})')
                 if missing:   # (every variable is set and compared: one the test has no values of, and it cannot compare any)
                     raise Wait(f"the test has no values of the variables of {self.u.name}: {'; '.join(missing)}")
                 n = len(values)
@@ -14699,7 +14801,21 @@ class TestWriter:
         def want_function(i):
             e = tree.template_of.get(i) or tree.body.get(i) or tree.decl.get(i) or {}
             if e.get("kind") == "FunctionDecl" and function_key(tree, e) in u.world.getters:
-                return   # (the getter of a state's one object: in the test the object a call is compared on - guard)
+                # (the getter of this test's state's one object: in the test the object a call is compared on - guard; the
+                # getter of another state - `&facades()` in a field of the App, `facades().set_night(n)` - is in the test as
+                # in the program: a function that gives its one object of its own - getter_text)
+                try:
+                    gives = u.find_type(u.clean(re.sub(r"\s*&\s*\(.*$", "", qtype(e)).strip()))
+                except Wait:
+                    gives = None
+                if gives is not None and gives != u.state and gives in tree.records:
+                    first = e
+                    while first.get("previousDecl") in tree.decl:
+                        first = tree.decl[first["previousDecl"]]
+                    if first.get("_at", (None, None))[1] is not None:
+                        G.getters[first["id"]] = first
+                        want_record(gives)
+                return
             held = tree.owner.get(e.get("id")) or tree.owner.get(i)
             if held and held.startswith(ENGINE + "::") and (held in u.objects_seen or u.object_of(held + "*")):
                 return   # (a method of a class of the engine with a life of its own: its stand-in has what the source calls - stand_ins)
@@ -14756,7 +14872,7 @@ class TestWriter:
             far, near = (other, piece) if other["reach"] >= piece["reach"] else (piece, other)
             # (what both name of it, in one order: the test hands the piece on as it took it, and the tests that take
             # it from each other must come to the same piece - whichever of them had which first)
-            merged = {**far, **{k: sorted({repr(x): x for x in [*far.get(k, ()), *near.get(k, ())]}.values(), key=repr) for k in ("names", "pairs", "actors")}}
+            merged = {**far, **{k: sorted({repr(x): x for x in [*far.get(k, ()), *near.get(k, ())]}.values(), key=repr) for k in ("names", "pairs", "actors", "actor_vars")}}
             if far is other:
                 G.foreign[same] = merged
             else:
@@ -14829,6 +14945,8 @@ class TestWriter:
                     todo.append(("function", tree.body.get(d["id"], d)))
                 elif kind == "declaration":
                     G.declared[d["id"]] = d
+                elif kind == "getter":
+                    G.getters[d["id"]] = d
                 elif kind == "record" and d.get("_q"):
                     want_record(d["_q"])
                 elif kind == "enum" and d.get("_q"):
@@ -15345,7 +15463,11 @@ class TestWriter:
             # from that declaration - its own, drawn, set and compared (const_pieces) - leaves this piece out: "program")
             program = d.get("kind") == "VarDecl" and here(d) and outside(d) and tree.owner.get(d["id"]) is None
             put(d, {"kind": "const", "program": program, "text": text, "names": [self.ident(x) for x in said], "pairs": pairs, **self.statement_of(d),
-                    "actors": ["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]) for x in said if self.actor_blueprint(qtype(x))]})
+                    "actors": ["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]) for x in said if self.actor_blueprint(qtype(x))],
+                    # (of those, the ones the program binds to a world - actor_binding: the Actor each holds is a variable of the
+                    # Blueprint of the program's state, by this name; a test that takes the piece gives the Blueprint that variable)
+                    "actor_vars": [["::".join(self.local_path(tree.scope_of.get(x["id"], ""), local_of(x)) + [x["name"]]), self.u.actor_variable_name(x)]
+                                   for x in said if self.actor_blueprint(qtype(x)) and actor_binding(tree, x) in ("world", "both") and self.u.state is not None]})
         for d, text, named in self.unnamed_pieces(G.unnamed, decls, G.records, local_of):
             put(d, {"kind": "unnamed", "text": text, "pairs": named})
         for o, text, pair in aliases:
@@ -15356,6 +15478,9 @@ class TestWriter:
         for d in G.declared.values():
             if d.get("_at", (None, None))[1] is not None:
                 put(d, {"kind": "declaration", "text": self.in_spaces(d, self.piece(d) + ";", local_of(d))})
+        # the getter of another state's one object the pieces call: the function that gives it, as the program has it
+        for d in G.getters.values():
+            put(d, {"kind": "getter", "text": self.in_spaces(d, self.getter_text(d), local_of(d))})
         # a method declared in its class here whose body another file's test handed on: that it is a member, for
         # the test that takes these pieces (its class's text holds the declaration) - and of a class this tree does
         # not have either, the place of the member in the piece of the file that has it
@@ -15374,7 +15499,14 @@ class TestWriter:
                 # (of a free function: its stand-in as this test has it - for a test whose file does not see its header)
                 said = self.free_stand_ins.get(d["id"])
                 out.append(((-1, 0), self.ident(d), {"kind": "engine", **({"stand_in": [said[0], said[1]], "pairs": [said[2]]} if said else {})}))
+        # ... and what they make and end of it without spelling a call (a local `kern::Earcut ec;`, a field of a struct that is
+        # an object, the end of either): the node of the constructor and of the release, by its type - the test that takes
+        # the pieces gives its stand-in of the class the same constructor and destructor (else its source would make and end
+        # the object unseen, and the Blueprint's calls would be more than the source's)
         words = set(re.findall(r"[A-Za-z_]\w*", "\n".join([*sources, *(p.get("text", "") for _, _, p in out)])))
+        for f in u.engine_calls.values():   # (of the classes these pieces name)
+            if f.get("role") in ("make", "release") and f.get("class") and f["class"].split("::")[-1] in words:
+                out.append(((-1, 0), ("life", f["type"]), {"kind": "life", "q": f["class"], "type": f["type"], "role": f["role"]}))
         for q in sorted(u.objects_seen | G.objects):
             if q.split("::")[-1] in words:
                 out.append(((-1, 0), ("object", q), {"kind": "object", "q": q}))
@@ -15537,6 +15669,8 @@ class TestWriter:
         for d in G.declared.values():   # (a function declared here, its body in another file's pieces)
             fn_chunks.append((tree.place(d), ("declaration", d["id"]), self.in_spaces(d, self.piece(d) + ";")))
             pairs.append((absolute(d, d["name"]), self.function_name(d)))
+        for d in G.getters.values():   # (the getter of another state's one object: as the program has it - getter_text)
+            fn_chunks.append((tree.place(d), ("getter", d["id"]), self.in_spaces(d, self.getter_text(d))))
         # what stands in other source files, as their tests hand it on (`exports`): after what this file's
         # headers declare, before this file's own source - a constant both say once
         main = os.path.abspath(tree.path)
@@ -15566,7 +15700,8 @@ class TestWriter:
             if v.get("name") and self.actor_blueprint(qtype(v)) and self.inside(v, [tree.records[q] for q in sorted(G.records)]) is None:
                 # (bound to a world - actor_binding -: to the test's world, the runtime of the actors for the source, BlueprintRun)
                 bindings.append(("::".join(classes_of(tree.scope_of.get(first["id"], "")) + [v["name"]]), "world" if actor_binding(tree, v) == "world" or actor_binding(tree, first) == "world" else "logic"))
-        bindings += [(name, "logic") for p in G.foreign.values() for name in p.get("actors", ())]
+        self.foreign_actor_vars = {name: variable for p in G.foreign.values() for name, variable in p.get("actor_vars", ())}
+        bindings += [(name, "world" if name in self.foreign_actor_vars else "logic") for p in G.foreign.values() for name in p.get("actors", ())]
         looked = u.lookup_scope
         for f in u.order:
             d = f.decl
@@ -15611,6 +15746,12 @@ class TestWriter:
                         decl_lines += ["made_state.reset();", f"s = converted::quiet_static<{self.names[u.state]}>();"]
                     else:
                         decl_lines.append(f"s = {state['draw']}(draw);")
+                elif f.shares_state:
+                    # a method of another class of the program that reads the state's variables (Devices::input, which calls
+                    # the Blueprint of an actor the program holds - World.state_functions): the Blueprint's variables start
+                    # from the state's as for a function of the state itself
+                    state = self.state_helpers()
+                    decl_lines += [f"s = {state['draw']}(draw);", "kern_state_now = s.get();"]
                 if owner and f.self_type is not None and not f.ctor and not static:
                     types.append(self.names[owner])
                     decl_lines.append(f"{types[-1]} a0 = {self.helpers(owner)}(draw);")
@@ -15690,6 +15831,7 @@ class TestWriter:
                 target = (f"{self.names[owner]}({args})" if f.ctor else f"(void)(made_state = converted::made_static<{self.names[owner]}>())" if state_made
                           else f"{self.names[owner]}::{d['name']}({args})" if owner and static
                           else f"s->{d['name']}({args})" if f.state and owner
+                          else f"(kern_state_now = s.get(), a0.{d['name']}({args}))" if owner and f.self_type is not None and f.shares_state
                           else f"a0.{d['name']}({args})" if owner and f.self_type is not None else f"{self.names[owner]}{{}}.{d['name']}({args})" if owner
                           else f"(kern_state_now = s.get(), {here}{free or self.function_name(d)}({args}))" if f.state else f"{here}{free or self.function_name(d)}({args})")
                 parts = {"self": "a0", "result": "r"}   # (what the call changed: run's own values, handed back as they are)
@@ -15753,7 +15895,7 @@ class TestWriter:
                 f"  {{  // {f.cpp}",
                 f'    converted::Tally tally("{f.name}");',
                 "    converted::Draw draw;   // (every function its own arguments, the same in every run)",
-                *([f"    std::unique_ptr<{state['object']}> s;   // (the object of the state: drawn for every call)"] if f.state else []),
+                *([f"    std::unique_ptr<{state['object']}> s;   // (the object of the state: drawn for every call)"] if f.state or f.shares_state else []),
                 *([f"    std::unique_ptr<{state['object']}> made_state;   // (the one its constructor makes: compared after the call)"] if state_made else []),
                 # (run takes the drawn values by reference: what the call does not take over stays the test's and ends
                 # after the comparison, outside what is recorded of the call - a destructor of the test's own copy,
@@ -15763,7 +15905,7 @@ class TestWriter:
                 "    for (int i = 0; tally.more(i); ++i) {",
                 *[f"      {x}" for x in decl_lines],
                 f"      const std::vector<converted::Value> given = {{{given_args}}};   // (what the Blueprint is given: before the call)",
-                *([f"      const converted::Variables vars = {state['variables']}(*s);   // (and the variables of its state)"] if f.state else []),
+                *([f"      const converted::Variables vars = {state['variables']}(*s);   // (and the variables of its state)"] if f.state or f.shares_state else []),
                 "      const converted::Watch watch;",
                 "      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)",
                 "      converted::g_can_bail = true;",
@@ -15780,7 +15922,7 @@ class TestWriter:
                 "      converted::g_can_bail = false;",
                 "      converted::may_bail(false);",
                 f"      tally.take(bp, given, want, watch.left(), [&] {{ return converted::shown_all(given); }}, {{{', '.join(str(k) for k in order)}}}"
-                + (f", &vars, {'true' if f.mutates else 'false'}" if f.state else "") + ");",
+                + (f", &vars, {'true' if f.mutates else 'false'}" if f.state else ", &vars, false" if f.shares_state else "") + ");",
                 "    }",
                 "  }"])))
         u.lookup_scope = looked
@@ -15836,6 +15978,22 @@ class TestWriter:
                     self.more_engine[i] = u.api().field_node(d) or u.api().function(d)   # (a field of an object of the engine: Api.fields)
                 except Wait:
                     pass
+        # (what the pieces of other files make and end of the engine without a call the source spells - `life`, exports)
+        have = {f["type"] for f in [*u.engine_calls.values(), *self.more_engine.values()]}
+        for piece in G.foreign.values():
+            if piece.get("kind") != "life" or piece["type"] in have or piece["q"] not in tree.records or not u.engine_object(piece["q"]):
+                continue
+            try:
+                if piece["role"] == "release":
+                    made = u.api().releaser(piece["q"])
+                else:
+                    made = next((m for m in (u.api().maker(c) for c in u.api().makers(piece["q"])) if m["type"] == piece["type"]), None)
+            except Wait:
+                made = None
+            if made is not None:
+                have.add(piece["type"])
+                self.more_engine[("life", piece["type"])] = made
+                self.more_objects.add(piece["q"])
         object_chunks, object_defs = self.stand_ins(pairs)
         for place, piece in G.foreign.items():   # (the stand-ins other tests hand on: defined with this test's own)
             if piece["kind"] == "engine":
@@ -15916,6 +16074,8 @@ class TestWriter:
                     continue
                 if key[0] == "foreign":
                     piece = G.foreign[key[1]]
+                    if piece["kind"] == "life":
+                        continue   # (no text of its own: the stand-in of its class has the constructor and the end - more_engine)
                     there = wide_of(piece)   # (a piece of another file alone stands in its namespace: its text says so - see `items`)
                     if piece["kind"] == "engine":
                         add(key, wide(piece["stand_in"][0]))
@@ -16346,6 +16506,38 @@ def survey_one(job):
     pointer_args = [(key, k, ("param", *params_of[src[1]]) if isinstance(src, tuple) and src[1] in params_of else "other" if isinstance(src, tuple) else src) for key, k, src in pointer_args]
     return {"path": path, "functions": functions, "types": types, "statics": statics, "made": made, "records": records, "pointer_args": pointer_args, "globals": starts,
             "defaulted": sorted(defaulted), "ending": sorted(ending), "constants": constants}
+
+
+def job_kind(tree, d, unit):
+    """The kind of the engine's job the program registers the function `d` as - `KERN_JOB(kind, fn)`, a static of its file
+    whose value is kern::jobs::define(kind, fn) (kern/core/jobs.h) -, or None."""
+    got = getattr(tree, "_job_kinds", None)
+    if got is None:
+        got = {}
+        for v in list(tree.decl.values()):
+            if v.get("kind") != "VarDecl" or not kids(v):
+                continue
+            call = bare(kids(v)[-1])
+            while call.get("kind") in ("ImplicitCastExpr", "ExprWithCleanups") and kids(call):
+                call = bare(kids(call)[0])
+            if call.get("kind") != "CallExpr" or len(kids(call)) != 3 or callee_name(call) != "define":
+                continue
+            ref = callee(call).get("referencedDecl") or {}
+            if not (tree.scope_of.get(ref.get("id"), "") or "").startswith(ENGINE + "::jobs"):
+                continue
+            fn = bare(kids(call)[2])
+            while fn.get("kind") in ("ImplicitCastExpr", "UnaryOperator", "ParenExpr") and kids(fn):
+                fn = bare(kids(fn)[0])
+            target = tree.decl.get((fn.get("referencedDecl") or {}).get("id"))
+            if target is None:
+                continue
+            try:
+                kind = int(Const(unit).number(kids(call)[1]))
+            except Wait:
+                continue
+            got[function_key(tree, target)] = kind
+        tree._job_kinds = got
+    return got.get(function_key(tree, d))
 
 
 def export_name(d):
@@ -16787,7 +16979,7 @@ def convert_unit(job):
         headers = [header] if os.path.exists(header) and world.program(header) and world.unit_of(header) not in own else []
     unit.interface_constants(headers)
     variables, functions, members, types = unit.parts()
-    return {"size_t": dict(SIZE_T_HINTS), "name": name, "path": main_file, "program": world.program(main_file), "total": len(fs), "done": len(written), "total_lines": sum(f.lines for f in fs),
+    return {"size_t": dict(SIZE_T_HINTS), "name": name, "path": main_file, "program": world.program(main_file), "total": len(fs), "done": len(written), "places": sum(1 for f in written if f.place and not f.text), "total_lines": sum(f.lines for f in fs),
             "done_lines": sum(f.lines for f in written), "waits": [(f.wait, f.lines) for f in fs if f.wait],
             "said": [f"    {f.cpp} ({f.lines}): " + (("written" + ("" if f.pure else f" (a step: {'; '.join(f.effects)})")) if f.text else "a name for a place - written where it is called" if f.place else f.wait) for f in fs],
             "table": {f.key: unit.entry_of(f) for f in unit.functions.values() if not f.lifted and f.key}, "written": len(unit.order),
@@ -17809,6 +18001,7 @@ def main(argv):
     total = done_n = total_lines = done_lines = 0
     waits, wait_lines = collections.Counter(), collections.Counter()
     compared, not_compared, tests_written = 0, collections.Counter(), set()
+    places = sum(results[u].get("places", 0) for u in results if u in program)   # (written where they are called: compared in their callers)
     for u in sorted(results, key=lambda u: (u not in program, u)):
         r = results[u]
         if u in program:
@@ -17876,7 +18069,7 @@ def main(argv):
                     os.unlink(os.path.join(test, name))
         nothing = not_compared.pop("it gives nothing", 0)
         print(f"{compared} functions of the Blueprints are compared with their source, bit for bit, by the tests in {test} - each once, in the Blueprint it stands in"
-              + (f"; {nothing} give nothing" if nothing else "") + ("; not compared: " + ", ".join(f"{n} ({w})" for w, n in not_compared.most_common()) if not_compared else ""))
+              + (f"; {nothing} give nothing" if nothing else "") + (f"; {places} names for a place are written where they are called - compared in the functions that call them" if places else "") + ("; not compared: " + ", ".join(f"{n} ({w})" for w, n in not_compared.most_common()) if not_compared else ""))
     print("\nwhat the others wait for: functions (lines)")
     for w, n in sorted(waits.items(), key=lambda kv: -wait_lines[kv[0]])[:int(os.environ.get("TOP", "40"))]:
         print(f"  {n:4} ({wait_lines[w]:6})   {w}")

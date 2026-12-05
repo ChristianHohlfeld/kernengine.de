@@ -482,7 +482,10 @@ void CityStream::begin_roads(Tile& t) {
   ro.palette = road_palette();
   // over a crater the ribbon is draped finely (0.9 m quads): it lies in the bowl, not over it
   ro.deformed = [this](f64 x, f64 y, f64 r) { return terrain_.deformed(static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(r)); };
-  t.road_builder.begin(t.roads.data(), t.roads.size(), ro, terrain_.sampler());
+  // (the stream as a list - RoadStream::values: every number of it, also for the Blueprint, whose node of data() gives
+  // what a pointer shows - one number - and whose begin was refused: "the list stream has fewer entries than length says")
+  const std::vector<f64> stream(t.roads.values());
+  t.road_builder.begin(stream.data(), static_cast<u32>(stream.size()), ro, terrain_.sampler());
   t.roads_at = mid;
   ++relays_;
   t.upload_next = 0;

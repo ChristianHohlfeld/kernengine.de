@@ -672,6 +672,13 @@ struct Function {
   /// instance that runs as its class (kern::logic::blueprint_object).
   std::string exported{};
   std::string wire{};
+  /// A job of the engine (kern/core/jobs.h) the program gives under a fixed kind - in the Blueprint's C++:
+  /// KERN_JOB_AS(7) void run_tile(List<u8>& out, List<u8> in) { ... }, what `KERN_JOB(kind, fn)` is in the program's
+  /// C++. The function takes the job's input bytes and writes its output bytes (two inputs: a reference to a List<u8>,
+  /// then a List<u8>; no output) and asks nothing of the world it runs in: it runs on a worker - a thread, a web worker
+  /// with a module of its own - beside the program, with objects of the engine of its own call. -1: no job.
+  /// Glue the class writes where the project is the program (logic::native_glue `jobs`, tools/blueprint_cpp --jobs).
+  i32 job = -1;
   std::string help;
   const FunctionPin* input(std::string_view name) const;
   const FunctionPin* output(std::string_view name) const;
@@ -793,6 +800,9 @@ std::string ref_key(std::string_view input, std::string_view what);
 json::Value graph_to_json(const Graph& g);
 /// Is a function's export (Function::exported, Function::wire) one the glue can write? False: why not.
 bool export_ok(const Function& f, std::string* why = nullptr);
+/// Is a function's job (Function::job) one the glue can write: a kind of the engine's jobs (0 ... 63), two inputs - a
+/// reference to a List<u8> (the output bytes), then a List<u8> (the input bytes) -, no output, of the Blueprint itself?
+bool job_ok(const Function& f, std::string* why = nullptr);
 bool graph_from_json(const json::Value& j, Graph& out, std::string* error = nullptr);
 
 /// The value something of type `t` has when nothing else is said: the zero of a value type, the
@@ -1305,6 +1315,9 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
+/// Has the binary the class of this graph (register_native_blueprint)? A Runtime with `native` on then runs it as that
+/// class - its jobs too are the class's (KERN_JOB, its glue).
+bool has_native_blueprint(const Graph& g);
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test
@@ -1322,8 +1335,10 @@ inline void native_call(bool begins) {
 /// `held_only`: only how the class's structs are held as values (detail::Held) - what its text
 /// needs to compile in a program that calls the class directly, without registering it
 /// (tools/blueprint_cpp --classes).
+/// `jobs`: the class's jobs (Function::job) are registered with the engine (kern::jobs::define) - where the project is
+/// the program (tools/blueprint_cpp --jobs, kern/tools/project_sources.sh); where a C++ program is, its KERN_JOB are.
 bool native_glue(const Graph& g, const std::string& name, std::string& out, std::string* error = nullptr, const Library& lib = library(), std::string_view space = {},
-                 const Blueprints& all = {}, bool held_only = false);
+                 const Blueprints& all = {}, bool held_only = false, bool jobs = false);
 
 struct NodeState {           // per node instance: Do Once, Gate, Flip Flop, loops, latent waits
   f64 time = 0, a = 0, b = 0;
@@ -1442,6 +1457,8 @@ class Instance {
   /// Runs as machine code (its own C++ class, or JIT-compiled WebAssembly) instead of the
   /// interpreter.
   bool compiled() const { return blueprint_ || jit_fn_ >= 0; }
+  /// It runs as its class, compiled into the program (kern/logic/blueprint_class.h) - not in the interpreter.
+  bool native() const { return blueprint_ != nullptr; }
   const char* tier() const { return blueprint_ ? "native C++" : jit_fn_ >= 0 ? "compiled (WebAssembly)" : jit_pending_ ? "compiling" : "interpreter"; }
   /// Where it runs as its compiled class T, the object of that class (null: it runs otherwise, or as
   /// another class) - what the program's own C++ calls directly (kern/logic/blueprint_class.h).

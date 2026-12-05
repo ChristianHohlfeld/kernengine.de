@@ -481,7 +481,16 @@ template <class T> std::unique_ptr<T> quiet_static() {
 /// One object for each Object (its handle and its world): an object the stand-in hands out (of its world) is never the
 /// one a test drew of the same handle (of the test's world) - a pointer the source keeps stays what it was.
 template <class T> T* engine_object(kern::logic::ObjectRef ref) {
-  static std::map<std::pair<long long, kern::logic::WorldId>, T*> kept;
+  // (the objects are the test program's until it ends: then they are released, as the test's own - no release of
+  // the source, no memory counted)
+  struct Kept : std::map<std::pair<long long, kern::logic::WorldId>, T*> {
+    ~Kept() {
+      g_keeping = true;
+      kern::test::cost::counting = false;
+      for (auto& entry : *this) delete entry.second;
+    }
+  };
+  static Kept kept;
   const std::pair<long long, kern::logic::WorldId> key{static_cast<long long>(ref.handle), ref.handle ? ref.world : 0};
   // (the test's own objects: no make of the source - g_keeping -, and no memory the function asks for - cost::counting)
   const bool keeping = g_keeping, counting = kern::test::cost::counting;
@@ -1978,6 +1987,12 @@ struct Tally {
         while (k < asked.size() && k < got.size() && asked[k] == got[k]) ++k;
         std::printf("  %s(%s): call %zu of the engine - the source asks %s, the Blueprint %s (%zu and %zu calls)\n", function, describe().c_str(), k + 1,
                     k < asked.size() ? asked[k].c_str() : "nothing more", k < got.size() ? got[k].c_str() : "nothing more", asked.size(), got.size());
+        // (KERN_TEST_CALLS=1: the calls of both sides around the first that differ, each shortened - to see what came before)
+        if (std::getenv("KERN_TEST_CALLS")) {
+          const std::size_t from = k > 12 ? k - 12 : 0;
+          for (std::size_t i = from; i < k + 8 && (i < asked.size() || i < got.size()); ++i)
+            std::printf("    %c %zu: source %.150s | Blueprint %.150s\n", i == k ? '>' : ' ', i + 1, i < asked.size() ? asked[i].c_str() : "-", i < got.size() ? got[i].c_str() : "-");
+        }
       }
       return;
     }
@@ -2316,6 +2331,34 @@ template <class A> constexpr A& pre_inc(A& a) { return a = static_cast<A>(plus(a
 template <class A> constexpr A& pre_dec(A& a) { return a = static_cast<A>(minus(a, 1)); }
 template <class A> constexpr A post_inc(A& a) { const A was = a; a = static_cast<A>(plus(a, 1)); return was; }
 template <class A> constexpr A post_dec(A& a) { const A was = a; a = static_cast<A>(minus(a, 1)); return was; }
+
+/// std::fmin / std::fmax in a source: of 0 and -0 C leaves open which of the two the call gives (the compiler's builtin and
+/// the library differ; the language gives -0 and 0 - kern/logic/numbers.h). The converter hands each value of such a call
+/// through mm() and the call through open_minmax(): where the two are zeros of different signs the call is marked.
+inline std::vector<long double> g_minmax;
+template <class A> inline A mm(A a) {
+  g_minmax.push_back(static_cast<long double>(a));
+  return a;
+}
+template <class R> inline R open_minmax(R r) {
+  if (g_minmax.size() >= 2) {
+    const long double y = g_minmax.back(), x = g_minmax[g_minmax.size() - 2];
+    g_minmax.resize(g_minmax.size() - 2);
+    if (x == 0 && y == 0 && std::signbit(x) != std::signbit(y)) g_open = true;
+  }
+  return r;
+}
+
+/// So many characters of a text a pointer names (`std::string(text, length)`): up to the text's end C++ defines what is
+/// read; a count beyond it reads what is not the text's - the call is marked and the count is the text's length.
+template <class N> inline N text_count(const char* text, N count) {
+  const std::size_t length = text ? std::strlen(text) : 0;
+  if (static_cast<unsigned long long>(count) > length) {
+    g_open = true;
+    return static_cast<N>(length);
+  }
+  return count;
+}
 
 template <class A, class B> constexpr auto quot(A a, B b) -> decltype(a / b) {
   using R = decltype(a / b);

@@ -23,6 +23,13 @@ using Fn = void (*)(Span<const u8> input, std::vector<u8>& output);
 
 /// Registers job kind `kind` (any small number, unique per module). Returns true (for statics).
 bool define(u32 kind, Fn fn);
+/// A job that runs what this module holds now, not code every instance of it has from its start: a Blueprint the
+/// interpreter runs (kern/game/program.h - the class of a Blueprint is a KERN_JOB). `run` is called with `context`; it
+/// runs here - on the threads, or in pump - and is never handed to the page's workers, which would not know it (another
+/// instance of the module). The result is the same. `run` null: it ends - the kind is again what it was before (a KERN_JOB of
+/// the module, or none) - and when it returns, no thread runs one of it any more (it waits for them).
+using Runner = void (*)(const void* context, Span<const u8> input, std::vector<u8>& output);
+bool define_here(u32 kind, Runner run, const void* context);
 /// Queues a job; returns its id (> 0).
 u32 submit(u32 kind, std::vector<u8> input);
 /// True once job `id` finished; moves its result into `out` (the job is then forgotten).

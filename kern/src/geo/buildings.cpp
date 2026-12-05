@@ -48,7 +48,8 @@ bool BuildingBuilder::begin(const f64* stream, Count<1> length, const BuildingOp
   if (!(options.chunk_size >= 20) || !(options.max_buildings > 0)) return fail("invalid city geometry budget");
   if (options.style.walls.empty() || options.style.roofs.empty()) return fail("building palette must not be empty");
   if (!stream || length < 1) return fail("empty footprint stream");
-  stream_ = stream;
+  held_.assign(stream, stream + static_cast<std::size_t>(length));
+  stream_ = held_.data();
   length_ = length;
   cursor_ = 1;
   if (!stream_count(stream[0], 1e9, count_)) return fail("invalid footprint count");

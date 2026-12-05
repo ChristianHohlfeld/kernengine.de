@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "source_project.h"
 #include "../src/spiel.h"
 #include "kern/app/runtime.h"
 #include "kern/core/jobs.h"
@@ -44,7 +45,7 @@ Flight fly_once() {
   kern::jobs::set_threads(false);
   kern::jobs::reset();
   kern::game::ProgramApp program;
-  program.project = kern::game::embedded_project();   // (the project with its level, as kern::run gets it)
+  program.project = sc::test::source_project();   // (the project with its level, as kern::run gets it)
   GameApp app;
   program.given = &app;
   kern::Renderer renderer;
@@ -134,7 +135,7 @@ KERN_TEST(spiel_commands) {
   kern::jobs::set_threads(false);
   kern::jobs::reset();
   kern::game::ProgramApp program;
-  program.project = kern::game::embedded_project();
+  program.project = sc::test::source_project();
   GameApp app;
   program.given = &app;
   kern::Renderer renderer;

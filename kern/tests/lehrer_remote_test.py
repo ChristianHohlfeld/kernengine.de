@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -252,6 +253,55 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(recovered["network"],data["network"])
         self.assertIsNone(self.server.job.proc)
 
+    def test_training_takes_a_gpu_that_idol_work_holds(self):
+        # Idol work holds the priority lock (shared, as MAG's Idol does) and would not let go; the
+        # training waits TAKE_AFTER, asks the hook to take the GPU (it stops that work), trains, and
+        # leaves (MAG's units start again).
+        holder=subprocess.Popen([sys.executable,"-c","import fcntl,sys,time\nf=open(sys.argv[1],'rb');fcntl.flock(f,fcntl.LOCK_SH);print('held',flush=True);time.sleep(60)",
+                                 str(self.root/"gpu.lock")+".idol"],stdout=subprocess.PIPE,text=True)
+        self.assertEqual(holder.stdout.readline().strip(),"held")
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import os,signal,sys\nopen(sys.argv[1],'a').write(sys.argv[3]+'\\n')\n"
+                                               "if sys.argv[3]=='take':os.kill(int(sys.argv[2]),signal.SIGTERM)\n")
+        self.server.hook=[sys.executable,str(hook),str(log),str(holder.pid)]
+        try:
+            with patch.object(remote,"TAKE_AFTER",0.5):
+                self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+                data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+            self.server.job.thread.join(5)
+            self.assertEqual(data["state"],"done")
+            self.assertEqual(log.read_text().split(),["take","enter","leave"])
+        finally:
+            holder.kill();holder.wait();holder.stdout.close()
+    def test_a_training_that_cannot_take_the_gpu_ends_with_the_reason(self):
+        # No waiting in its place: the job ends as an error that says why, and whatever take did is
+        # restored (leave).
+        holder=subprocess.Popen([sys.executable,"-c","import fcntl,sys,time\nf=open(sys.argv[1],'rb');fcntl.flock(f,fcntl.LOCK_SH);print('held',flush=True);time.sleep(60)",
+                                 str(self.root/"gpu.lock")+".idol"],stdout=subprocess.PIPE,text=True)
+        self.assertEqual(holder.stdout.readline().strip(),"held")
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n"
+                                               "if sys.argv[2]=='take':sys.exit('sudo: a password is required')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        try:
+            with patch.object(remote,"TAKE_AFTER",0.5):
+                self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+                data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+            self.server.job.thread.join(5)
+            self.assertEqual(data["state"],"error")
+            self.assertIn("a password is required",data["message"])
+            self.assertEqual(log.read_text().split(),["take","leave"])
+        finally:
+            holder.kill();holder.wait();holder.stdout.close()
+    def test_a_free_gpu_is_not_taken(self):
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
+        self.server.job.thread.join(5)
+        self.assertEqual(log.read_text().split(),["enter","leave"])
+
     def test_shutdown_rejects_new_jobs(self):
         self.server.closing=True
         self.assertEqual(self.request("/v1/jobs",self.body)[0],503)
@@ -307,6 +357,30 @@ class LeaseTest(unittest.TestCase):
                 self.assertIn(("thaw","mag-modeld.service"),system.actions)
                 self.assertFalse(state.exists())
                 self.assertEqual((system.active,system.frozen),before)
+    def test_take_stops_idol_and_3d_and_the_lease_starts_them_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)/"lease.json";system=FakeSystemd()
+            before=(system.active.copy(),system.frozen.copy())
+            with patch.object(exclusive,"STATE",state),patch.object(exclusive,"ctl",system.ctl):
+                exclusive.take()
+                self.assertEqual(system.actions,[("stop","mag-idol.service"),("stop","mag-h3d.service")])
+                exclusive.take()  # again: nothing more to stop
+                self.assertEqual(len(system.actions),2)
+                exclusive.enter()
+                self.assertNotIn(("freeze","mag-idol.service"),system.actions)
+                self.assertTrue(all(system.frozen[u]=="frozen" for u in exclusive.FREEZE if system.active[u]=="active"))
+                exclusive.leave()
+                self.assertFalse(state.exists())
+                self.assertEqual(system.actions[-2:],[("start","mag-h3d.service"),("start","mag-idol.service")])
+                self.assertEqual((system.active,system.frozen),before)
+    def test_take_refuses_an_unrestored_lease(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state=Path(tmp)/"lease.json";system=FakeSystemd()
+            state.write_text(json.dumps([["mag-modeld.service","freeze"]]))
+            with patch.object(exclusive,"STATE",state),patch.object(exclusive,"ctl",system.ctl):
+                with self.assertRaisesRegex(RuntimeError,"previous lease"):exclusive.take()
+                with self.assertRaisesRegex(RuntimeError,"previous lease"):exclusive.enter()
+                self.assertEqual(system.actions,[])
     def test_failed_restore_is_reported_and_retryable(self):
         with tempfile.TemporaryDirectory() as tmp:
             state=Path(tmp)/"lease.json";system=FakeSystemd()

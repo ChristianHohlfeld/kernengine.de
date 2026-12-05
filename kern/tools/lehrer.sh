@@ -8,6 +8,11 @@
 # The CPU-specific flags (KERN_NATIVE=1, the default) only let the compiler pick instructions; they
 # never change a result.
 set -euo pipefail
+# The C locale: a list of files (a glob, find | sort) comes in the same order on every machine. In a
+# German locale the order is another (de_DE sorts "__cos.c" among the c's, C before "a"), and with
+# it the learner's hash in the trainer's id (on mag, German: 4c06865a... against the CI's 01938ea3...;
+# the learner's files in de_DE's order give exactly mag's id).
+export LC_ALL=C
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
 out="${1:-$root/build}"
@@ -36,13 +41,22 @@ fi
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
 # Counted into the trainer's id (the learner's part, below). Raise it with every change to a flag in
 # this file that changes what kern_lehrer computes; a message or a comment is no such change.
-trainer_flags=1
-opt=(-O3 -DNDEBUG -ffp-contract=off "${mathflags[@]}")
+trainer_flags=2
+# Box3D keeps its worlds in a table of B3_MAX_WORLDS (128 by default); the trainer gives every duck a
+# world of its own, and mag runs thousands (workers x 64). Beyond the table a duck had no world.
+worlds=8192
+opt=(-O3 -DNDEBUG -ffp-contract=off "${mathflags[@]}" -DB3_MAX_WORLDS=$worlds)
 if [ "${KERN_NATIVE:-1}" = 1 ]; then
   for f in -march=native -mcpu=native; do
     if echo 'int main(){return 0;}' | "$cxx" -x c++ "$f" -o /dev/null - 2>/dev/null; then opt+=("$f"); break; fi
   done
 fi
+
+# Objects built with other flags are not reused: a changed flag builds everything again.
+flagfile="$out/.lehrer-flags"
+if [ ! -f "$flagfile" ] || [ "$(cat "$flagfile")" != "${opt[*]}" ]; then rm -rf "$out/obj"; fi
+mkdir -p "$out/obj/box3d" "$out/obj/musl_math" "$out/obj/cpp"
+printf '%s\n' "${opt[*]}" > "$flagfile"
 
 # A small job pool (portable to macOS' bash 3.2 and BSD tools): at most $jobs compilers at once,
 # and any failing one fails the build.

@@ -48,6 +48,10 @@
 
 namespace kern::logic {
 
+/// The world of the objects of the engine of one call of a job (a Blueprint's job: blueprint_job, its class; the
+/// interpreter's, kern/game/program.h): none the program runs - a job asks nothing of the world.
+inline constexpr WorldId kJobWorld = 0xfffffffeu;
+
 class EngineObjects {
  public:
   /// The class of an object (no RTTI: the address of a variable of each class).

@@ -56,12 +56,7 @@ KERN_EXPORT(sc_image_failed) void sc_image_failed(i32 z, i32 x, i32 y) { game().
 
 // ---- input the App host does not forward ----
 KERN_EXPORT(sc_gamepad) void sc_gamepad(i32 connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, i32 active) {
-  // (the pad of the game's one object, named where it is set: its fields)
-  game().pad.pressed = buttons & ~game().pad.buttons;
-  game().pad.connected = connected != 0;
-  game().pad.lx = lx; game().pad.ly = ly; game().pad.rx = rx; game().pad.ry = ry; game().pad.lt = lt; game().pad.rt = rt;
-  game().pad.buttons = buttons;
-  game().pad.active = active != 0;
+  game().gamepad(connected != 0, lx, ly, rx, ry, lt, rt, buttons, active != 0);
 }
 /// Mouse movement under the pointer lock (movementX/Y of mousemove, CSS px, clamped +-420 per event by the page:
 /// desktop_controls.mjs MAX_EVENT_PX) and the lock state.

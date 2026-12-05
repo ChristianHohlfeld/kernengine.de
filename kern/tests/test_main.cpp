@@ -2765,7 +2765,7 @@ TEST(logic_formulas) {
   CHECK((value("a - b - c", "i32 i32 i32", {10, 4, 3}).second == 3 && value("a * b % c", "i32 i32 i32", {2, 3, 4}).second == 2));
   CHECK((value("a << b + c", "u32 u32 u32", {1, 2, 3}).second == 32 && value("a & b | c ^ d", "u8 u8 u8 u8", {12, 10, 3, 5}).second == 14));
   CHECK((value("a < b == c", "i32 i32 bool", {1, 2, 1}) == std::pair{Kind::boolean, u64{1}} && value("a > 0 && b || c", "i64 bool bool", {0, 1, 0}).second == 0));
-  CHECK((value("c ? a : b", "bool i64 i64", {1, 5, 6}).second == 5 && value("c ? a : d ? b : 9", "bool i64 bool i64", {0, 5, 0, 6}).second == 9));
+  CHECK((value("c ? a : b", "bool i64 i64", {1, 5, 6}).second == 5 && value("c ? a : d ? b : e", "bool i64 bool i64 i64", {0, 5, 0, 6, 9}).second == 9));
   // each operation is the node's of its type (numbers.h): whole numbers go round, / and % by 0 give 0, a shift by its rest
   CHECK((value("a + b", "u8 u8", {255, 1}) == std::pair{Kind::u8, u64{0}} && value("a + 1", "u8", {255}).second == 0));
   CHECK((value("a + b", "i32 i32", {2147483647, 1}).second == bits_of(i32{-2147483647 - 1}) && value("a * b", "u32 u32", {65536, 65536}).second == 0));
@@ -2789,6 +2789,12 @@ TEST(logic_formulas) {
   CHECK((value("a + 7", "u8", {1}).second == 8 && value("a + -1", "i64", {0}).second == ~u64{0} && value("a + 18446744073709551615u", "u64", {1}).second == 0));
   CHECK((value("1 << b", "i64", {31}) == std::pair{Kind::i32, bits_of(i32{-2147483647 - 1})} && value("b ? 1 : 2", "bool", {1}) == std::pair{Kind::i32, u64{1}}));
   CHECK((said("b ? 1 : 2u", "bool", "an i32 and a u32")));
+  // ? : between a number written out and a value of a type: C++ (the class, kern::formula) takes them as two types and
+  // neither - the formula neither; between two numbers written out, or two values, it chooses
+  CHECK((said("b ? 1 : a", "bool i32", "a number written out and a value of a type") && said("b ? a : 0.5f", "bool f32", "give the number as an input")));
+  CHECK((said("c ? a : d ? b : 9", "bool i64 bool i64", "a number written out and a value of a type")));
+  CHECK((said("b ? a : (b ? 1 : 2)", "bool i32", "a number written out and a value of a type") && value("b ? a : c", "bool i32 i32", {0, 4, 9}).second == 9));
+  CHECK((value("a > 0.0 ? 1.0 : (a < 0.0 ? -1.0 : 0.0)", "f64", {bits_of(-2.0)}) == std::pair{Kind::f64, bits_of(-1.0)}));
   CHECK((said("a + 300", "u8", "300 is not a u8") && said("a + 7u", "i32", "7u is unsigned") && said("a * 2", "f32", "2.0f") && said("a * 0.5", "f32", "is an f64, and it meets an f32")));
   CHECK((said("a * 0.5f", "f64", "is an f32, and it meets an f64") && said("a + 2 * 3", "i32", "numbers written out only") && said("a + -(2)", "i32", "written out")));
   CHECK((said("a + 9223372036854775808", "u64", "beyond i64") && said("a + 017", "i32", "octal")));
@@ -8172,6 +8178,68 @@ TEST(jobs_reset_begins_again) {
     CHECK(jobs::take(b, out) && out == std::vector<u8>({7, 7}));
     jobs::reset();
   }
+  jobs::set_threads(true);
+}
+
+// A Blueprint's job in the interpreter (kern/game/interpreted_jobs.h): the class of a Blueprint is a KERN_JOB of the
+// program; one the interpreter runs has its jobs from the program that runs it, while it runs - the same function on an
+// object of its own, the same result, on the threads and in pump, and with the page's workers here (they would not know
+// it). When the program ends, the kind is what it was before: here job_double above (KERN_JOB(61)).
+const char* const kJobLibrary = R"(struct Summing : virtual kern::Library {
+  KERN_JOB_AS(61) void sum_job(List<u8>& out, List<u8> in = List<u8>{}) {
+    u32 s = 0;
+    for (auto it1 = flow_for(n1, 0, math_sub<i64>(list_length<u8>(in), 1)); it1.next();) {
+      s += num_cast<u32, u8>(in[n1.index]);
+    }
+    list_clear(out);
+    for (auto it2 = flow_for(n2, 0, 3); it2.next();) {
+      list_add(out, kern::formula<u32, i64>([](auto s, auto index) { return num_cast<u8, u32>(((s >> (8 * num_cast<u32, i64>(index))) & 255)); }, s, n2.index));
+    }
+  }
+  struct : kern::Node<1> { i64 index = 0; } n1;
+  struct : kern::Node<2> { i64 index = 0; } n2;
+};)";
+
+TEST(jobs_of_a_blueprint_in_the_interpreter) {
+  logic::Graph g;
+  std::string error;
+  CHECK(logic::from_cpp(kJobLibrary, g, nullptr, &error) && g.library && g.functions.size() == 1 && g.functions[0].job == 61);
+  game::Project pr;
+  pr.name = "Jobs";
+  game::ProgramBlueprint b;
+  b.name = "Summing";
+  b.logic = g;
+  pr.blueprints = {b};
+  struct Host final : App {
+    bool start(Engine&) override { return true; }
+    void update(Engine&, const Frame&) override {}
+  } host;
+  const auto run = [](std::vector<u8> in) {
+    const u32 id = jobs::submit(61, std::move(in));
+    std::vector<u8> out;
+    for (int k = 0; k < 100000 && !jobs::take(id, out); ++k) jobs::pump(1);
+    return out;
+  };
+  game::Program program;
+  CHECK(program.start(pr, host, &error));
+  for (const bool threaded : {true, false}) {
+    jobs::set_threads(threaded);
+    jobs::reset();
+    CHECK(run({200, 100, 7, 255, 1}) == std::vector<u8>({0x33, 0x02, 0, 0}));   // (563)
+  }
+  // with the page's workers: not handed out, run here
+  jobs::set_threads(false);
+  jobs::set_external(true);
+  const u32 id = jobs::submit(61, {1, 2});
+  const std::vector<u8> handed = jobs::take_queued();
+  std::vector<u8> out;
+  for (int k = 0; k < 1000 && !jobs::take(id, out); ++k) jobs::pump(1);
+  jobs::set_external(false);
+  CHECK(handed == std::vector<u8>({0, 0, 0, 0}) && out == std::vector<u8>({3, 0, 0, 0}));
+  // ended: the kind is job_double's again
+  program.end();
+  CHECK(run({5, 6}) == std::vector<u8>({5, 6, 5, 6}));
+  jobs::reset();
   jobs::set_threads(true);
 }
 

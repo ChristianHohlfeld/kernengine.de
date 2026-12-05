@@ -42,6 +42,14 @@
 #             function gives, a field of a struct, a list of pointers, unique_ptr<...>::get(), nullptr, `if (p)`, two
 #             compared, a function of the engine called on one - written and compared, and no Handle of Object; its classes
 #             compile (a struct of the program with an Object field is held as that Object - before: as an Actor).
+#   jobcase.cpp a job of the engine (kern/core/jobs.h): `KERN_JOB(kSum, sum_job)` - the function is the Blueprint's
+#             KERN_JOB_AS(3), and where the project is the program (build_native.sh --project --classes) the glue of its
+#             class registers it: jobcase_run.cpp submits the job and gets the sum, on the engine's workers and in its pump.
+#             Without --classes the world of its level (kern::game::GameWorld) defines the job while it runs, the interpreter
+#             runs it (jobcase_interp.cpp: the same sum, here also with the page's workers, and no more after the world's stop).
+#   order.cpp a formula in the order C++ works it out (E13): `held(in, space) - ((in.down(l) || in.down(r)) ? 1 : 0)` - the || of calls of
+#             the engine runs as steps before the statement, so the call on the left is held in a variable before them; and
+#             std::fmax as a value of std::fmax (the test's guards of both stand at the same places and are both there).
 #   localobj.cpp an object of the engine made as a local (`kern::Earcut ec; ec.triangulate(...)`): the Object its make
 #             gives, released where its block ends - written, compared, its class compiles (before: "an object of the
 #             engine as another type (Object<kern::Earcut> where Int is wanted)").
@@ -218,6 +226,29 @@ check objects "a function of the engine on an Object" yes 'engine_mixer_sample_r
 check objects "no Object becomes a number (Handle of Object)" no 'object_handle'
 logged objects "all nine are written and compared" '^9 functions of the Blueprints are compared'
 classes objects "the classes compile: a struct's field that is an Object is held as an Object (Held<Rig>), never as an Actor"
+
+convert jobcase
+logged jobcase "a job of the engine (KERN_JOB(kind, fn)) and the function that asks for it are written and compared" '^2 functions of the Blueprints are compared'
+check jobcase "the job is the Blueprint's function of that kind (KERN_JOB_AS)" yes 'KERN_JOB_AS\(3\) void sum_job\(List<u8>& out, List<u8> in'
+classes jobcase "the classes compile"
+# (the project as the program - kern/tools/build_native.sh --project --classes: the class's glue registers the job, and the
+# engine runs it, on its workers and in its pump)
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); d.setdefault('format','kern-level'); d.setdefault('version',1); json.dump(d,open(sys.argv[1],'w'))" "$top/jobcase/cases.klevel"
+if (cd "$top/jobcase" && CXX="${CLANGXX:-clang++}" CC="$(dirname "$(command -v "${CLANGXX:-clang++}")")/$(basename "${CLANGXX:-clang++}" | sed 's/clang++/clang/')" \
+      "$root/kern/tools/build_native.sh" --project cases.kproject --classes -o "$top/jobcase/prog" "$here/jobcase_run.cpp" > build.log 2>&1) &&
+   "$top/jobcase/prog" | grep -q '^ok '
+then echo "ok   jobcase: the program of the project runs the Blueprint's job"
+else echo "FAIL jobcase: the program of the project runs the Blueprint's job: $("$top/jobcase/prog" 2>&1 | tail -1; grep -m1 'error' "$top/jobcase/build.log" | cut -c1-300)"; fail=1; fi
+# (the same project, its Blueprints in the interpreter: the world of its level defines the job while it runs - jobs::define_here)
+if (cd "$top/jobcase" && CXX="${CLANGXX:-clang++}" CC="$(dirname "$(command -v "${CLANGXX:-clang++}")")/$(basename "${CLANGXX:-clang++}" | sed 's/clang++/clang/')" \
+      "$root/kern/tools/build_native.sh" --project cases.kproject -o "$top/jobcase/interp" "$here/jobcase_interp.cpp" > build_interp.log 2>&1) &&
+   "$top/jobcase/interp" | grep -q '^ok '
+then echo "ok   jobcase: the program of the project runs the Blueprint's job in the interpreter"
+else echo "FAIL jobcase: the program of the project runs the Blueprint's job in the interpreter: $("$top/jobcase/interp" 2>&1 | tail -1; grep -m1 'error' "$top/jobcase/build_interp.log" | cut -c1-300)"; fail=1; fi
+
+convert order
+logged order "a formula whose right part needs steps (|| of calls of the engine) and nested fmin / fmax are written and compared" '^3 functions of the Blueprints are compared'
+check order "the value on the left that calls something is held before the steps of the right part: the engine is asked in the source's order" yes 'arg(_[0-9]+)? = held\(in, Key::space\)\.Result;'
 
 convert localobj
 logged localobj "an object of the engine made as a local (kern::Earcut ec;) is written: an Object, never an Int" '^ +triangles \([0-9]+\): written'
@@ -447,6 +478,6 @@ python3 "$here/libraries.py" || fail=1
 python3 "$here/placement.py" || fail=1
 
 if [ $fail != 0 ]; then
-  for c in pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
+  for c in jobcase order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
   exit 1
 fi

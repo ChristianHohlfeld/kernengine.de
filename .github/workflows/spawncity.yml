@@ -67,6 +67,19 @@ jobs:
           SC_TEST_SHARD: ${{ matrix.shard }}/12
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/run_tests.sh
 
+  # The game as a project the engine loads and runs (kern/games/spawncity/tests/wege/run.sh): a native program of the
+  # project alone - its App is the program Blueprint SpawnCity, every Blueprint as its class, no source of src/ - and the
+  # game of the source fly the same flight by keys and the page's exports, line for line.
+  spawncity-wege:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two ways (the project alone, the source), one flight
+        run: CXX=clang++ CC=clang kern/games/spawncity/tests/wege/run.sh
+
   spawncity:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -106,6 +119,9 @@ jobs:
           path: |
             generated/spawncity.html
             _site/spawncity-de
+            kern/games/spawncity/web
+            kern/games/spawncity/tools/site.sh
+            kern/web
           retention-days: 7
       - name: Playwright + Chromium
         id: browser_setup
@@ -123,12 +139,50 @@ jobs:
           node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8772 kern/games/spawncity/level/spawncity.klevel || rc=1
           timeout 600 node kern/games/spawncity/tests/input_check.mjs "http://127.0.0.1:8772/_site/spawncity-de/drone_simulator.html?offline=1&autostart=1" || rc=1
           exit "$rc"
-      - name: Browser smoke test (desktop with map tiles, phone offline)
+      - name: Browser smoke test (desktop with map tiles, phone offline) - in the page as it is published
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
-        run: node kern/games/spawncity/tests/smoke.mjs generated/spawncity-shots
+        run: |
+          set -euo pipefail
+          kern/games/spawncity/tools/site.sh . generated/spawncity-page "${GITHUB_SHA}"
+          SC_ROOT=generated/spawncity-page node kern/games/spawncity/tests/smoke.mjs generated/spawncity-shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: spawncity-shots
           path: generated/spawncity-shots
           retention-days: 7
+
+  # The game on the page (kernengine.de/spawncity/, /spawncity.html, /spawncity-de/): only from main, and only when every
+  # job of this workflow is green - the game as the spawncity job built it (from its project: build.sh), not built anew.
+  # The engine's deploy (ci.yml) keeps these paths of the page as they stand; this job lays a new game over them, as a
+  # commit on gh-pages (no rewritten history), in the one queue of the page's publishes.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [native-spawncity-build, native-spawncity, spawncity-wege, spawncity]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: spawncity-site
+          path: built
+      - name: Publish the game on gh-pages
+        run: |
+          set -euo pipefail
+          cd pages
+          bash ../built/kern/games/spawncity/tools/site.sh ../built . "${GITHUB_SHA}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "the game on the page is this one already"; exit 0; fi
+          git commit -q -m "SpawnCity: ${GITHUB_SHA}"
+          git push origin gh-pages

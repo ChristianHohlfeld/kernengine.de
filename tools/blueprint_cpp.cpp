@@ -1,9 +1,10 @@
 // Host tool: the Blueprints of a Kern level as C++ classes a game links.
 //
-//   tools/blueprint_cpp.sh [--project <name.kproject>] <level.klevel> <out.cpp> [<out.h> [<name> ...]]
+//   tools/blueprint_cpp.sh [--project <name.kproject>] [--jobs] <level.klevel> <out.cpp> [<out.h> [<name> ...]]
 //                                                        (builds this file once, then runs it; with --project the
 //                                                        project's Blueprints - the program's - too, a folder of theirs
-//                                                        as an actor's)
+//                                                        as an actor's; --jobs: the project is the program - the
+//                                                        jobs of its Blueprints (KERN_JOB_AS) are registered)
 //   tools/blueprint_cpp.sh --apply <level.klevel | name.kproject> [--with <name.kproject>] [--folder <name>] [--level-graph <text.cpp>] [<name> <text.cpp> ...]
 //                                                        (the other way: Blueprints from their C++ texts, into a level -
 //                                                        its libraries found there, then in the project --with names -
@@ -278,6 +279,10 @@ int main(int argc, char** argv) {
   // --project <name.kproject>: the project's Blueprints too (the program's - kern/docs/project.md), beside the level's
   const char* project_path = nullptr;
   if (argc >= 4 && std::string(argv[1]) == "--project") project_path = argv[2], argv += 2, argc -= 2;
+  // --jobs: the project is the program (kern/tools/project_sources.sh): the jobs of its Blueprints (Function::job,
+  // KERN_JOB_AS) are registered with the engine - where a C++ program is, it registers its own (KERN_JOB)
+  bool jobs = false;
+  if (argc >= 3 && std::string(argv[1]) == "--jobs") jobs = true, argv += 1, argc -= 1;
   // --classes: only these actors' Blueprints and the libraries they use, as classes without glue
   std::set<std::string> only;
   const bool classes_only = argc >= 5 && std::string(argv[1]) == "--classes";
@@ -524,7 +529,7 @@ int main(int argc, char** argv) {
       continue;
     }
     std::string code, glue;
-    if (!logic::to_cpp(g, cls, code, &error) || !logic::native_glue(g, cls, glue, &error, logic::library(), space, all, classes_only)) {
+    if (!logic::to_cpp(g, cls, code, &error) || !logic::native_glue(g, cls, glue, &error, logic::library(), space, all, classes_only, jobs)) {
       std::fprintf(stderr, "%s: the Blueprint of %s: %s\n", argv[1], owner.c_str(), error.c_str());
       return 1;
     }

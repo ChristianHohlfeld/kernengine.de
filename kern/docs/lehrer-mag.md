@@ -24,17 +24,24 @@ git checkout --detach "$STUDIO_SHA"
 KERN_LEHRER_HIP=1 KERN_HIP_ARCH=gfx906 kern/tools/lehrer.sh /opt/kern-lehrer/build-hip
 ~~~
 
+**Ein Training hat Vorrang.** Bekommt ein Training die beiden GPU-Sperren nicht binnen 5 s, nimmt
+es sich die GPU: `mag-exclusive.py take` stoppt `mag-idol.service` und `mag-h3d.service` (ihre
+Aufträge stehen in der Warteschlange und laufen danach weiter) und vermerkt das im selben Journal wie
+`enter`; `leave` startet sie nach dem Training wieder. Scheitert `take`, endet das Training als
+Fehler mit dem Grund. Die sudoers-Zeile dafür schreibt `mag-root-install.sh`.
+
 Vor dem Dienststart prüfen, dass beide Sperrdateien des bestehenden MAG-Stacks vorhanden und
 für chris zugänglich sind: /var/lib/mag-idol/gpu.lock und /var/lib/mag-idol/gpu.lock.idol.
 Sie **nicht** ersetzen oder neu erzeugen, solange MAG läuft.
 
+Was root gehört – der GPU-Hook, die Units des Dienstes und seines Updates, das Installationsskript
+selbst und die sudoers-Zeile – installiert `kern/tools/mag-root-install.sh <checkout> <commit>` aus
+den Objekten des Commits (`git show`, nicht aus dem Arbeitsbaum), prüft die sudoers-Zeile mit
+`visudo` und aktiviert Dienst und Timer (nach einem Neustart läuft beides wieder). Die sudoers-Zeile
+erlaubt chris ohne Passwort genau `mag-exclusive.py take|enter|leave` und `mag-root-install.sh`:
+
 ~~~bash
-sudo install -d -m 755 /usr/local/lib/kern-lehrer
-sudo install -o root -g root -m 755 kern/tools/mag-exclusive.py /usr/local/lib/kern-lehrer/mag-exclusive.py
-sudo install -o root -g root -m 644 kern/tools/mag-lehrer.service /etc/systemd/system/mag-lehrer.service
-printf '%s\n' 'chris ALL=(root) NOPASSWD: /usr/local/lib/kern-lehrer/mag-exclusive.py enter, /usr/local/lib/kern-lehrer/mag-exclusive.py leave' | sudo tee /etc/sudoers.d/kern-lehrer >/dev/null
-sudo chmod 440 /etc/sudoers.d/kern-lehrer
-sudo visudo -cf /etc/sudoers.d/kern-lehrer
+sudo kern/tools/mag-root-install.sh /opt/kern-lehrer "$(git rev-parse HEAD)"
 # Die Umgebungsdatei des Dienstes muss es geben (sie darf leer sein). Seinen Build liest der Dienst
 # aus build-hip/BUILD; alte KERN_LEHRER_BUILD- und KERN_LEHRER_TOKEN-Zeilen sind ohne Wirkung.
 if ! sudo test -e /etc/kern-lehrer.env; then
@@ -110,22 +117,22 @@ laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich dan
   geschieht, nichts wird geholt, der Lauf sagt nichts – gleich, welcher Commit es ist. Ein Release,
   das am Quellcode des Trainers etwas ändert, ohne dass sich ändert, was er rechnet, gehört dazu:
   ein laufendes und ein pausiertes Training bleiben, wie sie sind.
-- Sonst, und nur wenn **kein** Training läuft: Stand holen und auschecken; rechnet der Bau hier nicht
+- Sonst sofort: Stand holen und auschecken; rechnet der Bau hier nicht
   schon wie das Release, `kern_lehrer` (HIP) bauen, seine Kennung ausrechnen (`trainer_id.sh`) und
   nach `build-hip/BUILD` schreiben. Weicht sie von der des Releases ab, sagt das Update das, endet mit
   1 und lässt den Dienst, wie er ist (`kern_lehrer --kennung` hier und in der CI zeigen, wo sie
   auseinandergehen). Hat sich Trainer oder Dienst geändert, den eigenen Dienstprozess beenden –
   systemd startet ihn neu (`Restart=always`), und er liest seinen Trainer aus `build-hip/BUILD`.
   Bringt das Release ein neueres Update-Skript mit, führt dieses den Lauf zu Ende.
-- Läuft ein Training, wartet das Update, bis es fertig ist; es wird nie unterbrochen.
-- Ein **pausiertes** Training hält nur ein Release mit **anderem** Trainer auf (sein Checkpoint ließe
-  sich danach nicht fortsetzen): erst fortsetzen und beenden lassen oder stoppen. Bei gleichem
-  Trainer zieht mag sofort nach: Der Dienst sichert das pausierte Training, wenn er neu startet (wie
-  beim Stoppen), und „Dieses Training auf mag fortsetzen“ setzt es danach fort. Ändert das Release
-  den Trainer, nimmt mag in der Wartezeit vom neuen Studio keinen neuen Auftrag an.
+- mag läuft mit der Engine des Studios: Ein laufendes oder pausiertes Training hält kein Update auf.
+  Der Dienst sichert es (gestoppt), wenn er für das Update endet; ein Training lässt sich jederzeit
+  neu beginnen.
 - Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
-  `mag-exclusive.py`, die beiden Update-Units), rührt `--auto` nichts an, schreibt das ins Journal
-  und endet mit 3. Dann einmal von Hand, mit sudo:
+  `mag-exclusive.py`, `mag-root-install.sh`, die beiden Update-Units), installiert `--auto` sie
+  selbst: `sudo -n mag-root-install.sh` (das root gehörende Skript, die eine Sache, die sudoers dem
+  Timer erlaubt). Ein mag, dessen sudoers das nicht erlaubt, ist nicht eingerichtet: Das Update
+  endet mit einem Fehler (`mag is not set up`), bevor es etwas auscheckt. Eingerichtet wird mag
+  einmal von Hand, mit sudo:
 
 ~~~bash
 /opt/kern-lehrer/kern/tools/mag-lehrer-update.sh            # das Release, das auf kernengine.de live ist
@@ -141,9 +148,8 @@ curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/info   # Trainer und Di
 ~~~
 
 Ein Lauf, der nichts zu tun hatte, sagt nichts. Ein Update schreibt `building <commit>`, `built
-trainer …` und `running <commit>, trainer …`; `waiting for the running training to finish`, `waiting
-for the paused training to be continued or stopped`, `the release names trainer …, the build here
-computes …` und `Run once by hand` erklären sich selbst.
+trainer …`, `the training on mag is saved` und `running <commit>, trainer …`; `the release names
+trainer …, the build here computes …` und `mag is not set up` erklären sich selbst.
 
 Die Kennung von mag selbst ansehen (sie muss die in `editor/build.json` sein):
 

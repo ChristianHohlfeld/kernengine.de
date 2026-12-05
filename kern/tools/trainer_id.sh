@@ -18,7 +18,7 @@ if [ "${1:-}" = "--mag" ]; then
   commit="${2:-HEAD}"
   if ! git rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then echo "trainer_id.sh: no such commit here: $commit" >&2; exit 1; fi
   git ls-tree "$commit" -- kern/tools/lehrer_remote.py kern/tools/mag-lehrer-update.sh kern/tools/mag-lehrer.service \
-    kern/tools/mag-lehrer-update.service kern/tools/mag-lehrer-update.timer kern/tools/mag-exclusive.py \
+    kern/tools/mag-lehrer-update.service kern/tools/mag-lehrer-update.timer kern/tools/mag-exclusive.py kern/tools/mag-root-install.sh \
     kern/tools/trainer_id.sh kern/tools/lehrer.sh | git hash-object --stdin
   exit
 fi

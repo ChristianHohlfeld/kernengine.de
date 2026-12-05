@@ -11,12 +11,14 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 paused_port2=18803
+port=18799 live_port=18800 busy_port=18801 paused_port=18802
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
   touch "$work/stop"
-  for p in "${pids[@]}" $(cat "$work/service.pid" 2>/dev/null || true); do kill "$p" 2>/dev/null || true; done
+  # (KILL: the mocks answer TERM as the real service does - they go on, "stopped" - and would
+  # otherwise outlive the test on its ports)
+  for p in "${pids[@]}" $(cat "$work/service.pid" 2>/dev/null || true); do kill -KILL "$p" 2>/dev/null || true; done
 }
 trap cleanup EXIT
 
@@ -49,9 +51,16 @@ update="$co/kern/tools/mag-lehrer-update.sh"
 export KERN_LEHRER_HIP=0
 export KERN_LEHRER_URL="http://127.0.0.1:$port" KERN_STUDIO_BUILD_URL="http://127.0.0.1:$live_port/build.json"
 export KERN_LEHRER_UNIT_DIR="$work/units" KERN_LEHRER_LIB_DIR="$work/lib"
-mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs"
+# root, as mag-root-install.sh meets it: systemctl and visudo answer yes, sudoers is a file here, and
+# sudo runs what it is given - unless "$work/sudo-refuses" exists (a mag whose sudoers does not yet
+# let the timer install).
+export KERN_LEHRER_SYSTEMCTL=true KERN_LEHRER_VISUDO=true KERN_LEHRER_SUDOERS="$work/sudoers" KERN_LEHRER_USER="$(id -un)"
+mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs" "$work/bin"
+printf '%s\n' '#!/usr/bin/env bash' "[ -e '$work/sudo-refuses' ] && exit 1" '[ "$1" = -n ] && shift' '[ "$1" = -l ] && exit 0' 'exec "$@"' > "$work/bin/sudo"
+chmod +x "$work/bin/sudo"
+export PATH="$work/bin:$PATH"
 install_root_files() {
-  cp "$co/kern/tools/mag-exclusive.py" "$work/lib/"
+  cp "$co/kern/tools/mag-exclusive.py" "$co/kern/tools/mag-root-install.sh" "$work/lib/"
   cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
 }
 install_root_files
@@ -103,7 +112,8 @@ HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
   pids+=($!)
 }
-mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$x")"
+mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$s")"
+busy_pid=$!
 mock "$paused_port" "$t1" "$(service_of "$x")" paused "$(service_of "$s")"
 paused_pid=$!
 answers() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/info" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
@@ -132,22 +142,25 @@ out="$(auto 2>&1)" || fail "document: exit $?"
 is "$x" "$t1" || fail "document changed something"
 
 live "$s"
-echo "4. a release for mag while a training runs: it waits, mag stays"
-out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" auto 2>&1)" || fail "busy: exit $?"
-case "$out" in *"waiting for the running training"*) ;; *) fail "busy said: $out";; esac
-is "$x" "$t1" || fail "busy changed something"
+echo "4. a release for mag while a training runs: at once - checked out, the training saved as the service ends, the service starts again as it"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$busy_port" KERN_LEHRER_PID="$busy_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "busy: exit $?"; }
+case "$out" in *"the training on mag is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "busy said: $out";; esac
+[ "$(head_of)" = "$s" ] || fail "busy: not checked out"
 
-echo "5. a release that changes a file of root's: said, exit 3, mag stays"
+echo "5. a release that changes a file of root's on a mag that is not set up (sudo does not let the timer install): an error, nothing installed"
 echo "# changed" >> "$work/units/mag-lehrer.service"
+touch "$work/sudo-refuses"
 set +e; out="$(auto 2>&1)"; code=$?; set -e
-[ "$code" = 3 ] || fail "root's file: exit $code ($out)"
-case "$out" in *"Run once by hand"*) ;; *) fail "root's file said: $out";; esac
-is "$x" "$t1" || fail "root's file changed something"
-install_root_files
+rm "$work/sudo-refuses"
+[ "$code" = 1 ] || fail "root's file: exit $code ($out)"
+case "$out" in *"mag is not set up"*) ;; *) fail "root's file said: $out";; esac
+grep -q '# changed' "$work/units/mag-lehrer.service" || fail "root's file: something was installed"
 
-echo "6. a release with another service file, the same trainer, a paused training: checked out, nothing built, the paused training saved, the service starts again as it"
+echo "6. the same release on a mag that is set up, a training paused: nothing built, root's files installed, the training saved, the service starts again as the release's"
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port" KERN_LEHRER_PID="$paused_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "service: exit $?"; }
-case "$out" in *"is built already"*"the paused training is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+case "$out" in *"is built already"*"installed root's files of ${s:0:7}"*"the training on mag is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
+cmp -s "$work/units/mag-lehrer.service" "$co/kern/tools/mag-lehrer.service" || fail "root's file was not installed"
+grep -q "mag-root-install.sh" "$work/sudoers" || fail "no sudoers line for the installer"
 # (the real service of this test, started again as the checkout's, as systemd would)
 kill -TERM "$(cat "$work/service.pid")"
 for _ in $(seq 1 50); do [ "$(answers service)" = "$(service_of "$s")" ] && break; sleep 0.2; done
@@ -159,13 +172,6 @@ live "$r"
 out="$(auto 2>&1)" || fail "same trainer: exit $?"
 [ -z "$out" ] || fail "same trainer said: $out"
 is "$s" "$t1" || fail "same trainer changed something"
-
-echo "8a. a release with another trainer while a training is paused: it waits (the paused training's checkpoint would not continue), mag stays"
-live "$z"
-mock "$paused_port2" "$t1" "$(service_of "$s")" paused "$(service_of "$s")"
-out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port2" auto 2>&1)" || fail "paused, other trainer: exit $?"
-case "$out" in *"another trainer; waiting for the paused training"*) ;; *) fail "paused, other trainer said: $out";; esac
-is "$s" "$t1" || fail "paused, other trainer changed something"
 
 echo "8. a release with another trainer: built, and the service answers with it"
 live "$z"
