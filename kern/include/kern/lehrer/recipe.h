@@ -30,7 +30,9 @@ struct Recipe {
   f32 imitate_reward = 0;
   /// After imitation, iterations in which only the critic learns (the actor waits for it).
   i32 critic_warmup = 30;
-  /// The shoves' strength over the training (Pollen's kick: in once the move has formed).
+  /// The shoves' strength over the training (Pollen's kick: in once the move has formed; without
+  /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
+  bool push_ramp = true;
   f32 push_scale(i32 iteration) const;
 };
 

@@ -25,6 +25,7 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 | 8. Determinismus: Bit für Bit auf jeder Plattform und mit jeder Zahl Worker | fertig |
 | 9. Digitaler Zwilling: Gerätemodelle, Kalibrierung, Abgleich (`docs/kalibrierung.md`) | fertig (ohne echte Messdaten) |
 | 10. Spielen: Ball kicken, Socke aufheben, wegtragen, ausspucken – ein gelerntes Netz (Abschnitt 8) | Ball fertig; Socke gelernt, Erfolgsquote niedrig |
+| 11. Laufen nach Pollens Rezept: Aufgabe `velocity`, Term für Term (Abschnitt 10) | Aufgabe fertig; Training von null steht aus |
 
 ## 1. Die Umgebung (`src/lehrer`)
 
@@ -227,3 +228,71 @@ kern_lehrer --halt-messen       # wie weit die Ente nach „Stopp“ noch geht
 - **Erstes Vorbild:** Die Ente richtete sich auf und zog die Füße an (45° Kippen) – bestand die
   lockere Messung, ist aber kein Sprung. Daraus entstand die strenge Messung.
 - **Vorbild mit strenger Bewertung, Nachahmen, Üben** (Lauf 15): das Netz in `kern/policies/`.
+
+## 10. Laufen nach Pollens Rezept (`velocity`, `velocity.cpp`)
+
+Die Aufgabe `velocity` ist Pollens Laufrezept: `make_microduck_velocity_env_cfg` aus
+`microduck_rl` (`microduck_velocity_env_cfg.py`, `mdp.py`) auf mjlabs Geschwindigkeitsaufgabe
+(mjlab 1.3.0: `tasks/velocity/velocity_env_cfg.py`, `mdp/rewards.py`, `mdp/velocity_command.py`),
+ebener Boden. Jeder Term mit mjlabs Formel und Pollens Gewicht und Parametern; Belohnung je Takt
+`Gewicht × Term × 0,02 s`.
+
+| Term | Gewicht | Formel (Kern-Größe) |
+|---|---|---|
+| `track_linear_velocity` | 2 | exp(−(Fehler vx² + vy² + vz²)/0,1), Rumpfursprung im Rumpfrahmen (`walker_motion`) |
+| `track_angular_velocity` | 2 | exp(−(Fehler wz² + wx² + wy²)/0,5) |
+| `upright` | 2 | exp(−(gx² + gy²)/0,05) |
+| `pose` | 1 | exp(−mittel(Fehler²/std²)) über die 10 Beingelenke; std stehend 0,1/0,05/0,15/0,15/0,1, gehend 0,3/0,05/0,4/0,4/0,25 (Hüfte gieren/rollen/nicken, Knie, Knöchel); stehend unter Befehl 0,01 |
+| `body_ang_vel` | −0,05 | Drehung des Rumpfs um die Welt-x- und -y-Achse, quadriert |
+| `angular_momentum` | −0,02 | Drehimpuls des ganzen Roboters um seinen Schwerpunkt, quadriert (`subtreeangmom`) |
+| `dof_pos_limits` | −1 | wie weit jedes Gelenk über seine weichen Grenzen hinaus ist (Bereich × 0,9 um die Mitte) |
+| `action_rate_l2` | −0,1 → −1,0 | Σ(Aktion − vorige)²; Lehrplan: −0,2/−0,4/−0,6/−0,8/−1,0 ab Iteration 500/750/1000/1250/1500 |
+| `air_time` | 3 | je Fuß 1, solange seine Luftzeit in (0,125; 0,300) s liegt; nur mit Befehl > 0,01 |
+| `foot_clearance` | −2 | Σ \|Höhe − 0,02 m\| × Fußgeschwindigkeit über Grund; nur mit Befehl |
+| `foot_swing_height` | −0,25 | bei der Landung (Kontakt im letzten Takt neu) (Gipfel/0,02 − 1)²; nur mit Befehl |
+| `foot_slip` | −0,1 | Σ Fußgeschwindigkeit² über Grund bei Kontakt; nur mit Befehl |
+| `self_collisions` | −1 | Paare eigener Teile, die sich berühren |
+| `head_pose_tracking` | 2 | mittel über Hals und Kopf von exp(−(Fehler/0,5)²) gegen den Kopfbefehl |
+| `head_pose_bias` | 0 → 3 | −mittel \|EMA(Fehler)\|, τ 1 s; Lehrplan 1/2/3 ab Iteration 600/1000/1500 |
+
+Ende: gekippt über 70° (`fell_over`), sonst nach 20 s. `body_pose_tracking` wiegt bei Pollen 0 und
+fehlt deshalb.
+
+**Befehle** (Plätze 48–60, wie Pollens Laufzeit sie liest: Twist 3, Kopf 4, Körper 6):
+
+- Twist: vx ±0,4, vy ±0,3, wz ±1,0 m/s bzw. rad/s, neu alle 3–8 s. Stehende Umgebungen (Befehl 0):
+  2 % → 5/10/15/20/25 % ab Iteration 500/750/1000/1500/2000. 20 % nur vorwärts (vx ≥ 0,3, sonst 0;
+  `rel_forward_envs` der Grundaufgabe, das Microduck-Rezept behält es). 15 % drehen auf der Stelle
+  (wz ±0,4–1,0, sonst 0).
+- Kopf (Hals nicken, Kopf nicken, gieren, rollen): gleichverteilt, neu alle 2–5 s; Bereiche
+  ±0,05/0,05/0,07/0,015 rad, ab Iteration 500/1000/1500/2000 weiter bis ±1,10/1,10/1,40/0,31.
+- Körper: ±5 mm, ±0,05 rad, neu alle 2–5 s (bei Pollen nur, damit die Eingänge leben).
+
+**Messung wie mjlab:** Kontakt und Luftzeit werden in jedem Physikschritt (5 ms) gezählt
+(`Task::physics_step`), nicht nur im Takt. Die Belohnung liest den Zustand, den die Aktion
+hinterlassen hat; der Stoß kommt danach (mjlabs Reihenfolge). Die Lehrpläne zählen Umgebungsschritte
+wie mjlab (Iteration × 24); Kern stellt sie zu Beginn jeder Iteration, mjlab bei jedem Reset – die
+Bereichs-Lehrpläne (`>=`) springen dadurch einen Schritt später.
+
+**Der Roboter** ist der von `robot_walk.xml`: ohne Getriebespiel (`Task::gear_play`). Start mit dem
+Rumpfursprung auf 0,12–0,13 m, Gierwinkel beliebig, Sohlenreibung 0,7–1,3. Stöße ±0,3 m/s alle
+3–6 s von Anfang an (`Recipe::push_ramp` aus), Schwerpunkt Rumpf ±3 → 5/10/15 mm ab Iteration
+500/1000/1500, Kopf ±3 → 5/10 mm ab 500/1000; sonst die Variation aus Abschnitt 1.
+
+**Lernen:** von null, Actor und Critic 512/256/128, PPO wie `MicroduckRlCfg` (init_std 1, 24
+Schritte je Umgebung, Lernrate 1e-3 adaptiv, KL 0,01, Entropie 0,01). Der Critic sieht zusätzlich,
+was mjlabs Critic sieht: Rumpfgeschwindigkeit, Fußhöhen, Luftzeiten, Kontakte und Kontaktkräfte
+(sign · log1p|F|). Pollen lernt mit 4096 Umgebungen je Iteration; Kern mit so vielen, wie die
+Maschine trägt (auf mag bis 64 je Worker) – das Rezept ist dasselbe, die Stichprobe je Iteration
+kleiner.
+
+**Gegenprobe:** Pollens velstand-Netz in dieser Aufgabe (`kern_lehrer --trace velstand.onnx --task
+velocity [--randomized]`, je 20 s): sauberer Roboter Ertrag 154–160 (Spurhalten linear 19–22 von 40,
+Drehung 21–25 von 40, aufrecht 36–38 von 40, Kopf 38–39 von 40, Luftzeit 22–27), volle Variation 142
+und 144, einmal nach 12 s gestürzt. Das Netz folgt also auch den Kopfbefehlen dieses Layouts.
+
+```
+kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx
+kern_lehrer --trace velocity.onnx --task velocity [--randomized]
+```
+

@@ -33,7 +33,10 @@ const std::vector<const char*>& varied_quantities() {
       // the sensors (Task::Noise)
       "encoder_bias", "imu_mount", "imu_lag", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
       // the shoves
-      "push", "push_interval"};
+      "push", "push_interval",
+      // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
+      // turn-in-place envs, the head's and the body's pose
+      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command"};
   return names;
 }
 
@@ -85,7 +88,7 @@ void DuckEnv::reset() {
     replay_progress_.clear(); replay_push_.clear(); replay_actions_.clear();
   }
   const Task::Start s = task_->reset(rng_);
-  game::Level l = task_->randomize ? impl_->base_play : impl_->base;
+  game::Level l = task_->randomize && task_->gear_play() ? impl_->base_play : impl_->base;
   const std::size_t actors = l.actors.size();
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
   if (ledger()) {
@@ -147,6 +150,7 @@ void DuckEnv::reset() {
   game::GameWorld& w = *impl_->world;
   w.start(l, game::SimMode::simulate);
   w.set_walker_external(duck_, true);
+  task_->started(w, duck_);
   step_ = 0;
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
@@ -223,6 +227,7 @@ Env::Step DuckEnv::step(const f32* action) {
   i32 guard = 0;
   do {
     w.step_once();
+    task_->physics_step(w, duck_);
   } while (!w.walker_tick_due(duck_) && ++guard < 64);
   ++step_;
   w.walker_probe(duck_, probe_);

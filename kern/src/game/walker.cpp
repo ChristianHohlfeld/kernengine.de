@@ -1096,6 +1096,14 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   return true;
 }
 
+f32 micro_duck_standing_height() { return kDuckLinks[0].pos.z; }
+
+MicroDuckJoint micro_duck_joint(i32 joint) {
+  if (joint < 0 || joint >= kJoints) return {};
+  const DuckLinkDef& l = kDuckLinks[joint + 1];
+  return {l.lower, l.upper, l.home};
+}
+
 bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {
   const WalkerBrain* w = walker_brain(id);
   if (!w || !w->trunk.valid()) return false;

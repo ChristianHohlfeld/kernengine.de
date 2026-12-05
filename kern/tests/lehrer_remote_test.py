@@ -98,6 +98,10 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/info",origin="https://bad.example")[0],403)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"build":"0"*40})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"--out /tmp/evil"})[0],400)
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"walk"})[0],400)
+        # (the trainer's named tasks, Pollen's velocity recipe among them)
+        for task in ("jump","stand","velocity"):
+            self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":0})[0],400)
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
         self.assertEqual(self.request("/v1/jobs",self.body)[2]["id"],self.id)

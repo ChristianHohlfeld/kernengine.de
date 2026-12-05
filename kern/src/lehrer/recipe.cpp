@@ -9,12 +9,16 @@
 
 namespace kern::lehrer {
 
-f32 Recipe::push_scale(i32 iteration) const { return iteration < 300 ? 0.0f : iteration < 500 ? 0.27f : 1.0f; }
+f32 Recipe::push_scale(i32 iteration) const {
+  if (!push_ramp) return 1.0f;
+  return iteration < 300 ? 0.0f : iteration < 500 ? 0.27f : 1.0f;
+}
 
 const std::vector<TaskKind>& task_kinds() {
   static const std::vector<TaskKind> kinds = {
       {"jump", false, [](const std::string&) { return make_jump_task(); }, {"jump"}},
       {"stand", false, [](const std::string&) { return make_stand_task(); }, {"stand"}},
+      {"velocity", false, [](const std::string&) { return make_velocity_task(); }, {"velocity"}},
       // The probe's scenarios: every reward term weighed, two waypoints (the first where the duck
       // starts, the second ahead of it: progress, waypoint, finish), a box and a ball that rolls.
       {"scenario:", true, [](const std::string& spec) { return make_scenario_task(spec); },
@@ -58,6 +62,12 @@ Recipe recipe_for(const std::string& task) {
     r.ppo.learning_rate = 1e-4f;
     r.ppo.steps_per_env = 48;
     r.ppo.entropy_coef = 0.005f;
+  }
+  if (task == "velocity") {
+    // Pollen's MicroduckRlCfg: from scratch, actor and critic 512/256/128, PpoConfig's defaults
+    // (init_std 1, 24 steps per env, lr 1e-3 adaptive, ...); the shoves from the first iteration.
+    r.ppo.critic_hidden = {512, 256, 128};
+    r.push_ramp = false;
   }
   if (task.compare(0, 7, "motion:") == 0) {
     r.warm_start = "velstand";
