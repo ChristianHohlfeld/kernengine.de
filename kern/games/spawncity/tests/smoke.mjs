@@ -147,7 +147,12 @@ async function run({name, url, context, mapped}) {
     const u = new URL(r.url());
     if (u.hostname === "127.0.0.1" && r.status() >= 400 && !(served === root && u.pathname.endsWith("/build.json"))) missing.push(`${r.status()} ${u.pathname}`);
   });
-  page.on("requestfailed", r => { const u = new URL(r.url()); if (u.hostname === "127.0.0.1") missing.push(`${r.failure()?.errorText} ${u.pathname}`); });
+  // (a request that fails without an answer - the server gone -; one the page itself gave up is none: the browser stops
+  // streaming a sound it has enough of, net::ERR_ABORTED - what it did not get answers with its status above)
+  page.on("requestfailed", r => {
+    const u = new URL(r.url()), why = r.failure()?.errorText || "";
+    if (u.hostname === "127.0.0.1" && why !== "net::ERR_ABORTED") missing.push(`${why} ${u.pathname}`);
+  });
   let tileRequests = 0, demRequests = 0;
   if (mapped) {
     await page.route("https://tiles.test/planet", r => r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}));
