@@ -130,6 +130,9 @@ class Task {
   /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
   /// backlash model; its velocity recipe on robot_walk.xml, without).
   virtual bool gear_play() const { return true; }
+  /// Whether only the soles collide (Pollen's robot_walk.xml under FULL_COLLISION, the velocity
+  /// recipe's model) - else the soles, the housings and the shells, as the Studio's duck.
+  virtual bool soles_only() const { return false; }
   /// When an episode's world has started (after reset(), before the first observation).
   virtual void started(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
   /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures
