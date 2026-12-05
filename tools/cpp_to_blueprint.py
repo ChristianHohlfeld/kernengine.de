@@ -12633,6 +12633,7 @@ class Held:
         self.wanted = set()     # the places of all pieces of other files' tests that are taken
         self.kept = set()       # methods declared in their class here whose body is a piece of another file
         self.declared = {}      # functions declared here whose body is a piece of another file: id -> the declaration
+        self.getters = {}       # the getters of other states' one objects the source calls (`&facades()`): id -> the declaration
         self.engine = {}        # the engine's functions those pieces call: id -> the declaration here
         self.objects = set()    # the engine's classes with a life of their own those pieces hold
 
@@ -12699,6 +12700,15 @@ class TestWriter:
         if defaulted_maker(d):   # (the compiler's tree ends `Game::Game() = default;` before `= default`)
             text = re.sub(r"\s*(=\s*default\s*)?;?\s*$", "", text) + " = default;"
         return text
+
+    def getter_text(self, d):
+        """The getter of a state's one object (`Facades& facades();`, World.getters) as a test that calls it holds it: as the
+        program defines it - its one object, made where it is first asked for. (Its body stands in its own file; what it
+        does is said by what it is.)"""
+        head = re.sub(r"\s*;\s*$", "", self.piece(d)).strip()
+        kept = re.sub(r"\s*&\s*[A-Za-z_]\w*\s*\(\s*\)\s*$", "", head)
+        kept = re.sub(r"^(inline|static)\s+", "", kept)
+        return f"{head} {{ static {kept} kern_one; return kern_one; }}"
 
     def cut(self, file, a, b, edits=None):
         """The bytes of a file from a to b, with the guards of `guard` in them (or the changes `edits`)."""
@@ -14793,13 +14803,19 @@ class TestWriter:
             if e.get("kind") == "FunctionDecl" and function_key(tree, e) in u.world.getters:
                 # (the getter of this test's state's one object: in the test the object a call is compared on - guard; the
                 # getter of another state - `&facades()` in a field of the App, `facades().set_night(n)` - is in the test as
-                # in the program, its one object of its own)
+                # in the program: a function that gives its one object of its own - getter_text)
                 try:
                     gives = u.find_type(u.clean(re.sub(r"\s*&\s*\(.*$", "", qtype(e)).strip()))
                 except Wait:
                     gives = None
-                if gives is None or gives == u.state:
-                    return
+                if gives is not None and gives != u.state and gives in tree.records:
+                    first = e
+                    while first.get("previousDecl") in tree.decl:
+                        first = tree.decl[first["previousDecl"]]
+                    if first.get("_at", (None, None))[1] is not None:
+                        G.getters[first["id"]] = first
+                        want_record(gives)
+                return
             held = tree.owner.get(e.get("id")) or tree.owner.get(i)
             if held and held.startswith(ENGINE + "::") and (held in u.objects_seen or u.object_of(held + "*")):
                 return   # (a method of a class of the engine with a life of its own: its stand-in has what the source calls - stand_ins)
@@ -14929,6 +14945,8 @@ class TestWriter:
                     todo.append(("function", tree.body.get(d["id"], d)))
                 elif kind == "declaration":
                     G.declared[d["id"]] = d
+                elif kind == "getter":
+                    G.getters[d["id"]] = d
                 elif kind == "record" and d.get("_q"):
                     want_record(d["_q"])
                 elif kind == "enum" and d.get("_q"):
@@ -15460,6 +15478,9 @@ class TestWriter:
         for d in G.declared.values():
             if d.get("_at", (None, None))[1] is not None:
                 put(d, {"kind": "declaration", "text": self.in_spaces(d, self.piece(d) + ";", local_of(d))})
+        # the getter of another state's one object the pieces call: the function that gives it, as the program has it
+        for d in G.getters.values():
+            put(d, {"kind": "getter", "text": self.in_spaces(d, self.getter_text(d), local_of(d))})
         # a method declared in its class here whose body another file's test handed on: that it is a member, for
         # the test that takes these pieces (its class's text holds the declaration) - and of a class this tree does
         # not have either, the place of the member in the piece of the file that has it
@@ -15648,6 +15669,8 @@ class TestWriter:
         for d in G.declared.values():   # (a function declared here, its body in another file's pieces)
             fn_chunks.append((tree.place(d), ("declaration", d["id"]), self.in_spaces(d, self.piece(d) + ";")))
             pairs.append((absolute(d, d["name"]), self.function_name(d)))
+        for d in G.getters.values():   # (the getter of another state's one object: as the program has it - getter_text)
+            fn_chunks.append((tree.place(d), ("getter", d["id"]), self.in_spaces(d, self.getter_text(d))))
         # what stands in other source files, as their tests hand it on (`exports`): after what this file's
         # headers declare, before this file's own source - a constant both say once
         main = os.path.abspath(tree.path)
