@@ -7,6 +7,11 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-05",time:"19:55",title:"Behoben: SpawnCity startete nicht",items:[
+    "Seit dem Update von 16:08 blieb das Spiel bei „SpawnCity wird gestartet …“ stehen: der Seite fehlte ein Modul der Engine (der Ton).",
+    "Das Spiel bringt die Module der Engine, die es braucht, jetzt selbst mit, und vor jeder Veröffentlichung läuft der Test in genau der Seite, die online geht.",
+    "Unten rechts steht wieder die Version des Spiels neben der Version online.",
+  ]},
   {date:"2026-12-05",time:"10:30",title:"SpawnCity läuft aus seinen Blueprints",items:[
     "Das Spiel auf dieser Seite ist sein Projekt: die App und alle Teile laufen als Blueprints, keine Zeile seines Quelltexts ist mehr im Spiel.",
     "Ein Test fliegt die Drohne einmal aus dem Projekt und einmal aus dem Quelltext - beide Flüge sind Zeile für Zeile gleich.",
