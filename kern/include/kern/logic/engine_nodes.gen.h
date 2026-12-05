@@ -10016,6 +10016,17 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<u64>(this->kern_engine("engine.road_stream.size", {to_value(road_stream)}, {PinType::u64})[0].converted(pin_type_of<u64>()));
   }
+  /// The whole stream as a list (data() and size() as one value: what a Blueprint reads of it - its node gives every number, not what a pointer shows; FootprintStream::values is the same).
+  List<f64> engine_road_stream_values(::kern::logic::Object<::kern::RoadStream> road_stream) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::RoadStream>(*kern_o, road_stream.ref, "road_stream");
+      if (!kern_self) { this->kern_engine_failed("engine.road_stream.values"); return List<f64>{}; }
+      decltype(auto) kern_r = kern_self->values();
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::f64>>>::template make<List<f64>>(*kern_o, kern_r);
+    }
+    return from_value<List<f64>>(this->kern_engine("engine.road_stream.values", {to_value(road_stream)}, {PinType::f64_list})[0].converted(pin_type_of<List<f64>>()));
+  }
   /// Regular-grid terrain tile with one vertex per height node (cells x cells quads, both halves split along the SW-NE diagonal). Normals from central differences of the neighbouring nodes. Writes an indexed mesh.
   template <class T1, class T2, class T3> void engine_build_terrain_tile(f64 x0, f64 y0, f64 step, u32 cells, const T1& albedo, const T2& heights, const T3& out) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {

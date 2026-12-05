@@ -67,6 +67,19 @@ jobs:
           SC_TEST_SHARD: ${{ matrix.shard }}/12
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/run_tests.sh
 
+  # The game as a project the engine loads and runs (kern/games/spawncity/tests/wege/run.sh): a native program of the
+  # project alone - its App is the program Blueprint SpawnCity, every Blueprint as its class, no source of src/ - and the
+  # game of the source fly the same flight by keys and the page's exports, line for line.
+  spawncity-wege:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Two ways (the project alone, the source), one flight
+        run: CXX=clang++ CC=clang kern/games/spawncity/tests/wege/run.sh
+
   spawncity:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -106,6 +119,7 @@ jobs:
           path: |
             generated/spawncity.html
             _site/spawncity-de
+            kern/games/spawncity/web
           retention-days: 7
       - name: Playwright + Chromium
         id: browser_setup
@@ -132,3 +146,44 @@ jobs:
           name: spawncity-shots
           path: generated/spawncity-shots
           retention-days: 7
+
+  # The game on the page (kernengine.de/spawncity/, /spawncity.html, /spawncity-de/): only from main, and only when every
+  # job of this workflow is green - the game as the spawncity job built it (from its project: build.sh), not built anew.
+  # The engine's deploy (ci.yml) keeps these paths of the page as they stand; this job lays a new game over them, as a
+  # commit on gh-pages (no rewritten history), in the one queue of the page's publishes.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [native-spawncity-build, native-spawncity, spawncity-wege, spawncity]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: spawncity-site
+          path: built
+      - name: Publish the game on gh-pages
+        run: |
+          set -euo pipefail
+          cd pages
+          rm -rf kern/games/spawncity/web spawncity-de spawncity
+          mkdir -p kern/games/spawncity spawncity sim/audio
+          cp -r ../built/kern/games/spawncity/web kern/games/spawncity/web
+          cp ../built/generated/spawncity.html spawncity.html
+          cp -r ../built/_site/spawncity-de spawncity-de
+          cp ../built/kern/games/spawncity/web/sim/audio/8_bits_only.m4a sim/audio/
+          printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../kern/games/spawncity/web/"><a href="../kern/games/spawncity/web/">SpawnCity</a>\n' > spawncity/index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "the game on the page is this one already"; exit 0; fi
+          git commit -q -m "SpawnCity: ${GITHUB_SHA}"
+          git push origin gh-pages

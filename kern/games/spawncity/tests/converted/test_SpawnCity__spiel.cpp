@@ -1847,6 +1847,7 @@ struct DroneArt {
 };
 using Key = :: kern :: Key;
 enum class PadButton : u8 { a, b, x, y, lb, rb, lt, rt, back, start, ls, rs, up, down, left, right, home, count };
+enum class PadAxis : u8 { none, left_x, left_y, right_x, right_y, triggers, count };
 struct Engine : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
@@ -2071,6 +2072,9 @@ struct PadState {
 };
 struct SpawnCity final {
  public:
+  /// (C++'s own constructor, declared: what it makes of the fields when the one object is made - the mixer, the drone,
+  /// the city - is a step of the program, written where it is defined - spiel.cpp)
+  
   
   
   
@@ -2078,6 +2082,8 @@ struct SpawnCity final {
   // ---- what the page hands over (main.cpp: the exports)
   
   PadState pad;
+  /// The page's gamepad poll (sc_gamepad): sticks, triggers, the buttons held - and which went down since the last poll.
+  
   
   void pointer_locked(bool locked) { locked_ = locked; }
   

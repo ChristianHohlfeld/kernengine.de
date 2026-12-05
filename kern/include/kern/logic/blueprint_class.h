@@ -21,6 +21,8 @@
 #include <type_traits>
 #include <vector>
 #include "kern/api/c_api.h"
+#include "kern/core/jobs.h"
+#include "kern/logic/engine_host.h"
 #include "kern/logic/logic.h"
 #include "kern/logic/nodes.h"
 
@@ -133,15 +135,31 @@ template <auto Export> const char* export_text_out(const Text& text, u32* out_le
 template <auto Export, class L> const u8* export_bytes_out(const L& bytes, u32* out_len) {
   static std::vector<u8> held;
   held.resize(bytes.size());
-  for (std::size_t i = 0; i < held.size(); ++i) held[i] = bytes[i];   // (a List<u8>)
+  for (u64 i = 0; i < held.size(); ++i) held[static_cast<std::size_t>(i)] = bytes[i];   // (the list's entry by a number of the language: std::size_t is none where it is 32 bits wide)
   if (out_len) *out_len = static_cast<u32>(held.size());
   return held.empty() ? nullptr : held.data();
 }
 template <auto Export, class L> const f32* export_floats_out(const L& floats, u32* out_len) {
   static std::vector<f32> held;
   held.resize(floats.size());
-  for (std::size_t i = 0; i < held.size(); ++i) held[i] = floats[i];   // (a List<f32>)
+  for (u64 i = 0; i < held.size(); ++i) held[static_cast<std::size_t>(i)] = floats[i];   // (the list's entry by a number of the language: std::size_t is none where it is 32 bits wide)
   if (out_len) *out_len = static_cast<u32>(held.size());
   return held.empty() ? nullptr : held.data();
 }
+/// A Blueprint's job (Function::job, KERN_JOB_AS; the glue of its class registers it with the engine where the project is
+/// the program - logic::native_glue `jobs`): the engine's job function, which runs the Blueprint's function `Fn` on an
+/// object of its class of its own, with objects of the engine of its own - a job runs on a worker beside the program
+/// (a thread, a web worker with a module of its own) and asks nothing of the world the program runs in. What it is given
+/// comes in as a List<u8>, what it writes into its first input goes out.
+inline constexpr WorldId kJobWorld = 0xfffffffeu;   // (the objects of the engine of one job's call)
+template <class C, auto Fn> void blueprint_job(Span<const u8> input, std::vector<u8>& output) {
+  C object;
+  EngineObjects objects{kJobWorld};
+  object.kern_world.engine = &objects;
+  List<num::Typed<u8>> out;
+  (object.*Fn)(out, export_bytes_in(input.data, static_cast<u32>(input.size)));
+  output.resize(static_cast<std::size_t>(out.size()));
+  for (u64 i = 0; i < out.size(); ++i) output[static_cast<std::size_t>(i)] = num::raw_value(out[i]);
+}
+
 }  // namespace kern::logic

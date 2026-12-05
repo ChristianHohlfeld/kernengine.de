@@ -1795,6 +1795,7 @@ json::Value graph_to_json(const Graph& g) {
         o.set("export", f.exported);
         o.set("wire", f.wire);
       }
+      if (f.job >= 0) o.set("job", static_cast<i64>(f.job));
       if (!f.help.empty()) o.set("help", f.help);
       o.set("inputs", pins(f.inputs));
       o.set("outputs", pins(f.outputs));
@@ -1819,6 +1820,21 @@ json::Value graph_to_json(const Graph& g) {
     root.set("comments", std::move(comments));
   }
   return root;
+}
+
+bool job_ok(const Function& f, std::string* why) {
+  auto no = [&](std::string w) {
+    if (why) *why = std::move(w);
+    return false;
+  };
+  if (f.job < 0) return true;
+  if (f.job >= 64) return no("a job of the kind " + std::to_string(f.job) + ": the engine's kinds are 0 ... 63 (kern/core/jobs.h)");
+  if (f.external || !f.from.empty()) return no("a function of another Blueprint is no job here");
+  if (!f.exported.empty()) return no("a job is not exported as well");
+  if (f.inputs.size() != 2 || !f.outputs.empty() || f.inputs[0].type != PinType::u8_list || !f.inputs[0].ref || f.inputs[0].constant ||
+      f.inputs[1].type != PinType::u8_list || f.inputs[1].ref)
+    return no("a job takes two inputs - a reference to a List<u8> (what it gives), then a List<u8> (what it is given) - and has no output");
+  return true;
 }
 
 bool export_ok(const Function& f, std::string* why) {
@@ -2069,6 +2085,7 @@ bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
     if (!f.remote.empty() && !f.external) return bad("function \"" + f.name + "\" has the name of another Blueprint's function, but is none of another Blueprint");
     f.exported = v["export"].as_string();
     f.wire = v["wire"].as_string();
+    f.job = v.has("job") ? static_cast<i32>(v["job"].as_number(-1)) : -1;
     f.help = v["help"].as_string();
     auto pins = [&](const json::Value& list, std::vector<FunctionPin>& out, const char* what) {
       for (const json::Value& x : list.items()) {
@@ -2087,6 +2104,7 @@ bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
     };
     if (!pins(v["inputs"], f.inputs, "an input") || !pins(v["outputs"], f.outputs, "an output") || !pins(v["locals"], f.locals, "a local variable")) return false;
     if (std::string why; !export_ok(f, &why)) return bad("function \"" + f.name + "\": " + why);
+    if (std::string why; !job_ok(f, &why)) return bad("function \"" + f.name + "\": " + why);
     g.functions.push_back(std::move(f));
   }
   for (const json::Value& v : j["comments"].items()) {

@@ -70,6 +70,9 @@ class BuildingBuilder {
   GeoChunk& chunk_for(f64 x, f64 y);
   void tri(GeoChunk& c, Vec3 a, Vec3 b, Vec3 cc, Vec3 n, Vec3 color, Vec2 ua, Vec2 ub, Vec2 uc);
 
+  // (the builder's own copy of the stream begin() was given: it reads it in every step, long after the call - a caller's
+  // list may be gone by then, and a Blueprint's is: the engine's door hands begin a list of that one call)
+  std::vector<f64> held_;
   const f64* stream_ = nullptr;
   std::size_t length_ = 0, cursor_ = 0;
   u32 count_ = 0;

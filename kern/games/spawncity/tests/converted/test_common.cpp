@@ -103,7 +103,7 @@ struct Rng {
   /// Standard normal (Box-Muller), as SpawnCity's sensor noise.
   f32 gaussian() {
     if (has_spare_) { has_spare_ = false; return spare_; }
-    const f32 u = std::fmax(1e-12f, unit()), v = unit();
+    const f32 u = converted::open_minmax(std::fmax(converted::mm(1e-12f), converted::mm(unit()))), v = unit();
     const f32 r = std::sqrt(-2.0f * std::log(u));
     spare_ = r * std::sin(2 * kPi * v);
     has_spare_ = true;

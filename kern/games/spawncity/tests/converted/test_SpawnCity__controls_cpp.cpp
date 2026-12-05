@@ -474,6 +474,16 @@ namespace controls { std::string hint_line(const char* mode, const char* weapon,
 #undef protected
 #pragma GCC diagnostic pop
 
+[[maybe_unused]] static std::unique_ptr<converted::NoObject> draw_state_SpawnCity(converted::Draw& draw) {
+  auto s = std::make_unique<converted::NoObject>();
+  converted::bind_source_world(controls::g_rules);
+  return s;
+}
+[[maybe_unused]] static converted::Variables variables_SpawnCity(const converted::NoObject& s) { return {{"controls_g_rules", converted::arg(controls::g_rules)}}; }
+struct State_SpawnCity { const converted::NoObject* s; };
+[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 1) && converted::at_place(converted::same(controls::g_rules, (*got.rows)[0]), ".controls_g_rules"); }
+[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return true; }
+[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "controls_g_rules = " + converted::text(controls::g_rules) + "}"; }
 [[maybe_unused]] static controls::Devices draw_controls__Devices(converted::Draw& draw) {
   controls::Devices s{};
   s.fine = draw.flag();
@@ -491,16 +501,6 @@ namespace controls { using converted::arg; using converted::same; using converte
 [[maybe_unused]] static std::string text(const controls::Devices& s) { return std::string("{") + text(s.fine) + ", " + text(s.coarse) + ", " + text(s.touch_points) + ", " + text(s.desktop) + ", " + text(s.pad) + ", " + text(s.changes) + "}"; }
 [[maybe_unused]] static void take(controls::Devices& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 6) return; converted::take_as<bool>(s.fine, (*v.rows)[0]); converted::take_as<bool>(s.coarse, (*v.rows)[1]); converted::take_as<int>(s.touch_points, (*v.rows)[2]); converted::take_as<bool>(s.desktop, (*v.rows)[3]); converted::take_as<bool>(s.pad, (*v.rows)[4]); converted::take_as<unsigned int>(s.changes, (*v.rows)[5]); }
 }
-[[maybe_unused]] static std::unique_ptr<converted::NoObject> draw_state_SpawnCity(converted::Draw& draw) {
-  auto s = std::make_unique<converted::NoObject>();
-  converted::bind_source_world(controls::g_rules);
-  return s;
-}
-[[maybe_unused]] static converted::Variables variables_SpawnCity(const converted::NoObject& s) { return {{"controls_g_rules", converted::arg(controls::g_rules)}}; }
-struct State_SpawnCity { const converted::NoObject* s; };
-[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 1) && converted::at_place(converted::same(controls::g_rules, (*got.rows)[0]), ".controls_g_rules"); }
-[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return true; }
-[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "controls_g_rules = " + converted::text(controls::g_rules) + "}"; }
 [[maybe_unused]] static controls::LookAxis draw_controls__LookAxis(converted::Draw& draw) {
   controls::LookAxis s{};
   s.velocity = static_cast<float>(draw.number());
@@ -711,11 +711,15 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
   {  // Devices::input
     converted::Tally tally("Devices_input");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0, [[maybe_unused]] controls::Devices::Event& a1) { converted::counted([&] { return a0.input(std::move(a1)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0, [[maybe_unused]] controls::Devices::Event& a1) { converted::counted([&] { return (kern_state_now = s.get(), a0.input(std::move(a1))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       controls::Devices::Event a1 = converted::enum_value<controls::Devices::Event>(draw.below(5));
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -727,16 +731,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Devices::touch_down
     converted::Tally tally("Devices_touch_down");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return a0.touch_down(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.touch_down()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -748,16 +756,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Devices::mouse_down
     converted::Tally tally("Devices_mouse_down");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return a0.mouse_down(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.mouse_down()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -769,16 +781,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Devices::mouse_move
     converted::Tally tally("Devices_mouse_move");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return a0.mouse_move(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.mouse_move()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -790,16 +806,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Devices::key
     converted::Tally tally("Devices_key");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return a0.key(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.key()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -811,16 +831,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // Devices::pad_button
     converted::Tally tally("Devices_pad_button");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return a0.pad_button(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.pad_button()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -832,7 +856,7 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // bind
@@ -1012,12 +1036,16 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
   {  // LookAxis::step
     converted::Tally tally("LookAxis_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::LookAxis& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2) { auto r = converted::counted([&] { return a0.step(std::move(a1), std::move(a2)); }); return Out_LookAxis_step{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::LookAxis& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2))); }); return Out_LookAxis_step{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::LookAxis a0 = draw_controls__LookAxis(draw);
       float a1 = static_cast<float>(draw.number());
       float a2 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1029,7 +1057,7 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // touch_look_delta
@@ -1350,12 +1378,16 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
   {  // RateStick::step
     converted::Tally tally("RateStick_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::RateStick& a0, [[maybe_unused]] Vec2& a1, [[maybe_unused]] float& a2) { converted::counted([&] { return a0.step(std::move(a1), std::move(a2)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::RateStick& a0, [[maybe_unused]] Vec2& a1, [[maybe_unused]] float& a2) { converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::RateStick a0 = draw_controls__RateStick(draw);
       Vec2 a1 = draw.vector2();
       float a2 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1367,20 +1399,24 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // WorldLook::add
     converted::Tally tally("WorldLook_add");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3, [[maybe_unused]] float& a4) { converted::counted([&] { return a0.add(std::move(a1), std::move(a2), std::move(a3), std::move(a4)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3, [[maybe_unused]] float& a4) { converted::counted([&] { return (kern_state_now = s.get(), a0.add(std::move(a1), std::move(a2), std::move(a3), std::move(a4))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::WorldLook a0 = draw_controls__WorldLook(draw);
       float a1 = static_cast<float>(draw.number());
       float a2 = static_cast<float>(draw.number());
       float a3 = static_cast<float>(draw.number());
       float a4 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3), arg(a4)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1392,18 +1428,22 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // WorldLook::set
     converted::Tally tally("WorldLook_set");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2) { converted::counted([&] { return a0.set(std::move(a1), std::move(a2)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2) { converted::counted([&] { return (kern_state_now = s.get(), a0.set(std::move(a1), std::move(a2))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::WorldLook a0 = draw_controls__WorldLook(draw);
       float a1 = static_cast<float>(draw.number());
       float a2 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1415,16 +1455,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // WorldLook::release
     converted::Tally tally("WorldLook_release");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0) { converted::counted([&] { return a0.release(); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0) { converted::counted([&] { return (kern_state_now = s.get(), a0.release()); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::WorldLook a0 = draw_controls__WorldLook(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1436,18 +1480,22 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // WorldLook::step
     converted::Tally tally("WorldLook_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] bool& a2) { converted::counted([&] { return a0.step(std::move(a1), std::move(a2)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::WorldLook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] bool& a2) { converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::WorldLook a0 = draw_controls__WorldLook(draw);
       float a1 = static_cast<float>(draw.number());
       bool a2 = draw.flag();
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1459,19 +1507,23 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // CarHeadSpring::step
     converted::Tally tally("CarHeadSpring_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::CarHeadSpring& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3) { converted::counted([&] { return a0.step(std::move(a1), std::move(a2), std::move(a3)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::CarHeadSpring& a0, [[maybe_unused]] float& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3) { converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2), std::move(a3))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::CarHeadSpring a0 = draw_controls__CarHeadSpring(draw);
       float a1 = static_cast<float>(draw.number());
       float a2 = static_cast<float>(draw.number());
       float a3 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1483,18 +1535,22 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // ViewButton::step
     converted::Tally tally("ViewButton_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::ViewButton& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] float& a2) { auto r = converted::counted([&] { return a0.step(std::move(a1), std::move(a2)); }); return Out_ViewButton_step{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::ViewButton& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] float& a2) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2))); }); return Out_ViewButton_step{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::ViewButton a0 = draw_controls__ViewButton(draw);
       bool a1 = draw.flag();
       float a2 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1506,19 +1562,23 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // VoiceChord::step
     converted::Tally tally("VoiceChord_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::VoiceChord& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] bool& a2, [[maybe_unused]] bool& a3) { auto r = converted::counted([&] { return a0.step(std::move(a1), std::move(a2), std::move(a3)); }); return Out_VoiceChord_step{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::VoiceChord& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] bool& a2, [[maybe_unused]] bool& a3) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1), std::move(a2), std::move(a3))); }); return Out_VoiceChord_step{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::VoiceChord a0 = draw_controls__VoiceChord(draw);
       bool a1 = draw.flag();
       bool a2 = draw.flag();
       bool a3 = draw.flag();
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1530,17 +1590,21 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // ReleaseLatch::step
     converted::Tally tally("ReleaseLatch_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::ReleaseLatch& a0, [[maybe_unused]] std::array<float, 9>& a1) { auto r = converted::counted([&] { return a0.step(a1); }); return Out_ReleaseLatch_step{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::ReleaseLatch& a0, [[maybe_unused]] std::array<float, 9>& a1) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.step(a1)); }); return Out_ReleaseLatch_step{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::ReleaseLatch a0 = draw_controls__ReleaseLatch(draw);
       std::array<float, 9> a1 = converted::draw_array<std::array<float, 9>>([&]() -> float { return static_cast<float>(draw.number()); });
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1552,18 +1616,22 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // GrenadeCook::pull
     converted::Tally tally("GrenadeCook_pull");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] int& a2) { auto r = converted::counted([&] { return a0.pull(std::move(a1), std::move(a2)); }); return Out_GrenadeCook_pull{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1, [[maybe_unused]] int& a2) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.pull(std::move(a1), std::move(a2))); }); return Out_GrenadeCook_pull{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       float a1 = static_cast<float>(draw.number());
       int a2 = static_cast<int>(draw.whole());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1575,17 +1643,21 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // GrenadeCook::drag
     converted::Tally tally("GrenadeCook_drag");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { converted::counted([&] { return a0.drag(std::move(a1)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { converted::counted([&] { return (kern_state_now = s.get(), a0.drag(std::move(a1))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       float a1 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1597,17 +1669,21 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // GrenadeCook::release
     converted::Tally tally("GrenadeCook_release");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { auto r = converted::counted([&] { return a0.release(std::move(a1)); }); return Out_GrenadeCook_release{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.release(std::move(a1))); }); return Out_GrenadeCook_release{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       float a1 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1619,17 +1695,21 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // GrenadeCook::step
     converted::Tally tally("GrenadeCook_step");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { auto r = converted::counted([&] { return a0.step(std::move(a1)); }); return Out_GrenadeCook_step{std::move(a0), std::move(r)}; };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { auto r = converted::counted([&] { return (kern_state_now = s.get(), a0.step(std::move(a1))); }); return Out_GrenadeCook_step{std::move(a0), std::move(r)}; };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       float a1 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1641,17 +1721,21 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, false);
     }
   }
   {  // GrenadeCook::left
     converted::Tally tally("GrenadeCook_left");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { return converted::counted([&] { return a0.left(std::move(a1)); }); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0, [[maybe_unused]] float& a1) { return converted::counted([&] { return (kern_state_now = s.get(), a0.left(std::move(a1))); }); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       float a1 = static_cast<float>(draw.number());
       const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1663,16 +1747,20 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // GrenadeCook::speed
     converted::Tally tally("GrenadeCook_speed");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0) { return converted::counted([&] { return a0.speed(); }); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::GrenadeCook& a0) { return converted::counted([&] { return (kern_state_now = s.get(), a0.speed()); }); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::GrenadeCook a0 = draw_controls__GrenadeCook(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1684,7 +1772,7 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // grenade_fuse
@@ -1713,13 +1801,17 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
   {  // Devices::platform
     converted::Tally tally("Devices_platform");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] controls::Devices& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] bool& a2, [[maybe_unused]] int& a3) { converted::counted([&] { return a0.platform(std::move(a1), std::move(a2), std::move(a3)); }); return std::move(a0); };
+    std::unique_ptr<converted::NoObject> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] controls::Devices& a0, [[maybe_unused]] bool& a1, [[maybe_unused]] bool& a2, [[maybe_unused]] int& a3) { converted::counted([&] { return (kern_state_now = s.get(), a0.platform(std::move(a1), std::move(a2), std::move(a3))); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      kern_state_now = s.get();
       controls::Devices a0 = draw_controls__Devices(draw);
       bool a1 = draw.flag();
       bool a2 = draw.flag();
       int a3 = static_cast<int>(draw.whole());
       const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
       converted::g_can_bail = true;
@@ -1731,7 +1823,7 @@ KERN_TEST(converted_SpawnCity__controls_cpp) {
       const auto& want = made;
       converted::g_can_bail = false;
       converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, false);
     }
   }
   {  // hint_line

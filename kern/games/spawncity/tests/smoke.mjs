@@ -134,6 +134,9 @@ async function run({name, url, context, mapped}) {
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   page.on("console", m => { if (m.type() === "error" && !/tile|Failed to load resource/i.test(m.text())) errors.push(m.text()); });
+  // (every line of the page's console, the last ones kept: said when the world does not come - what the engine refused, why)
+  const lines = [];
+  page.on("console", m => { lines.push(`${m.type()}: ${m.text()}`); if (lines.length > 400) lines.shift(); });
   let tileRequests = 0, demRequests = 0;
   if (mapped) {
     await page.route("https://tiles.test/planet", r => r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}));
@@ -150,7 +153,19 @@ async function run({name, url, context, mapped}) {
   }
   const t0 = Date.now();
   await page.goto(`http://127.0.0.1:${port}/kern/games/spawncity/web/index.html${kernView(url)}`);
-  await page.waitForFunction(() => window.SpawnCity?.hud()?.placed, null, {timeout: 300000});
+  try {
+    await page.waitForFunction(() => window.SpawnCity?.hud()?.placed, null, {timeout: 300000});
+  } catch (e) {
+    // (the world did not come: what the game says of itself, and what the page's console said - the engine's refusals
+    // stand there as "engine.<node>: <why>")
+    const h = await page.evaluate(() => { try { return JSON.stringify(window.SpawnCity?.hud()); } catch (x) { return String(x); } }).catch(x => String(x));
+    console.log(`[${name}] the world is not placed after 300 s - the HUD: ${h}`);
+    const seen = new Map();
+    for (const l of lines) seen.set(l.replace(/[0-9.]{4,}/g, "N"), (seen.get(l.replace(/[0-9.]{4,}/g, "N")) || 0) + 1);
+    console.log(`[${name}] the page's console (each line once, how often):`);
+    for (const [l, n] of [...seen].slice(-60)) console.log(`  ${n}x ${l.slice(0, 300)}`);
+    throw e;
+  }
   console.log(`[${name}] world placed after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   const hud = () => page.evaluate(() => window.SpawnCity.hud());
   const cmd = c => page.evaluate(c => window.SpawnCity.command(c), c);

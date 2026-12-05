@@ -151,6 +151,15 @@ int kern_main() { return kern::run(kern::game::embedded_project()); }
   einem Blueprint einer Welt (Level-Graph oder Akteur) ist ein Fehler mit Ort und Grund: beim Lesen des Levels
   („actor "X": the function f is an export … - exports belong to the program“), in `game::validate` (Play startet
   nicht) und im Editor am offenen Blueprint. Geprüft: `program_binds_the_exports`, `studio_logic_implements`.
+- **Jobs gehören zum Programm.** Was im C++ eines Programms `KERN_JOB(kind, fn)` ist (`kern/core/jobs.h`: eine
+  Funktion, die Bytes bekommt und Bytes gibt, auf einem Worker - Thread oder Web Worker mit eigenem Modul), ist im
+  Blueprint `KERN_JOB_AS(kind) void fn(List<u8>& out, List<u8> in)` (`Function::job`, geprüft von `logic::job_ok`).
+  Wo das Projekt das Programm ist (`kern/build.sh --project --classes`, `kern/tools/build_native.sh --project
+  --classes`: `project_sources.sh` ruft `tools/blueprint_cpp.sh --jobs`), registriert der Klebstoff der Klasse den Job
+  bei der Engine (`kern::logic::blueprint_job`: ein eigenes Objekt der Klasse, eigene Objekte der Engine je Aufruf);
+  wo ein C++-Programm ist, registriert es seine eigenen. Im Interpreter läuft ein solcher Job nicht. Geprüft: Fall
+  `jobcase` (`tools/converter_cases`). Fehlte das, wartete SpawnCity aus dem Projekt ewig auf seine Kacheln
+  (`decoded -1`): die Jobs der Quelle waren nicht im Projekt.
 - Der Bau eines Spiels aus seinem Projekt bettet das Projekt samt seiner Levels ein (`kern/tools/embed_project.py`):
   `kern::game::embedded_project()` (`kern/game/embedded.h`) ist das gelesene Projekt. Die Daten sind Daten des
   Projekts und keine eigenen Symbole. Geprüft: `run_the_program_of_a_project`.

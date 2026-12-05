@@ -55,6 +55,26 @@ def _converter():
 C = _converter()
 kids, walk = C.kids, C.walk
 
+
+def run_clang(path, namespace, flags):
+    """The compiler's tree of the declarations of a namespace, as it reads the file now: one run of the compiler for one
+    side of one file. (The converter reads a file in one run without a filter - unit_dump; this tool compares two states
+    of a file, each in a tree of its own, and never matches the declarations of two runs by their addresses.)"""
+    import json
+    cmd = [os.environ.get("CLANGXX", "clang++"), "-std=c++20", "-fsyntax-only", "-Xclang", "-ast-dump=json", "-Xclang", "-ast-dump-filter", "-Xclang", f"{namespace}::", *flags, path]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 and not r.stdout:
+        sys.stderr.write(f"{path}: clang failed\n{r.stderr[:2000]}\n")
+        return []
+    out, dec, i = [], json.JSONDecoder(), 0
+    while True:
+        j = r.stdout.find("{", i)
+        if j < 0:
+            break
+        o, i = dec.raw_decode(r.stdout, j)
+        out.append(o)
+    return out
+
 # The numbers as the game spells them (common.h: kern's u8 ... f64) - the name an instance of a template gets.
 SHORT = {"unsigned char": "u8", "signed char": "i8", "unsigned short": "u16", "short": "i16", "unsigned int": "u32", "int": "i32",
          "unsigned long": "u64", "long": "i64", "unsigned long long": "u64", "long long": "i64", "float": "f32", "double": "f64", "bool": "bool"}
@@ -194,7 +214,7 @@ class Version:
         self.files = {self.cpp} | ({self.header} if self.header else set())
         self.flags = flags
         self.namespace = namespace
-        self.dumps = C.run_clang(self.cpp, namespace, flags)
+        self.dumps = run_clang(self.cpp, namespace, flags)
         if not self.dumps:
             raise Stop(f"the compiler does not read {cpp}")
         st = {"file": ""}
@@ -857,7 +877,7 @@ class Module:
                     for c in kids(n):
                         if not c.get("isImplicit"):
                             visit(c, scope + [n["name"]])
-            for o in C.run_clang(self.new.cpp, "kern", self.new.flags):
+            for o in run_clang(self.new.cpp, "kern", self.new.flags):
                 visit(o, ["kern"])
         return self._engine
 

@@ -954,6 +954,10 @@ template <class B> auto implementation(B& blueprint) {
 /// KERN_EXPORT_AS("game_hud", "i32 text -> text") game_hudResult game_hud(...) { ... }: the program gives the
 /// function to its host under that C name (logic::Function::exported); the glue the class has writes the export.
 #define KERN_EXPORT_AS(name, wire)
+/// KERN_JOB_AS(7) void run_tile(List<u8>& out, List<u8> in) { ... }: the function is the engine's job of that kind
+/// (logic::Function::job, kern/core/jobs.h) - the program's KERN_JOB(kind, fn); the glue registers it where the project
+/// is the program.
+#define KERN_JOB_AS(kind)
 /// KERN_EVENT(on5, event_custom<"Hit">) says that the method on5 is the handler of that event
 /// node (for the reader and the editor). Which events reach it decides the runtime, for every
 /// tier the same; the engine calls the method through the Blueprint's glue (logic::native_glue).

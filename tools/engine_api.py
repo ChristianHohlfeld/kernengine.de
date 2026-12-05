@@ -93,7 +93,7 @@ def table_text(api, functions, interfaces=(), classes=()):
             return "{" + ", ".join(out) + "}"
         lines.append(f"      {{{c_text(f['type'])}, {c_text(f['cpp'])}, {c_text(f['label'])}, {c_text(f['category'])}, {c_text(f['help'])}, {'true' if f['value'] else 'false'},")
         lines.append(f"       {pins(f['ins'])},")
-        flags = [bool(f.get("place")), bool(f.get("clock")), bool(f.get("field"))]
+        flags = [bool(f.get("place")), bool(f.get("clock")), bool(f.get("field")), bool(f.get("direct"))]
         while flags and not flags[-1]:
             flags.pop()
         lines.append(f"       {pins(f['outs'])}" + "".join(", true" if x else ", false" for x in flags) + "},")

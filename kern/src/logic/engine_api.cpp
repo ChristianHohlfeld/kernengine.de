@@ -324,8 +324,12 @@ bool EngineStandIn::engine(std::string_view function, const std::vector<Value>& 
     callbacks_in(f->inputs[k].shape, at, &in[k], handed);
   }
   const bool on_object = !in.empty() && in[0].type == PinType::object && !f->inputs.empty() && f->inputs[0].type == PinType::object;
+  // (an object that ends calls nothing it was handed: what a Callback of it names - the terrain a height sampler reads -
+  // may have ended before it, as the fields of the object that held both end in their order)
+  const std::string_view ending(f->type);
+  const bool ends = ending.size() > 8 && ending.substr(ending.size() - 8) == ".release";
   std::string heard;
-  if (on_object)
+  if (on_object && !ends)
     if (auto it = kept.find(in[0].i); it != kept.end())
       for (const auto& [which, k] : it->second) heard += called(k, state);
   for (const Kept& k : handed) heard += called(k, state);

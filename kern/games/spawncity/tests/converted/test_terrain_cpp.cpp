@@ -445,7 +445,7 @@ void unkey3(u64 k, i32& level, i32& i, i32& j) {
   j = sx28(k & 0xFFFFFFF);
 }
 f32 rect_distance(f32 x, f32 y, f32 x0, f32 y0, f32 x1, f32 y1) {
-  const f32 dx = std::fmax(0.0f, std::fmax(x0 - x, x - x1)), dy = std::fmax(0.0f, std::fmax(y0 - y, y - y1));
+  const f32 dx = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(converted::open_minmax(std::fmax(converted::mm(x0 - x), converted::mm(x - x1)))))), dy = converted::open_minmax(std::fmax(converted::mm(0.0f), converted::mm(converted::open_minmax(std::fmax(converted::mm(y0 - y), converted::mm(y - y1))))));
   return std::sqrt(dx * dx + dy * dy);
 }
 f64 merc_y(f64 lat, i32 z) {
@@ -563,7 +563,7 @@ void dem_grid_job(Span<const u8> in, std::vector<u8>& out) {
   }
   bare_earth(grid, n, step, win.open, win.blur);
   out.resize(converted::count(grid.size() * 4));
-  std::memcpy(out.data(), grid.data(), out.size());
+  if (!out.empty()) std::memcpy(out.data(), grid.data(), out.size());
 }
 void Terrain::start(Renderer* renderer, World* world, const GeoProjector& proj, bool dem) {
   clear();
@@ -683,13 +683,13 @@ void Terrain::plan_windows(Vec3 focus) {
   if (!needs.empty()) own = converted::at(needs, 0);
   // one window for everybody when they fit in it, else the player's own and one per far mate
   Vec4 all = own;
-  for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) all = {std::fmin(all.x, converted::at(needs, i).x), std::fmin(all.y, converted::at(needs, i).y), std::fmax(all.z, converted::at(needs, i).z), std::fmax(all.w, converted::at(needs, i).w)};
+  for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) all = {converted::open_minmax(std::fmin(converted::mm(all.x), converted::mm(converted::at(needs, i).x))), converted::open_minmax(std::fmin(converted::mm(all.y), converted::mm(converted::at(needs, i).y))), converted::open_minmax(std::fmax(converted::mm(all.z), converted::mm(converted::at(needs, i).z))), converted::open_minmax(std::fmax(converted::mm(all.w), converted::mm(converted::at(needs, i).w)))};
   const bool together = needs.size() > 1 && all.z - all.x < kDemMaxSize - 2 * kDemMargin - 800 && all.w - all.y < kDemMaxSize - 2 * kDemMargin - 800;
   const Vec4 want = together ? all : own;
   // the player's window: a new one when what is needed comes within the slack of its interior's
   // edge (a tile's width ahead is loaded with it, so the next row of tiles is known before the
   // player reaches it)
-  const f32 tile = std::fmax(400.0f, (own.z - own.x) / 3), slack = std::fmin(400.0f, tile * 0.25f);
+  const f32 tile = converted::open_minmax(std::fmax(converted::mm(400.0f), converted::mm((own.z - own.x) / 3))), slack = converted::open_minmax(std::fmin(converted::mm(400.0f), converted::mm(tile * 0.25f)));
   bool planned = false;
   if (!grid_ready_ || !rect_in({want.x - slack, want.y - slack, want.z + slack, want.w + slack}, interior(grid_))) {
     // (a window that already holds what is needed is only replaced by one that holds more of it)
@@ -698,8 +698,8 @@ void Terrain::plan_windows(Vec3 focus) {
     const f32 lead_max = tile;
     c.x += clampf(lead.x, -lead_max, lead_max);
     c.y += clampf(lead.y, -lead_max, lead_max);
-    const f32 half_need = std::fmax(want.z - want.x, want.w - want.y) / 2 + lead_max + kDemMargin + tile;
-    const f32 half = clampf(std::ceil(std::fmax(kDemSize / 2, half_need) / 50) * 50, kDemSize / 2, kDemMaxSize / 2);
+    const f32 half_need = converted::open_minmax(std::fmax(converted::mm(want.z - want.x), converted::mm(want.w - want.y))) / 2 + lead_max + kDemMargin + tile;
+    const f32 half = clampf(std::ceil(converted::open_minmax(std::fmax(converted::mm(kDemSize / 2), converted::mm(half_need))) / 50) * 50, kDemSize / 2, kDemMaxSize / 2);
     planned = plan_dem(c, half, false);
     if (planned || job_) return;
   }
@@ -712,7 +712,7 @@ void Terrain::plan_windows(Vec3 focus) {
   for (std::size_t i = 1; i < needs.size(); converted::pre_inc(i)) {
     const Vec4& n = converted::at(needs, i);
     if (covers(n) || side_.size() >= 3) continue;
-    const f32 half = clampf(std::ceil((std::fmax(n.z - n.x, n.w - n.y) / 2 + kDemMargin + 400) / 50) * 50, 1500.0f, kDemMaxSize / 2);
+    const f32 half = clampf(std::ceil((converted::open_minmax(std::fmax(converted::mm(n.z - n.x), converted::mm(n.w - n.y))) / 2 + kDemMargin + 400) / 50) * 50, 1500.0f, kDemMaxSize / 2);
     if (plan_dem({(n.x + n.z) / 2, (n.y + n.w) / 2}, half, true) || job_) return;
   }
 }
@@ -790,7 +790,7 @@ bool Terrain::run_job(f64 deadline) {
       const std::size_t at = in.size();
       in.resize(converted::count(at + sizeof head + t.h.size() * 4));
       std::memcpy(in.data() + at, &head, sizeof head);
-      std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
+      if (!t.h.empty()) std::memcpy(in.data() + at + sizeof head, t.h.data(), t.h.size() * 4);
     }
     j.id = jobs::submit(kDemJob, std::move(in));
     return false;
@@ -799,7 +799,7 @@ bool Terrain::run_job(f64 deadline) {
   if (!jobs::take(j.id, out)) return false;
   j.id = 0;
   if (out.size() != static_cast<std::size_t>(g.n) * g.n * 4) { job_.reset(); retry_at_ = ::converted_terrain_cpp::now_ms() + 1500; return true; }
-  std::memcpy(g.h.data(), out.data(), out.size());
+  if (!out.empty()) std::memcpy(g.h.data(), out.data(), out.size());  // (a grid of no entries: nothing to copy - memcpy takes no null pointer)
   if (j.side) {
     // a far mate's window: kept beside the player's; the ground there is built again from it
     const f32 span = g.step * static_cast<f32>(g.n - 1);
@@ -821,7 +821,7 @@ bool Terrain::run_job(f64 deadline) {
   settled_ = true;
   job_.reset();
   f32 lo = 1e9f, hi = -1e9f;
-  for (f32 v : grid_.h) { lo = std::fmin(lo, v - ref_height_); hi = std::fmax(hi, v - ref_height_); }
+  for (f32 v : grid_.h) { lo = converted::open_minmax(std::fmin(converted::mm(lo), converted::mm(v - ref_height_))); hi = converted::open_minmax(std::fmax(converted::mm(hi), converted::mm(v - ref_height_))); }
   stats_.min_height = lo;
   stats_.max_height = hi;
   ++stats_.windows;
@@ -901,8 +901,8 @@ void Terrain::set_corridors(u64 owner, const Vec4& bounds, const std::vector<Map
       const f32 dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
       if (l2 < 1e-4f) continue;
       const CorridorSeg seg{a.x, a.y, dx, dy, l2, converted::at(hs, i), converted::at(hs, i + 1), half};
-      const f32 x0 = std::fmin(a.x, b.x) - reach, x1 = std::fmax(a.x, b.x) + reach, y0 = std::fmin(a.y, b.y) - reach, y1 = std::fmax(a.y, b.y) + reach;
-      converted::present(set)->box = {std::fmin(converted::present(set)->box.x, x0), std::fmin(converted::present(set)->box.y, y0), std::fmax(converted::present(set)->box.z, x1), std::fmax(converted::present(set)->box.w, y1)};
+      const f32 x0 = converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - reach, x1 = converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + reach, y0 = converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - reach, y1 = converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + reach;
+      converted::present(set)->box = {converted::open_minmax(std::fmin(converted::mm(converted::present(set)->box.x), converted::mm(x0))), converted::open_minmax(std::fmin(converted::mm(converted::present(set)->box.y), converted::mm(y0))), converted::open_minmax(std::fmax(converted::mm(converted::present(set)->box.z), converted::mm(x1))), converted::open_minmax(std::fmax(converted::mm(converted::present(set)->box.w), converted::mm(y1)))};
       for (i32 gx = static_cast<i32>(converted::fits<int>(std::floor(x0 / kRoadGrid))); gx <= static_cast<i32>(converted::fits<int>(std::floor(x1 / kRoadGrid))); converted::pre_inc(gx))
         for (i32 gy = static_cast<i32>(converted::fits<int>(std::floor(y0 / kRoadGrid))); gy <= static_cast<i32>(converted::fits<int>(std::floor(y1 / kRoadGrid))); converted::pre_inc(gy)) converted::present(set)->grid[road_key(gx, gy)].push_back(seg);
     }
@@ -911,7 +911,7 @@ void Terrain::set_corridors(u64 owner, const Vec4& bounds, const std::vector<Map
   corridors_.push_back(std::move(set));
   // the ground of the tile's square changed where its streets run (nobody else's ground did)
   if (box.z > box.x) {
-    const Vec4 c{std::fmax(box.x, bounds.x), std::fmax(box.y, bounds.y), std::fmin(box.z, bounds.z), std::fmin(box.w, bounds.w)};
+    const Vec4 c{converted::open_minmax(std::fmax(converted::mm(box.x), converted::mm(bounds.x))), converted::open_minmax(std::fmax(converted::mm(box.y), converted::mm(bounds.y))), converted::open_minmax(std::fmin(converted::mm(box.z), converted::mm(bounds.z))), converted::open_minmax(std::fmin(converted::mm(box.w), converted::mm(bounds.w)))};
     if (c.z > c.x && c.w > c.y) dirty(c.x, c.y, c.z, c.w, false);
   }
 }
@@ -921,7 +921,7 @@ void Terrain::remove_corridors(u64 owner) {
     const Vec4 box = converted::present((*it))->box, bounds = converted::present((*it))->bounds;
       converted::erase(corridors_, it);
     if (box.z > box.x) {
-      const Vec4 c{std::fmax(box.x, bounds.x), std::fmax(box.y, bounds.y), std::fmin(box.z, bounds.z), std::fmin(box.w, bounds.w)};
+      const Vec4 c{converted::open_minmax(std::fmax(converted::mm(box.x), converted::mm(bounds.x))), converted::open_minmax(std::fmax(converted::mm(box.y), converted::mm(bounds.y))), converted::open_minmax(std::fmin(converted::mm(box.z), converted::mm(bounds.z))), converted::open_minmax(std::fmin(converted::mm(box.w), converted::mm(bounds.w)))};
       if (c.z > c.x && c.w > c.y) dirty(c.x, c.y, c.z, c.w, false);
     }
     return;
@@ -953,7 +953,7 @@ f32 Terrain::road_level(f32 x, f32 y, f32 h) const {
     const f32 ws = w * w * (3 - 2 * w);
     sw += ws;
     sh += ws * (s.ha + (s.hb - s.ha) * t);
-    best = std::fmax(best, w);
+    best = converted::open_minmax(std::fmax(converted::mm(best), converted::mm(w)));
   }
   if (sw <= 0) return h;
   return h + (sh / sw - h) * (best * best * (3 - 2 * best));
@@ -967,7 +967,7 @@ f32 Terrain::node_height(f32 x, f32 y) const {
     const f32 r = std::sqrt(dx * dx + dy * dy);
     if (r < c.r) h += crater_profile(r, c.r, c.depth, c.rim);
   }
-  if (!water_.empty() && water_at(x, y)) return std::fmin(h, e - kWaterBed);
+  if (!water_.empty() && water_at(x, y)) return converted::open_minmax(std::fmin(converted::mm(h), converted::mm(e - kWaterBed)));
   return h;
 }
 f32 Terrain::height(f32 x, f32 y) const {
@@ -989,7 +989,7 @@ f32 Terrain::footprint_base(const std::vector<Vec2>& ring) const {
     // (the natural ground, or the street's corridor where it cuts lower: never floating)
     const Vec2 c = (a + b) * 0.5f;
     const f32 ea = elevation(a.x, a.y), ec = elevation(c.x, c.y);
-    m = std::fmin(m, std::fmin(std::fmin(ea, road_level(a.x, a.y, ea)), std::fmin(ec, road_level(c.x, c.y, ec))));
+    m = converted::open_minmax(std::fmin(converted::mm(m), converted::mm(converted::open_minmax(std::fmin(converted::mm(converted::open_minmax(std::fmin(converted::mm(ea), converted::mm(road_level(a.x, a.y, ea))))), converted::mm(converted::open_minmax(std::fmin(converted::mm(ec), converted::mm(road_level(c.x, c.y, ec))))))))));
   }
   return m < 1e8f ? m : 0.0f;
 }
@@ -1043,7 +1043,7 @@ i32 Terrain::surface_at(f32 x, f32 y) const {
 void Terrain::add_water_polygon(const std::vector<std::vector<Vec2>>& rings) {
   if (rings.empty() || converted::at(rings, 0).size() < 3) return;
   f32 y_lo = 1e9f, y_hi = -1e9f, x_lo = 1e9f, x_hi = -1e9f;
-  for (Vec2 p : converted::at(rings, 0)) { y_lo = std::fmin(y_lo, p.y); y_hi = std::fmax(y_hi, p.y); x_lo = std::fmin(x_lo, p.x); x_hi = std::fmax(x_hi, p.x); }
+  for (Vec2 p : converted::at(rings, 0)) { y_lo = converted::open_minmax(std::fmin(converted::mm(y_lo), converted::mm(p.y))); y_hi = converted::open_minmax(std::fmax(converted::mm(y_hi), converted::mm(p.y))); x_lo = converted::open_minmax(std::fmin(converted::mm(x_lo), converted::mm(p.x))); x_hi = converted::open_minmax(std::fmax(converted::mm(x_hi), converted::mm(p.x))); }
   // Scanline fill (even-odd over all rings: courtyards / islands stay dry), cell centres.
   std::vector<f32> xs;
   const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor(y_lo / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor(y_hi / kWaterCell)));
@@ -1071,10 +1071,10 @@ void Terrain::add_waterway(const std::vector<Vec2>& pts, f32 width, f32 speed) {
     if (l < 0.2f) continue;
     const Vec2 u{(c.x - a.x) / l, (c.y - a.y) / l};
     const f32 half = width / 2, reach = half + 30;  // world_water.mjs: flow felt 30 m beyond the banks
-    const i32 i0 = static_cast<i32>(converted::fits<int>(std::floor((std::fmin(a.x, c.x) - reach) / kWaterCell))), i1 = static_cast<i32>(converted::fits<int>(std::floor((std::fmax(a.x, c.x) + reach) / kWaterCell)));
-    const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor((std::fmin(a.y, c.y) - reach) / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor((std::fmax(a.y, c.y) + reach) / kWaterCell)));
-    x_lo = std::fmin(x_lo, std::fmin(a.x, c.x) - half); x_hi = std::fmax(x_hi, std::fmax(a.x, c.x) + half);
-    y_lo = std::fmin(y_lo, std::fmin(a.y, c.y) - half); y_hi = std::fmax(y_hi, std::fmax(a.y, c.y) + half);
+    const i32 i0 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(c.x))) - reach) / kWaterCell))), i1 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(c.x))) + reach) / kWaterCell)));
+    const i32 j0 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(c.y))) - reach) / kWaterCell))), j1 = static_cast<i32>(converted::fits<int>(std::floor((converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(c.y))) + reach) / kWaterCell)));
+    x_lo = converted::open_minmax(std::fmin(converted::mm(x_lo), converted::mm(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(c.x))) - half))); x_hi = converted::open_minmax(std::fmax(converted::mm(x_hi), converted::mm(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(c.x))) + half)));
+    y_lo = converted::open_minmax(std::fmin(converted::mm(y_lo), converted::mm(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(c.y))) - half))); y_hi = converted::open_minmax(std::fmax(converted::mm(y_hi), converted::mm(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(c.y))) + half)));
     for (i32 i = i0; i <= i1; converted::pre_inc(i))
       for (i32 j = j0; j <= j1; converted::pre_inc(j)) {
         const f32 x = (static_cast<f32>(i) + 0.5f) * kWaterCell, y = (static_cast<f32>(j) + 0.5f) * kWaterCell;
@@ -1104,12 +1104,12 @@ void Terrain::add_bridge(Vec2 a, Vec2 b, f32 width) {
 }
 Vec3 albedo(Vec3 c) {
   const f32 l = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
-  const f32 target = std::fmin(0.24f, std::fmax(0.07f, l * 0.8f + 0.03f)), k = target / std::fmax(0.02f, l);
+  const f32 target = converted::open_minmax(std::fmin(converted::mm(0.24f), converted::mm(converted::open_minmax(std::fmax(converted::mm(0.07f), converted::mm(l * 0.8f + 0.03f)))))), k = target / converted::open_minmax(std::fmax(converted::mm(0.02f), converted::mm(l)));
   f32 R = c.x * k, G = c.y * k, B = c.z * k;
-  const f32 m = (R + G + B) / 3, sat = std::fmax(R, std::fmax(G, B)) - std::fmin(R, std::fmin(G, B));
+  const f32 m = (R + G + B) / 3, sat = converted::open_minmax(std::fmax(converted::mm(R), converted::mm(converted::open_minmax(std::fmax(converted::mm(G), converted::mm(B)))))) - converted::open_minmax(std::fmin(converted::mm(R), converted::mm(converted::open_minmax(std::fmin(converted::mm(G), converted::mm(B))))));
   if (sat < 0.05f) { R = R * 0.85f + m * 0.15f; G = G * 0.85f + m * 0.15f; B = B * 0.85f + m * 0.15f; }
   if (B > G && B > R && sat > 0.04f) B *= 0.85f;  // haze / water-ish blue cast -> calmer
-  return {std::fmin(0.45f, R), std::fmin(0.45f, G), std::fmin(0.45f, B)};
+  return {converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(R))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(G))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(B)))};
 }
 f32 srgb_lin8(u8 v) { const f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); }
 std::string Terrain::take_image_requests() {
@@ -1129,7 +1129,7 @@ Vec4 Terrain::image_bounds(const TileKey& k) const {
   f64 ax, ay, bx, by;
   proj_.project(lon0, lat0, ax, ay);
   proj_.project(lon1, lat1, bx, by);
-  return {static_cast<f32>(std::fmin(ax, bx)), static_cast<f32>(std::fmin(ay, by)), static_cast<f32>(std::fmax(ax, bx)), static_cast<f32>(std::fmax(ay, by))};
+  return {static_cast<f32>(converted::open_minmax(std::fmin(converted::mm(ax), converted::mm(bx)))), static_cast<f32>(converted::open_minmax(std::fmin(converted::mm(ay), converted::mm(by)))), static_cast<f32>(converted::open_minmax(std::fmax(converted::mm(ax), converted::mm(bx)))), static_cast<f32>(converted::open_minmax(std::fmax(converted::mm(ay), converted::mm(by))))};
 }
 void Terrain::plan_images(Vec3 focus) {
   // SIZE_M 1600 around the focus (10 m grid of it), REBUILD_MOVE_M 350
@@ -1217,8 +1217,8 @@ void Terrain::add_tint(u64 owner, const std::vector<std::vector<Vec2>>& rings, V
   if (rings.empty() || converted::at(rings, 0).size() < 3) return;
   Tint t{owner, {1e30f, 1e30f, -1e30f, -1e30f}, to_linear(srgb), rings};
   for (Vec2 p : converted::at(rings, 0)) {
-    t.box.x = std::fmin(t.box.x, p.x); t.box.y = std::fmin(t.box.y, p.y);
-    t.box.z = std::fmax(t.box.z, p.x); t.box.w = std::fmax(t.box.w, p.y);
+    t.box.x = converted::open_minmax(std::fmin(converted::mm(t.box.x), converted::mm(p.x))); t.box.y = converted::open_minmax(std::fmin(converted::mm(t.box.y), converted::mm(p.y)));
+    t.box.z = converted::open_minmax(std::fmax(converted::mm(t.box.z), converted::mm(p.x))); t.box.w = converted::open_minmax(std::fmax(converted::mm(t.box.w), converted::mm(p.y)));
   }
   repaint(t.box);
   tints_.push_back(std::move(t));
@@ -1548,20 +1548,20 @@ void Terrain::build_water_chunk(i32 ci, i32 cj, bool detail) {
         for (i32 i = 0; i < W; converted::pre_inc(i)) {
           if (!converted::at(water, static_cast<std::size_t>(j) * W + i)) continue;
           f32 d = at(i, j);
-          if (i > 0) d = std::fmin(d, at(converted::minus(i, 1), j) + 1);
-          if (j > 0) d = std::fmin(d, at(i, converted::minus(j, 1)) + 1);
-          if (i > 0 && j > 0) d = std::fmin(d, at(converted::minus(i, 1), converted::minus(j, 1)) + 1.414f);
-          if (i < converted::minus(W, 1) && j > 0) d = std::fmin(d, at(converted::plus(i, 1), converted::minus(j, 1)) + 1.414f);
+          if (i > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), j) + 1)));
+          if (j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(i, converted::minus(j, 1)) + 1)));
+          if (i > 0 && j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), converted::minus(j, 1)) + 1.414f)));
+          if (i < converted::minus(W, 1) && j > 0) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), converted::minus(j, 1)) + 1.414f)));
           at(i, j) = d;
         }
       for (i32 j = converted::minus(W, 1); j >= 0; converted::pre_dec(j))
         for (i32 i = converted::minus(W, 1); i >= 0; converted::pre_dec(i)) {
           if (!converted::at(water, static_cast<std::size_t>(j) * W + i)) continue;
           f32 d = at(i, j);
-          if (i < converted::minus(W, 1)) d = std::fmin(d, at(converted::plus(i, 1), j) + 1);
-          if (j < converted::minus(W, 1)) d = std::fmin(d, at(i, converted::plus(j, 1)) + 1);
-          if (i < converted::minus(W, 1) && j < converted::minus(W, 1)) d = std::fmin(d, at(converted::plus(i, 1), converted::plus(j, 1)) + 1.414f);
-          if (i > 0 && j < converted::minus(W, 1)) d = std::fmin(d, at(converted::minus(i, 1), converted::plus(j, 1)) + 1.414f);
+          if (i < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), j) + 1)));
+          if (j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(i, converted::plus(j, 1)) + 1)));
+          if (i < converted::minus(W, 1) && j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::plus(i, 1), converted::plus(j, 1)) + 1.414f)));
+          if (i > 0 && j < converted::minus(W, 1)) d = converted::open_minmax(std::fmin(converted::mm(d), converted::mm(at(converted::minus(i, 1), converted::plus(j, 1)) + 1.414f)));
           at(i, j) = d;
         }
       // corners shared by their cells (vtx in world_water.mjs)
@@ -1581,7 +1581,7 @@ void Terrain::build_water_chunk(i32 ci, i32 cj, bool detail) {
           converted::pre_inc(n);
         }
         const f32 x = (converted::plus(cx0, a)) * kWaterCell, y = (converted::plus(cy0, b)) * kWaterCell;
-        const f32 shore = n == 4 ? std::fmin(d / 4 * kWaterCell, 40.0f) : 0;
+        const f32 shore = n == 4 ? converted::open_minmax(std::fmin(converted::mm(d / 4 * kWaterCell), converted::mm(40.0f))) : 0;
         const f32 rec[3] = {shore + 1, n ? fl.x / static_cast<f32>(n) : 0, n ? fl.y / static_cast<f32>(n) : 0};
         v = static_cast<i32>(m.vertex_count());
         m.push({x, y, water_level(x, y) + kWaterRenderZ}, {0, 0, 1}, color, {x * 0.05f, y * 0.05f});
@@ -2103,6 +2103,10 @@ namespace MapFeatures { using converted::arg; using converted::same; using conve
   s.friction = static_cast<float>(draw.number());
   s.restitution = static_cast<float>(draw.number());
   s.rolling_resistance = static_cast<float>(draw.number());
+  s.soft_mass = static_cast<float>(draw.number());
+  s.soft_stiffness = static_cast<float>(draw.number());
+  s.soft_damping = static_cast<float>(draw.number());
+  converted::fill_array(s.soft_impedance, [&]() -> float { return static_cast<float>(draw.number()); });
   s.sensor = draw.flag();
   s.category_bits = static_cast<u64>(draw.bits());
   s.mask_bits = static_cast<u64>(draw.bits());
@@ -2115,11 +2119,11 @@ namespace MapFeatures { using converted::arg; using converted::same; using conve
   return s;
 }
 } namespace kern::physics { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
-[[maybe_unused]] static converted::Value arg(const physics::ShapeMaterial& s) { return converted::Value::structure({arg(s.density), arg(s.friction), arg(s.restitution), arg(s.rolling_resistance), arg(s.sensor), arg(s.category_bits), arg(s.mask_bits), arg(s.group_index), arg(s.contact_events), arg(s.sensor_events), arg(s.hit_events), arg(s.user), arg(s.surface)}); }
-[[maybe_unused]] static bool same(const physics::ShapeMaterial& want, const converted::Value& got) { return converted::rows_of(got, 13) && converted::at_place(same(want.density, (*got.rows)[0]), ".density") && converted::at_place(same(want.friction, (*got.rows)[1]), ".friction") && converted::at_place(same(want.restitution, (*got.rows)[2]), ".restitution") && converted::at_place(same(want.rolling_resistance, (*got.rows)[3]), ".rolling_resistance") && converted::at_place(same(want.sensor, (*got.rows)[4]), ".sensor") && converted::at_place(same(want.category_bits, (*got.rows)[5]), ".category_bits") && converted::at_place(same(want.mask_bits, (*got.rows)[6]), ".mask_bits") && converted::at_place(same(want.group_index, (*got.rows)[7]), ".group_index") && converted::at_place(same(want.contact_events, (*got.rows)[8]), ".contact_events") && converted::at_place(same(want.sensor_events, (*got.rows)[9]), ".sensor_events") && converted::at_place(same(want.hit_events, (*got.rows)[10]), ".hit_events") && converted::at_place(same(want.user, (*got.rows)[11]), ".user") && converted::at_place(same(want.surface, (*got.rows)[12]), ".surface"); }
-[[maybe_unused]] static bool defined(const physics::ShapeMaterial& s) { return defined(s.density) && defined(s.friction) && defined(s.restitution) && defined(s.rolling_resistance) && defined(s.sensor) && defined(s.category_bits) && defined(s.mask_bits) && defined(s.group_index) && defined(s.contact_events) && defined(s.sensor_events) && defined(s.hit_events) && defined(s.user) && defined(s.surface); }
-[[maybe_unused]] static std::string text(const physics::ShapeMaterial& s) { return std::string("{") + text(s.density) + ", " + text(s.friction) + ", " + text(s.restitution) + ", " + text(s.rolling_resistance) + ", " + text(s.sensor) + ", " + text(s.category_bits) + ", " + text(s.mask_bits) + ", " + text(s.group_index) + ", " + text(s.contact_events) + ", " + text(s.sensor_events) + ", " + text(s.hit_events) + ", " + text(s.user) + ", " + text(s.surface) + "}"; }
-[[maybe_unused]] static void take(physics::ShapeMaterial& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 13) return; converted::take_as<float>(s.density, (*v.rows)[0]); converted::take_as<float>(s.friction, (*v.rows)[1]); converted::take_as<float>(s.restitution, (*v.rows)[2]); converted::take_as<float>(s.rolling_resistance, (*v.rows)[3]); converted::take_as<bool>(s.sensor, (*v.rows)[4]); converted::take_as<u64>(s.category_bits, (*v.rows)[5]); converted::take_as<u64>(s.mask_bits, (*v.rows)[6]); converted::take_as<int>(s.group_index, (*v.rows)[7]); converted::take_as<bool>(s.contact_events, (*v.rows)[8]); converted::take_as<bool>(s.sensor_events, (*v.rows)[9]); converted::take_as<bool>(s.hit_events, (*v.rows)[10]); converted::take_as<u64>(s.user, (*v.rows)[11]); converted::take_as<physics::Surface>(s.surface, (*v.rows)[12]); }
+[[maybe_unused]] static converted::Value arg(const physics::ShapeMaterial& s) { return converted::Value::structure({arg(s.density), arg(s.friction), arg(s.restitution), arg(s.rolling_resistance), arg(s.soft_mass), arg(s.soft_stiffness), arg(s.soft_damping), arg(converted::array_list(s.soft_impedance)), arg(s.sensor), arg(s.category_bits), arg(s.mask_bits), arg(s.group_index), arg(s.contact_events), arg(s.sensor_events), arg(s.hit_events), arg(s.user), arg(s.surface)}); }
+[[maybe_unused]] static bool same(const physics::ShapeMaterial& want, const converted::Value& got) { return converted::rows_of(got, 17) && converted::at_place(same(want.density, (*got.rows)[0]), ".density") && converted::at_place(same(want.friction, (*got.rows)[1]), ".friction") && converted::at_place(same(want.restitution, (*got.rows)[2]), ".restitution") && converted::at_place(same(want.rolling_resistance, (*got.rows)[3]), ".rolling_resistance") && converted::at_place(same(want.soft_mass, (*got.rows)[4]), ".soft_mass") && converted::at_place(same(want.soft_stiffness, (*got.rows)[5]), ".soft_stiffness") && converted::at_place(same(want.soft_damping, (*got.rows)[6]), ".soft_damping") && converted::at_place(same(converted::array_list(want.soft_impedance), (*got.rows)[7]), ".soft_impedance") && converted::at_place(same(want.sensor, (*got.rows)[8]), ".sensor") && converted::at_place(same(want.category_bits, (*got.rows)[9]), ".category_bits") && converted::at_place(same(want.mask_bits, (*got.rows)[10]), ".mask_bits") && converted::at_place(same(want.group_index, (*got.rows)[11]), ".group_index") && converted::at_place(same(want.contact_events, (*got.rows)[12]), ".contact_events") && converted::at_place(same(want.sensor_events, (*got.rows)[13]), ".sensor_events") && converted::at_place(same(want.hit_events, (*got.rows)[14]), ".hit_events") && converted::at_place(same(want.user, (*got.rows)[15]), ".user") && converted::at_place(same(want.surface, (*got.rows)[16]), ".surface"); }
+[[maybe_unused]] static bool defined(const physics::ShapeMaterial& s) { return defined(s.density) && defined(s.friction) && defined(s.restitution) && defined(s.rolling_resistance) && defined(s.soft_mass) && defined(s.soft_stiffness) && defined(s.soft_damping) && defined(converted::array_list(s.soft_impedance)) && defined(s.sensor) && defined(s.category_bits) && defined(s.mask_bits) && defined(s.group_index) && defined(s.contact_events) && defined(s.sensor_events) && defined(s.hit_events) && defined(s.user) && defined(s.surface); }
+[[maybe_unused]] static std::string text(const physics::ShapeMaterial& s) { return std::string("{") + text(s.density) + ", " + text(s.friction) + ", " + text(s.restitution) + ", " + text(s.rolling_resistance) + ", " + text(s.soft_mass) + ", " + text(s.soft_stiffness) + ", " + text(s.soft_damping) + ", " + text(converted::array_list(s.soft_impedance)) + ", " + text(s.sensor) + ", " + text(s.category_bits) + ", " + text(s.mask_bits) + ", " + text(s.group_index) + ", " + text(s.contact_events) + ", " + text(s.sensor_events) + ", " + text(s.hit_events) + ", " + text(s.user) + ", " + text(s.surface) + "}"; }
+[[maybe_unused]] static void take(physics::ShapeMaterial& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 17) return; converted::take_as<float>(s.density, (*v.rows)[0]); converted::take_as<float>(s.friction, (*v.rows)[1]); converted::take_as<float>(s.restitution, (*v.rows)[2]); converted::take_as<float>(s.rolling_resistance, (*v.rows)[3]); converted::take_as<float>(s.soft_mass, (*v.rows)[4]); converted::take_as<float>(s.soft_stiffness, (*v.rows)[5]); converted::take_as<float>(s.soft_damping, (*v.rows)[6]); { std::vector<float> items; converted::take_as<std::vector<float>>(items, (*v.rows)[7]); converted::array_from(s.soft_impedance, items); } converted::take_as<bool>(s.sensor, (*v.rows)[8]); converted::take_as<u64>(s.category_bits, (*v.rows)[9]); converted::take_as<u64>(s.mask_bits, (*v.rows)[10]); converted::take_as<int>(s.group_index, (*v.rows)[11]); converted::take_as<bool>(s.contact_events, (*v.rows)[12]); converted::take_as<bool>(s.sensor_events, (*v.rows)[13]); converted::take_as<bool>(s.hit_events, (*v.rows)[14]); converted::take_as<u64>(s.user, (*v.rows)[15]); converted::take_as<physics::Surface>(s.surface, (*v.rows)[16]); }
 } namespace converted_terrain_cpp {
 [[maybe_unused]] static physics::ShapeSettings draw_kern__physics__ShapeSettings(converted::Draw& draw) {
   physics::ShapeSettings s{};
@@ -2135,15 +2139,25 @@ namespace MapFeatures { using converted::arg; using converted::same; using conve
   static std::deque<std::vector<unsigned int>> kept_indices;
   kept_indices.push_back(draw_list(draw, [&]() -> unsigned int { return static_cast<unsigned int>(draw.below(40)); }));
   s.indices = {kept_indices.back().data(), kept_indices.back().size()};
+  static std::deque<std::vector<Vec3>> kept_contact_points;
+  kept_contact_points.push_back(draw_list(draw, [&]() -> Vec3 { return draw.vector(); }));
+  s.contact_points = {kept_contact_points.back().data(), kept_contact_points.back().size()};
+  static std::deque<std::vector<int>> kept_contact_edge_start;
+  kept_contact_edge_start.push_back(draw_list(draw, [&]() -> int { return static_cast<int>(draw.whole()); }));
+  s.contact_edge_start = {kept_contact_edge_start.back().data(), kept_contact_edge_start.back().size()};
+  static std::deque<std::vector<int>> kept_contact_edges;
+  kept_contact_edges.push_back(draw_list(draw, [&]() -> int { return static_cast<int>(draw.whole()); }));
+  s.contact_edges = {kept_contact_edges.back().data(), kept_contact_edges.back().size()};
+  s.contact_spacing = static_cast<float>(draw.number());
   s.material = draw_kern__physics__ShapeMaterial(draw);
   return s;
 }
 } namespace kern::physics { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
-[[maybe_unused]] static converted::Value arg(const physics::ShapeSettings& s) { return converted::Value::structure({arg(s.kind), arg(s.center), arg(s.rotation), arg(s.size), arg(s.radius), arg(s.length), arg(std::vector<Vec3>(s.points.begin(), s.points.end())), arg(std::vector<unsigned int>(s.indices.begin(), s.indices.end())), arg(s.material)}); }
-[[maybe_unused]] static bool same(const physics::ShapeSettings& want, const converted::Value& got) { return converted::rows_of(got, 9) && converted::at_place(same(want.kind, (*got.rows)[0]), ".kind") && converted::at_place(same(want.center, (*got.rows)[1]), ".center") && converted::at_place(same(want.rotation, (*got.rows)[2]), ".rotation") && converted::at_place(same(want.size, (*got.rows)[3]), ".size") && converted::at_place(same(want.radius, (*got.rows)[4]), ".radius") && converted::at_place(same(want.length, (*got.rows)[5]), ".length") && converted::at_place(same(std::vector<Vec3>(want.points.begin(), want.points.end()), (*got.rows)[6]), ".points") && converted::at_place(same(std::vector<unsigned int>(want.indices.begin(), want.indices.end()), (*got.rows)[7]), ".indices") && converted::at_place(same(want.material, (*got.rows)[8]), ".material"); }
-[[maybe_unused]] static bool defined(const physics::ShapeSettings& s) { return defined(s.kind) && defined(s.center) && defined(s.rotation) && defined(s.size) && defined(s.radius) && defined(s.length) && defined(std::vector<Vec3>(s.points.begin(), s.points.end())) && defined(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) && defined(s.material); }
-[[maybe_unused]] static std::string text(const physics::ShapeSettings& s) { return std::string("{") + text(s.kind) + ", " + text(s.center) + ", " + text(s.rotation) + ", " + text(s.size) + ", " + text(s.radius) + ", " + text(s.length) + ", " + text(std::vector<Vec3>(s.points.begin(), s.points.end())) + ", " + text(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) + ", " + text(s.material) + "}"; }
-[[maybe_unused]] static void take(physics::ShapeSettings& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 9) return; converted::take_as<physics::ShapeKind>(s.kind, (*v.rows)[0]); converted::take_as<Vec3>(s.center, (*v.rows)[1]); converted::take_as<Quat>(s.rotation, (*v.rows)[2]); converted::take_as<Vec3>(s.size, (*v.rows)[3]); converted::take_as<float>(s.radius, (*v.rows)[4]); converted::take_as<float>(s.length, (*v.rows)[5]); converted::take_as<physics::ShapeMaterial>(s.material, (*v.rows)[8]); }
+[[maybe_unused]] static converted::Value arg(const physics::ShapeSettings& s) { return converted::Value::structure({arg(s.kind), arg(s.center), arg(s.rotation), arg(s.size), arg(s.radius), arg(s.length), arg(std::vector<Vec3>(s.points.begin(), s.points.end())), arg(std::vector<unsigned int>(s.indices.begin(), s.indices.end())), arg(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())), arg(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())), arg(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())), arg(s.contact_spacing), arg(s.material)}); }
+[[maybe_unused]] static bool same(const physics::ShapeSettings& want, const converted::Value& got) { return converted::rows_of(got, 13) && converted::at_place(same(want.kind, (*got.rows)[0]), ".kind") && converted::at_place(same(want.center, (*got.rows)[1]), ".center") && converted::at_place(same(want.rotation, (*got.rows)[2]), ".rotation") && converted::at_place(same(want.size, (*got.rows)[3]), ".size") && converted::at_place(same(want.radius, (*got.rows)[4]), ".radius") && converted::at_place(same(want.length, (*got.rows)[5]), ".length") && converted::at_place(same(std::vector<Vec3>(want.points.begin(), want.points.end()), (*got.rows)[6]), ".points") && converted::at_place(same(std::vector<unsigned int>(want.indices.begin(), want.indices.end()), (*got.rows)[7]), ".indices") && converted::at_place(same(std::vector<Vec3>(want.contact_points.begin(), want.contact_points.end()), (*got.rows)[8]), ".contact_points") && converted::at_place(same(std::vector<int>(want.contact_edge_start.begin(), want.contact_edge_start.end()), (*got.rows)[9]), ".contact_edge_start") && converted::at_place(same(std::vector<int>(want.contact_edges.begin(), want.contact_edges.end()), (*got.rows)[10]), ".contact_edges") && converted::at_place(same(want.contact_spacing, (*got.rows)[11]), ".contact_spacing") && converted::at_place(same(want.material, (*got.rows)[12]), ".material"); }
+[[maybe_unused]] static bool defined(const physics::ShapeSettings& s) { return defined(s.kind) && defined(s.center) && defined(s.rotation) && defined(s.size) && defined(s.radius) && defined(s.length) && defined(std::vector<Vec3>(s.points.begin(), s.points.end())) && defined(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) && defined(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())) && defined(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())) && defined(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())) && defined(s.contact_spacing) && defined(s.material); }
+[[maybe_unused]] static std::string text(const physics::ShapeSettings& s) { return std::string("{") + text(s.kind) + ", " + text(s.center) + ", " + text(s.rotation) + ", " + text(s.size) + ", " + text(s.radius) + ", " + text(s.length) + ", " + text(std::vector<Vec3>(s.points.begin(), s.points.end())) + ", " + text(std::vector<unsigned int>(s.indices.begin(), s.indices.end())) + ", " + text(std::vector<Vec3>(s.contact_points.begin(), s.contact_points.end())) + ", " + text(std::vector<int>(s.contact_edge_start.begin(), s.contact_edge_start.end())) + ", " + text(std::vector<int>(s.contact_edges.begin(), s.contact_edges.end())) + ", " + text(s.contact_spacing) + ", " + text(s.material) + "}"; }
+[[maybe_unused]] static void take(physics::ShapeSettings& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 13) return; converted::take_as<physics::ShapeKind>(s.kind, (*v.rows)[0]); converted::take_as<Vec3>(s.center, (*v.rows)[1]); converted::take_as<Quat>(s.rotation, (*v.rows)[2]); converted::take_as<Vec3>(s.size, (*v.rows)[3]); converted::take_as<float>(s.radius, (*v.rows)[4]); converted::take_as<float>(s.length, (*v.rows)[5]); converted::take_as<float>(s.contact_spacing, (*v.rows)[11]); converted::take_as<physics::ShapeMaterial>(s.material, (*v.rows)[12]); }
 } namespace converted_terrain_cpp {
 [[maybe_unused]] static physics::Shape draw_kern__physics__Shape(converted::Draw& draw) {
   physics::Shape s{};
