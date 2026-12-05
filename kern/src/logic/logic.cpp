@@ -2818,6 +2818,11 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
 bool has_native_blueprint(const Graph& g) { return blueprint_registry().count(graph_hash(g)) > 0; }
+bool has_native_blueprint(const Graph& own, const Blueprints& all) {
+  if (own.uses.empty()) return has_native_blueprint(own);
+  Graph linked;
+  return link(own, all, linked) && has_native_blueprint(linked);
+}
 
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).

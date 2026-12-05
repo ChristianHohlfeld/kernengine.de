@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <vector>
 #include "kern/core/jobs.h"
+#include "kern/game/embedded.h"
+#include "kern/game/runtime.h"
+#include "kern/gfx/renderer.h"
 int kern_main() { return 0; }
 int main() {
   for (const bool threads : {true, false}) {
@@ -18,6 +21,26 @@ int main() {
       return 1;
     }
   }
-  std::printf("ok   the Blueprint's job of kind 3 runs on the engine's workers and in its pump (563)\n");
+  // (the world of the level runs the Blueprint as its class: its job stays the class's KERN_JOB - the page's workers get it,
+  // the interpreter does not take it over - kern/game/interpreted_jobs.h)
+  kern::Renderer renderer;
+  kern::game::GameWorld world(renderer);
+  world.set_project(&kern::game::embedded_project());
+  if (!world.start_level("cases.klevel", kern::game::SimMode::simulate)) {
+    std::printf("FAIL the level of the project does not start: %s\n", kern::last_error());
+    return 1;
+  }
+  kern::jobs::set_threads(false);
+  kern::jobs::set_external(true);
+  kern::jobs::submit(3, {1, 2});
+  const std::size_t handed = kern::jobs::take_queued().size();
+  kern::jobs::set_external(false);
+  world.stop();
+  kern::jobs::reset();
+  if (handed <= 4) {
+    std::printf("FAIL the world of the level took over the class's job of kind 3 (it is not handed to the page's workers)\n");
+    return 1;
+  }
+  std::printf("ok   the Blueprint's job of kind 3 runs on the engine's workers and in its pump (563), as the class's also where a world runs the level\n");
   return 0;
 }

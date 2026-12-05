@@ -153,7 +153,7 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
     all.emplace_back(b.name, &b.logic);
-    if (!(p->runtime->native && logic::has_native_blueprint(b.logic))) interpreted.emplace_back(b.name, &b.logic);   // (a library too: no instance)
+    if (!(p->runtime->native && logic::has_native_blueprint(b.logic, p->runtime->blueprints))) interpreted.emplace_back(b.name, &b.logic);   // (a library too: no instance)
   }
   p->jobs.define(interpreted, all, p->project.settings.loop_budget);
   p->app = given ? given : program_app(*p->runtime);

@@ -56,7 +56,7 @@ void GameWorld::start_logic() {
   for (const Actor& a : level_.actors)
     if (a.logic && !a.logic->empty()) {
       all.emplace_back(a.name, &*a.logic);
-      if (!(logic_->native && logic::has_native_blueprint(*a.logic))) interpreted.emplace_back(a.name, &*a.logic);
+      if (!(logic_->native && logic::has_native_blueprint(*a.logic, logic_->blueprints))) interpreted.emplace_back(a.name, &*a.logic);
     }
   if (project_)
     for (const ProgramBlueprint& b : project_->blueprints) all.emplace_back(b.name, &b.logic);
