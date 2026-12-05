@@ -33,7 +33,10 @@ const std::vector<const char*>& varied_quantities() {
       // the sensors (Task::Noise)
       "encoder_bias", "imu_mount", "imu_lag", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
       // the shoves
-      "push", "push_interval"};
+      "push", "push_interval",
+      // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
+      // turn-in-place envs, the head's and the body's pose
+      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command"};
   return names;
 }
 
@@ -85,7 +88,7 @@ void DuckEnv::reset() {
     replay_progress_.clear(); replay_push_.clear(); replay_actions_.clear();
   }
   const Task::Start s = task_->reset(rng_);
-  game::Level l = task_->randomize ? impl_->base_play : impl_->base;
+  game::Level l = task_->randomize && task_->gear_play() ? impl_->base_play : impl_->base;
   const std::size_t actors = l.actors.size();
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
   if (ledger()) {
@@ -147,6 +150,7 @@ void DuckEnv::reset() {
   game::GameWorld& w = *impl_->world;
   w.start(l, game::SimMode::simulate);
   w.set_walker_external(duck_, true);
+  task_->started(w, duck_);
   step_ = 0;
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
@@ -223,14 +227,9 @@ Env::Step DuckEnv::step(const f32* action) {
   i32 guard = 0;
   do {
     w.step_once();
+    task_->physics_step(w, duck_);
   } while (!w.walker_tick_due(duck_) && ++guard < 64);
   ++step_;
-  if (task_->randomize && step_ >= next_push_) {
-    const f32 p = task_->noise.push * push_scale;
-    if (p > 0) note_varied("push");
-    w.walker_push(duck_, {rng_.uniform(-p, p), rng_.uniform(-p, p), 0});
-    next_push_ = step_ + push_interval();
-  }
   w.walker_probe(duck_, probe_);
   Step r;
   r.reward = task_->reward(Tick{probe_, last_action_, previous_action_, step_}, r.terminal);
@@ -244,6 +243,15 @@ Env::Step DuckEnv::step(const f32* action) {
   if (!std::isfinite(r.reward)) { r.reward = 0; r.terminal = true; }
   r.timeout = !r.terminal && step_ >= max_steps_;
   return_ += r.reward;
+  // A shove after the reward, before the next observation (mjlab's step: rewards, then the interval
+  // events): the reward scores what the action did, the policy sees the shove.
+  if (task_->randomize && step_ >= next_push_) {
+    const f32 p = task_->noise.push * push_scale;
+    if (p > 0) note_varied("push");
+    w.walker_push(duck_, {rng_.uniform(-p, p), rng_.uniform(-p, p), 0});
+    next_push_ = step_ + push_interval();
+    w.walker_probe(duck_, probe_);
+  }
   observe();
   return r;
 }

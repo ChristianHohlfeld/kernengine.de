@@ -15366,6 +15366,144 @@ TEST(micro_duck_with_a_servo_in_its_stop_stays_where_it_stands) {
   }
 }
 
+TEST(micro_duck_motion_measures_what_pollens_sensors_measure) {
+  // walker_motion (the velocity recipe's sensors): standing, the floor carries the robot's weight
+  // through the soles and nothing turns; thrown with a spin, its angular momentum about its centre
+  // of mass stays what it was (gravity acts at that centre, the servos inside), and the trunk's
+  // origin and the feet move as their positions say: over one fixed step a point moves by h v', v' its
+  // velocity after the step (Box3D moves the bodies with the velocities the step ends with).
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const std::shared_ptr<const game::WalkerPolicy> net = game::walker_policy("velstand.onnx");
+  CHECK(net != nullptr);
+  if (!net) return;
+  const f32 S = game::kWalkerScale, slow = std::sqrt(S);
+  for (int thrown = 0; thrown < 2; ++thrown) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const std::size_t first = l.actors.size();
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, thrown ? 1.0f * S : 0.0f}, false);
+    std::vector<game::ActorId> parts;
+    for (std::size_t i = first; i < l.actors.size(); ++i) parts.push_back(l.actors[i].id);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::play));
+    CHECK(f.world->set_walker_external(duck, true));
+    physics::World& ph = f.world->physics();
+    f32 mass = 0;
+    std::vector<physics::Body> bodies;
+    for (game::ActorId id : parts) {
+      const physics::Body b = f.world->actor_body(id);
+      f32 m = 0, I[6];
+      Vec3 c;
+      if (b.valid() && ph.mass_data(b, m, c, I) && m > 0) { bodies.push_back(b); mass += m; }
+    }
+    mass /= S * S * S;  // real kg
+    f32 action[14] = {}, obs[61] = {};
+    CHECK(f.world->set_walker_action(duck, action));
+    game::GameWorld::WalkerMotion m;
+    game::GameWorld::WalkerProbe p;
+    if (!thrown) {
+      Vec3 force{}, momentum{};
+      f32 clearance[2] = {}, speed = 0;
+      i32 both = 0, n = 0, selfs = 0;
+      for (int tick = 0; tick < 150; ++tick) {   // 3 s on velstand, the last 2 measured
+        int guard = 0;
+        do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+        CHECK(f.world->walker_last_observation(duck, obs));
+        net->run(obs, action);
+        f.world->set_walker_action(duck, action);
+        CHECK(f.world->walker_motion(duck, m));
+        if (tick < 50) continue;
+        ++n;
+        both += m.foot_contact[0] && m.foot_contact[1];
+        selfs += m.self_contacts;
+        force = force + m.foot_force[0] + m.foot_force[1];
+        momentum = momentum + Vec3{std::fabs(m.angular_momentum.x), std::fabs(m.angular_momentum.y), std::fabs(m.angular_momentum.z)};
+        for (int k = 0; k < 2; ++k) clearance[k] += m.foot_position[k].z;
+        speed = max_of(speed, std::hypot(m.root_velocity.x, m.root_velocity.y));
+      }
+      force = force * (1.0f / static_cast<f32>(n));
+      momentum = momentum * (1.0f / static_cast<f32>(n));
+      if (print)
+        std::printf("  standing: mass %.4f kg, soles %d/%d ticks, force (%.4f %.4f %.4f) N against m g %.4f, |L| (%.2e %.2e %.2e), feet %.4f %.4f m, trunk at most %.4f m/s\n",
+                    static_cast<double>(mass), both, n, static_cast<double>(force.x), static_cast<double>(force.y), static_cast<double>(force.z),
+                    static_cast<double>(mass * 9.81f), static_cast<double>(momentum.x), static_cast<double>(momentum.y), static_cast<double>(momentum.z),
+                    static_cast<double>(clearance[0] / n), static_cast<double>(clearance[1] / n), static_cast<double>(speed));
+      // (measured: both soles down every tick, 7.2288 N against 7.2324, |L| at most 5e-5, the foot
+      // sites 0.1 mm into the floor's soft contact, the trunk at most 1.5 mm/s)
+      CHECK(both == n);
+      CHECK(selfs == 0);
+      CHECK(std::fabs(force.z - mass * 9.81f) < 0.005f * mass * 9.81f);
+      CHECK(std::hypot(force.x, force.y) < 0.01f * mass * 9.81f);
+      CHECK(momentum.x < 5e-4f && momentum.y < 5e-4f && momentum.z < 5e-4f);
+      CHECK(std::fabs(clearance[0] / n) < 0.001f && std::fabs(clearance[1] / n) < 0.001f);
+      CHECK(speed < 0.01f);
+      continue;
+    }
+    // Thrown: every part turns with the trunk about the robot's centre of mass (a rigid spin).
+    Vec3 com{};
+    for (const physics::Body& b : bodies) {
+      f32 bm = 0, I[6];
+      Vec3 c;
+      ph.mass_data(b, bm, c, I);
+      const physics::Pose pose = ph.pose(b);
+      com = com + (pose.position + pose.rotation.rotate(c)) * bm;
+    }
+    com = com * (1.0f / (mass * S * S * S));
+    const Vec3 spin{1.5f / slow, -1.0f / slow, 3.0f / slow};  // real rad/s -> world
+    for (const physics::Body& b : bodies) {
+      f32 bm = 0, I[6];
+      Vec3 c;
+      ph.mass_data(b, bm, c, I);
+      const physics::Pose pose = ph.pose(b);
+      ph.set_angular_velocity(b, spin);
+      ph.set_linear_velocity(b, cross(spin, pose.position + pose.rotation.rotate(c) - com));
+    }
+    Vec3 L0{};
+    f32 drift = 0, root_err = 0, foot_err = 0, root_speed = 0, foot_speed = 0;
+    const f32 h = 1.0f / (static_cast<f32>(game::kWalkerStepHz) * slow);  // one fixed step, real seconds
+    std::vector<game::GameWorld::WalkerMotion> track;
+    std::vector<game::GameWorld::WalkerProbe> probes;
+    for (int step = 0; step < 40; ++step) {   // 0.2 s in the air, the servos holding home
+      f.world->step_once();
+      CHECK(f.world->walker_motion(duck, m));
+      CHECK(f.world->walker_probe(duck, p));
+      track.push_back(m);
+      probes.push_back(p);
+    }
+    L0 = track[1].angular_momentum;
+    for (std::size_t i = 1; i + 1 < track.size(); ++i) {
+      const Vec3 d = track[i].angular_momentum - L0;
+      drift = max_of(drift, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z));
+      const Vec3 fd = (probes[i + 1].position - probes[i].position) * (1 / h);
+      const Vec3 e = probes[i + 1].rotation.rotate(track[i + 1].root_velocity) - fd;
+      root_err = max_of(root_err, std::sqrt(e.x * e.x + e.y * e.y + e.z * e.z));
+      root_speed = max_of(root_speed, std::sqrt(fd.x * fd.x + fd.y * fd.y + fd.z * fd.z));
+      for (int k = 0; k < 2; ++k) {
+        const Vec3 ff = (track[i + 1].foot_position[k] - track[i].foot_position[k]) * (1 / h);
+        const Vec3 fe = track[i + 1].foot_velocity[k] - ff;
+        foot_err = max_of(foot_err, std::sqrt(fe.x * fe.x + fe.y * fe.y + fe.z * fe.z));
+        foot_speed = max_of(foot_speed, std::sqrt(ff.x * ff.x + ff.y * ff.y + ff.z * ff.z));
+      }
+    }
+    const f32 L = std::sqrt(L0.x * L0.x + L0.y * L0.y + L0.z * L0.z);
+    if (print)
+      std::printf("  thrown: |L| %.4e kg m^2/s (%.4e %.4e %.4e), drift at most %.3e; trunk origin %.4f m/s, off by %.2e; feet %.4f m/s, off by %.2e; contact %d %d\n",
+                  static_cast<double>(L), static_cast<double>(L0.x), static_cast<double>(L0.y), static_cast<double>(L0.z), static_cast<double>(drift),
+                  static_cast<double>(root_speed), static_cast<double>(root_err), static_cast<double>(foot_speed), static_cast<double>(foot_err),
+                  track.back().foot_contact[0] ? 1 : 0, track.back().foot_contact[1] ? 1 : 0);
+    // (measured: |L| 8.07e-3 drifting 1.9e-6; the trunk's origin within 2.2e-4 m/s at 1.95 m/s, the
+    // feet within 2.3e-3 m/s at 1.91 m/s - a foot turning about the centre of mass moves on a curve
+    // within the step)
+    CHECK(L > 5e-3f);
+    CHECK(drift < 1e-3f * L);
+    CHECK(root_err < 1e-3f);
+    CHECK(foot_err < 5e-3f);
+    CHECK(!track.back().foot_contact[0] && !track.back().foot_contact[1]);
+    CHECK(track.back().foot_clearance[0] > 0.5f && track.back().foot_clearance[1] > 0.5f);
+  }
+}
+
 TEST(micro_duck_falls_limp_and_is_posed_back_to_standing) {
   // robotd's answer to a fall (limp_fall): pushed over, the duck goes limp before it lands - the
   // servos at a quarter of their gain, following where they are pushed -, is posed back to the
