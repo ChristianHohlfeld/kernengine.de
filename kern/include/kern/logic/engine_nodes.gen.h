@@ -127,6 +127,7 @@ struct S_game_GameWorld_ArtStats;
 struct S_game_GameWorld_DetectorModel;
 struct S_game_GameWorld_SpawnChange;
 struct S_game_GameWorld_WalkerJoint;
+struct S_game_GameWorld_WalkerMotion;
 struct S_game_GameWorld_WalkerProbe;
 struct S_game_GameWorld_WalkerSensors;
 struct S_game_Hud;
@@ -884,6 +885,23 @@ struct S_game_GameWorld_WalkerJoint {
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::game::GameWorld::WalkerJoint::lower), decltype(B::lower), &kern::game::GameWorld::WalkerJoint::lower, &B::lower> lower;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::game::GameWorld::WalkerJoint::upper), decltype(B::upper), &kern::game::GameWorld::WalkerJoint::upper, &B::upper> upper;
     explicit Fields(D* kern_d) : name(kern_d), angle(kern_d), lower(kern_d), upper(kern_d) { (void)kern_d; }
+  };
+};
+struct S_game_GameWorld_WalkerMotion {
+  template <class B> static void from(EngineObjects& o, const B& b, kern::game::GameWorld::WalkerMotion& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8] = b; ev::Direct<ev::Vector>::from(o, field_0, x.root_velocity); ev::Direct<ev::Vector>::from(o, field_1, x.root_spin); ev::Direct<ev::List<ev::Vector>>::from(o, field_2, x.foot_position); ev::Direct<ev::List<ev::Vector>>::from(o, field_3, x.foot_velocity); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_4, x.foot_clearance); ev::Direct<ev::List<ev::Bool>>::from(o, field_5, x.foot_contact); ev::Direct<ev::List<ev::Vector>>::from(o, field_6, x.foot_force); ev::Direct<ev::Vector>::from(o, field_7, x.angular_momentum); ev::Direct<ev::Num<::kern::i32>>::from(o, field_8, x.self_contacts); }
+  template <class B> static B make(EngineObjects& o, const kern::game::GameWorld::WalkerMotion& x) { B b{ev::made<ev::Vector>(o, x.root_velocity), ev::made<ev::Vector>(o, x.root_spin), ev::made<ev::List<ev::Vector>>(o, x.foot_position), ev::made<ev::List<ev::Vector>>(o, x.foot_velocity), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.foot_clearance), ev::made<ev::List<ev::Bool>>(o, x.foot_contact), ev::made<ev::List<ev::Vector>>(o, x.foot_force), ev::made<ev::Vector>(o, x.angular_momentum), ev::made<ev::Num<::kern::i32>>(o, x.self_contacts)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.root_velocity); ev::Direct<ev::Vector>::pass(o, x.root_spin); ev::Direct<ev::List<ev::Vector>>::pass(o, x.foot_position); ev::Direct<ev::List<ev::Vector>>::pass(o, x.foot_velocity); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.foot_clearance); ev::Direct<ev::List<ev::Bool>>::pass(o, x.foot_contact); ev::Direct<ev::List<ev::Vector>>::pass(o, x.foot_force); ev::Direct<ev::Vector>::pass(o, x.angular_momentum); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.self_contacts); }
+  template <class D, class C, class B> struct Fields {
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerMotion::root_velocity), decltype(B::root_velocity), &kern::game::GameWorld::WalkerMotion::root_velocity, &B::root_velocity> root_velocity;
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerMotion::root_spin), decltype(B::root_spin), &kern::game::GameWorld::WalkerMotion::root_spin, &B::root_spin> root_spin;
+    ev::Field<D, ev::List<ev::Vector>, C, B, decltype(kern::game::GameWorld::WalkerMotion::foot_position), decltype(B::foot_position), &kern::game::GameWorld::WalkerMotion::foot_position, &B::foot_position> foot_position;
+    ev::Field<D, ev::List<ev::Vector>, C, B, decltype(kern::game::GameWorld::WalkerMotion::foot_velocity), decltype(B::foot_velocity), &kern::game::GameWorld::WalkerMotion::foot_velocity, &B::foot_velocity> foot_velocity;
+    ev::Field<D, ev::List<ev::Num<::kern::f32>>, C, B, decltype(kern::game::GameWorld::WalkerMotion::foot_clearance), decltype(B::foot_clearance), &kern::game::GameWorld::WalkerMotion::foot_clearance, &B::foot_clearance> foot_clearance;
+    ev::Field<D, ev::List<ev::Bool>, C, B, decltype(kern::game::GameWorld::WalkerMotion::foot_contact), decltype(B::foot_contact), &kern::game::GameWorld::WalkerMotion::foot_contact, &B::foot_contact> foot_contact;
+    ev::Field<D, ev::List<ev::Vector>, C, B, decltype(kern::game::GameWorld::WalkerMotion::foot_force), decltype(B::foot_force), &kern::game::GameWorld::WalkerMotion::foot_force, &B::foot_force> foot_force;
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerMotion::angular_momentum), decltype(B::angular_momentum), &kern::game::GameWorld::WalkerMotion::angular_momentum, &B::angular_momentum> angular_momentum;
+    ev::Field<D, ev::Num<::kern::i32>, C, B, decltype(kern::game::GameWorld::WalkerMotion::self_contacts), decltype(B::self_contacts), &kern::game::GameWorld::WalkerMotion::self_contacts, &B::self_contacts> self_contacts;
+    explicit Fields(D* kern_d) : root_velocity(kern_d), root_spin(kern_d), foot_position(kern_d), foot_velocity(kern_d), foot_clearance(kern_d), foot_contact(kern_d), foot_force(kern_d), angular_momentum(kern_d), self_contacts(kern_d) { (void)kern_d; }
   };
 };
 struct S_game_GameWorld_WalkerProbe {
@@ -8409,6 +8427,40 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_probe", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+    kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[1]);
+  }
+  template <class T1> void engine_game_world_walker_motion(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.walker_motion"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::game::GameWorld::WalkerMotion&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerMotion>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      decltype(auto) kern_r = kern_self->walker_motion(std::move(kern_a0), kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerMotion>>::pass(*kern_o, kern_a1);
+      return;
+    }
+    this->kern_engine("engine.game_world.walker_motion", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
+  }
+  template <class KernNode, class T1> void engine_game_world_walker_motion(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); ::kern::logic::engine_values::none(kern_n.out); this->kern_engine_failed("engine.game_world.walker_motion"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::game::GameWorld::WalkerMotion&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerMotion>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      decltype(auto) kern_r = kern_self->walker_motion(std::move(kern_a0), kern_a1);
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      kern_n.out = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerMotion>>::template make<std::remove_cvref_t<decltype(kern_n.out)>>(*kern_o, kern_a1);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_motion", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
     kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[1]);
   }
@@ -16094,6 +16146,20 @@ template <class Core> struct EngineNodesOf : Core {
     }
     const std::vector<Value> kern_out = this->kern_engine("engine.world.touching", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure_list});
     kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[0]);
+  }
+  /// The net contact force on `body` from every body not in `ignore` (world frame, N): normal and friction impulses of the last sub-step over its length - what MuJoCo's contact sensor gives as a net force ("netforce"). Zero before the first step.
+  template <class T1, class T2> Vector engine_world_contact_force(::kern::logic::Object<::kern::physics::World> world, const T1& body, const T2& ignore) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.contact_force"); return Vector{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Body>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>::from(*kern_o, ::kern::logic::engine_values::input_value(body), kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>, std::vector<kern::physics::Body>>(*kern_o, ::kern::logic::engine_values::input_value(ignore));
+      decltype(auto) kern_r = kern_self->contact_force(std::move(kern_a0), kern::Span<kern::physics::Body const>(kern_a1.data(), kern_a1.size()));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
+    }
+    return from_value<Vector>(this->kern_engine("engine.world.contact_force", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(::kern::logic::engine_values::input_value(ignore))}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
   }
   /// Closest hit along origin + translation (non-sensor shapes whose category matches mask_bits; shapes of `ignore` are skipped, e.g. the body the ray starts in).
   using kern_given_engine_world_cast_ray = ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_RayHit>, decltype(std::declval<kern::physics::World&>().cast_ray(std::declval<kern::Vec3>(), std::declval<kern::Vec3>(), std::declval<kern::physics::QueryFilter>(), std::declval<kern::physics::Body>()))>;
