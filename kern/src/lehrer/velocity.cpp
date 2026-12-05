@@ -75,6 +75,9 @@ class VelocityTask final : public Task {
             "self_collisions", "head_pose_tracking", "head_pose_bias"};
   }
 
+  // The last stages (standing 25 %, the head's widest range) are reached at 2000 iterations.
+  i32 curriculum_end() const override { return 2000; }
+
   void progress(i32 iteration) override {
     // mjlab runs the curricula at resets with common_step_counter (env steps): this iteration's
     // first step.
