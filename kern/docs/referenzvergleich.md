@@ -391,8 +391,9 @@ vx,vy,wz`). Auf Pollens Seite rechnet es jeden Anteil der Belohnung mit mjlabs F
 `tasks/velocity/mdp/rewards.py`) aus MuJoCos eigenen Größen, mit Pollens Gewichten. Es vergleicht je
 Anteil die Summe über den Lauf; Grenze 15 % der größeren Summe oder 0,5 absolut (zwei Simulationen
 eines Roboters: nahe, nicht gleich). Die CI rechnet es in jedem Lauf mit velstand. Gemessen
-(5.12.2026), vor 0,2: Spurhalten linear 13,49 in Kern, 12,84 bei Pollen; Luftzeit 12,30 und 12,84;
-aufrecht 18,96 und 19,11 – alle Anteile innerhalb der Grenze.
+(6.12.2026, in beiden nur die Sohlen), vor 0,2, Pollen gegen Kern: Spurhalten linear 13,48 und 12,83,
+Drehung 9,62 und 10,92, Luftzeit 12,12 und 12,96, aufrecht 18,97 und 19,12 – alle Anteile in allen
+drei Läufen innerhalb der Grenze.
 
 Ein in Kern trainiertes Netz prüft derselbe Lauf, von Hand gestartet mit dem Eingang `netz` (ein
 Zweig mit `n.onnx`, etwa ein Trainingsergebnis `versuch/training-ergebnis-…`). Gemessen mit einem
