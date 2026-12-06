@@ -3,5 +3,6 @@
   "task": "velocity",
   "iterations": 50000,
   "envsTotal": 4096,
-  "seed": 1
+  "seed": 1,
+  "note": "Neu gegeben mit dem Dienst, der ein Training nach einem Neustart fortsetzt: einen zuvor beim Update gestoppten Lauf dieses Auftrags setzt der alte Dienst nicht fort."
 }
