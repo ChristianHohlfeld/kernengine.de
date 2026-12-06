@@ -98,6 +98,7 @@ template <class T, class N> converted_pointed_range_t<T> converted_pointed_range
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #define private public
 #define protected public
+template <class... KernA> bool fail(const char* text, KernA... kern_a);
 double now_ms();
 struct KeyIndex : converted::EngineObject {
   using converted::EngineObject::EngineObject;
@@ -4304,6 +4305,7 @@ inline bool upsert(Renderer& renderer, const unsigned int& id, const MeshData& m
 namespace jobs { inline bool take(const unsigned int& id, std::vector<unsigned char>& out) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.jobs.take", {converted::value_of(id), converted::value_of(out)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); converted::take_as<std::vector<unsigned char>>(out, kern_out[1]); return kern_result; } }
 namespace jobs { inline void pump(const double& budget_ms) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.jobs.pump", {converted::value_of(budget_ms)}); } }
 inline Vec3 normalize(const Vec3& a, const Vec3& fallback) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.normalize", {converted::value_of(a), converted::value_of(fallback)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
+template <class... KernA> inline bool fail(const char* text, KernA... kern_a) { const std::string kern_text = converted::formatted_of(text, kern_a...); const std::vector<converted::Value> kern_out = converted::engine_call("engine.fail", {converted::value_of(kern_text)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 struct Out_CityStream_remove { CityStream Self; CityStream::Tile t; };
 [[maybe_unused]] static bool same(const Out_CityStream_remove& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.t, (*got.rows)[1]), ".t"); }
 [[maybe_unused]] static bool defined(const Out_CityStream_remove& s) { return defined(s.Self) && defined(s.t); }
