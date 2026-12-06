@@ -1374,7 +1374,10 @@ class Instance {
     };
     std::vector<Step> steps;
   };
-  Instance(Runtime& rt, const Graph& graph, ActorRef self, std::string name);
+  /// `as_class`: it runs as its class (Runtime::add found it compiled into the program) - the interpreter's tables of its
+  /// nodes (their pins, values, wires) are made only for its events and what feeds them, which the engine still runs
+  /// here (an event's own side: Every N Seconds counts its time; what it hands the handler); the rest the class runs.
+  Instance(Runtime& rt, Graph graph, ActorRef self, std::string name, bool as_class = false);
   ~Instance();
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;

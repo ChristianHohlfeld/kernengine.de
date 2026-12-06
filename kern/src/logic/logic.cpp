@@ -3068,7 +3068,7 @@ f64 Instance::read_pin(int node, int pin) {
 
 void Instance::enter_compiled() {}
 
-Instance::Instance(Runtime& rt, const Graph& graph, ActorRef self, std::string name) : rt_(rt), graph_(graph), self_(self), name_(std::move(name)) {
+Instance::Instance(Runtime& rt, Graph graph, ActorRef self, std::string name, bool as_class) : rt_(rt), graph_(std::move(graph)), self_(self), name_(std::move(name)) {
   const Library& lib = rt.lib();
   auto& reg = instance_registry();
   id_ = static_cast<i32>(reg.size());
@@ -3127,7 +3127,28 @@ Instance::Instance(Runtime& rt, const Graph& graph, ActorRef self, std::string n
     c.node = &graph_.nodes[i];
     c.def = lib.find(c.node->type);
     index_[c.node->id] = static_cast<int>(i);
-    if (!c.def) continue;
+  }
+  // (as its class: the tables of its events and of what feeds their inputs - the nodes the data wires reach backwards
+  // from an event -; every node otherwise)
+  std::vector<u8> tabled(nodes_.size(), as_class ? 0 : 1);
+  if (as_class) {
+    std::unordered_map<u32, std::vector<u32>> feeds;   // (a node -> the nodes wired into it)
+    for (const Link& l : graph_.links) feeds[l.to].push_back(l.from);
+    std::vector<u32> todo;
+    for (const CNode& c : nodes_)
+      if (c.def && c.def->kind == NodeKind::event) todo.push_back(c.node->id);
+    while (!todo.empty()) {
+      const u32 id = todo.back();
+      todo.pop_back();
+      const auto at = index_.find(id);
+      if (at == index_.end() || tabled[static_cast<std::size_t>(at->second)]) continue;
+      tabled[static_cast<std::size_t>(at->second)] = 1;
+      if (const auto f = feeds.find(id); f != feeds.end()) todo.insert(todo.end(), f->second.begin(), f->second.end());
+    }
+  }
+  for (std::size_t i = 0; i < nodes_.size(); ++i) {
+    CNode& c = nodes_[i];
+    if (!c.def || !tabled[i]) continue;
     lib.pins(*c.node, graph_, c.in, c.out);
     c.outputs.resize(c.out.size());
     for (std::size_t k = 0; k < c.out.size(); ++k) c.outputs[k] = zero_of({c.out[k].type, c.out[k].of}, graph_);
@@ -3948,19 +3969,20 @@ Instance* Runtime::add(const Graph& own, ActorRef self, std::string name) {
   Graph linked;
   std::string unlinked;
   const bool whole = own.uses.empty() || link(own, blueprints, linked, &unlinked, &lib_);
-  const Graph& graph = !own.uses.empty() && whole ? linked : own;
-  auto inst = std::make_unique<Instance>(*this, graph, self, std::move(name));
+  // (the graph it runs: the linked one, moved into the instance - or its own, copied)
+  Graph graph = !own.uses.empty() && whole ? std::move(linked) : own;
+  // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is of a graph the
+  // rules were checked on when it was written (tools/blueprint_cpp refuses one they refuse): the same graph - the same
+  // content, graph_hash - is not checked again here, nor made ready for the interpreter (Instance: as_class).
+  const auto cls = whole && native ? blueprint_registry().find(graph_hash(graph)) : blueprint_registry().end();
+  const bool compiled = cls != blueprint_registry().end();
+  auto inst = std::make_unique<Instance>(*this, std::move(graph), self, std::move(name), compiled);
   if (!whole) {
     host_.error(inst->name() + ": " + unlinked);
     inst->disabled_ = true;
   }
-  // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is of a graph the
-  // rules were checked on when it was written (tools/blueprint_cpp refuses one they refuse): the same graph - the same
-  // content, graph_hash - is not checked again here.
-  const auto cls = whole && native ? blueprint_registry().find(graph_hash(graph)) : blueprint_registry().end();
-  const bool compiled = cls != blueprint_registry().end();
   if (!compiled)
-    for (const Issue& i : check(graph, lib_))
+    for (const Issue& i : check(inst->graph(), lib_))
       if (i.error) {
         host_.error(inst->name() + ": " + i.text);
         inst->disabled_ = true;
