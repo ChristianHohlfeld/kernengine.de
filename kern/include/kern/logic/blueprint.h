@@ -449,19 +449,24 @@ struct BlueprintCore : logic::PureNodes {
   // What they do is logic::map and logic::set (nodes.h) - on the same container the interpreter's
   // nodes use. The values take any map or set - its keys' and values' types are their settings,
   // map_find<Int, f64>(Cells, 7); the steps change one at a place - the place is their first value.
+  // Find (and Find Row) read the entry where it lies, as list_get reads an item: `value` is the map's own value (none:
+  // the zero of the values' type) - what reads it takes it from there, nothing is copied that nothing reads.
+  template <class V> static const V& zero_of_type() {
+    static const V zero{};
+    return zero;
+  }
   template <class V> struct MapFound {
-    Bool found = false;
-    V value{};
-    Int index = -1;
+    Bool found;
+    const V& value;
+    Int index;
   };
   template <class K, class V> static Int map_length(const Map<K, V>& m) { return logic::map::length(m); }
   template <class K, class V> static Bool map_contains(const Map<K, V>& m, const std::type_identity_t<K>& key) { return logic::map::contains(m, key); }
   template <class K, class V> static K map_key_at(const Map<K, V>& m, Int index) { return logic::map::key_at(m, index); }
   template <class K, class V> static MapFound<V> map_find(const Map<K, V>& m, const std::type_identity_t<K>& key) {
-    MapFound<V> r;
     const i64 at = logic::map::index_of(m, key);
-    if (at >= 0) r.found = true, r.value = V(m.value_at(static_cast<std::size_t>(at))), r.index = at;
-    return r;
+    if (at < 0) return {false, zero_of_type<V>(), -1};
+    return {true, m.value_at(static_cast<std::size_t>(at)), at};
   }
   template <class K, class V> static void map_set(Map<K, V>& m, const std::type_identity_t<K>& key, std::type_identity_t<V> value) { logic::map::set(m, key, std::move(value)); }
   template <class N, class K, class V> static void map_set(N& n, Map<K, V>& m, const std::type_identity_t<K>& key, std::type_identity_t<V> value) {
@@ -797,18 +802,18 @@ struct BlueprintCore : logic::PureNodes {
   /// list_find_row<&Weapon::Name>(Rack, "Bow"): the first item of a list of structs whose field
   /// is the value - a table's row by its key. Not found: the struct's defaults, index -1.
   template <class S> struct FoundRow {
-    Bool found = false;
-    S row{};
-    Int index = -1;
+    Bool found;
+    const S& row;  // the list's own item (none: the struct's defaults) - read where it lies, as Find's value
+    Int index;
   };
   template <class F, class S> static S owner_of(F S::*);
   template <class F, class S> static F field_of(F S::*);
   template <auto Field>
   static auto list_find_row(const List<decltype(owner_of(Field))>& list, const std::type_identity_t<decltype(field_of(Field))>& value) {
-    FoundRow<decltype(owner_of(Field))> r;
+    using S = decltype(owner_of(Field));
     for (std::size_t k = 0; k < list.size(); ++k)
-      if (list[static_cast<u64>(k)].*Field == value) return FoundRow<decltype(owner_of(Field))>{true, list[static_cast<u64>(k)], static_cast<Int>(k)};
-    return r;
+      if (list[static_cast<u64>(k)].*Field == value) return FoundRow<S>{true, list[static_cast<u64>(k)], static_cast<Int>(k)};
+    return FoundRow<S>{false, zero_of_type<S>(), -1};
   }
   template <class S> static const S& struct_break(const std::type_identity_t<S>& value) { return value; }
   /// The bytes of a struct of numbers in the layout of the setting (logic::bytes, nodes.h):

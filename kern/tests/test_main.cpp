@@ -6552,6 +6552,27 @@ struct B : kern::Blueprint {
 };
 }  // namespace text_of_the_program
 
+TEST(logic_find_reads_in_place) {
+  // Find (map_find) and Find Row (list_find_row) of a Blueprint's class read the entry where it lies - as list_get reads an
+  // item: what is found is the map's (the list's) own value, nothing is copied that nothing reads; none found: the zero of
+  // the type (the struct's defaults), index -1.
+  using namespace text_of_the_program;
+  using Loads = B::Map<i64, B::List<f64>>;
+  Loads loads;
+  B::map_set(loads, 4, B::List<f64>{1.0, 2.0, 3.0});
+  B::map_set(loads, 9, B::List<f64>{5.0});
+  const auto find = [&loads](i64 key) { return B::map_find(loads, key); };
+  CHECK(find(9).found && find(9).index == 1 && &find(9).value == &loads.value_at(1) && find(9).value.size() == 1 && find(9).value[0] == 5.0);
+  CHECK(!find(5).found && find(5).index == -1 && find(5).value.empty());
+  CHECK(find(4).index == 0 && find(4).value[2] == 3.0 && &find(4).value == &loads.value_at(0));
+  B::List<B::Spec> shop;
+  shop.push_back(B::Spec{"a", 1.0});
+  shop.push_back(B::Spec{"b", 2.0});
+  const auto row = [&shop](const char* name) { return B::list_find_row<&B::Spec::Name>(shop, logic::Text(std::string(name))); };
+  CHECK(row("b").found && row("b").index == 1 && &row("b").row == &shop[1] && row("b").row.Mass == 2.0);
+  CHECK(!row("c").found && row("c").index == -1 && row("c").row.Mass == 1.0 && row("c").row.Name == kName);
+}
+
 TEST(logic_text_of_the_program) {
   // `Text` in a Blueprint's class (logic::Text): a text written out in the program is referred
   // to - its characters are the program's, nothing is copied and no memory is asked for, however
