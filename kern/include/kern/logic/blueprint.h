@@ -450,11 +450,7 @@ struct BlueprintCore : logic::PureNodes {
   // nodes use. The values take any map or set - its keys' and values' types are their settings,
   // map_find<Int, f64>(Cells, 7); the steps change one at a place - the place is their first value.
   // Find (and Find Row) read the entry where it lies, as list_get reads an item: `value` is the map's own value (none:
-  // the zero of the values' type) - what reads it takes it from there, nothing is copied that nothing reads.
-  template <class V> static const V& zero_of_type() {
-    static const V zero{};
-    return zero;
-  }
+  // the zero of the values' type, logic::Zero) - what reads it takes it from there, nothing is copied that nothing reads.
   template <class V> struct MapFound {
     Bool found;
     const V& value;
@@ -465,7 +461,7 @@ struct BlueprintCore : logic::PureNodes {
   template <class K, class V> static K map_key_at(const Map<K, V>& m, Int index) { return logic::map::key_at(m, index); }
   template <class K, class V> static MapFound<V> map_find(const Map<K, V>& m, const std::type_identity_t<K>& key) {
     const i64 at = logic::map::index_of(m, key);
-    if (at < 0) return {false, zero_of_type<V>(), -1};
+    if (at < 0) return {false, logic::Zero<V>::value, -1};
     return {true, m.value_at(static_cast<std::size_t>(at)), at};
   }
   template <class K, class V> static void map_set(Map<K, V>& m, const std::type_identity_t<K>& key, std::type_identity_t<V> value) { logic::map::set(m, key, std::move(value)); }
@@ -813,7 +809,7 @@ struct BlueprintCore : logic::PureNodes {
     using S = decltype(owner_of(Field));
     for (std::size_t k = 0; k < list.size(); ++k)
       if (list[static_cast<u64>(k)].*Field == value) return FoundRow<S>{true, list[static_cast<u64>(k)], static_cast<Int>(k)};
-    return FoundRow<S>{false, zero_of_type<S>(), -1};
+    return FoundRow<S>{false, logic::Zero<S>::value, -1};
   }
   template <class S> static const S& struct_break(const std::type_identity_t<S>& value) { return value; }
   /// The bytes of a struct of numbers in the layout of the setting (logic::bytes, nodes.h):

@@ -6571,6 +6571,11 @@ TEST(logic_find_reads_in_place) {
   const auto row = [&shop](const char* name) { return B::list_find_row<&B::Spec::Name>(shop, logic::Text(std::string(name))); };
   CHECK(row("b").found && row("b").index == 1 && &row("b").row == &shop[1] && row("b").row.Mass == 2.0);
   CHECK(!row("c").found && row("c").index == -1 && row("c").row.Mass == 1.0 && row("c").row.Name == kName);
+  // a read beside a list or a map (of a place nothing writes) is the one zero of the type, made before the program ran -
+  // the same object every time, nothing made on the way (logic::Zero)
+  const B::List<B::Spec>& shelf = shop;
+  CHECK(&shelf[2] == &logic::Zero<B::Spec>::value && &shelf[-1] == &logic::Zero<B::Spec>::value && shelf[2].Mass == 1.0 && &shelf[1] == &shop[1]);
+  CHECK(&std::as_const(loads)[5] == &logic::Zero<B::List<f64>>::value && std::as_const(loads)[-3].empty() && &find(5).value == &logic::Zero<B::List<f64>>::value);
 }
 
 TEST(logic_text_of_the_program) {

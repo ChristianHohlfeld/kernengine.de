@@ -236,6 +236,17 @@ template <class T> struct Sought { using type = T; };
 template <class T> using Sought = typename detail::Sought<T>::type;
 template <class A, class B> constexpr bool equal_item(const A& a, const B& b) { return a == b; }
 
+/// The zero of a type - a struct with its defaults: what a read beside a list or a map gives (List, Fixed, Items, Map: their
+/// [] of a place that is not there), and Find's value where none is found. One object for each type, made before the program
+/// runs, as every object of static storage (a Blueprint's code runs after main began: never before it is made); nothing
+/// ever writes it. So reading it costs nothing on the way that finds the entry: a static made at its first use would be
+/// guarded - a check and a call on the other way, which the compiler cannot see through, and every value read before it
+/// would be read anew after it (Cars[i].Wheels[j].Slip, then .Grip: the whole way twice).
+template <class T> struct Zero {
+  static const T value;
+};
+template <class T> const T Zero<T>::value{};
+
 /// Beside the lists. A place that is named beside a list (Cars[9] of two cars) is an entry of
 /// its own, with the zero of the items' type - a struct with its defaults: read, it is that
 /// zero; what is written there nobody reads; a function that is given it as a reference works on
@@ -277,10 +288,8 @@ template <class T> struct List : std::vector<typename detail::Entry<T>::type> {
   template <class I>
     requires num::Integer<num::raw<I>>
   const Item& operator[](I index) const {
-    const i64 at = static_cast<i64>(num::raw_value(index));
-    if (at >= 0 && static_cast<std::size_t>(at) < this->size()) return Items::operator[](static_cast<std::size_t>(at));
-    static const Item zero{};
-    return zero;
+    const u64 at = static_cast<u64>(static_cast<i64>(num::raw_value(index)));   // (below 0: beyond any list)
+    return at < this->size() ? this->data()[at] : Zero<Item>::value;
   }
 };
 
@@ -320,10 +329,8 @@ template <class T, std::size_t N> struct Fixed {
   template <class I>
     requires num::Integer<num::raw<I>>
   const Item& operator[](I index) const {
-    const i64 at = static_cast<i64>(num::raw_value(index));
-    if (at >= 0 && static_cast<std::size_t>(at) < N) return items[static_cast<std::size_t>(at)];
-    static const Item zero{};
-    return zero;
+    const u64 at = static_cast<u64>(static_cast<i64>(num::raw_value(index)));   // (below 0: beyond the list)
+    return at < N ? items[at] : Zero<Item>::value;
   }
   constexpr std::size_t size() const { return N; }
   const Item* data() const { return items.data(); }
@@ -349,9 +356,8 @@ template <class T> struct Items {
   const Item* end() const { return first + count; }
   /// The entry at `index`; beyond the list: the zero of its type.
   const Item& operator[](i64 index) const {
-    if (index >= 0 && static_cast<u64>(index) < count) return first[index];
-    static const Item zero{};
-    return zero;
+    const u64 at = static_cast<u64>(index);   // (below 0: beyond the list)
+    return at < count ? first[at] : Zero<Item>::value;
   }
 };
 /// The entries of a list, whatever its items are (a node over the items of a list of Ints of each width -
@@ -699,10 +705,8 @@ template <class K, class V> struct Map : kern::Map<K, typename detail::Entry<V>:
   template <class I>
     requires num::Integer<num::raw<I>>
   const Item& operator[](I index) const {
-    const i64 at = static_cast<i64>(num::raw_value(index));
-    if (at >= 0 && static_cast<std::size_t>(at) < this->size()) return this->value_at(static_cast<std::size_t>(at));
-    static const Item zero{};
-    return zero;
+    const u64 at = static_cast<u64>(static_cast<i64>(num::raw_value(index)));   // (below 0: beyond the map)
+    return at < this->size() ? this->value_at(at) : Zero<Item>::value;
   }
 };
 /// A Set in a Blueprint's C++ (Set<Int>): kern::Set - its keys in the order they came.

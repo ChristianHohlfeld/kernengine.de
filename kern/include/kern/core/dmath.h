@@ -16,27 +16,36 @@
 
 #include <type_traits>
 
+// Each of them is a function of its arguments alone: it reads no memory that changes and writes none (musl's mathematics
+// sets no errno; its tables are constant). Said to the compiler (`pure`), what a Blueprint's class read before such a call -
+// an item of a list, a field - is known to be the same after it: not read again. The call is made all the same, its
+// result bit for bit what it was.
+#if defined(__GNUC__) || defined(__clang__)
+#define KERN_DM_PURE __attribute__((pure))
+#else
+#define KERN_DM_PURE
+#endif
 extern "C" {
-double kern_musl_sin(double); double kern_musl_cos(double); double kern_musl_tan(double);
-double kern_musl_asin(double); double kern_musl_acos(double); double kern_musl_atan(double);
-double kern_musl_atan2(double, double); double kern_musl_exp(double); double kern_musl_expm1(double);
-double kern_musl_log(double); double kern_musl_log10(double); double kern_musl_pow(double, double);
-double kern_musl_hypot(double, double);
-float kern_musl_sinf(float); float kern_musl_cosf(float); float kern_musl_tanf(float);
-float kern_musl_asinf(float); float kern_musl_acosf(float); float kern_musl_atanf(float);
-float kern_musl_atan2f(float, float); float kern_musl_expf(float); float kern_musl_expm1f(float);
-float kern_musl_logf(float); float kern_musl_log10f(float); float kern_musl_powf(float, float);
-float kern_musl_hypotf(float, float);
+KERN_DM_PURE double kern_musl_sin(double); KERN_DM_PURE double kern_musl_cos(double); KERN_DM_PURE double kern_musl_tan(double);
+KERN_DM_PURE double kern_musl_asin(double); KERN_DM_PURE double kern_musl_acos(double); KERN_DM_PURE double kern_musl_atan(double);
+KERN_DM_PURE double kern_musl_atan2(double, double); KERN_DM_PURE double kern_musl_exp(double); KERN_DM_PURE double kern_musl_expm1(double);
+KERN_DM_PURE double kern_musl_log(double); KERN_DM_PURE double kern_musl_log10(double); KERN_DM_PURE double kern_musl_pow(double, double);
+KERN_DM_PURE double kern_musl_hypot(double, double);
+KERN_DM_PURE float kern_musl_sinf(float); KERN_DM_PURE float kern_musl_cosf(float); KERN_DM_PURE float kern_musl_tanf(float);
+KERN_DM_PURE float kern_musl_asinf(float); KERN_DM_PURE float kern_musl_acosf(float); KERN_DM_PURE float kern_musl_atanf(float);
+KERN_DM_PURE float kern_musl_atan2f(float, float); KERN_DM_PURE float kern_musl_expf(float); KERN_DM_PURE float kern_musl_expm1f(float);
+KERN_DM_PURE float kern_musl_logf(float); KERN_DM_PURE float kern_musl_log10f(float); KERN_DM_PURE float kern_musl_powf(float, float);
+KERN_DM_PURE float kern_musl_hypotf(float, float);
 // The engine's own (kern/src/math/hyperbolic.c, not musl - musl_math has none): from the definitions, over musl's exp,
 // expm1 and log and sqrt.
-double kern_math_sinh(double); double kern_math_cosh(double); double kern_math_tanh(double); double kern_math_asinh(double);
-float kern_math_sinhf(float); float kern_math_coshf(float); float kern_math_tanhf(float); float kern_math_asinhf(float);
-double kern_math_acosh(double); double kern_math_atanh(double); float kern_math_acoshf(float); float kern_math_atanhf(float);
+KERN_DM_PURE double kern_math_sinh(double); KERN_DM_PURE double kern_math_cosh(double); KERN_DM_PURE double kern_math_tanh(double); KERN_DM_PURE double kern_math_asinh(double);
+KERN_DM_PURE float kern_math_sinhf(float); KERN_DM_PURE float kern_math_coshf(float); KERN_DM_PURE float kern_math_tanhf(float); KERN_DM_PURE float kern_math_asinhf(float);
+KERN_DM_PURE double kern_math_acosh(double); KERN_DM_PURE double kern_math_atanh(double); KERN_DM_PURE float kern_math_acoshf(float); KERN_DM_PURE float kern_math_atanhf(float);
 // (kern/src/math/elementary.c)
-double kern_math_log2(double); double kern_math_log1p(double); double kern_math_exp2(double); double kern_math_cbrt(double);
-float kern_math_log2f(float); float kern_math_log1pf(float); float kern_math_exp2f(float); float kern_math_cbrtf(float);
-double kern_math_ldexp(double, int); float kern_math_ldexpf(float, int);
-double kern_math_remainder(double, double); float kern_math_remainderf(float, float);
+KERN_DM_PURE double kern_math_log2(double); KERN_DM_PURE double kern_math_log1p(double); KERN_DM_PURE double kern_math_exp2(double); KERN_DM_PURE double kern_math_cbrt(double);
+KERN_DM_PURE float kern_math_log2f(float); KERN_DM_PURE float kern_math_log1pf(float); KERN_DM_PURE float kern_math_exp2f(float); KERN_DM_PURE float kern_math_cbrtf(float);
+KERN_DM_PURE double kern_math_ldexp(double, int); KERN_DM_PURE float kern_math_ldexpf(float, int);
+KERN_DM_PURE double kern_math_remainder(double, double); KERN_DM_PURE float kern_math_remainderf(float, float);
 }
 
 namespace kern::dm {
