@@ -89,7 +89,6 @@ template <class T, class N> converted_pointed_range_t<T> converted_pointed_range
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #define private public
 #define protected public
-template <class... KernA> bool fail(const char* text, KernA... kern_a);
 double now_ms();
 Vec3 normalize(const Vec3& a, const Vec3& fallback = {0, 0, 1});
 Vec3 hex_color(const unsigned int& h);
@@ -2041,6 +2040,24 @@ namespace MapFeatures { using converted::arg; using converted::same; using conve
 [[maybe_unused]] static bool defined(const Terrain::CraterRec& s) { return defined(s.x) && defined(s.y) && defined(s.r) && defined(s.depth); }
 [[maybe_unused]] static std::string text(const Terrain::CraterRec& s) { return std::string("{") + text(s.x) + ", " + text(s.y) + ", " + text(s.r) + ", " + text(s.depth) + "}"; }
 [[maybe_unused]] static void take(Terrain::CraterRec& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 4) return; converted::take_as<float>(s.x, (*v.rows)[0]); converted::take_as<float>(s.y, (*v.rows)[1]); converted::take_as<float>(s.r, (*v.rows)[2]); converted::take_as<float>(s.depth, (*v.rows)[3]); }
+[[maybe_unused]] static MeshData draw_kern__MeshData(converted::Draw& draw) {
+  MeshData s{};
+  s.positions = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
+  s.normals = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
+  s.colors = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
+  s.uvs = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
+  s.extra = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
+  s.extra_size = static_cast<unsigned int>(draw.below(40));
+  s.indices = draw_list(draw, [&]() -> unsigned int { return static_cast<unsigned int>(draw.below(40)); });
+  return s;
+}
+} namespace kern { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
+[[maybe_unused]] static converted::Value arg(const MeshData& s) { return converted::Value::structure({arg(s.positions), arg(s.normals), arg(s.colors), arg(s.uvs), arg(s.extra), arg(s.extra_size), arg(s.indices)}); }
+[[maybe_unused]] static bool same(const MeshData& want, const converted::Value& got) { return converted::rows_of(got, 7) && converted::at_place(same(want.positions, (*got.rows)[0]), ".positions") && converted::at_place(same(want.normals, (*got.rows)[1]), ".normals") && converted::at_place(same(want.colors, (*got.rows)[2]), ".colors") && converted::at_place(same(want.uvs, (*got.rows)[3]), ".uvs") && converted::at_place(same(want.extra, (*got.rows)[4]), ".extra") && converted::at_place(same(want.extra_size, (*got.rows)[5]), ".extra_size") && converted::at_place(same(want.indices, (*got.rows)[6]), ".indices"); }
+[[maybe_unused]] static bool defined(const MeshData& s) { return defined(s.positions) && defined(s.normals) && defined(s.colors) && defined(s.uvs) && defined(s.extra) && defined(s.extra_size) && defined(s.indices); }
+[[maybe_unused]] static std::string text(const MeshData& s) { return std::string("{") + text(s.positions) + ", " + text(s.normals) + ", " + text(s.colors) + ", " + text(s.uvs) + ", " + text(s.extra) + ", " + text(s.extra_size) + ", " + text(s.indices) + "}"; }
+[[maybe_unused]] static void take(MeshData& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 7) return; converted::take_as<std::vector<float>>(s.positions, (*v.rows)[0]); converted::take_as<std::vector<float>>(s.normals, (*v.rows)[1]); converted::take_as<std::vector<float>>(s.colors, (*v.rows)[2]); converted::take_as<std::vector<float>>(s.uvs, (*v.rows)[3]); converted::take_as<std::vector<float>>(s.extra, (*v.rows)[4]); converted::take_as<unsigned int>(s.extra_size, (*v.rows)[5]); converted::take_as<std::vector<unsigned int>>(s.indices, (*v.rows)[6]); }
+} namespace converted_terrain_cpp {
 [[maybe_unused]] static Quat draw_kern__Quat(converted::Draw& draw) {
   Quat s{};
   s.x = static_cast<float>(draw.number());
@@ -2154,24 +2171,6 @@ namespace MapFeatures { using converted::arg; using converted::same; using conve
 [[maybe_unused]] static std::string text(const physics::Shape& s) { return std::string("{") + text(s.id) + "}"; }
 [[maybe_unused]] static void take(physics::Shape& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 1) return; converted::take_as<u64>(s.id, (*v.rows)[0]); }
 } namespace converted_terrain_cpp {
-[[maybe_unused]] static MeshData draw_kern__MeshData(converted::Draw& draw) {
-  MeshData s{};
-  s.positions = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
-  s.normals = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
-  s.colors = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
-  s.uvs = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
-  s.extra = draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); });
-  s.extra_size = static_cast<unsigned int>(draw.below(40));
-  s.indices = draw_list(draw, [&]() -> unsigned int { return static_cast<unsigned int>(draw.below(40)); });
-  return s;
-}
-} namespace kern { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
-[[maybe_unused]] static converted::Value arg(const MeshData& s) { return converted::Value::structure({arg(s.positions), arg(s.normals), arg(s.colors), arg(s.uvs), arg(s.extra), arg(s.extra_size), arg(s.indices)}); }
-[[maybe_unused]] static bool same(const MeshData& want, const converted::Value& got) { return converted::rows_of(got, 7) && converted::at_place(same(want.positions, (*got.rows)[0]), ".positions") && converted::at_place(same(want.normals, (*got.rows)[1]), ".normals") && converted::at_place(same(want.colors, (*got.rows)[2]), ".colors") && converted::at_place(same(want.uvs, (*got.rows)[3]), ".uvs") && converted::at_place(same(want.extra, (*got.rows)[4]), ".extra") && converted::at_place(same(want.extra_size, (*got.rows)[5]), ".extra_size") && converted::at_place(same(want.indices, (*got.rows)[6]), ".indices"); }
-[[maybe_unused]] static bool defined(const MeshData& s) { return defined(s.positions) && defined(s.normals) && defined(s.colors) && defined(s.uvs) && defined(s.extra) && defined(s.extra_size) && defined(s.indices); }
-[[maybe_unused]] static std::string text(const MeshData& s) { return std::string("{") + text(s.positions) + ", " + text(s.normals) + ", " + text(s.colors) + ", " + text(s.uvs) + ", " + text(s.extra) + ", " + text(s.extra_size) + ", " + text(s.indices) + "}"; }
-[[maybe_unused]] static void take(MeshData& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 7) return; converted::take_as<std::vector<float>>(s.positions, (*v.rows)[0]); converted::take_as<std::vector<float>>(s.normals, (*v.rows)[1]); converted::take_as<std::vector<float>>(s.colors, (*v.rows)[2]); converted::take_as<std::vector<float>>(s.uvs, (*v.rows)[3]); converted::take_as<std::vector<float>>(s.extra, (*v.rows)[4]); converted::take_as<unsigned int>(s.extra_size, (*v.rows)[5]); converted::take_as<std::vector<unsigned int>>(s.indices, (*v.rows)[6]); }
-} namespace converted_terrain_cpp {
 [[maybe_unused]] static Material draw_kern__Material(converted::Draw& draw) {
   Material s{};
   s.color = draw_kern__Vec4(draw);
@@ -2228,7 +2227,6 @@ namespace jobs { inline bool take(const unsigned int& id, std::vector<unsigned c
 inline Vec3 normalize(const Vec3& a, const Vec3& fallback) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.normalize", {converted::value_of(a), converted::value_of(fallback)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 inline bool upsert(Renderer& renderer, const unsigned int& id, const MeshData& mesh, const MeshLook& look, Span<const float> transforms, Span<const float> tints) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.upsert", {converted::value_of(renderer), converted::value_of(id), converted::value_of(mesh), converted::value_of(look), converted::value_of(converted::as_list(transforms)), converted::value_of(converted::as_list(tints))}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 hex_color(const unsigned int& h) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.hex_color", {converted::value_of(h)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
-template <class... KernA> inline bool fail(const char* text, KernA... kern_a) { const std::string kern_text = converted::formatted_of(text, kern_a...); const std::vector<converted::Value> kern_out = converted::engine_call("engine.fail", {converted::value_of(kern_text)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 struct Out_unkey3 { int level; int i; int j; };
 [[maybe_unused]] static bool same(const Out_unkey3& want, const converted::Value& got) { return converted::rows_of(got, 3) && converted::at_place(same(want.level, (*got.rows)[0]), ".level") && converted::at_place(same(want.i, (*got.rows)[1]), ".i") && converted::at_place(same(want.j, (*got.rows)[2]), ".j"); }
 [[maybe_unused]] static bool defined(const Out_unkey3& s) { return defined(s.level) && defined(s.i) && defined(s.j); }
