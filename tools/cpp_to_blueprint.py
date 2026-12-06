@@ -12133,6 +12133,8 @@ class Api:
         interface a Blueprint implements), not one of the language's own helpers (engine_skipped)."""
         if d.get("virtual") or d.get("constexpr") and d.get("kind") == "CXXConstructorDecl":
             return False
+        if self.says(d, "KERN_ON_VALUE"):
+            return False   # (a method that works on the value: a function of its type's library - kern/core/base.h)
         f = os.path.abspath(self.tree.decl_file(d) if hasattr(self.tree, "decl_file") else d.get("_file", "") or "")
         return f.startswith(ENGINE_HEADERS_DIR + os.sep)
 
