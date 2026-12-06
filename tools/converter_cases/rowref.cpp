@@ -16,6 +16,16 @@ void Water::set_cell(i32 cx, i32 cy) {
   if (!((b.bits[idx >> 6] >> (idx & 63)) & 1u)) ++cells;
   b.bits[idx >> 6] |= u64{1} << (idx & 63);
 }
+void Water::mark(i32 cx, i32 cy, u32 id) { marks_[key2(cx, cy)].push_back(id); }
+u32 Water::marked(i32 cx, i32 cy) const {
+  auto it = marks_.find(key2(cx, cy));
+  if (it == marks_.end()) return 0;
+  u32 sum = 0;
+  for (u32 id : it->second) sum = sum * 31 + id;
+  return sum + static_cast<u32>(it->second.size());
+}
 bool case_cell(i32 x, i32 y) { return water().cell(x, y); }
 void case_set(i32 x, i32 y) { water().set_cell(x, y); }
+void case_mark(i32 x, i32 y, u32 id) { water().mark(x, y, id); }
+u32 case_marked(i32 x, i32 y) { return water().marked(x, y); }
 }

@@ -10212,6 +10212,10 @@ class Emit:
         got = self.spot(n)
         if got is not None and self.writable(got[0]):
             return [], got[0], []
+        if self.is_slot(b):
+            # (m[key] changed - `cells[key].push_back(id)`: the key's entry, put in when the key is new, is the place - changed
+            # where it stands, as C++ does; not a copy of its value changed and stored back)
+            return self.variable_of(self.held_by(b), t)
         tmp = self.temp("t", t)
         before = [f"{tmp} = {self.ex(n, t)};"]
         # (storing it back runs after the change: what the store does before it - `m[key] = v` takes the value
