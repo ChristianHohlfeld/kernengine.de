@@ -895,85 +895,116 @@ typedef struct b3KernTree
 // a (n by n, symmetric positive definite, row major) -> its inverse. False: not positive definite.
 static bool b3KernInvert6( double* a )
 {
+	// Every sum below is formed with the same operations in the same order as one entry alone (k
+	// ascending): bit for bit the results of the row-by-row, column-by-column form. Only the loops are
+	// turned, so that independent entries stand side by side in the innermost loop (the vector unit).
+	// Cholesky, column by column: the column's entries below the diagonal together.
 	double l[36];
-	for ( int i = 0; i < 6; ++i )
+	for ( int j = 0; j < 6; ++j )
 	{
-		for ( int j = 0; j <= i; ++j )
+		double v[6];
+		for ( int i = j; i < 6; ++i )
 		{
-			double s = a[6 * i + j];
-			for ( int k = 0; k < j; ++k )
+			v[i] = a[6 * i + j];
+		}
+		for ( int k = 0; k < j; ++k )
+		{
+			double ljk = l[6 * j + k];
+			for ( int i = j; i < 6; ++i )
 			{
-				s -= l[6 * i + k] * l[6 * j + k];
+				v[i] -= l[6 * i + k] * ljk;
 			}
-			if ( i == j )
-			{
-				if ( !( s > 0.0 ) )
-				{
-					return false;
-				}
-				l[6 * i + i] = sqrt( s );
-			}
-			else
-			{
-				l[6 * i + j] = s / l[6 * j + j];
-			}
+		}
+		if ( !( v[j] > 0.0 ) )
+		{
+			return false;
+		}
+		double d = sqrt( v[j] );
+		l[6 * j + j] = d;
+		for ( int i = j + 1; i < 6; ++i )
+		{
+			l[6 * i + j] = v[i] / d;
 		}
 	}
-	for ( int c = 0; c < 6; ++c )
+	// L y = I and L^T x = y for the identity's six columns together
+	double y[36];
+	for ( int i = 0; i < 6; ++i )
 	{
-		double y[6];
-		for ( int i = 0; i < 6; ++i )
+		double v[6];
+		for ( int c = 0; c < 6; ++c )
 		{
-			double s = i == c ? 1.0 : 0.0;
-			for ( int k = 0; k < i; ++k )
-			{
-				s -= l[6 * i + k] * y[k];
-			}
-			y[i] = s / l[6 * i + i];
+			v[c] = i == c ? 1.0 : 0.0;
 		}
-		for ( int i = 5; i >= 0; --i )
+		for ( int k = 0; k < i; ++k )
 		{
-			double s = y[i];
-			for ( int k = i + 1; k < 6; ++k )
+			double lik = l[6 * i + k];
+			for ( int c = 0; c < 6; ++c )
 			{
-				s -= l[6 * k + i] * a[6 * k + c];
+				v[c] -= lik * y[6 * k + c];
 			}
-			a[6 * i + c] = s / l[6 * i + i];
+		}
+		double d = l[6 * i + i];
+		for ( int c = 0; c < 6; ++c )
+		{
+			y[6 * i + c] = v[c] / d;
+		}
+	}
+	for ( int i = 5; i >= 0; --i )
+	{
+		double v[6];
+		for ( int c = 0; c < 6; ++c )
+		{
+			v[c] = y[6 * i + c];
+		}
+		for ( int k = i + 1; k < 6; ++k )
+		{
+			double lki = l[6 * k + i];
+			for ( int c = 0; c < 6; ++c )
+			{
+				v[c] -= lki * a[6 * k + c];
+			}
+		}
+		double d = l[6 * i + i];
+		for ( int c = 0; c < 6; ++c )
+		{
+			a[6 * i + c] = v[c] / d;
 		}
 	}
 	return true;
 }
 
+// (a row's six sums side by side, each over k in the same order as one sum alone: bit for bit the same)
 static void b3KernMul6( const double* a, const double* b, double* out ) // out = a b
 {
 	for ( int i = 0; i < 6; ++i )
 	{
+		double s[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+		for ( int k = 0; k < 6; ++k )
+		{
+			double aik = a[6 * i + k];
+			for ( int j = 0; j < 6; ++j )
+			{
+				s[j] += aik * b[6 * k + j];
+			}
+		}
 		for ( int j = 0; j < 6; ++j )
 		{
-			double s = 0.0;
-			for ( int k = 0; k < 6; ++k )
-			{
-				s += a[6 * i + k] * b[6 * k + j];
-			}
-			out[6 * i + j] = s;
+			out[6 * i + j] = s[j];
 		}
 	}
 }
 
 static void b3KernMulT6( const double* a, const double* b, double* out ) // out = a b^T
 {
-	for ( int i = 0; i < 6; ++i )
+	double bt[36]; // b^T, so that a row's six sums run side by side (as in b3KernMul6)
+	for ( int j = 0; j < 6; ++j )
 	{
-		for ( int j = 0; j < 6; ++j )
+		for ( int k = 0; k < 6; ++k )
 		{
-			double s = 0.0;
-			for ( int k = 0; k < 6; ++k )
-			{
-				s += a[6 * i + k] * b[6 * j + k];
-			}
-			out[6 * i + j] = s;
+			bt[6 * k + j] = b[6 * j + k];
 		}
 	}
+	b3KernMul6( a, bt, out );
 }
 
 // The six rows of a joint for one of its bodies: the point, the two alignment axes, the rotor.
@@ -1628,28 +1659,38 @@ static void b3KernSolveTreesIn( b3StepContext* context, bool useBias, bool step 
 			b3KernMul6( s, tj->jp, tmp ); // S^-1 Jp
 			double* pm = tree->bodies[tj->parent].work;
 			double* pr = tree->bodies[tj->parent].rhs;
-			for ( int i = 0; i < 6; ++i )
+			// (each sum over m in the same order as before, side by side; S^-1 r once, not once per i)
+			double sr[6];
+			for ( int m = 0; m < 6; ++m )
 			{
+				double v = 0.0;
 				for ( int k = 0; k < 6; ++k )
 				{
-					double v = 0.0;
-					for ( int m = 0; m < 6; ++m )
-					{
-						v += tj->jp[6 * m + i] * tmp[6 * m + k];
-					}
-					pm[6 * i + k] += v;
+					v += s[6 * m + k] * tj->r[k];
 				}
-				double v = 0.0;
+				sr[m] = v;
+			}
+			for ( int i = 0; i < 6; ++i )
+			{
+				double v[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 				for ( int m = 0; m < 6; ++m )
 				{
-					double sr = 0.0;
+					double jmi = tj->jp[6 * m + i];
 					for ( int k = 0; k < 6; ++k )
 					{
-						sr += s[6 * m + k] * tj->r[k];
+						v[k] += jmi * tmp[6 * m + k];
 					}
-					v += tj->jp[6 * m + i] * sr;
 				}
-				pr[i] += v;
+				for ( int k = 0; k < 6; ++k )
+				{
+					pm[6 * i + k] += v[k];
+				}
+				double w = 0.0;
+				for ( int m = 0; m < 6; ++m )
+				{
+					w += tj->jp[6 * m + i] * sr[m];
+				}
+				pr[i] += w;
 			}
 		}
 	}

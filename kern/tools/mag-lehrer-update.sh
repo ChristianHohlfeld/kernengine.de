@@ -56,7 +56,7 @@ root_files() {
 wait_for_service() {
   local i
   for i in $(seq 1 400); do
-    if [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
+    if [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ] && [ "$(running program)" = "$program" ]; then
       say "running ${sha:0:7}, trainer $trainer"; return 0
     fi
     sleep 1
@@ -146,8 +146,11 @@ fi
 service="$(git rev-parse HEAD:kern/tools/lehrer_remote.py)"
 
 built="$(cat "$out/BUILD" 2>/dev/null || true)"
-if [ -n "$live_trainer" ] && [ "$built" = "$live_trainer" ] && [ -x "$out/kern_lehrer" ]; then
-  # The build here computes as the release does (whatever commit it was built from).
+# The trainer's sources (trainer_id.sh --quelle): a release can compute the same (the same trainer's
+# id) and still be another program - faster, say. It is built; the build is incremental.
+quelle="$(kern/tools/trainer_id.sh --quelle)"
+if [ -n "$live_trainer" ] && [ "$built" = "$live_trainer" ] && [ -x "$out/kern_lehrer" ] && [ "$(cat "$out/QUELLE" 2>/dev/null || true)" = "$quelle" ]; then
+  # The build here computes as the release does, from its sources.
   trainer="$built"
   say "trainer $trainer is built already"
 else
@@ -185,12 +188,15 @@ else
     say "the build of ${sha:0:7} gives no trainer's id (its probe, above)" >&2; exit 1
   fi
   printf '%s\n' "$trainer" > "$out/BUILD"
+  printf '%s\n' "$quelle" > "$out/QUELLE"
   if [ -n "$live_trainer" ] && [ "$live_trainer" != "$trainer" ]; then
     say "the release names trainer $live_trainer, the build here computes $trainer: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)" >&2
     exit 1
   fi
   say "built trainer $trainer"
 fi
+# The program the service is to run (its /v1/info names the one it runs).
+program="$(git hash-object "$out/kern_lehrer")"
 
 if [ "$auto" = 1 ]; then
   # Root's files: installed by the root-owned installer, the one command sudoers allows here.
@@ -198,7 +204,7 @@ if [ "$auto" = 1 ]; then
     sudo -n "$lib_dir/mag-root-install.sh" "$here" "$sha"
     say "installed root's files of ${sha:0:7}"
   fi
-  if [ "$root_changed" = 0 ] && [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
+  if [ "$root_changed" = 0 ] && [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ] && [ "$(running program)" = "$program" ]; then
     say "release ${sha:0:7} is checked out; the service runs as it is"   # (only scripts changed)
     order
     exit 0

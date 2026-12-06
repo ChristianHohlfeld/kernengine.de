@@ -22,9 +22,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# "GitHub": this commit X and six releases after it - D changes a document, S the service's file,
-# R a source of the trainer without changing what it computes (a comment, a renamed variable), Z what
-# the trainer computes (a reward's weight), U the update's own script, O a standing order.
+# "GitHub": this commit X and seven releases after it - D changes a document, S the service's file,
+# R a source of the trainer without changing what it computes (a renamed variable), P one that
+# computes the same but is another program (a function more), Z what the trainer computes (a
+# reward's weight), U the update's own script, O a standing order.
 git clone --quiet --no-hardlinks "$repo" "$work/origin"
 og() { git -C "$work/origin" -c user.name=test -c user.email=test@example.com "$@"; }
 release() { og add -A; og commit --quiet -m "$1"; og rev-parse HEAD; }
@@ -37,6 +38,8 @@ tasks="$work/origin/kern/src/lehrer/tasks.cpp"
 grep -q 'const f32 ph = phase(t.step), dz = p.position.z - z0_, up = upright(p);' "$tasks" || fail "R: the line to rename is not there"
 sed -i 's/const f32 ph = phase(t.step), dz = p.position.z - z0_, up = upright(p);/const f32 phase_now = phase(t.step), dz = p.position.z - z0_, up = upright(p);\n    const f32 ph = phase_now;  \/\/ (renamed)/' "$tasks"
 r="$(release "the trainer, the same")"
+printf '\n// (another program, the same computation)\nint kern_test_marker_p() { return 7; }\n' >> "$tasks"
+p="$(release "the trainer, the same, another program")"
 grep -q 'r.add("upright", 2, upright(p));' "$tasks" || fail "Z: the line to change is not there"
 sed -i 's/r.add("upright", 2, upright(p));/r.add("upright", 2.5f, upright(p));/' "$tasks"
 z="$(release "the trainer, another")"
@@ -46,7 +49,7 @@ printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsT
 o="$(release "a standing order")"
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
-[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" = "$(mag_of "$s")" ] && [ "$(mag_of "$z")" = "$(mag_of "$s")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files"
+[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" != "$(mag_of "$s")" ] && [ "$(mag_of "$p")" != "$(mag_of "$r")" ] && [ "$(mag_of "$z")" != "$(mag_of "$p")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files (and the trainer's sources)"
 # mag's checkout, at X, with X built.
 git clone --quiet "$work/origin" "$work/kern-lehrer"
 co="$work/kern-lehrer"
@@ -72,6 +75,7 @@ echo "building $x (CPU) ..."
 "$co/kern/tools/lehrer.sh" "$co/build-hip" > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; fail "the first build"; }
 t1="$("$co/kern/tools/trainer_id.sh" "$co/build-hip/kern_lehrer")" || fail "X gives no trainer's id"
 printf '%s\n' "$t1" > "$co/build-hip/BUILD"
+"$co/kern/tools/trainer_id.sh" --quelle > "$co/build-hip/QUELLE"
 # The ids of the other releases, as the CI would reckon them: each built (from a copy of X's build:
 # only what the release changed is compiled again).
 id_of() {
@@ -80,9 +84,10 @@ id_of() {
   "$work/ci/kern/tools/lehrer.sh" "$work/ci/build-hip" >> "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; fail "the build of $1"; }
   "$work/ci/kern/tools/trainer_id.sh" "$work/ci/build-hip/kern_lehrer"
 }
-echo "building R and Z (CPU) ..."
-tr="$(id_of "$r")" t2="$(id_of "$z")"
+echo "building R, P and Z (CPU) ..."
+tr="$(id_of "$r")" tp="$(id_of "$p")" t2="$(id_of "$z")"
 [ "$tr" = "$t1" ] || fail "R computes as X does but has another trainer's id"
+[ "$tp" = "$t1" ] || fail "P computes as X does but has another trainer's id"
 [ "$t2" != "$t1" ] || fail "Z computes otherwise than X but has the same trainer's id"
 
 # The service, as systemd keeps it: started again five... here half a second after it ends.
@@ -104,28 +109,30 @@ mock() {
 import json, signal, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 now = {"service": sys.argv[3], "state": sys.argv[4]}
+program = sys.argv[6]
 def ended(*_):
     now["service"], now["state"] = sys.argv[5], "stopped"
 signal.signal(signal.SIGTERM, ended)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({"build": sys.argv[2], "service": now["service"]} if self.path == "/v1/info" else {"id": "a", "state": now["state"]}).encode()
+        body = json.dumps({"build": sys.argv[2], "service": now["service"], "program": program} if self.path == "/v1/info" else {"id": "a", "state": now["state"]}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 EOF
   pids+=($!)
 }
-mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$s")"
+program_x="$(git hash-object "$co/build-hip/kern_lehrer")"
+mock "$busy_port" "$t1" "$(service_of "$x")" running "$(service_of "$s")" "$program_x"
 busy_pid=$!
-mock "$paused_port" "$t1" "$(service_of "$x")" paused "$(service_of "$s")"
+mock "$paused_port" "$t1" "$(service_of "$x")" paused "$(service_of "$s")" "$program_x"
 paused_pid=$!
 answers() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/info" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
 for _ in $(seq 1 50); do [ "$(answers build)" = "$t1" ] && break; sleep 0.2; done
 [ "$(answers build)" = "$t1" ] && [ "$(answers service)" = "$(service_of "$x")" ] || { cat "$work/service.log"; fail "the service does not answer as X"; }
 head_of() { git -C "$co" rev-parse HEAD; }
 auto() { KERN_LEHRER_PID="$(cat "$work/service.pid")" "$update" --auto; }
-trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r") echo "$t1";; "$z"|"$u"|"$o") echo "$t2";; esac; }
+trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r"|"$p") echo "$t1";; "$z"|"$u"|"$o") echo "$t2";; esac; }
 live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "${2:-$(trainer_of "$1")}" "$(mag_of "$1")" > "$work/live/build.json"; }
 # What mag is: the commit checked out, the trainer and the service file the service answers with, the trainer built.
 is() { [ "$(head_of)" = "$1" ] && [ "$(answers build)" = "$2" ] && [ "$(answers service)" = "$(service_of "$1")" ] && [ "$(cat "$co/build-hip/BUILD")" = "$2" ]; }
@@ -171,11 +178,18 @@ for _ in $(seq 1 50); do [ "$(answers service)" = "$(service_of "$s")" ] && brea
 case "$out" in *"building"*) fail "service: it built";; esac
 is "$s" "$t1" || fail "service: mag is not S with the trainer it had"
 
-echo "7. a release that changes the trainer's sources but not what it computes: the same trainer - nothing happens (a paused training's checkpoint stays this trainer's)"
+echo "7. a release that changes the trainer's sources but not what it computes, nor the program: built (the same trainer), the service left as it runs"
 live "$r"
-out="$(auto 2>&1)" || fail "same trainer: exit $?"
-[ -z "$out" ] || fail "same trainer said: $out"
-is "$s" "$t1" || fail "same trainer changed something"
+pid="$(cat "$work/service.pid")"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "same trainer: exit $?"; }
+case "$out" in *"building ${r:0:7}"*"built trainer $t1"*"release ${r:0:7} is checked out; the service runs as it is"*) ;; *) echo "$out" | tail -20; fail "same trainer said: $out";; esac
+is "$r" "$t1" && [ "$(cat "$work/service.pid")" = "$pid" ] || fail "same trainer: mag is not R, or the service was started again"
+
+echo "7b. one that computes the same but is another program (faster, say): built, and the service starts again with it - the same trainer, so a training goes on"
+live "$p"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "another program: exit $?"; }
+case "$out" in *"building ${p:0:7}"*"built trainer $t1"*"running ${p:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "another program said: $out";; esac
+is "$p" "$t1" && [ "$(answers program)" = "$(git hash-object "$co/build-hip/kern_lehrer")" ] || fail "another program: the service does not run P's program"
 
 echo "8. a release with another trainer: built, and the service answers with it"
 live "$z"
