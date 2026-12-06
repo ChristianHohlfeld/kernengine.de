@@ -138,7 +138,8 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
     if (b.key) keys[b.name] = b.key;
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
-    if (!b.logic.empty()) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name, &keys, b.key);
+    // (one the program carries as its class - its key - runs as it, also where its class_shell holds nothing)
+    if (!b.logic.empty() || b.key) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name, &keys, b.key);
   }
   p->runtime->begin();
   // its Blueprints that run as their classes are the program's (kern/logic/blueprint_class.h): each one bound now, for
@@ -160,7 +161,7 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
     all.emplace_back(b.name, &b.logic);
     // (whether it runs as its class its instance says - added above, Self its place in the project: the Runtime found its
     // class by the same graph it runs, and does not link and hash it a second time for that)
-    const logic::Instance* in = b.logic.empty() ? nullptr : p->runtime->find(static_cast<logic::ActorRef>(i + 1));
+    const logic::Instance* in = b.logic.empty() && !b.key ? nullptr : p->runtime->find(static_cast<logic::ActorRef>(i + 1));
     if (has_jobs(b.logic) && !(in && in->native())) interpreted.emplace_back(b.name, &b.logic);
   }
   p->jobs.define(interpreted, all, p->project.settings.loop_budget);

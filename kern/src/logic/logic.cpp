@@ -3078,13 +3078,18 @@ u64 key_of(const Graph& own, const Blueprints& all, BlueprintKeys& known, std::v
 }  // namespace
 
 Graph class_shell(const Graph& g, const Library& lib) {
-  Graph shell = g;
+  Graph shell = g;   // (its variables, machines, what it implements stay; the rest is chosen below)
+  shell.nodes.clear();
+  shell.links.clear();
+  shell.functions.clear();
+  shell.comments.clear();
   std::unordered_map<u32, std::vector<u32>> feeds;   // (a node -> the nodes wired into it)
   for (const Link& l : g.links) feeds[l.to].push_back(l.from);
   std::unordered_set<u32> kept;
   std::vector<u32> todo;
+  // (its events - not the entries of its functions: a call of the class goes to it by name, no entry of it runs)
   for (const Node& n : g.nodes)
-    if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event) todo.push_back(n.id);
+    if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event && n.type != "func.entry") todo.push_back(n.id);
   // (a node that waits - Delay, Tween ...: the runtime holds its waits by the node and runs the class on from it when one is
   // over, NativeBlueprint::run with Context::kResume; what it waits for the class works out itself - no feeders)
   for (const Node& n : g.nodes)
@@ -3095,13 +3100,38 @@ Graph class_shell(const Graph& g, const Library& lib) {
     if (!kept.insert(id).second) continue;
     if (const auto f = feeds.find(id); f != feeds.end()) todo.insert(todo.end(), f->second.begin(), f->second.end());
   }
-  shell.nodes.clear();
   for (const Node& n : g.nodes)
     if (kept.count(n.id)) shell.nodes.push_back(n);
-  shell.links.clear();
   for (const Link& l : g.links)
     if (kept.count(l.from) && kept.count(l.to)) shell.links.push_back(l);
-  shell.comments.clear();
+  // Its functions: those of another Blueprint it calls (Call on Actor: the engine calls the other one by the name the
+  // declaration says, converts what it gives into the declared outputs and gives their defaults where it gives none -
+  // Runtime::call_on), whole; those of the interface it implements (the engine calls them by name and converts what it
+  // hands over to the types of their pins) and those a node it keeps calls - by name and pins: not their local variables,
+  // not what a pin is when nothing is given (the class has its own), not what they do.
+  std::unordered_set<std::string> called;
+  for (const Node& n : shell.nodes)
+    if (const std::string f = n.param("function"); !f.empty()) called.insert(f);
+  for (const Function& f : g.functions) {
+    if (!f.external && !f.overrides && !called.count(f.name)) continue;
+    Function kept_f = f;
+    kept_f.help.clear();
+    if (!f.external) {
+      kept_f.locals.clear();
+      for (FunctionPin& p : kept_f.inputs) p.value = json::Value();
+      for (FunctionPin& p : kept_f.outputs) p.value = json::Value();
+    }
+    shell.functions.push_back(std::move(kept_f));
+  }
+  // Its types, every one: what the class hands over to the engine and gets back from it - a value it reads on another
+  // Blueprint (Get on Actor), what a call on one gives - the engine converts into the class's types, by their names in
+  // this graph (Runtime::from_outside).
+  shell.enums = g.enums;
+  shell.structs = g.structs;
+  for (EnumType& e : shell.enums) e.help.clear();
+  for (StructType& st : shell.structs) st.help.clear();
+  shell.uses = g.uses;
+  for (Variable& v : shell.variables) v.help.clear();
   return shell;
 }
 
