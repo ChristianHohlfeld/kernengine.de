@@ -236,21 +236,72 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/jobs/"+self.id+"/network/"+prior["network"])[2],b"onnx")
         self.assertIsNone(self.server.job.proc)
 
-    def test_interrupted_job_is_not_restarted(self):
-        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
-        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
-        self.server.job.thread.join(5)
+    def crash(self, iterations):
+        """A job whose service died while it ran: its record says running, its checkpoint is kept."""
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":iterations})[0],200)
+        self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=3)
+        job=self.server.job
+        job.control("stop");job.thread.join(10)
         path=self.root/"jobs"/self.id/"job.json"
         meta=json.loads(path.read_text())
         meta["public"]["state"]="running"
         meta["public"]["message"]="Learning on MAG"
         remote.atomic_json(path,meta)
-        self.reopen()
+        return meta["public"]["stats"]["iteration"]
+
+    def test_interrupted_job_with_another_trainer_is_not_restarted(self):
+        self.crash(300)
+        self.reopen(build="c"*40)
         recovered=self.request("/v1/current")[2]
         self.assertEqual(recovered["state"],"error")
         self.assertIn("interrupted",recovered["message"])
         self.assertEqual(recovered["id"],self.id)
-        self.assertEqual(recovered["network"],data["network"])
+        self.assertIsNone(self.server.job.proc)
+
+    def test_interrupted_job_continues_from_its_checkpoint(self):
+        saved=self.crash(12)
+        self.reopen()
+        done=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.assertEqual(done["state"],"done")
+        self.assertEqual(done["stats"]["iteration"],12)
+        rows=[json.loads(l[len("KERN_PROGRESS "):])["iteration"] for l in (self.root/"jobs"/self.id/"training.log").read_text().splitlines() if l.startswith("KERN_PROGRESS ")]
+        self.assertEqual(rows,sorted(rows))
+        self.assertIn(saved+1,rows)
+        self.assertEqual(rows.count(saved+1),1)   # (from the checkpoint on, not from the start)
+
+    def test_a_training_the_service_ends_continues_when_it_starts_again(self):
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":12})[0],200)
+        self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=3)
+        job=self.server.job
+        job.control("stop",by_service=True);job.thread.join(10)
+        ended=self.job()
+        self.assertEqual(ended["state"],"stopped")
+        self.assertTrue(ended["interrupted"])
+        self.reopen()
+        done=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.assertEqual((done["state"],done["stats"]["iteration"]),("done",12))
+
+    def test_a_training_the_user_stops_or_pauses_is_not_continued(self):
+        self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
+        self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=2)
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
+        self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(10)
+        self.reopen()
+        current=self.request("/v1/current")[2]
+        self.assertEqual(current["state"],"stopped",current["message"])
+        self.assertIsNone(self.server.job.proc)
+        self.id=str(uuid.uuid4());self.body["id"]=self.id
+        self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
+        self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=2)
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/pause",{})[0],200)
+        job=self.server.job
+        job.control("stop",by_service=True);job.thread.join(10)
+        ended=self.job()
+        self.assertFalse(ended["interrupted"])
+        self.reopen()
+        current=self.request("/v1/current")[2]
+        self.assertEqual(current["state"],"stopped",current["message"])
         self.assertIsNone(self.server.job.proc)
 
     def test_training_takes_a_gpu_that_idol_work_holds(self):

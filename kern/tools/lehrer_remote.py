@@ -164,6 +164,9 @@ class Job:
         self.resume_digest = None
         self.network = None
         self.network_iteration = 0
+        # Ended by the service, not by the user (its stop as it ends, or a crash): with the same trainer
+        # it continues from its last checkpoint when the service starts again (continues()).
+        self.interrupted = False
         self.thread = threading.Thread(target=self.run, name="lehrer-"+job_id, daemon=False)
         if recovered is not None:
             self.state = recovered["state"]
@@ -176,11 +179,16 @@ class Job:
             self.resume_digest = recovered.get("resumeDigest")
             self.network = recovered.get("network")
             self.network_iteration = recovered.get("networkIteration",0)
-            # Never claim an interrupted native process is still alive or
-            # silently restart it from a checkpoint with different physics.
+            self.interrupted = recovered.get("interrupted",False)
+            # Never claim an interrupted native process is still alive, nor restart it from a
+            # checkpoint with different physics: with this trainer it continues (continues()).
             if self.state not in TERMINAL:
-                self.state = "error"
-                self.message = "MAG service restarted; training interrupted. Last saved network and checkpoint retained."
+                if self.build == server.build:
+                    self.state, self.interrupted = "stopped", True
+                    self.message = "MAG service restarted; training continues from its last checkpoint"
+                else:
+                    self.state, self.interrupted = "error", False
+                    self.message = "MAG service restarted; training interrupted. Last saved network and checkpoint retained."
             self.finished.set()
             path = self.dir/"network.onnx"
             if not path.is_file() or not path.stat().st_size:
@@ -193,6 +201,22 @@ class Job:
                 self.network = str(path.stat().st_mtime_ns)
                 self.network_iteration = 0
 
+    def continues(self):
+        """Does this job go on when the service starts again? Ended by the service (not stopped or
+        paused by the user), and this trainer computes as the one it learned with."""
+        return self.interrupted and self.state in TERMINAL and self.build == self.server.build
+
+    def restart(self):
+        """From its last checkpoint (learner.ckpt; an uploaded one, resume.ckpt, if it has none yet)."""
+        ckpt = self.dir/"learner.ckpt"
+        if ckpt.is_file() and ckpt.stat().st_size:
+            atomic_bytes(self.dir/"resume.ckpt", ckpt.read_bytes())
+        self.state, self.message = "waiting", "Continuing after MAG's service started again"
+        self.interrupted = False
+        self.proc = None
+        self.stop, self.finished = threading.Event(), threading.Event()
+        self.thread = threading.Thread(target=self.run, name="lehrer-"+self.id, daemon=False)
+
     def persist(self):
         # Caller holds the job lock, or is initializing before publication.
         atomic_json(self.dir/"job.json", {"config":self.config, "public":self.public()})
@@ -203,17 +227,19 @@ class Job:
                         report=self.report,network=self.network,networkIteration=self.network_iteration,workers=self.workers,
                         gpus=self.gpus,total=self.config["iterations"],envs=self.config["envs"],
                         taskKind=self.config["task"].split(":",1)[0],config=dict(self.config),
-                        build=self.build,resumeDigest=self.resume_digest)
+                        build=self.build,resumeDigest=self.resume_digest,interrupted=self.interrupted)
     def change(self,state,message):
         with self.lock:
             self.state,self.message = state,message
             self.persist()
-    def control(self, action):
+    def control(self, action, by_service=False):
         with self.lock:
             if self.state in TERMINAL:
                 return
             if action == "stop":
                 if self.stop.is_set(): return
+                # (a training the user paused stays his: it is not continued after a restart)
+                self.interrupted = by_service and self.state != "paused"
                 self.stop.set()
                 if self.proc and self.proc.poll() is None:
                     # Continue a stopped process before asking it to checkpoint and finish.
@@ -376,6 +402,8 @@ class Job:
                                     self.snapshot()
                                     if code != 0:
                                         state,message = "error","Native training exited with code "+str(code)
+                                    elif self.stop.is_set() and self.interrupted:
+                                        state,message = "stopped","Saved as MAG's service ended; it continues when the service starts again"
                                     elif self.stop.is_set():
                                         state,message = "stopped","Stopped; latest network and checkpoint kept"
                                     elif self.network:
@@ -448,6 +476,11 @@ class Server(ThreadingHTTPServer):
             self.job = Job(self,jid,meta["config"],recovered=meta["public"])
             self.job.persist()
         super().__init__(("127.0.0.1",args.port),Handler)
+        # A training the service ended (a restart, an update that keeps the trainer, a reboot, a
+        # crash) goes on from its last checkpoint.
+        if self.job and self.job.continues():
+            self.job.restart()
+            self.publish(self.job)
 
     def same_trainer(self, build):
         """Does `build` (the trainer's id a job or checkpoint names) compute as this trainer does?
@@ -669,7 +702,7 @@ def main():
             server.closing = True
             job = server.job
         if job and job.state not in TERMINAL:
-            try: job.control("stop")
+            try: job.control("stop",by_service=True)
             finally: job.thread.join()
         server.server_close()
 if __name__=="__main__":main()
