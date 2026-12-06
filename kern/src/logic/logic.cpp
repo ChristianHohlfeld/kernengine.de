@@ -3085,6 +3085,10 @@ Graph class_shell(const Graph& g, const Library& lib) {
   std::vector<u32> todo;
   for (const Node& n : g.nodes)
     if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event) todo.push_back(n.id);
+  // (a node that waits - Delay, Tween ...: the runtime holds its waits by the node and runs the class on from it when one is
+  // over, NativeBlueprint::run with Context::kResume; what it waits for the class works out itself - no feeders)
+  for (const Node& n : g.nodes)
+    if (const NodeDef* d = lib.find(n.type); d && d->latent) kept.insert(n.id);
   while (!todo.empty()) {
     const u32 id = todo.back();
     todo.pop_back();
@@ -4664,7 +4668,7 @@ void Runtime::run_from(Instance& inst, int start, int entry, Chain chain) {
     counters_[1] = static_cast<i32>(min_of<u64>(budget, 0x7fffffff));  // (the class reads the limit there)
     ++inst.active_;
     const beside::Visit visit;
-    if (due) inst.blueprint_->run(start, entry);
+    if (due) inst.blueprint_->run(c.node->id, entry);
     chain_ends(inst);
     --depth_;
     return;
