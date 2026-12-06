@@ -343,11 +343,23 @@ struct BlueprintCore : logic::PureNodes {
   /// while (loop(condition)): a While Loop.
   bool loop(Bool condition) { return condition && kern_pass(); }
   /// for (auto it = flow_for(n, first, last); it.next();): a For Loop; n.index is the index.
+  /// The loop counts as the interpreter's does - in an f64 (logic::flow::for_step). Where first and last lie within 2^53
+  /// (last below it) every step of that f64 is a whole number, exactly: there the same steps are counted in an i64 - the
+  /// same indices, as many, without a conversion each time round. Beyond, the f64 counts as in every tier.
   template <class N> struct ForLoop {
     BlueprintCore& self;
     N& n;
+    i64 at = 0, last = 0;
+    bool whole = false;
     bool first = true;
     bool next() {
+      if (whole) {
+        if (!first) ++at;
+        first = false;
+        if (at > last || !self.kern_pass()) return false;
+        n.index = at;
+        return true;
+      }
       if (!first) logic::flow::for_step(n.memory);
       first = false;
       if (!logic::flow::for_runs(n.memory) || !self.kern_pass()) return false;
@@ -356,6 +368,8 @@ struct BlueprintCore : logic::PureNodes {
     }
   };
   template <class N> ForLoop<N> flow_for(N& n, Int first, Int last) {
+    constexpr i64 kExact = i64{1} << 53;   // (every whole number up to it is an f64; 2^53 + 1 is none)
+    if (first >= -kExact && last < kExact) return {*this, n, first, last, true};
     logic::flow::for_start(n.memory, first, last);
     return {*this, n};
   }
