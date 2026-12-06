@@ -7,7 +7,8 @@
 #                                                  randomisation) and its learner (compared: the
 #                                                  learning settings and the learner's sources)
 #   kern/tools/trainer_id.sh --mag [commit]        the id of what runs on mag beside the trainer: the
-#                                                  service, the update and its units (Git's hash)
+#                                                  service, the update and its units, the standing
+#                                                  order (Git's hash)
 # The Studio (the CI's build of it), the Lehrer's service on mag (mag's own build) and every
 # checkpoint name their trainer by it. It does not care which commit a build is of: a release that
 # leaves what training computes as it was leaves mag, a running or a paused training and its
@@ -19,7 +20,7 @@ if [ "${1:-}" = "--mag" ]; then
   if ! git rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then echo "trainer_id.sh: no such commit here: $commit" >&2; exit 1; fi
   git ls-tree "$commit" -- kern/tools/lehrer_remote.py kern/tools/mag-lehrer-update.sh kern/tools/mag-lehrer.service \
     kern/tools/mag-lehrer-update.service kern/tools/mag-lehrer-update.timer kern/tools/mag-exclusive.py kern/tools/mag-root-install.sh \
-    kern/tools/trainer_id.sh kern/tools/lehrer.sh | git hash-object --stdin
+    kern/tools/trainer_id.sh kern/tools/lehrer.sh kern/tools/mag-auftrag.json | git hash-object --stdin
   exit
 fi
 binary="${1:-}"

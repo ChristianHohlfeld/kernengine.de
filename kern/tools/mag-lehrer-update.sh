@@ -14,6 +14,9 @@
 #                                    installs root's files and the sudoers line that lets --auto do it
 #                                    from then on, a reboot included.
 #   mag-lehrer-update.sh <commit>    by hand, that commit instead of the live build
+# Each run that leaves the service as the checkout's then gives it the checkout's standing order
+# (kern/tools/mag-auftrag.json, docs/lehrer-mag.md): a training mag starts by itself, once for each
+# trainer - when no training runs or waits; one that ended is not started again.
 # The Studio and the service only talk to each other when they have the same trainer (its id:
 # trainer_id.sh, over what the build computes - not which commit it is of). The CI names the
 # release's in build.json; the build here names its own in build-hip/BUILD (trainer_id.sh over the
@@ -60,6 +63,35 @@ wait_for_service() {
   say "the service does not answer as ${sha:0:7}, trainer $trainer (journalctl -u mag-lehrer.service)" >&2
   return 1
 }
+# The standing order: once for each order and trainer (the key in build-hip/.auftrag), given to the
+# service when it has no training that runs or waits. Its job id is the key's (uuid5): asked twice,
+# the service answers with the same job.
+order() {
+  local file="$here/kern/tools/mag-auftrag.json" build workers key body
+  [ -f "$file" ] || return 0
+  build="$(running build)"; workers="$(running workers)"
+  [ -n "$build" ] && [ -n "$workers" ] || return 0
+  key="$(git -C "$here" hash-object "$file") $build"
+  if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then return 0; fi
+  if training; then return 0; fi
+  if ! body="$(python3 - "$file" "$key" "$build" "$workers" <<'PY'
+import json, sys, uuid
+order = json.load(open(sys.argv[1]))
+workers = int(sys.argv[4])
+print(json.dumps({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[2])), "build": sys.argv[3],
+                  "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
+                  "seed": order["seed"]}))
+PY
+  )"; then
+    say "the standing order kern/tools/mag-auftrag.json cannot be read" >&2; return 0
+  fi
+  if curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" >/dev/null 2>&1; then
+    printf '%s\n' "$key" >> "$out/.auftrag"
+    say "started the standing order: $(python3 -c 'import json,sys; o=json.load(open(sys.argv[1])); print(o["name"])' "$file") ($body)"
+  else
+    say "the service did not take the standing order ($body)" >&2
+  fi
+}
 self="$(git hash-object "$0")"
 args=("$@")
 
@@ -80,6 +112,7 @@ if [ "$auto" = 1 ]; then
   # running as the checkout's: nothing to do, and nothing is fetched.
   if [ -n "$live_trainer" ] && [ "$live_trainer" = "$(running build)" ] && [ "$live_trainer" = "$(cat "$out/BUILD" 2>/dev/null || true)" ] &&
      [ "$live_mag" = "$(kern/tools/trainer_id.sh --mag)" ] && [ "$(running service)" = "$(git rev-parse HEAD:kern/tools/lehrer_remote.py)" ]; then
+    order
     exit 0
   fi
 fi
@@ -166,6 +199,7 @@ if [ "$auto" = 1 ]; then
   fi
   if [ "$root_changed" = 0 ] && [ "$(running build)" = "$trainer" ] && [ "$(running service)" = "$service" ]; then
     say "release ${sha:0:7} is checked out; the service runs as it is"   # (only scripts changed)
+    order
     exit 0
   fi
   if training; then say "the training on mag is saved (stopped) as the service starts again"; fi
@@ -174,6 +208,7 @@ if [ "$auto" = 1 ]; then
   pid="${KERN_LEHRER_PID:-$(systemctl show -p MainPID --value mag-lehrer.service 2>/dev/null || true)}"
   if [ -n "$pid" ] && [ "$pid" != 0 ]; then kill -TERM "$pid" 2>/dev/null || true; fi
   wait_for_service
+  order
   exit
 fi
 
@@ -181,3 +216,4 @@ say "installing root's files (the service, the GPU hook, the timer, the installe
 sudo "$here/kern/tools/mag-root-install.sh" "$here" "$sha"
 sudo "${KERN_LEHRER_SYSTEMCTL:-systemctl}" restart mag-lehrer.service
 wait_for_service
+order
