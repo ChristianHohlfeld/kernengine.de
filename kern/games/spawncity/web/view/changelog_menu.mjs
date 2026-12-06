@@ -7,7 +7,12 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
-  {date:"2026-12-06",time:"15:44",title:"SpawnCity ist schneller bereit",items:[
+  {date:"2026-12-06",time:"19:55",title:"Schnellerer Start, flüssigerer Stadtbau",items:[
+    "Das Spiel startet deutlich schneller: beim Start liest es nur noch, was es zum Laufen wirklich braucht.",
+    "Der längste Moment beim Bauen der Stadt ist von über 300 ms auf rund 90 ms gesunken: was nur gelesen wird, wird nicht mehr kopiert.",
+    "Schleifen, Listen und Kartendaten des Spiels rechnen ohne Umwege - so schnell wie sein Quelltext.",
+  ]},
+  {date:"2026-12-06",time:"18:54",title:"SpawnCity ist schneller bereit",items:[
     "Das Spiel trägt nur noch, was es zum Laufen braucht: der Start geht deutlich schneller.",
     "Kartendaten werden am Stück an die Stadt übergeben, nicht mehr Byte für Byte.",
   ]},
