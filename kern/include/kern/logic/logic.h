@@ -804,9 +804,9 @@ bool export_ok(const Function& f, std::string* why = nullptr);
 /// reference to a List<u8> (the output bytes), then a List<u8> (the input bytes) -, no output, of the Blueprint itself?
 bool job_ok(const Function& f, std::string* why = nullptr);
 bool graph_from_json(const json::Value& j, Graph& out, std::string* error = nullptr);
-/// The same, with the enums, structs and functions of `front` (a graph's JSON) before its own - as if its lists held them
-/// first (graph_from_level_json: the engine's types and functions a Blueprint uses, in front of its own).
-bool graph_from_json(const json::Value& j, const json::Value* front, Graph& out, std::string* error = nullptr);
+/// The same, with the enums, structs and functions of `front` (a graph) before its own - as if its lists held them first
+/// (graph_from_level_json: the engine's types and functions a Blueprint uses, in front of its own).
+bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::string* error = nullptr);
 
 /// The value something of type `t` has when nothing else is said: the zero of a value type, the
 /// empty list - and of a struct every field at its declared default.

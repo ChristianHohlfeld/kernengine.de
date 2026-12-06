@@ -1980,41 +1980,41 @@ void canonical(const json::Value& v, std::string& out) {
   }
 }
 
-/// write_graph's writer of those bytes, without making the JSON value: a container's members are written into its own
-/// bytes and given to its parent where it ends, behind its kind and its size (known then).
+/// write_graph's writer of those bytes, without making the JSON value: all in one string - a container's kind, a place
+/// for its size, its members; the size is put in its place where the container ends (known then).
 struct CanonicalWriter {
   struct Open {
     json::Type kind;
     std::size_t size = 0;
-    std::string bytes;
+    std::size_t at = 0;   // (where its size goes in `root`)
   };
   std::vector<Open> open;
   std::string root;
-  std::string& here() {
-    if (open.empty()) return root;
-    if (open.back().kind == json::Type::array) ++open.back().size;   // (an object counts its members at their keys)
-    return open.back().bytes;
+  void counted() {
+    if (!open.empty() && open.back().kind == json::Type::array) ++open.back().size;   // (an object counts its members at their keys)
   }
   void key(std::string_view k) {
-    Open& o = open.back();
-    ++o.size;
-    append_size(o.bytes, k.size());
-    o.bytes.append(k.data(), k.size());
+    ++open.back().size;
+    append_size(root, k.size());
+    root.append(k.data(), k.size());
   }
-  void object() { open.push_back({json::Type::object, 0, {}}); }
-  void array() { open.push_back({json::Type::array, 0, {}}); }
+  void begin(json::Type kind) {
+    counted();
+    append_kind(root, kind);
+    open.push_back({kind, 0, root.size()});
+    append_size(root, 0);
+  }
+  void object() { begin(json::Type::object); }
+  void array() { begin(json::Type::array); }
   void end() {
-    Open o = std::move(open.back());
+    const u64 size = open.back().size;
+    std::memcpy(root.data() + open.back().at, &size, sizeof size);
     open.pop_back();
-    std::string& out = here();
-    append_kind(out, o.kind);
-    append_size(out, o.size);
-    out += o.bytes;
   }
-  void str(std::string_view x) { append_text(here(), x); }
-  void num(f64 x) { append_number(here(), x); }
-  void boolean(bool x) { std::string& out = here(); append_kind(out, json::Type::boolean); out.push_back(x ? 1 : 0); }
-  void json(const json::Value& x) { canonical(x, here()); }
+  void str(std::string_view x) { counted(); append_text(root, x); }
+  void num(f64 x) { counted(); append_number(root, x); }
+  void boolean(bool x) { counted(); append_kind(root, json::Type::boolean); root.push_back(x ? 1 : 0); }
+  void json(const json::Value& x) { counted(); canonical(x, root); }
 };
 }  // namespace
 
@@ -2095,21 +2095,25 @@ bool export_ok(const Function& f, std::string* why) {
 
 bool graph_from_json(const json::Value& j, Graph& out, std::string* error) { return graph_from_json(j, nullptr, out, error); }
 
-bool graph_from_json(const json::Value& j, const json::Value* front, Graph& out, std::string* error) {
+bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::string* error) {
   auto bad = [&](const std::string& why) {
     if (error) *error = "logic graph: " + why;
     return false;
   };
   if (!j.is_object()) return bad("not an object");
-  // (a list of the graph's types or functions: those of `front` first, then its own)
+  // (its own types and functions after those of `front`, as if its lists held them first - taken as they are, a graph
+  // that was read)
   const auto listed = [&](std::string_view list) {
     std::vector<const json::Value*> all;
-    if (front)
-      for (const json::Value& x : (*front)[list].items()) all.push_back(&x);
     for (const json::Value& x : j[list].items()) all.push_back(&x);
     return all;
   };
   Graph g;
+  if (front) {
+    g.enums = front->enums;
+    g.structs = front->structs;
+    g.functions = front->functions;
+  }
   u32 max_id = 0;
   auto id_of = [&](const json::Value& v) -> u32 {
     const f64 n = v.as_number(0);
