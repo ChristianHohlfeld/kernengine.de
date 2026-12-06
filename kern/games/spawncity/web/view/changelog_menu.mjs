@@ -7,6 +7,10 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-06",time:"11:24",title:"SpawnCity startet schneller",items:[
+    "Das Spiel ist schneller bereit: was beim Start schon fertig im Spiel steckt, wird nicht mehr neu zusammengesetzt und geprüft.",
+    "Das Wasser und die Kartendaten werden ohne überflüssige Kopien gebaut: die Stadt steht wieder nach wenigen Bildern.",
+  ]},
   {date:"2026-12-06",time:"09:30",title:"Weniger Kopierarbeit beim Bauen der Stadt",items:[
     "Beim Bauen von Häusern, Straßen und Gelände wird jeder neue Punkt direkt angehängt, statt das ganze Netz jedes Mal zu kopieren.",
     "Unten rechts steht nur noch eine Versionsanzeige - vorher lagen zwei übereinander.",

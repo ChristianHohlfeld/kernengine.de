@@ -5168,6 +5168,11 @@ class Emit:
             if (k == "CXXOperatorCallExpr" and callee_name(x) in ("operator*", "operator->") and len(kids(x)) == 2) or (k == "UnaryOperator" and x.get("opcode") == "*" and kids(x)):
                 held = kids(x)[-1]   # (what an owned value or a pointer holds - `*gaps_`: as long as nothing after sets it)
                 return fixed(held) and not self.reads(held) & changed
+            if (k == "ArraySubscriptExpr" and len(kids(x)) == 2) or (k == "CXXOperatorCallExpr" and callee_name(x) == "operator[]" and len(kids(x)) == 3):
+                # (an entry of a list - `apron[g.index]`: where it is as long as nothing after changes the list or the index -
+                # a list that gets an entry or loses one moves the others, and C++'s reference with them)
+                lst, at = (kids(x)[0], kids(x)[1]) if k == "ArraySubscriptExpr" else (kids(x)[1], kids(x)[2])
+                return fixed(lst) and not (self.reads(lst) | self.reads(at)) & changed and not self.steps_in(at)
             return k == "CXXThisExpr"
         cond, a, b = kids(init)
         rest = stmts[i + 1:]
@@ -5314,8 +5319,10 @@ class Emit:
                 slot.update({**held, "type": was, **stood, "_call": call, "_rowref": True})   # (the source has m[key] there: TestWriter.guard)
             rest = {"kind": "CompoundStmt", "inner": stmts[i + 1:]}
             changed = self.assigned(rest)
-            if re.search(r"\bconst\b", raw) and not own and root not in changed:
-                continue
+            if re.search(r"\bconst\b", raw) and not own and root not in changed and (self.tp_or_none(init) or "") in NUMS + ("Vector",):
+                continue   # (a const reference to a number or a vector that nothing changes while it lives: its value, a copy -
+                           # as cheap as the place; a struct or a list it names is that place, read where it stands: a copy of
+                           # it would be the whole value again - a layer of a map tile with all its features)
             later = self.changed_while_named(stmts[i + 1:], v["id"])
             if (self.reads(init) - {root}) & later or any(self.steps_in(kids(node)[at]) for node, at in picks):
                 # C++ finds the entry once, where the reference is bound: an index or key that may change while the
@@ -8434,9 +8441,10 @@ class Emit:
         # class's own name would hide the type where the text names it, Object<kern::game::GameWorld>)
         local_name = snake(d["name"]) if d.get("kind") == "CXXConstructorDecl" else d["name"]
         u = self.u
-        if says(self.tree, self.f.decl, "KERN_ON_VALUE"):
-            # (a method marked to work on its value only stores into it and reads it - kern/core/base.h: one that asks the
-            # engine something is the engine's node, unmarked; its library function would ask it where C++ does not)
+        if says(self.tree, self.f.decl, "KERN_ON_VALUE") and d.get("name") != "fail":
+            # (a method marked to work on its value only stores into it and reads it, and records a fault - kern/core/base.h:
+            # one that asks the engine more is the engine's node, unmarked - the test of its library would not see the source
+            # ask that, as it sees a fault recorded: kern::detail::fail_seen)
             raise SystemExit(f"{self.f.decl.get('_file', '?')}: {self.f.decl.get('name')} is marked KERN_ON_VALUE, but it calls the engine's {d.get('name')}() - "
                              "a method that asks the engine is the engine's node (remove the mark)")
         try:
@@ -15877,6 +15885,10 @@ class TestWriter:
                 want_type = ""   # (how the test spells what the call gives, see `wrap`)
                 # the function's own call is counted: how often it asks for memory (converted::counted)
                 counted = f"converted::counted([&] {{ return {target}; }})"
+                if says(self.tree, d, "KERN_ON_VALUE"):
+                    # (a method of the engine that works on its value: the fault its own code records - kern::fail - is a call
+                    # of the engine, as the Blueprint's node engine.fail is one: seen while it runs, kern::detail::fail_seen)
+                    counted = f"converted::faults_seen([&] {{ return {counted}; }})"
                 for n, t in reversed([(n, t) for n, t in zip(names, types) if n in braced]):
                     counted = f"converted::listed({n}, [&](std::initializer_list<{t[len('std::vector<'):-1]}> {braced[n]}) {{ return {counted}; }})"
                 if f.ctor:
