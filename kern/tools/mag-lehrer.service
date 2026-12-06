@@ -21,6 +21,9 @@ RestartSec=5
 KillMode=mixed
 TimeoutStopSec=360
 CPUAccounting=yes
-# No CPUAffinity, CPUQuota, HIP_VISIBLE_DEVICES or memory cap: use the whole host.
+# The training's GPUs: the two on NUMA node 0 (rocm-smi --showtoponuma on mag, 6.12.2026: GPU 0 and 1
+# on node 0, GPU 2 on node 1) - its learning does not cross the sockets. No CPUAffinity, CPUQuota or
+# memory cap: its physics uses every core.
+Environment=ROCR_VISIBLE_DEVICES=0,1
 [Install]
 WantedBy=multi-user.target
