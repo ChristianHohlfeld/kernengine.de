@@ -5,6 +5,7 @@
 // engine's workers and in its pump; after the world's stop the kind is defined no more.
 #include <chrono>
 #include <cstdio>
+#include <thread>
 #include <vector>
 #include "kern/core/jobs.h"
 #include "kern/game/embedded.h"
@@ -15,10 +16,11 @@ namespace {
 kern::u32 sum_of(const std::vector<kern::u8>& bytes, std::size_t& length) {
   const kern::u32 id = kern::jobs::submit(3, bytes);
   std::vector<kern::u8> out;
-  // (until it is done, at most 10 s: the engine's threads take their time - counting turns of this
-  // loop would wait as long as the machine is fast)
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-  while (!kern::jobs::take(id, out) && std::chrono::steady_clock::now() < until) kern::jobs::pump(1);
+  // (a job on a thread takes the time it takes: waited for up to a minute - a count of tries would end before a slow one)
+  for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60); !kern::jobs::take(id, out) && std::chrono::steady_clock::now() < end;) {
+    kern::jobs::pump(1);
+    if (kern::jobs::threads()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   length = out.size();
   return out.size() == 4 ? out[0] | (out[1] << 8) | (out[2] << 16) | (static_cast<kern::u32>(out[3]) << 24) : 0;
 }

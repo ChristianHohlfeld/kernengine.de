@@ -1,5 +1,6 @@
 // Kern engine unit tests (host build, see kern/tests/run.sh).
 #include <chrono>
+#include <thread>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -8217,10 +8218,11 @@ TEST(jobs_of_a_blueprint_in_the_interpreter) {
   const auto run = [](std::vector<u8> in) {
     const u32 id = jobs::submit(61, std::move(in));
     std::vector<u8> out;
-    // (until it is done, at most 10 s: the threads take their time - counting turns of this loop
-    // would wait as long as the machine is fast)
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    while (!jobs::take(id, out) && std::chrono::steady_clock::now() < until) jobs::pump(1);
+    // (a job on a thread takes the time it takes - an interpreted one more: waited for up to a minute, not a count of tries)
+    for (const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60); !jobs::take(id, out) && std::chrono::steady_clock::now() < end;) {
+      jobs::pump(1);
+      if (jobs::threads()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     return out;
   };
   game::Program program;

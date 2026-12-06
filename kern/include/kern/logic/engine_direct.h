@@ -189,13 +189,19 @@ template <> struct Direct<Text> {
 template <class T> struct Direct<Num<T>> {
   // (the one place where a number of the class - a place of the language, numbers.h Typed - is handed to the engine
   // as the number itself, and where one the engine gives becomes a place: of the very type, nothing converts)
-  template <class B, class C> static void from(EngineObjects& o, const B& b, C& c) {
+  // (as Conv<Num<T>> hands it through a Value - of_number keeps a number's bits, as<T> gives them back -, without the Value:
+  // a list of numbers - a mesh's vertices - goes in and out entry by entry, and a Value for each was most of the work)
+  template <class B, class C> static void from(EngineObjects&, const B& b, C& c) {
     static_assert(std::is_same_v<num::raw<B>, T>, "a pin of a number type the class holds as another type");
-    Conv<Num<T>>::from(o, Value::of_number<T>(num::raw_value(b)), c);
+    static_assert(Conv<Num<T>>::template fits<C>(), "a pin of a number type of something else than that type (no number is converted at the door)");
+    if constexpr (is_count<C>) c = C(static_cast<T>(num::raw_value(b)));
+    else c = static_cast<C>(static_cast<T>(num::raw_value(b)));
   }
-  template <class B, class C> static B make(EngineObjects& o, const C& c) {
+  template <class B, class C> static B make(EngineObjects&, const C& c) {
     static_assert(std::is_same_v<num::raw<B>, T>, "a pin of a number type the class holds as another type");
-    return B(Conv<Num<T>>::to(o, c).template as<T>());
+    static_assert(Conv<Num<T>>::template fits<C>(), "a pin of a number type of something else than that type (no number is converted at the door)");
+    if constexpr (is_count<C>) return B(static_cast<T>(static_cast<u32>(c)));
+    else return B(static_cast<T>(c));
   }
   template <class C> static void pass(EngineObjects&, const C&) {}
 };

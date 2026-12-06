@@ -153,7 +153,8 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
     all.emplace_back(b.name, &b.logic);
-    if (!(p->runtime->native && logic::has_native_blueprint(b.logic))) interpreted.emplace_back(b.name, &b.logic);   // (a library too: no instance)
+    // (only a Blueprint with jobs is asked whether it runs as its class - a library too, which has no instance)
+    if (has_jobs(b.logic) && !(p->runtime->native && logic::has_native_blueprint(b.logic, p->runtime->blueprints))) interpreted.emplace_back(b.name, &b.logic);
   }
   p->jobs.define(interpreted, all, p->project.settings.loop_budget);
   p->app = given ? given : program_app(*p->runtime);
@@ -246,6 +247,12 @@ void run_interpreted_job(const void* context, Span<const u8> input, std::vector<
   rt.end();
 }
 }  // namespace
+
+bool has_jobs(const logic::Graph& graph) {
+  for (const logic::Function& f : graph.functions)
+    if (f.job >= 0) return true;
+  return false;
+}
 
 void InterpretedJobs::define(const Named& blueprints, const Named& libraries, u32 budget) {
   clear();

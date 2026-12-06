@@ -4504,6 +4504,16 @@ class Emit:
                        and kids(n) and bare(kids(n)[0 if n.get("kind") == "BinaryOperator" else 1]).get("referencedDecl", {}).get("id") == p["id"] for n in walk(body)):
                     raise Wait("a view to write through that is set to another list (the place it names changes)")
                 kind = "ref"
+            # (a view of a list only to read - kern::Span<const T>, as `const std::vector<T>&` is - reads the entries where they
+            # stand: a const reference input, as `const List<T>&`. By value the class would copy the whole list at every call -
+            # the bytes of a map tile for each of its thousands of features; the interpreter shares a list, the class's List
+            # is a vector. What the function computes is the same: it does not change what it reads. A view the body sets
+            # anew is a value (its local copy); the input of a job (KERN_JOB_AS: what it is given, a List<u8>) and of an
+            # export (the host hands the bytes) stay values, as the engine and the host take them)
+            if (not by_ref and not kind and t.startswith("List<") and SPAN_TYPE.match(re.sub(r"^const\s+", "", raw.strip()))
+                    and re.match(r"(?:kern::)?Span<\s*const\s", re.sub(r"^const\s+", "", raw.strip()))
+                    and p["id"] not in assigned and not exported and job is None):
+                kind = "const"
             if overrides and kind == "const":
                 kind = ""   # (what the engine hands an interface's function is a value: Graph::implements checks it so)
             name = u.fresh(p.get("name") or f"arg{len(f.params) + 1}", self.taken)
