@@ -121,7 +121,7 @@ def case_text(api, functions):
     made as C++ makes it without arguments; what a free function gives may depend on what the test does not
     hold (the clock, the threads of the jobs), and its inputs here are zeros nobody chose."""
     u = api.u
-    plain = {"Vector": "Vector{0.0, 0.0, 0.0}", "Text": '""', **{t: c2b.ZERO[t] for t in c2b.NUMS}}
+    plain = {"Vector": "Vector{0.0, 0.0, 0.0}", "Vector2": "Vector2{0.0, 0.0}", "Text": '""', **{t: c2b.ZERO[t] for t in c2b.NUMS}}
     zero = lambda bt: plain[bt] if bt in plain else u.zero(bt)
     variables, members, bodies, free, inputs = [], [], [], [], {}
 
@@ -234,7 +234,7 @@ def case_text(api, functions):
 
 
 # ---- the calls: every node on the real function (kern/logic/engine_host.h) ----
-SCALAR_TAG = {"Bool": "Bool", "Int": "Int", "Float": "Float", "Vector": "Vector", "Text": "Text", "Int64": "Int64", "Actor": "Actor"}
+SCALAR_TAG = {"Bool": "Bool", "Int": "Int", "Float": "Float", "Vector": "Vector", "Vector2": "Vector2", "Text": "Text", "Int64": "Int64", "Actor": "Actor"}
 
 
 def demangled(names):
@@ -806,7 +806,7 @@ class Calls:
 
     # (the pins the class has as a C++ type of the language: an input of any other type is a template - it may name a
     # place of the engine, an entry of `b.chunks()` or a field of it: read where the input is taken, input_value)
-    PLAIN = {"Vector": "Vector", "Text": "const Text&", "Actor": "Actor", **{t: t for t in c2b.NUMS}}
+    PLAIN = {"Vector": "Vector", "Vector2": "Vector2", "Text": "const Text&", "Actor": "Actor", **{t: t for t in c2b.NUMS}}
 
     def templated(self, bt):
         return bt not in self.PLAIN and not (bt.startswith("List<") and bt[5:-1] in self.PLAIN) and not c2b.object_class(bt)
@@ -1128,7 +1128,7 @@ class Calls:
                 "  // (the number types of the language, by their C++ names - a Blueprint's class names them in its own scope: places",
                 "  // whose operators are those of the language, numbers.h Typed; a function of C++ is handed the number itself)",
                 *[f"  using {t} = ::kern::logic::num::Typed<::kern::{t}>;" for t in ("i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64")],
-                "  using Bool = bool;", "  using Int = i64;", "  using Float = f64;", "  using Vector = Vec3;", "  using Text = logic::Text;", "  using Int64 = u64;", "  using Actor = logic::ActorHandle;",
+                "  using Bool = bool;", "  using Int = i64;", "  using Float = f64;", "  using Vector = Vec3;", "  using Vector2 = Vec2;", "  using Text = logic::Text;", "  using Int64 = u64;", "  using Actor = logic::ActorHandle;",
                 "  using U8 = u8;", "  using U16 = u16;", "  using U32 = u32;", "  using I8 = i8;", "  using I16 = i16;", "  using I32 = i32;",
                 "  template <class T> using List = logic::List<T>;", "",
                 "  /// One call of the engine through the host's door: the inputs as values to the host, what it gives as values back (zeros where it has no such function).",

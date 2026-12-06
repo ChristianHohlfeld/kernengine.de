@@ -338,6 +338,7 @@ struct Bool {};
 struct Int {};
 struct Float {};
 struct Vector {};
+struct Vector2 {};
 struct Text {};
 struct Int64 {};
 /// A number of the type T of the engine's signature (i8 ... u64, f32, f64): on the pin a value of T itself - nothing is
@@ -428,15 +429,22 @@ template <> struct Conv<Float> {
 };
 template <> struct Conv<Vector> {
   template <class C> static void from(EngineObjects&, const Value& v, C& c) {
-    static_assert(std::is_same_v<C, Vec3> || std::is_same_v<C, Vec2>, "a Vector pin of something else than a vector");
-    const Vec3 x = v.as_vector();
-    if constexpr (std::is_same_v<C, Vec3>) c = x;
-    else c = Vec2(x.x, x.y);
+    static_assert(std::is_same_v<C, Vec3>, "a Vector pin of something else than a Vec3");
+    c = v.as_vector();
   }
   template <class C> static Value to(EngineObjects&, const C& c) {
-    static_assert(std::is_same_v<C, Vec3> || std::is_same_v<C, Vec2>, "a Vector pin of something else than a vector");
-    if constexpr (std::is_same_v<C, Vec3>) return Value::vector(c);
-    else return Value::vector(Vec3(c.x, c.y, 0));
+    static_assert(std::is_same_v<C, Vec3>, "a Vector pin of something else than a Vec3");
+    return Value::vector(c);
+  }
+};
+template <> struct Conv<Vector2> {
+  template <class C> static void from(EngineObjects&, const Value& v, C& c) {
+    static_assert(std::is_same_v<C, Vec2>, "a Vector2 pin of something else than a Vec2");
+    c = v.as_vector2();
+  }
+  template <class C> static Value to(EngineObjects&, const C& c) {
+    static_assert(std::is_same_v<C, Vec2>, "a Vector2 pin of something else than a Vec2");
+    return Value::vector2(c);
   }
 };
 template <> struct Conv<Text> {
@@ -571,6 +579,7 @@ template <> struct Held<Int> { using type = i64; };
 template <> struct Held<Handle> { using type = ObjectRef; };
 template <> struct Held<Float> { using type = f64; };
 template <> struct Held<Vector> { using type = Vec3; };
+template <> struct Held<Vector2> { using type = Vec2; };
 template <> struct Held<Text> { using type = std::string; };
 template <> struct Held<Int64> { using type = u64; };
 template <class T> struct Held<Num<T>> { using type = T; };
@@ -583,6 +592,7 @@ template <class T, class C> typename Held<T>::type held_of(EngineObjects& o, con
   if constexpr (std::is_same_v<H, Value>) return v;
   else if constexpr (num::Number<H>) return v.as<H>();
   else if constexpr (std::is_same_v<H, Vec3>) return v.v;
+  else if constexpr (std::is_same_v<H, Vec2>) return v.as_vector2();
   else if constexpr (std::is_same_v<H, std::string>) return v.s;
   else return v.as_object();
 }
@@ -590,6 +600,7 @@ template <class T, class C, class H> void from_held(EngineObjects& o, const H& h
   if constexpr (std::is_same_v<H, Value>) Conv<T>::from(o, h, c);
   else if constexpr (num::Number<H>) Conv<T>::from(o, Value::of_number(h), c);
   else if constexpr (std::is_same_v<H, Vec3>) Conv<T>::from(o, Value::vector(h), c);
+  else if constexpr (std::is_same_v<H, Vec2>) Conv<T>::from(o, Value::vector2(h), c);
   else if constexpr (std::is_same_v<H, std::string>) Conv<T>::from(o, Value::text(h), c);
   else Conv<T>::from(o, Value::object(h), c);
 }

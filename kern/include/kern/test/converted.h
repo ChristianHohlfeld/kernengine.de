@@ -684,7 +684,7 @@ template <class U> kern::Span<U> kept_span_changed(std::vector<U> entries) {
 
 inline Value arg(bool x) { return Value::boolean(x); }
 inline Value arg(Vec3 v) { return Value::vector(v); }
-inline Value arg(Vec2 v) { return Value::vector({v.x, v.y, 0}); }
+inline Value arg(Vec2 v) { return Value::vector2(v); }
 inline Value arg(const std::string& x) { return Value::text(x); }
 inline Value arg(const char* x) { return Value::text(x ? x : ""); }
 inline Value arg(std::string_view x) { return Value::text(std::string(x)); }
@@ -733,9 +733,7 @@ template <class T> Value arg(const std::vector<T>& v) {
   } else if constexpr (std::is_same_v<T, Vec3>) {
     return Value::of(std::vector<Vec3>(v.begin(), v.end()));
   } else if constexpr (std::is_same_v<T, Vec2>) {
-    std::vector<Vec3> out;
-    for (const kern::Vec2 x : v) out.push_back({x.x, x.y, 0});
-    return Value::of(std::move(out));
+    return Value::of(std::vector<Vec2>(v.begin(), v.end()));
   } else if constexpr (is_list<T> || is_box<T>) {   // (a list inside a list: a struct that holds it, as the Blueprint has it)
     std::vector<Value> out;
     for (const T& x : v) out.push_back(Value::structure({arg(x)}));
@@ -811,7 +809,7 @@ inline bool same(Vec3 want, const Value& got) {
   return at_place(same_part(want.x, v.x), ".x") && at_place(same_part(want.y, v.y), ".y") && at_place(same_part(want.z, v.z), ".z");
 }
 inline bool same(Vec2 want, const Value& got) {
-  const Vec3 v = got.as_vector();
+  const Vec2 v = got.as_vector2();
   return at_place(same_part(want.x, v.x), ".x") && at_place(same_part(want.y, v.y), ".y");
 }
 inline bool same(const EngineObject* want, const Value& got) {
@@ -861,10 +859,15 @@ template <class T> bool same(const std::vector<T>& want, const Value& got) {
     if (!lengths(want.size(), g.size())) return false;
     for (std::size_t i = 0; i < want.size(); ++i) if (!at_place(same(std::string_view(want[i]), Value::text(std::string(g[i]))), "[" + std::to_string(i) + "]")) return false;
     return true;
-  } else if constexpr (std::is_same_v<T, Vec3> || std::is_same_v<T, Vec2>) {
+  } else if constexpr (std::is_same_v<T, Vec3>) {
     const auto& g = got.items<Vec3>();
     if (!lengths(want.size(), g.size())) return false;
     for (std::size_t i = 0; i < want.size(); ++i) if (!at_place(same(want[i], Value::vector(g[i])), "[" + std::to_string(i) + "]")) return false;
+    return true;
+  } else if constexpr (std::is_same_v<T, Vec2>) {
+    const auto& g = got.items<Vec2>();
+    if (!lengths(want.size(), g.size())) return false;
+    for (std::size_t i = 0; i < want.size(); ++i) if (!at_place(same(want[i], Value::vector2(g[i])), "[" + std::to_string(i) + "]")) return false;
     return true;
   } else if constexpr (is_list<T> || is_box<T>) {
     const auto& g = got.items<Value>();
@@ -1059,7 +1062,7 @@ template <class T> std::string text(const std::optional<T>& p) { return text_one
 // ---- a value the engine's stand-in answered, as the source gets it ----
 inline void take(f64& to, const Value& v) { to = v.as<f64>(); }
 inline void take(f32& to, const Value& v) { to = v.as<f32>(); }
-inline void take(Vec2& to, const Value& v) { to = Vec2{v.as_vector().x, v.as_vector().y}; }
+inline void take(Vec2& to, const Value& v) { to = v.as_vector2(); }
 inline void take(bool& to, const Value& v) { to = v.as_bool(); }
 inline void take(std::string& to, const Value& v) { to = v.as_text(); }
 inline void take(const char*& to, const Value& v) {
@@ -1303,6 +1306,7 @@ inline std::string shown(const Value& v) {
     case PinType::f32: return text(v.as<f32>());
     case PinType::f64: return text(v.as<f64>());
     case PinType::vector: return text(v.v);
+    case PinType::vector2: return text(v.as_vector2());
     case PinType::structure: {
       std::string out = "{";
       if (v.rows) for (std::size_t i = 0; i < v.rows->size(); ++i) out += (i ? ", " : "") + shown((*v.rows)[i]);
@@ -1527,6 +1531,7 @@ inline bool same_value(const Value& a, const Value& b) {
   if (a.type == PinType::f64) return kern::logic::num::same_seen(a.as<f64>(), b.as<f64>());
   if (kern::logic::is_number(a.type)) return a.bits() == b.bits();
   if (a.type == PinType::vector) return kern::logic::num::same_seen(a.v.x, b.v.x) && kern::logic::num::same_seen(a.v.y, b.v.y) && kern::logic::num::same_seen(a.v.z, b.v.z);
+  if (a.type == PinType::vector2) return kern::logic::num::same_seen(a.v.x, b.v.x) && kern::logic::num::same_seen(a.v.y, b.v.y);
   if (a.type == PinType::structure) {
     const std::size_t n = a.rows ? a.rows->size() : 0;
     if (n != (b.rows ? b.rows->size() : 0)) return false;
@@ -2521,6 +2526,8 @@ template <class T> T draw_class(Draw& draw) {
     return static_cast<T>(draw.number());
   } else if constexpr (std::is_same_v<T, Vec3>) {
     return draw.vector();
+  } else if constexpr (std::is_same_v<T, Vec2>) {
+    return draw.vector2();
   } else if constexpr (std::is_enum_v<T>) {
     return enum_value<T>(static_cast<kern::i64>(draw.below(static_cast<u32>(class_enum_count<T>()))));
   } else if constexpr (requires { typename T::Item; T{}.items; }) {   // (a list of a fixed length: each entry drawn)

@@ -198,7 +198,7 @@ bool c12(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   auto* self = ev::object<kern::FootprintStream>(o, in, 0, "footprint_stream");
   if (!self) return false;
   std::vector<kern::Vec2> a0;
-  ev::take<ev::List<ev::Vector>>(o, in, 1, a0);
+  ev::take<ev::List<ev::Vector2>>(o, in, 1, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::Count<1u>>>();
   ev::take<ev::Num<::kern::u32>>(o, in, 2, a1);
   if (ev::numbers(a1) > a0.size()) { o.error = "the list points has fewer entries than count says"; return false; }
@@ -605,7 +605,7 @@ bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   auto* self = ev::object<kern::RoadStream>(o, in, 0, "road_stream");
   if (!self) return false;
   std::vector<kern::Vec2> a0;
-  ev::take<ev::List<ev::Vector>>(o, in, 1, a0);
+  ev::take<ev::List<ev::Vector2>>(o, in, 1, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::Count<1u>>>();
   ev::take<ev::Num<::kern::u32>>(o, in, 2, a1);
   auto a2 = ev::blank<std::remove_cvref_t<double>>();

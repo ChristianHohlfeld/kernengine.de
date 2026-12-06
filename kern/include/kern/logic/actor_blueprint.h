@@ -182,7 +182,7 @@ struct ActorBlueprint {
 
   template <class T> static constexpr bool is_list = detail::IsVector<T>::value;
   /// A plain struct of the program that crosses as a Blueprint's struct (not a vector, not a list).
-  template <class T> static constexpr bool is_struct = PlainStruct<T> && !std::is_same_v<T, Vec3> && !is_list<T>;
+  template <class T> static constexpr bool is_struct = PlainStruct<T> && !std::is_same_v<T, Vec3> && !std::is_same_v<T, Vec2> && !is_list<T>;
   /// A vector of the program's own type: one that becomes a Vec3 and is made of one (not a plain struct).
   template <class T> static constexpr bool is_vector = std::is_same_v<T, Vec3> || (!is_struct<T> && !is_list<T> && std::is_convertible_v<const T&, Vec3> && std::is_constructible_v<T, Vec3>);
 
@@ -206,6 +206,7 @@ struct ActorBlueprint {
     else if constexpr (std::is_same_v<T, bool>) return PinType::boolean;
     else if constexpr (std::is_enum_v<T>) return PinType::enumeration;
     else if constexpr (is_number_of<T>) return number_type<number_of<T>>();   // (a number: its own type)
+    else if constexpr (std::is_same_v<T, Vec2>) return PinType::vector2;
     else if constexpr (is_vector<T>) return PinType::vector;
     else if constexpr (std::is_same_v<T, std::string>) return PinType::text;
     else {
@@ -218,6 +219,7 @@ struct ActorBlueprint {
     if constexpr (std::is_same_v<T, bool>) return Value::boolean(x);
     else if constexpr (std::is_enum_v<T>) return Value::enumeration(static_cast<i64>(x));
     else if constexpr (is_number_of<T>) return Value::of_number(static_cast<number_of<T>>(x));   // (in its own type: an int an i32, a float an f32)
+    else if constexpr (std::is_same_v<T, Vec2>) return Value::vector2(x);
     else if constexpr (is_vector<T>) return Value::vector(static_cast<Vec3>(x));
     else if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>) return Value::text(std::string(x));
     else if constexpr (std::is_same_v<T, const char*> || std::is_same_v<T, char*>) return Value::text(x ? x : "");
@@ -236,7 +238,7 @@ struct ActorBlueprint {
       for (T e : items) r.push_back(static_cast<i64>(e));
       return Value::enumerations(std::move(r));
     } else if constexpr (is_number_of<T>) return Value::of(std::vector<number_of<T>>(items.begin(), items.end()));   // (a list of its own number type)
-    else if constexpr (std::is_same_v<T, Vec3> || std::is_same_v<T, std::string>) return Value::of(items);
+    else if constexpr (std::is_same_v<T, Vec3> || std::is_same_v<T, Vec2> || std::is_same_v<T, std::string>) return Value::of(items);
     else if constexpr (is_vector<T>) return Value::of(std::vector<Vec3>(items.begin(), items.end()));
     else {
       std::vector<Value> r;
@@ -250,12 +252,13 @@ struct ActorBlueprint {
     if constexpr (std::is_same_v<T, bool>) to = v.b;
     else if constexpr (std::is_enum_v<T>) to = static_cast<T>(v.i);
     else if constexpr (is_number_of<T>) to = v.type == number_type<number_of<T>>() ? static_cast<T>(v.template as<number_of<T>>()) : T{};   // (a number of its own type; no other is one)
+    else if constexpr (std::is_same_v<T, Vec2>) to = v.as_vector2();
     else if constexpr (is_vector<T>) to = T(v.as_vector());
     else if constexpr (std::is_same_v<T, std::string>) to = v.as_text();
     else if constexpr (is_list<T>) {
       using I = typename T::value_type;
       to.clear();
-      if constexpr (std::is_same_v<I, bool> || std::is_same_v<I, Vec3> || std::is_same_v<I, std::string>) {
+      if constexpr (std::is_same_v<I, bool> || std::is_same_v<I, Vec3> || std::is_same_v<I, Vec2> || std::is_same_v<I, std::string>) {
         const auto& got = v.items<I>();
         to.assign(got.begin(), got.end());
       } else if constexpr (std::is_enum_v<I>) {

@@ -97,6 +97,8 @@
 #             logic waits, with the reason. worldrules.klevel: the actor Lamps (PoleRadius, Twice).
 #   mathf.cpp  std::hypot / cos / atan2 of f32 in a file that has a header of the engine (kern/math/math.h brings dmath.h): the
 #             call is kern::dm::cos(f32) - the formula's function by its name, not a library function that calls kern_musl_cosf
+#             A kern::Vec2 is a Vector2 - two f32, its operators Vector2's own nodes, its cross, length and dot the engine's
+#             (of Vector2s), a list of them a List<Vector2> (bend, sum)
 #   rowref.cpp a reference to an entry of a map (`Block& b = water_[key]`) and a bit set with `u64{1} << n`: the 1 written
 #             out is a value of its type - a bare 1 is an i32, and the reader takes no u64 | i32. And an entry of a map changed
 #             (`marks_[key].push_back(id)`): changed where it stands - the key's entry is the place, as in C++ - not a copy of
@@ -344,9 +346,13 @@ convert blasts
 logged blasts "Viewer::blast (a list of LookState::Blast beside a Blast of the namespace) is written" '^ +Viewer::blast \([0-9]+\): written'
 logged blasts "both are compared" '^2 functions of the Blueprints are compared'
 convert mathf
-logged mathf "std::hypot, std::cos, std::atan2 of f32 beside a header of the engine (kern::dm::cos(f32)) are the formula's functions" '^3 of 3 functions of the program are written'
+logged mathf "std::hypot, std::cos, std::atan2 of f32 beside a header of the engine (kern::dm::cos(f32)) are the formula's functions; Vec2's too" '^5 of 5 functions of the program are written'
 check mathf "... by their name, in f32" yes 'kern::formula<f32>\(\[\]\(auto x\) \{ return \(cos\(x\) \+ sin\(x\)\); \}, x\)'
-logged mathf "all are compared" '^3 functions of the Blueprints are compared'
+check mathf "a kern::Vec2 is a Vector2" yes 'Vector2 a.*Vector2 b'
+check mathf "a list of them a List<Vector2>" yes 'List<Vector2>& ring'
+check mathf "its operators are Vector2's own nodes, its cross the engine's - of Vector2s" yes 'engine_cross\(vector2_sub\(a, m\), vector2_sub\(b, m\)\)'
+check mathf "... never a Vector of three" no 'vector_(make|add|sub|scale|break)\('
+logged mathf "all are compared" '^5 functions of the Blueprints are compared'
 ran mathf "the tests, built and run: the source and the Blueprint the same, bit for bit"
 convert rootc
 logged rootc "span / (2.0f * std::sqrt(2.0f)): the root of a number written out is the number it gives" '^2 of 2 functions of the program are written'

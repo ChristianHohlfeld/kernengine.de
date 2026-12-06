@@ -610,6 +610,7 @@ template <class F> void with_items(PinType element, F&& f) {
   if (is_number(element)) return with_number(element, f);
   switch (element) {
     case PinType::vector: f(std::type_identity<Vec3>{}); break;
+    case PinType::vector2: f(std::type_identity<Vec2>{}); break;
     case PinType::text: f(std::type_identity<std::string>{}); break;
     case PinType::actor: f(std::type_identity<ActorHandle>{}); break;
     case PinType::object: f(std::type_identity<ObjectRef>{}); break;
@@ -2019,6 +2020,26 @@ void add_math(Library& lib) {
   lib.add(pure("vector.dot", "Dot Product", "Vector", vab, single, of(&P::vector_dot)));
   lib.add(pure("vector.lerp", "Lerp Vector", "Vector", {data("a", "A", K::vector, zero3), data("b", "B", K::vector, zero3), data("alpha", "Alpha", K::f32, 0.5)}, vector, of(&P::vector_lerp), "",
                "interpolate"));
+  // Vector2 (of f32: kern::Vec2 - what its operators compute; its dot, cross and length are the engine's: engine_dot ...).
+  {
+    const json::Value zero2 = [] { json::Value a = json::Value::array(); a.push(0.0); a.push(0.0); return a; }();
+    const PinDef vector2 = data("result", "", K::vector2);
+    lib.add(pure("vector2.make", "Make Vector2", "Vector2", {data("x", "X", K::f32, 0.0), data("y", "Y", K::f32, 0.0)}, vector2, of(&P::vector2_make)));
+    NodeDef d = make("vector2.break", "Break Vector2", "Vector2", NodeKind::pure, "X and Y of a Vector2.");
+    d.inputs = {data("v", "Vector2", K::vector2, zero2)};
+    d.outputs = {data("x", "X", K::f32), data("y", "Y", K::f32)};
+    d.run = [](Context& c) {
+      const P::Broken2 b = P::vector2_break(c.in("v").as_vector2());
+      c.out("x", Value::of_number(b.x));
+      c.out("y", Value::of_number(b.y));
+      return kStop;
+    };
+    lib.add(std::move(d));
+    const std::vector<PinDef> ab{data("a", "A", K::vector2, zero2), data("b", "B", K::vector2, zero2)};
+    lib.add(pure("vector2.add", "Vector2 + Vector2", "Vector2", ab, vector2, of(&P::vector2_add), "", "add plus"));
+    lib.add(pure("vector2.sub", "Vector2 - Vector2", "Vector2", ab, vector2, of(&P::vector2_sub), "", "subtract minus"));
+    lib.add(pure("vector2.scale", "Vector2 × Float", "Vector2", {data("a", "Vector2", K::vector2, zero2), data("b", "Scale", K::f32, 1.0)}, vector2, of(&P::vector2_scale), "", "multiply scale"));
+  }
   // Text.
   {
     NodeDef d = pure("text.append", "Append", "Text", {data("a", "A", K::text, ""), data("b", "B", K::text, ""), data("c", "C", K::text, "")}, data("result", "", K::text),

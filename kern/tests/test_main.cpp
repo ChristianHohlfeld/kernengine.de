@@ -5105,7 +5105,7 @@ TEST(logic_structs) {
   PinType named = PinType::exec;
   CHECK(logic::pin_type_from_name("struct", named) && named == PinType::structure && logic::pin_type_from_name("struct_list", named) && named == PinType::structure_list);
   CHECK(logic::is_list(PinType::structure_list) && logic::element_of(PinType::structure_list) == PinType::structure && logic::list_of(PinType::structure) == PinType::structure_list);
-  CHECK(logic::kValueTypes == 17 && logic::list_of(PinType::object) == PinType::object_list && logic::element_of(PinType::object_list) == PinType::object && !logic::is_list(PinType::structure) && logic::element_of(PinType::enumeration_list) == PinType::enumeration && logic::list_of(PinType::boolean) == PinType::boolean_list);
+  CHECK(logic::kValueTypes == 18 && logic::list_of(PinType::object) == PinType::object_list && logic::element_of(PinType::object_list) == PinType::object && !logic::is_list(PinType::structure) && logic::element_of(PinType::enumeration_list) == PinType::enumeration && logic::list_of(PinType::boolean) == PinType::boolean_list);
   // It becomes nothing but itself - no number, no text - and nothing becomes it: Break gives its fields ...
   for (PinType other : {PinType::boolean, PinType::i64, PinType::f64, PinType::vector, PinType::text, PinType::actor, PinType::enumeration, PinType::f64_list, PinType::enumeration_list}) {
     CHECK(!logic::convertible(PinType::structure, other) && !logic::convertible(other, PinType::structure));
@@ -5372,6 +5372,7 @@ static logic::Graph every_node_graph(bool wired) {
                       {"LF", PinType::f64_list, ""},    {"LV", PinType::vector_list, ""},      {"LT", PinType::text_list, ""},      {"LA", PinType::actor_list, ""},
                       {"VE", PinType::enumeration, "EM"},  {"LE", PinType::enumeration_list, "EM"}, {"VS", PinType::structure, "SM"},  {"LS", PinType::structure_list, "SM"},
                       {"VN", PinType::structure, "SI"},    {"LN", PinType::structure_list, "SI"}, {"VX", PinType::u64, ""},        {"LX", PinType::u64_list, ""},
+                      {"V2", PinType::vector2, ""},        {"L2", PinType::vector2_list, ""},
                       // (a map and a set as the nodes of maps and sets are typed by default: i64 keys, f32 values)
                       {"VM", PinType::map, "i64>f32"},  {"VQ", PinType::set, "i64"},   {"VSB", PinType::structure, "SB"},
                       // (bytes - Bytes of Text, Bytes of S: a List<u8>)
@@ -5431,6 +5432,7 @@ static logic::Graph every_node_graph(bool wired) {
       case PinType::i64: return logic::Value::integer(-7);
       case PinType::f64: return logic::Value::number(2.625);
       case PinType::vector: return logic::Value::vector({1, -2, 3.5f});
+      case PinType::vector2: return logic::Value::vector2({1, -2.5f});
       case PinType::text: return logic::Value::text("a \"b\" \\ c\n\td \x01 \xc3\xa4");
       case PinType::actor: return logic::Value::actor({});   // (an actor written down is none: one comes from its world)
       case PinType::boolean_list: return logic::Value::of(std::vector<bool>{true, false, true});
@@ -5438,6 +5440,7 @@ static logic::Graph every_node_graph(bool wired) {
       case PinType::u8_list: return logic::Value::of(std::vector<u8>{7, 0, 255});
       case PinType::f64_list: return logic::Value::of(std::vector<f64>{2.625, -1e300});
       case PinType::vector_list: return logic::Value::of(std::vector<Vec3>{{1, -2, 3.5f}, {0, 0, 0}});
+      case PinType::vector2_list: return logic::Value::of(std::vector<Vec2>{{1, -2.5f}, {0, 0}});
       case PinType::text_list: return logic::Value::of(std::vector<std::string>{"a \"b\"", "", "c\n"});
       case PinType::enumeration: return logic::Value::enumeration(2);
       case PinType::enumeration_list: return logic::Value::enumerations({2, 0, 1});
@@ -5451,7 +5454,7 @@ static logic::Graph every_node_graph(bool wired) {
   };
   // (list variables that start with items, a list a function takes and one it gives)
   for (logic::Variable& v : g.variables)
-    if (v.type == PinType::i64_list || v.type == PinType::text_list || v.type == PinType::vector_list || logic::element_of(v.type) == PinType::enumeration ||
+    if (v.type == PinType::i64_list || v.type == PinType::text_list || v.type == PinType::vector_list || v.type == PinType::vector2_list || logic::element_of(v.type) == PinType::enumeration ||
         logic::element_of(v.type) == PinType::structure || v.type == PinType::u64_list || logic::is_keyed(v.type))
       v.value = other_than_default(v.type, v.of).to_json(g, v.of);
   logic::Function fn;
@@ -7932,7 +7935,7 @@ TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   // class reads it through a const view - beyond the list the zero of the entry, nothing made beside it, nothing called.
   // A constant and a const reference are read so already; a place that is changed (Set) is written as it is.
   const char* text = "struct B : kern::Blueprint {\n  // ---- variables ----\n  KERN_CONST List<f64> Table = List<f64>{1.0, 2.0};\n  List<f64> Seen = List<f64>{};\n\n"
-                     "  // ---- functions ----\n  struct pickResult { f64 got = 0.0; };\n  pickResult pick(i64 at = 0, const List<f64>& given = List<f64>{}) {\n"
+                     "  // ---- functions ----\n  struct pickResult { f64 got = 0.0; };\n  pickResult pick(const List<f64>& given, i64 at = 0) {\n"
                      "    Seen[at] = Table[at];\n    return {math_add<f64>(kern::read(Seen)[at], given[at])};\n  }\n};\n";
   logic::Graph g, back;
   std::string error, written, again;
@@ -7947,6 +7950,39 @@ TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   alone.replace(alone.find("kern::read(Seen)[at]"), 20, "kern::read(Seen)");
   logic::Graph bad;
   CHECK(!logic::from_cpp(alone, bad, nullptr, &error) && error.find("kern::read(Seen)[i]") != std::string::npos);
+}
+
+TEST(logic_vector2_is_kern_vec2) {
+  // A Vector2 is kern::Vec2: two f32 - its nodes compute what its operators in kern/math/math.h compute, bit for bit (its
+  // dot, cross and length are the engine's: engine_dot ...); its text is Vector2{x, y}, a list of them List<Vector2>.
+  const char* text = "struct B : kern::Blueprint {\n  // ---- variables ----\n  Vector2 Spot = Vector2{1.5, -2.25};\n"
+                     "  List<Vector2> Ring = List<Vector2>{Vector2{0.0, 0.0}, Vector2{3.0, 0.5}};\n\n"
+                     "  // ---- functions ----\n  struct bendResult { f32 c = 0.0f; f32 d = 0.0f; Vector2 s = Vector2{0.0, 0.0}; };\n"
+                     "  KERN_PURE bendResult bend(Vector2 a = Vector2{0.0, 0.0}, Vector2 b = Vector2{0.0, 0.0}) {\n"
+                     "    return {vector2_break(vector2_sub(a, b)).x, vector2_break(Spot).y, vector2_add(vector2_scale(a, 0.3f), kern::read(Ring)[1])};\n  }\n};\n";
+  logic::Graph g, back;
+  std::string error, written, again;
+  CHECK(logic::from_cpp(text, g, nullptr, &error) && no_errors(logic::check(g)));
+  CHECK(logic::to_cpp(g, "B", written, &error, logic::library(), false) && written.find(text) != std::string::npos);
+  CHECK(logic::from_cpp(written, back, nullptr, &error) && logic::to_cpp(back, "B", again, &error, logic::library(), false) && again == written);
+  CHECK(g.variable("Spot") && g.variable("Spot")->type == logic::PinType::vector2 && g.variable("Ring") && g.variable("Ring")->type == logic::PinType::vector2_list);
+  FakeLogicHost host;
+  logic::Runtime rt(host);
+  logic::Instance* inst = rt.add(g, 0, "Level");
+  rt.begin();
+  const kern::Vec2 a{0.7f, -1.3f}, b{2.9f, 0.1f};
+  std::vector<logic::Value> out;
+  CHECK(inst->call("bend", {logic::Value::vector2(a), logic::Value::vector2(b)}, out) && out.size() == 3);
+  const auto bits = [](f32 x) { return std::bit_cast<u32>(x); };
+  const kern::Vec2 s = a * 0.3f + kern::Vec2{3.0f, 0.5f};
+  CHECK(out.size() == 3 && out[0].type == logic::PinType::f32 && bits(out[0].as<f32>()) == bits((a - b).x) && bits(out[1].as<f32>()) == bits(-2.25f));
+  CHECK(out.size() == 3 && out[2].type == logic::PinType::vector2 && bits(out[2].as_vector2().x) == bits(s.x) && bits(out[2].as_vector2().y) == bits(s.y));
+  CHECK(host.errors.empty());
+  // (a Vector2 is no Vector: no wire converts the one into the other)
+  std::string mixed = text;
+  mixed.replace(mixed.find("vector2_break(vector2_sub(a, b))"), 32, "vector_break(vector2_sub(a, b))");
+  logic::Graph bad;
+  CHECK(!logic::from_cpp(mixed, bad, nullptr, &error) || !no_errors(logic::check(bad)));
 }
 
 TEST(logic_notation_rules_are_errors_of_the_graph) {
@@ -9452,7 +9488,7 @@ TEST(engine_footprint_stream_values) {
   const Value fs = out[0];
   std::vector<Value> none;
   CHECK(logic::call_engine(objects, "engine.footprint_stream.begin", {fs, Value::integer(7), Value::number(1.5), Value::number(9.25)}, none));
-  CHECK(logic::call_engine(objects, "engine.footprint_stream.ring", {fs, Value::of(std::vector<Vec3>{{0, 0, 0}, {4, 0, 0}, {4, 3, 0}}), Value::integer(3)}, none));
+  CHECK(logic::call_engine(objects, "engine.footprint_stream.ring", {fs, Value::of(std::vector<Vec2>{{0, 0}, {4, 0}, {4, 3}}), Value::integer(3)}, none));
   const FootprintStream* const held = logic::engine_values::object_of<FootprintStream>(objects, fs.as_object(), "footprint_stream");
   out = {Value::zero(logic::PinType::f64_list)};
   CHECK(held && logic::call_engine(objects, "engine.footprint_stream.values", {fs}, out) && out[0].size() == held->size());

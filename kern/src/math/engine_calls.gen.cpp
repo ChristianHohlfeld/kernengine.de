@@ -31,9 +31,9 @@ void S_Vec4::from(EngineObjects& o, const Value& v, kern::Vec4& x) { if (const V
 // engine.dot: kern::dot
 bool c0(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 0, a0);
+  ev::take<ev::Vector2>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 1, a1);
+  ev::take<ev::Vector2>(o, in, 1, a1);
   decltype(auto) r = kern::dot(std::move(a0), std::move(a1));
   ev::give<ev::Num<::kern::f32>>(o, out, 0, r);
   return true;
@@ -42,9 +42,9 @@ bool c0(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out)
 // engine.cross: kern::cross
 bool c1(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 0, a0);
+  ev::take<ev::Vector2>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 1, a1);
+  ev::take<ev::Vector2>(o, in, 1, a1);
   decltype(auto) r = kern::cross(std::move(a0), std::move(a1));
   ev::give<ev::Num<::kern::f32>>(o, out, 0, r);
   return true;
@@ -53,7 +53,7 @@ bool c1(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out)
 // engine.length: kern::length
 bool c2(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 0, a0);
+  ev::take<ev::Vector2>(o, in, 0, a0);
   decltype(auto) r = kern::length(std::move(a0));
   ev::give<ev::Num<::kern::f32>>(o, out, 0, r);
   return true;

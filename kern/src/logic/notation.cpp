@@ -41,7 +41,7 @@ const char* const kCppKeywords[] = {
     "xor", "xor_eq",
 };
 /// Names the notation itself uses inside a Blueprint's struct.
-const char* const kOwnWords[] = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "Vector", "Text", "Actor", "List", "Fixed", "Callback", "callback", "Object", "loop", "machine", "entry", "detached", "kern"};
+const char* const kOwnWords[] = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "Vector", "Vector2", "Text", "Actor", "List", "Fixed", "Callback", "callback", "Object", "loop", "machine", "entry", "detached", "kern"};
 
 bool is_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
@@ -73,9 +73,11 @@ std::string cpp_type(PinType t) {
   if (is_list(t) && is_number(element_of(t))) return "List<" + std::string(pin_type_name(element_of(t))) + ">";
   switch (t) {
     case PinType::vector: return "Vector";
+    case PinType::vector2: return "Vector2";
     case PinType::text: return "Text";
     case PinType::actor: return "Actor";
     case PinType::vector_list: return "List<Vector>";
+    case PinType::vector2_list: return "List<Vector2>";
     case PinType::text_list: return "List<Text>";
     case PinType::actor_list: return "List<Actor>";
     default: return "void";
@@ -182,6 +184,7 @@ std::string literal(const Value& v) {
   if (is_number(v.type)) return number_literal(v);
   switch (v.type) {
     case PinType::vector: return "Vector{" + f32_text(v.v.x) + ", " + f32_text(v.v.y) + ", " + f32_text(v.v.z) + "}";
+    case PinType::vector2: return "Vector2{" + f32_text(v.v.x) + ", " + f32_text(v.v.y) + "}";
     case PinType::text: return text_literal(v.s);
     case PinType::actor: return "Actor{}";  // (none: the one actor a text writes out - check refuses another)
     default: break;
@@ -2597,6 +2600,13 @@ struct Reader {
       f64 x = 0, y = 0, z = 0;
       if (!number(x, "x") || !expect(",") || !number(y, "y") || !expect(",") || !number(z, "z") || !expect("}")) return true;
       v = Value::vector(Vec3{static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)});
+      return true;
+    }
+    if (t.kind == Tok::id && t.s == "Vector2" && is("{", 1)) {
+      p += 2;
+      f64 x = 0, y = 0;
+      if (!number(x, "x") || !expect(",") || !number(y, "y") || !expect("}")) return true;
+      v = Value::vector2(Vec2{static_cast<f32>(x), static_cast<f32>(y)});
       return true;
     }
     if (t.kind == Tok::id && old_number_name(t.s)) {
@@ -5466,8 +5476,10 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     if (is_list(t) && is_number(element_of(t))) return "kern::List<kern::logic::num::Typed<kern::" + std::string(pin_type_name(element_of(t))) + ">>";
     switch (t) {
       case PinType::vector: return "kern::Vec3";
+      case PinType::vector2: return "kern::Vec2";
       case PinType::text: return "kern::logic::Text";
       case PinType::vector_list: return "kern::List<kern::Vec3>";
+      case PinType::vector2_list: return "kern::List<kern::Vec2>";
       case PinType::text_list: return "kern::List<kern::logic::Text>";
       case PinType::actor: return "kern::logic::ActorHandle";
       case PinType::actor_list: return "kern::List<kern::logic::ActorHandle>";
@@ -5519,6 +5531,7 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     if (v.type == PinType::object) return type(v.type, of) + "{}";  // (no object: the one a text writes out)
     const std::string text = literal(v);
     if (v.type == PinType::vector) return "kern::Vec3" + text.substr(6);
+    if (v.type == PinType::vector2) return "kern::Vec2" + text.substr(7);
     if (v.type == PinType::actor) return "kern::logic::ActorHandle" + text.substr(5);
     if (!is_list(v.type)) return text;
     std::string r = type(v.type, of) + "{";

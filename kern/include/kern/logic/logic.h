@@ -77,14 +77,14 @@ using ActorRef = u32;  // game actor id (0 = none)
 /// interface by the rule of the engine's names in Blueprints (kern::App: "App", kern::physics::World:
 /// "physics_World"); its value is an ObjectRef - a handle in the objects of one world and that world, never a number.
 enum class PinType : u8 {
-  exec, boolean, i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, vector, text, actor, enumeration, structure, object,
+  exec, boolean, i8, i16, i32, i64, u8, u16, u32, u64, f32, f64, vector, vector2, text, actor, enumeration, structure, object,
   boolean_list, i8_list, i16_list, i32_list, i64_list, u8_list, u16_list, u32_list, u64_list, f32_list, f64_list,
-  vector_list, text_list, actor_list, enumeration_list, structure_list, object_list,
+  vector_list, vector2_list, text_list, actor_list, enumeration_list, structure_list, object_list,
   map, set,
   /// A function of a library that only the engine calls (Make Callback; TypeRef::of: its signature).
   callback, count
 };
-constexpr u8 kValueTypes = 17;  // boolean ... object
+constexpr u8 kValueTypes = 18;  // boolean ... object
 /// A list type, the type of a list's items (of a value: the type itself), and the list of a type.
 constexpr bool is_list(PinType t) { return t >= PinType::boolean_list && t <= PinType::object_list; }
 /// A map or a set: its entries are found by their keys (kern::Map, kern::Set - kern/core/map.h).
@@ -93,9 +93,9 @@ constexpr PinType element_of(PinType t) { return is_list(t) ? static_cast<PinTyp
 constexpr PinType list_of(PinType t) { return t >= PinType::boolean && t <= PinType::object ? static_cast<PinType>(static_cast<u8>(t) + kValueTypes) : t; }
 /// The names of the pin types, in the order of PinType.
 inline constexpr std::string_view kPinTypeNames[] = {
-    "exec",      "bool",     "i8",       "i16",      "i32",      "i64",     "u8",       "u16",       "u32",       "u64",         "f32",         "f64",       "vector", "text", "actor", "enum", "struct", "object",
+    "exec",      "bool",     "i8",       "i16",      "i32",      "i64",     "u8",       "u16",       "u32",       "u64",         "f32",         "f64",       "vector", "vector2", "text", "actor", "enum", "struct", "object",
     "bool_list", "i8_list", "i16_list", "i32_list", "i64_list", "u8_list", "u16_list", "u32_list", "u64_list", "f32_list", "f64_list",
-    "vector_list", "text_list", "actor_list", "enum_list", "struct_list", "object_list",
+    "vector_list", "vector2_list", "text_list", "actor_list", "enum_list", "struct_list", "object_list",
     "map",       "set",      "callback"};
 static_assert(sizeof kPinTypeNames / sizeof kPinTypeNames[0] == static_cast<std::size_t>(PinType::count));
 /// "bool", "i64", "f32", "vector", "text", "actor"; a list: "f32_list" ...
@@ -236,7 +236,7 @@ using MapEntries = kern::Map<MapKey, Value>;
 
 /// The items of a list value: the vector of the list's type holds them (the others are empty).
 using ListItems = std::tuple<std::vector<bool>, std::vector<i8>, std::vector<i16>, std::vector<i32>, std::vector<i64>, std::vector<u8>, std::vector<u16>, std::vector<u32>, std::vector<u64>,
-                             std::vector<f32>, std::vector<f64>, std::vector<Vec3>, std::vector<std::string>, std::vector<ActorHandle>, std::vector<ObjectRef>>;
+                             std::vector<f32>, std::vector<f64>, std::vector<Vec3>, std::vector<Vec2>, std::vector<std::string>, std::vector<ActorHandle>, std::vector<ObjectRef>>;
 /// The list type whose items are T (a number type, Vec3, std::string, ActorHandle, ObjectRef).
 template <class T> constexpr PinType list_type_of() = delete;
 template <> constexpr PinType list_type_of<bool>() { return PinType::boolean_list; }
@@ -251,6 +251,7 @@ template <> constexpr PinType list_type_of<u64>() { return PinType::u64_list; }
 template <> constexpr PinType list_type_of<f32>() { return PinType::f32_list; }
 template <> constexpr PinType list_type_of<f64>() { return PinType::f64_list; }
 template <> constexpr PinType list_type_of<Vec3>() { return PinType::vector_list; }
+template <> constexpr PinType list_type_of<Vec2>() { return PinType::vector2_list; }
 template <> constexpr PinType list_type_of<std::string>() { return PinType::text_list; }
 template <> constexpr PinType list_type_of<ActorHandle>() { return PinType::actor_list; }
 template <> constexpr PinType list_type_of<ObjectRef>() { return PinType::object_list; }
@@ -315,6 +316,8 @@ struct Value {
   /// A number's bits (num::bits_of), of a bool 0 or 1.
   u64 bits() const { return type == PinType::boolean ? (b ? 1u : 0u) : static_cast<u64>(i); }
   static Value vector(Vec3 x) { Value r; r.type = PinType::vector; r.v = x; return r; }
+  /// A Vector2 (held in v: its x and y, z 0).
+  static Value vector2(Vec2 x) { Value r; r.type = PinType::vector2; r.v = {x.x, x.y, 0}; return r; }
   static Value text(std::string x) { Value r; r.type = PinType::text; r.s = std::move(x); return r; }
   /// An actor (none: ActorHandle{}).
   static Value actor(ActorHandle x) { Value r; r.type = PinType::actor; r.a = x.id; r.world = x.world; return r; }
@@ -418,6 +421,7 @@ struct Value {
   i64 as_int() const;
   f64 as_number() const;
   Vec3 as_vector() const;
+  Vec2 as_vector2() const;
   std::string as_text() const;
   /// The actor it refers to; of a value of another type: none (no number becomes an actor).
   ActorHandle as_actor() const { return type == PinType::actor ? ActorHandle{a, world} : ActorHandle{}; }

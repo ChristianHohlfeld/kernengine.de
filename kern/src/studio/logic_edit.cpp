@@ -407,7 +407,7 @@ std::string cast_loss(logic::PinType from, logic::PinType to) {
 /// Texts are how a value is typed in on the page (i64 and u64 beyond 2^53 are more than a number of JavaScript
 /// holds); a list's items are each read so (the place of a bad one is said).
 bool read_literal(const json::Value& in, const logic::TypeRef& t, const logic::Graph& g, json::Value& out, std::string& why) {
-  if (logic::is_list(t.type) && (logic::is_number(logic::element_of(t.type)) || logic::element_of(t.type) == logic::PinType::vector) && in.is_array()) {
+  if (logic::is_list(t.type) && (logic::is_number(logic::element_of(t.type)) || logic::element_of(t.type) == logic::PinType::vector || logic::element_of(t.type) == logic::PinType::vector2) && in.is_array()) {
     json::Value items = json::Value::array();
     for (std::size_t k = 0; k < in.size(); ++k) {
       json::Value x;
@@ -417,10 +417,10 @@ bool read_literal(const json::Value& in, const logic::TypeRef& t, const logic::G
     out = logic::Value::from_json(items, t.type, g, t.of).to_json(g, t);
     return true;
   }
-  if (t.type == logic::PinType::vector && in.is_array()) {
-    // (a Vector: three f32, each read as one - X, Y, Z)
+  if ((t.type == logic::PinType::vector || t.type == logic::PinType::vector2) && in.is_array()) {
+    // (a Vector: three f32, each read as one - X, Y, Z; a Vector2: X, Y)
     json::Value parts = json::Value::array();
-    for (std::size_t k = 0; k < 3; ++k) {
+    for (std::size_t k = 0, n = t.type == logic::PinType::vector ? 3 : 2; k < n; ++k) {
       json::Value x;
       if (!read_literal(k < in.size() ? in[k] : json::Value(0.0), {logic::PinType::f32, {}}, g, x, why)) { why = std::string(k == 0 ? "X" : k == 1 ? "Y" : "Z") + ": " + why; return false; }
       if (!x.is_number()) { why = std::string(k == 0 ? "X" : k == 1 ? "Y" : "Z") + ": a Vector's X, Y and Z are finite numbers here"; return false; }
@@ -524,7 +524,13 @@ Conversion conversion_for(const logic::TypeRef& from, const logic::TypeRef& to) 
     c.in = "x";
     return c;
   }
+  if (logic::is_number(from.type) && from.type != PinType::boolean && to.type == PinType::vector2) {
+    c.type = "vector2.make";
+    c.in = "x";
+    return c;
+  }
   if (from.type == PinType::vector && logic::is_number(to.type)) c.why = "Break Vector gives a Vector's X, Y and Z";
+  else if (from.type == PinType::vector2 && logic::is_number(to.type)) c.why = "Break Vector2 gives a Vector2's X and Y";
   else if (from.type == PinType::text && logic::is_number(to.type)) c.why = "a text is read as a number by Scan Text or Text to u64";
   else if (logic::is_list(from.type) && logic::is_list(to.type)) c.why = "a list is converted item by item: For Each and Cast";
   else c.why = "no node converts the one into the other";
