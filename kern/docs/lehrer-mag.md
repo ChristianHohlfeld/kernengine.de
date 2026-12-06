@@ -162,6 +162,13 @@ cat /opt/kern-lehrer/build-hip/BUILD
 Derselbe Befehl von Hand richtet das Ganze auch zum ersten Mal ein (Dienst, GPU-Sperrskript, Timer).
 Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut der Dienst beim Stoppen).
 
+**Ein Neustart unterbricht ein Training nur.** Beendet der Dienst ein Training selbst – beim Beenden
+(ein Update, ein Neustart von mag) oder durch einen Absturz –, setzt er es beim nächsten Start vom
+letzten Checkpoint fort (höchstens 25 Iterationen gehen verloren), wenn sein Trainer derselbe ist.
+Ein Training, das der Benutzer gestoppt oder pausiert hat, bleibt so. Mit einem anderen Trainer
+(anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag beginnt
+dann neu.
+
 **Ein angehaltenes oder unterbrochenes Training fortsetzen.** Der Dienst hebt von jedem Auftrag das
 letzte Netz und den vollständigen Checkpoint auf (alle 25 Iterationen und beim Stoppen). Im Studio
 setzt „Dieses Training auf mag fortsetzen“ ihn fort: Das Studio holt den Checkpoint
@@ -250,9 +257,9 @@ erneut zugestellt, falls nötig. Ein wiederverbundener Lauf übernimmt Fortschri
 der Download ist verfügbar, aber kein automatischer Import in ein möglicherweise anderes Level.
 "Mit MAG wiederverbinden" bleibt für eine manuelle Abfrage verfügbar. Ohne laufenden Job bleibt
 Lokal die Voreinstellung. Der Server liefert den letzten Fortschrittsstand, nicht die gesamte Kurvenhistorie.
-Ein Neustart des Dienstes setzt einen laufenden Job nicht automatisch fort. Ein Checkpoint
-enthält den Lernzustand, nicht jeden laufenden Physikzustand; keine bitgleiche Fortsetzung
-nach Prozessneustart versprechen.
+Ein Neustart des Dienstes setzt einen laufenden Job mit demselben Trainer vom letzten Checkpoint
+fort (siehe oben). Ein Checkpoint enthält den Lernzustand, nicht jeden laufenden Physikzustand;
+keine bitgleiche Fortsetzung nach Prozessneustart versprechen.
 
 ## Prüfungen
 
@@ -300,6 +307,6 @@ WASM muss stimmen. MAG verlangt den ursprünglichen Build und dieselbe
 Worker-Anzahl. Wechsel Lokal ↔ MAG und Migration auf andere Builds sind
 nicht als bitgenau unterstützt. ONNX allein ist kein Trainingscheckpoint.
 Alte unvollständige MAG-Checkpoints können nicht nachträglich zu exakten
-Checkpoints rekonstruiert werden. Bei einem MAG-Dienstabsturz wird der
-unterbrochene Job angezeigt; der vollständige Checkpoint kann exportiert
-und erneut importiert werden, ohne einen laufenden Job vorzutäuschen.
+Checkpoints rekonstruiert werden. Nach einem MAG-Dienstabsturz setzt der Dienst den
+unterbrochenen Job mit demselben Trainer vom letzten Checkpoint fort; mit einem anderen
+Trainer zeigt er ihn als unterbrochen, und der Checkpoint kann exportiert werden.
