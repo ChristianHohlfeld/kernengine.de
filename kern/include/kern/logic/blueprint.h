@@ -358,10 +358,11 @@ struct BlueprintCore : logic::PureNodes {
         n.index = at;
         return true;
       }
-      return next_in_f64();
+      return next_in_f64(self, n, first);
     }
-    // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body)
-    [[gnu::noinline]] bool next_in_f64() {
+    // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body; given what
+    // it needs, not the loop: the loop's own numbers stay in registers)
+    [[gnu::noinline]] static bool next_in_f64(BlueprintCore& self, N& n, bool& first) {
       if (!first) logic::flow::for_step(n.memory);
       first = false;
       if (!logic::flow::for_runs(n.memory) || !self.kern_pass()) return false;
