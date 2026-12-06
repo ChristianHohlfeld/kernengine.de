@@ -1080,3 +1080,14 @@ Online war SpawnCity aus den Blueprints unbenutzbar (eine echte Kachel ~140 s). 
 - OFFEN, Entscheidung des Besitzers: MeshData::push kopiert das ganze Mesh je Aufruf durch die Tür (quadratisch,
   Hauptrest). Jeder saubere Weg ändert eine Regel (Methoden als Bibliotheksfunktionen / Engine-Typ in der Klasse /
   rohe Zahlenlisten). Empfehlung: Methoden, die nur speichern/lesen (push, push_extra, clear, vertex_count).
+
+## 6.12. 18:30 — SpawnCity: Projekt (Klassen) gegen nativen Quell-Build (Claude, SpawnCity-Sitzung)
+- Ziel Chris: das Projekt (Blueprints als C++-Klassen) nicht schlechter als nativ. Messung: `tests/tempo/run.sh` (-O3, Median aus 5) + callgrind je Funktion.
+- PR #57 (class_shell, Klassen-Schlüssel im Projekt): CI fand Begin Play nicht ausgeführt (Events per Listenplatz statt Knoten-ID) → repariert
+  (NativeBlueprint::run(u32 id), native_out per ID, Shell behält wartende Knoten); wege/Engine/Konverter-Fälle lokal grün; CI läuft.
+- Fertig auf Zweigen (je ein PR nach #57): feat/read-zero (Find liest an Ort und Stelle, Zero vor main, [] als Auswahl, Mathe pure),
+  feat/for-whole (For Loop in i64 wo exakt, List Add/Insert inline), feat/slot-in-place (Konverter m[key].push_back an Ort + Neukonvertierung 47669256059),
+  feat/shell-slim (Shell ohne Locals/Pin-Vorgaben/Hilfen: 1,18 → 0,52 MB).
+- Stand der Messung: schlimmster Frame 320 → ~95 ms (Quelle ~85), Start 64 ms (Quelle 8). Offen: Start (Graphen der Shell lesen, Engine-Typen je Graph kopiert),
+  Jobs (run_tile 1,2 G vs 0,67 G Instruktionen: clip_to_tile, furnish), Typed<T> nicht trivial (Listen kopieren elementweise), Vec2.
+- Maschine hier: 2 Kerne – Engine-Tests ~25 min, Konverter-Fälle ~60 min; blueprint_native lokal OOM (CI deckt ab).
