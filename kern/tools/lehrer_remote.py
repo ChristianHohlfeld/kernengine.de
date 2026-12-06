@@ -180,6 +180,8 @@ class Job:
             self.network = recovered.get("network")
             self.network_iteration = recovered.get("networkIteration",0)
             self.interrupted = recovered.get("interrupted",False)
+            if self.state in TERMINAL and self.interrupted and self.build != server.build:
+                self.message = "Saved as MAG's service ended; MAG's trainer now computes differently, so it does not go on. Last saved network and checkpoint retained."
             # Never claim an interrupted native process is still alive, nor restart it from a
             # checkpoint with different physics: with this trainer it continues (continues()).
             if self.state not in TERMINAL:
