@@ -3247,6 +3247,13 @@ TEST(logic_copy_bytes) {
             bool same = true;
             for (std::size_t k = 0; k < want.size(); ++k) same = same && logic::num::raw_value(to[k]) == want[k];
             CHECK(same);
+            if (itself) continue;
+            // (the host's bytes as they are - an export's view of them - into the Blueprint's: the same)
+            std::vector<logic::num::Typed<u8>> to_raw(start.begin(), start.end());
+            logic::bytes::copy(to_raw.data(), to_raw.size(), code, at, other.data(), other.size(), code, first, count);
+            bool same_raw = true;
+            for (std::size_t k = 0; k < want.size(); ++k) same_raw = same_raw && logic::num::raw_value(to_raw[k]) == want[k];
+            CHECK(same_raw);
           }
   // the node on a graph: the list's numbers suit its setting, or the check says so
   const logic::Graph wrong = logic_graph(R"({"variables":[{"name":"G","type":"f64_list","value":[]}],

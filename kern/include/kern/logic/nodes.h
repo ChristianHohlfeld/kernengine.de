@@ -2127,7 +2127,7 @@ template <class D, class S> void copy(D* to, std::size_t to_count, Code into, i6
   const i64 size = static_cast<i64>(to_count) * w;
   const i64 lo = d0 < 0 ? 0 : d0, hi = d0 + count > size ? size : d0 + count;  // (the bytes of `to` written: lo .. hi - 1)
   if (lo >= hi) return;
-  if constexpr (std::is_same_v<D, S> && sizeof(D) == 1 && std::is_trivially_copyable_v<D>) {
+  if constexpr (sizeof(D) == 1 && sizeof(S) == 1 && std::is_trivially_copyable_v<D> && std::is_trivially_copyable_v<S>) {
     if (into == of && w == 1) {
       // bytes into bytes of the same number (a list of u8 into one of u8 - a map tile handed on): each entry is its byte -
       // what the passes below do byte by byte, done at once: the entries of `from` that are there (as memmove: a list into
