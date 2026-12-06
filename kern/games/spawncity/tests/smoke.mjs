@@ -188,6 +188,8 @@ async function run({name, url, context, mapped}) {
     throw e;
   }
   console.log(`[${name}] world placed after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  // one build tag (update_check.js's), not the snapshot's beside it (two lay over each other at the bottom right)
+  check(await page.evaluate(() => document.querySelectorAll("#buildTag").length) === 1, `[${name}] one build tag`);
   const hud = () => page.evaluate(() => window.SpawnCity.hud());
   const cmd = c => page.evaluate(c => window.SpawnCity.command(c), c);
   /** Polls until `fn(hud)` holds (software WebGL draws a few frames a second). */

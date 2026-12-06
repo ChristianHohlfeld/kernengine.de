@@ -11974,6 +11974,15 @@ def snake(name):
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name).lower()
 
 
+def says(tree, d, mark):
+    """Does the declaration begin with `mark` (KERN_CLOCK, KERN_PLACE, KERN_ON_VALUE - kern/core/base.h) on its line?"""
+    text = tree.text(d.get("_file", ""))
+    a = d.get("_at", (None, None))[0]
+    if a is None or not text:
+        return False
+    return re.match(r"\s*" + mark + r"\b", text[text.rfind("\n", 0, a) + 1:]) is not None
+
+
 class Api:
     """The engine's functions as nodes, from a compiler's tree that holds the engine's headers. (The
     converter asks the same object: a call in a game's source and the node it becomes have one name, and
@@ -12491,11 +12500,7 @@ class Api:
 
     def says(self, d, mark):
         """Does the declaration begin with `mark` (KERN_CLOCK, KERN_PLACE - kern/core/base.h) on its line?"""
-        text = self.tree.text(d.get("_file", ""))
-        a = d.get("_at", (None, None))[0]
-        if a is None or not text:
-            return False
-        return re.match(r"\s*" + mark + r"\b", text[text.rfind("\n", 0, a) + 1:]) is not None
+        return says(self.tree, d, mark)
 
     def where(self, d):
         """file:line of a declaration."""
@@ -16913,11 +16918,12 @@ def convert_unit(job):
             for d in mine:
                 if world.wanted is not None and function_key(tree, d) not in world.wanted:
                     continue   # (of a Blueprint that is not the program's own: what the program calls)
-                if ENGINE_RUN[0] and not d.get("virtual") and not ((d.get("kind") == "CXXConstructorDecl" or (d.get("name") or "").startswith("operator")) and not engine_skipped(tree.scope_of.get(d["id"], ""))):
+                if ENGINE_RUN[0] and not d.get("virtual") and not says(tree, d, "KERN_ON_VALUE") and not ((d.get("kind") == "CXXConstructorDecl" or (d.get("name") or "").startswith("operator")) and not engine_skipped(tree.scope_of.get(d["id"], ""))):
                     continue   # (a function a header of the engine defines is a node that runs the engine's own function - tools/engine_api.py -,
                                # no graph of the language computing it again; a library keeps the virtual ones, which a Blueprint implements,
                                # and what is no node: the constructors of its values and their operators - QueryFilter(mask) is
-                               # QueryFilter_new, Mat4 * Mat4 is Mat4_mul; the language's own helpers (engine_skipped: kern::dm) stay out)
+                               # QueryFilter_new, Mat4 * Mat4 is Mat4_mul; the language's own helpers (engine_skipped: kern::dm) stay out;
+                               # a method that works on its value - KERN_ON_VALUE, kern/core/base.h - is the library's function)
                 if implicit_maker(d) and not any(unit.computed_init(c) for c in kids(tree.records.get(tree.owner.get(d["id"], ""), {}))):
                     continue   # (C++'s own constructor of a state that has nothing to make - no field starts with what is computed: its
                                # fields start as the struct says, and there is no step to write)
