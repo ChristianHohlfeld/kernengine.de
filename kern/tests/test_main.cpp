@@ -8217,7 +8217,10 @@ TEST(jobs_of_a_blueprint_in_the_interpreter) {
   const auto run = [](std::vector<u8> in) {
     const u32 id = jobs::submit(61, std::move(in));
     std::vector<u8> out;
-    for (int k = 0; k < 100000 && !jobs::take(id, out); ++k) jobs::pump(1);
+    // (until it is done, at most 10 s: the threads take their time - counting turns of this loop
+    // would wait as long as the machine is fast)
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!jobs::take(id, out) && std::chrono::steady_clock::now() < until) jobs::pump(1);
     return out;
   };
   game::Program program;
