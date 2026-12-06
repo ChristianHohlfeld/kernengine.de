@@ -6092,11 +6092,23 @@ TEST(logic_native_blueprints) {
     // and give, the variables -, and it runs as that class; the shell alone has another hash: without the key no class
     // is found for it, and with a key the program has no class of, it does not run at all
     const logic::Graph shell = logic::class_shell(g);
-    // (of the nodes the function's entry stays - an event of the library, where a call begins - and nothing it leads to)
-    CHECK(shell.nodes.size() == 1 && shell.nodes[0].type == "func.entry" && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
-    // (the function's pins by name and type, without what they are when nothing is given; no local variables)
-    CHECK(shell.functions[0].inputs.size() == 1 && shell.functions[0].inputs[0].name == "x" && shell.functions[0].inputs[0].type == logic::PinType::f64 &&
-          shell.functions[0].inputs[0].value.is_null() && shell.functions[0].outputs.size() == 1 && shell.functions[0].locals.empty());
+    // (its variable; not its function - a call of the class goes to it by name, the entry of the function never runs)
+    CHECK(shell.nodes.empty() && shell.links.empty() && shell.functions.empty() && shell.variables.size() == 1);
+    // (a function of the interface it implements stays - the engine calls it by name and converts what it hands over to its
+    // pins: by name and type, without what they are when nothing is given; no local variables)
+    logic::Graph over = g;
+    over.functions[0].overrides = true;
+    const logic::Graph over_shell = logic::class_shell(over);
+    CHECK(over_shell.functions.size() == 1 && over_shell.functions[0].inputs.size() == 1 && over_shell.functions[0].inputs[0].name == "x" &&
+          over_shell.functions[0].inputs[0].type == logic::PinType::f64 && over_shell.functions[0].inputs[0].value.is_null() &&
+          over_shell.functions[0].outputs.size() == 1 && over_shell.functions[0].locals.empty());
+    // (its types: those it names - a variable's struct, the struct of that struct's field -, not the others)
+    const logic::Graph typed = logic_graph(R"({"structs":[{"name":"Inner","fields":[{"name":"a","type":"f64","value":1}]},
+      {"name":"Used","fields":[{"name":"in","type":"struct","of":"Inner","value":{"a":1}}]},{"name":"Unused","fields":[{"name":"b","type":"f64","value":0}]}],
+      "variables":[{"name":"V","type":"struct","of":"Used","value":{"in":{"a":1}}}],"nodes":[],"links":[]})");
+    const logic::Graph typed_shell = logic::class_shell(typed);
+    CHECK(typed_shell.structs.size() == 2 && typed_shell.structure("Inner") && typed_shell.structure("Used") && !typed_shell.structure("Unused") &&
+          typed_shell.variables.size() == 1);
     CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
     logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));
     CHECK(std::string(carried->tier()) == "native C++" && carried->call_number("Twice", {4}) == 9 && host.errors.empty());
@@ -6105,7 +6117,8 @@ TEST(logic_native_blueprints) {
     logic::Instance* lost = rt.add(shell, 0, "Lost", nullptr, 0x1234567812345678ull);
     CHECK(lost->call_number("Twice", {4}, -1) == -1 && !host.errors.empty());
     host.errors.clear();
-    // the event of a Blueprint stays in its shell, with what feeds it - the engine runs the event's own side
+    // the event of a Blueprint stays in its shell, with what feeds it - the engine runs the event's own side; a library whose
+    // shell holds nothing (no variable, no event) runs as its class all the same: its key says it (game::Program::begin)
     const logic::Graph timed = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message"}],"links":[[1,"then",2,"exec"]]})");
     const logic::Graph timed_shell = logic::class_shell(timed);
     CHECK(timed_shell.nodes.size() == 1 && timed_shell.nodes[0].type == "event.begin" && timed_shell.links.empty());

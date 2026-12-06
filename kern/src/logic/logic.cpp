@@ -3078,13 +3078,21 @@ u64 key_of(const Graph& own, const Blueprints& all, BlueprintKeys& known, std::v
 }  // namespace
 
 Graph class_shell(const Graph& g, const Library& lib) {
-  Graph shell = g;
+  Graph shell = g;   // (its variables, machines, what it implements stay; the rest is chosen below)
+  shell.nodes.clear();
+  shell.links.clear();
+  shell.functions.clear();
+  shell.enums.clear();
+  shell.structs.clear();
+  shell.comments.clear();
+  shell.uses.clear();
   std::unordered_map<u32, std::vector<u32>> feeds;   // (a node -> the nodes wired into it)
   for (const Link& l : g.links) feeds[l.to].push_back(l.from);
   std::unordered_set<u32> kept;
   std::vector<u32> todo;
+  // (its events - not the entries of its functions: a call of the class goes to it by name, no entry of it runs)
   for (const Node& n : g.nodes)
-    if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event) todo.push_back(n.id);
+    if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event && n.type != "func.entry") todo.push_back(n.id);
   // (a node that waits - Delay, Tween ...: the runtime holds its waits by the node and runs the class on from it when one is
   // over, NativeBlueprint::run with Context::kResume; what it waits for the class works out itself - no feeders)
   for (const Node& n : g.nodes)
@@ -3095,25 +3103,68 @@ Graph class_shell(const Graph& g, const Library& lib) {
     if (!kept.insert(id).second) continue;
     if (const auto f = feeds.find(id); f != feeds.end()) todo.insert(todo.end(), f->second.begin(), f->second.end());
   }
-  shell.nodes.clear();
   for (const Node& n : g.nodes)
     if (kept.count(n.id)) shell.nodes.push_back(n);
-  shell.links.clear();
   for (const Link& l : g.links)
     if (kept.count(l.from) && kept.count(l.to)) shell.links.push_back(l);
-  shell.comments.clear();
-  // (what only a person reading the graph or the interpreter running it needs: the help texts; a function's local
-  // variables and what its pins are when nothing is given - a call of the class never runs the graph, the class has its
-  // own; the names and types of the pins stay, as the engine converts a value it hands over to them)
-  for (Function& f : shell.functions) {
-    f.help.clear();
-    f.locals.clear();
-    for (FunctionPin& p : f.inputs) p.value = json::Value();
-    for (FunctionPin& p : f.outputs) p.value = json::Value();
+  // Its functions: those of the interface it implements (the engine calls them by name and converts what it hands over to
+  // the types of their pins) and those a node it keeps calls - by name and pins; not their local variables, not what a pin
+  // is when nothing is given (the class has its own), not what they do.
+  std::unordered_set<std::string> called;
+  for (const Node& n : shell.nodes)
+    if (const std::string f = n.param("function"); !f.empty()) called.insert(f);
+  for (const Function& f : g.functions) {
+    if (!f.overrides && !called.count(f.name)) continue;
+    Function kept_f = f;
+    kept_f.help.clear();
+    kept_f.locals.clear();
+    for (FunctionPin& p : kept_f.inputs) p.value = json::Value();
+    for (FunctionPin& p : kept_f.outputs) p.value = json::Value();
+    shell.functions.push_back(std::move(kept_f));
+  }
+  // Its types: the enums and structs what it keeps names - its variables, those functions' pins, the pins of its nodes -,
+  // and what their fields name. A callback names types in its signature: there, every type stays.
+  std::unordered_set<std::string> named;
+  bool all = false;
+  std::function<void(const TypeRef&)> need = [&](const TypeRef& t) {
+    if (t.type == PinType::callback) {
+      all = true;
+      return;
+    }
+    if (is_keyed(t.type)) {
+      need(key_type(t));
+      if (t.type == PinType::map) need(value_type(t));
+      return;
+    }
+    const PinType e = element_of(t.type);
+    if ((e != PinType::structure && e != PinType::enumeration) || t.of.empty() || !named.insert(t.of).second) return;
+    if (e == PinType::structure)
+      if (const StructType* st = g.structure(t.of))
+        for (const StructField& f : st->fields) need(f.type);
+  };
+  for (const Variable& v : shell.variables) need(declared(v));
+  for (const Function& f : shell.functions) {
+    for (const FunctionPin& p : f.inputs) need(declared(p));
+    for (const FunctionPin& p : f.outputs) need(declared(p));
+  }
+  for (const Node& n : shell.nodes) {
+    std::vector<PinDef> in, out;
+    lib.pins(n, g, in, out);
+    for (const PinDef& p : in) need({p.type, p.of});
+    for (const PinDef& p : out) need({p.type, p.of});
+  }
+  for (const EnumType& e : g.enums)
+    if (all || named.count(e.name)) shell.enums.push_back(e), shell.enums.back().help.clear();
+  for (const StructType& st : g.structs)
+    if (all || named.count(st.name)) shell.structs.push_back(st), shell.structs.back().help.clear();
+  // (the libraries it uses that hold one of those types - an engine's library is read in front of it, Program::begin; a
+  // library of the project: the key the program carries is its class's - nothing is linked)
+  for (const std::string& u : g.uses) {
+    const bool holds = std::any_of(shell.structs.begin(), shell.structs.end(), [&](const StructType& st) { return st.from == u; }) ||
+                       std::any_of(shell.enums.begin(), shell.enums.end(), [&](const EnumType& e) { return e.from == u; });
+    if (holds || !is_engine_library(u)) shell.uses.push_back(u);
   }
   for (Variable& v : shell.variables) v.help.clear();
-  for (EnumType& e : shell.enums) e.help.clear();
-  for (StructType& t : shell.structs) t.help.clear();
   return shell;
 }
 
