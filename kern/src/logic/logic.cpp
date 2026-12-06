@@ -1526,6 +1526,20 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
   for (const Node& n : g.nodes)
     if (calls_function(n) && n.param("function").find("::") != std::string::npos) todo.push_back(n.param("function"));
   std::map<std::string, std::map<u32, u32>> copied;  // per library: its node -> the node here
+  // (of each library: its wiring, its nodes by id, the entry of each function - looked up, not searched for among all of
+  // its nodes at every function it gives: a library has thousands of nodes and a Blueprint calls hundreds of functions)
+  struct Seen {
+    explicit Seen(const Graph& l) : wiring(l) {
+      for (const Node& n : l.nodes) {
+        node_at.emplace(n.id, &n);
+        if (n.type == "func.entry") entry_of[n.param("function")] = &n;   // (the last of a name, as a search to the end)
+      }
+    }
+    Wiring wiring;
+    std::unordered_map<u32, const Node*> node_at;
+    std::unordered_map<std::string, const Node*> entry_of;
+  };
+  std::map<const Graph*, std::unique_ptr<Seen>> seen_of;
   while (!todo.empty()) {
     const std::string name = todo.back();
     todo.pop_back();
@@ -1541,14 +1555,16 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
     linked.from = library;  // (it is the library's - here with its body)
     if (Function* held = out.function(name)) *held = std::move(linked);
     else out.functions.push_back(std::move(linked));
-    const Node* entry = nullptr;
-    for (const Node& n : l->nodes)
-      if (n.type == "func.entry" && n.param("function") == function) entry = &n;
+    std::unique_ptr<Seen>& seen = seen_of[l];
+    if (!seen) seen = std::make_unique<Seen>(*l);
+    const auto at_entry = seen->entry_of.find(function);
+    const Node* entry = at_entry == seen->entry_of.end() ? nullptr : at_entry->second;
     if (!entry) return say(error, "the function " + name + " has no Function Entry node");
     std::map<u32, u32>& ids = copied[library];
-    for (u32 id : body_nodes(*l, entry->id, lib)) {
+    for (u32 id : body_nodes(*l, seen->wiring, entry->id, lib)) {
       if (ids.count(id)) continue;
-      const Node* from = l->find(id);
+      const auto at_node = seen->node_at.find(id);
+      const Node* from = at_node == seen->node_at.end() ? nullptr : at_node->second;
       if (!from) continue;
       Node n = *from;
       n.id = ids[id] = next++;
