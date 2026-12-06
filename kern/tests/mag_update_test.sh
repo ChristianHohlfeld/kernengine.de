@@ -22,13 +22,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# "GitHub": this commit X and five releases after it - D changes a document, S the service's file,
+# "GitHub": this commit X and six releases after it - D changes a document, S the service's file,
 # R a source of the trainer without changing what it computes (a comment, a renamed variable), Z what
-# the trainer computes (a reward's weight), U the update's own script.
+# the trainer computes (a reward's weight), U the update's own script, O a standing order.
 git clone --quiet --no-hardlinks "$repo" "$work/origin"
 og() { git -C "$work/origin" -c user.name=test -c user.email=test@example.com "$@"; }
 release() { og add -A; og commit --quiet -m "$1"; og rev-parse HEAD; }
-x="$(og rev-parse HEAD)"
+# (X without the repository's standing order: case 13 gives mag one of its own)
+rm -f "$work/origin/kern/tools/mag-auftrag.json"
+x="$(release "no standing order")"
 echo "a note" > "$work/origin/kern/docs/a-note.md";                           d="$(release "a document")"
 echo "# a remark" >> "$work/origin/kern/tools/lehrer_remote.py";              s="$(release "the service")"
 tasks="$work/origin/kern/src/lehrer/tasks.cpp"
