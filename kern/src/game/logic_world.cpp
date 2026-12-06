@@ -47,7 +47,15 @@ void GameWorld::start_logic() {
   if (project_) logic_->budget = project_->settings.loop_budget;
   // (the libraries a Blueprint uses: the level's, by the name of the actor that has them, then the project's)
   logic_->blueprints = logic::with_engine(world_blueprints(level_, project_));  // (and the engine's own libraries: kern/logic/engine_libraries.h)
-  logic::BlueprintKeys keys;   // (each library's key worked out once, for all of them: logic::blueprint_key)
+  // (each library's key worked out once, for all of them: logic::blueprint_key - a project's Blueprint the program carries as
+  // its class_shell has its key from where the program was built, ProgramBlueprint::key; a level's of that name comes first)
+  logic::BlueprintKeys keys;
+  if (project_)
+    for (const ProgramBlueprint& b : project_->blueprints) {
+      bool level_has = false;
+      for (const Actor& a : level_.actors) level_has = level_has || a.name == b.name;
+      if (b.key && !level_has) keys[b.name] = b.key;
+    }
   if (!level_.logic.empty()) logic_->add(level_.logic, 0, "Level", &keys);
   for (const Actor& a : level_.actors)
     if (a.logic && !a.logic->empty()) logic_->add(*a.logic, static_cast<logic::ActorRef>(a.id), a.name, &keys);
