@@ -2842,7 +2842,8 @@ bool has_native_blueprint(const Graph& own, const Blueprints& all) {
 
 namespace {
 /// FNV-1a of a JSON value as it stands - its kind, the bits of a number, the bytes of a text, each array and object with
-/// its size and its members in their order: two values have the same hash where their text (json::stringify) is the same,
+/// its size and its members in their order: two values have the same hash where their text (json::stringify) is the same -
+/// and only there,
 /// without writing the text (every number through snprintf was most of the time of a program's start).
 void hash_into(const json::Value& v, u64& h) {
   const auto bytes = [&h](const void* data, std::size_t n) {
@@ -2850,12 +2851,21 @@ void hash_into(const json::Value& v, u64& h) {
     for (std::size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
   };
   const auto count = [&](std::size_t n) { const u64 x = n; bytes(&x, sizeof x); };
-  const u8 kind = static_cast<u8>(v.type());
+  // (a number that is not finite is written null: it is null)
+  const bool null = v.type() == json::Type::null || (v.type() == json::Type::number && !std::isfinite(v.as_number()));
+  const u8 kind = static_cast<u8>(null ? json::Type::null : v.type());
   bytes(&kind, 1);
+  if (null) return;
   switch (v.type()) {
     case json::Type::null: break;
     case json::Type::boolean: { const u8 b = v.as_bool() ? 1 : 0; bytes(&b, 1); break; }
-    case json::Type::number: { const f64 x = v.as_number(); bytes(&x, sizeof x); break; }
+    case json::Type::number: {
+      // (as the text has it - json::append_number: the shortest digits of the number, so its bits; but -0 is written 0)
+      const f64 x = v.as_number();
+      const f64 y = x == 0 ? 0.0 : x;
+      bytes(&y, sizeof y);
+      break;
+    }
     case json::Type::string: count(v.as_string().size()); bytes(v.as_string().data(), v.as_string().size()); break;
     case json::Type::array: count(v.items().size()); for (const json::Value& x : v.items()) hash_into(x, h); break;
     case json::Type::object:
