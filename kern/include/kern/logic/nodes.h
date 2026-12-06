@@ -658,7 +658,7 @@ template <class T> void reserve(std::vector<T>& items, i64 count) {
 /// Puts `count` items from `more` on, in their order, in front of what is at `index` (before the
 /// first: at the start; past the end: at the end) - in one go. Items of the list itself: as they
 /// were.
-template <class T> void insert_items(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
+template <class T> [[gnu::noinline]] void insert_items_at(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
   const std::ptrdiff_t at = index <= 0 ? 0 : static_cast<u64>(index) >= items.size() ? static_cast<std::ptrdiff_t>(items.size()) : static_cast<std::ptrdiff_t>(index);
   if (count == 0) return;
   const std::less<const T*> before;
@@ -668,6 +668,16 @@ template <class T> void insert_items(std::vector<T>& items, i64 index, const T* 
     return;
   }
   items.insert(items.begin() + at, more, more + count);
+}
+template <class T> [[gnu::always_inline]] inline void insert_items(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
+  // (a few items at the end of a list that has room for them - the bytes of a value put on: one after the other, compiled
+  // where it stands; read from beside the list or from its own items, which stay where they are, as nothing grows)
+  const std::size_t size = items.size();
+  if (count <= 16 && index >= static_cast<i64>(size) && count <= items.capacity() - size) {
+    for (std::size_t k = 0; k < count; ++k) items.push_back(more[k]);
+    return;
+  }
+  insert_items_at(items, index, more, count);
 }
 /// The same with the items of another list (a list into itself: its items as they were).
 template <class T> void insert_list(std::vector<T>& items, i64 index, const std::vector<T>& more) {
