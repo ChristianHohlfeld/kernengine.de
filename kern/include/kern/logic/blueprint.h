@@ -442,8 +442,11 @@ struct BlueprintCore : logic::PureNodes {
       if (!(list.first[k] == other.first[k])) return false;
     return true;
   }
-  template <class T> static void list_add(List<T>& list, std::type_identity_t<T> item) { logic::list::add(list, std::move(item)); }
-  template <class N, class T> static void list_add(N& n, List<T>& list, std::type_identity_t<T> item) { n.index = logic::list::add(list, std::move(item)); }
+  // (Add: compiled where it stands - logic::list::add)
+  template <class T> [[gnu::always_inline]] static void list_add(List<T>& list, std::type_identity_t<T> item) { logic::list::add(list, std::move(item)); }
+  template <class N, class T> [[gnu::always_inline]] static void list_add(N& n, List<T>& list, std::type_identity_t<T> item) {
+    n.index = logic::list::add(list, std::move(item));
+  }
   template <class T> static void list_insert(List<T>& list, Int index, std::type_identity_t<T> item) { logic::list::insert(list, index, std::move(item)); }
   template <class T> static void list_remove_at(List<T>& list, Int index) { logic::list::remove_at(list, index); }
   template <class T> static void list_remove(List<T>& list, const logic::Sought<T>& item) { logic::list::remove(list, item); }
