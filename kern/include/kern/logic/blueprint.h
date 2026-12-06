@@ -78,22 +78,39 @@ template <u32 Id> struct Node {
     /// For Each: the list as it was when the loop started (a List of the loop's item type).
     std::shared_ptr<const void> kept;
   };
-  std::unique_ptr<More> held;
   More& more() {
-    if (!held) held = std::make_unique<More>();
+    if (!held) held = new More();
     return *held;
   }
   Node() = default;
-  Node(const Node& other) : held(other.held ? std::make_unique<More>(*other.held) : nullptr) { std::copy(other.memory, other.memory + 4, memory); }
+  Node(const Node& other) : held(other.held ? new More(*other.held) : nullptr) { std::copy(other.memory, other.memory + 4, memory); }
   Node& operator=(const Node& other) {
     if (this != &other) {
       std::copy(other.memory, other.memory + 4, memory);
-      held = other.held ? std::make_unique<More>(*other.held) : nullptr;
+      More* had = held;
+      held = other.held ? new More(*other.held) : nullptr;
+      if (had) drop(had);
     }
     return *this;
   }
-  Node(Node&&) noexcept = default;
-  Node& operator=(Node&&) noexcept = default;
+  Node(Node&& other) noexcept : held(std::exchange(other.held, nullptr)) { std::copy(other.memory, other.memory + 4, memory); }
+  Node& operator=(Node&& other) noexcept {
+    if (this != &other) {
+      std::copy(other.memory, other.memory + 4, memory);
+      More* had = std::exchange(held, std::exchange(other.held, nullptr));
+      if (had) drop(had);
+    }
+    return *this;
+  }
+  // (a node of a function's call ends with the call: that it kept nothing is one comparison where it ends, compiled
+  // there - what it kept ends apart)
+  ~Node() {
+    if (held) [[unlikely]] drop(held);
+  }
+
+ private:
+  More* held = nullptr;   // (its own: made by more(), ended with the node)
+  [[gnu::noinline, gnu::cold]] static void drop(More* more) { delete more; }
 };
 
 /// One way on of a node that waits and has several: {"update", [this] { ... }}.
@@ -347,8 +364,9 @@ struct BlueprintCore : logic::PureNodes {
   /// The loop guard (Runtime::budget): may a loop make another pass? The runtime counts the passes
   /// of every tier in one place; over the limit the loops of the chain end at once - an endless
   /// loop ends, the rest of the chain runs to its end, then the Blueprint is stopped.
-  bool kern_pass() {
-    i32* count = kern_world.counters;
+  bool kern_pass() { return kern_pass(kern_world.counters); }
+  /// The same with the counters read before (a loop reads them once, where it starts: they stay where they are).
+  bool kern_pass(i32* count) {
     if (!count) return true;  // (no world: a class somebody just made)
     if (count[3] < count[1]) {
       ++count[3];
@@ -369,15 +387,18 @@ struct BlueprintCore : logic::PureNodes {
   template <class N> struct ForLoop {
     BlueprintCore& self;
     N& n;
-    i64 at = 0, last = 0;   // (counted in whole numbers: the index before the next one, the last one)
+    i64 at = 0, last = -1;     // (counted in whole numbers: the index before the next one, the last one - beyond: none)
+    i32* count = nullptr;      // (the guard's counters)
     bool whole = false;
     bool first = true;
     bool next() {
-      if (whole) {
-        if (++at > last || !self.kern_pass()) return false;
+      // (a pass of the whole numbers: one comparison, then the guard - the way beyond 2^53 is taken where they have none)
+      if (++at <= last) [[likely]] {
+        if (!self.kern_pass(count)) return false;
         n.index = at;
         return true;
       }
+      if (whole) return false;
       bool was_first = first;   // (its own copy goes to the f64's way: nothing of the loop leaves it)
       const bool runs = next_in_f64(self, n, was_first);
       first = was_first;
@@ -395,9 +416,9 @@ struct BlueprintCore : logic::PureNodes {
   };
   template <class N> ForLoop<N> flow_for(N& n, Int first, Int last) {
     constexpr i64 kExact = i64{1} << 53;   // (every whole number up to it is an f64; 2^53 + 1 is none)
-    if (first >= -kExact && last < kExact) return {*this, n, first - 1, last, true};
+    if (first >= -kExact && last < kExact) return {*this, n, first - 1, last, kern_world.counters, true};
     logic::flow::for_start(n.memory, first, last);
-    return {*this, n};
+    return {*this, n, 0, -1, kern_world.counters};
   }
 
   /// for (auto it = flow_for_each<Float>(n, list); it.next();): every item of the list as it

@@ -612,7 +612,8 @@ template <class T> bool equal(const std::vector<T>& a, const std::vector<T>& b) 
 template <class T> [[gnu::noinline]] void add_grown(std::vector<T>& items, T&& item) { items.push_back(std::move(item)); }
 /// Adds `item` at the end; its index. (Always compiled where it is used: a list grows in every loop that collects.)
 template <class T> [[gnu::always_inline]] inline i64 add(std::vector<T>& items, std::type_identity_t<T> item) {
-  if (items.size() < items.capacity()) items.push_back(std::move(item));
+  // (room left: the very test push_back makes - its end is not the end of its memory -, so that the two are one)
+  if (items.size() != items.capacity()) [[likely]] items.push_back(std::move(item));
   else add_grown(items, std::move(item));
   return static_cast<i64>(items.size()) - 1;
 }
@@ -676,12 +677,20 @@ template <class T> [[gnu::noinline]] void insert_items_at(std::vector<T>& items,
   items.insert(items.begin() + at, more, more + count);
 }
 template <class T> [[gnu::always_inline]] inline void insert_items(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
-  // (a few items at the end of a list that has room for them - the bytes of a value put on: one after the other, compiled
-  // where it stands; read from beside the list or from its own items, which stay where they are, as nothing grows)
+  // (items at the end of a list that has room for them - the bytes of a value put on: compiled where it stands; read
+  // from beside the list or from its own items, which stay where they are, as nothing grows)
   const std::size_t size = items.size();
-  if (count <= 16 && index >= static_cast<i64>(size) && count <= items.capacity() - size) {
-    for (std::size_t k = 0; k < count; ++k) items.push_back(more[k]);
-    return;
+  if (index >= static_cast<i64>(size) && count <= items.capacity() - size) {
+    if constexpr (std::is_trivially_copyable_v<T>) {
+      // (the list made longer where it stands, the items copied in at once - one store, not one a byte)
+      if (count == 0) return;
+      items.resize(size + count);
+      std::memmove(static_cast<void*>(items.data() + size), more, count * sizeof(T));
+      return;
+    } else if (count <= 16) {
+      for (std::size_t k = 0; k < count; ++k) items.push_back(more[k]);
+      return;
+    }
   }
   insert_items_at(items, index, more, count);
 }
