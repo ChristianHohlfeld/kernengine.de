@@ -368,12 +368,16 @@ struct BlueprintCore : logic::PureNodes {
   /// The same with the counters read before (a loop reads them once, where it starts: they stay where they are).
   bool kern_pass(i32* count) {
     if (!count) return true;  // (no world: a class somebody just made)
-    if (count[3] < count[1]) {
+    if (count[3] < count[1]) [[likely]] {
       ++count[3];
       return true;
     }
-    return kern_world.runtime->pass(*kern_world.instance);
+    kern_refused();
+    return false;
   }
+  /// A pass over the limit: the runtime says so and stops the Blueprint (Runtime::pass - the limit is the budget, which
+  /// a run does not change: the pass is refused). Apart, on the way out of the loop: the loop itself calls nothing.
+  [[gnu::noinline, gnu::cold]] void kern_refused() { (void)kern_world.runtime->pass(*kern_world.instance); }
   /// After a call that held an entry of a list (logic::Held): did the lists stay? Else the run stops here with an error.
   template <class... L> void held_after(const logic::Held<L...>& held) {
     if (!held.same() && kern_world.runtime && kern_world.instance) kern_world.runtime->held_lost(*kern_world.instance);
