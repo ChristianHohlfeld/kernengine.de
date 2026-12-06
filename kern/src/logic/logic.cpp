@@ -3102,6 +3102,18 @@ Graph class_shell(const Graph& g, const Library& lib) {
   for (const Link& l : g.links)
     if (kept.count(l.from) && kept.count(l.to)) shell.links.push_back(l);
   shell.comments.clear();
+  // (what only a person reading the graph or the interpreter running it needs: the help texts; a function's local
+  // variables and what its pins are when nothing is given - a call of the class never runs the graph, the class has its
+  // own; the names and types of the pins stay, as the engine converts a value it hands over to them)
+  for (Function& f : shell.functions) {
+    f.help.clear();
+    f.locals.clear();
+    for (FunctionPin& p : f.inputs) p.value = json::Value();
+    for (FunctionPin& p : f.outputs) p.value = json::Value();
+  }
+  for (Variable& v : shell.variables) v.help.clear();
+  for (EnumType& e : shell.enums) e.help.clear();
+  for (StructType& t : shell.structs) t.help.clear();
   return shell;
 }
 

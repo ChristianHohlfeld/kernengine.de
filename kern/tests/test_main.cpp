@@ -6094,6 +6094,9 @@ TEST(logic_native_blueprints) {
     const logic::Graph shell = logic::class_shell(g);
     // (of the nodes the function's entry stays - an event of the library, where a call begins - and nothing it leads to)
     CHECK(shell.nodes.size() == 1 && shell.nodes[0].type == "func.entry" && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
+    // (the function's pins by name and type, without what they are when nothing is given; no local variables)
+    CHECK(shell.functions[0].inputs.size() == 1 && shell.functions[0].inputs[0].name == "x" && shell.functions[0].inputs[0].type == logic::PinType::f64 &&
+          shell.functions[0].inputs[0].value.is_null() && shell.functions[0].outputs.size() == 1 && shell.functions[0].locals.empty());
     CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
     logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));
     CHECK(std::string(carried->tier()) == "native C++" && carried->call_number("Twice", {4}) == 9 && host.errors.empty());

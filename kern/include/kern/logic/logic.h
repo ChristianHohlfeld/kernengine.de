@@ -1213,7 +1213,8 @@ using BlueprintKeys = std::unordered_map<std::string, u64>;
 /// uses is not there (nothing is registered under 0). `known`: the keys worked out before, and where this one is put.
 u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known = nullptr);
 /// What a program needs of a Blueprint that runs as its class (Runtime::add with its key): the graph without the bodies the
-/// class runs - its variables, types, functions (what they take and give), machines and what it uses and implements stay;
+/// class runs - its variables, types, functions (what they take and give: the names and types of their pins - not their
+/// local variables, not what a pin is when nothing is given), machines and what it uses and implements stay - no help texts;
 /// of its nodes only its events and what feeds their inputs (the engine runs an event's own side: Instance, as_class), the
 /// nodes that wait (the engine holds their waits: Runtime::wait) and the wires between those - each with its id, by which
 /// the class and the engine name it (NativeBlueprint::run). A program built with its classes carries its Blueprints so (tools/blueprint_cpp --shell): it
