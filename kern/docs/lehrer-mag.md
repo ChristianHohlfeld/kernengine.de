@@ -165,6 +165,10 @@ Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut de
 **Ein Neustart unterbricht ein Training nur.** Beendet der Dienst ein Training selbst – beim Beenden
 (ein Update, ein Neustart von mag) oder durch einen Absturz –, setzt er es beim nächsten Start vom
 letzten Checkpoint fort (höchstens 25 Iterationen gehen verloren), wenn sein Trainer derselbe ist.
+Gibt mag die GPU nicht her – die Dienste lassen sich nicht pausieren (`mag-exclusive.py take|enter`,
+etwa direkt nach dem Booten) oder eine GPU besteht die Prüfung nicht –, ist das mags Zustand, nicht der
+des Trainings: Es steht auf „stopped“ mit dem Grund, den systemd nennt, und der Dienst versucht es jede
+Minute wieder (`RETRY_AFTER`). Am 6.12.2026 endete ein Lauf so mit einem Fehler, für immer.
 Ein Training, das der Benutzer gestoppt oder pausiert hat, bleibt so. Mit einem anderen Trainer
 (anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag beginnt
 dann neu.
