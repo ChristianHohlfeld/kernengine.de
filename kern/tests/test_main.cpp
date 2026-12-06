@@ -6055,7 +6055,7 @@ TEST(logic_native_blueprints) {
   struct Fake final : logic::NativeBlueprint {
     f64 heat = 1;
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view function, std::span<const logic::Value> args, logic::Results& results) override {
       results.clear();
       if (function != "Twice") return false;
@@ -6106,6 +6106,41 @@ TEST(logic_native_blueprints) {
     const logic::Graph timed = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message"}],"links":[[1,"then",2,"exec"]]})");
     const logic::Graph timed_shell = logic::class_shell(timed);
     CHECK(timed_shell.nodes.size() == 1 && timed_shell.nodes[0].type == "event.begin" && timed_shell.links.empty());
+    // the class and the engine name a node by its id, not by its place in the list - which differs in the shell: the
+    // engine starts the class's handler of Begin Play there, and a node that waits (it stays in the shell) goes on there
+    struct Recorder final : logic::NativeBlueprint {
+      std::vector<std::pair<u32, int>> ran;
+      logic::BlueprintWorld world;
+      void attach(const logic::BlueprintWorld& w) override { world = w; }
+      void run(u32 node, int entry) override {
+        ran.push_back({node, entry});
+        if (node == 1) world.runtime->wait(*world.instance, 6, 0.5, logic::Context::kResume);   // (Delay 6 starts waiting)
+      }
+      bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override {
+        results.clear();
+        return false;
+      }
+      bool get(std::string_view, logic::Value&) const override { return false; }
+      bool set(std::string_view, const logic::Value&) override { return false; }
+    };
+    const logic::Graph played = logic_graph(R"({"nodes":[{"id":2,"type":"game.message"},{"id":3,"type":"math.add","params":{"type":"f64"}},
+      {"id":1,"type":"event.begin"},{"id":6,"type":"flow.delay"}],"links":[[1,"then",6,"exec"],[6,"then",2,"exec"]]})");
+    const logic::Graph played_shell = logic::class_shell(played);
+    // (Begin Play and the Delay it leads to, with the wire between them; not what the Delay leads to)
+    CHECK(played_shell.nodes.size() == 2 && played_shell.nodes[0].id == 1 && played_shell.nodes[1].id == 6 && played_shell.links.size() == 1);
+    static Recorder* recorder = nullptr;   // (the one the runtime made: a factory is a plain function)
+    logic::register_native_blueprint(logic::blueprint_key(played, {}), [] {
+      auto made = std::make_unique<Recorder>();
+      recorder = made.get();
+      return std::unique_ptr<logic::NativeBlueprint>(std::move(made));
+    });
+    FakeLogicHost played_host;
+    logic::Runtime played_rt(played_host);
+    played_rt.add(played_shell, 0, "Played", nullptr, logic::blueprint_key(played, {}));
+    played_rt.begin();
+    CHECK(recorder && recorder->ran.size() == 1 && recorder->ran[0] == std::make_pair(u32{1}, 0));
+    for (int i = 0; i < 40; ++i) { played_host.t += 1.0 / 60; played_rt.tick(1.0f / 60); }
+    CHECK(recorder && recorder->ran.size() == 2 && recorder->ran[1] == std::make_pair(u32{6}, logic::Context::kResume) && played_host.errors.empty());
   }
   // the program's own C++ calls the class directly (kern/logic/blueprint_class.h): bound once to the object the
   // runtime runs the Blueprint as - what it does there is what the instance has, and the other way round
@@ -6179,12 +6214,13 @@ TEST(logic_native_blueprints) {
   }
   // a node that waits is run again by the runtime when the wait is over: <node>_resume, with its settings
   CHECK(logic::native_glue(logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":4,"type":"flow.tween","params":{"ease":"out"}}],"links":[[1,"then",4,"play"]]})"), "X", glue, &why));
-  CHECK(glue.find("case 1: self.flow_tween_resume<\"out\">(self.n4); break;  // Tween") != std::string::npos);
-  // an event's handler is reached through the glue: the node's place in the graph, its values from its outputs
+  CHECK(glue.find("case 4: self.flow_tween_resume<\"out\">(self.n4); break;  // Tween") != std::string::npos);
+  // an event's handler is reached through the glue: by the node's id (the same in the Blueprint's class_shell, whose list
+  // of nodes is shorter), its values from its outputs
   CHECK(logic::native_glue(logic_graph(R"({"variables":[{"name":"A","type":"f64","value":0}],
       "nodes":[{"id":7,"type":"var.set","params":{"variable":"A"}},{"id":5,"type":"event.custom","params":{"name":"Hit"}}],"links":[[5,"then",7,"exec"],[5,"value",7,"value"]]})"), "X", glue, &why));
-  CHECK(glue.find("case 1: self.on5(native_out<kern::logic::ActorHandle>(*self.kern_world.instance, 1, 1), native_out<kern::logic::num::Typed<kern::f64>>(*self.kern_world.instance, 1, 2), "
-                  "native_out<kern::logic::Text>(*self.kern_world.instance, 1, 3)); break;  // Event Hit") != std::string::npos);
+  CHECK(glue.find("case 5: self.on5(native_out<kern::logic::ActorHandle>(*self.kern_world.instance, 5, 1), native_out<kern::logic::num::Typed<kern::f64>>(*self.kern_world.instance, 5, 2), "
+                  "native_out<kern::logic::Text>(*self.kern_world.instance, 5, 3)); break;  // Event Hit") != std::string::npos);
 }
 
 TEST(game_blueprints_as_classes) {
@@ -10590,7 +10626,7 @@ TEST(world_of_an_app_of_cpp_has_the_project) {
 TEST(program_beside_an_app_of_cpp) {
   struct Lib final : logic::NativeBlueprint {
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override { results.clear(); return false; }
     bool get(std::string_view, logic::Value&) const override { return false; }
     bool set(std::string_view, const logic::Value&) override { return false; }
@@ -10652,7 +10688,7 @@ TEST(program_beside_an_app_of_cpp) {
 TEST(program_binds_the_exports) {
   struct Exported final : logic::NativeBlueprint {
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override { results.clear(); return false; }
     bool get(std::string_view, logic::Value&) const override { return false; }
     bool set(std::string_view, const logic::Value&) override { return false; }

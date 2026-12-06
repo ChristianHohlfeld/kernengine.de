@@ -104,6 +104,11 @@ def training_rows(job,limit):
 
 STOP_GRACE = 90
 TAKE_AFTER = 5  # seconds a training waits for MAG's GPU before it takes it
+RETRY_AFTER = 60  # seconds until a training MAG did not hand the GPU to tries again
+
+class HandOver(Exception):
+    """MAG did not hand its GPU to the training (the hook's take or enter, the GPU check): MAG's
+    state, not the training's - the job tries again (Server.retry), it does not fail."""
 JOB_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 def atomic_json(path, data):
@@ -324,8 +329,7 @@ class Job:
                         failed = self.take()
                         if failed:
                             restore()
-                            state,message = "error","MAG's GPU could not be taken: "+failed[-300:]
-                            return
+                            raise HandOver("its GPU could not be taken: "+failed[-300:])
                         if not priority:
                             priority = self.acquire(stack,server.gpu_lock+".idol")
                         if priority and not gpu:
@@ -345,7 +349,10 @@ class Job:
                 try:
                     if server.hook:
                         entered = True  # restore even when enter partially failed
-                        subprocess.run(server.hook+["enter"],check=True,timeout=120)
+                        try:
+                            subprocess.run(server.hook+["enter"],check=True,timeout=120,capture_output=True,text=True)
+                        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+                            raise HandOver("its services could not be paused: "+((exc.stderr or "") if isinstance(exc.stderr,str) else "").strip()[-300:]) from exc
                     if self.stop.is_set():
                         state,message = "stopped","Stopped before training"
                     else:
@@ -354,10 +361,13 @@ class Job:
                                 state,message = "stopped","Stopped before training"
                                 return
                             self.change("checking","Checking native HIP on every visible GPU")
-                        check = subprocess.run([server.binary,"--hip-check"],capture_output=True,text=True,timeout=90,check=True,pass_fds=lease_fds)
+                        try:
+                            check = subprocess.run([server.binary,"--hip-check"],capture_output=True,text=True,timeout=90,check=True,pass_fds=lease_fds)
+                        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as exc:
+                            raise HandOver("its GPUs did not pass the check: "+((exc.stdout or "")+(exc.stderr or "") if isinstance(exc.stdout,str) else "").strip()[-300:]) from exc
                         match = re.search(r"HIP devices: ([1-9][0-9]*)",check.stdout)
                         if not match:
-                            raise RuntimeError("native trainer has not verified a GPU")
+                            raise HandOver("its GPUs did not pass the check: no GPU verified")
                         with self.lock:
                             self.gpus = int(match.group(1))
                         if self.stop.is_set():
@@ -429,6 +439,14 @@ class Job:
                         # Keep GPU locks until restoration is requested. The GPU guard
                         # resumes only when the locks are released.
                         subprocess.run(server.hook+["leave"],check=True,timeout=120)
+        except HandOver as exc:
+            print("MAG did not hand over the GPU:",exc,flush=True)
+            with self.lock:
+                if self.stop.is_set():
+                    state,message = "stopped","Stopped before training"
+                else:
+                    self.interrupted = True
+                    state,message = "stopped",("MAG did not hand over the GPU yet ("+str(exc)+"); tries again in a minute")[:600]
         except Exception as exc:
             state,message = "error","Training or MAG restoration failed; see server logs"
             print("MAG training error:",repr(exc),flush=True)
@@ -480,9 +498,21 @@ class Server(ThreadingHTTPServer):
         super().__init__(("127.0.0.1",args.port),Handler)
         # A training the service ended (a restart, an update that keeps the trainer, a reboot, a
         # crash) goes on from its last checkpoint.
-        if self.job and self.job.continues():
-            self.job.restart()
-            self.publish(self.job)
+        self.retry()
+        threading.Thread(target=self.retrying,name="lehrer-retry",daemon=True).start()
+
+    def retry(self):
+        """A training the service ended, or MAG did not hand the GPU to, goes on (Job.continues)."""
+        with self.job_lock:
+            if not self.closing and self.job and self.job.continues():
+                self.job.restart()
+                self.publish(self.job)
+
+    def retrying(self):
+        while not self.closing:
+            time.sleep(RETRY_AFTER)
+            try: self.retry()
+            except Exception as exc: print("MAG retry error:",repr(exc),flush=True)
 
     def same_trainer(self, build):
         """Does `build` (the trainer's id a job or checkpoint names) compute as this trainer does?
