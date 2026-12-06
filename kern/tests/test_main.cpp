@@ -7932,7 +7932,7 @@ TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   // class reads it through a const view - beyond the list the zero of the entry, nothing made beside it, nothing called.
   // A constant and a const reference are read so already; a place that is changed (Set) is written as it is.
   const char* text = "struct B : kern::Blueprint {\n  // ---- variables ----\n  KERN_CONST List<f64> Table = List<f64>{1.0, 2.0};\n  List<f64> Seen = List<f64>{};\n\n"
-                     "  // ---- functions ----\n  struct pickResult { f64 got = 0.0; };\n  pickResult pick(i64 at = 0, const List<f64>& given = List<f64>{}) {\n"
+                     "  // ---- functions ----\n  struct pickResult { f64 got = 0.0; };\n  pickResult pick(const List<f64>& given, i64 at = 0) {\n"
                      "    Seen[at] = Table[at];\n    return {math_add<f64>(kern::read(Seen)[at], given[at])};\n  }\n};\n";
   logic::Graph g, back;
   std::string error, written, again;
