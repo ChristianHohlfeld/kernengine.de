@@ -105,6 +105,32 @@ for (const state of ["running","paused","waiting","checking","stopping"]) {
   await recovered.reconnectRemote({automatic:true});
   assert.deepEqual(paths,["/v1/current"]);
 }
+// mag's standing order (kern/tools/mag-auftrag.json: Pollen's velocity recipe, 73 ducks per worker)
+// is a job the Studio did not start: it shows it, its progress and its network, to stop or download.
+{
+  const order=trainer("local");
+  const cfg={task:"velocity",iterations:50000,envs:73,seed:1};
+  order.remoteRequest=async (_,path)=>{
+    if(path==="/v1/current")return {...active,taskKind:"velocity",envs:73,total:50000,config:cfg};
+    if(path.endsWith("/history"))return {history:[{it:1,ret:.1,len:22},{it:34,ret:4,len:90}]};
+    throw Error("unexpected request "+path);
+  };
+  let shown=false;
+  order.remotePractice=async run=>{
+    shown=true;
+    assert.equal(run.task,"velocity");
+    assert.equal(run.label,"velocity");
+    assert.equal(run.envs,73);
+    assert.equal(run.total,50000);
+    assert.equal(order.el.trEnvs.value,"73");
+    order.acceptNetwork(run,new Uint8Array([1,2]),25);
+    assert.equal(order.onnx.task,"velocity");
+    assert.equal(order.onnx.preview,null);   // (no keyframe motion to play: the network is to download)
+    order.end(run);
+  };
+  await order.reconnectRemote({automatic:true});
+  assert.ok(shown,"the Studio does not show mag's velocity job");
+}
 // Recover the actual configuration, full graph, and a playable snapshot
 // without writing anything into the current level.
 const resumed=trainer("local");
