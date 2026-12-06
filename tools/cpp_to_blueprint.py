@@ -9925,6 +9925,9 @@ class Emit:
             if kind == "ref" or callee.asks_engine:
                 raise Wait("a place of the engine handed to a function by reference (it changes it or asks the engine)")
             got = None
+        if got is not None and got[1] == t and fixed is None and self.fixed_place(n):
+            got = None   # (an array - a list of a fixed length - is another type than the list the input is: a const reference
+                         # input takes it as a list held for the call, as C++ binds a view to read, `Span<const T>`, to it)
         if got is not None and got[1] == t and (kind != "ref" or self.writable(got[0])):
             return got[0]
         held = self.temp("a", t, fixed)
@@ -9932,6 +9935,14 @@ class Emit:
         if kind == "ref":
             after.append(lambda: self.store(n, self.typed(held, t)))
         return held
+
+    def fixed_place(self, n):
+        """Is the place an argument names an array - a C array or a std::array, a list of a fixed length in the language?"""
+        b = self.unwrap(n)
+        while b.get("kind") in ("CXXConstructExpr", "ImplicitCastExpr", "CXXFunctionalCastExpr") and len(kids(b)) == 1:
+            b = self.unwrap(kids(b)[0])
+        q = re.sub(r"^const\s+", "", qtype(b).strip())
+        return b.get("kind") in ("DeclRefExpr", "MemberExpr", "ArraySubscriptExpr") and (re.search(r"\[\d+\]$", q) is not None or q.startswith("std::array<"))
 
     def chosen_place(self, g, args, obj):
         """`f(c ? a : b)`, where f takes a reference: the argument is one of two places, which one the condition

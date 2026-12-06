@@ -57,8 +57,10 @@
 #             an input, what a function gives, a list of them, none (Actor{}), two compared (Same Actor), the id (Id of
 #             Actor, the one way to an Int) - written and compared; one made of numbers waits with its reason.
 #   meshextra.cpp the engine's MeshData::push_extra(Span<const f32> values) handed only arrays of a fixed length (`const f32
-#             rec[3]`): a view to read is an input by value that takes a list or an array - the reader reads the call
-#             (before: "the reference input values is float_list, but rec is float_list[3]", the Blueprints not read).
+#             rec[3]`): push_extra works on the mesh (KERN_ON_VALUE, kern/core/base.h) - a function of the engine's library,
+#             the mesh its reference input, never carried to the engine and back -, its view to read a const reference
+#             input; an array is another type than a list, so the call holds it as a list (before: "the reference input
+#             values is f32_list, but rec is f32_list[3]", the Blueprints not read).
 #   objects.cpp once more, from a folder of another length: the same texts and the same level, byte for byte.
 #   inner.cpp an export inside the program's namespace (KERN_EXPORT: `extern "C"` there, as a game's main.cpp has them):
 #             what the block declares stands in the namespace - the export is written (one tree, unit_dump).
@@ -280,7 +282,7 @@ check nested "... and nowhere a list of mvt::Tile" no 'List<mvt_Tile>'
 logged nested "both are compared" '^2 functions of the Blueprints are compared'
 
 convert meshextra
-check meshextra "push_extra's record (Span<const f32>, a view to read) is the array itself, handed by value to the engine's node" yes 'engine_mesh_data_push_extra\(n[0-9]+, m, rec\)'
+check meshextra "push_extra (KERN_ON_VALUE) works on the mesh where it stands, a function of the engine's library; its record (Span<const f32>, a view to read) a const reference, the array held as a list for the call" yes 'engine_geo_mesh_data::MeshData_push_extra\(m, a\);'
 logged meshextra "extra_of_the_shore (hands an array) is written" '^ +extra_of_the_shore \([0-9]+\): written'
 
 convert views
@@ -292,7 +294,7 @@ logged views "first_of is a value" '^ +first_of \([0-9]+\): written$'
 logged views "push_extra handed an array is written" '^ +extra_from_an_array \([0-9]+\): written'
 logged views "push_extra handed a list and a part of it (a Span) is written" '^ +extra_from_a_list \([0-9]+\): written'
 logged views "fill (a view to write through) is written" '^ +fill \([0-9]+\): written'
-logged views "all seven are written and compared (push_extra is the engine's node)" '^7 functions of the Blueprints are compared'
+logged views "all seven and push_extra are written and compared (push_extra works on the mesh: KERN_ON_VALUE, a function of the engine's library)" '^8 functions of the Blueprints are compared'
 
 convert inner
 check inner "the export inside the namespace is written" yes 'KERN_EXPORT_AS\("case_doubled"'
