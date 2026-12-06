@@ -40,8 +40,9 @@ ask() { curl -fsS --max-time 15 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/nu
 running() { ask /v1/info | field "$1"; }
 # The current job's state ("" when there is none or the service does not answer).
 job_state() { ask /v1/current | field state; }
-# Is a training running or paused? (The service saves it, stopped, as it ends.)
-training() { case "$(job_state)" in running|paused|waiting|stopping) return 0;; *) return 1;; esac; }
+# Is a training under way - waiting for the GPU, checking it, running, paused or ending? (The service
+# saves it as it ends, and goes on with it as it starts again if its trainer stays the same.)
+training() { case "$(job_state)" in running|paused|waiting|checking|stopping) return 0;; *) return 1;; esac; }
 # The files that are installed as root's, as [file in the checkout, where it is installed].
 root_files() {
   printf '%s %s\n' kern/tools/mag-exclusive.py "$lib_dir/mag-exclusive.py" \
@@ -202,7 +203,10 @@ if [ "$auto" = 1 ]; then
     order
     exit 0
   fi
-  if training; then say "the training on mag is saved (stopped) as the service starts again"; fi
+  if training; then
+    if [ "$(running build)" = "$trainer" ]; then say "the training on mag is saved as the service starts again, and goes on"
+    else say "the training on mag is saved as the service starts again; the new trainer computes differently: it does not go on"; fi
+  fi
   # The service is this user's process: asked to end, it ends, and systemd starts it again
   # (Restart=always) with the checkout and the build that are here now.
   pid="${KERN_LEHRER_PID:-$(systemctl show -p MainPID --value mag-lehrer.service 2>/dev/null || true)}"
