@@ -1709,6 +1709,15 @@ TEST(json_parse_and_stringify) {
   deep += std::string(100, ']');
   CHECK(!json::parse(deep, v, &err));
   CHECK(json::parse("{\"k\":1,\"k\":2}", v) && v["k"].as_number() == 2 && v.size() == 1);
+  // whole numbers as strtod reads them (worked out without it up to 15 digits), -0 too; a key twice in a nested object
+  // and containers at the same depth one after another, each with its own members
+  for (const char* n : {"0", "-0", "7", "-42", "999999999999999", "-999999999999999", "1000000000000000", "12345678901234567890", "0.5", "3e2", "-0.0"}) {
+    CHECK(json::parse(n, v));
+    const f64 want = std::strtod(n, nullptr);
+    CHECK(v.as_number() == want && std::signbit(v.as_number()) == std::signbit(want));
+  }
+  CHECK(json::parse(R"([{"a":1,"b":{"c":1,"c":[2,{"d":3}]},"a":4},{"e":[]},[[1],[2,3]]])", v));
+  CHECK(json::stringify(v) == R"([{"a":4,"b":{"c":[2,{"d":3}]}},{"e":[]},[[1],[2,3]]])");
   json::Value o = json::Value::object();
   o.set("x", 1);
   o.set("y", 2);

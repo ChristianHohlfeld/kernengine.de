@@ -2093,12 +2093,22 @@ bool export_ok(const Function& f, std::string* why) {
   return true;
 }
 
-bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
+bool graph_from_json(const json::Value& j, Graph& out, std::string* error) { return graph_from_json(j, nullptr, out, error); }
+
+bool graph_from_json(const json::Value& j, const json::Value* front, Graph& out, std::string* error) {
   auto bad = [&](const std::string& why) {
     if (error) *error = "logic graph: " + why;
     return false;
   };
   if (!j.is_object()) return bad("not an object");
+  // (a list of the graph's types or functions: those of `front` first, then its own)
+  const auto listed = [&](std::string_view list) {
+    std::vector<const json::Value*> all;
+    if (front)
+      for (const json::Value& x : (*front)[list].items()) all.push_back(&x);
+    for (const json::Value& x : j[list].items()) all.push_back(&x);
+    return all;
+  };
   Graph g;
   u32 max_id = 0;
   auto id_of = [&](const json::Value& v) -> u32 {
@@ -2117,7 +2127,8 @@ bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
   }
   g.implements = j["implements"].as_string();
   if (g.implements.size() > 64) return bad("the interface a Blueprint implements has a name of 1-64 characters");
-  for (const json::Value& v : j["enums"].items()) {
+  for (const json::Value* at : listed("enums")) {
+    const json::Value& v = *at;
     EnumType e;
     e.name = v["name"].as_string();
     if (e.name.empty() || e.name.size() > 64) return bad("an enum needs a name (1-64 characters)");
@@ -2155,7 +2166,8 @@ bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
     return n >= 1 && n <= 4294967295.0 && n == std::floor(n) ? static_cast<u32>(n) : u32{0};
   };
   // (a struct after the structs its fields are of: no struct contains itself)
-  for (const json::Value& v : j["structs"].items()) {
+  for (const json::Value* at : listed("structs")) {
+    const json::Value& v = *at;
     StructType s;
     s.name = v["name"].as_string();
     if (s.name.empty() || s.name.size() > 64) return bad("a struct needs a name (1-64 characters)");
@@ -2273,7 +2285,8 @@ bool graph_from_json(const json::Value& j, Graph& out, std::string* error) {
     }
     g.machines.push_back(std::move(m));
   }
-  for (const json::Value& v : j["functions"].items()) {
+  for (const json::Value* at : listed("functions")) {
+    const json::Value& v = *at;
     Function f;
     f.name = v["name"].as_string();
     f.from = v["from"].as_string();

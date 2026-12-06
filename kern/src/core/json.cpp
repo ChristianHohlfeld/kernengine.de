@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 namespace kern::json {
 
@@ -91,6 +92,10 @@ struct Parser {
   std::size_t i = 0;
   const ParseOptions& opt;
   std::string error;
+  // (the members and entries of the containers being read, one list per depth: a container is made at its size once it
+  // is read - not grown one member at a time; the lists keep their room for the next container at that depth)
+  std::vector<std::vector<Value::Member>> members_at;
+  std::vector<std::vector<Value>> items_at;
 
   bool fail_at(const char* what) {
     if (error.empty()) {
@@ -193,6 +198,22 @@ struct Parser {
       if (i >= s.size() || s[i] < '0' || s[i] > '9') return fail_at("invalid exponent");
       while (i < s.size() && s[i] >= '0' && s[i] <= '9') ++i;
     }
+    // (a whole number of at most 15 digits - an id, a place, a count: most of a project's numbers - is that number exactly
+    // as a double, as strtod gives it, -0 too: it is worked out here; every other number as strtod reads it)
+    {
+      std::size_t k = start;
+      const bool negative = s[k] == '-';
+      if (negative) ++k;
+      if (i - k <= 15 && i > k) {
+        u64 whole = 0;
+        std::size_t j = k;
+        for (; j < i && s[j] >= '0' && s[j] <= '9'; ++j) whole = whole * 10 + static_cast<u64>(s[j] - '0');
+        if (j == i) {
+          out = negative ? -static_cast<f64>(whole) : static_cast<f64>(whole);
+          return true;
+        }
+      }
+    }
     char buf[64];
     const std::size_t n = i - start;
     if (n >= sizeof buf) {
@@ -222,6 +243,8 @@ struct Parser {
       out = Value::object();
       ws();
       if (i < s.size() && s[i] == '}') { ++i; return true; }
+      if (members_at.size() <= depth) members_at.resize(depth + 1);
+      members_at[depth].clear();
       while (true) {
         ws();
         if (i >= s.size() || s[i] != '"') return fail_at("expected a key");
@@ -233,11 +256,21 @@ struct Parser {
         ++i;
         Value v;
         if (!value(v, depth + 1)) return false;
-        // Duplicate keys: the last one wins (as JSON.parse).
-        out.set(key, std::move(v));
+        // Duplicate keys: the last one wins (as JSON.parse), where the key first stood (as Value::set).
+        std::vector<Value::Member>& here = members_at[depth];   // (the deeper reads may have moved the lists)
+        bool twice = false;
+        for (Value::Member& m : here)
+          if (m.first == key) { m.second = std::move(v); twice = true; break; }
+        if (!twice) here.emplace_back(std::move(key), std::move(v));
         ws();
         if (i < s.size() && s[i] == ',') { ++i; continue; }
-        if (i < s.size() && s[i] == '}') { ++i; return true; }
+        if (i < s.size() && s[i] == '}') {
+          ++i;
+          std::vector<Value::Member>& done = members_at[depth];
+          out.members().assign(std::make_move_iterator(done.begin()), std::make_move_iterator(done.end()));
+          done.clear();
+          return true;
+        }
         return fail_at("expected ',' or '}'");
       }
     }
@@ -246,13 +279,21 @@ struct Parser {
       out = Value::array();
       ws();
       if (i < s.size() && s[i] == ']') { ++i; return true; }
+      if (items_at.size() <= depth) items_at.resize(depth + 1);
+      items_at[depth].clear();
       while (true) {
         Value v;
         if (!value(v, depth + 1)) return false;
-        out.items().push_back(std::move(v));
+        items_at[depth].push_back(std::move(v));   // (the deeper reads may have moved the lists: found again by depth)
         ws();
         if (i < s.size() && s[i] == ',') { ++i; continue; }
-        if (i < s.size() && s[i] == ']') { ++i; return true; }
+        if (i < s.size() && s[i] == ']') {
+          ++i;
+          std::vector<Value>& done = items_at[depth];
+          out.items().assign(std::make_move_iterator(done.begin()), std::make_move_iterator(done.end()));
+          done.clear();
+          return true;
+        }
         return fail_at("expected ',' or ']'");
       }
     }
@@ -278,7 +319,7 @@ struct Parser {
 }  // namespace
 
 bool parse(std::string_view text, Value& out, std::string* error, const ParseOptions& options) {
-  Parser p{text, 0, options, {}};
+  Parser p{text, 0, options, {}, {}, {}};
   // A UTF-8 byte order mark is tolerated.
   if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF && static_cast<unsigned char>(text[1]) == 0xBB &&
       static_cast<unsigned char>(text[2]) == 0xBF)
