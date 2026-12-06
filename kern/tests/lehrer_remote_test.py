@@ -66,6 +66,7 @@ class RemoteTest(unittest.TestCase):
         self.body=dict(id=self.id,build=BUILD,task="stand",iterations=300,envs=1,seed=1)
     def tearDown(self):
         job=self.server.job
+        self.server.closing=True  # (its retry thread too)
         if job and job.state not in remote.TERMINAL:
             job.control("stop");job.thread.join(10)
         self.server.shutdown();self.thread.join(5);self.server.server_close()
@@ -219,6 +220,7 @@ class RemoteTest(unittest.TestCase):
 
     def reopen(self,build=BUILD):
         old=self.server
+        old.closing=True
         old.shutdown();self.thread.join(5);old.server_close()
         self.server=remote.Server(SimpleNamespace(jobs=str(self.root/"jobs"),binary=str(self.root/"fake"),build=build,
             origin=[ORIGIN],gpu_lock=str(self.root/"gpu.lock"),hook="",port=0,tailnet_only=True))
@@ -350,11 +352,33 @@ class RemoteTest(unittest.TestCase):
                 self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
                 data=self.wait(lambda d:d["state"] in remote.TERMINAL)
             self.server.job.thread.join(5)
-            self.assertEqual(data["state"],"error")
+            # (MAG's state, not the training's: it tries again in a minute - Server.retry)
+            self.assertEqual(data["state"],"stopped")
+            self.assertTrue(data["interrupted"])
             self.assertIn("a password is required",data["message"])
             self.assertEqual(log.read_text().split(),["take","leave"])
         finally:
             holder.kill();holder.wait();holder.stdout.close()
+    def test_a_training_mag_does_not_hand_the_gpu_to_tries_again(self):
+        # 6.12.2026 on mag, right after a boot: systemctl freeze mag-modeld.service failed, the hook's
+        # enter with it - and the training had ended in error, for good.
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n"
+            "if sys.argv[2]=='enter' and open(sys.argv[1]).read().count('enter')==1:sys.exit('mag-modeld.service: Failed to freeze unit')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        self.assertEqual(data["state"],"stopped")
+        self.assertTrue(data["interrupted"])
+        self.assertIn("Failed to freeze unit",data["message"])
+        self.server.retry()
+        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        self.assertEqual(data["state"],"done")
+        self.assertEqual(log.read_text().split(),["enter","leave","enter","leave"])
+        self.server.retry()   # (a finished one is not started again)
+        self.assertEqual(self.job()["state"],"done")
     def test_a_free_gpu_is_not_taken(self):
         log=self.root/"hook.log"
         hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
