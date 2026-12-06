@@ -16,6 +16,8 @@ out="$KERN_RUN_DIR/spawncity-tempo"
 rm -rf "$out" && mkdir -p "$out/quelle"
 node "$here/kachel.mjs" "$out/kachel.pbf" "${1:-160}"
 pg=(); [ -n "${PROFILE:-}" ] && pg=(-pg)
+# (both built as the page's game is - kern/build.sh: -O3, NDEBUG; build_native.sh's own -O1 is for tests)
+pg+=(-O3 -DNDEBUG)
 "$kern/tools/build_native.sh" --project "$game/level/spawncity.kproject" --classes -o "$out/projekt" "${pg[@]}" "$here/tempo.cpp"
 cp -r "$game/src" "$out/quelle/src"
 ln -s "$game/firmware" "$out/quelle/firmware"
