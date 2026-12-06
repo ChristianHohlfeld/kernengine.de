@@ -475,6 +475,10 @@ class Server(ThreadingHTTPServer):
         # This file as Git names it: mag's update asks whether the service that runs is the checkout's.
         script = Path(__file__).read_bytes()
         self.service = hashlib.sha1(b"blob %d\0" % len(script) + script).hexdigest()
+        # The trainer's binary as Git names it: a rebuild that computes the same (the same trainer's id)
+        # but faster is a new binary - mag's update starts the service again with it.
+        program = Path(self.binary).read_bytes()
+        self.program = hashlib.sha1(b"blob %d\0" % len(program) + program).hexdigest()
         if not args.tailnet_only:
             raise ValueError("Explicit --tailnet-only required; restrict access using Tailscale ACLs")
         if not re.fullmatch(r"[a-f0-9]{40}",self.build):
@@ -573,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():return
         server=self.server
         if self.path=="/v1/info":
-            self.reply(200,dict(build=server.build,service=server.service,workers=server.workers,gpuRequired=True));return
+            self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True));return
         with server.job_lock:
             job=server.job
         if self.path=="/v1/current":
