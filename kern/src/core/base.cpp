@@ -31,6 +31,7 @@ bool fail(const char* format, ...) {
   va_start(args, format);
   std::vsnprintf(g_error, sizeof g_error, format, args);
   va_end(args);
+  if (detail::fail_seen) detail::fail_seen(g_error);
   return false;
 }
 

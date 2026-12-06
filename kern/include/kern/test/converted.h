@@ -534,6 +534,12 @@ inline kern::logic::EngineObjects g_source_objects{kTestWorld};
 inline void places_set();
 inline void places_get();
 inline std::vector<Value> engine_call(const char* function, const std::vector<Value>& in) {
+  // (what the engine does inside a call of it is the engine's: a fault it records there is no call of the source's)
+  struct Unseen {
+    void (*was)(const char*) = ::kern::detail::fail_seen;
+    Unseen() { ::kern::detail::fail_seen = nullptr; }
+    ~Unseen() { ::kern::detail::fail_seen = was; }
+  } unseen;
   places_set();
   struct Again {
     ~Again() { places_get(); }
@@ -1356,15 +1362,20 @@ template <class T> class Zeroed {
 };
 
 /// The source's own call, counted: from where it begins until it has returned what it gives.
+/// A fault the engine's own header code records while the source runs (kern::fail - MeshData::push_extra): a call of the
+/// engine, as the Blueprint's node engine.fail is one (kern::detail::fail_seen).
+inline void source_fails(const char* text);
 template <class Call> decltype(auto) counted(Call&& call) {
   struct Ends {
     ~Ends() {
+      ::kern::detail::fail_seen = nullptr;
       g_source_asks = cost::end();
       if (cost::tracing) g_source_trace = cost::now;
     }
   };
   cost::begin();
   const Ends ends;
+  ::kern::detail::fail_seen = source_fails;
   return call();
 }
 inline void class_runs(bool begins) {
@@ -1381,6 +1392,7 @@ inline void class_runs(bool begins) {
 /// function of its own called `arg` (Engine::arg): found as everywhere else (and a struct of the test by its
 /// own helpers).
 template <class T> Value value_of(const T& x) { return arg(x); }
+inline void source_fails(const char* text) { engine_call("engine.fail", {value_of(std::string(text))}); }
 
 /// What a printf format makes of its values - the text a function of the engine that formats one writes
 /// (`kern::fail(format, ...)`: its node takes that text; kern/docs/blueprint_cpp.md). Nothing is cut.

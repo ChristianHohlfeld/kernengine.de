@@ -38,8 +38,9 @@
 /// (its body does more than look the member up, the reference is const, it takes more than an index).
 #define KERN_PLACE
 /// KERN_ON_VALUE before a method of a value type for Blueprints (KERN_BLUEPRINT_TYPE) that only stores into the value or
-/// reads it - it appends to its lists, empties them, counts them, computes nothing and asks the engine nothing (`KERN_ON_VALUE
-/// void push(...)`; one that reports a fault - fail() - asks the engine: it stays its node; tools/cpp_to_blueprint.py refuses the mark there):
+/// reads it - it appends to its lists, empties them, counts them, computes nothing and asks the engine nothing but to record
+/// a fault (fail(): the Blueprint's node engine.fail, and what the test of the library sees the source ask - detail::fail_seen)
+/// (`KERN_ON_VALUE void push(...)`; one that asks the engine more is its node - tools/cpp_to_blueprint.py refuses the mark):
 /// a Blueprint's value is its own, so the method works on it there, as a function of the type's library of the engine
 /// (tools/engine_api.py --libraries), not as a node of the engine - a node would carry the whole value to the engine and
 /// back at every call (a mesh built vertex by vertex: the mesh at every vertex). What computes - a number of the engine's
@@ -62,6 +63,12 @@ using f64 = double;
 /// Records the last error (printf-style). Always returns false so call sites
 /// can write `return fail("...")`.
 bool fail(const char* format, ...) __attribute__((format(printf, 1, 2)));
+namespace detail {
+/// Who sees each fault fail() records, with its text: no one (null) - but the test of a library of the engine
+/// (kern/test/converted.h), while the source of one of its functions runs: the engine's own header code that reports a
+/// fault (MeshData::push_extra, KERN_ON_VALUE) asks the engine as the Blueprint's node engine.fail does.
+inline void (*fail_seen)(const char* text) = nullptr;
+}  // namespace detail
 /// The message of the most recent fail(); empty string when none.
 const char* last_error();
 void clear_error();

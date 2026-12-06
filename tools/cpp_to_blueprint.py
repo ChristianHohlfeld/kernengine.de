@@ -8436,9 +8436,10 @@ class Emit:
         # class's own name would hide the type where the text names it, Object<kern::game::GameWorld>)
         local_name = snake(d["name"]) if d.get("kind") == "CXXConstructorDecl" else d["name"]
         u = self.u
-        if says(self.tree, self.f.decl, "KERN_ON_VALUE"):
-            # (a method marked to work on its value only stores into it and reads it - kern/core/base.h: one that asks the
-            # engine something is the engine's node, unmarked; its library function would ask it where C++ does not)
+        if says(self.tree, self.f.decl, "KERN_ON_VALUE") and d.get("name") != "fail":
+            # (a method marked to work on its value only stores into it and reads it, and records a fault - kern/core/base.h:
+            # one that asks the engine more is the engine's node, unmarked - the test of its library would not see the source
+            # ask that, as it sees a fault recorded: kern::detail::fail_seen)
             raise SystemExit(f"{self.f.decl.get('_file', '?')}: {self.f.decl.get('name')} is marked KERN_ON_VALUE, but it calls the engine's {d.get('name')}() - "
                              "a method that asks the engine is the engine's node (remove the mark)")
         try:
