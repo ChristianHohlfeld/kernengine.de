@@ -47,18 +47,33 @@ std::vector<u8> ThreadBackend::save() const {
   return std::move(w.bytes);
 }
 bool ThreadBackend::load(const u8* data,std::size_t size) {
+  // Read every group's part first (in order), then each group replays its own ducks' episodes on its
+  // own thread, as it collects: one after another on one thread, mag's 4088 ducks took hours.
   checkpoint::Reader r{data,size};
   u32 version=0,n=0;
   if(!r.scalar(version)||version!=1||!r.scalar(n)||n!=groups_.size())return false;
-  std::vector<u8> bytes;
-  for(Group& g:groups_){
-    if(!r.scalar(n)||n!=g.envs.size()||!r.vector(bytes,size)||
-       !g.collector.load(bytes.data(),bytes.size(),n))return false;
-    for(auto& e:g.envs){
-      if(!r.vector(bytes,size)||!e->load_episode(bytes.data(),bytes.size()))return false;
-    }
+  std::vector<std::vector<u8>> collectors(groups_.size());
+  std::vector<std::vector<std::vector<u8>>> episodes(groups_.size());
+  for(std::size_t w=0;w<groups_.size();++w){
+    const Group& g=groups_[w];
+    if(!r.scalar(n)||n!=g.envs.size()||!r.vector(collectors[w],size))return false;
+    episodes[w].resize(g.envs.size());
+    for(auto& bytes:episodes[w])if(!r.vector(bytes,size))return false;
   }
-  return r.end();
+  if(!r.end())return false;
+  std::vector<u8> ok(groups_.size(),0);
+  pool_(static_cast<i32>(groups_.size()), [&](i32 w) {
+    Group& g=groups_[static_cast<std::size_t>(w)];
+    const auto& c=collectors[static_cast<std::size_t>(w)];
+    bool good=g.collector.load(c.data(),c.size(),g.envs.size());
+    for(std::size_t i=0;good&&i<g.envs.size();++i){
+      const auto& bytes=episodes[static_cast<std::size_t>(w)][i];
+      good=g.envs[i]->load_episode(bytes.data(),bytes.size());
+    }
+    ok[static_cast<std::size_t>(w)]=good?1:0;
+  });
+  for(u8 v:ok)if(!v)return false;
+  return true;
 }
 
 IterationStats train_iteration(Ppo& ppo, Backend& backend) {
