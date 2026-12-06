@@ -6102,12 +6102,20 @@ TEST(logic_native_blueprints) {
     CHECK(over_shell.functions.size() == 1 && over_shell.functions[0].inputs.size() == 1 && over_shell.functions[0].inputs[0].name == "x" &&
           over_shell.functions[0].inputs[0].type == logic::PinType::f64 && over_shell.functions[0].inputs[0].value.is_null() &&
           over_shell.functions[0].outputs.size() == 1 && over_shell.functions[0].locals.empty());
-    // (its types: those it names - a variable's struct, the struct of that struct's field -, not the others)
+    // (a function of another Blueprint it calls stays whole - the engine gives the defaults of its outputs where the call
+    // gives none, Runtime::call_on)
+    logic::Graph calls = g;
+    calls.functions[0].external = true;
+    calls.functions[0].outputs[0].value = json::Value(7.0);
+    const logic::Graph calls_shell = logic::class_shell(calls);
+    CHECK(calls_shell.functions.size() == 1 && calls_shell.functions[0].external && calls_shell.functions[0].outputs[0].value.as_number() == 7.0);
+    // (its types, every one - the engine converts what it hands the class into them by their names: a value read on another
+    // Blueprint, what a call on one gives)
     const logic::Graph typed = logic_graph(R"({"structs":[{"name":"Inner","fields":[{"name":"a","type":"f64","value":1}]},
-      {"name":"Used","fields":[{"name":"in","type":"struct","of":"Inner","value":{"a":1}}]},{"name":"Unused","fields":[{"name":"b","type":"f64","value":0}]}],
+      {"name":"Used","fields":[{"name":"in","type":"struct","of":"Inner","value":{"a":1}}]},{"name":"Other","fields":[{"name":"b","type":"f64","value":0}]}],
       "variables":[{"name":"V","type":"struct","of":"Used","value":{"in":{"a":1}}}],"nodes":[],"links":[]})");
     const logic::Graph typed_shell = logic::class_shell(typed);
-    CHECK(typed_shell.structs.size() == 2 && typed_shell.structure("Inner") && typed_shell.structure("Used") && !typed_shell.structure("Unused") &&
+    CHECK(typed_shell.structs.size() == 3 && typed_shell.structure("Inner") && typed_shell.structure("Used") && typed_shell.structure("Other") &&
           typed_shell.variables.size() == 1);
     CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
     logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));

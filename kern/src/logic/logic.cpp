@@ -3082,10 +3082,7 @@ Graph class_shell(const Graph& g, const Library& lib) {
   shell.nodes.clear();
   shell.links.clear();
   shell.functions.clear();
-  shell.enums.clear();
-  shell.structs.clear();
   shell.comments.clear();
-  shell.uses.clear();
   std::unordered_map<u32, std::vector<u32>> feeds;   // (a node -> the nodes wired into it)
   for (const Link& l : g.links) feeds[l.to].push_back(l.from);
   std::unordered_set<u32> kept;
@@ -3107,63 +3104,33 @@ Graph class_shell(const Graph& g, const Library& lib) {
     if (kept.count(n.id)) shell.nodes.push_back(n);
   for (const Link& l : g.links)
     if (kept.count(l.from) && kept.count(l.to)) shell.links.push_back(l);
-  // Its functions: those of the interface it implements (the engine calls them by name and converts what it hands over to
-  // the types of their pins) and those a node it keeps calls - by name and pins; not their local variables, not what a pin
-  // is when nothing is given (the class has its own), not what they do.
+  // Its functions: those of another Blueprint it calls (Call on Actor: the engine calls the other one by the name the
+  // declaration says, converts what it gives into the declared outputs and gives their defaults where it gives none -
+  // Runtime::call_on), whole; those of the interface it implements (the engine calls them by name and converts what it
+  // hands over to the types of their pins) and those a node it keeps calls - by name and pins: not their local variables,
+  // not what a pin is when nothing is given (the class has its own), not what they do.
   std::unordered_set<std::string> called;
   for (const Node& n : shell.nodes)
     if (const std::string f = n.param("function"); !f.empty()) called.insert(f);
   for (const Function& f : g.functions) {
-    if (!f.overrides && !called.count(f.name)) continue;
+    if (!f.external && !f.overrides && !called.count(f.name)) continue;
     Function kept_f = f;
     kept_f.help.clear();
-    kept_f.locals.clear();
-    for (FunctionPin& p : kept_f.inputs) p.value = json::Value();
-    for (FunctionPin& p : kept_f.outputs) p.value = json::Value();
+    if (!f.external) {
+      kept_f.locals.clear();
+      for (FunctionPin& p : kept_f.inputs) p.value = json::Value();
+      for (FunctionPin& p : kept_f.outputs) p.value = json::Value();
+    }
     shell.functions.push_back(std::move(kept_f));
   }
-  // Its types: the enums and structs what it keeps names - its variables, those functions' pins, the pins of its nodes -,
-  // and what their fields name. A callback names types in its signature: there, every type stays.
-  std::unordered_set<std::string> named;
-  bool all = false;
-  std::function<void(const TypeRef&)> need = [&](const TypeRef& t) {
-    if (t.type == PinType::callback) {
-      all = true;
-      return;
-    }
-    if (is_keyed(t.type)) {
-      need(key_type(t));
-      if (t.type == PinType::map) need(value_type(t));
-      return;
-    }
-    const PinType e = element_of(t.type);
-    if ((e != PinType::structure && e != PinType::enumeration) || t.of.empty() || !named.insert(t.of).second) return;
-    if (e == PinType::structure)
-      if (const StructType* st = g.structure(t.of))
-        for (const StructField& f : st->fields) need(f.type);
-  };
-  for (const Variable& v : shell.variables) need(declared(v));
-  for (const Function& f : shell.functions) {
-    for (const FunctionPin& p : f.inputs) need(declared(p));
-    for (const FunctionPin& p : f.outputs) need(declared(p));
-  }
-  for (const Node& n : shell.nodes) {
-    std::vector<PinDef> in, out;
-    lib.pins(n, g, in, out);
-    for (const PinDef& p : in) need({p.type, p.of});
-    for (const PinDef& p : out) need({p.type, p.of});
-  }
-  for (const EnumType& e : g.enums)
-    if (all || named.count(e.name)) shell.enums.push_back(e), shell.enums.back().help.clear();
-  for (const StructType& st : g.structs)
-    if (all || named.count(st.name)) shell.structs.push_back(st), shell.structs.back().help.clear();
-  // (the libraries it uses that hold one of those types - an engine's library is read in front of it, Program::begin; a
-  // library of the project: the key the program carries is its class's - nothing is linked)
-  for (const std::string& u : g.uses) {
-    const bool holds = std::any_of(shell.structs.begin(), shell.structs.end(), [&](const StructType& st) { return st.from == u; }) ||
-                       std::any_of(shell.enums.begin(), shell.enums.end(), [&](const EnumType& e) { return e.from == u; });
-    if (holds || !is_engine_library(u)) shell.uses.push_back(u);
-  }
+  // Its types, every one: what the class hands over to the engine and gets back from it - a value it reads on another
+  // Blueprint (Get on Actor), what a call on one gives - the engine converts into the class's types, by their names in
+  // this graph (Runtime::from_outside).
+  shell.enums = g.enums;
+  shell.structs = g.structs;
+  for (EnumType& e : shell.enums) e.help.clear();
+  for (StructType& st : shell.structs) st.help.clear();
+  shell.uses = g.uses;
   for (Variable& v : shell.variables) v.help.clear();
   return shell;
 }
