@@ -6056,6 +6056,26 @@ TEST(logic_native_blueprints) {
   CHECK(inst->call_number("Twice", {4}) == 9);
   CHECK(inst->get("Heat").as_number() == 1 && inst->set("Heat", logic::Value::number(3)) && inst->call_number("Twice", {4}) == 11);
   CHECK(!inst->set("Nope", logic::Value::number(1)) && inst->call_number("Nope", {1}, -7) == -7 && inst->has_function("Twice"));
+  {
+    // a program built with its classes carries the Blueprint as its class_shell with the key of its class
+    // (game::ProgramBlueprint::key, tools/blueprint_cpp --shell): no bodies - the functions are there, what they take
+    // and give, the variables -, and it runs as that class; the shell alone has another hash: without the key no class
+    // is found for it, and with a key the program has no class of, it does not run at all
+    const logic::Graph shell = logic::class_shell(g);
+    CHECK(shell.nodes.empty() && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
+    CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
+    logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));
+    CHECK(std::string(carried->tier()) == "native C++" && carried->call_number("Twice", {4}) == 9 && host.errors.empty());
+    logic::Instance* bare = rt.add(shell, 0, "Bare");
+    CHECK(std::string(bare->tier()) != "native C++");
+    logic::Instance* lost = rt.add(shell, 0, "Lost", nullptr, 0x1234567812345678ull);
+    CHECK(lost->call_number("Twice", {4}, -1) == -1 && !host.errors.empty());
+    host.errors.clear();
+    // the event of a Blueprint stays in its shell, with what feeds it - the engine runs the event's own side
+    const logic::Graph timed = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message"}],"links":[[1,"then",2,"exec"]]})");
+    const logic::Graph timed_shell = logic::class_shell(timed);
+    CHECK(timed_shell.nodes.size() == 1 && timed_shell.nodes[0].type == "event.begin" && timed_shell.links.empty());
+  }
   // the program's own C++ calls the class directly (kern/logic/blueprint_class.h): bound once to the object the
   // runtime runs the Blueprint as - what it does there is what the instance has, and the other way round
   CHECK(inst->native_object<Fake>() && !inst->native_object<FakeLogicHost>());

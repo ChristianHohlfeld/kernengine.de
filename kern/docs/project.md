@@ -65,6 +65,14 @@ sich daraus, **wo er steht**: im Projekt ist er Programm, im Level gehört er zu
   wann läuft, entscheidet das Programm (siehe 4.); `startLevel` ist nur die Vorgabe, die der Editor bei Play öffnet und
   die ein Programm ohne eigene Wahl nimmt.
 - `blueprints` enthält die Programm-Blueprints und die Bibliotheken des Programms.
+- Ein Programm, das mit den Klassen seiner Blueprints gebaut ist (`kern/tools/project_sources.sh --classes`, ein Projekt
+  mit einem Level, dessen Blueprints alle ihre Klasse bekommen), trägt sein Projekt so, wie es es braucht: jeden
+  Programm-Blueprint als `logic::class_shell` – Variablen, Typen, Funktionen (was sie nehmen und geben), Maschinen,
+  `uses`/`implements`, von den Knoten nur die Ereignisse und was sie speist – mit dem Schlüssel seiner Klasse
+  (`"class"`: `logic::blueprint_key` des ganzen Graphen und seiner Bibliotheken, 16 Hex-Ziffern; `tools/blueprint_cpp
+  --shell`, im selben Lauf, der die Klassen schreibt). Die Laufzeit startet ihn als diese Klasse, ohne seinen Graphen
+  zu lesen, zu verbinden, zu prüfen oder seinen Hash zu bilden; ohne die Klasse läuft er nicht (ein Fehler sagt es). Die
+  Projekt-Datei selbst bleibt ganz: sie ist die Quelle, Editor und Konverter arbeiten mit ihr.
 
 ## 3. Laufzeiten
 
