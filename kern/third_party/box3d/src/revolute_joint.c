@@ -895,57 +895,79 @@ typedef struct b3KernTree
 // a (n by n, symmetric positive definite, row major) -> its inverse. False: not positive definite.
 static bool b3KernInvert6( double* a )
 {
-	// Cholesky column by column: a column's entries side by side, each with the same operations in
-	// the same order as row by row (bit for bit the same)
+	// Every sum below is formed with the same operations in the same order as one entry alone (k
+	// ascending): bit for bit the results of the row-by-row, column-by-column form. Only the loops are
+	// turned, so that independent entries stand side by side in the innermost loop (the vector unit).
+	// Cholesky, column by column: the column's entries below the diagonal together.
 	double l[36];
 	for ( int j = 0; j < 6; ++j )
 	{
-		double s[6];
+		double v[6];
 		for ( int i = j; i < 6; ++i )
 		{
-			double v = a[6 * i + j];
-			for ( int k = 0; k < j; ++k )
-			{
-				v -= l[6 * i + k] * l[6 * j + k];
-			}
-			s[i] = v;
+			v[i] = a[6 * i + j];
 		}
-		if ( !( s[j] > 0.0 ) )
+		for ( int k = 0; k < j; ++k )
+		{
+			double ljk = l[6 * j + k];
+			for ( int i = j; i < 6; ++i )
+			{
+				v[i] -= l[6 * i + k] * ljk;
+			}
+		}
+		if ( !( v[j] > 0.0 ) )
 		{
 			return false;
 		}
-		double d = sqrt( s[j] );
+		double d = sqrt( v[j] );
 		l[6 * j + j] = d;
 		for ( int i = j + 1; i < 6; ++i )
 		{
-			l[6 * i + j] = s[i] / d;
+			l[6 * i + j] = v[i] / d;
 		}
 	}
-	// the six columns of the identity at once, each with the same operations in the same order as
-	// one column alone (bit for bit the same), side by side for the vector unit
+	// L y = I and L^T x = y for the identity's six columns together
 	double y[36];
 	for ( int i = 0; i < 6; ++i )
 	{
+		double v[6];
 		for ( int c = 0; c < 6; ++c )
 		{
-			double s = i == c ? 1.0 : 0.0;
-			for ( int k = 0; k < i; ++k )
+			v[c] = i == c ? 1.0 : 0.0;
+		}
+		for ( int k = 0; k < i; ++k )
+		{
+			double lik = l[6 * i + k];
+			for ( int c = 0; c < 6; ++c )
 			{
-				s -= l[6 * i + k] * y[6 * k + c];
+				v[c] -= lik * y[6 * k + c];
 			}
-			y[6 * i + c] = s / l[6 * i + i];
+		}
+		double d = l[6 * i + i];
+		for ( int c = 0; c < 6; ++c )
+		{
+			y[6 * i + c] = v[c] / d;
 		}
 	}
 	for ( int i = 5; i >= 0; --i )
 	{
+		double v[6];
 		for ( int c = 0; c < 6; ++c )
 		{
-			double s = y[6 * i + c];
-			for ( int k = i + 1; k < 6; ++k )
+			v[c] = y[6 * i + c];
+		}
+		for ( int k = i + 1; k < 6; ++k )
+		{
+			double lki = l[6 * k + i];
+			for ( int c = 0; c < 6; ++c )
 			{
-				s -= l[6 * k + i] * a[6 * k + c];
+				v[c] -= lki * a[6 * k + c];
 			}
-			a[6 * i + c] = s / l[6 * i + i];
+		}
+		double d = l[6 * i + i];
+		for ( int c = 0; c < 6; ++c )
+		{
+			a[6 * i + c] = v[c] / d;
 		}
 	}
 	return true;
