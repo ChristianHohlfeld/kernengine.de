@@ -9412,16 +9412,6 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<f64>(this->kern_engine("engine.earcut.deviation", {to_value(xy), to_value(vertex_count), to_value(hole_starts), to_value(hole_count), to_value(triangles), to_value(index_count)}, {PinType::f64})[0].converted(pin_type_of<f64>()));
   }
-  template <class T1> u32 engine_mesh_data_vertex_count(const T1& self) const {
-    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
-      kern_o->begin_call();
-      auto kern_self = ::kern::logic::engine_values::blank<kern::MeshData>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::from(*kern_o, ::kern::logic::engine_values::input_value(self), kern_self);
-      decltype(auto) kern_r = kern_self.vertex_count();
-      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<u32>(*kern_o, kern_r);
-    }
-    return from_value<u32>(this->kern_engine("engine.mesh_data.vertex_count", {to_value(::kern::logic::engine_values::input_value(self))}, {PinType::u32})[0].converted(pin_type_of<u32>()));
-  }
   template <class T1> u32 engine_mesh_data_triangle_count(const T1& self) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -9431,68 +9421,6 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<u32>(*kern_o, kern_r);
     }
     return from_value<u32>(this->kern_engine("engine.mesh_data.triangle_count", {to_value(::kern::logic::engine_values::input_value(self))}, {PinType::u32})[0].converted(pin_type_of<u32>()));
-  }
-  template <class T1> void engine_mesh_data_clear(const T1& self) {
-    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
-      kern_o->begin_call();
-      auto kern_self = ::kern::logic::engine_values::blank<kern::MeshData>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::from(*kern_o, ::kern::logic::engine_values::input_value(self), kern_self);
-      kern_self.clear();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::pass(*kern_o, kern_self);
-      return;
-    }
-    this->kern_engine("engine.mesh_data.clear", {to_value(::kern::logic::engine_values::input_value(self))}, {PinType::structure});
-  }
-  template <class KernNode, class T1> void engine_mesh_data_clear(KernNode& kern_n, const T1& self) {
-    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
-      kern_o->begin_call();
-      auto kern_self = ::kern::logic::engine_values::blank<kern::MeshData>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::from(*kern_o, ::kern::logic::engine_values::input_value(self), kern_self);
-      kern_self.clear();
-      kern_n.self = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::template make<std::remove_cvref_t<decltype(kern_n.self)>>(*kern_o, kern_self);
-      return;
-    }
-    const std::vector<Value> kern_out = this->kern_engine("engine.mesh_data.clear", {to_value(::kern::logic::engine_values::input_value(self))}, {PinType::structure});
-    kern_n.self = from_value<std::remove_cvref_t<decltype(kern_n.self)>>(kern_out[0]);
-  }
-  template <class T1> void engine_mesh_data_push(const T1& self, Vector p, Vector n, Vector c, Vector uv) {
-    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
-      kern_o->begin_call();
-      auto kern_self = ::kern::logic::engine_values::blank<kern::MeshData>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::from(*kern_o, ::kern::logic::engine_values::input_value(self), kern_self);
-      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, p, kern_a0);
-      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, n, kern_a1);
-      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, c, kern_a2);
-      auto kern_a3 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, uv, kern_a3);
-      kern_self.push(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2), std::move(kern_a3));
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::pass(*kern_o, kern_self);
-      return;
-    }
-    this->kern_engine("engine.mesh_data.push", {to_value(::kern::logic::engine_values::input_value(self)), to_value(p), to_value(n), to_value(c), to_value(uv)}, {PinType::structure});
-  }
-  template <class KernNode, class T1> void engine_mesh_data_push(KernNode& kern_n, const T1& self, Vector p, Vector n, Vector c, Vector uv) {
-    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
-      kern_o->begin_call();
-      auto kern_self = ::kern::logic::engine_values::blank<kern::MeshData>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::from(*kern_o, ::kern::logic::engine_values::input_value(self), kern_self);
-      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, p, kern_a0);
-      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, n, kern_a1);
-      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, c, kern_a2);
-      auto kern_a3 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, uv, kern_a3);
-      kern_self.push(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2), std::move(kern_a3));
-      kern_n.self = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_MeshData>>::template make<std::remove_cvref_t<decltype(kern_n.self)>>(*kern_o, kern_self);
-      return;
-    }
-    const std::vector<Value> kern_out = this->kern_engine("engine.mesh_data.push", {to_value(::kern::logic::engine_values::input_value(self)), to_value(p), to_value(n), to_value(c), to_value(uv)}, {PinType::structure});
-    kern_n.self = from_value<std::remove_cvref_t<decltype(kern_n.self)>>(kern_out[0]);
   }
   /// One record of the extra stream: extra_size numbers of `values` (an array of that length, a list). A shorter view appends nothing and says why (fail) - nothing is read past its end.
   template <class T1> void engine_mesh_data_push_extra(const T1& self, const List<f32>& values) {

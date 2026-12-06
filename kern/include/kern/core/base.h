@@ -37,6 +37,14 @@
 /// what says so is one: tools/engine_api.py stops with the place and the reason where one that says so cannot be one
 /// (its body does more than look the member up, the reference is const, it takes more than an index).
 #define KERN_PLACE
+/// KERN_ON_VALUE before a method of a value type for Blueprints (KERN_BLUEPRINT_TYPE) that only stores into the value or
+/// reads it - it appends to its lists, empties them, counts them, computes nothing and asks the engine nothing (`KERN_ON_VALUE
+/// void push(...)`; one that reports a fault - fail() - asks the engine: it stays its node; tools/cpp_to_blueprint.py refuses the mark there):
+/// a Blueprint's value is its own, so the method works on it there, as a function of the type's library of the engine
+/// (tools/engine_api.py --libraries), not as a node of the engine - a node would carry the whole value to the engine and
+/// back at every call (a mesh built vertex by vertex: the mesh at every vertex). What computes - a number of the engine's
+/// math - stays the engine's node (kern/docs/blueprint_cpp.md "Zahl-Typen").
+#define KERN_ON_VALUE
 
 namespace kern {
 

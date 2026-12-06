@@ -118,7 +118,8 @@
 #   views.cpp views of the program's own and the engine's: kern::Span<const f32> (to read) is a const reference input -
 #             read where the entries stand, never copied at a call (tests/tempo: a map tile copied for each of its features) -
 #             and const f32* an input by value and its place; handed an array of a fixed length, a list, a pointer into a
-#             list - both in one program; kern::Span<f32>
+#             list - both in one program; an array handed to Span<const f32> as it is (`sum_of(three)`: a list held for the
+#             call - an array is another type than a list, a const reference takes the place itself); kern::Span<f32>
 #             (to write through) is a reference input. A range-for over a view only reads: sum_of is a value.
 #   hyperbolic.cpp std::sinh, cosh, tanh, asinh of f64 and f32: the engine's own (kern/src/math/hyperbolic.c) - written and the same as the source.
 #   numbers_same.cpp, numbers_engine.cpp, numbers_f32.cpp, numbers_sum.cpp, numbers_i64.cpp  the comparison with the source as C++
@@ -280,7 +281,7 @@ check nested "... and nowhere a list of mvt::Tile" no 'List<mvt_Tile>'
 logged nested "both are compared" '^2 functions of the Blueprints are compared'
 
 convert meshextra
-check meshextra "push_extra's record (Span<const f32>, a view to read) is the array itself, handed by value to the engine's node" yes 'engine_mesh_data_push_extra\(n[0-9]+, m, rec\)'
+check meshextra "push_extra's record (Span<const f32>, a view to read) is the array itself, handed by value to the engine's node (push_extra reports a fault - fail -: the engine's node, no KERN_ON_VALUE)" yes 'engine_mesh_data_push_extra\(n[0-9]+, m, rec\)'
 logged meshextra "extra_of_the_shore (hands an array) is written" '^ +extra_of_the_shore \([0-9]+\): written'
 
 convert views

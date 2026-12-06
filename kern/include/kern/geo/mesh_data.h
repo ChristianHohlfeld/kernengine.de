@@ -15,12 +15,12 @@ struct KERN_BLUEPRINT_TYPE MeshData {
   u32 extra_size = 0;
   std::vector<u32> indices;
 
-  u32 vertex_count() const { return static_cast<u32>(positions.size() / 3); }
+  KERN_ON_VALUE u32 vertex_count() const { return static_cast<u32>(positions.size() / 3); }
   u32 triangle_count() const { return indices.empty() ? vertex_count() / 3 : static_cast<u32>(indices.size() / 3); }
-  void clear() {
+  KERN_ON_VALUE void clear() {
     positions.clear(); normals.clear(); colors.clear(); uvs.clear(); extra.clear(); indices.clear();
   }
-  void push(Vec3 p, Vec3 n, Vec3 c, Vec2 uv) {
+  KERN_ON_VALUE void push(Vec3 p, Vec3 n, Vec3 c, Vec2 uv) {
     positions.insert(positions.end(), {p.x, p.y, p.z});
     normals.insert(normals.end(), {n.x, n.y, n.z});
     colors.insert(colors.end(), {c.x, c.y, c.z});

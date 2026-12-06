@@ -38,6 +38,9 @@ export async function mountOriginalView(base = "./view/") {
   const kernHud = $("hud");
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
+  // The build tag is update_check.js's (it shows this build against the online one): the snapshot's copy of it, with
+  // the build the snapshot was taken from, would lie over it - one tag, the live one.
+  if ($("buildTag")) tpl.content.querySelector("#buildTag")?.remove();
   document.body.prepend(tpl.content);
   // The Kern HUD root (speech bubbles, banners, perf line from life.mjs / gaps_hud.mjs) lives in
   // the game view, above the picture like the original's overlays.

@@ -8434,6 +8434,11 @@ class Emit:
         # class's own name would hide the type where the text names it, Object<kern::game::GameWorld>)
         local_name = snake(d["name"]) if d.get("kind") == "CXXConstructorDecl" else d["name"]
         u = self.u
+        if says(self.tree, self.f.decl, "KERN_ON_VALUE"):
+            # (a method marked to work on its value only stores into it and reads it - kern/core/base.h: one that asks the
+            # engine something is the engine's node, unmarked; its library function would ask it where C++ does not)
+            raise SystemExit(f"{self.f.decl.get('_file', '?')}: {self.f.decl.get('name')} is marked KERN_ON_VALUE, but it calls the engine's {d.get('name')}() - "
+                             "a method that asks the engine is the engine's node (remove the mark)")
         try:
             f = u.api().function(d)
         except Wait as w:
@@ -9925,6 +9930,9 @@ class Emit:
             if kind == "ref" or callee.asks_engine:
                 raise Wait("a place of the engine handed to a function by reference (it changes it or asks the engine)")
             got = None
+        if got is not None and got[1] == t and fixed is None and self.fixed_place(n):
+            got = None   # (an array - a list of a fixed length - is another type than the list the input is: a const reference
+                         # input takes it as a list held for the call, as C++ binds a view to read, `Span<const T>`, to it)
         if got is not None and got[1] == t and (kind != "ref" or self.writable(got[0])):
             return got[0]
         held = self.temp("a", t, fixed)
@@ -9932,6 +9940,14 @@ class Emit:
         if kind == "ref":
             after.append(lambda: self.store(n, self.typed(held, t)))
         return held
+
+    def fixed_place(self, n):
+        """Is the place an argument names an array - a C array or a std::array, a list of a fixed length in the language?"""
+        b = self.unwrap(n)
+        while b.get("kind") in ("CXXConstructExpr", "ImplicitCastExpr", "CXXFunctionalCastExpr") and len(kids(b)) == 1:
+            b = self.unwrap(kids(b)[0])
+        q = re.sub(r"^const\s+", "", qtype(b).strip())
+        return b.get("kind") in ("DeclRefExpr", "MemberExpr", "ArraySubscriptExpr") and (re.search(r"\[\d+\]$", q) is not None or q.startswith("std::array<"))
 
     def chosen_place(self, g, args, obj):
         """`f(c ? a : b)`, where f takes a reference: the argument is one of two places, which one the condition
@@ -11974,6 +11990,15 @@ def snake(name):
     return re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name).lower()
 
 
+def says(tree, d, mark):
+    """Does the declaration begin with `mark` (KERN_CLOCK, KERN_PLACE, KERN_ON_VALUE - kern/core/base.h) on its line?"""
+    text = tree.text(d.get("_file", ""))
+    a = d.get("_at", (None, None))[0]
+    if a is None or not text:
+        return False
+    return re.match(r"\s*" + mark + r"\b", text[text.rfind("\n", 0, a) + 1:]) is not None
+
+
 class Api:
     """The engine's functions as nodes, from a compiler's tree that holds the engine's headers. (The
     converter asks the same object: a call in a game's source and the node it becomes have one name, and
@@ -12133,6 +12158,8 @@ class Api:
         interface a Blueprint implements), not one of the language's own helpers (engine_skipped)."""
         if d.get("virtual") or d.get("constexpr") and d.get("kind") == "CXXConstructorDecl":
             return False
+        if self.says(d, "KERN_ON_VALUE"):
+            return False   # (a method that works on the value: a function of its type's library - kern/core/base.h)
         f = os.path.abspath(self.tree.decl_file(d) if hasattr(self.tree, "decl_file") else d.get("_file", "") or "")
         return f.startswith(ENGINE_HEADERS_DIR + os.sep)
 
@@ -12489,11 +12516,7 @@ class Api:
 
     def says(self, d, mark):
         """Does the declaration begin with `mark` (KERN_CLOCK, KERN_PLACE - kern/core/base.h) on its line?"""
-        text = self.tree.text(d.get("_file", ""))
-        a = d.get("_at", (None, None))[0]
-        if a is None or not text:
-            return False
-        return re.match(r"\s*" + mark + r"\b", text[text.rfind("\n", 0, a) + 1:]) is not None
+        return says(self.tree, d, mark)
 
     def where(self, d):
         """file:line of a declaration."""
@@ -16911,11 +16934,12 @@ def convert_unit(job):
             for d in mine:
                 if world.wanted is not None and function_key(tree, d) not in world.wanted:
                     continue   # (of a Blueprint that is not the program's own: what the program calls)
-                if ENGINE_RUN[0] and not d.get("virtual") and not ((d.get("kind") == "CXXConstructorDecl" or (d.get("name") or "").startswith("operator")) and not engine_skipped(tree.scope_of.get(d["id"], ""))):
+                if ENGINE_RUN[0] and not d.get("virtual") and not says(tree, d, "KERN_ON_VALUE") and not ((d.get("kind") == "CXXConstructorDecl" or (d.get("name") or "").startswith("operator")) and not engine_skipped(tree.scope_of.get(d["id"], ""))):
                     continue   # (a function a header of the engine defines is a node that runs the engine's own function - tools/engine_api.py -,
                                # no graph of the language computing it again; a library keeps the virtual ones, which a Blueprint implements,
                                # and what is no node: the constructors of its values and their operators - QueryFilter(mask) is
-                               # QueryFilter_new, Mat4 * Mat4 is Mat4_mul; the language's own helpers (engine_skipped: kern::dm) stay out)
+                               # QueryFilter_new, Mat4 * Mat4 is Mat4_mul; the language's own helpers (engine_skipped: kern::dm) stay out;
+                               # a method that works on its value - KERN_ON_VALUE, kern/core/base.h - is the library's function)
                 if implicit_maker(d) and not any(unit.computed_init(c) for c in kids(tree.records.get(tree.owner.get(d["id"], ""), {}))):
                     continue   # (C++'s own constructor of a state that has nothing to make - no field starts with what is computed: its
                                # fields start as the struct says, and there is no step to write)
