@@ -1199,9 +1199,16 @@ struct CodeLayout {
 
 /// Compiles an instance's graph to a WebAssembly module (the JIT's input).
 std::vector<u8> compile_wasm(const class Instance& inst);
-/// Content hash of a graph (what a Blueprint's C++ class registers under: places and comments
-/// are left out, everything else changes it).
+/// Content hash of a graph (places and comments are left out, everything else changes it).
 u64 graph_hash(const Graph& g);
+/// The keys of Blueprints worked out so far (blueprint_key), by name: given along while a program or a world adds its
+/// Blueprints, each library's key is worked out once there.
+using BlueprintKeys = std::unordered_map<std::string, u64>;
+/// What a Blueprint's C++ class is registered under (register_native_blueprint): its own content (graph_hash) and the key
+/// of each library it uses (Graph::uses, the engine's libraries among them) - what the one graph it runs as with them
+/// (logic::link) is made of; the same inputs, the same graph. A Blueprint that uses none: its graph_hash. 0: a library it
+/// uses is not there (nothing is registered under 0). `known`: the keys worked out before, and where this one is put.
+u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known = nullptr);
 
 /// A Blueprint compiled from its C++ text (kern/logic/blueprint.h, docs/blueprint_cpp.md), as the
 /// engine reaches it: by name, at the boundary. Inside, the class calls its own functions and
@@ -1668,8 +1675,9 @@ class Runtime {
   ~Runtime();
   Host& host() { return host_; }
   const Library& lib() const { return lib_; }
-  /// Compiles and adds a graph. Errors from check() disable the instance and are reported.
-  Instance* add(const Graph& graph, ActorRef self, std::string name);
+  /// Compiles and adds a graph. Errors from check() disable the instance and are reported. A Blueprint whose class the
+  /// program has (blueprint_key: `keys`, given along while many are added) runs as it - not linked, not checked again.
+  Instance* add(const Graph& graph, ActorRef self, std::string name, BlueprintKeys* keys = nullptr);
   /// The Blueprints of the project: where a Blueprint's libraries are found (Graph::uses). A
   /// Blueprint that uses libraries runs as one graph with them (logic::link).
   Blueprints blueprints;

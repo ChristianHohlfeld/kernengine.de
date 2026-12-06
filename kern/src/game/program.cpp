@@ -131,9 +131,10 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   p->runtime->budget = p->project.settings.loop_budget;   // (the loop guard is the project's: settings "loopBudget")
   // (each program Blueprint is an instance of its own - a library too, as an actor's in a world: the program's C++
   // calls it as its class on that object; its Self is its place in the project, from 1 - no actor)
+  logic::BlueprintKeys keys;   // (each library's key worked out once, for all of them: logic::blueprint_key)
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
-    if (!b.logic.empty()) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name);
+    if (!b.logic.empty()) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name, &keys);
   }
   p->runtime->begin();
   // its Blueprints that run as their classes are the program's (kern/logic/blueprint_class.h): each one bound now, for

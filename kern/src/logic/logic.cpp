@@ -3030,6 +3030,42 @@ u64 graph_hash(const Graph& g) {
   return h;
 }
 
+namespace {
+u64 key_of(const Graph& own, const Blueprints& all, BlueprintKeys& known, std::vector<std::string>& open) {
+  if (own.uses.empty()) return graph_hash(own);
+  u64 h = graph_hash(own);
+  const auto mix = [&h](const void* data, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) { h ^= static_cast<const unsigned char*>(data)[i]; h *= 1099511628211ull; }
+  };
+  for (const std::string& name : own.uses) {
+    u64 k = 0;
+    if (const auto at = known.find(name); at != known.end()) {
+      k = at->second;
+    } else {
+      const Graph* l = all ? all(name) : nullptr;
+      // (a library that is not there, or one that uses itself on the way: no key - link refuses both)
+      if (!l || std::find(open.begin(), open.end(), name) != open.end()) return 0;
+      open.push_back(name);
+      k = key_of(*l, all, known, open);
+      open.pop_back();
+      if (!k) return 0;
+      known.emplace(name, k);
+    }
+    const u64 size = name.size();
+    mix(&size, sizeof size);
+    mix(name.data(), name.size());
+    mix(&k, sizeof k);
+  }
+  return h ? h : 1;   // (0 says: none)
+}
+}  // namespace
+
+u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known) {
+  BlueprintKeys here;
+  std::vector<std::string> open;
+  return key_of(own, with_engine(all), known ? *known : here, open);
+}
+
 Instance::~Instance() {
   auto& reg = instance_registry();
   if (id_ > 0 && static_cast<std::size_t>(id_) < reg.size()) reg[static_cast<std::size_t>(id_)] = nullptr;
@@ -4079,7 +4115,22 @@ const Value* Event::arg(std::string_view name) const {
 Runtime::Runtime(Host& host, const Library& lib) : host_(host), lib_(lib) {}
 Runtime::~Runtime() = default;
 
-Instance* Runtime::add(const Graph& own, ActorRef self, std::string name) {
+Instance* Runtime::add(const Graph& own, ActorRef self, std::string name, BlueprintKeys* keys) {
+  // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is registered under
+  // the key of its graph and of its libraries (blueprint_key): the same inputs as when it was written - and then the rules
+  // were checked on the one graph they are linked to (tools/blueprint_cpp refuses one they refuse). That graph is not
+  // made again here, nor checked, nor made ready for the interpreter (Instance: as_class): the class runs it.
+  if (native) {
+    const u64 key = blueprint_key(own, blueprints, keys);
+    if (const auto cls = key ? blueprint_registry().find(key) : blueprint_registry().end(); cls != blueprint_registry().end()) {
+      auto inst = std::make_unique<Instance>(*this, own, self, std::move(name), true);
+      Instance* added = inst.get();
+      instances_.push_back(std::move(inst));
+      added->blueprint_ = cls->second();
+      added->blueprint_->attach({&host_, this, added, self, counters_, host_.engine_objects()});
+      return added;
+    }
+  }
   // A Blueprint that uses libraries runs as one graph with them: their functions are functions
   // of that graph, and a call of one is a call like any other - in every tier.
   Graph linked;
@@ -4087,32 +4138,19 @@ Instance* Runtime::add(const Graph& own, ActorRef self, std::string name) {
   const bool whole = own.uses.empty() || link(own, blueprints, linked, &unlinked, &lib_);
   // (the graph it runs: the linked one, moved into the instance - or its own, copied)
   Graph graph = !own.uses.empty() && whole ? std::move(linked) : own;
-  // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is of a graph the
-  // rules were checked on when it was written (tools/blueprint_cpp refuses one they refuse): the same graph - the same
-  // content, graph_hash - is not checked again here, nor made ready for the interpreter (Instance: as_class).
-  const auto cls = whole && native ? blueprint_registry().find(graph_hash(graph)) : blueprint_registry().end();
-  const bool compiled = cls != blueprint_registry().end();
-  auto inst = std::make_unique<Instance>(*this, std::move(graph), self, std::move(name), compiled);
+  auto inst = std::make_unique<Instance>(*this, std::move(graph), self, std::move(name));
   if (!whole) {
     host_.error(inst->name() + ": " + unlinked);
     inst->disabled_ = true;
   }
-  if (!compiled)
-    for (const Issue& i : check(inst->graph(), lib_))
-      if (i.error) {
-        host_.error(inst->name() + ": " + i.text);
-        inst->disabled_ = true;
-      }
+  for (const Issue& i : check(inst->graph(), lib_))
+    if (i.error) {
+      host_.error(inst->name() + ": " + i.text);
+      inst->disabled_ = true;
+    }
   Instance* added = inst.get();
   instances_.push_back(std::move(inst));
-  if (!added->disabled_) {
-    if (compiled) {
-      added->blueprint_ = cls->second();
-      added->blueprint_->attach({&host_, this, added, self, counters_, host_.engine_objects()});
-    } else if (jit && added->jit_fits_) {
-      added->jit_pending_ = host_.jit_compile(compile_wasm(*added), added->id_);
-    }
-  }
+  if (!added->disabled_ && jit && added->jit_fits_) added->jit_pending_ = host_.jit_compile(compile_wasm(*added), added->id_);
   return added;
 }
 

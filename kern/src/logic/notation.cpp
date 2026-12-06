@@ -5534,10 +5534,16 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     return true;
   }
   char hash[40];
-  // (a Blueprint that uses libraries is registered as what runs: the one graph it is with them)
+  // (registered under its key: its graph and its libraries' keys - blueprint_key, what the one graph it runs as with them
+  // is made of; that graph links)
   Graph whole;
   if (!link(g, all, whole, error, &lib)) return false;
-  std::snprintf(hash, sizeof hash, "0x%016llxull", static_cast<unsigned long long>(graph_hash(whole)));
+  const u64 key = blueprint_key(g, all);
+  if (!key) {
+    if (error) *error = "a library it uses is not there";
+    return false;
+  }
+  std::snprintf(hash, sizeof hash, "0x%016llxull", static_cast<unsigned long long>(key));
   // The handlers of events: the runtime starts a chain at an event's node, the class has it as
   // the method on<id>; the event's values are the node's outputs.
   std::string events, running;
