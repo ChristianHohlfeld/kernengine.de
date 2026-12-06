@@ -160,9 +160,8 @@ bool graph_from_level_json(const json::Value& j, Graph& out, std::string* error,
     if (error) *error = "the engine's libraries it uses: " + why;
     return false;
   }
-  // (read with them in front of its own enums, structs and functions - not copied together into one text first)
-  const json::Value given = graph_to_json(engine);
-  return graph_from_json(j, &given, out, error);
+  // (read with them in front of its own enums, structs and functions - as they are, not written out and read again)
+  return graph_from_json(j, &engine, out, error);
 }
 
 bool hold_engine(Graph& g, const Blueprints& project, std::string* error) {

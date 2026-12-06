@@ -2095,21 +2095,25 @@ bool export_ok(const Function& f, std::string* why) {
 
 bool graph_from_json(const json::Value& j, Graph& out, std::string* error) { return graph_from_json(j, nullptr, out, error); }
 
-bool graph_from_json(const json::Value& j, const json::Value* front, Graph& out, std::string* error) {
+bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::string* error) {
   auto bad = [&](const std::string& why) {
     if (error) *error = "logic graph: " + why;
     return false;
   };
   if (!j.is_object()) return bad("not an object");
-  // (a list of the graph's types or functions: those of `front` first, then its own)
+  // (its own types and functions after those of `front`, as if its lists held them first - taken as they are, a graph
+  // that was read)
   const auto listed = [&](std::string_view list) {
     std::vector<const json::Value*> all;
-    if (front)
-      for (const json::Value& x : (*front)[list].items()) all.push_back(&x);
     for (const json::Value& x : j[list].items()) all.push_back(&x);
     return all;
   };
   Graph g;
+  if (front) {
+    g.enums = front->enums;
+    g.structs = front->structs;
+    g.functions = front->functions;
+  }
   u32 max_id = 0;
   auto id_of = [&](const json::Value& v) -> u32 {
     const f64 n = v.as_number(0);
