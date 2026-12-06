@@ -7298,6 +7298,104 @@ TEST(logic_callbacks) {
   CHECK(says(read("Bad3", "struct Bad3 : kern::Blueprint {\n  f64 Seen = 0.0;\n\n  struct fResult { f64 r = 0.0; };\n  KERN_PURE fResult f(f64 x = 0.0) {\n    return {x};\n  }\n\n  struct mResult { Callback<f64(f64)> c = Callback<f64(f64)>{}; };\n  KERN_PURE mResult m() {\n    return {callback<&Bad3::f>()};\n  }\n};\n"), "a Callback names a function of a library"));
 }
 
+// graph_hash is FNV-1a of the graph's JSON without its layout (graph_to_json with every node and state at 0, no comments) -
+// taken of the bytes that JSON stands for, written straight from the graph: here against the JSON itself, on a graph that
+// has every part the JSON writes (a key twice in a node's settings too: one member, as JSON has it).
+TEST(logic_graph_hash_is_that_of_its_json) {
+  logic::Graph g;
+  g.next_id = 42;
+  g.library = true;
+  g.uses = {"Lib", "Other"};
+  g.implements = "kern::App";
+  g.variables.push_back({"Speed", logic::kFloat, json::Value(-0.0), "how fast", "", 0, false, ""});
+  g.variables.push_back({"Odd", logic::kFloat, json::Value(std::nan("")), "", "", 3, true, "Lib"});
+  logic::EnumType e;
+  e.name = "Mode";
+  e.values = {"Off", "On"};
+  e.help = "a mode";
+  e.project = true;
+  g.enums.push_back(e);
+  logic::StructType st;
+  st.name = "Car";
+  st.fields.push_back({"wheels", logic::TypeRef{logic::kInt, {}}, json::Value(4)});
+  st.help = "a car";
+  g.structs.push_back(st);
+  logic::Node a;
+  a.id = 1;
+  a.type = "flow.branch";
+  a.x = 13.4f;
+  a.y = -7.6f;
+  a.params = {{"variable", "Speed"}, {"scope", "f"}, {"variable", "Odd"}};
+  a.values = {{"b", json::Value(2.5)}, {"list", json::Value::array()}};
+  a.comment = "a note";
+  g.nodes.push_back(a);
+  logic::Node b;
+  b.id = 7;
+  b.type = "math.add";
+  g.nodes.push_back(b);
+  g.links.push_back({1, "then", 7, "exec"});
+  logic::StateMachine m;
+  m.id = 3;
+  m.states.push_back({4, "Idle", 10, 20, true});
+  logic::Transition t;
+  t.id = 5;
+  t.from = 4;
+  t.to = 4;
+  t.trigger = logic::TriggerKind::timer;
+  t.seconds = 0.5f;
+  t.label = "again";
+  m.transitions.push_back(t);
+  g.machines.push_back(m);
+  logic::Function f;
+  f.name = "f";
+  f.pure = true;
+  f.exported = "sc_f";
+  f.wire = "f32";
+  f.job = 2;
+  f.inputs.push_back({"car", logic::PinType::structure, json::Value(), "Car", 0, true, true});
+  f.inputs.push_back({"n", logic::kInt, json::Value(1), "", 0, true, false});
+  f.outputs.push_back({"Result", logic::kFloat, json::Value(0)});
+  f.locals.push_back({"tmp", logic::kFloat, json::Value(0)});
+  g.functions.push_back(f);
+  g.comments.push_back({9, 1, 2, 3, 4, "box", 0xff0000});
+  // the JSON without the layout, and FNV-1a of its bytes as hash_into spelled them: the kind, a number's bits (-0 as 0,
+  // one not finite as null), a text's size and bytes, a container's size and members
+  logic::Graph plain = g;
+  for (logic::Node& n : plain.nodes) { n.x = n.y = 0; n.comment.clear(); }
+  for (logic::StateMachine& sm : plain.machines) for (logic::State& s : sm.states) s.x = s.y = 0;
+  plain.comments.clear();
+  u64 h = 1469598103934665603ull;
+  const auto bytes = [&](const void* data, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) { h ^= static_cast<const unsigned char*>(data)[i]; h *= 1099511628211ull; }
+  };
+  const auto size = [&](std::size_t n) { const u64 x = n; bytes(&x, sizeof x); };
+  std::function<void(const json::Value&)> of = [&](const json::Value& v) {
+    const bool null = v.type() == json::Type::null || (v.type() == json::Type::number && !std::isfinite(v.as_number()));
+    const u8 kind = static_cast<u8>(null ? json::Type::null : v.type());
+    bytes(&kind, 1);
+    if (null) return;
+    switch (v.type()) {
+      case json::Type::boolean: { const u8 x = v.as_bool() ? 1 : 0; bytes(&x, 1); break; }
+      case json::Type::number: { const f64 x = v.as_number() == 0 ? 0.0 : v.as_number(); bytes(&x, sizeof x); break; }
+      case json::Type::string: size(v.as_string().size()); bytes(v.as_string().data(), v.as_string().size()); break;
+      case json::Type::array: size(v.items().size()); for (const json::Value& x : v.items()) of(x); break;
+      case json::Type::object:
+        size(v.members().size());
+        for (const auto& [k, x] : v.members()) { size(k.size()); bytes(k.data(), k.size()); of(x); }
+        break;
+      default: break;
+    }
+  };
+  const json::Value file = logic::graph_to_json(plain);
+  of(file);
+  CHECK(file["nodes"][0]["params"].members().size() == 2 && file["nodes"][0]["params"]["variable"].as_string() == "Odd");
+  CHECK(logic::graph_hash(g) == h);
+  CHECK(logic::graph_hash(g) == logic::graph_hash(plain));   // (the layout is no part of it)
+  logic::Graph other = g;
+  other.functions[0].inputs[0].constant = false;
+  CHECK(logic::graph_hash(other) != logic::graph_hash(g));
+}
+
 TEST(logic_libraries) {
   // A library is a Blueprint that keeps nothing: types and functions. A Blueprint that uses it
   // has its types and calls its functions directly - Wheels::skid(Spare[at], by); -, also with

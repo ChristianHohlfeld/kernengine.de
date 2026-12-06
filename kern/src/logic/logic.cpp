@@ -1688,192 +1688,341 @@ bool Graph::operator==(const Graph& o) const { return graph_to_json(*this) == gr
 
 namespace {
 /// The graph as JSON - with its layout (where nodes and states stand, the comments: `layout`), or without, as its content
-/// hash reads it (graph_hash: moving a node keeps the code the same) - written as with the layout, each place 0.
-json::Value graph_json(const Graph& g, bool layout) {
-  json::Value root = json::Value::object();
-  root.set("kind", "kern-logic");
-  root.set("version", 1);
-  root.set("nextId", g.next_id);
-  json::Value vars = json::Value::array();
+/// hash reads it (graph_hash: moving a node keeps the code the same) - written as with the layout, each place 0. One
+/// description of what the graph's JSON holds, for every writer of it: W builds the JSON value (ValueWriter) or the bytes
+/// the content hash is taken of (CanonicalWriter) - the same members in the same order, so the hash is that of the JSON.
+template <class W> void write_graph(const Graph& g, bool layout, W& w) {
+  const auto num = [&](std::string_view k, f64 x) { w.key(k); w.num(x); };
+  const auto str = [&](std::string_view k, std::string_view x) { w.key(k); w.str(x); };
+  const auto yes = [&](std::string_view k) { w.key(k); w.boolean(true); };
+  const auto val = [&](std::string_view k, const json::Value& x) { w.key(k); w.json(x); };
+  w.object();
+  str("kind", "kern-logic");
+  num("version", 1);
+  num("nextId", static_cast<f64>(g.next_id));
+  w.key("variables");
+  w.array();
   for (const Variable& v : g.variables) {
-    json::Value o = json::Value::object();
-    o.set("name", v.name);
-    o.set("type", pin_type_name(v.type));
-    if (!v.of.empty()) o.set("of", v.of);
-    if (v.count) o.set("count", static_cast<f64>(v.count));  // (a list of a fixed length)
-    o.set("value", v.value);
-    if (!v.help.empty()) o.set("help", v.help);
-    if (v.constant) o.set("const", true);
-    if (!v.from.empty()) o.set("from", v.from);
-    vars.push(std::move(o));
+    w.object();
+    str("name", v.name);
+    str("type", pin_type_name(v.type));
+    if (!v.of.empty()) str("of", v.of);
+    if (v.count) num("count", static_cast<f64>(v.count));  // (a list of a fixed length)
+    val("value", v.value);
+    if (!v.help.empty()) str("help", v.help);
+    if (v.constant) yes("const");
+    if (!v.from.empty()) str("from", v.from);
+    w.end();
   }
-  root.set("variables", std::move(vars));
-  if (g.library) root.set("library", true);  // (only then, like the types: other graphs keep their content hash)
+  w.end();
+  if (g.library) yes("library");  // (only then, like the types: other graphs keep their content hash)
   if (!g.uses.empty()) {
-    json::Value uses = json::Value::array();
-    for (const std::string& name : g.uses) uses.push(name);
-    root.set("uses", std::move(uses));
+    w.key("uses");
+    w.array();
+    for (const std::string& name : g.uses) w.str(name);
+    w.end();
   }
-  if (!g.implements.empty()) root.set("implements", g.implements);  // (only then: other graphs keep their content hash)
+  if (!g.implements.empty()) str("implements", g.implements);  // (only then: other graphs keep their content hash)
   if (!g.enums.empty()) {  // (only then: graphs without types of their own keep their content hash)
-    json::Value enums = json::Value::array();
+    w.key("enums");
+    w.array();
     for (const EnumType& e : g.enums) {
-      json::Value o = json::Value::object();
-      o.set("name", e.name);
-      json::Value values = json::Value::array();
-      for (const std::string& v : e.values) values.push(v);
-      o.set("values", std::move(values));
-      if (!e.help.empty()) o.set("help", e.help);
-      if (e.project) o.set("project", true);
-      if (!e.from.empty()) o.set("from", e.from);
-      enums.push(std::move(o));
+      w.object();
+      str("name", e.name);
+      w.key("values");
+      w.array();
+      for (const std::string& v : e.values) w.str(v);
+      w.end();
+      if (!e.help.empty()) str("help", e.help);
+      if (e.project) yes("project");
+      if (!e.from.empty()) str("from", e.from);
+      w.end();
     }
-    root.set("enums", std::move(enums));
+    w.end();
   }
   if (!g.structs.empty()) {
-    json::Value structs = json::Value::array();
-    for (const StructType& s : g.structs) {
-      json::Value o = json::Value::object();
-      o.set("name", s.name);
-      json::Value fields = json::Value::array();
-      for (const StructField& f : s.fields) {
-        json::Value x = json::Value::object();
-        x.set("name", f.name);
-        x.set("type", pin_type_name(f.type.type));
-        if (!f.type.of.empty()) x.set("of", f.type.of);
-        if (f.type.count) x.set("count", static_cast<f64>(f.type.count));
-        x.set("value", f.value);
-        fields.push(std::move(x));
+    w.key("structs");
+    w.array();
+    for (const StructType& st : g.structs) {
+      w.object();
+      str("name", st.name);
+      w.key("fields");
+      w.array();
+      for (const StructField& f : st.fields) {
+        w.object();
+        str("name", f.name);
+        str("type", pin_type_name(f.type.type));
+        if (!f.type.of.empty()) str("of", f.type.of);
+        if (f.type.count) num("count", static_cast<f64>(f.type.count));
+        val("value", f.value);
+        w.end();
       }
-      o.set("fields", std::move(fields));
-      if (!s.help.empty()) o.set("help", s.help);
-      if (s.project) o.set("project", true);
-      if (!s.from.empty()) o.set("from", s.from);
-      structs.push(std::move(o));
+      w.end();
+      if (!st.help.empty()) str("help", st.help);
+      if (st.project) yes("project");
+      if (!st.from.empty()) str("from", st.from);
+      w.end();
     }
-    root.set("structs", std::move(structs));
+    w.end();
   }
-  json::Value nodes = json::Value::array();
+  w.key("nodes");
+  w.array();
   for (const Node& n : g.nodes) {
-    json::Value o = json::Value::object();
-    o.set("id", n.id);
-    o.set("type", n.type);
-    o.set("x", layout ? static_cast<f64>(std::round(n.x)) : 0.0);
-    o.set("y", layout ? static_cast<f64>(std::round(n.y)) : 0.0);
+    w.object();
+    num("id", static_cast<f64>(n.id));
+    str("type", n.type);
+    num("x", layout ? static_cast<f64>(std::round(n.x)) : 0.0);
+    num("y", layout ? static_cast<f64>(std::round(n.y)) : 0.0);
+    // (a key twice: one member, where the key first stands, with what it was given last - as json::Value::set has it)
+    const auto members = [&](const auto& list, const auto& one) {
+      for (std::size_t i = 0; i < list.size(); ++i) {
+        bool before = false;
+        for (std::size_t j = 0; j < i && !before; ++j) before = list[j].first == list[i].first;
+        if (before) continue;
+        std::size_t last = i;
+        for (std::size_t j = i + 1; j < list.size(); ++j)
+          if (list[j].first == list[i].first) last = j;
+        one(list[i].first, list[last].second);
+      }
+    };
     if (!n.params.empty()) {
-      json::Value p = json::Value::object();
-      for (const auto& [k, v] : n.params) p.set(k, v);
-      o.set("params", std::move(p));
+      w.key("params");
+      w.object();
+      members(n.params, [&](const std::string& k, const std::string& v) { str(k, v); });
+      w.end();
     }
     if (!n.values.empty()) {
-      json::Value p = json::Value::object();
-      for (const auto& [k, v] : n.values) p.set(k, v);
-      o.set("values", std::move(p));
+      w.key("values");
+      w.object();
+      members(n.values, [&](const std::string& k, const json::Value& v) { val(k, v); });
+      w.end();
     }
-    if (layout && !n.comment.empty()) o.set("comment", n.comment);
-    nodes.push(std::move(o));
+    if (layout && !n.comment.empty()) str("comment", n.comment);
+    w.end();
   }
-  root.set("nodes", std::move(nodes));
-  json::Value links = json::Value::array();
+  w.end();
+  w.key("links");
+  w.array();
   for (const Link& l : g.links) {
-    json::Value o = json::Value::array();
-    o.push(l.from);
-    o.push(l.out);
-    o.push(l.to);
-    o.push(l.in);
-    links.push(std::move(o));
+    w.array();
+    w.num(static_cast<f64>(l.from));
+    w.str(l.out);
+    w.num(static_cast<f64>(l.to));
+    w.str(l.in);
+    w.end();
   }
-  root.set("links", std::move(links));
-  json::Value machines = json::Value::array();
+  w.end();
+  w.key("machines");
+  w.array();
   for (const StateMachine& m : g.machines) {
-    json::Value o = json::Value::object();
-    o.set("id", m.id);
-    o.set("name", m.name);
-    json::Value states = json::Value::array();
-    for (const State& s : m.states) {
-      json::Value x = json::Value::object();
-      x.set("id", s.id);
-      x.set("name", s.name);
-      x.set("x", layout ? static_cast<f64>(std::round(s.x)) : 0.0);
-      x.set("y", layout ? static_cast<f64>(std::round(s.y)) : 0.0);
-      if (s.initial) x.set("initial", true);
-      states.push(std::move(x));
+    w.object();
+    num("id", static_cast<f64>(m.id));
+    str("name", m.name);
+    w.key("states");
+    w.array();
+    for (const State& st : m.states) {
+      w.object();
+      num("id", static_cast<f64>(st.id));
+      str("name", st.name);
+      num("x", layout ? static_cast<f64>(std::round(st.x)) : 0.0);
+      num("y", layout ? static_cast<f64>(std::round(st.y)) : 0.0);
+      if (st.initial) yes("initial");
+      w.end();
     }
-    o.set("states", std::move(states));
-    json::Value transitions = json::Value::array();
+    w.end();
+    w.key("transitions");
+    w.array();
     for (const Transition& t : m.transitions) {
-      json::Value x = json::Value::object();
-      x.set("id", t.id);
-      x.set("from", t.from);
-      x.set("to", t.to);
-      x.set("trigger", trigger_kind_name(t.trigger));
-      if (t.trigger == TriggerKind::event) x.set("event", t.event);
-      if (t.trigger == TriggerKind::timer) x.set("seconds", static_cast<f64>(t.seconds));
-      if (t.trigger == TriggerKind::condition) x.set("variable", t.variable);
-      if (!t.label.empty()) x.set("label", t.label);
-      transitions.push(std::move(x));
+      w.object();
+      num("id", static_cast<f64>(t.id));
+      num("from", static_cast<f64>(t.from));
+      num("to", static_cast<f64>(t.to));
+      str("trigger", trigger_kind_name(t.trigger));
+      if (t.trigger == TriggerKind::event) str("event", t.event);
+      if (t.trigger == TriggerKind::timer) num("seconds", static_cast<f64>(t.seconds));
+      if (t.trigger == TriggerKind::condition) str("variable", t.variable);
+      if (!t.label.empty()) str("label", t.label);
+      w.end();
     }
-    o.set("transitions", std::move(transitions));
-    machines.push(std::move(o));
+    w.end();
+    w.end();
   }
-  root.set("machines", std::move(machines));
+  w.end();
   if (!g.functions.empty()) {  // (only then: graphs without functions keep their content hash)
-    json::Value functions = json::Value::array();
-    auto pins = [](const std::vector<FunctionPin>& list) {
-      json::Value a = json::Value::array();
+    const auto pins = [&](std::string_view k, const std::vector<FunctionPin>& list) {
+      w.key(k);
+      w.array();
       for (const FunctionPin& p : list) {
-        json::Value x = json::Value::object();
-        x.set("name", p.name);
-        x.set("type", pin_type_name(p.type));
-        if (!p.of.empty()) x.set("of", p.of);
-        if (p.count) x.set("count", static_cast<f64>(p.count));
-        if (p.ref) x.set("ref", p.constant ? json::Value("const") : json::Value(true));  // (a reference input: Car& car, const Car& car)
-        x.set("value", p.value);
-        a.push(std::move(x));
+        w.object();
+        str("name", p.name);
+        str("type", pin_type_name(p.type));
+        if (!p.of.empty()) str("of", p.of);
+        if (p.count) num("count", static_cast<f64>(p.count));
+        if (p.ref) {  // (a reference input: Car& car, const Car& car)
+          if (p.constant) str("ref", "const");
+          else yes("ref");
+        }
+        val("value", p.value);
+        w.end();
       }
-      return a;
+      w.end();
     };
+    w.key("functions");
+    w.array();
     for (const Function& f : g.functions) {
-      json::Value o = json::Value::object();
-      o.set("name", f.name);
-      if (f.pure) o.set("pure", true);
-      if (f.overrides) o.set("overrides", true);
-      if (f.external) o.set("external", true);
-      if (!f.remote.empty()) o.set("remote", f.remote);
-      if (!f.from.empty()) o.set("from", f.from);
+      w.object();
+      str("name", f.name);
+      if (f.pure) yes("pure");
+      if (f.overrides) yes("overrides");
+      if (f.external) yes("external");
+      if (!f.remote.empty()) str("remote", f.remote);
+      if (!f.from.empty()) str("from", f.from);
       if (!f.exported.empty()) {
-        o.set("export", f.exported);
-        o.set("wire", f.wire);
+        str("export", f.exported);
+        str("wire", f.wire);
       }
-      if (f.job >= 0) o.set("job", static_cast<i64>(f.job));
-      if (!f.help.empty()) o.set("help", f.help);
-      o.set("inputs", pins(f.inputs));
-      o.set("outputs", pins(f.outputs));
-      if (!f.locals.empty()) o.set("locals", pins(f.locals));
-      functions.push(std::move(o));
+      if (f.job >= 0) num("job", static_cast<f64>(static_cast<i64>(f.job)));
+      if (!f.help.empty()) str("help", f.help);
+      pins("inputs", f.inputs);
+      pins("outputs", f.outputs);
+      if (!f.locals.empty()) pins("locals", f.locals);
+      w.end();
     }
-    root.set("functions", std::move(functions));
+    w.end();
   }
   if (layout && !g.comments.empty()) {
-    json::Value comments = json::Value::array();
+    w.key("comments");
+    w.array();
     for (const CommentBox& c : g.comments) {
-      json::Value x = json::Value::object();
-      x.set("id", c.id);
-      x.set("x", static_cast<f64>(std::round(c.x)));
-      x.set("y", static_cast<f64>(std::round(c.y)));
-      x.set("w", static_cast<f64>(std::round(c.w)));
-      x.set("h", static_cast<f64>(std::round(c.h)));
-      x.set("text", c.text);
-      if (c.color) x.set("color", c.color);
-      comments.push(std::move(x));
+      w.object();
+      num("id", static_cast<f64>(c.id));
+      num("x", static_cast<f64>(std::round(c.x)));
+      num("y", static_cast<f64>(std::round(c.y)));
+      num("w", static_cast<f64>(std::round(c.w)));
+      num("h", static_cast<f64>(std::round(c.h)));
+      str("text", c.text);
+      if (c.color) num("color", static_cast<f64>(c.color));
+      w.end();
     }
-    root.set("comments", std::move(comments));
+    w.end();
   }
-  return root;
+  w.end();
 }
+
+/// write_graph's writer of the JSON value: each container built where it opens, given to its parent where it ends.
+struct ValueWriter {
+  std::vector<json::Value> open;   // (the containers being written, outermost first)
+  std::vector<std::string> named;  // (the key each one has in its parent - "" in an array or as the root)
+  std::string key_;                // (the key the next value has, in an object)
+  json::Value root;
+  void key(std::string_view k) { key_.assign(k); }
+  void put(json::Value v) {
+    if (open.empty()) { root = std::move(v); return; }
+    json::Value& top = open.back();
+    if (top.type() == json::Type::object) top.set(key_, std::move(v));
+    else top.push(std::move(v));
+  }
+  void object() { open.push_back(json::Value::object()); named.push_back(std::move(key_)); key_.clear(); }
+  void array() { open.push_back(json::Value::array()); named.push_back(std::move(key_)); key_.clear(); }
+  void end() {
+    json::Value v = std::move(open.back());
+    open.pop_back();
+    key_ = std::move(named.back());
+    named.pop_back();
+    put(std::move(v));
+  }
+  void str(std::string_view x) { put(json::Value(std::string(x))); }
+  void num(f64 x) { put(json::Value(x)); }
+  void boolean(bool x) { put(json::Value(x)); }
+  void json(const json::Value& x) { put(x); }
+};
+
+/// A JSON value as the bytes its content hash is taken of: its kind, the bits of a number, the bytes of a text, each
+/// array and object with its size and its members in their order - two values have the same bytes where their text
+/// (json::stringify) is the same, and only there. (A number that is not finite is written null: it is null; -0 is
+/// written 0.)
+void append_size(std::string& out, std::size_t n) {
+  const u64 x = n;
+  out.append(reinterpret_cast<const char*>(&x), sizeof x);
+}
+void append_kind(std::string& out, json::Type t) { out.push_back(static_cast<char>(static_cast<u8>(t))); }
+void append_number(std::string& out, f64 x) {
+  if (!std::isfinite(x)) { append_kind(out, json::Type::null); return; }
+  append_kind(out, json::Type::number);
+  const f64 y = x == 0 ? 0.0 : x;
+  out.append(reinterpret_cast<const char*>(&y), sizeof y);
+}
+void append_text(std::string& out, std::string_view s) {
+  append_kind(out, json::Type::string);
+  append_size(out, s.size());
+  out.append(s.data(), s.size());
+}
+void canonical(const json::Value& v, std::string& out) {
+  switch (v.type()) {
+    case json::Type::null: append_kind(out, json::Type::null); break;
+    case json::Type::boolean: append_kind(out, json::Type::boolean); out.push_back(v.as_bool() ? 1 : 0); break;
+    case json::Type::number: append_number(out, v.as_number()); break;
+    case json::Type::string: append_text(out, v.as_string()); break;
+    case json::Type::array:
+      append_kind(out, json::Type::array);
+      append_size(out, v.items().size());
+      for (const json::Value& x : v.items()) canonical(x, out);
+      break;
+    case json::Type::object:
+      append_kind(out, json::Type::object);
+      append_size(out, v.members().size());
+      for (const auto& [key, value] : v.members()) {
+        append_size(out, key.size());
+        out.append(key);
+        canonical(value, out);
+      }
+      break;
+  }
+}
+
+/// write_graph's writer of those bytes, without making the JSON value: a container's members are written into its own
+/// bytes and given to its parent where it ends, behind its kind and its size (known then).
+struct CanonicalWriter {
+  struct Open {
+    json::Type kind;
+    std::size_t size = 0;
+    std::string bytes;
+  };
+  std::vector<Open> open;
+  std::string root;
+  std::string& here() {
+    if (open.empty()) return root;
+    if (open.back().kind == json::Type::array) ++open.back().size;   // (an object counts its members at their keys)
+    return open.back().bytes;
+  }
+  void key(std::string_view k) {
+    Open& o = open.back();
+    ++o.size;
+    append_size(o.bytes, k.size());
+    o.bytes.append(k.data(), k.size());
+  }
+  void object() { open.push_back({json::Type::object, 0, {}}); }
+  void array() { open.push_back({json::Type::array, 0, {}}); }
+  void end() {
+    Open o = std::move(open.back());
+    open.pop_back();
+    std::string& out = here();
+    append_kind(out, o.kind);
+    append_size(out, o.size);
+    out += o.bytes;
+  }
+  void str(std::string_view x) { append_text(here(), x); }
+  void num(f64 x) { append_number(here(), x); }
+  void boolean(bool x) { std::string& out = here(); append_kind(out, json::Type::boolean); out.push_back(x ? 1 : 0); }
+  void json(const json::Value& x) { canonical(x, here()); }
+};
 }  // namespace
 
-json::Value graph_to_json(const Graph& g) { return graph_json(g, true); }
+json::Value graph_to_json(const Graph& g) {
+  ValueWriter w;
+  write_graph(g, true, w);
+  return std::move(w.root);
+}
 
 bool job_ok(const Function& f, std::string* why) {
   auto no = [&](std::string w) {
@@ -2871,46 +3020,13 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
 
-namespace {
-/// FNV-1a of a JSON value as it stands - its kind, the bits of a number, the bytes of a text, each array and object with
-/// its size and its members in their order: two values have the same hash where their text (json::stringify) is the same -
-/// and only there,
-/// without writing the text (every number through snprintf was most of the time of a program's start).
-void hash_into(const json::Value& v, u64& h) {
-  const auto bytes = [&h](const void* data, std::size_t n) {
-    const auto* p = static_cast<const unsigned char*>(data);
-    for (std::size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
-  };
-  const auto count = [&](std::size_t n) { const u64 x = n; bytes(&x, sizeof x); };
-  // (a number that is not finite is written null: it is null)
-  const bool null = v.type() == json::Type::null || (v.type() == json::Type::number && !std::isfinite(v.as_number()));
-  const u8 kind = static_cast<u8>(null ? json::Type::null : v.type());
-  bytes(&kind, 1);
-  if (null) return;
-  switch (v.type()) {
-    case json::Type::null: break;
-    case json::Type::boolean: { const u8 b = v.as_bool() ? 1 : 0; bytes(&b, 1); break; }
-    case json::Type::number: {
-      // (as the text has it - json::append_number: the shortest digits of the number, so its bits; but -0 is written 0)
-      const f64 x = v.as_number();
-      const f64 y = x == 0 ? 0.0 : x;
-      bytes(&y, sizeof y);
-      break;
-    }
-    case json::Type::string: count(v.as_string().size()); bytes(v.as_string().data(), v.as_string().size()); break;
-    case json::Type::array: count(v.items().size()); for (const json::Value& x : v.items()) hash_into(x, h); break;
-    case json::Type::object:
-      count(v.members().size());
-      for (const auto& [key, value] : v.members()) { count(key.size()); bytes(key.data(), key.size()); hash_into(value, h); }
-      break;
-  }
-}
-}  // namespace
-
 u64 graph_hash(const Graph& g) {
-  // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).
+  // FNV-1a of the graph's JSON without positions and comments (moving a node keeps the code valid) - of the bytes that
+  // stand for that JSON (CanonicalWriter), written straight from the graph.
+  CanonicalWriter w;
+  write_graph(g, false, w);
   u64 h = 1469598103934665603ull;
-  hash_into(graph_json(g, false), h);
+  for (const char c : w.root) { h ^= static_cast<unsigned char>(c); h *= 1099511628211ull; }
   return h;
 }
 
