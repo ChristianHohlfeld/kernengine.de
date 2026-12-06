@@ -7,6 +7,10 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-06",time:"09:30",title:"Schneller beim Laden der Stadt",items:[
+    "Häuser, Straßen und Gelände werden beim Bauen nicht mehr bei jedem Punkt als Ganzes kopiert: die Stadt steht schneller.",
+    "Unten rechts steht nur noch eine Versionsanzeige - vorher lagen zwei übereinander.",
+  ]},
   {date:"2026-12-05",time:"19:55",title:"Behoben: SpawnCity startete nicht",items:[
     "Seit dem Update von 16:08 blieb das Spiel bei „SpawnCity wird gestartet …“ stehen: der Seite fehlte ein Modul der Engine (der Ton).",
     "Das Spiel bringt die Module der Engine, die es braucht, jetzt selbst mit, und vor jeder Veröffentlichung läuft der Test in genau der Seite, die online geht.",

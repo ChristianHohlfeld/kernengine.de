@@ -7,7 +7,6 @@
 #include <string>
 #include <type_traits>
 #include <vector>
-#include <cstdint>
 #include "kern/gfx/mesh.h"
 #include "kern/test/converted.h"
 
@@ -20,57 +19,6 @@ using kern::f32; using kern::f64;
 using kern::u8; using kern::u16; using kern::u32; using kern::u64;
 using kern::i8; using kern::i16; using kern::i32; using kern::i64;
 using kern::Vec2; using kern::Vec3; using kern::Span; using kern::Map; using kern::Set;
-inline std::vector<std::pair<const unsigned char*, const unsigned char*>> converted_pointed_lists;
-template <class T> const T& converted_pointed(const T* p, long long i) {
-  const auto at = reinterpret_cast<std::uintptr_t>(p);
-  bool held = false;
-  for (const auto& [first, last] : converted_pointed_lists) {
-    const auto a = reinterpret_cast<std::uintptr_t>(first), b = reinterpret_cast<std::uintptr_t>(last);
-    if (at < a || at > b || (at - a) % sizeof(T) != 0) continue;
-    held = true;
-    const long long e = static_cast<long long>((at - a) / sizeof(T)) + i;
-    if (e >= 0 && e < static_cast<long long>((b - a) / sizeof(T))) return reinterpret_cast<const T*>(first)[e];
-    break;
-  }
-  if (p != nullptr && !held) return p[i];
-  converted::open_read();
-  static T none;
-  none = converted::none_entry<T>();
-  return none;
-}
-// p + n of a pointer into a list the test handed over: a place in it or just past its end (what C++ defines);
-// any other is marked (C++ leaves it open) and stands at p - a range up to it is empty, nothing is read there.
-template <class T, class N> const T* converted_pointed_end(const T* p, N n) {
-  const auto at = reinterpret_cast<std::uintptr_t>(p);
-  const long long k = static_cast<long long>(n);
-  for (const auto& [first, last] : converted_pointed_lists) {
-    const auto a = reinterpret_cast<std::uintptr_t>(first), b = reinterpret_cast<std::uintptr_t>(last);
-    if (at < a || at > b || (at - a) % sizeof(T) != 0) continue;
-    const long long e = static_cast<long long>((at - a) / sizeof(T)) + k;
-    if (e >= 0 && e <= static_cast<long long>((b - a) / sizeof(T))) return p + k;
-    converted::open_read();
-    return p;
-  }
-  if (p != nullptr || k == 0) return p + k;
-  converted::open_read();
-  return p;
-}
-template <class T, class N> requires (!std::is_const_v<T>) T* converted_pointed_end(T* p, N n) { return const_cast<T*>(converted_pointed_end(static_cast<const T*>(p), n)); }
-// n entries from p, as a value of the library is made of them (`std::string_view s(p, n)`): where they do not all
-// stand in the list p points into, the call is marked (C++ leaves it open) and the value has none of them.
-template <class T> struct converted_pointed_range_t {
-  const T* p;
-  std::size_t n;
-  template <class V> requires (!std::is_pointer_v<V> && std::is_constructible_v<V, const T*, std::size_t>) operator V() const { return V(p, n); }
-};
-template <class T, class N> converted_pointed_range_t<T> converted_pointed_range(const T* p, N n) {
-  if ((std::is_signed_v<N> && static_cast<long long>(n) < 0) || static_cast<unsigned long long>(n) > 0x7fffffffffffffffull) {
-    converted::open_read();   // (more entries than any list has)
-    return {p, 0};
-  }
-  const T* e = converted_pointed_end(p, static_cast<long long>(n));
-  return {p, static_cast<std::size_t>(e - p)};
-}
 
 // ---- mesh_data.h and what it uses, as it stands ----
 #pragma GCC diagnostic push
@@ -81,10 +29,6 @@ template <class T, class N> converted_pointed_range_t<T> converted_pointed_range
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #define private public
 #define protected public
-template <class... KernA> bool fail(const char* text, KernA... kern_a);
-struct Mesh : converted::EngineObject {
-  using converted::EngineObject::EngineObject;
-};
 using MeshData = ::kern::MeshData;
 #undef private
 #undef protected
@@ -108,7 +52,6 @@ using MeshData = ::kern::MeshData;
 [[maybe_unused]] static std::string text(const MeshData& s) { return std::string("{") + text(s.positions) + ", " + text(s.normals) + ", " + text(s.colors) + ", " + text(s.uvs) + ", " + text(s.extra) + ", " + text(s.extra_size) + ", " + text(s.indices) + "}"; }
 [[maybe_unused]] static void take(MeshData& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 7) return; converted::take_as<std::vector<float>>(s.positions, (*v.rows)[0]); converted::take_as<std::vector<float>>(s.normals, (*v.rows)[1]); converted::take_as<std::vector<float>>(s.colors, (*v.rows)[2]); converted::take_as<std::vector<float>>(s.uvs, (*v.rows)[3]); converted::take_as<std::vector<float>>(s.extra, (*v.rows)[4]); converted::take_as<unsigned int>(s.extra_size, (*v.rows)[5]); converted::take_as<std::vector<unsigned int>>(s.indices, (*v.rows)[6]); }
 } namespace converted_engine_geo_mesh_data {
-template <class... KernA> inline bool fail(const char* text, KernA... kern_a) { const std::string kern_text = converted::formatted_of(text, kern_a...); const std::vector<converted::Value> kern_out = converted::engine_call("engine.fail", {converted::value_of(kern_text)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 
 KERN_TEST(converted_engine_geo_mesh_data) {
   converted::Blueprint bp("engine_geo_mesh_data");
@@ -151,29 +94,6 @@ KERN_TEST(converted_engine_geo_mesh_data) {
       bp.before_source();   // (the Blueprints of the actors it calls, as they started)
       converted::zero_stack();
       const converted::Zeroed<decltype(run(a0, a1, a2, a3, a4))> held([&] { return run(a0, a1, a2, a3, a4); });
-      const auto& made = held.get();
-      const auto& want = made;
-      converted::g_can_bail = false;
-      converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
-    }
-  }
-  {  // MeshData::push_extra
-    converted::Tally tally("MeshData_push_extra");
-    converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] MeshData& a0, [[maybe_unused]] kern::Span<const float>& a1) { converted::counted([&] { return a0.push_extra(a1); }); return std::move(a0); };
-    for (int i = 0; tally.more(i); ++i) {
-      MeshData a0 = draw_kern__MeshData(draw);
-      kern::Span<const float> a1 = converted::kept_span(draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); }));
-      converted_pointed_lists = {{reinterpret_cast<const unsigned char*>(a1.data), reinterpret_cast<const unsigned char*>(a1.data + a1.size)}};
-      const std::vector<converted::Value> given = {arg(a0), arg(a1)};   // (what the Blueprint is given: before the call)
-      const converted::Watch watch;
-      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
-      converted::g_can_bail = true;
-      converted::may_bail(true);
-      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
-      converted::zero_stack();
-      const converted::Zeroed<decltype(run(a0, a1))> held([&] { return run(a0, a1); });
       const auto& made = held.get();
       const auto& want = made;
       converted::g_can_bail = false;
