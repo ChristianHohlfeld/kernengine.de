@@ -349,17 +349,19 @@ struct BlueprintCore : logic::PureNodes {
   template <class N> struct ForLoop {
     BlueprintCore& self;
     N& n;
-    i64 at = 0, last = 0;
+    i64 at = 0, last = 0;   // (counted in whole numbers: the index before the next one, the last one)
     bool whole = false;
     bool first = true;
     bool next() {
       if (whole) {
-        if (!first) ++at;
-        first = false;
-        if (at > last || !self.kern_pass()) return false;
+        if (++at > last || !self.kern_pass()) return false;
         n.index = at;
         return true;
       }
+      return next_in_f64();
+    }
+    // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body)
+    [[gnu::noinline]] bool next_in_f64() {
       if (!first) logic::flow::for_step(n.memory);
       first = false;
       if (!logic::flow::for_runs(n.memory) || !self.kern_pass()) return false;
@@ -369,7 +371,7 @@ struct BlueprintCore : logic::PureNodes {
   };
   template <class N> ForLoop<N> flow_for(N& n, Int first, Int last) {
     constexpr i64 kExact = i64{1} << 53;   // (every whole number up to it is an f64; 2^53 + 1 is none)
-    if (first >= -kExact && last < kExact) return {*this, n, first, last, true};
+    if (first >= -kExact && last < kExact) return {*this, n, first - 1, last, true};
     logic::flow::for_start(n.memory, first, last);
     return {*this, n};
   }
