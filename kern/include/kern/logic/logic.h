@@ -1214,8 +1214,9 @@ using BlueprintKeys = std::unordered_map<std::string, u64>;
 u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known = nullptr);
 /// What a program needs of a Blueprint that runs as its class (Runtime::add with its key): the graph without the bodies the
 /// class runs - its variables, types, functions (what they take and give), machines and what it uses and implements stay;
-/// of its nodes only its events and what feeds their inputs (the engine runs an event's own side: Instance, as_class) and
-/// the wires between those. A program built with its classes carries its Blueprints so (tools/blueprint_cpp --shell): it
+/// of its nodes only its events and what feeds their inputs (the engine runs an event's own side: Instance, as_class), the
+/// nodes that wait (the engine holds their waits: Runtime::wait) and the wires between those - each with its id, by which
+/// the class and the engine name it (NativeBlueprint::run). A program built with its classes carries its Blueprints so (tools/blueprint_cpp --shell): it
 /// does not read, hash or hold what it never runs.
 Graph class_shell(const Graph& g, const Library& lib = library());
 
@@ -1268,10 +1269,11 @@ class NativeBlueprint {
   virtual ~NativeBlueprint() = default;
   /// The world the class runs in: set once, before anything runs.
   virtual void attach(const BlueprintWorld& world) = 0;
-  /// A chain starts at node `node` (its place in the graph's list): the handler of an event. The
-  /// runtime has decided that it runs (Runtime::fire, the same for every tier) and has put the
-  /// event's values on the node's outputs (Instance::output).
-  virtual void run(int node, int entry) = 0;
+  /// A chain starts at the node with the id `node`: the handler of an event, or a node that waited (Delay ...) and goes on
+  /// (entry Context::kResume). The runtime has decided that it runs (Runtime::fire, the same for every tier) and has put
+  /// the event's values on the node's outputs (Instance::output). (By the node's id, not its place in the graph's list: a
+  /// program carries a Blueprint that runs as its class as its class_shell - the same ids, fewer nodes.)
+  virtual void run(u32 node, int entry) = 0;
   /// As Instance::call (false: no such function, `results` empty).
   virtual bool call(std::string_view function, std::span<const Value> args, Results& results) = 0;
   virtual bool get(std::string_view variable, Value& out) const = 0;
@@ -1467,6 +1469,8 @@ class Instance {
   /// What output `out` of node `node` holds (both by their place: in the graph's list, among the
   /// node's outputs) - an event's values when its handler starts.
   const Value& output(int node, int out) const { return nodes_[static_cast<std::size_t>(node)].outputs[static_cast<std::size_t>(out)]; }
+  /// The same of the node with the id `node` (a Blueprint's class names its events by their ids: NativeBlueprint::run).
+  const Value& output_of(u32 node, int out) const { return output(index_.at(node), out); }
   /// A Return node: the running call of `function` ends with these outputs (by output name).
   /// False outside that function's own chain (the chain then just ends).
   bool return_values(std::string_view function, const std::vector<std::pair<std::string, Value>>& values);

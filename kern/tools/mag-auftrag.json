@@ -4,5 +4,5 @@
   "iterations": 50000,
   "envsTotal": 4096,
   "seed": 1,
-  "note": "Neu gegeben mit dem Dienst, der ein Training nach einem Neustart fortsetzt: einen zuvor beim Update gestoppten Lauf dieses Auftrags setzt der alte Dienst nicht fort."
+  "note": "Neu gegeben 6.12.2026: der Lauf davor endete nach einem Neustart von mag mit einem Fehler beim Pausieren von mag-modeld (systemctl freeze); seitdem versucht der Dienst es jede Minute wieder."
 }

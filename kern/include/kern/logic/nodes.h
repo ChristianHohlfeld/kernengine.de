@@ -2229,8 +2229,8 @@ template <class T> T native_arg(std::span<const Value> args, std::size_t i, cons
   return i < args.size() ? from_value<T>(args[i].converted(pin_type_of<T>())) : fallback;
 }
 /// A value an event brought, as the C++ type of its handler's parameter: output `out` of the
-/// event's node `node` (Runtime::fire puts the event's values there, for every tier).
-template <class T> T native_out(const Instance& instance, int node, int out) { return from_value<T>(instance.output(node, out).converted(pin_type_of<T>())); }
+/// event's node - the node with the id `node` (Runtime::fire puts the event's values there, for every tier).
+template <class T> T native_out(const Instance& instance, u32 node, int out) { return from_value<T>(instance.output_of(node, out).converted(pin_type_of<T>())); }
 /// Instance::set for a variable that is a member of a Blueprint's class: the conversions the
 /// interpreter's variables make.
 template <class T>
