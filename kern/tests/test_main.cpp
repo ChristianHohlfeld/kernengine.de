@@ -7903,6 +7903,30 @@ TEST(logic_constants) {
   CHECK(refused);
 }
 
+TEST(project_class_shell_takes_the_types_of_its_libraries) {
+  // a class's shell names the types it holds of its libraries only ({"name", "from"} - logic::StructType::by_name): the
+  // program takes each from its library where it reads the project - the same type, read once, not once for every
+  // Blueprint that holds it; what the shell says of its own is read as it was written
+  const logic::Graph b = logic_graph(R"({"uses":["lib"],"structs":[{"name":"Pair","fields":[{"name":"a","type":"f64","value":2},{"name":"b","type":"i64","value":3}],"from":"lib"},
+    {"name":"Own","fields":[{"name":"p","type":"struct","of":"Pair","value":{"a":5,"b":3}}]}],"variables":[{"name":"V","type":"struct","of":"Own","value":{"p":{"a":5,"b":3}}}],"nodes":[],"links":[]})");
+  const logic::Graph shell = logic::class_shell(b);
+  CHECK(shell.structure("Pair") && shell.structure("Pair")->by_name && shell.structure("Pair")->fields.empty() && !shell.structure("Own")->by_name);
+  const std::string written = json::stringify(logic::graph_to_level_json(shell));
+  CHECK(written.find(R"({"name":"Pair","from":"lib"})") != std::string::npos);
+  const std::string lib = R"({"name":"lib","logic":{"library":true,"structs":[{"name":"Pair","fields":[{"name":"a","type":"f64","value":2},{"name":"b","type":"i64","value":3}]}],"nodes":[],"links":[]}})";
+  const std::string carried = R"({"name":"B","class":"0123456789abcdef","logic":)" + written + "}";
+  game::Project p;
+  std::string error;
+  CHECK(game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[)" + lib + "," + carried + "]}", p, &error));
+  const logic::StructType* got = p.blueprints.size() == 2 ? p.blueprints[1].logic.structure("Pair") : nullptr;
+  CHECK(got && !got->by_name && got->from == "lib" && logic::same_type(*got, *b.structure("Pair")));
+  CHECK(p.blueprints.size() == 2 && p.blueprints[1].logic.variable("V") && p.blueprints[1].logic.variable("V")->value == b.variable("V")->value);
+  // (a library the project has not: refused, with the type and the library)
+  game::Project none;
+  CHECK(!game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[)" + carried + "]}", none, &error) &&
+        error.find("the struct Pair of the library lib") != std::string::npos);
+}
+
 TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   // A place read through an entry of a list (Get) is written kern::read(List)[i] where its variable can be changed: the
   // class reads it through a const view - beyond the list the zero of the entry, nothing made beside it, nothing called.

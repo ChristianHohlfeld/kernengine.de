@@ -577,6 +577,9 @@ struct StructType {
   std::string help;
   bool project = false;  // a type of the project (see EnumType::project)
   std::string from{};    // a type of the library of that name (see EnumType::from)
+  /// A type of a library (from) named only: what it is, its library has. A class's shell holds those so (class_shell) -
+  /// written {"name", "from"}, and taken from the library where the program reads its project (game::from_json).
+  bool by_name = false;
   /// The place of the field called `name`, or -1.
   int field(std::string_view name) const;
 };

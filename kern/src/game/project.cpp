@@ -145,6 +145,20 @@ bool from_json(const json::Value& doc, Project& out, std::string* error) {
       if (!logic::graph_from_level_json(b["logic"], bp.logic, &why)) return fail(error, place(i, bp.name) + ": " + why);
       p.blueprints.push_back(std::move(bp));
     }
+    // (a class's shell names the types of its libraries only - logic::StructType::by_name -: each is the library's own,
+    // taken from it here)
+    for (std::size_t i = 0; i < p.blueprints.size(); ++i)
+      for (logic::StructType& st : p.blueprints[i].logic.structs) {
+        if (!st.by_name) continue;
+        const logic::StructType* own = nullptr;
+        for (const ProgramBlueprint& l : p.blueprints)
+          if (l.name == st.from) own = l.logic.structure(st.name);
+        if (!own || !own->from.empty() || own->by_name)
+          return fail(error, place(i, p.blueprints[i].name) + ": the struct " + st.name + " of the library " + st.from + " - the project has no such library, or it does not declare it");
+        const std::string from = st.from;
+        st = *own;
+        st.from = from;
+      }
     // (each is given what it uses of the engine's libraries, as a level's Blueprints are)
     for (std::size_t i = 0; i < p.blueprints.size(); ++i) {
       std::string why;

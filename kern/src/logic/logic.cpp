@@ -1746,6 +1746,11 @@ template <class W> void write_graph(const Graph& g, bool layout, W& w) {
     for (const StructType& st : g.structs) {
       w.object();
       str("name", st.name);
+      if (st.by_name) {  // (a type of a library a class's shell names: its library has the rest)
+        str("from", st.from);
+        w.end();
+        continue;
+      }
       w.key("fields");
       w.array();
       for (const StructField& f : st.fields) {
@@ -2170,12 +2175,25 @@ bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::
     return n >= 1 && n <= 4294967295.0 && n == std::floor(n) ? static_cast<u32>(n) : u32{0};
   };
   // (a struct after the structs its fields are of: no struct contains itself)
+  // (a class's shell names the types of its libraries without what they are - by_name -: it is read as it was written,
+  // its values as they stand, never worked out against a type whose fields are not here yet)
+  const auto named_only = [](const json::Value& v) { return v.is_object() && v.find("from") && !v.find("fields"); };
+  bool as_written = false;
+  for (const json::Value* at : listed("structs")) as_written = as_written || named_only(*at);
+  const auto value_of = [&](const json::Value& x, const TypeRef& t) { return as_written ? x : Value::from_json(x, t, g).to_json(g, t); };
   for (const json::Value* at : listed("structs")) {
     const json::Value& v = *at;
     StructType s;
     s.name = v["name"].as_string();
     if (s.name.empty() || s.name.size() > 64) return bad("a struct needs a name (1-64 characters)");
     if (g.structure(s.name) || g.enumeration(s.name)) return bad("the type \"" + s.name + "\" is declared twice");
+    if (named_only(v)) {
+      s.from = v["from"].as_string();
+      if (s.from.empty()) return bad("struct \"" + s.name + "\": a type named only is one of a library (\"from\")");
+      s.by_name = true;
+      g.structs.push_back(std::move(s));
+      continue;
+    }
     for (const json::Value& x : v["fields"].items()) {
       StructField f;
       f.name = x["name"].as_string();
@@ -2183,7 +2201,7 @@ bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::
       if (s.field(f.name) >= 0) return bad("struct \"" + s.name + "\": the field \"" + f.name + "\" exists twice");
       if (!type_of(x, f.type.type, f.type.of)) return bad("struct \"" + s.name + "\": the field \"" + f.name + "\" has an unknown type" + (old_type.empty() ? std::string(" (a struct holds structs declared above it)") : ": " + old_type));
       f.type.count = count_of(x);
-      f.value = Value::from_json(x["value"], f.type, g).to_json(g, f.type);
+      f.value = value_of(x["value"], f.type);
       s.fields.push_back(std::move(f));
     }
     s.help = v["help"].as_string();
@@ -2198,7 +2216,7 @@ bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::
     if (g.variable(var.name)) return bad("variable \"" + var.name + "\" is declared twice");
     if (!type_of(v, var.type, var.of)) return bad("variable \"" + var.name + "\" has an unknown type" + (old_type.empty() ? std::string() : ": " + old_type));
     var.count = count_of(v);
-    var.value = Value::from_json(v["value"], declared(var), g).to_json(g, declared(var));
+    var.value = value_of(v["value"], declared(var));
     var.help = v["help"].as_string();
     var.constant = v["const"].as_bool();
     var.from = v["from"].as_string();
@@ -2314,7 +2332,7 @@ bool graph_from_json(const json::Value& j, const Graph* front, Graph& out, std::
         for (const FunctionPin& q : out) if (q.name == p.name) return bad("function \"" + f.name + "\": " + what + " \"" + p.name + "\" exists twice");
         if (!type_of(x, p.type, p.of)) return bad("function \"" + f.name + "\": \"" + p.name + "\" has an unknown type" + (old_type.empty() ? std::string() : ": " + old_type));
         p.count = count_of(x);
-        p.value = Value::from_json(x["value"], declared(p), g).to_json(g, declared(p));
+        p.value = value_of(x["value"], declared(p));
         p.constant = x["ref"].is_string() && x["ref"].as_string() == "const";
         p.ref = p.constant || x["ref"].as_bool();
         out.push_back(std::move(p));
@@ -3130,6 +3148,13 @@ Graph class_shell(const Graph& g, const Library& lib) {
   shell.structs = g.structs;
   for (EnumType& e : shell.enums) e.help.clear();
   for (StructType& st : shell.structs) st.help.clear();
+  // (those of its libraries by their names only: the program takes them from the libraries where it reads the project -
+  // the same types, not read once for every Blueprint that holds them)
+  for (StructType& st : shell.structs)
+    if (!st.from.empty()) {
+      st.by_name = true;
+      st.fields.clear();
+    }
   shell.uses = g.uses;
   for (Variable& v : shell.variables) v.help.clear();
   return shell;
