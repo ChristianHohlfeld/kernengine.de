@@ -1526,6 +1526,20 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
   for (const Node& n : g.nodes)
     if (calls_function(n) && n.param("function").find("::") != std::string::npos) todo.push_back(n.param("function"));
   std::map<std::string, std::map<u32, u32>> copied;  // per library: its node -> the node here
+  // (of each library: its wiring, its nodes by id, the entry of each function - looked up, not searched for among all of
+  // its nodes at every function it gives: a library has thousands of nodes and a Blueprint calls hundreds of functions)
+  struct Seen {
+    explicit Seen(const Graph& l) : wiring(l) {
+      for (const Node& n : l.nodes) {
+        node_at.emplace(n.id, &n);
+        if (n.type == "func.entry") entry_of[n.param("function")] = &n;   // (the last of a name, as a search to the end)
+      }
+    }
+    Wiring wiring;
+    std::unordered_map<u32, const Node*> node_at;
+    std::unordered_map<std::string, const Node*> entry_of;
+  };
+  std::map<const Graph*, std::unique_ptr<Seen>> seen_of;
   while (!todo.empty()) {
     const std::string name = todo.back();
     todo.pop_back();
@@ -1541,14 +1555,16 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
     linked.from = library;  // (it is the library's - here with its body)
     if (Function* held = out.function(name)) *held = std::move(linked);
     else out.functions.push_back(std::move(linked));
-    const Node* entry = nullptr;
-    for (const Node& n : l->nodes)
-      if (n.type == "func.entry" && n.param("function") == function) entry = &n;
+    std::unique_ptr<Seen>& seen = seen_of[l];
+    if (!seen) seen = std::make_unique<Seen>(*l);
+    const auto at_entry = seen->entry_of.find(function);
+    const Node* entry = at_entry == seen->entry_of.end() ? nullptr : at_entry->second;
     if (!entry) return say(error, "the function " + name + " has no Function Entry node");
     std::map<u32, u32>& ids = copied[library];
-    for (u32 id : body_nodes(*l, entry->id, lib)) {
+    for (u32 id : body_nodes(*l, seen->wiring, entry->id, lib)) {
       if (ids.count(id)) continue;
-      const Node* from = l->find(id);
+      const auto at_node = seen->node_at.find(id);
+      const Node* from = at_node == seen->node_at.end() ? nullptr : at_node->second;
       if (!from) continue;
       Node n = *from;
       n.id = ids[id] = next++;
@@ -2824,15 +2840,50 @@ bool has_native_blueprint(const Graph& own, const Blueprints& all) {
   return link(own, all, linked) && has_native_blueprint(linked);
 }
 
+namespace {
+/// FNV-1a of a JSON value as it stands - its kind, the bits of a number, the bytes of a text, each array and object with
+/// its size and its members in their order: two values have the same hash where their text (json::stringify) is the same -
+/// and only there,
+/// without writing the text (every number through snprintf was most of the time of a program's start).
+void hash_into(const json::Value& v, u64& h) {
+  const auto bytes = [&h](const void* data, std::size_t n) {
+    const auto* p = static_cast<const unsigned char*>(data);
+    for (std::size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+  };
+  const auto count = [&](std::size_t n) { const u64 x = n; bytes(&x, sizeof x); };
+  // (a number that is not finite is written null: it is null)
+  const bool null = v.type() == json::Type::null || (v.type() == json::Type::number && !std::isfinite(v.as_number()));
+  const u8 kind = static_cast<u8>(null ? json::Type::null : v.type());
+  bytes(&kind, 1);
+  if (null) return;
+  switch (v.type()) {
+    case json::Type::null: break;
+    case json::Type::boolean: { const u8 b = v.as_bool() ? 1 : 0; bytes(&b, 1); break; }
+    case json::Type::number: {
+      // (as the text has it - json::append_number: the shortest digits of the number, so its bits; but -0 is written 0)
+      const f64 x = v.as_number();
+      const f64 y = x == 0 ? 0.0 : x;
+      bytes(&y, sizeof y);
+      break;
+    }
+    case json::Type::string: count(v.as_string().size()); bytes(v.as_string().data(), v.as_string().size()); break;
+    case json::Type::array: count(v.items().size()); for (const json::Value& x : v.items()) hash_into(x, h); break;
+    case json::Type::object:
+      count(v.members().size());
+      for (const auto& [key, value] : v.members()) { count(key.size()); bytes(key.data(), key.size()); hash_into(value, h); }
+      break;
+  }
+}
+}  // namespace
+
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).
   Graph copy = g;
   for (Node& n : copy.nodes) { n.x = n.y = 0; n.comment.clear(); }
   copy.comments.clear();
   for (StateMachine& m : copy.machines) for (State& st : m.states) st.x = st.y = 0;
-  const std::string text = json::stringify(graph_to_json(copy));
   u64 h = 1469598103934665603ull;
-  for (unsigned char ch : text) { h ^= ch; h *= 1099511628211ull; }
+  hash_into(graph_to_json(copy), h);
   return h;
 }
 
