@@ -137,7 +137,7 @@ def validate(data, build, workers):
             raise ValueError("invalid "+key)
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
-           "envs":integer("envs",1,min(64,4096//workers)),"seed":integer("seed",1,4294967295)}
+           "envs":integer("envs",1,max(1,4096//workers)),"seed":integer("seed",1,4294967295)}
     for key in ("initStd","learningRate"):
         val = data.get(key)
         if val is not None:
