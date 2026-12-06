@@ -10416,6 +10416,10 @@ class Emit:
             # (a function that calls the engine - pure or not - in a part of an expression C++ does not always work
             # out, c ? body(a) : body(b): called only where C++ calls it - the engine sees every call; see guarded)
             raise Hoists("a call that asks the engine, in a part of an expression that does not always run")
+        if self.cond_depth:
+            # (a function of the program in a part C++ does not always work out - c ? road_field(p) : 0, a && near(b): called
+            # only where C++ calls it, by an if before the statement - never worked out for a branch that is not taken)
+            raise Hoists("a call of the program, in a part of an expression that does not always run")
         self.f.asks_engine = self.f.asks_engine or g.asks_engine
         self.f.calls.append(g)
         self.f.indexes = self.f.indexes or g.indexes
