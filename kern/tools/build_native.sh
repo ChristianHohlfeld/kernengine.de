@@ -11,7 +11,8 @@
 # Arguments ending in .cpp / .cc are sources, the others compiler flags (-I, -D ...). Nothing is kept from one run to the
 # next: the engine's objects stand in the folder of this run (kern/tools/run_dir.sh, KERN_RUN_DIR), keyed by the source,
 # the flags and the headers - a second program of the same run takes them again. CXX / CC: the compilers (default c++ / cc);
-# KERN_JOBS: how many at once (default: all cores).
+# KERN_JOBS: how many at once (default: all cores); KERN_ENGINE_OPT: how the engine is optimized (default -O1, the tests'
+# - a measurement takes what the page's build takes, kern/build.sh: -O3 -DNDEBUG).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 kern="$(dirname "$here")"
@@ -36,7 +37,8 @@ san=()
 [ "$sanitize" = 1 ] && san=(-fsanitize=address,undefined -fno-sanitize-recover=undefined)
 . "$kern/third_party/musl_math/flags.sh"   # (kern_math_flags: the engine's mathematics, never computed by the compiler)
 read -r -a mathflags <<< "$(kern_math_flags "$cxx")"
-flags=(-std=c++20 -O1 -ffp-contract=off "${mathflags[@]}" -fno-exceptions -fno-rtti -w "${san[@]}" -I"$kern/include" -I"$kern/third_party/box3d/include")
+read -r -a engine_opt <<< "${KERN_ENGINE_OPT:--O1}"
+flags=(-std=c++20 "${engine_opt[@]}" -ffp-contract=off "${mathflags[@]}" -fno-exceptions -fno-rtti -w "${san[@]}" -I"$kern/include" -I"$kern/third_party/box3d/include")
 key="$( { echo "${flags[*]} $cxx $cc"; "$cxx" --version 2>/dev/null | head -1; } | sha256sum | cut -c1-12)"
 mkdir -p "$cache/box3d-$key" "$cache/musl-$key" "$cache/obj-$key" "$cache/gen"
 work=()
