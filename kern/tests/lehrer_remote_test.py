@@ -281,6 +281,17 @@ class RemoteTest(unittest.TestCase):
         done=self.wait(lambda d:d["state"] in remote.TERMINAL)
         self.assertEqual((done["state"],done["stats"]["iteration"]),("done",12))
 
+    def test_a_training_the_service_ends_does_not_go_on_with_another_trainer(self):
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300})[0],200)
+        self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=3)
+        job=self.server.job
+        job.control("stop",by_service=True);job.thread.join(10)
+        self.reopen(build="c"*40)
+        current=self.request("/v1/current")[2]
+        self.assertEqual(current["state"],"stopped")
+        self.assertIn("does not go on",current["message"])
+        self.assertIsNone(self.server.job.proc)
+
     def test_a_training_the_user_stops_or_pauses_is_not_continued(self):
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
         self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=2)
