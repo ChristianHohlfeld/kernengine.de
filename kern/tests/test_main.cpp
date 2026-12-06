@@ -1949,7 +1949,7 @@ TEST(level_and_project_refuse_unknown_keys) {
   CHECK(project("\"settings\":{\"renderer\":{\"shadw\":1}}") == "settings: renderer.shadw: unknown key - one of shadows, shadow, bloom, ao, grade");
   CHECK(project("\"settings\":{\"renderer\":{\"ao\":{\"radios\":1}}}") == "settings: renderer.ao.radios: unknown key - one of enabled, quality, halfResolution, radius, power, adaptive");
   CHECK(project("\"settings\":{\"profiles\":[{\"name\":\"m\",\"renderer\":{\"bloom\":{\"on\":true}}}]}") == "settings: profiles[0].renderer.bloom.on: unknown key - one of enabled, forced");
-  CHECK(project("\"blueprints\":[{\"name\":\"A\",\"logik\":{}}]") == "blueprints[0] \"A\": logik: unknown key - one of name, folder, logic");
+  CHECK(project("\"blueprints\":[{\"name\":\"A\",\"logik\":{}}]") == "blueprints[0] \"A\": logik: unknown key - one of name, folder, class, logic");
 }
 
 // A project that does not read says where and why.
@@ -6085,7 +6085,8 @@ TEST(logic_native_blueprints) {
     // and give, the variables -, and it runs as that class; the shell alone has another hash: without the key no class
     // is found for it, and with a key the program has no class of, it does not run at all
     const logic::Graph shell = logic::class_shell(g);
-    CHECK(shell.nodes.empty() && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
+    // (of the nodes the function's entry stays - an event of the library, where a call begins - and nothing it leads to)
+    CHECK(shell.nodes.size() == 1 && shell.nodes[0].type == "func.entry" && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
     CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
     logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));
     CHECK(std::string(carried->tier()) == "native C++" && carried->call_number("Twice", {4}) == 9 && host.errors.empty());
