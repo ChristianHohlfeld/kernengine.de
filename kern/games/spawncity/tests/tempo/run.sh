@@ -4,7 +4,8 @@
 # it). A measurement, no test: it says both times.
 #
 #   kern/games/spawncity/tests/tempo/run.sh [step]    (step: kachel.mjs's street grid - smaller is denser; KERN_RUN_DIR,
-#                                                      CXX / CC as for build_native.sh; PROFILE=1: built with -pg, gprof
+#                                                      CXX / CC as for build_native.sh; RUNS: how often each way runs
+#                                                      (default 5 - the median is the measurement); PROFILE=1: built with -pg, gprof
 #                                                      of each way into <run dir>/spawncity-tempo/*.prof.txt)
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,9 +34,27 @@ else
 fi
 "$kern/tools/build_native.sh" -o "$out/quelle/spiel" -DSC_QUELLE "${pg[@]}" -I"$out/quelle/src" "$here/tempo.cpp" "$out/quelle/src"/*.cpp
 echo "== the project (its Blueprints as their classes)"
-(cd "$out" && ./projekt "$out/kachel.pbf") || true
-[ -n "${PROFILE:-}" ] && (cd "$out" && gprof -b ./projekt gmon.out > projekt.prof.txt 2>/dev/null; rm -f gmon.out)
-echo "== the source"
-(cd "$out" && ./quelle/spiel "$out/kachel.pbf") || true
-[ -n "${PROFILE:-}" ] && (cd "$out" && gprof -b ./quelle/spiel gmon.out > quelle.prof.txt 2>/dev/null; rm -f gmon.out)
+# Each way runs RUNS times (default 5, the two ways in turn - what else the machine does falls on both alike); the
+# median of each time is the measurement, every run's lines stay in the log above it.
+runs="${RUNS:-5}"
+[ -n "${PROFILE:-}" ] && runs=1
+for ((r = 1; r <= runs; r++)); do
+  echo "== the project (run $r)"
+  (cd "$out" && ./projekt "$out/kachel.pbf") > "$out/projekt.$r.txt" 2>&1 || true
+  cat "$out/projekt.$r.txt"
+  [ -n "${PROFILE:-}" ] && (cd "$out" && gprof -b ./projekt gmon.out > projekt.prof.txt 2>/dev/null; rm -f gmon.out)
+  echo "== the source (run $r)"
+  (cd "$out" && ./quelle/spiel "$out/kachel.pbf") > "$out/quelle.$r.txt" 2>&1 || true
+  cat "$out/quelle.$r.txt"
+  [ -n "${PROFILE:-}" ] && (cd "$out" && gprof -b ./quelle/spiel gmon.out > quelle.prof.txt 2>/dev/null; rm -f gmon.out)
+done
+median() {   # median <sed pattern with one group> <files...>: the middle of the numbers the runs say there
+  local pattern="$1"; shift
+  cat "$@" | sed -n "s/$pattern/\\1/p" | sort -n | awk '{v[NR]=$1} END {if (NR) print v[int((NR+1)/2)]; else print "-"}'
+}
+echo "== median of $runs runs                  the project   the source"
+for row in "started (ms)|.*started in \\([0-9]*\\) ms.*" "placed, in all (ms)|.*frames: \\([0-9]*\\) ms in all.*" \
+           "the worst frame (ms)|.*the worst frame \\([0-9]*\\) ms.*" "frames until placed|.*placed after \\([0-9]*\\) frames.*"; do
+  printf '  %-30s %10s %12s\n' "${row%%|*}" "$(median "${row#*|}" "$out"/projekt.*.txt)" "$(median "${row#*|}" "$out"/quelle.*.txt)"
+done
 echo "(the run's folder: $out)"
