@@ -200,9 +200,23 @@ tailscale serve status
 Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf den Lehrer-Port zugreifen. Kein Funnel und keine weitere Weiterleitung des Loopback-Ports. Jeder berechtigte Client kann Trainingsaufträge steuern; der feste X-Kern-Lehrer-Header ist kein Geheimnis, sondern verhindert einfache browserbasierte Cross-Origin-Schreibanfragen zusammen mit der Origin-Prüfung. Der Dienst muss ausdrücklich mit --tailnet-only gestartet werden. Im Editor die HTTPS-Adresse aus der Ausgabe (inkl. Port) einmalig in den Verbindungseinstellungen eintragen. Im Browser ggf. den lokalen Netzwerkzugriff erlauben. Die private Adresse bleibt auf dem Gerät und wird nicht in die öffentliche Website eingebaut. HTTP-Status und Methode (ohne Nutzdaten, Header oder Job-IDs) erscheinen im Journal.
 
 
+## Der Dauerauftrag: was mag von selbst trainiert
+
+`kern/tools/mag-auftrag.json` nennt ein Training: Aufgabe, Iterationen, Enten in allen
+(`envsTotal`, je Worker abgerundet) und Seed. Jeder Lauf der Aktualisierung, der den Dienst als den
+des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Trainer (der Schlüssel steht in
+`build-hip/.auftrag`), und nur, wenn kein Training läuft, pausiert oder wartet. Ein Training aus dem
+Studio hat also Vorrang; danach beginnt der Auftrag. Ein beendetes oder gestopptes Training des
+Auftrags startet nicht noch einmal; ein neuer Trainer (ein Release, das ändert, was Training rechnet)
+startet ihn neu, von null. Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
+antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`trainer_id.sh --mag`):
+Ein Release, das ihn ändert, holt mag. Der erste Auftrag: Pollens Laufrezept, 4096 Enten, 50 000
+Iterationen (`docs/lehrer.md` Abschnitt 10). Im Studio ist er wie jedes Training zu sehen und zu
+stoppen.
+
 ## Lauf und Ressourcen
 
-Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker, Iterationen und die beiden
+Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
 bestehenden PPO-Einstellungen. Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
 keine CPU-Quote. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
 Idol-GPU-Aufgabe darf fertig werden (nicht mitten in GPU-Arbeit einfrieren); danach pausiert

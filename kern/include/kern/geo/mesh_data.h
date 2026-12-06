@@ -28,7 +28,7 @@ struct KERN_BLUEPRINT_TYPE MeshData {
   }
   /// One record of the extra stream: extra_size numbers of `values` (an array of that length, a list). A shorter view
   /// appends nothing and says why (fail) - nothing is read past its end.
-  KERN_ON_VALUE void push_extra(Span<const f32> values) {
+  void push_extra(Span<const f32> values) {
     if (values.size < extra_size) {
       fail("MeshData::push_extra: a record of %zu numbers, and the extra stream has %u in each", values.size, extra_size);
       return;

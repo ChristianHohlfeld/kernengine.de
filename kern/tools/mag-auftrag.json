@@ -1,0 +1,7 @@
+{
+  "name": "Laufen nach Pollens Rezept (velocity, 4096 Enten, 50000 Iterationen)",
+  "task": "velocity",
+  "iterations": 50000,
+  "envsTotal": 4096,
+  "seed": 1
+}

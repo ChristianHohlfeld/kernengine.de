@@ -25,7 +25,7 @@ u32 extra_from_a_list(f32 shore) {
 f32 sums() {
   const f32 three[3] = {1, 2, 3};
   std::vector<f32> many = {4, 5, 6, 7};
-  return sum_of(kern::Span<const f32>(three, 3)) + sum_of(many) + first_of(three) + first_of(many.data() + 2);
+  return sum_of(kern::Span<const f32>(three, 3)) + sum_of(many) + sum_of(three) + first_of(three) + first_of(many.data() + 2);
 }
 void fill(kern::Span<f32> out, f32 v) {
   for (std::size_t k = 0; k < out.size; ++k) out[k] = v + static_cast<f32>(k);
