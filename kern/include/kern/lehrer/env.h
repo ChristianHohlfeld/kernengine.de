@@ -135,6 +135,10 @@ class Task {
   /// Whether only the soles collide (Pollen's robot_walk.xml under FULL_COLLISION, the velocity
   /// recipe's model) - else the soles, the housings and the shells, as the Studio's duck.
   virtual bool soles_only() const { return false; }
+  /// A fixed command for a comparison run (kern_lehrer --trace --kommando): the task holds this twist
+  /// (vx, vy m/s, wz rad/s), the head and body commands at 0, and starts level, facing x. False: the
+  /// task has no such command.
+  virtual bool hold_command(const f32 twist[3]) { (void)twist; return false; }
   /// When an episode's world has started (after reset(), before the first observation).
   virtual void started(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
   /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures

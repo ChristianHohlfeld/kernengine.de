@@ -317,9 +317,10 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False):
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch=None):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
-    without it. `lift`: started this much higher (m)."""
+    without it. `lift`: started this much higher (m). `watch`: an object with step(model, data) after
+    every physics step and tick(model, data, action, policy) after every control tick (belohnung_soll.py)."""
     label, vx, vy, wz, seconds = lauf
     rollers = label.startswith("rollen")
     play = label.endswith("_spiel")
@@ -414,6 +415,10 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False):
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)
+            if watch:
+                watch.step(model, data)
+        if watch:
+            watch.tick(model, data, action, policy)
         kontakt, andere = foot_contacts(model, data, feet)
         # the robot touching itself (two of its own geoms): Pollen's test scene has that, training's model less
         selbst = int(sum(1 for c in data.contact[:data.ncon] if floor_geom not in (int(c.geom[0]), int(c.geom[1]))))

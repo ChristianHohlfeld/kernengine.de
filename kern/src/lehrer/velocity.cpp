@@ -102,13 +102,24 @@ class VelocityTask final : public Task {
     std::memcpy(head_range_, head[stage], sizeof head_range_);
   }
 
+  bool hold_command(const f32 twist[3]) override {
+    held_ = true;
+    for (i32 i = 0; i < 3; ++i) held_twist_[i] = twist[i];
+    return true;
+  }
+
   Start reset(Rng& rng) override {
     Start s;
-    // reset_base: yaw uniform in (-3.14, 3.14) rad, the trunk's origin at z in (0.12, 0.13) m, level.
-    s.yaw = rng.uniform(-3.14f, 3.14f) * (180.0f / 3.14159265f);
-    s.dz = rng.uniform(0.12f, 0.13f) - game::micro_duck_standing_height();
-    s.foot_friction = rng.uniform(0.7f, 1.3f);  // foot_friction: (0.7, 1.3) on the soles
     commands_ = Rng(rng.next());
+    if (held_) {
+      // A comparison run: as Pollen's infer_policy.py starts it (trunk origin at 0.125 m, level, x ahead).
+      s.dz = 0.125f - game::micro_duck_standing_height();
+    } else {
+      // reset_base: yaw uniform in (-3.14, 3.14) rad, the trunk's origin at z in (0.12, 0.13) m, level.
+      s.yaw = rng.uniform(-3.14f, 3.14f) * (180.0f / 3.14159265f);
+      s.dz = rng.uniform(0.12f, 0.13f) - game::micro_duck_standing_height();
+      if (randomize) s.foot_friction = rng.uniform(0.7f, 1.3f);  // foot_friction: (0.7, 1.3) on the soles
+    }
     for (i32 f = 0; f < 2; ++f) air_[f] = contact_[f] = 0, peak_[f] = 0;
     std::memset(ema_, 0, sizeof ema_);
     motion_ = game::GameWorld::WalkerMotion{};
@@ -132,7 +143,10 @@ class VelocityTask final : public Task {
   void command(f32 o[kObs], i32 step) override {
     // The command manager after each step (and at the reset): every term counts down its time and
     // resamples when it is up, then the twist's standing envs are zeroed (_update_command).
-    if (step == 0) {
+    if (held_) {
+      for (i32 i = 0; i < 3; ++i) velocity_[i] = held_twist_[i];
+      standing_ = false;
+    } else if (step == 0) {
       resample_twist();
       resample_head();
       resample_body();
@@ -300,6 +314,8 @@ class VelocityTask final : public Task {
   }
 
   Rng commands_;
+  bool held_ = false;
+  f32 held_twist_[3] = {};
   f32 velocity_[3] = {}, twist_[3] = {}, head_[4] = {}, body_[6] = {};
   bool standing_ = false;
   f32 twist_left_ = 0, head_left_ = 0, body_left_ = 0;

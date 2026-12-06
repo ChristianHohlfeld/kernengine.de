@@ -6,6 +6,11 @@ on:
     branches: [main, 'feat/pollen-reference']
   pull_request:
   workflow_dispatch:
+    inputs:
+      netz:
+        description: "A branch with a velocity network n.onnx (e.g. a training result): its rewards in both simulators"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -74,6 +79,31 @@ jobs:
           python3 -I tools/referenz/anschlag.py referenz/ist_anschlag.json referenz/soll_anschlag.json --bericht referenz/bericht_anschlag.md
           status=$?
           cat referenz/bericht_anschlag.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      # The velocity recipe's rewards (kern/src/lehrer/velocity.cpp) term for term in both simulators:
+      # velstand under the same commands, mjlab's formulas on MuJoCo's own quantities beside Kern's task.
+      - name: Velocity rewards - Kern as Pollen's simulator
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/belohnung_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" | tee referenz/belohnung.txt
+          status=${PIPESTATUS[0]}
+          { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/checkout@v4
+        if: always() && inputs.netz != ''
+        with:
+          ref: ${{ inputs.netz }}
+          path: _netz
+      - name: A trained velocity network in both simulators
+        if: always() && inputs.netz != ''
+        env:
+          NETZ: ${{ inputs.netz }}
+        run: |
+          set +e
+          python3 -I tools/referenz/belohnung_soll.py _microduck_rl _netz/n.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" --sekunden 20 | tee referenz/belohnung_netz.txt
+          status=${PIPESTATUS[0]}
+          { echo "Netz: $NETZ"; echo '```'; cat referenz/belohnung_netz.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
       - uses: actions/upload-artifact@v4
         if: always()
