@@ -382,6 +382,24 @@ selbst berührt (`eigenkontakte`), und der Bericht führt es auf.
 Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Ein in Kern
 trainiertes Netz erfährt davon so wenig wie eines aus Pollens Training.
 
+### Die Belohnungen des Laufrezepts in beiden Simulatoren
+
+`tools/referenz/belohnung_soll.py` lässt ein Netz unter denselben Kommandos (stehen, vor 0,2 m/s,
+drehen 0,5 rad/s) in Pollens Simulator (MuJoCo + BAM, nur die Sohlen stoßen an, wie `robot_walk.xml`
+unter `FULL_COLLISION`) und in Kerns Aufgabe `velocity` laufen (`kern_lehrer --trace … --kommando
+vx,vy,wz`). Auf Pollens Seite rechnet es jeden Anteil der Belohnung mit mjlabs Formeln (mjlab 1.3.0,
+`tasks/velocity/mdp/rewards.py`) aus MuJoCos eigenen Größen, mit Pollens Gewichten. Es vergleicht je
+Anteil die Summe über den Lauf; Grenze 15 % der größeren Summe oder 0,5 absolut (zwei Simulationen
+eines Roboters: nahe, nicht gleich). Die CI rechnet es in jedem Lauf mit velstand. Gemessen
+(5.12.2026), vor 0,2: Spurhalten linear 13,49 in Kern, 12,84 bei Pollen; Luftzeit 12,30 und 12,84;
+aufrecht 18,96 und 19,11 – alle Anteile innerhalb der Grenze.
+
+Ein in Kern trainiertes Netz prüft derselbe Lauf, von Hand gestartet mit dem Eingang `netz` (ein
+Zweig mit `n.onnx`, etwa ein Trainingsergebnis `versuch/training-ergebnis-…`). Gemessen mit einem
+Netz, das Kern noch mit Gehäusen und Schalen trainiert hatte: Es lag auf der Seite und rutschte, in
+Kern aufrecht 0,52 und Luftzeit 28, bei Pollen aufrecht 4,8 und Luftzeit 0,1. Seitdem stoßen auch in
+Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
+
 ### Offen
 
 **Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
