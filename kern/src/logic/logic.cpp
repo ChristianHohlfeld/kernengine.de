@@ -2840,15 +2840,40 @@ bool has_native_blueprint(const Graph& own, const Blueprints& all) {
   return link(own, all, linked) && has_native_blueprint(linked);
 }
 
+namespace {
+/// FNV-1a of a JSON value as it stands - its kind, the bits of a number, the bytes of a text, each array and object with
+/// its size and its members in their order: two values have the same hash where their text (json::stringify) is the same,
+/// without writing the text (every number through snprintf was most of the time of a program's start).
+void hash_into(const json::Value& v, u64& h) {
+  const auto bytes = [&h](const void* data, std::size_t n) {
+    const auto* p = static_cast<const unsigned char*>(data);
+    for (std::size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; }
+  };
+  const auto count = [&](std::size_t n) { const u64 x = n; bytes(&x, sizeof x); };
+  const u8 kind = static_cast<u8>(v.type());
+  bytes(&kind, 1);
+  switch (v.type()) {
+    case json::Type::null: break;
+    case json::Type::boolean: { const u8 b = v.as_bool() ? 1 : 0; bytes(&b, 1); break; }
+    case json::Type::number: { const f64 x = v.as_number(); bytes(&x, sizeof x); break; }
+    case json::Type::string: count(v.as_string().size()); bytes(v.as_string().data(), v.as_string().size()); break;
+    case json::Type::array: count(v.items().size()); for (const json::Value& x : v.items()) hash_into(x, h); break;
+    case json::Type::object:
+      count(v.members().size());
+      for (const auto& [key, value] : v.members()) { count(key.size()); bytes(key.data(), key.size()); hash_into(value, h); }
+      break;
+  }
+}
+}  // namespace
+
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).
   Graph copy = g;
   for (Node& n : copy.nodes) { n.x = n.y = 0; n.comment.clear(); }
   copy.comments.clear();
   for (StateMachine& m : copy.machines) for (State& st : m.states) st.x = st.y = 0;
-  const std::string text = json::stringify(graph_to_json(copy));
   u64 h = 1469598103934665603ull;
-  for (unsigned char ch : text) { h ^= ch; h *= 1099511628211ull; }
+  hash_into(graph_to_json(copy), h);
   return h;
 }
 
