@@ -196,8 +196,10 @@ anderer Dienst bei gleichem Trainer (kein Bau); anderer Trainer (Bau); neueres U
 ohne Kennungen; zwei Updates zugleich. Der HIP-Bau und systemd selbst sind nur auf mag zu prüfen.
 
 Falls das ROCm-Setup eine eigene Bibliothek benötigt, ergänze im EnvironmentFile
-den tatsächlichen LD_LIBRARY_PATH. Kein HIP_VISIBLE_DEVICES setzen; alle für den Dienst
-sichtbaren GPUs werden erkannt und einzeln geprüft.
+den tatsächlichen LD_LIBRARY_PATH. Der Dienst sieht nur die beiden GPUs auf NUMA-Knoten 0
+(`ROCR_VISIBLE_DEVICES=0,1` in `mag-lehrer.service`; `rocm-smi --showtoponuma`: GPU 0 und 1 auf Knoten
+0, GPU 2 auf Knoten 1): Das Lernen geht nicht über die Sockel. Beide werden erkannt und einzeln
+geprüft (`gpus` im Job: 2). Die Physik nutzt alle Kerne.
 
 HTTP bindet nur an 127.0.0.1:8799. Verwende **Tailscale Serve**, nicht Funnel. Prüfe
 zuerst mit "tailscale serve status", ob Port 8443 frei ist; nichts Bestehendes überschreiben.
