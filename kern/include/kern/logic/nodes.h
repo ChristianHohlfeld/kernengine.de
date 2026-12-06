@@ -602,9 +602,12 @@ template <class T> bool equal(const std::vector<T>& a, const std::vector<T>& b) 
   }
   return true;
 }
+/// (Add where the list has no room left: it grows - apart, so that Add itself stays small and is compiled where it is used)
+template <class T> [[gnu::noinline]] void add_grown(std::vector<T>& items, T&& item) { items.push_back(std::move(item)); }
 /// Adds `item` at the end; its index.
 template <class T> i64 add(std::vector<T>& items, std::type_identity_t<T> item) {
-  items.push_back(std::move(item));
+  if (items.size() < items.capacity()) items.push_back(std::move(item));
+  else add_grown(items, std::move(item));
   return static_cast<i64>(items.size()) - 1;
 }
 /// Puts `item` in front of what is at `index` (before the first: at the start; past the end: at
