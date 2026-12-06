@@ -6570,6 +6570,45 @@ TEST(logic_fixed_lists) {
   }
 }
 
+// A For Loop in a Blueprint's class, for the test below.
+namespace for_loop_of_a_class {
+struct Loops : kern::Blueprint {
+  struct : kern::Node<1> { i64 index = 0; } n1;
+  std::vector<kern::i64> seen;   // (the indices as numbers of C++)
+  void Run(i64 first, i64 last) {
+    seen.clear();
+    for (auto it = flow_for(n1, first, last); it.next();) seen.push_back(kern::logic::num::raw_value(n1.index));
+  }
+};
+}  // namespace for_loop_of_a_class
+
+TEST(logic_for_loop_of_a_class_counts_as_the_interpreter) {
+  // The class counts a For Loop in an i64 where the interpreter's f64 steps are whole numbers (first and last within 2^53,
+  // last below it): the same indices, as many - and beyond, in the f64 as every tier (logic::flow::for_step).
+  auto interpreter = [](i64 first, i64 last) {
+    std::vector<i64> seen;
+    f64 m[4] = {0, 0, 0, 0};
+    logic::flow::for_start(m, first, last);
+    for (int k = 0; k < 64 && logic::flow::for_runs(m); ++k, logic::flow::for_step(m)) seen.push_back(logic::flow::for_index(m));
+    return seen;
+  };
+  for_loop_of_a_class::Loops b;
+  constexpr i64 e = i64{1} << 53;
+  // (beyond 2^53 the f64's step can land where it was - -2^53 - 4 + 1 rounds to -2^53 - 4: there only the loop guard ends
+  // the loop, in every tier; these ranges end by themselves: -2^53 - 2 + 1 rounds to -2^53, 2^53 + 2 + 1 to 2^53 + 4)
+  const std::pair<i64, i64> ranges[] = {{0, 5}, {5, 0}, {-3, 2}, {7, 7}, {e - 4, e - 1}, {-e, -e + 3}, {-e - 2, -e - 2}, {e + 2, e + 2}, {-e - 8, -e - 10}};
+  for (const auto& [first, last] : ranges) {
+    b.Run(first, last);
+    CHECK(b.seen == interpreter(first, last));
+  }
+  b.Run(-e - 2, -e - 2);   // (the f64's way: once, at -2^53 - 2)
+  CHECK(b.seen.size() == 1 && b.seen[0] == -e - 2 && b.n1.index == -e - 2);
+  b.Run(e - 3, e - 1);
+  CHECK(b.seen.size() == 3 && b.seen[2] == e - 1 && b.n1.index == e - 1);
+  b.Run(4, 2);   // (none: the index stays what the last run left)
+  CHECK(b.seen.empty() && b.n1.index == e - 1);
+}
+
 // A Blueprint as its C++ class, for the test below: texts written out in the program.
 namespace text_of_the_program {
 inline constexpr char kTitle[] = "the title of this Blueprint, longer than a small text";

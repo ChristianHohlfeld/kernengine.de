@@ -608,9 +608,12 @@ template <class T> bool equal(const std::vector<T>& a, const std::vector<T>& b) 
   }
   return true;
 }
-/// Adds `item` at the end; its index.
-template <class T> i64 add(std::vector<T>& items, std::type_identity_t<T> item) {
-  items.push_back(std::move(item));
+/// (Add where the list has no room left: it grows - apart, so that Add itself stays small and is compiled where it is used)
+template <class T> [[gnu::noinline]] void add_grown(std::vector<T>& items, T&& item) { items.push_back(std::move(item)); }
+/// Adds `item` at the end; its index. (Always compiled where it is used: a list grows in every loop that collects.)
+template <class T> [[gnu::always_inline]] inline i64 add(std::vector<T>& items, std::type_identity_t<T> item) {
+  if (items.size() < items.capacity()) items.push_back(std::move(item));
+  else add_grown(items, std::move(item));
   return static_cast<i64>(items.size()) - 1;
 }
 /// Puts `item` in front of what is at `index` (before the first: at the start; past the end: at
@@ -661,7 +664,7 @@ template <class T> void reserve(std::vector<T>& items, i64 count) {
 /// Puts `count` items from `more` on, in their order, in front of what is at `index` (before the
 /// first: at the start; past the end: at the end) - in one go. Items of the list itself: as they
 /// were.
-template <class T> void insert_items(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
+template <class T> [[gnu::noinline]] void insert_items_at(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
   const std::ptrdiff_t at = index <= 0 ? 0 : static_cast<u64>(index) >= items.size() ? static_cast<std::ptrdiff_t>(items.size()) : static_cast<std::ptrdiff_t>(index);
   if (count == 0) return;
   const std::less<const T*> before;
@@ -671,6 +674,16 @@ template <class T> void insert_items(std::vector<T>& items, i64 index, const T* 
     return;
   }
   items.insert(items.begin() + at, more, more + count);
+}
+template <class T> [[gnu::always_inline]] inline void insert_items(std::vector<T>& items, i64 index, const T* more, std::size_t count) {
+  // (a few items at the end of a list that has room for them - the bytes of a value put on: one after the other, compiled
+  // where it stands; read from beside the list or from its own items, which stay where they are, as nothing grows)
+  const std::size_t size = items.size();
+  if (count <= 16 && index >= static_cast<i64>(size) && count <= items.capacity() - size) {
+    for (std::size_t k = 0; k < count; ++k) items.push_back(more[k]);
+    return;
+  }
+  insert_items_at(items, index, more, count);
 }
 /// The same with the items of another list (a list into itself: its items as they were).
 template <class T> void insert_list(std::vector<T>& items, i64 index, const std::vector<T>& more) {
