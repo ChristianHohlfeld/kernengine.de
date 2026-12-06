@@ -22,13 +22,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# "GitHub": this commit X and five releases after it - D changes a document, S the service's file,
+# "GitHub": this commit X and six releases after it - D changes a document, S the service's file,
 # R a source of the trainer without changing what it computes (a comment, a renamed variable), Z what
-# the trainer computes (a reward's weight), U the update's own script.
+# the trainer computes (a reward's weight), U the update's own script, O a standing order.
 git clone --quiet --no-hardlinks "$repo" "$work/origin"
 og() { git -C "$work/origin" -c user.name=test -c user.email=test@example.com "$@"; }
 release() { og add -A; og commit --quiet -m "$1"; og rev-parse HEAD; }
-x="$(og rev-parse HEAD)"
+# (X without the repository's standing order: case 13 gives mag one of its own)
+rm -f "$work/origin/kern/tools/mag-auftrag.json"
+x="$(release "no standing order")"
 echo "a note" > "$work/origin/kern/docs/a-note.md";                           d="$(release "a document")"
 echo "# a remark" >> "$work/origin/kern/tools/lehrer_remote.py";              s="$(release "the service")"
 tasks="$work/origin/kern/src/lehrer/tasks.cpp"
@@ -40,9 +42,11 @@ sed -i 's/r.add("upright", 2, upright(p));/r.add("upright", 2.5f, upright(p));/'
 z="$(release "the trainer, another")"
 sed -i 's/^say() { echo "Kern Lehrer on mag: /say() { echo "Kern Lehrer on mag (newer script): /' "$work/origin/kern/tools/mag-lehrer-update.sh"
 u="$(release "the update itself")"
+printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3}' > "$work/origin/kern/tools/mag-auftrag.json"
+o="$(release "a standing order")"
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
-[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" = "$(mag_of "$s")" ] && [ "$(mag_of "$z")" = "$(mag_of "$s")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] || fail "mag's id does not follow mag's files"
+[ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" = "$(mag_of "$s")" ] && [ "$(mag_of "$z")" = "$(mag_of "$s")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files"
 # mag's checkout, at X, with X built.
 git clone --quiet "$work/origin" "$work/kern-lehrer"
 co="$work/kern-lehrer"
@@ -121,7 +125,7 @@ for _ in $(seq 1 50); do [ "$(answers build)" = "$t1" ] && break; sleep 0.2; don
 [ "$(answers build)" = "$t1" ] && [ "$(answers service)" = "$(service_of "$x")" ] || { cat "$work/service.log"; fail "the service does not answer as X"; }
 head_of() { git -C "$co" rev-parse HEAD; }
 auto() { KERN_LEHRER_PID="$(cat "$work/service.pid")" "$update" --auto; }
-trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r") echo "$t1";; "$z"|"$u") echo "$t2";; esac; }
+trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r") echo "$t1";; "$z"|"$u"|"$o") echo "$t2";; esac; }
 live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "${2:-$(trainer_of "$1")}" "$(mag_of "$1")" > "$work/live/build.json"; }
 # What mag is: the commit checked out, the trainer and the service file the service answers with, the trainer built.
 is() { [ "$(head_of)" = "$1" ] && [ "$(answers build)" = "$2" ] && [ "$(answers service)" = "$(service_of "$1")" ] && [ "$(cat "$co/build-hip/BUILD")" = "$2" ]; }
@@ -213,4 +217,17 @@ out="$(auto 2>&1)" || fail "locked: exit $?"
 case "$out" in *"another update is running"*) ;; *) fail "locked said: $out";; esac
 is "$u" "$t2" || fail "locked changed something"
 wait $!
+
+echo "13. a release with a standing order: checked out, and the service is given it - once"
+live "$o"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "order: exit $?"; }
+case "$out" in *"started the standing order: a test order"*) ;; *) echo "$out" | tail -20; fail "order said: $out";; esac
+current() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/current" | python3 -c 'import json,sys; j=json.load(sys.stdin); c=j["config"]; print(j["id"], c["task"], c["iterations"], c["seed"], c["envs"] == max(1, 2 // j["workers"]))'; }
+first="$(current)" || fail "order: no current job"
+case "$first" in *" stand 1 3 True") ;; *) fail "order: the job is not the order's: $first";; esac
+echo "13b. the next run of the timer: the order is not given again, whatever became of its job"
+for _ in $(seq 1 100); do case "$(curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/current" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')" in done|stopped|error|failed) break;; esac; sleep 0.3; done
+out="$(auto 2>&1)" || fail "order again: exit $?"
+[ -z "$out" ] || fail "order again said: $out"
+[ "$(current)" = "$first" ] || fail "order again: another job"
 echo "mag follows the Studio's release: passed"
