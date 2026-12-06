@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
+#include <algorithm>
 #include <memory>
 #include <span>
 #include <string>
@@ -67,13 +68,32 @@ template <class T, std::size_t N> using Fixed = logic::Fixed<T, N>;
 template <u32 Id> struct Node {
   static constexpr u32 id = Id;
   f64 memory[4] = {0, 0, 0, 0};
-  /// A node that waits: what follows it (by exec output), kept until the wait is over.
-  std::function<void(int)> later;
-  /// A loop over things: what it goes through, as it was when the loop started (For Each Actor
-  /// with Tag).
-  std::vector<logic::ActorRef> list;
-  /// For Each: the list as it was when the loop started (a List of the loop's item type).
-  std::shared_ptr<const void> kept;
+  /// What a few nodes keep beyond their four numbers - made the first time one keeps it (more()); most nodes (a For Loop,
+  /// a Gate ...) never do: for them nothing is made and nothing ends but the four numbers, wherever the node's function runs.
+  struct More {
+    /// A node that waits: what follows it (by exec output), kept until the wait is over.
+    std::function<void(int)> later;
+    /// A loop over things: what it goes through, as it was when the loop started (For Each Actor with Tag).
+    std::vector<logic::ActorRef> list;
+    /// For Each: the list as it was when the loop started (a List of the loop's item type).
+    std::shared_ptr<const void> kept;
+  };
+  std::unique_ptr<More> held;
+  More& more() {
+    if (!held) held = std::make_unique<More>();
+    return *held;
+  }
+  Node() = default;
+  Node(const Node& other) : held(other.held ? std::make_unique<More>(*other.held) : nullptr) { std::copy(other.memory, other.memory + 4, memory); }
+  Node& operator=(const Node& other) {
+    if (this != &other) {
+      std::copy(other.memory, other.memory + 4, memory);
+      held = other.held ? std::make_unique<More>(*other.held) : nullptr;
+    }
+    return *this;
+  }
+  Node(Node&&) noexcept = default;
+  Node& operator=(Node&&) noexcept = default;
 };
 
 /// One way on of a node that waits and has several: {"update", [this] { ... }}.
@@ -277,22 +297,22 @@ struct BlueprintCore : logic::PureNodes {
   /// flow_delay(n, seconds, [this] { ... }): waits, then goes on. A call while it waits is ignored.
   template <class N, class F> void flow_delay(N& n, f64 duration, F&& then) {
     if (!logic::flow::delay_start(n.memory)) return;
-    n.later = [f = std::forward<F>(then)](int) { f(); };
+    n.more().later = [f = std::forward<F>(then)](int) { f(); };
     kern_wait(N::id, duration);
   }
   template <class N> void flow_delay_resume(N& n) {
     logic::flow::delay_done(n.memory);
-    const auto later = n.later;  // (what follows may start the wait again)
+    const auto later = n.more().later;  // (what follows may start the wait again)
     if (later) later(0);
   }
   /// Retriggerable Delay: every new call starts the wait again.
   template <class N, class F> void flow_retrigger_delay(N& n, f64 duration, F&& then) {
     kern_cancel(N::id);
-    n.later = [f = std::forward<F>(then)](int) { f(); };
+    n.more().later = [f = std::forward<F>(then)](int) { f(); };
     kern_wait(N::id, duration);
   }
   template <class N> void flow_retrigger_delay_resume(N& n) {
-    const auto later = n.later;
+    const auto later = n.more().later;
     if (later) later(0);
   }
   /// flow_tween<"smooth">(n, "play", seconds, {{"update", [this] { ... }}, {"finished", [this] { ... }}}):
@@ -306,7 +326,7 @@ struct BlueprintCore : logic::PureNodes {
     logic::flow::tween_play(n.memory, time_now(), duration);
     std::function<void()> update, finished;
     for (const Path& p : paths) (p.pin == "update" ? update : finished) = p.run;
-    n.later = [update, finished](int output) {
+    n.more().later = [update, finished](int output) {
       const std::function<void()>& run = output == 0 ? update : finished;
       if (run) run();
     };
@@ -316,7 +336,7 @@ struct BlueprintCore : logic::PureNodes {
     if (!logic::flow::tween_runs(n.memory)) return;
     bool finished = false;
     n.alpha = logic::flow::tween_step(n.memory, time_now(), Ease.view(), first, finished);
-    const auto later = n.later;
+    const auto later = n.more().later;
     if (!finished) kern_wait(N::id, 0);  // again next step
     if (!later) return;
     later(0);
@@ -379,7 +399,7 @@ struct BlueprintCore : logic::PureNodes {
 
   /// for (auto it = flow_for_each<Float>(n, list); it.next();): every item of the list as it
   /// is when the loop starts; n.item and n.index are the pass's. Where the loop is, is the node's
-  /// (n.kept, n.memory[0]) - like the index of a For Loop.
+  /// (n.more().kept, n.memory[0]) - like the index of a For Loop.
   template <class N, class T> struct ListLoop {
     BlueprintCore& self;
     N& n;
@@ -387,7 +407,7 @@ struct BlueprintCore : logic::PureNodes {
     bool next() {
       if (!first) n.memory[0] += 1;
       first = false;
-      const List<T>* list = static_cast<const List<T>*>(n.kept.get());
+      const List<T>* list = static_cast<const List<T>*>(n.more().kept.get());
       const std::size_t at = static_cast<std::size_t>(n.memory[0]);
       if (!list || at >= list->size() || !self.kern_pass()) return false;
       n.item = T((*list)[static_cast<u64>(at)]);
@@ -396,7 +416,7 @@ struct BlueprintCore : logic::PureNodes {
     }
   };
   template <class T, class N> ListLoop<N, T> flow_for_each(N& n, std::type_identity_t<List<T>> list) {
-    n.kept = std::make_shared<const List<T>>(std::move(list));
+    n.more().kept = std::make_shared<const List<T>>(std::move(list));
     n.memory[0] = 0;
     return {*this, n};
   }

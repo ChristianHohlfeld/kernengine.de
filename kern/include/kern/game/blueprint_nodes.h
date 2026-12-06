@@ -241,7 +241,7 @@ template <class Core> struct BlueprintNodesOf : Core {
   nodes::Robot walker_state(Actor target) const { GameWorld* g = kern_game(); return g ? nodes::walker_state(*g, kern_self(), target) : nodes::Robot{}; }
 
   /// for (auto it = flow_for_each_tag(n, tag); it.next();): every living actor with the tag, as the
-  /// loop starts; n.actor and n.index are the pass's. Where the loop is, is the node's (n.list,
+  /// loop starts; n.actor and n.index are the pass's. Where the loop is, is the node's (n.more().list,
   /// n.memory[0]) - like the index of a For Loop.
   template <class N> struct ActorLoop {
     BlueprintNodesOf& self;
@@ -251,15 +251,15 @@ template <class Core> struct BlueprintNodesOf : Core {
       if (!first) n.memory[0] += 1;
       first = false;
       const std::size_t at = static_cast<std::size_t>(n.memory[0]);
-      if (at >= n.list.size() || !self.kern_pass()) return false;
-      n.actor = self.kern_actor(n.list[at]);
+      if (at >= n.more().list.size() || !self.kern_pass()) return false;
+      n.actor = self.kern_actor(n.more().list[at]);
       n.index = static_cast<i64>(at);
       return true;
     }
   };
   template <class N> ActorLoop<N> flow_for_each_tag(N& n, const Text& tag) {
     GameWorld* g = kern_game();
-    n.list = g ? nodes::actors_with_tag(*g, tag) : std::vector<logic::ActorRef>();
+    n.more().list = g ? nodes::actors_with_tag(*g, tag) : std::vector<logic::ActorRef>();
     n.memory[0] = 0;
     return {*this, n};
   }
