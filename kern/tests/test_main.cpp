@@ -3225,6 +3225,29 @@ TEST(logic_copy_bytes) {
   std::vector<u32> back_down = {1, 2, 3, 4};
   logic::bytes::copy(back_down.data(), back_down.size(), Code::u32, 0, back_down.data(), back_down.size(), Code::u32, 1, 12);
   for (int k = 0; k < 4; ++k) CHECK(back_down[static_cast<std::size_t>(k)] == moved_back[k]);
+  // bytes into bytes (copied at once - nodes.h): what memmove makes of them, 0 for a byte the source does not have, nothing
+  // written beyond the list or before it - every place, length and start, into another list and into itself, u8 and i8
+  for (const Code code : {Code::u8, Code::i8})
+    for (const bool itself : {false, true})
+      for (i64 at = -3; at <= 8; ++at)
+        for (i64 first = -3; first <= 8; ++first)
+          for (i64 count = -1; count <= 10; ++count) {
+            const std::vector<u8> start = {11, 22, 33, 44, 55, 66};
+            const std::vector<u8> other = {101, 102, 103, 104, 105};
+            std::vector<logic::num::Typed<u8>> to(start.begin(), start.end()), from(other.begin(), other.end());
+            const std::vector<u8> source = itself ? start : other;   // (the bytes read, as they were)
+            std::vector<u8> want = start;
+            for (i64 k = 0; k < count; ++k) {
+              const i64 t = at + k, src = first + k;
+              if (t < 0 || t >= static_cast<i64>(want.size())) continue;
+              want[static_cast<std::size_t>(t)] = src >= 0 && src < static_cast<i64>(source.size()) ? source[static_cast<std::size_t>(src)] : 0;
+            }
+            if (itself) logic::bytes::copy(to.data(), to.size(), code, at, to.data(), to.size(), code, first, count);
+            else logic::bytes::copy(to.data(), to.size(), code, at, from.data(), from.size(), code, first, count);
+            bool same = true;
+            for (std::size_t k = 0; k < want.size(); ++k) same = same && logic::num::raw_value(to[k]) == want[k];
+            CHECK(same);
+          }
   // the node on a graph: the list's numbers suit its setting, or the check says so
   const logic::Graph wrong = logic_graph(R"({"variables":[{"name":"G","type":"f64_list","value":[]}],
     "nodes":[{"id":1,"type":"list.copy_bytes","params":{"variable":"G","code":"i32","from_code":"u8"}}]})");

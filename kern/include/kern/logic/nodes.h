@@ -5,6 +5,7 @@
 // Nothing here knows about graphs.
 #pragma once
 
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -2126,6 +2127,20 @@ template <class D, class S> void copy(D* to, std::size_t to_count, Code into, i6
   const i64 size = static_cast<i64>(to_count) * w;
   const i64 lo = d0 < 0 ? 0 : d0, hi = d0 + count > size ? size : d0 + count;  // (the bytes of `to` written: lo .. hi - 1)
   if (lo >= hi) return;
+  if constexpr (std::is_same_v<D, S> && sizeof(D) == 1 && std::is_trivially_copyable_v<D>) {
+    if (into == of && w == 1) {
+      // bytes into bytes of the same number (a list of u8 into one of u8 - a map tile handed on): each entry is its byte -
+      // what the passes below do byte by byte, done at once: the entries of `from` that are there (as memmove: a list into
+      // itself reads them as they were), 0 for those it does not have
+      const i64 s_lo = s0 + (lo - d0), s_hi = s0 + (hi - d0);   // (the bytes of `from` read: s_lo .. s_hi - 1)
+      const i64 have_lo = s_lo < 0 ? 0 : s_lo, have_hi = s_hi > static_cast<i64>(from_count) ? static_cast<i64>(from_count) : s_hi;
+      if (have_lo < have_hi) std::memmove(to + (lo + (have_lo - s_lo)), from + have_lo, static_cast<std::size_t>(have_hi - have_lo));
+      const i64 zero_front = (have_lo < have_hi ? have_lo : s_hi) - s_lo;   // (of `from` before its first entry)
+      if (zero_front > 0) std::memset(static_cast<void*>(to + lo), 0, static_cast<std::size_t>(zero_front));
+      if (have_lo < have_hi && s_hi > have_hi) std::memset(static_cast<void*>(to + (lo + (have_hi - s_lo))), 0, static_cast<std::size_t>(s_hi - have_hi));
+      return;
+    }
+  }
   bool same = false;  // (is `from` the list `to` itself?)
   if constexpr (std::is_same_v<D, S>) {
     same = !std::less<const S*>{}(from, to) && std::less<const S*>{}(from, to + to_count);
