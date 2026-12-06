@@ -131,9 +131,10 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   p->runtime->budget = p->project.settings.loop_budget;   // (the loop guard is the project's: settings "loopBudget")
   // (each program Blueprint is an instance of its own - a library too, as an actor's in a world: the program's C++
   // calls it as its class on that object; its Self is its place in the project, from 1 - no actor)
+  logic::BlueprintKeys keys;   // (each library's key worked out once, for all of them: logic::blueprint_key)
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
-    if (!b.logic.empty()) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name);
+    if (!b.logic.empty()) p->runtime->add(b.logic, static_cast<logic::ActorRef>(i + 1), b.name, &keys);
   }
   p->runtime->begin();
   // its Blueprints that run as their classes are the program's (kern/logic/blueprint_class.h): each one bound now, for
@@ -153,8 +154,10 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
     all.emplace_back(b.name, &b.logic);
-    // (only a Blueprint with jobs is asked whether it runs as its class - a library too, which has no instance)
-    if (has_jobs(b.logic) && !(p->runtime->native && logic::has_native_blueprint(b.logic, p->runtime->blueprints))) interpreted.emplace_back(b.name, &b.logic);
+    // (whether it runs as its class its instance says - added above, Self its place in the project: the Runtime found its
+    // class by the same graph it runs, and does not link and hash it a second time for that)
+    const logic::Instance* in = b.logic.empty() ? nullptr : p->runtime->find(static_cast<logic::ActorRef>(i + 1));
+    if (has_jobs(b.logic) && !(in && in->native())) interpreted.emplace_back(b.name, &b.logic);
   }
   p->jobs.define(interpreted, all, p->project.settings.loop_budget);
   p->app = given ? given : program_app(*p->runtime);

@@ -47,16 +47,18 @@ void GameWorld::start_logic() {
   if (project_) logic_->budget = project_->settings.loop_budget;
   // (the libraries a Blueprint uses: the level's, by the name of the actor that has them, then the project's)
   logic_->blueprints = logic::with_engine(world_blueprints(level_, project_));  // (and the engine's own libraries: kern/logic/engine_libraries.h)
-  if (!level_.logic.empty()) logic_->add(level_.logic, 0, "Level");
+  logic::BlueprintKeys keys;   // (each library's key worked out once, for all of them: logic::blueprint_key)
+  if (!level_.logic.empty()) logic_->add(level_.logic, 0, "Level", &keys);
   for (const Actor& a : level_.actors)
-    if (a.logic && !a.logic->empty()) logic_->add(*a.logic, static_cast<logic::ActorRef>(a.id), a.name);
+    if (a.logic && !a.logic->empty()) logic_->add(*a.logic, static_cast<logic::ActorRef>(a.id), a.name, &keys);
   // the jobs (Function::job) of its Blueprints the interpreter runs - one that runs as its class has them in the program
   // already (KERN_JOB): defined while its logic runs, on what it finds as it finds it (the level's, then the project's)
   InterpretedJobs::Named interpreted, all;
   for (const Actor& a : level_.actors)
     if (a.logic && !a.logic->empty()) {
       all.emplace_back(a.name, &*a.logic);
-      if (has_jobs(*a.logic) && !(logic_->native && logic::has_native_blueprint(*a.logic, logic_->blueprints))) interpreted.emplace_back(a.name, &*a.logic);
+      const logic::Instance* in = logic_->find(static_cast<logic::ActorRef>(a.id));   // (its instance says whether it runs as its class)
+      if (has_jobs(*a.logic) && !(in && in->native())) interpreted.emplace_back(a.name, &*a.logic);
     }
   if (project_)
     for (const ProgramBlueprint& b : project_->blueprints) all.emplace_back(b.name, &b.logic);

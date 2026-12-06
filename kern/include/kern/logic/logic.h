@@ -804,6 +804,9 @@ bool export_ok(const Function& f, std::string* why = nullptr);
 /// reference to a List<u8> (the output bytes), then a List<u8> (the input bytes) -, no output, of the Blueprint itself?
 bool job_ok(const Function& f, std::string* why = nullptr);
 bool graph_from_json(const json::Value& j, Graph& out, std::string* error = nullptr);
+/// The same, with the enums, structs and functions of `front` (a graph's JSON) before its own - as if its lists held them
+/// first (graph_from_level_json: the engine's types and functions a Blueprint uses, in front of its own).
+bool graph_from_json(const json::Value& j, const json::Value* front, Graph& out, std::string* error = nullptr);
 
 /// The value something of type `t` has when nothing else is said: the zero of a value type, the
 /// empty list - and of a struct every field at its declared default.
@@ -1199,9 +1202,16 @@ struct CodeLayout {
 
 /// Compiles an instance's graph to a WebAssembly module (the JIT's input).
 std::vector<u8> compile_wasm(const class Instance& inst);
-/// Content hash of a graph (what a Blueprint's C++ class registers under: places and comments
-/// are left out, everything else changes it).
+/// Content hash of a graph (places and comments are left out, everything else changes it).
 u64 graph_hash(const Graph& g);
+/// The keys of Blueprints worked out so far (blueprint_key), by name: given along while a program or a world adds its
+/// Blueprints, each library's key is worked out once there.
+using BlueprintKeys = std::unordered_map<std::string, u64>;
+/// What a Blueprint's C++ class is registered under (register_native_blueprint): its own content (graph_hash) and the key
+/// of each library it uses (Graph::uses, the engine's libraries among them) - what the one graph it runs as with them
+/// (logic::link) is made of; the same inputs, the same graph. A Blueprint that uses none: its graph_hash. 0: a library it
+/// uses is not there (nothing is registered under 0). `known`: the keys worked out before, and where this one is put.
+u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known = nullptr);
 
 /// A Blueprint compiled from its C++ text (kern/logic/blueprint.h, docs/blueprint_cpp.md), as the
 /// engine reaches it: by name, at the boundary. Inside, the class calls its own functions and
@@ -1315,12 +1325,6 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
-/// Has the binary the class of this graph (register_native_blueprint)? A Runtime with `native` on then runs it as that
-/// class - its jobs too are the class's (KERN_JOB, its glue).
-bool has_native_blueprint(const Graph& g);
-/// The same for a Blueprint as a runtime runs it (Runtime::add): with the libraries it uses (`all`) linked into it - the
-/// class is of that one graph.
-bool has_native_blueprint(const Graph& own, const Blueprints& all);
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test
@@ -1380,7 +1384,10 @@ class Instance {
     };
     std::vector<Step> steps;
   };
-  Instance(Runtime& rt, const Graph& graph, ActorRef self, std::string name);
+  /// `as_class`: it runs as its class (Runtime::add found it compiled into the program) - the interpreter's tables of its
+  /// nodes (their pins, values, wires) are made only for its events and what feeds them, which the engine still runs
+  /// here (an event's own side: Every N Seconds counts its time; what it hands the handler); the rest the class runs.
+  Instance(Runtime& rt, Graph graph, ActorRef self, std::string name, bool as_class = false);
   ~Instance();
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
@@ -1671,8 +1678,9 @@ class Runtime {
   ~Runtime();
   Host& host() { return host_; }
   const Library& lib() const { return lib_; }
-  /// Compiles and adds a graph. Errors from check() disable the instance and are reported.
-  Instance* add(const Graph& graph, ActorRef self, std::string name);
+  /// Compiles and adds a graph. Errors from check() disable the instance and are reported. A Blueprint whose class the
+  /// program has (blueprint_key: `keys`, given along while many are added) runs as it - not linked, not checked again.
+  Instance* add(const Graph& graph, ActorRef self, std::string name, BlueprintKeys* keys = nullptr);
   /// The Blueprints of the project: where a Blueprint's libraries are found (Graph::uses). A
   /// Blueprint that uses libraries runs as one graph with them (logic::link).
   Blueprints blueprints;
