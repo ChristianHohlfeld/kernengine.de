@@ -15885,6 +15885,10 @@ class TestWriter:
                 want_type = ""   # (how the test spells what the call gives, see `wrap`)
                 # the function's own call is counted: how often it asks for memory (converted::counted)
                 counted = f"converted::counted([&] {{ return {target}; }})"
+                if says(self.tree, d, "KERN_ON_VALUE"):
+                    # (a method of the engine that works on its value: the fault its own code records - kern::fail - is a call
+                    # of the engine, as the Blueprint's node engine.fail is one: seen while it runs, kern::detail::fail_seen)
+                    counted = f"converted::faults_seen([&] {{ return {counted}; }})"
                 for n, t in reversed([(n, t) for n, t in zip(names, types) if n in braced]):
                     counted = f"converted::listed({n}, [&](std::initializer_list<{t[len('std::vector<'):-1]}> {braced[n]}) {{ return {counted}; }})"
                 if f.ctor:

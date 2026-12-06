@@ -1368,12 +1368,22 @@ inline void source_fails(const char* text);
 template <class Call> decltype(auto) counted(Call&& call) {
   struct Ends {
     ~Ends() {
-      ::kern::detail::fail_seen = nullptr;
       g_source_asks = cost::end();
       if (cost::tracing) g_source_trace = cost::now;
     }
   };
   cost::begin();
+  const Ends ends;
+  return call();
+}
+/// The source's call of a method of the engine that works on its value (KERN_ON_VALUE - MeshData::push_extra): its own code
+/// records a fault with kern::fail, where the Blueprint's library function has the node engine.fail - while it runs, each
+/// fault recorded is a call of the engine the source asks (not in a call of the engine: engine_call). Only there: what the
+/// engine records inside its own functions that a source calls directly (a world's runtime) is no call of the source's.
+template <class Call> decltype(auto) faults_seen(Call&& call) {
+  struct Ends {
+    ~Ends() { ::kern::detail::fail_seen = nullptr; }
+  };
   const Ends ends;
   ::kern::detail::fail_seen = source_fails;
   return call();

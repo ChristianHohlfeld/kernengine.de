@@ -64,9 +64,9 @@ using f64 = double;
 /// can write `return fail("...")`.
 bool fail(const char* format, ...) __attribute__((format(printf, 1, 2)));
 namespace detail {
-/// Who sees each fault fail() records, with its text: no one (null) - but the test of a library of the engine
-/// (kern/test/converted.h), while the source of one of its functions runs: the engine's own header code that reports a
-/// fault (MeshData::push_extra, KERN_ON_VALUE) asks the engine as the Blueprint's node engine.fail does.
+/// Who sees each fault fail() records, with its text: no one (null) - but the test of a method of the engine that works on
+/// its value (KERN_ON_VALUE - MeshData::push_extra; kern/test/converted.h faults_seen), while its source runs: the fault
+/// its own code records asks the engine, as the Blueprint's node engine.fail does.
 inline void (*fail_seen)(const char* text) = nullptr;
 }  // namespace detail
 /// The message of the most recent fail(); empty string when none.
