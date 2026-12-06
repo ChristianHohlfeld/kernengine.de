@@ -93,6 +93,22 @@ PY
     say "the service did not take the standing order ($body)" >&2
   fi
 }
+# Is the standing order's training under way (running, paused, waiting, checking, ending - or
+# ended by the service, to go on)? Its job is the order's for the trainer that runs.
+ordering() {
+  local file="$here/kern/tools/mag-auftrag.json" build
+  [ -f "$file" ] || return 1
+  build="$(running build)"
+  [ -n "$build" ] || return 1
+  ask /v1/current | python3 -c '
+import json, sys, uuid
+key = sys.argv[1] + " " + sys.argv[2]
+try: job = json.load(sys.stdin)
+except Exception: sys.exit(1)
+mine = job.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
+under_way = job.get("state") in ("running", "paused", "waiting", "checking", "stopping") or (job.get("state") == "stopped" and job.get("interrupted") is True)
+sys.exit(0 if mine and under_way else 1)' "$(git -C "$here" hash-object "$file")" "$build"
+}
 self="$(git hash-object "$0")"
 args=("$@")
 
@@ -114,6 +130,13 @@ if [ "$auto" = 1 ]; then
   if [ -n "$live_trainer" ] && [ "$live_trainer" = "$(running build)" ] && [ "$live_trainer" = "$(cat "$out/BUILD" 2>/dev/null || true)" ] &&
      [ "$live_mag" = "$(kern/tools/trainer_id.sh --mag)" ] && [ "$(running service)" = "$(git rev-parse HEAD:kern/tools/lehrer_remote.py)" ]; then
     order
+    exit 0
+  fi
+  # A release that computes otherwise (another trainer) would start the standing order's training
+  # again from nothing: it waits while that training is under way, until it ends or is stopped
+  # (Chris, 6.12.2026). A release with the same trainer - faster, say - comes at once.
+  if [ -n "$live_trainer" ] && [ "$live_trainer" != "$(running build)" ] && ordering; then
+    say "release ${sha:0:7} computes otherwise (trainer $live_trainer): it waits while the standing order's training is under way"
     exit 0
   fi
 fi

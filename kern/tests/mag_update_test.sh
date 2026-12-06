@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -110,12 +110,13 @@ import json, signal, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 now = {"service": sys.argv[3], "state": sys.argv[4]}
 program = sys.argv[6]
+job = sys.argv[7] if len(sys.argv) > 7 else "a"
 def ended(*_):
     now["service"], now["state"] = sys.argv[5], "stopped"
 signal.signal(signal.SIGTERM, ended)
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({"build": sys.argv[2], "service": now["service"], "program": program} if self.path == "/v1/info" else {"id": "a", "state": now["state"]}).encode()
+        body = json.dumps({"build": sys.argv[2], "service": now["service"], "program": program} if self.path == "/v1/info" else {"id": job, "state": now["state"]}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
@@ -244,4 +245,20 @@ for _ in $(seq 1 100); do case "$(curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "
 out="$(auto 2>&1)" || fail "order again: exit $?"
 [ -z "$out" ] || fail "order again said: $out"
 [ "$(current)" = "$first" ] || fail "order again: another job"
+echo "14. a release with another trainer while the standing order's training runs: it waits - nothing checked out, nothing said but that"
+order_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$(git -C "$co" hash-object "$co/kern/tools/mag-auftrag.json")" "$t2")"
+mock "$order_port" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "$order_job"
+order_pid=$!
+for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$order_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
+live "$x"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" KERN_LEHRER_PID="$order_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "waits: exit $?"; }
+case "$out" in *"release ${x:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "waits said: $out";; esac
+[ "$(head_of)" = "$o" ] || fail "waits: something was checked out"
+kill -0 "$order_pid" || fail "waits: the service was ended"
+echo "14b. another training than the order's (one from the Studio): the release does not wait - it is checked out (the build then is cut short here)"
+mock "$((order_port + 1))" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "b"
+for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$((order_port + 1))/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
+set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$((order_port + 1))" timeout 25 "$update" --auto 2>&1)"; set -e
+case "$out" in *"it waits"*) echo "$out" | tail -20; fail "another training: the release waited";; esac
+[ "$(head_of)" = "$x" ] || { echo "$out" | tail -20; fail "another training: X was not checked out"; }
 echo "mag follows the Studio's release: passed"
