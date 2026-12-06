@@ -115,7 +115,7 @@ KERN_TEST(converted_engine_geo_mesh_data) {
   {  // MeshData::vertex_count
     converted::Tally tally("MeshData_vertex_count");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] MeshData& a0) { return converted::counted([&] { return a0.vertex_count(); }); };
+    const auto run = [&]([[maybe_unused]] MeshData& a0) { return converted::faults_seen([&] { return converted::counted([&] { return a0.vertex_count(); }); }); };
     for (int i = 0; tally.more(i); ++i) {
       MeshData a0 = draw_kern__MeshData(draw);
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
@@ -136,7 +136,7 @@ KERN_TEST(converted_engine_geo_mesh_data) {
   {  // MeshData::push
     converted::Tally tally("MeshData_push");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] MeshData& a0, [[maybe_unused]] Vec3& a1, [[maybe_unused]] Vec3& a2, [[maybe_unused]] Vec3& a3, [[maybe_unused]] Vec2& a4) { converted::counted([&] { return a0.push(std::move(a1), std::move(a2), std::move(a3), std::move(a4)); }); return std::move(a0); };
+    const auto run = [&]([[maybe_unused]] MeshData& a0, [[maybe_unused]] Vec3& a1, [[maybe_unused]] Vec3& a2, [[maybe_unused]] Vec3& a3, [[maybe_unused]] Vec2& a4) { converted::faults_seen([&] { return converted::counted([&] { return a0.push(std::move(a1), std::move(a2), std::move(a3), std::move(a4)); }); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
       MeshData a0 = draw_kern__MeshData(draw);
       Vec3 a1 = draw.vector();
@@ -161,7 +161,7 @@ KERN_TEST(converted_engine_geo_mesh_data) {
   {  // MeshData::push_extra
     converted::Tally tally("MeshData_push_extra");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
-    const auto run = [&]([[maybe_unused]] MeshData& a0, [[maybe_unused]] kern::Span<const float>& a1) { converted::counted([&] { return a0.push_extra(a1); }); return std::move(a0); };
+    const auto run = [&]([[maybe_unused]] MeshData& a0, [[maybe_unused]] kern::Span<const float>& a1) { converted::faults_seen([&] { return converted::counted([&] { return a0.push_extra(a1); }); }); return std::move(a0); };
     for (int i = 0; tally.more(i); ++i) {
       MeshData a0 = draw_kern__MeshData(draw);
       kern::Span<const float> a1 = converted::kept_span(draw_list(draw, [&]() -> float { return static_cast<float>(draw.number()); }));
