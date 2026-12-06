@@ -1336,8 +1336,16 @@ struct Writer {
   /// by its name, a list entry by the value of its index input: Cars[n4.index].Wheels[0].
   /// `prefix`: "" for the node's own place; "<input>." for the place a call gives that reference
   /// input of its function (logic::ref_key).
-  std::string place_text(int x, int c, const std::string& prefix = {}) {
+  /// `read`: the place is read (Get) - where its path has an entry of a list and its variable can be changed, the
+  /// variable is read as it stands: kern::read(Cars)[i].Speed (a const view: an entry beyond the list is the zero of
+  /// its type, read there - nothing is made beside the list, nothing is called).
+  std::string place_text(int x, int c, const std::string& prefix = {}, bool read = false) {
     std::string r = at(x).node->param(prefix + "variable");
+    if (read && prefix.empty() && at(x).node->param("bound").empty() && at(x).node->param("path").find("[]") != std::string::npos) {
+      Variable named;
+      const Graph::Root root = s.g.root_of(*at(x).node, named);
+      if (root == Graph::Root::variable || root == Graph::Root::local || root == Graph::Root::reference || root == Graph::Root::input) r = "kern::read(" + r + ")";
+    }
     if (prefix.empty() && !at(x).node->param("bound").empty()) {
       // (a place of the engine: the output of the node that bound it - n12.result)
       const EngineFunction* f = bound_function(s.g, *at(x).node);
@@ -1656,7 +1664,7 @@ struct Writer {
   std::string pure(int x, int c) {
     order.push_back(x);
     const std::string t = at(x).def->type;
-    if (t == "var.get") return place_text(x, c);
+    if (t == "var.get") return place_text(x, c, {}, true);
     if (t == "func.pure") {
       const std::string args = call_args(x, c);
       return at(x).node->param("function") + "(" + args + ")";
@@ -3776,6 +3784,29 @@ struct Reader {
     if (t.s == "kern") {
       p += 1;
       if (!expect("::")) return s;
+      if (accept("read")) {
+        // kern::read(Cars)[i].Speed: the place read as it stands (Get) - a variable, a local variable, an input
+        if (!expect("(")) return s;
+        const Tok v = peek();
+        if (v.kind != Tok::id) { fail(p, "kern::read(variable): a variable expected, not " + shown(v)); return s; }
+        Variable named;
+        const Graph::Root root = root_here(v.s, named);
+        if (root == Graph::Root::none || root == Graph::Root::bound) { fail(p, "kern::read(" + v.s + "): \"" + v.s + "\" is no variable"); return s; }
+        const std::size_t name_at = p;
+        ++p;
+        if (!expect(")")) return s;
+        std::size_t q = 0;
+        std::string path;
+        if (!path_ahead(q, path) || !place_fits(v.s, path, name_at, false)) return s;
+        if (path.find("[]") == std::string::npos) { fail(name_at, "kern::read(" + v.s + ") reads a place through an entry of a list: kern::read(" + v.s + ")[i]"); return s; }
+        std::vector<std::pair<std::string, std::string>> params = naming(v.s);
+        params.push_back({"path", path});
+        const int node = make("var.get", s.tok, std::move(params));
+        if (node < 0 || !place_rest(node)) return s;
+        s.node = node;
+        s.root = true;
+        return s;
+      }
       if (accept("to")) {
         TypeRef to;
         if (!expect("<")) return s;

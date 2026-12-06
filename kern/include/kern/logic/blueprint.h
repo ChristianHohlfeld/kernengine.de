@@ -65,6 +65,11 @@ template <class T, std::size_t N> using Fixed = logic::Fixed<T, N>;
 
 /// What a node keeps between runs: the member n<id> of a node with memory (a loop's index, Do
 /// Once, Gate ...). The same four numbers the interpreter keeps for the node.
+/// kern::read(Cars)[i].Speed: a place read as it stands (Get) - through a const view of its variable, so that an entry
+/// beyond a list is the zero of its type, read there (List::operator[] const): nothing is made beside the list and
+/// nothing is called, as the interpreter reads it (Instance::spot). A place that is changed is written without it.
+template <class T> constexpr const T& read(const T& place) noexcept { return place; }
+
 template <u32 Id> struct Node {
   static constexpr u32 id = Id;
   f64 memory[4] = {0, 0, 0, 0};
