@@ -1066,3 +1066,17 @@ Danach ist der Workflow „SpawnCity" grün, und SpawnCity kann zurück ins Depl
   Zustände braucht ein Design (Handle des Objekts der Engine des Blueprints = Stellvertreter im Test). Auch Fall lookapp hat
   das (0/4 geschrieben - der Fall prüfte nur Log-Zeilen).
 - Bausteine: Schritt 0 (Schicht L17 + grund/spielelemente) als Nächstes.
+
+## 6.12. ~02:00 — SpawnCity schnell (Claude, SpawnCity-Sitzung)
+
+Online war SpawnCity aus den Blueprints unbenutzbar (eine echte Kachel ~140 s). Messung kern/games/spawncity/tests/tempo
+(dichte Kachel, nativ, Projekt gegen Quelltext), Profile gprof/Callgrind. Live auf main (PR #44, #48):
+- Konverter: Span<const T> ist konstanter Referenz-Eingang (vorher Kopie der Kachel je Aufruf). 190 s -> 3,8 s.
+- Engine: check() ohne quadratische Suchen; Direct<Num<T>> ohne Value; Runtime prüft den Graphen einer Klasse nicht
+  erneut (blueprint_cpp gibt nur geprüften Graphen eine Klasse); link schlägt je Bibliothek einmal nach; graph_hash über
+  den JSON-Baum (gleicher Text <=> gleicher Hash; -0 = 0, nicht endlich = null).
+- Fehler aus PR #41 behoben: Jobs von Klassen mit Bibliotheken liefen interpretiert (Hash des unverlinkten Graphen).
+- Stand: Stadt steht nach 0,87 s (Quelltext 0,13 s), Start 0,84 s (Quelltext 0,01 s).
+- OFFEN, Entscheidung des Besitzers: MeshData::push kopiert das ganze Mesh je Aufruf durch die Tür (quadratisch,
+  Hauptrest). Jeder saubere Weg ändert eine Regel (Methoden als Bibliotheksfunktionen / Engine-Typ in der Klasse /
+  rohe Zahlenlisten). Empfehlung: Methoden, die nur speichern/lesen (push, push_extra, clear, vertex_count).
