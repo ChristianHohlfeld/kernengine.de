@@ -14,12 +14,23 @@
 namespace kern::logic {
 namespace {
 
+// (WebAssembly runs on one thread - wasi-sdk has no std::recursive_mutex there; natively the Lehrer's workers share them)
+#if defined(__wasi__)
+struct Reading {};
+struct ReadingLock {
+  explicit ReadingLock(Reading&) {}
+};
+#else
+using Reading = std::recursive_mutex;
+using ReadingLock = std::lock_guard<std::recursive_mutex>;
+#endif
+
 struct Libraries {
   std::vector<std::string> names;                                              // (every one the engine has)
   std::map<std::string, const EngineLibraryText*, std::less<>> texts;
   std::map<std::string, std::unique_ptr<Graph>, std::less<>> graphs;          // (those read - each the first time it is asked for)
   std::map<std::string, bool, std::less<>> broken;
-  std::recursive_mutex reading;   // (one that uses another reads it on the way: the same thread asks again)
+  Reading reading;   // (one that uses another reads it on the way: the same thread asks again)
 };
 
 bool off = false;
@@ -46,7 +57,7 @@ const std::vector<std::string>& engine_library_names() { return libraries().name
 const Graph* engine_library(std::string_view name) {
   // (read the first time it is asked for, then kept: a program reads the libraries its Blueprints use, not all of them)
   Libraries& all = libraries();
-  std::lock_guard<std::recursive_mutex> lock(all.reading);
+  ReadingLock lock(all.reading);
   if (auto found = all.graphs.find(name); found != all.graphs.end()) return found->second.get();
   const auto text = all.texts.find(name);
   if (text == all.texts.end() || all.broken.count(name)) return nullptr;
