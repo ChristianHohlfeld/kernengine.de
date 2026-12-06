@@ -378,7 +378,10 @@ struct BlueprintCore : logic::PureNodes {
         n.index = at;
         return true;
       }
-      return next_in_f64(self, n, first);
+      bool was_first = first;   // (its own copy goes to the f64's way: nothing of the loop leaves it)
+      const bool runs = next_in_f64(self, n, was_first);
+      first = was_first;
+      return runs;
     }
     // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body; given what
     // it needs, not the loop: the loop's own numbers stay in registers)
@@ -554,10 +557,13 @@ struct BlueprintCore : logic::PureNodes {
   }
   template <class T, logic::engine_values::NamesPlace P> static void list_append(List<T>& list, const P& items) { list_append<T>(list, read_of(items)); }
   template <class T, logic::engine_values::NamesPlace P> static void list_insert_list(List<T>& list, Int index, const P& items) { list_insert_list<T>(list, index, read_of(items)); }
-  template <class T> static void list_append(List<T>& list, std::type_identity_t<logic::Items<T>> items) {
+  template <class T> [[gnu::always_inline]] static void list_append(List<T>& list, std::type_identity_t<logic::Items<T>> items) {
     logic::list::insert_items(list, static_cast<i64>(list.size()), items.first, items.count);
   }
-  template <class T> static void list_insert_list(List<T>& list, Int index, std::type_identity_t<logic::Items<T>> items) { logic::list::insert_items(list, index, items.first, items.count); }
+  // (Insert List: compiled where it stands, as logic::list::insert_items - a value's bytes put on in a few instructions)
+  template <class T> [[gnu::always_inline]] static void list_insert_list(List<T>& list, Int index, std::type_identity_t<logic::Items<T>> items) {
+    logic::list::insert_items(list, index, items.first, items.count);
+  }
   template <class T> static void list_reserve(List<T>& list, Int count) { logic::list::reserve(list, count); }
   /// Copy Bytes: list_copy_bytes<"f32", "u8">(Grid, at, Bytes, from, count) - `count` bytes of the numbers of
   /// Bytes (each the number of the second setting) from its entry `from` on into the entries of the place
