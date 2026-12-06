@@ -5168,6 +5168,11 @@ class Emit:
             if (k == "CXXOperatorCallExpr" and callee_name(x) in ("operator*", "operator->") and len(kids(x)) == 2) or (k == "UnaryOperator" and x.get("opcode") == "*" and kids(x)):
                 held = kids(x)[-1]   # (what an owned value or a pointer holds - `*gaps_`: as long as nothing after sets it)
                 return fixed(held) and not self.reads(held) & changed
+            if (k == "ArraySubscriptExpr" and len(kids(x)) == 2) or (k == "CXXOperatorCallExpr" and callee_name(x) == "operator[]" and len(kids(x)) == 3):
+                # (an entry of a list - `apron[g.index]`: where it is as long as nothing after changes the list or the index -
+                # a list that gets an entry or loses one moves the others, and C++'s reference with them)
+                lst, at = (kids(x)[0], kids(x)[1]) if k == "ArraySubscriptExpr" else (kids(x)[1], kids(x)[2])
+                return fixed(lst) and not (self.reads(lst) | self.reads(at)) & changed and not self.steps_in(at)
             return k == "CXXThisExpr"
         cond, a, b = kids(init)
         rest = stmts[i + 1:]
