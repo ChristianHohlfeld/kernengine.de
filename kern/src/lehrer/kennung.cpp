@@ -90,8 +90,11 @@ Result run_probe_task(const ProbeTask& pt) {
   for (i32 randomized = 0; randomized < 2; ++randomized) {
     std::unique_ptr<DuckEnv> env = make_env(recipe, 7, randomized);
     env->task().randomize = randomized == 1;
-    // The curricula (Task::progress, the shoves): at the start, half way and in full.
-    for (i32 iteration : {0, 400, 1000}) {
+    // The curricula (Task::progress, the shoves): at the start, half way, in full - and a longer
+    // curriculum (Task::curriculum_end) every 500 iterations to its end, so its late stages are drawn too.
+    std::vector<i32> iterations = {0, 400, 1000};
+    for (i32 it = 1500; it <= env->task().curriculum_end(); it += 500) iterations.push_back(it);
+    for (i32 iteration : iterations) {
       prepare_env(*env, recipe, iteration);
       for (Actor actor : {Actor::network, Actor::reference, Actor::noisy, Actor::wild, Actor::cross_in, Actor::cross_out}) {
         if (randomized == 0 && iteration > 0 && actor != Actor::network) continue;  // (the clean robot: a sample)

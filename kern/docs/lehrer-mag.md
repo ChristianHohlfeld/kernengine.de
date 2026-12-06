@@ -65,8 +65,9 @@ daraus 40 Hex-Ziffern (Gits Hash über den Text). Der Text hat zwei Teile:
 
 - **Was ein Training rechnet, gerechnet** (`kern/src/lehrer/kennung.cpp`, der Probelauf): jede Art
   Aufgabe, die ein Training kennt (`task_kinds()` in `recipe.cpp`: Sprung mit und ohne Vorbild,
-  Stehen, zwei Szenarien, eine Keyframe-Bewegung), der saubere und der gestreute Roboter, die
-  Lehrpläne am Anfang, in der Mitte und voll, Episoden, die auslaufen, und Episoden, die mit einem
+  Stehen, Laufen nach Pollens Rezept, zwei Szenarien, eine Keyframe-Bewegung), der saubere und der
+  gestreute Roboter, die Lehrpläne am Anfang, in der Mitte und voll (ein längerer Lehrplan wie der
+  des Laufens zusätzlich alle 500 Iterationen bis zu seinem Ende, `Task::curriculum_end`), Episoden, die auslaufen, und Episoden, die mit einem
   Sturz enden; gehandelt wird mit Pollens Laufnetz, mit Rauschen, mit dem Vorbild der Aufgabe, wild
   und mit eingedrehten Beinen. Jeder Tick geht Bit für Bit in einen Hash: Zustand, beide
   Beobachtungen, Belohnung, jeder Belohnungsanteil. Dazu eine Episode, die mitten im Lauf gesichert

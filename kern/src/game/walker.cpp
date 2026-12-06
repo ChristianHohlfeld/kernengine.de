@@ -251,8 +251,8 @@ void set_walker_world(Level& l) {
   l.world.contact_speed = kContactSpeed * kWalkerSlow;
 }
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play) {
-  std::vector<Actor> parts = micro_duck_actors(rollers, play);
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play, bool soles_only) {
+  std::vector<Actor> parts = micro_duck_actors(rollers, play, soles_only);
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -387,7 +387,7 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
+std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
   // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
   const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
@@ -483,6 +483,7 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
     // servos: what a fallen duck lies and slides on).
     for (const DuckHullDef& h : kDuckHulls) {
       if (h.link != i || (blade && h.sole)) continue;  // the blade has no sole: its wheels touch
+      if (soles_only && !h.sole) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
@@ -509,7 +510,7 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play) {
       a.colliders.push_back(c);
     }
     for (const char* shell : kDuckShellBodies)
-      if (std::strcmp(shell, l.body) == 0) {
+      if (!soles_only && std::strcmp(shell, l.body) == 0) {
         ColliderComponent c;
         c.shape = ColliderShape::hull;  // the convex hull of the link's mesh
         c.friction = kDuckShellFriction;

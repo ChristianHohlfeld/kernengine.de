@@ -274,7 +274,12 @@ hinterlassen hat; der Stoß kommt danach (mjlabs Reihenfolge). Die Lehrpläne z�
 wie mjlab (Iteration × 24); Kern stellt sie zu Beginn jeder Iteration, mjlab bei jedem Reset – die
 Bereichs-Lehrpläne (`>=`) springen dadurch einen Schritt später.
 
-**Der Roboter** ist der von `robot_walk.xml`: ohne Getriebespiel (`Task::gear_play`). Start mit dem
+**Der Roboter** ist der von `robot_walk.xml` unter `FULL_COLLISION`: ohne Getriebespiel
+(`Task::gear_play`), und nur die beiden Sohlen stoßen an (`Task::soles_only`). Pollens
+`CollisionCfg` schaltet mit `disable_other_geoms` jede andere Geometrie ab, auch die Servo-Gehäuse und
+die Schalen. Bis 6.12.2026 stießen in Kern auch Gehäuse (reibungsfrei) und Schalen an: Ein Netz lernte,
+auf der Seite bei etwa 65° zu liegen und zu rutschen – in Pollens Simulator sinkt eine liegende Ente
+weiter, kippt über 70° und die Episode endet. Start mit dem
 Rumpfursprung auf 0,12–0,13 m, Gierwinkel beliebig, Sohlenreibung 0,7–1,3. Stöße ±0,3 m/s alle
 3–6 s von Anfang an (`Recipe::push_ramp` aus), Schwerpunkt Rumpf ±3 → 5/10/15 mm ab Iteration
 500/1000/1500, Kopf ±3 → 5/10 mm ab 500/1000; sonst die Variation aus Abschnitt 1.
@@ -291,7 +296,8 @@ Bis 5.12.2026 bekam jede Ente über der 128. keine Welt: ihre Episoden endeten i
 **Gegenprobe:** Pollens velstand-Netz in dieser Aufgabe (`kern_lehrer --trace velstand.onnx --task
 velocity [--randomized]`, je 20 s): sauberer Roboter Ertrag 154–160 (Spurhalten linear 19–22 von 40,
 Drehung 21–25 von 40, aufrecht 36–38 von 40, Kopf 38–39 von 40, Luftzeit 22–27), volle Variation 142
-und 144, einmal nach 12 s gestürzt. Das Netz folgt also auch den Kopfbefehlen dieses Layouts.
+und 144, einmal nach 12 s gestürzt. Nur mit Sohlen (6.12.2026): sauber 160, volle Variation 142, beide
+20 s ohne Sturz. Das Netz folgt also auch den Kopfbefehlen dieses Layouts.
 
 ```
 kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx

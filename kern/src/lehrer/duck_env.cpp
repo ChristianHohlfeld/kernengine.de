@@ -65,7 +65,7 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
     l.world.step_hz = game::kWalkerStepHz;
     l.world.ground = true;
     l.world.ground_friction = 1.0f;  // as the example level's floor
-    duck_ = game::add_micro_duck(l, {0, 0, 0}, false, play == 1);
+    duck_ = game::add_micro_duck(l, {0, 0, 0}, false, play == 1, task_->soles_only());
     if (substeps > 0) l.world.substeps = substeps;
     l.find(duck_)->controller->autonomous = false;
     l.world.player = 0;

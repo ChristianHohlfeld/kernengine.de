@@ -62,6 +62,9 @@ class VelocityTask final : public Task {
   std::string name() const override { return "velocity"; }
   f32 episode_seconds() const override { return 20; }
   bool gear_play() const override { return false; }
+  // robot_walk.xml under FULL_COLLISION: the soles are its only colliding geoms. A duck lying on its
+  // side has nothing to lie on - it sinks past 70 degrees and the episode ends, as in Pollen's training.
+  bool soles_only() const override { return true; }
   // The critic's extra (mjlab's critic terms the actor lacks): base_lin_vel (3), foot_height (2),
   // foot_air_time (2), foot_contact (2), foot_contact_forces (2 x 3, sign x log1p|f|).
   i32 privileged() const override { return 15; }
@@ -71,6 +74,9 @@ class VelocityTask final : public Task {
             "dof_pos_limits", "action_rate_l2", "air_time", "foot_clearance", "foot_swing_height", "foot_slip",
             "self_collisions", "head_pose_tracking", "head_pose_bias"};
   }
+
+  // The last stages (standing 25 %, the head's widest range) are reached at 2000 iterations.
+  i32 curriculum_end() const override { return 2000; }
 
   void progress(i32 iteration) override {
     // mjlab runs the curricula at resets with common_step_counter (env steps): this iteration's
