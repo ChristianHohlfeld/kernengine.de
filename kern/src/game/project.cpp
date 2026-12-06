@@ -3,6 +3,8 @@
 
 #include "kern/game/level.h"
 #include "kern/logic/engine_libraries.h"
+#include <cstdio>
+#include <cstdlib>
 
 namespace kern::game {
 namespace {
@@ -64,6 +66,11 @@ json::Value to_json(const Project& p) {
     json::Value x = json::Value::object();
     x.set("name", b.name);
     if (!b.folder.empty()) x.set("folder", b.folder);
+    if (b.key) {
+      char hex[24];
+      std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(b.key));
+      x.set("class", hex);
+    }
     x.set("logic", logic::graph_to_level_json(b.logic));  // (without what it holds of the engine: kern/logic/engine_libraries.h)
     bps.push(std::move(x));
   }
@@ -123,7 +130,13 @@ bool from_json(const json::Value& doc, Project& out, std::string* error) {
         if (!f->is_string()) return fail(error, place(i, bp.name) + ": folder: must be a name (a text)");
         bp.folder = f->as_string();
       }
-      if (const std::string e = json::unknown_key(b, {"name", "folder", "logic"}); !e.empty()) return fail(error, place(i, bp.name) + ": " + e);
+      if (const json::Value* c = b.find("class")) {
+        const std::string hex = c->is_string() ? c->as_string() : std::string();
+        char* end = nullptr;
+        bp.key = hex.size() == 16 ? std::strtoull(hex.c_str(), &end, 16) : 0;
+        if (!bp.key || !end || *end) return fail(error, place(i, bp.name) + ": class: the key of its class - 16 hex digits, not 0 (tools/blueprint_cpp --shell)");
+      }
+      if (const std::string e = json::unknown_key(b, {"name", "folder", "class", "logic"}); !e.empty()) return fail(error, place(i, bp.name) + ": " + e);
       for (std::size_t j = 0; j < p.blueprints.size(); ++j)
         if (p.blueprints[j].name == bp.name)
           return fail(error, place(i, bp.name) + ": the name stands twice (also blueprints[" + std::to_string(j) + "])");

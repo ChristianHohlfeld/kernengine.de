@@ -17,6 +17,12 @@
 //                                                        `blueprints`: what a program that calls them directly, or a
 //                                                        measurement of them (tools/blueprint_bench.sh), compiles)
 //   tools/blueprint_cpp.sh --formula "tan(0.5)"          (what a formula without inputs gives, with every bit)
+//   tools/blueprint_cpp.sh --shell <out.kproject> --project <name.kproject> ...
+//                                                        (and the project as a program built with these classes carries
+//                                                        it - kern/tools/project_sources.sh: each of its Blueprints as its
+//                                                        class_shell with the key of its class, ProgramBlueprint::key;
+//                                                        where a Blueprint of the level or the project gets no class,
+//                                                        the project as it is, and why)
 //
 // For every Blueprint of the level - the level's own and each actor's - that a C++ compiler can
 // run as it stands (logic::native_ready), <out.cpp> gets its C++ text, exactly as logic::to_cpp
@@ -276,6 +282,9 @@ int main(int argc, char** argv) {
     else std::printf("%s %s\n", std::string(logic::num::kind_name(f.result())).c_str(), logic::number_as_text(v).c_str());
     return 0;
   }
+  // --shell <out.kproject>: the project as the program carries it (see the head of this file)
+  const char* shell_path = nullptr;
+  if (argc >= 4 && std::string(argv[1]) == "--shell") shell_path = argv[2], argv += 2, argc -= 2;
   // --project <name.kproject>: the project's Blueprints too (the program's - kern/docs/project.md), beside the level's
   const char* project_path = nullptr;
   if (argc >= 4 && std::string(argv[1]) == "--project") project_path = argv[2], argv += 2, argc -= 2;
@@ -375,6 +384,7 @@ int main(int argc, char** argv) {
              "#include \"kern/logic/blueprint.h\"\n"
              "#include \"kern/logic/blueprint_class.h\"\n";
   }
+  bool every_class = true;   // (each Blueprint of the level and the project gets its class: --shell may leave out their bodies)
   // Every Blueprint of the level, by the name the others use it by (an actor's name).
   struct Held {
     std::string owner, name;
@@ -498,6 +508,7 @@ int main(int argc, char** argv) {
         return 1;
       }
       out += ": runs in the interpreter -\n// " + why + "\n";
+      every_class = false;
       continue;
     }
     // (a class is the Blueprint as the engine's rules have it: the runtime trusts the class of the same graph and does not
@@ -522,6 +533,7 @@ int main(int argc, char** argv) {
         return 1;
       }
       out += ": runs in the interpreter -\n// " + why + "\n";
+      every_class = false;
       continue;
     }
     const std::string cls = logic::cpp_class_name(h.name, g);  // (each class has a namespace of its own, below)
@@ -655,6 +667,37 @@ int main(int argc, char** argv) {
     if (!write(header_path, header)) return 1;
   }
   if (!write(argv[2], out)) return 1;
+  if (shell_path) {
+    // the project as the program built with these classes carries it: each of its Blueprints as its class_shell, with the
+    // key its class is registered under (the same `all` as native_glue's) - or, where a Blueprint of the level or the
+    // project runs in the interpreter, as it is (that one needs the whole graphs of the libraries it uses)
+    if (!project_path) {
+      std::fprintf(stderr, "--shell %s: without --project there is no project to write\n", shell_path);
+      return 1;
+    }
+    json::Value shell = project_doc;
+    if (every_class) {
+      logic::BlueprintKeys keys;
+      if (json::Value* bps = shell.find("blueprints"); bps && bps->is_array())
+        for (json::Value& b : bps->items()) {
+          const std::string bname = b["name"].as_string();
+          const auto h = std::find_if(held.begin(), held.end(), [&](const Held& x) { return x.owner.rfind("the project's Blueprint", 0) == 0 && x.name == bname; });
+          if (h == held.end()) continue;   // (one without a graph: nothing to carry)
+          const u64 key = logic::blueprint_key(h->g, all, &keys);
+          if (!key) {
+            std::fprintf(stderr, "--shell: the Blueprint %s: a library it uses is not there\n", bname.c_str());
+            return 1;
+          }
+          char hex[24];
+          std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(key));
+          b.set("class", hex);
+          b.set("logic", logic::graph_to_level_json(logic::class_shell(h->g)));
+        }
+    } else {
+      std::printf("%s: the project stays whole - a Blueprint runs in the interpreter\n", shell_path);
+    }
+    if (!write(shell_path, json::stringify(shell, 2) + "\n")) return 1;
+  }
   std::printf("%s: %d of %zu Blueprint(s) as C++ classes", argv[2], classes, found.size());
   if (header_path) std::printf(" - %zu of them in %s, which the program calls (the project's) and the libraries they use", named.size(), header_path);
   std::printf("\n");

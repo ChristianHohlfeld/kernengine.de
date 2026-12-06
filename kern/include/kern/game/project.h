@@ -32,6 +32,11 @@ struct ProgramBlueprint {
   /// Order in the editor, as an actor's folder in a level ("": none) - it means nothing to the engine; a tool that
   /// writes Blueprints (tools/cpp_to_blueprint.py) knows its own by it.
   std::string folder;
+  /// A program built with its classes (tools/blueprint_cpp --shell, kern/tools/project_sources.sh): the key its class is
+  /// registered under (logic::blueprint_key of its whole graph and its libraries, worked out where the class was
+  /// written) - and `logic` is then its class_shell: what the program needs of it, not the bodies its class runs.
+  /// 0: none - its graph is whole ("class" in its JSON, a key as hex digits).
+  u64 key = 0;
 };
 
 struct Project {

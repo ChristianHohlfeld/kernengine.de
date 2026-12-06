@@ -3077,6 +3077,34 @@ u64 key_of(const Graph& own, const Blueprints& all, BlueprintKeys& known, std::v
 }
 }  // namespace
 
+Graph class_shell(const Graph& g, const Library& lib) {
+  Graph shell = g;
+  std::unordered_map<u32, std::vector<u32>> feeds;   // (a node -> the nodes wired into it)
+  for (const Link& l : g.links) feeds[l.to].push_back(l.from);
+  std::unordered_set<u32> kept;
+  std::vector<u32> todo;
+  for (const Node& n : g.nodes)
+    if (const NodeDef* d = lib.find(n.type); d && d->kind == NodeKind::event) todo.push_back(n.id);
+  // (a node that waits - Delay, Tween ...: the runtime holds its waits by the node and runs the class on from it when one is
+  // over, NativeBlueprint::run with Context::kResume; what it waits for the class works out itself - no feeders)
+  for (const Node& n : g.nodes)
+    if (const NodeDef* d = lib.find(n.type); d && d->latent) kept.insert(n.id);
+  while (!todo.empty()) {
+    const u32 id = todo.back();
+    todo.pop_back();
+    if (!kept.insert(id).second) continue;
+    if (const auto f = feeds.find(id); f != feeds.end()) todo.insert(todo.end(), f->second.begin(), f->second.end());
+  }
+  shell.nodes.clear();
+  for (const Node& n : g.nodes)
+    if (kept.count(n.id)) shell.nodes.push_back(n);
+  shell.links.clear();
+  for (const Link& l : g.links)
+    if (kept.count(l.from) && kept.count(l.to)) shell.links.push_back(l);
+  shell.comments.clear();
+  return shell;
+}
+
 u64 blueprint_key(const Graph& own, const Blueprints& all, BlueprintKeys* known) {
   BlueprintKeys here;
   std::vector<std::string> open;
@@ -4132,7 +4160,25 @@ const Value* Event::arg(std::string_view name) const {
 Runtime::Runtime(Host& host, const Library& lib) : host_(host), lib_(lib) {}
 Runtime::~Runtime() = default;
 
-Instance* Runtime::add(const Graph& own, ActorRef self, std::string name, BlueprintKeys* keys) {
+Instance* Runtime::add(const Graph& own, ActorRef self, std::string name, BlueprintKeys* keys, u64 key) {
+  if (key) {
+    // (a Blueprint the program carries as its class_shell, with the key of its class - worked out where the program was
+    // built from its whole graph: it runs as that class, or not at all; for the Blueprints that use it, its key is that)
+    if (keys) (*keys)[name] = key;
+    const auto cls = native ? blueprint_registry().find(key) : blueprint_registry().end();
+    auto inst = std::make_unique<Instance>(*this, own, self, std::move(name), true);
+    Instance* added = inst.get();
+    instances_.push_back(std::move(inst));
+    if (cls == blueprint_registry().end()) {
+      host_.error(added->name() + ": the program carries only what its class needs, and its class is not in the program" +
+                  std::string(native ? "" : " (this runtime runs no classes)"));
+      added->disabled_ = true;
+      return added;
+    }
+    added->blueprint_ = cls->second();
+    added->blueprint_->attach({&host_, this, added, self, counters_, host_.engine_objects()});
+    return added;
+  }
   // Code compiled into the binary wins - the Blueprint's own C++ class; else the host's JIT. A class is registered under
   // the key of its graph and of its libraries (blueprint_key): the same inputs as when it was written - and then the rules
   // were checked on the one graph they are linked to (tools/blueprint_cpp refuses one they refuse). That graph is not
@@ -4622,7 +4668,7 @@ void Runtime::run_from(Instance& inst, int start, int entry, Chain chain) {
     counters_[1] = static_cast<i32>(min_of<u64>(budget, 0x7fffffff));  // (the class reads the limit there)
     ++inst.active_;
     const beside::Visit visit;
-    if (due) inst.blueprint_->run(start, entry);
+    if (due) inst.blueprint_->run(c.node->id, entry);
     chain_ends(inst);
     --depth_;
     return;
