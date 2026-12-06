@@ -98,7 +98,9 @@
 #   mathf.cpp  std::hypot / cos / atan2 of f32 in a file that has a header of the engine (kern/math/math.h brings dmath.h): the
 #             call is kern::dm::cos(f32) - the formula's function by its name, not a library function that calls kern_musl_cosf
 #   rowref.cpp a reference to an entry of a map (`Block& b = water_[key]`) and a bit set with `u64{1} << n`: the 1 written
-#             out is a value of its type - a bare 1 is an i32, and the reader takes no u64 | i32
+#             out is a value of its type - a bare 1 is an i32, and the reader takes no u64 | i32. And an entry of a map changed
+#             (`marks_[key].push_back(id)`): changed where it stands - the key's entry is the place, as in C++ - not a copy of
+#             its list changed and stored back (that copied the whole list on every push)
 #   blasts.cpp a struct of a state's own (LookState::Blast) beside one of the namespace of the same short name (Blast): a list
 #             of it read through a reference (`LookState& L = look_; L.blasts.size()`) is the state's - the compiler writes the
 #             name in full (<namespace>::LookState::Blast), and that is the one (before: "a List<LookState_Blast> where a
@@ -360,7 +362,9 @@ ran clampc "the tests, built and run: bit for bit"
 convert rowref
 logged rowref "set_cell (a reference to an entry of a map, bits set with u64{1} << n) is written" '^ +Water::set_cell \([0-9]+\): written'
 check rowref "u64{1} << n: the 1 is a value of its type (not the i32 a bare 1 is)" no '\(1 << \(idx & 63\)\)'
-logged rowref "all are compared" '^5 functions of the Blueprints are compared'
+check rowref "marks_[key].push_back(id): the key's entry is changed where it stands" yes 'list_add\(marks_\[n[0-9]+\.index\], id\);'
+check rowref "... no copy of its list changed and stored back" no 'marks_\[n[0-9]+\.index\] = std::move'
+logged rowref "all are compared" '^9 functions of the Blueprints are compared'
 ran rowref "the tests, built and run: the source and the Blueprint the same"
 
 convert far far_b far_rules
