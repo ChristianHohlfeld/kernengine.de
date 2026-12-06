@@ -55,6 +55,7 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 // The training's options (lehrer_train.h), and the tools' beside them.
 struct Options : TrainOptions {
   std::string scenario, eval, trace;
+  std::string command;  // --kommando vx,vy,wz: --trace holds this command (velocity)
   std::string referenz, pruefstand;
   std::string calibrate, holdout, compare, examples, demo_search, demo_check, play_eval;
   i32 play = 0;
@@ -71,6 +72,8 @@ void act_onnx(void* user, const f32* o, f32* a) { static_cast<const game::Walker
 
 
 /// One clean episode of `policy`, tick by tick: the trunk's height, contacts and every reward term.
+std::vector<std::string> split(const std::string& list);
+
 int trace(const Options& o) {
   game::WalkerPolicy p;
   std::string err;
@@ -89,6 +92,15 @@ int trace(const Options& o) {
   DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
+  if (!o.command.empty()) {
+    const std::vector<std::string> c = split(o.command);
+    const f32 twist[3] = {c.size() > 0 ? std::strtof(c[0].c_str(), nullptr) : 0.0f, c.size() > 1 ? std::strtof(c[1].c_str(), nullptr) : 0.0f,
+                          c.size() > 2 ? std::strtof(c[2].c_str(), nullptr) : 0.0f};
+    if (c.size() != 3 || !env.task().hold_command(twist)) {
+      std::fprintf(stderr, "--kommando vx,vy,wz: three numbers, for a task that takes a command (velocity)\n");
+      return 1;
+    }
+  }
   env.reset();
   const f32 z0 = env.probe().position.z;
   for (;;) {
@@ -947,6 +959,7 @@ int main(int argc, char** argv) {
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
     else if (a == "--kennung") o.kennung = true;
     else if (a == "--trace") o.trace = next();
+    else if (a == "--kommando") o.command = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--profil") o.profile = next();
