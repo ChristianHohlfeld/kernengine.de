@@ -820,9 +820,21 @@ struct BlueprintCore : logic::PureNodes {
     static_assert(kLayout.error == nullptr, "the layout of Bytes of Struct cannot be read");
     static_assert(kLayout.count == logic::structs::field_count<S>(), "the layout has a field for each field of the struct");
     Fixed<logic::num::Typed<u8>, kLayout.size> out;   // (the bytes: std::array of the class's u8, N)
-    std::size_t k = 0;
-    logic::structs::fields(value, [&](const auto&... field) { (put_bytes(out.items.data(), kLayout.fields[k++], field), ...); });
+    // (each field at its place, with its width - known where the class is compiled: written as such, no loop over the layout)
+    logic::structs::fields(value, [&](const auto&... field) {
+      put_fields<Layout>(out.items.data(), std::make_index_sequence<sizeof...(field)>{}, field...);
+    });
     return out;
+  }
+  template <Setting Layout, class B, std::size_t... I, class... T>
+  static void put_fields(B* out, std::index_sequence<I...>, const T&... field) {
+    (put_field<Layout, I>(out, field), ...);
+  }
+  template <Setting Layout, std::size_t I, class B, class T>
+  static void put_field(B* out, const T& v) {
+    static constexpr logic::bytes::Field kField = logic::bytes::layout(Layout.view()).fields[I];
+    const u64 bits = logic::num::seen_bits(logic::num::raw_value(v));  // (a NaN: the one NaN - numbers.h, seen)
+    for (u32 k = 0; k < logic::bytes::width(kField.code); ++k) out[kField.at + k] = B(static_cast<i64>((bits >> (8 * k)) & 0xffu));
   }
   template <class S, Setting Layout, class L> static S struct_of_bytes(const L& list, Int at) {
     decltype(auto) held = read_of(list);   // (a place of the engine: read where it stands)

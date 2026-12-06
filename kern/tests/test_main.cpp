@@ -1949,7 +1949,7 @@ TEST(level_and_project_refuse_unknown_keys) {
   CHECK(project("\"settings\":{\"renderer\":{\"shadw\":1}}") == "settings: renderer.shadw: unknown key - one of shadows, shadow, bloom, ao, grade");
   CHECK(project("\"settings\":{\"renderer\":{\"ao\":{\"radios\":1}}}") == "settings: renderer.ao.radios: unknown key - one of enabled, quality, halfResolution, radius, power, adaptive");
   CHECK(project("\"settings\":{\"profiles\":[{\"name\":\"m\",\"renderer\":{\"bloom\":{\"on\":true}}}]}") == "settings: profiles[0].renderer.bloom.on: unknown key - one of enabled, forced");
-  CHECK(project("\"blueprints\":[{\"name\":\"A\",\"logik\":{}}]") == "blueprints[0] \"A\": logik: unknown key - one of name, folder, logic");
+  CHECK(project("\"blueprints\":[{\"name\":\"A\",\"logik\":{}}]") == "blueprints[0] \"A\": logik: unknown key - one of name, folder, class, logic");
 }
 
 // A project that does not read says where and why.
@@ -3225,6 +3225,36 @@ TEST(logic_copy_bytes) {
   std::vector<u32> back_down = {1, 2, 3, 4};
   logic::bytes::copy(back_down.data(), back_down.size(), Code::u32, 0, back_down.data(), back_down.size(), Code::u32, 1, 12);
   for (int k = 0; k < 4; ++k) CHECK(back_down[static_cast<std::size_t>(k)] == moved_back[k]);
+  // bytes into bytes (copied at once - nodes.h): what memmove makes of them, 0 for a byte the source does not have, nothing
+  // written beyond the list or before it - every place, length and start, into another list and into itself, u8 and i8
+  for (const Code code : {Code::u8, Code::i8})
+    for (const bool itself : {false, true})
+      for (i64 at = -3; at <= 8; ++at)
+        for (i64 first = -3; first <= 8; ++first)
+          for (i64 count = -1; count <= 10; ++count) {
+            const std::vector<u8> start = {11, 22, 33, 44, 55, 66};
+            const std::vector<u8> other = {101, 102, 103, 104, 105};
+            std::vector<logic::num::Typed<u8>> to(start.begin(), start.end()), from(other.begin(), other.end());
+            const std::vector<u8> source = itself ? start : other;   // (the bytes read, as they were)
+            std::vector<u8> want = start;
+            for (i64 k = 0; k < count; ++k) {
+              const i64 t = at + k, src = first + k;
+              if (t < 0 || t >= static_cast<i64>(want.size())) continue;
+              want[static_cast<std::size_t>(t)] = src >= 0 && src < static_cast<i64>(source.size()) ? source[static_cast<std::size_t>(src)] : 0;
+            }
+            if (itself) logic::bytes::copy(to.data(), to.size(), code, at, to.data(), to.size(), code, first, count);
+            else logic::bytes::copy(to.data(), to.size(), code, at, from.data(), from.size(), code, first, count);
+            bool same = true;
+            for (std::size_t k = 0; k < want.size(); ++k) same = same && logic::num::raw_value(to[k]) == want[k];
+            CHECK(same);
+            if (itself) continue;
+            // (the host's bytes as they are - an export's view of them - into the Blueprint's: the same)
+            std::vector<logic::num::Typed<u8>> to_raw(start.begin(), start.end());
+            logic::bytes::copy(to_raw.data(), to_raw.size(), code, at, other.data(), other.size(), code, first, count);
+            bool same_raw = true;
+            for (std::size_t k = 0; k < want.size(); ++k) same_raw = same_raw && logic::num::raw_value(to_raw[k]) == want[k];
+            CHECK(same_raw);
+          }
   // the node on a graph: the list's numbers suit its setting, or the check says so
   const logic::Graph wrong = logic_graph(R"({"variables":[{"name":"G","type":"f64_list","value":[]}],
     "nodes":[{"id":1,"type":"list.copy_bytes","params":{"variable":"G","code":"i32","from_code":"u8"}}]})");
@@ -6025,7 +6055,7 @@ TEST(logic_native_blueprints) {
   struct Fake final : logic::NativeBlueprint {
     f64 heat = 1;
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view function, std::span<const logic::Value> args, logic::Results& results) override {
       results.clear();
       if (function != "Twice") return false;
@@ -6056,6 +6086,62 @@ TEST(logic_native_blueprints) {
   CHECK(inst->call_number("Twice", {4}) == 9);
   CHECK(inst->get("Heat").as_number() == 1 && inst->set("Heat", logic::Value::number(3)) && inst->call_number("Twice", {4}) == 11);
   CHECK(!inst->set("Nope", logic::Value::number(1)) && inst->call_number("Nope", {1}, -7) == -7 && inst->has_function("Twice"));
+  {
+    // a program built with its classes carries the Blueprint as its class_shell with the key of its class
+    // (game::ProgramBlueprint::key, tools/blueprint_cpp --shell): no bodies - the functions are there, what they take
+    // and give, the variables -, and it runs as that class; the shell alone has another hash: without the key no class
+    // is found for it, and with a key the program has no class of, it does not run at all
+    const logic::Graph shell = logic::class_shell(g);
+    // (of the nodes the function's entry stays - an event of the library, where a call begins - and nothing it leads to)
+    CHECK(shell.nodes.size() == 1 && shell.nodes[0].type == "func.entry" && shell.links.empty() && shell.functions.size() == 1 && shell.variables.size() == 1);
+    CHECK(logic::graph_hash(shell) != logic::graph_hash(g) && logic::blueprint_key(g, {}) == logic::graph_hash(g));
+    logic::Instance* carried = rt.add(shell, 0, "Carried", nullptr, logic::blueprint_key(g, {}));
+    CHECK(std::string(carried->tier()) == "native C++" && carried->call_number("Twice", {4}) == 9 && host.errors.empty());
+    logic::Instance* bare = rt.add(shell, 0, "Bare");
+    CHECK(std::string(bare->tier()) != "native C++");
+    logic::Instance* lost = rt.add(shell, 0, "Lost", nullptr, 0x1234567812345678ull);
+    CHECK(lost->call_number("Twice", {4}, -1) == -1 && !host.errors.empty());
+    host.errors.clear();
+    // the event of a Blueprint stays in its shell, with what feeds it - the engine runs the event's own side
+    const logic::Graph timed = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message"}],"links":[[1,"then",2,"exec"]]})");
+    const logic::Graph timed_shell = logic::class_shell(timed);
+    CHECK(timed_shell.nodes.size() == 1 && timed_shell.nodes[0].type == "event.begin" && timed_shell.links.empty());
+    // the class and the engine name a node by its id, not by its place in the list - which differs in the shell: the
+    // engine starts the class's handler of Begin Play there, and a node that waits (it stays in the shell) goes on there
+    struct Recorder final : logic::NativeBlueprint {
+      std::vector<std::pair<u32, int>> ran;
+      logic::BlueprintWorld world;
+      void attach(const logic::BlueprintWorld& w) override { world = w; }
+      void run(u32 node, int entry) override {
+        ran.push_back({node, entry});
+        if (node == 1) world.runtime->wait(*world.instance, 6, 0.5, logic::Context::kResume);   // (Delay 6 starts waiting)
+      }
+      bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override {
+        results.clear();
+        return false;
+      }
+      bool get(std::string_view, logic::Value&) const override { return false; }
+      bool set(std::string_view, const logic::Value&) override { return false; }
+    };
+    const logic::Graph played = logic_graph(R"({"nodes":[{"id":2,"type":"game.message"},{"id":3,"type":"math.add","params":{"type":"f64"}},
+      {"id":1,"type":"event.begin"},{"id":6,"type":"flow.delay"}],"links":[[1,"then",6,"exec"],[6,"then",2,"exec"]]})");
+    const logic::Graph played_shell = logic::class_shell(played);
+    // (Begin Play and the Delay it leads to, with the wire between them; not what the Delay leads to)
+    CHECK(played_shell.nodes.size() == 2 && played_shell.nodes[0].id == 1 && played_shell.nodes[1].id == 6 && played_shell.links.size() == 1);
+    static Recorder* recorder = nullptr;   // (the one the runtime made: a factory is a plain function)
+    logic::register_native_blueprint(logic::blueprint_key(played, {}), [] {
+      auto made = std::make_unique<Recorder>();
+      recorder = made.get();
+      return std::unique_ptr<logic::NativeBlueprint>(std::move(made));
+    });
+    FakeLogicHost played_host;
+    logic::Runtime played_rt(played_host);
+    played_rt.add(played_shell, 0, "Played", nullptr, logic::blueprint_key(played, {}));
+    played_rt.begin();
+    CHECK(recorder && recorder->ran.size() == 1 && recorder->ran[0] == std::make_pair(u32{1}, 0));
+    for (int i = 0; i < 40; ++i) { played_host.t += 1.0 / 60; played_rt.tick(1.0f / 60); }
+    CHECK(recorder && recorder->ran.size() == 2 && recorder->ran[1] == std::make_pair(u32{6}, logic::Context::kResume) && played_host.errors.empty());
+  }
   // the program's own C++ calls the class directly (kern/logic/blueprint_class.h): bound once to the object the
   // runtime runs the Blueprint as - what it does there is what the instance has, and the other way round
   CHECK(inst->native_object<Fake>() && !inst->native_object<FakeLogicHost>());
@@ -6128,12 +6214,13 @@ TEST(logic_native_blueprints) {
   }
   // a node that waits is run again by the runtime when the wait is over: <node>_resume, with its settings
   CHECK(logic::native_glue(logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":4,"type":"flow.tween","params":{"ease":"out"}}],"links":[[1,"then",4,"play"]]})"), "X", glue, &why));
-  CHECK(glue.find("case 1: self.flow_tween_resume<\"out\">(self.n4); break;  // Tween") != std::string::npos);
-  // an event's handler is reached through the glue: the node's place in the graph, its values from its outputs
+  CHECK(glue.find("case 4: self.flow_tween_resume<\"out\">(self.n4); break;  // Tween") != std::string::npos);
+  // an event's handler is reached through the glue: by the node's id (the same in the Blueprint's class_shell, whose list
+  // of nodes is shorter), its values from its outputs
   CHECK(logic::native_glue(logic_graph(R"({"variables":[{"name":"A","type":"f64","value":0}],
       "nodes":[{"id":7,"type":"var.set","params":{"variable":"A"}},{"id":5,"type":"event.custom","params":{"name":"Hit"}}],"links":[[5,"then",7,"exec"],[5,"value",7,"value"]]})"), "X", glue, &why));
-  CHECK(glue.find("case 1: self.on5(native_out<kern::logic::ActorHandle>(*self.kern_world.instance, 1, 1), native_out<kern::logic::num::Typed<kern::f64>>(*self.kern_world.instance, 1, 2), "
-                  "native_out<kern::logic::Text>(*self.kern_world.instance, 1, 3)); break;  // Event Hit") != std::string::npos);
+  CHECK(glue.find("case 5: self.on5(native_out<kern::logic::ActorHandle>(*self.kern_world.instance, 5, 1), native_out<kern::logic::num::Typed<kern::f64>>(*self.kern_world.instance, 5, 2), "
+                  "native_out<kern::logic::Text>(*self.kern_world.instance, 5, 3)); break;  // Event Hit") != std::string::npos);
 }
 
 TEST(game_blueprints_as_classes) {
@@ -10539,7 +10626,7 @@ TEST(world_of_an_app_of_cpp_has_the_project) {
 TEST(program_beside_an_app_of_cpp) {
   struct Lib final : logic::NativeBlueprint {
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override { results.clear(); return false; }
     bool get(std::string_view, logic::Value&) const override { return false; }
     bool set(std::string_view, const logic::Value&) override { return false; }
@@ -10601,7 +10688,7 @@ TEST(program_beside_an_app_of_cpp) {
 TEST(program_binds_the_exports) {
   struct Exported final : logic::NativeBlueprint {
     void attach(const logic::BlueprintWorld&) override {}
-    void run(int, int) override {}
+    void run(u32, int) override {}
     bool call(std::string_view, std::span<const logic::Value>, logic::Results& results) override { results.clear(); return false; }
     bool get(std::string_view, logic::Value&) const override { return false; }
     bool set(std::string_view, const logic::Value&) override { return false; }

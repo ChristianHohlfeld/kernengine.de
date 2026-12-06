@@ -5555,7 +5555,7 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     if (def && def->latent) {
       // A node that waits: when the wait is over the runtime runs it again - <node>_resume.
       const std::string fn = node_name(def->type) + "_resume" + settings_of(*def, n, g);
-      events += "      case " + std::to_string(i) + ": self." + fn + "(self.n" + std::to_string(n.id) + "); break;  // " + lib.title(n) + "\n";
+      events += "      case " + std::to_string(n.id) + ": self." + fn + "(self.n" + std::to_string(n.id) + "); break;  // " + lib.title(n) + "\n";
       continue;
     }
     if (!def || def->kind != NodeKind::event || def->type == "func.entry") continue;
@@ -5564,7 +5564,7 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
     std::string args;
     for (std::size_t o = 0; o < outs.size(); ++o) {
       if (outs[o].type == PinType::exec) continue;
-      args += std::string(args.empty() ? "" : ", ") + "native_out<" + type(outs[o].type, outs[o].of) + ">(*self.kern_world.instance, " + std::to_string(i) + ", " + std::to_string(o) + ")";
+      args += std::string(args.empty() ? "" : ", ") + "native_out<" + type(outs[o].type, outs[o].of) + ">(*self.kern_world.instance, " + std::to_string(n.id) + ", " + std::to_string(o) + ")";
     }
     const std::string id = std::to_string(n.id), call = "self.on" + id + "(" + args + ");";
     if (shape.at(static_cast<int>(i)).member) {
@@ -5572,10 +5572,10 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
       // its own event: the inner run's values are the inner run's - the outer run has its own
       // again when that is over (as Runtime::fire does it with the node's outputs).
       running += "  int running" + id + " = 0;\n";
-      events += "      case " + std::to_string(i) + ": {  // " + lib.title(n) + "\n        const auto outer = self.n" + id + ";\n        ++running" + id + ";\n        " + call +
+      events += "      case " + id + ": {  // " + lib.title(n) + "\n        const auto outer = self.n" + id + ";\n        ++running" + id + ";\n        " + call +
                 "\n        if (--running" + id + " > 0) self.n" + id + " = outer;\n      } break;\n";
     } else {
-      events += "      case " + std::to_string(i) + ": " + call + " break;  // " + lib.title(n) + "\n";
+      events += "      case " + id + ": " + call + " break;  // " + lib.title(n) + "\n";
     }
   }
   events = events.empty() ? std::string("    (void)node;\n") : "    switch (node) {\n" + events + "      default: break;\n    }\n";
@@ -5608,7 +5608,7 @@ bool native_glue(const Graph& g, const std::string& name, std::string& out, std:
                   "  bool bind_class() override { return kern::logic::bind_blueprint_object<" + name + ">(self, \"" + name + "\"); }\n"
                   "  void unbind_class() override { if (kern::logic::blueprint_object<" + name + "> == &self) kern::logic::unbind_blueprint<" + name + ">(); }\n" +
                   "  void* object(const void* type) override { return type == &kern::logic::class_key<" + name + "> ? &self : nullptr; }\n"
-                  "  void run(int node, int entry) override {\n"
+                  "  void run(kern::u32 node, int entry) override {\n"
                   "    using kern::logic::native_out;\n    (void)entry;\n" +
                   events +
                   "  }\n"
