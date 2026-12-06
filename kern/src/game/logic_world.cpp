@@ -56,7 +56,8 @@ void GameWorld::start_logic() {
   for (const Actor& a : level_.actors)
     if (a.logic && !a.logic->empty()) {
       all.emplace_back(a.name, &*a.logic);
-      if (has_jobs(*a.logic) && !(logic_->native && logic::has_native_blueprint(*a.logic, logic_->blueprints))) interpreted.emplace_back(a.name, &*a.logic);
+      const logic::Instance* in = logic_->find(static_cast<logic::ActorRef>(a.id));   // (its instance says whether it runs as its class)
+      if (has_jobs(*a.logic) && !(in && in->native())) interpreted.emplace_back(a.name, &*a.logic);
     }
   if (project_)
     for (const ProgramBlueprint& b : project_->blueprints) all.emplace_back(b.name, &b.logic);

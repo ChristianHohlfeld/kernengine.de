@@ -153,8 +153,10 @@ bool Program::begin(const Project& project, App* given, std::string* error) {
   for (std::size_t i = 0; i < p->project.blueprints.size(); ++i) {
     const ProgramBlueprint& b = p->project.blueprints[i];
     all.emplace_back(b.name, &b.logic);
-    // (only a Blueprint with jobs is asked whether it runs as its class - a library too, which has no instance)
-    if (has_jobs(b.logic) && !(p->runtime->native && logic::has_native_blueprint(b.logic, p->runtime->blueprints))) interpreted.emplace_back(b.name, &b.logic);
+    // (whether it runs as its class its instance says - added above, Self its place in the project: the Runtime found its
+    // class by the same graph it runs, and does not link and hash it a second time for that)
+    const logic::Instance* in = b.logic.empty() ? nullptr : p->runtime->find(static_cast<logic::ActorRef>(i + 1));
+    if (has_jobs(b.logic) && !(in && in->native())) interpreted.emplace_back(b.name, &b.logic);
   }
   p->jobs.define(interpreted, all, p->project.settings.loop_budget);
   p->app = given ? given : program_app(*p->runtime);

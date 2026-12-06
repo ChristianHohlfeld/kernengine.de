@@ -1522,41 +1522,67 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
   // names the calls use. A library's nodes get ids above the Blueprint's own.
   u32 next = out.next_id;
   for (const Node& n : out.nodes) next = max_of(next, n.id + 1);
-  std::vector<std::string> todo, done;
+  std::vector<std::string> todo;
   for (const Node& n : g.nodes)
     if (calls_function(n) && n.param("function").find("::") != std::string::npos) todo.push_back(n.param("function"));
   std::map<std::string, std::map<u32, u32>> copied;  // per library: its node -> the node here
   // (of each library: its wiring, its nodes by id, the entry of each function - looked up, not searched for among all of
   // its nodes at every function it gives: a library has thousands of nodes and a Blueprint calls hundreds of functions)
+  // (and its functions and variables by name: each copied node names some - the first of a name, as Graph::function finds it)
   struct Seen {
     explicit Seen(const Graph& l) : wiring(l) {
       for (const Node& n : l.nodes) {
         node_at.emplace(n.id, &n);
         if (n.type == "func.entry") entry_of[n.param("function")] = &n;   // (the last of a name, as a search to the end)
       }
+      for (const Function& f : l.functions) function_of.emplace(f.name, &f);
+      for (const Variable& v : l.variables) variable_of.emplace(v.name, &v);
+    }
+    const Function* function(const std::string& name) const {
+      const auto at = function_of.find(name);
+      return at == function_of.end() ? nullptr : at->second;
+    }
+    const Variable* variable(const std::string& name) const {
+      const auto at = variable_of.find(name);
+      return at == variable_of.end() ? nullptr : at->second;
     }
     Wiring wiring;
     std::unordered_map<u32, const Node*> node_at;
     std::unordered_map<std::string, const Node*> entry_of;
+    std::unordered_map<std::string, const Function*> function_of;
+    std::unordered_map<std::string, const Variable*> variable_of;
+  };
+  // (what the graph has here by name - the functions and variables it gets, looked up at every node that comes along)
+  std::unordered_map<std::string, std::size_t> out_function, out_variable;
+  for (std::size_t i = 0; i < out.functions.size(); ++i) out_function.emplace(out.functions[i].name, i);
+  for (std::size_t i = 0; i < out.variables.size(); ++i) out_variable.emplace(out.variables[i].name, i);
+  const auto function_here = [&](const std::string& name) -> Function* {
+    const auto at = out_function.find(name);
+    return at == out_function.end() ? nullptr : &out.functions[at->second];
+  };
+  const auto add_function = [&](Function f) {
+    out_function.emplace(f.name, out.functions.size());
+    out.functions.push_back(std::move(f));
   };
   std::map<const Graph*, std::unique_ptr<Seen>> seen_of;
+  std::unordered_set<std::string> done_set;
   while (!todo.empty()) {
     const std::string name = todo.back();
     todo.pop_back();
-    if (std::find(done.begin(), done.end(), name) != done.end()) continue;
-    done.push_back(name);
+    if (!done_set.insert(name).second) continue;
     std::string library, function;
     split_library_function(name, library, function);
     const Graph* l = all ? all(library) : nullptr;
-    const Function* f = l ? l->function(function) : nullptr;
+    if (!l) return say(error, "the library " + library + " has no function \"" + function + "\"");
+    std::unique_ptr<Seen>& seen = seen_of[l];
+    if (!seen) seen = std::make_unique<Seen>(*l);
+    const Function* f = seen->function(function);
     if (!f || !f->from.empty() || f->external) return say(error, "the library " + library + " has no function \"" + function + "\"");
     Function linked = *f;
     linked.name = name;
     linked.from = library;  // (it is the library's - here with its body)
-    if (Function* held = out.function(name)) *held = std::move(linked);
-    else out.functions.push_back(std::move(linked));
-    std::unique_ptr<Seen>& seen = seen_of[l];
-    if (!seen) seen = std::make_unique<Seen>(*l);
+    if (Function* held = function_here(name)) *held = std::move(linked);
+    else add_function(std::move(linked));
     const auto at_entry = seen->entry_of.find(function);
     const Node* entry = at_entry == seen->entry_of.end() ? nullptr : at_entry->second;
     if (!entry) return say(error, "the function " + name + " has no Function Entry node");
@@ -1572,19 +1598,19 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
       // library (its entry, its returns, a call of it), the function a local variable is of -
       // and a constant of the library (where the node names no local variable or input of its
       // function by that name).
-      const Function* body = n.param("scope").empty() ? nullptr : l->function(n.param("scope"));
+      const Function* body = n.param("scope").empty() ? nullptr : seen->function(n.param("scope"));
       for (auto& [key, value] : n.params) {
         if (value.empty() || value.find("::") != std::string::npos) continue;
         if (key == "scope") {
           value = library_function(library, value);
         } else if (key == "function") {
-          const Function* named = l->function(value);
+          const Function* named = seen->function(value);
           if (named && !named->external) value = library_function(library, value);
         } else if (key == "variable" || (key.size() > 9 && key.compare(key.size() - 9, 9, ".variable") == 0)) {
-          const Variable* constant = l->variable(value);
+          const Variable* constant = seen->variable(value);
           if (!constant || (body && (body->local(value) || body->input(value)))) continue;
           const std::string name = library_function(library, value);
-          if (!out.variable(name)) {
+          if (out_variable.emplace(name, out.variables.size()).second) {
             Variable here = *constant;
             here.name = name;
             here.from = library;
@@ -1596,26 +1622,31 @@ bool link(const Graph& g, const Blueprints& project, Graph& out, std::string* er
       if (calls_function(n)) todo.push_back(n.param("function"));
       if (n.type == "func.call_on") {
         // (a function of another actor's Blueprint the library calls: what it looks like comes along)
-        const Function* named = l->function(n.param("function"));
-        const Function* held = named ? out.function(named->name) : nullptr;
+        const Function* named = seen->function(n.param("function"));
+        const Function* held = named ? function_here(named->name) : nullptr;
         if (named && held && (!held->external || held->remote != named->remote || !same_pins(held->inputs, named->inputs) || !same_pins(held->outputs, named->outputs)))
           return say(error, "the library " + library + " calls " + named->name + " on an actor, and the Blueprint has another function of that name");
-        if (named && !held) out.functions.push_back(*named);
+        if (named && !held) add_function(*named);
       }
       out.nodes.push_back(std::move(n));
     }
   }
+  std::unordered_map<u32, std::size_t> out_node;   // (the nodes here by id: the first of an id, as a search from the start)
+  for (std::size_t i = 0; i < out.nodes.size(); ++i) out_node.emplace(out.nodes[i].id, i);
   for (const auto& [library, ids] : copied) {
     const Graph& l = *all(library);
+    std::unique_ptr<Seen>& seen_here = seen_of[&l];
+    if (!seen_here) seen_here = std::make_unique<Seen>(l);
+    const Seen& seen = *seen_here;
     // (a node that names a place of the engine names the node that binds it - "bound", an id of the library: that
     // node here, which came along with the same body)
     for (const auto& [id, here] : ids) {
-      const std::string b = l.find(id) ? l.find(id)->param("bound") : std::string();
+      const auto at = seen.node_at.find(id);
+      const std::string b = at != seen.node_at.end() ? at->second->param("bound") : std::string();
       if (b.empty() || b.find_first_not_of("0123456789") != std::string::npos || b.size() > 9) continue;
       auto binder = ids.find(static_cast<u32>(std::stoul(b)));
       if (binder == ids.end()) return say(error, "the library " + library + " names a place of the engine (bound " + b + ") whose node is not in the same function");
-      for (Node& n : out.nodes)
-        if (n.id == here) n.set_param("bound", std::to_string(binder->second));
+      if (const auto n = out_node.find(here); n != out_node.end()) out.nodes[n->second].set_param("bound", std::to_string(binder->second));
     }
     for (const Link& link : l.links) {
       auto from = ids.find(link.from), to = ids.find(link.to);
@@ -1655,7 +1686,10 @@ FunctionPin* Function::local(std::string_view n) {
 }
 bool Graph::operator==(const Graph& o) const { return graph_to_json(*this) == graph_to_json(o); }
 
-json::Value graph_to_json(const Graph& g) {
+namespace {
+/// The graph as JSON - with its layout (where nodes and states stand, the comments: `layout`), or without, as its content
+/// hash reads it (graph_hash: moving a node keeps the code the same) - written as with the layout, each place 0.
+json::Value graph_json(const Graph& g, bool layout) {
   json::Value root = json::Value::object();
   root.set("kind", "kern-logic");
   root.set("version", 1);
@@ -1724,8 +1758,8 @@ json::Value graph_to_json(const Graph& g) {
     json::Value o = json::Value::object();
     o.set("id", n.id);
     o.set("type", n.type);
-    o.set("x", static_cast<f64>(std::round(n.x)));
-    o.set("y", static_cast<f64>(std::round(n.y)));
+    o.set("x", layout ? static_cast<f64>(std::round(n.x)) : 0.0);
+    o.set("y", layout ? static_cast<f64>(std::round(n.y)) : 0.0);
     if (!n.params.empty()) {
       json::Value p = json::Value::object();
       for (const auto& [k, v] : n.params) p.set(k, v);
@@ -1736,7 +1770,7 @@ json::Value graph_to_json(const Graph& g) {
       for (const auto& [k, v] : n.values) p.set(k, v);
       o.set("values", std::move(p));
     }
-    if (!n.comment.empty()) o.set("comment", n.comment);
+    if (layout && !n.comment.empty()) o.set("comment", n.comment);
     nodes.push(std::move(o));
   }
   root.set("nodes", std::move(nodes));
@@ -1760,8 +1794,8 @@ json::Value graph_to_json(const Graph& g) {
       json::Value x = json::Value::object();
       x.set("id", s.id);
       x.set("name", s.name);
-      x.set("x", static_cast<f64>(std::round(s.x)));
-      x.set("y", static_cast<f64>(std::round(s.y)));
+      x.set("x", layout ? static_cast<f64>(std::round(s.x)) : 0.0);
+      x.set("y", layout ? static_cast<f64>(std::round(s.y)) : 0.0);
       if (s.initial) x.set("initial", true);
       states.push(std::move(x));
     }
@@ -1820,7 +1854,7 @@ json::Value graph_to_json(const Graph& g) {
     }
     root.set("functions", std::move(functions));
   }
-  if (!g.comments.empty()) {
+  if (layout && !g.comments.empty()) {
     json::Value comments = json::Value::array();
     for (const CommentBox& c : g.comments) {
       json::Value x = json::Value::object();
@@ -1837,6 +1871,9 @@ json::Value graph_to_json(const Graph& g) {
   }
   return root;
 }
+}  // namespace
+
+json::Value graph_to_json(const Graph& g) { return graph_json(g, true); }
 
 bool job_ok(const Function& f, std::string* why) {
   auto no = [&](std::string w) {
@@ -2833,12 +2870,6 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
   return r;
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
-bool has_native_blueprint(const Graph& g) { return blueprint_registry().count(graph_hash(g)) > 0; }
-bool has_native_blueprint(const Graph& own, const Blueprints& all) {
-  if (own.uses.empty()) return has_native_blueprint(own);
-  Graph linked;
-  return link(own, all, linked) && has_native_blueprint(linked);
-}
 
 namespace {
 /// FNV-1a of a JSON value as it stands - its kind, the bits of a number, the bytes of a text, each array and object with
@@ -2878,12 +2909,8 @@ void hash_into(const json::Value& v, u64& h) {
 
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph without positions and comments (moving a node keeps the code valid).
-  Graph copy = g;
-  for (Node& n : copy.nodes) { n.x = n.y = 0; n.comment.clear(); }
-  copy.comments.clear();
-  for (StateMachine& m : copy.machines) for (State& st : m.states) st.x = st.y = 0;
   u64 h = 1469598103934665603ull;
-  hash_into(graph_to_json(copy), h);
+  hash_into(graph_json(g, false), h);
   return h;
 }
 
@@ -3198,10 +3225,16 @@ Instance::Instance(Runtime& rt, const Graph& graph, ActorRef self, std::string n
     stack_moved();
   }
   fn_entry_.assign(graph_.functions.size(), -1);
-  for (std::size_t f = 0; f < graph_.functions.size(); ++f) {
-    fn_index_[graph_.functions[f].name] = static_cast<int>(f);
+  {
+    // (each function's entry: the first Function Entry node that names it - found in one pass over the nodes, not one
+    // pass per function: a Blueprint with its libraries has hundreds of functions and many thousands of nodes)
+    std::unordered_map<std::string, int> entry_of;
     for (std::size_t i = 0; i < nodes_.size(); ++i)
-      if (nodes_[i].def && nodes_[i].def->type == "func.entry" && nodes_[i].node->param("function") == graph_.functions[f].name) { fn_entry_[f] = static_cast<int>(i); break; }
+      if (nodes_[i].def && nodes_[i].def->type == "func.entry") entry_of.emplace(nodes_[i].node->param("function"), static_cast<int>(i));
+    for (std::size_t f = 0; f < graph_.functions.size(); ++f) {
+      fn_index_[graph_.functions[f].name] = static_cast<int>(f);
+      if (const auto at = entry_of.find(graph_.functions[f].name); at != entry_of.end()) fn_entry_[f] = at->second;
+    }
   }
   // Per function the steps of its body - what the exec wires reach from its entry (also after a
   // wait) - that hold something of a call: what they give, what a loop keeps while it runs (not

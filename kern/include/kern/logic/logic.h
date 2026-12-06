@@ -1315,12 +1315,6 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
-/// Has the binary the class of this graph (register_native_blueprint)? A Runtime with `native` on then runs it as that
-/// class - its jobs too are the class's (KERN_JOB, its glue).
-bool has_native_blueprint(const Graph& g);
-/// The same for a Blueprint as a runtime runs it (Runtime::add): with the libraries it uses (`all`) linked into it - the
-/// class is of that one graph.
-bool has_native_blueprint(const Graph& own, const Blueprints& all);
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test
