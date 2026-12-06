@@ -5314,8 +5314,10 @@ class Emit:
                 slot.update({**held, "type": was, **stood, "_call": call, "_rowref": True})   # (the source has m[key] there: TestWriter.guard)
             rest = {"kind": "CompoundStmt", "inner": stmts[i + 1:]}
             changed = self.assigned(rest)
-            if re.search(r"\bconst\b", raw) and not own and root not in changed:
-                continue
+            if re.search(r"\bconst\b", raw) and not own and root not in changed and (self.tp_or_none(init) or "") in NUMS + ("Vector",):
+                continue   # (a const reference to a number or a vector that nothing changes while it lives: its value, a copy -
+                           # as cheap as the place; a struct or a list it names is that place, read where it stands: a copy of
+                           # it would be the whole value again - a layer of a map tile with all its features)
             later = self.changed_while_named(stmts[i + 1:], v["id"])
             if (self.reads(init) - {root}) & later or any(self.steps_in(kids(node)[at]) for node, at in picks):
                 # C++ finds the entry once, where the reference is bound: an index or key that may change while the
