@@ -16,6 +16,7 @@
 // the world the runtime gives it - its loop guard (Runtime::budget) is the runtime's, as in every tier.
 #pragma once
 
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -90,7 +91,13 @@ inline Text export_text_in(const char* text, u32 length) { return Text(std::stri
 /// A text that comes in without its length: up to its 0.
 inline Text export_text_in(const char* text) { return Text(std::string_view(text ? text : "")); }
 /// Bytes that come in: a List<u8>, one entry each.
-inline List<num::Typed<u8>> export_bytes_in(const u8* bytes, u32 length) { return List<num::Typed<u8>>(typename List<num::Typed<u8>>::Items(bytes, bytes + length)); }
+inline List<num::Typed<u8>> export_bytes_in(const u8* bytes, u32 length) {
+  // (a Typed<u8> is its byte: the bytes copied as they are, not one by one)
+  static_assert(sizeof(num::Typed<u8>) == 1 && std::is_trivially_copyable_v<num::Typed<u8>>);
+  typename List<num::Typed<u8>>::Items items(length);
+  if (length) std::memcpy(items.data(), bytes, length);
+  return List<num::Typed<u8>>(std::move(items));
+}
 /// Floats that come in (f32, as the host gives them): a List<f32>, one entry each.
 inline List<num::Typed<f32>> export_floats_in(const f32* floats, u32 length) { return List<num::Typed<f32>>(typename List<num::Typed<f32>>::Items(floats, floats + length)); }
 /// A number as the export gives it (i32, u32, f32, f64): the output is of that type itself.
@@ -158,7 +165,7 @@ template <class C, auto Fn> void blueprint_job(Span<const u8> input, std::vector
   List<num::Typed<u8>> out;
   (object.*Fn)(out, export_bytes_in(input.data, static_cast<u32>(input.size)));
   output.resize(static_cast<std::size_t>(out.size()));
-  for (u64 i = 0; i < out.size(); ++i) output[static_cast<std::size_t>(i)] = num::raw_value(out[i]);
+  if (!output.empty()) std::memcpy(output.data(), out.data(), output.size());   // (a Typed<u8> is its byte: export_bytes_in)
 }
 
 }  // namespace kern::logic
