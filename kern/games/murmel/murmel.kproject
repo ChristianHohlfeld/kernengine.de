@@ -968,7 +968,7 @@
       "logic": {
         "kind": "kern-logic",
         "version": 1,
-        "nextId": 1048963,
+        "nextId": 1048967,
         "variables": [
           {
             "name": "renderer_",
@@ -1389,18 +1389,6 @@
             "type": "flow.branch",
             "x": 280,
             "y": 1450
-          },
-          {
-            "id": 1048620,
-            "type": "logic.or",
-            "x": 160,
-            "y": 1600
-          },
-          {
-            "id": 1048621,
-            "type": "logic.not",
-            "x": 160,
-            "y": 1690
           },
           {
             "id": 1048622,
@@ -4058,25 +4046,6 @@
             "y": 3040
           },
           {
-            "id": 1048910,
-            "type": "logic.and",
-            "x": 18640,
-            "y": 3190
-          },
-          {
-            "id": 1048911,
-            "type": "math.compare",
-            "x": 18640,
-            "y": 3280,
-            "params": {
-              "op": "<",
-              "type": "f32"
-            },
-            "values": {
-              "b": 3
-            }
-          },
-          {
             "id": 1048912,
             "type": "var.get",
             "x": 18640,
@@ -4086,12 +4055,6 @@
               "scope": "update",
               "path": ".message_age"
             }
-          },
-          {
-            "id": 1048913,
-            "type": "logic.not",
-            "x": 18640,
-            "y": 3460
           },
           {
             "id": 1048914,
@@ -4536,6 +4499,46 @@
             "params": {
               "variable": "toene_"
             }
+          },
+          {
+            "id": 1048963,
+            "type": "math.formula",
+            "x": 232,
+            "y": 1600,
+            "params": {
+              "formula": "!a || fertig_",
+              "types": "bool bool"
+            }
+          },
+          {
+            "id": 1048964,
+            "type": "math.formula",
+            "x": 3032,
+            "y": 3192,
+            "params": {
+              "formula": "either",
+              "types": "bool"
+            }
+          },
+          {
+            "id": 1048965,
+            "type": "math.formula",
+            "x": 18712,
+            "y": 3192,
+            "params": {
+              "formula": "message_age < 3.0f && !a",
+              "types": "f32 bool"
+            }
+          },
+          {
+            "id": 1048966,
+            "type": "math.formula",
+            "x": 1352,
+            "y": 4024,
+            "params": {
+              "formula": "both",
+              "types": "bool"
+            }
           }
         ],
         "links": [
@@ -4822,21 +4825,9 @@
             "exec"
           ],
           [
-            1048620,
-            "result",
-            1048619,
-            "condition"
-          ],
-          [
-            1048621,
-            "result",
-            1048620,
-            "a"
-          ],
-          [
             1048622,
             "result",
-            1048621,
+            1048963,
             "a"
           ],
           [
@@ -4848,8 +4839,8 @@
           [
             1048624,
             "value",
-            1048620,
-            "b"
+            1048963,
+            "fertig_"
           ],
           [
             1048626,
@@ -5706,8 +5697,8 @@
           [
             1048759,
             "value",
-            1048758,
-            "condition"
+            1048964,
+            "either"
           ],
           [
             1048760,
@@ -6670,33 +6661,15 @@
             "exec"
           ],
           [
-            1048910,
-            "result",
-            1048909,
-            "condition"
-          ],
-          [
-            1048911,
-            "result",
-            1048910,
-            "a"
-          ],
-          [
             1048912,
             "value",
-            1048911,
-            "a"
-          ],
-          [
-            1048913,
-            "result",
-            1048910,
-            "b"
+            1048965,
+            "message_age"
           ],
           [
             1048914,
             "result",
-            1048913,
+            1048965,
             "a"
           ],
           [
@@ -6810,8 +6783,8 @@
           [
             1048932,
             "value",
-            1048931,
-            "condition"
+            1048966,
+            "both"
           ],
           [
             1048933,
@@ -6998,6 +6971,30 @@
             "value",
             1048961,
             "value"
+          ],
+          [
+            1048963,
+            "result",
+            1048619,
+            "condition"
+          ],
+          [
+            1048964,
+            "result",
+            1048758,
+            "condition"
+          ],
+          [
+            1048965,
+            "result",
+            1048909,
+            "condition"
+          ],
+          [
+            1048966,
+            "result",
+            1048931,
+            "condition"
           ]
         ],
         "machines": [],
