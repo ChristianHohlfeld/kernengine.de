@@ -141,4 +141,8 @@ if __name__=="__main__":
     os.umask(0o077)
     with LOCK.open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        {"take":take,"enter":enter,"leave":leave}[sys.argv[1]]()
+        try:
+            {"take":take,"enter":enter,"leave":leave}[sys.argv[1]]()
+        except subprocess.CalledProcessError as e:
+            # What systemd said (the service shows it with the training's state, and tries again).
+            sys.exit(" ".join(e.cmd[1:3])+": "+((e.stderr or "").strip() or "exit status "+str(e.returncode)))
