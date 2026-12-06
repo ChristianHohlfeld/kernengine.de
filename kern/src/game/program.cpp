@@ -3,6 +3,7 @@
 
 #include "kern/game/interpreted_jobs.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 
@@ -264,6 +265,8 @@ bool has_jobs(const logic::Graph& graph) {
 
 void InterpretedJobs::define(const Named& blueprints, const Named& libraries, u32 budget) {
   clear();
+  // (none of them has a job: nothing to define, nothing to hold - a program whose Blueprints run as their classes)
+  if (std::none_of(blueprints.begin(), blueprints.end(), [](const auto& b) { return b.second && has_jobs(*b.second); })) return;
   auto held = std::make_shared<Held>();
   held->budget = budget;
   for (const auto& [name, graph] : libraries)
