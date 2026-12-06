@@ -1167,7 +1167,7 @@ export class Trainer {
         return;
       }
       if (this.run !== run) return;
-      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario"].includes(data.taskKind)) throw Error("Invalid MAG job");
+      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario","velocity"].includes(data.taskKind)) throw Error("Invalid MAG job");
       const terminal = ["done","stopped","error"].includes(data.state);
       if (automatic && terminal && (record?.id !== data.id || this.lastRemoteResult===data.id)) {
         // A terminal result already displayed in this tab must not be
