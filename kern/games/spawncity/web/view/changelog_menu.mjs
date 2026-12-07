@@ -7,6 +7,11 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-07",time:"08:55",title:"Weniger Rechenarbeit beim Start und beim Stadtbau",items:[
+    "Beim Start liest das Spiel die Bausteine der Engine erst, wenn es sie wirklich braucht.",
+    "Bedingungen aus mehreren Vergleichen rechnet die Stadt in einem Schritt statt über viele Einzelknoten.",
+    "Neue Punkte, Wege und Häuser hängen sich ohne Umweg an ihre Listen an.",
+  ]},
   {date:"2026-12-06",time:"19:55",title:"Schnellerer Start, flüssigerer Stadtbau",items:[
     "Das Spiel startet deutlich schneller: beim Start liest es nur noch, was es zum Laufen wirklich braucht.",
     "Der längste Moment beim Bauen der Stadt ist von über 300 ms auf rund 90 ms gesunken: was nur gelesen wird, wird nicht mehr kopiert.",
