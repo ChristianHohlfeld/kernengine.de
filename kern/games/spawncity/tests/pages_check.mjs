@@ -25,7 +25,11 @@ for (const address of pages) {
   // (a file that does not load is told by its address below - the page's own; what the page asks of other hosts - map
   // tiles, elevation, imagery after a redirect that keeps no ?offline - is not the page's file)
   page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) wrong.push(`console: ${m.text()}`); });
-  page.on("requestfailed", r => { if (r.url().startsWith(base)) wrong.push(`failed ${r.url().slice(base.length)}: ${r.failure()?.errorText}`); });
+  // (a fetch the page itself breaks off - the music, streamed, when the page goes on - is no missing file: that one has
+  // its status above)
+  page.on("requestfailed", r => {
+    if (r.url().startsWith(base) && r.failure()?.errorText !== "net::ERR_ABORTED") wrong.push(`failed ${r.url().slice(base.length)}: ${r.failure()?.errorText}`);
+  });
   page.on("pageerror", e => wrong.push(`uncaught: ${e.message}`));
   page.on("response", r => { if (r.url().startsWith(base) && r.status() >= 400) wrong.push(`${r.status()} ${r.url().slice(base.length)}`); });
   await page.goto(`${base}${address}?offline=1`, {waitUntil: "load", timeout: 60000}).catch(e => wrong.push(`load: ${e.message}`));
