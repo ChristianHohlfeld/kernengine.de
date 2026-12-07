@@ -116,55 +116,8 @@ bool from_json(const json::Value& doc, Project& out, std::string* error) {
     for (const std::string& l : p.levels) known |= l == p.start_level;
     if (!known) return fail(error, "startLevel \"" + p.start_level + "\": is none of the project's levels");
   }
-  if (const json::Value* bs = doc.find("blueprints")) {
-    if (!bs->is_array()) return fail(error, "blueprints: must be a list");
-    for (std::size_t i = 0; i < bs->size(); ++i) {
-      const json::Value& b = (*bs)[i];
-      if (!b.is_object()) return fail(error, place(i, "") + ": must be an object {name, logic}");
-      ProgramBlueprint bp;
-      bp.name = b["name"].is_string() ? b["name"].as_string() : std::string();
-      if (bp.name.empty()) return fail(error, place(i, "") + ": has no name");
-      if (logic::is_engine_library(bp.name))
-        return fail(error, place(i, bp.name) + ": is called like the engine's library " + bp.name + " - the engine's libraries are the engine's, a project does not hold them");
-      if (const json::Value* f = b.find("folder")) {
-        if (!f->is_string()) return fail(error, place(i, bp.name) + ": folder: must be a name (a text)");
-        bp.folder = f->as_string();
-      }
-      if (const json::Value* c = b.find("class")) {
-        const std::string hex = c->is_string() ? c->as_string() : std::string();
-        char* end = nullptr;
-        bp.key = hex.size() == 16 ? std::strtoull(hex.c_str(), &end, 16) : 0;
-        if (!bp.key || !end || *end) return fail(error, place(i, bp.name) + ": class: the key of its class - 16 hex digits, not 0 (tools/blueprint_cpp --shell)");
-      }
-      if (const std::string e = json::unknown_key(b, {"name", "folder", "class", "logic"}); !e.empty()) return fail(error, place(i, bp.name) + ": " + e);
-      for (std::size_t j = 0; j < p.blueprints.size(); ++j)
-        if (p.blueprints[j].name == bp.name)
-          return fail(error, place(i, bp.name) + ": the name stands twice (also blueprints[" + std::to_string(j) + "])");
-      std::string why;
-      if (!b["logic"].is_object()) return fail(error, place(i, bp.name) + ": has no logic (its Blueprint)");
-      if (!logic::graph_from_level_json(b["logic"], bp.logic, &why)) return fail(error, place(i, bp.name) + ": " + why);
-      p.blueprints.push_back(std::move(bp));
-    }
-    // (a class's shell names the types of its libraries only - logic::StructType::by_name -: each is the library's own,
-    // taken from it here)
-    for (std::size_t i = 0; i < p.blueprints.size(); ++i)
-      for (logic::StructType& st : p.blueprints[i].logic.structs) {
-        if (!st.by_name) continue;
-        const logic::StructType* own = nullptr;
-        for (const ProgramBlueprint& l : p.blueprints)
-          if (l.name == st.from) own = l.logic.structure(st.name);
-        if (!own || !own->from.empty() || own->by_name)
-          return fail(error, place(i, p.blueprints[i].name) + ": the struct " + st.name + " of the library " + st.from + " - the project has no such library, or it does not declare it");
-        const std::string from = st.from;
-        st = *own;
-        st.from = from;
-      }
-    // (each is given what it uses of the engine's libraries, as a level's Blueprints are)
-    for (std::size_t i = 0; i < p.blueprints.size(); ++i) {
-      std::string why;
-      if (!logic::hold_engine(p.blueprints[i].logic, program_blueprints(p), &why)) return fail(error, place(i, p.blueprints[i].name) + ": " + why);
-    }
-  }
+  if (const json::Value* bs = doc.find("blueprints"))
+    if (!blueprints_from_json(*bs, p.blueprints, error)) return false;
   out = std::move(p);
   return true;
 }
