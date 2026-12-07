@@ -6,5 +6,6 @@
    "wofuer": "Die Laufzeit des Roboters (robotd, autod), nicht Teil des SOLL-Laufs: daraus ist portiert, was der Daemon bei einem Sturz tut (kern/src/game/walker.cpp, docs/walker.md Abschnitt 'Sturz').",
    "dateien": ["robotd/src/main.rs", "robotd/src/control.rs", "duck-control/src/fall.rs", "duck-control/src/safety.rs", "robotd-params/src/lib.rs", "deploy/robotd.toml", "autod/src/getup.rs", "autod/src/main.rs"]},
  "python": "3.12",
- "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1"}
+ "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1", "warp-lang": "1.12.0", "mujoco-warp": "3.8.1"},
+ "pakete_wofuer": "mujoco, warp-lang und mujoco-warp wie in microduck_rl/uv.lock (dem Stand, mit dem Pollen trainiert): MuJoCo Warp rechnet den Sohlen-Prüfstand so, wie das Training rechnet."
 }

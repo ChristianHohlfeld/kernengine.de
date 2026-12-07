@@ -666,34 +666,53 @@ def main():
                  f"Reibkraft = {slip:.1f} N·s/m · Gleittempo; Gleittempo im Mittel {1000 * np.abs(vt).mean():.2f} mm/s; "
                  f"Reibkraft/Normalkraft im Mittel {used.mean():.3f}, größte {used.max():.3f}; (|f1|+|f2|)/Normalkraft größte {pyramid.max():.3f}, Anteil über 0,95: {np.mean(pyramid > 0.95):.3f}")
 
-    if "sohle" in ist and "sohle" in soll:
-        a, b = sole_bench_metrics(ist["sohle"]), sole_bench_metrics(soll["sohle"])
-        values["sohle"] = {"ist": a, "soll": b}
-        nm = lambda v: "dreht nicht so weit" if v is None else f"{v:.4f}"
-        head = f"Sohle am Prüfstand ({ist['sohle']['masse']:g} kg, Moment um die Hochachse +{ist['sohle']['rampe']:g} N·m/s)"
-        if "kraft" in a and "kraft" in b:
-            rep.info("kontakt", f"{head}: in Ruhe", f"tragende Punkte IST {a['punkte']:.2f}, SOLL {b['punkte']:.2f}; Normalkraft N IST {a['kraft']:.3f}, SOLL {b['kraft']:.3f}; "
-                     f"Hebel gegen Verdrehen mm IST {1000 * a['hebel']:.2f}, SOLL {1000 * b['hebel']:.2f}; Breite mm IST {1000 * a['breite']:.1f}, SOLL {1000 * b['breite']:.1f}; "
-                     f"Eindringtiefe mm IST {1000 * a['tiefe']:.3f}, SOLL {1000 * b['tiefe']:.3f}")
-        rep.info("kontakt", f"{head}: Moment (N·m), bei dem sie 0,01 / 0,1 / 1 rad verdreht ist",
-                 f"IST {nm(a['moment_001'])} / {nm(a['moment_01'])} / {nm(a['moment_1'])}, SOLL {nm(b['moment_001'])} / {nm(b['moment_01'])} / {nm(b['moment_1'])}")
+    def slide(bench):
+        ticks = bench["ticks"]
+        x0 = next((t["x"] for t in ticks if t["t"] >= bench["ruhe"]), 0.0)   # where it lies when the push begins
+        at = lambda dist: next((t["moment"] for t in ticks if t["t"] >= bench["ruhe"] and abs(t["x"] - x0) >= dist), None)
+        # the speed while the force is at 1 N and at 2 N (over 0.1 s around it)
+        def speed(force):
+            near = [t for t in ticks if abs(t["moment"] - force) <= 0.05 * bench["rampe"] + 1e-9 or abs(t["moment"] - force) <= 0.025]
+            return (near[-1]["x"] - near[0]["x"]) / (near[-1]["t"] - near[0]["t"]) if len(near) > 1 else float("nan")
+        return at(0.0001), at(0.001), at(0.01), speed(1.0), speed(2.0)
 
-    if "sohle_schieben" in ist and "sohle_schieben" in soll:
-        def slide(bench):
-            ticks = bench["ticks"]
-            x0 = next((t["x"] for t in ticks if t["t"] >= bench["ruhe"]), 0.0)   # where it lies when the push begins
-            at = lambda dist: next((t["moment"] for t in ticks if t["t"] >= bench["ruhe"] and abs(t["x"] - x0) >= dist), None)
-            # the speed while the force is at 1 N and at 2 N (over 0.1 s around it)
-            def speed(force):
-                near = [t for t in ticks if abs(t["moment"] - force) <= 0.05 * bench["rampe"] + 1e-9 or abs(t["moment"] - force) <= 0.025]
-                return (near[-1]["x"] - near[0]["x"]) / (near[-1]["t"] - near[0]["t"]) if len(near) > 1 else float("nan")
-            return at(0.0001), at(0.001), at(0.01), speed(1.0), speed(2.0)
-        a, b = slide(ist["sohle_schieben"]), slide(soll["sohle_schieben"])
-        values["sohle_schieben"] = {"ist": a, "soll": b}
-        nm = lambda v: "rutscht nicht so weit" if v is None else f"{v:.3f}"
-        rep.info("kontakt", f"Sohle am Prüfstand geschoben (Kraft längs x auf Bodenhöhe +{ist['sohle_schieben']['rampe']:g} N/s): Kraft (N), bei der sie 0,1 / 1 / 10 mm gerutscht ist",
-                 f"IST {nm(a[0])} / {nm(a[1])} / {nm(a[2])}, SOLL {nm(b[0])} / {nm(b[1])} / {nm(b[2])}; Geschwindigkeit bei 1 N und 2 N (mm/s) IST {1000 * a[3]:.3f} / {1000 * a[4]:.3f}, "
-                 f"SOLL {1000 * b[3]:.3f} / {1000 * b[4]:.3f}")
+    def relative(a, b):
+        return float("nan") if a is None or b is None else abs(a - b) / abs(b)
+
+    # The sole bench, with the points CPU MuJoCo picks (measured) and with those MuJoCo Warp picks, the
+    # simulator Pollen trains in (checked: the SOLL steps that bench in Warp itself).
+    for suffix, where in (("", ""), ("_warp", " - MuJoCo Warp, wie Pollen trainiert")):
+        turn, push = "sohle" + suffix, "sohle_schieben" + suffix
+        if turn in ist and turn in soll:
+            a, b = sole_bench_metrics(ist[turn]), sole_bench_metrics(soll[turn])
+            values[turn] = {"ist": a, "soll": b}
+            nm = lambda v: "dreht nicht so weit" if v is None else f"{v:.4f}"
+            head = f"Sohle am Prüfstand{where} ({ist[turn]['masse']:g} kg, Moment um die Hochachse +{ist[turn]['rampe']:g} N·m/s)"
+            if "kraft" in a and "kraft" in b:
+                rep.info("kontakt", f"{head}: in Ruhe", f"tragende Punkte IST {a['punkte']:.2f}, SOLL {b['punkte']:.2f}; Normalkraft N IST {a['kraft']:.3f}, SOLL {b['kraft']:.3f}; "
+                         f"Hebel gegen Verdrehen mm IST {1000 * a['hebel']:.2f}, SOLL {1000 * b['hebel']:.2f}; Breite mm IST {1000 * a['breite']:.1f}, SOLL {1000 * b['breite']:.1f}; "
+                         f"Eindringtiefe mm IST {1000 * a['tiefe']:.3f}, SOLL {1000 * b['tiefe']:.3f}")
+            rep.info("kontakt", f"{head}: Moment (N·m), bei dem sie 0,01 / 0,1 / 1 rad verdreht ist",
+                     f"IST {nm(a['moment_001'])} / {nm(a['moment_01'])} / {nm(a['moment_1'])}, SOLL {nm(b['moment_001'])} / {nm(b['moment_01'])} / {nm(b['moment_1'])}")
+            if suffix:
+                rep.check("sohle_warp", "punkte", "Sohle (Warp) in Ruhe: tragende Punkte, IST − SOLL",
+                          abs(a.get("punkte", float("nan")) - b.get("punkte", float("nan"))))
+                rep.check("sohle_warp", "hebel", "Sohle (Warp) in Ruhe: Hebel gegen Verdrehen, relativ",
+                          relative(a.get("hebel"), b.get("hebel")))
+                for key, angle in (("moment_001", "0,01"), ("moment_01", "0,1"), ("moment_1", "1")):
+                    rep.check("sohle_warp", "moment", f"Sohle (Warp): Moment bei {angle} rad verdreht, relativ",
+                              relative(a[key], b[key]), f"IST {nm(a[key])}, SOLL {nm(b[key])} N·m")
+        if push in ist and push in soll:
+            a, b = slide(ist[push]), slide(soll[push])
+            values[push] = {"ist": a, "soll": b}
+            nm = lambda v: "rutscht nicht so weit" if v is None else f"{v:.3f}"
+            rep.info("kontakt", f"Sohle am Prüfstand{where} geschoben (Kraft längs x auf Bodenhöhe +{ist[push]['rampe']:g} N/s): Kraft (N), bei der sie 0,1 / 1 / 10 mm gerutscht ist",
+                     f"IST {nm(a[0])} / {nm(a[1])} / {nm(a[2])}, SOLL {nm(b[0])} / {nm(b[1])} / {nm(b[2])}; Geschwindigkeit bei 1 N und 2 N (mm/s) IST {1000 * a[3]:.3f} / {1000 * a[4]:.3f}, "
+                     f"SOLL {1000 * b[3]:.3f} / {1000 * b[4]:.3f}")
+            if suffix:
+                for i, dist in ((1, "1"), (2, "10")):
+                    rep.check("sohle_warp", "rutschen", f"Sohle (Warp) geschoben: Kraft bei {dist} mm gerutscht, relativ",
+                              relative(a[i], b[i]), f"IST {nm(a[i])}, SOLL {nm(b[i])} N")
     if model is not None and "wirksame_masse" in model:
         for which, e in zip(("links", "rechts"), model["wirksame_masse"]):
             rep.info("kontakt", f"SOLL: wirksame inverse Masse an der Sohle {which} (freier Roboter, Home-Pose)",
