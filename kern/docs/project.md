@@ -73,6 +73,13 @@ sich daraus, **wo er steht**: im Projekt ist er Programm, im Level gehört er zu
   --shell`, im selben Lauf, der die Klassen schreibt). Die Laufzeit startet ihn als diese Klasse, ohne seinen Graphen
   zu lesen, zu verbinden, zu prüfen oder seinen Hash zu bilden; ohne die Klasse läuft er nicht (ein Fehler sagt es). Die
   Projekt-Datei selbst bleibt ganz: sie ist die Quelle, Editor und Konverter arbeiten mit ihr.
+- Diese Blueprints trägt ein solches Programm **gekocht** (`tools/blueprint_cpp --cook`, `game::cook_blueprints`,
+  `kern/logic/cooked.h`): jedes Feld jedes Graphen so, wie er nach dem Lesen gehalten wird – mit dem, was er von den
+  Bibliotheken der Engine hält, und den Marken dieser Bibliotheken; der eingebettete Text des Projekts hat sie dann nicht
+  (`embed_project.py --cooked`). Das Programm liest sie ohne JSON und ohne eine Bibliothek der Engine zu lesen
+  (`game::blueprints_from_cooked`, `game::read_embedded_project`); Bytes einer anderen Form, abgeschnittene oder mit
+  anderen Bibliotheken der Engine gekochte weist es mit dem Grund ab. Das Werkzeug liest, was es kochte, zurück und bricht
+  ab, wenn es nicht dasselbe ist. Geprüft: `project_blueprints_cook_and_read_back`.
 
 ## 3. Laufzeiten
 
@@ -169,7 +176,8 @@ int kern_main() { return kern::run(kern::game::embedded_project()); }
   `jobcase` (`tools/converter_cases`). Fehlte das, wartete SpawnCity aus dem Projekt ewig auf seine Kacheln
   (`decoded -1`): die Jobs der Quelle waren nicht im Projekt.
 - Der Bau eines Spiels aus seinem Projekt bettet das Projekt samt seiner Levels ein (`kern/tools/embed_project.py`):
-  `kern::game::embedded_project()` (`kern/game/embedded.h`) ist das gelesene Projekt. Die Daten sind Daten des
+  `kern::game::embedded_project()` (`kern/game/embedded.h`) ist das gelesene Projekt (seine Blueprints gekocht, wo der
+  Bau sie kochte – 2.). Die Daten sind Daten des
   Projekts und keine eigenen Symbole. Geprüft: `run_the_program_of_a_project`.
 
 ## 5. Bibliotheken finden

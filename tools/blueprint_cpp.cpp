@@ -23,6 +23,11 @@
 //                                                        class_shell with the key of its class, ProgramBlueprint::key;
 //                                                        where a Blueprint of the level or the project gets no class,
 //                                                        the project as it is, and why)
+//   tools/blueprint_cpp.sh --shell <out.kproject> --cook <out.cooked> --project <name.kproject> ...
+//                                                        (and the Blueprints of that project as the program carries
+//                                                        them cooked - kern/game/project.h cook_blueprints: read as
+//                                                        the program reads the project, then cooked; the tool reads
+//                                                        them back and stops when they are not what it cooked)
 //
 // For every Blueprint of the level - the level's own and each actor's - that a C++ compiler can
 // run as it stands (logic::native_ready), <out.cpp> gets its C++ text, exactly as logic::to_cpp
@@ -285,6 +290,9 @@ int main(int argc, char** argv) {
   // --shell <out.kproject>: the project as the program carries it (see the head of this file)
   const char* shell_path = nullptr;
   if (argc >= 4 && std::string(argv[1]) == "--shell") shell_path = argv[2], argv += 2, argc -= 2;
+  // --cook <out.cooked>: its Blueprints cooked as well (see the head of this file)
+  const char* cook_path = nullptr;
+  if (shell_path && argc >= 4 && std::string(argv[1]) == "--cook") cook_path = argv[2], argv += 2, argc -= 2;
   // --project <name.kproject>: the project's Blueprints too (the program's - kern/docs/project.md), beside the level's
   const char* project_path = nullptr;
   if (argc >= 4 && std::string(argv[1]) == "--project") project_path = argv[2], argv += 2, argc -= 2;
@@ -697,6 +705,24 @@ int main(int argc, char** argv) {
       std::printf("%s: the project stays whole - a Blueprint runs in the interpreter\n", shell_path);
     }
     if (!write(shell_path, json::stringify(shell, 2) + "\n")) return 1;
+    if (cook_path) {
+      // (read as the program reads its project - game::from_json -, cooked; read back, they must be what was cooked)
+      std::vector<game::ProgramBlueprint> bps, back;
+      std::string why;
+      if (const json::Value* list = shell.find("blueprints"); list && !game::blueprints_from_json(*list, bps, &why)) {
+        std::fprintf(stderr, "--cook %s: the project's Blueprints do not read: %s\n", cook_path, why.c_str());
+        return 1;
+      }
+      const std::string cooked = game::cook_blueprints(bps);
+      bool same = game::blueprints_from_cooked(cooked, back, &why) && back.size() == bps.size() && game::cook_blueprints(back) == cooked;
+      for (std::size_t k = 0; same && k < bps.size(); ++k)
+        same = back[k].name == bps[k].name && back[k].folder == bps[k].folder && back[k].key == bps[k].key && back[k].logic == bps[k].logic;
+      if (!same) {
+        std::fprintf(stderr, "--cook %s: the cooked Blueprints do not read back as they were cooked%s%s\n", cook_path, why.empty() ? "" : ": ", why.c_str());
+        return 1;
+      }
+      if (!write(cook_path, cooked)) return 1;
+    }
   }
   std::printf("%s: %d of %zu Blueprint(s) as C++ classes", argv[2], classes, found.size());
   if (header_path) std::printf(" - %zu of them in %s, which the program calls (the project's) and the libraries they use", named.size(), header_path);
