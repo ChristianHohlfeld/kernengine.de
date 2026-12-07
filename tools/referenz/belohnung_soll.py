@@ -9,7 +9,8 @@ velocity task with Pollen's weights (microduck_velocity_env_cfg.py) is computed 
 quantities - mjlab's formulas (mjlab 1.3.0, tasks/velocity/mdp/rewards.py), its sensors read as mjlab
 reads them (the contact sensor every physics step, subtreeangmom, the foot sites). Beside it Kern's
 velocity task (kern/src/lehrer/velocity.cpp) gives its terms for the same command
-(`kern_lehrer --trace ONNX --task velocity --kommando vx,vy,wz`). Each term's sum over the run is
+(`kern_lehrer --trace ONNX --task velocity --kommando vx,vy,wz --kontakte mujoco`: the soles on the
+points CPU MuJoCo picks, as in this SOLL; Kern trains on MuJoCo Warp's). Each term's sum over the run is
 printed for both, and the run fails when a term's sums part by more than the tolerance: the robots
 are two simulations of one robot, so the sums are close, not equal (docs/referenzvergleich.md).
 """
@@ -136,7 +137,7 @@ class Rewards:
 
 
 def kern_sums(lehrer, onnx, command, ticks):
-    out = subprocess.run([lehrer, "--trace", onnx, "--task", "velocity", "--kommando", ",".join(str(c) for c in command)],
+    out = subprocess.run([lehrer, "--trace", onnx, "--task", "velocity", "--kommando", ",".join(str(c) for c in command), "--kontakte", "mujoco"],
                          check=True, capture_output=True, text=True).stdout.splitlines()
     sums, n = {}, 0
     for line in out:

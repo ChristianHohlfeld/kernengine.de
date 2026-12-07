@@ -74,6 +74,12 @@ void act_onnx(void* user, const f32* o, f32* a) { static_cast<const game::Walker
 /// One clean episode of `policy`, tick by tick: the trunk's height, contacts and every reward term.
 std::vector<std::string> split(const std::string& list);
 
+// --kontakte mujoco|warp: which simulator's contact points the soles take (docs/referenzvergleich.md).
+// --referenz takes Pollen's CPU MuJoCo's (the SOLL: scripts/infer_policy.py) unless "warp"; --trace
+// takes MuJoCo Warp's (what Pollen trains in, and Kern's training) unless "mujoco".
+std::string kontakte;
+bool referenz_warp_contacts() { return kontakte == "warp"; }
+
 int trace(const Options& o) {
   game::WalkerPolicy p;
   std::string err;
@@ -90,6 +96,7 @@ int trace(const Options& o) {
     }
   }
   DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
   if (!o.command.empty()) {
@@ -223,11 +230,6 @@ void json_numbers(FILE* f, const f32* v, int n) {
 }
 void json_vec(FILE* f, Vec3 v) { const f32 a[3] = {v.x, v.y, v.z}; json_numbers(f, a, 3); }
 
-// Which simulator's contact points the reference run takes (docs/referenzvergleich.md): Pollen's CPU
-// MuJoCo (the SOLL: scripts/infer_policy.py), unless --kontakte warp (MuJoCo Warp, what Pollen trains in
-// and Kern simulates everywhere else).
-bool referenz_warp_contacts = false;
-
 struct ReferenzWorld {
   Renderer renderer;
   std::unique_ptr<game::GameWorld> world;
@@ -243,7 +245,7 @@ struct ReferenzWorld {
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
     duck = game::add_micro_duck(level, {0, 0, lift * game::kWalkerScale}, rollers, play);
-    if (!referenz_warp_contacts) game::use_cpu_mujoco_contacts(level);
+    if (!referenz_warp_contacts()) game::use_cpu_mujoco_contacts(level);
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -979,7 +981,7 @@ int main(int argc, char** argv) {
     else if (a == "--kontakte") {
       const std::string k = next();
       if (k != "warp" && k != "mujoco") { std::fprintf(stderr, "--kontakte: warp or mujoco\n"); return 2; }
-      referenz_warp_contacts = k == "warp";
+      kontakte = k;
     }
     else if (a == "--pruefstand") o.pruefstand = next();
     else if (a == "--beispiele") o.examples = next();
@@ -1012,7 +1014,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
-                   "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
+                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
