@@ -95,6 +95,9 @@
 #             variable Actor, set by bind with GameWorld actor named, which every call and read goes to; the tests bind the
 #             source's ActorBlueprint to the test's world (kern::test::BlueprintRun). worldmix: one bound to a world and to a
 #             logic waits, with the reason. worldrules.klevel: the actor Lamps (PoleRadius, Twice).
+#   constref.cpp const references of the source (`const Row& row = g.rows[at];`, `for (const Seg& s : row.items)`) in a value:
+#             written as they are - names for their places (kern/docs/blueprint_cpp.md, "Const-Referenzen"); in a step
+#             (scale: it changes its input) the places written out where they are read - written and compared.
 #   mathf.cpp  std::hypot / cos / atan2 of f32 in a file that has a header of the engine (kern/math/math.h brings dmath.h): the
 #             call is kern::dm::cos(f32) - the formula's function by its name, not a library function that calls kern_musl_cosf
 #             A kern::Vec2 is a Vector2 - two f32, its operators Vector2's own nodes, its cross, length and dot the engine's
@@ -354,6 +357,15 @@ check mathf "its operators are Vector2's own nodes, its cross the engine's - of 
 check mathf "... never a Vector of three" no 'vector_(make|add|sub|scale|break)\('
 logged mathf "all are compared" '^5 functions of the Blueprints are compared'
 ran mathf "the tests, built and run: the source and the Blueprint the same, bit for bit"
+convert constref
+logged constref "a const reference of a value and the entry of a loop over a list are written" '^3 of 3 functions of the program are written'
+check constref "a named place in a value: const Row& row = ..." yes 'const Row& row = g\.rows\['
+check constref "the entry of a pass of a loop: const Seg& s = row.items[...]" yes 'const Seg& s = row\.items\[n[0-9]+\.index\];'
+check constref "a const reference inside the braces of a loop's pass" yes 'const Seg& h = r\.items\[0\];'
+check constref "... read by its name" yes 'kern::formula<f32, f32>\(\[\]\(auto a, auto b\) \{ return \(a \* b\); \}, s\.a, s\.b\)'
+check constref "a step has the places written out (no const reference)" no 'const Seg& s = rows\['
+logged constref "all are compared" '^3 functions of the Blueprints are compared'
+ran constref "the tests, built and run: the source and the Blueprint the same, bit for bit"
 convert rootc
 logged rootc "span / (2.0f * std::sqrt(2.0f)): the root of a number written out is the number it gives" '^2 of 2 functions of the program are written'
 check rootc "... written out, no operation of numbers alone" no 'sqrt\('
@@ -494,6 +506,6 @@ python3 "$here/libraries.py" || fail=1
 python3 "$here/placement.py" || fail=1
 
 if [ $fail != 0 ]; then
-  for c in jobcase order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
+  for c in jobcase order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf constref rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
   exit 1
 fi

@@ -1172,6 +1172,41 @@ void on1(Float delta) {
   Blueprint die Funktionen „Update“ zweier Actors, die verschieden aussehen; Call on Actor ruft sie in
   jeder Stufe beim Namen des anderen Blueprints.
 
+### Const-Referenzen in einer Funktion
+
+Eine Funktion, die als Wert gelesen wird (`KERN_PURE`), kann einem Platz, den sie liest, einen **Namen** geben – eine
+**const-Referenz**, wie C++ sie schreibt:
+
+```cpp
+KERN_PURE SumResult Sum(const List<Row>& rows, Int at = 0) {
+  Float t = 0.0;
+  const List<Seg>& segs = rows[at].items;       // ein Platz in einem Eingang, einmal benannt
+  for (auto it1 = flow_for(n1, 0, math_sub<Int>(list_length<Seg>(segs), 1)); it1.next();) {
+    const Seg& s = segs[n1.index];              // der Eintrag des Durchgangs
+    t += math_add<Float>(s.a, s.b);
+  }
+  return {t};
+}
+```
+
+- **Sie wird dort erklärt, wo sie ihren Platz bekommt**, und gilt bis zum Ende ihrer Klammern – gelesen wird sie nur dort
+  (`s`, `s.a`, `segs[i]`), nie gesetzt und nie geändert. Im Graphen ist sie eine lokale Variable mit `"ref": "const"`
+  (`FunctionPin::ref`, `constant`), gesetzt von genau einem Set ohne Pfad: dem der Erklärung.
+- **Regeln** (`check()`): Sie steht in einer Funktion, die als Wert gelesen wird – dort ändert nichts, was sie nennt,
+  solange sie es nennt. Ihr Platz beginnt an einem Eingang, einer Variablen des Blueprints oder einer anderen
+  const-Referenz – nie an einer lokalen Variablen der Funktion. Gelesen wird sie nur, wo C++ sie kennt: nach ihrer
+  Erklärung, in ihren Klammern (der Leser und `cpp_problem` sagen sonst, wo).
+- **In jeder Stufe dasselbe.** In der Klasse ist sie eine Referenz von C++: Ihr Platz wird einmal gefunden, gelesen wird
+  er, wo er steht – über eine Liste hinaus die eine Null ihres Typs. Der Interpreter und der JIT halten, was sie bei der
+  Erklärung bekam (eine Kopie, deren Listen die Einträge teilen). Weil nichts den Platz ändert, solange sie ihn nennt,
+  ist beides dasselbe.
+- **Der Konverter** schreibt die `const T&` der Quelle so – eine benannte Referenz (`const Row& row = g.rows[at];`) und
+  den Eintrag einer Schleife über eine Liste (`for (const Seg& s : row.items)`) –, wo die Funktion ein Wert ist und der
+  Platz an einem Eingang, einer Variablen oder einer anderen const-Referenz beginnt. In einer Funktion, die ein Schritt
+  ist, schreibt er den Platz an jeder Stelle aus, an der die Quelle die Referenz liest. Geprüft:
+  `logic_const_reference_names_a_place`, der Fall `const_refs` (`logic_cases.h`, jede Stufe), der Konverter-Fall
+  `constref` (gegen die Quelle).
+
 ### Bibliotheken
 
 Eine **Bibliothek** ist ein Blueprint, der nichts behält: Er hat Typen, Konstanten

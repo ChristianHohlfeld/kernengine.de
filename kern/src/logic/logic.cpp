@@ -2647,6 +2647,51 @@ std::vector<Issue> check(const Graph& g, const Library& lib) {
   for (const Function& f : g.functions)
     for (const auto* pins_of : {&f.inputs, &f.outputs, &f.locals})
       for (const FunctionPin& fp : *pins_of) length_ok("function \"" + f.name + "\": \"" + fp.name + "\"", declared(fp), fp.value);
+  // A const reference of a function (a local variable with ref - `const Type& name = value;`): given what it names once,
+  // where it is declared (one Set, without a path, whose value nothing else reads), then only read - also where a call takes
+  // it as a const reference. It stands in a pure function, and it names no place in one of the function's own local
+  // variables: nothing changes what it names while it names it - the class reads the place itself (C++'s reference), the
+  // interpreter what it was given (a copy), and the two are the same. (Where it is read, C++ says: cpp_problem.)
+  for (const Function& f : g.functions)
+    for (const FunctionPin& l : f.locals) {
+      if (!l.ref) continue;
+      const std::string what = "the const reference " + l.name + " of " + f.name;
+      if (!l.constant) err(0, "function \"" + f.name + "\": the local variable " + l.name + " is a reference: a local variable is a const reference (const Type& name = value;) or none");
+      if (!f.pure) err(0, what + " stands in a function that is no value (KERN_PURE): a const reference names what a pure function reads, where nothing changes it");
+      int sets = 0;
+      for (const Node& n : g.nodes) {
+        if (n.param("scope") != f.name) continue;
+        for (const auto& [key, v] : n.params) {
+          if (v != l.name || (key != "variable" && (key.size() < 9 || key.compare(key.size() - 9, 9, ".variable") != 0))) continue;
+          if (key == "variable" && n.type == "var.get") continue;
+          if (key == "variable" && n.type == "var.set" && n.param("path").empty()) {
+            ++sets;
+            const auto wires = wires_out.find(n.id);
+            bool read = false;
+            if (wires != wires_out.end())
+              for (const Link* w : wires->second) read = read || w->out != "then";
+            if (read) err(n.id, what + " is given what it names in its declaration, which gives nothing (const Type& name = value;)");
+            for (const Link& w : g.links) {
+              if (w.to != n.id || w.in != "value") continue;
+              const Node* from = node_of(w.from);
+              Variable root;
+              if (from && from->type == "var.get" && g.root_of(*from, root) == Graph::Root::local) {
+                const FunctionPin* other = f.local(root.name);
+                if (other && !other->ref) err(n.id, what + " names a place in the local variable " + root.name + ", which may change while it names it: a const reference names a place of an input, a variable or another const reference");
+              }
+            }
+            continue;
+          }
+          if (key != "variable") {   // (a call's reference input: a const one only reads it)
+            const Function* called = g.function(n.param("function"));
+            const FunctionPin* in = called ? called->input(key.substr(0, key.size() - 9)) : nullptr;
+            if (in && in->constant) continue;
+          }
+          err(n.id, what + " is only read: " + lib.title(n) + " would change what it names");
+        }
+      }
+      if (sets != 1) err(0, what + (sets ? " is given what it names " + std::to_string(sets) + " times" : " is never given what it names") + ": once, where it is declared (const Type& name = value;)");
+    }
   // A function's body starts at its one entry node.
   // (The nodes that are a function's own - its entry, its returns, the calls of it - by the function's name, in
   // the order of the nodes: gathered once. A graph that is a whole program - thousands of functions, tens of

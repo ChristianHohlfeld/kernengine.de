@@ -7952,6 +7952,85 @@ TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   CHECK(!logic::from_cpp(alone, bad, nullptr, &error) && error.find("kern::read(Seen)[i]") != std::string::npos);
 }
 
+TEST(logic_const_reference_names_a_place) {
+  // const Type& name = value; in a value (KERN_PURE): a name for a place - a list in a list of an input, an entry of it in a
+  // loop - read from where it is declared to the end of its braces, never changed (a local variable that is a const
+  // reference: FunctionPin::ref, constant). The class reads the place itself, the interpreter what it was given - the same,
+  // as nothing changes it while it is named.
+  const std::string head = "// Kern Blueprint, C++ notation 1: this text and the graph in Kern Studio are one thing in two\n"
+                           "// notations, each read from the other without loss (kern/docs/blueprint_cpp.md).\n#include \"kern/logic/blueprint.h\"\n\n";
+  const std::string text = head +
+      "struct B : kern::Blueprint {\n  // ---- types ----\n  KERN_STRUCT(Seg) {\n    f32 a = 0.0f;\n    f32 b = 0.0f;\n  };\n  KERN_STRUCT(Row) {\n    List<Seg> items = List<Seg>{};\n  };\n\n"
+      "  // ---- variables ----\n  List<Row> Rows = List<Row>{Row{List<Seg>{Seg{1.0f, 2.0f}, Seg{3.0f, 4.5f}}}, Row{List<Seg>{Seg{10.0f, 20.0f}}}};\n\n"
+      "  // ---- functions ----\n  struct sumResult { f32 total = 0.0f; };\n  KERN_PURE sumResult sum(const List<Row>& rows, i64 at = 0) {\n    f32 t = 0.0f;\n"
+      "    struct : kern::Node<1> { i64 index = 0; } n1;\n    const List<Seg>& segs = rows[at].items;\n"
+      "    for (auto it1 = flow_for(n1, 0, math_sub<i64>(list_length<Seg>(segs), 1)); it1.next();) {\n      const Seg& s = segs[n1.index];\n"
+      "      t += math_add<f32>(s.a, s.b);\n    }\n    return {t};\n  }\n\n"
+      "  struct goResult { f32 r = 0.0f; };\n  goResult go() {\n    return {math_add<f32>(sum(Rows, 0).total, sum(Rows, 9).total)};\n  }\n};\n";
+  logic::Graph g;
+  std::string error, written;
+  CHECK(logic::from_cpp(text, g, nullptr, &error) && no_errors(logic::check(g)));
+  CHECK(logic::to_cpp(g, "B", written, &error, logic::library(), false) && written == text);
+  const logic::Function* sum = g.function("sum");
+  CHECK(sum && sum->local("segs") && sum->local("segs")->ref && sum->local("segs")->constant && sum->local("s") && sum->local("s")->ref);
+  FakeLogicHost host;
+  logic::Runtime rt(host);
+  logic::Instance* inst = rt.add(g, 0, "Level");
+  rt.begin();
+  std::vector<logic::Value> out;
+  CHECK(inst->call("go", {}, out) && out.size() == 1 && out[0].as<f32>() == 10.5f);   // (row 9: none - the zero of a Row, no Seg)
+  CHECK(host.errors.empty());
+  // what C++ says of a const reference, the reader and check() say: changed, read outside its braces, in a step, naming a
+  // place of a local variable
+  auto with = [&](const std::string& from, const std::string& to) {
+    std::string t2 = text;
+    t2.replace(t2.find(from), from.size(), to);
+    return t2;
+  };
+  logic::Graph bad;
+  CHECK(!logic::from_cpp(with("      t += math_add<f32>(s.a, s.b);\n", "      t += math_add<f32>(s.a, s.b);\n      s = segs[0];\n"), bad, nullptr, &error) &&
+        error.find("s is a const reference: it names what it was given where it is declared") != std::string::npos);
+  CHECK(!logic::from_cpp(with("    return {t};\n  }\n\n  struct goResult", "    t += s.a;\n    return {t};\n  }\n\n  struct goResult"), bad, nullptr, &error) &&
+        error.find("the const reference s is read from where it is declared to the end of its braces - not here") != std::string::npos);
+  auto problem = [&](const std::string& t2, const char* why) {
+    logic::Graph h;
+    std::string e;
+    bool found = false;
+    if (logic::from_cpp(t2, h, nullptr, &e))
+      for (const logic::Issue& i : logic::check(h)) found = found || (i.error && i.text.find(why) != std::string::npos);
+    if (!found) std::printf("expected \"%s\"\n", why);
+    CHECK(found);
+  };
+  problem(with("KERN_PURE sumResult sum", "sumResult sum"), "the const reference segs of sum stands in a function that is no value (KERN_PURE)");
+  std::string mine = with("    f32 t = 0.0f;\n    struct", "    f32 t = 0.0f;\n    List<Row> mine = List<Row>{};\n    struct");
+  mine.replace(mine.find("rows[at].items;"), 15, "mine[at].items;");
+  problem(mine, "the const reference segs of sum names a place in the local variable mine");
+  // (a graph that reads one where its braces have ended: check() says so - the text says where C++ reads it)
+  json::Value j = logic::graph_to_json(g);
+  logic::Graph late;
+  CHECK(logic::graph_from_json(j, late));
+  u32 ret = 0;
+  for (const logic::Node& n : late.nodes)
+    if (n.type == "func.return" && n.param("function") == "sum") ret = n.id;
+  logic::Node read;
+  read.id = late.next_id++;
+  read.type = "var.get";
+  read.params = {{"variable", "s"}, {"scope", "sum"}, {"path", ".a"}};
+  u32 was = 0;
+  for (logic::Link& l : late.links)
+    if (l.to == ret && l.in == "total") {
+      was = l.from;
+      l.from = read.id;
+      l.out = "value";
+    }
+  late.nodes.push_back(read);
+  late.nodes.erase(std::remove_if(late.nodes.begin(), late.nodes.end(), [&](const logic::Node& x) { return x.id == was; }), late.nodes.end());
+  bool scoped = false;
+  for (const logic::Issue& i : logic::check(late)) scoped = scoped || (i.error && i.text.find("s is a const reference: it is read from where it is declared") != std::string::npos);
+  CHECK(scoped);
+  CHECK(!logic::to_cpp(late, "B", written, &error) && error.find("s is a const reference") != std::string::npos);
+}
+
 TEST(logic_vector2_is_kern_vec2) {
   // A Vector2 is kern::Vec2: two f32 - its nodes compute what its operators in kern/math/math.h compute, bit for bit (its
   // dot, cross and length are the engine's: engine_dot ...); its text is Vector2{x, y}, a list of them List<Vector2>.

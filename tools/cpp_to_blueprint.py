@@ -4179,6 +4179,8 @@ class Emit:
         self.scopes = []      # per block being written: the objects of the engine made in it, (local, class) - released where it ends
         self.types = {}       # decl id -> its Blueprint type
         self.locals = []      # (name, type): declared at the top of the body
+        self.refs = {}        # the const references of the body (const T& name = place;): name -> (type, the place) - see const_ref
+        self.const_refs = set()   # decl ids of `const T& name = place;` written as a const reference (name_references)
         self.bound = set()    # the nodes of the engine that bind a place of the engine (n12): a place starts at their output
         self.lengths = {}     # the local variables that are lists of a fixed length (name -> length)
         self.taken = set()
@@ -4316,6 +4318,43 @@ class Emit:
         if t.startswith("List<") and self.u.fixed(qtype(decl)):   # (an array of C++: declared with its length)
             self.lengths[name] = self.u.fixed(qtype(decl))
         return name
+
+    def ref_local(self, decl, t, text):
+        """A const reference of the function (`const T& name = place;`): named where it is declared, not at the top of the
+        body - the place it names is `text`."""
+        name = self.u.fresh(decl.get("name") or "ref", self.taken)
+        self.taken.add(name)
+        self.names[decl["id"]] = name
+        self.types[decl["id"]] = t
+        self.refs[name] = (t, text)
+        return name
+
+    def const_ref(self, t, root_name, const=True):
+        """May a reference of the source be a const reference of the Blueprint (a name for the place, read where it stands -
+        logic.h FunctionPin::ref of a local variable)? A const one to a struct, a list or a text whose place starts at an
+        input, at a variable of the Blueprint or at another const reference (never at a local variable of the function,
+        which may change while it is named). Only a value (KERN_PURE) keeps them - a step has them written out again (unref)."""
+        if not const or not t or t in NUMS or t in VECTORS or t.startswith(("Map<", "Set<", "Object<", "Callback<")):
+            return False
+        return root_name is not None and root_name not in self.temps and not any(root_name == n for n, _ in self.locals) and root_name not in self.bound
+
+    def unref(self, lines):
+        """The const references of a function that is no value, written out where they are read (the place they name) -
+        as the source's references are elsewhere. The last one first: a place may start at one before it."""
+        for name in reversed(list(self.refs)):
+            _, text = self.refs[name]
+            decl = re.compile(r"^\s*const .+& " + re.escape(name) + r" = .*;$")
+            word = re.compile(r"(?<![\w.])" + re.escape(name) + r"\b")
+            out = []
+            for ln in lines:
+                if decl.match(ln):
+                    continue
+                # (outside its texts: "..." with their escapes)
+                parts = re.split(r'("(?:[^"\\]|\\.)*")', ln)
+                out.append("".join(x if k % 2 else word.sub(lambda _m: text, x) for k, x in enumerate(parts)))
+            lines = out
+        self.refs = {}
+        return lines
 
     def temp(self, want, t, fixed=None):
         """A local variable of the function's own making (`fixed`: a list of that fixed length - what holds
@@ -4599,6 +4638,8 @@ class Emit:
         lines += self.block(kids(body))
         if not self.ends(kids(body)) and f.ctor:
             lines.append(self.ret_line(None))
+        if self.refs and not f.pure:
+            lines = self.unref(lines)   # (a const reference stands in a value alone: check() - logic.h FunctionPin::ref)
         head = []
         doc = u.comment_of(d)
         if f.result is not None:
@@ -5358,6 +5399,10 @@ class Emit:
                     self.tree.decl[pid] = decl
                 if (self.reads(init) - {root}) & later:
                     raise Wait("a reference to an entry at a place that changes while the reference lives")
+            if v.get("kind") == "VarDecl" and named_map is None and not ends and \
+                    self.const_ref(self.tp_or_none(init), self.names.get(root) if not own else "this", bool(re.search(r"\bconst\b", raw))):
+                self.const_refs.add(v["id"])   # (written where it is declared: const T& name = place;)
+                continue
             if v.get("kind") == "DecompositionDecl":   # (auto& [a, b] = place; - a and b are parts of the place)
                 self.bind(v, self.tp(init))
             for n in walk(rest):
@@ -6138,6 +6183,13 @@ class Emit:
                 or_none = self.text_or_none(v)
                 if or_none is not None:
                     out += self.take_pre() + or_none
+                    continue
+                if v.get("id") in self.const_refs:
+                    # const T& name = place;   a const reference (name_references): the place, named once
+                    init = self.init_of(v)
+                    rt = self.tp(init)
+                    text = self.ex(init, rt)
+                    out += self.take_pre() + [f"const {rt}& {self.ref_local(v, rt, text)} = {text};"]
                     continue
                 if v.get("id") in self.named_places:
                     # (a name for a place: written out where it is used - what making the place does, a new row of a map, is done here)
@@ -7148,8 +7200,13 @@ class Emit:
                     self.bind(v, "Entry")
             count_text = f"{kind}_length<{lt[4:-1]}>({place})"
         elif "&" in raw or self.u.clean(raw) == "std::_Bit_reference":   # (std::vector<bool>'s entry by value: still the entry where it stands)
-            self.names[v["id"]] = entry
-            self.types[v["id"]] = it
+            root = re.match(r"(?:kern::read\()?(\w+)", place)
+            if v.get("kind") == "VarDecl" and self.const_ref(it, root.group(1) if root else None, bool(re.search(r"\bconst\b", raw))):
+                # for (const T& name : list): the entry of the pass, a const reference
+                first = [f"const {it}& {self.ref_local(v, it, entry)} = {entry};"]
+            else:
+                self.names[v["id"]] = entry
+                self.types[v["id"]] = it
             if not keyed:
                 self.loop_entries[v["id"]] = (place, index)   # (the entry of a pass: its list and its place - entry_pointer_set)
         else:
@@ -9926,7 +9983,7 @@ class Emit:
     def is_local(self, name):
         """Is this a name a place can start at in the function being written: one of its variables or one of
         its inputs (not what a node gives)?"""
-        return name in self.bound or any(name == n for n, _ in self.locals) or any(name == n for n, _ in self.f.params) or ((self.f.state or self.f.sees_state) and self.u.is_state_variable(name))
+        return name in self.bound or name in self.refs or any(name == n for n, _ in self.locals) or any(name == n for n, _ in self.f.params) or ((self.f.state or self.f.sees_state) and self.u.is_state_variable(name))
 
     def writable(self, place):
         """Can this place be changed: does it start at a variable of the function or at a reference input

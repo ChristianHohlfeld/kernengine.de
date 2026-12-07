@@ -1295,6 +1295,26 @@ struct Writer {
   Shape& s;
   std::string out;
   std::vector<int> order;  // the nodes in the order the text names them
+  /// The const references of a function (FunctionPin::ref of a local variable) declared where the text stands: from their
+  /// `const Type& name = value;` to the end of its braces. One read anywhere else is no C++: `ref_error` says where.
+  std::vector<std::string> refs_open;
+  std::string ref_error;
+  u32 ref_error_node = 0;
+  /// The const reference a node's place is rooted in (its local variable) - null: none.
+  const FunctionPin* const_ref_of(int x, const std::string& prefix = {}) {
+    const Node& n = *at(x).node;
+    if (!n.param(prefix + "bound").empty() || (!prefix.empty() && n.param(prefix + "variable").empty())) return nullptr;
+    const Function* f = n.param("scope").empty() ? nullptr : s.g.function(n.param("scope"));
+    const FunctionPin* l = f ? f->local(n.param(prefix + "variable")) : nullptr;
+    return l && l->ref ? l : nullptr;
+  }
+  /// A const reference read here: it must be named here (refs_open) - the first place it is not is the error.
+  void read_ref(int x, const FunctionPin& l) {
+    if (!ref_error.empty() || std::find(refs_open.begin(), refs_open.end(), l.name) != refs_open.end()) return;
+    ref_error = l.name + " is a const reference: it is read from where it is declared (" + l.name + " = value) to the end of its braces - not here (" +
+                s.lib.title(*at(x).node) + ")";
+    ref_error_node = at(x).node->id;
+  }
 
   explicit Writer(Shape& shape) : s(shape) {}
 
@@ -1344,7 +1364,9 @@ struct Writer {
   /// its type, read there - nothing is made beside the list, nothing is called).
   std::string place_text(int x, int c, const std::string& prefix = {}, bool read = false) {
     std::string r = at(x).node->param(prefix + "variable");
-    if (read && prefix.empty() && at(x).node->param("bound").empty() && at(x).node->param("path").find("[]") != std::string::npos) {
+    const FunctionPin* ref = const_ref_of(x, prefix);
+    if (ref) read_ref(x, *ref);
+    if (read && !ref && prefix.empty() && at(x).node->param("bound").empty() && at(x).node->param("path").find("[]") != std::string::npos) {
       Variable named;
       const Graph::Root root = s.g.root_of(*at(x).node, named);
       if (root == Graph::Root::variable || root == Graph::Root::local || root == Graph::Root::reference || root == Graph::Root::input) r = "kern::read(" + r + ")";
@@ -1736,6 +1758,11 @@ struct Writer {
   /// The statements from the input `entry` of `x` on, until the path ends. True: every way
   /// through them ends in a return (as the C++ compiler sees it).
   bool chain(int x, int entry, int c, int ind, bool continued = false) {
+    struct Braces {   // (the const references declared in these statements end with them)
+      std::vector<std::string>& open;
+      std::size_t size;
+      ~Braces() { open.resize(size); }
+    } braces{refs_open, refs_open.size()};
     while (x >= 0) {
       if (at(x).own) {
         line(ind, "go" + id(x) + "(" + (at(x).exec_in.size() >= 2 ? text_literal(at(x).in[static_cast<std::size_t>(entry)].id) : std::string()) + ");");
@@ -1848,6 +1875,9 @@ struct Writer {
         auto later = [&](std::size_t k, int at_ind) {
           const int target = X.dst[k].first;
           if (target < 0) return;
+          const std::vector<std::string> outer = std::move(refs_open);   // ([this]: no const reference of the method in there)
+          refs_open.clear();
+          struct Back { std::vector<std::string>& open; const std::vector<std::string>& outer; ~Back() { open = outer; } } back{refs_open, outer};
           if (!at(target).own) named_values(at(target).place, at_ind);
           follow(x, k, at(target).own ? c : at(target).place, at_ind);
         };
@@ -1897,6 +1927,13 @@ struct Writer {
       default: break;
     }
     // a plain step
+    if (t == "var.set" && X.node->param("path").empty() && !X.kept())
+      if (const FunctionPin* ref = const_ref_of(x)) {
+        // const Type& name = value;   a const reference: declared where it is given what it names
+        line(ind, "const " + cpp_type(declared(*ref)) + "& " + ref->name + " = " + given(x, X.data_in.front(), c) + ";");
+        refs_open.push_back(ref->name);
+        return 0;
+      }
     if (t == "var.set" || t == "var.add") {
       // Heat = value;   Cars[n4.index].Wheels[0].Slip = value;   Heat += value;
       // or, when what the node gives is read: n5.value = (Heat = value);
@@ -2098,7 +2135,8 @@ struct Writer {
                     (f.job < 0 ? std::string() : "KERN_JOB_AS(" + std::to_string(f.job) + ") ") + std::string(f.overrides ? "KERN_OVERRIDE " : "") + std::string(f.pure ? "KERN_PURE " : "") +
                     (f.outputs.empty() ? std::string("void") : f.name + "Result") + " " + f.name + "(" + args + ") {");
         // (its local variables: every call starts with them as they stand here)
-        for (const FunctionPin& l : f.locals) line(2, cpp_type(declared(l)) + " " + l.name + " = " + literal(Value::from_json(l.value, declared(l), g), declared(l), g) + ";");
+        for (const FunctionPin& l : f.locals)
+          if (!l.ref) line(2, cpp_type(declared(l)) + " " + l.name + " = " + literal(Value::from_json(l.value, declared(l), g), declared(l), g) + ";");
         // (a path that ends without a Return gives the outputs' defaults)
         if (!body(e, 2) && !f.outputs.empty()) line(2, "return {};");
         line(1, "}");
@@ -2276,6 +2314,10 @@ struct Reader {
   } scope;
   bool entry_now = false;
   int bodies = 0;
+  /// The const references of the function whose body is read that are named where the text stands (`const Type& name =
+  /// value;` above, in these braces or around them): a const reference is read from where it is declared to the end of its
+  /// braces, as C++ reads it.
+  std::vector<std::string> refs_open;
 
   const Graph* before = nullptr;  // apply_cpp: the Blueprint this text changes
 
@@ -3391,8 +3433,10 @@ struct Reader {
   Graph::Root root_here(const std::string& name, Variable& out) const {
     if (bound_named(name, &out)) return Graph::Root::bound;
     if (const FunctionPin* l = scope.function ? scope.function->local(name) : nullptr) {
+      // (a const reference: read where it is named, never changed - as a const reference input is)
+      if (l->ref && std::find(refs_open.begin(), refs_open.end(), name) == refs_open.end()) return Graph::Root::none;
       out = Variable{l->name, l->type, l->value, {}, l->of, l->count};
-      return Graph::Root::local;
+      return l->ref ? Graph::Root::constant_reference : Graph::Root::local;
     }
     if (const FunctionPin* in = scope.function ? scope.function->input(name) : nullptr) {
       out = Variable{in->name, in->type, in->value, {}, in->of, in->count};
@@ -3580,6 +3624,8 @@ struct Reader {
     const Graph::Root root = root_here(var, named);
     if (root == Graph::Root::none) return fail(tok, "\"" + var + "\" is no variable");
     if (set && root == Graph::Root::constant) return fail(tok, var + " is a constant: it is read, not changed");
+    if (set && root == Graph::Root::constant_reference && scope.function && scope.function->local(var))
+      return fail(tok, var + " is a const reference: it names what it was given where it is declared, nothing changes that here");
     if (set && !Graph::writable(root))
       return fail(tok, var + " is " + (root == Graph::Root::input ? "an input by value" : "a const reference") + ": it is read, not changed (an input that is changed where the caller has it: " +
                            cpp_type(TypeRef{named.type, named.of}) + "& " + var + ")");
@@ -3968,6 +4014,8 @@ struct Reader {
       return s;
     }
     if (t.s == "entry") fail(s.tok, "entry is the exec input a go method is entered through: only its first step takes it");
+    else if (const FunctionPin* l = scope.function ? scope.function->local(t.s) : nullptr; l && l->ref)
+      fail(s.tok, "the const reference " + t.s + " is read from where it is declared to the end of its braces - not here");
     else
       fail(s.tok, "\"" + t.s + "\" is not known here: no variable, no function, no node" +
                       (scope.root < 0 ? " (after a wait or in a go method, an event's or function's values are read as n<id>.<name>)" : ""));
@@ -4093,6 +4141,8 @@ struct Reader {
   /// A body in braces: "{" has been read; reads up to and including "}".
   Ends block(Ends open, bool keep_scope = true) {
     const Scope saved = scope;
+    const std::vector<std::string> refs = refs_open;   // (the const references declared in the braces end with them)
+    if (!keep_scope) refs_open.clear();
     if (!keep_scope) {
       // (a lambda that keeps nothing but this: the parameters of the method around it are gone)
       scope.root = -1;
@@ -4106,6 +4156,7 @@ struct Reader {
     const int column = scope.column;
     scope = saved;
     scope.column = column;
+    refs_open = refs;
     return r;
   }
   /// What follows a latent step: [this] { ... }
@@ -4194,6 +4245,42 @@ struct Reader {
       p += 4;
       expect(";");
       return in;
+    }
+    // const Type& name = value;   a const reference of a function: a name for what it is given - read from here to the end
+    // of the braces it stands in, never set again (a local variable that is a reference, FunctionPin::ref and constant;
+    // check() says where one may stand)
+    if (is("const") && !is("auto", 1) && !is("kern", 1) && scope.function) {
+      ++p;
+      const std::size_t type_at = p;
+      TypeRef type;
+      if (!type_here(type)) {
+        if (!failed()) fail(type_at, "const Type& name = value; - a const reference: its type, not " + shown(peek()));
+        return {};
+      }
+      if (!expect("&", "- a const reference is const Type& name = value;")) return {};
+      const std::size_t name_at = p;
+      std::string name;
+      if (!word(name, "the const reference's name")) return {};
+      Function* f = g.function(scope.function->name);
+      if (f->local(name) || f->input(name) || f->output(name)) { fail(name_at, "the function " + f->name + " has a local variable, an input or an output called " + name + " already"); return {}; }
+      if (g.variable(name) || g.function(name)) { fail(name_at, "the const reference " + name + " of " + f->name + " has the name of a variable or a function"); return {}; }
+      FunctionPin l;
+      l.name = name;
+      l.type = type.type;
+      l.of = type.of;
+      l.count = type.count;
+      l.ref = l.constant = true;
+      l.value = zero_of(type, g).to_json(g, type);
+      f->locals.push_back(std::move(l));
+      scope.function = f;
+      if (!expect("=", "- a const reference is given what it names where it is declared: const Type& name = value;")) return {};
+      const int node = step(make("var.set", at, naming(name)), at);
+      if (node < 0) return {};
+      enter(in, node, "", at);
+      const Src s = value();
+      if (failed() || !bind(node, data_inputs(node).front(), s) || !expect(";")) return {};
+      refs_open.push_back(name);   // (named from here on: not in what it is given)
+      return {out(node, 0)};
     }
     if (accept("return")) {
       scope.first = false;
@@ -4629,6 +4716,7 @@ struct Reader {
       p = it.open;
       scope = Scope();
       scope.body = ++bodies;
+      refs_open.clear();
       switch (it.kind) {
         case Item::shared: {
           if (!expect("return")) break;
@@ -5437,9 +5525,19 @@ std::vector<std::pair<std::string, std::string>> cpp_names(Graph& g, const Libra
 
 std::string cpp_problem(const Graph& g, u32* node, const Library& lib) {
   Shape shape(g, lib);
-  if (shape.build()) return {};
-  if (node) *node = shape.error_node;
-  return shape.error;
+  if (!shape.build()) {
+    if (node) *node = shape.error_node;
+    return shape.error;
+  }
+  // (a const reference is read where C++ names it: as the text stands - written, to see where that is)
+  bool refs = false;
+  for (const Function& f : g.functions)
+    for (const FunctionPin& l : f.locals) refs = refs || l.ref;
+  if (!refs) return {};
+  Writer w(shape);
+  w.write("Blueprint", false);
+  if (node) *node = w.ref_error_node;
+  return w.ref_error;
 }
 
 bool native_ready(const Graph& g, std::string* why, const Library& lib) {
@@ -5797,6 +5895,10 @@ bool to_cpp(const Graph& g, const std::string& name, std::string& out, std::stri
   }
   Writer w(shape);
   w.write(name, layout);
+  if (!w.ref_error.empty()) {
+    if (error) *error = w.ref_error;
+    return false;
+  }
   std::vector<int> once = w.order;
   std::sort(once.begin(), once.end());
   if (once.size() != g.nodes.size() || std::adjacent_find(once.begin(), once.end()) != once.end()) {
