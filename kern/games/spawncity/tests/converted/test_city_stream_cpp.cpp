@@ -361,7 +361,7 @@ struct Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   void disable_dem();
 
-  // ---- host side ----
+  // ---- what the map feed fetches (map_feed.h) ----
   
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----
@@ -580,9 +580,9 @@ struct CityStream {
   /// Requests, builds and unloads around `focus` for about `budget_ms`.
   void update(Vec3 focus, f64 budget_ms);
 
-  // ---- host side ----
-  /// Tiles to fetch now, as JSON [[z,x,y],...] (each tile once).
-  std::string take_requests();
+  // ---- what the map feed fetches (map_feed.h) ----
+  /// Tiles to fetch now (each tile once).
+  std::vector<TileKey> take_requests();
   /// Uncompressed MVT bytes of a requested tile (copied).
   void provide(const TileKey& key, Span<const u8> bytes);
   void fail(const TileKey& key);
@@ -2500,16 +2500,11 @@ void CityStream::unload_far(Vec3 focus) {
   }
   // Lanes of unloaded tiles stay as dead entries: traffic holds indices into the list.
 }
-std::string CityStream::take_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < requests_.size(); converted::pre_inc(i)) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", converted::at(requests_, i).z, converted::at(requests_, i).x, converted::at(requests_, i).y);
-    s += b;
-  }
+std::vector<TileKey> CityStream::take_requests() {
   if (!requests_.empty() && ms_.t_request < 0) ms_.t_request = ::converted_city_stream_cpp::now_ms() - start_ms_;
-  requests_.clear();
-  return s + "]";
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
 }
 void CityStream::provide(const TileKey& key, Span<const u8> bytes) {
   auto it = tiles_.find(key.hash());
@@ -4312,7 +4307,7 @@ struct Out_CityStream_remove { CityStream Self; CityStream::Tile t; };
 [[maybe_unused]] static bool same(const Out_CityStream_remove& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.t, (*got.rows)[1]), ".t"); }
 [[maybe_unused]] static bool defined(const Out_CityStream_remove& s) { return defined(s.Self) && defined(s.t); }
 [[maybe_unused]] static std::string text(const Out_CityStream_remove& s) { return std::string("{") + text(s.Self) + ", " + text(s.t) + "}"; }
-struct Out_CityStream_take_requests { CityStream Self; std::string Result; };
+struct Out_CityStream_take_requests { CityStream Self; std::vector<TileKey> Result; };
 [[maybe_unused]] static bool same(const Out_CityStream_take_requests& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.Result, (*got.rows)[1]), ".Result"); }
 [[maybe_unused]] static bool defined(const Out_CityStream_take_requests& s) { return defined(s.Self) && defined(s.Result); }
 [[maybe_unused]] static std::string text(const Out_CityStream_take_requests& s) { return std::string("{") + text(s.Self) + ", " + text(s.Result) + "}"; }

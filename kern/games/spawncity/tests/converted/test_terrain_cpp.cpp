@@ -183,7 +183,6 @@ struct Renderer : converted::EngineObject {
   void release_id(const unsigned int& id) const;
 };
 namespace mvt { enum class GeomType : u8 { unknown = 0, point = 1, line = 2, polygon = 3 }; }
-namespace mvt { namespace Value { enum class Kind : u8 { none, string, number, boolean }; } }
 constexpr i32 kTileZoom = 14;
 struct TileKey {
   i32 z = kTileZoom, x = 0, y = 0;
@@ -228,12 +227,12 @@ struct Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   void disable_dem();
 
-  // ---- host side ----
-  std::string take_requests();
+  // ---- what the map feed fetches (map_feed.h) ----
+  std::vector<TileKey> take_requests();
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----
   static constexpr i32 kImageZoom = 15, kImagePixels = 64;
-  std::string take_image_requests();
+  std::vector<TileKey> take_image_requests();
   /// RGBA of a requested imagery tile (any size; averaged down to 64 x 64 as the original's mosaic).
   void provide_image(const TileKey& key, Span<const u8> rgba, u32 width, u32 height);
   void fail_image(const TileKey& key);
@@ -624,15 +623,10 @@ void Terrain::disable_dem() {
   requests_.clear();
   settled_ = true;
 }
-std::string Terrain::take_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < requests_.size(); converted::pre_inc(i)) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", converted::at(requests_, i).z, converted::at(requests_, i).x, converted::at(requests_, i).y);
-    s += b;
-  }
-  requests_.clear();
-  return s + "]";
+std::vector<TileKey> Terrain::take_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
 }
 void Terrain::provide(const TileKey& key, Span<const u8> rgba, u32 width, u32 height) {
   auto it = dem_tiles_.find(key.hash());
@@ -1113,15 +1107,10 @@ Vec3 albedo(Vec3 c) {
   return {converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(R))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(G))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(B)))};
 }
 f32 srgb_lin8(u8 v) { const f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); }
-std::string Terrain::take_image_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < image_requests_.size(); converted::pre_inc(i)) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", converted::at(image_requests_, i).z, converted::at(image_requests_, i).x, converted::at(image_requests_, i).y);
-    s += b;
-  }
-  image_requests_.clear();
-  return s + "]";
+std::vector<TileKey> Terrain::take_image_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(image_requests_);
+  return taken;
 }
 Vec4 Terrain::image_bounds(const TileKey& k) const {
   f64 lon0, lat0, lon1, lat1;
@@ -2243,7 +2232,7 @@ struct Out_filter_pass { std::vector<float> h; std::vector<float> t; std::vector
 [[maybe_unused]] static bool same(const Out_filter_pass& want, const converted::Value& got) { return converted::rows_of(got, 3) && converted::at_place(same(want.h, (*got.rows)[0]), ".h") && converted::at_place(same(want.t, (*got.rows)[1]), ".t") && converted::at_place(same(want.q, (*got.rows)[2]), ".q"); }
 [[maybe_unused]] static bool defined(const Out_filter_pass& s) { return defined(s.h) && defined(s.t) && defined(s.q); }
 [[maybe_unused]] static std::string text(const Out_filter_pass& s) { return std::string("{") + text(s.h) + ", " + text(s.t) + ", " + text(s.q) + "}"; }
-struct Out_Terrain_take_requests { Terrain Self; std::string Result; };
+struct Out_Terrain_take_requests { Terrain Self; std::vector<TileKey> Result; };
 [[maybe_unused]] static bool same(const Out_Terrain_take_requests& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.Result, (*got.rows)[1]), ".Result"); }
 [[maybe_unused]] static bool defined(const Out_Terrain_take_requests& s) { return defined(s.Self) && defined(s.Result); }
 [[maybe_unused]] static std::string text(const Out_Terrain_take_requests& s) { return std::string("{") + text(s.Self) + ", " + text(s.Result) + "}"; }
@@ -2259,7 +2248,7 @@ struct Out_Terrain_run_job { Terrain Self; bool Result; };
 [[maybe_unused]] static bool same(const Out_Terrain_run_job& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.Result, (*got.rows)[1]), ".Result"); }
 [[maybe_unused]] static bool defined(const Out_Terrain_run_job& s) { return defined(s.Self) && defined(s.Result); }
 [[maybe_unused]] static std::string text(const Out_Terrain_run_job& s) { return std::string("{") + text(s.Self) + ", " + text(s.Result) + "}"; }
-struct Out_Terrain_take_image_requests { Terrain Self; std::string Result; };
+struct Out_Terrain_take_image_requests { Terrain Self; std::vector<TileKey> Result; };
 [[maybe_unused]] static bool same(const Out_Terrain_take_image_requests& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.Self, (*got.rows)[0]), ".Self") && converted::at_place(same(want.Result, (*got.rows)[1]), ".Result"); }
 [[maybe_unused]] static bool defined(const Out_Terrain_take_image_requests& s) { return defined(s.Self) && defined(s.Result); }
 [[maybe_unused]] static std::string text(const Out_Terrain_take_image_requests& s) { return std::string("{") + text(s.Self) + ", " + text(s.Result) + "}"; }

@@ -156,7 +156,7 @@ struct Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   
 
-  // ---- host side ----
+  // ---- what the map feed fetches (map_feed.h) ----
   
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----
@@ -374,8 +374,8 @@ struct CityStream {
   /// Requests, builds and unloads around `focus` for about `budget_ms`.
   
 
-  // ---- host side ----
-  /// Tiles to fetch now, as JSON [[z,x,y],...] (each tile once).
+  // ---- what the map feed fetches (map_feed.h) ----
+  /// Tiles to fetch now (each tile once).
   
   /// Uncompressed MVT bytes of a requested tile (copied).
   
