@@ -136,7 +136,7 @@ proposed for Box3D; a world that does not call their functions steps as upstream
   `b3RevoluteJoint_GetSoftLimitTorque`: the joint's own limits as a soft row of the same solve
   (MuJoCo's joint limit), instead of Box3D's rigid row in the sub-steps.
 - `KERN: contact points` - `b3Shape_SetContactPoints`: MuJoCo's rule for the contact points of a
-  mesh on a plane (`mjc_PlaneConvex`).
+  mesh on a plane (`mjc_PlaneConvex`), or MuJoCo Warp's (`plane_convex`, up to four points).
 - `KERN: soft contact` - `b3Shape_SetSoftContact`: MuJoCo's contact law (friction pyramid, solref,
   solimp, `body_invweight0`).
 - `KERN: armature` - `b3RevoluteJoint_GetStepMotorTorque`.

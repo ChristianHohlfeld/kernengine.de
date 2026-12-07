@@ -100,6 +100,10 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   bool contact_events = true, sensor_events = true, hit_events = false;
   u64 user = 0;               // returned by World::shape_user
   Surface surface = Surface::none;
+  /// MuJoCo's geom priority (0..255): where two shapes touch and one has the higher priority, its
+  /// friction alone is the contact's (MuJoCo: mj_contactParam). Equal: the surfaces' own friction, else
+  /// the root of the product.
+  i32 priority = 0;
 };
 
 struct KERN_BLUEPRINT_TYPE ShapeSettings {
@@ -114,12 +118,16 @@ struct KERN_BLUEPRINT_TYPE ShapeSettings {
   // Hull: the points it touches a flat face with, in shape space, and each point's neighbours along
   // the edges of their convex hull - point i's are contact_edges[contact_edge_start[i]...] up to
   // the first negative entry. On a face of another hull the contact points are then found the way
-  // MuJoCo finds them for a mesh on a plane: the deepest point, reached by climbing along the edges
-  // from point 0, and up to two of its neighbours below the face and at least contact_spacing
-  // away. Elsewhere the shape collides as its hull. Empty: the hull's own contact points.
+  // MuJoCo finds them for a mesh on a plane. contact_band 0: MuJoCo's own rule - the deepest point,
+  // reached by climbing along the edges from point 0, and up to two of its neighbours below the face
+  // and at least contact_spacing away. contact_band > 0: MuJoCo Warp's rule - up to four points below
+  // the face and at most contact_band above the deepest: the deepest, the one furthest from it, the
+  // one furthest from their line, the one furthest from the triangle's other two sides. Elsewhere
+  // the shape collides as its hull. Empty: the hull's own contact points.
   Span<const Vec3> contact_points;
   Span<const i32> contact_edge_start, contact_edges;
   f32 contact_spacing = 0;
+  f32 contact_band = 0;
   ShapeMaterial material;
 };
 

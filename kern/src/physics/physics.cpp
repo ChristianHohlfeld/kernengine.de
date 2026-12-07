@@ -120,7 +120,14 @@ f32 surface_friction(Surface a, Surface b) {
 }
 
 namespace {
-float pair_friction(float fa, uint64_t ma, float fb, uint64_t mb) {
+// A shape's Box3D material id: its surface in the low byte, its priority (ShapeMaterial::priority) above.
+uint64_t material_id(const ShapeMaterial& m) {
+  return static_cast<uint64_t>(m.surface) | (static_cast<uint64_t>(std::clamp(m.priority, 0, 255)) << 8);
+}
+float pair_friction(float fa, uint64_t ida, float fb, uint64_t idb) {
+  const uint64_t pa = ida >> 8, pb = idb >> 8;
+  if (pa != pb) return pa > pb ? fa : fb;  // MuJoCo: the geom with the higher priority sets the friction
+  const uint64_t ma = ida & 0xff, mb = idb & 0xff;
   const f32 f = ma && mb && ma <= 3 && mb <= 3 ? surface_friction(static_cast<Surface>(ma), static_cast<Surface>(mb)) : -1.0f;
   return f >= 0 ? f : sqrtf(fa * fb);
 }
@@ -263,7 +270,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   def.baseMaterial.friction = max_of(0.0f, std::isfinite(m.friction) ? m.friction : 0.0f);
   def.baseMaterial.restitution = std::clamp(std::isfinite(m.restitution) ? m.restitution : 0.0f, 0.0f, 1.0f);
   def.baseMaterial.rollingResistance = max_of(0.0f, std::isfinite(m.rolling_resistance) ? m.rolling_resistance : 0.0f);
-  def.baseMaterial.userMaterialId = static_cast<uint64_t>(m.surface);
+  def.baseMaterial.userMaterialId = material_id(m);
   def.isSensor = m.sensor;
   def.filter.categoryBits = m.category_bits;
   def.filter.maskBits = m.mask_bits;
@@ -352,7 +359,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
   // every point finite and with a list of neighbours that ends inside the edges.
   if (s.kind == ShapeKind::hull && s.contact_points.size > 0) {
     const std::size_t n = s.contact_points.size, e = s.contact_edges.size;
-    bool ok = s.contact_edge_start.size == n && e > 0 && s.contact_edges[e - 1] < 0 && std::isfinite(s.contact_spacing) && s.contact_spacing >= 0;
+    bool ok = s.contact_edge_start.size == n && e > 0 && s.contact_edges[e - 1] < 0 && std::isfinite(s.contact_spacing) && s.contact_spacing >= 0 && std::isfinite(s.contact_band) && s.contact_band >= 0;
     std::vector<b3Vec3> pts;
     pts.reserve(n);
     for (std::size_t i = 0; ok && i < n; ++i) {
@@ -361,7 +368,7 @@ Shape World::create_shape(Body body, const ShapeSettings& s) {
     }
     for (std::size_t i = 0; ok && i < e; ++i) ok = s.contact_edges[i] < static_cast<i32>(n);
     if (!ok) { fail("contact points: every point needs its list of neighbours, ending with -1"); destroy_shape(shape); return {}; }
-    b3Shape_SetContactPoints(id, pts.data(), static_cast<int>(n), s.contact_edge_start.data, s.contact_edges.data, static_cast<int>(e), s.contact_spacing);
+    b3Shape_SetContactPoints(id, pts.data(), static_cast<int>(n), s.contact_edge_start.data, s.contact_edges.data, static_cast<int>(e), s.contact_spacing, s.contact_band);
   }
   return shape;
 }

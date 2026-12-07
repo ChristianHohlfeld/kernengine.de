@@ -14,6 +14,8 @@
 
 #include "box3d/box3d.h"
 
+#include <float.h>  // KERN: contact points
+
 // Contacts and determinism
 // A deterministic simulation requires contacts to exist in the same order in b3Island no matter the thread count.
 // The order must reproduce from run to run. This is necessary because the Gauss-Seidel constraint solver is order dependent.
@@ -548,12 +550,172 @@ void b3DestroyContact( b3World* world, b3Contact* contact, bool wakeBodies )
 }
 
 // KERN: contact points (b3Shape_SetContactPoints). A hull with contact points of its own, against a face of
-// the other hull: the manifold MuJoCo makes for a mesh on a plane (mjc_PlaneConvex). Its first point is
-// the point deepest below the face, found by climbing along the edges from point 0: from the current
-// point to the best of its neighbours, until no neighbour is deeper. Up to two more points are taken
-// from that point's neighbours, in their order: those below the face and at least `spacing` away from
-// the first contact. A contact is the middle between the point and the face. Left as it is: a manifold
-// that is not a face contact on the other hull, or whose first point is not over that face.
+// the other hull: the manifold MuJoCo makes for a mesh on a plane. With band 0 MuJoCo's own rule
+// (mjc_PlaneConvex): its first point is the point deepest below the face, found by climbing along the
+// edges from point 0: from the current point to the best of its neighbours, until no neighbour is
+// deeper. Up to two more points are taken from that point's neighbours, in their order: those below the
+// face and at least `spacing` away from the first contact. With band > 0 the rule of MuJoCo Warp
+// (plane_convex), the simulator robots are trained in: b3KernWarpPoints. A contact is the middle between
+// the point and the face. Left as it is: a manifold that is not a face contact on the other hull, or
+// whose first point is not over that face.
+// KERN: contact points - MuJoCo Warp's rule for a mesh on a plane (mujoco_warp 3.7.0.1, collision_primitive.py,
+// plane_convex, the branch for a mesh with an edge graph). The depth of a point is how far it is below the
+// face (support). Every search climbs along the edges: in a round, of the neighbours of the point the
+// round starts at (in their order), the first that beats the best so far becomes the point; the search
+// ends when a round does not move. a: the deepest point (a climb from point 0, then a climb among the
+// points within `band` below the deepest and below the face, from there). b: the point furthest from a,
+// c: the point furthest from the line a-b, d: the point furthest from the lines a-c and b-c; each a
+// climb from the point before, among the points within the band. Warp gives the points it passes over a
+// score 10^6 lower (wp.where(..., -1e6)): at the size of a robot's sole that never wins, it is left out
+// here. The contacts are the distinct points among d, c, b, a, in that order (at most four).
+static int b3KernWarpPoints( const b3KernContactPoints* own, double nx, double ny, double nz, double offset, float band,
+							 int* indices )
+{
+	const b3Vec3* points = own->points;
+	// support: depth below the face, in float as Warp has it
+	#define B3_KERN_SUPPORT( k ) ( (float)( offset - ( nx * points[k].x + ny * points[k].y + nz * points[k].z ) ) )
+
+	// the deepest point: from point 0, its neighbours first (Warp does not score point 0 itself)
+	float best = -FLT_MAX;
+	int at = 0;
+	for ( ;; )
+	{
+		int from = at;
+		for ( int i = own->edgeStart[from]; own->edges[i] >= 0; ++i )
+		{
+			int k = own->edges[i];
+			float s = B3_KERN_SUPPORT( k );
+			if ( s > best )
+			{
+				best = s;
+				at = k;
+			}
+		}
+		if ( at == from )
+		{
+			break;
+		}
+	}
+	float threshold = b3MaxFloat( 0.0f, best - band );
+
+	// a: the deepest of the points in the band, climbing from there
+	float score = -FLT_MAX;
+	for ( ;; )
+	{
+		int from = at;
+		for ( int i = own->edgeStart[from]; own->edges[i] >= 0; ++i )
+		{
+			int k = own->edges[i];
+			float s = B3_KERN_SUPPORT( k );
+			if ( s > threshold && s > score )
+			{
+				score = s;
+				at = k;
+			}
+		}
+		if ( at == from )
+		{
+			break;
+		}
+	}
+	indices[0] = at;
+	b3Vec3 a = points[at];
+
+	// b: furthest from a
+	score = -FLT_MAX;
+	for ( ;; )
+	{
+		int from = at;
+		for ( int i = own->edgeStart[from]; own->edges[i] >= 0; ++i )
+		{
+			int k = own->edges[i];
+			float s = b3LengthSquared( b3Sub( a, points[k] ) );
+			if ( B3_KERN_SUPPORT( k ) > threshold && s > score )
+			{
+				score = s;
+				at = k;
+			}
+		}
+		if ( at == from )
+		{
+			break;
+		}
+	}
+	indices[1] = at;
+	b3Vec3 b = points[at];
+
+	// c: furthest from the line a-b
+	b3Vec3 n = { (float)nx, (float)ny, (float)nz };
+	b3Vec3 ab = b3Cross( n, b3Sub( a, b ) );
+	score = -FLT_MAX;
+	for ( ;; )
+	{
+		int from = at;
+		for ( int i = own->edgeStart[from]; own->edges[i] >= 0; ++i )
+		{
+			int k = own->edges[i];
+			float s = b3AbsFloat( b3Dot( b3Sub( a, points[k] ), ab ) );
+			if ( B3_KERN_SUPPORT( k ) > threshold && s > score )
+			{
+				score = s;
+				at = k;
+			}
+		}
+		if ( at == from )
+		{
+			break;
+		}
+	}
+	indices[2] = at;
+	b3Vec3 c = points[at];
+
+	// d: furthest from the lines a-c and b-c
+	b3Vec3 ac = b3Cross( n, b3Sub( a, c ) );
+	b3Vec3 bc = b3Cross( n, b3Sub( b, c ) );
+	score = -FLT_MAX;
+	for ( ;; )
+	{
+		int from = at;
+		for ( int i = own->edgeStart[from]; own->edges[i] >= 0; ++i )
+		{
+			int k = own->edges[i];
+			float s = b3AbsFloat( b3Dot( b3Sub( a, points[k] ), ac ) ) + b3AbsFloat( b3Dot( b3Sub( b, points[k] ), bc ) );
+			if ( B3_KERN_SUPPORT( k ) > threshold && s > score )
+			{
+				score = s;
+				at = k;
+			}
+		}
+		if ( at == from )
+		{
+			break;
+		}
+	}
+	indices[3] = at;
+	#undef B3_KERN_SUPPORT
+
+	// the distinct ones, d first
+	int found[4];
+	int count = 0;
+	for ( int i = 3; i >= 0; --i )
+	{
+		bool earlier = false;
+		for ( int j = 0; j < i; ++j )
+		{
+			earlier = earlier || indices[j] == indices[i];
+		}
+		if ( !earlier )
+		{
+			found[count++] = indices[i];
+		}
+	}
+	for ( int i = 0; i < count; ++i )
+	{
+		indices[i] = found[i];
+	}
+	return count;
+}
+
 static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const b3Shape* shapeA, const b3Shape* shapeB,
 								 b3Transform xfBtoA )
 {
@@ -609,37 +771,63 @@ static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const 
 		offset = planes[face].offset - b3Dot( planes[face].normal, xfBtoA.p );
 	}
 
-	// The deepest point, MuJoCo's way (mjccd_support for a mesh with a graph, as mjc_PlaneConvex calls
-	// it): from point 0 along the edges, in double, a strict comparison, the neighbours in their order
 	const b3Vec3* points = own->points;
 	double nx = normal.x, ny = normal.y, nz = normal.z;
-	int deepest = 0;
-	double depth = -( nx * points[0].x + ny * points[0].y + nz * points[0].z );
-	bool change = true;
-	while ( change )
+	int indices[4] = { 0, 0, 0, 0 };
+	float heights[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	int count = 0, deepest = 0;
+	if ( own->band > 0.0f )
 	{
-		change = false;
-		for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0; ++i )
+		// MuJoCo Warp's rule; its deepest point is the last of them
+		count = b3KernWarpPoints( own, nx, ny, nz, offset, own->band, indices );
+		deepest = indices[count - 1];
+		if ( count > capacity )
 		{
-			int index = own->edges[i];
-			double d = -( nx * points[index].x + ny * points[index].y + nz * points[index].z );
-			if ( d > depth )
-			{
-				depth = d;
-				deepest = index;
-				change = true;
-			}
+			// (Box3D holds four points, Warp gives at most four: not reached)
+			indices[0] = deepest;
+			count = 1;
+		}
+		for ( int i = 0; i < count; ++i )
+		{
+			const b3Vec3 q = points[indices[i]];
+			heights[i] = (float)( nx * q.x + ny * q.y + nz * q.z - (double)offset );
 		}
 	}
+	else
+	{
+		// The deepest point, MuJoCo's way (mjccd_support for a mesh with a graph, as mjc_PlaneConvex calls
+		// it): from point 0 along the edges, in double, a strict comparison, the neighbours in their order
+		double depth = -( nx * points[0].x + ny * points[0].y + nz * points[0].z );
+		bool change = true;
+		while ( change )
+		{
+			change = false;
+			for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0; ++i )
+			{
+				int index = own->edges[i];
+				double d = -( nx * points[index].x + ny * points[index].y + nz * points[index].z );
+				if ( d > depth )
+				{
+					depth = d;
+					deepest = index;
+					change = true;
+				}
+			}
+		}
+		indices[0] = deepest;
+		heights[0] = (float)( -depth - (double)offset );
+		count = 1;
+	}
 
-	float height = (float)( -depth - (double)offset );
+	const b3Vec3 bottom = points[deepest];
+	float height = (float)( nx * bottom.x + ny * bottom.y + nz * bottom.z - (double)offset );
 	if ( height > B3_SPECULATIVE_DISTANCE )
 	{
 		manifold->pointCount = 0;
 		return;
 	}
 
-	b3Vec3 first = b3MulSub( points[deepest], 0.5f * height, normal );
+	b3Vec3 first = b3MulSub( bottom, 0.5f * height, normal );
 
 	// Is the first contact over the face (inside the ground's other faces)?
 	b3Vec3 onGround = ownIsA ? b3InvTransformPoint( xfBtoA, first ) : b3TransformPoint( xfBtoA, first );
@@ -651,19 +839,19 @@ static void b3KernPointManifold( b3LocalManifold* manifold, int capacity, const 
 		}
 	}
 
-	int indices[3] = { deepest, 0, 0 };
-	float heights[3] = { height, 0.0f, 0.0f };
-	int count = 1;
-	int limit = capacity < 3 ? capacity : 3;
-	for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0 && count < limit; ++i )
+	if ( own->band <= 0.0f )
 	{
-		int index = own->edges[i];
-		float h = (float)( nx * points[index].x + ny * points[index].y + nz * points[index].z - (double)offset );
-		if ( h < 0.0f && b3Distance( points[index], first ) >= own->spacing )
+		int limit = capacity < 3 ? capacity : 3;
+		for ( int i = own->edgeStart[deepest]; own->edges[i] >= 0 && count < limit; ++i )
 		{
-			indices[count] = index;
-			heights[count] = h;
-			count += 1;
+			int index = own->edges[i];
+			float h = (float)( nx * points[index].x + ny * points[index].y + nz * points[index].z - (double)offset );
+			if ( h < 0.0f && b3Distance( points[index], first ) >= own->spacing )
+			{
+				indices[count] = index;
+				heights[count] = h;
+				count += 1;
+			}
 		}
 	}
 

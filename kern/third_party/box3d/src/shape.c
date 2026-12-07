@@ -1318,9 +1318,10 @@ void b3KernFreeContactPoints( b3Shape* shape )
 
 // KERN: contact points (see box3d.h). The data is checked here once, so that the narrow phase can trust it.
 void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
-							   int edgeCount, float spacing )
+							   int edgeCount, float spacing, float band )
 {
 	B3_CHECK_INPUT( count >= 0 && edgeCount >= 0 && b3IsValidFloat( spacing ) && spacing >= 0.0f );
+	B3_CHECK_INPUT( b3IsValidFloat( band ) && band >= 0.0f );
 	b3World* world = b3GetWorld( shapeId.world0 );
 	b3Shape* shape = b3GetShape( world, shapeId );
 	b3KernFreeContactPoints( shape );
@@ -1342,6 +1343,7 @@ void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int coun
 	c->count = count;
 	c->edgeCount = edgeCount;
 	c->spacing = spacing;
+	c->band = band;
 	c->points = b3Alloc( count * sizeof( b3Vec3 ) );
 	c->edgeStart = b3Alloc( count * sizeof( int ) );
 	c->edges = b3Alloc( edgeCount * sizeof( int ) );

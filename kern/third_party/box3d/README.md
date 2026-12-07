@@ -51,9 +51,13 @@ Erin Catto's [Box3D](https://github.com/erincatto/box3d) physics engine, MIT lic
     simulator: none). In a tree, a joint with a soft limit leaves Box3D's limit row out.
   - `KERN: contact points` - `b3Shape_SetContactPoints`: a hull can carry the points it touches a
     flat face with and their neighbours along the hull's edges; against a face of a static hull the
-    contact points are then found by MuJoCo's rule for a mesh on a plane (`mjc_PlaneConvex`: the
-    deepest point by climbing along the edges from point 0, and up to two of its neighbours that
-    are below the face and far enough from it).
+    contact points are then found by MuJoCo's rule for a mesh on a plane. `band` 0: MuJoCo's own
+    (`mjc_PlaneConvex`: the deepest point by climbing along the edges from point 0, and up to two of
+    its neighbours that are below the face and far enough from it). `band` > 0: MuJoCo Warp's, the
+    simulator robots are trained in (`plane_convex`: up to four points below the face and within
+    `band` of the deepest - the deepest, the one furthest from it, the one furthest from their line,
+    the one furthest from the other two sides of that triangle; each found by climbing along the
+    edges).
   - `KERN: soft contact` - `b3Shape_SetSoftContact`: the contact points of a shape follow MuJoCo's
     contact law instead of Box3D's: per point a friction pyramid of four edges, each a force
     `f >= 0` with `R f = aref - a`, `aref = -b v + k d(r) r`, `R = 2 mu^2 (1 + mu^2) (1 - d) / (d m)`
