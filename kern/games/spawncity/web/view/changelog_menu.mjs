@@ -7,6 +7,13 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-07",time:"15:27",title:"Schneller bereit beim Start",items:[
+    "Die Bausteine des Spiels liegen jetzt fertig vorbereitet im Spiel: beim Start muss es sie nicht mehr erst aus Text lesen.",
+  ]},
+  {date:"2026-12-07",time:"14:47",title:"SpawnCity startet wieder unter kernengine.de/spawncity",items:[
+    "kernengine.de/spawncity führt wieder direkt ins Spiel - ohne Fehler, ohne fehlende Dateien.",
+    "Das Spiel als einzelne Datei hat seinen Ton wieder.",
+  ]},
   {date:"2026-12-07",time:"10:20",title:"Flächen und Wege mit zwei Zahlen statt drei",items:[
     "Häuser, Straßen und Flächen der Karte rechnet die Stadt jetzt als flache Punkte mit zwei Zahlen statt mit drei - weniger Arbeit beim Laden jeder Kachel.",
   ]},
