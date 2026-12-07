@@ -147,7 +147,7 @@ CPP_WORDS = set("""alignas alignof and and_eq asm auto bitand bitor bool break c
 constinit const_cast continue co_await co_return co_yield decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline
 int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast requires return short signed sizeof static
 static_assert static_cast struct switch template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while xor xor_eq
-Bool Int Float Vector Text Actor U8 U16 U32 I8 I16 I32 List Fixed Callback callback loop machine entry detached kern""".split())   # (kOwnWords, kern/src/logic/notation.cpp)
+Bool Int Float Vector Vector2 Text Actor U8 U16 U32 I8 I16 I32 List Fixed Callback callback loop machine entry detached kern""".split())   # (kOwnWords, kern/src/logic/notation.cpp)
 FORMULA_WORDS = set("min max clamp abs copysign floor ceil round trunc sqrt pow exp expm1 log log10 sin cos tan asin acos atan atan2 lerp hypot fmin fmax fmod isnan isinf isfinite signbit sinh cosh tanh asinh acosh atanh log2 log1p exp2 cbrt remainder "
                     "num_cast num_bit_cast true false auto".split())
 # What nothing of a Blueprint is called: a word of C++ or of the notation, a function of a formula, a node
@@ -451,8 +451,10 @@ ALIAS = {"f32": "float", "f64": "double", "i8": "signed char", "i16": "short", "
          "u64": "whole64u", "uint64_t": "whole64u", "int64_t": "whole64s", "uint8_t": "unsigned char", "uint16_t": "unsigned short",
          "uint32_t": "unsigned int", "int8_t": "signed char", "int16_t": "short", "int32_t": "int", "usize": "unsigned long", "size_t": "unsigned long", "Vec2": "kern::Vec2", "Vec3": "kern::Vec3", "Vec4": "kern::Vec4", "Quat": "kern::Quat",
          "Mat4": "kern::Mat4"}
-ZERO = {"Vector": "Vector{0.0, 0.0, 0.0}", "Text": '""', "Actor": "Actor{}", "bool": "false", "f32": "0.0f", "f64": "0.0"}
+ZERO = {"Vector": "Vector{0.0, 0.0, 0.0}", "Vector2": "Vector2{0.0, 0.0}", "Text": '""', "Actor": "Actor{}", "bool": "false", "f32": "0.0f", "f64": "0.0"}
 ZERO.update({t: "0" for t in INTS})
+# (the vectors: their type in the notation - their nodes' prefix, their components, the C++ type they are)
+VECTORS = {"Vector": ("vector", ("x", "y", "z"), "kern::Vec3"), "Vector2": ("vector2", ("x", "y"), "kern::Vec2")}
 # An actor as C++ holds it, kern::logic::ActorHandle (its id and its world: kern/docs/project.md 7), is the Blueprint's Actor -
 # none is Actor{}, two compared Same Actor (actor_equal), its .id the node Id of Actor (actor_id): the one way to an Int. No
 # number becomes one (an ActorHandle made of an id waits, with the reason).
@@ -2402,8 +2404,10 @@ class Unit:
             return "u32"   # (kern::Count<Per>: the u32 it holds)
         if t in TEXT or t.startswith("std::basic_string<char") or t.startswith("std::basic_string_view<char"):
             return "Text"
-        if t in ("kern::Vec3", "kern::Vec2"):
+        if t == "kern::Vec3":
             return "Vector"
+        if t == "kern::Vec2":
+            return "Vector2"   # (its own: two f32, as kern::Vec2 holds them)
         if is_actor(t):
             return "Actor"
         if t == "void":
@@ -2717,7 +2721,7 @@ class Unit:
         for (fname, ft, _, _), fd in zip(self.struct_fields[st], fds):
             c = self.clean(qtype(fd))
             path = at + (fname,)
-            if ft in NUMS or ft == "Vector" or ft in self.enum_values:
+            if ft in NUMS or ft in VECTORS or ft in self.enum_values:
                 keep.append(path)   # (a number's move is a copy - one of a width too)
             elif re.match(r"std::(vector|unique_ptr)<|kern::(Map|Set)<", c):
                 continue            # (empty)
@@ -2852,7 +2856,7 @@ class Unit:
         (notation.cpp: cpp_type)."""
         t, of = p.get("type", "float"), p.get("of") or ""
         base = t[:-len("_list")] if t.endswith("_list") else t
-        words = {"bool": "bool", "vector": "Vector", "text": "Text", **{n: n for n in NUMS}}
+        words = {"bool": "bool", "vector": "Vector", "vector2": "Vector2", "text": "Text", **{n: n for n in NUMS}}
         if base in words:
             word = words[base]
         elif base in ("struct", "enum"):
@@ -2878,8 +2882,8 @@ class Unit:
             return number_literal(float(v), t)
         if t == "Text" and isinstance(v, str):
             return text_literal(v.encode("utf-8"))
-        if t == "Vector" and isinstance(v, list) and len(v) == 3:
-            return "Vector{" + ", ".join(f32_literal(float(x))[:-1] for x in v) + "}"
+        if t in VECTORS and isinstance(v, list) and len(v) == len(VECTORS[t][1]):
+            return t + "{" + ", ".join(f32_literal(float(x))[:-1] for x in v) + "}"
         if t.startswith(("List<", "Map<", "Set<")) and v in ([], None):
             return self.zero(t)
         if t.startswith("List<") and isinstance(v, list):
@@ -4054,18 +4058,19 @@ class Const:
             if k == "CXXConstructExpr" and len([c for c in kids(n) if c.get("kind") != "CXXDefaultArgExpr"]) == 1:
                 return self.literal(kids(n)[0], t)
             raise Wait("a text constant that is not a literal")
-        if t == "Vector":
+        if t in VECTORS:
+            width = len(VECTORS[t][1])
             if k in ("CXXConstructExpr", "InitListExpr", "CXXTemporaryObjectExpr"):
                 args = [c for c in kids(n) if c.get("kind") != "CXXDefaultArgExpr"]
-                if len(args) == 1 and u.clean(qtype(args[0])) in ("kern::Vec3", "kern::Vec2"):
+                if len(args) == 1 and u.clean(qtype(args[0])) == VECTORS[t][2]:
                     return self.literal(args[0], t)
-                vals = [f32_literal(float(self.number(c)))[:-1] for c in args]   # (3 x f32: as Vector{...} writes them, without f)
-                if len(vals) not in (0, 2, 3):
+                vals = [f32_literal(float(self.number(c)))[:-1] for c in args]   # (f32 each: as Vector{...} writes them, without f)
+                if len(vals) not in (0, 2, width):
                     raise Wait("a vector constant of another shape")
-                vals += ["0.0"] * (3 - len(vals))
-                return "Vector{" + ", ".join(vals) + "}"
+                vals += ["0.0"] * (width - len(vals))
+                return t + "{" + ", ".join(vals) + "}"
             if k == "CXXDefaultInitExpr" or k == "ImplicitValueInitExpr":
-                return ZERO["Vector"]
+                return ZERO[t]
             raise Wait(f"a vector constant written as {k}")
         if t in u.enum_values:
             if k == "InitListExpr" and len(kids(n)) == 1:   # (`FaultCode fault{kFaultNone}`)
@@ -4294,6 +4299,12 @@ class Emit:
 
     def is_vec(self, n):
         return self.ctype(n) in ("kern::Vec3", "kern::Vec2")
+
+    def vec_of(self, n):
+        """A vector's type in the notation (Vector: kern::Vec3, Vector2: kern::Vec2), its nodes' prefix
+        (vector_add, vector2_add) and its components."""
+        t = "Vector2" if self.ctype(n) == "kern::Vec2" else "Vector"
+        return t, VECTORS[t][0], VECTORS[t][1]
 
     def local(self, decl, want_type=None):
         t = want_type or self.u.place(qtype(decl))
@@ -5319,7 +5330,7 @@ class Emit:
                 slot.update({**held, "type": was, **stood, "_call": call, "_rowref": True})   # (the source has m[key] there: TestWriter.guard)
             rest = {"kind": "CompoundStmt", "inner": stmts[i + 1:]}
             changed = self.assigned(rest)
-            if re.search(r"\bconst\b", raw) and not own and root not in changed and (self.tp_or_none(init) or "") in NUMS + ("Vector",):
+            if re.search(r"\bconst\b", raw) and not own and root not in changed and (self.tp_or_none(init) or "") in NUMS + tuple(VECTORS):
                 continue   # (a const reference to a number or a vector that nothing changes while it lives: its value, a copy -
                            # as cheap as the place; a struct or a list it names is that place, read where it stands: a copy of
                            # it would be the whole value again - a layer of a map tile with all its features)
@@ -8129,7 +8140,7 @@ class Emit:
             raise Wait(f"the variable {name} of the Blueprint of the actor {actor}, which has no such variable")
         t = self.tp(n)
         their, of = target["variables"][name]
-        simple = {"Vector": "vector", "Text": "text", **{x: x for x in NUMS}}
+        simple = {"Vector": "vector", "Vector2": "vector2", "Text": "text", **{x: x for x in NUMS}}
         if t in simple:   # (a value on its own: of its own type - no wire converts)
             if simple[t] != their:
                 raise Wait(f"the variable {name} of the Blueprint of the actor {actor}, a {their}, as a {t} (no wire converts)")
@@ -8270,7 +8281,7 @@ class Emit:
         value of an enum with as many values, a struct whose fields cross one by one in their order,
         a list of any of these. None where it does, else what it is instead."""
         u = self.u
-        simple = {"Vector": "vector", "Text": "text", **{x: x for x in NUMS}}
+        simple = {"Vector": "vector", "Vector2": "vector2", "Text": "text", **{x: x for x in NUMS}}
         if depth > 16:
             raise Wait("a struct of an actor's Blueprint that holds itself")
         if t.startswith("List<") and t.endswith(">"):
@@ -9973,7 +9984,7 @@ class Emit:
             if k not in ("ref", "const"):
                 continue
             t = self.tp(b)
-            if k == "const" and t in NUMS + ("Vector",):
+            if k == "const" and t in NUMS + tuple(VECTORS):
                 continue
             c, x, y = kids(b)
             which = self.bx(c)
@@ -10344,12 +10355,13 @@ class Emit:
                     raise Wait("a pointer")
                 base = self.boxed(self.box(base))
             if self.is_vec(base):
-                if t.get("name") not in ("x", "y", "z"):
+                vt, vn, cs = self.vec_of(base)
+                if t.get("name") not in cs:
                     raise Wait(f"vector: .{t.get('name')}")
-                old = self.ex(base, "Vector")
-                parts = [f"vector_break({old}).x", f"vector_break({old}).y", f"vector_break({old}).z"]
-                parts[["x", "y", "z"].index(t["name"])] = value("f32")
-                return self.store(base, lambda _t: f"vector_make({', '.join(parts)})")
+                old = self.ex(base, vt)
+                parts = [f"{vn}_break({old}).{c}" for c in cs]
+                parts[cs.index(t["name"])] = value("f32")
+                return self.store(base, lambda _t: f"{vn}_make({', '.join(parts)})")
             st = self.tp(base)
             if st in self.u.struct_fields:
                 fname, ft = self.u.field(st, t["name"])
@@ -10672,7 +10684,7 @@ class Emit:
                 raise Wait("a cast to nothing")
             if want == have:
                 return text, have
-            if have == "Vector" and want == "Vector":
+            if have in VECTORS and want == have:
                 return text, have
             return self.conv(text, have, want), want
         if k == "DeclRefExpr":
@@ -10757,9 +10769,10 @@ class Emit:
                     raise Wait("a pointer")
                 base = self.boxed(self.box(base))
             if self.is_vec(base):
-                if b.get("name") not in ("x", "y", "z"):
+                vt, vn, cs = self.vec_of(base)
+                if b.get("name") not in cs:
                     raise Wait(f"vector: .{b.get('name')}")
-                return f"vector_break({self.ex(base, 'Vector')}).{b['name']}", "f32"
+                return f"{vn}_break({self.ex(base, vt)}).{b['name']}", "f32"
             if is_actor(self.u.clean(qtype(base))):   # (an actor: its id, the one way to an Int - its world no node gives)
                 if b.get("name") != "id":
                     raise Wait(f"the {b.get('name')} of an Actor: an Actor says its world itself - only its id is a number (Id of Actor)")
@@ -11282,6 +11295,17 @@ class Emit:
         vec = [self.is_vec(x) for x in a]
         if not self.own(ref.get("id")):
             # the engine's functions of vectors
+            if vec and vec[0] and self.ctype(a[0]) == "kern::Vec2":
+                # (a kern::Vec2's dot, cross and length where the engine's are no nodes: what kern/math/math.h computes - its components)
+                if name in ("dot", "cross") and vec == [True, True]:
+                    x, y = self.ex(a[0], "Vector2"), self.ex(a[1], "Vector2")
+                    body = "ax * bx + ay * by" if name == "dot" else "ax * by - ay * bx"
+                    return (f"kern::formula<f32, f32, f32, f32>([](auto ax, auto ay, auto bx, auto by) {{ return {body}; }}, "
+                            f"vector2_break({x}).x, vector2_break({x}).y, vector2_break({y}).x, vector2_break({y}).y)"), "f32"
+                if name == "length" and vec == [True]:
+                    v = self.ex(a[0], "Vector2")
+                    return f"kern::formula<f32, f32>([](auto x, auto y) {{ return sqrt(x * x + y * y); }}, vector2_break({v}).x, vector2_break({v}).y)", "f32"
+                raise Wait(f"kern::{name} of a Vec2")
             if name == "length" and vec == [True]:
                 return f"vector_length({self.ex(a[0], 'Vector')})", "f32"
             if name == "length_sq" and vec == [True]:
@@ -11295,10 +11319,6 @@ class Emit:
                 d = f"vector_sub({self.ex(a[0], 'Vector')}, {self.ex(a[1], 'Vector')})"
                 return f"vector_dot({d}, {d})", "f32"
             if name == "cross" and vec == [True, True]:
-                if self.ctype(a[0]) == "kern::Vec2":
-                    x, y = self.ex(a[0], "Vector"), self.ex(a[1], "Vector")
-                    return (f"kern::formula<f32, f32, f32, f32>([](auto ax, auto ay, auto bx, auto by) {{ return ax * by - ay * bx; }}, "
-                            f"vector_break({x}).x, vector_break({x}).y, vector_break({y}).x, vector_break({y}).y)"), "f32"
                 return f"vector_cross({self.ex(a[0], 'Vector')}, {self.ex(a[1], 'Vector')})", "Vector"
             if name == "lerp" and len(a) == 3 and vec[:2] == [True, True]:
                 return f"vector_lerp({self.ex(a[0], 'Vector')}, {self.ex(a[1], 'Vector')}, {self.ex(a[2], 'f32')})", "Vector"
@@ -11503,6 +11523,23 @@ class Emit:
             if name in ("operator==", "operator!=") and len(ops) == 2 and self.nothing(ops[1]):
                 empty = self.compare("==", f"list_length<{it}>({self.ex(ops[0], lt)})", "0")
                 return (empty if name == "operator==" else f"logic_not({empty})"), "bool"
+        if all(self.is_vec(x) or self.numeric(x) for x in ops) and any(self.is_vec(x) for x in ops) and self.ctype(next(x for x in ops if self.is_vec(x))) == "kern::Vec2":
+            # (a kern::Vec2: its operators - kern/math/math.h -, Vector2's nodes)
+            v = [self.is_vec(x) for x in ops]
+            if len({self.ctype(x) for x in ops if self.is_vec(x)}) != 1:
+                raise Wait(f"vector: {name} of a Vec2 and a Vec3")
+            if name in ("operator+", "operator+=") and v == [True, True]:
+                return f"vector2_add({self.ex(ops[0], 'Vector2')}, {self.ex(ops[1], 'Vector2')})", "Vector2"
+            if name in ("operator-", "operator-=") and v == [True, True]:
+                return f"vector2_sub({self.ex(ops[0], 'Vector2')}, {self.ex(ops[1], 'Vector2')})", "Vector2"
+            if name in ("operator*", "operator*=") and v == [True, False]:
+                return f"vector2_scale({self.ex(ops[0], 'Vector2')}, {self.ex(ops[1], 'f32')})", "Vector2"
+            if name in ("operator==", "operator!=") and v == [True, True]:
+                x, y = self.ex(ops[0], "Vector2"), self.ex(ops[1], "Vector2")
+                same = (f"kern::formula<f32, f32, f32, f32>([](auto ax, auto ay, auto bx, auto by) {{ return ax == bx && ay == by; }}, "
+                        f"vector2_break({x}).x, vector2_break({x}).y, vector2_break({y}).x, vector2_break({y}).y)")
+                return (same if name == "operator==" else f"logic_not({same})"), "bool"
+            raise Wait(f"vector: {name} of a Vec2")
         if all(self.is_vec(x) or self.numeric(x) for x in ops) and any(self.is_vec(x) for x in ops):
             v = [self.is_vec(x) for x in ops]
             if name in ("operator+", "operator+=") and v == [True, True]:
@@ -11635,16 +11672,17 @@ class Emit:
         if t in u.struct_fields and self.ctype(b).startswith("std::pair<") and len(a) == 2:
             fields = u.struct_fields[t]
             return f"struct_make<{t}>({self.ex(a[0], fields[0][1])}, {self.ex(a[1], fields[1][1])})", t
-        if t == "Vector":
-            if len(a) == 1 and self.is_vec(a[0]):
-                return self.ex(a[0], "Vector"), "Vector"
+        if t in VECTORS:
+            vn, cs, ct = VECTORS[t]
+            if len(a) == 1 and self.is_vec(a[0]) and self.ctype(a[0]) == ct:
+                return self.ex(a[0], t), t
             if not a:
-                return ZERO["Vector"], "Vector"
-            if len(a) in (2, 3) and all(self.numeric(x) for x in a):
-                parts = [self.ex(x, "f32") for x in a] + ["0.0f"] * (3 - len(a))
+                return ZERO[t], t
+            if len(a) in (2, len(cs)) and all(self.numeric(x) for x in a):
+                parts = [self.ex(x, "f32") for x in a] + ["0.0f"] * (len(cs) - len(a))
                 if all(literal_number(p, "f32") is not None for p in parts):
-                    return "Vector{" + ", ".join(p[:-1] for p in parts) + "}", "Vector"
-                return f"vector_make({', '.join(parts)})", "Vector"
+                    return t + "{" + ", ".join(p[:-1] for p in parts) + "}", t
+                return f"{vn}_make({', '.join(parts)})", t
             raise Wait("a vector made of something else")
         if t == "Text":
             if not a:
@@ -11995,7 +12033,7 @@ ENGINE_STEPS = {"kern::jobs::submit", "kern::jobs::take", "kern::fail_text"}
 # (a u64 or an i64 the engine takes or gives - a mask of bits, a key, a counter of 64 bits - is an Int64 pin: 64
 # bits, as C++ has them; a list of them a List<Int64>)
 # (a number's pin is its own type - Api.pin)
-ENGINE_PIN = {"Vector": "vector", "Text": "text", "Actor": "actor"}
+ENGINE_PIN = {"Vector": "vector", "Vector2": "vector2", "Text": "text", "Actor": "actor"}
 # (the form of a number of each type - EnginePin::shape, kern/logic/engine_api.h: a letter each)
 NUM_SHAPE = {"bool": "b", "f64": "n", "f32": "f", "i64": "i", "u64": "l", "i32": "w", "u32": "u", "i16": "s", "u16": "r", "i8": "k", "u8": "y"}
 
@@ -12118,7 +12156,7 @@ class Api:
         if bt in NUM_SHAPE:
             return NUM_SHAPE[bt]
         if bt in ENGINE_PIN:
-            return {"Vector": "v", "Text": "t", "Actor": "a"}[bt]
+            return {"Vector": "v", "Vector2": "p", "Text": "t", "Actor": "a"}[bt]
         if object_class(bt):
             return "o"   # (an object of the engine - or none; `h` where it is always one: what a maker gives)
         if callback_parts(bt):   # (c, what it gives - none: nothing -, and in brackets what it is handed: cn(nn))
@@ -17293,7 +17331,7 @@ def shape_line(name, struct):
     def notation(f):
         t = f.get("type", "")
         base = t[:-5] if t.endswith("_list") else t
-        word = {"vector": "Vector", "text": "Text", "actor": "Actor", **{x: x for x in NUMS}}.get(base)
+        word = {"vector": "Vector", "vector2": "Vector2", "text": "Text", "actor": "Actor", **{x: x for x in NUMS}}.get(base)
         if word is None and base == "struct":
             word = f.get("of")
         if word is None and base == "object" and f.get("of"):

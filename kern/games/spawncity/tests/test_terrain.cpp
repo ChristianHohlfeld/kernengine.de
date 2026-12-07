@@ -175,19 +175,19 @@ KERN_TEST(terrain_water) {
   auto height = [&](f64 x, f64 y) { return static_cast<f64>(raw(tr.Terrain_height(t, F(x), F(y)).Result)); };
   auto water_at = [&](f64 x, f64 y) { return static_cast<bool>(tr.Terrain_water_at(t, F(x), F(y)).Result); };
   KERN_CHECK(tr.Terrain_settled(t).Result, "flat ground is settled at once");
-  Tr::List<Tr::Vector_row> lake;
-  lake.push_back(Tr::Vector_row{Tr::List<Tr::Vector>(std::vector<Vec3>{{0, 0, 0}, {80, 0, 0}, {80, 60, 0}, {0, 60, 0}})});
+  Tr::List<Tr::Vector2_row> lake;
+  lake.push_back(Tr::Vector2_row{Tr::List<Tr::Vector2>(std::vector<Vec2>{{0, 0}, {80, 0}, {80, 60}, {0, 60}})});
   tr.Terrain_add_water_polygon(t, lake);
   KERN_CHECK(water_at(40, 30) && !water_at(100, 30), "lake cells");
   KERN_CHECK(std::fabs(height(40, 30) + raw(Tr::kWaterBed)) < 0.01f, "a basin %.2f m deep", -height(40, 30));
   KERN_CHECK(std::fabs(raw(tr.Terrain_water_level(t, 40.0f, 30.0f).Result) - raw(Tr::kWaterLevel)) < 1e-4f, "surface just below the bank");
-  tr.Terrain_add_bridge(t, {40, -10, 0}, {40, 70, 0}, 6.0f);
+  tr.Terrain_add_bridge(t, {40, -10}, {40, 70}, 6.0f);
   KERN_CHECK(!water_at(40, 30) && std::fabs(height(40, 30)) < 0.01f, "the bridge keeps the ground");
-  tr.Terrain_add_waterway(t, Tr::List<Tr::Vector>(std::vector<Vec3>{{-200, 200, 0}, {200, 200, 0}}), 18.0f, 1.6f);
+  tr.Terrain_add_waterway(t, Tr::List<Tr::Vector2>(std::vector<Vec2>{{-200, 200}, {200, 200}}), 18.0f, 1.6f);
   KERN_CHECK(water_at(0, 202) && !water_at(0, 220), "river 18 m wide");
-  const Vec3 f = tr.Terrain_flow_at(t, 0.0f, 200.0f).Result;
+  const Vec2 f = tr.Terrain_flow_at(t, 0.0f, 200.0f).Result;
   KERN_CHECK(f.x > 1.2f && std::fabs(f.y) < 0.01f, "the river flows east (%.2f, %.2f)", f.x, f.y);
-  tr.Terrain_add_crater(t, {300, 300, 0}, 8.0f, 2.0f);
+  tr.Terrain_add_crater(t, {300, 300}, 8.0f, 2.0f);
   KERN_CHECK(height(300, 300) < -1.9f && raw(tr.Terrain_surface_at(t, 300.0f, 300.0f).Result) == 2, "a crater (%.2f)", height(300, 300));
   for (int i = 0; i < 400 && !tr.Terrain_ready_at(t, {40, 30, 0}).Result; ++i) { tr.Terrain_update(t, {40, 30, 0}, {40, 30, 0}, 4.0); tr.Terrain_collide(t, {40, 30, 0}, {40, 30, 0}, 1); }
   const Common::the_RayResult_ h = rig.down(20, 20, 50, 100);

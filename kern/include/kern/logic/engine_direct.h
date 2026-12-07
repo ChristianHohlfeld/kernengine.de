@@ -160,15 +160,25 @@ template <> struct Direct<Float> {
 };
 template <> struct Direct<Vector> {
   template <class C> static void from(EngineObjects&, const Vec3& b, C& c) {
-    static_assert(std::is_same_v<C, Vec3> || std::is_same_v<C, Vec2>, "a Vector pin of something else than a vector");
-    if constexpr (std::is_same_v<C, Vec3>) c = b;
-    else c = Vec2(b.x, b.y);
+    static_assert(std::is_same_v<C, Vec3>, "a Vector pin of something else than a Vec3");
+    c = b;
   }
   template <class B, class C> static B make(EngineObjects&, const C& c) {
-    static_assert(std::is_same_v<C, Vec3> || std::is_same_v<C, Vec2>, "a Vector pin of something else than a vector");
+    static_assert(std::is_same_v<C, Vec3>, "a Vector pin of something else than a Vec3");
     static_assert(std::is_same_v<B, Vec3>, "a Vector pin the class holds as something else than a Vector");
-    if constexpr (std::is_same_v<C, Vec3>) return c;
-    else return Vec3(c.x, c.y, 0);
+    return c;
+  }
+  template <class C> static void pass(EngineObjects&, const C&) {}
+};
+template <> struct Direct<Vector2> {
+  template <class C> static void from(EngineObjects&, const Vec2& b, C& c) {
+    static_assert(std::is_same_v<C, Vec2>, "a Vector2 pin of something else than a Vec2");
+    c = b;
+  }
+  template <class B, class C> static B make(EngineObjects&, const C& c) {
+    static_assert(std::is_same_v<C, Vec2>, "a Vector2 pin of something else than a Vec2");
+    static_assert(std::is_same_v<B, Vec2>, "a Vector2 pin the class holds as something else than a Vector2");
+    return c;
   }
   template <class C> static void pass(EngineObjects&, const C&) {}
 };
@@ -383,6 +393,7 @@ template <class Tag, class C, class B> inline constexpr bool passes = false;
 template <> inline constexpr bool passes<Bool, bool, bool> = true;
 template <> inline constexpr bool passes<Float, f64, f64> = true;
 template <> inline constexpr bool passes<Vector, Vec3, Vec3> = true;
+template <> inline constexpr bool passes<Vector2, Vec2, Vec2> = true;
 template <class T, class X, class B> inline constexpr bool passes<List<T>, std::vector<X>, B> = std::is_base_of_v<std::vector<X>, B> && passes<T, X, X>;
 
 /// An input the function only reads, as the C++ type C it takes: the class's own value where it is one

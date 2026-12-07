@@ -27,14 +27,14 @@ import {wheelPixels} from "../kern.mjs";
 // type's own, and a pin of a number says it beside its circle - "f32", "u8". The editor's defaults: "Float" is f32,
 // "Int" is i64 - first in every menu of types, the other widths below them. A wire between two types gets the node
 // that converts it, in the open: the engine puts it there (logic_edit.cpp connect) and says what it can lose.)
-const LG_TYPE_COLORS = {exec: "#ffffff", bool: "#d93b3b", vector: "#f6c12b", text: "#f06bc8", actor: "#2aa7f5"};
-const LG_TYPE_NAMES = {exec: "Exec", bool: "bool", vector: "Vector", text: "Text", actor: "Actor"};
+const LG_TYPE_COLORS = {exec: "#ffffff", bool: "#d93b3b", vector: "#f6c12b", vector2: "#e0a81f", text: "#f06bc8", actor: "#2aa7f5"};
+const LG_TYPE_NAMES = {exec: "Exec", bool: "bool", vector: "Vector", vector2: "Vector2", text: "Text", actor: "Actor"};
 const LG_NUMBER_TYPES = ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64"];
 for (const t of LG_NUMBER_TYPES) { LG_TYPE_COLORS[t] = t[0] === "f" ? "#9be36b" : "#1fe0b0"; LG_TYPE_NAMES[t] = t; }
 // A list of values of one type ("float_list"): the colour of its items, a pin of its own shape.
 // (An Int64 is its 64 bits: in the document the text of their u64 - more than a number of JSON
 // holds -, so here a text too: "18446744073709551615", "0x1f".)
-const LG_VALUE_TYPES = ["bool", ...LG_NUMBER_TYPES, "vector", "text", "actor"];
+const LG_VALUE_TYPES = ["bool", ...LG_NUMBER_TYPES, "vector", "vector2", "text", "actor"];
 const lgIsNumber = t => LG_NUMBER_TYPES.includes(t);
 /** The family of a number type, for its colour and its chip: "f" floating, "i" whole, "b" bool. */
 const lgFamily = t => t === "bool" ? "b" : t[0] === "f" ? "f" : "i";
@@ -148,7 +148,7 @@ const lgValueText = (v, type, data) => {
     const one = x => "{" + s.fields.map(f => f.name + ": " + (f.type === "text" ? JSON.stringify(x?.[f.name] ?? "") : lgValueText(x?.[f.name], f.type, data))).join(", ") + "}";
     return lgIsList(type) ? "[" + (Array.isArray(v) ? v : []).map(one).join(", ") + "]" : one(v);
   }
-  return lgIsList(type) ? "[" + (Array.isArray(v) ? v : []).map(x => lgItemType(type) === "vector" ? "(" + lgValueText(x, "vector") + ")" : lgValueText(x, lgItemType(type))).join(", ") + "]"
+  return lgIsList(type) ? "[" + (Array.isArray(v) ? v : []).map(x => lgIsVec(lgItemType(type)) ? "(" + lgValueText(x, lgItemType(type)) + ")" : lgValueText(x, lgItemType(type))).join(", ") + "]"
     : Array.isArray(v) ? v.map(x => lgNumText(x, "f32")).join(", ") : typeof v === "boolean" ? (v ? "true" : "false") : lgIsNumber(type) ? lgNumText(v, type) : lgNum(v);
 };
 /** A struct's value in short, as a node shows it: its first fields, the rest in the tooltip. */
@@ -158,9 +158,12 @@ const lgStructSummary = (v, type, data) => {
   const parts = s.fields.slice(0, 2).map(f => lgStructOf(data?.structs, f.type) || lgIsList(f.type) ? f.name : lgValueText(v?.[f.name], f.type, data));
   return "{" + parts.join(", ") + (s.fields.length > 2 ? ", …" : "") + "}";
 };
-const lgItemZero = item => item === "bool" ? false : item === "vector" ? [0, 0, 0] : item === "text" ? "" : lgIsKeyed(item) ? [] : lgStructNames.has(item) ? {} : 0;
-// (a Vector typed in: its X, Y, Z as typed - the engine reads each as an f32 and says which one is none)
-const lgVector = text => { const n = String(text).split(/[,\s]+/).filter(Boolean); return [n[0] ?? "0", n[1] ?? "0", n[2] ?? "0"]; };
+// (a vector: a Vector - X, Y, Z - or a Vector2 - X, Y; f32 each)
+const lgIsVec = t => t === "vector" || t === "vector2";
+const lgVecZero = t => t === "vector2" ? [0, 0] : [0, 0, 0];
+const lgItemZero = item => item === "bool" ? false : lgIsVec(item) ? lgVecZero(item) : item === "text" ? "" : lgIsKeyed(item) ? [] : lgStructNames.has(item) ? {} : 0;
+// (a vector typed in: its X, Y (, Z) as typed - the engine reads each as an f32 and says which one is none)
+const lgVector = (text, t = "vector") => { const n = String(text).split(/[,\s]+/).filter(Boolean); return lgVecZero(t).map((_, i) => n[i] ?? "0"); };
 
 /** The editor of a list's items (the default of a variable or a function input, a list typed
  *  into a node): one row per item with the field of its type, × takes it out, + adds one. */
@@ -170,14 +173,14 @@ function lgListEditor(type, value, data) {
   const of = lgEnumOf(data?.enums, type);
   const field = (v, i) => of ? `<select data-li="${i}">${of.values.map((name, k) => `<option value="${k}"${k === v ? " selected" : ""}>${lgEsc(name)}</option>`).join("")}</select>`
     : item === "bool" ? `<input type="checkbox" data-li="${i}"${v ? " checked" : ""}>`
-    : `<input data-li="${i}" value="${lgEsc(item === "vector" ? (Array.isArray(v) ? v : [0, 0, 0]).map(lgNum).join(", ") : item === "text" ? (v ?? "") : lgNumText(v, item))}" spellcheck="false"${item === "text" ? "" : ` inputmode="decimal" title="${lgEsc(lgTypeLabel(item))}"`}>`;
+    : `<input data-li="${i}" value="${lgEsc(lgIsVec(item) ? (Array.isArray(v) ? v : lgVecZero(item)).map(lgNum).join(", ") : item === "text" ? (v ?? "") : lgNumText(v, item))}" spellcheck="false"${item === "text" ? "" : ` inputmode="decimal" title="${lgEsc(lgTypeLabel(item))}"`}>`;
   return `<div class="lg-list" data-list="${lgEsc(type)}">${items.map((v, i) => `<div class="lg-li"><em>${i}</em>${field(v, i)}<button data-lx="${i}" title="Remove this item">×</button></div>`).join("")}
     <button class="lg-ladd" data-ladd title="Add an item at the end">+ Item</button></div>`;
 }
 /** The items a list editor shows now. */
 function lgListValue(box) {
   const item = lgItemType(box.dataset.list);
-  return [...box.querySelectorAll("[data-li]")].map(f => item === "bool" ? f.checked : item === "vector" ? lgVector(f.value) : lgLiteral(item, f.value));
+  return [...box.querySelectorAll("[data-li]")].map(f => item === "bool" ? f.checked : lgIsVec(item) ? lgVector(f.value, item) : lgLiteral(item, f.value));
 }
 /** Every change of a list editor gives `send` the whole list. */
 function lgListBind(box, send) {
@@ -223,7 +226,7 @@ function lgValueEditor(type, value, data, path = []) {
   if (en) return `<select data-vp="${at(path)}" data-vt="enum">${en.values.map((name, k) => `<option value="${k}"${k === value ? " selected" : ""}>${lgEsc(name)}</option>`).join("")}</select>`;
   if (type === "bool") return `<input type="checkbox" data-vp="${at(path)}" data-vt="bool"${value ? " checked" : ""}>`;
   if (type === "actor") return `<span class="lg-dim">none (set it while playing)</span>`;
-  return `<input data-vp="${at(path)}" data-vt="${lgEsc(type)}" value="${lgEsc(type === "vector" ? (Array.isArray(value) ? value : [0, 0, 0]).map(lgNum).join(", ") : type === "text" ? (value ?? "") : lgNumText(value, type))}" spellcheck="false"${type === "text" ? "" : ` inputmode="decimal" title="${lgEsc(lgTypeLabel(type))}"`}>`;
+  return `<input data-vp="${at(path)}" data-vt="${lgEsc(type)}" value="${lgEsc(lgIsVec(type) ? (Array.isArray(value) ? value : lgVecZero(type)).map(lgNum).join(", ") : type === "text" ? (value ?? "") : lgNumText(value, type))}" spellcheck="false"${type === "text" ? "" : ` inputmode="decimal" title="${lgEsc(lgTypeLabel(type))}"`}>`;
 }
 /** A key a map or a set does not have yet (its entries: `entries`), of the keys' type. */
 function lgFreshKey(type, entries, data) {
@@ -252,7 +255,7 @@ function lgValueBind(box, current, send) {
   const part = path => path.reduce((o, k) => o?.[k], current());
   for (const f of box.querySelectorAll("[data-vp]")) {
     const t = f.dataset.vt;
-    f.onchange = () => send(put(JSON.parse(f.dataset.vp), t === "bool" ? f.checked : t === "enum" ? +f.value : t === "vector" ? lgVector(f.value) : lgLiteral(t, f.value)));
+    f.onchange = () => send(put(JSON.parse(f.dataset.vp), t === "bool" ? f.checked : t === "enum" ? +f.value : lgIsVec(t) ? lgVector(f.value, t) : lgLiteral(t, f.value)));
   }
   for (const add of box.querySelectorAll("[data-vkadd]")) {
     // (a new entry of a map or a set: a key it does not have, a map's value at its zero)
@@ -986,7 +989,7 @@ export class LogicEditor {
     // (the defaults Float (f32) and Int (i64) first, the other widths below them; then the other values, the
     // Blueprint's enums and structs; a list of each; a map or a set - its keys and values are chosen beside it)
     const declared = [...(this.data?.enums || []).map(e => e.name), ...(this.data?.structs || []).map(s => s.name).filter(n => !without.includes(n))];
-    const others = ["bool", "vector", "text", "actor", ...declared];
+    const others = ["bool", "vector", "vector2", "text", "actor", ...declared];
     const groups = [["Numbers", LG_DEFAULT_NUMBERS], ["Other number types", LG_OTHER_NUMBERS], ["Values", others],
       ["Lists", [...LG_DEFAULT_NUMBERS, ...LG_OTHER_NUMBERS, ...others].map(t => t + "_list")]];
     if (keyed) groups.push(["Maps and sets", [lgIsKeyed(current) && current.startsWith("map") ? current : "map<i64>f32>", lgIsKeyed(current) && current.startsWith("set") ? current : "set<i64>"]]);
@@ -1185,7 +1188,7 @@ export class LogicEditor {
         return `<input class="lg-lit num${bad ? " lg-bad" : ""}" ${attr} value="${lgEsc(bad ? bad.text : lgNumText(v, p.type))}" spellcheck="false" inputmode="decimal" title="${lgEsc(bad ? bad.error : lgTypeLabel(p.type))}">`;
       }
       case "text": return `<input class="lg-lit txt" ${attr} value="${lgEsc(v)}" spellcheck="false">`;
-      case "vector": return `<span class="lg-vec" ${attr}>${["X", "Y", "Z"].map((a, i) => `<label><i>${a}</i><input class="lg-lit num v" data-i="${i}" value="${lgEsc(lgNumText(Array.isArray(v) ? v[i] : 0, "f32"))}" spellcheck="false" inputmode="decimal"></label>`).join("")}</span>`;
+      case "vector": case "vector2": return `<span class="lg-vec" ${attr}>${(p.type === "vector2" ? ["X", "Y"] : ["X", "Y", "Z"]).map((a, i) => `<label><i>${a}</i><input class="lg-lit num v" data-i="${i}" value="${lgEsc(lgNumText(Array.isArray(v) ? v[i] : 0, "f32"))}" spellcheck="false" inputmode="decimal"></label>`).join("")}</span>`;
       // an actor comes from its world (Self, Find Actor by Name, Spawn Actor, an event) - never typed in as a number
       // (kern/docs/project.md 7): unwired, the input means what the node says of an empty one
       case "actor": return `<span class="lg-dim" title="Wire an actor in: Self, Find Actor by Name, Spawn Actor, an event">${p.id === "target" || p.id === "a" || p.id === "this" ? "Self" : "None"}</span>`;
@@ -1512,7 +1515,7 @@ export class LogicEditor {
       : parts ? `<span class="lg-dim">${lgEsc(lgTypeName(v.type))}: its fields</span>`
       : of ? `<select data-vk="value">${of.values.map((name, k) => `<option value="${k}"${k === v.value ? " selected" : ""}>${lgEsc(name)}</option>`).join("")}</select>`
       : v.type === "bool" ? `<input type="checkbox" data-vk="value"${v.value ? " checked" : ""}>`
-      : v.type === "vector" ? `<input data-vk="value" value="${lgEsc((v.value || [0, 0, 0]).join(", "))}">`
+      : lgIsVec(v.type) ? `<input data-vk="value" value="${lgEsc((v.value || lgVecZero(v.type)).join(", "))}">`
       : v.type === "actor" ? `<span class="lg-dim">none (set it while playing)</span>`
       : (bad => `<input data-vk="value"${bad ? ' class="lg-bad"' : ""} value="${lgEsc(bad ? bad.text : lgNumText(v.value, v.type))}" title="${lgEsc(bad ? bad.error : lgTypeLabel(v.type))}" spellcheck="false">`)(this.fieldErrors?.get("var:" + v.name));
     const refs = this.data.counts?.variables?.[v.name] || 0;
@@ -1537,7 +1540,7 @@ export class LogicEditor {
       : this.structOf(p.type) ? `<span class="lg-dim lg-fval" title="Default: ${lgEsc(lgValueText(p.value, p.type, this.data))}">fields</span>`
       : p.type === "bool" ? `<input type="checkbox" data-pf="value"${p.value ? " checked" : ""} title="Default">`
       : p.type === "actor" ? `<span class="lg-dim">none</span>`
-      : `<input data-pf="value" class="lg-fval" value="${lgEsc(p.type === "vector" ? (p.value || [0, 0, 0]).join(", ") : p.type === "text" ? (p.value ?? "") : lgNumText(p.value, p.type))}" title="Default (${lgEsc(lgTypeLabel(p.type))})" spellcheck="false">`;
+      : `<input data-pf="value" class="lg-fval" value="${lgEsc(lgIsVec(p.type) ? (p.value || lgVecZero(p.type)).join(", ") : p.type === "text" ? (p.value ?? "") : lgNumText(p.value, p.type))}" title="Default (${lgEsc(lgTypeLabel(p.type))})" spellcheck="false">`;
     const rows = (list, side) => list.map((p, i) => `<div class="lg-frow" data-side="${side}" data-pin="${lgEsc(p.name)}">
         <i class="lg-pill" style="--c:${lgColor(p.type)}"></i><input data-pf="name" class="lg-fname" value="${lgEsc(p.name)}" spellcheck="false" title="Name">
         <select data-pf="type" title="Type">${this.typeOptions(p.type)}</select>${this.keyedChoices(p.type, "pf")}${lgIsList(p.type) ? `<input data-pf="count" class="lg-fcount" type="number" min="0" max="65536" step="1" value="${p.count || 0}" title="Length. A list of a fixed length always has that many entries (in C++: Fixed&lt;Float, 16&gt; - std::array). 0: a list of any length.">` : ""}${side === "in" ? `<select data-pf="ref" class="lg-fref" title="How the function takes it: its value - or the place the call names, to change it (&amp;) or to read it where it stands (const &amp;). Nothing is copied for a reference.">${[["", "value"], ["ref", "&"], ["const", "const &"]].map(([v, l]) => `<option value="${v}"${v === (p.ref === "const" ? "const" : p.ref ? "ref" : "") ? " selected" : ""}>${l}</option>`).join("")}</select>` : ""}${side === "in" && p.ref ? "" : value(p)}
@@ -1594,7 +1597,7 @@ export class LogicEditor {
       : this.structOf(f.type) ? `<span class="lg-dim lg-fval" title="Default: ${lgEsc(lgValueText(f.value, f.type, this.data))}">fields</span>`
       : f.type === "bool" ? `<input type="checkbox" data-sf="value"${f.value ? " checked" : ""} title="Default">`
       : f.type === "actor" ? `<span class="lg-dim">none</span>`
-      : `<input data-sf="value" class="lg-fval" value="${lgEsc(f.type === "vector" ? (f.value || [0, 0, 0]).join(", ") : f.type === "text" ? (f.value ?? "") : lgNumText(f.value, f.type))}" title="Default (${lgEsc(lgTypeLabel(f.type))})" spellcheck="false">`;
+      : `<input data-sf="value" class="lg-fval" value="${lgEsc(lgIsVec(f.type) ? (f.value || lgVecZero(f.type)).join(", ") : f.type === "text" ? (f.value ?? "") : lgNumText(f.value, f.type))}" title="Default (${lgEsc(lgTypeLabel(f.type))})" spellcheck="false">`;
     const rows = s.fields.map((f, i) => `<div class="lg-frow lg-srow" data-field="${lgEsc(f.name)}">
         <i class="lg-pill" style="--c:${lgColor(f.type)}"></i><input data-sf="name" class="lg-fname" value="${lgEsc(f.name)}" spellcheck="false" title="The field's name">
         <select data-sf="type" title="Type">${this.typeOptions(f.type, without)}</select>${this.keyedChoices(f.type, "sf", without)}${lgIsList(f.type) ? `<input data-sf="count" class="lg-fcount" type="number" min="0" max="65536" step="1" value="${f.count || 0}" title="Length. A list of a fixed length always has that many entries (in C++: Fixed&lt;Float, 16&gt; - std::array). 0: a list of any length.">` : ""}${value(f)}
@@ -1727,7 +1730,7 @@ export class LogicEditor {
             else if (k === "mapkey" || k === "mapvalue") edit({op: "pinType", side, pin, type: this.keyedWith(def.type, k, f.value)});
             else if (k === "count") edit({op: "pinType", side, pin, type: def.type, count: Math.max(0, Math.floor(+f.value || 0))});
             else if (k === "ref") edit({op: "pinRef", side, pin, ref: f.value});
-            else lgMark(f, edit({op: "pinValue", side, pin, value: f.type === "checkbox" ? f.checked : def.type === "vector" ? lgVector(f.value) : lgLiteral(def.type, f.value)}));
+            else lgMark(f, edit({op: "pinValue", side, pin, value: f.type === "checkbox" ? f.checked : lgIsVec(def.type) ? lgVector(f.value, def.type) : lgLiteral(def.type, f.value)}));
           };
         }
       }
@@ -1783,7 +1786,7 @@ export class LogicEditor {
             else if (k === "type") { if (edit({op: "fieldType", field, type: f.value})?.ok === false) f.value = def.type; }
             else if (k === "mapkey" || k === "mapvalue") edit({op: "fieldType", field, type: this.keyedWith(def.type, k, f.value)});
             else if (k === "count") { if (edit({op: "fieldType", field, type: def.type, count: Math.max(0, Math.floor(+f.value || 0))})?.ok === false) f.value = def.count || 0; }
-            else lgMark(f, edit({op: "fieldValue", field, value: f.type === "checkbox" ? f.checked : f.tagName === "SELECT" ? +f.value : def.type === "vector" ? lgVector(f.value) : lgLiteral(def.type, f.value)}));
+            else lgMark(f, edit({op: "fieldValue", field, value: f.type === "checkbox" ? f.checked : f.tagName === "SELECT" ? +f.value : lgIsVec(def.type) ? lgVector(f.value, def.type) : lgLiteral(def.type, f.value)}));
           };
         }
       }
@@ -1805,7 +1808,7 @@ export class LogicEditor {
         else if (k === "count") this.cmd({cmd: "logicVariable", op: "type", name: variable.name, type: variable.type, count: Math.max(0, Math.floor(+f.value || 0))});
         else if (k === "const") this.cmd({cmd: "logicVariable", op: "constant", name: variable.name, value: f.checked});
         else {
-          const value = f.type === "checkbox" ? f.checked : variable.type === "vector" ? lgVector(f.value) : lgLiteral(variable.type, f.value);
+          const value = f.type === "checkbox" ? f.checked : lgIsVec(variable.type) ? lgVector(f.value, variable.type) : lgLiteral(variable.type, f.value);
           // (refused: the field keeps what was typed, marked with the reason - also when Details is drawn again)
           const r = this.cmd({cmd: "logicVariable", op: "value", name: variable.name, value});
           this.fieldErrors ??= new Map();
@@ -2309,7 +2312,7 @@ export class LogicEditor {
     // (no wire converts: a value goes where its own type is wanted. Where a node converts it - Cast, To Text, List to
     // Text, Make Vector -, the pin lights in its own way: dropped there, the engine puts that node on the wire)
     const number = t => lgIsNumber(t) || t === "bool";
-    if ((number(from) && number(to)) || (number(from) && to === "text") || (lgIsList(from) && to === "text") || (lgIsNumber(from) && to === "vector")) return "convert";
+    if ((number(from) && number(to)) || (number(from) && to === "text") || (lgIsList(from) && to === "text") || (lgIsNumber(from) && lgIsVec(to))) return "convert";
     return false;
   }
 
@@ -2528,7 +2531,7 @@ export class LogicEditor {
     }
     entries.push({label: "Add Nodes That Fit…", run: () => this.openPalette(x, y, {node, pin, output: out})});
     if (p && p.type !== "exec") entries.push({label: "Promote to Variable", run: () => { const r = this.cmd({cmd: "logicPromote", node, pin, output: out}); if (r?.variable) this.studio.toast(`New variable ${r.variable}`); }});
-    if (p && !out && p.type !== "exec" && !p.linked) entries.push({label: "Reset to Default", run: () => this.cmd({cmd: "logicValue", node, pin, value: lgIsList(p.type) || lgIsKeyed(p.type) ? [] : p.type === "vector" ? [0, 0, 0] : p.type === "text" ? "" : p.type === "bool" ? false : 0})});
+    if (p && !out && p.type !== "exec" && !p.linked) entries.push({label: "Reset to Default", run: () => this.cmd({cmd: "logicValue", node, pin, value: lgIsList(p.type) || lgIsKeyed(p.type) ? [] : lgIsVec(p.type) ? lgVecZero(p.type) : p.type === "text" ? "" : p.type === "bool" ? false : 0})});
     this.studio.openMenu(entries, x, y);
   }
 
@@ -2672,7 +2675,7 @@ export class LogicEditor {
         }
         if (!word && closedCats.has(cat)) return;
         const kind = it.type.startsWith("event.") || it.type === "game.interact" || it.type.includes("overlap") ? "event" : "";
-        html += `<div class="lg-pal-it" data-i="${i}">${lgIco(kind || (it.type.startsWith("math.") || it.type.startsWith("vector.") || it.type.startsWith("logic.") ? "pure" : it.type.startsWith("flow.") ? "flow" : "action"), kind ? "red" : "")}<span>${mark(it.label)}</span></div>`;
+        html += `<div class="lg-pal-it" data-i="${i}">${lgIco(kind || (it.type.startsWith("math.") || it.type.startsWith("vector.") || it.type.startsWith("vector2.") || it.type.startsWith("logic.") ? "pure" : it.type.startsWith("flow.") ? "flow" : "action"), kind ? "red" : "")}<span>${mark(it.label)}</span></div>`;
       });
       list.innerHTML = html || `<div class="lg-none">Nothing matches</div>`;
       for (const c of list.querySelectorAll(".lg-pal-cat")) c.onclick = () => { const k = c.dataset.cat; if (closedCats.has(k)) closedCats.delete(k); else closedCats.add(k); show(); };

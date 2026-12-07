@@ -615,9 +615,9 @@ struct S_SkyAtmosphere {
   };
 };
 struct S_SkyState {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::SkyState& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6] = b; ev::Direct<ev::Vector>::from(o, field_0, x.sun); ev::Direct<ev::Vector>::from(o, field_1, x.moon); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.night); ev::Direct<ev::Bool>::from(o, field_3, x.clouds); ev::Direct<ev::Vector>::from(o, field_4, x.blast_direction); ev::Direct<ev::Num<::kern::f32>>::from(o, field_5, x.blast_age); ev::Direct<ev::Vector>::from(o, field_6, x.wind); }
-  template <class B> static B make(EngineObjects& o, const kern::SkyState& x) { B b{ev::made<ev::Vector>(o, x.sun), ev::made<ev::Vector>(o, x.moon), ev::made<ev::Num<::kern::f32>>(o, x.night), ev::made<ev::Bool>(o, x.clouds), ev::made<ev::Vector>(o, x.blast_direction), ev::made<ev::Num<::kern::f32>>(o, x.blast_age), ev::made<ev::Vector>(o, x.wind)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.sun); ev::Direct<ev::Vector>::pass(o, x.moon); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.night); ev::Direct<ev::Bool>::pass(o, x.clouds); ev::Direct<ev::Vector>::pass(o, x.blast_direction); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.blast_age); ev::Direct<ev::Vector>::pass(o, x.wind); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::SkyState& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6] = b; ev::Direct<ev::Vector>::from(o, field_0, x.sun); ev::Direct<ev::Vector>::from(o, field_1, x.moon); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.night); ev::Direct<ev::Bool>::from(o, field_3, x.clouds); ev::Direct<ev::Vector>::from(o, field_4, x.blast_direction); ev::Direct<ev::Num<::kern::f32>>::from(o, field_5, x.blast_age); ev::Direct<ev::Vector2>::from(o, field_6, x.wind); }
+  template <class B> static B make(EngineObjects& o, const kern::SkyState& x) { B b{ev::made<ev::Vector>(o, x.sun), ev::made<ev::Vector>(o, x.moon), ev::made<ev::Num<::kern::f32>>(o, x.night), ev::made<ev::Bool>(o, x.clouds), ev::made<ev::Vector>(o, x.blast_direction), ev::made<ev::Num<::kern::f32>>(o, x.blast_age), ev::made<ev::Vector2>(o, x.wind)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.sun); ev::Direct<ev::Vector>::pass(o, x.moon); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.night); ev::Direct<ev::Bool>::pass(o, x.clouds); ev::Direct<ev::Vector>::pass(o, x.blast_direction); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.blast_age); ev::Direct<ev::Vector2>::pass(o, x.wind); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::Vector, C, B, decltype(kern::SkyState::sun), decltype(B::sun), &kern::SkyState::sun, &B::sun> sun;
     ev::Field<D, ev::Vector, C, B, decltype(kern::SkyState::moon), decltype(B::moon), &kern::SkyState::moon, &B::moon> moon;
@@ -625,7 +625,7 @@ struct S_SkyState {
     ev::Field<D, ev::Bool, C, B, decltype(kern::SkyState::clouds), decltype(B::clouds), &kern::SkyState::clouds, &B::clouds> clouds;
     ev::Field<D, ev::Vector, C, B, decltype(kern::SkyState::blast_direction), decltype(B::blast_direction), &kern::SkyState::blast_direction, &B::blast_direction> blast_direction;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::SkyState::blast_age), decltype(B::blast_age), &kern::SkyState::blast_age, &B::blast_age> blast_age;
-    ev::Field<D, ev::Vector, C, B, decltype(kern::SkyState::wind), decltype(B::wind), &kern::SkyState::wind, &B::wind> wind;
+    ev::Field<D, ev::Vector2, C, B, decltype(kern::SkyState::wind), decltype(B::wind), &kern::SkyState::wind, &B::wind> wind;
     explicit Fields(D* kern_d) : sun(kern_d), moon(kern_d), night(kern_d), clouds(kern_d), blast_direction(kern_d), blast_age(kern_d), wind(kern_d) { (void)kern_d; }
   };
 };
@@ -640,14 +640,14 @@ struct S_Sphere {
   };
 };
 struct S_Touch {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::Touch& x) { const auto& [field_0, field_1, field_2, field_3, field_4] = b; ev::Direct<ev::Num<::kern::i32>>::from(o, field_0, x.id); ev::Direct<ev::Vector>::from(o, field_1, x.start); ev::Direct<ev::Vector>::from(o, field_2, x.position); ev::Direct<ev::Vector>::from(o, field_3, x.previous); ev::Direct<ev::Bool>::from(o, field_4, x.began); }
-  template <class B> static B make(EngineObjects& o, const kern::Touch& x) { B b{ev::made<ev::Num<::kern::i32>>(o, x.id), ev::made<ev::Vector>(o, x.start), ev::made<ev::Vector>(o, x.position), ev::made<ev::Vector>(o, x.previous), ev::made<ev::Bool>(o, x.began)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::i32>>::pass(o, x.id); ev::Direct<ev::Vector>::pass(o, x.start); ev::Direct<ev::Vector>::pass(o, x.position); ev::Direct<ev::Vector>::pass(o, x.previous); ev::Direct<ev::Bool>::pass(o, x.began); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::Touch& x) { const auto& [field_0, field_1, field_2, field_3, field_4] = b; ev::Direct<ev::Num<::kern::i32>>::from(o, field_0, x.id); ev::Direct<ev::Vector2>::from(o, field_1, x.start); ev::Direct<ev::Vector2>::from(o, field_2, x.position); ev::Direct<ev::Vector2>::from(o, field_3, x.previous); ev::Direct<ev::Bool>::from(o, field_4, x.began); }
+  template <class B> static B make(EngineObjects& o, const kern::Touch& x) { B b{ev::made<ev::Num<::kern::i32>>(o, x.id), ev::made<ev::Vector2>(o, x.start), ev::made<ev::Vector2>(o, x.position), ev::made<ev::Vector2>(o, x.previous), ev::made<ev::Bool>(o, x.began)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::i32>>::pass(o, x.id); ev::Direct<ev::Vector2>::pass(o, x.start); ev::Direct<ev::Vector2>::pass(o, x.position); ev::Direct<ev::Vector2>::pass(o, x.previous); ev::Direct<ev::Bool>::pass(o, x.began); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::Num<::kern::i32>, C, B, decltype(kern::Touch::id), decltype(B::id), &kern::Touch::id, &B::id> id;
-    ev::Field<D, ev::Vector, C, B, decltype(kern::Touch::start), decltype(B::start), &kern::Touch::start, &B::start> start;
-    ev::Field<D, ev::Vector, C, B, decltype(kern::Touch::position), decltype(B::position), &kern::Touch::position, &B::position> position;
-    ev::Field<D, ev::Vector, C, B, decltype(kern::Touch::previous), decltype(B::previous), &kern::Touch::previous, &B::previous> previous;
+    ev::Field<D, ev::Vector2, C, B, decltype(kern::Touch::start), decltype(B::start), &kern::Touch::start, &B::start> start;
+    ev::Field<D, ev::Vector2, C, B, decltype(kern::Touch::position), decltype(B::position), &kern::Touch::position, &B::position> position;
+    ev::Field<D, ev::Vector2, C, B, decltype(kern::Touch::previous), decltype(B::previous), &kern::Touch::previous, &B::previous> previous;
     ev::Field<D, ev::Bool, C, B, decltype(kern::Touch::began), decltype(B::began), &kern::Touch::began, &B::began> began;
     explicit Fields(D* kern_d) : id(kern_d), start(kern_d), position(kern_d), previous(kern_d), began(kern_d) { (void)kern_d; }
   };
@@ -2438,6 +2438,7 @@ template <class Core> struct EngineNodesOf : Core {
   using Int = i64;
   using Float = f64;
   using Vector = Vec3;
+  using Vector2 = Vec2;
   using Text = logic::Text;
   using Int64 = u64;
   using Actor = logic::ActorHandle;
@@ -2499,25 +2500,25 @@ template <class Core> struct EngineNodesOf : Core {
     return from_value<bool>(this->kern_engine("engine.input.released", {to_value(input), to_value(::kern::logic::engine_values::input_value(k))}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
   }
   /// Pointer position in drawing-buffer pixels, movement since the last frame (pixels, includes locked movement).
-  Vector engine_input_pointer(::kern::logic::Object<::kern::Input> input) const {
+  Vector2 engine_input_pointer(::kern::logic::Object<::kern::Input> input) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
-      if (!kern_self) { this->kern_engine_failed("engine.input.pointer"); return Vector{}; }
+      if (!kern_self) { this->kern_engine_failed("engine.input.pointer"); return Vector2{}; }
       decltype(auto) kern_r = kern_self->pointer();
-      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::template make<Vector2>(*kern_o, kern_r);
     }
-    return from_value<Vector>(this->kern_engine("engine.input.pointer", {to_value(input)}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
+    return from_value<Vector2>(this->kern_engine("engine.input.pointer", {to_value(input)}, {PinType::vector2})[0].converted(pin_type_of<Vector2>()));
   }
-  Vector engine_input_pointer_delta(::kern::logic::Object<::kern::Input> input) const {
+  Vector2 engine_input_pointer_delta(::kern::logic::Object<::kern::Input> input) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
-      if (!kern_self) { this->kern_engine_failed("engine.input.pointer_delta"); return Vector{}; }
+      if (!kern_self) { this->kern_engine_failed("engine.input.pointer_delta"); return Vector2{}; }
       decltype(auto) kern_r = kern_self->pointer_delta();
-      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::template make<Vector2>(*kern_o, kern_r);
     }
-    return from_value<Vector>(this->kern_engine("engine.input.pointer_delta", {to_value(input)}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
+    return from_value<Vector2>(this->kern_engine("engine.input.pointer_delta", {to_value(input)}, {PinType::vector2})[0].converted(pin_type_of<Vector2>()));
   }
   bool engine_input_button(::kern::logic::Object<::kern::Input> input, u32 b) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
@@ -2613,15 +2614,15 @@ template <class Core> struct EngineNodesOf : Core {
     }
     this->kern_engine("engine.input.key", {to_value(input), to_value(::kern::logic::engine_values::input_value(k)), to_value(down)}, {});
   }
-  void engine_input_pointer_move(::kern::logic::Object<::kern::Input> input, Vector position, Vector delta) {
+  void engine_input_pointer_move(::kern::logic::Object<::kern::Input> input, Vector2 position, Vector2 delta) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
       if (!kern_self) { this->kern_engine_failed("engine.input.pointer_move"); return; }
       auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, position, kern_a0);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, position, kern_a0);
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, delta, kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, delta, kern_a1);
       kern_self->pointer_move(std::move(kern_a0), std::move(kern_a1));
       return;
     }
@@ -2652,7 +2653,7 @@ template <class Core> struct EngineNodesOf : Core {
     this->kern_engine("engine.input.add_wheel", {to_value(input), to_value(dy)}, {});
   }
   /// phase 0 start, 1 move, 2 end/cancel
-  void engine_input_touch(::kern::logic::Object<::kern::Input> input, i32 id, i32 phase, Vector position) {
+  void engine_input_touch(::kern::logic::Object<::kern::Input> input, i32 id, i32 phase, Vector2 position) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
@@ -2662,7 +2663,7 @@ template <class Core> struct EngineNodesOf : Core {
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<int>>();
       ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::i32>>::from(*kern_o, phase, kern_a1);
       auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, position, kern_a2);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, position, kern_a2);
       kern_self->touch(std::move(kern_a0), std::move(kern_a1), std::move(kern_a2));
       return;
     }
@@ -9269,12 +9270,12 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<bool>(this->kern_engine("engine.footprint_stream.empty", {to_value(footprint_stream)}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
   }
-  void engine_footprint_stream_ring(::kern::logic::Object<::kern::FootprintStream> footprint_stream, const List<Vector>& points, u32 count) {
+  void engine_footprint_stream_ring(::kern::logic::Object<::kern::FootprintStream> footprint_stream, const List<Vector2>& points, u32 count) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::FootprintStream>(*kern_o, footprint_stream.ref, "footprint_stream");
       if (!kern_self) { this->kern_engine_failed("engine.footprint_stream.ring"); return; }
-      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Vector>, std::vector<kern::Vec2>>(*kern_o, points);
+      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Vector2>, std::vector<kern::Vec2>>(*kern_o, points);
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Count<1u>>>();
       ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, count, kern_a1);
       if (::kern::logic::engine_values::numbers(kern_a1) > kern_a0.size()) { kern_o->error = "the list points has fewer entries than count says"; { this->kern_engine_failed("engine.footprint_stream.ring"); return; } }
@@ -9878,12 +9879,12 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<u32>(this->kern_engine("engine.road_builder.triangles", {to_value(road_builder)}, {PinType::u32})[0].converted(pin_type_of<u32>()));
   }
-  void engine_road_stream_road(::kern::logic::Object<::kern::RoadStream> road_stream, const List<Vector>& points, u32 count, f64 width, bool curb, u32 surface_color, i32 marking_color) {
+  void engine_road_stream_road(::kern::logic::Object<::kern::RoadStream> road_stream, const List<Vector2>& points, u32 count, f64 width, bool curb, u32 surface_color, i32 marking_color) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto* const kern_self = ::kern::logic::engine_values::object_of<kern::RoadStream>(*kern_o, road_stream.ref, "road_stream");
       if (!kern_self) { this->kern_engine_failed("engine.road_stream.road"); return; }
-      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Vector>, std::vector<kern::Vec2>>(*kern_o, points);
+      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Vector2>, std::vector<kern::Vec2>>(*kern_o, points);
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Count<1u>>>();
       ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, count, kern_a1);
       auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<double>>();
@@ -12216,35 +12217,35 @@ template <class Core> struct EngineNodesOf : Core {
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
     kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[1]);
   }
-  f32 engine_dot(Vector a, Vector b) const {
+  f32 engine_dot(Vector2 a, Vector2 b) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, a, kern_a0);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, a, kern_a0);
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, b, kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, b, kern_a1);
       decltype(auto) kern_r = kern::dot(std::move(kern_a0), std::move(kern_a1));
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }
     return from_value<f32>(this->kern_engine("engine.dot", {to_value(a), to_value(b)}, {PinType::f32})[0].converted(pin_type_of<f32>()));
   }
-  f32 engine_cross(Vector a, Vector b) const {
+  f32 engine_cross(Vector2 a, Vector2 b) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, a, kern_a0);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, a, kern_a0);
       auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, b, kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, b, kern_a1);
       decltype(auto) kern_r = kern::cross(std::move(kern_a0), std::move(kern_a1));
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }
     return from_value<f32>(this->kern_engine("engine.cross", {to_value(a), to_value(b)}, {PinType::f32})[0].converted(pin_type_of<f32>()));
   }
-  f32 engine_length(Vector a) const {
+  f32 engine_length(Vector2 a) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
       auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
-      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, a, kern_a0);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, a, kern_a0);
       decltype(auto) kern_r = kern::length(std::move(kern_a0));
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }

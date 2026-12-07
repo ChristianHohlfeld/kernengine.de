@@ -102,6 +102,7 @@ std::string engine_shown(const Value& v) {
   switch (v.type) {
     case PinType::enumeration: std::snprintf(b, sizeof b, "%lld", static_cast<long long>(v.i)); return b;
     case PinType::vector: std::snprintf(b, sizeof b, "(%.9g, %.9g, %.9g)", static_cast<f64>(v.v.x), static_cast<f64>(v.v.y), static_cast<f64>(v.v.z)); return b;
+    case PinType::vector2: std::snprintf(b, sizeof b, "(%.9g, %.9g)", static_cast<f64>(v.v.x), static_cast<f64>(v.v.y)); return b;
     case PinType::text: return "\"" + v.s + "\"";
     case PinType::actor: std::snprintf(b, sizeof b, "actor %u", v.a); return b;
     case PinType::object: std::snprintf(b, sizeof b, "object %lld of world %u", static_cast<long long>(v.i), v.world); return b;
@@ -172,6 +173,12 @@ Value answer(std::string_view shape, std::size_t& at, u64& state, u64 most = ~u6
       v.z = static_cast<f32>(static_cast<i64>(next(state) % 2001) - 1000) / 8.0f;
       return Value::vector(v);
     }
+    case 'p': {  // (a Vector2)
+      Vec2 v;
+      v.x = static_cast<f32>(static_cast<i64>(next(state) % 2001) - 1000) / 8.0f;
+      v.y = static_cast<f32>(static_cast<i64>(next(state) % 2001) - 1000) / 8.0f;
+      return Value::vector2(v);
+    }
     case 't': return Value::text(std::string(1, static_cast<char>('a' + next(state) % 5)));
     case 'c': {  // (a Callback the engine gives: unbound - its form is read over: c, what it gives, (what it is handed))
       while (at < shape.size() && shape[at] != ')') ++at;
@@ -231,6 +238,7 @@ Value answer(std::string_view shape, std::size_t& at, u64& state, u64 most = ~u6
       if (what == 'i') { std::vector<i64> v; for (const Value& x : items) v.push_back(x.i); return Value::of(std::move(v)); }
       if (what == 'o' || what == 'h') { std::vector<ObjectRef> v; for (const Value& x : items) v.push_back(x.as_object()); return Value::of(std::move(v)); }
       if (what == 'v') { std::vector<Vec3> v; for (const Value& x : items) v.push_back(x.v); return Value::of(std::move(v)); }
+      if (what == 'p') { std::vector<Vec2> v; for (const Value& x : items) v.push_back(x.as_vector2()); return Value::of(std::move(v)); }
       if (what == 't') { std::vector<std::string> v; for (const Value& x : items) v.push_back(x.s); return Value::of(std::move(v)); }
       if (what == 'l') { std::vector<u64> v; for (const Value& x : items) v.push_back(x.as<u64>()); return Value::of(std::move(v)); }
       // (a list of another number type: of that type - the letter's)

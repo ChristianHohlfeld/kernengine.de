@@ -259,10 +259,11 @@ Der Name einer Knotenfunktion ist der Knotentyp mit `_` statt `.` (`math.add` �
 | bool | `bool` | `true`, `false` |
 | ganze Zahl fester Breite (siehe „Zahl-Typen“) | `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` | `12`, `-3`, `200`, `18446744073709551615u` (eine Zahl, die der Typ genau hält; `-9223372036854775807 - 1`) |
 | Fließkommazahl (siehe „Zahl-Typen“) | `f32`, `f64` | `0.5f`, `12.0f` (f32), `0.5`, `1e+21` (f64); unendlich/NaN: `std::numeric_limits<f32>::infinity()`, `::quiet_NaN()` |
-| Vector | `Vector` | `Vector{1.0, -2.5, 3.0}` |
+| Vector | `Vector` | `Vector{1.0, -2.5, 3.0}` (drei `f32`: `kern::Vec3`) |
+| Vector2 | `Vector2` | `Vector2{1.0, -2.5}` (zwei `f32`: `kern::Vec2` – seine Knoten `vector2_make`, `vector2_break`, `vector2_add`, `vector2_sub`, `vector2_scale` rechnen, was seine Operatoren in `kern/math/math.h` rechnen; `dot`, `cross`, `length` eines `Vec2` sind die der Engine: `engine_dot` …) |
 | Text | `Text` | `"a \"b\"\n"` (Escapes `\n \t \r \" \\` und oktal `\ooo`) |
 | Actor | `Actor` | `Actor{}` (keiner – das einzige Literal: ein Akteur kommt aus seiner Welt, project.md 7.; Same Actor `actor_equal(a, b)`, Id of Actor `actor_id(a)`) |
-| Liste eines dieser Typen | `List<bool>`, `List<i64>`, `List<u8>`, `List<f32>`, `List<Vector>`, `List<Text>`, `List<Actor>` | `List<f32>{1.0f, 2.5f}`, leer: `List<f32>{}` |
+| Liste eines dieser Typen | `List<bool>`, `List<i64>`, `List<u8>`, `List<f32>`, `List<Vector>`, `List<Vector2>`, `List<Text>`, `List<Actor>` | `List<f32>{1.0f, 2.5f}`, leer: `List<f32>{}` |
 | Aufzählung des Blueprints, Liste ihrer Werte | ihr Name: `Mode`, `List<Mode>` | `Mode::Open`, `List<Mode>{Mode::Closed, Mode::Open}`, leer: `List<Mode>{}` |
 | Struktur des Blueprints, Liste davon | ihr Name: `Weapon`, `List<Weapon>` | `Weapon{"Knife", Kind::Melee, 25.0}` – ein Wert für jedes Feld, in der Reihenfolge der Deklaration; `List<Weapon>{Weapon{...}, Weapon{...}}`, leer: `List<Weapon>{}` |
 | Map – Werte eines Typs unter Schlüsseln, in der Reihenfolge, in der die Schlüssel kamen (siehe „Maps und Sets“) | `Map<Int, Float>`, `Map<Text, Cell>`, `Map<Kind, List<Float>>` | `Map<Int, Float>{{3, 1.5}, {1, 2.0}}` – die Einträge in ihrer Reihenfolge, je `{Schlüssel, Wert}`; leer: `Map<Int, Float>{}` |
@@ -1370,7 +1371,7 @@ selbst“).
   sonst übersetzt die Klasse nicht), ein Enum der Wert an derselben Stelle –, und was die Funktion
   gibt, wird ebenso der Typ der Klasse. Was die Klasse schon als den Typ hält, den die Funktion
   nimmt, wird übergeben, wie es dasteht: ein `Float`, wo sie `f64` nimmt, ein `Vector` als `Vec3`,
-  eine `List<Vector>` als `std::vector<Vec3>` (auch als Zeiger mit Anzahl), ein Text, der im
+  ein `Vector2` als `Vec2`, eine `List<Vector>` als `std::vector<Vec3>` (auch als Zeiger mit Anzahl), ein Text, der im
   Programm ausgeschrieben ist oder beim Lauf entstand, als `const char*`, `std::string_view` oder
   `const std::string&` – ohne Kopie. Ein Handle wird einmal nachgeschlagen, in denselben
   `EngineObjects`, die die Tür benutzt: ein Objekt, ein Handle, wer auch fragt. Wo die Funktion

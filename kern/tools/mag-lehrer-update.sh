@@ -109,6 +109,16 @@ mine = job.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag 
 under_way = job.get("state") in ("running", "paused", "waiting", "checking", "stopping") or (job.get("state") == "stopped" and job.get("interrupted") is True)
 sys.exit(0 if mine and under_way else 1)' "$(git -C "$here" hash-object "$file")" "$build"
 }
+# Does the release ($sha) keep the standing order as the checkout has it? Unsure (no fetch, no such
+# commit): yes - the release waits.
+keeps_order() {
+  local file=kern/tools/mag-auftrag.json now new
+  git -C "$here" fetch --quiet origin 2>/dev/null || return 0
+  git -C "$here" cat-file -e "$sha^{commit}" 2>/dev/null || return 0
+  now="$(git -C "$here" hash-object "$here/$file" 2>/dev/null || true)"
+  new="$(git -C "$here" rev-parse --verify --quiet "$sha:$file" 2>/dev/null || true)"
+  [ "$now" = "$new" ]
+}
 self="$(git hash-object "$0")"
 args=("$@")
 
@@ -134,8 +144,10 @@ if [ "$auto" = 1 ]; then
   fi
   # A release that computes otherwise (another trainer) would start the standing order's training
   # again from nothing: it waits while that training is under way, until it ends or is stopped
-  # (Chris, 6.12.2026). A release with the same trainer - faster, say - comes at once.
-  if [ -n "$live_trainer" ] && [ "$live_trainer" != "$(running build)" ] && ordering; then
+  # (Chris, 6.12.2026). A release with the same trainer - faster, say - comes at once. So does one
+  # that changes the standing order (or takes it away): it replaces the training under way, on
+  # purpose (a fix of the physics the order trains on gives the order a new note).
+  if [ -n "$live_trainer" ] && [ "$live_trainer" != "$(running build)" ] && ordering && keeps_order; then
     say "release ${sha:0:7} computes otherwise (trainer $live_trainer): it waits while the standing order's training is under way"
     exit 0
   fi

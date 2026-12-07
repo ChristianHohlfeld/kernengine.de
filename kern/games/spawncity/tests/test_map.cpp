@@ -27,7 +27,7 @@ struct TilesBlueprint {
 /// Konstanz, where the game starts (tiles.h), and the zoom of its tiles.
 constexpr f64 kLon = 9.1766, kLat = 47.6600;
 constexpr i32 kZoom = 14;
-Tiles::List<Tiles::Vector> line_of(std::initializer_list<Vec3> points) { return Tiles::List<Tiles::Vector>(std::vector<Vec3>(points)); }
+Tiles::List<Tiles::Vector2> line_of(std::initializer_list<Vec2> points) { return Tiles::List<Tiles::Vector2>(std::vector<Vec2>(points)); }
 }  // namespace
 
 KERN_TEST(map_tile_math) {
@@ -141,7 +141,7 @@ KERN_TEST(map_line_clipped_to_square) {
   Tiles& tl = *bp;
   // a street as far as it lies in its tile's square: in order, a part per stay inside
   const Tiles::Vec4 sq{0.0f, 0.0f, 100.0f, 100.0f};
-  auto parts = tl.clip_line(line_of({{-20, 50, 0}, {50, 50, 0}, {50, 130, 0}, {80, 130, 0}, {80, 90, 0}, {120, 90, 0}}), sq).Result;
+  auto parts = tl.clip_line(line_of({{-20, 50}, {50, 50}, {50, 130}, {80, 130}, {80, 90}, {120, 90}}), sq).Result;
   KERN_CHECK(parts.size() == 2, "two stays inside (%zu)", parts.size());
   if (parts.size() == 2) {
     const auto& a = parts[0].items;
@@ -149,11 +149,11 @@ KERN_TEST(map_line_clipped_to_square) {
     KERN_CHECK(a.size() == 3 && a[0].x == 0 && a[0].y == 50 && a[2].x == 50 && a[2].y == 100, "in at the west edge, out at the north (%zu points)", a.size());
     KERN_CHECK(b.size() == 3 && b[0].y == 100 && b[2].x == 100 && b[2].y == 90, "back in from the north, out at the east (%zu points)", b.size());
   }
-  KERN_CHECK(tl.clip_line(line_of({{-5, -5, 0}, {-1, 200, 0}}), sq).Result.empty(), "outside: nothing");
-  parts = tl.clip_line(line_of({{10, 10, 0}, {20, 20, 0}, {30, 10, 0}}), sq).Result;
+  KERN_CHECK(tl.clip_line(line_of({{-5, -5}, {-1, 200}}), sq).Result.empty(), "outside: nothing");
+  parts = tl.clip_line(line_of({{10, 10}, {20, 20}, {30, 10}}), sq).Result;
   KERN_CHECK(parts.size() == 1 && parts[0].items.size() == 3, "inside: the whole line");
   // two tiles side by side cut the same street at the same point of their common edge
-  const auto left = tl.clip_line(line_of({{60, 40, 0}, {140, 60, 0}}), sq).Result, right = tl.clip_line(line_of({{60, 40, 0}, {140, 60, 0}}), Tiles::Vec4{100.0f, 0.0f, 200.0f, 100.0f}).Result;
+  const auto left = tl.clip_line(line_of({{60, 40}, {140, 60}}), sq).Result, right = tl.clip_line(line_of({{60, 40}, {140, 60}}), Tiles::Vec4{100.0f, 0.0f, 200.0f, 100.0f}).Result;
   KERN_CHECK(left.size() == 1 && right.size() == 1 && std::fabs(left[0].items.back().x - right[0].items.front().x) < 1e-3f &&
                std::fabs(left[0].items.back().y - right[0].items.front().y) < 1e-3f,
            "the parts meet on the edge");

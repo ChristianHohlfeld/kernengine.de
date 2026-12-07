@@ -47,6 +47,11 @@ sed -i 's/^say() { echo "Kern Lehrer on mag: /say() { echo "Kern Lehrer on mag (
 u="$(release "the update itself")"
 printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3}' > "$work/origin/kern/tools/mag-auftrag.json"
 o="$(release "a standing order")"
+sed -i 's/r.add("upright", 2.5f, upright(p));/r.add("upright", 3.0f, upright(p));/' "$tasks"
+w="$(release "the trainer, another again; the same standing order")"
+sed -i 's/r.add("upright", 3.0f, upright(p));/r.add("upright", 3.5f, upright(p));/' "$tasks"
+printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3, "note": "the physics fixed"}' > "$work/origin/kern/tools/mag-auftrag.json"
+n="$(release "the trainer, another, and the standing order renewed")"
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
 [ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" != "$(mag_of "$s")" ] && [ "$(mag_of "$p")" != "$(mag_of "$r")" ] && [ "$(mag_of "$z")" != "$(mag_of "$p")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files (and the trainer's sources)"
@@ -245,20 +250,27 @@ for _ in $(seq 1 100); do case "$(curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "
 out="$(auto 2>&1)" || fail "order again: exit $?"
 [ -z "$out" ] || fail "order again said: $out"
 [ "$(current)" = "$first" ] || fail "order again: another job"
-echo "14. a release with another trainer while the standing order's training runs: it waits - nothing checked out, nothing said but that"
+echo "14. a release with another trainer and the same standing order while the standing order's training runs: it waits - nothing checked out, nothing said but that"
 order_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$(git -C "$co" hash-object "$co/kern/tools/mag-auftrag.json")" "$t2")"
 mock "$order_port" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "$order_job"
 order_pid=$!
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$order_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
-live "$x"
+live "$w" "$t1"   # (another trainer than the running one)
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" KERN_LEHRER_PID="$order_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "waits: exit $?"; }
-case "$out" in *"release ${x:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "waits said: $out";; esac
+case "$out" in *"release ${w:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "waits said: $out";; esac
 [ "$(head_of)" = "$o" ] || fail "waits: something was checked out"
 kill -0 "$order_pid" || fail "waits: the service was ended"
 echo "14b. another training than the order's (one from the Studio): the release does not wait - it is checked out (the build then is cut short here)"
+live "$x"
 mock "$((order_port + 1))" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "b"
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$((order_port + 1))/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$((order_port + 1))" timeout 25 "$update" --auto 2>&1)"; set -e
 case "$out" in *"it waits"*) echo "$out" | tail -20; fail "another training: the release waited";; esac
 [ "$(head_of)" = "$x" ] || { echo "$out" | tail -20; fail "another training: X was not checked out"; }
+echo "14c. a release with another trainer that renews the standing order: it does not wait - it is checked out"
+git -C "$co" checkout --quiet --detach "$o"   # (mag's checkout with the order, as in 14)
+live "$n" "$t1"
+set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" timeout 25 "$update" --auto 2>&1)"; set -e
+case "$out" in *"it waits"*) echo "$out" | tail -20; fail "renewed order: the release waited";; esac
+[ "$(head_of)" = "$n" ] || { echo "$out" | tail -20; fail "renewed order: N was not checked out"; }
 echo "mag follows the Studio's release: passed"

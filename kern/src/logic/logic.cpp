@@ -81,7 +81,7 @@ std::vector<TypeRef> type_choices(const ParamDef& pd, const Graph& g) {
     return r;
   }
   if (!pd.enums_only && !pd.structs_only)
-    for (PinType t : {PinType::f32, PinType::i64, PinType::boolean, PinType::vector, PinType::text, PinType::actor, PinType::f64, PinType::i32, PinType::u32, PinType::u64, PinType::i16, PinType::u16, PinType::i8, PinType::u8})
+    for (PinType t : {PinType::f32, PinType::i64, PinType::boolean, PinType::vector, PinType::vector2, PinType::text, PinType::actor, PinType::f64, PinType::i32, PinType::u32, PinType::u64, PinType::i16, PinType::u16, PinType::i8, PinType::u8})
       r.push_back({t, {}});
   if (!pd.structs_only)
     for (const EnumType& e : g.enums) r.push_back({PinType::enumeration, e.name});
@@ -173,7 +173,7 @@ std::string type_label(const TypeRef& t) {
   if (t.type == PinType::map) return "Map of " + type_label(key_type(t)) + " to " + type_label(value_type(t));
   if (t.type == PinType::set) return "Set of " + type_label(key_type(t));
   // (a number by its C++ name - f32, u8, bool -, the others by theirs)
-  static const char* const kLabels[] = {"Exec", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "Vector", "Text", "Actor", "Enum", "Struct", "Object"};
+  static const char* const kLabels[] = {"Exec", "bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "Vector", "Vector2", "Text", "Actor", "Enum", "Struct", "Object"};
   const PinType e = element_of(t.type);
   std::string name = declared_type(e) ? (!t.of.empty() ? t.of : e == PinType::enumeration ? std::string("Enum") : std::string("Struct")) : static_cast<u32>(e) < kValueTypes + 1 ? kLabels[static_cast<u32>(e)] : "?";
   return is_list(t.type) ? name + " List" : name;
@@ -306,6 +306,7 @@ bool Value::as_bool() const {
   if (is_number(type)) return as<bool>();
   switch (type) {
     case PinType::vector: return length_sq(v) > 0;
+    case PinType::vector2: return length_sq(v) > 0;
     case PinType::text: return !s.empty() && s != "false" && s != "0";
     case PinType::actor: return a != 0;
     case PinType::enumeration: return i != 0;
@@ -328,6 +329,7 @@ f64 Value::as_number() const {
   switch (type) {
     case PinType::enumeration: return static_cast<f64>(i);
     case PinType::vector: return length(v);
+    case PinType::vector2: return length(as_vector2());
     case PinType::text: return std::strtod(s.c_str(), nullptr);
     case PinType::actor: return a;
     default: return 0;
@@ -335,15 +337,22 @@ f64 Value::as_number() const {
 }
 
 Vec3 Value::as_vector() const {
-  if (type == PinType::vector) return v;
+  if (type == PinType::vector || type == PinType::vector2) return v;   // (a Vector2 holds its z: 0)
   const f32 x = static_cast<f32>(as_number());
   return {x, x, x};
+}
+
+Vec2 Value::as_vector2() const {
+  if (type == PinType::vector || type == PinType::vector2) return {v.x, v.y};
+  const f32 x = static_cast<f32>(as_number());
+  return {x, x};
 }
 
 std::string Value::as_text() const {
   if (is_number(type)) return number_as_text(*this);
   switch (type) {
     case PinType::vector: return "(" + number_text(v.x) + ", " + number_text(v.y) + ", " + number_text(v.z) + ")";
+    case PinType::vector2: return "(" + number_text(v.x) + ", " + number_text(v.y) + ")";
     case PinType::text: return s;
     case PinType::actor: return a ? "actor " + std::to_string(a) : "none";  // (its id: the number of its world is the process's, no text of a Blueprint depends on it)
     case PinType::object: return i ? "object " + std::to_string(i) + " of world " + std::to_string(world) : "no object";
@@ -385,6 +394,7 @@ std::size_t Value::size() const {
   if (is_number(e)) return with_number(e, [&](auto t) { return std::get<std::vector<typename decltype(t)::type>>(*list).size(); });
   switch (e) {
     case PinType::vector: return std::get<std::vector<Vec3>>(*list).size();
+    case PinType::vector2: return std::get<std::vector<Vec2>>(*list).size();
     case PinType::text: return std::get<std::vector<std::string>>(*list).size();
     case PinType::actor: return std::get<std::vector<ActorHandle>>(*list).size();
     case PinType::object: return std::get<std::vector<ObjectRef>>(*list).size();
@@ -402,6 +412,7 @@ Value Value::item(std::size_t index) const {
   if (is_number(e)) return with_number(e, [&](auto t) { return of_number<typename decltype(t)::type>(std::get<std::vector<typename decltype(t)::type>>(*list)[index]); });
   switch (e) {
     case PinType::vector: return vector(std::get<std::vector<Vec3>>(*list)[index]);
+    case PinType::vector2: return vector2(std::get<std::vector<Vec2>>(*list)[index]);
     case PinType::text: return text(std::get<std::vector<std::string>>(*list)[index]);
     case PinType::actor: return actor(std::get<std::vector<ActorHandle>>(*list)[index]);
     case PinType::object: return object(std::get<std::vector<ObjectRef>>(*list)[index]);
@@ -420,6 +431,7 @@ Value Value::converted(PinType to) const {
   }
   switch (to) {
     case PinType::vector: return vector(as_vector());
+    case PinType::vector2: return vector2(as_vector2());
     case PinType::text: return text(as_text());
     case PinType::actor: return zero(to);  // (nothing but an actor is one: an actor comes from its world, no number becomes one)
     case PinType::enumeration: return enumeration(as_int());
@@ -508,6 +520,12 @@ json::Value Value::to_json() const {
       arr.push(static_cast<f64>(v.z));
       return arr;
     }
+    case PinType::vector2: {
+      json::Value arr = json::Value::array();
+      arr.push(static_cast<f64>(v.x));
+      arr.push(static_cast<f64>(v.y));
+      return arr;
+    }
     case PinType::text: return json::Value(s);
     case PinType::actor: return json::Value(static_cast<f64>(a));
     case PinType::enumeration: return json::Value(static_cast<f64>(i));
@@ -567,6 +585,7 @@ void at_length(Value& v, const TypeRef& t, const Graph& g) {
   switch (element_of(t.type)) {
     case PinType::enumeration: v.edit<i64>().resize(t.count); break;
     case PinType::vector: v.edit<Vec3>().resize(t.count); break;
+    case PinType::vector2: v.edit<Vec2>().resize(t.count); break;
     case PinType::text: v.edit<std::string>().resize(t.count); break;
     case PinType::actor: v.edit<ActorHandle>().resize(t.count); break;
     case PinType::object: v.edit<ObjectRef>().resize(t.count); break;
@@ -611,6 +630,7 @@ bool identical(const Value& a, const Value& b, const TypeRef& t, const Graph& g,
   switch (a.type) {
     case PinType::enumeration: return a.i == b.i;
     case PinType::vector: return bits32(a.v.x, b.v.x) && bits32(a.v.y, b.v.y) && bits32(a.v.z, b.v.z);
+    case PinType::vector2: return bits32(a.v.x, b.v.x) && bits32(a.v.y, b.v.y);
     case PinType::text: return a.s == b.s;
     case PinType::actor: return a.a == b.a && a.world == b.world;
     case PinType::callback: return !a.call == !b.call;  // (what it calls is compared by calling it: the stand-in of the engine)
@@ -659,6 +679,7 @@ std::size_t said_of(const Value& v, const TypeRef& t, const Graph& g, int depth)
   switch (element_of(t.type)) {
     case PinType::enumeration: for (const auto& x = v.items<i64>(); n && x[n - 1] == 0;) --n; break;
     case PinType::vector: for (const auto& x = v.items<Vec3>(); n && zero(x[n - 1].x) && zero(x[n - 1].y) && zero(x[n - 1].z);) --n; break;
+    case PinType::vector2: for (const auto& x = v.items<Vec2>(); n && zero(x[n - 1].x) && zero(x[n - 1].y);) --n; break;
     case PinType::text: for (const auto& x = v.items<std::string>(); n && x[n - 1].empty();) --n; break;
     case PinType::actor: for (const auto& x = v.items<ActorHandle>(); n && x[n - 1] == ActorHandle{};) --n; break;
     case PinType::object: for (const auto& x = v.items<ObjectRef>(); n && x[n - 1] == ObjectRef{};) --n; break;
@@ -892,6 +913,9 @@ Value Value::from_json(const json::Value& j, PinType t) {
     case PinType::vector:
       if (j.is_array() && j.size() >= 3) v.v = {static_cast<f32>(j[0].as_number()), static_cast<f32>(j[1].as_number()), static_cast<f32>(j[2].as_number())};
       break;
+    case PinType::vector2:
+      if (j.is_array() && j.size() >= 2) v.v = {static_cast<f32>(j[0].as_number()), static_cast<f32>(j[1].as_number()), 0.0f};
+      break;
     case PinType::text: v.s = j.is_string() ? j.as_string() : j.is_null() ? std::string() : json::stringify(j); break;
     case PinType::actor: break;  // (an actor written down is none: one comes only from its world - check says so of another)
     case PinType::enumeration: v.i = j.is_number() ? max_of(i64{0}, whole(j.as_number())) : 0; break;
@@ -910,6 +934,7 @@ Value Value::from_json(const json::Value& j, PinType t) {
       }
       switch (e) {
         case PinType::vector: std::get<std::vector<Vec3>>(*held).push_back(x.v); break;
+        case PinType::vector2: std::get<std::vector<Vec2>>(*held).push_back(x.as_vector2()); break;
         case PinType::text: std::get<std::vector<std::string>>(*held).push_back(x.s); break;
         case PinType::actor: std::get<std::vector<ActorHandle>>(*held).push_back(x.as_actor()); break;
         case PinType::object: std::get<std::vector<ObjectRef>>(*held).push_back({}); break;   // (a list written down holds no objects: they are the engine's)
@@ -936,6 +961,7 @@ bool Value::operator==(const Value& o) const {
   if (is_number(type)) return with_number(type, [&](auto t) { using T = typename decltype(t)::type; return as<T>() == o.as<T>(); });  // (as C++ compares them: a NaN equals nothing)
   switch (type) {
     case PinType::vector: return v.x == o.v.x && v.y == o.v.y && v.z == o.v.z;
+    case PinType::vector2: return v.x == o.v.x && v.y == o.v.y;
     case PinType::text: return s == o.s;
     case PinType::actor: return a == o.a && world == o.world;
     case PinType::enumeration: return i == o.i;
@@ -3865,6 +3891,7 @@ void set_item(Value& list, std::size_t at, const Value& x) {
   }
   switch (list.type) {
     case PinType::vector_list: list.edit<Vec3>()[at] = x.as_vector(); break;
+    case PinType::vector2_list: list.edit<Vec2>()[at] = x.as_vector2(); break;
     case PinType::text_list: list.edit<std::string>()[at] = x.as_text(); break;
     case PinType::actor_list: list.edit<ActorHandle>()[at] = x.as_actor(); break;
     case PinType::object_list: list.edit<ObjectRef>()[at] = x.as_object(); break;

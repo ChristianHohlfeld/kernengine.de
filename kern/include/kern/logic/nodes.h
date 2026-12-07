@@ -410,6 +410,10 @@ template <> struct Held<Vec3> {
   static constexpr PinType type = PinType::vector;
   static Vec3 from(const Value& v) { return v.as_vector(); }
 };
+template <> struct Held<Vec2> {
+  static constexpr PinType type = PinType::vector2;
+  static Vec2 from(const Value& v) { return v.as_vector2(); }
+};
 template <> struct Held<std::string> {
   static constexpr PinType type = PinType::text;
   static std::string from(const Value& v) { return v.as_text(); }
@@ -538,6 +542,7 @@ Value to_value(T v) {
 template <num::Number T> Value to_value(num::Typed<T> v) { return to_value(v.v); }
 template <num::Number T> Value to_value(const std::vector<num::Typed<T>>& v) { return Value::of(std::vector<T>(v.begin(), v.end())); }
 inline Value to_value(Vec3 v) { return Value::vector(v); }
+inline Value to_value(Vec2 v) { return Value::vector2(v); }
 inline Value to_value(std::string v) { return Value::text(std::move(v)); }
 inline Value to_value(const Text& v) { return Value::text(v.str()); }
 inline Value to_value(Text&& v) { return Value::text(std::move(v).str()); }
@@ -2262,6 +2267,7 @@ void native_set(T& variable, const Value& v) {
 }
 template <num::Number T> void native_set(num::Typed<T>& variable, const Value& v) { variable = v.as<T>(); }
 inline void native_set(Vec3& variable, const Value& v) { variable = v.as_vector(); }
+inline void native_set(Vec2& variable, const Value& v) { variable = v.as_vector2(); }
 inline void native_set(std::string& variable, const Value& v) { variable = v.as_text(); }
 inline void native_set(Text& variable, const Value& v) { variable = Text(v.as_text()); }
 inline void native_set(ActorHandle& variable, const Value& v) { variable = v.as_actor(); }
@@ -2320,6 +2326,7 @@ struct PureNodes {
   using Int = i64;
   using Float = f32;
   using Vector = Vec3;
+  using Vector2 = Vec2;
   using Text = std::string;
   using Actor = ActorHandle;
   /// An object of the engine of the class I (kern/docs/engine_object.md): Object<kern::App>.
@@ -2464,6 +2471,15 @@ struct PureNodes {
   static Float vector_distance(Vector a, Vector b) { return distance(a, b); }
   static Float vector_dot(Vector a, Vector b) { return dot(a, b); }
   static Vector vector_lerp(Vector a, Vector b, f32 alpha) { return lerp(a, b, alpha); }
+  // (a Vector2: what kern::Vec2 computes - kern/math/math.h)
+  struct Broken2 {
+    f32 x = 0, y = 0;
+  };
+  static Vector2 vector2_make(f32 x, f32 y) { return {x, y}; }
+  static Broken2 vector2_break(Vector2 v) { return {v.x, v.y}; }
+  static Vector2 vector2_add(Vector2 a, Vector2 b) { return a + b; }
+  static Vector2 vector2_sub(Vector2 a, Vector2 b) { return a - b; }
+  static Vector2 vector2_scale(Vector2 a, f32 b) { return a * b; }
 
   // ---- text ----
   static Text text_append(Text a, Text b, Text c) { return a + b + c; }
