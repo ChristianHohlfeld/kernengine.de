@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The game's part of the page (kernengine.de), laid out as it is published: the game (kern/games/spawncity/web), the
-# engine's modules it imports (kern/web/*.mjs), the original's page (spawncity.html, spawncity-de), its music
-# (sim/audio) and the address /spawncity/. The deploy (.github/workflows/spawncity.yml) publishes exactly this folder
+# engine's modules it imports (kern/web/*.mjs), the game as one file (kern/games/spawncity/web/spawncity.html), the
+# original's page (spawncity-de), its music (sim/audio) and the addresses /spawncity/ and /spawncity.html (GitHub Pages
+# serves /spawncity from it): both lead to the game. The deploy (.github/workflows/spawncity.yml) publishes exactly this folder
 # on gh-pages, and the smoke test runs in it (SC_ROOT) - so a file the game asks for and the page lacks fails the test,
 # not the player.
 #
@@ -22,7 +23,10 @@ mkdir -p "$to/kern/games/spawncity" "$to/kern/web/studio" "$to/spawncity" "$to/s
 cp -r "$from/$game" "$to/$game"
 cp "$from"/kern/web/*.mjs "$to/kern/web/"
 cp "$from"/kern/web/studio/*.mjs "$to/kern/web/studio/"
-cp "$from/generated/spawncity.html" "$to/spawncity.html"
+# (the game as one file stands beside the game's files - its manifest, icons and update check are named relatively, as
+# the game's own page names them; /spawncity and /spawncity.html lead to the game)
+cp "$from/generated/spawncity.html" "$to/$game/spawncity.html"
+printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=kern/games/spawncity/web/"><a href="kern/games/spawncity/web/">SpawnCity</a>\n' > "$to/spawncity.html"
 cp -r "$from/_site/spawncity-de" "$to/spawncity-de"
 cp "$from/$game/sim/audio/8_bits_only.m4a" "$to/sim/audio/"
 printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../kern/games/spawncity/web/"><a href="../kern/games/spawncity/web/">SpawnCity</a>\n' > "$to/spawncity/index.html"
@@ -55,7 +59,9 @@ const visit = file => {
     visit(target);
   }
 };
-for (const f of fs.readdirSync(start)) if (/\.(html|mjs|js)$/.test(f)) visit(path.join(start, f));
+// (the game as one file holds its modules inside: what they name beside themselves it does not load - tests/pages_check.mjs
+// opens it in the browser)
+for (const f of fs.readdirSync(start)) if (/\.(html|mjs|js)$/.test(f) && f !== "spawncity.html") visit(path.join(start, f));
 if (missing.length) { console.log("site.sh: the page lacks what the game names:\n  " + missing.join("\n  ")); process.exit(1); }
 console.log(`site.sh: ${seen.size} files the game names, all in the page`);
 JS
