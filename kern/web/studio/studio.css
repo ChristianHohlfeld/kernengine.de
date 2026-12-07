@@ -428,6 +428,26 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #trainerRun { font: 600 10px var(--mono); font-style: normal; padding: 1px 5px; border-radius: 8px; background: var(--play); color: #06210d; }
 #main.trainer-open #sideTabs, #main.trainer-open #outlinerPanel, #main.trainer-open #panelSplit, #main.trainer-open #detailsPanel { display: none; }
 #main.trainer-open #side, #app.compact #main.trainer-open #side { grid-template-rows: minmax(0, 1fr); }
+/* ---- the Roboter panel (robot.mjs): the real duck; beside the Lehrer's panel when both are open ---- */
+#main.robot-open #sideTabs, #main.robot-open #outlinerPanel, #main.robot-open #panelSplit, #main.robot-open #detailsPanel { display: none; }
+#main.robot-open #side, #app.compact #main.robot-open #side { grid-template-rows: minmax(0, 1fr); }
+#main.robot-open.trainer-open #side { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+#app.compact #main.robot-open #side { display: grid; }
+#robotPanel { overflow: auto; }
+.rb-table { font: 11px var(--mono, monospace); padding: 2px 4px; }
+.rb-row { display: grid; grid-template-columns: 18px 24px minmax(70px, 1fr) 46px 36px 24px 30px 34px auto; align-items: center; gap: 3px; min-height: 24px; }
+.rb-row.rb-head { color: var(--dim); font-weight: 600; }
+.rb-row.off { opacity: .45; }
+.rb-row.hold b { color: var(--play); }
+.rb-row .rb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-row .rb-acts { display: flex; gap: 2px; }
+.rb-row .btn.small { padding: 0 6px; }
+.rb-imu { font: 11px var(--mono, monospace); color: var(--dim); padding: 2px 8px; }
+.rb-found { display: flex; align-items: center; gap: 6px; padding: 2px 12px; flex-wrap: wrap; }
+.rb-found b { min-width: 28px; }
+.rb-check { display: flex; align-items: center; gap: 6px; padding: 2px 12px; }
+.rb-file { width: calc(100% - 24px); margin: 4px 12px; height: 180px; font: 11px var(--mono, monospace); background: var(--bg1); color: var(--text); border: 1px solid var(--line2); border-radius: 4px; }
+#rbStatus.bad, .tr-note.bad { color: #ff8a7a; }
 #trainerBar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 8px;
   background: rgba(18, 18, 20, .82); border: 1px solid var(--line2); backdrop-filter: blur(6px); user-select: none; touch-action: manipulation; }
 #trainerBar > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }

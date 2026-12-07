@@ -1,0 +1,381 @@
+// The real Micro Duck: Feetech HD-1910 servos and the IMU board (ID 200) on one half-duplex bus,
+// read and driven from Kern (docs/roboter.md).
+//
+// Everything here is the original made over: the bus protocol is byte for byte the one of the
+// replica's Studio (fanhao375/microduck-replica software/studio/studio/bus/feetech.py, used on the
+// real robot), the virtual bus is its protocol-level HD-1910 simulator (sim_bus.py), the IMU block
+// is decoded as Pollen's runtime decodes it (pollen-robotics/microduck duck-control/src/imu.rs),
+// and the calibration file is the one the replica's runtime reads
+// (/etc/robot/feetech-ft5/hd1910-calibration.toml). The tests prove each against recorded bytes of
+// the originals (kern/tests/robot_vectors.inc, tools/robot_vectors.py).
+//
+// Portable C++ only: the serial port of a Linux board is the daemon's (tools/kern_robotd.cpp).
+#pragma once
+
+#include <array>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "kern/core/base.h"
+
+namespace kern::robot {
+
+// ---- protocol ---------------------------------------------------------------------------------
+enum : u8 {
+  kPing = 0x01, kRead = 0x02, kWrite = 0x03, kRegWrite = 0x04, kAction = 0x05, kRecovery = 0x06,
+  kReboot = 0x08, kBackup = 0x09, kResetTurns = 0x0A, kCalibrate = 0x0B, kSyncRead = 0x82, kSyncWrite = 0x83,
+};
+constexpr u8 kBroadcast = 0xFE;
+/// The HD-1910's memory table (Feetech magnetic STS manual v1.1, the replica's REGISTERS).
+enum Reg : u8 {
+  kRegId = 5, kRegBaud = 6, kRegMinAngle = 9, kRegMaxAngle = 11, kRegPhase = 18, kRegUnload = 19,
+  kRegPEeprom = 21, kRegDEeprom = 22, kRegOffset = 31, kRegMode = 33, kRegTorque = 40, kRegAcc = 41,
+  kRegGoal = 42, kRegSpeed = 46, kRegTorqueLimit = 48, kRegPRun = 50, kRegDRun = 51, kRegLock = 55,
+  kRegPresent = 56, kRegVoltage = 62, kRegTemperature = 63, kRegStatus = 65, kRegCurrent = 69,
+};
+constexpr i32 kTableEnd = 87;   // the table ends at 86: a read past it answers only what is left
+constexpr i32 kStateLen = 15;   // 56..70: position speed load voltage temperature async status moving goal current
+
+/// A 16-bit quantity whose bit 15 is its sign (position, speed, current, offset).
+constexpr i32 sign15(u32 v) { return (v & 0x8000) ? -static_cast<i32>(v & 0x7FFF) : static_cast<i32>(v & 0x7FFF); }
+/// Bit 10 is the sign (load).
+constexpr i32 sign10(u32 v) { return (v & 0x400) ? -static_cast<i32>(v & 0x3FF) : static_cast<i32>(v & 0x3FF); }
+/// The reverse of sign15 (the offset register, a goal below zero).
+constexpr u16 enc15(i32 v) { return v < 0 ? static_cast<u16>(0x8000 | (-v & 0x7FFF)) : static_cast<u16>(v & 0x7FFF); }
+
+/// An instruction packet: FF FF id length instr params... checksum.
+std::vector<u8> packet(u8 id, u8 instr, Span<const u8> params = {});
+
+/// The wire, as a serial port behaves (pyserial's semantics: read waits up to the timeout).
+struct Transport {
+  virtual ~Transport() = default;
+  virtual void reset_input() = 0;
+  virtual void write(Span<const u8> bytes) = 0;
+  /// Up to `n` bytes, waiting at most `timeout_us` for all of them; returns how many came.
+  virtual i32 read(u8* out, i32 n, i32 timeout_us) = 0;
+  /// Waits `ms` milliseconds (a real port sleeps; the virtual bus advances its clock).
+  virtual void sleep_ms(f64 ms) = 0;
+  /// A monotonic clock in milliseconds (the virtual bus: its own clock).
+  virtual f64 now_ms() = 0;
+};
+
+enum class Status { ok, timeout, error };
+struct Reply {
+  Status status = Status::timeout;
+  u8 id = 0, error = 0;
+  std::vector<u8> params;
+  std::string why;   // what went wrong, as the original says it
+  bool ok() const { return status == Status::ok; }
+};
+/// One servo's decoded state block (56..70).
+struct ServoState {
+  i32 pos = 0, speed = 0, load = 0, goal = 0;
+  f64 volt = 0, current_ma = 0;
+  u8 err = 0, temp = 0, status = 0, moving = 0;
+};
+ServoState decode_state(u8 err, Span<const u8> p15);
+struct BusStats { u64 tx = 0, rx_ok = 0, timeout = 0, bad_checksum = 0, bad_id = 0; };
+struct IdStats { u64 asked = 0, ok = 0, missed = 0, alarm = 0, streak = 0, max_streak = 0; };
+
+/// The bus master (feetech.py FeetechBus): one request, its answer. Not thread-safe: one owner.
+class Bus {
+ public:
+  explicit Bus(Transport& wire, i32 timeout_us = 20000) : wire_(wire), timeout_us_(timeout_us) {}
+  /// The status byte, or -1 when nobody answered.
+  i32 ping(u8 id);
+  Reply read(u8 id, u8 addr, u8 n);
+  /// The status byte; -1 when no answer came (status level 0 does not answer writes) or `wait` is false.
+  i32 write(u8 id, u8 addr, Span<const u8> data, bool wait = true);
+  i32 write_u8(u8 id, u8 addr, u8 v);
+  i32 write_u16(u8 id, u8 addr, u16 v);
+  /// Each id's answer in `ids`' order (status timeout for those that did not answer).
+  std::vector<Reply> sync_read(Span<const u8> ids, u8 addr, u8 n);
+  /// id_values: per id `length` bytes.
+  void sync_write(u8 addr, u8 length, Span<const std::pair<u8, std::vector<u8>>> id_values);
+  /// 0x08: no answer; the servo is back after about 800 ms with its torque off.
+  void reboot(u8 id);
+  /// 0x0B: the servo's present reading becomes `value` (2048 without one). The status byte, -1 without answer.
+  i32 calibrate_to(u8 id, i32 value = -1);
+  i32 unlock(u8 id) { return write_u8(id, kRegLock, 0); }
+  i32 lock(u8 id) { return write_u8(id, kRegLock, 1); }
+  /// unlock, write the id (no wait: it may answer with either id), 20 ms, lock, ping the new id.
+  bool set_id(u8 old_id, u8 new_id);
+  /// Every servo's state in one sync read (feetech.py states()).
+  std::vector<std::pair<u8, bool>> states(Span<const u8> ids, std::vector<ServoState>& out);
+
+  const BusStats& stats() const { return stats_; }
+  const std::map<u8, IdStats>& per_id() const { return per_id_; }
+  Transport& wire() { return wire_; }
+
+ private:
+  void send(u8 id, u8 instr, Span<const u8> params);
+  Reply read_status(i32 expect_id);
+  void note(u8 id, bool ok, u8 err = 0);
+  Transport& wire_;
+  i32 timeout_us_;
+  BusStats stats_;
+  std::map<u8, IdStats> per_id_;
+};
+
+// ---- the virtual bus ---------------------------------------------------------------------------
+/// One HD-1910 as the replica's protocol-level simulator holds it (sim_bus.py SimServo): its table,
+/// its encoder, its offset; with its torque on it stands at its goal, without it droops.
+struct VirtualServo {
+  explicit VirtualServo(u8 id, f64 phys = 2048);
+  std::array<u8, kTableEnd> r{};
+  f64 phys = 2048;     // the encoder's own reading (without the offset)
+  i32 off = 0;         // reported position = phys + off
+  bool has_goal = false;
+  i32 goal = 0;
+  i32 calibrations = 0;
+  f64 droop = 0;       // steps per millisecond with the torque off (measured at the neck: 0.62)
+  f64 t_ms = 0;
+  u8 id() const { return r[kRegId]; }
+  f64 pos() const { return phys + off; }
+  void tick(f64 clock_ms);
+  void write(u8 addr, Span<const u8> data);
+  void recalibrate(i32 value);
+  std::vector<u8> read(u8 addr, u8 n, f64 clock_ms);
+  /// Something outside (the simulation, a test) moves the joint: its present reading becomes `raw`.
+  void set_present(f64 raw) { phys = raw - off; }
+};
+/// The IMU board (imu_to_dxl, ID 200): answers 56..70 with its 15-byte block (hardware/imu_to_dxl/总线协议.md).
+struct VirtualImu {
+  std::array<u8, kTableEnd> r{};
+  VirtualImu();
+  /// Gyro in rad/s and the orientation quaternion [w x y z] in the sensor's frame.
+  void set(const f64 gyro_rad_s[3], const f64 quat_wxyz[4], u8 counter);
+};
+/// A serial port with servos (and the IMU board) behind it (sim_bus.py SimSerial): deterministic,
+/// its clock advances by `latency_ms` per packet and by every sleep.
+class VirtualBus : public Transport {
+ public:
+  explicit VirtualBus(Span<const u8> ids, bool with_imu = false);
+  void reset_input() override { rx_.clear(); }
+  void write(Span<const u8> bytes) override;
+  i32 read(u8* out, i32 n, i32 timeout_us) override;
+  void sleep_ms(f64 ms) override { clock_ms += ms; }
+  f64 now_ms() override { return clock_ms; }
+  VirtualServo* servo(u8 id);
+  VirtualImu* imu() { return has_imu_ ? &imu_ : nullptr; }
+  std::vector<VirtualServo>& servos() { return servos_; }
+  f64 latency_ms = 0, clock_ms = 0;
+
+ private:
+  void handle(u8 id, u8 instr, Span<const u8> p);
+  void reply(u8 id, u8 err, Span<const u8> params);
+  std::vector<VirtualServo> servos_;
+  VirtualImu imu_;
+  bool has_imu_ = false;
+  std::vector<u8> rx_;
+};
+
+// ---- the IMU block ------------------------------------------------------------------------------
+constexpr u8 kImuId = 200;
+constexpr i32 kImuBlockLen = 12;
+struct ImuData {
+  f64 gyro[3] = {0, 0, 0};          // rad/s, trunk frame
+  f64 gravity[3] = {0, 0, -1};      // unit vector in the trunk frame, upright [0, 0, -1]
+  f64 quat[4] = {1, 0, 0, 0};       // trunk -> world, [w x y z]
+};
+f64 half_to_f64(u16 bits);
+u16 f64_to_half(f64 v);
+/// Pollen's SflpDecoder: mount rotation, the last good quaternion held, median of three.
+class ImuDecoder {
+ public:
+  static constexpr f64 kDefaultMount[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  explicit ImuDecoder(const f64 mount[4] = kDefaultMount);
+  bool ready() const { return quat_samples_ >= 25; }
+  ImuData decode(const u8 raw[kImuBlockLen]);
+
+ private:
+  f64 mount_[4];
+  f64 last_quat_[4] = {1, 0, 0, 0};
+  u32 quat_samples_ = 0;
+  f64 gyro_hist_[2][3] = {{0, 0, 0}, {0, 0, 0}};
+  f64 grav_hist_[2][3] = {{0, 0, -1}, {0, 0, -1}};
+};
+
+// ---- calibration and the joints -----------------------------------------------------------------
+constexpr i32 kJoints = 15;
+/// Pollen's JOINT_IDS: left leg, neck and head, right leg.
+constexpr u8 kJointIds[kJoints] = {20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14};
+extern const char* const kJointNames[kJoints];
+struct JointCalibration {
+  std::string name;
+  u8 id = 0;
+  i32 zero_raw = 2048;
+  i32 direction = -1;
+  bool calibrated = false;
+  bool has_limits = false;
+  f64 min_rad = 0, max_rad = 0;
+};
+/// /etc/robot/feetech-ft5/hd1910-calibration.toml.
+struct Calibration {
+  bool motion_enabled = false, imu_mount_verified = false, units_verified = false;
+  f64 imu_mount_quat[4] = {0.7071067811865476, 0.0, 0.7071067811865476, 0.0};
+  f64 current_ma_per_count = 0;
+  std::vector<JointCalibration> joints;
+  /// The factory file of the replica's image (option A: every joint 2048 / -1 / not calibrated).
+  static Calibration factory();
+  const JointCalibration* joint(u8 id) const;
+};
+bool parse_calibration(std::string_view text, Calibration& out, std::string* error = nullptr);
+std::string format_calibration(const Calibration& c);
+/// raw = zero_raw + rad * direction * 4096 / tau (commit.py _raw_position), and back.
+f64 raw_to_rad(const JointCalibration& j, f64 raw);
+f64 rad_to_raw(const JointCalibration& j, f64 rad);
+
+// ---- the robot ------------------------------------------------------------------------------------
+/// The P / D / torque limit the runtime arms the servos with (servo_ops.py MainGains: P from the walking
+/// model's contract, else 5; D 0; limit 1000), written as RAM 48..51 [limit lo, limit hi, P, D].
+struct Gains { u8 kp = 5, kd = 0; u16 limit = 1000; };
+struct Sensors {
+  f64 positions[kJoints] = {};   // rad, in kJointIds' order
+  f64 velocities[kJoints] = {};  // rad/s
+  f64 currents_ma[kJoints] = {};
+  bool joint_ok[kJoints] = {};
+  ImuData imu;
+  bool imu_ok = false;
+};
+/// The duck on its bus (duck-control's RobotIo, Feetech): one sync read of the 15 servos and the IMU
+/// board per tick, one sync write of the 15 goals.
+class Robot {
+ public:
+  Robot(Bus& bus, Calibration calibration);
+  /// Which of the 15 (and the IMU board) answer a ping.
+  std::vector<u8> scan(bool imu = true);
+  bool read(Sensors& out);
+  /// Goals in rad (kJointIds' order), clamped to each joint's limits when it has them.
+  void write(const f64 targets[kJoints]);
+  /// Arms `ids`: gains written as one RAM block, read back, then the torque on - only for those whose
+  /// gains read back right (servo_ops.py apply_gains). Returns the ids that could not be armed.
+  std::vector<u8> arm(Span<const u8> ids, Gains g);
+  void torque_off(Span<const u8> ids);
+  const Calibration& calibration() const { return cal_; }
+  Calibration& calibration() { return cal_; }
+  ImuDecoder& imu() { return imu_; }
+  Bus& bus() { return bus_; }
+
+ private:
+  Bus& bus_;
+  Calibration cal_;
+  ImuDecoder imu_;
+  f64 speed_unit_ = 0;   // steps per second per speed count: phase 18 bit 2 (1, else 50), read once
+};
+
+// ---- the servo page (the replica Studio's servo_ops.py ServoOps) --------------------------------------
+/// The Studio's tolerances: a calibrated reading within 2 steps of its target, a droop of up to 3
+/// steps left alone, |offset| <= 2047 (every reading of the encoding agrees there), 30 degrees asked twice.
+constexpr i32 kCalibTolerance = 2, kDroopTolerance = 3, kOffsetLimit = 2047;
+constexpr f64 kCalibBigDeg = 30;
+/// The official poses (microduck_rl scene.xml keyframes, the Studio's OFFICIAL): "zero", "stand",
+/// "sit", "fold". Model radians in kJointIds' order; `has` says which joints the pose sets (the mouth
+/// only in "zero"). For sending, "fold" bends the knees to 88 degrees only (at 90 the ankle presses
+/// on the thigh's servo).
+bool official_pose(std::string_view key, f64 rad[kJoints], bool has[kJoints], bool for_send = true);
+/// What a servo held before a calibration (backup_calibration): its offset register as read, its
+/// reading, torque, lock flag, firmware.
+struct ServoBackup {
+  bool ok = false;
+  u16 offset = 0;
+  i32 pos = 0;
+  u8 torque = 0, lock = 0;
+  std::string firmware, error;
+};
+struct CalibResult {
+  bool ok = false, has_pre = false, has_pos = false;
+  i32 pre = 0, pos = 0, target = 2048, droop = 0;
+  std::string method = "0x0B", why;
+  std::vector<std::string> trail;
+};
+/// Goals per servo in the order they are sent (the Studio's dicts keep their order: the packets do too).
+using Goals = std::vector<std::pair<u8, i32>>;
+struct TorqueResult {
+  std::vector<u8> on;
+  std::map<u8, std::string> bad, differ;
+};
+/// One found device on a full scan (find): its id, firmware and model, servo or the IMU board.
+struct Found { u8 id = 0; bool imu = false, versions = false; u8 fw[2] = {0, 0}, model[2] = {0, 0}; };
+/// infer_offset_sign: from one calibration (reading `before` -> `after` while the offset moved by
+/// `d_off`), whether reading = raw + offset (1) or raw - offset (-1); 0 when it cannot be told.
+i32 infer_offset_sign(i32 before, i32 after, i32 d_off, i32 slack = 8);
+
+/// Every operation of the Studio's servo page on the bus, with the Studio's order of packets (the test
+/// robot_servo_page_is_byte_identical_to_the_studio): torque on aligned with the main program's gains,
+/// goals read back, the profile and streamed moves, the zero calibration (0x0B, the offset fallback,
+/// the droop made good), undo, find, dump, register writes, reboot, new ids. No threads, no files: the
+/// daemon (tools/kern_robotd.cpp) keeps the backups and runs the moves' clocks.
+class ServoOps {
+ public:
+  explicit ServoOps(Bus& bus) : bus_(bus) {}
+  Gains gains;                    // the main program's (MainGains): P from the walking model, D 0, limit 1000
+  bool halted = false;            // everything released (estop): nothing is armed again until a person says so
+  i32 offset_sign = 0;            // +1 reading = raw + offset, -1 reading = raw - offset, 0 not known yet
+  f64 speed_unit = 1.0;           // steps per second per count of register 46 (phase 18 bit 2)
+  i32 max_speed_reg = 3000;       // "no limit" (phase bit 3: 0 is fastest)
+  std::map<u8, i32> stream_last;  // the last streamed goal per servo
+
+  /// read_phase: the speed unit from phase 18 of `id` (the simulator skips it: 1 step/s, 3000).
+  bool read_phase(u8 id);
+  void release_speed(Span<const u8> ids);
+  /// RAM 48..51 [limit lo, hi, P, D] for servos with their torque off: written where they differ, read
+  /// back, once more for those still wrong. Returns why per id that must not be armed.
+  std::map<u8, std::string> apply_gains(Span<const u8> ids);
+  /// Servos already holding: their gains only compared (changing P under load drops the joint).
+  std::map<u8, std::string> check_gains(Span<const u8> ids);
+  /// Torque on, each goal first set to the present reading and read back (no jump).
+  TorqueResult torque_on_aligned(Span<const u8> ids);
+  void torque_off(Span<const u8> ids);
+  /// One goal, 0..4095.
+  void goal(u8 id, i32 pos);
+  /// Goals written and read back, up to 4 rounds; the ids still missing.
+  std::vector<u8> goals_verify(Goals want, i32* attempts = nullptr);
+  /// The servos' own trapezoid: 41..47 = acceleration, goal, time 0, speed (reaching in `seconds`).
+  void profile(const Goals& want, f64 seconds, i32 acc);
+  /// One frame of a streamed move: goal and the speed that reaches it in `dt` (x1.2), acceleration max.
+  void stream(const Goals& want, f64 dt);
+  /// The end of a move: goals read back, speed and acceleration released.
+  void finish_move(const Goals& goals);
+  /// Stop: every goal onto the present reading (read back).
+  void stop(Span<const u8> present);
+  /// The official pose as goals (2048 + rad * direction), directions from `cal`.
+  Goals official_goals(std::string_view key, const Calibration& cal);
+
+  ServoBackup backup(u8 id);
+  i32 probe_offset_sign(u8 id);
+  /// The zero calibration of one servo: its present reading becomes `target`.
+  CalibResult calibrate_one(u8 id, const ServoBackup& before, i32 target = 2048);
+  /// The Studio's "calibrate": backups, the offset sign probed once, every servo, then the good ones held.
+  struct Calibrated { std::vector<u8> ok, order; std::map<u8, std::string> bad; std::map<u8, ServoBackup> backups; std::map<u8, f64> big_deg; TorqueResult hold; };
+  Calibrated calibrate(Span<const u8> ids, i32 target = 2048);
+  /// Undo for one servo: its backed-up offset register written back.
+  bool undo_one(u8 id, u16 offset, std::string* why);
+
+  std::vector<u8> scan(Span<const u8> ids);
+  std::vector<Found> find(i32 from = 0, i32 to = 253);
+  /// Registers 0..86 (read 10 at a time, four tries each). Empty when it could not.
+  std::vector<u8> dump(u8 id, std::string* why = nullptr);
+  /// A register (1 or 2 bytes), optionally unlocked around the write; old and new value read back.
+  bool write_reg(u8 id, u8 addr, i32 size, i32 value, bool unlock, i32* old_value, i32* new_value, std::string* why);
+  void reboot(u8 id);
+  bool set_id(u8 old_id, u8 new_id, std::string* why);
+
+ private:
+  bool read_u8(u8 id, u8 addr, u8& v);
+  bool read_u16(u8 id, u8 addr, u16& v);
+  bool read_pos(u8 id, i32& v);
+  bool read_off(u8 id, i32& v);
+  i32 write_off(u8 id, i32 v);
+  /// Polls the offset until it differs from `was` or 20 ms passed.
+  bool wait_off_change(u8 id, i32 was, i32& off, bool& changed, f64 ms = 20);
+  std::map<u8, std::vector<u8>> read_gains(Span<const u8> ids);
+  /// 1 done, 0 not, -1 the bus failed (the Studio's exception).
+  i32 calibrate_by_offset(u8 id, i32 target, std::vector<std::string>& trail, i32& pos, i32& off);
+  bool gains_then_torque(u8 id, std::vector<std::string>& trail, const char* label);
+  Bus& bus_;
+};
+
+}  // namespace kern::robot

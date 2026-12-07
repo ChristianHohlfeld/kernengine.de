@@ -86,6 +86,7 @@ struct Register {
 }  // namespace
 #include "number_tests.h"
 #include "kern/test/converted.h"
+#include "robot_cases.h"
 
 TEST(converted_compares_a_nan_at_its_place) {
   // The converter's tests (kern/test/converted.h) compare what a Blueprint gives with what its source gives, and the
@@ -12665,6 +12666,17 @@ TEST(studio_lehrer_poses_the_duck_on_its_stage) {
   f.frames(120);
   const json::Value shown = f.cmd(R"({"cmd":"trainerPose"})");
   for (std::size_t j = 0; j < shown["joints"].size(); ++j) CHECK_NEAR(shown["joints"][j].as_number(), 0.0, 0.05);
+  // The real duck's pose mirrored onto the puppet (the Roboter panel, docs/roboter.md): the servos take it there.
+  CHECK(!f.cmd(R"({"cmd":"trainerMirror","joints":[0,0,0]})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerMirror","joints":[0,0,0.3,-0.4,0,0.2,0,0,0,0,0,-0.3,0.4,0]})")["ok"].as_bool());
+  f.frames(120);
+  {
+    const json::Value mirrored = f.cmd(R"({"cmd":"trainerPose"})");
+    const f64 want[14] = {0, 0, 0.3, -0.4, 0, 0.2, 0, 0, 0, 0, 0, -0.3, 0.4, 0};
+    for (std::size_t j = 0; j < 14 && j < mirrored["joints"].size(); ++j) CHECK_NEAR(mirrored["joints"][j].as_number(), want[j], 0.05);
+  }
+  CHECK(f.cmd(R"({"cmd":"trainerShow","index":0})")["ok"].as_bool());
+  f.frames(120);
   // The timeline: a keyframe in between, moved, removed; the length carries its last keyframe along.
   CHECK(f.cmd(R"({"cmd":"trainerCapture","time":0.5})")["ok"].as_bool() && f.s->trainer_motion().keys.size() == 3);
   CHECK(!f.cmd(R"({"cmd":"trainerKey","index":1,"time":1.2})")["ok"].as_bool());  // taken

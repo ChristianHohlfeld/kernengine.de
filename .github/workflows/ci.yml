@@ -138,6 +138,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Native unit tests (ASan/UBSan)
         run: CXX=g++ CC=gcc kern/tests/run.sh
+      # The real duck's daemon (docs/roboter.md) on the replica's HD-1910 simulator: Studio served, every operation over the WebSocket.
+      - name: kern_robotd on the virtual duck
+        run: python3 kern/tests/robot_daemon_test.py
 
   # The engine's native build on a minimal project of its own (kern/tools/build_native.sh, kern/docs/app.md 7.).
   native-build:
