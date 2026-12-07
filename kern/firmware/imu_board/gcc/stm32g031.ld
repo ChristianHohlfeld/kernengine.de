@@ -16,5 +16,8 @@ SECTIONS
   _sidata = LOADADDR(.data);
   .data : { _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT > FLASH
   .bss (NOLOAD) : { _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
+  /* no heap (the Keil project's is 0 bytes): newlib's sbrk finds its start here and nothing after it */
+  end = _ebss;
+  _end = _ebss;
   /DISCARD/ : { *(.ARM.attributes) }
 }
