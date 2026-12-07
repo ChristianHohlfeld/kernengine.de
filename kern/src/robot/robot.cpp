@@ -1,0 +1,108 @@
+// The duck on its bus (kern/robot/robot.h): the runtime's tick - one sync read of the IMU board and the
+// 15 servos (hardware/imu_to_dxl/总线协议.md: address 56, 15 bytes, ids [200, 20..24, 30..34, 10..14]),
+// one sync write of the goals - and the arming of the replica's Studio (servo_ops.py apply_gains).
+#include <cmath>
+
+#include "kern/robot/robot.h"
+
+namespace kern::robot {
+
+namespace {
+constexpr f64 kTau = 6.283185307179586476925;
+std::vector<u8> gains_bytes(Gains g) { return {static_cast<u8>(g.limit & 0xFF), static_cast<u8>(g.limit >> 8), g.kp, g.kd}; }
+}  // namespace
+
+Robot::Robot(Bus& bus, Calibration calibration) : bus_(bus), cal_(std::move(calibration)), imu_(cal_.imu_mount_quat) {}
+
+std::vector<u8> Robot::scan(bool imu) {
+  std::vector<u8> found;
+  for (u8 id : kJointIds) if (bus_.ping(id) >= 0) found.push_back(id);
+  if (imu && bus_.ping(kImuId) >= 0) found.push_back(kImuId);
+  return found;
+}
+
+bool Robot::read(Sensors& out) {
+  u8 ids[kJoints + 1];
+  ids[0] = kImuId;
+  for (i32 i = 0; i < kJoints; ++i) ids[i + 1] = kJointIds[i];
+  if (speed_unit_ == 0) {
+    Reply ph = bus_.read(kJointIds[0], kRegPhase, 1);
+    if (ph.ok()) speed_unit_ = (ph.params[0] & 0x04) ? 1.0 : 50.0;
+  }
+  std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
+  if (r[0].ok()) {
+    out.imu = imu_.decode(r[0].params.data());
+    out.imu_ok = true;
+  } else {
+    out.imu_ok = false;
+  }
+  bool all = r[0].ok();
+  for (i32 i = 0; i < kJoints; ++i) {
+    const Reply& rep = r[i + 1];
+    out.joint_ok[i] = rep.ok();
+    if (!rep.ok()) { all = false; continue; }
+    const JointCalibration* j = cal_.joint(kJointIds[i]);
+    const ServoState s = decode_state(rep.error, Span<const u8>(rep.params));
+    out.positions[i] = raw_to_rad(*j, s.pos);
+    out.velocities[i] = j->direction * s.speed * (speed_unit_ ? speed_unit_ : 1.0) * (kTau / 4096.0);
+    out.currents_ma[i] = std::fabs(s.current_ma);
+  }
+  return all;
+}
+
+void Robot::write(const f64 targets[kJoints]) {
+  std::vector<std::pair<u8, std::vector<u8>>> v;
+  for (i32 i = 0; i < kJoints; ++i) {
+    const JointCalibration* j = cal_.joint(kJointIds[i]);
+    f64 rad = targets[i];
+    if (j->has_limits) rad = clamp(rad, j->min_rad, j->max_rad);
+    const i32 raw = static_cast<i32>(clamp(std::round(rad_to_raw(*j, rad)), 0.0, 4095.0));
+    v.push_back({kJointIds[i], {static_cast<u8>(raw & 0xFF), static_cast<u8>(raw >> 8)}});
+  }
+  bus_.sync_write(kRegGoal, 2, Span<const std::pair<u8, std::vector<u8>>>(v));
+}
+
+std::vector<u8> Robot::arm(Span<const u8> ids, Gains g) {
+  const std::vector<u8> want = gains_bytes(g);
+  std::map<u8, std::vector<u8>> cur;
+  auto read_gains = [&](const std::vector<u8>& which) {
+    std::vector<Reply> r = bus_.sync_read(Span<const u8>(which), kRegTorqueLimit, 4);
+    for (std::size_t k = 0; k < which.size(); ++k) {
+      if (r[k].ok()) { cur[which[k]] = r[k].params; continue; }
+      Reply one = bus_.read(which[k], kRegTorqueLimit, 4);   // the bus drops a packet now and then
+      cur[which[k]] = one.ok() ? one.params : std::vector<u8>{};
+    }
+  };
+  std::vector<u8> all(ids.begin(), ids.end());
+  read_gains(all);
+  std::vector<u8> todo;
+  for (u8 id : all) if (cur[id] != want) todo.push_back(id);
+  for (i32 attempt = 0; attempt < 2 && !todo.empty(); ++attempt) {
+    std::vector<std::pair<u8, std::vector<u8>>> v;
+    for (u8 id : todo) v.push_back({id, want});
+    bus_.sync_write(kRegTorqueLimit, 4, Span<const std::pair<u8, std::vector<u8>>>(v));
+    read_gains(todo);
+    std::vector<u8> still;
+    for (u8 id : todo) if (cur[id] != want) still.push_back(id);
+    todo = still;
+  }
+  std::vector<u8> bad;
+  for (u8 id : all) {
+    if (cur[id] != want) { bad.push_back(id); continue; }
+    // the goal onto the present reading first: the torque comes on where the joint is (no jump)
+    Reply p = bus_.read(id, kRegPresent, 2);
+    if (!p.ok()) { bad.push_back(id); continue; }
+    const i32 raw = sign15(static_cast<u32>(p.params[0] | p.params[1] << 8));
+    bus_.write_u16(id, kRegGoal, enc15(raw));
+    bus_.write_u8(id, kRegTorque, 1);
+  }
+  return bad;
+}
+
+void Robot::torque_off(Span<const u8> ids) {
+  std::vector<std::pair<u8, std::vector<u8>>> v;
+  for (u8 id : ids) v.push_back({id, {0}});
+  bus_.sync_write(kRegTorque, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
+}
+
+}  // namespace kern::robot

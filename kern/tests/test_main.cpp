@@ -86,6 +86,7 @@ struct Register {
 }  // namespace
 #include "number_tests.h"
 #include "kern/test/converted.h"
+#include "robot_cases.h"
 
 TEST(converted_compares_a_nan_at_its_place) {
   // The converter's tests (kern/test/converted.h) compare what a Blueprint gives with what its source gives, and the
