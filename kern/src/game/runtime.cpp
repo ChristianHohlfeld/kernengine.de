@@ -1617,7 +1617,7 @@ void GameWorld::step(f32 dt, const PlayInput& input) {
   // the game runs slower for a moment instead of dropping its fixed step.
   // The world's time scale (WorldSettings::time_scale) turns the frame's real time into simulated time.
   const f64 h = 1.0 / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f));
-  const f64 scale = static_cast<f64>(clamp(level_.world.time_scale, 0.0625f, 16.0f));
+  const f64 scale = static_cast<f64>(level_.world.clock_scale());
   accumulator_ += clamp(static_cast<f64>(dt), 0.0, 0.25) * scale;
   const u32 max_steps = static_cast<u32>(std::ceil(0.1 * scale / h));  // at most 0.1 s of real time per frame
   u32 steps = 0;
