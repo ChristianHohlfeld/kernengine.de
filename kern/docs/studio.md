@@ -128,6 +128,11 @@ zusammen wählen oder auf die Seite ziehen (ein Level `levels/a.klevel` ist die 
 der Editor die fehlenden und öffnet nichts; sonst hält das Projekt die Texte seiner Levels (was „Start Level“ beim Play
 startet) und sein Start-Level ist das offene Level.
 
+Ein Projekt, das auf der Seite liegt, öffnet ein Link ohne Dateiauswahl: `?project=<Pfad der .kproject>` (z. B.
+`?project=/kern/games/murmel/murmel.kproject`) oder ein Name - `kernengine.de/editor/?project=spawncity` öffnet SpawnCity
+(`editor/projects/spawncity/`, mit jedem Deploy aktuell). Die Levels liest der Editor neben der Projektdatei; die Adresse
+einer anderen Seite lehnt er ab.
+
 - **Levels**: ein Pfad je Level (relativ zur Projekt-Datei); der angehakte ist das Start-Level. Ein Pfad steht einmal.
 - **Program Blueprints**: hinzufügen (Name, optional als Bibliothek), umbenennen, entfernen; ein Klick öffnet ihn im
   Blueprint-Editor wie den eines Actors. Seine Bibliotheken findet er nur im Projekt; ein Blueprint eines Levels sucht

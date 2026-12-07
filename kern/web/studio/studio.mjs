@@ -339,6 +339,8 @@ class StudioPage {
       // ?train=1 opens the Lehrer's workspace (its old addresses /lehrer/ and /train/ lead here),
       // once the viewport has its size: the stage frames its duck in it.
       if (this.frameCount === 1 && new URLSearchParams(location.search).has("train")) this.runCommand({cmd: "trainer", open: true});
+      // ?project=spawncity opens a project of the page with its levels (openProjectAt) - one link, no files to choose
+      if (this.frameCount === 1 && new URLSearchParams(location.search).get("project")) this.openProjectAt(new URLSearchParams(location.search).get("project"));
       (this.gamepad ||= new GamepadInput(this.engine)).poll();
       this.engine.frame(time);
       this.audio?.pump();
@@ -1033,6 +1035,29 @@ class StudioPage {
       if (f) levels[path] = await f.text();
     }
     return this.projectCommand({cmd: "projectOpen", text, levels});
+  }
+  /** Opens a project that lies on this page, with its levels, from its address: a name (spawncity: the page's
+   *  projects/spawncity/spawncity.kproject - what kernengine.de/editor/?project=spawncity opens) or a path on this page
+   *  (/kern/games/murmel/murmel.kproject); each level it names is read beside it, as Open Project reads the files given.
+   *  Another page's address is refused - a link opens only what this page holds. */
+  async openProjectAt(where) {
+    let url;
+    try {
+      url = new URL(/^[\w-]+$/.test(where) ? `projects/${where}/${where}.kproject` : where, location.href);
+    } catch { return this.toast(`Open Project: "${where}" is no address`); }
+    if (url.origin !== location.origin) return this.toast(`Open Project: ${url.origin} is another page - a link opens only a project of this page`);
+    const read = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname}: ${r.status}`); return r.text(); };
+    try {
+      this.toast(`Opening ${url.pathname.split("/").pop()} ...`);
+      const text = await read(url);
+      let names = [];
+      try { names = JSON.parse(text).levels || []; } catch { /* the engine says why */ }
+      const levels = {};
+      for (const path of names) {
+        try { levels[path] = await read(new URL(String(path), url)); } catch { /* not there: the engine names it */ }
+      }
+      return this.projectCommand({cmd: "projectOpen", text, levels});
+    } catch (e) { return this.toast(`Open Project: ${e.message}`); }
   }
   initProject() {
     $("#fileProject").onchange = async e => {
