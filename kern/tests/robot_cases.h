@@ -364,3 +364,51 @@ TEST(robot_servo_page_is_byte_identical_to_the_studio) {
     CHECK(wire == op.wire);
   }
 }
+
+TEST(robot_imu_mount_is_the_studios) {
+  // studio/imu_calib.py solve() and Kern's on the same readings (tools/robot_vectors.py imu())
+  using namespace kern;
+  json::Value cases;
+  std::string err;
+  CHECK(json::parse(kImuCases, cases, &err));
+  for (const json::Value& c : cases.items()) {
+    std::map<std::string, std::vector<robot::ImuSample>> samples;
+    for (const auto& [step, list] : c["samples"].members())
+      for (const json::Value& g : list.items()) {
+        robot::ImuSample s;
+        for (int i = 0; i < 3; ++i) s.g[i] = g[static_cast<std::size_t>(i)].as_number();
+        samples[step].push_back(s);
+      }
+    robot::ImuSolveOptions o;
+    const json::Value& op = c["options"];
+    o.mode = op["mode"].as_string();
+    o.old_verified = op["old_verified"].as_bool();
+    o.old_source = op["old_source"].is_string() ? op["old_source"].as_string() : "";
+    o.has_old_mount = true;
+    for (int i = 0; i < 4; ++i) o.old_mount[i] = op["old_mount"][static_cast<std::size_t>(i)].as_number();
+    const json::Value got = robot::solve_imu_mount(samples, o);
+    const json::Value& want = c["expected"];
+    const std::string name = c["name"].as_string();
+    bool same = got["ok"].as_bool() == want["ok"].as_bool() && json::stringify(got["redo"]) == json::stringify(want["redo"]);
+    auto near = [&](const json::Value& a, const json::Value& b, f64 tol) {
+      if (a.is_number() != b.is_number()) return a.is_null() && b.is_null();
+      return !a.is_number() || std::fabs(a.as_number() - b.as_number()) <= tol;
+    };
+    for (const auto& [step, ws] : want["steps"].members()) {
+      const json::Value& gs = got["steps"][step];
+      same = same && gs["ok"].as_bool() == ws["ok"].as_bool() && near(gs["n"], ws["n"], 0) && near(gs["n_used"], ws["n_used"], 0) &&
+             near(gs["tilt_deg"], ws["tilt_deg"], 0.011) && near(gs["skew_deg"], ws["skew_deg"], 0.011) && near(gs["spread_deg"], ws["spread_deg"], 0.011);
+    }
+    if (want["ok"].as_bool()) {
+      for (std::size_t i = 0; i < 4; ++i)
+        same = same && near(got["correction"][i], want["correction"][i], 2e-9) && near(got["mount"][i], want["mount"][i], 2e-9) &&
+               near(got["standard"]["quat"][i], want["standard"]["quat"][i], 1e-9);
+      for (const auto& [k, v] : want["parts"].members()) same = same && near(got["parts"][k], v, 0.011);
+      for (const auto& [k, v] : want["quality"].members()) same = same && (v.is_string() ? got["quality"][k].as_string() == v.as_string() : near(got["quality"][k], v, 0.011));
+      same = same && near(got["standard"]["off_deg"], want["standard"]["off_deg"], 0.011) && got["confirm"].size() == want["confirm"].size() &&
+             got["notes"].size() == want["notes"].size();
+    }
+    if (!same) std::printf("  %s:\n    kern   %s\n    studio %s\n", name.c_str(), json::stringify(got).substr(0, 600).c_str(), json::stringify(want).substr(0, 600).c_str());
+    CHECK(same);
+  }
+}

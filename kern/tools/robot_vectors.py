@@ -291,6 +291,74 @@ def c_str(text):
     return "\n".join('"' + line.replace("\\", "\\\\").replace('"', '\\"') + '\\n"' for line in text.split("\n")[:-1]) if text.endswith("\n") else '"' + text + '"'
 
 
+def imu():
+    """The IMU board's mounting (studio/imu_calib.py solve) on synthetic readings: a still stand, four tilts
+    (each: held level, tilting, held), mounting errors, the Studio's failures. Kern must give the same."""
+    import json
+    import math
+    import random
+    from studio import imu_calib as ic
+    rnd = random.Random(1910)
+
+    def rot(axis, deg):
+        a = math.radians(deg) / 2
+        n = math.sqrt(sum(c * c for c in axis))
+        return (math.cos(a),) + tuple(math.sin(a) * c / n for c in axis)
+
+    def seq(err, tilt_axis, tilt_deg, noise, n_level=6, n_hold=12):
+        # readings = err^-1 applied to the body's gravity (the body tilted about tilt_axis)
+        out = []
+        e = ic.q_conj(err)
+        def reading(q_body):
+            g = ic.q_rotate(ic.q_conj(q_body), (0.0, 0.0, -1.0))
+            g = ic.q_rotate(e, g)
+            return [g[0] + rnd.gauss(0, noise), g[1] + rnd.gauss(0, noise), g[2] + rnd.gauss(0, noise)]
+        for _ in range(n_level):
+            out.append({"g": reading((1.0, 0.0, 0.0, 0.0))})
+        for f in (0.3, 0.6, 0.9):
+            out.append({"g": reading(rot(tilt_axis, tilt_deg * f))})
+        for _ in range(n_hold):
+            out.append({"g": reading(rot(tilt_axis, tilt_deg))})
+        return out
+
+    def still(err, noise, n=20):
+        e = ic.q_conj(err)
+        return [{"g": [c + rnd.gauss(0, noise) for c in ic.q_rotate(e, (0.0, 0.0, -1.0))]} for _ in range(n)]
+
+    # tilting forward = nose down = about +y (x forward, y left, z up)
+    axes = {"fwd": (0, 1, 0), "back": (0, -1, 0), "left": (-1, 0, 0), "right": (1, 0, 0)}
+    cases = []
+
+    def case(name, err, tilt=15.0, noise=0.002, mode="full", swap=None, steps=None, still_noise=None, old=None, verified=True, source=None):
+        sm = {"still": still(err, still_noise if still_noise is not None else noise)}
+        for k in (steps or ("fwd", "back", "left", "right")):
+            ax = axes[swap.get(k, k) if swap else k]
+            sm[k] = seq(err, ax, tilt, noise)
+        old_mount = old or [0.7071067811865476, 0.0, 0.7071067811865476, 0.0]
+        opts = {"frame": "body", "mode": mode, "old_mount": old_mount, "old_verified": verified, "old_source": source}
+        res = ic.solve(sm, frame="body", old_mount=old_mount, mode=mode, old_verified=verified, old_source=source)
+        res.pop("rules", None)
+        cases.append({"name": name, "options": opts, "samples": {k: [s["g"] for s in v] for k, v in sm.items()}, "expected": res})
+
+    case("level and true", (1.0, 0.0, 0.0, 0.0))
+    case("mounted 20 degrees turned, 3 tilted", ic.q_normalize(ic.q_mul(rot((0, 0, 1), 20), rot((0, 1, 0), 3))))
+    case("tilted 7 degrees standing", rot((1, 1, 0), 7))
+    case("left and right swapped", (1.0, 0.0, 0.0, 0.0), swap={"left": "right", "right": "left"})
+    case("forward and back swapped", (1.0, 0.0, 0.0, 0.0), swap={"fwd": "back", "back": "fwd"})
+    case("too little tilt", (1.0, 0.0, 0.0, 0.0), tilt=6.0)
+    case("too much tilt", (1.0, 0.0, 0.0, 0.0), tilt=40.0)
+    case("unsteady standing", (1.0, 0.0, 0.0, 0.0), still_noise=0.05)
+    case("turned round", rot((0, 0, 1), 180))
+    case("coarse", rot((0, 0, 1), 10), mode="coarse", steps=("fwd", "back"))
+    case("coarse without back", rot((0, 1, 0), 4), mode="coarse", steps=("fwd",))
+    case("unverified old mount", rot((0, 0, 1), 120), verified=False)
+    case("after a coarse one", rot((0, 0, 1), 175), source="coarse")
+    case("a slanted module", ic.q_normalize(ic.q_mul(rot((1, 0, 0), 25), rot((0, 0, 1), 30))))
+    text = json.dumps(cases)
+    print("static const char* const kImuCases = R\"json(" + text + ")json\";")
+
+
 if __name__ == "__main__":
     main()
     page()
+    imu()

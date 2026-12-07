@@ -1,5 +1,5 @@
 // The duck on its bus (kern/robot/robot.h): the runtime's tick - one sync read of the IMU board and the
-// 15 servos (hardware/imu_to_dxl/总线协议.md: address 56, 15 bytes, ids [200, 20..24, 30..34, 10..14]),
+// 15 servos (hardware/imu_to_dxl/总线协议.md: address 56, 15 bytes, ids [20..24, 30..34, 10..14, 200]),
 // one sync write of the goals - and the arming of the replica's Studio (servo_ops.py apply_gains).
 #include <cmath>
 
@@ -22,23 +22,27 @@ std::vector<u8> Robot::scan(bool imu) {
 }
 
 bool Robot::read(Sensors& out) {
+  // The IMU board answers last (the replica's main program since image 20261021b, hardware/imu_to_dxl
+  // README: placed first it answered 3 of 30 times - the servos after it start talking on their own
+  // timing and cover its checksum byte; in the middle or last 30 of 30).
   u8 ids[kJoints + 1];
-  ids[0] = kImuId;
-  for (i32 i = 0; i < kJoints; ++i) ids[i + 1] = kJointIds[i];
+  for (i32 i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  ids[kJoints] = kImuId;
   if (speed_unit_ == 0) {
     Reply ph = bus_.read(kJointIds[0], kRegPhase, 1);
     if (ph.ok()) speed_unit_ = (ph.params[0] & 0x04) ? 1.0 : 50.0;
   }
   std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
-  if (r[0].ok()) {
-    out.imu = imu_.decode(r[0].params.data());
+  const Reply& board = r[kJoints];
+  if (board.ok()) {
+    out.imu = imu_.decode(board.params.data());
     out.imu_ok = true;
   } else {
     out.imu_ok = false;
   }
-  bool all = r[0].ok();
+  bool all = board.ok();
   for (i32 i = 0; i < kJoints; ++i) {
-    const Reply& rep = r[i + 1];
+    const Reply& rep = r[i];
     out.joint_ok[i] = rep.ok();
     if (!rep.ok()) { all = false; continue; }
     const JointCalibration* j = cal_.joint(kJointIds[i]);

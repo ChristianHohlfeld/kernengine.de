@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "kern/core/base.h"
+#include "kern/core/json.h"
 
 namespace kern::robot {
 
@@ -197,6 +198,28 @@ class ImuDecoder {
   f64 gyro_hist_[2][3] = {{0, 0, 0}, {0, 0, 0}};
   f64 grav_hist_[2][3] = {{0, 0, -1}, {0, 0, -1}};
 };
+
+// ---- the IMU board's mounting (the replica Studio's imu_calib.py) ----------------------------------------
+/// One reading: gravity in the frame of the readings (the body frame as the present mount gives it).
+struct ImuSample { f64 g[3] = {0, 0, -1}; };
+/// The rules of the Studio (imu_calib.py RULES; its page applies the same, a little stricter).
+struct ImuRules {
+  i32 still_min_n = 15, ref_min_n = 5, hold_min_n = 5;
+  f64 still_max_spread_deg = 1.5, level_deg = 5.0, ref_spread_deg = 1.5, hold_band_deg = 1.8;
+  f64 tilt_min_deg = 10.0, tilt_max_deg = 35.0, pair_max_deg = 60.0, skew_max_deg = 20.0, cross_max_deg = 12.0;
+  f64 good_skew_deg = 10.0, good_cross_deg = 6.0, big_change_deg = 8.0, stand_confirm_deg = 5.0, flip_deg = 90.0;
+};
+struct ImuSolveOptions {
+  std::string frame = "body", mode = "full", old_source;   // mode "full" (5 steps standing) or "coarse"
+  bool has_old_mount = false, old_verified = true;
+  f64 old_mount[4] = {1, 0, 0, 0};
+  f64 home_gravity[3] = {0, 0, -1};
+  ImuRules rules;
+};
+/// imu_calib.py solve(): samples per step ("still", "fwd", "back", "left", "right"), each in the order
+/// read. The result as the Studio's dict: ok, reason, redo, steps, correction, mount, parts, quality,
+/// standard, notes, confirm.
+json::Value solve_imu_mount(const std::map<std::string, std::vector<ImuSample>>& samples, const ImuSolveOptions& options);
 
 // ---- calibration and the joints -----------------------------------------------------------------
 constexpr i32 kJoints = 15;
