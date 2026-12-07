@@ -313,10 +313,14 @@ Drehen, Schritte je Sekunde beim Laufen und Stürze als Kennzahlen.
 
 | Netz (7.12.2026) | vorwärts (0,3 m/s verlangt) | drehen (0,8 rad/s verlangt) | Stehen | Stürze |
 |---|---|---|---|---|
-| Pollens velstand (v8) | 0,121 m/s, 4,0 Aufsetzer/s | 0,791 rad/s, 3,9 Aufsetzer/s | still, 0 Aufsetzer | 0 |
+| Pollens velstand (v7, das Netz des Roboters) | 0,137 m/s, 3,9 Aufsetzer/s | 0,005 rad/s (dreht nicht) | still, 0 Aufsetzer | 0 |
+| (zuvor v8, zurückgenommen) | 0,121 m/s, 4,0 Aufsetzer/s | 0,791 rad/s, 3,9 Aufsetzer/s | still, 0 Aufsetzer | 0 |
 | Pollens alpha_walking | 0,147 m/s, 4,0 Aufsetzer/s | 0,001 rad/s (dreht nicht) | still | 0 |
 | Pollens alpha_stand (steht nur) | 0,000 m/s, 0 Aufsetzer | 0,001 rad/s | still | 0 |
 
+v7 dreht auf der Stelle aus dem Stand nicht, wenn es so gefüttert wird wie im Training (Gelenk-
+geschwindigkeiten einen Takt alt): Pollens eigener Lauf unter diesem Futter dreht auf 1,0 rad/s
+0,0126 rad/s (Pollen-Referenz, `drehen_1.0_studio`). Im Gehen dreht es (`kern_lehrer --huelle-messen`).
 Test `lehrer_checks_whether_a_walking_network_walks`.
 
 **Laufen lernt hier kein Aufstehen.** Jede Episode beginnt stehend und endet bei 70° Neigung; liegend

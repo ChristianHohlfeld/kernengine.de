@@ -139,11 +139,16 @@ Grenze trainiert wurde. Kern folgt dem.
 
 ## 6. Gemessen (Test `micro_duck_stands_walks_and_turns_on_its_policy`)
 
-| Fall | Kern | Pollen (MuJoCo, v8) |
+Mit velstand v7, gefüttert wie im Spiel und auf dem Roboter (Kommando durch `cmd_alpha` 0,2,
+Gelenkgeschwindigkeiten einen Takt alt); Pollens Spalte ist Pollens eigener Lauf unter denselben
+Bedingungen (Pollen-Referenz, Läufe `vor_0.4_studio`, `drehen_1.0_studio`; Kerns Lauf dort 0,2052 m/s
+und 0,0122 rad/s):
+
+| Fall | Kern (Spiel, 7.12.2026) | Pollen (MuJoCo, v7) |
 |---|---|---|
 | Kommando 0 | steht 8 s, driftet unter 2 mm | steht |
-| vx = 0,4 m/s | ≈ 0,135 m/s echt (ohne Armatur 0,105) | ≈ 0,17 m/s |
-| ωz = 1 rad/s im Stand | ≈ 0,61 rad/s echt (ohne Armatur 0,52) | ≈ 0,97 rad/s |
+| W: vx = 0,4 m/s | 0,19 m/s echt (3,72 m Welt in 10 s, Start eingeschlossen) | 0,205 m/s |
+| A: ωz = 1 rad/s im Stand | dreht nicht (0,177 rad in 6 s, das Setzen nach dem Spawn eingeschlossen) | 0,0126 rad/s |
 | Zappeln beim Laufen (Effektivwert der Winkelgeschwindigkeit, Test `micro_duck_holds_itself_steady`) | Rumpf 1,0 rad/s, Kopf 1,9 rad/s (ohne Armatur 3,6 und 6,7) | – |
 | liegt auf Bauch oder Rücken | steht nach höchstens 12 s wieder | steht auf |
 
@@ -308,8 +313,9 @@ Die eigenen Tests von `soccer.rs` sind portiert (`soccer_*` in `tests/test_main.
 
 *[gemessen, velstand v7]* Mit v7 und Pollens unveränderten `[soccer]`-Werten bewegt sich die saubere
 Ente nicht zum Ball: Ausrichten und Anlaufen aus dem Stand verlangen wenige cm/s und Zehntel rad/s,
-v7 setzt sich aber erst ab etwa 0,25 m/s vorwärts und 1,0 rad/s Drehen in Gang
-(`docs/referenzvergleich.md`, deckungsgleich mit Pollens eigenem Lauf). Pollen hat `soccer.rs` für v7
+v7 setzt sich aus dem Stand erst ab etwa 0,25 m/s vorwärts in Gang und dreht aus dem Stand gar nicht
+(1,0 rad/s: 0,0126 rad/s in Pollens eigenem Lauf unter demselben Futter, Kern 0,0122;
+`docs/referenzvergleich.md`; `kern_lehrer --huelle-messen`). Pollen hat `soccer.rs` für v7
 nicht angepasst (keine Änderung bis `7e967da`); Kern stimmt es nicht um. Test
 `micro_duck_plays_ball_as_pollens_brain_does` hält das als Messung fest: steht, fällt nicht, kickt
 nicht, Ball bleibt liegen. Ändert Pollen das Netz oder die Werte, ändert sich diese Messung.
