@@ -239,6 +239,27 @@ Checkouts, nach einem `git fetch`): Es ersetzt den laufenden Auftrag mit Absicht
 Korrektur der Physik, auf der der Auftrag trainiert, mit einer neuen Notiz im Auftrag sofort; ohne
 sie wartet sie wie jedes andere Release.
 
+## Bericht: was mag tut, von überall lesbar
+
+`mag-bericht.sh` schreibt nach jedem Lauf des Updaters (`--auto`, alle fünf Minuten), höchstens alle
+zehn Minuten (`KERN_BERICHT_EVERY`), einen Bericht als Commit auf den Zweig **`mag/bericht`** des
+Repositorys, eine Datei `bericht.txt`. So lässt sich der Zustand von mag lesen, ohne in mag
+hineinzukommen – von jedem Rechner, von der CI, von Claude:
+
+```
+git fetch origin mag/bericht && git show FETCH_HEAD:bericht.txt
+```
+
+- Drin: der Checkout und der gebaute Trainer, `/v1/info` des Dienstes, der aktuelle Lauf (`/v1/current`
+  ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung), die letzten Sätze
+  des Updaters (`build-hip/update.log`) und das Trainings-Log des neuesten Laufs: sein Kopf, die erste
+  und die letzten 40 Zeilen.
+- Nicht drin: Netzwerk, Benutzer, Dateien außerhalb des Lehrers – das Repository ist öffentlich.
+- Jeder Bericht ist ein Commit nach dem letzten, nie erzwungen. mag schiebt mit den Git-Zugangsdaten
+  des Benutzers `chris`, mit denen schon die Netz-Zweige (`netz/*`) geschoben werden. Geht das Schieben
+  nicht, sagt der Updater es in seinem Journal, und es bleibt beim Training wie es ist: Der Bericht
+  lässt seinen Aufrufer nie scheitern.
+
 ## Lauf und Ressourcen
 
 Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
