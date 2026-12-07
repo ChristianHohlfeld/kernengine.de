@@ -10,12 +10,13 @@
 // autod also believes perfect. Its head pitch is "positive up", flipped on the way out as autod's
 // main.rs does.
 //
-// BallPlay is the original runtime's (apirrone/microduck_runtime autonomous.rs: "ball play - approach /
-// line up / kick"); Pollen's autod left it out only because the daemon has no ball detector yet
-// (docs/design/autonomous.md section 4). The runtime's code is not public: Kern rebuilds it from that
-// description with Pollen's own kick network (ball_kick_left.onnx) and the spot its training puts the
-// ball (microduck_ball_kick_env_cfg.py); the detector is the head camera's picture (walker_sees).
-// Deviations in docs/walker.md sections 9 and 13. Where Kern's play layer is on (kern extras, play.onnx), it
+// BallPlay is autod's of pollen-robotics/microduck @ 600d123 (brain.rs: when the duck feels like a
+// game, its search, kick goal, boredom and retry), and what it switches on is robotd's autonomous
+// soccer of the same commit (robotd/src/soccer.rs: find the ball, face it, walk to it, line a foot
+// up, kick with kick_left / kick_right, look again; its [soccer] defaults), both ported line for
+// line below. Pollen's mediad detects the purple ball in the camera picture and robotd projects the
+// sighting through the head's FK onto the ball's plane; Kern's camera says whether the ball is in
+// the picture (walker_sees) and gives its centre. Deviations in docs/walker.md sections 9 and 13. Where Kern's play layer is on (kern extras, play.onnx), it
 // plays with balls and socks instead (walker_play.cpp, docs/lehrer.md). Kern has
 // no microphone or touch sensor: hearing and petting come from walker_hear / walker_pet.
 //
@@ -32,6 +33,7 @@
 #include "kern/game/runtime.h"
 #include "kern/game/walker.h"
 #include "runtime_internal.h"
+#include "soccer.h"
 
 namespace kern::game {
 
@@ -60,9 +62,11 @@ constexpr f64 kPickAckS = 1.5;
 constexpr f64 kMaxLinear = 0.3, kMaxAngular = 1.5;  // robotd_params::drive (the pad's speeds)
 constexpr f64 kSelfAudioS = 1.5;                    // main.rs SELF_AUDIO
 
-// ---- BallPlay (the original runtime's; rebuilt, see above) ------------------------------------
-constexpr f64 kKickAhead = 0.09, kKickLeft = 0.042, kKickTolerance = 0.015;  // microduck_ball_kick_env_cfg.py (left foot, BALL_POS_NOISE_XY +-1.5 cm)
-constexpr f64 kBallForget = 6.0;  // s: a ball not seen this long, while far, is given up
+// ---- autod brain.rs: BallPlay ---------------------------------------------------------------------
+constexpr f64 kBallMinE = 0.35, kBallTiredE = 0.2;           // BALL_MIN_E, BALL_TIRED_E
+constexpr f64 kBallSearchS = 20.0, kBallLostS = 15.0;        // BALL_SEARCH_S, BALL_LOST_S
+constexpr f64 kBallRetryS = 180.0, kBallRetryMaxS = 1800.0;  // BALL_RETRY_S, BALL_RETRY_MAX_S
+constexpr f64 kBallBoredS = 300.0, kBallForgetS = 1200.0;    // BALL_BORED_S, BALL_FORGET_S
 
 constexpr f64 kTau = 6.283185307179586, kPi = 3.141592653589793;
 f64 wrap_angle(f64 a) {
@@ -73,7 +77,7 @@ f64 wrap_angle(f64 a) {
 f64 sgn(f64 v) { return v < 0 ? -1.0 : 1.0; }
 
 enum class S : u8 { chill, look_around, wander, turn, zoomies, stretch, ruffle, dance, sneeze, ground_pick, nap, petted,
-                    ball_play, kick };
+                    ball_play };
 const char* state_name(S s) {
   switch (s) {
     case S::chill: return "Chill";
@@ -89,7 +93,6 @@ const char* state_name(S s) {
     case S::nap: return "Nap";
     case S::petted: return "Petted";
     case S::ball_play: return "BallPlay";
-    case S::kick: return "Kick";
   }
   return "";
 }
@@ -144,13 +147,15 @@ struct GameWorld::WalkerBrain::Brain {
   // what main.rs keeps
   f64 quiet_until = -1;
   bool posing = false;
-  // BallPlay: the ball it plays with, where it saw it last (real metres), when; balls left alone a while
-  ActorId ball = 0;
-  bool kicked = false;
-  f64 ball_at[2] = {0, 0}, ball_seen = 99, settle = 0;
-  std::unordered_map<ActorId, f64> ball_rest;
-  f64 foot_home[2] = {0, 0};
-  bool has_foot = false;
+  // BallPlay (brain.rs): how much of the ball it has had lately, no game before ball_next_try (the
+  // behaviour clock), searches in a row that found nothing; this game's last sighting (state time,
+  // < 0: none yet), the kick counter it started from (< 0: not yet), its kick goal and length
+  f64 ball_boredom = 0, ball_next_try = 60.0;
+  u32 ball_misses = 0;
+  f64 ball_seen_at = -1;
+  i64 ball_kicks_from = -1;
+  u32 ball_kick_goal = 0;
+  f64 ball_play_s = 0;
 
   static i64 cell_key(f64 x, f64 y) {
     const i64 cx = static_cast<i64>(std::floor(x / kCellM)), cy = static_cast<i64>(std::floor(y / kCellM));
@@ -263,11 +268,16 @@ struct GameWorld::WalkerBrain::Brain {
         break;
       }
       case S::ground_pick: state_dur = 60; break;
-      case S::ball_play: settle = 0; state_dur = 60; break;
-      case S::kick: kicked = false; state_dur = 12; break;
+      case S::ball_play:
+        ball_seen_at = -1;
+        ball_kicks_from = -1;
+        ball_kick_goal = static_cast<u32>(range(3.0, 9.0));
+        ball_play_s = range(60.0, 180.0) * (1.0 - 0.7 * ball_boredom);
+        state_dur = ball_play_s + kBallSearchS + kBallLostS;
+        break;
     }
   }
-  S pick_next_state(bool can_ground_pick, bool can_zoom, bool can_nap) {
+  S pick_next_state(bool can_ground_pick, bool can_zoom, bool can_nap, bool can_ball) {
     const f64 r = unit();
     switch (state) {
       case S::wander:
@@ -283,7 +293,7 @@ struct GameWorld::WalkerBrain::Brain {
       case S::sneeze: return r < 0.35 ? S::ruffle : r < 0.70 ? S::look_around : S::chill;
       default: {
         const f64 e = energy;
-        const std::pair<S, f64> weights[10] = {
+        const std::pair<S, f64> weights[11] = {
             {S::wander, 0.16 + 0.28 * e},
             {S::turn, 0.06},
             {S::zoomies, can_zoom && e > 0.5 ? 0.07 : 0.0},
@@ -293,6 +303,8 @@ struct GameWorld::WalkerBrain::Brain {
             {S::ruffle, 0.06},
             {S::dance, e > 0.4 ? 0.05 : 0.0},
             {S::sneeze, 0.03},
+            // A fresh, unbored duck goes looking for the ball fairly often; a bored one hardly ever.
+            {S::ball_play, can_ball ? 0.08 * (1.0 - ball_boredom) * energy : 0.0},
             {S::look_around, 0.12 + 0.06 * (1.0 - e)}};
         f64 total = 0.10;
         for (const auto& w : weights) total += w.second;
@@ -337,6 +349,7 @@ struct GameWorld::WalkerBrain::Brain {
 };
 
 void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
+  [&] {
   if (!w.brain) {
     w.brain = std::make_shared<WalkerBrain::Brain>();
     w.brain->rng = (0x9e3779b97f4a7c15ull ^ (static_cast<u64>(w.actor) * 2654435761ull)) | 1;
@@ -402,7 +415,6 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
 
   if (busy) {
     if (b.pick_pending) b.pick_seen_busy = true;
-    if (b.state == S::kick) b.kicked = true;  // its kick is running
     w.auto_cmd[0] = w.auto_cmd[1] = w.auto_cmd[2] = 0;
     std::fill(std::begin(w.auto_head), std::end(w.auto_head), 0.0f);
     w.auto_body_active = false;
@@ -420,7 +432,8 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
   f64 de = dt / 240.0;
   switch (b.state) {
     case S::zoomies: de = -dt / 25.0; break;
-    case S::wander: case S::ball_play: de = -dt / 110.0; break;
+    case S::wander: de = -dt / 110.0; break;
+    case S::ball_play: de = -dt / 70.0; break;
     case S::turn: de = -dt / 70.0; break;
     case S::nap: de = dt / 40.0; break;
     case S::petted: de = dt / 60.0; break;
@@ -429,6 +442,8 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
     default: break;
   }
   b.energy = std::clamp(b.energy + de, 0.05, 1.0);
+  // Boredom of the ball wears off while not playing.
+  if (b.state != S::ball_play) b.ball_boredom = std::max(b.ball_boredom - dt / kBallForgetS, 0.0);
   std::memcpy(b.last_pose, pose, sizeof pose);
   {
     f32& v = b.visits[WalkerBrain::Brain::cell_key(pose[0], pose[1])];
@@ -469,58 +484,58 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
     if (b.reply_in <= 0) { b.reply_in = -1; b.start_quack_burst(); sound = "chirp"; }
   }
   // Petting, the best interrupt there is.
-  if (petting && b.state != S::petted && b.state != S::nap && b.state != S::kick) {
+  if (petting && b.state != S::petted && b.state != S::nap) {
     b.pet_flavor = b.energy < 0.4 ? 2 : b.energy > 0.65 && b.chance(0.5) ? 1 : 0;
     b.pet_coo_in = 3.0;
     b.enter(S::petted);
   }
 
-  // ---- BallPlay: a ball in the head camera's picture ---------------------------------------------
-  for (auto it = b.ball_rest.begin(); it != b.ball_rest.end();) it = (it->second -= dt) <= 0 ? b.ball_rest.erase(it) : std::next(it);
-  b.ball_seen += dt;
-  {
-    const physics::Pose ap = physics_.pose(w.bodies[5]);  // the left ankle (links: trunk, left leg 1..5)
-    const f64 fx = (ap.position.x - tp.position.x) / S_, fy = (ap.position.y - tp.position.y) / S_;
-    const f64 a = fx * kern::dm::cos(pose[2]) + fy * kern::dm::sin(pose[2]), l = -fx * kern::dm::sin(pose[2]) + fy * kern::dm::cos(pose[2]);
-    if (!b.has_foot && b.clock > 1.0) { b.foot_home[0] = a; b.foot_home[1] = l; b.has_foot = true; }
-  }
-  const bool ball_free = b.state != S::kick && b.state != S::nap && b.state != S::petted && b.state != S::ground_pick && !sitting;
-  if (!w.rollers && abilities.kick_left && !walker_play_available(w) && ball_free) {
-    f64 best = 1e300;
-    for (const Actor& a : level_.actors) {
-      const bool sock = std::find(a.tags.begin(), a.tags.end(), "sock") != a.tags.end();
-      const bool ball = !sock && a.body && a.body->motion == Motion::dynamic && a.mesh && a.mesh->shape == Shape::sphere &&
-                        (std::find(a.tags.begin(), a.tags.end(), "ball") != a.tags.end() || a.name == "Ball");
-      if (!ball || a.parent != 0 || b.ball_rest.count(a.id)) continue;
-      if (b.state == S::ball_play && b.ball && a.id != b.ball) continue;  // it keeps to the ball it went for
-      Mat4 m;
-      if (!actor_matrix(a.id, m)) continue;
-      const Vec3 at = m.translation();
-      if (at.z > 0.08 * S_) continue;  // not on the floor
-      bool visible = false;
-      f32 bearing = 0, distance = 0;
-      if (!walker_sees(w.actor, a.id, visible, bearing, distance) || !visible) continue;
-      const f64 d = kern::dm::hypot(at.x / S_ - pose[0], at.y / S_ - pose[1]);
-      if (d < best) {
-        best = d;
-        b.ball = a.id;
-        b.ball_at[0] = at.x / S_;
-        b.ball_at[1] = at.y / S_;
-        b.ball_seen = 0;
-      }
-    }
-    // Close up the ball is under the camera: it goes by where it saw it, and gives it up only when far.
-    const bool near = b.ball && kern::dm::hypot(b.ball_at[0] - pose[0], b.ball_at[1] - pose[1]) < 0.4;
-    if (near && b.state == S::ball_play) b.ball_seen = std::min(b.ball_seen, kBallForget * 0.5);
-    if (b.ball && b.ball_seen >= kBallForget) { b.ball = 0; if (b.state == S::ball_play) b.enter(S::look_around); }
-    if (b.ball && b.ball_seen < kBallForget && b.state != S::ball_play) b.enter(S::ball_play);
-  }
-
   const f64 tw = kTau;
   switch (b.state) {
-    case S::ball_play:
-    case S::kick:
-      break;  // below
+    case S::ball_play: {
+      // brain.rs State::BallPlay: robotd plays (soccer.rs, below); here only when it has had enough.
+      // The ball as robot.state reports it: autonomous soccer on, a ball being played with (seen or
+      // remembered), kicks started since it was switched on.
+      std::fill(std::begin(b.cmd), std::end(b.cmd), 0.0);
+      std::fill(std::begin(b.head), std::end(b.head), 0.0);
+      const Soccer* sc = w.soccer.get();
+      const bool ball_on = sc && sc->autonomous;
+      const bool ball_seen = ball_on && sc->has_target;
+      const u32 ball_kicks = ball_on ? sc->kicks : 0;
+      if (ball_on && b.ball_kicks_from < 0) b.ball_kicks_from = ball_kicks;
+      if (ball_seen) {
+        if (b.ball_seen_at < 0) {
+          b.ball_misses = 0;
+          b.start_quack_burst();
+          sound = "chirp";
+        }
+        b.ball_seen_at = b.t_state;
+      }
+      const u32 kicks = ball_kicks - std::min<u32>(ball_kicks, b.ball_kicks_from < 0 ? ball_kicks : static_cast<u32>(b.ball_kicks_from));
+      if (b.ball_seen_at < 0) {
+        b.ball_boredom = std::min(b.ball_boredom + 0.5 * dt / kBallBoredS, 1.0);
+        if (b.t_state > kBallSearchS) {
+          b.ball_misses += 1;
+          const f64 wait = std::min(kBallRetryS * static_cast<f64>(1u << std::min(b.ball_misses, 5u)) / 2.0, kBallRetryMaxS);
+          b.ball_next_try = b.clock + wait;  // "no ball around - maybe later"
+          b.enter(S::look_around);
+        }
+      } else {
+        b.ball_boredom = std::min(b.ball_boredom + dt / kBallBoredS, 1.0);
+        const bool done = b.t_state - b.ball_seen_at > kBallLostS   // the ball got away
+                          || kicks >= b.ball_kick_goal               // enough kicks
+                          || b.t_state > b.ball_play_s               // bored of the ball
+                          || b.energy < kBallTiredE;                 // too tired to play
+        if (done) {
+          const f64 rest = b.range(240.0, 480.0) * (1.0 + b.ball_boredom);
+          b.ball_next_try = b.clock + rest;
+          b.start_quack_burst();
+          sound = "chirp";
+          b.enter(S::ruffle);
+        }
+      }
+      break;
+    }
     case S::chill:
       std::fill(std::begin(b.cmd), std::end(b.cmd), 0.0);
       mouth_extra = std::max(0.03 + 0.03 * kern::dm::sin(tw * 0.45 * b.t_state), 0.0);
@@ -760,79 +775,17 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
       }
       break;
   }
-  // ---- BallPlay: approach, line up, kick -------------------------------------------------------
-  if (b.state == S::ball_play) {
-    // Walk up until the ball lies where ball_kick_left's training puts it - in front of the left foot,
-    // measured from the foot - then head up (the kick was trained with the head at home), let the
-    // steps die out, kick.
-    const f64 c = kern::dm::cos(pose[2]), s = kern::dm::sin(pose[2]);
-    f64 want_ahead = kKickAhead, want_left = kKickLeft;
-    if (b.has_foot) {
-      const physics::Pose ap = physics_.pose(w.bodies[5]);
-      const f64 fx = (ap.position.x - tp.position.x) / S_, fy = (ap.position.y - tp.position.y) / S_;
-      want_ahead += fx * c + fy * s - b.foot_home[0];
-      want_left += -fx * s + fy * c - b.foot_home[1];
-    }
-    const f64 dx = b.ball_at[0] - pose[0], dy = b.ball_at[1] - pose[1];
-    const f64 ahead = dx * c + dy * s - want_ahead, side = -dx * s + dy * c - want_left;
-    const f64 dist = kern::dm::hypot(dx, dy), bearing = wrap_angle(kern::dm::atan2(dy, dx) - pose[2]);
-    b.cmd[0] = b.cmd[1] = b.cmd[2] = 0;
-    std::fill(std::begin(b.head), std::end(b.head), 0.0);
-    // Keep it in the picture: the head pitches down while it walks up (not the neck: bowing it shifts
-    // the weight forward and the gait suffers).
-    b.head[1] = -std::clamp(kern::dm::atan2(0.12, std::max(dist, 0.05)) - 0.3, 0.0, 0.8);  // positive up
-    if (dist > 0.35) {
-      // Slower the closer it gets, so the gait has died down to small steps when it arrives (a ball
-      // walked into rolls away). No obstacle gate: what the ToF sees ahead is the ball.
-      b.cmd[0] = std::fabs(bearing) > 0.6 ? 0.0 : std::clamp((dist - 0.3) * 1.5, kMinWalkVx, kMaxLinear);
-      b.cmd[2] = std::clamp(bearing * 1.5, -1.0, 1.0);
-      b.cmd[0] = b.walkable(b.cmd[0], dt);
-      b.settle = 0;
-    } else if (b.ball_seen > 1.0 && b.settle <= 0) {  // (settling, head up, it goes by where it saw it last)
-      // Lost it close by (nudged, or under the camera): a step back and the head down until it is
-      // in the picture again - it does not kick where the ball was.
-      b.head[1] = -1.1;
-      b.cmd[0] = -0.2;
-      b.settle = 0;
-    } else if (std::fabs(ahead) > kKickTolerance || std::fabs(side) > kKickTolerance) {
-      // Line up in small steps, never below what the gait starts walking at from a stand, the head
-      // down on the ball (the camera then sees 10-30 cm in front, docs/walker.md section 12).
-      b.head[1] = -1.1;
-      auto step = [](f64 e) { const f64 v = std::clamp(e * 2.0, -0.25, 0.25); return std::fabs(v) < 0.2 ? (v < 0 ? -0.2 : 0.2) : v; };
-      if (std::fabs(ahead) > kKickTolerance) b.cmd[0] = step(ahead);
-      if (std::fabs(side) > kKickTolerance) b.cmd[1] = step(side);
-      b.cmd[2] = std::clamp(wrap_angle(kern::dm::atan2(side + want_left, ahead + want_ahead) - kern::dm::atan2(want_left, want_ahead)) * 0.8, -0.3, 0.3);
-      if (std::fabs(b.cmd[2]) < 0.05) b.cmd[2] = 0;
-      b.settle = 0;
-    } else {
-      b.head[1] = 0;
-      b.settle += dt;
-      if (b.settle > 3.0 && sn.speed / S_ < 0.01) {
-        if (walker_skill(w.actor, "kick_left").empty()) b.enter(S::kick);
-        else b.settle = 0;
-      }
-    }
-    if (b.t_state > 45) { b.ball_rest[b.ball] = 20; b.ball = 0; b.enter(S::look_around); }
-  } else if (b.state == S::kick) {
-    // The kick runs on its own network (busy above); then a happy quack burst and a look around.
-    b.cmd[0] = b.cmd[1] = b.cmd[2] = 0;
-    std::fill(std::begin(b.head), std::end(b.head), 0.0);
-    if (b.kicked || b.t_state >= 1.0) {
-      b.ball_rest[b.ball] = b.range(2.0, 5.0);
-      b.ball = 0;
-      b.start_quack_burst();
-      sound = "chirp";
-      b.enter(S::look_around);
-    }
-  }
-
   // The state's time is up (GroundPick, Nap and BallPlay manage their exits).
-  if (b.t_state >= b.state_dur && b.state != S::ground_pick && b.state != S::nap && b.state != S::ball_play && b.state != S::kick) {
+  if (b.t_state >= b.state_dur && b.state != S::ground_pick && b.state != S::nap && b.state != S::ball_play) {
     const bool can_zoom = obstacle && ob.age_s <= kFreshS && ob.ahead_m > 1.2;
     const bool can_nap = abilities.sit_stand && !sitting;
+    // (Kern: a ball game needs the kick networks, legs not on skates, and Kern's own play layer off -
+    // where that is on, it plays with balls and socks instead)
+    const bool can_ball = b.clock >= b.ball_next_try && b.energy > kBallMinE && abilities.kick_left && !w.rollers && !walker_play_available(w);
     b.has_goal = false;
-    b.enter(b.pick_next_state(abilities.ground_pick, can_zoom, can_nap));
+    b.enter(b.pick_next_state(abilities.ground_pick, can_zoom, can_nap, can_ball));
   }
+  w.soccer_wanted = b.state == S::ball_play;
   wheee = b.state == S::zoomies;
 
   // ---- out, as autod's main.rs sends it ------------------------------------------------------------
@@ -857,6 +810,59 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
   w.auto_mouth = static_cast<f32>(std::clamp(std::max(mouth_extra, b.mouth_now()), 0.0, 1.0));
   w.auto_wheee = wheee;
   w.state = state_name(b.state);
+  }();
+
+  // ---- robotd: autonomous soccer (soccer.rs), switched on and off by the brain's BallPlay as autod
+  // switches robot.soccer; it takes the legs and the head the brain leaves it (main.rs) --------------
+  if (!w.soccer) w.soccer = std::make_shared<Soccer>();
+  Soccer& sc = *w.soccer;
+  sc.set_autonomous(((w.soccer_wanted && w.autonomous) || w.soccer_external) && !w.rollers);
+  w.soccer_on = sc.autonomous;
+  if (!sc.autonomous) return;
+  // The brain stands aside (autod: hands off while robotd plays): what soccer does not ask for stays still.
+  std::fill(std::begin(w.auto_cmd), std::end(w.auto_cmd), 0.0f);
+  std::fill(std::begin(w.auto_head), std::end(w.auto_head), 0.0f);
+  w.auto_body_active = false;
+  const f64 S_ = kWalkerScale, now = sim_time_ / std::sqrt(S_);
+  const physics::Pose tp = physics_.pose(w.trunk);
+  const Vec3 fwd3 = tp.rotation.rotate({1, 0, 0});
+  const f64 pose[4] = {tp.position.x / S_, tp.position.y / S_, tp.position.z / S_, kern::dm::atan2(fwd3.y, fwd3.x)};
+  // mediad's looks at the camera picture: 5 a second while nothing is in sight, 15 while following. Kern's
+  // camera says whether a ball is in the picture and not hidden (walker_sees); the nearest one is it.
+  if (now >= sc.next_look) {
+    sc.next_look = now + 1.0 / (sc.look_saw ? sc.p.track_hz : sc.p.search_hz);
+    bool saw = false;
+    f64 best = 1e300, xy[2] = {0, 0};
+    for (const Actor& a : level_.actors) {
+      const bool ball = a.body && a.body->motion == Motion::dynamic && a.mesh && a.mesh->shape == Shape::sphere &&
+                        (std::find(a.tags.begin(), a.tags.end(), "ball") != a.tags.end() || a.name == "Ball");
+      if (!ball || a.parent != 0) continue;
+      Mat4 m;
+      if (!actor_matrix(a.id, m)) continue;
+      const Vec3 at = m.translation();
+      bool visible = false;
+      f32 bearing = 0, distance = 0;
+      if (!walker_sees(w.actor, a.id, visible, bearing, distance) || !visible) continue;
+      const f64 d = kern::dm::hypot(at.x / S_ - pose[0], at.y / S_ - pose[1]);
+      if (d < best) { best = d; saw = true; xy[0] = at.x / S_; xy[1] = at.y / S_; }
+    }
+    sc.sighting(saw, xy[0], xy[1], now);
+  }
+  const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
+  auto in_trunk = [&](const f64 rel[3], f64 out[3]) {
+    const Vec3 v = qi.rotate({static_cast<f32>(rel[0]), static_cast<f32>(rel[1]), static_cast<f32>(rel[2])});
+    out[0] = v.x; out[1] = v.y; out[2] = v.z;
+  };
+  const bool driving = !w.sensors.fallen && w.sit == WalkerBrain::Sit::up;
+  Soccer::Drive drive;
+  if (!sc.tick(pose, in_trunk, w.auto_head[0], driving, now, drive)) return;
+  const bool client = w.manual_left > 0 || w.drive_left != 0;  // a stick or a Logic command has the robot
+  if (drive.head) {
+    for (int i = 0; i < 4; ++i) w.auto_head[i] = static_cast<f32>(drive.head_q[i]);
+    w.auto_head_alpha = 0.2f;  // [control] cmd_alpha
+  }
+  if (drive.twist) for (int i = 0; i < 3; ++i) w.auto_cmd[i] = static_cast<f32>(drive.twist_v[i]);
+  if (drive.kick) sc.kick_outcome(!client && walker_skill(w.actor, drive.kick).empty(), now);
 }
 
 // ---- the idle look-around: robotd/src/idle_head.rs (pollen-robotics/microduck), ported ----------

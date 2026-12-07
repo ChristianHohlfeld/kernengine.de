@@ -1185,6 +1185,86 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
 
 f32 micro_duck_standing_height() { return kDuckLinks[0].pos.z; }
 
+// The head's gaze IK: kinematics::head::HeadFk::look_at of pollen-robotics/microduck @ 600d123
+// (kinematics/src/head.rs), on Kern's model. The head chain (neck_pitch, head_pitch, head_yaw,
+// head_roll) posed by its four angles - here as offsets from home, the convention of the head
+// command - everything else at home; the camera is the MJCF site head_camera (its x axis is where
+// it looks). Damped Gauss-Newton on head_pitch and head_yaw with a forward-difference Jacobian,
+// the neck as given, the roll level, every step clamped to the joints' travel: as the original.
+void micro_duck_look_at(const f64 target_in_trunk[3], f64 neck, f64 out[4]) {
+  struct V { f64 x, y, z; };
+  auto rot = [](V v, V a, f64 t) {  // Rodrigues: v turned by t about unit axis a
+    const f64 c = kern::dm::cos(t), s = kern::dm::sin(t), d = a.x * v.x + a.y * v.y + a.z * v.z;
+    const V x{a.y * v.z - a.z * v.y, a.z * v.x - a.x * v.z, a.x * v.y - a.y * v.x};
+    return V{v.x * c + x.x * s + a.x * d * (1 - c), v.y * c + x.y * s + a.y * d * (1 - c), v.z * c + x.z * s + a.z * d * (1 - c)};
+  };
+  const DuckSiteDef* cam = nullptr;
+  for (const DuckSiteDef& d : kDuckSites) if (std::strcmp(d.name, "head_camera") == 0) cam = &d;
+  out[0] = out[1] = out[2] = out[3] = 0;
+  if (!cam) return;
+  const i32 chain[4] = {6, 7, 8, 9};  // the links behind neck_pitch, head_pitch, head_yaw, head_roll
+  auto unit = [](Vec3 a) { const f64 n = std::sqrt(f64(a.x) * a.x + f64(a.y) * a.y + f64(a.z) * a.z); return V{a.x / n, a.y / n, a.z / n}; };
+  // The camera's place and axes in the trunk's frame (the home pose's world axes, the trunk's origin).
+  auto camera = [&](const f64 q[4], V& pos, V& fwd, V& left, V& up) {
+    const Vec3 base = kDuckLinks[cam->link].pos;
+    pos = {f64(base.x) + cam->pos.x, f64(base.y) + cam->pos.y, f64(base.z) + cam->pos.z};
+    fwd = {cam->x.x, cam->x.y, cam->x.z};
+    left = {cam->y.x, cam->y.y, cam->y.z};
+    up = {cam->z.x, cam->z.y, cam->z.z};
+    for (i32 k = 3; k >= 0; --k) {  // the product of exponentials, the last joint first
+      const DuckLinkDef& l = kDuckLinks[chain[k]];
+      const V a = unit(l.axis), P{l.pos.x, l.pos.y, l.pos.z};
+      const V r = rot({pos.x - P.x, pos.y - P.y, pos.z - P.z}, a, q[k]);
+      pos = {P.x + r.x, P.y + r.y, P.z + r.z};
+      fwd = rot(fwd, a, q[k]);
+      left = rot(left, a, q[k]);
+      up = rot(up, a, q[k]);
+    }
+    const Vec3 o = kDuckLinks[0].pos;
+    pos = {pos.x - o.x, pos.y - o.y, pos.z - o.z};
+  };
+  // The pointing error (sideways, up-down) of a pose, in the camera's axes.
+  auto error = [&](const f64 q[4], f64 e[2]) {
+    V pos, fwd, left, up;
+    camera(q, pos, fwd, left, up);
+    const V v{target_in_trunk[0] - pos.x, target_in_trunk[1] - pos.y, target_in_trunk[2] - pos.z};
+    const f64 x = v.x * fwd.x + v.y * fwd.y + v.z * fwd.z, y = v.x * left.x + v.y * left.y + v.z * left.z, z = v.x * up.x + v.y * up.y + v.z * up.z;
+    e[0] = kern::dm::atan2(-y, x);
+    e[1] = kern::dm::atan2(-z, std::sqrt(x * x + y * y));
+  };
+  auto range = [&](i32 k, f64& lo, f64& hi) {
+    const DuckLinkDef& l = kDuckLinks[chain[k]];
+    lo = f64(l.lower) - l.home;
+    hi = f64(l.upper) - l.home;
+  };
+  auto clamp_to = [&](i32 k, f64 v) { f64 lo, hi; range(k, lo, hi); return std::clamp(v, lo, hi); };
+  constexpr f64 kTolerance = 1e-4, kStepH = 1e-5, kLambda = 1e-3, kMaxStep = 0.7;
+  f64 q[4] = {clamp_to(0, neck), 0, 0, 0};
+  for (i32 it = 0; it < 30; ++it) {
+    f64 e[2];
+    error(q, e);
+    if (std::max(std::fabs(e[0]), std::fabs(e[1])) < kTolerance) break;
+    f64 j[2][2];
+    for (i32 col = 0; col < 2; ++col) {
+      f64 probe[4] = {q[0], q[1], q[2], q[3]}, ep[2];
+      probe[col + 1] += kStepH;
+      error(probe, ep);
+      j[0][col] = (ep[0] - e[0]) / kStepH;
+      j[1][col] = (ep[1] - e[1]) / kStepH;
+    }
+    const f64 a = j[0][0] * j[0][0] + j[1][0] * j[1][0] + kLambda, b = j[0][0] * j[0][1] + j[1][0] * j[1][1];
+    const f64 d = j[0][1] * j[0][1] + j[1][1] * j[1][1] + kLambda;
+    const f64 g0 = j[0][0] * e[0] + j[1][0] * e[1], g1 = j[0][1] * e[0] + j[1][1] * e[1];
+    const f64 det = a * d - b * b;
+    if (std::fabs(det) < 1e-12) break;
+    const f64 step0 = (b * g1 - d * g0) / det, step1 = (b * g0 - a * g1) / det;
+    const f64 scale = std::min(kMaxStep / kern::dm::hypot(step0, step1), 1.0);
+    q[1] = clamp_to(1, q[1] + scale * step0);
+    q[2] = clamp_to(2, q[2] + scale * step1);
+  }
+  for (i32 k = 0; k < 4; ++k) out[k] = q[k];
+}
+
 MicroDuckJoint micro_duck_joint(i32 joint) {
   if (joint < 0 || joint >= kJoints) return {};
   const DuckLinkDef& l = kDuckLinks[joint + 1];
@@ -1360,6 +1440,16 @@ bool GameWorld::walker_set_autonomous(ActorId id, bool on) {
     if (!id || w->actor == id) {
       w->autonomous = on;
       if (on) w->drive_left = w->look_left = 0;  // hand back to the brain
+      any = true;
+    }
+  return any;
+}
+
+bool GameWorld::walker_soccer(ActorId id, bool on) {
+  bool any = false;
+  for (auto& w : walkers_)
+    if (!id || w->actor == id) {
+      w->soccer_external = on;
       any = true;
     }
   return any;
@@ -1800,7 +1890,7 @@ void GameWorld::drive_walkers(f32 h) {
         cmd[2] = -clamp(in.move_x, -1.0f, 1.0f) * kMaxTurn;
       } else if (w.drive_left != 0) {
         std::memcpy(cmd, w.drive_cmd, sizeof cmd);
-      } else if (w.autonomous) {
+      } else if (w.autonomous || w.soccer_on) {
         std::memcpy(cmd, w.auto_cmd, sizeof cmd);
       }
       bool steered = false;  // something asks the head for a pose this tick
@@ -1808,7 +1898,7 @@ void GameWorld::drive_walkers(f32 h) {
       bool body_active = false;
       const bool brain = w.autonomous && w.manual_left <= 0 && w.drive_left == 0;
       if (w.look_left != 0) { head[2] = w.look_cmd[0]; head[1] = w.look_cmd[1]; head[0] = w.look_neck; steered = true; }
-      else if (w.autonomous && w.manual_left <= 0) {
+      else if ((w.autonomous || w.soccer_on) && w.manual_left <= 0) {
         std::memcpy(head, w.auto_head, sizeof head);
         head_alpha = w.auto_head_alpha;  // autod sends its own rate with robot.head
         for (f32 v : head) steered = steered || v != 0;

@@ -275,27 +275,36 @@ Darüber, wie im Original:
 kommen deshalb über `walker_hear` und `walker_pet`. Die Odometrie ist die Rumpfpose; `autod` hält
 seine Odometrie ebenfalls für perfekt.
 
-**BallPlay, aus Pollens ursprünglicher Runtime, standardmäßig an.** Pollens Runtime
-(`apirrone/microduck_runtime`, `autonomous.rs`) hatte 16 Zustände, darunter BallPlay: „approach /
-line up / kick“ (`docs/ideas/autonomous_behavior.md`). `autod` hat es nur weggelassen, weil der Daemon
-noch keinen Balldetektor hat (`docs/design/autonomous.md` §4; Pollen plant die Ballerkennung im
-`mediad`, M5). Der Code der Runtime ist nicht öffentlich (der öffentliche Spiegel
-`TommyZihao/microduck_runtime` stammt von März 2026, vor der Autonomie). Kern baut BallPlay deshalb
-nach dieser Beschreibung nach, mit Pollens eigenem Kick-Netz (`ball_kick_left.onnx`) und der
-Ballposition aus dessen Training:
+**BallPlay und Fußball, portiert aus `pollen-robotics/microduck` @ `600d123`.** Seit Pollen das
+Ballspiel selbst veröffentlicht hat, ist es kein Nachbau mehr: `autod` (`brain.rs`, Zustand BallPlay)
+entscheidet, wann die Ente Lust auf den Ball hat (Gewicht 0,08 × (1 − Langeweile) × Energie, 60–180 s,
+Langeweile klingt ab), und schaltet `robot.soccer` ein; `robotd` (`soccer.rs`) spielt
+(`src/game/soccer.h`, Zeile für Zeile, mit den `[soccer]`-Vorgaben aus `params.rs`):
 
-- **Sehen:** Ein Ball im Bild der Kopfkamera (`walker_sees`: im Sichtfeld der IMX219-Optik und nicht
-  verdeckt) startet BallPlay.
-- **Anlaufen:** mit gesenktem Kopf, langsamer je näher, bis 35 cm.
-- **Ausrichten:** in kleinen Schritten, den Kopf auf dem Ball, bis er dort liegt, wo das Kick-Training
-  ihn hinlegt (`microduck_ball_kick_env_cfg.py`: 9 cm vor, 4,2 cm neben dem linken Fuß, ±1,5 cm,
-  gemessen vom Fuß). Verliert sie ihn aus dem Bild, tritt sie zurück, bis sie ihn wieder sieht.
-- **Kicken:** Kopf hoch (der Kick wurde mit dem Kopf in Grundstellung trainiert), 3 s ruhig, dann der
-  Kick; danach eine Quak-Salve, und der Ball ist 2–5 s uninteressant.
+- **Suchen:** kein Ball bekannt → auf der Stelle drehen mit 0,5 rad/s, der Kopf schaut im Takt von
+  5 Hz umher (`HeadFk::look_at`, `src/game/walker.cpp` `micro_duck_look_at`).
+- **Sehen:** ein Treffer im Kamerabild wird auf den Boden projiziert (`laser::floor_z`), 3 s gemerkt,
+  ein naher Ball (unter `approach_m` 0,45 m) 10 s. Kern sieht geometrisch (`walker_sees`: Sichtfeld
+  der IMX219-Optik, nicht verdeckt) statt mit einem Detektor im Bild.
+- **Anlaufen:** erst zum Ball drehen (bis `align_rad` 0,25), dann gehen; Regler 1,2 / 1,5 / 1,5,
+  höchstens 0,2 m/s, 0,1 m/s, 0,8 rad/s.
+- **Ausrichten:** den Fuß auf der Seite des Balls wählen und behalten, den Ball 15 cm vor und 5 cm
+  neben die Mitte bringen (±4 / ±2,5 cm), 0,3 s ruhig; nach 1,5 s Stillstand nahe genug kickt sie
+  trotzdem.
+- **Kicken:** 0,6 s still mit Kopf in Grundstellung, dann `kick_left` oder `kick_right`; während des
+  Kicks schaut der Kopf dorthin, wo der Ball lag; 2,5 s Pause, dann wieder suchen. Ohne Policy
+  („waiting for the policy“) kein Kick; ein abgelehnter Kick behält den Ball und versucht es erneut.
 
-Abweichungen vom Original, soweit bekannt: Der Detektor ist ein geometrischer Sichttest statt eines
-neuronalen Detektors im Kamerabild. Gekickt wird nur links, weil der rechte Kick sie in Kern umkippt
-(Abschnitt 12). Anlauf- und Ausrichtwerte sind Kerns, weil die Runtime-Werte nicht lesbar sind.
+Die eigenen Tests von `soccer.rs` sind portiert (`soccer_*` in `tests/test_main.cpp`) und grün.
+`walker_soccer` schaltet das Spiel wie `robot.soccer` von außen ein.
+
+*[gemessen, velstand v7]* Mit v7 und Pollens unveränderten `[soccer]`-Werten bewegt sich die saubere
+Ente nicht zum Ball: Ausrichten und Anlaufen aus dem Stand verlangen wenige cm/s und Zehntel rad/s,
+v7 setzt sich aber erst ab etwa 0,25 m/s vorwärts und 1,0 rad/s Drehen in Gang
+(`docs/referenzvergleich.md`, deckungsgleich mit Pollens eigenem Lauf). Pollen hat `soccer.rs` für v7
+nicht angepasst (keine Änderung bis `7e967da`); Kern stimmt es nicht um. Test
+`micro_duck_plays_ball_as_pollens_brain_does` hält das als Messung fest: steht, fällt nicht, kickt
+nicht, Ball bleibt liegen. Ändert Pollen das Netz oder die Werte, ändert sich diese Messung.
 
 **Kern-Verhalten, nicht im Original** (Details › Controller › „Kern extras“, `kernExtras`): Kerns
 gelerntes Spielnetz (`kern/policies/play.onnx`, 25 Hz, 23 Beobachtungen, 9 Aktionen, vom Lehrer
@@ -306,7 +315,7 @@ Kick und Ground Pick. Steuert jemand die Ente (Stick, Telefon, Taste) oder ein L
 das Netz. Das Beispiel-Level schaltet es ein.
 
 *[gemessen]* Tests `micro_duck_roams_on_its_own_with_its_tof`, `micro_duck_plays_ball_as_pollens_brain_does`
-(nur Pollens Software: sieht, läuft an, richtet aus, kickt; der Ball rollt weg),
+(nur Pollens Software, mit v7: steht vor dem Ball, siehe oben),
 `micro_duck_plays_with_a_ball_on_its_own` und `micro_duck_goes_for_a_sock_and_bites` (Spielnetz).
 
 ### Blick in die Runde (Idle-Look-around)
@@ -590,7 +599,7 @@ nur als Referenz für die Werte.
 | In der Hand | robotd `[pickup]`: pickup_detector.onnx, Latch 0,8×5 / 0,35×4, 300 ms | gleich; Ströme 0 (vom Modell nicht gelesen) |
 | Mund | −5° … 30°, nicht Teil der Policy | gleich |
 | Idle-Look-around, Stimme | idle_head.rs, sounds | portiert |
-| Autonomie | autod (12 Zustände); Runtime: dazu BallPlay | autod portiert; BallPlay nach Beschreibung nachgebaut (Abschnitt 9); ToF über Kerns Raycast, Hören/Streicheln per API |
+| Autonomie | autod mit BallPlay, robotd `soccer.rs` | autod und robotd `soccer.rs` portiert (`600d123`, Abschnitt 9); ToF über Kerns Raycast, Hören/Streicheln per API |
 | Policy umgangen? | – | nein: kein Pose-Setzen, kein Teleport, keine Zusatzkräfte, kein Blending |
 
 **Kern-eigen (nicht im Original, nur mit „Kern extras“):** das Spielnetz für Ball und Socke

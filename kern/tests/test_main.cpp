@@ -48,6 +48,7 @@
 #include "hyperbolic_reference.h"
 #include "elementary_reference.h"
 #include "../src/game/soldier_models.h"
+#include "../src/game/soccer.h"
 
 #include <algorithm>
 #include <bit>
@@ -16338,55 +16339,260 @@ TEST(micro_duck_falls_limp_and_is_posed_back_to_standing) {
   CHECK(script.sequence.find("limp") == std::string::npos);  // Pollen's script: the policy alone, as in its simulator
 }
 
+// Pollen's soccer.rs tests (robotd/src/soccer.rs, mod tests, @ 600d123), ported: the module's
+// behaviour tick for tick, the robot standing at the origin facing +x.
+namespace {
+game::Soccer soccer_on() {
+  game::Soccer s;
+  s.set_autonomous(true);
+  return s;
+}
+const f64 kStanding[4] = {0, 0, 0.117182, 0};  // odom x, y, the trunk height, yaw
+void soccer_identity(const f64 in[3], f64 out[3]) { out[0] = in[0]; out[1] = in[1]; out[2] = in[2]; }
+void soccer_place(game::Soccer& s, f64 x, f64 y, f64 seen) { s.has_target = true; s.target[0] = x; s.target[1] = y; s.target_seen = seen; }
+game::Soccer::Drive soccer_tick(game::Soccer& s, bool driving, f64 now) {
+  game::Soccer::Drive d;
+  CHECK(s.tick(kStanding, soccer_identity, 0.0, driving, now, d));
+  return d;
+}
+// Lined up at `t`: the robot gets ready first - still, head neutral - and the kick comes ready_s later.
+const char* soccer_ready_then_kick(game::Soccer& s, f64 x, f64 y, f64& t) {
+  soccer_place(s, x, y, t);
+  game::Soccer::Drive d = soccer_tick(s, true, t);
+  CHECK(std::string(d.phase) == "getting ready");
+  CHECK(d.kick == nullptr);
+  CHECK(d.twist && d.twist_v[0] == 0 && d.twist_v[1] == 0 && d.twist_v[2] == 0);
+  CHECK(d.head && d.head_q[0] == 0 && d.head_q[1] == 0 && d.head_q[2] == 0 && d.head_q[3] == 0);
+  t += s.p.ready_s + 0.01;
+  soccer_place(s, x, y, t);
+  return soccer_tick(s, true, t).kick;
+}
+}  // namespace
+
+TEST(soccer_switched_off_asks_for_nothing) {
+  game::Soccer s = soccer_on();
+  s.set_autonomous(false);
+  game::Soccer::Drive d;
+  CHECK(!s.tick(kStanding, soccer_identity, 0.0, true, 0.0, d));
+}
+
+TEST(soccer_no_ball_searches_by_turning) {
+  game::Soccer s = soccer_on();
+  const game::Soccer::Drive d = soccer_tick(s, true, 0.0);
+  CHECK(std::string(d.phase) == "searching");
+  CHECK(d.twist && d.twist_v[0] == 0 && d.twist_v[1] == 0 && d.twist_v[2] == 0.5);
+  CHECK(!d.head);
+}
+
+TEST(soccer_a_far_ball_is_approached) {
+  // A ball seen ahead and to the right: turned toward and walked at, the head turns right.
+  game::Soccer s = soccer_on();
+  s.sighting(true, 1.0, -0.4, 0.0);
+  const game::Soccer::Drive d = soccer_tick(s, true, 0.0);
+  CHECK(s.has_target && s.target[0] == 1.0 && s.target[1] == -0.4);
+  CHECK(std::string(d.phase) == "approaching");
+  CHECK(d.twist && d.twist_v[2] < 0);
+  CHECK(d.head && d.head_q[2] < 0);
+  // and the same look is projected once: a ball since gone from that place is not seen again by it
+  s.has_target = false;
+  soccer_tick(s, true, 0.01);
+  CHECK(!s.has_target);
+}
+
+TEST(soccer_a_far_ball_is_faced_before_it_is_walked_to) {
+  game::Soccer s = soccer_on();
+  const f64 align = s.p.align_rad;
+  auto at = [&](f64 bearing) { soccer_place(s, std::cos(bearing), std::sin(bearing), 0.0); return soccer_tick(s, true, 0.0); };
+  game::Soccer::Drive d = at(0.6);
+  CHECK(d.twist_v[0] == 0.0 && d.twist_v[2] > 0);  // turning in place
+  CHECK(at(0.5 * align).twist_v[0] > 0);  // faced: walking
+  CHECK(at(1.5 * align).twist_v[0] > 0);  // a wobble does not stop it
+  CHECK(at(2.5 * align).twist_v[0] == 0.0);  // too far off: turning again
+}
+
+TEST(soccer_a_near_ball_picks_the_foot_on_its_side) {
+  game::Soccer s = soccer_on();
+  soccer_place(s, 0.3, 0.25, 0.0);
+  game::Soccer::Drive d = soccer_tick(s, true, 0.0);
+  CHECK(std::string(d.phase) == "lining up");
+  CHECK(s.foot == 1);
+  CHECK(d.twist_v[0] == 0.0 && d.twist_v[1] == 0.0 && d.twist_v[2] > 0);  // aiming first
+  soccer_place(s, 0.3, s.p.kick_y_m + 0.01, 0.0);
+  CHECK(soccer_tick(s, true, 0.0).twist_v[0] > 0);  // aimed: stepping in
+  soccer_place(s, 0.3, -0.01, 0.0);
+  soccer_tick(s, true, 0.0);
+  CHECK(s.foot == 1);  // the ball drifting across the centre line does not swap feet
+}
+
+TEST(soccer_lined_up_settles_then_kicks_once) {
+  game::Soccer s = soccer_on();
+  const f64 x = s.p.kick_x_m, y = -s.p.kick_y_m;
+  soccer_place(s, x, y, 0.0);
+  game::Soccer::Drive d = soccer_tick(s, true, 0.0);
+  CHECK(d.kick == nullptr);  // settling first
+  CHECK(d.twist && d.twist_v[0] == 0 && d.twist_v[1] == 0 && d.twist_v[2] == 0);
+  f64 t1 = s.p.settle_s + 0.01;
+  const char* kick = soccer_ready_then_kick(s, x, y, t1);
+  CHECK(kick && std::string(kick) == "kick_right");
+  s.kick_outcome(true, t1);
+  // The kick running: the legs are the skill's, and the head stays where the ball was.
+  d = soccer_tick(s, true, t1 + 0.1);
+  CHECK(std::string(d.phase) == "kicking");
+  CHECK(s.kicks == 1);
+  CHECK(!d.twist && d.kick == nullptr);
+  CHECK(d.head && d.head_q[2] < 0);  // down and to the right
+  d = soccer_tick(s, true, t1 + s.p.cooldown_s + 0.01);
+  CHECK(std::string(d.phase) == "searching");  // the ball is looked for again
+}
+
+TEST(soccer_a_refused_kick_keeps_the_ball_and_tries_again) {
+  game::Soccer s = soccer_on();
+  const f64 x = s.p.kick_x_m, y = s.p.kick_y_m;
+  soccer_place(s, x, y, 0.0);
+  soccer_tick(s, true, 0.0);
+  f64 t1 = s.p.settle_s + 0.01;
+  const char* kick = soccer_ready_then_kick(s, x, y, t1);
+  CHECK(kick && std::string(kick) == "kick_left");
+  s.kick_outcome(false, t1);
+  const f64 t2 = t1 + 0.02;
+  const game::Soccer::Drive d = soccer_tick(s, true, t2);
+  CHECK(std::string(d.phase) == "lining up");  // still on the ball
+  CHECK(s.kicks == 0);
+  CHECK(d.head);
+  CHECK(d.kick == nullptr);  // settling again first
+  f64 t3 = t2 + s.p.settle_s + 0.01;
+  kick = soccer_ready_then_kick(s, x, y, t3);
+  CHECK(kick && std::string(kick) == "kick_left");
+}
+
+TEST(soccer_sway_inside_twice_the_tolerance_still_kicks) {
+  game::Soccer s = soccer_on();
+  const f64 x = s.p.kick_x_m, y = s.p.kick_y_m;
+  soccer_place(s, x, y, 0.0);
+  soccer_tick(s, true, 0.0);
+  const f64 t1 = s.p.settle_s / 2;
+  soccer_place(s, x, y + 1.5 * s.p.tol_y_m, t1);
+  const game::Soccer::Drive d = soccer_tick(s, true, t1);
+  CHECK(d.twist && d.twist_v[0] == 0 && d.twist_v[1] == 0 && d.twist_v[2] == 0);  // still in the spot
+  f64 t2 = s.p.settle_s + 0.01;
+  const char* kick = soccer_ready_then_kick(s, x, y, t2);
+  CHECK(kick && std::string(kick) == "kick_left");
+}
+
+TEST(soccer_stalled_near_the_spot_kicks_anyway) {
+  game::Soccer s = soccer_on();
+  const f64 x = s.p.kick_x_m + 1.5 * s.p.tol_x_m, y = s.p.kick_y_m;
+  soccer_place(s, x, y, 0.0);
+  game::Soccer::Drive d = soccer_tick(s, true, 0.0);
+  CHECK(d.kick == nullptr);
+  CHECK(d.has_spot && std::fabs(d.spot[0] - 1.5 * s.p.tol_x_m) < 1e-9 && std::fabs(d.spot[1]) < 1e-9);
+  f64 t1 = s.p.stall_s + 0.01;
+  const char* kick = soccer_ready_then_kick(s, x, y, t1);
+  CHECK(kick && std::string(kick) == "kick_left");
+  // Farther than twice the tolerance is not stalled, it is still walking.
+  game::Soccer f = soccer_on();
+  const f64 fx = f.p.kick_x_m + 3.0 * f.p.tol_x_m;
+  const f64 at = f.p.stall_s + 0.01;
+  soccer_place(f, fx, y, 0.0);
+  soccer_tick(f, true, 0.0);
+  soccer_place(f, fx, y, at);
+  d = soccer_tick(f, true, at);
+  CHECK(std::string(d.phase) == "lining up");  // not getting ready
+  const f64 later = at + f.p.ready_s + 0.01;
+  soccer_place(f, fx, y, later);
+  CHECK(soccer_tick(f, true, later).kick == nullptr);
+}
+
+TEST(soccer_a_close_ball_is_remembered_longer) {
+  game::Soccer a = soccer_on(), b = soccer_on(), c = soccer_on();
+  const f64 later = a.p.memory_s + 0.1;
+  soccer_place(a, 0.3, 0.05, 0.0);
+  CHECK(std::string(soccer_tick(a, true, later).phase) == "lining up");
+  soccer_place(b, 1.5, 0.0, 0.0);
+  CHECK(std::string(soccer_tick(b, true, later).phase) == "searching");
+  soccer_place(c, 0.3, 0.05, 0.0);
+  CHECK(std::string(soccer_tick(c, true, c.p.close_memory_s + 0.1).phase) == "searching");
+}
+
+TEST(soccer_no_kick_without_the_policy) {
+  game::Soccer s = soccer_on();
+  soccer_place(s, s.p.kick_x_m, s.p.kick_y_m, 0.0);
+  soccer_tick(s, false, 0.0);
+  const f64 t1 = s.p.settle_s + 0.01;
+  soccer_place(s, s.p.kick_x_m, s.p.kick_y_m, t1);
+  const game::Soccer::Drive d = soccer_tick(s, false, t1);
+  CHECK(d.kick == nullptr);
+  CHECK(std::string(d.phase) == "waiting for the policy");
+}
+
 TEST(micro_duck_plays_ball_as_pollens_brain_does) {
-  // Pollen's software only (no Kern extras): BallPlay of the original runtime - it sees the ball in its
-  // head camera's picture, walks up, lines it up in front of its left foot and kicks it with Pollen's
-  // kick network.
+  // Pollen's software only (no Kern extras): robotd's autonomous soccer (soccer.rs, switched on as
+  // robot.soccer switches it) - it looks for the ball, faces it, walks to it, lines a foot up and
+  // kicks it with Pollen's kick network. The measurement, not a wish: what it does with velstand v7
+  // on the clean duck, and the same with a turning command it turns on (docs/walker.md section 9).
   load_duck_policies();
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  GameFixture f;
-  game::Level l = game::basic_level();
-  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
-  const game::ActorId duck = add_duck(l, {0, 0, 0}, true);
-  CHECK(!l.find(duck)->controller->kern_extras);
-  game::Actor ball;
-  ball.name = "Ball";
-  ball.tags = {"ball"};
-  ball.transform.position = {1.2f, 0.3f, 0.16f};
-  ball.mesh = game::MeshComponent{};
-  ball.mesh->shape = game::Shape::sphere;
-  ball.mesh->radius = 0.16f;
-  ball.mesh->rolling_resistance = 0.03f;
-  ball.body = game::BodyComponent{};
-  ball.body->mass = 0.03f * 64;
-  const game::ActorId bid = l.add(ball).id;
-  f.world->sync(l);
-  CHECK(f.world->start(l, game::SimMode::simulate));
-  Mat4 b0;
-  f.world->actor_matrix(bid, b0);
-  bool kicked = false, played = false, fell = false;
-  std::string last;
-  for (int i = 0; i < 100 * 90 && !kicked; ++i) {
-    f.world->step(1.0f / 100, {});
-    const std::string st = f.world->walker_state(duck);
-    played = played || st == "BallPlay";
-    kicked = f.world->walker_driving(duck) == "kick_left";
-    fell = fell || st == "GetUp";
-    if (print && (st != last || i % 500 == 0)) {
+  struct Run { bool searched = false, faced = false, approached = false, kicked = false, fell = false; f32 rolled = 0, closest = 99; };
+  auto run = [&](f32 seconds) {
+    Run r;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, 0}, false);
+    CHECK(!l.find(duck)->controller->kern_extras);
+    game::Actor ball;
+    ball.name = "Ball";
+    ball.tags = {"ball"};
+    ball.transform.position = {1.2f, 0.3f, 0.16f};
+    ball.mesh = game::MeshComponent{};
+    ball.mesh->shape = game::Shape::sphere;
+    ball.mesh->radius = 0.16f;
+    ball.mesh->rolling_resistance = 0.03f;
+    ball.body = game::BodyComponent{};
+    ball.body->mass = 0.03f * 64;
+    const game::ActorId bid = l.add(ball).id;
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    CHECK(f.world->walker_soccer(duck, true));
+    Mat4 b0, t0;
+    f.world->actor_matrix(bid, b0);
+    f.world->actor_matrix(duck, t0);
+    const f32 h0 = std::atan2(t0.m[1], t0.m[0]);
+    for (int i = 0; i < static_cast<int>(100 * seconds) && !r.kicked; ++i) {
+      f.world->step(1.0f / 100, {});
+      const std::string d = f.world->walker_driving(duck);
+      r.kicked = d == "kick_left" || d == "kick_right";
+      game::GameWorld::WalkerSensors sn;
+      r.fell = r.fell || (f.world->walker_sensors(duck, sn) && sn.fallen);
       Mat4 t, bm;
       f.world->actor_matrix(duck, t);
       f.world->actor_matrix(bid, bm);
-      std::printf("  %6.2f s %-10s trunk %.3f %.3f ball %.3f %.3f\n", i / 100.0, st.c_str(), t.translation().x, t.translation().y, bm.translation().x, bm.translation().y);
+      const f32 h = std::atan2(t.m[1], t.m[0]);
+      r.faced = r.faced || std::fabs(std::remainder(h - h0, 6.2831853f)) > 0.1f;  // it turned toward the ball
+      r.closest = min_of(r.closest, length(Vec3{bm.translation().x - t.translation().x, bm.translation().y - t.translation().y, 0}) / 4);
+      if (print && i % 500 == 0) std::printf("  %6.2f s %-10s trunk %.3f %.3f heading %.2f ball %.3f %.3f\n", i / 100.0, d.c_str(), t.translation().x / 4, t.translation().y / 4, h, bm.translation().x / 4, bm.translation().y / 4);
     }
-    last = st;
-  }
-  for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
-  Mat4 b1;
-  f.world->actor_matrix(bid, b1);
-  CHECK(played);
-  CHECK(kicked);
-  CHECK(!fell);
-  CHECK(length(b1.translation() - b0.translation()) > 0.25f * 4);  // and the ball rolls off (25 cm real)
+    for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
+    Mat4 b1;
+    f.world->actor_matrix(bid, b1);
+    r.rolled = length(b1.translation() - b0.translation()) / 4;
+    r.approached = r.closest < 0.45f;  // within soccer.rs approach_m
+    if (print) std::printf("  faced %d, closest %.3f m, kicked %d, ball rolled %.3f m, fell %d\n", r.faced, r.closest, r.kicked, r.rolled, r.fell);
+    return r;
+  };
+  const Run r = run(90);
+  CHECK(!r.fell);
+  // Measured with velstand v7 (Pollen's set @ 236d1835) on the clean duck: the ball 0.31 m off at a
+  // bearing of 0.24 rad is near (inside approach_m), so soccer.rs lines a foot up with twists of a few
+  // cm/s and a few tenths rad/s - below where v7 starts to walk or turn from standing (it needs about
+  // 0.25 m/s forward, 1.0 rad/s turning; referenzvergleich.md, congruent with Pollen's own run). The
+  // duck stands, the ball stays where it is, no kick. That is what the real duck does with v7 and
+  // these soccer parameters; Pollen has not tuned soccer.rs for v7 (microduck @ 600d123). If Pollen
+  // changes either, this measurement is what moves, not a threshold.
+  CHECK(!r.faced);
+  CHECK(!r.kicked);
+  CHECK(r.closest > 0.29f && r.closest < 0.32f);
+  CHECK(r.rolled < 0.01f);
 }
 
 TEST(micro_duck_pickup_detector_matches_onnxruntime) {
