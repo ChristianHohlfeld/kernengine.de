@@ -25,65 +25,90 @@ fanhao375/microduck-replica `software/studio`):
 | `ImuDecoder` | Pollen `duck-control/src/imu.rs` SflpDecoder (Gyro 17,5 mdps/LSB, Quaternion als binary16, Montage-Quaternion, letzter guter Wert gehalten, Median aus drei) | Pollens Unit-Tests eins zu eins |
 | `Robot::read/write/arm` | Laufzeit: ein Sync-Read `[200, 20..24, 30..34, 10..14]` ab 56 mit 15 Bytes, ein Sync-Write der Ziele, Gains als RAM-Block 48..51 | `robot_reads_and_drives_the_virtual_duck` |
 
-Nicht übernommen (gehört nicht zum Bus): Logbuch-Texte des Studios (Kern meldet auf Englisch, die
-Oberfläche übersetzt), das Verschieben gespeicherter Posen nach einer Kalibrierung (Kern speichert
-Posen als Lehrer-Keyframes in Modell-Radiant, sie hängen nicht am Rohwert), die „Lebendigkeit“
-(zufällige Kopfbewegungen).
+| `solve_imu_mount` | `studio/imu_calib.py` solve (Einbaulage der IMU aus fünf Schritten, alle Regeln und Rückfragen) | `robot_imu_mount_is_the_studios`: 14 Fälle (gerade, verdreht, schief, vertauscht, zu wenig, zu viel, unruhig, umgedreht, grob, nicht verifiziert, schräg) |
+| Regler auf der Ente | robotd (Pollen, ins `walker.cpp` der Simulation portiert) | `micro_duck_controller_fed_its_own_sensors_commands_the_same`: gespeist = ungespeist, bitgleich |
+
+Die Texte der Meldungen sind Kerns (englisch, die Oberfläche übersetzt), nicht die chinesischen des Studios.
 
 ## Auf der Ente
 
+Einmal auf der Radxa (Radxa-OS oder das Replik-Image), als root:
+
 ```
-kern/tools/build_robotd.sh                      # auf der Radxa (oder CXX=aarch64-linux-gnu-g++)
-build-robotd/kern_robotd --port /dev/ttyS3 --web <Kern-Web-Build> --http 8080
+curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 ```
 
-Dann im Browser (Handy im selben Netz): `http://<ente>:8080/studio/` → **Roboter**. Kern Studio
-kommt dabei von der Ente selbst; die Seite und der WebSocket haben denselben Ursprung. Von
-`https://kernengine.de` aus lässt der Browser keine Verbindung zu `ws://` im lokalen Netz zu – das
-Panel sagt dann, welche Adresse zu öffnen ist.
+Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-arm64`; ohne Netz oder mit
+`--build`: aus dem Repository gebaut), die Netze des Policy-Sets, Kern Studio für den Betrieb ohne Internet,
+legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
+und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
+Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
 
-Ohne Ente: `kern_robotd --virtual --web kern/web` – derselbe Daemon auf dem HD-1910-Simulator.
+Dann im Browser: **https://kernengine.de/editor/ → Roboter → Adresse `<ente>.local`**. Beim ersten Mal
+„Der Ente vertrauen“: ein Tab öffnet `https://<ente>:8443/robot/trust`, das Zertifikat der Ente (beim
+ersten Start selbst erzeugt: EC P-256, ihr Name, `name.local`, ihre Adressen) einmal bestätigen – danach
+verbindet sich das Panel direkt per `wss://`. Ohne Internet: `http://<ente>.local:8080/` ist dasselbe
+Kern Studio, von der Ente selbst ausgeliefert.
+
+Ohne Ente: `kern_robotd --virtual --web kern/web --policies kern/third_party/microduck` – derselbe Daemon
+auf dem HD-1910-Simulator mit virtueller IMU-Platine.
 
 ## Das Panel
 
-- **Servos**: 15 Zeilen in Pollens Reihenfolge (Winkel in Modell-Grad, Rohwert, °C, V, mA), je Servo
-  Halten/Loslassen und ±20 Schritte; *Alle halten* (Ziel erst auf die aktuelle Stellung, Gains des
-  Hauptprogramms P5 D0 Limit 1000), *Alle loslassen* (sofort aus, gesperrt bis wieder gehalten wird),
-  *Stopp*. Dazu die IMU (Schwerkraft, Gyro).
+- **Verbindung**: Adresse, Vertrauen (https), Akku (Mittel der Servospannungen, 6,6 V leer – 8,2 V voll wie
+  `duck-control/src/model.rs`).
+- **Servos**: 15 Zeilen in Pollens Reihenfolge (Winkel in Modell-Grad, Rohwert, °C, V, mA, Alarm-Bits),
+  je Servo Halten/Loslassen, ±20 Schritte, Richtung ±; *Alle halten* (Ziel erst auf die aktuelle
+  Stellung, Gains des Hauptprogramms P5 D0 Limit 1000), *Alle loslassen* (gesperrt bis wieder gehalten
+  wird), *Stopp*, *Lebendigkeit* (die Kopf-Gesten des Studios mit ihren Gewichten), *Scannen*,
+  *Timing-Test* (200 Sync-Reads), IMU-Anzeige.
 - **Neue Servos (IDs)**: Suche 0–253; ein neuer Servo (ab Werk ID 1) bekommt die ID seines Platzes
-  (10–14 rechtes Bein, 20–24 linkes Bein, 30–34 Hals/Kopf/Schnabel). 200 ist die IMU-Platine und
-  wird nie vergeben; eine belegte ID wird abgelehnt.
-- **Posen**: die offiziellen Keyframes Null, Stehen, Sitzen, Falten (Falten mit 88° am Knie).
-- **Nullpunkt-Kalibrierung**: ausgewählte Servos, Vorschau mit Abweichung in Grad (über 30° wird
-  nachgefragt), Sicherung der alten Offsets, Rückgängig.
-- **Lehrer**: *Puppe folgt der Ente* – die Puppe auf der Posier-Bühne nimmt die Stellung der echten
-  Ente an (Studio-Befehl `trainerMirror`), mit *+ Keyframe* wird sie Teil der Bewegung. *Ente
-  übernimmt die Pose der Puppe* – die 14 Gelenke der Puppe als Ziele (der Schnabel bleibt).
-- **Laufen (Kern-Netz)**: siehe unten.
-- **Kalibrierdatei**: lesen, prüfen (15 Gelenke in fester Reihenfolge, Richtung ±1, Rohwert 0–4095),
-  speichern.
+  (10–14 rechtes Bein, 20–24 linkes Bein, 30–34 Hals/Kopf/Schnabel). 200 ist die IMU-Platine und wird nie
+  vergeben; eine belegte ID wird abgelehnt.
+- **Posen**: die offiziellen Keyframes (Falten mit 88° am Knie), sanft (Rampe der Servos) oder gestreamt;
+  gespeicherte Posen wie im Studio (`servo-posen/*.json`, Löschen in den Papierkorb), die nach einer
+  Nullpunkt-Kalibrierung mitwandern.
+- **Nullpunkt-Kalibrierung**: Auswahl, Vorschau (über 30° wird nachgefragt), Sicherung, 0x0B mit Rückfall
+  auf Register 31 und Ausgleich des Herabhängens, danach halten; Kalibrierdatei (`zero_raw 2048`,
+  `calibrated true`) und gespeicherte Posen ziehen mit. Rückgängig schreibt die Offsets zurück.
+- **IMU-Einbaulage**: die fünf Schritte des Studios (ruhig, vor, zurück, links, rechts – oder grob:
+  gehalten, ruhig und vor), aufgenommen mit 10 Hz auf der Ente, berechnet wie `imu_calib.py` (Test
+  `robot_imu_mount_is_the_studios`), Rückfragen zum Abhaken, dann in die Kalibrierdatei
+  (`imu_mount_quat`, `imu_mount_verified`).
+- **Laufen (Kern-Regler)**: siehe unten; Schieberegler, Bewegungen (Sitzen/Stehen, Aufheben, Kicks, Rolle,
+  Sprung), Kopf, Schnabel, Quaken, autonom, Gamepad (Gamepad-API, Tastenbelegung des Roboter-Pads).
+- **Lehrer**: Puppe folgt der Ente (`trainerMirror`) → von Hand posieren → *+ Keyframe*; Ente übernimmt die
+  Pose der Puppe; die gelernten Netze des Levels gehen auf die Ente (`motions/<name>.onnx`) und laufen dort
+  als ihre Bewegungen.
+- **Roboter-Log (digitaler Zwilling)**: je Takt 61 Beobachtungen und 14 Aktionen als CSV
+  (`lehrer::RobotLog`) für den Abgleich mit der Simulation (`docs/kalibrierung.md`).
+- **Register**: alle 62 Register 0–86 mit Namen, Bereich und Warnungen (ID, Baudrate, Antwortstufe,
+  Winkelgrenzen, Schutzbedingungen, Modus, Drehmoment), Schreiben mit EEPROM-Entsperren, Neustart 0x08.
+- **Kalibrierdatei**, **Protokoll** (was jede Operation getan hat).
 
 ## Laufen
 
-`kern_robotd` fährt die Ente selbst mit einem Netz (Standard `velstand.onnx`, `--policy`), in der
-Schleife der Laufzeit: 50 Hz, je Takt ein Sync-Read (IMU + 15 Servos), Beobachtung wie im Training
-(`docs/walker.md`: Gyro, Schwerkraft, Gelenke minus Default-Pose aus den Metadaten des Netzes,
-Gelenkgeschwindigkeiten, letzte Aktion, Twist), Ziel = Default + 0,9 · Aktion, Tiefpass Kopf 0,5 /
-Beine 0,7, begrenzt auf eine Umdrehung (robotd-params, safety.rs). Davor: Arm wie das Hauptprogramm
-(Gains als RAM-Block, Rücklesen), eine Sekunde Aufrichten in die Default-Pose, Start erst mit
-bereiter IMU (25 Quaternionen). Laufen ist nur erlaubt, wenn die Kalibrierdatei
-`motion_enabled = true` und `imu_mount_verified = true` sagt – dieselbe Sperre wie bei der
-Laufzeit der Replik. Kippt der Rumpf über 26° (Schwerkraft z > −0,90, drei Takte), lässt sie los.
+Die echte Ente läuft auf **demselben Regler wie die Simulation**: `kern_robotd` hält eine kopflose Welt
+mit einer Micro Duck, deren Regler (`GameWorld`, robotd portiert in `walker.cpp`) je 50-Hz-Takt die echten
+Sensoren bekommt (`GameWorld::set_walker_feed`: Lage und Gyro der IMU-Platine, 14 Encoder, ihre
+Geschwindigkeiten) statt der simulierten. Was er kommandiert (`walker_output`: 14 Ziele, Schnabel,
+Firmware-Gain), geht als ein Sync-Write an die Servos; der Gain als P des HD-1910 (Lauf-P des
+Hauptprogramms, die anderen anteilig wie `bus_feetech.rs`: 200 → P, 50 → P/4). Damit gelten auf der Ente:
+das Policy-Set (velstand, alpha, Sitzen/Aufstehen, Aufheben, Kicks, Rolle, Sprung, die Bewegungen des
+Lehrers), robotds Aktionsskala 0,9 und Tiefpass, die Pause beim Hochheben (der CNN-Detektor), die
+Antwort auf einen Sturz (schlaff, Landung, zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und
+Körperbefehle, Pad-Tasten, Autonomie. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
+zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
+Abweichung 0).
 
-Noch nicht übernommen aus robotd: der Pick-up-Detektor (Pause beim Hochheben), das kontrollierte
-Fallen mit weichem Gain und das Aufstehen danach, die übrigen Netze (Sitzen, Aufheben). In der
-Simulation hat Kern sie (`GameWorld::run_controller`), auf der echten Ente kommen sie mit den
-ersten Messungen dazu.
+Vor dem Regler: Arm wie das Hauptprogramm, eine Sekunde Aufrichten in die Grundpose, IMU bereit.
+Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
+dieselbe Sperre wie bei der Replik.
 
 ## Prüfen
 
 ```
 CXX=g++ CC=gcc kern/tests/run.sh                 # die Unit-Tests oben
-python3 kern/tests/robot_daemon_test.py          # der Daemon auf der virtuellen Ente, auch Laufen
+python3 kern/tests/robot_daemon_test.py          # der Daemon auf der virtuellen Ente: alles oben, auch Sturz, https/wss
 python3 kern/tools/robot_vectors.py <replica>/software/studio > kern/tests/robot_vectors.inc
 ```
