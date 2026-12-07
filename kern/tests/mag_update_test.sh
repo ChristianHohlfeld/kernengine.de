@@ -261,6 +261,7 @@ case "$out" in *"release ${w:0:7} computes otherwise (trainer $t1): it waits whi
 [ "$(head_of)" = "$o" ] || fail "waits: something was checked out"
 kill -0 "$order_pid" || fail "waits: the service was ended"
 echo "14b. another training than the order's (one from the Studio): the release does not wait - it is checked out (the build then is cut short here)"
+live "$x"
 mock "$((order_port + 1))" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "b"
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$((order_port + 1))/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$((order_port + 1))" timeout 25 "$update" --auto 2>&1)"; set -e
