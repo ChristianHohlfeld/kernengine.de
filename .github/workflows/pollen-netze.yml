@@ -10,6 +10,10 @@ on:
         description: "A revision of pollen-robotics/microduck-policies (a commit, or main)"
         required: false
         default: "main"
+      zeigen:
+        description: "Files to also print into the log as base64 (space-separated), for sessions that cannot download artifacts; check them against SHA256SUMS"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -35,6 +39,19 @@ jobs:
           curl -fsSL --retry 3 "https://huggingface.co/api/models/pollen-robotics/microduck-policies/commits/main" -o netze/commits.json || true
           curl -fsSL --retry 3 "https://huggingface.co/api/models/pollen-robotics/microduck-policies/refs" -o netze/refs.json || true
           (cd netze && sha256sum $(cat files) | tee SHA256SUMS)
+      - name: Print files into the log
+        if: ${{ inputs.zeigen != '' }}
+        env:
+          ZEIGEN: ${{ inputs.zeigen }}
+        run: |
+          set -euo pipefail
+          cd netze
+          for f in $ZEIGEN; do
+            case "$f" in */*|..*) echo "not a file of the set: $f"; exit 1;; esac
+            echo "B64BEGIN $f $(sha256sum "$f" | cut -d' ' -f1)"
+            base64 -w 100 "$f" | sed "s/^/B64 $f /"
+            echo "B64END $f"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: pollen-netze
