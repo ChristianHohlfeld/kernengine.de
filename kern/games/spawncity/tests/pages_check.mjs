@@ -1,5 +1,6 @@
 // The addresses of SpawnCity on the page, opened as a player opens them (Playwright + Chromium): each loads without an error
-// in the console, without an uncaught error and without a file of the page that is not there (a status of 400 or more).
+// in the console, without an uncaught error and without a file of the page that is not there (a status of 400 or more) -
+// and START starts the game the same way.
 // Run in the page as it is published (kern/games/spawncity/tools/site.sh lays it out):
 //
 //   SC_ROOT=<the page's folder> node kern/games/spawncity/tests/pages_check.mjs
@@ -37,6 +38,12 @@ for (const address of pages) {
   const at = page.url().slice(base.length);
   const started = await page.evaluate(() => !!document.querySelector("canvas")).catch(() => false);
   if (!started) wrong.push("no canvas: the game did not start");
+  // (and START, as a player presses it: the game starts without an error - asking for the pointer lock among it)
+  const start = page.getByRole("button", {name: "START", exact: true}).first();
+  if (started && await start.isVisible().catch(() => false)) {
+    await start.click({timeout: 10000}).catch(e => wrong.push(`START: ${e.message.split("\n")[0]}`));
+    await page.waitForTimeout(6000);
+  } else if (started) wrong.push("no START: the title screen did not come");
   console.log(`${wrong.length ? "FAIL" : "ok  "} ${address}${at.split("?")[0] !== address ? ` (-> ${at.split("?")[0]})` : ""}`);
   for (const w of wrong) console.log(`       ${w}`);
   failures += wrong.length ? 1 : 0;
