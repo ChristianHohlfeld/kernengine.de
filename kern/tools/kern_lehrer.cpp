@@ -376,7 +376,7 @@ int referenz(const Options& o) {
     std::fprintf(f, "],\n");
   }
   // 3. The whole robot on its policy, as trained (velstand, action scale 1): what it does at a command.
-  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; bool play = false; };
+  struct Lauf { const char* name; f32 vx, vy, wz, seconds; bool rollers = false; const char* skill = nullptr; f32 skill_at = 0; bool play = false; bool studio = false; };
   // How far a run's numbers move by themselves (tools/referenz/pollen_soll.py STREUUNG): the standing
   // robot started a little higher, 8 times, in steps of 0.1 mm.
   constexpr int kScatterRuns = 8;
@@ -393,7 +393,11 @@ int referenz(const Options& o) {
                          // (the pick with gear play, as that policy is trained: how low the beak gets on the robot as it is)
                          {"aufheben_spiel", 0, 0, 0, 6, false, "pick", 1.0f, true},
                          // (backwards, as the autonomy steps back from a ball it lost sight of)
-                         {"rueck_0.2", -0.2f, 0, 0, 8}, {"rueck_0.2_spiel", -0.2f, 0, 0, 8, false, nullptr, 0, true}};
+                         {"rueck_0.2", -0.2f, 0, 0, 8}, {"rueck_0.2_spiel", -0.2f, 0, 0, 8, false, nullptr, 0, true},
+                         // (fed as the game and the robot feed it - the Studio's duck: the command through robotd's EMA,
+                         // the joint speeds one tick old as in training, the IMU as it is; pollen_soll.py does the same)
+                         {"vor_0.4_studio", 0.4f, 0, 0, 10, false, nullptr, 0, false, true},
+                         {"drehen_1.0_studio", 0, 0, 1.0f, 8, false, nullptr, 0, false, true}};
   f32 rest_height[2] = {0, 0};  // the trunk at rest: on its soles, on its skates
   for (int k = 0; k < 2; ++k) {
     if (k == 1 && !game::walker_policy("roller.onnx")) continue;
@@ -420,7 +424,8 @@ int referenz(const Options& o) {
       w.set_walker_action(r.duck, zero);
     }
     // The policy is fed as the script feeds it: the command at once, the joint speeds of this tick.
-    w.set_walker_script_timing(r.duck, true);
+    // (A "_studio" run is fed as the Studio's duck is.)
+    if (!l.studio) w.set_walker_script_timing(r.duck, true);
     w.walker_command(r.duck, l.vx, l.vy, l.wz, 0);
     // The head is held straight, as in the reference: the robot's daemon looks around when it has
     // stood still for a while (GameWorld::idle_walker) - Pollen's simulator has no such thing, and
