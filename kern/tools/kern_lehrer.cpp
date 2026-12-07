@@ -784,7 +784,11 @@ int play_train(const Options& o) {
   imitate_play(*learner, rounds, episodes, o.seed, pool, [&](i32 round, const PlayImitationReport& r) {
     std::printf("  round %d (%.0f s): %d samples, error %.5f | ", round, std::chrono::duration<f64>(std::chrono::steady_clock::now() - t0).count(), r.samples, r.mse);
     print_play("the network (clean robot)", r.student);
-    write_file(out, export_onnx(learner->actor(), learner->actor_normalizer(), play_metadata()));
+    const std::vector<u8> onnx = export_onnx(learner->actor(), learner->actor_normalizer(), play_metadata());
+    write_file(out, onnx);
+    // (every round kept as well: the round to take is chosen afterwards, by --spielen-pruefen)
+    const std::string stem = out.size() > 5 && out.substr(out.size() - 5) == ".onnx" ? out.substr(0, out.size() - 5) : out;
+    write_file(stem + "_runde" + std::to_string(round + 1) + ".onnx", onnx);
     if (!o.checkpoint.empty()) write_file(o.checkpoint, learner->save());
     std::fflush(stdout);
   });
@@ -1020,6 +1024,7 @@ int main(int argc, char** argv) {
     else if (a == "--netz") o.play_net = next();
     else if (a == "--biss-fenster") o.play = 3;
     else if (a == "--halt-messen") o.play = 4;
+    else if (a == "--huelle-messen") o.play = 5;
     else if (a == "--demo-spur") o.play = 6;
     else if (a == "--nachahmungs-lohn") o.imitate_reward = static_cast<f32>(std::atof(next()));
     else {
@@ -1046,7 +1051,8 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --spielen-pruefen vorbild|play.onnx [--episodes 24]   how the demonstration or a network plays\n"
                    "       kern_lehrer --spielen-ueben play.onnx [--iterations 300] [--envs 32] [--out play_geuebt.onnx]   then practise (PPO, the rewards only)\n"
                    "       kern_lehrer --spielen-spur [--seed N] [--randomized] [--netz play.onnx]   one play episode, decision by decision\n"
-                   "       kern_lehrer --biss-fenster | --halt-messen   where the beak gets a sock / how far the duck goes after stop\n");
+                   "       kern_lehrer --biss-fenster | --halt-messen   where the beak gets a sock / how far the duck goes after stop\n"
+                   "       kern_lehrer --huelle-messen                  what the walking network does on the play layer's commands\n");
       return 2;
     }
   }
@@ -1100,6 +1106,7 @@ int main(int argc, char** argv) {
   if (o.play == 2) return play_trace(o);
   if (o.play == 3) { measure_bite(kPlayBeakOpen, kPlayBeakClose, true, thread_pool(max_of(1, static_cast<i32>(std::thread::hardware_concurrency())))); return 0; }
   if (o.play == 4) { measure_stop(); return 0; }
+  if (o.play == 5) { measure_envelope(); return 0; }
   if (o.play == 6) return demo_trace(o);
   if (o.play) return play_train(o);
   if (o.out.empty()) o.out = o.scenario.empty() ? o.task + ".onnx" : "scenario.onnx";

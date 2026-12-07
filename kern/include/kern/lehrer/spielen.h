@@ -66,6 +66,7 @@ class PlayEnv : public Env {
  private:
   friend BiteSpot measure_bite(f32, f32, bool, const ParallelFor&);
   friend void measure_stop();
+  friend void measure_envelope();
   void observe();
   struct Impl;
   std::unique_ptr<Impl> impl_;
@@ -110,6 +111,8 @@ BiteSpot measure_bite(f32 open, f32 close, bool print = true, const ParallelFor&
 BiteSpot bite_spot(const ParallelFor& parallel = {});
 /// How far the duck still goes when it is told to stop from a slow walk (kern_lehrer --halt-messen).
 void measure_stop();
+/// What the walking network does on the play layer's commands (kern_lehrer --huelle-messen).
+void measure_envelope();
 
 PlayImitationReport imitate_play(Ppo& learner, i32 rounds, i32 episodes, u64 seed, const ParallelFor& parallel = {},
                                  const std::function<void(i32 round, const PlayImitationReport&)>& progress = {});
