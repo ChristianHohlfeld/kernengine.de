@@ -39,8 +39,9 @@ for (const address of pages) {
   const started = await page.evaluate(() => !!document.querySelector("canvas")).catch(() => false);
   if (!started) wrong.push("no canvas: the game did not start");
   // (and START, as a player presses it: the game starts without an error - asking for the pointer lock among it)
-  const start = page.getByRole("button", {name: "START", exact: true}).first();
-  if (started && await start.isVisible().catch(() => false)) {
+  // (the visible one: the original's page keeps a START of its own, hidden)
+  const start = page.locator("button:visible", {hasText: /^\s*START\s*$/}).first();
+  if (started && await start.waitFor({state: "visible", timeout: 30000}).then(() => true, () => false)) {
     await start.click({timeout: 10000}).catch(e => wrong.push(`START: ${e.message.split("\n")[0]}`));
     await page.waitForTimeout(6000);
   } else if (started) wrong.push("no START: the title screen did not come");
