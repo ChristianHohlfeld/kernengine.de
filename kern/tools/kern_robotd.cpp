@@ -14,6 +14,11 @@
 // 20 Hz. The operations are the Studio's (servo_ops.py handle) plus Kern's: hello, telemetry,
 // calibration, save_calibration, estop, joints (goals in model radians, the Lehrer's puppet).
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -31,6 +36,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -39,7 +45,13 @@
 #include <vector>
 
 #include "kern/core/json.h"
+#include "kern/game/demos.h"
+#include "kern/game/level.h"
 #include "kern/game/walker_policy.h"
+#include "kern/game/runtime.h"
+#include "kern/game/walker.h"
+#include "kern/gfx/renderer.h"
+#include "kern/lehrer/kalibrierung.h"
 #include "kern/robot/robot.h"
 
 using namespace kern;
@@ -157,6 +169,29 @@ std::string base64(const std::string& in) {
   return out;
 }
 
+bool base64_decode(const std::string& in, std::string& out) {
+  auto v = [](char c) -> int {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    if (c == '+') return 62;
+    if (c == '/') return 63;
+    return -1;
+  };
+  out.clear();
+  u32 acc = 0;
+  int bits = 0;
+  for (char c : in) {
+    if (c == '=' || c == '\n' || c == '\r') continue;
+    const int x = v(c);
+    if (x < 0) return false;
+    acc = acc << 6 | static_cast<u32>(x);
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out += static_cast<char>((acc >> bits) & 0xFF); }
+  }
+  return true;
+}
+
 bool read_file(const std::string& path, std::string& out) {
   std::ifstream f(path, std::ios::binary);
   if (!f) return false;
@@ -183,6 +218,8 @@ void mkdirs(const std::string& path) {
 // ---- clients ------------------------------------------------------------------------------------------
 struct Client {
   int fd = -1;
+  SSL* tls = nullptr;          // the https port (8443): Kern Studio on https://kernengine.de reaches the duck by wss://
+  bool handshaken = false;
   std::string in, out;
   bool ws = false, closing = false, telemetry = false;
 };
@@ -209,6 +246,100 @@ std::string ws_frame(const std::string& text, u8 opcode = 1) {
   return f + text;
 }
 
+// ---- TLS (the https port) ------------------------------------------------------------------------------
+// A page on https (Kern Studio on kernengine.de) may only open wss://. The duck has no public name, so it
+// makes its own certificate on its first start (state dir: tls.key, tls.crt; EC P-256, ten years, its host
+// name, name.local and its addresses). The browser asks once to trust it (the panel opens
+// https://<duck>:8443/robot/trust for that); from then on the page speaks to the duck directly.
+std::vector<std::string> local_addresses() {
+  std::vector<std::string> out;
+  ifaddrs* list = nullptr;
+  if (getifaddrs(&list) != 0) return out;
+  for (ifaddrs* a = list; a; a = a->ifa_next) {
+    if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET) continue;
+    char t[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, t, sizeof t);
+    out.push_back(t);
+  }
+  freeifaddrs(list);
+  return out;
+}
+
+bool make_certificate(const std::string& key_path, const std::string& crt_path, std::string& why) {
+  EVP_PKEY* key = EVP_EC_gen("P-256");
+  X509* x = X509_new();
+  if (!key || !x) { why = "no key"; return false; }
+  X509_set_version(x, 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(x), static_cast<long>(time(nullptr)));
+  X509_gmtime_adj(X509_getm_notBefore(x), -86400);
+  X509_gmtime_adj(X509_getm_notAfter(x), 3650L * 86400);
+  X509_set_pubkey(x, key);
+  char host[256] = "duck";
+  gethostname(host, sizeof host - 1);
+  X509_NAME* name = X509_get_subject_name(x);
+  X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("Kern Micro Duck"), -1, -1, 0);
+  X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>(host), -1, -1, 0);
+  X509_set_issuer_name(x, name);
+  std::string san = std::string("DNS:") + host + ",DNS:" + host + ".local,DNS:localhost";
+  for (const std::string& a : local_addresses()) san += ",IP:" + a;
+  X509V3_CTX ctx;
+  X509V3_set_ctx_nodb(&ctx);
+  X509V3_set_ctx(&ctx, x, x, nullptr, nullptr, 0);
+  if (X509_EXTENSION* ext = X509V3_EXT_conf_nid(nullptr, &ctx, NID_subject_alt_name, san.c_str())) { X509_add_ext(x, ext, -1); X509_EXTENSION_free(ext); }
+  if (X509_EXTENSION* ext = X509V3_EXT_conf_nid(nullptr, &ctx, NID_basic_constraints, "critical,CA:TRUE")) { X509_add_ext(x, ext, -1); X509_EXTENSION_free(ext); }
+  if (!X509_sign(x, key, EVP_sha256())) { why = "cannot sign"; return false; }
+  FILE* f = std::fopen(key_path.c_str(), "w");
+  if (!f) { why = key_path + ": " + std::strerror(errno); return false; }
+  chmod(key_path.c_str(), 0600);
+  PEM_write_PrivateKey(f, key, nullptr, nullptr, 0, nullptr, nullptr);
+  std::fclose(f);
+  f = std::fopen(crt_path.c_str(), "w");
+  if (!f) { why = crt_path + ": " + std::strerror(errno); return false; }
+  PEM_write_X509(f, x);
+  std::fclose(f);
+  X509_free(x);
+  EVP_PKEY_free(key);
+  return true;
+}
+
+SSL_CTX* tls_context(const std::string& dir, std::string& why) {
+  mkdirs(dir);
+  const std::string key = dir + "/tls.key", crt = dir + "/tls.crt";
+  std::string have;
+  if (!read_file(crt, have) && !make_certificate(key, crt, why)) return nullptr;
+  SSL_CTX* ctx = SSL_CTX_new(TLS_server_method());
+  SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION);
+  if (SSL_CTX_use_certificate_file(ctx, crt.c_str(), SSL_FILETYPE_PEM) != 1 || SSL_CTX_use_PrivateKey_file(ctx, key.c_str(), SSL_FILETYPE_PEM) != 1) {
+    why = "the certificate in " + dir + " does not load";
+    SSL_CTX_free(ctx);
+    return nullptr;
+  }
+  return ctx;
+}
+
+/// Reads what came (-1: closed, 0: nothing yet).
+ssize_t client_read(Client& c, char* buf, std::size_t n) {
+  if (!c.tls) { const ssize_t k = ::read(c.fd, buf, n); return k > 0 ? k : (k < 0 && errno == EAGAIN ? 0 : -1); }
+  if (!c.handshaken) {
+    const int r = SSL_accept(c.tls);
+    if (r == 1) c.handshaken = true;
+    else { const int e = SSL_get_error(c.tls, r); return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE ? 0 : -1; }
+  }
+  const int k = SSL_read(c.tls, buf, static_cast<int>(n));
+  if (k > 0) return k;
+  const int e = SSL_get_error(c.tls, k);
+  return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE ? 0 : -1;
+}
+/// Writes what it can (-1: closed).
+ssize_t client_write(Client& c, const char* buf, std::size_t n) {
+  if (!c.tls) { const ssize_t k = ::write(c.fd, buf, n); return k >= 0 ? k : (errno == EAGAIN ? 0 : -1); }
+  if (!c.handshaken) return 0;
+  const int k = SSL_write(c.tls, buf, static_cast<int>(n));
+  if (k > 0) return k;
+  const int e = SSL_get_error(c.tls, k);
+  return e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE ? 0 : -1;
+}
+
 // ---- the daemon ---------------------------------------------------------------------------------------
 class Daemon {
  public:
@@ -221,13 +352,186 @@ class Daemon {
   std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
+  u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
   std::vector<Client> clients;
 
+  // ---- the Studio's log (what each operation did; the page's log pane) ----
+  std::vector<std::string> log_lines;
+  void log(const std::string& cat, const std::string& level, const std::string& text) {
+    Value m = Value::object();
+    m.set("t", "log"); m.set("cat", cat); m.set("level", level); m.set("text", text);
+    m.set("ms", std::floor(mono_ms()));
+    const std::string j = json::stringify(m);
+    log_lines.push_back(j);
+    if (log_lines.size() > 300) log_lines.erase(log_lines.begin());
+    const std::string f = ws_frame(j);
+    for (Client& c : clients) if (c.ws && !c.closing && c.out.size() < (1u << 20)) c.out += f;
+  }
+
+  // ---- Lebendigkeit (servo_ops.py idle / GESTURES): the head's small random moves -------------------
+  struct Gesture { std::vector<std::pair<std::map<u8, f64>, f64>> parts; };
+  struct Idle { bool on = false; std::vector<std::pair<std::map<u8, f64>, f64>> queue; f64 next = 0; std::map<u8, i32> center; i32 last = -1; u64 rng = 0x2545F4914F6CDD1DULL; };
+  Idle idle;
+  f64 urand(f64 a, f64 b) { idle.rng ^= idle.rng << 13; idle.rng ^= idle.rng >> 7; idle.rng ^= idle.rng << 17; return a + (b - a) * static_cast<f64>(idle.rng % 1000000) / 1e6; }
+  /// One gesture of the Studio's table, s = +1 or -1 (which side). {} = hold for that long.
+  std::vector<std::pair<std::map<u8, f64>, f64>> gesture(i32 k, f64 s) {
+    switch (k) {
+      case 0: return {{{{33, 14 * s}, {32, 8 * s}}, 0.5}, {{}, urand(0.6, 1.4)}, {{{33, 0}, {32, 0}}, 0.6}};                        // head tilt
+      case 1: return {{{{32, 30 * s}, {33, -5 * s}, {31, 4}}, 0.6}, {{}, urand(0.8, 1.8)}, {{{32, 0}, {33, 0}, {31, 0}}, 0.7}};     // look aside
+      case 2: return {{{{32, -20}}, 0.3}, {{{32, 20}}, 0.38}, {{{32, -12}}, 0.32}, {{{32, 0}}, 0.35}};                             // shake
+      case 3: return {{{{31, 12}}, 0.3}, {{{31, -7}}, 0.34}, {{{31, 6}}, 0.3}, {{{31, 0}}, 0.35}};                                 // nod
+      case 4: return {{{{34, 16}}, 0.22}, {{{34, 0}}, 0.26}, {{{34, 13}}, 0.22}, {{{34, 0}}, 0.28}};                               // quack twice
+      case 5: return {{{{33, 12 * s}, {31, -8}, {34, 9}}, 0.55}, {{}, urand(0.5, 1.0)}, {{{34, 0}}, 0.25}, {{{33, 0}, {31, 0}}, 0.6}};  // curious
+      case 6: return {{{{32, 18 * s}, {31, 6}}, 0.45}, {{{32, -18 * s}, {31, 6}}, 0.7}, {{{32, 0}, {31, 0}}, 0.5}};                // scan
+      default: return {{{{33, 7}, {32, 6}}, 0.18}, {{{33, -7}, {32, -6}}, 0.2}, {{{33, 0}, {32, 0}}, 0.25}};                         // shiver
+    }
+  }
+  void tick_idle() {
+    if (!idle.on || ops->halted) { idle.on = false; return; }
+    if (mono_ms() < idle.next) return;
+    if (idle.queue.empty()) {
+      // the Studio's bag: weights 3 3 2 2 2 2 2 1; the same one twice is drawn again once
+      static const i32 bag[] = {0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7};
+      i32 g = bag[static_cast<i32>(urand(0, 17)) % 17];
+      if (g == idle.last) g = bag[static_cast<i32>(urand(0, 17)) % 17];
+      idle.last = g;
+      idle.queue = gesture(g, urand(0, 1) < 0.5 ? -1 : 1);
+      idle.queue.push_back({{}, urand(0.3, 1.5)});
+    }
+    auto [delta, sec] = idle.queue.front();
+    idle.queue.erase(idle.queue.begin());
+    if (!delta.empty()) {
+      Goals g;
+      for (auto& [id, d] : delta) {
+        if (!idle.center.count(id)) continue;
+        const JointCalibration* j = cal.joint(id);
+        g.push_back({id, std::max(0, std::min(4095, static_cast<i32>(std::nearbyint(idle.center[id] + d * 4096.0 / 360 * (j ? j->direction : -1)))))});
+      }
+      if (!g.empty()) ops->profile(g, sec, 35);
+      idle.next = mono_ms() + (sec + 0.06) * 1000;
+    } else {
+      idle.next = mono_ms() + sec * 1000;
+    }
+  }
+
+  // ---- the IMU board's mounting, recorded on the duck (imu_calib.py's samples at 10 Hz) ----
+  std::map<std::string, std::vector<ImuSample>> imu_samples;
+  std::string imu_recording;
+  u64 telemetry_ticks = 0;
+  ImuData last_imu;
+  bool last_imu_ok = false;
+
+  // ---- the Studio's saved poses (servo-poses/*.json: {name, time, rows [{id, joint, pos, deg}]}) ----
+  std::string poses_dir() { return state_dir + "/servo-poses"; }
+  std::vector<std::string> list_dir(const std::string& dir) {
+    std::vector<std::string> out;
+    if (FILE* p = popen(("ls -1 '" + dir + "' 2>/dev/null").c_str(), "r")) {
+      char line[512];
+      while (std::fgets(line, sizeof line, p)) {
+        std::string f(line);
+        while (!f.empty() && (f.back() == '\n' || f.back() == '\r')) f.pop_back();
+        out.push_back(f);
+      }
+      pclose(p);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+  }
+  Value list_poses() {
+    Value a = Value::array();
+    for (const std::string& fn : list_dir(poses_dir())) {
+      if (fn.size() < 6 || fn.compare(fn.size() - 5, 5, ".json") != 0) continue;
+      std::string text;
+      Value p;
+      if (!read_file(poses_dir() + "/" + fn, text) || !json::parse(text, p)) continue;
+      Value o = Value::object();
+      o.set("file", fn);
+      o.set("name", p["name"].is_string() ? p["name"].as_string() : fn.substr(0, fn.size() - 5));
+      o.set("time", p["time"].is_string() ? p["time"].as_string() : std::string());
+      Value goals = Value::object();
+      for (const Value& row : p["rows"].items()) goals.set(std::to_string(static_cast<i32>(row["id"].as_number())), row["pos"]);
+      o.set("goals", std::move(goals));
+      a.push(std::move(o));
+    }
+    return a;
+  }
+  /// After a zero calibration the same physical pose reads `delta` steps otherwise: the saved poses move along.
+  std::vector<std::string> shift_saved_poses(const std::map<u8, i32>& deltas, i32 sign) {
+    std::vector<std::string> changed;
+    for (const std::string& fn : list_dir(poses_dir())) {
+      if (fn.size() < 6 || fn.compare(fn.size() - 5, 5, ".json") != 0) continue;
+      std::string text;
+      Value p;
+      if (!read_file(poses_dir() + "/" + fn, text) || !json::parse(text, p)) continue;
+      bool hit = false;
+      Value* rows = p.find("rows");
+      if (!rows) continue;
+      for (Value& row : rows->items()) {
+        auto it = deltas.find(static_cast<u8>(row["id"].as_number()));
+        if (it == deltas.end() || !it->second) continue;
+        const i32 pos = static_cast<i32>(row["pos"].as_number()) + sign * it->second;
+        row.set("pos", pos);
+        row.set("deg", std::round((pos - 2048) * 3600.0 / 4096) / 10);
+        hit = true;
+      }
+      if (hit && write_file_atomic(poses_dir() + "/" + fn, json::stringify(p, 1))) changed.push_back(fn);
+    }
+    return changed;
+  }
+  bool save_calibration_file(std::string* why) {
+    if (is_virtual) return true;
+    mkdirs(cal_path.substr(0, cal_path.rfind('/')));
+    if (!write_file_atomic(cal_path, format_calibration(cal))) { if (why) *why = "cannot write " + cal_path; return false; }
+    return true;
+  }
+
   // a move under way (the Studio's thread: here ticks of the loop)
   struct Move { bool on = false, stream = false; Goals goals, start; f64 t0 = 0, seconds = 0; };
   Move move;
+
+  /// The robot's policy set (micro_duck_manifest: velstand built in, the others from --policies: Pollen's
+  /// microduck-policies files and Kern's, as kern/third_party/microduck holds them).
+  std::string policies_dir = "/opt/kern-robot/policies";
+  i32 load_policies() {
+    Value m;
+    if (!json::parse(game::micro_duck_manifest(), m)) return 0;
+    i32 n = 0;
+    for (const Value& p : m["policies"].items()) {
+      const std::string file = p["file"].as_string();
+      if (game::walker_policy(file)) { ++n; continue; }
+      std::string bytes, why;
+      if (!read_file(policies_dir + "/" + file, bytes)) continue;
+      auto pol = std::make_shared<game::WalkerPolicy>();
+      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) { log("policy", "warn", file + ": " + why); continue; }
+      pol->file = file;
+      game::register_walker_policy(pol);
+      ++n;
+    }
+    return n;
+  }
+
+  /// The Lehrer's networks sent to the duck before (state dir motions/<name>.onnx and .json).
+  void load_motions() {
+    if (FILE* p = popen(("ls -1 '" + state_dir + "/motions' 2>/dev/null").c_str(), "r")) {
+      char line[512];
+      while (std::fgets(line, sizeof line, p)) {
+        std::string f(line);
+        while (!f.empty() && (f.back() == '\n' || f.back() == '\r')) f.pop_back();
+        if (f.size() < 6 || f.compare(f.size() - 5, 5, ".onnx") != 0) continue;
+        game::MotionAsset mo;
+        mo.name = f.substr(0, f.size() - 5);
+        std::string bytes, meta;
+        if (!game::motion_name_ok(mo.name) || !read_file(state_dir + "/motions/" + f, bytes)) continue;
+        Value v;
+        if (read_file(state_dir + "/motions/" + mo.name + ".json", meta) && json::parse(meta, v)) mo.duration = static_cast<f32>(v["duration"].as_number(1.2));
+        mo.onnx = std::make_shared<const std::string>(std::move(bytes));
+        brain.motions.push_back(mo);
+      }
+      pclose(p);
+    }
+  }
 
   void load_calibration() {
     std::string text, why;
@@ -263,21 +567,21 @@ class Daemon {
   /// The state of everything the page shows: one sync read of the IMU board and the servos (56, 15 bytes),
   /// one of the torque switches.
   Value state() {
-    std::vector<u8> ids = {kImuId};
-    ids.insert(ids.end(), present.begin(), present.end());
+    std::vector<u8> ids(present.begin(), present.end());
+    ids.push_back(kImuId);   // last (Robot::read)
     std::vector<Reply> r = bus->sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
     std::vector<Reply> tq = bus->sync_read(Span<const u8>(present), kRegTorque, 1);
     std::vector<std::pair<u8, bool>> got;
     std::vector<ServoState> st;
-    for (std::size_t k = 1; k < ids.size(); ++k) {
+    for (std::size_t k = 0; k + 1 < ids.size(); ++k) {
       got.push_back({ids[k], r[k].ok()});
       st.push_back(r[k].ok() ? decode_state(r[k].error, Span<const u8>(r[k].params)) : ServoState{});
     }
     Value s = Value::object();
     s.set("t", "state");
     s.set("rows", joint_rows(got, st, tq));
-    if (r[0].ok()) {
-      ImuData d = imu.decode(r[0].params.data());
+    if (r.back().ok()) {
+      ImuData d = imu.decode(r.back().params.data());
       Value im = Value::object();
       Value g = Value::array(), gr = Value::array(), q = Value::array();
       for (int i = 0; i < 3; ++i) { g.push(d.gyro[i]); gr.push(d.gravity[i]); }
@@ -285,12 +589,30 @@ class Daemon {
       im.set("gyro", std::move(g)); im.set("gravity", std::move(gr)); im.set("quat", std::move(q));
       im.set("ready", imu.ready());
       s.set("imu", std::move(im));
+      if (!imu_recording.empty() && telemetry_ticks % 2 == 0) {   // 10 Hz, as the Studio's page samples
+        ImuSample sm;
+        for (int i = 0; i < 3; ++i) sm.g[i] = d.gravity[i];
+        imu_samples[imu_recording].push_back(sm);
+      }
     }
+    // the battery from the servos' supply (servo.py battery_percent: 6.6 V empty, 8.2 V full, duck-control model.rs)
+    f64 vsum = 0;
+    i32 vn = 0;
+    for (std::size_t k = 0; k < got.size(); ++k) if (got[k].second && st[k].volt > 0) { vsum += st[k].volt; ++vn; }
+    if (vn) {
+      const f64 v = vsum / vn;
+      s.set("battery_v", std::round(v * 100) / 100);
+      s.set("battery_pct", std::round(std::max(0.0, std::min(1.0, (v - 6.6) / (8.2 - 6.6))) * 1000) / 10);
+    }
+    if (!imu_recording.empty()) { s.set("imu_recording", imu_recording); s.set("imu_samples", static_cast<i32>(imu_samples[imu_recording].size())); }
+    s.set("idle", idle.on);
     s.set("halted", ops->halted);
     s.set("moving", move.on);
-    s.set("walking", walk.on);
-    if (walk.on) s.set("walk_ticks", static_cast<f64>(walk.ticks));
-    if (!walk.ended.empty()) s.set("walk_ended", walk.ended);
+    s.set("walking", brain.on);
+    if (brain.on) { s.set("walk_ticks", static_cast<f64>(brain.ticks)); s.set("driving", brain.driving); }
+    if (!brain.ended.empty()) s.set("walk_ended", brain.ended);
+    s.set("logging", brain.logging);
+    s.set("log_ticks", static_cast<f64>(brain.log_obs.size()));
     return s;
   }
 
@@ -350,105 +672,151 @@ class Daemon {
   void stop_move() { move.on = false; }
 
 
-  // ---- walking on Kern's network (the runtime's control loop, docs/roboter.md "Laufen") ----
-  // robotd-params: action scale 0.9 walking, first-order low-pass on the targets (head 0.5, legs 0.7),
-  // goals inside one turn (safety.rs ACTUATOR_MIN / MAX). The observation is the one velstand was trained
-  // on (walker.cpp, docs/walker.md): gyro, gravity, joints - default, joint speeds, last action, twist.
-  static constexpr f32 kWalkScale = 0.9f, kHeadLowpass = 0.5f, kLegsLowpass = 0.7f, kTravel = 3.14159265f;
-  static constexpr f32 kFallGravityZ = -0.90f;   // 26 degrees of tilt (robotd's limp threshold)
-  static constexpr i32 kStandTicks = 50;         // 1 s from where it is to the network's default pose
-  std::string policy_path = "/opt/robot/policies/current/velstand.onnx";
-  struct Walk {
-    bool on = false, has_prev = false;
-    std::shared_ptr<game::WalkerPolicy> net;
-    f32 def[14] = {}, action[14] = {}, prev[14] = {}, start[14] = {};
-    f64 twist[3] = {0, 0, 0};
+  // ---- the duck on Kern's controller (docs/roboter.md "Laufen") ------------------------------------
+  // The real robot runs the controller Kern's simulation runs - robotd's, ported in walker.cpp: the
+  // networks of the policy set (velstand / alpha walk and stand, sit / rise, ground pick, the kicks,
+  // the roulade, the jump, the Lehrer's motions), the pick-up watch with its pause pose, the answer to
+  // a fall (limp, landing, posing back, the stand-up watch, parked), the head and body commands, the
+  // pad's buttons, autonomy. A headless world holds a Micro Duck whose controller is fed the real
+  // sensors (GameWorld::set_walker_feed) each 50 Hz tick; its targets and its firmware gain go to the
+  // servos. The simulated body beside it is a shadow nobody reads.
+  static constexpr i32 kStandTicks = 50;   // 1 s from where it is to the home pose before the controller takes it
+  struct Brain {
+    bool on = false;
+    Renderer renderer;
+    std::unique_ptr<game::GameWorld> world;
+    game::Level level;
+    game::ActorId duck = 0;
+    f32 start[14] = {}, home[14] = {};
     i64 ticks = 0;
-    i32 tilted = 0;
-    std::string ended;
+    i32 misses = 0;
+    game::PlayInput pad;
+    f64 pad_until = 0;
+    u8 last_p = 0;
+    std::string ended, driving;
+    std::vector<game::MotionAsset> motions;   // the Lehrer's networks sent to the duck
+    bool autonomous = false;
+    // the robot log (lehrer::RobotLog, docs/kalibrierung.md "Abgleich"): per tick the 61 observations and 14 actions
+    bool logging = false;
+    std::vector<std::vector<f32>> log_obs, log_act;
   };
-  Walk walk;
+  Brain brain;
   std::unique_ptr<Robot> robot;
 
-  static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints: the 15 without the mouth
+  static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints: the 15 without the beak
 
-  std::string start_walk() {
+  std::string start_brain() {
     if (!cal.motion_enabled || !cal.imu_mount_verified)
       return "the calibration file does not allow motion yet (motion_enabled and imu_mount_verified must be true, as for the replica's runtime)";
-    std::string bytes, why;
-    if (!read_file(policy_path, bytes)) return "no network at " + policy_path;
-    auto net = std::make_shared<game::WalkerPolicy>();
-    if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *net, &why)) return policy_path + ": " + why;
-    if (net->dims.front() != 61 || net->dims.back() != 14) return policy_path + ": not a walking network (61 observations, 14 actions)";
-    Walk w;
-    w.net = net;
-    // the network's own default pose (its metadata, as the runtime reads it)
-    const std::string d = net->meta("default_joint_pos");
-    std::size_t at = 0;
-    for (i32 j = 0; j < 14; ++j) {
-      const std::size_t comma = d.find(',', at);
-      w.def[j] = static_cast<f32>(std::atof(d.substr(at, comma == std::string::npos ? std::string::npos : comma - at).c_str()));
-      if (comma == std::string::npos && j < 13) return policy_path + ": default_joint_pos has fewer than 14 joints";
-      at = comma + 1;
-    }
     stop_move();
     robot = std::make_unique<Robot>(*bus, cal);
     Sensors s;
     if (!robot->read(s)) return "not every servo and the IMU board answer";
-    for (i32 j = 0; j < 14; ++j) w.start[j] = static_cast<f32>(s.positions[model_joint(j)]);
+    brain.world.reset();
+    brain.renderer.set_headless();
+    brain.world = std::make_unique<game::GameWorld>(brain.renderer);
+    game::Level l = game::empty_level();
+    l.name = "Micro Duck";
+    l.world.step_hz = game::kWalkerStepHz;
+    l.world.ground = true;
+    l.world.ground_friction = 1.0f;
+    brain.duck = game::add_micro_duck(l, {0, 0, 0});
+    game::Actor* a = l.find(brain.duck);
+    a->controller->autonomous = brain.autonomous;
+    a->controller->actions = "robot";   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
+    l.motions = brain.motions;
+    l.world.player = 0;
+    if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
+    for (i32 j = 0; j < 14; ++j) {
+      brain.start[j] = static_cast<f32>(s.positions[model_joint(j)]);
+      brain.home[j] = game::micro_duck_joint(j).home;
+    }
     std::vector<u8> bad = robot->arm(Span<const u8>(present), Gains{ops->gains.kp, ops->gains.kd, ops->gains.limit});
     if (!bad.empty()) { robot->torque_off(Span<const u8>(present)); return "could not arm servo " + std::to_string(bad[0]); }
     ops->halted = false;
-    w.on = true;
-    walk = w;
+    brain.on = true;
+    brain.ticks = 0;
+    brain.misses = 0;
+    brain.ended.clear();
+    brain.last_p = ops->gains.kp;
     return "";
   }
-  void end_walk(const std::string& why, bool release) {
-    walk.on = false;
-    walk.ended = why;
+  void end_brain(const std::string& why, bool release) {
+    if (!brain.on) return;
+    brain.on = false;
+    brain.ended = why;
     if (release) { ops->halted = true; ops->torque_off(Span<const u8>(present)); }
+    else if (brain.last_p != ops->gains.kp) {   // the running P back (a limp tick may have softened it)
+      std::vector<std::pair<u8, std::vector<u8>>> v;
+      for (u8 id : present) v.push_back({id, {ops->gains.kp}});
+      bus->sync_write(kRegPRun, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
+    }
   }
-  /// One tick of the control loop (50 Hz).
-  void tick_walk() {
+  /// One 50 Hz tick: the real sensors into the controller, its targets and gain out to the servos.
+  void tick_brain() {
     Sensors s;
-    if (!robot->read(s)) { if (++walk.tilted > 25) end_walk("the bus stopped answering", true); return; }
-    f32 target[14];
-    if (walk.ticks < kStandTicks || !robot->imu().ready()) {
-      const f32 a = std::min(1.0f, static_cast<f32>(walk.ticks + 1) / kStandTicks);
-      for (i32 j = 0; j < 14; ++j) target[j] = walk.start[j] + (walk.def[j] - walk.start[j]) * a;
+    if (!robot->read(s)) { if (++brain.misses > 25) end_brain("the bus stopped answering: released", true); return; }
+    brain.misses = 0;
+    f64 goals[kJoints];
+    f32 gain = 0;
+    if (brain.ticks < kStandTicks || !robot->imu().ready()) {
+      const f32 a = std::min(1.0f, static_cast<f32>(brain.ticks + 1) / kStandTicks);
+      for (i32 j = 0; j < 14; ++j) goals[model_joint(j)] = brain.start[j] + (brain.home[j] - brain.start[j]) * a;
+      goals[9] = s.positions[9];
+      brain.driving = "rise";
     } else {
-      if (s.imu.gravity[2] > kFallGravityZ) {
-        if (++walk.tilted >= 3) { end_walk("tilted more than 26 degrees: released", true); return; }
-      } else {
-        walk.tilted = 0;
-      }
-      f32 obs[61] = {};
-      for (i32 i = 0; i < 3; ++i) { obs[i] = static_cast<f32>(s.imu.gyro[i]); obs[3 + i] = static_cast<f32>(s.imu.gravity[i]); }
+      game::GameWorld& w = *brain.world;
+      game::GameWorld::WalkerFeed feed;
+      // the IMU board's attitude (trunk -> world, [w x y z]) and gyro (trunk frame)
+      feed.attitude = Quat{static_cast<f32>(s.imu.quat[1]), static_cast<f32>(s.imu.quat[2]), static_cast<f32>(s.imu.quat[3]), static_cast<f32>(s.imu.quat[0])};
+      feed.gyro = Vec3{static_cast<f32>(s.imu.gyro[0]), static_cast<f32>(s.imu.gyro[1]), static_cast<f32>(s.imu.gyro[2])};
       for (i32 j = 0; j < 14; ++j) {
-        obs[6 + j] = static_cast<f32>(s.positions[model_joint(j)]) - walk.def[j];
-        obs[20 + j] = static_cast<f32>(s.velocities[model_joint(j)]);
-        obs[34 + j] = walk.action[j];
+        feed.joint[j] = static_cast<f32>(s.positions[model_joint(j)]);
+        feed.joint_speed[j] = static_cast<f32>(s.velocities[model_joint(j)]);
       }
-      for (i32 i = 0; i < 3; ++i) obs[48 + i] = static_cast<f32>(walk.twist[i]);
-      walk.net->run(obs, walk.action);
-      for (i32 j = 0; j < 14; ++j) {
-        const f32 a = std::isfinite(walk.action[j]) ? walk.action[j] : 0.0f;
-        walk.action[j] = a;
-        f32 t = clamp(walk.def[j] + kWalkScale * a, -kTravel, kTravel);
-        if (walk.has_prev) {
-          const f32 alpha = j >= 5 && j < 9 ? kHeadLowpass : kLegsLowpass;
-          t = alpha * t + (1 - alpha) * walk.prev[j];
-        }
-        target[j] = t;
+      w.set_walker_feed(brain.duck, feed);
+      const game::PlayInput in = mono_ms() < brain.pad_until ? brain.pad : game::PlayInput{};
+      // the control tick runs in the first fixed step; the rest of the tick's steps move the shadow
+      i32 guard = 0;
+      do { w.step_once(in); } while (!w.walker_tick_due(brain.duck) && ++guard < 64);
+      game::GameWorld::WalkerOutput out;
+      w.walker_output(brain.duck, out);
+      for (i32 j = 0; j < 14; ++j) goals[model_joint(j)] = out.target[j];
+      goals[9] = out.mouth;
+      gain = out.gain;
+      brain.driving = out.driving;
+      if (brain.logging) {
+        f32 obs[61];
+        w.walker_last_observation(brain.duck, obs);
+        game::GameWorld::WalkerProbe probe;
+        w.walker_probe(brain.duck, probe);
+        brain.log_obs.emplace_back(obs, obs + 61);
+        brain.log_act.emplace_back(probe.action, probe.action + 14);
       }
     }
-    for (i32 j = 0; j < 14; ++j) walk.prev[j] = target[j];
-    walk.has_prev = true;
-    f64 goals[kJoints];
-    for (i32 j = 0; j < 14; ++j) goals[model_joint(j)] = target[j];
-    goals[9] = s.positions[9];   // the beak stays where it is
+    // the firmware gain (robotd's XL330 scale: 200 the policy's, 160 posing, 50 limp) as the HD-1910's P:
+    // the running P is the main program's (Gains, servo_ops.py MainGains), the others in proportion
+    // (the fork's bus_feetech.rs: P = kp x p_scale, running 200 = the running P)
+    const u8 p = static_cast<u8>(clamp(std::lround(ops->gains.kp * (gain > 0 ? gain : 200.0f) / 200.0f), 1L, 254L));
+    if (p != brain.last_p) {
+      std::vector<std::pair<u8, std::vector<u8>>> v;
+      for (u8 id : present) v.push_back({id, {p}});
+      bus->sync_write(kRegPRun, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
+      brain.last_p = p;
+    }
     robot->write(goals);
-    ++walk.ticks;
+    ++brain.ticks;
+  }
+  Value brain_motions() {
+    Value a = Value::array();
+    for (const game::MotionAsset& mo : brain.motions) {
+      Value o = Value::object();
+      o.set("name", mo.name);
+      o.set("duration", static_cast<f64>(mo.duration));
+      o.set("bytes", static_cast<f64>(mo.onnx ? mo.onnx->size() : 0));
+      a.push(std::move(o));
+    }
+    return a;
   }
 
   std::string backup_dir() { return state_dir + (is_virtual ? "/virtual-calib" : "/servo-calib"); }
@@ -473,6 +841,15 @@ class Daemon {
       g.set("kp", static_cast<i32>(ops->gains.kp)); g.set("kd", static_cast<i32>(ops->gains.kd)); g.set("limit", static_cast<i32>(ops->gains.limit));
       r.set("gains", std::move(g));
       r.set("halted", ops->halted);
+      Value mount = Value::array();
+      for (f64 v : cal.imu_mount_quat) mount.push(v);
+      r.set("imu_mount", std::move(mount));
+      r.set("imu_mount_verified", cal.imu_mount_verified);
+      r.set("motion_enabled", cal.motion_enabled);
+      Value backlog = Value::array();
+      for (const std::string& l : log_lines) { Value v; if (json::parse(l, v)) backlog.push(std::move(v)); }
+      r.set("log", std::move(backlog));
+      r.set("motions", brain_motions());
       return r;
     }
     if (op == "telemetry") return r;   // (the connection's flag is set by the caller)
@@ -500,28 +877,94 @@ class Daemon {
     }
     if (op == "estop") {
       stop_move();
-      if (walk.on) end_walk("released", false);
+      idle.on = false;
+      log("safety", "warn", "everything released (latched until someone holds again)");
+      if (brain.on) end_brain("released", false);
       ops->halted = true;
       ops->torque_off(Span<const u8>(present));
       return r;
     }
     if (op == "unlatch") { ops->halted = false; return r; }
     if (op == "walk") {
+      // on: the controller takes the duck (rising first); twist [forward m/s, strafe m/s, turn rad/s] while it walks
       if (m["on"].truthy()) {
-        if (!walk.on) {
-          const std::string why = start_walk();
+        if (!brain.on) {
+          const std::string why = start_brain();
           if (!why.empty()) return refuse(why);
         }
         const Value& t = m["twist"];
-        for (i32 i = 0; i < 3; ++i) walk.twist[i] = t.is_array() && i < static_cast<i32>(t.size()) ? clamp(t[static_cast<std::size_t>(i)].as_number(), -1.0, 1.0) : 0.0;
-      } else if (walk.on) {
-        end_walk("stopped", false);   // it keeps standing where the last goals put it
+        auto at = [&](std::size_t i) { return t.is_array() && i < t.size() ? static_cast<f32>(t[i].as_number()) : 0.0f; };
+        brain.world->walker_command(brain.duck, at(0), at(1), at(2), -1);   // held until the next command
+      } else if (brain.on) {
+        end_brain("stopped", false);   // it keeps standing where the last goals put it
       }
-      r.set("walking", walk.on);
+      r.set("walking", brain.on);
+      return r;
+    }
+    if (op == "look" || op == "skill" || op == "mouth" || op == "pad" || op == "autonomous" || op == "quack") {
+      if (op == "autonomous") brain.autonomous = m["on"].truthy();
+      if (!brain.on) { if (op == "autonomous") return r; return refuse("the duck is not on its controller: walk first"); }
+      game::GameWorld& w = *brain.world;
+      if (op == "look") w.walker_look(brain.duck, static_cast<f32>(m["yaw"].as_number()), static_cast<f32>(m["pitch"].as_number()), static_cast<f32>(m["hold"].as_number(-1)), static_cast<f32>(m["neck"].as_number()));
+      if (op == "mouth") w.walker_mouth(brain.duck, static_cast<f32>(m["open"].as_number()));
+      if (op == "quack") w.walker_quack(brain.duck);
+      if (op == "autonomous") w.walker_set_autonomous(brain.duck, brain.autonomous);
+      if (op == "skill") {
+        const std::string why = w.walker_skill(brain.duck, m["name"].as_string());
+        if (!why.empty()) return refuse(why);
+      }
+      if (op == "pad") {
+        // a gamepad on the page (the Gamepad API), as the robot's pad drives it: stick, buttons (PlayInput::robot)
+        game::PlayInput in;
+        in.move_x = static_cast<f32>(clamp(m["x"].as_number(), -1.0, 1.0));
+        in.move_y = static_cast<f32>(clamp(m["y"].as_number(), -1.0, 1.0));
+        in.robot = static_cast<u32>(m["buttons"].as_number());
+        in.gamepad = true;
+        in.jump = m["chirp"].truthy();
+        brain.pad = in;
+        brain.pad_until = mono_ms() + 500;   // a page that stops sending lets go
+      }
+      return r;
+    }
+    if (op == "motions") { r.set("motions", brain_motions()); return r; }
+    if (op == "motion") {
+      // a network the Lehrer taught (Level::motions): its name, length and ONNX bytes (base64)
+      const std::string name = m["name"].as_string();
+      if (!game::motion_name_ok(name)) return refuse("a motion's name: a-z, 0-9, _ and -, 1 to 38 characters");
+      std::string bytes;
+      if (!base64_decode(m["onnx"].as_string(), bytes) || bytes.empty()) return refuse("onnx: the network's bytes, base64");
+      game::WalkerPolicy check;
+      std::string why;
+      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), check, &why)) return refuse("not a network the duck runs: " + why);
+      game::MotionAsset mo;
+      mo.name = name;
+      mo.duration = static_cast<f32>(clamp(m["duration"].as_number(1.2), static_cast<f64>(game::kMotionMinSeconds), static_cast<f64>(game::kMotionMaxSeconds)));
+      mo.onnx = std::make_shared<const std::string>(std::move(bytes));
+      for (auto it = brain.motions.begin(); it != brain.motions.end();) it = it->name == name ? brain.motions.erase(it) : it + 1;
+      brain.motions.push_back(mo);
+      mkdirs(state_dir + "/motions");
+      write_file_atomic(state_dir + "/motions/" + name + ".onnx", *mo.onnx);
+      write_file_atomic(state_dir + "/motions/" + name + ".json", "{\"duration\":" + json::stringify(Value(static_cast<f64>(mo.duration))) + "}");
+      if (brain.on) { end_brain("restarting with the new motion", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      r.set("motions", brain_motions());
+      return r;
+    }
+    if (op == "log") {
+      // the robot log for the digital twin (kern_lehrer --abgleich, docs/kalibrierung.md)
+      if (m["clear"].truthy()) { brain.log_obs.clear(); brain.log_act.clear(); }
+      if (m.has("on")) brain.logging = m["on"].truthy();
+      if (m["csv"].truthy()) {
+        lehrer::RobotLog lg;
+        lg.observation = brain.log_obs;
+        lg.action = brain.log_act;
+        r.set("csv", lehrer::robot_log_csv(lg));
+      }
+      r.set("ticks", static_cast<f64>(brain.log_obs.size()));
+      r.set("logging", brain.logging);
       return r;
     }
     if (op == "torque") {
-      if (walk.on) end_walk(m["on"].truthy() ? "held by hand" : "released", false);
+      if (brain.on) end_brain(m["on"].truthy() ? "held by hand" : "released", false);
       std::vector<u8> ids = ids_of(m["ids"], present);
       if (m["on"].truthy()) {
         ops->halted = false;   // a person holding by hand ends the latch (the Studio's rule)
@@ -529,14 +972,17 @@ class Daemon {
         r.set("on", ids_value(t.on));
         r.set("bad", why_value(t.bad));
         r.set("differ", why_value(t.differ));
+        log("move", t.bad.empty() ? "info" : "warn", "torque on: " + std::to_string(t.on.size()) + " servos" + (t.bad.empty() ? "" : ", " + std::to_string(t.bad.size()) + " refused"));
       } else {
         stop_move();
+        idle.on = false;
         ops->torque_off(Span<const u8>(ids));
+        log("move", "info", "torque off: " + std::to_string(ids.size()) + " servos");
         r.set("off", ids_value(ids));
       }
       return r;
     }
-    if (walk.on && op != "state" && op != "calibration") return refuse("the duck is walking: stop it first (walk off, or release all)");
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {
@@ -607,12 +1053,30 @@ class Daemon {
       }
       Value rec = Value::object();
       rec.set("servos", std::move(servos));
+      Value rec_deltas = Value::object();
+      for (u8 id : c.ok) if (c.backups[id].ok) rec_deltas.set(std::to_string(id), 2048 - c.backups[id].pos);
+      rec.set("deltas", rec_deltas);
       rec.set("virtual", is_virtual);
       mkdirs(backup_dir());
       char name[64];
       std::snprintf(name, sizeof name, "eeprom-%013.0f.json", std::floor(mono_ms() + 1e12));
       const bool kept = write_file_atomic(backup_dir() + "/" + name, json::stringify(rec, 1));
       r.set("calibrated", ids_value(c.ok));
+      // the joints calibrated at 2048: the calibration file says so (commit.py: zero_raw 2048, calibrated true);
+      // the saved poses move along with the new zero (shift_saved_poses)
+      std::map<u8, i32> deltas;
+      for (u8 id : c.ok) {
+        for (JointCalibration& j : cal.joints) if (j.id == id) { j.zero_raw = 2048; j.calibrated = true; }
+        const ServoBackup& b = c.backups[id];
+        if (b.ok) deltas[id] = 2048 - b.pos;
+      }
+      std::string why;
+      if (!c.ok.empty() && !save_calibration_file(&why)) log("calibration", "warn", why);
+      const std::vector<std::string> moved = shift_saved_poses(deltas, 1);
+      for (u8 id : c.ok) log("calibration", "info", "#" + std::to_string(id) + " zero at 2048");
+      for (auto& [id, w] : c.bad) log("calibration", "warn", "#" + std::to_string(id) + ": " + w);
+      if (!moved.empty()) log("pose", "info", std::to_string(moved.size()) + " saved poses moved to the new zeros");
+
       r.set("bad", why_value(c.bad));
       Value big = Value::object();
       for (auto& [id, d] : c.big_deg) big.set(std::to_string(id), std::round(d * 10) / 10);
@@ -649,9 +1113,198 @@ class Daemon {
         else bad[id] = why;
       }
       std::rename((dir + "/" + files.back()).c_str(), (dir + "/undone-" + files.back()).c_str());
+      // the saved poses back to the old zeros; the undone joints no longer calibrated (forget_centered)
+      std::map<u8, i32> deltas;
+      for (const auto& [k, v] : rec["deltas"].members()) deltas[static_cast<u8>(std::atoi(k.c_str()))] = static_cast<i32>(v.as_number());
+      shift_saved_poses(deltas, -1);
+      for (u8 id : ok) for (JointCalibration& j : cal.joints) if (j.id == id) j.calibrated = false;
+      std::string why2;
+      if (!ok.empty() && !save_calibration_file(&why2)) log("calibration", "warn", why2);
+      log("calibration", bad.empty() ? "info" : "warn", "undone: " + std::to_string(ok.size()) + " offsets written back");
       r.set("undone", ids_value(ok));
       r.set("bad", why_value(bad));
       r.set("backup", files.back());
+      return r;
+    }
+    if (op == "poses") { r.set("poses", list_poses()); return r; }
+    if (op == "save_pose") {
+      std::vector<ServoState> st;
+      std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(present), st);
+      Value rows = Value::array();
+      std::vector<u8> missing;
+      for (std::size_t k = 0; k < got.size(); ++k) {
+        if (!got[k].second) { missing.push_back(got[k].first); continue; }
+        Value row = Value::object();
+        row.set("id", static_cast<i32>(got[k].first));
+        if (const JointCalibration* j = cal.joint(got[k].first)) row.set("joint", j->name);
+        row.set("pos", st[k].pos);
+        row.set("deg", std::round((st[k].pos - 2048) * 3600.0 / 4096) / 10);
+        rows.push(std::move(row));
+      }
+      std::string safe;
+      for (char ch : m["name"].as_string()) if (!std::strchr("\\/:*?\"<>|", ch)) safe += ch;
+      while (!safe.empty() && safe.back() == ' ') safe.pop_back();
+      while (!safe.empty() && safe.front() == ' ') safe.erase(0, 1);
+      if (safe.size() > 40) safe.resize(40);
+      if (safe.empty()) safe = "pose";
+      time_t now = time(nullptr);
+      char day[16], stamp[24];
+      std::strftime(day, sizeof day, "%Y-%m-%d", localtime(&now));
+      std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", localtime(&now));
+      Value pose = Value::object();
+      pose.set("name", safe); pose.set("time", std::string(stamp)); pose.set("rows", std::move(rows));
+      mkdirs(poses_dir());
+      const std::string fn = safe + "-" + day + ".json";
+      if (!write_file_atomic(poses_dir() + "/" + fn, json::stringify(pose, 1))) return refuse("cannot write " + poses_dir());
+      log("pose", missing.empty() ? "info" : "warn", "pose saved " + fn + (missing.empty() ? "" : " (some servos did not answer)"));
+      r.set("file", fn);
+      r.set("poses", list_poses());
+      return r;
+    }
+    if (op == "delete_pose") {
+      const std::string fn = m["file"].as_string();
+      if (fn.empty() || fn.find('/') != std::string::npos || fn.size() < 6 || fn.compare(fn.size() - 5, 5, ".json") != 0) return refuse("no such pose file");
+      mkdirs(poses_dir() + "/.trash");
+      time_t now = time(nullptr);
+      char stamp[24];
+      std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
+      // not deleted: into the bin, a wrong one can be taken back
+      if (std::rename((poses_dir() + "/" + fn).c_str(), (poses_dir() + "/.trash/" + stamp + "-" + fn).c_str()) != 0) return refuse("no such pose: " + fn);
+      log("pose", "info", "pose deleted: " + fn + " (moved to the bin)");
+      r.set("poses", list_poses());
+      return r;
+    }
+    if (op == "go_pose") {
+      if (ops->halted) return refuse("everything was released: hold again (torque on) first");
+      const Value poses = list_poses();
+      for (const Value& p : poses.items()) {
+        if (p["file"].as_string() != m["file"].as_string()) continue;
+        Goals g;
+        for (const auto& [k, v] : p["goals"].members()) g.push_back({static_cast<u8>(std::atoi(k.c_str())), static_cast<i32>(v.as_number())});
+        stop_move();
+        start_move(g, seconds, stream, acc);
+        log("move", "info", "to pose \"" + p["name"].as_string() + "\"");
+        return r;
+      }
+      return refuse("no such pose: " + m["file"].as_string());
+    }
+    if (op == "idle") {
+      if (!m["on"].truthy()) { idle.on = false; idle.queue.clear(); r.set("idle", false); return r; }
+      if (ops->halted) return refuse("everything was released: hold again (torque on) first");
+      const u8 head[] = {30, 31, 32, 33, 34};
+      std::vector<u8> on;
+      for (u8 id : head) if (std::find(present.begin(), present.end(), id) != present.end()) on.push_back(id);
+      if (on.size() < 3) return refuse("the head's servos are not on the bus");
+      ops->torque_on_aligned(Span<const u8>(on));
+      std::vector<ServoState> st;
+      std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(on), st);
+      idle.center.clear();
+      for (std::size_t k = 0; k < got.size(); ++k) if (got[k].second) idle.center[got[k].first] = st[k].pos;
+      stop_move();
+      idle.on = true;
+      idle.queue.clear();
+      idle.next = mono_ms();
+      log("move", "info", "Lebendigkeit on");
+      r.set("idle", true);
+      return r;
+    }
+    if (op == "set_dir") {
+      const JointCalibration* j = cal.joint(static_cast<u8>(m["id"].as_number()));
+      if (!j) return refuse("no such joint");
+      for (JointCalibration& jj : cal.joints) if (jj.id == j->id) jj.direction = m["dir"].as_number() < 0 ? -1 : 1;
+      std::string why;
+      if (!save_calibration_file(&why)) return refuse(why);
+      log("direction", "info", "direction " + std::to_string(static_cast<i32>(m["id"].as_number())) + " -> " + (m["dir"].as_number() < 0 ? "-1" : "+1"));
+      r.set("text", format_calibration(cal));
+      return r;
+    }
+    if (op == "info") {
+      // the register table (feetech.py REGISTERS) and what is dangerous to write (servo_ops.py DANGER)
+      static const struct { i32 addr, size; const char* name; const char* area; } regs[] = {
+          {0, 1, "firmware major", "read only"}, {1, 1, "firmware minor", "read only"}, {2, 1, "byte order (0 = little)", "read only"},
+          {3, 1, "servo major", "read only"}, {4, 1, "servo minor", "read only"}, {5, 1, "ID", "EEPROM"}, {6, 1, "baud rate (0 = 1M)", "EEPROM"},
+          {7, 1, "reserved (no answer delay on STS)", "EEPROM"}, {8, 1, "status return level", "EEPROM"}, {9, 2, "min angle limit", "EEPROM"},
+          {11, 2, "max angle limit", "EEPROM"}, {13, 1, "max temperature", "EEPROM"}, {14, 1, "max input voltage", "EEPROM"},
+          {15, 1, "min input voltage", "EEPROM"}, {16, 2, "max torque", "EEPROM"}, {18, 1, "phase", "EEPROM"}, {19, 1, "unload conditions", "EEPROM"},
+          {20, 1, "LED alarm conditions", "EEPROM"}, {21, 1, "position P", "EEPROM"}, {22, 1, "position D", "EEPROM"}, {23, 1, "position I", "EEPROM"},
+          {24, 1, "min starting torque", "EEPROM"}, {25, 1, "integral limit", "EEPROM"}, {26, 1, "dead band +", "EEPROM"}, {27, 1, "dead band -", "EEPROM"},
+          {28, 2, "protection current", "EEPROM"}, {30, 1, "angle resolution", "EEPROM"}, {31, 2, "position offset", "EEPROM"}, {33, 1, "mode", "EEPROM"},
+          {34, 1, "holding torque", "EEPROM"}, {35, 1, "protection time", "EEPROM"}, {36, 1, "overload torque", "EEPROM"}, {37, 1, "speed P", "EEPROM"},
+          {38, 1, "overcurrent time", "EEPROM"}, {39, 1, "speed I", "EEPROM"}, {40, 1, "torque switch", "SRAM"}, {41, 1, "acceleration", "SRAM"},
+          {42, 2, "goal position", "SRAM"}, {44, 2, "PWM open-loop speed", "SRAM"}, {46, 2, "running speed", "SRAM"}, {48, 2, "torque limit", "SRAM"},
+          {50, 1, "position P (running)", "SRAM"}, {51, 1, "position D (running)", "SRAM"}, {52, 1, "position I (running)", "SRAM"}, {55, 1, "lock flag", "SRAM"},
+          {56, 2, "present position", "feedback"}, {58, 2, "present speed", "feedback"}, {60, 2, "present load", "feedback"}, {62, 1, "voltage (0.1 V)", "feedback"},
+          {63, 1, "temperature (C)", "feedback"}, {64, 1, "async write flag", "feedback"}, {65, 1, "status bits", "feedback"}, {66, 1, "moving", "feedback"},
+          {67, 2, "goal (read back)", "feedback"}, {69, 2, "current (6.5 mA)", "feedback"}, {80, 1, "moving speed threshold", "factory"},
+          {81, 1, "DTs (ms)", "factory"}, {82, 1, "speed unit", "factory"}, {83, 1, "min speed limit", "factory"}, {84, 1, "max speed limit", "factory"},
+          {85, 1, "acceleration limit", "factory"}, {86, 1, "acceleration multiple", "factory"}};
+      Value rg = Value::array();
+      for (const auto& x : regs) { Value o = Value::object(); o.set("addr", x.addr); o.set("size", x.size); o.set("name", x.name); o.set("area", x.area); rg.push(std::move(o)); }
+      r.set("registers", std::move(rg));
+      Value danger = Value::object();
+      danger.set("5", "ID: a changed id may clash - only this one servo on the bus when changing it");
+      danger.set("6", "baud rate: changed, the servo is lost");
+      danger.set("8", "status return level: at 0 writes are not answered");
+      danger.set("9", "min angle limit");
+      danger.set("11", "max angle limit");
+      danger.set("19", "unload conditions (protections): switched off, it does not let go when hot or over current");
+      danger.set("33", "mode: in speed mode the servo turns on and on");
+      danger.set("40", "torque switch: use the switch on the page, not this");
+      r.set("danger", std::move(danger));
+      Value bits = Value::object();
+      bits.set("0", "voltage"); bits.set("1", "magnetic encoder"); bits.set("2", "temperature"); bits.set("3", "current"); bits.set("5", "load");
+      r.set("status_bits", std::move(bits));
+      return r;
+    }
+    if (op == "imu_record") {
+      // one step of the mounting calibration: readings while the person tilts and holds (10 Hz)
+      const std::string step = m["step"].as_string();
+      if (step != "still" && step != "fwd" && step != "back" && step != "left" && step != "right") return refuse("step: still, fwd, back, left or right");
+      if (m["on"].truthy()) { imu_samples[step].clear(); imu_recording = step; }
+      else if (imu_recording == step) imu_recording.clear();
+      r.set("n", static_cast<i32>(imu_samples[step].size()));
+      return r;
+    }
+    if (op == "imu_solve") {
+      ImuSolveOptions o;
+      o.mode = m["mode"].as_string() == "coarse" ? "coarse" : "full";
+      o.has_old_mount = true;
+      for (int i = 0; i < 4; ++i) o.old_mount[i] = cal.imu_mount_quat[i];
+      o.old_verified = cal.imu_mount_verified;
+      o.old_source = m["old_source"].as_string();
+      Value res = solve_imu_mount(imu_samples, o);
+      res.set("seq", m["seq"]);
+      return res;
+    }
+    if (op == "imu_apply") {
+      // the new mount into the calibration file; the page asked the person to confirm every "confirm"
+      const Value& q = m["mount"];
+      if (!q.is_array() || q.size() != 4) return refuse("mount: [w, x, y, z]");
+      f64 n = 0;
+      for (std::size_t i = 0; i < 4; ++i) n += q[i].as_number() * q[i].as_number();
+      if (!(n > 0.98 && n < 1.02)) return refuse("mount: a unit quaternion");
+      for (std::size_t i = 0; i < 4; ++i) cal.imu_mount_quat[i] = q[i].as_number();
+      cal.imu_mount_verified = m["verified"].truthy() || !m.has("verified");
+      imu = ImuDecoder(cal.imu_mount_quat);
+      std::string why;
+      if (!save_calibration_file(&why)) return refuse(why);
+      log("imu", "info", "IMU mount written");
+      r.set("text", format_calibration(cal));
+      return r;
+    }
+    if (op == "virtual_tilt") {
+      // the virtual duck only (tests, a dry run): its trunk tilted `deg` about its body axis `axis` ("pitch" / "roll")
+      if (!is_virtual) return refuse("only the virtual duck");
+      const f64 a = m["deg"].as_number() * 3.14159265358979323846 / 360;
+      const bool roll = m["axis"].as_string() == "roll";
+      // trunk attitude t (about y for pitch, x for roll), the board reads t * mount
+      const f64 t[4] = {std::cos(a), roll ? std::sin(a) : 0, roll ? 0 : std::sin(a), 0};
+      const f64 mo[4] = {cal.imu_mount_quat[0], cal.imu_mount_quat[1], cal.imu_mount_quat[2], cal.imu_mount_quat[3]};
+      const f64 q[4] = {t[0] * mo[0] - t[1] * mo[1] - t[2] * mo[2] - t[3] * mo[3], t[0] * mo[1] + t[1] * mo[0] + t[2] * mo[3] - t[3] * mo[2],
+                        t[0] * mo[2] - t[1] * mo[3] + t[2] * mo[0] + t[3] * mo[1], t[0] * mo[3] + t[1] * mo[2] - t[2] * mo[1] + t[3] * mo[0]};
+      // (the gyro: the board's own frame; the default mount turns the body's y onto the board's y)
+      const f64 gyro[3] = {roll ? m["gyro"].as_number() : 0, roll ? 0 : m["gyro"].as_number(), 0};
+      virt->imu()->set(gyro, q, static_cast<u8>(++virtual_counter));
       return r;
     }
     if (op == "scan" || op == "scan_all") {
@@ -708,6 +1361,7 @@ class Daemon {
       const bool same = ops->write_reg(static_cast<u8>(m["id"].as_number()), static_cast<u8>(m["addr"].as_number()), static_cast<i32>(m["size"].as_number(1)),
                                        static_cast<i32>(m["value"].as_number()), m["unlock"].truthy(), &o, &n, &why);
       if (!why.empty()) return refuse(why);
+      log("register", same ? "info" : "warn", "#" + std::to_string(static_cast<i32>(m["id"].as_number())) + " register " + std::to_string(static_cast<i32>(m["addr"].as_number())) + ": " + std::to_string(o) + " -> " + std::to_string(static_cast<i32>(m["value"].as_number())) + ", reads back " + std::to_string(n));
       r.set("old", o); r.set("new", n); r.set("same", same);
       return r;
     }
@@ -716,7 +1370,8 @@ class Daemon {
       std::string why;
       const i32 o = static_cast<i32>(m["old"].as_number(-1)), n = static_cast<i32>(m["new"].as_number(-1));
       if (o < 0 || o > 253 || n < 0 || n > 253) return refuse("ids are 0-253");
-      if (!ops->set_id(static_cast<u8>(o), static_cast<u8>(n), &why)) return refuse(why);
+      if (!ops->set_id(static_cast<u8>(o), static_cast<u8>(n), &why)) { log("register", "warn", "id " + std::to_string(o) + " -> " + std::to_string(n) + ": " + why); return refuse(why); }
+      log("register", "info", "id " + std::to_string(o) + " -> " + std::to_string(n) + ": the new id answers");
       return r;
     }
     if (op == "timing") {
@@ -767,7 +1422,18 @@ class Daemon {
       c.ws = true;
       return;
     }
-    if (path == "/" ) path = "/studio/index.html";
+    if (path == "/robot/trust") {
+      // the one visit that makes the browser trust the duck's certificate (from Kern Studio on https)
+      const std::string body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Micro Duck</title>"
+                               "<body style='font:16px system-ui;background:#1b1b1d;color:#eee;padding:24px'><h2>Micro Duck: verbunden</h2>"
+                               "<p>Der Browser vertraut der Ente jetzt. Dieser Tab kann zu; Kern Studio verbindet sich von selbst.</p>"
+                               "<p>The browser trusts the duck now. Close this tab; Kern Studio connects by itself.</p>"
+                               "<script>try{opener&&opener.postMessage('kern-robot-trusted','*')}catch(e){}setTimeout(()=>{try{close()}catch(e){}},1500)</script>";
+      c.out += "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+      return;
+    }
+    // the duck's own Kern Studio: the deployed single file (install_robotd.sh: web/editor), else the module page
+    if (path == "/") { std::string probe; path = read_file(web + "/editor/index.html", probe) ? "/editor/index.html" : "/studio/index.html"; }
     if (path.back() == '/') path += "index.html";
     std::string body;
     const bool bad_path = path.find("..") != std::string::npos;
@@ -788,7 +1454,7 @@ class Daemon {
       if (len == 126) { if (c.in.size() < 4) return; len = static_cast<u8>(c.in[2]) << 8 | static_cast<u8>(c.in[3]); at = 4; }
       else if (len == 127) { if (c.in.size() < 10) return; len = 0; for (int i = 0; i < 8; ++i) len = len << 8 | static_cast<u8>(c.in[2 + i]); at = 10; }
       const bool masked = b1 & 0x80;
-      if (len > (1u << 20)) { c.closing = true; return; }
+      if (len > (32u << 20)) { c.closing = true; return; }   // (a network from the Lehrer: a few MB)
       if (c.in.size() < at + (masked ? 4 : 0) + len) return;
       u8 mask[4] = {0, 0, 0, 0};
       if (masked) { for (int i = 0; i < 4; ++i) mask[i] = static_cast<u8>(c.in[at + i]); at += 4; }
@@ -815,8 +1481,33 @@ class Daemon {
     }
   }
 
+  SSL_CTX* tls = nullptr;
+  int https_port = 8443;
+
+  static int listen_on(int port, int& bound) {
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(static_cast<u16>(port));
+    if (bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 || listen(fd, 16) != 0) { ::close(fd); return -1; }
+    socklen_t len = sizeof addr;
+    getsockname(fd, reinterpret_cast<sockaddr*>(&addr), &len);
+    bound = ntohs(addr.sin_port);
+    return fd;
+  }
+
   int run(int http_port) {
     signal(SIGPIPE, SIG_IGN);
+    int tls_bound = 0, tfd = -1;
+    if (https_port >= 0) {
+      std::string why;
+      tls = tls_context(state_dir + "/tls", why);
+      if (!tls) std::fprintf(stderr, "kern_robotd: no https (%s)\n", why.c_str());
+      else if ((tfd = listen_on(https_port, tls_bound)) < 0) std::fprintf(stderr, "kern_robotd: port %d: %s\n", https_port, std::strerror(errno));
+    }
     const int lfd = socket(AF_INET, SOCK_STREAM, 0);
     int one = 1;
     setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -831,42 +1522,51 @@ class Daemon {
     socklen_t len = sizeof addr;
     getsockname(lfd, reinterpret_cast<sockaddr*>(&addr), &len);
     std::printf("kern_robotd: http://0.0.0.0:%d/studio/ (%s)\n", ntohs(addr.sin_port), is_virtual ? "virtual duck" : port_name.c_str());
+    if (tfd >= 0) std::printf("kern_robotd: https://0.0.0.0:%d/ (wss for Kern Studio on https)\n", tls_bound);
     std::fflush(stdout);
     f64 next_tick = mono_ms(), next_walk = mono_ms();
     for (;;) {
-      std::vector<pollfd> fds = {{lfd, POLLIN, 0}};
+      std::vector<pollfd> fds = {{lfd, POLLIN, 0}, {tfd, POLLIN, 0}};
       for (Client& c : clients) fds.push_back({c.fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT)), 0});
-      if (!walk.on) next_walk = mono_ms();
-      const int wait = static_cast<int>(std::max(0.0, std::min(next_tick, walk.on ? next_walk : next_tick) - mono_ms()));
+      if (!brain.on) next_walk = mono_ms();
+      const int wait = static_cast<int>(std::max(0.0, std::min(next_tick, brain.on ? next_walk : next_tick) - mono_ms()));
       poll(fds.data(), fds.size(), wait);
-      if (fds[0].revents & POLLIN) {
-        const int cfd = accept(lfd, nullptr, nullptr);
-        if (cfd >= 0) {
-          fcntl(cfd, F_SETFL, O_NONBLOCK);
-          setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-          Client c;
-          c.fd = cfd;
-          clients.push_back(c);
-        }
+      const std::size_t base = fds.size() - clients.size();
+      for (int l = 0; l < 2; ++l) {
+        if (!(fds[l].revents & POLLIN)) continue;
+        const int cfd = accept(l == 0 ? lfd : tfd, nullptr, nullptr);
+        if (cfd < 0) continue;
+        fcntl(cfd, F_SETFL, O_NONBLOCK);
+        setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+        Client c;
+        c.fd = cfd;
+        if (l == 1) { c.tls = SSL_new(tls); SSL_set_fd(c.tls, cfd); }
+        clients.push_back(c);
       }
-      for (std::size_t i = 0; i < clients.size() && i + 1 < fds.size(); ++i) {
+      for (std::size_t i = 0; i < clients.size() && base + i < fds.size(); ++i) {
         Client& c = clients[i];
-        if (fds[i + 1].revents & (POLLIN | POLLHUP | POLLERR)) {
+        if (fds[base + i].revents & (POLLIN | POLLHUP | POLLERR) || (c.tls && !c.handshaken)) {
           char buf[16384];
-          const ssize_t k = ::read(c.fd, buf, sizeof buf);
-          if (k <= 0) { c.closing = true; c.out.clear(); }
-          else c.in.append(buf, static_cast<std::size_t>(k));
-          if (!c.closing) { if (c.ws) websocket(c); else http(c); }
+          for (;;) {   // (TLS keeps decrypted bytes of its own: read until it has none)
+            const ssize_t k = client_read(c, buf, sizeof buf);
+            if (k < 0) { c.closing = true; c.out.clear(); break; }
+            if (k == 0) break;
+            c.in.append(buf, static_cast<std::size_t>(k));
+            if (!c.tls) break;
+          }
+          if (!c.closing && !c.in.empty()) { if (c.ws) websocket(c); else http(c); }
         }
       }
-      if (walk.on && mono_ms() >= next_walk) {
+      if (brain.on && mono_ms() >= next_walk) {
         next_walk += 20;   // 50 Hz, as trained
         if (mono_ms() > next_walk + 100) next_walk = mono_ms() + 20;   // fell behind: no burst to catch up
-        tick_walk();
+        tick_brain();
       }
       if (mono_ms() >= next_tick) {
         next_tick = mono_ms() + 50;   // 20 Hz: the Studio's page polls at 10, the puppet wants more
         tick_move();
+        tick_idle();
+        ++telemetry_ticks;
         bool want = false;
         for (Client& c : clients) want |= c.ws && c.telemetry && !c.closing;
         if (want) {
@@ -876,13 +1576,14 @@ class Daemon {
       }
       for (Client& c : clients) {
         while (!c.out.empty()) {
-          const ssize_t k = ::write(c.fd, c.out.data(), c.out.size());
-          if (k <= 0) { if (errno != EAGAIN) { c.closing = true; c.out.clear(); } break; }
+          const ssize_t k = client_write(c, c.out.data(), c.out.size());
+          if (k < 0) { c.closing = true; c.out.clear(); break; }
+          if (k == 0) break;
           c.out.erase(0, static_cast<std::size_t>(k));
         }
       }
       for (std::size_t i = clients.size(); i-- > 0;)
-        if (clients[i].closing && clients[i].out.empty()) { ::close(clients[i].fd); clients.erase(clients.begin() + static_cast<std::ptrdiff_t>(i)); }
+        if (clients[i].closing && clients[i].out.empty()) { if (clients[i].tls) SSL_free(clients[i].tls); ::close(clients[i].fd); clients.erase(clients.begin() + static_cast<std::ptrdiff_t>(i)); }
     }
   }
 };
@@ -898,12 +1599,13 @@ int main(int argc, char** argv) {
     if (a == "--port") d.port_name = next();
     else if (a == "--virtual") d.is_virtual = true;
     else if (a == "--http") http_port = std::atoi(next().c_str());
+    else if (a == "--policies") d.policies_dir = next();
+    else if (a == "--https") d.https_port = std::atoi(next().c_str());   // -1: none
     else if (a == "--web") d.web = next();
     else if (a == "--state") d.state_dir = next();
     else if (a == "--calibration") d.cal_path = next();
-    else if (a == "--policy") d.policy_path = next();
     else {
-      std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--web dir] [--state dir] [--calibration file] [--policy velstand.onnx]\n");
+      std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir]\n");
       return 2;
     }
   }
@@ -923,6 +1625,8 @@ int main(int argc, char** argv) {
   d.bus = std::make_unique<Bus>(*d.wire);
   d.ops = std::make_unique<ServoOps>(*d.bus);
   d.load_calibration();
+  d.load_motions();
+  std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());
   if (!d.is_virtual) d.ops->read_phase(kJointIds[0]);
   return d.run(http_port);
 }

@@ -28,8 +28,13 @@ def check(cond, what):
 
 
 class Ws:
-    def __init__(self, port):
+    def __init__(self, port, tls=False):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
+        if tls:
+            import ssl
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE   # the duck's own certificate
+            self.s = ctx.wrap_socket(self.s, server_hostname="localhost")
         key = base64.b64encode(os.urandom(16)).decode()
         self.s.sendall(("GET /robot/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                         f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
@@ -45,7 +50,7 @@ class Ws:
         data = json.dumps(obj).encode()
         mask = os.urandom(4)
         n = len(data)
-        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
+        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
         self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
     def frame(self):
@@ -81,12 +86,32 @@ def main():
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     state = tempfile.mkdtemp(prefix="robotd-state-")
-    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--web", os.path.join(KERN, "web"), "--state", state,
-                          "--policy", os.path.join(KERN, "third_party", "microduck", "velstand.onnx")],
+    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", os.path.join(KERN, "third_party", "microduck"), "--web", os.path.join(KERN, "web"), "--state", state],
                          stdout=subprocess.PIPE, text=True)
     try:
         line = p.stdout.readline()
+        check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) >= 10, line.strip())
+        line = p.stdout.readline()
         port = int(line.split("0.0.0.0:")[1].split("/")[0])
+        tline = p.stdout.readline()
+        tport = int(tline.split("0.0.0.0:")[1].split("/")[0]) if "https://" in tline else 0
+        check(tport > 0, "the https port is open (" + tline.strip() + ")")
+        if tport:
+            # Kern Studio on https (kernengine.de) speaks to the duck over wss
+            t = Ws(tport, tls=True)
+            th = t.op("hello")
+            check(th["ok"] and th["virtual"], "wss: hello over TLS")
+            import ssl
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            ts = ctx.wrap_socket(socket.create_connection(("127.0.0.1", tport), timeout=5), server_hostname="localhost")
+            ts.sendall(b"GET /robot/trust HTTP/1.1\r\nHost: x\r\n\r\n")
+            body = b""
+            while b"</script>" not in body:
+                body += ts.recv(65536)
+            check(b"200 OK" in body and b"kern-robot-trusted" in body, "the trust page over https")
+            cert = ssl.get_server_certificate(("127.0.0.1", tport))
+            check("BEGIN CERTIFICATE" in cert, "the duck made its own certificate")
         # Kern Studio from the duck itself (same origin as the WebSocket: no mixed content)
         s = socket.create_connection(("127.0.0.1", port), timeout=5)
         s.sendall(b"GET /studio/robot.mjs HTTP/1.1\r\nHost: x\r\n\r\n")
@@ -177,8 +202,81 @@ def main():
         near = all(abs(next(r for r in st["rows"] if r["id"] == i)["rad"] - v) < 0.35 for i, v in stand.items())
         check(near, "standing on the network: hips and ankles near the trained default pose")
         check(ws.op("goal", id=22, pos=2000)["ok"] is False, "while walking nothing else drives the servos")
+        st = ws.op("state")
+        check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
+        # the robot log for the digital twin
+        ws.op("log", on=True)
+        time.sleep(1.0)
+        lg = ws.op("log", on=False, csv=True)
+        rows = [l for l in lg["csv"].splitlines() if l and not l.startswith("#")]
+        check(lg["ok"] and lg["ticks"] >= 40 and len(rows[-1].split(",")) == 75, f"the robot log: {lg['ticks']} ticks of 61 observations and 14 actions")
+        # a move of the robot's own on the controller: sitting
+        sk = ws.op("skill", name="sit")
+        time.sleep(1.5)
+        st = ws.op("state")
+        check(sk["ok"] and st.get("driving") in ("sit", "rise"), f"sit: the controller sits it down ({st.get('driving')})")
+        ws.op("skill", name="sit")
+        # a Lehrer network sent to the duck, played as its move
+        onnx = open(os.path.join(KERN, "third_party", "microduck", "ball_kick_left.onnx"), "rb").read()
+        mo = ws.op("motion", name="wave", duration=1.0, onnx=base64.b64encode(onnx).decode())
+        check(mo["ok"] and any(m["name"] == "wave" for m in mo["motions"]), "a network from the Lehrer is on the duck")
+        time.sleep(1.2)   # (it rose again with the new motion)
+        pl = ws.op("skill", name="wave")
+        time.sleep(0.3)
+        st = ws.op("state")
+        check(pl["ok"] and st.get("driving", "").startswith("wave"), f"... and plays as its move ({st.get('driving')})")
+        time.sleep(1.5)
+        # the gamepad
+        pd = ws.op("pad", x=0, y=1, buttons=0)
+        check(pd["ok"], "the gamepad drives it")
+        # a fall: the trunk tilted 80 degrees - the controller goes limp and the P drops
+        ws.op("walk", on=1, twist=[0.1, 0, 0])
+        time.sleep(0.6)
+        for k in range(1, 9):   # tipping over forward, 10 degrees a tick or so, the gyro saying so
+            ws.op("virtual_tilt", deg=10 * k, axis="pitch", gyro=4.0)
+            time.sleep(0.03)
+        ws.op("virtual_tilt", deg=80, axis="pitch", gyro=0.0)
+        time.sleep(0.4)
+        st = ws.op("state")
+        check(st.get("driving") in ("limp_fall", "limp_pose", "held"), f"a fall: the controller answers it ({st.get('driving')})")
+        ws.op("virtual_tilt", deg=0, axis="pitch")
         w = ws.op("walk", on=0)
         check(w["ok"] and not w["walking"], "walking stops")
+        d = ws.op("dump", id=22)["raw"]
+        check(d[50] == 5, f"the running P is the main program's again after a fall ({d[50]})")
+        # the Studio's saved poses, the Lebendigkeit, directions, the register table
+        sp = ws.op("save_pose", name="test pose")
+        check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")
+        check(ws.op("go_pose", file=sp["file"], seconds=0.2)["ok"], "... and gone to")
+        time.sleep(0.8)
+        check(ws.op("delete_pose", file=sp["file"])["ok"] and not ws.op("poses")["poses"], "... and deleted (into the bin)")
+        ws.op("torque", on=1)
+        il = ws.op("idle", on=True)
+        time.sleep(2.0)
+        st = ws.op("state")
+        check(il["ok"] and st["idle"], "the Lebendigkeit moves the head")
+        ws.op("idle", on=False)
+        sd = ws.op("set_dir", id=23, dir=1)
+        check(sd["ok"] and "id = 23\nzero_raw = 2048\ndirection = 1" in sd["text"], "a direction flipped in the calibration file")
+        ws.op("set_dir", id=23, dir=-1)
+        inf = ws.op("info")
+        check(inf["ok"] and len(inf["registers"]) == 62 and "19" in inf["danger"], "the register table and its dangers")
+        # the IMU mounting, recorded on the duck and solved as the Studio solves it
+        ws.op("torque", on=0)
+        for step, deg_, axis in (("still", 0, "pitch"), ("fwd", 15, "pitch"), ("back", -15, "pitch"), ("left", -15, "roll"), ("right", 15, "roll")):
+            ws.op("virtual_tilt", deg=0, axis="pitch")
+            ws.op("telemetry", on=1)
+            ws.op("imu_record", step=step, on=True)
+            time.sleep(0.6)
+            ws.op("virtual_tilt", deg=deg_, axis=axis)
+            time.sleep(1.4 if step != "still" else 1.2)
+            ws.op("imu_record", step=step, on=False)
+        ws.op("telemetry", on=0)
+        sol = ws.op("imu_solve", mode="full")
+        check(sol["ok"] and sol["quality"]["grade"] == "good", f"the IMU mounting solved: {sol.get('reason') or sol['quality']}")
+        if sol["ok"]:
+            ap = ws.op("imu_apply", mount=sol["mount"], verified=True)
+            check(ap["ok"] and "imu_mount_verified = true" in ap["text"], "the mount written into the calibration file")
     finally:
         p.terminate()
         p.wait()

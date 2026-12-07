@@ -140,7 +140,9 @@ jobs:
         run: CXX=g++ CC=gcc kern/tests/run.sh
       # The real duck's daemon (docs/roboter.md) on the replica's HD-1910 simulator: Studio served, every operation over the WebSocket.
       - name: kern_robotd on the virtual duck
-        run: python3 kern/tests/robot_daemon_test.py
+        run: |
+          dpkg -s libssl-dev >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q libssl-dev; }
+          python3 kern/tests/robot_daemon_test.py
 
   # The engine's native build on a minimal project of its own (kern/tools/build_native.sh, kern/docs/app.md 7.).
   native-build:
@@ -295,7 +297,9 @@ jobs:
           printf '{"sha":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$KERN_TRAINER_ID" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
           cp -r site/editor/. _site/editor/
           # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
-          mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx _site/editor/microduck/
+          mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx kern/third_party/microduck/manifest.json _site/editor/microduck/
+          # the duck's daemon: its installer and service (docs/roboter.md); the arm64 build joins in deploy
+          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service _site/robot/
           # Kern's own trained networks (docs/lehrer.md): the jump.
           mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
           cp generated/kern_studio.wasm _site/generated/
@@ -327,9 +331,31 @@ jobs:
           path: generated/native_export.html
           retention-days: 7
 
+  # The duck's daemon for its Radxa (arm64, docs/roboter.md): built on an arm64 runner as the duck builds it,
+  # tested on the virtual duck there, published as https://kernengine.de/robot/kern_robotd-arm64.
+  robotd-arm64:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build kern_robotd (aarch64)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libssl-dev
+          KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
+          file "$RUNNER_TEMP/robotd/kern_robotd"
+      - name: kern_robotd on the virtual duck (arm64)
+        run: python3 kern/tests/robot_daemon_test.py "$RUNNER_TEMP/robotd/kern_robotd"
+      - run: mkdir -p robot-out && cp "$RUNNER_TEMP/robotd/kern_robotd" robot-out/kern_robotd-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: robotd-arm64
+          path: robot-out
+          retention-days: 7
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web]
+    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -345,6 +371,11 @@ jobs:
         with:
           name: site
           path: _site
+      - uses: actions/download-artifact@v4
+        with:
+          name: robotd-arm64
+          path: _site/robot
+      - run: chmod +x _site/robot/kern_robotd-arm64
       - name: Publish to the gh-pages branch
         run: |
           set -euo pipefail
