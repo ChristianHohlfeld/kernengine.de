@@ -4,5 +4,5 @@
   "iterations": 50000,
   "envsTotal": 4096,
   "seed": 1,
-  "note": "Neu gegeben 7.12.2026: Kern rechnet die Sohlen jetzt wie Pollens Training (Kontaktpunkte von MuJoCo Warp, Reibung mit Vorrang, docs/referenzvergleich.md). Der Lauf davor trainierte auf den Kontaktpunkten des CPU-MuJoCo; er wird ersetzt."
+  "note": "Neu gegeben 7.12.2026, abends: die Ente kollidiert jetzt mit sich selbst (Fuß, Hüfte, Beine, Rumpf; docs/walker.md Abschnitt 11), der Boden bleibt wie in Pollens Training. Der Lauf davor erlaubte Beine durcheinander; er wird ersetzt."
 }
