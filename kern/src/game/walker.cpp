@@ -1021,6 +1021,31 @@ bool GameWorld::walker_tick_due(ActorId id) const {
   return w && w->step % static_cast<u64>(w->decimation) == 0;
 }
 
+bool GameWorld::set_walker_feed(ActorId id, const WalkerFeed& feed) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->fed = true;
+  w->feed = feed;
+  return true;
+}
+
+bool GameWorld::clear_walker_feed(ActorId id) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->fed = false;
+  return true;
+}
+
+bool GameWorld::walker_output(ActorId id, WalkerOutput& out) const {
+  const WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  std::memcpy(out.target, w->target, sizeof out.target);
+  out.gain = w->joint[0] ? w->joint[0]->motor_state.gain : 0.0f;
+  out.mouth = w->mouth ? w->mouth->servo_target : 0.0f;
+  out.driving = w->driving;
+  return true;
+}
+
 bool GameWorld::walker_last_observation(ActorId id, f32 observation[61]) const {
   const WalkerBrain* w = walker_brain(id);
   if (!w) return false;
@@ -1458,13 +1483,14 @@ void GameWorld::sense_walker(WalkerBrain& w) {
   const f32 S = kDuckScale;
   WalkerSensors& out = w.sensors;
   const physics::Pose tp = physics_.pose(w.trunk);
-  const Quat qi{-tp.rotation.x, -tp.rotation.y, -tp.rotation.z, tp.rotation.w};
+  const Quat att = w.fed ? w.feed.attitude : tp.rotation;   // the real robot's, when it is fed
+  const Quat qi{-att.x, -att.y, -att.z, att.w};
   out.gravity = qi.rotate({0, 0, -1});
   // The daemon's fall verdict (robotd-params fall_gravity_z, fall_debounce_ms): projected gravity
   // z above -0.5 for 200 ms. sense_walker runs once per control tick.
   w.tilted_for = out.gravity.z > kFallGravityZ ? w.tilted_for + kControlPeriod : 0.0f;
   out.fallen = w.tilted_for >= kFallDebounce;
-  const Vec3 v = physics_.linear_velocity(w.trunk);
+  const Vec3 v = w.fed ? Vec3{0, 0, 0} : physics_.linear_velocity(w.trunk);   // (the real robot has no velocity sensor)
   out.speed = kern::dm::hypot(v.x, v.y);
   if (sim_time_ + 1e-6 < w.next_tof) return;
   w.next_tof = sim_time_ + 1.0 / (kTofRate / std::sqrt(S));  // 15 Hz real
@@ -1677,8 +1703,9 @@ void GameWorld::drive_walkers(f32 h) {
       continue;
     }
     {
-      const Quat now = physics_.pose(w.trunk).rotation;
-      const Vec3 spin = physics_.angular_velocity(w.trunk);
+      // (the real robot's attitude and gyro when it is fed: set_walker_feed; the spin in the world frame, sim time)
+      const Quat now = w.fed ? w.feed.attitude : physics_.pose(w.trunk).rotation;
+      const Vec3 spin = w.fed ? w.feed.attitude.rotate(w.feed.gyro) * (1.0f / slow) : physics_.angular_velocity(w.trunk);
       w.trunk_before = w.trunk_seen ? w.trunk_now : now;
       w.spin_before = w.trunk_seen ? w.spin_now : spin;
       w.trunk_now = now;
@@ -1774,17 +1801,17 @@ void GameWorld::drive_walkers(f32 h) {
 
       // (fed as Pollen's script feeds it, set_walker_script_timing: gyro and attitude of the state the last
       // physics step started with - MuJoCo's sensor data and xquat after a step are from before its integration)
-      const Quat tq = w.script_timing ? w.trunk_before : physics_.pose(w.trunk).rotation;
+      const Quat tq = w.fed ? w.feed.attitude : w.script_timing ? w.trunk_before : physics_.pose(w.trunk).rotation;
       const Quat qi{-tq.x, -tq.y, -tq.z, tq.w};
       f32 obs[61] = {};
-      const Vec3 gyro = qi.rotate(w.script_timing ? w.spin_before : physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
+      const Vec3 gyro = w.fed ? w.feed.gyro : qi.rotate(w.script_timing ? w.spin_before : physics_.angular_velocity(w.trunk)) * slow;  // trunk frame, real rad/s
       const Vec3 gravity = qi.rotate({0, 0, -1});
       obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
-        obs[6 + j] = encoder_angle(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) - kDuckLinks[j + 1].home;
-        speed[j] = encoder_speed(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) * slow;
+        obs[6 + j] = (w.fed ? w.feed.joint[j] : encoder_angle(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play)) - kDuckLinks[j + 1].home;
+        speed[j] = w.fed ? w.feed.joint_speed[j] : encoder_speed(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play) * slow;
         obs[20 + j] = w.script_timing ? speed[j] : w.joint_speed[j];  // one control tick old, as in training
         obs[34 + j] = w.action[j];
       }

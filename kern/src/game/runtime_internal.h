@@ -82,6 +82,8 @@ struct GameWorld::WalkerBrain {
   u64 step = 0;                    // physics steps since start (the control clock)
   f32 action[14] = {};             // the last action (raw network output)
   bool external = false;           // set_walker_external: the Lehrer's action drives
+  bool fed = false;                // set_walker_feed: the real robot's sensors in place of the body's
+  GameWorld::WalkerFeed feed;
   bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
   // The trunk at the start of this physics step and of the one before (drive_walkers): Pollen's
   // script reads the gyro from MuJoCo's sensor data and the trunk's attitude from xquat, and both

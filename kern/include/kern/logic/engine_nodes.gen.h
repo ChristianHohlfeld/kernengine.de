@@ -8399,6 +8399,33 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<bool>(this->kern_engine("engine.game_world.walker_tick_due", {to_value(game_world), to_value(id)}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
   }
+  void engine_game_world_clear_walker_feed(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.clear_walker_feed"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->clear_walker_feed(std::move(kern_a0));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.clear_walker_feed", {to_value(game_world), to_value(id)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_clear_walker_feed(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.clear_walker_feed"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->clear_walker_feed(std::move(kern_a0));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.clear_walker_feed", {to_value(game_world), to_value(id)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
   template <class T1> void engine_game_world_walker_probe(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();

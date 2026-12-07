@@ -19719,3 +19719,56 @@ int main(int argc, char** argv) {
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures ? 1 : 0;
 }
+
+TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
+  // The real duck's controller (kern_robotd, docs/roboter.md) is the simulation's, fed the measured
+  // sensors (GameWorld::set_walker_feed) in place of the body's. Fed what the body measures itself -
+  // attitude, gyro, encoders, speeds - it must command the servos as it does unfed: the feed is the
+  // same observation, the same pick-up watch, the same answer to a fall.
+  GameFixture a, b;
+  game::ActorId duck = 0;
+  auto level = [&]() {
+    game::Level l = game::basic_level();
+    for (game::Actor& x : l.actors) if (x.name == "Cube") x.transform.position = {40, 40, 0.5f};
+    duck = add_duck(l, {0, 0, 0});
+    l.find(duck)->controller->actions = "robot";
+    l.find(duck)->controller->autonomous = false;
+    return l;
+  };
+  game::Level la = level(), lb = level();
+  a.world->sync(la);
+  b.world->sync(lb);
+  CHECK(a.world->start(la, game::SimMode::play) && b.world->start(lb, game::SimMode::play));
+  game::PlayInput in;
+  i32 ticks = 0, differ = 0;
+  f32 worst = 0;
+  for (i32 step = 0; step < 4 * 300; ++step) {
+    in.move_y = step > 4 * 100 ? 0.6f : 0.0f;   // standing, then walking
+    const bool due = b.world->walker_tick_due(duck);
+    if (due) {
+      game::GameWorld::WalkerProbe p;
+      CHECK(b.world->walker_probe(duck, p));
+      game::GameWorld::WalkerFeed feed;
+      feed.attitude = p.rotation;
+      const Quat qi{-p.rotation.x, -p.rotation.y, -p.rotation.z, p.rotation.w};
+      feed.gyro = qi.rotate(p.spin);
+      for (i32 j = 0; j < 14; ++j) {
+        feed.joint[j] = p.joint[j] + game::micro_duck_joint(j).home;
+        feed.joint_speed[j] = p.joint_speed[j];
+      }
+      b.world->set_walker_feed(duck, feed);
+    }
+    a.world->step_once(in);
+    b.world->step_once(in);
+    if (!due) continue;
+    ++ticks;
+    game::GameWorld::WalkerOutput oa, ob;
+    CHECK(a.world->walker_output(duck, oa) && b.world->walker_output(duck, ob));
+    for (i32 j = 0; j < 14; ++j) worst = max_of(worst, std::fabs(oa.target[j] - ob.target[j]));
+    if (oa.driving != ob.driving || oa.gain != ob.gain) ++differ;
+  }
+  std::printf("  fed controller: %d ticks, largest target difference %.2e rad, %d ticks driven differently\n", ticks, static_cast<f64>(worst), differ);
+  CHECK(ticks >= 290);
+  CHECK(worst < 1e-3f);
+  CHECK(differ == 0);
+}

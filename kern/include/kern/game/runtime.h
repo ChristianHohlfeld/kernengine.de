@@ -515,6 +515,27 @@ class GameWorld {
   bool walker_observation(ActorId id, f32 observation[61]) const;
   /// True when the next fixed step starts a control tick of walker `id`.
   bool walker_tick_due(ActorId id) const;
+  /// The real robot (kern_robotd, docs/roboter.md): what its IMU board and its encoders measure, in
+  /// the robot's real units - the trunk's attitude (trunk to world), the gyro (trunk frame, rad/s), the
+  /// 14 joints (absolute, rad) and their speeds (rad/s). While a feed is set, walker `id`'s controller -
+  /// robotd's: the networks, the pick-up watch, the answer to a fall, the moves, sitting - reads it in
+  /// place of the simulated body; walker_output says what it commands the servos.
+  struct WalkerFeed {
+    Quat attitude;
+    Vec3 gyro;
+    f32 joint[14] = {}, joint_speed[14] = {};
+  };
+  bool set_walker_feed(ActorId id, const WalkerFeed& feed);
+  bool clear_walker_feed(ActorId id);
+  /// What walker `id`'s controller commanded at its last control tick: the 14 servo targets
+  /// (absolute, rad), the firmware gain (robotd's XL330 scale: 0 the policy's own, 50 limp, 160
+  /// posing), the mouth's target (rad) and who drives ("walk", "stand", "limp_fall", "held", a move).
+  struct WalkerOutput {
+    f32 target[14] = {};
+    f32 gain = 0, mouth = 0;
+    std::string driving;
+  };
+  bool walker_output(ActorId id, WalkerOutput& out) const;
   /// The observation its controller used at the last tick (after the command slots were written).
   bool walker_last_observation(ActorId id, f32 observation[61]) const;
   /// What a Lehrer's reward and its critic read, in real units (the robot's size and time, not the
