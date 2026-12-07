@@ -28,7 +28,7 @@ namespace kern::net {
 enum class KERN_BLUEPRINT_TYPE Got : u8 { waiting, done, failed };
 
 /// The answer to a request, as a host hands it over.
-struct FetchAnswer {
+struct KERN_BLUEPRINT_TYPE FetchAnswer {
   Got got = Got::waiting;
   i32 status = 0;            // (the HTTP status - 200, 404 ...; 0: none, as for a file)
   std::vector<u8> bytes;     // (an image's: its pixels, RGBA)

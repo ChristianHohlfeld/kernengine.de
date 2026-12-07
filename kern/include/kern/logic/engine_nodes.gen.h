@@ -145,6 +145,7 @@ struct S_net_ClientServerConfig;
 struct S_net_ConnectionConfig;
 struct S_net_EndpointConfig;
 struct S_net_EndpointStats;
+struct S_net_FetchAnswer;
 struct S_net_Message;
 struct S_net_SimulatorSettings;
 struct S_net_Simulator_Packet;
@@ -1203,6 +1204,20 @@ struct S_net_EndpointStats {
     ev::Field<D, ev::Num<::kern::u64>, C, B, decltype(kern::net::EndpointStats::fragments_received), decltype(B::fragments_received), &kern::net::EndpointStats::fragments_received, &B::fragments_received> fragments_received;
     ev::Field<D, ev::Num<::kern::u64>, C, B, decltype(kern::net::EndpointStats::fragments_invalid), decltype(B::fragments_invalid), &kern::net::EndpointStats::fragments_invalid, &B::fragments_invalid> fragments_invalid;
     explicit Fields(D* kern_d) : rtt_ms(kern_d), packet_loss(kern_d), sent_kbps(kern_d), received_kbps(kern_d), acked_kbps(kern_d), packets_sent(kern_d), packets_received(kern_d), packets_acked(kern_d), packets_stale(kern_d), packets_invalid(kern_d), packets_too_large_to_send(kern_d), packets_too_large_to_receive(kern_d), fragments_sent(kern_d), fragments_received(kern_d), fragments_invalid(kern_d) { (void)kern_d; }
+  };
+};
+struct S_net_FetchAnswer {
+  template <class B> static void from(EngineObjects& o, const B& b, kern::net::FetchAnswer& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5] = b; ev::Direct<ev::Enum<E_net_Got>>::from(o, field_0, x.got); ev::Direct<ev::Num<::kern::i32>>::from(o, field_1, x.status); ev::Direct<ev::List<ev::Num<::kern::u8>>>::from(o, field_2, x.bytes); ev::Direct<ev::Num<::kern::u32>>::from(o, field_3, x.width); ev::Direct<ev::Num<::kern::u32>>::from(o, field_4, x.height); ev::Direct<ev::Text>::from(o, field_5, x.why); }
+  template <class B> static B make(EngineObjects& o, const kern::net::FetchAnswer& x) { B b{ev::made<ev::Enum<E_net_Got>>(o, x.got), ev::made<ev::Num<::kern::i32>>(o, x.status), ev::made<ev::List<ev::Num<::kern::u8>>>(o, x.bytes), ev::made<ev::Num<::kern::u32>>(o, x.width), ev::made<ev::Num<::kern::u32>>(o, x.height), ev::made<ev::Text>(o, x.why)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Enum<E_net_Got>>::pass(o, x.got); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.status); ev::Direct<ev::List<ev::Num<::kern::u8>>>::pass(o, x.bytes); ev::Direct<ev::Num<::kern::u32>>::pass(o, x.width); ev::Direct<ev::Num<::kern::u32>>::pass(o, x.height); ev::Direct<ev::Text>::pass(o, x.why); }
+  template <class D, class C, class B> struct Fields {
+    ev::Field<D, ev::Enum<E_net_Got>, C, B, decltype(kern::net::FetchAnswer::got), decltype(B::got), &kern::net::FetchAnswer::got, &B::got> got;
+    ev::Field<D, ev::Num<::kern::i32>, C, B, decltype(kern::net::FetchAnswer::status), decltype(B::status), &kern::net::FetchAnswer::status, &B::status> status;
+    ev::Field<D, ev::List<ev::Num<::kern::u8>>, C, B, decltype(kern::net::FetchAnswer::bytes), decltype(B::bytes), &kern::net::FetchAnswer::bytes, &B::bytes> bytes;
+    ev::Field<D, ev::Num<::kern::u32>, C, B, decltype(kern::net::FetchAnswer::width), decltype(B::width), &kern::net::FetchAnswer::width, &B::width> width;
+    ev::Field<D, ev::Num<::kern::u32>, C, B, decltype(kern::net::FetchAnswer::height), decltype(B::height), &kern::net::FetchAnswer::height, &B::height> height;
+    ev::Field<D, ev::Text, C, B, decltype(kern::net::FetchAnswer::why), decltype(B::why), &kern::net::FetchAnswer::why, &B::why> why;
+    explicit Fields(D* kern_d) : got(kern_d), status(kern_d), bytes(kern_d), width(kern_d), height(kern_d), why(kern_d) { (void)kern_d; }
   };
 };
 struct S_net_Message {
@@ -2366,12 +2381,21 @@ template <class B> class ClassImplements_net_FetchHost final : public kern::net:
  public:
   explicit ClassImplements_net_FetchHost(B& b) : b_(b) {}
   template <class X> static constexpr bool kern_has_start = requires { requires std::is_same_v<typename MemberOf<decltype(&X::start)>::type, X>; };
+  template <class X> static constexpr bool kern_has_poll = requires { requires std::is_same_v<typename MemberOf<decltype(&X::poll)>::type, X>; };
   template <class X> static constexpr bool kern_has_cancel = requires { requires std::is_same_v<typename MemberOf<decltype(&X::cancel)>::type, X>; };
   decltype(std::declval<kern::net::FetchHost&>().start(std::declval<unsigned int>(), std::declval<std::basic_string_view<char, std::char_traits<char> >>(), std::declval<bool>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<bool>())) start(unsigned int kern_p0, std::basic_string_view<char, std::char_traits<char> > kern_p1, bool kern_p2, unsigned int kern_p3, unsigned int kern_p4, unsigned int kern_p5, bool kern_p6) override {
     static_assert(kern_has_start<B>, "a Blueprint that implements net_FetchHost has its function start");
     {
       ::kern::logic::EngineObjects& kern_o = kern_objects();
       b_.start(::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p0), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Text, std::basic_string_view<char, std::char_traits<char> > const&>(kern_o, kern_p1), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Bool, bool const&>(kern_o, kern_p2), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p3), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p4), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p5), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Bool, bool const&>(kern_o, kern_p6));
+    }
+  }
+  decltype(std::declval<kern::net::FetchHost&>().poll(std::declval<unsigned int>(), std::declval<kern::net::FetchAnswer&>())) poll(unsigned int kern_p0, kern::net::FetchAnswer& kern_p1) override {
+    static_assert(kern_has_poll<B>, "a Blueprint that implements net_FetchHost has its function poll");
+    {
+      ::kern::logic::EngineObjects& kern_o = kern_objects();
+      const auto& [kern_g0] = b_.poll(::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p0), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>, kern::net::FetchAnswer&>(kern_o, kern_p1));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>>::from(kern_o, kern_g0, kern_p1);
     }
   }
   decltype(std::declval<kern::net::FetchHost&>().cancel(std::declval<unsigned int>())) cancel(unsigned int kern_p0) override {
@@ -13516,6 +13540,38 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     this->kern_engine("engine.fetch_host.start", {to_value(fetch_host), to_value(id), to_value(url), to_value(image), to_value(width), to_value(height), to_value(timeout_ms), to_value(gunzip)}, {});
+  }
+  /// The answer of `id` so far: while it is waiting `out.got` stays waiting; once done or failed, the host hands it over and forgets it.
+  template <class T1> void engine_fetch_host_poll(::kern::logic::Object<::kern::net::FetchHost> fetch_host, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::FetchHost>(*kern_o, fetch_host.ref, "fetch_host");
+      if (!kern_self) { this->kern_engine_failed("engine.fetch_host.poll"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::net::FetchAnswer&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      kern_self->poll(std::move(kern_a0), kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>>::pass(*kern_o, kern_a1);
+      return;
+    }
+    this->kern_engine("engine.fetch_host.poll", {to_value(fetch_host), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure});
+  }
+  template <class KernNode, class T1> void engine_fetch_host_poll(KernNode& kern_n, ::kern::logic::Object<::kern::net::FetchHost> fetch_host, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::FetchHost>(*kern_o, fetch_host.ref, "fetch_host");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.out); this->kern_engine_failed("engine.fetch_host.poll"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::net::FetchAnswer&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      kern_self->poll(std::move(kern_a0), kern_a1);
+      kern_n.out = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_net_FetchAnswer>>::template make<std::remove_cvref_t<decltype(kern_n.out)>>(*kern_o, kern_a1);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetch_host.poll", {to_value(fetch_host), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure});
+    kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[0]);
   }
   /// The program does not want it any more.
   void engine_fetch_host_cancel(::kern::logic::Object<::kern::net::FetchHost> fetch_host, u32 id) {

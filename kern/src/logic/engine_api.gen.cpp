@@ -1902,6 +1902,9 @@ const std::vector<EngineFunction>& engine_functions() {
       {"engine.fetch_host.start", "kern::net::FetchHost::start", "Start", "Engine: FetchHost", "Starts the request `id` (image: decoded, scaled to width x height unless both are 0; gunzip: bytes that are gzip are handed over inflated). Its answer comes through poll.", false,
        {{"fetch_host", PinType::object, "net_FetchHost", "o"}, {"id", PinType::u32, "", "u"}, {"url", PinType::text, "", "t"}, {"image", PinType::boolean, "", "b"}, {"width", PinType::u32, "", "u"}, {"height", PinType::u32, "", "u"}, {"timeout_ms", PinType::u32, "", "u"}, {"gunzip", PinType::boolean, "", "b"}},
        {}},
+      {"engine.fetch_host.poll", "kern::net::FetchHost::poll", "Poll", "Engine: FetchHost", "The answer of `id` so far: while it is waiting `out.got` stays waiting; once done or failed, the host hands it over and forgets it.", false,
+       {{"fetch_host", PinType::object, "net_FetchHost", "o"}, {"id", PinType::u32, "", "u"}, {"out", PinType::structure, "net_FetchAnswer", "{e3w[y]uut}"}},
+       {{"out", PinType::structure, "net_FetchAnswer", "{e3w[y]uut}"}}},
       {"engine.fetch_host.cancel", "kern::net::FetchHost::cancel", "Cancel", "Engine: FetchHost", "The program does not want it any more.", false,
        {{"fetch_host", PinType::object, "net_FetchHost", "o"}, {"id", PinType::u32, "", "u"}},
        {}},
@@ -2915,7 +2918,7 @@ const std::vector<EngineInterface>& engine_interfaces() {
       {"StorageHost", "kern::StorageHost", {{"read", "engine.storage_host.read", true}, {"write", "engine.storage_host.write", true}, {"remove", "engine.storage_host.remove", true}}},
       {"game_FixedStep", "kern::game::FixedStep", {{"fixed_step", "engine.fixed_step.fixed_step", true}}},
       {"ShaderExtension", "kern::ShaderExtension", {{"name", "engine.shader_extension.name", true}, {"attributes", "engine.shader_extension.attributes", false}, {"vertex_declarations", "engine.shader_extension.vertex_declarations", false}, {"vertex", "engine.shader_extension.vertex", false}, {"fragment_declarations", "engine.shader_extension.fragment_declarations", false}, {"fragment_discard", "engine.shader_extension.fragment_discard", false}, {"fragment_input", "engine.shader_extension.fragment_input", false}, {"fragment_surface", "engine.shader_extension.fragment_surface", false}, {"bind", "engine.shader_extension.bind", false}, {"frame_uniforms", "engine.shader_extension.frame_uniforms", false}, {"material_uniforms", "engine.shader_extension.material_uniforms", false, "is handed a pointer without its count"}}},
-      {"net_FetchHost", "kern::net::FetchHost", {{"start", "engine.fetch_host.start", true}, {"cancel", "engine.fetch_host.cancel", true}}},
+      {"net_FetchHost", "kern::net::FetchHost", {{"start", "engine.fetch_host.start", true}, {"poll", "engine.fetch_host.poll", true}, {"cancel", "engine.fetch_host.cancel", true}}},
       {"net_Transport", "kern::net::Transport", {{"address", "engine.transport.address", true}, {"send", "engine.transport.send", true}, {"receive", "engine.transport.receive", true}, {"advance_time", "engine.transport.advance_time", false}}},
   };
   return all;
