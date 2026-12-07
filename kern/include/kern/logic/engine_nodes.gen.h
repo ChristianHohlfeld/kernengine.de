@@ -16090,6 +16090,42 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.world.touching", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure_list});
     kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[0]);
   }
+  /// The same, counting only contacts in which both shapes carry a category bit of `category` (ShapeMaterial::category_bits): the touches of one kind of shape (a robot's soles among its parts).
+  template <class T1, class T2> void engine_world_touching_of(::kern::logic::Object<::kern::physics::World> world, const T1& body, u64 category, const T2& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.touching_of"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Body>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>::from(*kern_o, ::kern::logic::engine_values::input_value(body), kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::u64>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u64>>::from(*kern_o, category, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<std::vector<std::pair<kern::physics::Body, float>, std::allocator<std::pair<kern::physics::Body, float> > >&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Pair<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>, ::kern::logic::engine_values::Num<::kern::f32>>>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a2);
+      kern_self->touching_of(std::move(kern_a0), std::move(kern_a1), kern_a2);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Pair<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>, ::kern::logic::engine_values::Num<::kern::f32>>>>::pass(*kern_o, kern_a2);
+      return;
+    }
+    this->kern_engine("engine.world.touching_of", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(category), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure_list});
+  }
+  template <class KernNode, class T1, class T2> void engine_world_touching_of(KernNode& kern_n, ::kern::logic::Object<::kern::physics::World> world, const T1& body, u64 category, const T2& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.out); this->kern_engine_failed("engine.world.touching_of"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Body>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>::from(*kern_o, ::kern::logic::engine_values::input_value(body), kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::u64>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u64>>::from(*kern_o, category, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<std::vector<std::pair<kern::physics::Body, float>, std::allocator<std::pair<kern::physics::Body, float> > >&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Pair<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>, ::kern::logic::engine_values::Num<::kern::f32>>>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a2);
+      kern_self->touching_of(std::move(kern_a0), std::move(kern_a1), kern_a2);
+      kern_n.out = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Pair<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>, ::kern::logic::engine_values::Num<::kern::f32>>>>::template make<std::remove_cvref_t<decltype(kern_n.out)>>(*kern_o, kern_a2);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.world.touching_of", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(category), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::structure_list});
+    kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[0]);
+  }
   /// The net contact force on `body` from every body not in `ignore` (world frame, N): normal and friction impulses of the last sub-step over its length - what MuJoCo's contact sensor gives as a net force ("netforce"). Zero before the first step.
   template <class T1, class T2> Vector engine_world_contact_force(::kern::logic::Object<::kern::physics::World> world, const T1& body, const T2& ignore) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {

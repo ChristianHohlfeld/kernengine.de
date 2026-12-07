@@ -389,6 +389,9 @@ class World {
   /// The bodies `body` touches now (a manifold with points), each with the summed normal impulse of
   /// the last sub-step (N*s): what a contact sensor reports (a sole on the floor, a link on a link).
   void touching(Body body, std::vector<std::pair<Body, f32>>& out) const;
+  /// The same, counting only contacts in which both shapes carry a category bit of `category`
+  /// (ShapeMaterial::category_bits): the touches of one kind of shape (a robot's soles among its parts).
+  void touching_of(Body body, u64 category, std::vector<std::pair<Body, f32>>& out) const;
   /// The net contact force on `body` from every body not in `ignore` (world frame, N): normal and
   /// friction impulses of the last sub-step over its length - what MuJoCo's contact sensor gives as
   /// a net force ("netforce"). Zero before the first step.

@@ -7,7 +7,8 @@
 // parts), with the observation, action and servo conventions of training. docs/walker.md has the
 // whole contract, the measurements and what differs from MuJoCo.
 //
-// Generated data (tools/micro_duck_import.py): micro_duck_model.inc, micro_duck_velstand.inc.
+// Generated data (tools/micro_duck_import.py): micro_duck_model.inc, micro_duck_velstand.inc;
+// (tools/micro_duck_self_collision.py): micro_duck_self.inc.
 #include <algorithm>
 #include "kern/core/dmath.h"
 #include <cmath>
@@ -75,8 +76,13 @@ struct DuckSiteDef {
 
 #include "micro_duck_model.inc"
 #include "micro_duck_velstand.inc"
+#include "micro_duck_self.inc"
 
 constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLinks[0]);
+// Collision channels (ColliderComponent::category): the soles, and the parts that collide only among the
+// robot's own (micro_duck_self.inc). What a self-contact counts - Pollen's self_collisions sensor sees
+// only its colliding geoms - leaves the parts out (World::touching_of with ~kDuckPartBit).
+constexpr u32 kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
 constexpr i32 kJoints = 14;
 constexpr i32 kMouthLink = kJoints + 1;  // the beak's lower half on the mouth servo (not in any policy)
 static_assert(kLinkCount == kJoints + 2, "trunk, the policy's 14 joints, the mouth");
@@ -525,8 +531,38 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
           if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;
       }
       else if (h.friction > 0) c.surface = "tpu";  // the beak's printed pads: on the sock, TPU on cotton
+      if (h.sole) c.category |= kDuckSoleBit;  // (the parts below touch the soles, not the floor)
       a.colliders.push_back(c);
     }
+    // Training's collision set (soles_only: only the soles touch the floor, as in Pollen's training)
+    // and the real robot's body: its printed parts and housings collide among themselves, so a foot
+    // cannot go through a hip or the other leg. They touch nothing else - not the floor, not another
+    // thing (micro_duck_self.inc; docs/walker.md, self-collision). Frictionless, MuJoCo's law.
+    if (soles_only)
+      for (const DuckPartHull& h : kDuckPartHulls) {
+        if (h.link != i) continue;
+        ColliderComponent c;
+        c.shape = ColliderShape::hull;
+        for (i32 k = 0; k < h.count; ++k) {
+          const f32* p = kDuckPartPoints + 3 * (h.first + k);
+          c.points.push_back({p[0], p[1], p[2]});
+        }
+        c.friction = 0;
+        soft_contact(c, kDuckLinkInvweight[model][i]);
+        c.category = kDuckPartBit;
+        c.mask = kDuckPartBit | kDuckSoleBit;
+        c.impact_sound = "";
+        a.colliders.push_back(c);
+      }
+    if (soles_only)
+      for (const auto& pair : kDuckPartNever) {
+        // the pairs of links that never touch (jointed ones never do: Box3D's own rule)
+        if (pair[0] != i || kDuckLinks[pair[1]].parent == i || kDuckLinks[i].parent == pair[1]) continue;
+        JointComponent nc;
+        nc.kind = JointKind::no_collision;
+        nc.target = static_cast<ActorId>(pair[1] + 1);
+        a.joints.push_back(nc);
+      }
     for (const char* shell : kDuckShellBodies)
       if (!soles_only && std::strcmp(shell, l.body) == 0) {
         ColliderComponent c;
@@ -1107,7 +1143,7 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
     if (!w->bodies[i].valid()) continue;
     touch.clear();
-    physics_.touching(w->bodies[i], touch);
+    physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBit), touch);  // (the parts touch only the robot itself)
     // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
     // no impulse yet) - a thigh 2 mm above the floor in a crouch does not touch it.
     for (const auto& [other, impulse] : touch) {
@@ -1204,7 +1240,7 @@ bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {
   // Pairs of its own parts in contact (each counted once: the lower index lists it).
   for (std::size_t i = 0; i < own.size(); ++i) {
     touch.clear();
-    physics_.touching(own[i], touch);
+    physics_.touching_of(own[i], ~static_cast<u64>(kDuckPartBit), touch);
     for (const auto& [other, impulse] : touch) {
       if (!(impulse > 0)) continue;
       for (std::size_t j = i + 1; j < own.size(); ++j)
