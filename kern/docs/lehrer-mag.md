@@ -274,10 +274,40 @@ Eine zuvor ausdrücklich angeforderte Beendigung wird ausschließlich für diese
 erneut zugestellt, falls nötig. Ein wiederverbundener Lauf übernimmt Fortschritt und Steuerung;
 der Download ist verfügbar, aber kein automatischer Import in ein möglicherweise anderes Level.
 "Mit MAG wiederverbinden" bleibt für eine manuelle Abfrage verfügbar. Ohne laufenden Job bleibt
-Lokal die Voreinstellung. Der Server liefert den letzten Fortschrittsstand, nicht die gesamte Kurvenhistorie.
+Lokal die Voreinstellung. Die Kurve eines Laufs (`GET /v1/jobs/<id>/history`) liest der Dienst aus dessen
+`training.log`: je Iteration Rückgabe und Episodenlänge, bei jedem gesicherten Netz auch dessen Prüfung.
 Ein Neustart des Dienstes setzt einen laufenden Job mit demselben Trainer vom letzten Checkpoint
 fort (siehe oben). Ein Checkpoint enthält den Lernzustand, nicht jeden laufenden Physikzustand;
 keine bitgleiche Fortsetzung nach Prozessneustart versprechen.
+
+## Frühere Läufe
+
+Jedes Training behält auf mag seinen Ordner unter `/var/lib/kern-lehrer/jobs/<id>/`: `job.json`
+(Auftrag, Endstand, seit 7.12.2026 `created`), `training.log` (je Iteration eine Zeile
+`KERN_PROGRESS {…}`), `network.onnx` (das letzte Netz) und `learner.ckpt` (der Checkpoint). Der Dienst
+löscht keinen davon. Im Lehrer zeigt „Frühere Läufe“ → „Von mag laden“ die Liste, das neueste zuerst;
+ein Klick auf einen Lauf zeigt seine Kurve und seine letzten Kennzahlen unter „Fortschritt“ (noch ein
+Klick: zurück zum aktuellen Lauf). Sein letztes Netz lässt sich an der Ente testen und herunterladen,
+sein Checkpoint auch (zum Fortsetzen: „Checkpoint hochladen“). Nur lesen: Steuern lässt sich nur der
+aktuelle Lauf.
+
+| Anfrage | Antwort |
+|---|---|
+| `GET /v1/jobs` | `{"jobs": [...]}`, das neueste zuerst (höchstens 200): `id`, `state`, `taskKind`, `name`, `total`, `iteration`, `meanReturn`, `meanLength`, `meanStd`, `steps`, `report` (die letzte Prüfung), `duration` (einer Bewegung), `network`, `current`, `started`, `updated` (Sekunden seit 1970), `build` |
+| `GET /v1/jobs/<id>/history` | die Kurve, je Iteration `it`, `ret`, `len` (s) und, wo geprüft wurde, `report` |
+| `GET /v1/jobs/<id>/network` | das letzte Netz eines früheren Laufs (ONNX); das des laufenden über `/network/<Revision>` |
+| `GET /v1/jobs/<id>/checkpoint` | der Checkpoint (`.kernckpt`), für jeden Lauf |
+
+Auf mag selbst, ohne Studio:
+
+~~~bash
+sudo ls -lt /var/lib/kern-lehrer/jobs/
+curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/jobs | python3 -m json.tool
+~~~
+
+Ein mag mit älterem Dienst kennt `GET /v1/jobs` nicht; der Lehrer sagt das. Es kommt mit dem nächsten
+Update (Dienstdatei neu, Trainer gleich: sofort, ein laufendes Training geht vom letzten Checkpoint
+weiter).
 
 ## Prüfungen
 

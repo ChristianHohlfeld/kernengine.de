@@ -147,6 +147,43 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual([p["it"] for p in history],[1,2])
         self.assertAlmostEqual(history[-1]["len"],.4)
 
+    def test_earlier_runs(self):
+        # The trainings MAG keeps are listed newest first; an earlier one's curve (with its evaluations),
+        # its last network and its checkpoint stay readable after the next has started.
+        first=self.id
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+        self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.id=str(uuid.uuid4())
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"id":self.id,"task":"velocity","iterations":300})[0],200)
+        self.wait(lambda d:d["state"]=="running" and d["network"])
+        code,_,data=self.request("/v1/jobs")
+        self.assertEqual(code,200)
+        jobs=data["jobs"]
+        self.assertEqual([j["id"] for j in jobs],[self.id,first])
+        self.assertEqual([j["current"] for j in jobs],[True,False])
+        self.assertEqual([j["taskKind"] for j in jobs],["velocity","stand"])
+        self.assertEqual((jobs[1]["state"],jobs[1]["iteration"],jobs[1]["total"],jobs[1]["network"]),("done",2,2,True))
+        self.assertGreaterEqual(jobs[0]["started"],jobs[1]["started"])
+        history=self.request("/v1/jobs/"+first+"/history")[2]["history"]
+        self.assertEqual([p["it"] for p in history],[1,2])
+        self.assertEqual(history[-1]["report"],{"meanErrorDeg":2})
+        self.assertEqual(self.request("/v1/jobs/"+first+"/network")[2],b"onnx")
+        code,_,archive=self.request("/v1/jobs/"+first+"/checkpoint")
+        self.assertEqual(code,200)
+        meta,payload=remote.decode_archive(archive)
+        self.assertEqual((meta["config"]["task"],meta["iteration"]),("stand",2))
+        # (no control of an earlier run, and nothing of an unknown one)
+        self.assertEqual(self.request("/v1/jobs/"+first+"/stop",{})[0],404)
+        self.assertEqual(self.request("/v1/jobs/"+str(uuid.uuid4())+"/history")[0],404)
+        self.assertEqual(self.request("/v1/jobs/"+first+"/../current")[0],404)
+        # A job of before "created" (an older service wrote it): ordered by its folder's oldest file.
+        record=json.loads((self.root/"jobs"/first/"job.json").read_text())
+        del record["public"]["created"]
+        (self.root/"jobs"/first/"job.json").write_text(json.dumps(record))
+        jobs=self.request("/v1/jobs")[2]["jobs"]
+        self.assertEqual([j["id"] for j in jobs],[self.id,first])
+        self.assertIsInstance(jobs[1]["started"],float)
+
     def test_checkpoint_roundtrip(self):
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
         self.wait(lambda d:d["stats"] and d["stats"]["iteration"]>=2)
