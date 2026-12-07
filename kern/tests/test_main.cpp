@@ -15742,7 +15742,7 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
-  CHECK(self_only == 41);  // the trunk's and the legs' parts and housings
+  CHECK(self_only == 65);  // every printed part and housing but the beak's lower half
   const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
   CHECK(full > 2);
   int with_play = 0;
@@ -16099,6 +16099,11 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
+    for (const std::string& e : f.world->events()) {
+      // every part is a shape Box3D took (a hull too thin for it would be skipped, and the part missing)
+      CHECK(e.find("skipped") == std::string::npos);
+      if (e.find("skipped") != std::string::npos) std::printf("  %s\n", e.c_str());
+    }
     CHECK(f.world->set_walker_external(duck, true));
     f32 action[14] = {};
     CHECK(f.world->set_walker_action(duck, action));
