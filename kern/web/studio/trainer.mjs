@@ -487,7 +487,7 @@ export class Trainer {
     el.trLift.oninput = el.trPitch.oninput = body;
     el.trBodyReset.onclick = () => { el.trLift.value = 0; el.trPitch.value = 0; body(); };
     el.trPosing.onclick = () => command({cmd: "trainerStage"});
-    el.trAgain.onclick = () => { if (this.s?.testing === "lehrer_preview") this.previewNetwork(); else if (this.s?.testing) command({cmd: "trainerTest", move: this.s.testing}); };
+    el.trAgain.onclick = () => { if (this.s?.testing === "lehrer_preview" || this.s?.testing === "lehrer_walk") this.previewNetwork(); else if (this.s?.testing) command({cmd: "trainerTest", move: this.s.testing}); };
     el.trStart.onclick = () => this.start();
     el.trPause.onclick = () => this.pause();
     el.trStop.onclick = () => this.stop();
@@ -631,7 +631,7 @@ export class Trainer {
     const posing = open && s.stage === "pose" && task === "motion", testing = open && s.stage === "test";
     this.bar.hidden = this.covered || (!posing && !testing);
     this.bar.classList.toggle("test", testing);
-    if (testing) this.text(el.trTesting, s.testing || "");
+    if (testing) this.text(el.trTesting, s.testing === "lehrer_walk" ? tr("Walking network: W A S D, the pad or the stick") + (this.onnx?.iteration ? " · " + tr("iteration") + " " + this.onnx.iteration : "") : s.testing || "");
     const badge = document.getElementById("trainerRun");
     badge.hidden = !run;
     if (run) this.text(badge, `${Math.floor(100 * run.iteration / run.total)}%`);
@@ -1367,8 +1367,12 @@ export class Trainer {
     if(run.task==="motion" && typeof run.name==="string" && run.name.startsWith("motion:")){
       try{duration=JSON.parse(run.name.slice(7)).duration;}catch{}
     }
-    const preview=Number.isFinite(duration)&&duration>0?{kind:run.task,duration}:null;
+    // A motion's network plays its motion once; a walking network (velocity) walks on the stage, driven by the keys, the pad or the touch stick.
+    const preview=run.task==="velocity"?{kind:"velocity"}:Number.isFinite(duration)&&duration>0?{kind:run.task,duration}:null;
     this.onnx = {bytes, name: run.label, task: run.task, move: null, preview, iteration, token: run.token};
+    // A walking network goes onto the duck at once, every checkpoint of the run: the stage shows what
+    // the training has learned so far, live (the duck keeps walking; the newer network takes over).
+    if (preview?.kind === "velocity" && this.s) this.previewNetwork();
     if (run.move) {
       this.handover = {name: run.move, onnx: toBase64(bytes), run: run.token, iteration};
       const why = this.deliver();

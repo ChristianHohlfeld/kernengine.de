@@ -931,6 +931,13 @@ bool GameWorld::set_walker_script_timing(ActorId id, bool on) {
   return true;
 }
 
+bool GameWorld::set_walker_gait(ActorId id, std::shared_ptr<const WalkerPolicy> net) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->gait = std::move(net);
+  return true;
+}
+
 bool GameWorld::set_walker_external(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
@@ -1592,6 +1599,9 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (w.rollers) {
     net = walker_policy("roller.onnx");
     for (int i = 51; i < 61; ++i) obs[i] = 0;  // trained without head or body commands
+    w.driving = "walk";
+  } else if (w.gait) {
+    net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
   } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx")) {
     net = walker_policy("alpha_stand.onnx");

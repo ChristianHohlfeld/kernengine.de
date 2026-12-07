@@ -554,7 +554,8 @@ class Studio {
     } before;
   } trainer_;
   /// Runs `level` as the workspace's stage (a simulation that is not the level being edited).
-  bool start_stage(TrainerStage stage, const game::Level& level, ActorId duck);
+  /// `mode`: Play for a stage whose duck is driven (its player: the Lehrer's walking network).
+  bool start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode = game::SimMode::simulate);
   /// Frames the stage's duck in viewport 0.
   void frame_stage();
   json::Value trainer_command(const std::string& name, const json::Value& c);
