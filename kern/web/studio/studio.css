@@ -457,6 +457,9 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-log.bad { color: #ff8a7a; }
 #rbImuResult { padding: 2px 12px; font-size: 12px; }
 .rb-found .num, .tr-buttons .num { flex: 0 0 64px; }
+.rb-cam { display: block; width: calc(100% - 24px); margin: 4px 12px; border-radius: 4px; background: #000; }
+.rb-short { height: 60px; }
+.rb-sys .rb-reg { grid-template-columns: 0 90px 1fr; }
 #trainerBar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 8px;
   background: rgba(18, 18, 20, .82); border: 1px solid var(--line2); backdrop-filter: blur(6px); user-select: none; touch-action: manipulation; }
 #trainerBar > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }

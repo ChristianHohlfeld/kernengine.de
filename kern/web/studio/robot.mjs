@@ -291,6 +291,40 @@ export class RobotPanel {
         `<div class="tr-buttons"><input class="num" id="rbRegAddr" placeholder="addr" inputmode="numeric"><select class="txt" id="rbRegSize"><option value="1">1 byte</option><option value="2">2 bytes</option></select>` +
         `<input class="num" id="rbRegValue" placeholder="value" inputmode="numeric"><label class="rb-check"><input type="checkbox" id="rbRegUnlock"> EEPROM (unlock)</label><button class="btn small" id="rbRegWrite" type="button">Write</button></div>` +
         `<p class="tr-note bad" id="rbRegDanger" data-i18n-skip></p><div class="rb-regs" id="rbRegs" data-i18n-skip></div>`, true) +
+      sec("system", "System",
+        `<div class="tr-buttons"><button class="btn small" id="rbSysRefresh" type="button">Refresh</button></div>` +
+        `<div id="rbSys" class="rb-sys" data-i18n-skip></div><div id="rbCheck"></div>`, true) +
+      sec("wifi", "Wi-Fi",
+        `<div class="tr-buttons"><button class="btn small" id="rbWifiScan" type="button">Search networks</button>` +
+        `<button class="btn small" id="rbHotspotOn" type="button">Hotspot on</button><button class="btn small" id="rbHotspotOff" type="button">Hotspot off</button></div>` +
+        `<p class="tr-note" id="rbWifiState" data-i18n-skip></p><div id="rbWifiList" data-i18n-skip></div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbWifiSsid" placeholder="network" spellcheck="false" autocomplete="off"><input class="txt" id="rbWifiPsk" type="password" placeholder="password" autocomplete="off">` +
+        `<button class="btn small" id="rbWifiConnect" type="button">Connect</button></div>`, true) +
+      sec("ssh", "SSH keys",
+        `<p class="tr-note">Paste a public key (one line: type, key, comment); then this computer logs in without a password.</p>` +
+        `<textarea id="rbSshKey" class="rb-file rb-short" spellcheck="false" data-i18n-skip></textarea>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbSshAdd" type="button">Add key</button></div><div id="rbSshList" data-i18n-skip></div>`, true) +
+      sec("update", "Updates",
+        `<div class="tr-buttons"><button class="btn small" id="rbUpdCheck" type="button">Check</button><button class="btn small go" id="rbUpdApply" type="button" disabled>Install the new build</button></div>` +
+        `<p class="tr-note" id="rbUpd" data-i18n-skip></p>`, true) +
+      sec("camera", "Camera",
+        `<div class="tr-buttons"><label class="rb-check"><input type="checkbox" id="rbCamOn"> Live (2 pictures a second)</label><button class="btn small" id="rbCamShot" type="button">Picture</button></div>` +
+        `<img id="rbCam" class="rb-cam" alt="" hidden>`, true) +
+      sec("audio", "Speaker and microphone",
+        `<div class="tr-buttons">${["greet", "inquire", "chirp", "peck", "alarm"].map(t => `<button class="btn small" data-voice="${t}" type="button">${t}</button>`).join("")}</div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbSay" placeholder="text" spellcheck="false"><button class="btn small" id="rbSayGo" type="button">Say</button></div>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbMic" type="button">Microphone level</button><button class="btn small" id="rbAudioDev" type="button">Devices</button></div>` +
+        `<p class="tr-note" id="rbAudio" data-i18n-skip></p>`, true) +
+      sec("ai", "AI",
+        field("Endpoint", `<input class="txt" id="rbAiUrl" placeholder="http://mag.local:8000/v1" spellcheck="false" autocomplete="off">`) +
+        field("Model", `<input class="txt" id="rbAiModel" spellcheck="false" autocomplete="off">`) +
+        field("Key", `<input class="txt" id="rbAiKey" type="password" autocomplete="off">`) +
+        `<div class="tr-buttons"><label class="rb-check"><input type="checkbox" id="rbAiSpeak"> Speak the answers</label><label class="rb-check"><input type="checkbox" id="rbAiCam"> Show the camera's picture</label><button class="btn small" id="rbAiSave" type="button">Save</button></div>` +
+        `<div id="rbAiLog" class="rb-logs" data-i18n-skip></div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbAiText" placeholder="say something to the duck" spellcheck="false"><button class="btn small go" id="rbAiSend" type="button">Send</button></div>`, true) +
+      sec("power", "Power",
+        `<p class="tr-note">On its controller the duck sits down first; then the servos let go and the board shuts down or reboots.</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbShutdown" type="button">Shut down</button><button class="btn small" id="rbReboot2" type="button">Reboot the board</button></div>`, true) +
       sec("file", "Calibration file",
         `<p class="tr-note">/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.</p>` +
         `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
@@ -365,6 +399,37 @@ export class RobotPanel {
       this.act("write_reg", {id: +el.rbRegId.value, addr, size: +el.rbRegSize.value, value, unlock: el.rbRegUnlock.checked},
         r => { this.toast(`Register ${addr}: ${r.old} -> ${r.new}${r.same ? "" : " (reads back differently: read only? out of range?)"}`); this.dump(); });
     };
+    // the system pages
+    el.rbSysRefresh.onclick = () => this.system();
+    el.rbWifiScan.onclick = () => this.wifi(true);
+    el.rbWifiConnect.onclick = () => this.act("wifi_connect", {ssid: el.rbWifiSsid.value, psk: el.rbWifiPsk.value}, () => { el.rbWifiPsk.value = ""; this.toast(tr("Connected")); this.wifi(false); });
+    el.rbHotspotOn.onclick = () => this.act("hotspot", {on: true}, r => { el.rbWifiState.textContent = `Hotspot ${r.ssid} · ${r.psk} · ${r.address}`; });
+    el.rbHotspotOff.onclick = () => this.act("hotspot", {on: false}, () => this.wifi(false));
+    el.rbSshAdd.onclick = () => this.act("ssh_add", {key: el.rbSshKey.value}, r => { el.rbSshKey.value = ""; this.renderKeys(r); });
+    el.rbUpdCheck.onclick = () => this.act("update_check", {}, r => {
+      el.rbUpd.textContent = `${tr("On the duck")}: ${r.installed || "-"} · kernengine.de: ${r.available}` + (r.newer ? ` · ${tr("a newer build")}` : ` · ${tr("up to date")}`);
+      el.rbUpdApply.disabled = !r.newer;
+    });
+    el.rbUpdApply.onclick = () => { if (confirm(tr("Install the new build? The daemon restarts (about a minute)."))) this.act("update_apply", {}, () => this.toast(tr("The update runs; the panel reconnects by itself"))); };
+    el.rbCamShot.onclick = () => this.cameraShot();
+    el.rbCamOn.onchange = () => { clearInterval(this.camTimer); if (el.rbCamOn.checked) { this.cameraShot(); this.camTimer = setInterval(() => this.cameraShot(), 500); } };
+    el.rbSayGo.onclick = () => this.act("speak", {text: el.rbSay.value});
+    el.rbMic.onclick = () => this.act("mic_level", {}, r => { el.rbAudio.textContent = `${tr("Microphone")}: ${r.dbfs} dBFS`; });
+    el.rbAudioDev.onclick = () => this.act("audio", {}, r => { el.rbAudio.textContent = `${r.speakers}\n${r.microphones}`; });
+    el.rbAiSave.onclick = () => this.act("ai_config", {set: {url: el.rbAiUrl.value, model: el.rbAiModel.value, speak: el.rbAiSpeak.checked, ...(el.rbAiKey.value ? {key: el.rbAiKey.value} : {})}}, () => { el.rbAiKey.value = ""; this.toast(tr("Saved")); });
+    el.rbAiSend.onclick = () => this.aiSend();
+    el.rbAiText.onkeydown = e => { if (e.key === "Enter") this.aiSend(); };
+    el.rbShutdown.onclick = () => { if (confirm(tr("Shut the duck down?"))) this.act("power", {action: "shutdown"}); };
+    el.rbReboot2.onclick = () => { if (confirm(tr("Reboot the duck's board?"))) this.act("power", {action: "reboot"}); };
+    for (const h of this.host.querySelectorAll('[data-rsec="system"] .sec-head, [data-rsec="wifi"] .sec-head, [data-rsec="ssh"] .sec-head, [data-rsec="ai"] .sec-head'))
+      h.addEventListener("click", () => {
+        const id = h.parentElement.dataset.rsec;
+        if (h.parentElement.classList.contains("closed") || !this.info) return;
+        if (id === "system") this.system();
+        if (id === "wifi") this.wifi(false);
+        if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
+        if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
+      });
     el.rbLoad.onclick = () => this.act("calibration", {}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); });
     el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); this.toast("Calibration saved"); });
     this.host.addEventListener("click", e => {
@@ -373,6 +438,9 @@ export class RobotPanel {
       const opts = {seconds: this.seconds(), mode: this.el.rbMode.value};
       if (b.dataset.official) this.act("official", {key: b.dataset.official, ...opts});
       if (b.dataset.skill) this.act("skill", {name: b.dataset.skill});
+      if (b.dataset.voice) this.act("voice", {tag: b.dataset.voice});
+      if (b.dataset.sshdel && confirm(`${tr("Remove the key")} ${b.dataset.sshdel}?`)) this.act("ssh_remove", {fingerprint: b.dataset.sshdel}, r => this.renderKeys(r));
+      if (b.dataset.wifi) { this.el.rbWifiSsid.value = b.dataset.wifi; this.el.rbWifiPsk.focus(); }
       if (b.dataset.gopose) this.act("go_pose", {file: b.dataset.gopose, ...opts});
       if (b.dataset.delpose && confirm(`Delete the pose ${b.dataset.delpose}? (It goes to the bin.)`)) this.act("delete_pose", {file: b.dataset.delpose}, r => this.renderPoses(r.poses));
       if (b.dataset.sendmotion) this.sendMotion(b.dataset.sendmotion);
@@ -557,6 +625,64 @@ export class RobotPanel {
     if (this.el) { this.el.rbPad.checked = false; this.el.rbPadState.textContent = ""; }
   }
 
+  // ---- the system pages ----
+  async system() {
+    const r = await this.call("system");
+    if (!r.ok) return;
+    const up = r.uptime_s != null ? `${Math.floor(r.uptime_s / 3600)} h ${Math.floor(r.uptime_s % 3600 / 60)} min` : "-";
+    const b = r.battery || {};
+    this.el.rbSys.innerHTML = [
+      [tr("Board"), `${escHtml(r.hostname)} · ${(r.addresses || []).join(", ")}`],
+      [tr("Running"), `${up} · ${tr("load")} ${r.load ?? "-"} · ${r.cpu_temp_c ?? "-"} °C · ${r.cpu_mhz ?? "-"} MHz`],
+      [tr("Memory"), `${r.mem_free_mb ?? "-"} / ${r.mem_total_mb ?? "-"} MB · ${tr("disk free")} ${r.disk_free_mb ?? "-"} MB`],
+      [tr("Battery"), `${b.percent != null ? b.percent + " % · " : ""}${b.pack_volts ?? b.volts ?? "-"} V · ${escHtml(tr(b.state || ""))}`],
+      [tr("Build"), escHtml(r.build?.sha || "-")],
+    ].map(([k, v]) => `<div class="rb-reg"><span></span><span>${k}</span><b>${v}</b></div>`).join("");
+    this.el.rbCheck.innerHTML = (r.checklist || []).map(c => `<div class="rb-found"><b>${c.done ? "✓" : "○"}</b><span>${escHtml(tr(c.what))}</span><span class="dim">${escHtml(tr(c.note))}</span></div>`).join("");
+  }
+
+  async wifi(scan) {
+    const st = await this.call("wifi_status");
+    if (!st.ok) { this.el.rbWifiState.textContent = tr(st.error); return; }
+    const w = (st.devices || []).find(d => d.type === "wifi");
+    this.el.rbWifiState.textContent = `${tr(st.mode === "hotspot" ? "Hotspot" : st.mode === "wifi" ? "Wi-Fi" : "No network")}${w ? ` · ${w.device} · ${w.connection || ""}` : ""}`;
+    if (!scan) return;
+    this.el.rbWifiList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
+    const r = await this.call("wifi_scan");
+    this.el.rbWifiList.innerHTML = r.ok ? r.networks.map(n => `<div class="rb-found"><b>${n.in_use ? "●" : ""}</b><span>${escHtml(n.ssid)}</span><span class="dim">${n.signal} % ${escHtml(n.security || "")}</span><button class="btn small" data-wifi="${escHtml(n.ssid)}" type="button">${tr("Choose")}</button></div>`).join("") : `<p class="tr-note bad">${escHtml(r.error)}</p>`;
+  }
+
+  renderKeys(r) {
+    this.el.rbSshList.innerHTML = `<p class="tr-note">${tr("User")}: ${escHtml(r.user)}</p>` + (r.keys || []).map(k => `<div class="rb-found"><span>${escHtml(k.type)}</span><span>${escHtml(k.comment)}</span><span class="dim">${escHtml(k.fingerprint)}</span><button class="btn small" data-sshdel="${escHtml(k.fingerprint)}" type="button">${tr("Remove")}</button></div>`).join("");
+  }
+
+  /** The camera's still from the duck's own origin (http 8080 or https 8443, like the WebSocket). */
+  cameraShot() {
+    const where = this.address && this.socketUrl(this.address);
+    if (!where || !this.info) return;
+    const img = this.el.rbCam;
+    img.hidden = false;
+    img.src = where.url.replace(/^ws/, "http").replace("/robot/ws", "/robot/camera.jpg") + "?t=" + Date.now();
+  }
+
+  async aiSend() {
+    const text = this.el.rbAiText.value.trim();
+    if (!text) return;
+    this.el.rbAiText.value = "";
+    this.chat = this.chat || [];
+    this.chat.push({role: "user", content: text});
+    this.renderChat();
+    const r = await this.call("ai_chat", {messages: this.chat.filter(m => m.role !== "error").map(m => ({role: m.role, content: m.content.replace(/  \[.*\]$/, "")})).slice(-20), camera: this.el.rbAiCam.checked});
+    if (!r.ok) { this.chat.push({role: "error", content: r.error}); this.renderChat(); return; }
+    this.chat.push({role: "assistant", content: r.reply + (r.tools?.length ? `  [${r.tools.map(t => `${t.tool}: ${t.result}`).join(", ")}]` : "")});
+    this.renderChat();
+  }
+
+  renderChat() {
+    this.el.rbAiLog.innerHTML = (this.chat || []).map(m => `<div class="rb-log ${m.role === "error" ? "bad" : ""}"><span class="dim">${m.role === "user" ? tr("You") : m.role === "assistant" ? tr("Duck") : "!"}</span> ${escHtml(m.content)}</div>`).join("");
+    this.el.rbAiLog.scrollTop = 1e9;
+  }
+
   // ---- registers ----
   async dump() {
     const r = await this.call("dump", {id: +this.el.rbRegId.value});
@@ -583,7 +709,7 @@ export class RobotPanel {
       b.disabled = !on;
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
-    if (on) this.el.rbImuApply.disabled = true;
+    if (on) this.el.rbImuApply.disabled = this.el.rbUpdApply.disabled = true;
     if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); } });
     this.renderMotions();
     this.renderRows(true);

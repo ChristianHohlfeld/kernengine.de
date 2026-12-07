@@ -86,6 +86,33 @@ auf dem HD-1910-Simulator mit virtueller IMU-Platine.
   Winkelgrenzen, Schutzbedingungen, Modus, Drehmoment), Schreiben mit EEPROM-Entsperren, Neustart 0x08.
 - **Kalibrierdatei**, **Protokoll** (was jede Operation getan hat).
 
+## System
+
+Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_robotd` selbst
+(`tools/robotd_system.h`; jedes fremde Programm ohne Shell, mit Zeitlimit):
+
+- **Übersicht** (onboard.py): Name, Adressen, Laufzeit, Last, CPU-Temperatur und -Takt, Speicher, Build;
+  die Start-Checkliste (Nullpunkte, IMU, für die Laufzeit freigegeben, Gamepad, Not-Aus ausprobiert,
+  gestanden, gelaufen) aus Kalibrierdatei und dem, was die Ente erlebt hat.
+- **Akku** (battery.py): je Sekunde die getrimmten Servospannungen, die Ruhe-Tabelle eines 2S-Li-Ion-Packs,
+  in Ruhe der Median der letzten 30 s, unter Last grob – nur Warnung, wie im Studio.
+- **WLAN und Hotspot** (net.py): über NetworkManager (`nmcli`): Status, Suche, Verbinden (Name 1–32 Bytes,
+  Passwort 8–63 Zeichen oder 64 Hex), Vergessen, eigener Hotspot (10.42.0.1). Ein Passwort taucht nie in
+  einer Meldung auf.
+- **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
+  Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
+- **Updates**: der Build von kernengine.de gegen den der Ente; Installieren startet den Installer als
+  eigene systemd-Einheit.
+- **Kamera**: ein Standbild (`/robot/camera.jpg`, `rpicam-still` oder `ffmpeg` mit v4l2, `--camera`).
+- **Lautsprecher und Mikrofon**: die Stimme der Ente aus Kerns `audio/duck_voice` (Pollens Synthesizer),
+  Sprache über `espeak-ng`, Mikrofonpegel (ALSA, `--audio`).
+- **KI**: jeder OpenAI-kompatible Endpunkt (z. B. mag), die Ente als Werkzeuge (laufen, schauen,
+  Bewegungen, quaken), auf Wunsch mit Kamerabild und gesprochener Antwort. Der Schlüssel bleibt auf der Ente.
+- **Strom**: Herunterfahren und Neustart – am Regler setzt sich die Ente erst hin.
+
+Nicht übernommen: die cloud-gebundene Sprachausgabe des Studios (Doubao TTS) und seine Telefon-Brücke;
+Kern nutzt dafür `espeak-ng` und den Browser.
+
 ## Laufen
 
 Die echte Ente läuft auf **demselben Regler wie die Simulation**: `kern_robotd` hält eine kopflose Welt
