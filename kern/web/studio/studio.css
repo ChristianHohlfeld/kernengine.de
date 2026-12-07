@@ -447,7 +447,16 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-found b { min-width: 28px; }
 .rb-check { display: flex; align-items: center; gap: 6px; padding: 2px 12px; }
 .rb-file { width: calc(100% - 24px); margin: 4px 12px; height: 180px; font: 11px var(--mono, monospace); background: var(--bg1); color: var(--text); border: 1px solid var(--line2); border-radius: 4px; }
-#rbStatus.bad, .tr-note.bad { color: #ff8a7a; }
+#rbStatus.bad, .tr-note.bad, .rb-check.bad, #rbImuResult .bad { color: #ff8a7a; }
+.rb-row.alarm b, .rb-row.alarm [data-c="temp"] { color: #ff8a7a; }
+#rbIdle.on { background: var(--play); border-color: var(--play); color: #06210d; }
+.rb-regs { font: 11px var(--mono, monospace); padding: 2px 8px; max-height: 260px; overflow: auto; }
+.rb-reg { display: grid; grid-template-columns: 28px 1fr 64px 52px; gap: 4px; min-height: 18px; }
+.rb-reg.danger span:nth-child(2) { color: #ffb36b; }
+.rb-logs { font: 11px var(--mono, monospace); padding: 2px 8px; max-height: 220px; overflow: auto; }
+.rb-log.bad { color: #ff8a7a; }
+#rbImuResult { padding: 2px 12px; font-size: 12px; }
+.rb-found .num, .tr-buttons .num { flex: 0 0 64px; }
 #trainerBar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 8px;
   background: rgba(18, 18, 20, .82); border: 1px solid var(--line2); backdrop-filter: blur(6px); user-select: none; touch-action: manipulation; }
 #trainerBar > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
