@@ -138,3 +138,20 @@ look. The colliders come from the same import: 40-point convex hulls of the coll
 `jump.onnx` and `play.onnx` were trained by Kern's Lehrer. `jump.onnx` starts from Pollen Robotics'
 `velstand.onnx` (warm start, Apache License 2.0) and is a modification of it; both networks run on
 Pollen's robot model. Copyright Christian Heinrich Hohlfeld and Pollen Robotics, Apache License 2.0.
+
+## Micro Duck replica: servo bus, Studio servo and IMU pages (ports in `kern/src/robot`, `kern/tools/kern_robotd.cpp`)
+
+The Feetech bus master, the HD-1910 simulator, the servo page operations, the calibration file format
+and the IMU mounting calibration are ports of `software/studio/studio/bus/feetech.py`, `sim_bus.py`,
+`servo_ops.py`, `commit.py` and `imu_calib.py` of fanhao375/microduck-replica
+(https://github.com/fanhao375/microduck-replica). `tests/robot_vectors.inc` holds bytes and results
+recorded from those originals (`kern/tools/robot_vectors.py`).
+
+## IMU board firmware (`kern/firmware/imu_board`)
+
+The imu_to_dxl firmware 0.2.0 from fanhao375/microduck-replica `hardware/imu_to_dxl/firmware`
+(commit 6b28fcd), Copyright (c) 2026 imu_to_dxl contributors, MIT License (`kern/firmware/imu_board/LICENSE`).
+It ships CMSIS 6.2.0 (Arm, Apache-2.0; `Drivers/CMSIS/LICENSE`; Kern adds its `cmsis_gcc.h` and
+`m-profile/cmsis_gcc_m.h` from the same release), ST's STM32G0 CMSIS device files (Apache-2.0,
+`Drivers/CMSIS/Device/ST/STM32G0xx/LICENSE.md`) and ST's LSM6DSV16X driver (BSD-3-Clause,
+`Drivers/LSM6DSV16X/LICENSE`). Kern's GCC startup and linker script (`gcc/`) are new.
