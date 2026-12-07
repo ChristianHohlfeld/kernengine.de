@@ -13083,6 +13083,22 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe still;
   CHECK(f.s->world().walker_probe(duck, still));
   CHECK(std::hypot(still.position.x - here.position.x, still.position.y - here.position.y) < 1e-6f);
+  // Knocked over, it lies where it fell, as the real duck would: nothing stands it up again or puts
+  // it back at the start - only "Again" does.
+  game::GameWorld::WalkerProbe down;
+  for (int shove = 0; shove < 5; ++shove) {
+    CHECK(f.s->world().walker_push(duck, {0, 3.0f, 0}));
+    f.frames(120);
+    CHECK(f.s->world().walker_probe(duck, down));
+    if (-down.gravity.z < 0.34f) break;  // tilted past 70 degrees
+  }
+  CHECK(-down.gravity.z < 0.34f);
+  f.frames(600);
+  game::GameWorld::WalkerProbe later;
+  CHECK(f.s->trainer_duck() == duck && f.s->state()["trainer"]["testing"].as_string() == "lehrer_walk");
+  CHECK(f.s->world().walker_probe(duck, later));
+  CHECK(-later.gravity.z < 0.5f);  // still lying
+  CHECK(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y) < 0.3f);
 }
 
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
