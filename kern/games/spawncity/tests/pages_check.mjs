@@ -18,9 +18,12 @@ process.on("exit", () => { try { server.kill(); } catch {} });
 await new Promise(r => setTimeout(r, 800));
 const base = `http://127.0.0.1:${port}`;
 const pages = ["/spawncity.html", "/spawncity/", "/kern/games/spawncity/web/", "/kern/games/spawncity/web/spawncity.html"];
+// (the game's own pages are opened once more with their title (?menu=1 - an automated browser skips it) and START is
+// pressed, as a player presses it; the two addresses that lead to the game lose what is asked of them on the way)
+const started = ["/kern/games/spawncity/web/", "/kern/games/spawncity/web/spawncity.html"];
 const browser = await chromium.launch({args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--autoplay-policy=no-user-gesture-required"]});
 let failures = 0;
-for (const address of pages) {
+for (const [address, press] of [...pages.map(a => [a, false]), ...started.map(a => [a, true])]) {
   const page = await browser.newPage();
   const wrong = [];
   // (a file that does not load is told by its address below - the page's own; what the page asks of other hosts - map
@@ -33,23 +36,25 @@ for (const address of pages) {
   });
   page.on("pageerror", e => wrong.push(`uncaught: ${e.message}`));
   page.on("response", r => { if (r.url().startsWith(base) && r.status() >= 400) wrong.push(`${r.status()} ${r.url().slice(base.length)}`); });
-  await page.goto(`${base}${address}?offline=1`, {waitUntil: "load", timeout: 60000}).catch(e => wrong.push(`load: ${e.message}`));
+  await page.goto(`${base}${address}?offline=1${press ? "&menu=1" : ""}`, {waitUntil: "load", timeout: 60000}).catch(e => wrong.push(`load: ${e.message}`));
   await page.waitForTimeout(8000);
   const at = page.url().slice(base.length);
-  const started = await page.evaluate(() => !!document.querySelector("canvas")).catch(() => false);
-  if (!started) wrong.push("no canvas: the game did not start");
-  // (and START, as a player presses it: the game starts without an error - asking for the pointer lock among it)
-  // (the visible one: the original's page keeps a START of its own, hidden)
-  const start = page.locator("button:visible", {hasText: /^\s*START\s*$/}).first();
-  if (started && await start.waitFor({state: "visible", timeout: 30000}).then(() => true, () => false)) {
-    await start.click({timeout: 10000}).catch(e => wrong.push(`START: ${e.message.split("\n")[0]}`));
-    await page.waitForTimeout(6000);
-  } else if (started) wrong.push("no START: the title screen did not come");
-  console.log(`${wrong.length ? "FAIL" : "ok  "} ${address}${at.split("?")[0] !== address ? ` (-> ${at.split("?")[0]})` : ""}`);
+  const canvas = await page.evaluate(() => !!document.querySelector("canvas")).catch(() => false);
+  if (!canvas) wrong.push("no canvas: the game did not start");
+  // (START, as a player presses it: the game starts without an error - asking for the pointer lock among it; the visible
+  // one: the original's page keeps a START of its own, hidden)
+  if (press && canvas) {
+    const start = page.locator("button:visible", {hasText: /^\s*START\s*$/}).first();
+    if (await start.waitFor({state: "visible", timeout: 30000}).then(() => true, () => false)) {
+      await start.click({timeout: 10000}).catch(e => wrong.push(`START: ${e.message.split("\n")[0]}`));
+      await page.waitForTimeout(6000);
+    } else wrong.push("no START: the title screen did not come");
+  }
+  console.log(`${wrong.length ? "FAIL" : "ok  "} ${address}${press ? " (title, START)" : ""}${at.split("?")[0] !== address ? ` (-> ${at.split("?")[0]})` : ""}`);
   for (const w of wrong) console.log(`       ${w}`);
   failures += wrong.length ? 1 : 0;
   await page.close();
 }
 await browser.close();
-console.log(`${pages.length} addresses, ${failures} failing`);
+console.log(`${pages.length} addresses, ${started.length} started from their title, ${failures} failing`);
 process.exit(failures ? 1 : 0);
