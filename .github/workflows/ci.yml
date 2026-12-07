@@ -353,9 +353,30 @@ jobs:
           path: robot-out
           retention-days: 7
 
+  # The IMU board's firmware (kern/firmware/imu_board): built with GCC for its STM32G031, its own host tests, and
+  # its protocol on one bus with Kern's servos and Kern's master (host/kern_bus_test.cpp).
+  imu-firmware:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tests and Kern's bus
+        run: kern/firmware/imu_board/host/run.sh "$RUNNER_TEMP/fw-host"
+      - name: Build for the STM32G031
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi
+          kern/firmware/imu_board/build.sh "$RUNNER_TEMP/fw"
+          mkdir -p fw-out && cp "$RUNNER_TEMP/fw/imu_to_dxl.hex" "$RUNNER_TEMP/fw/imu_to_dxl.bin" fw-out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imu-firmware
+          path: fw-out
+          retention-days: 7
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64]
+    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -376,6 +397,10 @@ jobs:
           name: robotd-arm64
           path: _site/robot
       - run: chmod +x _site/robot/kern_robotd-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: imu-firmware
+          path: _site/robot
       - name: Publish to the gh-pages branch
         run: |
           set -euo pipefail
