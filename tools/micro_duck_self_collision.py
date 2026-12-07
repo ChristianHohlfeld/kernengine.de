@@ -38,7 +38,7 @@ EXCLUDES = [("neck_pitch", "jaw_soft")]  # allcollisions_contacts.xml
 # Box3D takes a hull only when each of its faces has a point at least its linear slop behind it
 # (hull.c: minWidth = max(0.001 * extent, B3_LINEAR_SLOP), B3_LINEAR_SLOP = 5 mm of Box3D's units). Kern's
 # duck is KERN_WALKER_SCALE = 4 times as large, so a part must be 1.25 mm wide everywhere; thin printed
-# plates (the upper legs' rigidity plates, 1.5 mm) are thickened along their thin axis to WIDTH.
+# plates (the upper legs' rigidity plates, 1.0 mm in their hull) are thickened along their thin axis to WIDTH.
 WIDTH = 0.0016
 
 
