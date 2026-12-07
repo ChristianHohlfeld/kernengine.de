@@ -13083,6 +13083,22 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe still;
   CHECK(f.s->world().walker_probe(duck, still));
   CHECK(std::hypot(still.position.x - here.position.x, still.position.y - here.position.y) < 1e-6f);
+  // Knocked over, it lies where it fell, as the real duck would: nothing stands it up again or puts
+  // it back at the start - only "Again" does.
+  game::GameWorld::WalkerProbe down;
+  for (int shove = 0; shove < 5; ++shove) {
+    CHECK(f.s->world().walker_push(duck, {0, 3.0f, 0}));
+    f.frames(120);
+    CHECK(f.s->world().walker_probe(duck, down));
+    if (-down.gravity.z < 0.34f) break;  // tilted past 70 degrees
+  }
+  CHECK(-down.gravity.z < 0.34f);
+  f.frames(600);
+  game::GameWorld::WalkerProbe later;
+  CHECK(f.s->trainer_duck() == duck && f.s->state()["trainer"]["testing"].as_string() == "lehrer_walk");
+  CHECK(f.s->world().walker_probe(duck, later));
+  CHECK(-later.gravity.z < 0.5f);  // still lying
+  CHECK(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y) < 0.3f);
 }
 
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
@@ -15742,7 +15758,7 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
-  CHECK(self_only == 41);  // the trunk's and the legs' parts and housings
+  CHECK(self_only == 65);  // every printed part and housing but the beak's lower half
   const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
   CHECK(full > 2);
   int with_play = 0;
@@ -16099,6 +16115,11 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
+    for (const std::string& e : f.world->events()) {
+      // every part is a shape Box3D took (a hull too thin for it would be skipped, and the part missing)
+      CHECK(e.find("skipped") == std::string::npos);
+      if (e.find("skipped") != std::string::npos) std::printf("  %s\n", e.c_str());
+    }
     CHECK(f.world->set_walker_external(duck, true));
     f32 action[14] = {};
     CHECK(f.world->set_walker_action(duck, action));

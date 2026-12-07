@@ -114,18 +114,8 @@ bool Studio::start_walk_stage() {
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";
-  trainer_.fallen_for = 0;
   touch();
   return true;
-}
-
-void Studio::watch_walk_stage(f32 dt) {
-  if (trainer_.stage != TrainerStage::test || trainer_.testing != "lehrer_walk") return;
-  game::GameWorld::WalkerProbe p;
-  if (!world_->walker_probe(trainer_.duck, p)) return;
-  // Fallen: the trunk tilted past 70 degrees - training's fell_over ends an episode there (velocity.cpp).
-  trainer_.fallen_for = p.gravity.z > -std::cos(70.0f * kDegToRad) ? trainer_.fallen_for + dt : 0.0f;
-  if (trainer_.fallen_for >= 1.0f) start_walk_stage();
 }
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode) {

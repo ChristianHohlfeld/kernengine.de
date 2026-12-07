@@ -4,5 +4,5 @@
   "iterations": 50000,
   "envsTotal": 4096,
   "seed": 1,
-  "note": "Neu gegeben 7.12.2026, abends: die Ente kollidiert jetzt mit sich selbst (Fuß, Hüfte, Beine, Rumpf; docs/walker.md Abschnitt 11), der Boden bleibt wie in Pollens Training. Der Lauf davor erlaubte Beine durcheinander; er wird ersetzt."
+  "note": "Neu gegeben 7.12.2026, 22 Uhr: die Ente kollidiert mit ihrem ganzen Körper (65 Hüllen auf allen 15 Gliedern, Kopf und Hals eingeschlossen, keine verworfen; docs/walker.md Abschnitt 11), der Boden bleibt wie in Pollens Training. Der Lauf davor hatte verworfene Hüfthüllen und keinen Kopf; er wird ersetzt."
 }

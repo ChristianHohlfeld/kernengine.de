@@ -9,8 +9,8 @@ ROBOT_XML  robot_allcollisions_backlash.xml from pollen-robotics/microduck_rl (a
 Pollen's training lets only the two soles collide (mjlab CollisionCfg FULL_COLLISION: every other
 geom is switched off), so in its simulator a foot can pass through a hip or the other leg - the
 real robot cannot. Pollen's all-collisions model gives every printed part a collision mesh; this
-writes their convex hulls (as MuJoCo collides a mesh: its hull) per link of the trunk and the legs
-(the legs do not reach the head; each hull costs training time), in the frames of
+writes their convex hulls (as MuJoCo collides a mesh: its hull) per link - all but the beak's lower
+half, which moves with Kern's mouth link and has its pads - in the frames of
 micro_duck_model.inc (relative to the link's origin, world-aligned, home pose), with the XL330
 housings among them, and the pairs of
 links that never collide:
@@ -27,6 +27,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np  # noqa: E402
 from scipy.optimize import linprog  # noqa: E402
+from scipy.spatial import ConvexHull  # noqa: E402
 
 import mesh_simplify as ms  # noqa: E402
 import micro_duck_import as imp  # noqa: E402
@@ -34,7 +35,11 @@ import micro_duck_import as imp  # noqa: E402
 HULL_POINTS = 40       # as the housings' hulls (micro_duck_import.py)
 NEAR = 0.001           # m: links whose parts are this close in the home pose never collide
 EXCLUDES = [("neck_pitch", "jaw_soft")]  # allcollisions_contacts.xml
-HEAD = ("neck", "neck_pitch", "yaw_roll_motion", "jaw_soft")  # left out: the legs do not reach it
+# Box3D takes a hull only when each of its faces has a point at least its linear slop behind it
+# (hull.c: minWidth = max(0.001 * extent, B3_LINEAR_SLOP), B3_LINEAR_SLOP = 5 mm of Box3D's units). Kern's
+# duck is KERN_WALKER_SCALE = 4 times as large, so a part must be 1.25 mm wide everywhere; thin printed
+# plates (the upper legs' rigidity plates, 1.5 mm) are thickened along their thin axis to WIDTH.
+WIDTH = 0.0016
 
 
 def distance(a, b):
@@ -61,6 +66,13 @@ def distance(a, b):
     return float(r.x[-1])
 
 
+def min_width(points):
+    """The least width of the hull over its faces (Box3D's test): for each face, how far the point
+    furthest behind it is."""
+    hull = ConvexHull(points)
+    return min(float(np.max(-(points @ eq[:3] + eq[3]))) for eq in hull.equations)
+
+
 def main():
     xml_path, assets, out = sys.argv[1:4]
     links = imp.load_robot(xml_path, assets)
@@ -71,8 +83,6 @@ def main():
     hulls = []  # (kern link, points relative to the link's origin, world-aligned, home pose)
     for i in order:
         l = links[i]
-        if l["name"] in HEAD:
-            continue  # the legs do not reach the head (and a fallen duck ends its episode)
         # the printed parts, and the XL330 housings (Kern's housings in the game collide anyway)
         servos = [{"path": b["path"], "pos": b["gpos"], "R": b["R"], "mesh": "xl330"} for b in l["boxes"] if not b["sole"]]
         for p in l["parts"] + servos:
@@ -81,7 +91,16 @@ def main():
             if p["path"] not in cache:
                 cache[p["path"]] = ms.weld(ms.read_stl(p["path"]))
             pw = imp.part_world(cache[p["path"]][0], l, {"pos": p["pos"], "R": p["R"]})
-            hulls.append((remap[i], l["name"] + " " + p["mesh"], np.array(l["origin"]), ms.hull_points(pw, HULL_POINTS)))
+            H = ms.hull_points(pw, HULL_POINTS)
+            thick = 0.0
+            while min_width(H) < WIDTH:
+                # thicken along the thinnest axis, as little as it takes (0.1 mm steps)
+                thick += 0.0001
+                axis = np.linalg.svd(pw - pw.mean(0))[2][2]
+                H = ms.hull_points(np.vstack([pw + 0.5 * thick * axis, pw - 0.5 * thick * axis]), HULL_POINTS)
+            if thick:
+                print("  %s %s: %.1f mm thicker, for Box3D" % (l["name"], p["mesh"], 1000 * thick))
+            hulls.append((remap[i], l["name"] + " " + p["mesh"], np.array(l["origin"]), H))
     names = [links[i]["name"] for i in order]
     parent = [remap[links[i]["parent"]] if links[i]["parent"] >= 0 else -1 for i in order]
     never = set()
