@@ -67,6 +67,20 @@ std::string to_text(const Project& project, i32 indent = 2);
 bool from_json(const json::Value& doc, Project& out, std::string* error = nullptr);
 bool from_text(std::string_view text, Project& out, std::string* error = nullptr);
 
+/// The program's Blueprints of a project file ("blueprints": a list of {name, folder, class, logic}), as from_json reads
+/// them: each read as a level's Blueprint is (logic::graph_from_level_json), the struct types a class's shell names by
+/// name taken from their libraries, then given what it uses of the engine's libraries (logic::hold_engine). False:
+/// `error` says where and why ("blueprints[2] \"Menu\": ..."), `out` stays as it was.
+bool blueprints_from_json(const json::Value& blueprints, std::vector<ProgramBlueprint>& out, std::string* error = nullptr);
+/// The Blueprints as the build of a program cooks them (kern/logic/cooked.h; tools/blueprint_cpp --cook): every field of
+/// each as it is held once read - blueprints_from_cooked gives them back without JSON and without reading the engine's
+/// libraries. They hold the marks of the engine's libraries they hold of.
+std::string cook_blueprints(const std::vector<ProgramBlueprint>& blueprints);
+/// The Blueprints cook_blueprints cooked. False - `error` says why - for bytes that are no cooked Blueprints (another
+/// form, cut short, bytes after them) or that were cooked with other libraries of the engine than this engine has (the
+/// library and both marks); `out` stays as it was.
+bool blueprints_from_cooked(std::string_view bytes, std::vector<ProgramBlueprint>& out, std::string* error = nullptr);
+
 /// The Blueprints a program Blueprint finds as libraries: the project's, by name.
 logic::Blueprints program_blueprints(const Project& project);
 /// The Blueprints a world's Blueprint finds as libraries: its level's (by the name of the actor that has it), then

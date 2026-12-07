@@ -102,7 +102,7 @@ inline const kern::game::Project* project(std::string* why = nullptr) {
     kern::game::Project p;
     std::string why;
     bool ok;
-    Read() : ok(kern::game::from_text(kern::game::embedded_project_text(), p, &why)) {}
+    Read() : ok(kern::game::read_embedded_project(p, &why)) {}
   } read;
   if (!read.ok && why) *why = "the project: " + read.why;
   return read.ok ? &read.p : nullptr;

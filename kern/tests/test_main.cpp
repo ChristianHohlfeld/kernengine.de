@@ -7930,6 +7930,69 @@ TEST(project_class_shell_takes_the_types_of_its_libraries) {
         error.find("the struct Pair of the library lib") != std::string::npos);
 }
 
+// The build cooks the Blueprints a program carries (kern/logic/cooked.h, game::cook_blueprints - tools/blueprint_cpp --cook):
+// read back, each is what was cooked, every field of it - without JSON, without reading a library of the engine; bytes
+// that are no cooked Blueprints, or that were cooked with other libraries of the engine, are refused with the reason.
+TEST(project_blueprints_cook_and_read_back) {
+  std::vector<game::ProgramBlueprint> bps(3);
+  bps[0].name = "Alles";
+  bps[0].folder = "Werkzeuge";
+  bps[0].key = 0x0123456789abcdefull;
+  bps[0].logic = every_node_graph(true);
+  logic::StateMachine m;
+  m.id = 900;
+  m.name = "Tür";
+  m.states = {{1, "Zu", 10.5f, -2.0f, true}, {2, "Auf", 300, 40, false}};
+  logic::Transition tr;
+  tr.id = 3, tr.from = 1, tr.to = 2, tr.trigger = logic::TriggerKind::timer, tr.seconds = 0.25f, tr.label = "nach einer Weile";
+  m.transitions = {tr};
+  bps[0].logic.machines.push_back(m);
+  bps[0].logic.comments.push_back({901, 1, 2, 3, 4, "Notiz \"mit\" Zeichen\n", 0xff8800});
+  bps[0].logic.implements = "App";
+  std::string error;
+  game::Project read;
+  CHECK(game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[{"name":"Rechner","logic":{"uses":["engine_math_math"],
+    "variables":[{"name":"Lage","type":"struct","of":"Vec3","value":{"x":1,"y":-2.5,"z":1e-30}}],"nodes":[],"links":[]}}]})", read, &error));
+  CHECK(read.blueprints.size() == 1 && read.blueprints[0].logic.structure("Vec3"));   // (held of the engine's library)
+  bps[1] = read.blueprints[0];
+  bps[2].name = "Leer";
+  logic::Function f;
+  f.name = "werk";
+  f.inputs = {{"a", logic::PinType::f64, json::Value(0.1), "", 0, false, true}};
+  f.outputs = {{"r", logic::PinType::structure_list, json::Value::array(), "Vec3", 4, true, false}};
+  f.locals = {{"l", logic::PinType::text_list, json::Value(std::string("ä")), "", 0, false, false}};
+  f.pure = f.overrides = f.external = true;
+  f.remote = "fern", f.from = "lib", f.exported = "sc_werk", f.wire = "w", f.job = 2, f.help = "hilft";
+  bps[2].logic.functions.push_back(f);
+  bps[2].logic.next_id = 77;
+  bps[2].logic.library = true;
+  const std::string cooked = game::cook_blueprints(bps);
+  std::vector<game::ProgramBlueprint> back;
+  CHECK(game::blueprints_from_cooked(cooked, back, &error) && back.size() == bps.size());
+  for (std::size_t k = 0; k < back.size() && k < bps.size(); ++k)
+    CHECK(back[k].name == bps[k].name && back[k].folder == bps[k].folder && back[k].key == bps[k].key && back[k].logic == bps[k].logic);
+  CHECK(game::cook_blueprints(back) == cooked);   // (every field: cooked again, the same bytes)
+  CHECK(back.size() == 3 && back[0].logic.machines.back().name == "Tür" && back[0].logic.machines.back().states[0].x == 10.5f &&
+        back[0].logic.comments.back().text == "Notiz \"mit\" Zeichen\n" && back[0].logic.implements == "App");
+  CHECK(back.size() == 3 && back[2].logic.functions.size() == 1 && back[2].logic.functions[0].job == 2 && back[2].logic.functions[0].outputs[0].count == 4 &&
+        back[2].logic.functions[0].exported == "sc_werk" && back[2].logic.next_id == 77 && back[2].logic.library);
+  // (refused: another form, cut short, bytes after them - and `out` stays as it was)
+  std::vector<game::ProgramBlueprint> kept(1);
+  kept[0].name = "bleibt";
+  CHECK(!game::blueprints_from_cooked("kern-cooked-blueprints 2\n", kept, &error) && error.find("not of this engine's form") != std::string::npos);
+  CHECK(!game::blueprints_from_cooked(cooked.substr(0, cooked.size() - 1), kept, &error) && error.find("cut short") != std::string::npos);
+  CHECK(!game::blueprints_from_cooked(cooked + "x", kept, &error) && error.find("bytes after them") != std::string::npos);
+  for (std::size_t cut : {std::size_t{30}, cooked.size() / 3, cooked.size() / 2, cooked.size() - 9})
+    CHECK(!game::blueprints_from_cooked(cooked.substr(0, cut), kept, &error));
+  CHECK(kept.size() == 1 && kept[0].name == "bleibt");
+  // (cooked with another library of the engine than this engine has: refused, with the library and both marks)
+  const std::string mark = logic::engine_library_mark("engine_math_math");
+  std::string other = cooked;
+  CHECK(!mark.empty() && other.find(mark) != std::string::npos);
+  other.replace(other.find(mark), mark.size(), std::string(mark.size(), '0'));
+  CHECK(!game::blueprints_from_cooked(other, kept, &error) && error.find("engine_math_math") != std::string::npos && error.find(mark) != std::string::npos);
+}
+
 TEST(logic_cpp_read_is_a_get_through_a_const_view) {
   // A place read through an entry of a list (Get) is written kern::read(List)[i] where its variable can be changed: the
   // class reads it through a const view - beyond the list the zero of the entry, nothing made beside it, nothing called.

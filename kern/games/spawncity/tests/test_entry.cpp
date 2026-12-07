@@ -73,7 +73,7 @@ KERN_TEST(entry_vehicle_templates_are_the_rigid_specs) {
   // device profile "mobile" (kern/docs/project.md 2.).
   KERN_CHECK(l.world.step_hz == 240 && l.world.substeps == 1 && l.world.shadow_distance == 110, "the level's world steps at 240 Hz, one sub-step, shadow 110 m");
   kern::game::Project project;
-  KERN_CHECK(kern::game::from_text(kern::game::embedded_project_text(), project, &error), "the project reads: %s", error.c_str());
+  KERN_CHECK(kern::game::read_embedded_project(project, &error), "the project reads: %s", error.c_str());
   const kern::DeviceProfile* mobile = project.settings.profile("mobile");
   kern::game::WorldSettings phone = l.world;
   KERN_CHECK(mobile && kern::game::overlay_world(mobile->world, phone, &error) && phone.shadow_distance == 70 && phone.step_hz == 240,
