@@ -41,10 +41,8 @@ KERN_TEST(stream_tile_pipeline) {
   city.start(r, world, lon, lat);
   city.ring = 0;
   city.update({0, 0, 0}, 2);
-  const std::string req = city.take_requests();
-  char want[64];
-  std::snprintf(want, sizeof want, "[[%d,%d,%d]]", key.z, key.x, key.y);
-  KERN_CHECK(req == want, "requests the player's tile: %s", req.c_str());
+  const std::vector<TileKey> req = city.take_requests();
+  KERN_CHECK(req.size() == 1 && req[0] == key, "requests the player's tile (%zu asked)", req.size());
   const std::vector<u8> bytes = sample_tile();
   city.provide(key, bytes);
   int frames = 0;

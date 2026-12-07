@@ -238,15 +238,10 @@ void Terrain::disable_dem() {
 // ---------------------------------------------------------------------------------------------
 // elevation tiles
 
-std::string Terrain::take_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < requests_.size(); ++i) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", requests_[i].z, requests_[i].x, requests_[i].y);
-    s += b;
-  }
-  requests_.clear();
-  return s + "]";
+std::vector<TileKey> Terrain::take_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
 }
 
 void Terrain::provide(const TileKey& key, kern::Span<const u8> rgba, u32 width, u32 height) {
@@ -789,15 +784,10 @@ Vec3 albedo(Vec3 c) {
 f32 srgb_lin8(u8 v) { const f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); }
 }  // namespace
 
-std::string Terrain::take_image_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < image_requests_.size(); ++i) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", image_requests_[i].z, image_requests_[i].x, image_requests_[i].y);
-    s += b;
-  }
-  image_requests_.clear();
-  return s + "]";
+std::vector<TileKey> Terrain::take_image_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(image_requests_);
+  return taken;
 }
 
 kern::Vec4 Terrain::image_bounds(const TileKey& k) const {

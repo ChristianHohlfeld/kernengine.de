@@ -42,6 +42,7 @@
 #include "kern/math/math.h"
 #include "kern/net/client_server.h"
 #include "kern/net/connection.h"
+#include "kern/net/fetch.h"
 #include "kern/net/reliable.h"
 #include "kern/net/serialize.h"
 #include "kern/net/transport.h"
@@ -73,6 +74,7 @@ struct E_game_SimMode { using type = kern::game::SimMode; static constexpr type 
 struct E_net_ChannelType { using type = kern::net::ChannelType; static constexpr type values[] = {kern::net::ChannelType::reliable_ordered, kern::net::ChannelType::unreliable_unordered}; };
 struct E_net_ClientState { using type = kern::net::ClientState; static constexpr type values[] = {kern::net::ClientState::denied, kern::net::ClientState::timed_out, kern::net::ClientState::error, kern::net::ClientState::disconnected, kern::net::ClientState::connecting, kern::net::ClientState::challenged, kern::net::ClientState::connected}; };
 struct E_net_ConnectionError { using type = kern::net::ConnectionError; static constexpr type values[] = {kern::net::ConnectionError::none, kern::net::ConnectionError::desync, kern::net::ConnectionError::send_queue_full, kern::net::ConnectionError::message_too_large, kern::net::ConnectionError::bad_packet, kern::net::ConnectionError::out_of_memory}; };
+struct E_net_Got { using type = kern::net::Got; static constexpr type values[] = {kern::net::Got::waiting, kern::net::Got::done, kern::net::Got::failed}; };
 struct E_physics_BodyType { using type = kern::physics::BodyType; static constexpr type values[] = {kern::physics::BodyType::fixed, kern::physics::BodyType::kinematic, kern::physics::BodyType::dynamic}; };
 struct E_physics_JointType { using type = kern::physics::JointType; static constexpr type values[] = {kern::physics::JointType::revolute, kern::physics::JointType::distance, kern::physics::JointType::prismatic, kern::physics::JointType::wheel, kern::physics::JointType::weld, kern::physics::JointType::motor, kern::physics::JointType::spherical, kern::physics::JointType::parallel, kern::physics::JointType::filter}; };
 struct E_physics_ShapeKind { using type = kern::physics::ShapeKind; static constexpr type values[] = {kern::physics::ShapeKind::box, kern::physics::ShapeKind::sphere, kern::physics::ShapeKind::capsule, kern::physics::ShapeKind::hull, kern::physics::ShapeKind::mesh}; };
@@ -2359,6 +2361,36 @@ template <> struct InterfaceOf<kern::ShaderExtension> {
   template <class B> using adapter = ClassImplements_ShaderExtension<B>;
 };
 
+// kern::net::FetchHost that a Blueprint's class is (kern::Implements<kern::net::FetchHost>: kern::logic::implementation)
+template <class B> class ClassImplements_net_FetchHost final : public kern::net::FetchHost {
+ public:
+  explicit ClassImplements_net_FetchHost(B& b) : b_(b) {}
+  template <class X> static constexpr bool kern_has_start = requires { requires std::is_same_v<typename MemberOf<decltype(&X::start)>::type, X>; };
+  template <class X> static constexpr bool kern_has_cancel = requires { requires std::is_same_v<typename MemberOf<decltype(&X::cancel)>::type, X>; };
+  decltype(std::declval<kern::net::FetchHost&>().start(std::declval<unsigned int>(), std::declval<std::basic_string_view<char, std::char_traits<char> >>(), std::declval<bool>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<bool>())) start(unsigned int kern_p0, std::basic_string_view<char, std::char_traits<char> > kern_p1, bool kern_p2, unsigned int kern_p3, unsigned int kern_p4, unsigned int kern_p5, bool kern_p6) override {
+    static_assert(kern_has_start<B>, "a Blueprint that implements net_FetchHost has its function start");
+    {
+      ::kern::logic::EngineObjects& kern_o = kern_objects();
+      b_.start(::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p0), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Text, std::basic_string_view<char, std::char_traits<char> > const&>(kern_o, kern_p1), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Bool, bool const&>(kern_o, kern_p2), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p3), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p4), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p5), ::kern::logic::engine_values::Given<::kern::logic::engine_values::Bool, bool const&>(kern_o, kern_p6));
+    }
+  }
+  decltype(std::declval<kern::net::FetchHost&>().cancel(std::declval<unsigned int>())) cancel(unsigned int kern_p0) override {
+    static_assert(kern_has_cancel<B>, "a Blueprint that implements net_FetchHost has its function cancel");
+    {
+      ::kern::logic::EngineObjects& kern_o = kern_objects();
+      b_.cancel(::kern::logic::engine_values::Given<::kern::logic::engine_values::Num<::kern::u32>, unsigned int const&>(kern_o, kern_p0));
+    }
+  }
+
+ private:
+  B& b_;
+  mutable ::kern::logic::EngineObjects kern_own_;   // (a class without the engine's objects: the handles it is handed are these)
+  ::kern::logic::EngineObjects& kern_objects() const { return b_.kern_world.engine ? *b_.kern_world.engine : kern_own_; }
+};
+template <> struct InterfaceOf<kern::net::FetchHost> {
+  template <class B> using adapter = ClassImplements_net_FetchHost<B>;
+};
+
 // kern::net::Transport that a Blueprint's class is (kern::Implements<kern::net::Transport>: kern::logic::implementation)
 template <class B> class ClassImplements_net_Transport final : public kern::net::Transport {
  public:
@@ -2837,6 +2869,30 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     const std::vector<Value> kern_out = this->kern_engine("engine.engine.mixer", {to_value(engine)}, {PinType::object});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// What lies at an address (kern/net/fetch.h, kern/docs/app.md 8.): the program's requests - the bytes of a file, an image's pixels - answered by the host it runs in (the page's fetch, in the game and in the editor alike).
+  void engine_engine_fetches(::kern::logic::Object<::kern::Engine> engine) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Engine>(*kern_o, engine.ref, "engine");
+      if (!kern_self) { this->kern_engine_failed("engine.engine.fetches"); return; }
+      decltype(auto) kern_r = kern_self->fetches();
+      (void)::kern::logic::engine_values::handle_of<kern::net::Fetches>(*kern_o, std::forward<decltype(kern_r)>(kern_r));
+      return;
+    }
+    this->kern_engine("engine.engine.fetches", {to_value(engine)}, {PinType::object});
+  }
+  template <class KernNode> void engine_engine_fetches(KernNode& kern_n, ::kern::logic::Object<::kern::Engine> engine) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Engine>(*kern_o, engine.ref, "engine");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.engine.fetches"); return; }
+      decltype(auto) kern_r = kern_self->fetches();
+      kern_n.result = ::kern::logic::engine_values::object_as<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, ::kern::logic::engine_values::handle_of<kern::net::Fetches>(*kern_o, std::forward<decltype(kern_r)>(kern_r)));
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.engine.fetches", {to_value(engine)}, {PinType::object});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
   /// The project's input actions (kern/docs/app.md 4.): `action` held, `action_pressed` pressed down this frame (a key, a pad button, a mouse button or a finger of its touch zone), `axis` -1..1 (keys -1/+1, the pad's stick past its deadzone, the touch stick - the largest wins). A name the project has none of: false / 0, last_error names it and the names there are, the log says it once a name.
@@ -13437,6 +13493,303 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<i32>(this->kern_engine("engine.connection.pending", {to_value(connection), to_value(channel)}, {PinType::i32})[0].converted(pin_type_of<i32>()));
   }
+  /// Starts the request `id` (image: decoded, scaled to width x height unless both are 0; gunzip: bytes that are gzip are handed over inflated). Its answer comes through poll.
+  void engine_fetch_host_start(::kern::logic::Object<::kern::net::FetchHost> fetch_host, u32 id, const Text& url, bool image, u32 width, u32 height, u32 timeout_ms, bool gunzip) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::FetchHost>(*kern_o, fetch_host.ref, "fetch_host");
+      if (!kern_self) { this->kern_engine_failed("engine.fetch_host.start"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      const std::string_view kern_a1 = url.view();
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, image, kern_a2);
+      auto kern_a3 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, width, kern_a3);
+      auto kern_a4 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, height, kern_a4);
+      auto kern_a5 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, timeout_ms, kern_a5);
+      auto kern_a6 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, gunzip, kern_a6);
+      kern_self->start(std::move(kern_a0), kern_a1, std::move(kern_a2), std::move(kern_a3), std::move(kern_a4), std::move(kern_a5), std::move(kern_a6));
+      return;
+    }
+    this->kern_engine("engine.fetch_host.start", {to_value(fetch_host), to_value(id), to_value(url), to_value(image), to_value(width), to_value(height), to_value(timeout_ms), to_value(gunzip)}, {});
+  }
+  /// The program does not want it any more.
+  void engine_fetch_host_cancel(::kern::logic::Object<::kern::net::FetchHost> fetch_host, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::FetchHost>(*kern_o, fetch_host.ref, "fetch_host");
+      if (!kern_self) { this->kern_engine_failed("engine.fetch_host.cancel"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      kern_self->cancel(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.fetch_host.cancel", {to_value(fetch_host), to_value(id)}, {});
+  }
+  /// The platform's: in WebAssembly the page's fetch (kern_env fetch_*: kern/web/kern.mjs - the game's page and the editor alike), natively file:// addresses read from their files (an image there: failed - nothing decodes it) and every other address failed.
+  ::kern::logic::Object<::kern::net::FetchHost> engine_net_platform_fetch_host() const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      decltype(auto) kern_r = kern::net::platform_fetch_host();
+      return ::kern::logic::engine_values::object_as<::kern::logic::Object<::kern::net::FetchHost>>(*kern_o, ::kern::logic::engine_values::handle_of<kern::net::FetchHost>(*kern_o, std::forward<decltype(kern_r)>(kern_r)));
+    }
+    return from_value<::kern::logic::Object<::kern::net::FetchHost>>(this->kern_engine("engine.net.platform_fetch_host", {}, {PinType::object})[0].converted(pin_type_of<::kern::logic::Object<::kern::net::FetchHost>>()));
+  }
+  /// Asks for the bytes at `url` (timeout_ms 0: 30 s; gunzip: bytes that are gzip are handed over inflated). Its id - 0 when there is no address to ask.
+  void engine_fetches_bytes(::kern::logic::Object<::kern::net::Fetches> fetches, const Text& url, u32 timeout_ms, bool gunzip) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.bytes"); return; }
+      const ::kern::logic::engine_values::Chars kern_a0(url);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, timeout_ms, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, gunzip, kern_a2);
+      decltype(auto) kern_r = kern_self->bytes(kern_a0.c_str(), std::move(kern_a1), std::move(kern_a2));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.bytes", {to_value(fetches), to_value(url), to_value(timeout_ms), to_value(gunzip)}, {PinType::u32});
+  }
+  template <class KernNode> void engine_fetches_bytes(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, const Text& url, u32 timeout_ms, bool gunzip) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.bytes"); return; }
+      const ::kern::logic::engine_values::Chars kern_a0(url);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, timeout_ms, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, gunzip, kern_a2);
+      decltype(auto) kern_r = kern_self->bytes(kern_a0.c_str(), std::move(kern_a1), std::move(kern_a2));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.bytes", {to_value(fetches), to_value(url), to_value(timeout_ms), to_value(gunzip)}, {PinType::u32});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Asks for the image at `url`, as its pixels (RGBA, 4 bytes each, from the top), scaled to width x height (0 x 0: as large as it is). Its id - 0 when there is no address to ask.
+  void engine_fetches_image(::kern::logic::Object<::kern::net::Fetches> fetches, const Text& url, u32 width, u32 height, u32 timeout_ms) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.image"); return; }
+      const ::kern::logic::engine_values::Chars kern_a0(url);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, width, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, height, kern_a2);
+      auto kern_a3 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, timeout_ms, kern_a3);
+      decltype(auto) kern_r = kern_self->image(kern_a0.c_str(), std::move(kern_a1), std::move(kern_a2), std::move(kern_a3));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.image", {to_value(fetches), to_value(url), to_value(width), to_value(height), to_value(timeout_ms)}, {PinType::u32});
+  }
+  template <class KernNode> void engine_fetches_image(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, const Text& url, u32 width, u32 height, u32 timeout_ms) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.image"); return; }
+      const ::kern::logic::engine_values::Chars kern_a0(url);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, width, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, height, kern_a2);
+      auto kern_a3 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, timeout_ms, kern_a3);
+      decltype(auto) kern_r = kern_self->image(kern_a0.c_str(), std::move(kern_a1), std::move(kern_a2), std::move(kern_a3));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.image", {to_value(fetches), to_value(url), to_value(width), to_value(height), to_value(timeout_ms)}, {PinType::u32});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// What came of the request so far (an id it does not know: failed).
+  void engine_fetches_state(::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.state"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->state(std::move(kern_a0));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Enum<::kern::logic::engine_direct::E_net_Got>>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.state", {to_value(fetches), to_value(id)}, {PinType::enumeration});
+  }
+  template <class KernNode> void engine_fetches_state(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.state"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->state(std::move(kern_a0));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Enum<::kern::logic::engine_direct::E_net_Got>>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.state", {to_value(fetches), to_value(id)}, {PinType::enumeration});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Its HTTP status once it is there (200, 404 ... - 0: none).
+  void engine_fetches_status(::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.status"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->status(std::move(kern_a0));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::i32>>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.status", {to_value(fetches), to_value(id)}, {PinType::i32});
+  }
+  template <class KernNode> void engine_fetches_status(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.status"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->status(std::move(kern_a0));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::i32>>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.status", {to_value(fetches), to_value(id)}, {PinType::i32});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Why it failed ("" while it did not).
+  void engine_fetches_why(::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.why"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->why(std::move(kern_a0));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Text>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.why", {to_value(fetches), to_value(id)}, {PinType::text});
+  }
+  template <class KernNode> void engine_fetches_why(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.why"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->why(std::move(kern_a0));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Text>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.why", {to_value(fetches), to_value(id)}, {PinType::text});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// The answer of a request that is done: its bytes (an image's pixels) and an image's size; the request is forgotten. False: it is not done (waiting, failed, unknown) - `bytes` is left as it is.
+  void engine_fetches_take(::kern::logic::Object<::kern::net::Fetches> fetches, u32 id, const List<u8>& bytes) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.take"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<std::vector<unsigned char, std::allocator<unsigned char> >&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::u8>>>::from(*kern_o, bytes, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<unsigned int>();
+      auto kern_a3 = ::kern::logic::engine_values::blank<unsigned int>();
+      decltype(auto) kern_r = kern_self->take(std::move(kern_a0), kern_a1, &kern_a2, &kern_a3);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::u8>>>::pass(*kern_o, kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::pass(*kern_o, kern_a2);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::pass(*kern_o, kern_a3);
+      return;
+    }
+    this->kern_engine("engine.fetches.take", {to_value(fetches), to_value(id), to_value(bytes)}, {PinType::boolean, PinType::u8_list, PinType::u32, PinType::u32});
+  }
+  template <class KernNode> void engine_fetches_take(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches, u32 id, const List<u8>& bytes) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); ::kern::logic::engine_values::none(kern_n.bytes); ::kern::logic::engine_values::none(kern_n.width); ::kern::logic::engine_values::none(kern_n.height); this->kern_engine_failed("engine.fetches.take"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<std::vector<unsigned char, std::allocator<unsigned char> >&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::u8>>>::from(*kern_o, bytes, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<unsigned int>();
+      auto kern_a3 = ::kern::logic::engine_values::blank<unsigned int>();
+      decltype(auto) kern_r = kern_self->take(std::move(kern_a0), kern_a1, &kern_a2, &kern_a3);
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      kern_n.bytes = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::u8>>>::template make<std::remove_cvref_t<decltype(kern_n.bytes)>>(*kern_o, kern_a1);
+      kern_n.width = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<std::remove_cvref_t<decltype(kern_n.width)>>(*kern_o, kern_a2);
+      kern_n.height = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<std::remove_cvref_t<decltype(kern_n.height)>>(*kern_o, kern_a3);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.take", {to_value(fetches), to_value(id), to_value(bytes)}, {PinType::boolean, PinType::u8_list, PinType::u32, PinType::u32});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+    kern_n.bytes = from_value<std::remove_cvref_t<decltype(kern_n.bytes)>>(kern_out[1]);
+    kern_n.width = from_value<std::remove_cvref_t<decltype(kern_n.width)>>(kern_out[2]);
+    kern_n.height = from_value<std::remove_cvref_t<decltype(kern_n.height)>>(kern_out[3]);
+  }
+  /// Forgets a request (one that is waiting is cancelled).
+  void engine_fetches_forget(::kern::logic::Object<::kern::net::Fetches> fetches, u32 id) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.forget"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      kern_self->forget(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.fetches.forget", {to_value(fetches), to_value(id)}, {});
+  }
+  /// How many requests wait for their answer.
+  void engine_fetches_waiting(::kern::logic::Object<::kern::net::Fetches> fetches) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.waiting"); return; }
+      decltype(auto) kern_r = kern_self->waiting();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.fetches.waiting", {to_value(fetches)}, {PinType::u32});
+  }
+  template <class KernNode> void engine_fetches_waiting(KernNode& kern_n, ::kern::logic::Object<::kern::net::Fetches> fetches) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.fetches.waiting"); return; }
+      decltype(auto) kern_r = kern_self->waiting();
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.waiting", {to_value(fetches)}, {PinType::u32});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Who fetches (default: the platform's). `host` must outlive the requests; those that wait are asked of the host they were started with.
+  void engine_fetches_set_host(::kern::logic::Object<::kern::net::Fetches> fetches, ::kern::logic::Object<::kern::net::FetchHost> host) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches");
+      if (!kern_self) { this->kern_engine_failed("engine.fetches.set_host"); return; }
+      kern::net::FetchHost* const kern_a0 = ::kern::logic::engine_values::object_of<kern::net::FetchHost>(*kern_o, host.ref, "host");
+      if (!kern_a0) { this->kern_engine_failed("engine.fetches.set_host"); return; }
+      kern_self->set_host(*kern_a0);
+      return;
+    }
+    this->kern_engine("engine.fetches.set_host", {to_value(fetches), to_value(host)}, {});
+  }
   void engine_endpoint_reset(::kern::logic::Object<::kern::net::Endpoint> endpoint) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -17875,6 +18228,33 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     this->kern_engine("engine.connection.release", {to_value(connection)}, {});
+  }
+  /// Makes a Fetches of the engine: its handle (the host keeps it until it is released).
+  void engine_fetches_make() {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      (void)kern_o->own<kern::net::Fetches>(std::unique_ptr<kern::net::Fetches>(new kern::net::Fetches()));
+      return;
+    }
+    this->kern_engine("engine.fetches.make", {}, {PinType::object});
+  }
+  template <class KernNode> void engine_fetches_make(KernNode& kern_n) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      kern_n.result = ::kern::logic::engine_values::object_as<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_o->own<kern::net::Fetches>(std::unique_ptr<kern::net::Fetches>(new kern::net::Fetches())));
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.fetches.make", {}, {PinType::object});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Ends the Fetches (its destructor): the handle is none after it.
+  void engine_fetches_release(::kern::logic::Object<::kern::net::Fetches> fetches) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      if (!::kern::logic::engine_values::release_of<kern::net::Fetches>(*kern_o, fetches.ref, "fetches", "Fetches")) { this->kern_engine_failed("engine.fetches.release"); return; }
+      return;
+    }
+    this->kern_engine("engine.fetches.release", {to_value(fetches)}, {});
   }
   /// Makes a HostTransport of the engine: its handle (the host keeps it until it is released).
   template <class T1> void engine_host_transport_make(const T1& self) {

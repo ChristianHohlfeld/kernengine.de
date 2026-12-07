@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "kern/app/storage.h"
+#include "kern/net/fetch.h"
 #include "kern/audio/audio.h"
 #include "kern/core/json.h"
 #include "kern/gfx/renderer.h"
@@ -133,6 +134,9 @@ class Engine {
   /// The app's one mixer (kern/docs/app.md 3.): ready from the App's start at the device's rate; the app runtime
   /// makes it heard (kern/web/app.mjs pulls it). A game fills it - GameAudio(engine.mixer(), bank) - and nothing else.
   audio::Mixer& mixer() { return mixer_; }
+  /// What lies at an address (kern/net/fetch.h, kern/docs/app.md 8.): the program's requests - the bytes of a file, an
+  /// image's pixels - answered by the host it runs in (the page's fetch, in the game and in the editor alike).
+  net::Fetches& fetches() { return fetches_; }
   /// The project's input actions (kern/docs/app.md 4.): `action` held, `action_pressed` pressed down this frame (a key,
   /// a pad button, a mouse button or a finger of its touch zone), `axis` -1..1 (keys -1/+1, the pad's stick past its
   /// deadzone, the touch stick - the largest wins). A name the project has none of: false / 0, last_error names it and
@@ -279,6 +283,7 @@ class Engine {
   i32 ui_event_of(const std::string& id) const;
   AppHost* host_;
   StorageHost* storage_ = nullptr;
+  net::Fetches fetches_;
   std::vector<Slot> slots_;
   std::string loaded_text_;
   Slot* slot(const char* name, const char* key, bool for_write);

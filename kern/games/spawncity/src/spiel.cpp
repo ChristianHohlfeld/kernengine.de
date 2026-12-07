@@ -31,6 +31,17 @@ std::string json_escape(const std::string& s) {
   return o;
 }
 
+/// Where the map data comes from: the launch arguments as the original's page took them (map_feed.h), else the
+/// services the original asks.
+MapSources map_sources(const kern::Engine& e) {
+  MapSources s;
+  if (e.has_arg("tilejson")) s.tilejson = e.arg("tilejson", "");
+  if (e.has_arg("tiles")) s.tiles = e.arg("tiles", "");
+  if (e.has_arg("demtiles")) s.dem = e.arg("demtiles", "");
+  if (e.has_arg("imagery")) s.imagery = e.arg("imagery", "");
+  return s;
+}
+
 }  // namespace
 
 bool pad_down(const PadState& p, int b) { return (p.buttons & (1u << b)) != 0; }
@@ -84,6 +95,7 @@ bool SpawnCity::start(kern::Engine& e) {
   city_.training_offline = wsel == "training" || (wsel != "town" && e.arg_number("offline", 0) <= 0);
   city_.start(e.renderer(), world_->physics(), lon_, lat_, e.arg_number("dem", 1) > 0 && e.arg_number("offline", 0) <= 0);
   if (e.arg_number("offline", 0) > 0) city_.go_offline();
+  feed_.start(e.fetches(), map_sources(e), e.arg_number("offline", 0) > 0, kern::now_ms());
   if (!art_.init(e.renderer())) return false;
   mouse_ = controls::RateStick{1500, 0.05f, {}};
   e.set_status("SpawnCity: Karte wird geladen ...");
@@ -166,6 +178,7 @@ void SpawnCity::move_world(f64 lon, f64 lat) {
   city_.clear();
   city_.start(engine_->renderer(), world_->physics(), lon_, lat_, engine_->arg_number("dem", 1) > 0 && engine_->arg_number("offline", 0) <= 0);
   if (engine_->arg_number("offline", 0) > 0) city_.go_offline();
+  feed_.start(engine_->fetches(), map_sources(*engine_), engine_->arg_number("offline", 0) > 0, kern::now_ms());
   world_->set_alive(drone_actor_, false);
   world_->set_paused(true);
   placed_ = false;
@@ -218,6 +231,7 @@ void SpawnCity::update(kern::Engine& e, const kern::Frame& f) {
     ground_changes_.clear();
     city_.take_ground_changes(ground_changes_);
   }
+  feed_.step(e.fetches(), city_, kern::now_ms());
   pad_was_ = pad.buttons;
   update_camera(e, dt);
   e.renderer().set_camera(cam_);
@@ -523,6 +537,7 @@ std::string SpawnCity::hud_json() {
                 st.t_request, st.t_data, st.t_decoded, st.t_terrain, st.t_built, st.t_collision, st.work_ms, st.worst_ms, st.worst_step, st.worst_step_ms, st.rebuilds, st.relays,
                 st.uploads, st.upload_vertices);
   s += b;
+  s += ",\"feed\":" + feed_.json();   // (what the game asked of the map service so far: map_feed.h)
   std::snprintf(b, sizeof b, ",\"fps\":%.0f,\"touch\":%s,\"steps\":%llu", fps_, touch_mode_ ? "true" : "false", static_cast<unsigned long long>(steps_));
   s += b;
   const DroneTelemetry& t = drone_.telemetry();

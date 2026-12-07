@@ -1,6 +1,7 @@
 // SpawnCity on Kern - the entry (kern::run: the App and the project the game carries) and the game's own exports for
-// the host page (kern/games/spawncity/web/host.mjs). The page stays a thin host: it fetches map tiles, polls the
-// gamepad, routes touch fingers, moves audio samples and draws the HUD JSON; the game runs here.
+// the host page (kern/games/spawncity/web/host.mjs). The page stays a thin host: it polls the gamepad, routes touch
+// fingers, moves audio samples and draws the HUD JSON; the game runs here - its map data it fetches itself, through the
+// engine (map_feed.h), in the page and in the editor alike.
 //
 // Licensed under the Apache License 2.0 (see LICENSE in the repository root).
 #include <string>
@@ -30,29 +31,7 @@ namespace sc {
 // (a text or floats an export gives: a piece {pointer, length} of that export's own place - kern::logic::export_text /
 // export_floats; the pointer is returned, the length written to out_len, a place the page gives)
 
-// ---- map tiles: the page fetches what the game asks for ----
-KERN_EXPORT(sc_tile_requests) const char* sc_tile_requests(u32* out_len) { return kern::logic::export_text<&sc_tile_requests>(game().city().take_requests(), out_len); }
-KERN_EXPORT(sc_tile_data) void sc_tile_data(i32 z, i32 x, i32 y, const u8* bytes, u32 length) {
-  game().city().provide(TileKey{z, x, y}, {bytes, length});
-}
-KERN_EXPORT(sc_tile_failed) void sc_tile_failed(i32 z, i32 x, i32 y) { game().city().fail(TileKey{z, x, y}); }
-KERN_EXPORT(sc_offline) void sc_offline() { game().city().go_offline(); }
-
-// ---- elevation tiles (Terrarium PNGs): the page decodes the image, the game the heights ----
-KERN_EXPORT(sc_dem_requests) const char* sc_dem_requests(u32* out_len) { return kern::logic::export_text<&sc_dem_requests>(game().city().terrain().take_requests(), out_len); }
-/// RGBA pixels of a requested elevation tile (`length` = width x height x 4 bytes, copied).
-KERN_EXPORT(sc_dem_data) void sc_dem_data(i32 z, i32 x, i32 y, const u8* rgba, u32 length, u32 width, u32 height) {
-  game().city().terrain().provide(TileKey{z, x, y}, {rgba, length}, width, height);
-}
-KERN_EXPORT(sc_dem_failed) void sc_dem_failed(i32 z, i32 x, i32 y) { game().city().terrain().fail(TileKey{z, x, y}); }
-
-// ---- aerial imagery for the ground colour (world_ground.mjs): the page decodes, the game averages ----
-KERN_EXPORT(sc_image_requests) const char* sc_image_requests(u32* out_len) { return kern::logic::export_text<&sc_image_requests>(game().city().terrain().take_image_requests(), out_len); }
-/// RGBA pixels of a requested aerial tile (`length` = width x height x 4 bytes, copied).
-KERN_EXPORT(sc_image_data) void sc_image_data(i32 z, i32 x, i32 y, const u8* rgba, u32 length, u32 width, u32 height) {
-  game().city().terrain().provide_image(TileKey{z, x, y}, {rgba, length}, width, height);
-}
-KERN_EXPORT(sc_image_failed) void sc_image_failed(i32 z, i32 x, i32 y) { game().city().terrain().fail_image(TileKey{z, x, y}); }
+// (the map, elevation and aerial tiles: the game fetches them itself, through the engine - map_feed.h)
 
 // ---- input the App host does not forward ----
 KERN_EXPORT(sc_gamepad) void sc_gamepad(i32 connected, f32 lx, f32 ly, f32 rx, f32 ry, f32 lt, f32 rt, u32 buttons, i32 active) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include "kern/net/client_server.h"
 #include "kern/net/connection.h"
+#include "kern/net/fetch.h"
 #include "kern/net/reliable.h"
 #include "kern/net/serialize.h"
 #include "kern/net/transport.h"
@@ -16,6 +17,7 @@ namespace ev = engine_values;
 struct E_net_ChannelType { using type = kern::net::ChannelType; static constexpr type values[] = {kern::net::ChannelType::reliable_ordered, kern::net::ChannelType::unreliable_unordered}; };
 struct E_net_ClientState { using type = kern::net::ClientState; static constexpr type values[] = {kern::net::ClientState::denied, kern::net::ClientState::timed_out, kern::net::ClientState::error, kern::net::ClientState::disconnected, kern::net::ClientState::connecting, kern::net::ClientState::challenged, kern::net::ClientState::connected}; };
 struct E_net_ConnectionError { using type = kern::net::ConnectionError; static constexpr type values[] = {kern::net::ConnectionError::none, kern::net::ConnectionError::desync, kern::net::ConnectionError::send_queue_full, kern::net::ConnectionError::message_too_large, kern::net::ConnectionError::bad_packet, kern::net::ConnectionError::out_of_memory}; };
+struct E_net_Got { using type = kern::net::Got; static constexpr type values[] = {kern::net::Got::waiting, kern::net::Got::done, kern::net::Got::failed}; };
 struct S_net_Address { [[maybe_unused]] static Value to(EngineObjects& o, const kern::net::Address& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::net::Address& x); };
 struct S_net_ChannelConfig { [[maybe_unused]] static Value to(EngineObjects& o, const kern::net::ChannelConfig& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::net::ChannelConfig& x); };
 struct S_net_ClientServerConfig { [[maybe_unused]] static Value to(EngineObjects& o, const kern::net::ClientServerConfig& x); [[maybe_unused]] static void from(EngineObjects& o, const Value& v, kern::net::ClientServerConfig& x); };
@@ -473,8 +475,159 @@ bool c42(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
-// engine.endpoint.reset: kern::net::Endpoint::reset
+// engine.fetch_host.start: kern::net::FetchHost::start
 bool c43(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::FetchHost>(o, in, 0, "fetch_host");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  std::string a1;
+  ev::take<ev::Text>(o, in, 2, a1);
+  auto a2 = ev::blank<std::remove_cvref_t<bool>>();
+  ev::take<ev::Bool>(o, in, 3, a2);
+  auto a3 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 4, a3);
+  auto a4 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 5, a4);
+  auto a5 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 6, a5);
+  auto a6 = ev::blank<std::remove_cvref_t<bool>>();
+  ev::take<ev::Bool>(o, in, 7, a6);
+  self->start(std::move(a0), a1, std::move(a2), std::move(a3), std::move(a4), std::move(a5), std::move(a6));
+  return true;
+}
+
+// engine.fetch_host.cancel: kern::net::FetchHost::cancel
+bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::FetchHost>(o, in, 0, "fetch_host");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  self->cancel(std::move(a0));
+  return true;
+}
+
+// engine.net.platform_fetch_host: kern::net::platform_fetch_host
+bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  decltype(auto) r = kern::net::platform_fetch_host();
+  out[0] = Value::object(o.ref(ev::handle_of<kern::net::FetchHost>(o, std::forward<decltype(r)>(r))));
+  return true;
+}
+
+// engine.fetches.bytes: kern::net::Fetches::bytes
+bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  std::string a0;
+  ev::take<ev::Text>(o, in, 1, a0);
+  auto a1 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 2, a1);
+  auto a2 = ev::blank<std::remove_cvref_t<bool>>();
+  ev::take<ev::Bool>(o, in, 3, a2);
+  decltype(auto) r = self->bytes(a0.c_str(), std::move(a1), std::move(a2));
+  ev::give<ev::Num<::kern::u32>>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.image: kern::net::Fetches::image
+bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  std::string a0;
+  ev::take<ev::Text>(o, in, 1, a0);
+  auto a1 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 2, a1);
+  auto a2 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 3, a2);
+  auto a3 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 4, a3);
+  decltype(auto) r = self->image(a0.c_str(), std::move(a1), std::move(a2), std::move(a3));
+  ev::give<ev::Num<::kern::u32>>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.state: kern::net::Fetches::state
+bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  decltype(auto) r = self->state(std::move(a0));
+  ev::give<ev::Enum<E_net_Got>>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.status: kern::net::Fetches::status
+bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  decltype(auto) r = self->status(std::move(a0));
+  ev::give<ev::Num<::kern::i32>>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.why: kern::net::Fetches::why
+bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  decltype(auto) r = self->why(std::move(a0));
+  ev::give<ev::Text>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.take: kern::net::Fetches::take
+bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  auto a1 = ev::blank<std::remove_cvref_t<std::vector<unsigned char, std::allocator<unsigned char> >&>>();
+  ev::take<ev::List<ev::Num<::kern::u8>>>(o, in, 2, a1);
+  auto a2 = ev::blank<unsigned int>();
+  auto a3 = ev::blank<unsigned int>();
+  decltype(auto) r = self->take(std::move(a0), a1, &a2, &a3);
+  ev::give<ev::Bool>(o, out, 0, r);
+  ev::give<ev::List<ev::Num<::kern::u8>>>(o, out, 1, a1);
+  ev::give<ev::Num<::kern::u32>>(o, out, 2, a2);
+  ev::give<ev::Num<::kern::u32>>(o, out, 3, a3);
+  return true;
+}
+
+// engine.fetches.forget: kern::net::Fetches::forget
+bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  self->forget(std::move(a0));
+  return true;
+}
+
+// engine.fetches.waiting: kern::net::Fetches::waiting
+bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  decltype(auto) r = self->waiting();
+  ev::give<ev::Num<::kern::u32>>(o, out, 0, r);
+  return true;
+}
+
+// engine.fetches.set_host: kern::net::Fetches::set_host
+bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::net::Fetches>(o, in, 0, "fetches");
+  if (!self) return false;
+  kern::net::FetchHost* a0 = ev::object<kern::net::FetchHost>(o, in, 1, "host");
+  if (!a0) return false;
+  self->set_host(*a0);
+  return true;
+}
+
+// engine.endpoint.reset: kern::net::Endpoint::reset
+bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   self->reset();
@@ -482,7 +635,7 @@ bool c43(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.next_sequence: kern::net::Endpoint::next_sequence
-bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   decltype(auto) r = self->next_sequence();
@@ -491,7 +644,7 @@ bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.send_packet: kern::net::Endpoint::send_packet
-bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   std::vector<unsigned char> a0;
@@ -505,7 +658,7 @@ bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.receive_packet: kern::net::Endpoint::receive_packet
-bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   std::vector<unsigned char> a0;
@@ -518,7 +671,7 @@ bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.acks: kern::net::Endpoint::acks
-bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   decltype(auto) r = self->acks();
@@ -527,7 +680,7 @@ bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.clear_acks: kern::net::Endpoint::clear_acks
-bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   self->clear_acks();
@@ -535,7 +688,7 @@ bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.update: kern::net::Endpoint::update
-bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -545,7 +698,7 @@ bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.time: kern::net::Endpoint::time
-bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   decltype(auto) r = self->time();
@@ -554,7 +707,7 @@ bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.stats: kern::net::Endpoint::stats
-bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   decltype(auto) r = self->stats();
@@ -563,7 +716,7 @@ bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.endpoint.config: kern::net::Endpoint::config
-bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Endpoint>(o, in, 0, "endpoint");
   if (!self) return false;
   decltype(auto) r = self->config();
@@ -572,7 +725,7 @@ bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.net.bits_required: kern::net::bits_required
-bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
   ev::take<ev::Num<::kern::u32>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -583,7 +736,7 @@ bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.write_bits: kern::net::BitWriter::write_bits
-bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -595,7 +748,7 @@ bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.write_align: kern::net::BitWriter::write_align
-bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   self->write_align();
@@ -603,7 +756,7 @@ bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.write_bytes: kern::net::BitWriter::write_bytes
-bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   std::vector<unsigned char> a0;
@@ -616,7 +769,7 @@ bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.flush: kern::net::BitWriter::flush
-bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   self->flush();
@@ -624,7 +777,7 @@ bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.align_bits: kern::net::BitWriter::align_bits
-bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   decltype(auto) r = self->align_bits();
@@ -633,7 +786,7 @@ bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.bits_written: kern::net::BitWriter::bits_written
-bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   decltype(auto) r = self->bits_written();
@@ -642,7 +795,7 @@ bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.bits_available: kern::net::BitWriter::bits_available
-bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   decltype(auto) r = self->bits_available();
@@ -651,7 +804,7 @@ bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.bytes_written: kern::net::BitWriter::bytes_written
-bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   decltype(auto) r = self->bytes_written();
@@ -660,7 +813,7 @@ bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_writer.overflow: kern::net::BitWriter::overflow
-bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitWriter>(o, in, 0, "bit_writer");
   if (!self) return false;
   decltype(auto) r = self->overflow();
@@ -669,7 +822,7 @@ bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.would_overflow: kern::net::BitReader::would_overflow
-bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -680,7 +833,7 @@ bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.read_bits: kern::net::BitReader::read_bits
-bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -691,7 +844,7 @@ bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.read_align: kern::net::BitReader::read_align
-bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   decltype(auto) r = self->read_align();
@@ -700,7 +853,7 @@ bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.read_bytes: kern::net::BitReader::read_bytes
-bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::Count<1u>>>();
@@ -713,7 +866,7 @@ bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.align_bits: kern::net::BitReader::align_bits
-bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   decltype(auto) r = self->align_bits();
@@ -722,7 +875,7 @@ bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.bits_read: kern::net::BitReader::bits_read
-bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   decltype(auto) r = self->bits_read();
@@ -731,7 +884,7 @@ bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.bits_remaining: kern::net::BitReader::bits_remaining
-bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   decltype(auto) r = self->bits_remaining();
@@ -740,7 +893,7 @@ bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.bit_reader.bytes_read: kern::net::BitReader::bytes_read
-bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::BitReader>(o, in, 0, "bit_reader");
   if (!self) return false;
   decltype(auto) r = self->bytes_read();
@@ -749,7 +902,7 @@ bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.serialize_integer: kern::net::WriteStream::serialize_integer
-bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -764,7 +917,7 @@ bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.serialize_bits: kern::net::WriteStream::serialize_bits
-bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -777,7 +930,7 @@ bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.serialize_bytes: kern::net::WriteStream::serialize_bytes
-bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   std::vector<unsigned char> a0;
@@ -791,7 +944,7 @@ bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.serialize_align: kern::net::WriteStream::serialize_align
-bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   decltype(auto) r = self->serialize_align();
@@ -800,7 +953,7 @@ bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.serialize_check: kern::net::WriteStream::serialize_check
-bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -811,7 +964,7 @@ bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.flush: kern::net::WriteStream::flush
-bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   self->flush();
@@ -819,7 +972,7 @@ bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.bits_processed: kern::net::WriteStream::bits_processed
-bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   decltype(auto) r = self->bits_processed();
@@ -828,7 +981,7 @@ bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.bytes_processed: kern::net::WriteStream::bytes_processed
-bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   decltype(auto) r = self->bytes_processed();
@@ -837,7 +990,7 @@ bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.align_bits: kern::net::WriteStream::align_bits
-bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   decltype(auto) r = self->align_bits();
@@ -846,7 +999,7 @@ bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.write_stream.overflow: kern::net::WriteStream::overflow
-bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::WriteStream>(o, in, 0, "write_stream");
   if (!self) return false;
   decltype(auto) r = self->overflow();
@@ -855,7 +1008,7 @@ bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.serialize_integer: kern::net::ReadStream::serialize_integer
-bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int&>>();
@@ -871,7 +1024,7 @@ bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.serialize_bits: kern::net::ReadStream::serialize_bits
-bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int&>>();
@@ -885,7 +1038,7 @@ bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.serialize_bytes: kern::net::ReadStream::serialize_bytes
-bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::Count<1u>>>();
@@ -899,7 +1052,7 @@ bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.serialize_align: kern::net::ReadStream::serialize_align
-bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   decltype(auto) r = self->serialize_align();
@@ -908,7 +1061,7 @@ bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.serialize_check: kern::net::ReadStream::serialize_check
-bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -919,7 +1072,7 @@ bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.bits_processed: kern::net::ReadStream::bits_processed
-bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   decltype(auto) r = self->bits_processed();
@@ -928,7 +1081,7 @@ bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.bytes_processed: kern::net::ReadStream::bytes_processed
-bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   decltype(auto) r = self->bytes_processed();
@@ -937,7 +1090,7 @@ bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.bits_remaining: kern::net::ReadStream::bits_remaining
-bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   decltype(auto) r = self->bits_remaining();
@@ -946,7 +1099,7 @@ bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.read_stream.align_bits: kern::net::ReadStream::align_bits
-bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::ReadStream>(o, in, 0, "read_stream");
   if (!self) return false;
   decltype(auto) r = self->align_bits();
@@ -955,7 +1108,7 @@ bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.serialize_integer: kern::net::MeasureStream::serialize_integer
-bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -970,7 +1123,7 @@ bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.serialize_bits: kern::net::MeasureStream::serialize_bits
-bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -983,7 +1136,7 @@ bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.serialize_bytes: kern::net::MeasureStream::serialize_bytes
-bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   std::vector<unsigned char> a0;
@@ -997,7 +1150,7 @@ bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.serialize_align: kern::net::MeasureStream::serialize_align
-bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   decltype(auto) r = self->serialize_align();
@@ -1006,7 +1159,7 @@ bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.serialize_check: kern::net::MeasureStream::serialize_check
-bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1017,7 +1170,7 @@ bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.bits_processed: kern::net::MeasureStream::bits_processed
-bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   decltype(auto) r = self->bits_processed();
@@ -1026,7 +1179,7 @@ bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.bytes_processed: kern::net::MeasureStream::bytes_processed
-bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   decltype(auto) r = self->bytes_processed();
@@ -1035,7 +1188,7 @@ bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.measure_stream.align_bits: kern::net::MeasureStream::align_bits
-bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::MeasureStream>(o, in, 0, "measure_stream");
   if (!self) return false;
   decltype(auto) r = self->align_bits();
@@ -1044,7 +1197,7 @@ bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.net.sequence_greater: kern::net::sequence_greater
-bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<unsigned short>>();
   ev::take<ev::Num<::kern::u16>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<unsigned short>>();
@@ -1055,7 +1208,7 @@ bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.net.sequence_less: kern::net::sequence_less
-bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<unsigned short>>();
   ev::take<ev::Num<::kern::u16>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<unsigned short>>();
@@ -1066,7 +1219,7 @@ bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.address.valid: kern::net::Address::valid
-bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto self = ev::blank<kern::net::Address>();
   ev::take<ev::Struct<S_net_Address>>(o, in, 0, self);
   decltype(auto) r = self.valid();
@@ -1075,7 +1228,7 @@ bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.transport.address: kern::net::Transport::address
-bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!self) return false;
   decltype(auto) r = self->address();
@@ -1084,7 +1237,7 @@ bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.transport.send: kern::net::Transport::send
-bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
@@ -1100,7 +1253,7 @@ bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.transport.receive: kern::net::Transport::receive
-bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address&>>();
@@ -1117,7 +1270,7 @@ bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.transport.advance_time: kern::net::Transport::advance_time
-bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -1127,7 +1280,7 @@ bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator_settings.active: kern::net::SimulatorSettings::active
-bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto self = ev::blank<kern::net::SimulatorSettings>();
   ev::take<ev::Struct<S_net_SimulatorSettings>>(o, in, 0, self);
   decltype(auto) r = self.active();
@@ -1136,7 +1289,7 @@ bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.send: kern::net::Simulator::send
-bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
@@ -1155,7 +1308,7 @@ bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.take_due: kern::net::Simulator::take_due
-bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -1168,7 +1321,7 @@ bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.clear: kern::net::Simulator::clear
-bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   self->clear();
@@ -1176,7 +1329,7 @@ bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.in_flight: kern::net::Simulator::in_flight
-bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   decltype(auto) r = self->in_flight();
@@ -1185,7 +1338,7 @@ bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.dropped: kern::net::Simulator::dropped
-bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   decltype(auto) r = self->dropped();
@@ -1194,7 +1347,7 @@ bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.duplicated: kern::net::Simulator::duplicated
-bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   decltype(auto) r = self->duplicated();
@@ -1203,7 +1356,7 @@ bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.create: kern::net::LoopbackNetwork::create
-bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::LoopbackNetwork>(o, in, 0, "loopback_network");
   if (!self) return false;
   decltype(auto) r = self->create();
@@ -1212,7 +1365,7 @@ bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.simulator: kern::net::LoopbackNetwork::simulator
-bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c125(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::LoopbackNetwork>(o, in, 0, "loopback_network");
   if (!self) return false;
   decltype(auto) r = self->simulator();
@@ -1221,7 +1374,7 @@ bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.advance_time: kern::net::LoopbackNetwork::advance_time
-bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c126(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::LoopbackNetwork>(o, in, 0, "loopback_network");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -1231,7 +1384,7 @@ bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.time: kern::net::LoopbackNetwork::time
-bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::LoopbackNetwork>(o, in, 0, "loopback_network");
   if (!self) return false;
   decltype(auto) r = self->time();
@@ -1240,7 +1393,7 @@ bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.delivered: kern::net::LoopbackNetwork::delivered
-bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c128(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::LoopbackNetwork>(o, in, 0, "loopback_network");
   if (!self) return false;
   decltype(auto) r = self->delivered();
@@ -1249,7 +1402,7 @@ bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.address: kern::net::HostTransport::address
-bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   decltype(auto) r = self->address();
@@ -1258,7 +1411,7 @@ bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.set_address: kern::net::HostTransport::set_address
-bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c130(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
@@ -1268,7 +1421,7 @@ bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.send: kern::net::HostTransport::send
-bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c131(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
@@ -1284,7 +1437,7 @@ bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.receive: kern::net::HostTransport::receive
-bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c132(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address&>>();
@@ -1301,7 +1454,7 @@ bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.advance_time: kern::net::HostTransport::advance_time
-bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c133(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<double>>();
@@ -1311,7 +1464,7 @@ bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.push_incoming: kern::net::HostTransport::push_incoming
-bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c134(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
@@ -1326,7 +1479,7 @@ bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.take_outgoing: kern::net::HostTransport::take_outgoing
-bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c135(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address&>>();
@@ -1341,7 +1494,7 @@ bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.simulator: kern::net::HostTransport::simulator
-bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c136(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::HostTransport>(o, in, 0, "host_transport");
   if (!self) return false;
   decltype(auto) r = self->simulator();
@@ -1350,7 +1503,7 @@ bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.client.make: kern::net::Client::Client
-bool c125(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c137(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::net::Transport* a0 = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!a0) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::net::ClientServerConfig const&>>();
@@ -1362,14 +1515,14 @@ bool c125(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.client.release: kern::net::Client::~Client
-bool c126(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c138(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "client", r)) return false;
   return ev::release_of<kern::net::Client>(o, r, "client", "Client");
 }
 
 // engine.connection.make: kern::net::Connection::Connection
-bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c139(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::ConnectionConfig const&>>();
   ev::take<ev::Struct<S_net_ConnectionConfig>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<double>>();
@@ -1379,14 +1532,27 @@ bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.connection.release: kern::net::Connection::~Connection
-bool c128(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c140(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "connection", r)) return false;
   return ev::release_of<kern::net::Connection>(o, r, "connection", "Connection");
 }
 
+// engine.fetches.make: kern::net::Fetches::Fetches
+bool c141(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  out[0] = Value::object(o.ref(o.own<kern::net::Fetches>(std::unique_ptr<kern::net::Fetches>(new kern::net::Fetches()))));
+  return true;
+}
+
+// engine.fetches.release: kern::net::Fetches::~Fetches
+bool c142(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  ObjectRef r;
+  if (!ev::object_ref(o, in, 0, "fetches", r)) return false;
+  return ev::release_of<kern::net::Fetches>(o, r, "fetches", "Fetches");
+}
+
 // engine.host_transport.make: kern::net::HostTransport::HostTransport
-bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c143(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::net::Address>>();
   ev::take<ev::Struct<S_net_Address>>(o, in, 0, a0);
   out[0] = Value::object(o.ref(o.own<kern::net::HostTransport, kern::net::Transport>(std::unique_ptr<kern::net::HostTransport>(new kern::net::HostTransport(std::move(a0))))));
@@ -1394,14 +1560,14 @@ bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.host_transport.release: kern::net::HostTransport::~HostTransport
-bool c130(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c144(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "host_transport", r)) return false;
   return ev::release_of<kern::net::HostTransport>(o, r, "host_transport", "HostTransport");
 }
 
 // engine.loopback_network.make: kern::net::LoopbackNetwork::LoopbackNetwork
-bool c131(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c145(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
   ev::take<ev::Num<::kern::u32>>(o, in, 0, a0);
   out[0] = Value::object(o.ref(o.own<kern::net::LoopbackNetwork>(std::unique_ptr<kern::net::LoopbackNetwork>(new kern::net::LoopbackNetwork(std::move(a0))))));
@@ -1409,27 +1575,27 @@ bool c131(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.loopback_network.release: kern::net::LoopbackNetwork::~LoopbackNetwork
-bool c132(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c146(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "loopback_network", r)) return false;
   return ev::release_of<kern::net::LoopbackNetwork>(o, r, "loopback_network", "LoopbackNetwork");
 }
 
 // engine.measure_stream.make: kern::net::MeasureStream::MeasureStream
-bool c133(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c147(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::net::MeasureStream>(std::unique_ptr<kern::net::MeasureStream>(new kern::net::MeasureStream()))));
   return true;
 }
 
 // engine.measure_stream.release: kern::net::MeasureStream::~MeasureStream
-bool c134(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c148(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "measure_stream", r)) return false;
   return ev::release_of<kern::net::MeasureStream>(o, r, "measure_stream", "MeasureStream");
 }
 
 // engine.server.make: kern::net::Server::Server
-bool c135(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c149(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::net::Transport* a0 = ev::object<kern::net::Transport>(o, in, 0, "transport");
   if (!a0) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::net::ClientServerConfig const&>>();
@@ -1441,14 +1607,14 @@ bool c135(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.server.release: kern::net::Server::~Server
-bool c136(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c150(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "server", r)) return false;
   return ev::release_of<kern::net::Server>(o, r, "server", "Server");
 }
 
 // engine.simulator.make: kern::net::Simulator::Simulator
-bool c137(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c151(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
   ev::take<ev::Num<::kern::u32>>(o, in, 0, a0);
   out[0] = Value::object(o.ref(o.own<kern::net::Simulator>(std::unique_ptr<kern::net::Simulator>(new kern::net::Simulator(std::move(a0))))));
@@ -1456,14 +1622,14 @@ bool c137(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.release: kern::net::Simulator::~Simulator
-bool c138(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c152(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "simulator", r)) return false;
   return ev::release_of<kern::net::Simulator>(o, r, "simulator", "Simulator");
 }
 
 // engine.simulator.settings: kern::net::Simulator::settings
-bool c139(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c153(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   ev::give<ev::Struct<S_net_SimulatorSettings>>(o, out, 0, self->settings);
@@ -1471,11 +1637,34 @@ bool c139(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.simulator.settings@set: what stands at the place kern::net::Simulator::settings gives
-bool c139_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c153_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::net::Simulator>(o, in, 0, "simulator");
   if (!self) return false;
   ev::take<ev::Struct<S_net_SimulatorSettings>>(o, in, 1, self->settings);
   return true;
+}
+
+// kern::net::FetchHost: the object of the engine a Blueprint is (Graph::implements "net_FetchHost")
+class Implements_net_FetchHost final : public kern::net::FetchHost {
+ public:
+  Implements_net_FetchHost(EngineObjects& o, std::shared_ptr<Implementer> by) : o_(o), by_(std::move(by)) {}
+  decltype(std::declval<kern::net::FetchHost&>().start(std::declval<unsigned int>(), std::declval<std::basic_string_view<char, std::char_traits<char> >>(), std::declval<bool>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<unsigned int>(), std::declval<bool>())) start(unsigned int kern_p0, std::basic_string_view<char, std::char_traits<char> > kern_p1, bool kern_p2, unsigned int kern_p3, unsigned int kern_p4, unsigned int kern_p5, bool kern_p6) override {
+    const std::vector<Value> kern_in{ev::Conv<ev::Num<::kern::u32>>::to(o_, kern_p0), ev::Conv<ev::Text>::to(o_, kern_p1), ev::Conv<ev::Bool>::to(o_, kern_p2), ev::Conv<ev::Num<::kern::u32>>::to(o_, kern_p3), ev::Conv<ev::Num<::kern::u32>>::to(o_, kern_p4), ev::Conv<ev::Num<::kern::u32>>::to(o_, kern_p5), ev::Conv<ev::Bool>::to(o_, kern_p6)};
+    std::vector<Value> kern_out;
+    by_->call("start", kern_in, kern_out);
+  }
+  decltype(std::declval<kern::net::FetchHost&>().cancel(std::declval<unsigned int>())) cancel(unsigned int kern_p0) override {
+    const std::vector<Value> kern_in{ev::Conv<ev::Num<::kern::u32>>::to(o_, kern_p0)};
+    std::vector<Value> kern_out;
+    by_->call("cancel", kern_in, kern_out);
+  }
+
+ private:
+  EngineObjects& o_;
+  std::shared_ptr<Implementer> by_;
+};
+i64 implements_net_FetchHost(EngineObjects& o, std::shared_ptr<Implementer> by) {
+  return o.own<Implements_net_FetchHost, kern::net::FetchHost>(std::make_unique<Implements_net_FetchHost>(o, std::move(by)));
 }
 
 // kern::net::Transport: the object of the engine a Blueprint is (Graph::implements "net_Transport")
@@ -1571,111 +1760,126 @@ const EngineCall kCalls[] = {
     {"engine.connection.endpoint", &c40},
     {"engine.connection.channel_count", &c41},
     {"engine.connection.pending", &c42},
-    {"engine.endpoint.reset", &c43},
-    {"engine.endpoint.next_sequence", &c44},
-    {"engine.endpoint.send_packet", &c45},
-    {"engine.endpoint.receive_packet", &c46},
-    {"engine.endpoint.acks", &c47},
-    {"engine.endpoint.clear_acks", &c48},
-    {"engine.endpoint.update", &c49},
-    {"engine.endpoint.time", &c50},
-    {"engine.endpoint.stats", &c51},
-    {"engine.endpoint.config", &c52},
-    {"engine.net.bits_required", &c53},
-    {"engine.bit_writer.write_bits", &c54},
-    {"engine.bit_writer.write_align", &c55},
-    {"engine.bit_writer.write_bytes", &c56},
-    {"engine.bit_writer.flush", &c57},
-    {"engine.bit_writer.align_bits", &c58},
-    {"engine.bit_writer.bits_written", &c59},
-    {"engine.bit_writer.bits_available", &c60},
-    {"engine.bit_writer.bytes_written", &c61},
-    {"engine.bit_writer.overflow", &c62},
-    {"engine.bit_reader.would_overflow", &c63},
-    {"engine.bit_reader.read_bits", &c64},
-    {"engine.bit_reader.read_align", &c65},
-    {"engine.bit_reader.read_bytes", &c66},
-    {"engine.bit_reader.align_bits", &c67},
-    {"engine.bit_reader.bits_read", &c68},
-    {"engine.bit_reader.bits_remaining", &c69},
-    {"engine.bit_reader.bytes_read", &c70},
-    {"engine.write_stream.serialize_integer", &c71},
-    {"engine.write_stream.serialize_bits", &c72},
-    {"engine.write_stream.serialize_bytes", &c73},
-    {"engine.write_stream.serialize_align", &c74},
-    {"engine.write_stream.serialize_check", &c75},
-    {"engine.write_stream.flush", &c76},
-    {"engine.write_stream.bits_processed", &c77},
-    {"engine.write_stream.bytes_processed", &c78},
-    {"engine.write_stream.align_bits", &c79},
-    {"engine.write_stream.overflow", &c80},
-    {"engine.read_stream.serialize_integer", &c81},
-    {"engine.read_stream.serialize_bits", &c82},
-    {"engine.read_stream.serialize_bytes", &c83},
-    {"engine.read_stream.serialize_align", &c84},
-    {"engine.read_stream.serialize_check", &c85},
-    {"engine.read_stream.bits_processed", &c86},
-    {"engine.read_stream.bytes_processed", &c87},
-    {"engine.read_stream.bits_remaining", &c88},
-    {"engine.read_stream.align_bits", &c89},
-    {"engine.measure_stream.serialize_integer", &c90},
-    {"engine.measure_stream.serialize_bits", &c91},
-    {"engine.measure_stream.serialize_bytes", &c92},
-    {"engine.measure_stream.serialize_align", &c93},
-    {"engine.measure_stream.serialize_check", &c94},
-    {"engine.measure_stream.bits_processed", &c95},
-    {"engine.measure_stream.bytes_processed", &c96},
-    {"engine.measure_stream.align_bits", &c97},
-    {"engine.net.sequence_greater", &c98},
-    {"engine.net.sequence_less", &c99},
-    {"engine.address.valid", &c100},
-    {"engine.transport.address", &c101},
-    {"engine.transport.send", &c102},
-    {"engine.transport.receive", &c103},
-    {"engine.transport.advance_time", &c104},
-    {"engine.simulator_settings.active", &c105},
-    {"engine.simulator.send", &c106},
-    {"engine.simulator.take_due", &c107},
-    {"engine.simulator.clear", &c108},
-    {"engine.simulator.in_flight", &c109},
-    {"engine.simulator.dropped", &c110},
-    {"engine.simulator.duplicated", &c111},
-    {"engine.loopback_network.create", &c112},
-    {"engine.loopback_network.simulator", &c113},
-    {"engine.loopback_network.advance_time", &c114},
-    {"engine.loopback_network.time", &c115},
-    {"engine.loopback_network.delivered", &c116},
-    {"engine.host_transport.address", &c117},
-    {"engine.host_transport.set_address", &c118},
-    {"engine.host_transport.send", &c119},
-    {"engine.host_transport.receive", &c120},
-    {"engine.host_transport.advance_time", &c121},
-    {"engine.host_transport.push_incoming", &c122},
-    {"engine.host_transport.take_outgoing", &c123},
-    {"engine.host_transport.simulator", &c124},
-    {"engine.client.make", &c125},
-    {"engine.client.release", &c126},
-    {"engine.connection.make", &c127},
-    {"engine.connection.release", &c128},
-    {"engine.host_transport.make", &c129},
-    {"engine.host_transport.release", &c130},
-    {"engine.loopback_network.make", &c131},
-    {"engine.loopback_network.release", &c132},
-    {"engine.measure_stream.make", &c133},
-    {"engine.measure_stream.release", &c134},
-    {"engine.server.make", &c135},
-    {"engine.server.release", &c136},
-    {"engine.simulator.make", &c137},
-    {"engine.simulator.release", &c138},
-    {"engine.simulator.settings", &c139},
-    {"engine.simulator.settings@get", &c139},
-    {"engine.simulator.settings@set", &c139_set},
+    {"engine.fetch_host.start", &c43},
+    {"engine.fetch_host.cancel", &c44},
+    {"engine.net.platform_fetch_host", &c45},
+    {"engine.fetches.bytes", &c46},
+    {"engine.fetches.image", &c47},
+    {"engine.fetches.state", &c48},
+    {"engine.fetches.status", &c49},
+    {"engine.fetches.why", &c50},
+    {"engine.fetches.take", &c51},
+    {"engine.fetches.forget", &c52},
+    {"engine.fetches.waiting", &c53},
+    {"engine.fetches.set_host", &c54},
+    {"engine.endpoint.reset", &c55},
+    {"engine.endpoint.next_sequence", &c56},
+    {"engine.endpoint.send_packet", &c57},
+    {"engine.endpoint.receive_packet", &c58},
+    {"engine.endpoint.acks", &c59},
+    {"engine.endpoint.clear_acks", &c60},
+    {"engine.endpoint.update", &c61},
+    {"engine.endpoint.time", &c62},
+    {"engine.endpoint.stats", &c63},
+    {"engine.endpoint.config", &c64},
+    {"engine.net.bits_required", &c65},
+    {"engine.bit_writer.write_bits", &c66},
+    {"engine.bit_writer.write_align", &c67},
+    {"engine.bit_writer.write_bytes", &c68},
+    {"engine.bit_writer.flush", &c69},
+    {"engine.bit_writer.align_bits", &c70},
+    {"engine.bit_writer.bits_written", &c71},
+    {"engine.bit_writer.bits_available", &c72},
+    {"engine.bit_writer.bytes_written", &c73},
+    {"engine.bit_writer.overflow", &c74},
+    {"engine.bit_reader.would_overflow", &c75},
+    {"engine.bit_reader.read_bits", &c76},
+    {"engine.bit_reader.read_align", &c77},
+    {"engine.bit_reader.read_bytes", &c78},
+    {"engine.bit_reader.align_bits", &c79},
+    {"engine.bit_reader.bits_read", &c80},
+    {"engine.bit_reader.bits_remaining", &c81},
+    {"engine.bit_reader.bytes_read", &c82},
+    {"engine.write_stream.serialize_integer", &c83},
+    {"engine.write_stream.serialize_bits", &c84},
+    {"engine.write_stream.serialize_bytes", &c85},
+    {"engine.write_stream.serialize_align", &c86},
+    {"engine.write_stream.serialize_check", &c87},
+    {"engine.write_stream.flush", &c88},
+    {"engine.write_stream.bits_processed", &c89},
+    {"engine.write_stream.bytes_processed", &c90},
+    {"engine.write_stream.align_bits", &c91},
+    {"engine.write_stream.overflow", &c92},
+    {"engine.read_stream.serialize_integer", &c93},
+    {"engine.read_stream.serialize_bits", &c94},
+    {"engine.read_stream.serialize_bytes", &c95},
+    {"engine.read_stream.serialize_align", &c96},
+    {"engine.read_stream.serialize_check", &c97},
+    {"engine.read_stream.bits_processed", &c98},
+    {"engine.read_stream.bytes_processed", &c99},
+    {"engine.read_stream.bits_remaining", &c100},
+    {"engine.read_stream.align_bits", &c101},
+    {"engine.measure_stream.serialize_integer", &c102},
+    {"engine.measure_stream.serialize_bits", &c103},
+    {"engine.measure_stream.serialize_bytes", &c104},
+    {"engine.measure_stream.serialize_align", &c105},
+    {"engine.measure_stream.serialize_check", &c106},
+    {"engine.measure_stream.bits_processed", &c107},
+    {"engine.measure_stream.bytes_processed", &c108},
+    {"engine.measure_stream.align_bits", &c109},
+    {"engine.net.sequence_greater", &c110},
+    {"engine.net.sequence_less", &c111},
+    {"engine.address.valid", &c112},
+    {"engine.transport.address", &c113},
+    {"engine.transport.send", &c114},
+    {"engine.transport.receive", &c115},
+    {"engine.transport.advance_time", &c116},
+    {"engine.simulator_settings.active", &c117},
+    {"engine.simulator.send", &c118},
+    {"engine.simulator.take_due", &c119},
+    {"engine.simulator.clear", &c120},
+    {"engine.simulator.in_flight", &c121},
+    {"engine.simulator.dropped", &c122},
+    {"engine.simulator.duplicated", &c123},
+    {"engine.loopback_network.create", &c124},
+    {"engine.loopback_network.simulator", &c125},
+    {"engine.loopback_network.advance_time", &c126},
+    {"engine.loopback_network.time", &c127},
+    {"engine.loopback_network.delivered", &c128},
+    {"engine.host_transport.address", &c129},
+    {"engine.host_transport.set_address", &c130},
+    {"engine.host_transport.send", &c131},
+    {"engine.host_transport.receive", &c132},
+    {"engine.host_transport.advance_time", &c133},
+    {"engine.host_transport.push_incoming", &c134},
+    {"engine.host_transport.take_outgoing", &c135},
+    {"engine.host_transport.simulator", &c136},
+    {"engine.client.make", &c137},
+    {"engine.client.release", &c138},
+    {"engine.connection.make", &c139},
+    {"engine.connection.release", &c140},
+    {"engine.fetches.make", &c141},
+    {"engine.fetches.release", &c142},
+    {"engine.host_transport.make", &c143},
+    {"engine.host_transport.release", &c144},
+    {"engine.loopback_network.make", &c145},
+    {"engine.loopback_network.release", &c146},
+    {"engine.measure_stream.make", &c147},
+    {"engine.measure_stream.release", &c148},
+    {"engine.server.make", &c149},
+    {"engine.server.release", &c150},
+    {"engine.simulator.make", &c151},
+    {"engine.simulator.release", &c152},
+    {"engine.simulator.settings", &c153},
+    {"engine.simulator.settings@get", &c153},
+    {"engine.simulator.settings@set", &c153_set},
 };
 const EngineCalls kAll(kCalls, std::size(kCalls));
 
 const EngineMaker kMakers[] = {
     {EngineObjects::kind<kern::net::Client>(), [](EngineObjects& o, i64 handle) -> void* { auto made = std::make_unique<ev::MadeWith<kern::net::Client>>(); auto& d0 = made->keep(new kern::net::HostTransport()); made->object.emplace(d0, ev::blank<std::remove_cvref_t<kern::net::ClientServerConfig const&>>(), ev::blank<std::remove_cvref_t<kern::u64>>()); return o.put_made<kern::net::Client>(handle, std::move(made)); }},
     {EngineObjects::kind<kern::net::Connection>(), [](EngineObjects& o, i64 handle) -> void* { return o.put_at<kern::net::Connection>(handle, std::unique_ptr<kern::net::Connection>(new kern::net::Connection())); }},
+    {EngineObjects::kind<kern::net::Fetches>(), [](EngineObjects& o, i64 handle) -> void* { return o.put_at<kern::net::Fetches>(handle, std::unique_ptr<kern::net::Fetches>(new kern::net::Fetches())); }},
     {EngineObjects::kind<kern::net::HostTransport>(), [](EngineObjects& o, i64 handle) -> void* { return o.put_at<kern::net::HostTransport, kern::net::Transport>(handle, std::unique_ptr<kern::net::HostTransport>(new kern::net::HostTransport())); }},
     {EngineObjects::kind<kern::net::LoopbackNetwork>(), [](EngineObjects& o, i64 handle) -> void* { return o.put_at<kern::net::LoopbackNetwork>(handle, std::unique_ptr<kern::net::LoopbackNetwork>(new kern::net::LoopbackNetwork())); }},
     {EngineObjects::kind<kern::net::MeasureStream>(), [](EngineObjects& o, i64 handle) -> void* { return o.put_at<kern::net::MeasureStream>(handle, std::unique_ptr<kern::net::MeasureStream>(new kern::net::MeasureStream())); }},
@@ -1685,6 +1889,7 @@ const EngineMaker kMakers[] = {
 const EngineMakers kAllMakers(kMakers, std::size(kMakers));
 
 const EngineImplement kAdapters[] = {
+    {"net_FetchHost", &implements_net_FetchHost},
     {"net_Transport", &implements_net_Transport},
 };
 const EngineImplements kAllAdapters(kAdapters, std::size(kAdapters));

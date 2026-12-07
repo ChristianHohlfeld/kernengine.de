@@ -30,6 +30,7 @@
 #include "kern/game/servo.h"
 #include "kern/studio/studio.h"
 #include "kern/net/client_server.h"
+#include "kern/net/fetch.h"
 #include "kern/game/net_game.h"
 #include "kern/logic/actor_blueprint.h"
 #include "kern/logic/blueprint.h"
@@ -11220,6 +11221,51 @@ TEST(input_actions_of_the_project) {
 // Saving and loading (kern/docs/app.md 5.): named slots of named values of the language, written through to the host
 // at once; every error says why - a name, a value that is none, a host that refuses, a slot that is no kern-save,
 // a value of another type. A missing value is the fallback, not an error.
+TEST(net_fetches_ask_and_take) {
+  // (the platform's host natively: a file:// address is its file's bytes; every other address fails, saying why)
+  net::Fetches f;
+  const std::string path = "/tmp/kern_fetch_test.bin";
+  { FILE* out = std::fopen(path.c_str(), "wb"); CHECK(out); const u8 b[3] = {7, 0, 255}; std::fwrite(b, 1, 3, out); std::fclose(out); }
+  const u32 file = f.bytes(("file://" + path).c_str(), 0, false);
+  CHECK(file != 0 && f.state(file) == net::Got::done && f.status(file) == 0);
+  std::vector<u8> got;
+  CHECK(f.take(file, got) && got == std::vector<u8>({7, 0, 255}));
+  CHECK(f.state(file) == net::Got::failed && !f.take(file, got));   // (taken: forgotten)
+  const u32 web = f.bytes("https://example.com/a.bin", 0, false);
+  CHECK(f.state(web) == net::Got::failed && f.why(web).find("file://") != std::string::npos && !f.take(web, got));
+  CHECK(f.bytes("", 0, false) == 0 && f.image(nullptr, 0, 0, 0) == 0);
+  std::remove(path.c_str());
+  // (a host of its own: the answer comes when the host has it - until then it waits; a cancelled one is gone)
+  struct Later final : net::FetchHost {
+    std::map<u32, net::FetchAnswer> ready;
+    std::vector<std::string> asked;
+    std::vector<u32> cancelled;
+    void start(u32 id, std::string_view url, bool image, u32 w, u32 h, u32 timeout, bool gunzip) override {
+      asked.push_back(std::string(url) + (image ? " image " + std::to_string(w) + "x" + std::to_string(h) : "") + " " + std::to_string(timeout) + (gunzip ? " gz" : ""));
+    }
+    void poll(u32 id, net::FetchAnswer& out) override {
+      if (auto it = ready.find(id); it != ready.end()) { out = std::move(it->second); ready.erase(it); }
+    }
+    void cancel(u32 id) override { cancelled.push_back(id); }
+  } host;
+  f.set_host(host);
+  const u32 a = f.bytes("https://tiles/1.pbf", 15000, true), img = f.image("https://dem/1.png", 64, 64, 0), c = f.bytes("https://x", 0, false);
+  CHECK(host.asked == std::vector<std::string>({"https://tiles/1.pbf 15000 gz", "https://dem/1.png image 64x64 30000", "https://x 30000"}));
+  CHECK(f.state(a) == net::Got::waiting && f.waiting() == 3 && !f.take(a, got));
+  host.ready[a] = {net::Got::done, 404, {}, 0, 0, ""};
+  host.ready[img] = {net::Got::done, 200, std::vector<u8>(64 * 64 * 4, 9), 64, 64, ""};
+  CHECK(f.state(a) == net::Got::done && f.status(a) == 404 && f.take(a, got) && got.empty());
+  u32 w = 0, h = 0;
+  CHECK(f.take(img, got, &w, &h) && got.size() == 64 * 64 * 4 && w == 64 && h == 64);
+  f.forget(c);
+  CHECK(host.cancelled == std::vector<u32>({c}) && f.waiting() == 0 && f.state(c) == net::Got::failed);
+  // (a request keeps the host it was asked of)
+  const u32 d = f.bytes("https://later", 0, false);
+  f.set_host(net::platform_fetch_host());
+  host.ready[d] = {net::Got::failed, 0, {}, 0, 0, "no answer within 30000 ms"};
+  CHECK(f.state(d) == net::Got::failed && f.why(d) == "no answer within 30000 ms");
+}
+
 TEST(app_storage_slots) {
   struct Memory final : StorageHost {
     std::map<std::string, std::string> slots;

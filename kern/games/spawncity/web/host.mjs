@@ -1,10 +1,8 @@
 // SpawnCity on Kern - the page host. Everything the game decides runs in C++ (spawncity.wasm);
 // this module only does what the browser forces into JavaScript:
 //   * runs the Kern App host (kern/web/app.mjs: canvas, WebGL2, frame loop, keyboard / mouse)
-//   * fetches the map tiles the game asks for (OpenFreeMap vector tiles, (c) OpenStreetMap
-//     contributors) and hands the bytes over; no map service -> the game builds its stand-in town
-//   * fetches the elevation tiles it asks for (Terrarium PNGs, AWS Open Data Terrain Tiles) and
-//     hands over the decoded RGBA pixels (the browser decodes PNGs; the heights are the game's)
+//   (the map, elevation and aerial tiles the game fetches itself, through the engine: map_feed.h - the same in the
+//   editor's Play Project)
 //   * polls the gamepad and routes touch fingers (CSS px) to the game
 //   * plays the original's sound (audio.mjs: spawncity.de's music, audio modules and sound
 //     functions, fed from the game's audio state and events); Kern's mixer (KernAudio from
@@ -24,12 +22,6 @@ import {VIEW_MODES} from "./view_modes.mjs";
 import {installOriginalMenus} from "./view_menu.mjs";
 import {installOriginalAudio, exemptVoice} from "./audio.mjs";
 
-const SC_TILEJSON = "https://tiles.openfreemap.org/planet";
-// Elevation: Terrain Tiles (Terrarium) on AWS Open Data, as on spawncity.de (terrain_elevation.mjs).
-const SC_DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
-// Aerial imagery for the ground's colour (world_ground.mjs TILE_URL, Esri World Imagery, z 15).
-const SC_IMAGERY = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
-const SC_MAX_FETCHES = 4;
 
 /** Starts the game in the page (index.html). Module: url (dev) or base64 (single file). */
 export async function startSpawnCity({url = null, base64 = null} = {}) {
@@ -105,127 +97,7 @@ export async function startSpawnCity({url = null, base64 = null} = {}) {
     return out;
   };
 
-  // ---- map tiles ------------------------------------------------------------------------
-  const tiles = {template: params.get("tiles") || null, queue: [], active: 0, failed: false, done: 0};
-  const offline = params.get("offline") === "1";
-  async function fetchWithTimeout(u, ms) {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
-    try { return await fetch(u, {signal: ctl.signal}); } finally { clearTimeout(t); }
-  }
-  async function gunzip(bytes) {
-    if (typeof DecompressionStream !== "function") throw Error("gzip tile and no DecompressionStream");
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  }
-  async function loadTemplate() {
-    if (tiles.template) return;
-    const res = await fetchWithTimeout(params.get("tilejson") || SC_TILEJSON, 8000);
-    if (!res.ok) throw Error("TileJSON " + res.status);
-    const json = await res.json();
-    if (!json?.tiles?.[0]) throw Error("TileJSON without tiles");
-    tiles.template = json.tiles[0];
-  }
-  async function fetchTile([z, x, y]) {
-    tiles.active++;
-    try {
-      const u = tiles.template.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-      const res = await fetchWithTimeout(u, 15000);
-      let bytes;
-      if (res.status === 204 || res.status === 404) bytes = new Uint8Array(0);  // no data there (sea, outside the planet)
-      else if (!res.ok) throw Error("tile " + res.status);
-      else bytes = new Uint8Array(await res.arrayBuffer());
-      if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = await gunzip(bytes);
-      const ptr = e.kern_alloc(Math.max(1, bytes.length));
-      new Uint8Array(kern.memory.buffer, ptr, bytes.length).set(bytes);
-      e.sc_tile_data(z, x, y, ptr, bytes.length);
-      e.kern_free(ptr);
-      tiles.done++;
-    } catch (error) {
-      console.warn("[spawncity] tile", z, x, y, error?.message || error);
-      e.sc_tile_failed(z, x, y);
-    } finally {
-      tiles.active--;
-    }
-  }
-  function pumpTiles() {
-    const list = JSON.parse(str(e.sc_tile_requests(lenAt)));
-    if (list.length) tiles.queue.push(...list);
-    if (!tiles.template || tiles.failed) return;
-    while (tiles.active < SC_MAX_FETCHES && tiles.queue.length) fetchTile(tiles.queue.shift());
-  }
-  // ---- elevation tiles -------------------------------------------------------------------------
-  const dem = {template: params.get("demtiles") || SC_DEM, queue: [], active: 0, done: 0};
-  async function fetchDem([z, x, y]) {
-    dem.active++;
-    try {
-      const res = await fetchWithTimeout(dem.template.replace("{z}", z).replace("{x}", x).replace("{y}", y), 12000);
-      if (!res.ok) throw Error("dem " + res.status);
-      const bitmap = await createImageBitmap(await res.blob(), {colorSpaceConversion: "none", premultiplyAlpha: "none"});
-      const c = new OffscreenCanvas(bitmap.width, bitmap.height), g = c.getContext("2d", {willReadFrequently: true});
-      g.drawImage(bitmap, 0, 0);
-      const px = g.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      const ptr = e.kern_alloc(px.length);
-      new Uint8Array(kern.memory.buffer, ptr, px.length).set(px);
-      e.sc_dem_data(z, x, y, ptr, px.length, bitmap.width, bitmap.height);
-      e.kern_free(ptr);
-      dem.done++;
-    } catch (error) {
-      console.warn("[spawncity] elevation tile", z, x, y, error?.message || error);
-      e.sc_dem_failed(z, x, y);
-    } finally {
-      dem.active--;
-    }
-  }
-  // ---- aerial imagery (world_ground.mjs): the ground's colour, never shown as a texture ----------
-  const img = {template: params.get("imagery") || SC_IMAGERY, queue: [], active: 0};
-  async function fetchImage([z, x, y]) {
-    img.active++;
-    try {
-      const res = await fetchWithTimeout(img.template.replace("{z}", z).replace("{x}", x).replace("{y}", y), 9000);
-      if (!res.ok) throw Error("imagery " + res.status);
-      const bitmap = await createImageBitmap(await res.blob());
-      // a small mosaic: 64 px per tile is enough for 10 m cells (the original draws it so)
-      const c = new OffscreenCanvas(64, 64), g = c.getContext("2d", {willReadFrequently: true});
-      g.imageSmoothingQuality = "high";
-      g.drawImage(bitmap, 0, 0, 64, 64);
-      const px = g.getImageData(0, 0, 64, 64).data;
-      const ptr = e.kern_alloc(px.length);
-      new Uint8Array(kern.memory.buffer, ptr, px.length).set(px);
-      e.sc_image_data(z, x, y, ptr, px.length, 64, 64);
-      e.kern_free(ptr);
-    } catch (error) {
-      e.sc_image_failed?.(z, x, y);  // the ground keeps its fallback colour
-    } finally {
-      img.active--;
-    }
-  }
-  function pumpImages() {
-    if (!e.sc_image_requests) return;
-    const list = JSON.parse(str(e.sc_image_requests(lenAt)));
-    if (list.length) img.queue.push(...list);
-    while (img.active < SC_MAX_FETCHES && img.queue.length) fetchImage(img.queue.shift());
-  }
-  function pumpDem() {
-    const list = JSON.parse(str(e.sc_dem_requests(lenAt)));
-    if (list.length) dem.queue.push(...list);
-    while (dem.active < SC_MAX_FETCHES && dem.queue.length) fetchDem(dem.queue.shift());
-  }
-  if (offline) e.sc_offline();
-  else (async () => {
-    // the map service's address: asked three times before the stand-in town is built (one lost
-    // request must not cost the real world)
-    for (let attempt = 1; ; attempt++) {
-      try { await loadTemplate(); return; } catch (error) {
-        if (attempt >= 3) {
-          console.warn("[spawncity] no map service, building the stand-in town:", error?.message || error);
-          tiles.failed = true;
-          e.sc_offline();
-          return;
-        }
-        await new Promise(r => setTimeout(r, 1200 * attempt));
-      }
-    }
-  })();
+  // (the map, elevation and aerial tiles: the game fetches them itself, through the engine - map_feed.h, kern/net/fetch.h)
 
   // ---- touch frame and fingers --------------------------------------------------------------
   const probe = document.createElement("div");
@@ -463,13 +335,10 @@ export async function startSpawnCity({url = null, base64 = null} = {}) {
     frames++;
     perfView?.(performance.now());
     pollPad();
-    pumpTiles();
-    pumpDem();
-    if (!offline) pumpImages();
     jobs?.pump();
     audio?.pump();
     try { last = JSON.parse(str(e.sc_hud(lenAt))); } catch { /* keep the last one */ }
-    if (last) hud.update(last, tiles);
+    if (last) hud.update(last);
     // vs_combat_presentation.mjs playExplosion: in a multiplayer round the phone buzzes when you
     // go down ([70, 35, 120]) and when a mate does ([65]); the pad never rumbles in SpawnCity.
     if (last?.net) {
@@ -557,7 +426,7 @@ export async function startSpawnCity({url = null, base64 = null} = {}) {
   // hud() reads the game's state now (not the copy of the last drawn frame): a test that sends a
   // command sees its effect at once, however slow the frames are.
   const hudNow = () => { try { return JSON.parse(str(e.sc_hud(lenAt))); } catch { return last; } };
-  window.SpawnCity = {app, command, hud: hudNow, platform, frames: () => frames, tiles, ui, audio: originalAudio};
+  window.SpawnCity = {app, command, hud: hudNow, platform, frames: () => frames, get tiles() { return hudNow()?.feed; }, ui, audio: originalAudio};
   return window.SpawnCity;
 }
 
@@ -592,7 +461,7 @@ class SpawnCityHud {
     this.root.appendChild(this.el.perf);
     this.key = "";
   }
-  update(h, tiles) {
+  update(h) {
     const el = this.el;
     document.body.dataset.mode = h.mode;
     document.body.classList.toggle("sc-touch-on", !!h.touch);

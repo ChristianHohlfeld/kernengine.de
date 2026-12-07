@@ -55,9 +55,9 @@ class CityStream {
   /// Requests, builds and unloads around `focus` for about `budget_ms`.
   void update(Vec3 focus, f64 budget_ms);
 
-  // ---- host side ----
-  /// Tiles to fetch now, as JSON [[z,x,y],...] (each tile once).
-  std::string take_requests();
+  // ---- what the map feed fetches (map_feed.h) ----
+  /// Tiles to fetch now (each tile once).
+  std::vector<TileKey> take_requests();
   /// Uncompressed MVT bytes of a requested tile (copied).
   void provide(const TileKey& key, kern::Span<const u8> bytes);
   void fail(const TileKey& key);

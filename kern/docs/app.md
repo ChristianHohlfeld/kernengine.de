@@ -155,3 +155,20 @@ Geprüft: CI-Job `native-build` (`kern/tests/native_build/run.sh`: ein Minimalpr
 Projekt, Aktion, Widget, Stand, ein Programm-Blueprint neben der App, gelesen über `game::running_program()` – mit `--project` und `--classes`, je mit der erwarteten Stufe aller Blueprints, und eine fehlende Quelle als Fehler), CI-Job `murmel`
 (Spieltest über `build_native.sh`, Interpreter und Klassen), `murmel-web` (`kern/build.sh
 --project`), der Export eines Projekts im Job `murmel-web` (die Seite für sich startet das Spiel).
+
+## 8. Was an einer Adresse liegt: `engine.fetches()`
+
+Ein Programm fragt nach dem, was an einer Adresse liegt – den Bytes einer Datei, den Pixeln eines Bildes – und nimmt die
+Antwort, wenn sie da ist; nichts wartet auf das Netz. Wer holt, ist der Host, in dem das Programm läuft: die Seite eines
+Spiels und der Editor, der ein Projekt spielt, beide mit dem `fetch` des Browsers (`kern/web/kern.mjs`). Ein Programm
+greift damit überall gleich nach außen – über die Engine, nicht über eine eigene Seite.
+
+| | |
+|---|---|
+| C++ / Knoten | `net::Fetches& f = engine.fetches()`; `f.bytes(url, timeout_ms, gunzip)` → Id (0: keine Adresse), `f.image(url, w, h, timeout_ms)` → Id; `f.state(id)` → `net::Got` (waiting, done, failed), `f.status(id)` → HTTP-Status (0: keiner), `f.why(id)`, `f.take(id, bytes, &w, &h)` → Bool (die Antwort, danach vergessen), `f.forget(id)`, `f.waiting()`. Die Knoten heißen wie die Funktionen (`engine.fetches.bytes` …). |
+| Bild | RGBA, 4 Bytes je Pixel, Zeile für Zeile von oben, wie das Bild sie hält (keine Farbumrechnung, nicht vormultipliziert), vom Host auf `w × h` skaliert (`0 × 0`: so groß, wie es ist) |
+| Host | `net::FetchHost` (start, poll, cancel). Web: `fetch` mit Zeitlimit, ein Bild über `createImageBitmap` und `OffscreenCanvas`, gzip über `DecompressionStream`; nativ: `file://`-Adressen aus ihren Dateien, jede andere schlägt mit Grund fehl. Ein Test gibt seinen eigenen Host (`Fetches::set_host`); eine laufende Anfrage bleibt bei dem Host, bei dem sie begann. |
+| Fehler | `failed` mit Grund in `why`: keine Antwort im Zeitlimit, kein Host für die Adresse, ein Bild, das sich nicht lesen lässt. Ein HTTP-Status wie 404 ist kein Fehler: die Antwort ist `done`, `status` sagt ihn. |
+
+Geprüft: `net_fetches_ask_and_take` (eine Datei nativ, eine Adresse ohne Host, ein eigener Host mit späterer Antwort,
+Status, Bild, Abbruch).

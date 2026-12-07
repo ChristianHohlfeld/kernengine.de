@@ -137,6 +137,8 @@ jobs:
           sleep 1
           rc=0
           node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8772 kern/games/spawncity/level/spawncity.klevel || rc=1
+          # (Play Project in the editor: the game fetches its map itself, through the engine - the city comes)
+          timeout 900 node kern/games/spawncity/tests/studio_play.mjs http://127.0.0.1:8772 || rc=1
           timeout 600 node kern/games/spawncity/tests/input_check.mjs "http://127.0.0.1:8772/_site/spawncity-de/drone_simulator.html?offline=1&autostart=1" || rc=1
           exit "$rc"
       - name: Browser smoke test (desktop with map tiles, phone offline) - in the page as it is published

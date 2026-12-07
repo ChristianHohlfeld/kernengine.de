@@ -135,15 +135,12 @@ KERN_TEST(terrain_dem_tiles) {
 
   KERN_CHECK(!tr.Terrain_settled(t).Result, "waits for its elevation");
   tr.Terrain_update(t, {0, 0, 0}, {0, 0, 0}, 4.0);
-  std::string req = tr.Terrain_take_requests(t).Result.str();
-  KERN_CHECK(req.size() > 10 && req.find("[13,") != std::string::npos, "asks for z13 tiles: %s", req.c_str());
+  const auto req = tr.Terrain_take_requests(t).Result;
+  bool z13 = !req.empty();
+  for (const Tr::TileKey& k : req) z13 = z13 && raw(k.z) == 13;
+  KERN_CHECK(req.size() > 1 && z13, "asks for z13 tiles (%zu)", req.size());
   // answer every request
-  for (std::size_t at = 0; (at = req.find('[', at + 1)) != std::string::npos;) {
-    int z, x, y;
-    if (std::sscanf(req.c_str() + at, "[%d,%d,%d]", &z, &x, &y) != 3) continue;
-    const Tr::TileKey k{z, x, y};
-    tr.Terrain_provide(t, k, bytes_of(ramp_tile(k)), 256, 256);
-  }
+  for (const Tr::TileKey& k : req) tr.Terrain_provide(t, k, bytes_of(ramp_tile(k)), 256, 256);
   int frames = 0;
   // the elevation grid is built in a job (another thread here): wait for it by the clock
   const f64 give_up = kern::now_ms() + 60000;
@@ -202,27 +199,21 @@ KERN_TEST(terrain_ground_imagery) {
   if (!rig.bp.bound) return;
   Tr& tr = *rig.bp;
   Tr::Terrain& t = *rig.t;
-  auto requests = [&] { return tr.Terrain_take_image_requests(t).Result.str(); };
+  auto requests = [&] { return tr.Terrain_take_image_requests(t).Result; };
   tr.Terrain_update(t, {0, 0, 0}, {0, 0, 0}, 50.0);
-  const std::string req = requests();
-  u32 n = 0;
-  for (char c : req) n += c == '[';
-  n -= 1;  // the outer bracket
-  KERN_CHECK(n >= 4 && n <= 9 && req.find("[15,") != std::string::npos, "the z15 tiles around the player: %s", req.c_str());
+  const auto req = requests();
+  bool z15 = !req.empty();
+  for (const Tr::TileKey& k : req) z15 = z15 && raw(k.z) == 15;
+  KERN_CHECK(req.size() >= 4 && req.size() <= 9 && z15, "the z15 tiles around the player (%zu)", req.size());
   // a green field everywhere
   std::vector<u8> px(256 * 256 * 4);
   for (std::size_t i = 0; i < px.size(); i += 4) { px[i] = 60; px[i + 1] = 110; px[i + 2] = 40; px[i + 3] = 255; }
   const Tr::List<Tr::U8> field = bytes_of(px);
-  std::size_t at = 1;
-  while ((at = req.find('[', at)) != std::string::npos) {
-    int z, x, y;
-    if (std::sscanf(req.c_str() + at, "[%d,%d,%d]", &z, &x, &y) == 3) tr.Terrain_provide_image(t, Tr::TileKey{z, x, y}, field, 256, 256);
-    ++at;
-  }
+  for (const Tr::TileKey& k : req) tr.Terrain_provide_image(t, k, field, 256, 256);
   for (int i = 0; i < 50; ++i) tr.Terrain_update(t, {0, 0, 0}, {0, 0, 0}, 20.0);
-  KERN_CHECK(requests() == "[]", "nothing more to fetch while the player stays");
+  KERN_CHECK(requests().empty(), "nothing more to fetch while the player stays");
   tr.Terrain_update(t, {200, 0, 0}, {200, 0, 0}, 20.0);
-  KERN_CHECK(requests() == "[]", "200 m is not 350 m: no new window");
+  KERN_CHECK(requests().empty(), "200 m is not 350 m: no new window");
   tr.Terrain_update(t, {2000, 0, 0}, {2000, 0, 0}, 20.0);
-  KERN_CHECK(requests() != "[]", "a new window after 350 m");
+  KERN_CHECK(!requests().empty(), "a new window after 350 m");
 }

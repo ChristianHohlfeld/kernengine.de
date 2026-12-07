@@ -1,0 +1,61 @@
+// SpawnCity in the editor (Kern Studio): opened from its address (?project=<the .kproject>), Play Project - the game
+// fetches its map itself, through the engine (kern/net/fetch.h, map_feed.h), in the editor as on its page: the city
+// comes. The map service is played here (Playwright routes): the TileJSON names a tile address, every tile is
+// kachel.mjs's town centre, elevation and aerial images are not there (404: flat ground, the fallback colour).
+//
+//   node kern/games/spawncity/tests/studio_play.mjs <base: the repository root served, the editor built (tools/build_studio.sh)>
+import {createRequire} from "node:module";
+import {execFileSync} from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+const {chromium} = await import("playwright").catch(() => createRequire(import.meta.url)("playwright"));
+const base = process.argv[2] || "http://127.0.0.1:8772";
+const here = path.dirname(new URL(import.meta.url).pathname);
+const tileFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sc-studio-")), "kachel.pbf");
+execFileSync("node", [path.join(here, "tempo/kachel.mjs"), tileFile, "320"]);
+const tile = fs.readFileSync(tileFile);
+let failures = 0;
+const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); failures += ok ? 0 : 1; };
+
+const browser = await chromium.launch({args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader"]});
+const page = await browser.newPage({viewport: {width: 1280, height: 720}});
+const errors = [];
+page.on("pageerror", e => errors.push(`uncaught: ${e.message}`));
+page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+let tileJson = 0, tiles = 0;
+await page.route("https://tiles.openfreemap.org/planet", r => { tileJson++; return r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}); });
+await page.route("https://tiles.test/t/**", r => { tiles++; return r.fulfill({body: tile, headers: {"content-type": "application/x-protobuf"}}); });
+await page.route("https://s3.amazonaws.com/**", r => r.fulfill({status: 404, body: ""}));
+await page.route("https://services.arcgisonline.com/**", r => r.fulfill({status: 404, body: ""}));
+await page.goto(`${base}/kern/web/studio/index.html?project=/kern/games/spawncity/level/spawncity.kproject`);
+const until = async (fn, ms) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await page.evaluate(fn).catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) return null;
+    await page.waitForTimeout(500);
+  }
+};
+check(await until(() => window.KernStudio?.state?.project?.name === "SpawnCity" && window.KernStudio.state.project.levels?.length === 1, 240000),
+      "the editor opens SpawnCity's project from its address, with its level");
+const r = await page.evaluate(() => window.KernStudio.command({cmd: "playProject"}));
+check(r?.ok === true, `Play Project starts (${JSON.stringify(r)})`);
+// (the App's status line: "SpawnCity: die Stadt wird geladen ... N Gebaeude" until it stands)
+const status = () => (window.KernStudio.status?.projectPlay?.widgets || []).find(w => w.id === "status")?.text || "";
+const built = await until(() => {
+  const widgets = window.KernStudio.status?.projectPlay?.widgets;
+  if (!widgets) return null;
+  const s = widgets.find(w => w.id === "status")?.text;
+  if (s === undefined) return "placed: the status line is gone";
+  const n = /(\d+) Gebaeude/.exec(s);
+  return n && +n[1] > 0 ? s : null;
+}, 600000);
+console.log(`  the map service was asked: TileJSON ${tileJson}x, tiles ${tiles}x; the status: ${JSON.stringify(await page.evaluate(status).catch(() => null))}`);
+check(tileJson >= 1 && tiles >= 1, "the game asks the map service itself, in the editor (TileJSON, tiles)");
+check(!!built && !/Ersatzstadt/.test(built), `the city comes in the editor - from the map, not the stand-in town (${built})`);
+check(errors.length === 0, `no error in the console${errors.length ? ": " + errors.slice(0, 5).join(" | ") : ""}`);
+await browser.close();
+console.log(failures ? `${failures} failing` : "SpawnCity plays in the editor with its map");
+process.exit(failures ? 1 : 0);
