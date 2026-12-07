@@ -1098,6 +1098,7 @@ json::Value world_to_json(const WorldSettings& w) {
   o.set("gravity", vec(w.gravity));
   o.set("substeps", w.substeps);
   o.set("stepHz", num(w.step_hz));
+  if (w.time_scale != 1) o.set("timeScale", num(w.time_scale));  // (the level file leaves the default out)
   o.set("timeOfDay", num(w.time_of_day));
   o.set("dayLength", num(w.day_length));
   o.set("sunAzimuth", num(w.sun_azimuth));
@@ -1158,6 +1159,7 @@ bool world_from_json(const json::Value& v, WorldSettings& w, std::string* error)
   r.vector("gravity", w.gravity);
   r.integer("substeps", w.substeps, 1, 64);
   r.number("stepHz", w.step_hz, 15, 480);
+  r.number("timeScale", w.time_scale, 0.0625, 16);
   r.number("timeOfDay", w.time_of_day, 0, 1);
   r.number("dayLength", w.day_length, 0, 1e6);
   r.number("sunAzimuth", w.sun_azimuth, -360, 720);

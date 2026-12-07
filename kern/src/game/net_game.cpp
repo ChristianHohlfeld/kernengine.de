@@ -372,7 +372,8 @@ void NetGame::server_update(f64 time, f32 dt, const PlayInput& input) {
       }
       latest.has_view_yaw = true;
       // Lag compensation: the client saw the world one-way trip plus its interpolation delay ago.
-      if (net::Connection* c = server_->connection(slot)) latest.rewind = clamp(c->stats().rtt_ms * 0.0005f + settings_.interpolation_delay, 0.0f, 0.5f);
+      // (how far the client sees back: real seconds, in the world's simulated time - WorldSettings::time_scale)
+      if (net::Connection* c = server_->connection(slot)) latest.rewind = clamp((c->stats().rtt_ms * 0.0005f + settings_.interpolation_delay) * world_.level().world.clock_scale(), 0.0f, 0.5f);
       r.last_input_tick = in.tick;
       r.have_input = true;
       if (r.pawn) world_.set_pawn_input(r.pawn, latest);
@@ -489,6 +490,7 @@ void NetGame::server_send_snapshots() {
 // client
 
 void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
+  const f64 scale = static_cast<f64>(world_.level().world.clock_scale());  // the world's simulated seconds per real second
   if (connect_pending_) {
     client_->connect(server_address_, time);
     connect_pending_ = false;
@@ -552,7 +554,8 @@ void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
         ++stats_.snapshots_received;
         stats_.entities_last_snapshot = static_cast<u32>(s.entities.size());
         // Clock: server time ~= local time + offset (the smallest offset seen is the least delayed packet).
-        const f64 sample = static_cast<f64>(s.time) - time;
+        // The server's time is its world's simulated time: a real second brings time_scale of it.
+        const f64 sample = static_cast<f64>(s.time) - time * scale;
         if (!clock_valid_) { clock_offset_ = sample; clock_valid_ = true; }
         else clock_offset_ = sample > clock_offset_ ? clock_offset_ + (sample - clock_offset_) * 0.02 : clock_offset_ + (sample - clock_offset_) * 0.2;
         server_time_ = std::max(server_time_, static_cast<f64>(s.time));
@@ -605,10 +608,10 @@ void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
   }
   client_->send_packets();
   if (welcomed_) {
-    const f64 render_time = time + clock_offset_ - settings_.interpolation_delay;
+    const f64 render_time = (time - settings_.interpolation_delay) * scale + clock_offset_;
     apply_snapshot_buffer(render_time);
     world_.step_replica(dt, static_cast<f32>(render_time), input);
-    stats_.buffer_ms = static_cast<f32>((server_time_ - render_time) * 1000.0);
+    stats_.buffer_ms = static_cast<f32>((server_time_ - render_time) / scale * 1000.0);  // real milliseconds
   }
   if (client_) {
     const net::EndpointStats& es = client_->connection().stats();

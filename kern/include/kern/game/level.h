@@ -386,6 +386,14 @@ struct WorldSettings {
   Vec3 gravity{0, 0, -9.80665f};
   i32 substeps = 4;
   f32 step_hz = 60;
+  /// Simulated seconds per real second: how fast Play and Simulate run the world against the clock.
+  /// A world built larger than life runs its physics slower (Froude: time x sqrt of the scale) - the
+  /// Micro Duck's room is built kWalkerScale times its size, its time kWalkerSlow times slower, and
+  /// shown at kWalkerSlow it moves as fast as the real robot. The physics is the same at any factor:
+  /// only how many fixed steps a frame takes changes.
+  f32 time_scale = 1;
+  /// time_scale as the world runs it (1/16 to 16): the simulated seconds a real second brings.
+  f32 clock_scale() const { return time_scale < 0.0625f ? 0.0625f : time_scale > 16.0f ? 16.0f : time_scale; }
   f32 time_of_day = 0.42f;      // 0..1 (0.25 sunrise, 0.5 noon, 0.75 sunset)
   f32 day_length = 0;           // seconds per full day while playing, 0 = frozen
   f32 sun_azimuth = 210;        // degrees, where the sun stands at noon

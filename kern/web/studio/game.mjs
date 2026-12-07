@@ -127,7 +127,7 @@ const I18N_DE = {
   "Possess the player (F8)": "Spieler übernehmen (F8)", "Eject from the player (F8)": "Aus dem Spieler aussteigen (F8)", "Show four viewports": "Vier Viewports zeigen",
   "Show one viewport": "Einen Viewport zeigen", "Show / hide": "Ein- / ausblenden", "Show / hide (H)": "Ein- / ausblenden (H)", "Advance one simulation step": "Einen Simulationsschritt weiter",
   "Player (controlled in Play)": "Spieler (beim Spielen gesteuert)", "comma, separated": "durch Komma getrennt", "Preview": "Vorhören", "Burst color": "Funkenfarbe",
-  "Period": "Periode", "Step rate": "Schrittrate", "Drone": "Drohne", "Sock": "Socke",
+  "Period": "Periode", "Step rate": "Schrittrate", "Time scale (simulated s per real s)": "Zeitfaktor (simulierte s je echte s)", "Drone": "Drohne", "Sock": "Socke",
   "Pollen Robotics' biped robot on its trained networks: W/S walk, A/D turn, Space quacks, 1 sit, 2 pick up, 3/4 kick, 5 roll, 6 beak": "Der zweibeinige Roboter von Pollen Robotics auf seinen trainierten Netzen: W/S laufen, A/D drehen, Leertaste quakt, 1 sitzen, 2 aufheben, 3/4 kicken, 5 rollen, 6 Schnabel",
   "The Micro Duck on its roller skates: roller.onnx skates, 2 crouches": "Die Micro Duck auf Rollschuhen: roller.onnx fährt, 2 duckt",
 

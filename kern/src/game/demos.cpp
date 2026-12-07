@@ -225,6 +225,7 @@ Level micro_duck_level() {
   l.world.time_of_day = 0.4f;
   l.world.step_hz = kWalkerStepHz;  // the policy's timing (docs/walker.md section 3)
   l.world.substeps = kWalkerSubsteps;
+  l.world.time_scale = kWalkerSlow;  // the room at the real robot's pace (docs/walker.md section 3)
   l.world.reverb = 0.2f;
   l.world.ground = false;  // the floor is the ground (no z-fighting with the ground plane)
   l.world.ao_radius = 0.8f;  // the room's scale: contact shade under the duck's feet and in the corners
