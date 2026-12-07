@@ -7,6 +7,9 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-07",time:"10:20",title:"Flächen und Wege mit zwei Zahlen statt drei",items:[
+    "Häuser, Straßen und Flächen der Karte rechnet die Stadt jetzt als flache Punkte mit zwei Zahlen statt mit drei - weniger Arbeit beim Laden jeder Kachel.",
+  ]},
   {date:"2026-12-07",time:"08:55",title:"Weniger Rechenarbeit beim Start und beim Stadtbau",items:[
     "Beim Start liest das Spiel die Bausteine der Engine erst, wenn es sie wirklich braucht.",
     "Bedingungen aus mehreren Vergleichen rechnet die Stadt in einem Schritt statt über viele Einzelknoten.",
