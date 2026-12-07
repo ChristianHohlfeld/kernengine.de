@@ -395,6 +395,54 @@ export class KernModule {
         self.u8.set(b.subarray(0, n), out);
         return n;
       },
+      // What lies at an address (kern/net/fetch.h - the program's requests, the game's and the editor's alike): the
+      // browser's fetch; an image decoded by the browser (its pixels as they are: no colour conversion, not
+      // premultiplied), scaled to the size asked for; bytes that are gzip inflated where asked. Each answer waits here
+      // until the engine polls it (fetch_poll: 0 waiting, 1 done, 2 failed) and takes it.
+      fetch_start: (id, ptr, length, image, width, height, timeoutMs, gunzip) => {
+        const url = self.string(ptr, length);
+        const answer = {got: 0, status: 0, bytes: null, width: 0, height: 0};
+        (self.fetches ||= new Map()).set(id, answer);
+        const ctl = new AbortController();
+        answer.abort = () => ctl.abort();
+        const timer = setTimeout(() => ctl.abort(), timeoutMs);
+        (async () => {
+          const res = await fetch(url, {signal: ctl.signal});
+          answer.status = res.status;
+          if (image) {
+            if (!res.ok) throw Error(`${res.status} ${url}`);
+            const bitmap = await createImageBitmap(await res.blob(), {colorSpaceConversion: "none", premultiplyAlpha: "none"});
+            const w = width || bitmap.width, h = height || bitmap.height;
+            const c = new OffscreenCanvas(w, h), g = c.getContext("2d", {willReadFrequently: true});
+            g.imageSmoothingQuality = "high";
+            g.drawImage(bitmap, 0, 0, w, h);
+            answer.bytes = new Uint8Array(g.getImageData(0, 0, w, h).data.buffer);
+            answer.width = w; answer.height = h;
+          } else {
+            let bytes = new Uint8Array(await res.arrayBuffer());
+            if (gunzip && bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+              if (typeof DecompressionStream !== "function") throw Error("gzip and no DecompressionStream");
+              bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+            }
+            answer.bytes = bytes;
+          }
+          answer.got = 1;
+        })().catch(error => {
+          answer.got = 2;
+          answer.bytes = self.encoder.encode(ctl.signal.aborted ? `no answer within ${timeoutMs} ms: ${url}` : String(error?.message || error));
+        }).finally(() => clearTimeout(timer));
+      },
+      fetch_poll: id => self.fetches?.get(id)?.got ?? 2,
+      fetch_size: id => self.fetches?.get(id)?.bytes?.length ?? 0,
+      fetch_status: id => self.fetches?.get(id)?.status ?? 0,
+      fetch_width: id => self.fetches?.get(id)?.width ?? 0,
+      fetch_height: id => self.fetches?.get(id)?.height ?? 0,
+      fetch_take: (id, out, capacity) => {
+        const a = self.fetches?.get(id);
+        if (a?.bytes) self.u8.set(a.bytes.subarray(0, capacity), out);
+        self.fetches?.delete(id);
+      },
+      fetch_cancel: id => { self.fetches?.get(id)?.abort?.(); self.fetches?.delete(id); },
       // Kern Logic JIT: the engine hands over a WebAssembly module generated from a graph;
       // the browser compiles it to machine code, it links against the engine's memory and node
       // functions, and its run function goes into the engine's function table (direct calls).

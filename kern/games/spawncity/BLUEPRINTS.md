@@ -20,8 +20,9 @@ wie Murmel (`kern/games/murmel`):
 - **Steuerung, Einstellungen, Ton**: `controls`, `touch_play`, `settings`. Die Regel-Blueprints `Controls`
   und `Settings` stehen im Level. `sound_fx` und Kerns Mixer gelten für `?audio=kern`, sonst spielt die
   Seite den Ton des Originals aus `audio frame`.
-- **Exporte** (`src/main.cpp`): Kacheln/DEM/Luftbild (requests, data, failed), `sc_offline`, `sc_gamepad`,
-  `sc_mouse`, `sc_pointer_lock`, `sc_touch_frame`, `sc_touch`, `sc_touch_view`, `sc_hud`, `sc_command`,
+- **Kartendaten** (`src/map_feed.cpp`): Kacheln, DEM und Luftbild holt das Spiel selbst über die Engine
+  (`engine.fetches()`, `kern/net/fetch.h`) - auf der Seite wie im Editor (Play Project).
+- **Exporte** (`src/main.cpp`): `sc_gamepad`, `sc_mouse`, `sc_pointer_lock`, `sc_touch_frame`, `sc_touch`, `sc_touch_view`, `sc_hud`, `sc_command`,
   `sc_audio_init`, `sc_audio_render`.
 - **Die Seite** (`web/`): Die 22 Dateien „Unchanged from the original SpawnCity“ (`web/view/`, `web/audio/`)
   und `view/original.html` bleiben unverändert. `host.mjs` lädt Mehrspieler, VR, Leben und das Lücken-HUD

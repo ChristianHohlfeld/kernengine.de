@@ -208,16 +208,11 @@ void CityStream::unload_far(Vec3 focus) {
   // Lanes of unloaded tiles stay as dead entries: traffic holds indices into the list.
 }
 
-std::string CityStream::take_requests() {
-  std::string s = "[";
-  for (std::size_t i = 0; i < requests_.size(); ++i) {
-    char b[64];
-    std::snprintf(b, sizeof b, "%s[%d,%d,%d]", i ? "," : "", requests_[i].z, requests_[i].x, requests_[i].y);
-    s += b;
-  }
+std::vector<TileKey> CityStream::take_requests() {
   if (!requests_.empty() && ms_.t_request < 0) ms_.t_request = kern::now_ms() - start_ms_;
-  requests_.clear();
-  return s + "]";
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
 }
 
 void CityStream::provide(const TileKey& key, kern::Span<const u8> bytes) {

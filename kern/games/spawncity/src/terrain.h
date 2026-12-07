@@ -63,12 +63,12 @@ class Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   void disable_dem();
 
-  // ---- host side ----
-  std::string take_requests();
+  // ---- what the map feed fetches (map_feed.h) ----
+  std::vector<TileKey> take_requests();
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----
   static constexpr i32 kImageZoom = 15, kImagePixels = 64;
-  std::string take_image_requests();
+  std::vector<TileKey> take_image_requests();
   /// RGBA of a requested imagery tile (any size; averaged down to 64 x 64 as the original's mosaic).
   void provide_image(const TileKey& key, kern::Span<const u8> rgba, u32 width, u32 height);
   void fail_image(const TileKey& key);

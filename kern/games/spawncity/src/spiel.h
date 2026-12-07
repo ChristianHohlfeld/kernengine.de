@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "city_stream.h"
+#include "map_feed.h"
 #include "controls.h"
 #include "drone.h"
 #include "drone_art.h"
@@ -94,6 +95,7 @@ class SpawnCity final : public kern::App {
   std::unique_ptr<kern::game::GameWorld> world_;
   kern::game::ActorId drone_actor_ = 0;
   CityStream city_;
+  MapFeed feed_;   // (the city's map data, fetched through the engine: map_feed.h)
   Drone drone_;
   DroneSticks sticks_;
   DroneArt art_;
