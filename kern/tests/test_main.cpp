@@ -7952,14 +7952,14 @@ TEST(project_blueprints_cook_and_read_back) {
   std::string error;
   game::Project read;
   CHECK(game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[{"name":"Rechner","logic":{"uses":["engine_math_math"],
-    "variables":[{"name":"Lage","type":"struct","of":"Vec3","value":{"x":1,"y":-2.5,"z":1e-30}}],"nodes":[],"links":[]}}]})", read, &error));
-  CHECK(read.blueprints.size() == 1 && read.blueprints[0].logic.structure("Vec3"));   // (held of the engine's library)
-  bps[1] = read.blueprints[0];
+    "variables":[{"name":"Lage","type":"struct","of":"Vec4","value":{"x":1,"y":-2.5,"z":1e-30,"w":-0.0}}],"nodes":[],"links":[]}}]})", read, &error));
+  CHECK(read.blueprints.size() == 1 && read.blueprints[0].logic.structure("Vec4"));   // (held of the engine's library)
+  if (!read.blueprints.empty()) bps[1] = read.blueprints[0];
   bps[2].name = "Leer";
   logic::Function f;
   f.name = "werk";
   f.inputs = {{"a", logic::PinType::f64, json::Value(0.1), "", 0, false, true}};
-  f.outputs = {{"r", logic::PinType::structure_list, json::Value::array(), "Vec3", 4, true, false}};
+  f.outputs = {{"r", logic::PinType::structure_list, json::Value::array(), "Vec4", 4, true, false}};
   f.locals = {{"l", logic::PinType::text_list, json::Value(std::string("ä")), "", 0, false, false}};
   f.pure = f.overrides = f.external = true;
   f.remote = "fern", f.from = "lib", f.exported = "sc_werk", f.wire = "w", f.job = 2, f.help = "hilft";
