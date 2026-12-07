@@ -921,6 +921,17 @@ struct BlueprintCore : logic::PureNodes {
     static_assert(kLayout.count == logic::structs::field_count<S>(), "the layout has a field for each field of the struct");
     S out{};
     const i64 from = at;
+    // (the struct's bytes all in the list - a list of bytes, one byte an entry: each field read where it lies, the list's
+    // end asked once; what lies before it or beyond it reads 0, byte by byte, as byte_at says)
+    if constexpr (sizeof(*bytes.first) == 1) {
+      if (from >= 0 && static_cast<u64>(from) <= bytes.count && bytes.count - static_cast<u64>(from) >= kLayout.size) [[likely]] {
+        const auto* p = bytes.first + from;
+        auto byte = [p](u32 i) { return logic::bytes::byte_of(static_cast<i64>(logic::num::raw_value(p[i]))); };
+        std::size_t k = 0;
+        logic::structs::fields(out, [&](auto&... field) { (take_bytes(field, kLayout.fields[k++], byte), ...); });
+        return out;
+      }
+    }
     auto byte = [&](u32 i) { return logic::bytes::byte_at(bytes.first, bytes.count, from, i); };
     std::size_t k = 0;
     logic::structs::fields(out, [&](auto&... field) { (take_bytes(field, kLayout.fields[k++], byte), ...); });
