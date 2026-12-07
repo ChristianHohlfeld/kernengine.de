@@ -65,6 +65,11 @@ template <class T, std::size_t N> using Fixed = logic::Fixed<T, N>;
 
 /// What a node keeps between runs: the member n<id> of a node with memory (a loop's index, Do
 /// Once, Gate ...). The same four numbers the interpreter keeps for the node.
+/// kern::read(Cars)[i].Speed: a place read as it stands (Get) - through a const view of its variable, so that an entry
+/// beyond a list is the zero of its type, read there (List::operator[] const): nothing is made beside the list and
+/// nothing is called, as the interpreter reads it (Instance::spot). A place that is changed is written without it.
+template <class T> constexpr const T& read(const T& place) noexcept { return place; }
+
 template <u32 Id> struct Node {
   static constexpr u32 id = Id;
   f64 memory[4] = {0, 0, 0, 0};
@@ -78,22 +83,39 @@ template <u32 Id> struct Node {
     /// For Each: the list as it was when the loop started (a List of the loop's item type).
     std::shared_ptr<const void> kept;
   };
-  std::unique_ptr<More> held;
   More& more() {
-    if (!held) held = std::make_unique<More>();
+    if (!held) held = new More();
     return *held;
   }
   Node() = default;
-  Node(const Node& other) : held(other.held ? std::make_unique<More>(*other.held) : nullptr) { std::copy(other.memory, other.memory + 4, memory); }
+  Node(const Node& other) : held(other.held ? new More(*other.held) : nullptr) { std::copy(other.memory, other.memory + 4, memory); }
   Node& operator=(const Node& other) {
     if (this != &other) {
       std::copy(other.memory, other.memory + 4, memory);
-      held = other.held ? std::make_unique<More>(*other.held) : nullptr;
+      More* had = held;
+      held = other.held ? new More(*other.held) : nullptr;
+      if (had) drop(had);
     }
     return *this;
   }
-  Node(Node&&) noexcept = default;
-  Node& operator=(Node&&) noexcept = default;
+  Node(Node&& other) noexcept : held(std::exchange(other.held, nullptr)) { std::copy(other.memory, other.memory + 4, memory); }
+  Node& operator=(Node&& other) noexcept {
+    if (this != &other) {
+      std::copy(other.memory, other.memory + 4, memory);
+      More* had = std::exchange(held, std::exchange(other.held, nullptr));
+      if (had) drop(had);
+    }
+    return *this;
+  }
+  // (a node of a function's call ends with the call: that it kept nothing is one comparison where it ends, compiled
+  // there - what it kept ends apart)
+  ~Node() {
+    if (held) [[unlikely]] drop(held);
+  }
+
+ private:
+  More* held = nullptr;   // (its own: made by more(), ended with the node)
+  [[gnu::noinline, gnu::cold]] static void drop(More* more) { delete more; }
 };
 
 /// One way on of a node that waits and has several: {"update", [this] { ... }}.
@@ -347,15 +369,20 @@ struct BlueprintCore : logic::PureNodes {
   /// The loop guard (Runtime::budget): may a loop make another pass? The runtime counts the passes
   /// of every tier in one place; over the limit the loops of the chain end at once - an endless
   /// loop ends, the rest of the chain runs to its end, then the Blueprint is stopped.
-  bool kern_pass() {
-    i32* count = kern_world.counters;
+  bool kern_pass() { return kern_pass(kern_world.counters); }
+  /// The same with the counters read before (a loop reads them once, where it starts: they stay where they are).
+  bool kern_pass(i32* count) {
     if (!count) return true;  // (no world: a class somebody just made)
-    if (count[3] < count[1]) {
+    if (count[3] < count[1]) [[likely]] {
       ++count[3];
       return true;
     }
-    return kern_world.runtime->pass(*kern_world.instance);
+    kern_refused();
+    return false;
   }
+  /// A pass over the limit: the runtime says so and stops the Blueprint (Runtime::pass - the limit is the budget, which
+  /// a run does not change: the pass is refused). Apart, on the way out of the loop: the loop itself calls nothing.
+  [[gnu::noinline, gnu::cold]] void kern_refused() { (void)kern_world.runtime->pass(*kern_world.instance); }
   /// After a call that held an entry of a list (logic::Held): did the lists stay? Else the run stops here with an error.
   template <class... L> void held_after(const logic::Held<L...>& held) {
     if (!held.same() && kern_world.runtime && kern_world.instance) kern_world.runtime->held_lost(*kern_world.instance);
@@ -369,16 +396,22 @@ struct BlueprintCore : logic::PureNodes {
   template <class N> struct ForLoop {
     BlueprintCore& self;
     N& n;
-    i64 at = 0, last = 0;   // (counted in whole numbers: the index before the next one, the last one)
+    i64 at = 0, last = -1;     // (counted in whole numbers: the index before the next one, the last one - beyond: none)
+    i32* count = nullptr;      // (the guard's counters)
     bool whole = false;
     bool first = true;
     bool next() {
-      if (whole) {
-        if (++at > last || !self.kern_pass()) return false;
+      // (a pass of the whole numbers: one comparison, then the guard - the way beyond 2^53 is taken where they have none)
+      if (++at <= last) [[likely]] {
+        if (!self.kern_pass(count)) return false;
         n.index = at;
         return true;
       }
-      return next_in_f64(self, n, first);
+      if (whole) return false;
+      bool was_first = first;   // (its own copy goes to the f64's way: nothing of the loop leaves it)
+      const bool runs = next_in_f64(self, n, was_first);
+      first = was_first;
+      return runs;
     }
     // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body; given what
     // it needs, not the loop: the loop's own numbers stay in registers)
@@ -392,9 +425,9 @@ struct BlueprintCore : logic::PureNodes {
   };
   template <class N> ForLoop<N> flow_for(N& n, Int first, Int last) {
     constexpr i64 kExact = i64{1} << 53;   // (every whole number up to it is an f64; 2^53 + 1 is none)
-    if (first >= -kExact && last < kExact) return {*this, n, first - 1, last, true};
+    if (first >= -kExact && last < kExact) return {*this, n, first - 1, last, kern_world.counters, true};
     logic::flow::for_start(n.memory, first, last);
-    return {*this, n};
+    return {*this, n, 0, -1, kern_world.counters};
   }
 
   /// for (auto it = flow_for_each<Float>(n, list); it.next();): every item of the list as it
@@ -554,10 +587,13 @@ struct BlueprintCore : logic::PureNodes {
   }
   template <class T, logic::engine_values::NamesPlace P> static void list_append(List<T>& list, const P& items) { list_append<T>(list, read_of(items)); }
   template <class T, logic::engine_values::NamesPlace P> static void list_insert_list(List<T>& list, Int index, const P& items) { list_insert_list<T>(list, index, read_of(items)); }
-  template <class T> static void list_append(List<T>& list, std::type_identity_t<logic::Items<T>> items) {
+  template <class T> [[gnu::always_inline]] static void list_append(List<T>& list, std::type_identity_t<logic::Items<T>> items) {
     logic::list::insert_items(list, static_cast<i64>(list.size()), items.first, items.count);
   }
-  template <class T> static void list_insert_list(List<T>& list, Int index, std::type_identity_t<logic::Items<T>> items) { logic::list::insert_items(list, index, items.first, items.count); }
+  // (Insert List: compiled where it stands, as logic::list::insert_items - a value's bytes put on in a few instructions)
+  template <class T> [[gnu::always_inline]] static void list_insert_list(List<T>& list, Int index, std::type_identity_t<logic::Items<T>> items) {
+    logic::list::insert_items(list, index, items.first, items.count);
+  }
   template <class T> static void list_reserve(List<T>& list, Int count) { logic::list::reserve(list, count); }
   /// Copy Bytes: list_copy_bytes<"f32", "u8">(Grid, at, Bytes, from, count) - `count` bytes of the numbers of
   /// Bytes (each the number of the second setting) from its entry `from` on into the entries of the place

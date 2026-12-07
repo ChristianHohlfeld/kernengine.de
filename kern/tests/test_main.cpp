@@ -7600,7 +7600,7 @@ TEST(logic_libraries) {
       "  List<Wheel> Spare = List<Wheel>{Wheel{0.5, Side::Front, List<f64>{}}};\n  f64 Seen = 0.0;\n\n  // ---- functions ----\n"
       "  struct RunResult { f64 slip = 0.0; i64 marks = 0; Side at = Side::Front; };\n"
       "  RunResult Run(i64 at = 0, f64 by = 1.0) {\n    Wheels::twiceResult n5;\n    Wheels::skid(Spare[at], by);\n    n5 = Wheels::twice(Spare[at]);\n    Seen = n5.slip;\n"
-      "    return {Wheels::wear(Spare[at]).slip, Wheels::wear(Spare[at]).marks, Spare[at].At};\n  }\n};\n";
+      "    return {Wheels::wear(Spare[at]).slip, Wheels::wear(Spare[at]).marks, kern::read(Spare)[at].At};\n  }\n};\n";
   std::map<std::string, logic::Graph> project;
   const logic::Blueprints all = [&](std::string_view name) -> const logic::Graph* {
     auto it = project.find(std::string(name));
@@ -7901,6 +7901,52 @@ TEST(logic_constants) {
   bool refused = false;
   for (const logic::Issue& i : logic::check(kept)) refused = refused || i.text.find("a library keeps nothing: it has no variables (\"Sum\") but constants") != std::string::npos;
   CHECK(refused);
+}
+
+TEST(project_class_shell_takes_the_types_of_its_libraries) {
+  // a class's shell names the types it holds of its libraries only ({"name", "from"} - logic::StructType::by_name): the
+  // program takes each from its library where it reads the project - the same type, read once, not once for every
+  // Blueprint that holds it; what the shell says of its own is read as it was written
+  const logic::Graph b = logic_graph(R"({"uses":["lib"],"structs":[{"name":"Pair","fields":[{"name":"a","type":"f64","value":2},{"name":"b","type":"i64","value":3}],"from":"lib"},
+    {"name":"Own","fields":[{"name":"p","type":"struct","of":"Pair","value":{"a":5,"b":3}}]}],"variables":[{"name":"V","type":"struct","of":"Own","value":{"p":{"a":5,"b":3}}}],"nodes":[],"links":[]})");
+  const logic::Graph shell = logic::class_shell(b);
+  CHECK(shell.structure("Pair") && shell.structure("Pair")->by_name && shell.structure("Pair")->fields.empty() && !shell.structure("Own")->by_name);
+  const std::string written = json::stringify(logic::graph_to_level_json(shell));
+  CHECK(written.find(R"({"name":"Pair","from":"lib"})") != std::string::npos);
+  const std::string lib = R"({"name":"lib","logic":{"library":true,"structs":[{"name":"Pair","fields":[{"name":"a","type":"f64","value":2},{"name":"b","type":"i64","value":3}]}],"nodes":[],"links":[]}})";
+  const std::string carried = R"({"name":"B","class":"0123456789abcdef","logic":)" + written + "}";
+  game::Project p;
+  std::string error;
+  CHECK(game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[)" + lib + "," + carried + "]}", p, &error));
+  const logic::StructType* got = p.blueprints.size() == 2 ? p.blueprints[1].logic.structure("Pair") : nullptr;
+  CHECK(got && !got->by_name && got->from == "lib" && logic::same_type(*got, *b.structure("Pair")));
+  CHECK(p.blueprints.size() == 2 && p.blueprints[1].logic.variable("V") && p.blueprints[1].logic.variable("V")->value == b.variable("V")->value);
+  // (a library the project has not: refused, with the type and the library)
+  game::Project none;
+  CHECK(!game::from_text(R"({"format":"kern-project","version":1,"name":"P","blueprints":[)" + carried + "]}", none, &error) &&
+        error.find("the struct Pair of the library lib") != std::string::npos);
+}
+
+TEST(logic_cpp_read_is_a_get_through_a_const_view) {
+  // A place read through an entry of a list (Get) is written kern::read(List)[i] where its variable can be changed: the
+  // class reads it through a const view - beyond the list the zero of the entry, nothing made beside it, nothing called.
+  // A constant and a const reference are read so already; a place that is changed (Set) is written as it is.
+  const char* text = "struct B : kern::Blueprint {\n  // ---- variables ----\n  KERN_CONST List<f64> Table = List<f64>{1.0, 2.0};\n  List<f64> Seen = List<f64>{};\n\n"
+                     "  // ---- functions ----\n  struct pickResult { f64 got = 0.0; };\n  pickResult pick(const List<f64>& given, i64 at = 0) {\n"
+                     "    Seen[at] = Table[at];\n    return {math_add<f64>(kern::read(Seen)[at], given[at])};\n  }\n};\n";
+  logic::Graph g, back;
+  std::string error, written, again;
+  CHECK(logic::from_cpp(text, g, nullptr, &error) && no_errors(logic::check(g)));
+  CHECK(logic::to_cpp(g, "B", written, &error, logic::library(), false) && written.find(text) != std::string::npos);
+  // (written without it, it is read the same - and written with it)
+  std::string plain = text;
+  plain.replace(plain.find("kern::read(Seen)[at]"), 20, "Seen[at]");
+  CHECK(logic::from_cpp(plain, back, nullptr, &error) && logic::to_cpp(back, "B", again, &error, logic::library(), false) && again == written);
+  // (kern::read reads a place through an entry: a variable alone is read by its name)
+  std::string alone = text;
+  alone.replace(alone.find("kern::read(Seen)[at]"), 20, "kern::read(Seen)");
+  logic::Graph bad;
+  CHECK(!logic::from_cpp(alone, bad, nullptr, &error) && error.find("kern::read(Seen)[i]") != std::string::npos);
 }
 
 TEST(logic_notation_rules_are_errors_of_the_graph) {

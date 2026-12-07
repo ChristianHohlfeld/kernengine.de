@@ -14,36 +14,36 @@
 namespace kern::logic {
 namespace {
 
+// (WebAssembly runs on one thread - wasi-sdk has no std::recursive_mutex there; natively the Lehrer's workers share them)
+#if defined(__wasi__)
+struct Reading {};
+struct ReadingLock {
+  explicit ReadingLock(Reading&) {}
+};
+#else
+using Reading = std::recursive_mutex;
+using ReadingLock = std::lock_guard<std::recursive_mutex>;
+#endif
+
 struct Libraries {
-  std::vector<std::string> names;
-  std::map<std::string, std::unique_ptr<Graph>, std::less<>> graphs;
-  std::map<std::string, std::string, std::less<>> marks;
+  std::vector<std::string> names;                                              // (every one the engine has)
+  std::map<std::string, const EngineLibraryText*, std::less<>> texts;
+  std::map<std::string, std::unique_ptr<Graph>, std::less<>> graphs;          // (those read - each the first time it is asked for)
+  std::map<std::string, bool, std::less<>> broken;
+  Reading reading;   // (one that uses another reads it on the way: the same thread asks again)
 };
 
 bool off = false;
-Libraries* building = nullptr;  // (while the libraries are read: one that uses another finds it here)
 
-const Libraries& libraries() {
+Libraries& libraries() {
   static Libraries all;
   static std::once_flag once;
   std::call_once(once, [] {
     if (off) return;
-    building = &all;
     for (const EngineLibraryText& t : engine_library_texts()) {
-      json::Value j;
-      auto g = std::make_unique<Graph>();
-      std::string error;
-      // (written by the build from the engine's own headers and read back there: a text that does not read
-      // is a broken build of the engine, never a level's fault)
-      if (!json::parse(t.json, j, &error) || !graph_from_json(j, *g, &error)) {
-        std::fprintf(stderr, "kern: the engine's library %s does not read (%s) - rebuild the engine (tools/engine_api.py --libraries)\n", t.name, error.c_str());
-        continue;
-      }
       all.names.emplace_back(t.name);
-      all.marks.emplace(t.name, t.mark);
-      all.graphs.emplace(t.name, std::move(g));
+      all.texts.emplace(t.name, &t);
     }
-    building = nullptr;
   });
   return all;
 }
@@ -55,17 +55,31 @@ void engine_libraries_off() { off = true; }
 const std::vector<std::string>& engine_library_names() { return libraries().names; }
 
 const Graph* engine_library(std::string_view name) {
-  const Libraries& all = building ? *building : libraries();
-  auto found = all.graphs.find(name);
-  return found == all.graphs.end() ? nullptr : found->second.get();
+  // (read the first time it is asked for, then kept: a program reads the libraries its Blueprints use, not all of them)
+  Libraries& all = libraries();
+  ReadingLock lock(all.reading);
+  if (auto found = all.graphs.find(name); found != all.graphs.end()) return found->second.get();
+  const auto text = all.texts.find(name);
+  if (text == all.texts.end() || all.broken.count(name)) return nullptr;
+  json::Value j;
+  auto g = std::make_unique<Graph>();
+  std::string error;
+  // (written by the build from the engine's own headers and read back there: a text that does not read
+  // is a broken build of the engine, never a level's fault)
+  if (!json::parse(text->second->json, j, &error) || !graph_from_json(j, *g, &error)) {
+    std::fprintf(stderr, "kern: the engine's library %s does not read (%s) - rebuild the engine (tools/engine_api.py --libraries)\n", text->second->name, error.c_str());
+    all.broken.emplace(std::string(name), true);
+    return nullptr;
+  }
+  return all.graphs.emplace(std::string(name), std::move(g)).first->second.get();
 }
 
 bool is_engine_library(std::string_view name) { return engine_library(name) != nullptr; }
 
 std::string engine_library_mark(std::string_view name) {
-  const Libraries& all = building ? *building : libraries();
-  auto found = all.marks.find(name);
-  return found == all.marks.end() ? std::string() : found->second;
+  const Libraries& all = libraries();
+  auto found = all.texts.find(name);
+  return found == all.texts.end() ? std::string() : found->second->mark;
 }
 
 std::string engine_changes(const std::map<std::string, std::string>& marks) {

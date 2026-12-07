@@ -10571,7 +10571,9 @@ class Emit:
             return True
         if k == "UnaryOperator" and b.get("opcode") in ("-", "+", "~"):
             return True
-        if k == "ConditionalOperator" and self.tp(b) in NUMS and self.tp(b) != "bool":
+        if k == "ConditionalOperator" and self.tp(b) in NUMS:
+            return True
+        if k == "BinaryOperator" and b.get("opcode") in ("&&", "||") and all(self.numeric(c) for c in kids(b)):
             return True
         return self.formula_function(b)
 
