@@ -311,8 +311,12 @@ function trainerProposedTime(motion) {
 // body). The other tasks of the engine (kern_lehrer --task) are not in this panel; a run of one of
 // them that is found on MAG or in a checkpoint can still be watched, stopped and downloaded.
 const TRAINER_STATS = [["it", "Iteration"], ["steps", "Duck steps"], ["sps", "Steps / s"], ["ret", "Mean episode return"], ["len", "Episode length (s)"],
-                       ["std", "Action noise (std)"], ["goal", ""]];
+                       ["std", "Action noise (std)"], ["goal", ""], ["fwd", "Forward (asked 0.3 m/s)"], ["turn", "Turning (asked 0.8 rad/s)"],
+                       ["stepping", "Steps / s walking"], ["falls", "Falls in the check"]];
 const TRAINER_GOAL = {motion: "Pose error (degrees)"};
+// A walking network's check (kern_lehrer evaluate_walking, every saved snapshot): the clean duck holds
+// standing, forward and turning in place, 10 s each. One that only stands has no speed and no steps.
+const TRAINER_WALK = new Set(["fwd", "turn", "stepping", "falls"]);
 
 export class Trainer {
   /**
@@ -346,6 +350,8 @@ export class Trainer {
     this.localSaved = null;
     this.localBusy = false;
     this.remoteDone = null;   // the MAG training that ended last: {id, state, iteration, total, name}
+    this.runs = [];           // the trainings mag keeps (GET /v1/jobs), newest first
+    this.viewing = null;      // an earlier run shown in the chart and the tiles: {id, history, report}
   }
 
   /** Sets an element's text when it changed (the page's translation rewrites text nodes: no needless writes). */
@@ -402,6 +408,9 @@ export class Trainer {
         field("Initial action noise", num("trInitStd", "", `placeholder="Recipe"`)) + field("Learning rate", num("trLr", "", `placeholder="Recipe"`)) + `</details>`) +
       sec("stats", "Progress", `<div class="tr-stats">${stats}</div><canvas class="tr-chart" id="trChart"></canvas>` +
         `<div class="tr-legend"><span><i style="background:var(--play)"></i>Episode return</span><span><i style="background:var(--accent)"></i>Episode length</span></div>`) +
+      sec("runs", "Earlier runs", `<p class="tr-note">The trainings mag keeps, newest first. Pick one to see its curve and its checks; try its last network on the duck or download it.</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="trRunsLoad" type="button">Load from mag</button></div>` +
+        `<div class="tr-status" id="trRunsStatus"></div><div id="trRuns"></div>`, true) +
       sec("learned", "3 · Motions of this level", `<div id="trLearned"></div>` +
         `<div id="trLegacy" hidden><p class="tr-note" id="trLegacyNote"></p><div class="tr-buttons"><button class="btn small" id="trImport" type="button">Import into this level</button></div></div>`) +
       sec("help", "How it works",
@@ -427,6 +436,17 @@ export class Trainer {
     el.trRemoteContinue.onclick = () => void this.continueRemote();
     el.trAdopt.onclick = () => this.adoptMotion();
     el.trLocalDiscard.onclick = () => void this.discardLocal();
+    el.trRunsLoad.onclick = () => void this.loadRuns();
+    el.trRuns.addEventListener("click", e => {
+      const row = e.target.closest("[data-run]");
+      if (!row) return;
+      const job = this.runs.find(j => j.id === row.dataset.run);
+      if (!job) return;
+      if (e.target.closest("[data-run-try]")) void this.tryRun(job);
+      else if (e.target.closest("[data-run-net]")) void this.downloadRun(job, "network");
+      else if (e.target.closest("[data-run-ckpt]")) void this.downloadRun(job, "checkpoint");
+      else void this.showRun(job);
+    });
     this.wire();
   }
 
@@ -608,6 +628,7 @@ export class Trainer {
     for (const tile of this.host.querySelectorAll("[data-stat]")) {
       const id = tile.dataset.stat;
       if (id === "goal") { tile.hidden = !TRAINER_GOAL[shown]; this.text(tile.lastElementChild, TRAINER_GOAL[shown] || ""); }
+      if (TRAINER_WALK.has(id)) tile.hidden = (this.viewing?.taskKind ?? shown) !== "velocity";
     }
     // What the level's ducks were taught, and what the Lehrer's old page left on this device.
     const motions = this.motions, current = motion?.saved ? motion.name : "";
@@ -1105,11 +1126,109 @@ export class Trainer {
       for(const p of data.history)if(Number.isInteger(p.it)&&Number.isFinite(p.ret)&&Number.isFinite(p.len))points.set(p.it,p);
       run.history=[...points.values()].sort((a,b)=>a.it-b.it);
       this.history=run.history;
+      const checked=[...data.history].reverse().find(p=>p.report&&typeof p.report==="object");
+      if(checked&&!run.lastReport){run.lastReport=checked.report;this.goal(run,checked.report);}
       this.draw();
     }catch(error){
       // Older MAG builds have no history endpoint. Live control still works.
       if(error.http!==404 && this.run===run)this.note="Progress history temporarily unavailable.";
     }
+  }
+
+  /** The trainings mag keeps (GET /v1/jobs): "Earlier runs". */
+  async loadRuns() {
+    const el = this.el, say = (text, bad = false) => { this.text(el.trRunsStatus, text); el.trRunsStatus.classList.toggle("err", bad); };
+    try {
+      say(tr("Asking mag ..."));
+      const data = await this.remoteRequest({remote: this.remoteConnection()}, "/v1/jobs");
+      this.runs = Array.isArray(data.jobs) ? data.jobs.filter(j => /^[a-f0-9-]{36}$/.test(j?.id)) : [];
+      say(this.runs.length ? "" : tr("mag keeps no training yet."));
+    } catch (error) {
+      this.runs = [];
+      say(error.http === 404 ? tr("This mag does not list earlier runs yet; it does once it has updated (after its running training).") : error.message, true);
+    }
+    this.renderRuns();
+  }
+
+  renderRuns() {
+    const el = this.el, when = t => Number.isFinite(t) ? new Date(t * 1000).toLocaleString([], {dateStyle: "short", timeStyle: "short"}) : "";
+    const state = {done: "done", stopped: "stopped", error: "error", running: "running", paused: "paused", waiting: "waiting", checking: "checking", stopping: "stopping"};
+    el.trRuns.innerHTML = this.runs.map(j => {
+      const ret = Number.isFinite(j.meanReturn) ? " · " + tr("return") + " " + j.meanReturn.toFixed(1) : "";
+      const walk = j.taskKind === "velocity" && j.report?.forward && Number.isFinite(j.report.forward.speed)
+        ? " · " + tr("forward") + " " + j.report.forward.speed.toFixed(2) + " m/s" : "";
+      return `<div class="tr-learned${this.viewing?.id === j.id ? " on" : ""}" data-run="${escHtml(j.id)}" title="${escHtml(j.id)}">` +
+        `<span class="nm" data-i18n-skip>${escHtml(j.name || j.taskKind || "?")}</span><span class="dim">${escHtml(when(j.started))}</span>` +
+        `<span class="dim">${tr(state[j.state] || "unknown")}${j.current ? " · " + tr("current") : ""}</span>` +
+        `<span class="tr-acts"><span class="dim" data-i18n-skip>${j.iteration} / ${j.total}${ret}${walk}</span>` +
+        `<button class="btn small" data-run-try type="button" title="Its last network on the duck on the stage"${j.network && !this.run ? "" : " disabled"}>Try</button>` +
+        `<button class="ph" data-run-ckpt type="button" title="Download its checkpoint (.kernckpt)">${this.icon("package")}</button>` +
+        `<button class="ph" data-run-net type="button" title="Download its last network (.onnx)"${j.network ? "" : " disabled"}>${this.icon("save")}</button></span></div>`;
+    }).join("");
+  }
+
+  /** An earlier run's curve and checks in "Progress"; picked again, back to the current one. */
+  async showRun(job) {
+    if (this.viewing?.id === job.id) {
+      this.viewing = null;
+      for (const tile of this.host.querySelectorAll("[data-stat] b")) this.text(tile, "-");
+      if (this.run?.lastStats) this.stats(this.run, this.run.lastStats, 1, false);
+      if (this.run?.lastReport) this.goal(this.run, this.run.lastReport);
+    } else {
+      let history = [];
+      try {
+        const data = await this.remoteRequest({remote: this.remoteConnection()}, "/v1/jobs/" + job.id + "/history");
+        history = (data.history || []).filter(p => Number.isInteger(p.it) && Number.isFinite(p.ret) && Number.isFinite(p.len));
+      } catch (error) { this.text(this.el.trRunsStatus, error.message); }
+      this.viewing = {id: job.id, taskKind: job.taskKind, history};
+      const set = (id, text) => this.text(this.host.querySelector(`[data-stat="${id}"] b`), text);
+      for (const tile of this.host.querySelectorAll("[data-stat] b")) this.text(tile, "-");
+      set("it", job.iteration);
+      if (Number.isFinite(job.steps)) set("steps", Math.round(job.steps).toLocaleString());
+      if (Number.isFinite(job.meanReturn)) set("ret", job.meanReturn.toFixed(2));
+      if (Number.isFinite(job.meanLength)) set("len", (job.meanLength * 0.02).toFixed(2));
+      if (Number.isFinite(job.meanStd)) set("std", job.meanStd.toFixed(3));
+      const checked = [...history].reverse().find(p => p.report && typeof p.report === "object")?.report || job.report;
+      if (job.taskKind === "velocity") this.walkTiles(checked);
+      if (job.taskKind === "motion" && Number.isFinite(checked?.meanErrorDeg)) set("goal", checked.meanErrorDeg.toFixed(1) + "°");
+      this.host.querySelector('[data-tsec="stats"]')?.classList.remove("closed");
+    }
+    this.renderRuns();
+    this.sync();
+    this.draw();
+  }
+
+  /** An earlier run's last network (the running one's by its revision). */
+  async runNetwork(job) {
+    const remote = {remote: this.remoteConnection()};
+    if (!job.current) return await this.remoteRequest(remote, "/v1/jobs/" + job.id + "/network", undefined, true);
+    const now = await this.remoteRequest(remote, "/v1/jobs/" + job.id);
+    if (!now.network) throw Error("No network saved yet.");
+    return await this.remoteRequest(remote, "/v1/jobs/" + job.id + "/network/" + now.network, undefined, true);
+  }
+
+  async tryRun(job) {
+    if (this.run) return;
+    try {
+      const bytes = await this.runNetwork(job);
+      const preview = job.taskKind === "velocity" ? {kind: "velocity"}
+        : Number.isFinite(job.duration) && job.duration > 0 ? {kind: job.taskKind, duration: job.duration} : null;
+      this.onnx = {bytes, name: job.name || job.taskKind, task: job.taskKind, move: null, preview, iteration: job.iteration, token: "mag-" + job.id};
+      this.handover = null;
+      this.note = `${job.name || job.taskKind}: ${tr("iteration")} ${job.iteration}.`;
+      if (preview) this.previewNetwork();
+    } catch (error) { this.text(this.el.trRunsStatus, error.message); }
+    this.sync();
+  }
+
+  async downloadRun(job, kind) {
+    try {
+      this.text(this.el.trRunsStatus, tr("Downloading ..."));
+      const stem = `${job.name || job.taskKind}_${job.iteration}`;
+      if (kind === "network") trainerDownload(`${stem}_kern.onnx`, await this.runNetwork(job), "application/octet-stream");
+      else trainerDownload(`${stem}.kernckpt`, await this.remoteRequest({remote: this.remoteConnection()}, "/v1/jobs/" + job.id + "/checkpoint", undefined, true, 300000), "application/octet-stream");
+      this.text(this.el.trRunsStatus, "");
+    } catch (error) { this.text(this.el.trRunsStatus, error.message); }
   }
 
   remoteRecord(url) {
@@ -1342,7 +1461,7 @@ export class Trainer {
       const seconds=(performance.now()-t0)/1000;
       if(learned.stats.episodes)run.history.push({it:run.iteration,ret:learned.stats.meanReturn,len:learned.stats.meanLength*0.02});
       if (run.iteration % 25 === 0 || run.iteration === run.total) {
-        if (TRAINER_GOAL[run.task]) run.lastReport=(await trainerCall(run.learner, {type:"evaluate",episodes:5},"evaluated")).report;
+        if (TRAINER_GOAL[run.task] || run.task === "velocity") run.lastReport=(await trainerCall(run.learner, {type:"evaluate",episodes:5},"evaluated")).report;
       }
       if(!live())return;
       await this.saveLocal(run);
@@ -1433,6 +1552,17 @@ export class Trainer {
     if (!r) return;
     const set = (id, text) => this.text(this.host.querySelector(`[data-stat="${id}"] b`), text);
     if (run.task === "motion") set("goal", Number.isFinite(r.meanErrorDeg) ? r.meanErrorDeg.toFixed(1) + "°" : "-");
+    if (run.task === "velocity") this.walkTiles(r);
+  }
+
+  /** A walking network's check on the tiles (TRAINER_WALK). */
+  walkTiles(r) {
+    const set = (id, text) => this.text(this.host.querySelector(`[data-stat="${id}"] b`), text);
+    const ok = t => t && Number.isFinite(t.speed) && Number.isFinite(t.rate);
+    set("fwd", ok(r?.forward) ? r.forward.speed.toFixed(2) + " m/s" : "-");
+    set("turn", ok(r?.turn) ? r.turn.rate.toFixed(2) + " rad/s" : "-");
+    set("stepping", ok(r?.forward) ? r.forward.touchdowns.toFixed(1) : "-");
+    set("falls", Number.isInteger(r?.falls) ? `${r.falls} / 3` : "-");
   }
 
   pause() {
@@ -1474,7 +1604,7 @@ export class Trainer {
   draw() {
     const c = this.el?.trChart;
     if (!c || !c.clientWidth) return;
-    const history = this.history || [], dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    const history = this.viewing?.history || this.history || [], dpr = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
     c.width = w * dpr;
     c.height = h * dpr;
     const g = c.getContext("2d");

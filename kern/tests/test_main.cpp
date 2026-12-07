@@ -24,6 +24,7 @@
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
 #include "kern/lehrer/ppo.h"
+#include "kern/lehrer/recipe.h"
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/backend.h"
 #include "kern/lehrer/kalibrierung.h"
@@ -14230,6 +14231,47 @@ TEST(micro_duck_policy_loader_reads_the_onnx_files) {
   CHECK(p.meta("joint_names").rfind("left_hip_yaw", 0) == 0);
 }
 
+// The Lehrer's check of a walking network (lehrer::evaluate_walking, every saved snapshot of a velocity
+// training): Pollen's velstand walks and turns on the clean duck; alpha_stand, a network that only
+// stands, takes no step on any command - what a mean return alone cannot tell apart.
+TEST(lehrer_checks_whether_a_walking_network_walks) {
+  auto load = [](const char* name, game::WalkerPolicy& p) {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../third_party/microduck/" + name;
+    std::vector<u8> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(f);
+    }
+    return game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p);
+  };
+  auto act = [](void* u, const f32* o, f32* a) { static_cast<const game::WalkerPolicy*>(u)->run(o, a); };
+  game::WalkerPolicy walk, stand;
+  CHECK(load("velstand.onnx", walk));
+  CHECK(load("alpha_stand.onnx", stand));
+  const lehrer::WalkReport w = lehrer::evaluate_walking(act, &walk, lehrer::recipe_for("velocity"));
+  const lehrer::WalkReport s = lehrer::evaluate_walking(act, &stand, lehrer::recipe_for("velocity"));
+  if (std::getenv("KERN_DUCK_PRINT")) {
+    std::printf("velstand: forward %.3f m/s %.2f steps/s, turn %.3f rad/s, stand %.2f steps/s, falls %d\n", w.forward.speed, w.forward.touchdowns,
+                w.turn.rate, w.stand.touchdowns, w.falls());
+    std::printf("alpha_stand: forward %.3f m/s %.2f steps/s, turn %.3f rad/s, falls %d\n", s.forward.speed, s.forward.touchdowns, s.turn.rate, s.falls());
+  }
+  // velstand (measured 7.12.2026): forward 0.121 m/s at 4.0 touchdowns/s, turning 0.791 rad/s, still at 0.
+  CHECK(w.falls() == 0);
+  CHECK(w.forward.speed > 0.08f && w.forward.touchdowns > 2.0f);
+  CHECK(w.turn.rate > 0.5f && w.turn.touchdowns > 2.0f);
+  CHECK(w.stand.touchdowns < 0.5f && std::fabs(w.stand.speed) < 0.02f);
+  // alpha_stand: no step, no speed, no turn.
+  CHECK(s.falls() == 0);
+  CHECK(s.forward.touchdowns < 0.5f && std::fabs(s.forward.speed) < 0.02f && std::fabs(s.turn.rate) < 0.05f);
+  // The report the Lehrer shows.
+  json::Value v;
+  CHECK(json::parse(lehrer::walk_report_json(w), v));
+  CHECK(v["falls"].as_number() == 0 && v["forward"]["command"][std::size_t{0}].as_number() > 0.29);
+}
+
 TEST(micro_duck_rolls_forward_on_its_skates) {
   // roller.onnx at the manifest's action scale: forward on the stick it skates (the rollers model's
   // free wheels), and it stays on its feet.
@@ -15670,15 +15712,28 @@ TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
 }
 
 // The duck of Pollen's velocity recipe (robot_walk.xml under FULL_COLLISION): only the two soles
-// collide, with the soles' friction 1 - no housing, shell or pad to lie on. The Studio's duck has them.
+// touch the floor, with the soles' friction 1 - no housing, shell or pad to lie on. The Studio's duck
+// has them. Its printed parts and housings (micro_duck_self.inc) touch only the robot itself: never
+// anything of the floor's channel (category 1), always each other and the soles.
 TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
-  auto colliders = [](const std::vector<game::Actor>& parts, int& soles, int& friction_one) {
+  int self_only = 0;
+  auto colliders = [&](const std::vector<game::Actor>& parts, int& soles, int& friction_one) {
     int n = 0;
     soles = friction_one = 0;
+    self_only = 0;
     for (const game::Actor& a : parts) {
-      n += static_cast<int>(a.colliders.size());
-      if (!a.colliders.empty()) ++soles;
-      for (const game::ColliderComponent& c : a.colliders) friction_one += c.friction == 1.0f;
+      bool floor = false;
+      for (const game::ColliderComponent& c : a.colliders) {
+        if (!(c.mask & 1u)) {  // a part: the floor (category 1) never meets it
+          ++self_only;
+          CHECK(!(c.category & 1u) && c.friction == 0 && (c.mask & c.category));
+          continue;
+        }
+        ++n;
+        floor = true;
+        friction_one += c.friction == 1.0f;
+      }
+      soles += floor;
     }
     return n;
   };
@@ -15687,6 +15742,7 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
+  CHECK(self_only == 41);  // the trunk's and the legs' parts and housings
   const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
   CHECK(full > 2);
   int with_play = 0;
@@ -16007,6 +16063,67 @@ TEST(micro_duck_with_a_servo_in_its_stop_stays_where_it_stands) {
     if (pressed) CHECK(neck > 0.698f && neck < 0.703f);   // in the stop, a little beyond the range (a soft row; measured 0.7002)
     CHECK(travel[pressed] < 0.003f);                     // within 3 mm/s (measured 0.5 and 0.8; the rigid limit: 19.5)
   }
+}
+
+// The duck as it trains (soles_only) collides with itself as the real robot does: its legs, driven
+// into each other (the hips rolled and turned inward, without gravity: nothing but the servos), meet
+// at their printed parts and housings (micro_duck_self.inc) - they do not go through. Standing in the
+// home pose its parts touch nothing; and what the reward counts as a self-collision stays Pollen's
+// (the soles alone).
+TEST(micro_duck_in_training_does_not_go_through_itself) {
+  auto parts_touching = [](game::GameWorld& w, game::ActorId duck) {
+    // contacts of the left leg's links with the right leg's, all shapes and without the parts
+    int all = 0, counted = 0;
+    std::vector<std::pair<physics::Body, f32>> touch;
+    for (int l = 1; l <= 5; ++l) {
+      const physics::Body b = w.actor_body(duck + static_cast<game::ActorId>(l));
+      auto right = [&](physics::Body o) {
+        for (int r = 10; r <= 14; ++r) if (o == w.actor_body(duck + static_cast<game::ActorId>(r))) return true;
+        return false;
+      };
+      touch.clear();
+      w.physics().touching(b, touch);
+      for (const auto& [o, impulse] : touch) all += impulse > 0 && right(o);
+      touch.clear();
+      w.physics().touching_of(b, ~static_cast<u64>(1u << 30), touch);
+      for (const auto& [o, impulse] : touch) counted += impulse > 0 && right(o);
+    }
+    return std::pair<int, int>{all, counted};
+  };
+  int met = 0;
+  for (int sign = -1; sign <= 1; sign += 2) {
+    GameFixture f;
+    game::Level l = game::empty_level();
+    l.world.ground = true;
+    l.world.gravity = {0, 0, 0};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    CHECK(f.world->set_walker_external(duck, true));
+    f32 action[14] = {};
+    CHECK(f.world->set_walker_action(duck, action));
+    for (int tick = 0; tick < 25; ++tick) {
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+    }
+    const auto still = parts_touching(*f.world, duck);
+    CHECK(still.first == 0 && still.second == 0);  // the home pose: no phantom contact
+    // the hips turned and rolled toward each other, as far as they go
+    action[0] = 0.5f * static_cast<f32>(sign);
+    action[1] = 0.38f * static_cast<f32>(sign);
+    action[9] = -0.5f * static_cast<f32>(sign);
+    action[10] = -0.38f * static_cast<f32>(sign);
+    CHECK(f.world->set_walker_action(duck, action));
+    int seen = 0;
+    for (int tick = 0; tick < 100; ++tick) {
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+      const auto now = parts_touching(*f.world, duck);
+      seen = max_of(seen, now.first - now.second);  // contacts of the parts alone
+    }
+    met = max_of(met, seen);
+  }
+  CHECK(met > 0);  // one way round the legs meet at their parts
 }
 
 TEST(micro_duck_motion_measures_what_pollens_sensors_measure) {

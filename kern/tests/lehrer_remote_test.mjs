@@ -329,3 +329,60 @@ console.log("Checkpoint archive integrity and section framing passed");
   assert.equal(t.foundTask(),null);
   console.log("Continuing on MAG and taking a training's motion into the level passed");
 }
+{
+  // "Earlier runs": the list mag keeps, a run's curve and checks in "Progress", its network on the duck.
+  const t=trainer("mag");
+  const tiles={},texts=[];
+  const tile=id=>tiles[id]||(tiles[id]={textContent:"-"});
+  Object.assign(t,{runs:[],viewing:null,texts:new WeakMap(),icon:()=>"",onnx:null,handover:null,
+    host:{querySelector:q=>{const m=/data-stat="(\w+)"/.exec(q);return m?tile(m[1]):null;},querySelectorAll:()=>[]},
+    draw(){},sync(){}});
+  t.el={...t.el,trRunsStatus:{classList:{toggle(){}},textContent:""},trRuns:{innerHTML:""}};
+  const walk={stand:{speed:0,rate:0,touchdowns:0,fell:false},forward:{speed:.21,rate:.01,touchdowns:3.4,fell:false},
+    turn:{speed:0,rate:.55,touchdowns:2.9,fell:false},falls:0};
+  const jobs=[{id:"a".repeat(8)+"-aaaa-aaaa-aaaa-"+"a".repeat(12),state:"running",taskKind:"velocity",name:"velocity",iteration:750,total:3000,
+               meanReturn:110.4,meanLength:921,meanStd:.355,steps:73780224,report:walk,network:true,current:true,started:1765100000},
+              {id:"b".repeat(8)+"-bbbb-bbbb-bbbb-"+"b".repeat(12),state:"done",taskKind:"motion",name:"nod",duration:1.5,iteration:400,total:400,
+               meanReturn:20,meanLength:75,network:true,current:false,started:1765000000},
+              {id:"../../etc"}];
+  const asked=[];
+  t.remoteRequest=async(r,path,body,binary)=>{
+    assert.equal(r.remote.url,"https://mag.test:8443");asked.push(path);
+    if(path==="/v1/jobs")return {jobs};
+    if(path.endsWith("/history"))return {history:[{it:1,ret:5,len:2},{it:25,ret:40,len:9,report:walk},{it:"x",ret:1,len:1}]};
+    if(path==="/v1/jobs/"+jobs[0].id)return {network:"123"};
+    if(path.includes("/network"))return new Uint8Array([7]);
+    throw Error("unexpected "+path);
+  };
+  await t.loadRuns();
+  assert.deepEqual(t.runs.map(j=>j.name),["velocity","nod"]);
+  assert.ok(t.el.trRuns.innerHTML.includes("750 / 3000"));
+  assert.ok(t.el.trRuns.innerHTML.includes("0.21 m/s"));
+  await t.showRun(t.runs[0]);
+  assert.equal(t.viewing.id,jobs[0].id);
+  assert.deepEqual(t.viewing.history.map(p=>p.it),[1,25]);
+  assert.equal(tiles.fwd.textContent,"0.21 m/s");
+  assert.equal(tiles.turn.textContent,"0.55 rad/s");
+  assert.equal(tiles.stepping.textContent,"3.4");
+  assert.equal(tiles.falls.textContent,"0 / 3");
+  assert.equal(tiles.len.textContent,"18.42");
+  await t.showRun(t.runs[0]);
+  assert.equal(t.viewing,null);
+  // Its network on the duck: the running job's by its revision, an earlier one's at once.
+  let previewed=0;t.previewNetwork=()=>{previewed++;};
+  await t.tryRun(t.runs[0]);
+  assert.deepEqual(asked.slice(-2),["/v1/jobs/"+jobs[0].id,"/v1/jobs/"+jobs[0].id+"/network/123"]);
+  assert.deepEqual(t.onnx.preview,{kind:"velocity"});
+  await t.tryRun(t.runs[1]);
+  assert.equal(asked.at(-1),"/v1/jobs/"+jobs[1].id+"/network");
+  assert.deepEqual(t.onnx.preview,{kind:"motion",duration:1.5});
+  assert.equal(previewed,2);
+  // Not while a training runs here.
+  t.run={};const before=asked.length;await t.tryRun(t.runs[1]);assert.equal(asked.length,before);t.run=null;
+  // An older mag without the list says so.
+  t.remoteRequest=async()=>{const e=Error("not found");e.http=404;throw e;};
+  await t.loadRuns();
+  assert.deepEqual(t.runs,[]);
+  assert.ok(t.el.trRunsStatus.textContent.includes("does not list earlier runs"));
+  console.log("Earlier runs on MAG passed");
+}

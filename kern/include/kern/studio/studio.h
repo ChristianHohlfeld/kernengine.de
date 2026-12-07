@@ -542,6 +542,8 @@ class Studio {
     game::MotionAsset fresh;                // a new motion, not in the level before its first change
     std::string testing;                    // the learned move running on the test stage
     f32 lift = 0, pitch = 0;                // the posed robot's body: metres above standing, radians nose down (trainerBody)
+    std::shared_ptr<const game::WalkerPolicy> walk;  // the walking network on the stage ("lehrer_walk")
+    f32 fallen_for = 0;                     // how long its duck has lain (real seconds): then it starts again, as an episode
     // What the stage took over in the editor; close_trainer puts it back.
     struct Before {
       Layout layout = Layout::single;
@@ -559,6 +561,11 @@ class Studio {
   /// Frames the stage's duck in viewport 0.
   void frame_stage();
   json::Value trainer_command(const std::string& name, const json::Value& c);
+  /// The walking network's stage, its duck standing at the start (again, after a fall: as training
+  /// ends an episode). False when the stage did not start.
+  bool start_walk_stage();
+  /// Each frame on that stage: a duck that has lain for a second starts again.
+  void watch_walk_stage(f32 dt);
   json::Value trainer_json() const;
   json::Value motions_json() const;
   /// A change of the motion being taught as one undo step; a new motion enters the level with it.

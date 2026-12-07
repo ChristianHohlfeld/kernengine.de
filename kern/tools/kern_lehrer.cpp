@@ -135,6 +135,19 @@ int evaluate(const Options& o) {
     std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
     return 1;
   }
+  if (o.task == "velocity") {  // does it walk? (evaluate_walking: stand, forward, turn on the clean robot)
+    const WalkReport r = evaluate_walking(act_onnx, &p, recipe_for("velocity"));
+    std::printf("%s (clean robot, each command held 10 s, measured after 2 s)\n", o.eval.c_str());
+    const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
+    const char* names[3] = {"stand", "forward", "turn"};
+    for (i32 k = 0; k < 3; ++k) {
+      const WalkTrial& t = *trials[k];
+      std::printf("  %-8s command %+.2f m/s %+.2f rad/s:  speed %+.3f m/s  yaw rate %+.3f rad/s  touchdowns %.2f /s  %s after %.1f s\n", names[k],
+                  static_cast<double>(t.command[0]), static_cast<double>(t.command[2]), static_cast<double>(t.speed), static_cast<double>(t.rate),
+                  static_cast<double>(t.touchdowns), t.fell ? "FELL" : "upright", static_cast<double>(t.seconds));
+    }
+    return 0;
+  }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
   print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps, true));
   return 0;
@@ -1013,7 +1026,8 @@ int main(int argc, char** argv) {
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
-                   "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
+                   "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
+                   "       kern_lehrer --eval policy.onnx --task velocity                does a walking network walk (stand, forward, turn)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"

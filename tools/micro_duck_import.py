@@ -144,12 +144,15 @@ def load_robot(xml_path, assets):
         assert inertial.get("quat") is None
         I = [[fi[0], fi[3], fi[4]], [fi[3], fi[1], fi[5]], [fi[4], fi[5], fi[2]]]
         boxes = []
+        parts = []  # the printed parts' collision meshes (micro_duck_self_collision.py)
         for g in body.findall("geom"):
             if g.get("class") not in ("collision",):
                 continue
             mesh = g.get("mesh")
             sole = g.get("name") in SOLES
             if not sole and mesh != SERVO_MESH and mesh != TIRE_MESH:
+                parts.append({"mesh": mesh, "path": meshes[mesh], "pos": floats(g.get("pos", "0 0 0"), 3),
+                              "R": qmat(floats(g.get("quat", "1 0 0 0"), 4))})
                 continue  # not colliding in training (CollisionCfg disables unnamed geoms)
             c, size = stl_extent(meshes[mesh])
             gR = qmat(floats(g.get("quat", "1 0 0 0"), 4))
@@ -168,7 +171,8 @@ def load_robot(xml_path, assets):
                 sites.append({"name": st.get("name"), "pos": floats(st.get("pos", "0 0 0"), 3), "R": qmat(floats(st.get("quat", "1 0 0 0"), 4))})
         index = len(links)
         links.append({"name": body.get("name"), "joint": joint, "parent": parent, "origin": origin, "R": R,
-                      "mass": mass, "ipos": ipos, "I": I, "boxes": boxes, "sites": sites, "visuals": visuals})
+                      "mass": mass, "ipos": ipos, "I": I, "boxes": boxes, "sites": sites, "visuals": visuals,
+                      "parts": parts})
         for child in body.findall("body"):
             walk(child, index, origin, R)
 

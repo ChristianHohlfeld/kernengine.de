@@ -1093,7 +1093,9 @@ void World::contact_points(Body body, std::vector<ContactPoint>& out) const {
   }
 }
 
-void World::touching(Body body, std::vector<std::pair<Body, f32>>& out) const {
+void World::touching(Body body, std::vector<std::pair<Body, f32>>& out) const { touching_of(body, ~0ull, out); }
+
+void World::touching_of(Body body, u64 category, std::vector<std::pair<Body, f32>>& out) const {
   if (!body_valid(body)) return;
   const b3BodyId id = body_id(body);
   const int capacity = b3Body_GetContactCapacity(id);
@@ -1103,6 +1105,7 @@ void World::touching(Body body, std::vector<std::pair<Body, f32>>& out) const {
   for (int i = 0; i < n; ++i) {
     const b3ContactData& c = data[static_cast<std::size_t>(i)];
     if (!b3Shape_IsValid(c.shapeIdA) || !b3Shape_IsValid(c.shapeIdB)) continue;
+    if (!(b3Shape_GetFilter(c.shapeIdA).categoryBits & category) || !(b3Shape_GetFilter(c.shapeIdB).categoryBits & category)) continue;
     f32 impulse = 0;
     int points = 0;
     for (int m = 0; m < c.manifoldCount; ++m)

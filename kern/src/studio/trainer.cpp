@@ -49,8 +49,8 @@ std::string seconds_text(f32 t) {
 }
 
 /// The stage's duck: alone, not roaming on its own, nobody's player.
-ActorId stage_duck(game::Level& l) {
-  const ActorId duck = game::add_micro_duck(l, {0, 0, 0});
+ActorId stage_duck(game::Level& l, bool soles_only = false) {
+  const ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, false, soles_only);
   if (game::Actor* a = l.find(duck); a && a->controller) a->controller->autonomous = false;
   l.world.player = 0;
   l.world.time_of_day = 0.42f;
@@ -80,13 +80,15 @@ game::Level pose_stage(ActorId& duck) {
 
 /// The stage to try a move on: the ground the duck's networks train on (lehrer/duck_env.cpp),
 /// and what the level taught its ducks.
-game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions) {
+/// `soles_only`: the duck as the velocity task trains it - only its soles touch the floor, its
+/// parts collide among themselves (game::micro_duck_actors).
+game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, bool soles_only = false) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
   l.motions = motions;
-  duck = stage_duck(l);
+  duck = stage_duck(l, soles_only);
   return l;
 }
 
@@ -104,6 +106,27 @@ json::Value key_json(const MotionKey& k) {
 }
 
 }  // namespace
+
+bool Studio::start_walk_stage() {
+  if (!trainer_.walk) return false;
+  ActorId duck = 0;
+  game::Level stage = test_stage(duck, {}, true);  // the collision set it trained with
+  stage.world.player = duck;
+  if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
+  trainer_.testing = "lehrer_walk";
+  trainer_.fallen_for = 0;
+  touch();
+  return true;
+}
+
+void Studio::watch_walk_stage(f32 dt) {
+  if (trainer_.stage != TrainerStage::test || trainer_.testing != "lehrer_walk") return;
+  game::GameWorld::WalkerProbe p;
+  if (!world_->walker_probe(trainer_.duck, p)) return;
+  // Fallen: the trunk tilted past 70 degrees - training's fell_over ends an episode there (velocity.cpp).
+  trainer_.fallen_for = p.gravity.z > -std::cos(70.0f * kDegToRad) ? trainer_.fallen_for + dt : 0.0f;
+  if (trainer_.fallen_for >= 1.0f) start_walk_stage();
+}
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode) {
   trainer_.lift = trainer_.pitch = 0;  // a fresh stage: the robot stands
@@ -538,18 +561,12 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
       // velstand, on the ground it trained on. The stage runs as Play with the duck as its player:
       // the keys, the pad and the touch stick give the commands. On a stage that walks already the
       // newer network takes over where the duck is (each checkpoint of a run, live).
-      if (t.stage == TrainerStage::test && t.testing == "lehrer_walk" &&
-          world_->set_walker_gait(t.duck, std::make_shared<const game::WalkerPolicy>(net))) {
+      t.walk = std::make_shared<const game::WalkerPolicy>(std::move(net));
+      if (t.stage == TrainerStage::test && t.testing == "lehrer_walk" && world_->set_walker_gait(t.duck, t.walk)) {
         touch();
         return ok();
       }
-      ActorId duck = 0;
-      game::Level stage = test_stage(duck, {});
-      stage.world.player = duck;
-      if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play)) return error("The Lehrer's stage could not start");
-      if (!world_->set_walker_gait(duck, std::make_shared<const game::WalkerPolicy>(std::move(net)))) return error("The stage has no Micro Duck");
-      t.testing = "lehrer_walk";
-      touch();
+      if (!start_walk_stage()) return error("The Lehrer's stage could not start");
       return ok();
     }
     const f64 duration = kind == "jump" ? game::kJumpSeconds : num("duration", -1);

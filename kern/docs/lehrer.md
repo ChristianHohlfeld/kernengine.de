@@ -303,8 +303,32 @@ Drehung 21–25 von 40, aufrecht 36–38 von 40, Kopf 38–39 von 40, Luftzeit 2
 und 144, einmal nach 12 s gestürzt. Nur mit Sohlen (6.12.2026): sauber 160, volle Variation 142, beide
 20 s ohne Sturz. Das Netz folgt also auch den Kopfbefehlen dieses Layouts.
 
+**Läuft es? Die Prüfung eines Laufnetzes** (`evaluate_walking`, `evaluate.cpp`): Die Rückgabe allein
+trennt Laufen nicht von Stehen – eine Ente, die nur steht, bekommt Aufrecht, Kopf und bei Befehl 0 das
+Spurhalten voll. Bei jedem gesicherten Netz (alle 25 Iterationen, auf mag wie im Browser) hält deshalb
+die saubere Ente, gestartet wie in Pollens `infer_policy.py`, je 10 s drei Befehle: stehen (0), vorwärts
+0,3 m/s, auf der Stelle drehen 0,8 rad/s. Gemessen ab der 2. Sekunde aus dem Weg des Rumpfs: Geschwindigkeit
+entlang der Startrichtung, Gierrate, Aufsetzer der Sohlen je Sekunde, Sturz. Der Lehrer zeigt Vorwärts,
+Drehen, Schritte je Sekunde beim Laufen und Stürze als Kennzahlen.
+
+| Netz (7.12.2026) | vorwärts (0,3 m/s verlangt) | drehen (0,8 rad/s verlangt) | Stehen | Stürze |
+|---|---|---|---|---|
+| Pollens velstand (v8) | 0,121 m/s, 4,0 Aufsetzer/s | 0,791 rad/s, 3,9 Aufsetzer/s | still, 0 Aufsetzer | 0 |
+| Pollens alpha_walking | 0,147 m/s, 4,0 Aufsetzer/s | 0,001 rad/s (dreht nicht) | still | 0 |
+| Pollens alpha_stand (steht nur) | 0,000 m/s, 0 Aufsetzer | 0,001 rad/s | still | 0 |
+
+Test `lehrer_checks_whether_a_walking_network_walks`.
+
+**Laufen lernt hier kein Aufstehen.** Jede Episode beginnt stehend und endet bei 70° Neigung; liegend
+kommt die Ente im Training nicht vor. Pollens velstand, das auf dem Roboter läuft, kommt aus einem
+anderen Rezept (`microduck_velstand_env_cfg.py`, Aufgabe `Mjlab-VelStand-*-MicroDuck`: Warmstart vom
+Laufnetz, Starts liegend und in der Hocke, Umstoß-Stöße, Kosten für Aufschläge, alle Kollisionskörper,
+Getriebespiel). Das steht noch aus. Ein hier trainiertes Laufnetz auf der echten Ente steht nach einem
+Sturz nicht auf: Der Daemon legt es dreimal in die Stehpose und parkt dann (`docs/walker.md`, „Sturz“).
+
 ```
 kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx
 kern_lehrer --trace velocity.onnx --task velocity [--randomized]
+kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorwärts, drehen)
 ```
 
