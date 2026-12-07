@@ -27,6 +27,7 @@ namespace kern { class Engine; }  // kern/app/app.h
 
 namespace kern::game {
 struct Project;  // kern/game/project.h
+struct WalkerPolicy;  // kern/game/walker_policy.h
 
 /// Lit night windows on city buildings, driven by the buildings' wall records.
 /// Register it with Renderer::init; GameWorld sets its night factor.
@@ -494,6 +495,9 @@ class GameWorld {
   /// tick old, the encoders at the links, gyro and attitude as they are.) For the reference
   /// comparison.
   bool set_walker_script_timing(ActorId id, bool on);
+  /// The network the walker walks, turns and stands with in place of its gait's (velstand): one the
+  /// Lehrer trained on the velocity task, tried on the duck. Null: its gait's again.
+  bool set_walker_gait(ActorId id, std::shared_ptr<const WalkerPolicy> net);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
   /// limits and holds where it is let go.

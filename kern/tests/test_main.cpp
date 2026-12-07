@@ -12917,6 +12917,57 @@ TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
 
 // A trained network belongs to the level: the Lehrer hands it over, the level file carries it, the
 // duck tries it on the Lehrer's test stage and plays it in the level. Play leaves the workspace.
+TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
+  // A network of the velocity task (here Pollen's velstand, the robot's own walk): "Try the network on
+  // the duck" puts it in place of the duck's gait on the Lehrer's stage, and the keys drive it.
+  StudioFixture f;
+  std::string file = __FILE__, onnx;
+  file = file.substr(0, file.find_last_of('/')) + "/../third_party/microduck/velstand.onnx";
+  if (FILE* fp = std::fopen(file.c_str(), "rb")) {
+    char buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) onnx.append(buf, n);
+    std::fclose(fp);
+  }
+  CHECK(onnx.size() > 100000);
+  const std::string b64 = json::base64_encode(Span<const u8>(reinterpret_cast<const u8*>(onnx.data()), onnx.size()));
+  auto preview = [&](const char* kind, const std::string& net) {
+    json::Value c = json::Value::object();
+    c.set("cmd", "trainerPreview");
+    c.set("kind", kind);
+    c.set("onnx", net);
+    return f.s->command(c)["ok"].as_bool();
+  };
+  CHECK(f.s->open_trainer());
+  CHECK(!preview("velocity", "bm90IGEgbmV0d29yaw=="));  // not a network
+  CHECK(!preview("sprint", b64));                       // no such task
+  CHECK(preview("velocity", b64));
+  CHECK(f.s->trainer_stage() == studio::TrainerStage::test && f.s->state()["trainer"]["testing"].as_string() == "lehrer_walk");
+  const game::ActorId duck = f.s->trainer_duck();
+  f.frames(60);
+  game::GameWorld::WalkerProbe before;
+  CHECK(f.s->world().walker_probe(duck, before));
+  CHECK(f.s->world().walker_driving(duck) == "walk");
+  f.s->key("w", "KeyW", true, 0, false);
+  f.frames(300);
+  f.s->key("w", "KeyW", false, 0, false);
+  game::GameWorld::WalkerProbe after;
+  CHECK(f.s->world().walker_probe(duck, after));
+  const f32 moved = std::hypot(after.position.x - before.position.x, after.position.y - before.position.y);
+  CHECK(moved > 0.1f);              // real metres: it walked
+  CHECK(-after.gravity.z > 0.8f);   // and stayed on its feet
+  f.frames(150);
+  CHECK(f.s->world().walker_driving(duck) == "walk");
+  // The run's next checkpoint takes over where the duck stands: the same stage, the same duck.
+  game::GameWorld::WalkerProbe here;
+  CHECK(f.s->world().walker_probe(duck, here));
+  CHECK(preview("velocity", b64));
+  CHECK(f.s->trainer_duck() == duck);
+  game::GameWorld::WalkerProbe still;
+  CHECK(f.s->world().walker_probe(duck, still));
+  CHECK(std::hypot(still.position.x - here.position.x, still.position.y - here.position.y) < 1e-6f);
+}
+
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   StudioFixture f;
   const std::string onnx = kern_jump_onnx();

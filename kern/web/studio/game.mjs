@@ -479,7 +479,7 @@ const I18N_DE = {
     "Zieh ein Körperteil der Ente im Viewport und lass los: sie hält die Pose. Füg sie als Keyframe zu ihrem Zeitpunkt hinzu. Der erste Keyframe ist die Grundpose bei 0 s, der letzte liegt am Ende der Bewegung.",
   "Keyframe at": "Keyframe bei", "Home pose": "Grundpose", "Again": "Nochmal", "Back to posing": "Zurück zum Posieren",
   "Episode length": "Episodenlänge", "Progress": "Fortschritt",
-  "Training": "Training", "Try the network on the duck": "Netz an der Ente testen", "Download .onnx": ".onnx herunterladen", "Expert settings": "Experteneinstellungen",
+  "Training": "Training", "Try the network on the duck": "Netz an der Ente testen", "Walking network: W A S D, the pad or the stick": "Laufnetz: W A S D, Gamepad oder Stick", "iteration": "Runde", "Download .onnx": ".onnx herunterladen", "Expert settings": "Experteneinstellungen",
   "Workers": "Worker", "Ducks per worker": "Enten je Worker", "Iterations": "Iterationen", "Initial action noise": "Aktionsrauschen am Anfang", "Learning rate": "Lernrate",
   "Recipe": "Rezept", "Duck steps": "Entenschritte", "Steps / s": "Schritte / s", "Mean episode return": "Mittlere Episoden-Rückgabe",
   "Action noise (std)": "Aktionsrauschen (std)", "Pose error (degrees)": "Posenfehler (Grad)",

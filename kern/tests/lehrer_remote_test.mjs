@@ -160,6 +160,23 @@ resumed.remotePractice=async run=>{
   resumed.end(run);
 };
 await resumed.reconnectRemote();
+// A walking network (velocity task) is tried on the duck too: it walks on the stage, driven by the keys.
+const walker=trainer("local");
+const walkCommands=[];
+walker.engine={command:c=>{walkCommands.push(c);return {ok:true};}};
+const walkRun={task:"velocity",label:"velocity",name:"velocity",move:null,token:"w1"};
+walker.run=walkRun;
+walker.s=null;  // the Lehrer's workspace is closed: nothing goes on a stage by itself
+walker.acceptNetwork(walkRun,new Uint8Array([1,2]),7);
+assert.deepEqual(walker.onnx.preview,{kind:"velocity"});
+assert.deepEqual(walkCommands,[]);
+walker.previewNetwork();
+assert.deepEqual(walkCommands,[{cmd:"trainerPreview",kind:"velocity",onnx:"AQI="}]);
+// Open: each checkpoint of the run goes onto the duck at once (live)
+walker.s={stage:"test",testing:"lehrer_walk"};
+walker.acceptNetwork(walkRun,new Uint8Array([3,4]),8);
+assert.deepEqual(walkCommands.at(-1),{cmd:"trainerPreview",kind:"velocity",onnx:"AwQ="});
+walker.run=null;
 const idle=trainer("local");
 store.clear();
 idle.remoteRequest=async ()=>({...active,state:"done"});

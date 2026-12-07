@@ -85,6 +85,7 @@ struct GameWorld::WalkerBrain {
   bool fed = false;                // set_walker_feed: the real robot's sensors in place of the body's
   GameWorld::WalkerFeed feed;
   bool script_timing = false;      // set_walker_script_timing: fed as scripts/infer_policy.py feeds its policy
+  std::shared_ptr<const WalkerPolicy> gait;  // set_walker_gait: the walking network in place of velstand (the Lehrer's preview)
   // The trunk at the start of this physics step and of the one before (drive_walkers): Pollen's
   // script reads the gyro from MuJoCo's sensor data and the trunk's attitude from xquat, and both
   // are of the state the last step started with, one physics step older than the joints' angles.

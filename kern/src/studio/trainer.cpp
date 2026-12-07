@@ -105,11 +105,11 @@ json::Value key_json(const MotionKey& k) {
 
 }  // namespace
 
-bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck) {
+bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode) {
   trainer_.lift = trainer_.pitch = 0;  // a fresh stage: the robot stands
   end_gizmo(false);
   for (Viewport& v : views_) end_drag(v);
-  if (!world_->start(level, game::SimMode::simulate)) {
+  if (!world_->start(level, mode)) {
     report(std::string("Could not start: ") + last_error(), "error");
     return false;
   }
@@ -526,13 +526,32 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     // A recovered network is previewed on a temporary stage, never written
     // into the currently open level or its undo history.
     const std::string kind = str("kind");
-    if (kind != "motion" && kind != "jump") return error("This task has no motion preview");
+    if (kind != "motion" && kind != "jump" && kind != "velocity") return error("This task has no preview");
     std::string bytes;
     game::WalkerPolicy net;
     if (!json::base64_decode(str("onnx"), bytes) ||
         !game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), net) ||
         net.dims.empty() || net.dims.front() != 61 || net.dims.back() != 14)
       return error("The network is not one the robot runs");
+    if (kind == "velocity") {
+      // A walking network (the velocity task): the duck walks, turns and stands with it in place of
+      // velstand, on the ground it trained on. The stage runs as Play with the duck as its player:
+      // the keys, the pad and the touch stick give the commands. On a stage that walks already the
+      // newer network takes over where the duck is (each checkpoint of a run, live).
+      if (t.stage == TrainerStage::test && t.testing == "lehrer_walk" &&
+          world_->set_walker_gait(t.duck, std::make_shared<const game::WalkerPolicy>(net))) {
+        touch();
+        return ok();
+      }
+      ActorId duck = 0;
+      game::Level stage = test_stage(duck, {});
+      stage.world.player = duck;
+      if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play)) return error("The Lehrer's stage could not start");
+      if (!world_->set_walker_gait(duck, std::make_shared<const game::WalkerPolicy>(std::move(net)))) return error("The stage has no Micro Duck");
+      t.testing = "lehrer_walk";
+      touch();
+      return ok();
+    }
     const f64 duration = kind == "jump" ? game::kJumpSeconds : num("duration", -1);
     if (!std::isfinite(duration) || duration < kMotionMinSeconds || duration > kMotionMaxSeconds)
       return error("Invalid preview duration");
