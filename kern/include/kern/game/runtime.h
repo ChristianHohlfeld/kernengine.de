@@ -496,7 +496,9 @@ class GameWorld {
   /// comparison.
   bool set_walker_script_timing(ActorId id, bool on);
   /// The network the walker walks, turns and stands with in place of its gait's (velstand): one the
-  /// Lehrer trained on the velocity task, tried on the duck. Null: its gait's again.
+  /// Lehrer trained on the velocity task, tried on the duck. Then the network alone has the robot, as
+  /// in training: no daemon (fall, park, pick-up watch, idle look-around), no moves on the keys.
+  /// Null: its gait's again.
   bool set_walker_gait(ActorId id, std::shared_ptr<const WalkerPolicy> net);
   /// Keyframe posing (in a level without gravity): the trunk is pinned and every joint holds the
   /// angle it has; a link taken with the mouse joint (begin_grab) swings free within its hinges'
