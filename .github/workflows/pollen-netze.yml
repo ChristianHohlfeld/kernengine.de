@@ -1,0 +1,41 @@
+# Pollen's policy set as the robot gets it: huggingface.co/pollen-robotics/microduck-policies at a
+# revision (default: main, resolved to its commit), every file with its SHA-256, as an artifact. Kern
+# vendors the networks in kern/third_party/microduck (README there); this is how a new release of the
+# set is fetched and checked before it goes in.
+name: Pollen-Netze
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "A revision of pollen-robotics/microduck-policies (a commit, or main)"
+        required: false
+        default: "main"
+permissions:
+  contents: read
+jobs:
+  netze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch the set
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          mkdir -p netze
+          api="https://huggingface.co/api/models/pollen-robotics/microduck-policies/revision/$REVISION"
+          curl -fsSL --retry 3 "$api" -o netze/model.json
+          sha="$(python3 -c 'import json; print(json.load(open("netze/model.json"))["sha"])')"
+          echo "revision $REVISION = commit $sha" | tee netze/REVISION
+          python3 -c 'import json; [print(s["rfilename"]) for s in json.load(open("netze/model.json"))["siblings"]]' > netze/files
+          while read -r f; do
+            curl -fsSL --retry 3 -o "netze/$f" "https://huggingface.co/pollen-robotics/microduck-policies/resolve/$sha/$f"
+          done < netze/files
+          # (the commits of the set: which revision carried which velstand)
+          curl -fsSL --retry 3 "https://huggingface.co/api/models/pollen-robotics/microduck-policies/commits/main" -o netze/commits.json || true
+          curl -fsSL --retry 3 "https://huggingface.co/api/models/pollen-robotics/microduck-policies/refs" -o netze/refs.json || true
+          (cd netze && sha256sum $(cat files) | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pollen-netze
+          path: netze/
