@@ -11,13 +11,13 @@ import {tr, escHtml} from "./game.mjs";
 /** The address of the duck last connected to (this device). */
 const ROBOT_ADDRESS = "kern-studio.robot-address.v1";
 /** The servos in Pollen's order (JOINT_IDS) and what they are. */
-const IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
-const NAMES = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw",
+const ROBOT_IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
+const ROBOT_NAMES = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw",
   "head_roll", "mouth", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"];
-const MOUTH = 9;   // the model (and the Lehrer's puppet) has 14 joints: all but the mouth
-const OFFICIAL = [["zero", "Zero"], ["stand", "Stand"], ["sit", "Sit"], ["fold", "Fold"]];
-const DEG = 180 / Math.PI;
-const store = {
+const ROBOT_MOUTH = 9;   // the model (and the Lehrer's puppet) has 14 joints: all but the mouth
+const ROBOT_OFFICIAL = [["zero", "Zero"], ["stand", "Stand"], ["sit", "Sit"], ["fold", "Fold"]];
+const ROBOT_DEG = 180 / Math.PI;
+const robotStore = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } },
 };
@@ -57,7 +57,7 @@ export class RobotPanel {
   /** The duck's own Studio (served by kern_robotd) speaks to it on its own origin. */
   defaultAddress() {
     if (location.protocol === "http:" && !/^(localhost|127\.)/.test(location.hostname) || location.port === "8080") return location.host;
-    return store.get(ROBOT_ADDRESS) || "";
+    return robotStore.get(ROBOT_ADDRESS) || "";
   }
 
   // ---- the connection ----
@@ -77,7 +77,7 @@ export class RobotPanel {
     try { ws = new WebSocket(`ws://${address}/robot/ws`); } catch (e) { this.status(String(e.message || e), true); return; }
     this.ws = ws;
     ws.onopen = async () => {
-      store.set(ROBOT_ADDRESS, address);
+      robotStore.set(ROBOT_ADDRESS, address);
       this.info = await this.call("hello");
       this.status(`${this.info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${this.info.port} · gains P${this.info.gains.kp} D${this.info.gains.kd} limit ${this.info.gains.limit}`);
       this.el.rbCal.textContent = this.info.calibration;
@@ -137,8 +137,8 @@ export class RobotPanel {
   /** The real duck's 14 model joints (the puppet's order), null where a servo did not answer. */
   pose() {
     const out = [];
-    IDS.forEach((id, i) => {
-      if (i === MOUTH) return;
+    ROBOT_IDS.forEach((id, i) => {
+      if (i === ROBOT_MOUTH) return;
       const r = this.rows.get(id);
       out.push(r?.at && Number.isFinite(r.rad) ? r.rad : null);
     });
@@ -181,7 +181,7 @@ export class RobotPanel {
         `<div id="rbFound" data-i18n-skip></div>`, true) +
       sec("poses", "Poses",
         field("Time", `<input class="num" id="rbSeconds" value="2" inputmode="decimal"> <span class="dim">s</span>`) +
-        `<div class="tr-buttons">${OFFICIAL.map(([k, l]) => `<button class="btn small" data-official="${k}" type="button">${l}</button>`).join("")}</div>`) +
+        `<div class="tr-buttons">${ROBOT_OFFICIAL.map(([k, l]) => `<button class="btn small" data-official="${k}" type="button">${l}</button>`).join("")}</div>`) +
       sec("zero", "Zero calibration",
         `<p class="tr-note">Hold the duck in its zero pose (the official keyframe "Zero"), select the servos in the table, then calibrate: each one's present reading becomes 2048. Undo writes the old offsets back.</p>` +
         `<div class="tr-buttons"><button class="btn small" id="rbCalibrate" type="button">Calibrate selected</button><button class="btn small" id="rbUndo" type="button">Undo last</button></div>`, true) +
@@ -222,7 +222,7 @@ export class RobotPanel {
       if (!r?.ok) { this.toast(tr(r?.error || "Open the Lehrer first")); return; }
       const rad = [];
       let k = 0;
-      IDS.forEach((id, i) => rad.push(i === MOUTH ? null : r.joints[k++]));
+      ROBOT_IDS.forEach((id, i) => rad.push(i === ROBOT_MOUTH ? null : r.joints[k++]));
       this.act("joints", {rad, seconds: this.seconds()});
     };
     const twist = () => [+el.rbVx.value, +el.rbVy.value, +el.rbWz.value];
@@ -266,8 +266,8 @@ export class RobotPanel {
     this.el.rbFound.innerHTML = `<p class="tr-note">Searching ...</p>`;
     const r = await this.call("find");
     if (!r.ok) { this.el.rbFound.innerHTML = `<p class="tr-note bad">${escHtml(r.error)}</p>`; return; }
-    const free = IDS.filter(id => !r.found.some(f => f.id === id));
-    const opts = free.map(id => `<option value="${id}">${id} · ${NAMES[IDS.indexOf(id)]}</option>`).join("");
+    const free = ROBOT_IDS.filter(id => !r.found.some(f => f.id === id));
+    const opts = free.map(id => `<option value="${id}">${id} · ${ROBOT_NAMES[ROBOT_IDS.indexOf(id)]}</option>`).join("");
     this.el.rbFound.innerHTML = r.found.map(f => {
       const what = f.kind === "imu" ? "IMU board" : f.known ? `${f.joint}` : "new servo";
       const set = f.kind === "servo" && !f.known && free.length
@@ -277,7 +277,7 @@ export class RobotPanel {
   }
 
   async calibrate() {
-    const ids = IDS.filter(id => this.selected.has(id));
+    const ids = ROBOT_IDS.filter(id => this.selected.has(id));
     if (!ids.length) { this.toast("Select the servos to calibrate in the table"); return; }
     const plan = await this.call("calib_plan", {ids});
     if (!plan.ok) { this.toast(tr(plan.error)); return; }
@@ -300,16 +300,16 @@ export class RobotPanel {
   renderRows() {
     if (!this.el) return;
     const imu = this.imu;
-    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * DEG).toFixed(1)).join(" ")} °/s` : this.info ? "IMU board: no answer" : "";
+    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : this.info ? "IMU board: no answer" : "";
     const head = `<div class="rb-row rb-head"><span></span><span>Id</span><span>Joint</span><span>Angle</span><span>Raw</span><span>°C</span><span>V</span><span>mA</span><span></span></div>`;
-    const rows = IDS.map((id, i) => {
+    const rows = ROBOT_IDS.map((id, i) => {
       const r = this.rows.get(id);
       const at = r?.at;
       const hold = r?.torque === 1;
       return `<div class="rb-row${at ? "" : " off"}${hold ? " hold" : ""}" data-id="${id}">` +
         `<input type="checkbox" data-pick="${id}"${this.selected.has(id) ? " checked" : ""} aria-label="Select ${id}">` +
-        `<b>${id}</b><span class="rb-name">${NAMES[i].replace(/_/g, " ")}</span>` +
-        `<span>${at && Number.isFinite(r.rad) ? (r.rad * DEG).toFixed(1) + "°" : "-"}</span><span>${at ? r.pos : "-"}</span>` +
+        `<b>${id}</b><span class="rb-name">${ROBOT_NAMES[i].replace(/_/g, " ")}</span>` +
+        `<span>${at && Number.isFinite(r.rad) ? (r.rad * ROBOT_DEG).toFixed(1) + "°" : "-"}</span><span>${at ? r.pos : "-"}</span>` +
         `<span>${at ? r.temp : ""}</span><span>${at ? r.volt.toFixed(1) : ""}</span><span>${at ? Math.round(r.current_ma) : ""}</span>` +
         `<span class="rb-acts"><button class="btn small" data-jog="-20" type="button" title="Goal 20 steps down"${at && hold ? "" : " disabled"}>-</button>` +
         `<button class="btn small" data-jog="20" type="button" title="Goal 20 steps up"${at && hold ? "" : " disabled"}>+</button>` +
