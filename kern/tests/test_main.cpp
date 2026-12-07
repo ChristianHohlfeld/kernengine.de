@@ -24,6 +24,7 @@
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
 #include "kern/lehrer/ppo.h"
+#include "kern/lehrer/recipe.h"
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/backend.h"
 #include "kern/lehrer/kalibrierung.h"
@@ -14182,6 +14183,47 @@ TEST(micro_duck_policy_loader_reads_the_onnx_files) {
   game::micro_duck_policy(obs, b);
   for (int i = 0; i < 14; ++i) CHECK(a[i] == b[i]);
   CHECK(p.meta("joint_names").rfind("left_hip_yaw", 0) == 0);
+}
+
+// The Lehrer's check of a walking network (lehrer::evaluate_walking, every saved snapshot of a velocity
+// training): Pollen's velstand walks and turns on the clean duck; alpha_stand, a network that only
+// stands, takes no step on any command - what a mean return alone cannot tell apart.
+TEST(lehrer_checks_whether_a_walking_network_walks) {
+  auto load = [](const char* name, game::WalkerPolicy& p) {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../third_party/microduck/" + name;
+    std::vector<u8> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(f);
+    }
+    return game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p);
+  };
+  auto act = [](void* u, const f32* o, f32* a) { static_cast<const game::WalkerPolicy*>(u)->run(o, a); };
+  game::WalkerPolicy walk, stand;
+  CHECK(load("velstand.onnx", walk));
+  CHECK(load("alpha_stand.onnx", stand));
+  const lehrer::WalkReport w = lehrer::evaluate_walking(act, &walk, lehrer::recipe_for("velocity"));
+  const lehrer::WalkReport s = lehrer::evaluate_walking(act, &stand, lehrer::recipe_for("velocity"));
+  if (std::getenv("KERN_DUCK_PRINT")) {
+    std::printf("velstand: forward %.3f m/s %.2f steps/s, turn %.3f rad/s, stand %.2f steps/s, falls %d\n", w.forward.speed, w.forward.touchdowns,
+                w.turn.rate, w.stand.touchdowns, w.falls());
+    std::printf("alpha_stand: forward %.3f m/s %.2f steps/s, turn %.3f rad/s, falls %d\n", s.forward.speed, s.forward.touchdowns, s.turn.rate, s.falls());
+  }
+  // velstand (measured 7.12.2026): forward 0.121 m/s at 4.0 touchdowns/s, turning 0.791 rad/s, still at 0.
+  CHECK(w.falls() == 0);
+  CHECK(w.forward.speed > 0.08f && w.forward.touchdowns > 2.0f);
+  CHECK(w.turn.rate > 0.5f && w.turn.touchdowns > 2.0f);
+  CHECK(w.stand.touchdowns < 0.5f && std::fabs(w.stand.speed) < 0.02f);
+  // alpha_stand: no step, no speed, no turn.
+  CHECK(s.falls() == 0);
+  CHECK(s.forward.touchdowns < 0.5f && std::fabs(s.forward.speed) < 0.02f && std::fabs(s.turn.rate) < 0.05f);
+  // The report the Lehrer shows.
+  json::Value v;
+  CHECK(json::parse(lehrer::walk_report_json(w), v));
+  CHECK(v["falls"].as_number() == 0 && v["forward"]["command"][std::size_t{0}].as_number() > 0.29);
 }
 
 TEST(micro_duck_rolls_forward_on_its_skates) {
