@@ -1091,3 +1091,15 @@ Online war SpawnCity aus den Blueprints unbenutzbar (eine echte Kachel ~140 s). 
 - Stand der Messung: schlimmster Frame 320 → ~95 ms (Quelle ~85), Start 64 ms (Quelle 8). Offen: Start (Graphen der Shell lesen, Engine-Typen je Graph kopiert),
   Jobs (run_tile 1,2 G vs 0,67 G Instruktionen: clip_to_tile, furnish), Typed<T> nicht trivial (Listen kopieren elementweise), Vec2.
 - Maschine hier: 2 Kerne – Engine-Tests ~25 min, Konverter-Fälle ~60 min; blueprint_native lokal OOM (CI deckt ab).
+
+## 7.12. 09:40 — SpawnCity: Projekt (Klassen) gegen Quell-Build (Claude, SpawnCity-Sitzung)
+- Live: #65 (main 1d87187e, gh-pages „SpawnCity: 1d87187e“): Listen-Schnellpfade, kalter Schleifenwächter, `kern::read(L)[i]` (Get durch const-Sicht),
+  `&&`/`||` aus Vergleichen als Formeln, Engine-Bibliotheken erst bei Bedarf gelesen, Shell nennt Structs der Bibliotheken nur beim Namen. Changelog #67.
+- PR #66 Vector2 (`kern::Vec2` eigener Typ: vector2/vector2_list, Knoten make/break/add/sub/scale; dot/cross/length bleiben die der Engine): lokal grün
+  (Engine 76.420 Checks, native Klassen, Spiel-Tests 117, wege, mathf bit-gleich), CI läuft. −2,3 % Instruktionen.
+- Messung (callgrind, Tempo-Kachel): Projekt 1.612 M ↔ Quelle 1.208 M (×1,33); gestartet 13 ↔ 5 ms; platziert ~118 ↔ ~88 ms.
+  Anteile: Grenzprüfungen ~90 M, Schleifenwächter ~60 M (Semantik – nur wo beweisbar überflüssig wegnehmbar), Start ~40 M (Shell-JSON + 12 Engine-Bibliotheken),
+  Rest verteilt (Clip +38, furnish +66, Decoder +40, Terrain +40: Zugriffsketten je Element bei Bereichs-for, Kopien, Codeform).
+- Verworfen nach Messung: fmin/fmax ohne Sprünge (+6 M), KERN_PURE als [[gnu::pure]] (+15 M). feat/lazy-calls (Aufruf in ?:/&&-Zweig nur wo C++ ihn macht): −1 M, Treue.
+- Nächstes: flache Schleifen (Wächter einmal je Schleife, wo der Rumpf nichts zählt – Writer-Analyse, Reader prüft), bewiesene Grenzen (Zählschleife über die eigene Liste),
+  Start ohne JSON-Parse der Shell.
