@@ -1,0 +1,400 @@
+--- rigid_spec: line 37: namespace Quat { Quat axis_angle(const Vec3& axis, const float& radians); }
+--- rigid_spec: clang: /tmp/kern-converted-check-v90ty9b_/test_rigid_spec.cpp:36:7: note: previous definition is here
+--- rigid_spec: line 36: using Quat = ::kern::Quat;
+--- rigid_spec: clang: /tmp/kern-converted-check-v90ty9b_/test_rigid_spec.cpp:317:11: error: redefinition of 'Quat' as different kind of symbol
+--- rigid_spec: line 317: namespace Quat { inline Quat axis_angle(const Vec3& axis, const float& radians) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.quat.axis_angle", {converted::value_of(axis), converted::value_of(radians)}); Quat kern_result = converted::quiet<Quat>(); converted::take_as<Quat>(kern_result, kern_out[0]); return kern_result; } }
+--- rigid_spec: clang: /tmp/kern-converted-check-v90ty9b_/test_rigid_spec.cpp:36:7: note: previous definition is here
+--- rigid_spec: line 36: using Quat = ::kern::Quat;
+--- rigid_spec: clang: 2 errors generated.
+--- rigid_spec: without the engine 0x55f7ad2ac058: redefinition of 'Quat' as different kind of symbol
+    Reader::more (1): written
+    Reader::varint (13): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::sub (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::varint(), a step)
+    Reader::text (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::varint(), a step)
+    Reader::skip (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::varint(), a step)
+    Reader::le32 (1): written
+    Reader::fixed64 (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::fixed32 (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    zigzag (1): written
+    read_value (18): written (a step: it calls Reader::varint(), a step; it calls Reader::text(), a step; it calls Reader::fixed32(), a step; it calls Reader::fixed64(), a step; it calls Reader::skip(), a step)
+    read_geometry (21): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::varint(), a step)
+    Layer::tag (5): written
+    Layer::text (4): written
+    Layer::number (4): written
+    Tile::layer (5): written
+    ring_area (6): written
+    wanted_layer (6): written
+    open_layer (15): written (a step: it changes a place of its caller (a reference input); it changes layer (an input it is handed by reference or pointer); it calls Reader::varint(), a step; it calls Reader::text(), a step; it calls Reader::sub(), a step; it calls read_value(), a step; it calls Reader::skip(), a step)
+    read_feature (22): written (a step: it changes a place of its caller (a reference input); it changes f (an input it is handed by reference or pointer); it calls Reader::varint(), a step; it calls Reader::sub(), a step; it calls Reader::skip(), a step; it calls read_geometry(), a step)
+    Decoder::begin (25): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::varint(), a step; it calls Reader::skip(), a step; it calls Reader::sub(), a step; it calls Reader::text(), a step)
+    Decoder::step (30): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls open_layer(), a step; it calls read_feature(), a step)
+    decode (7): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer); it calls Decoder::begin(), a step; it calls Decoder::step(), a step)
+    put_varint (4): written (a step: it changes a place of its caller (a reference input); it changes o (an input it is handed by reference or pointer))
+    put_key (1): written (a step: it changes a place of its caller (a reference input); it changes o (an input it is handed by reference or pointer); it calls put_varint(), a step)
+    put_bytes (5): written (a step: it changes a place of its caller (a reference input); it changes o (an input it is handed by reference or pointer); it calls put_key(), a step; it calls put_varint(), a step)
+    put_bytes (5): written (a step: it changes a place of its caller (a reference input); it changes o (an input it is handed by reference or pointer); it calls put_key(), a step; it calls put_varint(), a step)
+    zz (1): written
+    Writer::begin_layer (5): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Writer::feature (42): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls put_key(), a step; it calls put_varint(), a step; it calls put_bytes(), a step)
+    Writer::end_layer (21): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls put_key(), a step; it calls put_varint(), a step; it calls put_bytes(), a step)
+rigid_spec                      3 /    3 functions       51 /     51 lines
+    capsule_between (14): written
+    create_body (29): written (a step: it changes w (an input it is handed by reference or pointer); it runs the engine's engine.world.create_body; it runs the engine's engine.world.create_shape; it runs the engine's engine.world.set_mass_data)
+    box_inertia (8): written (a step: it changes a place of its caller (a reference input); it changes mass (an input it is handed by reference or pointer))
+settings                        3 /    3 functions        3 /      3 lines
+    Settings::get (1): written
+    Settings::on (1): written
+    Settings::version (1): written
+settings_cpp                    7 /    7 functions       52 /     52 lines
+    escape_into (7): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer))
+    num (5): written
+    opt_spec (3): written
+    find_opt (5): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer))
+    Settings::Settings (3): written (a step: it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Settings::values_json (11): written
+    Settings::schema_json (18): written (a step: it calls escape_into(), a step)
+sound_fx                        1 /    1 functions        1 /      1 lines
+    SoundFx::ready (1): written
+sound_fx_cpp                    4 /    4 functions      152 /    152 lines
+    loop_of (13): written (a step: it runs the engine's engine.audio.mix_into; it runs the engine's engine.audio.make_seamless; it runs the engine's engine.audio.normalize)
+    SoundFx::init (102): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls loop_of(), a step; it runs the engine's engine.mixer.adopt_clip)
+    SoundFx::drive (25): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it runs the engine's engine.mixer.stop; it runs the engine's engine.mixer.play; it runs the engine's engine.mixer.set_volume; it runs the engine's engine.mixer.set_pitch; it runs the engine's engine.mixer.set_position)
+    SoundFx::update (12): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls SoundFx::drive(), a step)
+spiel_cpp                       4 /    4 functions       12 /     12 lines
+    key (1): written
+    json_escape (9): written
+    pad_down (1): written
+    pad_hit (1): written
+terrain                         8 /    8 functions       11 /     11 lines
+--- terrain_cpp: clang: /tmp/kern-converted-check-zp7i43yo/test_terrain_cpp.cpp:2219:27: error: cannot define or redeclare 'init' here because namespace 'converted_terrain_cpp' does not enclose namespace 'GeoProjector'
+--- terrain_cpp: line 2219: inline bool GeoProjector::init(const double& lon, const double& lat) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.init", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); converted::take_as<GeoProjector>((*this), kern_out
+--- terrain_cpp: clang: /tmp/kern-converted-check-zp7i43yo/test_terrain_cpp.cpp:2219:193: error: invalid use of 'this' outside of a non-static member function
+--- terrain_cpp: line 2219: inline bool GeoProjector::init(const double& lon, const double& lat) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.init", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); converted::take_as<GeoProjector>((*this), kern_out
+--- terrain_cpp: clang: /tmp/kern-converted-check-zp7i43yo/test_terrain_cpp.cpp:2219:220: error: use of undeclared identifier 'lon'; did you mean 'log'?
+--- terrain_cpp: line 2219: inline bool GeoProjector::init(const double& lon, const double& lat) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.init", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); converted::take_as<GeoProjector>((*this), kern_out
+--- terrain_cpp: has lon at line 423: lon = p.lon0 + x / (GeoProjector::kEarthRadius * p.cos_lat) / GeoProjector::kRad;
+--- terrain_cpp: has lon at line 429: lon = (t.x + fx) / n * 360 - 180;
+--- terrain_cpp: clang: /usr/include/x86_64-linux-gnu/bits/mathcalls.h:104:17: note: 'log' declared here
+--- terrain_cpp: without the engine 0x7fd299d9d478: cannot define or redeclare 'init' here because namespace 'converted_terrain_cpp' does not enclose namespace 'GeoProjector'
+--- terrain_cpp: without the engine 0x7fd299d9d908: cannot define or redeclare 'project' here because namespace 'converted_terrain_cpp' does not enclose namespace 'GeoProjector'
+--- terrain_cpp: without the engine 0x562a033ebbe8: cannot define or redeclare 'valid' here because namespace 'converted_terrain_cpp' does not enclose namespace 'Body'
+    Terrain::settled (1): written
+    Terrain::has_dem (1): written
+    Terrain::deformed (4): written
+    Terrain::crater_count (1): written
+    CraterRec::operator== (1): written
+    Terrain::take_changes (1): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::stats (1): a name for a place - written where it is called
+    terrarium_height (1): written
+terrain_cpp                    79 /   79 functions     1277 /   1277 lines
+    Terrain::water_level (1): written
+    key2 (1): written
+    key3 (3): written
+    sx28 (1): written
+    unkey3 (5): written (a step: it changes a place of its caller (a reference input); it changes level (an input it is handed by reference or pointer))
+    rect_distance (4): written
+    merc_y (4): written
+    merc_x (1): written
+    slide (18): written (a step: it changes a place of its caller (a reference input); it changes dst (an input it is handed by reference or pointer))
+    box_blur (14): written (a step: it changes a place of its caller (a reference input); it changes dst (an input it is handed by reference or pointer))
+    filter_pass (10): written (a step: it changes a place of its caller (a reference input); it changes h (an input it is handed by reference or pointer); it calls slide(), a step; it calls box_blur(), a step)
+    crater_profile (7): written
+    bare_earth (6): written (a step: it changes a place of its caller (a reference input); it changes h (an input it is handed by reference or pointer); it calls filter_pass(), a step)
+    dem_grid_job (50): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer); it runs the engine's engine.geo_projector.init; it calls unproject(), a step; it calls bare_earth(), a step)
+    Terrain::start (8): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::clear(), a step)
+    Terrain::clear (43): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it runs the engine's engine.renderer.remove; it runs the engine's engine.world.destroy_body; it runs the engine's engine.jobs.cancel)
+    Terrain::disable_dem (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it runs the engine's engine.jobs.cancel)
+    Terrain::take_requests (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::provide (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::fail (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::sample_dem (13): written (a step: it changes a place of its caller (a reference input); it changes ok (an input it is handed by reference or pointer))
+    interior_of (1): written
+    rect_in (1): written
+    Terrain::interior (3): written
+    Terrain::covers (8): written
+    Terrain::plan_windows (41): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::plan_dem(), a step; it calls Terrain::plan_windows_match(), a step)
+    Terrain::plan_dem (51): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls unproject(), a step; it calls Terrain::disable_dem(), a step)
+    Terrain::run_job (69): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::run_job_mine(), a step; it runs the engine's engine.jobs.submit; it runs the engine's engine.jobs.take; it calls Terrain::dirty(), a step)
+    Terrain::grid_at (9): written
+    Terrain::elevation (11): written
+    road_key (1): written
+    Terrain::road_field (12): written
+    Terrain::set_corridors (45): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::remove_corridors(), a step; it calls Terrain::dirty(), a step)
+    Terrain::remove_corridors (12): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::dirty(), a step)
+    Terrain::corridor_set (8): written
+    Terrain::corridors_at (1): written
+    Terrain::road_level (22): written
+    Terrain::node_height (12): written
+    Terrain::height (7): written
+    Terrain::normal (4): written
+    Terrain::footprint_base (12): written
+    Terrain::sampler (7): written
+    Terrain::water_cell (7): written
+    Terrain::set_water_cell (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::on_bridge (9): written
+    Terrain::water_at (5): written
+    Terrain::flow_at (7): written
+    Terrain::surface_at (6): written
+    Terrain::add_water_polygon (23): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::set_water_cell(), a step; it calls Terrain::dirty(), a step)
+    Terrain::add_waterway (31): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::set_water_cell(), a step; it calls Terrain::dirty(), a step)
+    Terrain::add_bridge (8): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::dirty(), a step)
+    albedo (9): written
+    srgb_lin8 (1): written
+    Terrain::take_image_requests (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::image_bounds (9): written (a step: it calls tile_lonlat(), a step; it runs the engine's engine.geo_projector.project)
+    Terrain::plan_images (24): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls unproject(), a step; it calls Terrain::image_bounds(), a step; it calls Terrain::repaint(), a step)
+    Terrain::provide_image (36): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::image_bounds(), a step; it calls Terrain::repaint(), a step)
+    Terrain::fail_image (4): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Terrain::ground_albedo (14): written (a step: it changes a place of its caller (a reference input); it changes lin (an input it is handed by reference or pointer); it calls unproject(), a step)
+    srgb_to_linear (1): written
+    linear_to_srgb (1): written
+    to_linear (1): written
+    to_srgb (1): written
+    Terrain::add_tint (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::repaint(), a step)
+    Terrain::remove_tints (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::repaint(), a step)
+    Terrain::repaint (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls unkey3(), a step)
+    Terrain::add_crater (12): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::dirty(), a step)
+    Terrain::crater_list (4): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer))
+    Terrain::set_craters (13): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::crater_list(), a step; it calls Terrain::dirty(), a step)
+    Terrain::dirty (21): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls unkey3(), a step)
+    Terrain::ground_ready (5): written
+    Terrain::has_collision (4): written
+    Terrain::want_tiles (60): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls want_tiles_finish(), a step)
+    Terrain::build_render_tile (91): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::ground_albedo(), a step; it calls MeshData::push(), a step; it calls build_render_tile_skirt(), a step; it runs the engine's engine.renderer.allocate_id; it runs the engine's engine.upsert; it runs the engine's engine.renderer.release_id; it runs the engine's engine.renderer.remove)
+    Terrain::build_collision_tile (43): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it runs the engine's engine.world.create_body; it runs the engine's engine.world.create_shape; it runs the engine's engine.world.destroy_body)
+    Terrain::build_water_chunk (117): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::build_water_chunk_wet(), a step; it calls Terrain::build_water_chunk_quad(), a step; it calls Terrain::build_water_chunk_vtx(), a step; it runs the engine's engine.renderer.remove; it runs the engine's engine.renderer.allocate_id; it runs the engine's engine.upsert; it runs the engine's engine.renderer.release_id)
+    Terrain::ready_at (12): written
+    Terrain::update (50): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::plan_windows(), a step; it calls Terrain::plan_images(), a step; it calls Terrain::run_job(), a step; it calls Terrain::want_tiles(), a step; it calls unkey3(), a step; it calls Terrain::build_render_tile(), a step; it calls Terrain::build_water_chunk(), a step; it runs the engine's engine.renderer.remove)
+    Terrain::collide (46): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Terrain::want_tiles(), a step; it calls Terrain::build_collision_tile(), a step; it runs the engine's engine.world.destroy_body)
+tiles                           2 /    2 functions        2 /      2 lines
+--- tiles_cpp: clang: /tmp/kern-converted-check-oe5b3evs/test_tiles_cpp.cpp:912:27: error: cannot define or redeclare 'project' here because namespace 'converted_tiles_cpp' does not enclose namespace 'GeoProjector'
+--- tiles_cpp: line 912: inline void GeoProjector::project(const double& lon, const double& lat, double& x, double& y) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.project", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat), converted::value_of(x), converted::value_of(y)}); converted::take_as<double>(x, kern_out[0]); converted::take_as<do
+--- tiles_cpp: clang: /tmp/kern-converted-check-oe5b3evs/test_tiles_cpp.cpp:912:227: error: invalid use of 'this' outside of a non-static member function
+--- tiles_cpp: line 912: inline void GeoProjector::project(const double& lon, const double& lat, double& x, double& y) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.project", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat), converted::value_of(x), converted::value_of(y)}); converted::take_as<double>(x, kern_out[0]); converted::take_as<do
+--- tiles_cpp: clang: /tmp/kern-converted-check-oe5b3evs/test_tiles_cpp.cpp:912:254: error: use of undeclared identifier 'lon'; did you mean 'log'?
+--- tiles_cpp: line 912: inline void GeoProjector::project(const double& lon, const double& lat, double& x, double& y) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.geo_projector.project", {converted::value_of(*this), converted::value_of(lon), converted::value_of(lat), converted::value_of(x), converted::value_of(y)}); converted::take_as<double>(x, kern_out[0]); converted::take_as<do
+--- tiles_cpp: has lon at line 204: lon = (t.x + fx) / n * 360 - 180;
+--- tiles_cpp: has lon at line 208: lon = p.lon0 + x / (GeoProjector::kEarthRadius * p.cos_lat) / GeoProjector::kRad;
+--- tiles_cpp: has lon at line 913: struct Out_tile_lonlat { double lon; double lat; };
+--- tiles_cpp: has lon at line 917: struct Out_unproject { double lon; double lat; };
+--- tiles_cpp: clang: /usr/include/x86_64-linux-gnu/bits/mathcalls.h:104:17: note: 'log' declared here
+--- tiles_cpp: without the engine 0x7f376e813848: cannot define or redeclare 'project' here because namespace 'converted_tiles_cpp' does not enclose namespace 'GeoProjector'
+    TileKey::operator== (1): written
+    TileKey::hash (1): written
+tiles_cpp                      26 /   26 functions      482 /    482 lines
+    tile_at (9): written
+    tile_lonlat (5): written (a step: it changes a place of its caller (a reference input); it changes lon (an input it is handed by reference or pointer))
+    unproject (4): written (a step: it changes a place of its caller (a reference input); it changes lon (an input it is handed by reference or pointer))
+    road_width (18): written
+    road_is_water (1): written
+    road_drivable (1): written
+    parse_road (10): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer))
+    polygons (9): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Projector::Projector (11): written (a step: it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls tile_lonlat(), a step; it runs the engine's engine.geo_projector.project)
+    Projector::operator() (6): written
+    inside_side (1): written
+    cut_side (10): written
+    clip_pass (10): written (a step: it changes a place of its caller (a reference input); it changes a (an input it is handed by reference or pointer))
+    clip_to_tile (6): written (a step: it calls clip_pass(), a step)
+    hash_u32 (4): written
+    extract (120): written (a step: it changes a place of its caller (a reference input); it changes k (an input it is handed by reference or pointer); it calls Projector::Projector(), a step; it calls polygons(), a step; it calls clip_to_tile(), a step; it calls parse_road(), a step; it calls extract_areas(), a step; it calls furnish(), a step)
+    FurnishIndex::key (1): written
+    FurnishIndex::cell (1): written
+    FurnishIndex::add_seg (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    FurnishIndex::add_ring (10): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    FurnishIndex::built (14): written
+    FurnishIndex::off_roads (12): written
+    furnish (64): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer); it calls FurnishIndex::add_seg(), a step; it calls FurnishIndex::add_ring(), a step)
+    training_level (57): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer); it calls training_level_road(), a step)
+    procedural_city (64): written (a step: it changes a place of its caller (a reference input); it changes out (an input it is handed by reference or pointer); it calls Rng::range(), a step; it calls Rng::unit(), a step; it calls Rng::next(), a step)
+    clip_line (27): written (a step: it calls clip_line_close(), a step)
+touch_play                     16 /   16 functions       16 /     16 lines
+    TouchPlay::right_inset (1): written
+    TouchPlay::move (1): written
+    TouchPlay::look (1): written
+    TouchPlay::move_live (1): written
+    TouchPlay::look_live (1): written
+    TouchPlay::look_edge (1): written
+    TouchPlay::fires (1): a name for a place - written where it is called
+    TouchPlay::drop_lifted (1): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::clearance (1): written
+    TouchPlay::grenade_drag (1): written
+    TouchPlay::inject (1): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::any (1): written
+    TouchPlay::buttons (1): a name for a place - written where it is called
+    TouchPlay::mode (1): written
+    TouchPlay::no_sticks (1): written
+    TouchPlay::add (1): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+touch_play_cpp                 19 /   19 functions      292 /    292 lines
+    esc (9): written
+    btn (11): written
+    TouchPlay::set_frame (4): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls TouchPlay::layout(), a step)
+    TouchPlay::set_layout (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls TouchPlay::release_all(), a step; it calls TouchPlay::layout(), a step)
+    TouchPlay::place_row (13): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls TouchPlay::add(), a step)
+    TouchPlay::layout (129): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls TouchPlay::add(), a step; it calls TouchPlay::place_row(), a step; it calls TouchPlay::apply_dom_rects(), a step)
+    TouchPlay::set_dom_rects (4): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls TouchPlay::layout(), a step)
+    TouchPlay::apply_dom_rects (17): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::in_circle (1): written
+    TouchPlay::button_at (12): written
+    TouchPlay::release_all (13): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::take_drag (5): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::sprint (4): written
+    TouchPlay::take_zoom (5): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::held (5): written
+    TouchPlay::take_pressed (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::take_released (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::take_strike_tap (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    TouchPlay::view_json (35): written (a step: it calls view_json_stick(), a step)
+wire                           28 /   28 functions      141 /    141 lines
+    (test_SpawnCity__spiel_cpp: compiles with 2 kind(s) of warning, as in the suite: format string is not a string literal (potentially insecure) [-Wformat-security] …)
+    (test_SpawnCity__spiel_cpp: compiles with 2 kind(s) of warning, as in the suite: format string is not a string literal (potentially insecure) [-Wformat-security] …)
+    (test_SpawnCity__spiel_cpp: compiles with 2 kind(s) of warning, as in the suite: format string is not a string literal (potentially insecure) [-Wformat-security] …)
+    (test_Arondight45_StateControl: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_Arondight45_FirmwareRuntime: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_city_stream_cpp: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_city_stream_cpp: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_Arondight45_DroneFC_Core: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_touch_play: compiles with 1 kind(s) of warning, as in the suite: unused variable 'draw' [-Wunused-variable])
+    (test_SpawnCity__spiel_cpp: compiles with 2 kind(s) of warning, as in the suite: format string is not a string literal (potentially insecure) [-Wformat-security] …)
+    f32_bytes (1): written
+    put_u8 (1): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_i8 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_u16 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_i16 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_u32 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_i32 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_u64 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_i64 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_f32 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_f64 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_vec3 (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_quat (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer))
+    put_bytes (4): written (a step: it changes a place of its caller (a reference input); it changes b (an input it is handed by reference or pointer); it calls put_u16(), a step)
+    Reader::get_u8 (6): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_i8 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_u16 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_i16 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_u32 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_i32 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_u64 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_i64 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_f32 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_f64 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_vec3 (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_quat (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives))
+    Reader::get_bytes (7): written (a step: it changes a place of its caller (a reference input); it changes what is not a variable of its own (through a pointer, a reference, the place a call gives); it calls Reader::get_u16(), a step)
+    Reader::done (1): written
+
+where the Blueprints stand (kern/docs/project.md):
+  Arondight45_DroneFC_Core: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  blueprint_call: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  controls: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  drone_art: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  engine_app_app: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_audio_audio: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_audio_synth: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_game_level: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_game_runtime: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_input_actions: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_math_math: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  settings: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  shapes: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  sound_fx: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  spiel: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  touch_play: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  Arondight45_StateControl: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  controls_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  engine_gfx_mesh: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  engine_physics_physics: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  mvt: the project - the program's tiles_cpp uses it - a Blueprint of the program finds its libraries only in the project
+  settings_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  spiel_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  tiles: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  wire: the project - the program's city_jobs_cpp uses it - a Blueprint of the program finds its libraries only in the project
+  Arondight45_HardwareSensors: the project - the program's Arondight45_FirmwareRuntime uses it - a Blueprint of the program finds its libraries only in the project
+  common: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  engine_geo_mesh_data: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  mvt_cpp: the project - the program's tiles_cpp uses it - a Blueprint of the program finds its libraries only in the project
+  rigid_spec: the project - the program's drone_cpp uses it - a Blueprint of the program finds its libraries only in the project
+  Arondight45_FirmwareRuntime: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  drone_art_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  engine_geo_buildings: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  sound_fx_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  touch_play_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  drone: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  engine_geo_roads: the engine - a library of the engine - the engine has it (kern/logic/engine_libraries.h, tools/engine_api.py --libraries); neither the level nor the project holds one
+  drone_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  terrain: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  tiles_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  city_jobs_cpp: the project - the program's city_stream_cpp uses it - a Blueprint of the program finds its libraries only in the project
+  city_stream: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  terrain_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  city_stream_cpp: the project - the program's SpawnCity uses it - a Blueprint of the program finds its libraries only in the project
+  SpawnCity: the project - it implements App - the program's App (kern::run starts the program with its object)
+
+563 of 563 functions of the program are written as Blueprints (6706 of 6706 lines), and 6 of the engine's headers that they call: 45 Blueprints - 12 of source files, 1 of states, 32 of headers and of shapes
+
+60 places where the width of size_t can change the result (a hint - the Blueprint computes with the u64 of LP64):
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_jobs.cpp:104: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_jobs.cpp:83: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_jobs.cpp:90: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_jobs.cpp:97: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:1050: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:1064: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:51: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:539: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:616: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/city_stream.cpp:788: a decrement on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/mvt.cpp:142: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/mvt.cpp:319: a subtraction on size_t, converted to u64 (where size_t has 32 bits, another number)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/mvt.cpp:34: a subtraction on size_t, converted to u64 (where size_t has 32 bits, another number)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/mvt.cpp:41: a subtraction on size_t, converted to u64 (where size_t has 32 bits, another number)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/mvt.cpp:50: a subtraction on size_t, converted to u64 (where size_t has 32 bits, another number)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/spiel.cpp:447: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/spiel.cpp:576: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/spiel.cpp:642: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1078: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1081: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1082: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1087: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1090: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1103: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1112: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1124: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1169: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1175: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1178: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1246: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1252: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1253: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1257: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1260: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1270: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1279: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1281: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1288: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:1304: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:134: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:137: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:138: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:144: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:161: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:163: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:164: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:168: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:258: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:259: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:280: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:403: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:428: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:430: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:438: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:483: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:721: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:849: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/terrain.cpp:890: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/games/spawncity/src/tiles.cpp:314: a subtraction on size_t (where size_t has 32 bits, it goes round at 2^32)
+--- size_t: /home/runner/work/kernengine.de/kernengine.de/kern/include/kern/geo/mesh_data.h:39: a multiplication on size_t (where size_t has 32 bits, it goes round at 2^32)
+544 functions of the Blueprints are compared with their source, bit for bit, by the tests in tests/converted - each once, in the Blueprint it stands in; 25 names for a place are written where they are called - compared in the functions that call them
+
+what the others wait for: functions (lines)
