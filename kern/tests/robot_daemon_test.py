@@ -27,6 +27,19 @@ def check(cond, what):
         FAILS.append(what)
 
 
+def urllib_get(port, path):
+    s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    s.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    data = b""
+    while b"\r\n\r\n" not in data or len(data.split(b"\r\n\r\n", 1)[1]) < int(data.split(b"Content-Length: ")[1].split(b"\r\n")[0]):
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    s.close()
+    return data.split(b"\r\n\r\n", 1)[1]
+
+
 class Ws:
     def __init__(self, port, tls=False):
         self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
@@ -79,6 +92,59 @@ class Ws:
                 return m
 
 
+
+FAKES = {
+    "nmcli": """#!/bin/sh
+case "$*" in
+  *"device wifi list"*) printf '*:Home\\\\:Net:80:WPA2\\n:Cafe:42:\\n' ;;
+  *"-f DEVICE,TYPE,STATE,CONNECTION device"*) printf 'wlan0:wifi:connected:Home\\\\:Net\\nlo:loopback:unmanaged:\\n' ;;
+  *"wifi connect"*) [ "$4" = "Home:Net" ] && echo "Device 'wlan0' successfully activated" && exit 0; echo "Error: secrets were required ($6)"; exit 4 ;;
+  *"hotspot"*) echo "Hotspot 'Kern-Hotspot' is active"; exit 0 ;;
+  *) exit 0 ;;
+esac
+""",
+    "aplay": """#!/bin/sh
+case "$*" in *-l*) echo "card 0: Speaker"; exit 0 ;; esac
+cat > "$FAKE_OUT/played.wav"; exit 0
+""",
+    "arecord": """#!/bin/sh
+case "$*" in *-l*) echo "card 1: Mic"; exit 0 ;; esac
+python3 -c "import sys,math,struct; sys.stdout.buffer.write(b''.join(struct.pack('<h', int(3276*math.sin(i/5))) for i in range(16000)))"
+""",
+    "espeak-ng": """#!/bin/sh
+printf 'RIFF\\x24\\x00\\x00\\x00WAVEfmt '; exit 0
+""",
+    "ffmpeg": """#!/bin/sh
+printf '\\377\\330\\377\\340JFIFfake\\377\\331'; exit 0
+""",
+    "curl": """#!/bin/sh
+for a in "$@"; do last="$a"; done
+case "$last" in
+  *build.json) echo '{"sha":"cafe123"}' ;;
+  *chat/completions) cat > "$FAKE_OUT/request.json"; echo '{"choices":[{"message":{"content":"Quak! Ich laufe.","tool_calls":[{"id":"1","type":"function","function":{"name":"walk","arguments":"{\\\\"forward\\\\":0.1,\\\\"turn\\\\":0,\\\\"seconds\\\\":1}"}}]}}]}' ;;
+  *) exit 7 ;;
+esac
+""",
+    "systemd-run": "#!/bin/sh\nexit 0\n",
+    "bluetoothctl": """#!/bin/sh
+case "$*" in
+  *devices*) echo "Device E4:17:D8:12:34:56 8BitDo Ultimate 2C"; echo "Device 11:22:33:44:55:66 Phone" ;;
+  *pair*|*trust*|*connect*) echo "ok $*" ;;
+esac
+exit 0
+""",
+    "chown": "#!/bin/sh\nexit 0\n",
+}
+
+
+def fakes():
+    d = tempfile.mkdtemp(prefix="robotd-fakes-")
+    for name, text in FAKES.items():
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(d, name), 0o755)
+    return d
+
 def main():
     if len(sys.argv) > 1:
         exe = sys.argv[1]
@@ -86,8 +152,10 @@ def main():
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     state = tempfile.mkdtemp(prefix="robotd-state-")
-    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", os.path.join(KERN, "third_party", "microduck"), "--web", os.path.join(KERN, "web"), "--state", state],
-                         stdout=subprocess.PIPE, text=True)
+    fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
+    env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)
+    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", os.path.join(KERN, "third_party", "microduck"), "--ssh-home", ssh_home, "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", state],
+                         stdout=subprocess.PIPE, text=True, env=env)
     try:
         line = p.stdout.readline()
         check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) >= 10, line.strip())
@@ -244,6 +312,62 @@ def main():
         check(w["ok"] and not w["walking"], "walking stops")
         d = ws.op("dump", id=22)["raw"]
         check(d[50] == 5, f"the running P is the main program's again after a fall ({d[50]})")
+        # the system pages: overview and checklist, Wi-Fi, SSH keys, updates, camera, voice, speech, microphone, the AI
+        sy = ws.op("system")
+        ck = {c["key"]: c["done"] for c in sy["checklist"]}
+        check(sy["ok"] and "battery" in sy and ck["estop"] and ck["stood"] and ck["motion"], f"the overview and its checklist ({ck})")
+        wf = ws.op("wifi_status")
+        check(wf["ok"] and wf["mode"] == "wifi" and wf["devices"][0]["connection"] == "Home:Net", "Wi-Fi status through nmcli (an escaped ':')")
+        sc = ws.op("wifi_scan")
+        check(sc["ok"] and sc["networks"][0]["ssid"] == "Home:Net" and sc["networks"][0]["in_use"] and sc["networks"][1]["signal"] == 42, "Wi-Fi networks (an escaped ':' in a name)")
+        check(ws.op("wifi_connect", ssid="Home:Net", psk="secret123")["ok"], "connect to a network")
+        bad = ws.op("wifi_connect", ssid="Cafe", psk="wrongpass")
+        check(not bad["ok"] and "wrongpass" not in bad["error"], "a refused connection, its password not repeated")
+        check(not ws.op("wifi_connect", ssid="x", psk="short")["ok"], "a password of 5 characters refused")
+        hs = ws.op("hotspot", on=True)
+        check(hs["ok"] and hs["address"] == "10.42.0.1", "the hotspot")
+        key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl chris@laptop"
+        ka = ws.op("ssh_add", key=key)
+        check(ka["ok"] and ka["keys"][0]["fingerprint"].startswith("SHA256:") and ka["keys"][0]["comment"] == "chris@laptop", "an SSH key added")
+        check(not ws.op("ssh_add", key=key)["ok"] and not ws.op("ssh_add", key='command="x" ' + key)["ok"], "the same key twice, and options, refused")
+        kr = ws.op("ssh_remove", fingerprint=ka["keys"][0]["fingerprint"])
+        check(kr["ok"] and not kr["keys"], "... and removed")
+        up = ws.op("update_check")
+        check(up["ok"] and up["available"] == "cafe123" and up["newer"], "updates: kernengine.de's build against the duck's")
+        cam = urllib_get(port, "/robot/camera.jpg")
+        check(cam.startswith(b"\xff\xd8") and cam.endswith(b"\xff\xd9"), "the camera's still")
+        vo = ws.op("voice", tag="greet")
+        wav = open(os.path.join(fake_out, "played.wav"), "rb").read()
+        check(vo["ok"] and wav[:4] == b"RIFF" and len(wav) > 2000, f"the duck's own voice on the speaker ({len(wav)} bytes)")
+        check(ws.op("speak", text="Hallo")["ok"], "speech (espeak-ng)")
+        ml = ws.op("mic_level")
+        check(ml["ok"] and -25 < ml["dbfs"] < -15, f"the microphone's level ({ml.get('dbfs')} dBFS)")
+        check(not ws.op("ai_chat", messages=[{"role": "user", "content": "hi"}])["ok"], "the AI: no endpoint yet")
+        ws.op("ai_config", set={"url": "http://mag.local:8000/v1", "model": "qwen", "key": "k"})
+        ws.op("walk", on=1)
+        ai = ws.op("ai_chat", messages=[{"role": "user", "content": "Lauf ein Stück"}], camera=True)
+        req = json.load(open(os.path.join(fake_out, "request.json")))
+        check(ai["ok"] and ai["reply"] == "Quak! Ich laufe." and ai["tools"][0]["tool"] == "walk" and ai["tools"][0]["result"] == "done", "the AI answers and walks the duck")
+        check(any(t["function"]["name"] == "walk" for t in req["tools"]) and req["messages"][-1]["content"][1]["type"] == "image_url", "... offered the duck's tools and the camera's picture")
+        check(ws.op("ai_config")["config"]["key"] == "set", "the AI's key is not shown")
+        ws.op("walk", on=0)
+        check(not ws.op("power", action="shutdown")["ok"], "the virtual duck is not shut down")
+        # the pad on the duck itself: Bluetooth, then the joystick
+        bt = ws.op("bt_scan")
+        check(bt["ok"] and bt["devices"][0]["mac"] == "E4:17:D8:12:34:56" and "8BitDo" in bt["devices"][0]["name"], "Bluetooth: the pads around")
+        check(ws.op("bt_pair", mac="E4:17:D8:12:34:56")["ok"] and not ws.op("bt_pair", mac="nonsense")["ok"], "a pad paired (and a wrong address refused)")
+        check(ws.op("pad_state")["ok"], "the pad's state")
+        # a walking network from the Lehrer replaces one of the policy set; the other gait
+        vel = open(os.path.join(KERN, "third_party", "microduck", "velstand.onnx"), "rb").read()
+        check(ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(vel).decode())["ok"], "a walking network replaced")
+        check(not ws.op("policy", file="evil.onnx", onnx=base64.b64encode(vel).decode())["ok"], "... only files of the policy set")
+        ws.op("gait", gait="alpha")
+        ws.op("walk", on=1)
+        time.sleep(1.8)
+        st = ws.op("state")
+        check(st.get("driving") in ("stand", "walk"), f"the alpha gait drives ({st.get('driving')})")
+        ws.op("walk", on=0)
+        ws.op("gait", gait="velstand")
         # the Studio's saved poses, the Lebendigkeit, directions, the register table
         sp = ws.op("save_pose", name="test pose")
         check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")

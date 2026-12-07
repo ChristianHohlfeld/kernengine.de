@@ -3,6 +3,7 @@
 
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/recipe.h"
+#include "kern/core/dmath.h"
 #include "kern/core/json.h"
 
 namespace kern::lehrer {
@@ -74,7 +75,80 @@ JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 subs
   return rep;
 }
 
+WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds) {
+  WalkReport rep;
+  WalkTrial* trials[3] = {&rep.stand, &rep.forward, &rep.turn};
+  const f32 commands[3][3] = {{0, 0, 0}, {kWalkForward, 0, 0}, {0, 0, kWalkTurn}};
+  constexpr f32 kSettle = 2.0f;  // s: the first steps are not the gait
+  for (i32 k = 0; k < 3; ++k) {
+    WalkTrial& t = *trials[k];
+    for (i32 i = 0; i < 3; ++i) t.command[i] = commands[k][i];
+    std::unique_ptr<DuckEnv> env = make_env(recipe, 3000, k);
+    if (!env || !env->task().hold_command(commands[k])) return rep;
+    env->task().randomize = false;
+    env->reset();
+    auto yaw_of = [](const Quat& q) { return kern::dm::atan2(2.0f * (q.w * q.z + q.x * q.y), 1.0f - 2.0f * (q.y * q.y + q.z * q.z)); };
+    const i32 ticks = static_cast<i32>(std::lround(seconds / kControlDt)), settle = static_cast<i32>(std::lround(kSettle / kControlDt));
+    const f32 heading = yaw_of(env->probe().rotation);
+    const Vec3 ahead = {kern::dm::cos(heading), kern::dm::sin(heading), 0};
+    Vec3 from = env->probe().position;
+    f32 yaw = 0, last = heading, from_yaw = 0;
+    bool contact[2] = {env->probe().foot_contact[0], env->probe().foot_contact[1]};
+    i32 touchdowns = 0, held = 0;
+    for (i32 step = 1; step <= ticks; ++step) {
+      f32 a[kActions];
+      act(user, env->observation(), a);
+      const Env::Step s = env->step(a);
+      const auto& p = env->probe();
+      f32 y = yaw_of(p.rotation), d = y - last;
+      if (d > 3.14159265f) d -= 6.2831853f;
+      if (d < -3.14159265f) d += 6.2831853f;
+      yaw += d;
+      last = y;
+      if (step == settle) { from = p.position; from_yaw = yaw; }
+      if (step > settle) {
+        for (i32 f = 0; f < 2; ++f) touchdowns += p.foot_contact[f] && !contact[f];
+        ++held;
+        const f32 time = static_cast<f32>(held) * kControlDt;
+        t.speed = ((p.position.x - from.x) * ahead.x + (p.position.y - from.y) * ahead.y) / time;
+        t.rate = (yaw - from_yaw) / time;
+        t.touchdowns = static_cast<f32>(touchdowns) / time;
+      }
+      for (i32 f = 0; f < 2; ++f) contact[f] = p.foot_contact[f];
+      t.seconds = static_cast<f32>(step) * kControlDt;
+      if (s.terminal) { t.fell = true; break; }
+      if (s.timeout) break;
+    }
+  }
+  return rep;
+}
+
+std::string walk_report_json(const WalkReport& r) {
+  auto trial = [](const WalkTrial& t) {
+    json::Value v = json::Value::object();
+    json::Value c = json::Value::array();
+    for (f32 x : t.command) c.push(static_cast<f64>(x));
+    v.set("command", c);
+    v.set("speed", static_cast<f64>(t.speed));
+    v.set("rate", static_cast<f64>(t.rate));
+    v.set("touchdowns", static_cast<f64>(t.touchdowns));
+    v.set("seconds", static_cast<f64>(t.seconds));
+    v.set("fell", t.fell);
+    return v;
+  };
+  json::Value v = json::Value::object();
+  v.set("stand", trial(r.stand));
+  v.set("forward", trial(r.forward));
+  v.set("turn", trial(r.turn));
+  v.set("falls", r.falls());
+  return json::stringify(v);
+}
+
 std::string evaluate_training(const Recipe& recipe, Ppo& learner, i32 episodes) {
+  if (recipe.task == "velocity") {
+    (void)episodes;
+    return walk_report_json(evaluate_walking([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, recipe));
+  }
   if (recipe.task.compare(0, 7, "motion:") == 0) {
     const i32 n = clamp(episodes, 1, 16);
     f64 error2 = 0, samples = 0;

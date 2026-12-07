@@ -457,6 +457,9 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-log.bad { color: #ff8a7a; }
 #rbImuResult { padding: 2px 12px; font-size: 12px; }
 .rb-found .num, .tr-buttons .num { flex: 0 0 64px; }
+.rb-cam { display: block; width: calc(100% - 24px); margin: 4px 12px; border-radius: 4px; background: #000; }
+.rb-short { height: 60px; }
+.rb-sys .rb-reg { grid-template-columns: 0 90px 1fr; }
 #trainerBar { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 16px); padding: 6px 8px; border-radius: 8px;
   background: rgba(18, 18, 20, .82); border: 1px solid var(--line2); backdrop-filter: blur(6px); user-select: none; touch-action: manipulation; }
 #trainerBar > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
@@ -490,7 +493,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tr-learned .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); color: var(--text-hi); }
 .tr-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tr-acts .ph:disabled { opacity: .35; pointer-events: none; }
-.tr-acts [data-net] { margin-left: auto; }
+.tr-acts [data-net], .tr-acts [data-run-try] { margin-left: auto; }
+#trRuns .tr-learned { cursor: pointer; }
 .tr-key:hover, .tr-learned:hover { background: rgba(255, 255, 255, .02); }
 .tr-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 4px; padding: 6px 8px 4px; }
 .tr-stat { padding: 5px 7px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg1); min-width: 0; }

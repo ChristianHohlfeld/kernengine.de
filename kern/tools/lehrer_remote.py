@@ -102,6 +102,71 @@ def training_rows(job,limit):
     except FileNotFoundError:pass
     return [rows[i] for i in sorted(rows)]
 
+class StoredJob:
+    """A job as its folder keeps it (job.json): an earlier training, or the current one read from disk."""
+    def __init__(self, root, jid):
+        self.id, self.dir = jid, root / jid
+        meta = json.loads((self.dir/"job.json").read_text(encoding="utf-8"))
+        pub = meta["public"]
+        if not isinstance(pub, dict) or pub.get("id") != jid or not isinstance(meta.get("config"), dict):
+            raise ValueError("invalid stored job")
+        self.config, self.public_record = meta["config"], pub
+        self.build, self.workers = pub.get("build",""), pub.get("workers",0)
+
+def stored_job(server, jid):
+    """The job `jid` (the running one, else its folder), or None."""
+    if not isinstance(jid,str) or not JOB_ID.fullmatch(jid):return None
+    with server.job_lock:
+        job = server.job
+    if job and job.id == jid:return job
+    try:return StoredJob(server.root, jid)
+    except (OSError,ValueError,KeyError,TypeError):return None
+
+def job_summary(server, jid, current):
+    """One line of GET /v1/jobs: what the Lehrer lists of an earlier training."""
+    job = stored_job(server, jid)
+    if job is None:return None
+    pub = job.public() if isinstance(job, Job) else job.public_record
+    task = job.config.get("task") if isinstance(job.config.get("task"),str) else ""
+    name, duration = task.split(":",1)[0], None
+    if task.startswith(("motion:","scenario:")):
+        try:
+            spec = json.loads(task.split(":",1)[1])
+            if isinstance(spec,dict) and isinstance(spec.get("name"),str):name = spec["name"][:80]
+            if isinstance(spec,dict) and isinstance(spec.get("duration"),(int,float)) and math.isfinite(spec["duration"]):
+                duration = spec["duration"]
+        except ValueError:pass
+    stats = pub.get("stats") if isinstance(pub.get("stats"),dict) else {}
+    times = []
+    for f in ("job.json","training.log","network.onnx"):
+        with contextlib.suppress(OSError):times.append((job.dir/f).stat().st_mtime)
+    started = pub.get("created") if isinstance(pub.get("created"),(int,float)) else None
+    if started is None:
+        # (a job of before "created": its folder's oldest file)
+        with contextlib.suppress(OSError,ValueError):started = min(p.stat().st_mtime for p in job.dir.iterdir())
+    network = job.dir/"network.onnx"
+    return dict(id=jid, state=pub.get("state"), taskKind=task.split(":",1)[0], name=name,
+                total=job.config.get("iterations"), envs=job.config.get("envs"), seed=job.config.get("seed"),
+                iteration=stats.get("iteration",0) if isinstance(stats.get("iteration"),int) else 0,
+                meanReturn=stats.get("meanReturn"), meanLength=stats.get("meanLength"), meanStd=stats.get("meanStd"),
+                steps=stats.get("steps"), report=pub.get("report"), duration=duration,
+                network=network.is_file() and network.stat().st_size>0, current=current,
+                started=started, updated=max(times) if times else None, build=job.build)
+
+def history_points(job):
+    """A training's curve: per iteration the mean return and episode length (s); where the
+    trainer evaluated the network (every saved snapshot), its report too."""
+    points=[]
+    for row in training_rows(job,job.config["iterations"]):
+        try:
+            ret,length=float(row["meanReturn"]),float(row["meanLength"])*.02
+            if row.get("episodes") and math.isfinite(ret) and math.isfinite(length):
+                point={"it":row["iteration"],"ret":ret,"len":length}
+                if isinstance(row.get("report"),dict):point["report"]=row["report"]
+                points.append(point)
+        except (ValueError,TypeError,KeyError):continue
+    return points
+
 STOP_GRACE = 90
 TAKE_AFTER = 5  # seconds a training waits for MAG's GPU before it takes it
 RETRY_AFTER = 60  # seconds until a training MAG did not hand the GPU to tries again
@@ -169,6 +234,7 @@ class Job:
         self.resume_digest = None
         self.network = None
         self.network_iteration = 0
+        self.created = time.time()  # when the training was asked for (the Lehrer's "Earlier runs")
         # Ended by the service, not by the user (its stop as it ends, or a crash): with the same trainer
         # it continues from its last checkpoint when the service starts again (continues()).
         self.interrupted = False
@@ -184,6 +250,7 @@ class Job:
             self.resume_digest = recovered.get("resumeDigest")
             self.network = recovered.get("network")
             self.network_iteration = recovered.get("networkIteration",0)
+            self.created = recovered.get("created")
             self.interrupted = recovered.get("interrupted",False)
             if self.state in TERMINAL and self.interrupted and self.build != server.build:
                 self.message = "Saved as MAG's service ended; MAG's trainer now computes differently, so it does not go on. Last saved network and checkpoint retained."
@@ -234,7 +301,8 @@ class Job:
                         report=self.report,network=self.network,networkIteration=self.network_iteration,workers=self.workers,
                         gpus=self.gpus,total=self.config["iterations"],envs=self.config["envs"],
                         taskKind=self.config["task"].split(":",1)[0],config=dict(self.config),
-                        build=self.build,resumeDigest=self.resume_digest,interrupted=self.interrupted)
+                        build=self.build,resumeDigest=self.resume_digest,interrupted=self.interrupted,
+                        created=self.created)
     def change(self,state,message):
         with self.lock:
             self.state,self.message = state,message
@@ -582,37 +650,46 @@ class Handler(BaseHTTPRequestHandler):
             job=server.job
         if self.path=="/v1/current":
             self.reply(200,job.public()) if job else self.reply(404,{"error":"no MAG training job"});return
+        if self.path=="/v1/jobs":
+            # The trainings MAG keeps (each in its folder), newest first: the Lehrer's "Earlier runs".
+            jobs=[]
+            with contextlib.suppress(OSError):
+                for d in server.root.iterdir():
+                    if d.is_dir() and JOB_ID.fullmatch(d.name):
+                        line=job_summary(server,d.name,bool(job and job.id==d.name))
+                        if line:jobs.append(line)
+            jobs.sort(key=lambda j:j.get("started") or 0,reverse=True)
+            self.reply(200,{"jobs":jobs[:200]});return
+        m=re.fullmatch(r"/v1/jobs/([a-f0-9-]{36})(/.*)?",self.path)
+        if m and not (job and job.id==m.group(1)):
+            # An earlier training: its curve, its last network, its checkpoint (read only).
+            past=stored_job(server,m.group(1))
+            if past is None:
+                self.reply(404,{"error":"job not found"});return
+            if m.group(2)=="/history":
+                self.reply(200,{"history":history_points(past)});return
+            if m.group(2)=="/network":
+                try:
+                    with (past.dir/"network.onnx").open("rb") as f:data=f.read(32*1024*1024+1)
+                    if not data or len(data)>32*1024*1024:raise ValueError("network unavailable")
+                    self.reply(200,data,"application/octet-stream");return
+                except (OSError,ValueError):
+                    self.reply(404,{"error":"network unavailable"});return
+            if m.group(2)=="/checkpoint":
+                self.send_checkpoint(past);return
+            self.reply(404,{"error":"not found"});return
         if not job or not self.path.startswith("/v1/jobs/"+job.id):
             self.reply(404,{"error":"job not found"});return
         suffix=self.path[len("/v1/jobs/"+job.id):]
         if suffix=="":
             self.reply(200,job.public());return
         if suffix=="/history":
-            points=[]
-            for row in training_rows(job,job.config["iterations"]):
-                try:
-                    ret,length=float(row["meanReturn"]),float(row["meanLength"])*.02
-                    if row.get("episodes") and math.isfinite(ret) and math.isfinite(length):
-                        points.append({"it":row["iteration"],"ret":ret,"len":length})
-                except (ValueError,TypeError,KeyError):continue
-            self.reply(200,{"history":points});return
+            self.reply(200,{"history":history_points(job)});return
         if suffix=="/checkpoint":
-            try:
-                with (job.dir/"learner.ckpt").open("rb") as f:
-                    data=f.read(MAX_CHECKPOINT+1)
-                it=native_checkpoint_iteration(data)
-                rows={row["iteration"]:row for row in training_rows(job,it)}
-                progress=native_checkpoint_progress(data)
-                if progress:rows[it]=progress
-                meta=dict(schema=1,backend="mag",build=job.build,workers=job.workers,
-                          config=job.config,iteration=it,rows=[rows[i] for i in sorted(rows)])
-                archive=encode_archive(meta,data)
-                if len(archive)>MAX_CHECKPOINT:raise ValueError("archive too large")
-                self.reply(200,archive,"application/octet-stream");return
-            except FileNotFoundError:
-                self.reply(409,{"error":"No complete checkpoint saved yet"});return
-            except (OSError,ValueError):
-                self.reply(409,{"error":"No compatible complete checkpoint available"});return
+            self.send_checkpoint(job);return
+        if suffix=="/network":
+            # (the running job's network is fetched by revision, below)
+            self.reply(404,{"error":"not found"});return
         if suffix.startswith("/network/"):
             rev=suffix.split("/")[-1];path=job.dir/"network.onnx"
             try:
@@ -625,6 +702,23 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError,ValueError):
                 self.reply(404,{"error":"network unavailable"});return
         self.reply(404,{"error":"not found"})
+    def send_checkpoint(self,job):
+        try:
+            with (job.dir/"learner.ckpt").open("rb") as f:
+                data=f.read(MAX_CHECKPOINT+1)
+            it=native_checkpoint_iteration(data)
+            rows={row["iteration"]:row for row in training_rows(job,it)}
+            progress=native_checkpoint_progress(data)
+            if progress:rows[it]=progress
+            meta=dict(schema=1,backend="mag",build=job.build,workers=job.workers,
+                      config=job.config,iteration=it,rows=[rows[i] for i in sorted(rows)])
+            archive=encode_archive(meta,data)
+            if len(archive)>MAX_CHECKPOINT:raise ValueError("archive too large")
+            self.reply(200,archive,"application/octet-stream")
+        except FileNotFoundError:
+            self.reply(409,{"error":"No complete checkpoint saved yet"})
+        except (OSError,ValueError):
+            self.reply(409,{"error":"No compatible complete checkpoint available"})
     def do_POST(self):
         if not self.authorized():return
         server=self.server

@@ -47,6 +47,11 @@ if [ "$got" = 0 ]; then
 fi
 dpkg -s libssl3 >/dev/null 2>&1 || dpkg -s libssl3t64 >/dev/null 2>&1 || { apt-get update && apt-get install -y libssl3 || apt-get install -y libssl3t64; }
 
+# what the system pages use: speaker and microphone (ALSA), speech, the camera's still, Wi-Fi, downloads
+missing=""
+for pkg in alsa-utils espeak-ng ffmpeg curl network-manager; do dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"; done
+if [ -n "$missing" ]; then apt-get update -q && apt-get install -y -q $missing || echo "could not install:$missing (the pages that need them say so)"; fi
+
 # 2. the policy set and Kern Studio (the duck serves it itself: no internet needed in the field)
 manifest="$(curl -fsSL --retry 3 "$site/editor/microduck/manifest.json" 2>/dev/null || true)"
 for f in $(printf '%s' "$manifest" | grep -o '"[a-z_0-9]*\.onnx"' | tr -d '"' | sort -u) velstand.onnx alpha_walking.onnx alpha_stand.onnx alpha_sitstand.onnx alpha_ground_pick.onnx ball_kick_left.onnx ball_kick_right.onnx; do

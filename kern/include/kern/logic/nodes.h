@@ -1894,7 +1894,8 @@ template <class S, std::size_t N = StructType::kMaxFields> constexpr std::size_t
   else return field_count<S, N - 1>();
 }
 /// Calls f(fields...) with the fields of the aggregate `s`, in their order.
-template <class S, class F> constexpr decltype(auto) fields(S& s, F&& f) {
+/// (Always compiled where it is called: it is only the fields handed on.)
+template <class S, class F> [[gnu::always_inline]] constexpr decltype(auto) fields(S& s, F&& f) {
   constexpr std::size_t N = field_count<std::remove_const_t<S>>();
   if constexpr (N == 1) { auto& [f0] = s; return f(f0); }
   else if constexpr (N == 2) { auto& [f0, f1] = s; return f(f0, f1); }

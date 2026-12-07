@@ -129,6 +129,9 @@
 #             call - an array is another type than a list, a const reference takes the place itself); kern::Span<f32>
 #             (to write through) is a reference input. A range-for over a view only reads: sum_of is a value.
 #   hyperbolic.cpp std::sinh, cosh, tanh, asinh of f64 and f32: the engine's own (kern/src/math/hyperbolic.c) - written and the same as the source.
+#   lazy.cpp  a call in a part C++ evaluates only sometimes - the right of && (a text compared only where its index lies
+#             in the list), a branch of ?: (a function of a loop, called only when chosen): it is made only then (an if
+#             before the statement), not as an input of the formula that is made every time - the work C++ skips stays skipped.
 #   numbers_same.cpp, numbers_engine.cpp, numbers_f32.cpp, numbers_sum.cpp, numbers_i64.cpp  the comparison with the source as C++
 #             computes it, its own numbers, under UBSan: each case's tests are built and run (compare.sh, tools/source_numbers.py):
 #             u32 that wraps, u64, the engine's own types, an f32 intermediate, an f32 sum of 1/60 against a threshold, a long long past 2^53.
@@ -429,6 +432,13 @@ if diff -r -q "$top/objects/texts" "$top/a_folder_whose_name_is_much_longer_than
    cmp -s "$top/objects/cases.klevel" "$top/a_folder_whose_name_is_much_longer_than_the_other_ones/objects/cases.klevel"
 then echo "ok   objects: the same from a folder of another length, byte for byte"; else echo "FAIL objects: the same from a folder of another length, byte for byte"; fail=1; fi
 
+convert lazy
+check lazy "the text is compared only where the index lies in the keys: an if before it, not an input of the formula" no 'kern::formula<[^;]*text_equal'
+check lazy "the right of && that calls a function: made in an if" yes 'if \(both'
+check lazy "the right of && that calls a function is no input of the formula" no 'kern::formula<[^;]*finite\('
+check lazy "a branch of ?: that calls a function: made in an if" yes 'if \(far\)'
+ran lazy "the tests, built and run: the source and the Blueprint, in the interpreter and as its class, the same"
+
 convert program door
 logged program "the log says the App stands in the project, and why" '^  CasesApp: the project - it implements App - the program.s App'
 logged program "the log says the export's Blueprint stands in the project, and why" '^  program_cpp: the project - it exports case_score - exports belong to the program'
@@ -494,6 +504,6 @@ python3 "$here/libraries.py" || fail=1
 python3 "$here/placement.py" || fail=1
 
 if [ $fail != 0 ]; then
-  for c in jobcase order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
+  for c in jobcase order pad getter nodekind ownget frame makeworld objects actors bytes table nested meshextra views inner patch chain logicarg placelib running pieces blasts rowref mathf rootc clampc far worldrules appstate worldapp look lazy program; do echo "--- $c"; grep -v '^round' "$top/$c/convert.log" | tail -8; done
   exit 1
 fi

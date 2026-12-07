@@ -25,7 +25,9 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <linux/joystick.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -53,6 +55,7 @@
 #include "kern/gfx/renderer.h"
 #include "kern/lehrer/kalibrierung.h"
 #include "kern/robot/robot.h"
+#include "robotd_system.h"
 
 using namespace kern;
 using namespace kern::robot;
@@ -352,6 +355,21 @@ class Daemon {
   std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
+  // ---- the system pages (robotd_system.h) ----
+  robotd_system::Battery battery;
+  std::string ssh_home, ssh_user = "radxa", camera_cmd, audio_device = "default", site = "https://kernengine.de";
+  std::string camera_jpeg;
+  f64 camera_at = -1e9;
+  f64 power_at = -1;
+  std::string power_action;
+  f64 walked_s = 0, stood_s = 0, twist_mag = 0;
+  // the gamepad on the duck itself (padd: a Bluetooth pad paired with the board, read as /dev/input/js*)
+  int js_fd = -1;
+  std::string js_name;
+  f64 js_retry = 0;
+  f32 js_axis[8] = {};
+  u32 js_buttons = 0;
+  std::string gait = "velstand";
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
@@ -604,6 +622,15 @@ class Daemon {
       s.set("battery_v", std::round(v * 100) / 100);
       s.set("battery_pct", std::round(std::max(0.0, std::min(1.0, (v - 6.6) / (8.2 - 6.6))) * 1000) / 10);
     }
+    {
+      // battery.py: one trimmed reading a second; calm = released, holding, standing, sitting, walking (its CALM_LABELS)
+      std::vector<f64> volts;
+      for (std::size_t k = 0; k < got.size(); ++k) if (got[k].second) volts.push_back(st[k].volt);
+      const std::string d = brain.driving;
+      const bool heavy = move.on || (brain.on && d != "held" && d != "walk" && d != "stand" && d != "rise" && d != "sit");
+      battery.add(mono_ms() / 1000, volts, heavy);
+      s.set("battery", battery.view(mono_ms() / 1000));
+    }
     if (!imu_recording.empty()) { s.set("imu_recording", imu_recording); s.set("imu_samples", static_cast<i32>(imu_samples[imu_recording].size())); }
     s.set("idle", idle.on);
     s.set("halted", ops->halted);
@@ -723,7 +750,8 @@ class Daemon {
     brain.duck = game::add_micro_duck(l, {0, 0, 0});
     game::Actor* a = l.find(brain.duck);
     a->controller->autonomous = brain.autonomous;
-    a->controller->actions = "robot";   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
+    a->controller->actions = "robot";
+    a->controller->gait = gait;   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
     l.motions = brain.motions;
     l.world.player = 0;
     if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
@@ -819,6 +847,227 @@ class Daemon {
     return a;
   }
 
+  // ---- the start-up checklist (onboard.py: zero, IMU, written for the runtime, pad, emergency stop, stood and walked) ----
+  void record(const std::string& what) {
+    Value rec;
+    if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
+    if (rec.has(what)) return;
+    time_t now = time(nullptr);
+    char stamp[24];
+    std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M", localtime(&now));
+    rec.set(what, std::string(stamp));
+    mkdirs(state_dir);
+    write_file_atomic(state_dir + "/onboarding.json", json::stringify(rec, 1));
+  }
+  std::string read_text(const std::string& p) { std::string t; read_file(p, t); return t; }
+  Value checklist() {
+    Value rec;
+    if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
+    i32 zeros = 0;
+    for (const JointCalibration& j : cal.joints) zeros += j.calibrated;
+    Value a = Value::array();
+    auto row = [&](const char* key, const char* what, bool done, const std::string& note) {
+      Value o = Value::object();
+      o.set("key", key); o.set("what", what); o.set("done", done); o.set("note", note);
+      a.push(std::move(o));
+    };
+    row("zero", "1 Servo zeros", zeros == kJoints, std::to_string(zeros) + " of 15 calibrated");
+    row("imu", "2 IMU mounting", cal.imu_mount_verified, cal.imu_mount_verified ? "verified" : "not verified yet");
+    row("motion", "3 Written for the runtime", cal.motion_enabled, cal.motion_enabled ? "motion allowed" : "motion_enabled = false");
+    row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
+    row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
+    row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
+    row("walked", "6 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
+    return a;
+  }
+  static std::string wav_bytes(const std::vector<f32>& pcm, u32 rate) {
+    std::string w = "RIFF....WAVEfmt ";
+    auto u32le = [&](u32 v) { for (int i = 0; i < 4; ++i) w += static_cast<char>((v >> (8 * i)) & 0xFF); };
+    auto u16le = [&](u32 v) { for (int i = 0; i < 2; ++i) w += static_cast<char>((v >> (8 * i)) & 0xFF); };
+    u32le(16); u16le(1); u16le(1); u32le(rate); u32le(rate * 2); u16le(2); u16le(16);
+    w += "data";
+    u32le(static_cast<u32>(pcm.size() * 2));
+    for (f32 x : pcm) { const i32 v = static_cast<i32>(std::lround(clamp(x, -1.0f, 1.0f) * 32767)); u16le(static_cast<u32>(v & 0xFFFF)); }
+    const u32 riff = static_cast<u32>(w.size() - 8);
+    for (int i = 0; i < 4; ++i) w[4 + i] = static_cast<char>((riff >> (8 * i)) & 0xFF);
+    return w;
+  }
+  /// The camera's still (camera_capture.py: one current picture): a JPEG, at most every 300 ms.
+  bool camera_still(std::string& jpeg, std::string& why) {
+    if (mono_ms() - camera_at < 300 && !camera_jpeg.empty()) { jpeg = camera_jpeg; return true; }
+    using namespace robotd_system;
+    std::vector<std::string> argv;
+    if (!camera_cmd.empty()) argv = split(camera_cmd, ' ');
+    else if (have("rpicam-still")) argv = {"rpicam-still", "-n", "-t", "1", "--width", "640", "--height", "360", "-e", "jpg", "-o", "-"};
+    else argv = {"ffmpeg", "-loglevel", "error", "-f", "v4l2", "-i", "/dev/video0", "-frames:v", "1", "-vf", "scale=640:-2", "-f", "mjpeg", "-"};
+    std::string out;
+    if (robotd_system::run(argv, out, 8, "", false) != 0 || out.size() < 4 || static_cast<u8>(out[0]) != 0xFF || static_cast<u8>(out[1]) != 0xD8) {
+      why = "no picture from the camera (" + argv[0] + ")";
+      return false;
+    }
+    camera_jpeg = jpeg = out;
+    camera_at = mono_ms();
+    return true;
+  }
+  // ---- the AI chat (ai_service.py / ai_client.py: chat completions, the robot offered as tools) ----
+  Value ai(const std::string& op, const Value& m) {
+    using namespace robotd_system;
+    Value r = Value::object();
+    r.set("ok", true);
+    auto refuse = [&](const std::string& why) { Value e = Value::object(); e.set("ok", false); e.set("error", why); return e; };
+    const std::string path = state_dir + "/ai.json";
+    Value cfg;
+    if (!json::parse(read_text(path), cfg) || !cfg.is_object()) cfg = Value::object();
+    if (op == "ai_config") {
+      if (m["set"].is_object()) {
+        for (const char* k : {"url", "model", "key", "system", "speak"}) if (m["set"].has(k)) cfg.set(k, m["set"][k]);
+        mkdirs(state_dir);
+        if (!write_file_atomic(path, json::stringify(cfg, 1))) return refuse("cannot write " + path);
+        chmod(path.c_str(), 0600);
+      }
+      Value view = cfg;
+      if (view.has("key") && !view["key"].as_string().empty()) view.set("key", "set");
+      r.set("config", std::move(view));
+      return r;
+    }
+    const std::string url = cfg["url"].as_string();
+    if (url.empty()) return refuse("no AI endpoint yet: set its URL (OpenAI-compatible, e.g. mag)");
+    // the request: the conversation, the duck's tools, optionally the camera's picture
+    Value req = Value::object();
+    req.set("model", cfg["model"].is_string() ? cfg["model"].as_string() : std::string("default"));
+    req.set("max_tokens", 512);
+    Value msgs = Value::array();
+    Value sys = Value::object();
+    sys.set("role", "system");
+    sys.set("content", cfg["system"].is_string() && !cfg["system"].as_string().empty() ? cfg["system"].as_string() :
+                       std::string("You are the Micro Duck, a small walking robot duck. Answer briefly and kindly, in the user's language. You can move with the tools."));
+    msgs.push(std::move(sys));
+    const Value& in = m["messages"];
+    if (!in.is_array() || in.size() == 0 || in.size() > 40) return refuse("messages: 1 to 40");
+    for (const Value& x : in.items()) {
+      const std::string role = x["role"].as_string();
+      if (role != "user" && role != "assistant") return refuse("messages: user or assistant");
+      if (!x["content"].is_string() || x["content"].as_string().size() > 4000) return refuse("a message: text up to 4000 characters");
+      Value mm = Value::object();
+      mm.set("role", role);
+      mm.set("content", x["content"]);
+      msgs.push(std::move(mm));
+    }
+    if (m["camera"].truthy()) {
+      std::string jpeg, why;
+      if (camera_still(jpeg, why)) {
+        Value& last = msgs.at(msgs.size() - 1);
+        Value parts = Value::array();
+        Value t = Value::object(); t.set("type", "text"); t.set("text", last["content"]); parts.push(std::move(t));
+        Value im = Value::object(); im.set("type", "image_url");
+        Value iu = Value::object();
+        unsigned char* b = new unsigned char[jpeg.size() * 4 / 3 + 8];
+        const int n = EVP_EncodeBlock(b, reinterpret_cast<const unsigned char*>(jpeg.data()), static_cast<int>(jpeg.size()));
+        iu.set("url", "data:image/jpeg;base64," + std::string(reinterpret_cast<char*>(b), static_cast<std::size_t>(n)));
+        delete[] b;
+        im.set("image_url", std::move(iu)); parts.push(std::move(im));
+        last.set("content", std::move(parts));
+      }
+    }
+    req.set("messages", std::move(msgs));
+    auto tool = [](const char* name, const char* what, Value params) {
+      Value f = Value::object(); f.set("name", name); f.set("description", what); f.set("parameters", std::move(params));
+      Value t = Value::object(); t.set("type", "function"); t.set("function", std::move(f));
+      return t;
+    };
+    auto props = [](std::initializer_list<std::pair<const char*, const char*>> ps) {
+      Value p = Value::object(); p.set("type", "object");
+      Value pr = Value::object();
+      for (auto& [k, d] : ps) { Value v = Value::object(); v.set("type", std::string(k) == std::string("name") ? "string" : "number"); v.set("description", d); pr.set(k, std::move(v)); }
+      p.set("properties", std::move(pr));
+      return p;
+    };
+    Value tools = Value::array();
+    tools.push(tool("walk", "Walk: forward speed m/s (-0.3..0.3), turn rad/s (-1..1), for seconds (0..5).", props({{"forward", "m/s"}, {"turn", "rad/s"}, {"seconds", "s"}})));
+    tools.push(tool("look", "Turn the head: yaw and pitch in radians.", props({{"yaw", "rad"}, {"pitch", "rad"}})));
+    tools.push(tool("move", "One of the duck's moves: sit, pick, kick_left, kick_right, roulade, jump, or a taught motion.", props({{"name", "the move"}})));
+    tools.push(tool("quack", "Quack once.", props({})));
+    req.set("tools", std::move(tools));
+    std::vector<std::string> argv = {"curl", "-sS", "--max-time", "60", "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", "@-"};
+    if (!cfg["key"].as_string().empty()) { argv.push_back("-H"); argv.push_back("Authorization: Bearer " + cfg["key"].as_string()); }
+    std::string base = url;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    argv.push_back(base.size() >= 17 && base.compare(base.size() - 17, 17, "/chat/completions") == 0 ? base : base + "/chat/completions");
+    std::string out;
+    if (robotd_system::run(argv, out, 70, json::stringify(req), false) != 0) return refuse("the AI did not answer");
+    Value resp;
+    if (!json::parse(out, resp)) return refuse("the AI's answer is not JSON: " + out.substr(0, 200));
+    const Value& msg = resp["choices"][0]["message"];
+    std::string text = msg["content"].is_string() ? msg["content"].as_string() : std::string();
+    Value done = Value::array();
+    for (const Value& call : msg["tool_calls"].items()) {
+      const std::string name = call["function"]["name"].as_string();
+      Value args;
+      json::parse(call["function"]["arguments"].as_string(), args);
+      std::string result = "done";
+      if (!brain.on && name != "quack") result = "the duck is not on its controller";
+      else if (name == "walk") brain.world->walker_command(brain.duck, static_cast<f32>(clamp(args["forward"].as_number(), -0.3, 0.3)), 0, static_cast<f32>(clamp(args["turn"].as_number(), -1.0, 1.0)), static_cast<f32>(clamp(args["seconds"].as_number(2), 0.0, 5.0)));
+      else if (name == "look") brain.world->walker_look(brain.duck, static_cast<f32>(args["yaw"].as_number()), static_cast<f32>(args["pitch"].as_number()), 2.0f);
+      else if (name == "move") { const std::string why = brain.world->walker_skill(brain.duck, args["name"].as_string()); if (!why.empty()) result = why; }
+      else if (name == "quack") { if (brain.on) brain.world->walker_quack(brain.duck); Value v = Value::object(); v.set("op", "voice"); v.set("tag", "chirp"); handle(v); }
+      Value d = Value::object(); d.set("tool", name); d.set("args", args); d.set("result", result);
+      done.push(std::move(d));
+    }
+    r.set("reply", text);
+    r.set("tools", std::move(done));
+    if (cfg["speak"].truthy() && !text.empty()) { Value v = Value::object(); v.set("op", "speak"); v.set("text", text.substr(0, 600)); handle(v); }
+    return r;
+  }
+
+  /// The pad paired with the board: its stick and buttons into the controller, as robotd's padd hands them on
+  /// (the robot's buttons: A sit/stand, B pick, LB / RB kicks, Y roulade, X beak, back jump; LT chirp, RT wheee).
+  void tick_joystick() {
+    if (js_fd < 0) {
+      if (mono_ms() < js_retry) return;
+      js_retry = mono_ms() + 2000;
+      for (int k = 0; k < 4 && js_fd < 0; ++k) {
+        const std::string dev = "/dev/input/js" + std::to_string(k);
+        js_fd = ::open(dev.c_str(), O_RDONLY | O_NONBLOCK);
+        if (js_fd >= 0) {
+          char name[128] = "";
+          ioctl(js_fd, JSIOCGNAME(sizeof name), name);
+          js_name = name;
+          log("pad", "info", "gamepad " + js_name + " on " + dev);
+        }
+      }
+      return;
+    }
+    js_event e;
+    bool any = false;
+    for (;;) {
+      const ssize_t k = ::read(js_fd, &e, sizeof e);
+      if (k != static_cast<ssize_t>(sizeof e)) {
+        if (k < 0 && errno != EAGAIN) { ::close(js_fd); js_fd = -1; log("pad", "warn", "gamepad gone"); }
+        break;
+      }
+      any = true;
+      const u8 type = e.type & ~JS_EVENT_INIT;
+      if (type == JS_EVENT_AXIS && e.number < 8) js_axis[e.number] = e.value / 32767.0f;
+      if (type == JS_EVENT_BUTTON && e.number < 32) js_buttons = e.value ? (js_buttons | 1u << e.number) : (js_buttons & ~(1u << e.number));
+    }
+    if (!brain.on || js_fd < 0) return;
+    auto dead = [](f32 v) { return std::fabs(v) < 0.12f ? 0.0f : v; };
+    auto b = [&](int i) { return (js_buttons >> i) & 1u; };
+    game::PlayInput in;
+    in.move_x = dead(js_axis[0]);
+    in.move_y = -dead(js_axis[1]);
+    // (the Linux joystick numbering of the common pads: A 0, B 1, X 2, Y 3, LB 4, RB 5, back 6, start 7; triggers as axes 2 and 5)
+    in.robot = (b(0) ? 1u : 0u) | (b(1) ? 2u : 0u) | (b(4) ? 4u : 0u) | (b(5) ? 8u : 0u) | (b(3) ? 16u : 0u) | (b(2) ? 32u : 0u) |
+               (js_axis[2] > 0.5f ? 64u : 0u) | (js_axis[5] > 0.5f ? 128u : 0u) | (b(6) ? 256u : 0u);
+    in.gamepad = true;
+    in.jump = js_axis[2] > 0.5f;
+    if (any || in.move_x != 0 || in.move_y != 0 || in.robot) {
+      brain.pad = in;
+      brain.pad_until = mono_ms() + 500;
+      record("pad");
+    }
+  }
+
   std::string backup_dir() { return state_dir + (is_virtual ? "/virtual-calib" : "/servo-calib"); }
 
   Value handle(const Value& m) {
@@ -876,6 +1125,7 @@ class Daemon {
       return r;
     }
     if (op == "estop") {
+      record("estop");
       stop_move();
       idle.on = false;
       log("safety", "warn", "everything released (latched until someone holds again)");
@@ -895,6 +1145,7 @@ class Daemon {
         const Value& t = m["twist"];
         auto at = [&](std::size_t i) { return t.is_array() && i < t.size() ? static_cast<f32>(t[i].as_number()) : 0.0f; };
         brain.world->walker_command(brain.duck, at(0), at(1), at(2), -1);   // held until the next command
+        twist_mag = std::fabs(at(0)) + std::fabs(at(1)) + std::fabs(at(2));
       } else if (brain.on) {
         end_brain("stopped", false);   // it keeps standing where the last goals put it
       }
@@ -914,6 +1165,7 @@ class Daemon {
         if (!why.empty()) return refuse(why);
       }
       if (op == "pad") {
+        if (!m["buttons"].is_null()) record("pad");
         // a gamepad on the page (the Gamepad API), as the robot's pad drives it: stick, buttons (PlayInput::robot)
         game::PlayInput in;
         in.move_x = static_cast<f32>(clamp(m["x"].as_number(), -1.0, 1.0));
@@ -982,7 +1234,10 @@ class Daemon {
       }
       return r;
     }
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions" &&
+        op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
+        op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
+        op != "pad_state" && op != "policy" && op != "gait") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {
@@ -1124,6 +1379,300 @@ class Daemon {
       r.set("undone", ids_value(ok));
       r.set("bad", why_value(bad));
       r.set("backup", files.back());
+      return r;
+    }
+    if (op == "system") {
+      // the overview (onboard.py): the board, the network, the build, the battery, the start-up checklist
+      using namespace robotd_system;
+      char host[256] = "";
+      gethostname(host, sizeof host - 1);
+      r.set("hostname", std::string(host));
+      Value addrs = Value::array();
+      for (const std::string& a : local_addresses()) if (a != "127.0.0.1") addrs.push(a);
+      r.set("addresses", std::move(addrs));
+      struct sysinfo si{};
+      if (sysinfo(&si) == 0) {
+        r.set("uptime_s", static_cast<f64>(si.uptime));
+        r.set("load", std::round(si.loads[0] / 65536.0 * 100) / 100);
+        r.set("mem_free_mb", std::round(static_cast<f64>(si.freeram) * si.mem_unit / 1048576));
+        r.set("mem_total_mb", std::round(static_cast<f64>(si.totalram) * si.mem_unit / 1048576));
+      }
+      struct statvfs fs{};
+      if (statvfs(state_dir.c_str(), &fs) == 0 || statvfs("/", &fs) == 0) r.set("disk_free_mb", std::round(static_cast<f64>(fs.f_bavail) * fs.f_frsize / 1048576));
+      f64 temp = -1;
+      for (i32 z = 0; z < 8; ++z) {
+        const std::string t = trim(slurp("/sys/class/thermal/thermal_zone" + std::to_string(z) + "/temp"));
+        if (!t.empty()) temp = std::max(temp, std::atof(t.c_str()) / 1000);
+      }
+      if (temp >= 0) r.set("cpu_temp_c", std::round(temp * 10) / 10);
+      const std::string mhz = trim(slurp("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"));
+      if (!mhz.empty()) r.set("cpu_mhz", std::round(std::atof(mhz.c_str()) / 1000));
+      Value build;
+      if (json::parse(slurp(web + "/editor/build.json"), build)) r.set("build", build);
+      r.set("battery", battery.view(mono_ms() / 1000));
+      r.set("checklist", checklist());
+      r.set("virtual", is_virtual);
+      return r;
+    }
+    if (op == "wifi_status" || op == "wifi_scan" || op == "wifi_connect" || op == "wifi_forget" || op == "hotspot") {
+      // Wi-Fi through NetworkManager (net.py: configd's net.status / scan / connect / forget, the hotspot)
+      using namespace robotd_system;
+      std::string out;
+      if (!have("nmcli")) return refuse("NetworkManager (nmcli) is not on this board");
+      if (op == "wifi_status") {
+        robotd_system::run({"nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"}, out, 8);
+        Value devs = Value::array();
+        std::string mode = "none";
+        for (const std::string& line : split(trim(out), '\n')) {
+          std::vector<std::string> f = nm_fields(line);
+          if (f.size() < 4) continue;
+          Value d = Value::object();
+          d.set("device", f[0]); d.set("type", f[1]); d.set("state", f[2]); d.set("connection", f[3]);
+          if (f[1] == "wifi" && f[2] == "connected") mode = f[3] == "Kern-Hotspot" || f[3] == "Microduck-Hotspot" ? "hotspot" : "wifi";
+          devs.push(std::move(d));
+        }
+        r.set("devices", std::move(devs));
+        r.set("mode", mode);
+        return r;
+      }
+      if (op == "wifi_scan") {
+        robotd_system::run({"nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "yes"}, out, 20);
+        Value nets = Value::array();
+        for (const std::string& line : split(trim(out), '\n')) {
+          std::vector<std::string> f = nm_fields(line);
+          if (f.size() < 4 || f[1].empty()) continue;
+          Value n = Value::object();
+          n.set("in_use", f[0] == "*"); n.set("ssid", f[1]); n.set("signal", std::atoi(f[2].c_str())); n.set("security", f[3]);
+          nets.push(std::move(n));
+        }
+        r.set("networks", std::move(nets));
+        return r;
+      }
+      if (op == "wifi_connect") {
+        const std::string ssid = m["ssid"].as_string(), psk = m["psk"].as_string();
+        // net.py validate_ssid / validate_psk: 1-32 bytes; WPA: 8-63 characters or 64 hex digits (or none)
+        if (ssid.empty() || ssid.size() > 32) return refuse("the network's name: 1 to 32 bytes");
+        bool hex = psk.size() == 64 && std::all_of(psk.begin(), psk.end(), [](char c) { return std::isxdigit(static_cast<unsigned char>(c)); });
+        if (!psk.empty() && !hex && (psk.size() < 8 || psk.size() > 63)) return refuse("the password: 8 to 63 characters (or 64 hex digits)");
+        std::vector<std::string> argv = {"nmcli", "device", "wifi", "connect", ssid};
+        if (!psk.empty()) { argv.push_back("password"); argv.push_back(psk); }
+        const i32 rc = robotd_system::run(argv, out, 45);
+        std::string said = trim(out);
+        if (!psk.empty()) for (std::size_t at; (at = said.find(psk)) != std::string::npos;) said.replace(at, psk.size(), "***");
+        log("wifi", rc == 0 ? "info" : "warn", "connect " + ssid + ": " + said);
+        if (rc != 0) return refuse("not connected: " + said);
+        r.set("said", said);
+        return r;
+      }
+      if (op == "wifi_forget") {
+        const i32 rc = robotd_system::run({"nmcli", "connection", "delete", "id", m["ssid"].as_string()}, out, 15);
+        if (rc != 0) return refuse(trim(out));
+        return r;
+      }
+      // the hotspot: the duck's own network when no Wi-Fi is around (net.py: the image's netcheck does it at boot)
+      if (m["on"].truthy()) {
+        char host[256] = "duck";
+        gethostname(host, sizeof host - 1);
+        const std::string psk = m["psk"].is_string() && m["psk"].as_string().size() >= 8 ? m["psk"].as_string() : std::string("microduck");
+        const i32 rc = robotd_system::run({"nmcli", "device", "wifi", "hotspot", "con-name", "Kern-Hotspot", "ssid", std::string(host), "password", psk}, out, 30);
+        if (rc != 0) return refuse(trim(out));
+        r.set("ssid", std::string(host)); r.set("psk", psk); r.set("address", "10.42.0.1");
+      } else {
+        robotd_system::run({"nmcli", "connection", "down", "Kern-Hotspot"}, out, 15);
+      }
+      log("wifi", "info", m["on"].truthy() ? "hotspot on" : "hotspot off");
+      return r;
+    }
+    if (op == "ssh_keys" || op == "ssh_add" || op == "ssh_remove") {
+      // sshkeys.py: the board user's authorized_keys, one plain key per line, fingerprints as ssh-keygen -l
+      using namespace robotd_system;
+      const std::string dir = (ssh_home.empty() ? "/home/" + ssh_user : ssh_home) + "/.ssh", file = dir + "/authorized_keys";
+      std::vector<std::string> lines = split(slurp(file), '\n');
+      if (op == "ssh_add") {
+        std::string type, blob, comment, why;
+        if (!parse_key(m["key"].as_string(), type, blob, comment, why)) return refuse(why);
+        std::string raw;
+        b64decode(blob, raw);
+        const std::string fp = fingerprint(raw);
+        for (const std::string& l : lines) {
+          std::string t2, b2, c2, w2, raw2;
+          if (parse_key(l, t2, b2, c2, w2) && b64decode(b2, raw2) && fingerprint(raw2) == fp) return refuse("this key is there already");
+        }
+        mkdirs(dir);
+        chmod(dir.c_str(), 0700);
+        std::string text = trim(slurp(file));
+        text += (text.empty() ? "" : "\n") + type + " " + blob + (comment.empty() ? "" : " " + comment) + "\n";
+        if (!write_file_atomic(file, text)) return refuse("cannot write " + file);
+        chmod(file.c_str(), 0600);
+        std::string out;
+        robotd_system::run({"chown", "-R", ssh_user + ":" + ssh_user, dir}, out, 5);
+        log("ssh", "info", "key added " + fp);
+        lines = split(slurp(file), '\n');
+      }
+      if (op == "ssh_remove") {
+        const std::string fp = m["fingerprint"].as_string();
+        std::string text;
+        bool gone = false;
+        for (const std::string& l : lines) {
+          std::string t2, b2, c2, w2, raw2;
+          if (parse_key(l, t2, b2, c2, w2) && b64decode(b2, raw2) && fingerprint(raw2) == fp) { gone = true; continue; }
+          if (!trim(l).empty()) text += l + "\n";
+        }
+        if (!gone) return refuse("no such key");
+        if (!write_file_atomic(file, text)) return refuse("cannot write " + file);
+        chmod(file.c_str(), 0600);
+        log("ssh", "info", "key removed " + fp);
+        lines = split(text, '\n');
+      }
+      Value keys = Value::array();
+      for (const std::string& l : lines) {
+        std::string type, blob, comment, why, raw;
+        if (!parse_key(l, type, blob, comment, why) || !b64decode(blob, raw)) continue;
+        Value k = Value::object();
+        k.set("type", type); k.set("comment", comment); k.set("fingerprint", fingerprint(raw));
+        keys.push(std::move(k));
+      }
+      r.set("keys", std::move(keys));
+      r.set("user", ssh_user);
+      return r;
+    }
+    if (op == "update_check" || op == "update_apply") {
+      // Kern's updates: the CI's build on kernengine.de (build.json's commit) against the one on the duck
+      using namespace robotd_system;
+      std::string out;
+      Value here, there;
+      json::parse(slurp(web + "/editor/build.json"), here);
+      if (robotd_system::run({"curl", "-fsSL", "--max-time", "15", site + "/editor/build.json"}, out, 20) != 0 || !json::parse(out, there)) return refuse("kernengine.de is not reachable from the duck");
+      r.set("installed", here.is_object() ? here["sha"] : Value());
+      r.set("available", there["sha"]);
+      r.set("newer", !here.is_object() || here["sha"].as_string() != there["sha"].as_string());
+      if (op == "update_apply") {
+        if (is_virtual) return refuse("the virtual duck is not updated");
+        // the installer as its own systemd unit: it replaces this daemon and starts it again
+        const i32 rc = robotd_system::run({"systemd-run", "--unit", "kern-robot-update", "--collect", "sh", "-c", "curl -fsSL " + site + "/robot/install.sh | bash"}, out, 15);
+        if (rc != 0) return refuse("the update did not start: " + trim(out));
+        log("update", "info", "update to " + there["sha"].as_string() + " started");
+      }
+      return r;
+    }
+    if (op == "voice" || op == "speak" || op == "audio" || op == "mic_level") {
+      using namespace robotd_system;
+      std::string out;
+      if (op == "audio") {
+        robotd_system::run({"aplay", "-l"}, out, 5);
+        r.set("speakers", trim(out));
+        robotd_system::run({"arecord", "-l"}, out, 5);
+        r.set("microphones", trim(out));
+        r.set("device", audio_device);
+        if (m["device"].is_string()) { audio_device = m["device"].as_string(); r.set("device", audio_device); }
+        return r;
+      }
+      if (op == "mic_level") {
+        // one second from the microphone: its level in dBFS
+        if (robotd_system::run({"arecord", "-q", "-D", audio_device, "-d", "1", "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "raw"}, out, 5, "", false) != 0 || out.size() < 2) return refuse("no microphone answered");
+        f64 sum = 0;
+        const std::size_t n = out.size() / 2;
+        for (std::size_t i = 0; i < n; ++i) { const f64 v = static_cast<int16_t>(static_cast<u8>(out[2 * i]) | static_cast<u8>(out[2 * i + 1]) << 8) / 32768.0; sum += v * v; }
+        r.set("dbfs", std::round(10 * std::log10(std::max(1e-10, sum / static_cast<f64>(n))) * 10) / 10);
+        return r;
+      }
+      std::string wav;
+      if (op == "voice") {
+        // the duck's own voice (kern/audio/duck_voice: Pollen's synthesiser), as robotd plays it
+        const std::string tag = m["tag"].is_string() ? m["tag"].as_string() : std::string("greet");
+        const u32 variants = kern::audio::duck_variant_count(tag);
+        if (!variants) return refuse("no such sound: " + tag);
+        std::vector<f32> pcm;
+        const u32 seed = kern::audio::duck_seed_from_id(ssh_user);
+        if (!kern::audio::render_duck_voice(tag, seed, static_cast<u32>(mono_ms()) % variants, 22050, pcm)) return refuse("the voice did not render");
+        wav = wav_bytes(pcm, 22050);
+      } else {
+        const std::string text = m["text"].as_string();
+        if (text.empty() || text.size() > 600) return refuse("a text to say: 1 to 600 characters");
+        if (robotd_system::run({"espeak-ng", "-v", m["lang"].is_string() ? m["lang"].as_string() : std::string("de"), "--stdout", text}, wav, 20, "", false) != 0) return refuse("no speech (espeak-ng) on the duck");
+      }
+      if (robotd_system::run({"aplay", "-q", "-D", audio_device, "-"}, out, 30, wav) != 0) return refuse("the speaker did not play: " + trim(out));
+      return r;
+    }
+    if (op == "ai_config" || op == "ai_chat") return ai(op, m);
+    if (op == "power") {
+      // shutdown / reboot of the board: the duck sits down first when it is on its controller, then lets go
+      const std::string a = m["action"].as_string();
+      if (a != "shutdown" && a != "reboot") return refuse("action: shutdown or reboot");
+      if (is_virtual) return refuse("the virtual duck is not shut down");
+      power_action = a;
+      if (brain.on) { brain.world->walker_skill(brain.duck, "sit"); power_at = mono_ms() + 3000; }
+      else power_at = mono_ms();
+      log("power", "warn", a + ": the servos let go, then the board " + (a == "shutdown" ? "shuts down" : "reboots"));
+      return r;
+    }
+    if (op == "bt_scan" || op == "bt_pair" || op == "bt_forget" || op == "pad_state") {
+      // the pad on the duck: Bluetooth through BlueZ (bluetoothctl), then read as a joystick (padd / btd)
+      using namespace robotd_system;
+      std::string out;
+      if (op == "pad_state") {
+        r.set("connected", js_fd >= 0);
+        r.set("name", js_name);
+        Value ax = Value::array();
+        for (f32 a : js_axis) ax.push(std::round(a * 100) / 100);
+        r.set("axes", std::move(ax));
+        r.set("buttons", static_cast<f64>(js_buttons));
+        return r;
+      }
+      if (!have("bluetoothctl")) return refuse("BlueZ (bluetoothctl) is not on this board");
+      if (op == "bt_scan") {
+        robotd_system::run({"bluetoothctl", "--timeout", "8", "scan", "on"}, out, 12);
+        robotd_system::run({"bluetoothctl", "devices"}, out, 5);
+        Value devs = Value::array();
+        for (const std::string& line : split(trim(out), '\n')) {
+          // "Device AA:BB:CC:DD:EE:FF Name"
+          if (line.rfind("Device ", 0) != 0 || line.size() < 24) continue;
+          Value d = Value::object();
+          d.set("mac", line.substr(7, 17));
+          d.set("name", trim(line.substr(24)));
+          devs.push(std::move(d));
+        }
+        r.set("devices", std::move(devs));
+        return r;
+      }
+      const std::string mac = m["mac"].as_string();
+      bool ok_mac = mac.size() == 17;
+      for (std::size_t i = 0; i < mac.size() && ok_mac; ++i) ok_mac = (i % 3 == 2) ? mac[i] == ':' : std::isxdigit(static_cast<unsigned char>(mac[i])) != 0;
+      if (!ok_mac) return refuse("a Bluetooth address: AA:BB:CC:DD:EE:FF");
+      if (op == "bt_forget") { robotd_system::run({"bluetoothctl", "remove", mac}, out, 10); return r; }
+      for (const char* step : {"pair", "trust", "connect"}) {
+        if (robotd_system::run({"bluetoothctl", "--timeout", "15", step, mac}, out, 20) != 0 && std::string(step) != "pair") return refuse(std::string(step) + ": " + trim(out));
+      }
+      log("pad", "info", "paired " + mac);
+      js_retry = 0;
+      return r;
+    }
+    if (op == "policy") {
+      // a network of the policy set replaced (a walking network the Lehrer trained: velstand.onnx, alpha_walking.onnx ...)
+      Value man;
+      json::parse(game::micro_duck_manifest(), man);
+      const std::string file = m["file"].as_string();
+      bool known = false;
+      for (const Value& p : man["policies"].items()) known = known || p["file"].as_string() == file;
+      if (!known) return refuse("not a file of the policy set: " + file);
+      std::string bytes, why;
+      if (!base64_decode(m["onnx"].as_string(), bytes) || bytes.empty()) return refuse("onnx: the network's bytes, base64");
+      auto pol = std::make_shared<game::WalkerPolicy>();
+      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) return refuse("not a network the duck runs: " + why);
+      pol->file = file;
+      mkdirs(policies_dir);
+      if (!write_file_atomic(policies_dir + "/" + file, bytes)) return refuse("cannot write " + policies_dir);
+      game::register_walker_policy(pol);
+      log("policy", "info", file + " replaced (" + std::to_string(bytes.size()) + " bytes)");
+      if (brain.on) { end_brain("restarting with the new network", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      return r;
+    }
+    if (op == "gait") {
+      const std::string g = m["gait"].as_string();
+      if (g != "velstand" && g != "alpha") return refuse("gait: velstand or alpha");
+      gait = g;
+      if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      r.set("gait", gait);
       return r;
     }
     if (op == "poses") { r.set("poses", list_poses()); return r; }
@@ -1422,6 +1971,12 @@ class Daemon {
       c.ws = true;
       return;
     }
+    if (path == "/robot/camera.jpg") {
+      std::string jpeg, why;
+      if (!camera_still(jpeg, why)) { c.out += "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: " + std::to_string(why.size()) + "\r\n\r\n" + why; return; }
+      c.out += "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nCross-Origin-Resource-Policy: cross-origin\r\nContent-Length: " + std::to_string(jpeg.size()) + "\r\n\r\n" + jpeg;
+      return;
+    }
     if (path == "/robot/trust") {
       // the one visit that makes the browser trust the duck's certificate (from Kern Studio on https)
       const std::string body = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Micro Duck</title>"
@@ -1561,11 +2116,24 @@ class Daemon {
         next_walk += 20;   // 50 Hz, as trained
         if (mono_ms() > next_walk + 100) next_walk = mono_ms() + 20;   // fell behind: no burst to catch up
         tick_brain();
+        // the checklist's last steps: it stood (3 s on its controller), it walked (5 s driven forward or turning)
+        if (brain.driving == "stand" || brain.driving == "walk") stood_s += 0.02;
+        if (brain.driving == "walk" && twist_mag > 0.02) walked_s += 0.02;
+        if (stood_s >= 3) { record("stood"); stood_s = -1e9; }
+        if (walked_s >= 5) { record("walked"); walked_s = -1e9; }
       }
       if (mono_ms() >= next_tick) {
         next_tick = mono_ms() + 50;   // 20 Hz: the Studio's page polls at 10, the puppet wants more
         tick_move();
         tick_idle();
+        tick_joystick();
+        if (power_at >= 0 && mono_ms() >= power_at) {
+          power_at = -1;
+          if (brain.on) end_brain("the board " + power_action, true);
+          else { ops->halted = true; ops->torque_off(Span<const u8>(present)); }
+          std::string out;
+          robotd_system::run({"systemctl", power_action == "reboot" ? "reboot" : "poweroff"}, out, 10);
+        }
         ++telemetry_ticks;
         bool want = false;
         for (Client& c : clients) want |= c.ws && c.telemetry && !c.closing;
@@ -1600,12 +2168,17 @@ int main(int argc, char** argv) {
     else if (a == "--virtual") d.is_virtual = true;
     else if (a == "--http") http_port = std::atoi(next().c_str());
     else if (a == "--policies") d.policies_dir = next();
+    else if (a == "--ssh-user") d.ssh_user = next();
+    else if (a == "--ssh-home") d.ssh_home = next();      // (default /home/<ssh-user>)
+    else if (a == "--camera") d.camera_cmd = next();      // the still's command, its arguments separated by spaces
+    else if (a == "--audio") d.audio_device = next();     // ALSA device for speaker and microphone
+    else if (a == "--site") d.site = next();
     else if (a == "--https") d.https_port = std::atoi(next().c_str());   // -1: none
     else if (a == "--web") d.web = next();
     else if (a == "--state") d.state_dir = next();
     else if (a == "--calibration") d.cal_path = next();
     else {
-      std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir]\n");
+      std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir] [--ssh-user radxa] [--camera cmd] [--audio dev] [--site url]\n");
       return 2;
     }
   }
