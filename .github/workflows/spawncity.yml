@@ -145,6 +145,12 @@ jobs:
           set -euo pipefail
           kern/games/spawncity/tools/site.sh . generated/spawncity-page "${GITHUB_SHA}"
           SC_ROOT=generated/spawncity-page node kern/games/spawncity/tests/smoke.mjs generated/spawncity-shots
+      - name: The addresses of the game on the page - no error in the console, no missing file
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          [ -d generated/spawncity-page ] || kern/games/spawncity/tools/site.sh . generated/spawncity-page "${GITHUB_SHA}"
+          SC_ROOT=generated/spawncity-page node kern/games/spawncity/tests/pages_check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -152,7 +158,8 @@ jobs:
           path: generated/spawncity-shots
           retention-days: 7
 
-  # The game on the page (kernengine.de/spawncity/, /spawncity.html, /spawncity-de/): only from main, and only when every
+  # The game on the page (kernengine.de/spawncity/, /spawncity and /spawncity.html - both lead to it -, the game as one file
+  # kern/games/spawncity/web/spawncity.html, /spawncity-de/): only from main, and only when every
   # job of this workflow is green - the game as the spawncity job built it (from its project: build.sh), not built anew.
   # The engine's deploy (ci.yml) keeps these paths of the page as they stand; this job lays a new game over them, as a
   # commit on gh-pages (no rewritten history), in the one queue of the page's publishes.

@@ -116,6 +116,9 @@ sources = {
     "audio": (here / "web/audio.mjs").read_text(),
     "host": (here / "web/host.mjs").read_text(),
 }
+BUNDLED = ("kern", "kern_audio", "app", "game", "ui", "jobs", "view", "view_modes", "view_menu", "audio", "host")
+if set(sources) != set(BUNDLED):   # (a module read and left out of the one file: what it exports is not defined on the page)
+    sys.exit(f"the one file bundles {sorted(BUNDLED)}, the sources are {sorted(sources)}")
 for name, text in sources.items():
     if re.search(r"</script", text, re.I):
         sys.exit(f"{name} source contains '</script'; cannot inline it")
@@ -175,7 +178,7 @@ map_tiles = strip((here / "web/world_map_tiles.mjs").read_text())
 map_base = strip((here / "web/world_map.mjs").read_text())
 view_inline += ("globalThis.__scMapTiles = (() => {\n" + map_tiles + "\nreturn {parseTile, renderTile, labelsOf};\n})();\n" +
                 "const {WorldBasemap, mercX, mercY, lonOf, latOf} = (() => {\n" + map_base + "\nreturn {WorldBasemap, mercX, mercY, lonOf, latOf};\n})();\n").replace("</script", "<\\/script")
-bundle = view_inline + "\n".join(f"// ---- {n} ----\n" + strip(sources[n]) for n in ("kern", "app", "game", "ui", "jobs", "view", "view_modes", "view_menu", "audio", "host"))
+bundle = view_inline + "\n".join(f"// ---- {n} ----\n" + strip(sources[n]) for n in BUNDLED)
 boot = ('<script type="text/plain" id="sc-wasm">' + b64 + '</script>\n<script type="module">\n' + bundle +
         '\nstartSpawnCity({base64: document.getElementById("sc-wasm").textContent.trim()});\n</script>')
 start = html.index('<script type="module"')
