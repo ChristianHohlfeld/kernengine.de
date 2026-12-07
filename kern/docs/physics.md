@@ -237,8 +237,17 @@ Was es ist, und woher jede Zahl kommt:
   (`walker.cpp`, `kSole*`, mit Quelle). Die Zeilen werden in die Trägheit des Baums gefaltet
   (M + Σ JᵀJ / R) und mit ihm zusammen gelöst; welche Kanten tragen, wird durch Probieren bestimmt.
   Ein Kontaktpunkt, der am Schrittanfang nicht im Boden steckt, trägt in diesem Schritt nichts.
-- **Kontaktpunkte** (`ColliderComponent::contact_model`): MuJoCos Regel für Netz gegen Ebene, siehe
+- **Kontaktpunkte** (`ColliderComponent::contact_model`): die Regel für Netz gegen Ebene, siehe
   `docs/referenzvergleich.md`. Die Micro Duck hat sie an den Sohlen und an den Reifen der Rollschuhe.
+  Die Sohlen stehen auf den Punkten, die **MuJoCo Warp** findet, der Simulator, in dem Pollen trainiert
+  (bis zu vier Punkte, die tiefsten innerhalb 1 mm); die Reifen auf denen, die MuJoCo selbst findet
+  (höchstens drei Nachbarn), bis ein Prüfstand in Warp sie prüft. Der Referenzvergleich gegen Pollens
+  CPU-Simulator nimmt für den ganzen Roboter MuJoCos Regel (`game::use_cpu_mujoco_contacts`).
+- **Reibung mit Vorrang** (`ColliderComponent::priority`, MuJoCos `priority`): Berühren sich zwei
+  Formen mit verschiedenem Vorrang, gilt die Reibung der mit dem höheren allein. Die Sohlen haben 1
+  (Pollens `FULL_COLLISION`): Ihre Reibung ist die des Kontakts, der Boden hat nichts zu sagen, und
+  der Zufallswert des Trainings (0,7 bis 1,3) ist die Reibung selbst – vorher die Wurzel aus Sohle mal
+  Boden, also nur 0,84 bis 1,14.
 - **Jede Form des Roboters** hat das weiche Gesetz, nicht nur die Sohlen: Ein Körper, dessen
   Geschwindigkeit einmal je Schritt gesetzt wird, verträgt sich nicht mit Box3Ds harten Kontakten in
   Teilschritten. *[gemessen]* Mit harten Kontakten an Rumpf und Kopf rutschte die umgefallene Ente

@@ -1268,11 +1268,13 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
         ss.contact_edge_start = Span<const i32>(contact_starts.data(), contact_starts.size());
         ss.contact_edges = Span<const i32>(contact_edges.data(), contact_edges.size());
         ss.contact_spacing = m->spacing * scale;
+        ss.contact_band = m->band * scale;
       } else {
         events_.push_back("Collider of \"" + (level_.find(sp.actor) ? level_.find(sp.actor)->name : std::string("?")) + "\": unknown contact model \"" + sp.source.contact_model + "\"");
       }
     }
     physics::parse_surface(sp.source.surface, ss.material.surface);
+    ss.material.priority = sp.source.priority;
     ss.material.sensor = sp.source.sensor;
     ss.material.category_bits = sp.source.category;
     ss.material.mask_bits = sp.source.mask;

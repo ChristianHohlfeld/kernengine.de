@@ -59,13 +59,22 @@ constexpr f32 kPickBeakOpen = 0.04f, kPickBeakClose = 0.30f;
 /// points' convex hull are edges[edge_start[i]], edges[edge_start[i] + 1], ... up to the first -1.
 /// physics::ShapeSettings::contact_points says what they do. The Micro Duck's soles, as Pollen's
 /// simulator holds them: "micro_duck/left_foot_collision", "micro_duck/right_foot_collision"; the
-/// skates' tyres: "micro_duck/passive_LF_wheel" (LR, RF, RR).
+/// skates' tyres: "micro_duck/passive_LF_wheel" (LR, RF, RR). The soles pick their points as MuJoCo
+/// Warp does, the simulator Pollen trains in (band 1 mm, physics::ShapeSettings::contact_band); the
+/// tyres as MuJoCo itself does (not yet checked against Warp, walker.cpp contact_model). The same name
+/// with kCpuMuJoCoContacts appended picks them as MuJoCo itself does (mjc_PlaneConvex, spacing): Pollen's
+/// own check of a policy (scripts/infer_policy.py) and with it the reference comparison (tools/referenz).
 struct ContactModel {
   Span<const f32> points;
   Span<const u16> edge_start;
   Span<const i16> edges;
-  f32 spacing = 0;   // metres: how far the further contact points are from the first at least
+  f32 spacing = 0;   // metres: how far the further contact points are from the first at least (band 0)
+  f32 band = 0;      // metres: > 0 MuJoCo Warp's rule, the points at most this far above the deepest
 };
+inline constexpr const char* kCpuMuJoCoContacts = "@mujoco";
+/// Every contact model in `level` as MuJoCo itself (not Warp) picks the points: for comparisons with
+/// Pollen's CPU simulator.
+void use_cpu_mujoco_contacts(Level& level);
 const ContactModel* contact_model(const std::string& name);
 
 /// Sets a level's world up for a walker: the step rate and sub-steps above, and Box3D's contact

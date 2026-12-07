@@ -984,12 +984,15 @@ B3_API void b3Shape_SetSoftContact( b3ShapeId shapeId, float pointMass, float st
 /// KERN: contact points. Give a hull shape the points it touches a flat face with, in the body's frame, and
 /// for every point its neighbours along the edges of the points' convex hull: point i has the neighbours
 /// edges[edgeStart[i]], edges[edgeStart[i] + 1], ... up to the first negative entry. Against a face of a
-/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane
-/// (mjc_PlaneConvex): the deepest point - found by climbing along the edges from point 0 - and up to two
-/// of its neighbours that are below the face and at least `spacing` away from it. Everywhere else the
-/// shape collides as the hull it is. The data is copied. count 0 takes the points away again.
+/// static hull the shape's contact points are then found by the rule MuJoCo uses for a mesh on a plane.
+/// band 0: MuJoCo's own (mjc_PlaneConvex): the deepest point - found by climbing along the edges from
+/// point 0 - and up to two of its neighbours that are below the face and at least `spacing` away from it.
+/// band > 0: MuJoCo Warp's (plane_convex), up to four points below the face and at most `band` above the
+/// deepest one: the deepest, the one furthest from it, the one furthest from their line, and the one
+/// furthest from the other two sides of that triangle. Everywhere else the shape collides as the hull it
+/// is. The data is copied. count 0 takes the points away again.
 B3_API void b3Shape_SetContactPoints( b3ShapeId shapeId, const b3Vec3* points, int count, const int* edgeStart, const int* edges,
-									  int edgeCount, float spacing );
+									  int edgeCount, float spacing, float band );
 
 /// Set the shape restitution (bounciness)
 B3_API void b3Shape_SetRestitution( b3ShapeId shapeId, float restitution );

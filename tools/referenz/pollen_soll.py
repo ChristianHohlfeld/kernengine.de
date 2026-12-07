@@ -470,11 +470,15 @@ SOLE_XML = """<mujoco model="sohle">
 """
 
 
-def sole_bench(repo, folder, push=False):
+def sole_bench(repo, folder, push=False, warp=False):
     """Pollen's left sole - its mesh, placed on the foot as the robot's model places it, the foot
     turned as in the home pose - alone on MuJoCo's floor with the scene's default contact. Turned by a
     torque about the vertical or, with `push`, pushed along x by a force at the height of the floor
-    (no tipping moment), growing by SOHLE_SCHIEBEN N per second."""
+    (no tipping moment), growing by SOHLE_SCHIEBEN N per second.
+    `warp`: stepped in MuJoCo Warp (on the CPU), the simulator Pollen trains in, with mjlab's
+    options for the velocity task (MujocoCfg: implicitfast, pyramidal, impratio 1, Newton;
+    velocity_env_cfg: 10 iterations, 20 line-search iterations). Warp picks other contact points on a
+    mesh than MuJoCo itself (collision_primitive.py plane_convex: up to four)."""
     import xml.etree.ElementTree as ET
     robot = os.path.join(repo, ROBOT_DIR, "robot_groundcontact.xml")   # what scene.xml includes
     root = ET.parse(robot).getroot()
@@ -502,8 +506,28 @@ def sole_bench(repo, folder, push=False):
                                 mass=SOHLE["masse"], inertia=SOHLE["traegheit"], gpos=geom.get("pos", "0 0 0"), gquat=geom.get("quat", "1 0 0 0")))
     model = mujoco.MjModel.from_xml_path(xml)
     model.opt.timestep = STEP
+    if warp:
+        model.opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+        model.opt.cone = mujoco.mjtCone.mjCONE_PYRAMIDAL
+        model.opt.impratio = 1.0
+        model.opt.solver = mujoco.mjtSolver.mjSOL_NEWTON
+        model.opt.iterations = 10
+        model.opt.ls_iterations = 20
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
+    stepper = None
+    if warp:
+        import warp as wp
+        import mujoco_warp as mjw
+        wp.config.quiet = True
+        wp.set_device("cpu")
+        wmodel = mjw.put_model(model)
+        wdata = mjw.put_data(model, data, nconmax=16, njmax=64)
+
+        def stepper():
+            wdata.xfrc_applied.assign(data.xfrc_applied.reshape(1, -1, 6).astype(np.float32))
+            mjw.step(wmodel, wdata)
+            mjw.get_data_into(data, model, wdata)
     body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "fuss")
     sole = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, FOOT_GEOMS[0])
     floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
@@ -521,7 +545,10 @@ def sole_bench(repo, folder, push=False):
             data.xfrc_applied[body, 4] = -float(data.xipos[body][2]) * torque
         else:
             data.xfrc_applied[body, 5] = torque
-        mujoco.mj_step(model, data)
+        if stepper is None:
+            mujoco.mj_step(model, data)
+        else:
+            stepper()
         turned = data.xmat[body].reshape(3, 3) @ start.T
         points = []
         for i in range(data.ncon):
@@ -669,6 +696,8 @@ def main():
     result["pruefstand"] = [bench(ip, os.path.dirname(out), spec) for spec in PRUEFSTAND]
     result["sohle"] = sole_bench(repo, os.path.dirname(out))
     result["sohle_schieben"] = sole_bench(repo, os.path.dirname(out), push=True)
+    result["sohle_warp"] = sole_bench(repo, os.path.dirname(out), warp=True)
+    result["sohle_schieben_warp"] = sole_bench(repo, os.path.dirname(out), push=True, warp=True)
     with open(out, "w") as f:
         json.dump(result, f)
     print(f"wrote {out}: {len(result['koerper'])} bodies, {len(result['gelenke'])} joints, {len(runs)} runs")

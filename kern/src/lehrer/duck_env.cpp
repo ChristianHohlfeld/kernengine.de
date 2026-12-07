@@ -77,6 +77,11 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
 
 DuckEnv::~DuckEnv() = default;
 
+void DuckEnv::use_cpu_mujoco_contacts() {
+  game::use_cpu_mujoco_contacts(impl_->base);
+  game::use_cpu_mujoco_contacts(impl_->base_play);
+}
+
 game::GameWorld& DuckEnv::world() { return *impl_->world; }
 
 i32 DuckEnv::push_interval() {

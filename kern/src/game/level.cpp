@@ -514,6 +514,7 @@ json::Value actor_to_json(const Actor& a) {
       }
       if (!k.contact_model.empty()) { x.set("contactModel", k.contact_model); x.set("contactScale", num(k.contact_scale)); }
       if (!k.surface.empty()) x.set("surface", k.surface);
+      if (k.priority != 0) x.set("priority", num(static_cast<f32>(k.priority)));
       x.set("sensor", k.sensor);
       x.set("category", k.category);
       x.set("mask", k.mask);
@@ -828,6 +829,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         kr.string("contactModel", k.contact_model);
         kr.number("contactScale", k.contact_scale, 1e-3f, 1e3f);
         kr.string("surface", k.surface);
+        kr.integer("priority", k.priority, 0, 255);
         kr.boolean("sensor", k.sensor);
         kr.uinteger("category", k.category);
         kr.uinteger("mask", k.mask);

@@ -66,6 +66,13 @@ wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte
 - eine Sohle am Prüfstand: die linke Sohle allein unter 0,37 kg (das halbe Gewicht), eine Sekunde
   in Ruhe, dann ein Moment um die Hochachse, das um 0,02 N·m je Sekunde wächst. Wie sie liegt und
   bei welchem Moment sie sich dreht, ohne dass der Gang entscheidet, wie der Fuß steht.
+- derselbe Prüfstand **in MuJoCo Warp**, dem Simulator, in dem Pollen trainiert (`sohle_warp`,
+  `sohle_schieben_warp`): Das SOLL rechnet ihn mit `mujoco_warp` selbst auf der CPU, in den Ständen
+  aus Pollens `uv.lock` (mujoco 3.10.0, mujoco-warp 3.8.1, warp-lang 1.12.0) und mit den Optionen
+  des Laufrezepts (implicitfast, Pyramide, impratio 1, Newton mit 10 Iterationen); Kern mit den
+  Kontaktpunkten, auf denen die Ente trainiert und läuft. Diese Prüfung hat Grenzen
+  (`toleranzen.json`, Gruppe `sohle_warp`): tragende Punkte, Hebel, Moment bis 0,01 / 0,1 / 1 rad
+  Verdrehung, Kraft bis 1 / 10 mm Rutschen.
 
 **6. Auf Rollschuhen.** Gemessen, noch ohne Grenzen: die Rollen-Ente mit `roller.onnx` bei Kommando
 0,4 m/s, im SOLL so, wie `infer_policy.py --roller` sie laufen lässt (Szene `scene_rollers.xml`,
@@ -190,6 +197,53 @@ Die Zahlen, mit denen MuJoCo dabei rechnet und die nur es selbst kennt (Hüllen 
 Datei aus dem SOLL, der Importer liest sie, und der Workflow prüft sie in jedem Lauf gegen den
 Simulator. Der Bericht prüft außerdem, was Kern daraus macht (Abschnitt 1: Kontaktgesetz je Form,
 Gelenkreibung als Zeile).
+
+### Kontaktpunkte wie im Training: MuJoCo Warp (7.12.2026)
+
+Pollens SOLL-Skript (`scripts/infer_policy.py`) rechnet mit MuJoCo auf der CPU. **Trainiert** wird aber
+in mjlab, und mjlab rechnet mit **MuJoCo Warp** (`mjlab/sim/sim.py`; Pollens `uv.lock`: mujoco-warp
+3.8.1). Kontaktgesetz, Pyramide, `solref`, `solimp` und `body_invweight0` sind dort dieselben
+(`constraint.py`, `_efc_row` und die Pyramide: R = 2 μ² (1 + μ²) (1 − d) / (d m), Zeile für Zeile
+gelesen). Die Kontaktpunkte eines Netzes auf der Ebene sind es **nicht**:
+
+| | MuJoCo (CPU, `mjc_PlaneConvex`) | MuJoCo Warp (`plane_convex`) |
+|---|---|---|
+| Punkte | der tiefste Eckpunkt und höchstens zwei seiner **Nachbarn**, die unter der Ebene liegen und ≥ 10,65 mm vom ersten entfernt sind | bis zu **vier** Eckpunkte unter der Ebene, höchstens 1 mm über dem tiefsten: der tiefste, der am weitesten von ihm, der am weitesten von deren Linie, der am weitesten von den beiden anderen Seiten des Dreiecks |
+| beim Laufen | der Fuß steht in 65 bis 87 % seiner Bodenzeit auf **einem** Punkt und dreht frei darauf | der Fuß steht auf 3 bis 4 Punkten über die ganze Sohle |
+
+Damit hält ein Fuß im Training anders gegen Verdrehen, Kippen und Rutschen als im CPU-Simulator. Kern
+rechnet die Sohlen deshalb jetzt mit Warps Regel (Box3D-Patch `KERN: contact points`, `band` > 0;
+`game::ContactModel::band` 1 mm). Gemessen in Kern mit Pollens `velstand.onnx` (Kern IST, MuJoCos Regel
+→ Warps Regel):
+
+| Lauf | MuJoCos Regel | Warps Regel |
+|---|---|---|
+| tragende Punkte je Fuß am Boden, Laufen | 1,3 bis 1,5 | 3,4 bis 3,6 |
+| drehen_1.0: Drehrate (Kommando 1,0 rad/s) | 1,326 rad/s | 1,020 rad/s |
+| drehen_1.0_spiel | 1,222 | 1,016 |
+| vor_0.2: Laufgeschwindigkeit | 0,0725 m/s | 0,0874 m/s |
+| vor_0.4 | 0,1712 | 0,1689 |
+| vor_0.4_spiel | 0,1861 | 0,1878 |
+| Sohlen-Prüfstand: Moment bei 0,01 / 0,1 / 1 rad | 0,0072 / 0,0231 / 0,0396 N·m | 0,0084 / 0,0272 / 0,0526 N·m |
+
+Pollens Netz dreht mit Warps Punkten fast genau so schnell, wie es soll (1,02 auf 1,0); mit MuJoCos
+Punkten dreht es 33 % zu schnell, in Kern wie im CPU-SOLL (1,31 bis 1,35). Auch das spricht dafür, dass
+es auf Warps Punkten trainiert ist.
+
+Der Vergleich der Läufe gegen das CPU-SOLL bleibt Äpfel mit Äpfeln: `kern_lehrer --referenz` nimmt für
+den ganzen Roboter MuJoCos Regel (`game::use_cpu_mujoco_contacts`, Modellname mit `@mujoco`);
+`--kontakte warp` rechnet dieselben Läufe mit Warps Regel. Dass Kerns Warp-Regel die von Warp ist,
+prüft der Sohlen-Prüfstand in Warp selbst (oben, Teil 5).
+
+Die **Reifen** der Rollschuhe sind in Pollens Modell ebenfalls Netze, also rechnet Warp auch sie mit
+bis zu vier Punkten. Mit Warps Regel rollt `roller.onnx` in Kern 0,30 m in 8 s statt 1,1 m (Test
+`micro_duck_rolls_forward_on_its_skates` verlangt 0,3 m). Ohne Prüfstand in Warp ist das nicht
+geprüft; die Reifen bleiben deshalb bei MuJoCos Regel, bis einer es ist.
+
+**Reibung.** Pollens Sohlen haben `priority` 1 (`FULL_COLLISION`): MuJoCo nimmt dann die Reibung der
+Sohle allein, der Boden zählt nicht, und der Zufallswert des Trainings (0,7 bis 1,3) ist die Reibung.
+Kern nahm die Wurzel aus Sohle mal Boden, also 0,84 bis 1,14. Jetzt: `ColliderComponent::priority`,
+die Sohlen 1. Am Referenzlauf ändert das nichts (Sohle und Boden 1).
 
 ### Wo das SOLL nicht Pollens Skript ist, wie es ist
 

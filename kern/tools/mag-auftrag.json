@@ -4,5 +4,5 @@
   "iterations": 50000,
   "envsTotal": 4096,
   "seed": 1,
-  "note": "Neu gegeben 6.12.2026: der Lauf davor endete nach einem Neustart von mag mit einem Fehler beim Pausieren von mag-modeld (systemctl freeze); seitdem versucht der Dienst es jede Minute wieder."
+  "note": "Neu gegeben 7.12.2026: Kern rechnet die Sohlen jetzt wie Pollens Training (Kontaktpunkte von MuJoCo Warp, Reibung mit Vorrang, docs/referenzvergleich.md). Der Lauf davor trainierte auf den Kontaktpunkten des CPU-MuJoCo; er wird ersetzt."
 }

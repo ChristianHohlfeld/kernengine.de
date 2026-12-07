@@ -74,6 +74,12 @@ void act_onnx(void* user, const f32* o, f32* a) { static_cast<const game::Walker
 /// One clean episode of `policy`, tick by tick: the trunk's height, contacts and every reward term.
 std::vector<std::string> split(const std::string& list);
 
+// --kontakte mujoco|warp: which simulator's contact points the soles take (docs/referenzvergleich.md).
+// --referenz takes Pollen's CPU MuJoCo's (the SOLL: scripts/infer_policy.py) unless "warp"; --trace
+// takes MuJoCo Warp's (what Pollen trains in, and Kern's training) unless "mujoco".
+std::string kontakte;
+bool referenz_warp_contacts() { return kontakte == "warp"; }
+
 int trace(const Options& o) {
   game::WalkerPolicy p;
   std::string err;
@@ -90,6 +96,7 @@ int trace(const Options& o) {
     }
   }
   DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
   if (!o.command.empty()) {
@@ -238,6 +245,7 @@ struct ReferenzWorld {
     level.world.ground = true;
     level.world.ground_friction = 1.0f;  // MJCF: the soles' friction 1 has priority over the floor
     duck = game::add_micro_duck(level, {0, 0, lift * game::kWalkerScale}, rollers, play);
+    if (!referenz_warp_contacts()) game::use_cpu_mujoco_contacts(level);
     level.find(duck)->controller->autonomous = false;
     level.world.player = 0;
   }
@@ -545,7 +553,11 @@ int referenz(const Options& o) {
   // points carry it and how far apart - without the robot's gait deciding where it stands.
   // Then the same again with a force along x at the height of the floor instead (no tipping moment),
   // growing by 0.5 N per second: how the sole gives way sideways.
-  for (int push = 0; push < 2; ++push) {
+  // Both with the points CPU MuJoCo picks ("sohle", "sohle_schieben") and with those MuJoCo Warp picks,
+  // the simulator Pollen trains in ("sohle_warp", "sohle_schieben_warp"; the SOLL steps that bench in
+  // MuJoCo Warp itself).
+  for (int bench = 0; bench < 4; ++bench) {
+    const bool push = bench % 2 == 1, warp = bench >= 2;
     const f32 S4 = S3 * S;
     const f32 mass = 0.37f, inertia = 2e-4f, rest = 1.0f, ramp = push ? 0.5f : 0.02f, seconds = 6.0f;
     const Vec3 com_over_sole{0.007f, -0.016f, 0.030f};  // above the sole's lowest point (real metres)
@@ -583,11 +595,12 @@ int referenz(const Options& o) {
     sole.id = level.next_id;
     const game::ActorId id = sole.id;
     level.add(std::move(sole));
+    if (!warp) game::use_cpu_mujoco_contacts(level);
     if (!world.start(level, game::SimMode::simulate)) { std::fprintf(stderr, "the sole bench does not start\n"); std::fclose(f); return 1; }
     const physics::Body body = world.actor_body(id);
     const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
     const f32 dt = 1.0f / (game::kWalkerStepHz * std::sqrt(S));  // one step, real seconds
-    std::fprintf(f, ",\n\"%s\":{\"masse\":%.9g,\"traegheit\":%.9g,\"ruhe\":%.9g,\"rampe\":%.9g,\"ticks\":[", push ? "sohle_schieben" : "sohle",
+    std::fprintf(f, ",\n\"%s%s\":{\"masse\":%.9g,\"traegheit\":%.9g,\"ruhe\":%.9g,\"rampe\":%.9g,\"ticks\":[", push ? "sohle_schieben" : "sohle", warp ? "_warp" : "",
                  static_cast<double>(mass), static_cast<double>(inertia), static_cast<double>(rest), static_cast<double>(ramp));
     const int steps = static_cast<int>(std::lround(seconds / dt));
     for (int n = 0; n < steps; ++n) {
@@ -965,6 +978,11 @@ int main(int argc, char** argv) {
     else if (a == "--profil") o.profile = next();
     else if (a == "--abgleich") o.compare = next();
     else if (a == "--referenz") o.referenz = next();
+    else if (a == "--kontakte") {
+      const std::string k = next();
+      if (k != "warp" && k != "mujoco") { std::fprintf(stderr, "--kontakte: warp or mujoco\n"); return 2; }
+      kontakte = k;
+    }
     else if (a == "--pruefstand") o.pruefstand = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
@@ -996,10 +1014,10 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]\n"
-                   "       kern_lehrer --trace policy.onnx [--task jump]   one clean episode tick by tick (height, contacts, reward terms)\n"
+                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
-                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md)\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"

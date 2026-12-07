@@ -30,6 +30,7 @@ typedef struct b3KernContactPoints
 	int count;
 	int edgeCount;
 	float spacing;
+	float band;  // > 0: MuJoCo Warp's rule (b3KernWarpPoints)
 	b3Vec3* points;
 	int* edgeStart;
 	int* edges;

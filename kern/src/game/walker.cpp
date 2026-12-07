@@ -227,21 +227,35 @@ std::vector<Actor> scaled(std::vector<Actor> v) {
 const ContactModel* contact_model(const std::string& name) {
   static const std::vector<std::pair<std::string, ContactModel>> models = [] {
     std::vector<std::pair<std::string, ContactModel>> v;
-    auto add = [&v](const DuckContactDef& d) {
+    auto add = [&v](const DuckContactDef& d, bool warp) {
       ContactModel m;
       m.points = Span<const f32>(kDuckContactPoints + 3 * d.first_point, static_cast<std::size_t>(3 * d.points));
       m.edge_start = Span<const u16>(kDuckContactEdgeStart + d.first_point, static_cast<std::size_t>(d.points));
       m.edges = Span<const i16>(kDuckContactEdges + d.first_edge, static_cast<std::size_t>(d.edges));
       m.spacing = d.spacing;
+      v.emplace_back(std::string("micro_duck/") + d.geom + kCpuMuJoCoContacts, m);
+      // MuJoCo Warp (mujoco_warp 3.8.1 as Pollen's lock has it, collision_primitive.py plane_convex): the
+      // points within 1 mm of the deepest one (threshold = max(0, deepest - 1e-3)).
+      if (warp) m.band = 0.001f;
       v.emplace_back(std::string("micro_duck/") + d.geom, m);
     };
-    for (const DuckContactDef& d : kDuckSoleContacts) add(d);
-    for (const DuckContactDef& d : kDuckWheelContacts) add(d);
+    // The soles as training has them, checked against MuJoCo Warp itself (tools/referenz: the sole bench
+    // in Warp). The tyres keep MuJoCo's own rule until a bench in Warp checks them too: with Warp's rule
+    // (up to four points within 1 mm, along the tread as well) roller.onnx skates 0.30 m in 8 s instead
+    // of 1.1 m - unchecked, that is not taken on trust.
+    for (const DuckContactDef& d : kDuckSoleContacts) add(d, true);
+    for (const DuckContactDef& d : kDuckWheelContacts) add(d, false);
     return v;
   }();
   for (const auto& m : models)
     if (m.first == name) return &m.second;
   return nullptr;
+}
+
+void use_cpu_mujoco_contacts(Level& level) {
+  for (Actor& a : level.actors)
+    for (ColliderComponent& c : a.colliders)
+      if (!c.contact_model.empty() && c.contact_model.find(kCpuMuJoCoContacts) == std::string::npos) c.contact_model += kCpuMuJoCoContacts;
 }
 
 void set_walker_world(Level& l) {
@@ -502,6 +516,10 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
       if (!pad) soft_contact(c, kDuckLinkInvweight[model][i]);
       if (h.sole) {
         c.impact_sound = "builtin:plastic_step";
+        // FULL_COLLISION (microduck_constants.py): the soles have priority 1, so their friction alone is
+        // the contact's - the floor's has no say (MuJoCo: mj_contactParam), and training's friction
+        // draw (0.7, 1.3) is the contact's friction itself.
+        c.priority = 1;
         // On flat ground it stands on the points MuJoCo finds (contact_model, walker.h).
         for (const DuckContactDef& d : kDuckSoleContacts)
           if (d.link == i) c.contact_model = std::string("micro_duck/") + d.geom;

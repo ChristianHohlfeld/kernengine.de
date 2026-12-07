@@ -146,5 +146,12 @@
   "aktion_rms": {
    "grenze": 0.2
   }
+ },
+ "sohle_warp": {
+  "_": "Die Sohle am Prüfstand mit den Kontaktpunkten von MuJoCo Warp, dem Simulator, in dem Pollen trainiert. Das SOLL rechnet diesen Prüfstand in MuJoCo Warp selbst (pollen_soll.py sole_bench warp=True).",
+  "punkte": {"grenze": 0.25, "was": "mittlere Zahl tragender Punkte in Ruhe, absolut"},
+  "hebel": {"grenze": 0.05, "was": "Hebel gegen Verdrehen in Ruhe: 5 %"},
+  "moment": {"grenze": 0.1, "was": "Moment bis 0,01 / 0,1 / 1 rad Verdrehung: 10 % wie Laufen und Drehen"},
+  "rutschen": {"grenze": 0.1, "was": "Kraft bis 1 / 10 mm Rutschen: 10 %"}
  }
 }

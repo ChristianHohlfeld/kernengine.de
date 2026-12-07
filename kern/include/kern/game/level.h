@@ -120,6 +120,7 @@ struct ColliderComponent {
   std::string contact_model;
   f32 contact_scale = 1;
   std::string surface;          // "", cloth, tpu, floor: a pair of these has its own friction (physics::Surface)
+  i32 priority = 0;             // MuJoCo's geom priority: the higher one's friction is the contact's (physics::ShapeMaterial)
   bool sensor = false;
   u32 category = 1, mask = 0xffffffffu;  // collision channels
   i32 group = 0;

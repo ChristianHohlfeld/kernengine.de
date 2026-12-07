@@ -197,6 +197,9 @@ class DuckEnv : public Env {
   DuckEnv(const DuckEnv&) = delete;
   DuckEnv& operator=(const DuckEnv&) = delete;
   Task& task() { return *task_; }
+  /// The soles on the contact points CPU MuJoCo picks, not MuJoCo Warp's (game::use_cpu_mujoco_contacts):
+  /// for comparisons with Pollen's CPU simulator (tools/referenz/belohnung_soll.py). Before reset().
+  void use_cpu_mujoco_contacts();
   i32 obs_size() const override { return kObs; }
   i32 critic_size() const override { return kObs + task_->privileged(); }
   i32 action_size() const override { return kActions; }
