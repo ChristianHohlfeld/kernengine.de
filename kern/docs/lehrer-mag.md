@@ -233,7 +233,11 @@ stoppen.
 finge den Lauf von null an – am 6.12.2026 kostete eine Änderung aus anderer Arbeit an main so 571
 Iterationen. Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
 Minuten, dass es wartet. Ein Release mit demselben Trainer (etwa schneller, Bit für Bit gleich) kommt
-sofort, und ein anderes Training (aus dem Studio) hält kein Release auf.
+sofort, und ein anderes Training (aus dem Studio) hält kein Release auf. Ebenso ein Release, das den
+Dauerauftrag selbst ändert oder entfernt (`keeps_order`: der Auftrag des Release gegen den des
+Checkouts, nach einem `git fetch`): Es ersetzt den laufenden Auftrag mit Absicht. So kommt eine
+Korrektur der Physik, auf der der Auftrag trainiert, mit einer neuen Notiz im Auftrag sofort; ohne
+sie wartet sie wie jedes andere Release.
 
 ## Lauf und Ressourcen
 
