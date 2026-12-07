@@ -9,6 +9,7 @@
 import {loadKern, BrowserInput} from "../kern.mjs";
 import {LogicEditor, LOGIC_STYLE} from "./logic.mjs";
 import {Trainer} from "./trainer.mjs";
+import {RobotPanel} from "./robot.mjs";
 import {mountUi} from "../app.mjs";
 import {StudioEngine, POINTER, modifiers, toBase64, escHtml, hudHtml, hudClick, applyAudioPrefs, mountAudioSwitches, HUD_STYLE, GamepadInput, backgroundTicker, TouchOverlay, TOUCH_STYLE, localizePage, setLanguage, I18N_LANG, tr, watchInputDevice, routeTouch, buildGameHtml, startAudio, KernNet, openNetwork} from "./game.mjs";
 
@@ -233,6 +234,9 @@ class StudioPage {
     // The Lehrer's workspace: its panel takes the side while the duck stands on its stage in the viewport.
     this.trainer = new Trainer({engine: this.engine, icon, toast: (text, actions, ms) => this.toast(text, actions, ms), kernSource: () => window.KERN_SOURCES?.kern || null});
     $("#trainerClose").onclick = () => this.runCommand({cmd: "trainer", open: false});
+    // The real duck (docs/roboter.md): its daemon's panel, beside the Lehrer's
+    this.robot = new RobotPanel({engine: this.engine, icon, toast: (text, actions, ms) => this.toast(text, actions, ms),
+      runCommand: c => this.runCommand(c), getState: () => this.state});
     this.initToolbar();
     this.initPanels();
     this.initInput();
@@ -262,7 +266,8 @@ class StudioPage {
       get state() { return self.engine.state(); },
       get status() { return self.engine.status(); },
       get logic() { return self.logic; },  // the Blueprint editor (tests)
-      get trainer() { return self.trainer; },  // the Lehrer's workspace (tests)
+      get trainer() { return self.trainer; },
+      get robot() { return self.robot; },  // the Roboter panel (tests)  // the Lehrer's workspace (tests)
       get training() { return self.trainer.running; },  // a training run is under way (the page does not reload into a new build)
       get dialog() { return self.dialog?.name ?? null; },
       get logicOpenCached() { return !!self.state?.logic?.open; },

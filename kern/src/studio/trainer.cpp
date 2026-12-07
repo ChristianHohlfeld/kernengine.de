@@ -611,6 +611,19 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
       return true;
     }));
   }
+  if (name == "trainerMirror") {
+    // The real duck's pose (kern_robotd, the Studio's Roboter panel: its encoders, in the model's radians)
+    // on the puppet: the servos take it there as they take a keyframe, and + Keyframe keeps it.
+    const json::Value& in = c["joints"];
+    if (!in.is_array() || in.size() != 14) return error("joints: the 14 joints' angles");
+    f32 joints[14];
+    for (i32 j = 0; j < 14; ++j) {
+      if (!in[static_cast<std::size_t>(j)].is_number()) return error("joints: the 14 joints' angles");
+      joints[j] = static_cast<f32>(in[static_cast<std::size_t>(j)].as_number());
+      if (!std::isfinite(joints[j]) || std::fabs(joints[j]) > kMotionMaxAngle) return error("The pose is outside what the servos reach");
+    }
+    return ok(world_->set_walker_pose(t.duck, joints));
+  }
   if (name == "trainerShow") {
     // The servos take the puppet to a keyframe, as the robot would reach it.
     const MotionAsset& m = trainer_motion();
