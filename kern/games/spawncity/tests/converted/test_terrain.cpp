@@ -51,7 +51,6 @@ struct Renderer : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
 namespace mvt { enum class GeomType : u8 { unknown = 0, point = 1, line = 2, polygon = 3 }; }
-namespace mvt { namespace Value { enum class Kind : u8 { none, string, number, boolean }; } }
 constexpr i32 kTileZoom = 14;
 struct TileKey {
   i32 z = kTileZoom, x = 0, y = 0;
@@ -89,7 +88,7 @@ struct Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   
 
-  // ---- host side ----
+  // ---- what the map feed fetches (map_feed.h) ----
   
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----

@@ -32,6 +32,7 @@
 #include "../../src/drone.h"
 #include "../../src/drone_art.h"
 #include "kern/geo/primitives.h"
+#include "../../src/map_feed.h"
 #include "../../src/settings.h"
 #include "../../src/sound_fx.h"
 #include "kern/audio/synth.h"
@@ -451,17 +452,17 @@ struct Terrain {
   /// No elevation service (offline, dem=0): flat ground from now on.
   void disable_dem();
 
-  // ---- host side ----
-  
+  // ---- what the map feed fetches (map_feed.h) ----
+  std::vector<TileKey> take_requests();
   // ---- ground colour (world_ground.mjs): aerial imagery of the 1600 m around the player, one
   // albedo per 5 m node (never shown as a texture); rebuilt after 350 m of travel ----
   static constexpr i32 kImageZoom = 15, kImagePixels = 64;
-  
+  std::vector<TileKey> take_image_requests();
   /// RGBA of a requested imagery tile (any size; averaged down to 64 x 64 as the original's mosaic).
-  
-  
-  
-  
+  void provide_image(const TileKey& key, Span<const u8> rgba, u32 width, u32 height);
+  void fail_image(const TileKey& key);
+  void provide(const TileKey& key, Span<const u8> rgba, u32 width, u32 height);
+  void fail(const TileKey& key);
 
   /// The ground's shape is decided (elevation loaded, or flat because there is none).
   bool settled() const { return settled_; }
@@ -637,6 +638,7 @@ struct Terrain {
   TerrainStats stats_;
 };
 f32 crater_profile(f32 r, f32 radius, f32 depth, f32 rim);
+inline f32 terrarium_height(u8 r, u8 g, u8 b) { return static_cast<f32>(r) * 256.0f + static_cast<f32>(g) + static_cast<f32>(b) / 256.0f - 32768.0f; }
 struct Lane {
   std::vector<Vec2> points;
   f32 width = 6;
@@ -670,12 +672,12 @@ struct CityStream {
   /// Requests, builds and unloads around `focus` for about `budget_ms`.
   void update(Vec3 focus, f64 budget_ms);
 
-  // ---- host side ----
-  /// Tiles to fetch now, as JSON [[z,x,y],...] (each tile once).
-  
+  // ---- what the map feed fetches (map_feed.h) ----
+  /// Tiles to fetch now (each tile once).
+  std::vector<TileKey> take_requests();
   /// Uncompressed MVT bytes of a requested tile (copied).
-  
-  
+  void provide(const TileKey& key, Span<const u8> bytes);
+  void fail(const TileKey& key);
   /// No map service: the procedural stand-in town around the origin.
   void go_offline();
   bool offline() const { return offline_; }
@@ -896,6 +898,53 @@ struct CityStream::Tile {
   physics::Body old_body;
   bool recollide = false;
 };
+namespace net { using Got = :: kern :: net :: Got; }
+struct Fetches : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+  net::Got state(const unsigned int& id) const;
+  int status(const unsigned int& id) const;
+  bool take(const unsigned int& id, std::vector<unsigned char>& bytes, unsigned int* width = nullptr, unsigned int* height = nullptr) const;
+  void forget(const unsigned int& id) const;
+  unsigned int bytes(const char* url, const unsigned int& timeout_ms, const bool& gunzip) const;
+  unsigned int image(const char* url, const unsigned int& width, const unsigned int& height, const unsigned int& timeout_ms) const;
+};
+struct MapSources {
+  std::string tilejson = "https://tiles.openfreemap.org/planet";
+  std::string tiles;  // (a template {z}/{x}/{y} of the tiles: none - the TileJSON's first)
+  std::string dem = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+  std::string imagery = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+};
+struct MapFetch {
+  u32 id = 0;
+  TileKey key;
+};
+struct MapFeed {
+ public:
+  static constexpr u32 kAtOnce = 4;   // (requests of one kind at a time - host.mjs SC_MAX_FETCHES)
+  /// A new world: the sources, and whether it asks for nothing (offline). What waited is forgotten.
+  void start(Fetches& fetches, const MapSources& sources, bool offline, f64 now_ms);
+  /// Each frame, after the city's update: what it asks for is asked, what came is handed to it.
+  void step(Fetches& fetches, CityStream& city, f64 now_ms);
+  /// {"template":..,"queue":n,"active":n,"failed":b,"done":n} - what the page showed of its tiles.
+  std::string json() const;
+  
+
+ private:
+  void ask_template(Fetches& fetches, f64 now_ms);
+  void take_template(Fetches& fetches, CityStream& city, f64 now_ms);
+  MapSources sources_;
+  bool offline_ = false;
+  bool failed_ = false;       // (no map service: the stand-in town)
+  std::string template_;
+  u32 template_id_ = 0;
+  u32 template_tries_ = 0;
+  f64 template_again_ = 0;    // (when the TileJSON is asked again)
+  std::vector<TileKey> tile_queue_, dem_queue_, image_queue_;
+  std::vector<MapFetch> tiles_, dems_, images_;
+  u32 done_ = 0;
+};
+std::string tile_address(const std::string& templ, const TileKey& key);
+std::string tilejson_tiles(const std::string& json);
 namespace json { enum class Type : u8 { null, boolean, number, string, array, object }; }
 struct Value : converted::EngineObject {
   using converted::EngineObject::EngineObject;
@@ -2547,6 +2596,7 @@ struct Engine : converted::EngineObject {
   double arg_number(const char* key, const double& fallback) const;
   const char* arg(const char* key, const char* fallback = nullptr) const;
   Renderer& renderer() const;
+  Fetches& fetches() const;
   void set_status(const char* text) const;
   bool has_arg(const char* key) const;
   Input& input() const;
@@ -2862,6 +2912,7 @@ struct SpawnCity final {
   std::unique_ptr<GameWorld> world_;
   game::ActorId drone_actor_ = 0;
   CityStream city_;
+  MapFeed feed_;   // (the city's map data, fetched through the engine: map_feed.h)
   Drone drone_;
   DroneSticks sticks_;
   DroneArt art_;
@@ -3183,6 +3234,22 @@ bool Settings::set(const SettingsTable& table, std::string_view key, std::string
   if (end == text.c_str()) return false;
   set(table, o, static_cast<f32>(d));
   return true;
+}
+std::string MapFeed::json() const {
+  std::string s = "{\"template\":";
+  if (template_.empty()) s += "null";
+  else {
+    s += '"';
+    for (const char c : template_) {
+      if (c == '"' || c == '\\') s += '\\';
+      s += c;
+    }
+    s += '"';
+  }
+  char b[128];
+  std::snprintf(b, sizeof b, ",\"queue\":%u,\"active\":%u,\"failed\":%s,\"done\":%u}", static_cast<u32>(tile_queue_.size()), static_cast<u32>(tiles_.size()),
+                failed_ ? "true" : "false", done_);
+  return s + b;
 }
 void unproject(const GeoProjector& p, f64 x, f64 y, f64& lon, f64& lat) {
   lon = p.lon0 + x / (GeoProjector::kEarthRadius * p.cos_lat) / GeoProjector::kRad;
@@ -5262,6 +5329,567 @@ bool CityStream::loaded_at(Vec3 p) const {
   // collision set) streams in around him (world_spawn_guard: see Game::spawn_guard).
   return terrain_.corridors_at(p.x, p.y);
 }
+std::vector<TileKey> CityStream::take_requests() {
+  if (!requests_.empty() && ms_.t_request < 0) ms_.t_request = ::converted_SpawnCity__spiel_cpp::now_ms() - start_ms_;
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
+}
+std::vector<TileKey> Terrain::take_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(requests_);
+  return taken;
+}
+std::vector<TileKey> Terrain::take_image_requests() {
+  std::vector<TileKey> taken;
+  taken.swap(image_requests_);
+  return taken;
+}
+namespace cityjobs { std::vector<u8> tile_input(const TileKey& key, f64 lon0, f64 lat0, Span<const u8> mvt); }
+namespace cityjobs { namespace city_jobs_cpp_local { void put_i32(std::vector<u8>& b, i32 v) { wire::put_u32(b, static_cast<u32>(v)); } } }
+namespace cityjobs { std::vector<u8> tile_input(const TileKey& key, f64 lon0, f64 lat0, Span<const u8> mvt) {
+  std::vector<u8> b;
+  b.reserve(converted::count(mvt.size + 28));
+  cityjobs::city_jobs_cpp_local::put_i32(b, key.z); cityjobs::city_jobs_cpp_local::put_i32(b, key.x); cityjobs::city_jobs_cpp_local::put_i32(b, key.y);
+  wire::put_f64(b, lon0); wire::put_f64(b, lat0);
+  b.insert(b.end(), mvt.begin(), mvt.end());
+  return b;
+} }
+void CityStream::provide(const TileKey& key, Span<const u8> bytes) {
+  auto it = tiles_.find(key.hash());
+  if (it == tiles_.end() || converted::present(it->second)->state != Tile::State::requested) return;
+  Tile& t = *converted::present(it->second);
+  if (key == origin_tile_ && ms_.t_data < 0) ms_.t_data = ::converted_SpawnCity__spiel_cpp::now_ms() - start_ms_;
+  // decoded off the frame (a Web Worker / thread): the frame only takes the finished features
+  t.tile_job = jobs::submit(cityjobs::kTile, cityjobs::tile_input(key, proj_.lon0, proj_.lat0, bytes));
+  t.state = Tile::State::decoding;
+}
+void Terrain::clear() {
+  if (r_) {
+    for (auto& [k, t] : render_) if (t.mesh) r_->remove(t.mesh);
+    for (auto& [k, m] : water_meshes_) if (m) r_->remove(m);
+  }
+  if (world_)
+    for (auto& [k, c] : collision_)
+      if (c.body.valid() && world_->body_valid(c.body)) world_->destroy_body(c.body);
+  render_.clear();
+  collision_.clear();
+  water_meshes_.clear();
+  water_detail_.clear();
+  dirty_render_.clear();
+  dirty_collision_.clear();
+  dirty_water_.clear();
+  want_render_.clear();
+  want_collision_.clear();
+  want_water_.clear();
+  water_.clear();
+  bridges_.clear();
+  craters_.clear();
+  tints_.clear();
+  images_.clear();
+  image_requests_.clear();
+  image_at_ = {1e9f, 1e9f};
+  dem_tiles_.clear();
+  requests_.clear();
+  if (job_ && converted::present(job_)->id) jobs::cancel(converted::present(job_)->id);
+  job_.reset();
+  grid_ = Grid{};
+  side_.clear();
+  corridors_.clear();
+  grid_ready_ = false;
+  ref_ready_ = false;
+  ref_height_ = 0;
+  dem_failures_ = 0;
+  retry_at_ = 0;
+  changes_.clear();
+  replan_ = true;
+  planned_focus_ = planned_anchor_ = {1e9f, 1e9f, 0};
+  stats_ = {};
+  settled_ = !dem_;
+}
+void training_level(MapFeatures& out) {
+  out.procedural = true;
+  auto road = [&](f32 x, f32 y, f32 w, f32 h, RoadClass c) {
+    // the plane's long side is the centreline (these match trainingRoutes())
+    MapFeatures::Road r;
+    r.cls = c;
+    if (w >= h) r.points = {{x - w / 2, y}, {x + w / 2, y}};
+    else r.points = {{x, y - h / 2}, {x, y + h / 2}};
+    out.roads.push_back(std::move(r));
+  };
+  road(0, -38, 124, 8, RoadClass::secondary);
+  road(0, 38, 124, 8, RoadClass::secondary);
+  road(-62, 0, 8, 76, RoadClass::secondary);
+  road(62, 0, 8, 76, RoadClass::secondary);
+  road(0, 0, 168, 11, RoadClass::primary);
+  road(0, 0, 10, 152, RoadClass::primary);
+  road(0, 54, 140, 8, RoadClass::tertiary);
+  {
+    // the pedestrian bridge over the pond (5 x 42 m)
+    MapFeatures::Road b;
+    b.cls = RoadClass::pedestrian;
+    b.bridge = true;
+    b.points = {{34, converted::minus(31, 21)}, {34, converted::plus(31, 21)}};
+    out.roads.push_back(std::move(b));
+  }
+  auto rect = [](f32 x, f32 y, f32 w, f32 h) { return std::vector<Vec2>{{x - w / 2, y - h / 2}, {x + w / 2, y - h / 2}, {x + w / 2, y + h / 2}, {x - w / 2, y + h / 2}}; };
+  for (const auto& [x, y, w, h] : std::initializer_list<std::array<f32, 4>>{{-38, 28, 42, 30}, {48, -25, 32, 22}}) {
+    MapFeatures::Area a;
+    a.kind = AreaKind::park;
+    a.rings.push_back(rect(x, y, w, h));
+    out.areas.push_back(std::move(a));
+  }
+  {
+    // the saturated harbour pond: a circle of 20 m stretched 1.55 x .92 at (34, 31)
+    MapFeatures::Area pond;
+    pond.kind = AreaKind::water;
+    std::vector<Vec2> ring;
+    for (int i = 0; i < 48; converted::pre_inc(i)) {
+      const f32 a = 2 * kPi * static_cast<f32>(i) / 48;
+      ring.push_back({34 + std::cos(a) * 20 * 1.55f, 31 + std::sin(a) * 20 * 0.92f});
+    }
+    pond.rings.push_back(std::move(ring));
+    out.areas.push_back(std::move(pond));
+  }
+  // the compact skyline: x, y, width, depth, height
+  const std::array<f32, 5> houses[] = {{-47, -22, 15, 13, 10}, {-27, -23, 13, 12, 15}, {31, -23, 15, 13, 12}, {50, -22, 12, 12, 18}, {-51, 18, 13, 12, 14},
+                                       {-18, 24, 14, 11, 20},  {54, 15, 13, 12, 11},   {-55, 61, 16, 11, 9},  {55, 64, 18, 12, 13}};
+  u32 n = 0;
+  for (const auto& [x, y, w, d, h] : houses) {
+    MapFeatures::Building b;
+    b.rings.push_back(rect(x, y, w, d));
+    b.base = 0;
+    b.top = h;
+    b.seed = 0x7a1e0u + n++ * 2654435761u;
+    out.buildings.push_back(std::move(b));
+  }
+}
+void procedural_city(f64 cx, f64 cy, f64 size, u32 seed, MapFeatures& out) {
+  // A walled-town grid with a market square: blocks of narrow terraced houses (3-6 storeys),
+  // a ring road, a park and a lake shore to the north. Nothing here comes from real map data.
+  Rng rng = Rng::seeded(seed);
+  out.procedural = true;
+  const f32 pitch = 76, street = 12;
+  const int blocks = std::max(3, static_cast<int>(converted::fits<int>(size / pitch)));
+  const f32 half = blocks * pitch * 0.5f;
+  const f32 x0 = static_cast<f32>(cx) - half, y0 = static_cast<f32>(cy) - half;
+  for (int i = 0; i <= blocks; converted::pre_inc(i)) {
+    const f32 t = -half + i * pitch;
+    MapFeatures::Road a, b;
+    const bool ring = i == 0 || i == blocks;
+    a.cls = b.cls = ring ? RoadClass::secondary : (i == blocks / 2 ? RoadClass::tertiary : RoadClass::minor);
+    a.points = {{static_cast<f32>(cx) + t, static_cast<f32>(cy) - half}, {static_cast<f32>(cx) + t, static_cast<f32>(cy) + half}};
+    b.points = {{static_cast<f32>(cx) - half, static_cast<f32>(cy) + t}, {static_cast<f32>(cx) + half, static_cast<f32>(cy) + t}};
+    out.roads.push_back(a);
+    out.roads.push_back(b);
+  }
+  for (int bx = 0; bx < blocks; converted::pre_inc(bx))
+    for (int by = 0; by < blocks; converted::pre_inc(by)) {
+      const f32 a0 = x0 + bx * pitch + street * 0.5f + 2, b0 = y0 + by * pitch + street * 0.5f + 2;
+      const f32 inner = pitch - street - 4;
+      const bool market = bx == blocks / 2 && by == blocks / 2;
+      const bool park = (bx == 1 && by == converted::minus(blocks, 2));
+      if (market || park) {
+        MapFeatures::Area a;
+        a.kind = market ? AreaKind::sand : AreaKind::park;
+        a.rings.push_back({{a0, b0}, {a0 + inner, b0}, {a0 + inner, b0 + inner}, {a0, b0 + inner}});
+        out.areas.push_back(a);
+        continue;
+      }
+      // Terraced houses along the four sides of the block, a courtyard in the middle.
+      const f32 depth = rng.range(10, 14);
+      for (int side = 0; side < 4; converted::pre_inc(side)) {
+        f32 along = 0;
+        while (along < inner - 4) {
+          const f32 w = converted::open_minmax(std::fmin(converted::mm(rng.range(7, 13)), converted::mm(inner - along)));
+          f32 ax, ay, bx2, by2;
+          switch (side) {
+            case 0: ax = a0 + along; ay = b0; bx2 = ax + w; by2 = b0 + depth; break;
+            case 1: ax = a0 + inner - depth; ay = b0 + along; bx2 = a0 + inner; by2 = ay + w; break;
+            case 2: ax = a0 + inner - along - w; ay = b0 + inner - depth; bx2 = ax + w; by2 = b0 + inner; break;
+            default: ax = a0; ay = b0 + inner - along - w; bx2 = a0 + depth; by2 = ay + w; break;
+          }
+          // Skip the corner overlaps of side 1..3 with side 0 / 2.
+          if ((side == 1 || side == 3) && (ay < b0 + depth || by2 > b0 + inner - depth)) { along += w; continue; }
+          MapFeatures::Building b;
+          b.rings.push_back({{ax, ay}, {bx2, ay}, {bx2, by2}, {ax, by2}});
+          b.top = 3.2f * static_cast<f32>(converted::plus(3, static_cast<int>(converted::fits<int>(rng.unit() * 4)))) + rng.range(0, 1.5f);
+          b.seed = rng.next();
+          out.buildings.push_back(std::move(b));
+          along += w;
+        }
+      }
+    }
+  // Lake shore to the north (a stand-in for the Bodensee).
+  MapFeatures::Area lake;
+  lake.kind = AreaKind::water;
+  const f32 ly = static_cast<f32>(cy) + half + 30;
+  lake.rings.push_back({{static_cast<f32>(cx) - half * 2, ly}, {static_cast<f32>(cx) + half * 2, ly}, {static_cast<f32>(cx) + half * 2, ly + 900},
+                        {static_cast<f32>(cx) - half * 2, ly + 900}});
+  out.areas.push_back(lake);
+}
+namespace tiles_cpp_local { struct FurnishIndex {
+  static constexpr f32 kCell = 20;
+  struct Seg { Vec2 a, b; f32 half; u32 road; bool paved; };
+  /// A house's outline: the outer ring of the tile's building `index`, or the apron's ring `index`
+  /// (the outlines that reach over the tile's edge), with its bounding box.
+  struct Ring { bool apron; u32 index; Vec4 box; };
+  std::vector<Seg> segs;
+  std::vector<Ring> rings;
+  kern::Map<u64, std::vector<u32>> seg_cells, ring_cells;
+  static u64 key(i32 x, i32 y) { return (static_cast<u64>(static_cast<u32>(x)) << 32) | static_cast<u32>(y); }
+  static i32 cell(f32 v) { return static_cast<i32>(converted::fits<int>(std::floor(v / kCell))); }
+  void add_seg(Vec2 a, Vec2 b, f32 half, u32 road, bool paved) {
+    const u32 id = static_cast<u32>(segs.size());
+    segs.push_back({a, b, half, road, paved});
+    const f32 m = half + 3;
+    for (i32 x = cell(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - m); x <= cell(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + m); converted::pre_inc(x))
+      for (i32 y = cell(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - m); y <= cell(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
+  }
+  void add_ring(const std::vector<Vec2>& r, bool apron, u32 index) {
+    if (r.size() < 3) return;
+    Vec4 box{1e30f, 1e30f, -1e30f, -1e30f};
+    for (Vec2 p : r) box = {converted::open_minmax(std::fmin(converted::mm(box.x), converted::mm(p.x))), converted::open_minmax(std::fmin(converted::mm(box.y), converted::mm(p.y))), converted::open_minmax(std::fmax(converted::mm(box.z), converted::mm(p.x))), converted::open_minmax(std::fmax(converted::mm(box.w), converted::mm(p.y)))};
+    if (box.z - box.x > 4000 || box.w - box.y > 4000) return;
+    const u32 id = static_cast<u32>(rings.size());
+    rings.push_back({apron, index, box});
+    for (i32 x = cell(box.x); x <= cell(box.z); converted::pre_inc(x))
+      for (i32 y = cell(box.y); y <= cell(box.w); converted::pre_inc(y)) ring_cells[key(x, y)].push_back(id);
+  }
+  /// Inside a house (of the tile's `buildings` or the `apron` the rings were added from).
+  bool built(Vec2 p, const std::vector<MapFeatures::Building>& buildings, const std::vector<std::vector<Vec2>>& apron) const {
+    const auto it = ring_cells.find(key(cell(p.x), cell(p.y)));
+    if (it == ring_cells.end()) return false;
+    for (u32 id : it->second) {
+      const Ring& g = converted::at(rings, id);
+      if (p.x < g.box.x || p.x > g.box.z || p.y < g.box.y || p.y > g.box.w) continue;
+      const std::vector<Vec2>& r = g.apron ? converted::at(apron, g.index) : converted::at(converted::at(buildings, g.index).rings, 0);
+      bool c = false;
+      for (std::size_t i = 0, j = r.size() - 1; i < r.size(); j = converted::post_inc(i))
+        if ((converted::at(r, i).y > p.y) != (converted::at(r, j).y > p.y) && p.x < (converted::at(r, j).x - converted::at(r, i).x) * (p.y - converted::at(r, i).y) / (converted::at(r, j).y - converted::at(r, i).y + 1e-12f) + converted::at(r, i).x) c = !c;
+      if (c) return true;
+    }
+    return false;
+  }
+  /// Clear of every street by `paved` beyond its carriageway and of every path by `unpaved`.
+  bool off_roads(Vec2 p, f32 paved, f32 unpaved) const {
+    const auto it = seg_cells.find(key(cell(p.x), cell(p.y)));
+    if (it == seg_cells.end()) return true;
+    for (u32 id : it->second) {
+      const Seg& s = converted::at(segs, id);
+      const Vec2 d = s.b - s.a;
+      const f32 l2 = d.x * d.x + d.y * d.y;
+      const f32 t = l2 > 1e-6f ? clampf(((p.x - s.a.x) * d.x + (p.y - s.a.y) * d.y) / l2, 0, 1) : 0;
+      if (std::hypot(p.x - s.a.x - d.x * t, p.y - s.a.y - d.y * t) < s.half + (s.paved ? paved : unpaved)) return false;
+    }
+    return true;
+  }
+}; }
+void furnish(MapFeatures& out, const Vec4& sq, const std::vector<std::vector<Vec2>>& apron) { using tiles_cpp_local::FurnishIndex;
+  out.trees.clear();
+  out.lamps.clear();
+  FurnishIndex ix;
+  for (u32 ri = 0; ri < out.roads.size(); ++ri) {
+    const MapFeatures::Road& r = converted::at(out.roads, ri);
+    if (road_is_water(r.cls)) continue;
+    const bool paved = r.cls != RoadClass::path && r.cls != RoadClass::track;
+    for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) ix.add_seg(converted::at(r.points, k), converted::at(r.points, k + 1), road_width(r.cls) / 2, ri, paved);
+  }
+  for (u32 bi = 0; bi < out.buildings.size(); ++bi)
+    if (!converted::at(out.buildings, bi).rings.empty()) ix.add_ring(converted::at(converted::at(out.buildings, bi).rings, 0), false, bi);
+  for (u32 ai = 0; ai < apron.size(); ++ai) ix.add_ring(converted::at(apron, ai), true, ai);
+  auto inside = [&](Vec2 p) { return p.x >= sq.x && p.x < sq.z && p.y >= sq.y && p.y < sq.w; };
+  constexpr f32 kPi2 = 6.2831853f;
+  kern::Set<u64> lamp_cells;
+  for (u32 ri = 0; ri < out.roads.size(); ++ri) {
+    const MapFeatures::Road& r = converted::at(out.roads, ri);
+    if (road_is_water(r.cls) || r.points.size() < 2) continue;
+    const f32 w = road_width(r.cls);
+    // ---- trees beside the streets cars drive (world_liveliness.mjs: trunk 2.3 m, crown 0.92 m,
+    // 2.4 m clear of houses): every 37 m, alternating sides, beyond the pavement
+    if (road_drivable(r.cls) && !r.bridge && w <= 14) {
+      f32 carry = 17;
+      u32 i = ri * 7;
+      for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) {
+        const Vec2 a = converted::at(r.points, k), d = converted::at(r.points, k + 1) - a;
+        const f32 len = std::hypot(d.x, d.y);
+        if (len < 1) continue;
+        const Vec2 u = d * (1 / len), right{u.y, -u.x};
+        for (f32 t = carry; t < len; t += 37, ++i) {
+          const f32 side = (i & 1) ? 1.0f : -1.0f, off = w * 0.5f + 2.2f + static_cast<f32>(i % 4) * 0.4f;
+          const Vec2 c = a + u * t + right * (side * off);
+          if (!inside(c) || !ix.off_roads(c, 1.9f, 0.6f) || ix.built(c, out.buildings, apron)) continue;
+          bool free = true;
+          for (int j = 0; j < 6 && free; converted::pre_inc(j)) free = !ix.built(c + Vec2{std::cos(static_cast<f32>(j) * kPi2 / 6), std::sin(static_cast<f32>(j) * kPi2 / 6)} * 2.4f, out.buildings, apron);
+          if (free) out.trees.push_back({c, 0.82f + static_cast<f32>(i % 5) * 0.045f});
+        }
+        carry = std::fmod(carry + 37 - std::fmod(len, 37.0f), 37.0f);
+      }
+    }
+    // ---- street lamps (street_lamps.mjs setLampRoads): every street but paths and tracks
+    if (r.cls != RoadClass::path && r.cls != RoadClass::track) {
+      f32 carry = 34 * 0.5f, side = 1;
+      for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) {
+        const Vec2 a = converted::at(r.points, k), d = converted::at(r.points, k + 1) - a;
+        const f32 len = std::hypot(d.x, d.y);
+        if (len < 0.5f) continue;
+        const Vec2 u = d * (1 / len), n{-u.y, u.x};
+        for (f32 t = carry; t < len; t += 34) {
+          side = -side;
+          const Vec2 c = a + u * t + n * ((w / 2 + 1.15f) * side);
+          if (!inside(c)) continue;
+          const u64 cell = (static_cast<u64>(static_cast<u32>(std::lround(c.x / 8))) << 32) | static_cast<u32>(std::lround(c.y / 8));
+          // on its kerb: off every other street's carriageway, not in a house (nor its arm's foot)
+          if (!ix.off_roads(c, 0.35f, 0.3f) || ix.built(c, out.buildings, apron)) continue;
+          if (!lamp_cells.insert(cell).second) continue;
+          out.lamps.push_back({c, std::atan2(-n.y * side, -n.x * side)});
+        }
+        carry = std::fmod(std::fmod(carry - len, 34.0f) + 34.0f, 34.0f);
+      }
+    }
+  }
+}
+void CityStream::fail(const TileKey& key) {
+  auto it = tiles_.find(key.hash());
+  if (it == tiles_.end()) return;
+  Tile& t = *converted::present(it->second);
+  // asked again (a lost request is no hole in the city): after 2 s, 4 s, ... 20 s
+  t.state = Tile::State::failed;
+  ++t.tries;
+  t.retry_ms = ::converted_SpawnCity__spiel_cpp::now_ms() + std::min(20000.0, 2000.0 * t.tries);
+  // Nothing came for the player's own start tile, three times: build the stand-in town instead.
+  if (key == origin_tile_ && real_tiles_ == 0 && t.tries >= 3) go_offline();
+}
+void CityStream::go_offline() {
+  if (offline_) return;
+  offline_ = true;
+  for (auto& [k, t] : tiles_) remove(*converted::present(t));
+  tiles_.clear();
+  requests_.clear();
+  lanes_.clear();
+  // No map service: no elevation service either (flat ground, the stand-in town's lake).
+  terrain_.clear();
+  terrain_.disable_dem();
+  auto t = std::make_unique<Tile>();
+  converted::present(t)->procedural = true;
+  converted::present(t)->key = TileKey{0, -1, -1};
+  converted::present(t)->bounds = {-1e9f, -1e9f, 1e9f, 1e9f};  // the stand-in town has no square: it is everywhere
+  if (training_offline) training_level(converted::present(t)->features);  // training_test_level_v2.mjs
+  else procedural_city(0, 0, 760, 20261029, converted::present(t)->features);
+  furnish(converted::present(t)->features, converted::present(t)->bounds, {});
+  feed_terrain(*converted::present(t));
+  converted::present(t)->state = Tile::State::building;
+  finish_features(*converted::present(t));
+  tiles_[converted::present(t)->key.hash()] = std::move(t);
+}
+void Terrain::provide(const TileKey& key, Span<const u8> rgba, u32 width, u32 height) {
+  auto it = dem_tiles_.find(key.hash());
+  if (it == dem_tiles_.end() || width == 0 || height == 0) return;
+  DemTile& t = it->second;
+  t.w = width;
+  t.hgt = height;
+  t.h.resize(converted::count(static_cast<std::size_t>(width) * height));
+  for (std::size_t i = 0; i < t.h.size(); converted::pre_inc(i)) converted::at(t.h, i) = terrarium_height(converted::at(rgba, i * 4), converted::at(rgba, i * 4 + 1), converted::at(rgba, i * 4 + 2));
+  t.failed = false;
+}
+void Terrain::fail(const TileKey& key) {
+  auto it = dem_tiles_.find(key.hash());
+  if (it == dem_tiles_.end()) return;
+  it->second.failed = true;
+  ++stats_.dem_failed;
+}
+namespace terrain_cpp_local { Vec3 albedo(Vec3 c) {
+  const f32 l = 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z;
+  const f32 target = converted::open_minmax(std::fmin(converted::mm(0.24f), converted::mm(converted::open_minmax(std::fmax(converted::mm(0.07f), converted::mm(l * 0.8f + 0.03f)))))), k = target / converted::open_minmax(std::fmax(converted::mm(0.02f), converted::mm(l)));
+  f32 R = c.x * k, G = c.y * k, B = c.z * k;
+  const f32 m = (R + G + B) / 3, sat = converted::open_minmax(std::fmax(converted::mm(R), converted::mm(converted::open_minmax(std::fmax(converted::mm(G), converted::mm(B)))))) - converted::open_minmax(std::fmin(converted::mm(R), converted::mm(converted::open_minmax(std::fmin(converted::mm(G), converted::mm(B))))));
+  if (sat < 0.05f) { R = R * 0.85f + m * 0.15f; G = G * 0.85f + m * 0.15f; B = B * 0.85f + m * 0.15f; }
+  if (B > G && B > R && sat > 0.04f) B *= 0.85f;  // haze / water-ish blue cast -> calmer
+  return {converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(R))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(G))), converted::open_minmax(std::fmin(converted::mm(0.45f), converted::mm(B)))};
+} }
+namespace terrain_cpp_local { f32 srgb_lin8(u8 v) { const f32 x = v / 255.0f; return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f); } }
+void Terrain::provide_image(const TileKey& key, Span<const u8> rgba, u32 width, u32 height) {
+  auto it = images_.find(key.hash());
+  if (it == images_.end() || width == 0 || height == 0) return;
+  // the mosaic: 64 px per tile (an area average in the image's own sRGB, as the canvas draws it)
+  constexpr u32 P = kImagePixels;
+  std::vector<u8> small(converted::count(P * P * 4));
+  for (u32 j = 0; j < P; ++j)
+    for (u32 i = 0; i < P; ++i) {
+      const u32 x0 = converted::quot(i * width, P), x1 = std::max(x0 + 1, converted::quot((i + 1) * width, P)), y0 = converted::quot(j * height, P), y1 = std::max(y0 + 1, converted::quot((j + 1) * height, P));
+      u32 sum[4] = {}, n = 0;
+      for (u32 y = y0; y < y1; ++y)
+        for (u32 x = x0; x < x1; ++x) { const std::size_t at = (static_cast<std::size_t>(y) * width + x) * 4; for (int c = 0; c < 4; converted::pre_inc(c)) converted::at(sum, c) += converted::at(rgba, at + c); ++n; }
+      for (int c = 0; c < 4; converted::pre_inc(c)) converted::at(small, (j * P + i) * 4 + c) = static_cast<u8>(converted::quot(converted::at(sum, c), std::max(1u, n)));
+    }
+  // per pixel: the 3 x 3 around it in linear light (transparent ones skipped), then the albedo
+  Image& im = it->second;
+  im.albedo.assign(converted::count(P * P * 3), 0);
+  for (u32 j = 0; j < P; ++j)
+    for (u32 i = 0; i < P; ++i) {
+      Vec3 s{};
+      u32 n = 0;
+      for (i32 dy = -1; dy <= 1; converted::pre_inc(dy))
+        for (i32 dx = -1; dx <= 1; converted::pre_inc(dx)) {
+          const u32 qx = static_cast<u32>(std::clamp<i32>(converted::plus(static_cast<i32>(i), dx), 0, P - 1)), qy = static_cast<u32>(std::clamp<i32>(converted::plus(static_cast<i32>(j), dy), 0, P - 1));
+          const std::size_t at = (qy * P + qx) * 4;
+          if (converted::at(small, at + 3) < 10) continue;
+          s = s + Vec3{terrain_cpp_local::srgb_lin8(converted::at(small, at)), terrain_cpp_local::srgb_lin8(converted::at(small, at + 1)), terrain_cpp_local::srgb_lin8(converted::at(small, at + 2))};
+          ++n;
+        }
+      const Vec3 a = terrain_cpp_local::albedo(n ? s * (1.0f / static_cast<f32>(n)) : Vec3{0.12f, 0.16f, 0.08f});
+      converted::at(im.albedo, (j * P + i) * 3) = a.x;
+      converted::at(im.albedo, (j * P + i) * 3 + 1) = a.y;
+      converted::at(im.albedo, (j * P + i) * 3 + 2) = a.z;
+    }
+  repaint(image_bounds(key));
+}
+void Terrain::fail_image(const TileKey& key) {
+  auto it = images_.find(key.hash());
+  if (it != images_.end()) it->second.failed = true;  // the ground keeps its fallback colour
+}
+std::string tile_address(const std::string& templ, const TileKey& key) {
+  std::string out;
+  std::size_t at = 0;
+  while (at < templ.size()) {
+    if (converted::at(templ, at) == '{' && at + 2 < templ.size() && converted::at(templ, at + 2) == '}') {
+      const char c = converted::at(templ, at + 1);
+      if (c == 'z' || c == 'x' || c == 'y') {
+        out += std::to_string(c == 'z' ? key.z : c == 'x' ? key.x : key.y);
+        at += 3;
+        continue;
+      }
+    }
+    out += converted::at(templ, at);
+    converted::pre_inc(at);
+  }
+  return out;
+}
+std::string tilejson_tiles(const std::string& json) {
+  // ("tiles": ["https://.../{z}/{x}/{y}.pbf", ...] - the first of them)
+  const std::size_t key = json.find("\"tiles\"");
+  if (key == std::string::npos) return "";
+  const std::size_t open = json.find('[', key);
+  if (open == std::string::npos) return "";
+  const std::size_t first = json.find('"', open);
+  const std::size_t close = json.find(']', open);
+  if (first == std::string::npos || (close != std::string::npos && close < first)) return "";
+  const std::size_t end = json.find('"', first + 1);
+  if (end == std::string::npos) return "";
+  return json.substr(first + 1, end - first - 1);
+}
+void MapFeed::ask_template(Fetches& fetches, f64 now_ms) {
+  if (template_id_ || now_ms < template_again_) return;
+  ++template_tries_;
+  template_id_ = fetches.bytes(sources_.tilejson.c_str(), 8000, false);
+}
+void MapFeed::take_template(Fetches& fetches, CityStream& city, f64 now_ms) {
+  const net::Got got = fetches.state(template_id_);
+  if (got == net::Got::waiting) return;
+  std::vector<u8> bytes;
+  const i32 status = fetches.status(template_id_);
+  if (got == net::Got::done && fetches.take(template_id_, bytes) && (status == 0 || (status >= 200 && status < 300)))
+    template_ = tilejson_tiles(std::string(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size())));
+  else fetches.forget(template_id_);
+  template_id_ = 0;
+  if (!template_.empty()) return;
+  // the map service's address: asked three times before the stand-in town is built (one lost request must not cost the
+  // real world)
+  if (template_tries_ >= 3) {
+    failed_ = true;
+    city.go_offline();
+    return;
+  }
+  template_again_ = now_ms + 1200.0 * template_tries_;
+}
+void MapFeed::step(Fetches& fetches, CityStream& city, f64 now_ms) {
+  if (offline_ || city.offline()) {
+    tile_queue_.clear();
+    // (offline: nothing is asked - what the city asks is dropped, the ground keeps its own colour)
+    city.take_requests();
+    city.terrain().take_requests();
+    city.terrain().take_image_requests();
+    return;
+  }
+  for (const TileKey& k : city.take_requests()) tile_queue_.push_back(k);
+  for (const TileKey& k : city.terrain().take_requests()) dem_queue_.push_back(k);
+  for (const TileKey& k : city.terrain().take_image_requests()) image_queue_.push_back(k);
+  // the tiles' template: given, or the TileJSON's
+  if (template_.empty() && !failed_) {
+    if (template_id_) take_template(fetches, city, now_ms);
+    if (template_.empty() && !failed_) ask_template(fetches, now_ms);
+  }
+  // what came: handed to the city
+  std::vector<MapFetch> waiting;
+  for (const MapFetch& m : tiles_) {
+    const net::Got got = fetches.state(m.id);
+    if (got == net::Got::waiting) { waiting.push_back(m); continue; }
+    const i32 status = fetches.status(m.id);
+    std::vector<u8> bytes;
+    if (got == net::Got::done && fetches.take(m.id, bytes)) {
+      if (status == 204 || status == 404) {
+        bytes.clear();   // (no data there: the sea, outside the planet)
+        city.provide(m.key, Span<const u8>(bytes));
+        ++done_;
+      } else if (status == 0 || (status >= 200 && status < 300)) {
+        city.provide(m.key, Span<const u8>(bytes));
+        ++done_;
+      } else city.fail(m.key);
+    } else {
+      fetches.forget(m.id);
+      city.fail(m.key);
+    }
+  }
+  tiles_.swap(waiting);
+  waiting.clear();
+  for (const MapFetch& m : dems_) {
+    const net::Got got = fetches.state(m.id);
+    if (got == net::Got::waiting) { waiting.push_back(m); continue; }
+    std::vector<u8> rgba;
+    u32 w = 0, h = 0;
+    if (got == net::Got::done && fetches.take(m.id, rgba, &w, &h)) city.terrain().provide(m.key, Span<const u8>(rgba), w, h);
+    else {
+      fetches.forget(m.id);
+      city.terrain().fail(m.key);
+    }
+  }
+  dems_.swap(waiting);
+  waiting.clear();
+  for (const MapFetch& m : images_) {
+    const net::Got got = fetches.state(m.id);
+    if (got == net::Got::waiting) { waiting.push_back(m); continue; }
+    std::vector<u8> rgba;
+    u32 w = 0, h = 0;
+    if (got == net::Got::done && fetches.take(m.id, rgba, &w, &h)) city.terrain().provide_image(m.key, Span<const u8>(rgba), w, h);
+    else {
+      fetches.forget(m.id);
+      city.terrain().fail_image(m.key);   // (the ground keeps its fallback colour)
+    }
+  }
+  images_.swap(waiting);
+  // what is asked next: at most kAtOnce of a kind at a time, in the order the city asked
+  if (!template_.empty() && !failed_) {
+    std::vector<TileKey> rest;
+    for (const TileKey& k : tile_queue_) {
+      if (tiles_.size() < kAtOnce) tiles_.push_back(MapFetch{fetches.bytes(tile_address(template_, k).c_str(), 15000, true), k});
+      else rest.push_back(k);
+    }
+    tile_queue_.swap(rest);
+  }
+  std::vector<TileKey> rest;
+  for (const TileKey& k : dem_queue_) {
+    if (dems_.size() < kAtOnce) dems_.push_back(MapFetch{fetches.image(tile_address(sources_.dem, k).c_str(), 0, 0, 12000), k});
+    else rest.push_back(k);
+  }
+  dem_queue_.swap(rest);
+  rest.clear();
+  // (a small mosaic: 64 pixels a tile is enough for the ground's 10 m cells - the original draws it so)
+  for (const TileKey& k : image_queue_) {
+    if (images_.size() < kAtOnce) images_.push_back(MapFetch{fetches.image(tile_address(sources_.imagery, k).c_str(), 64, 64, 9000), k});
+    else rest.push_back(k);
+  }
+  image_queue_.swap(rest);
+}
 namespace drone_art_cpp_local { Mat4 rot(Vec3 axis, f32 a) { return Mat4::trs({}, Quat::axis_angle(axis, a), {1, 1, 1}); } }
 namespace drone_art_cpp_local { Mat4 at(Vec3 p) { return Mat4::translate(p); } }
 void DroneArt::clear(Part& p) {
@@ -5843,49 +6471,6 @@ f32 clearance_lead(f32 v) {
   const f32 e = converted::open_minmax(std::fmax(converted::mm(s / k), converted::mm((s * s + 2 * a * tau * s) / (2 * a))));
   return up ? e : -e;
 }
-void Terrain::clear() {
-  if (r_) {
-    for (auto& [k, t] : render_) if (t.mesh) r_->remove(t.mesh);
-    for (auto& [k, m] : water_meshes_) if (m) r_->remove(m);
-  }
-  if (world_)
-    for (auto& [k, c] : collision_)
-      if (c.body.valid() && world_->body_valid(c.body)) world_->destroy_body(c.body);
-  render_.clear();
-  collision_.clear();
-  water_meshes_.clear();
-  water_detail_.clear();
-  dirty_render_.clear();
-  dirty_collision_.clear();
-  dirty_water_.clear();
-  want_render_.clear();
-  want_collision_.clear();
-  want_water_.clear();
-  water_.clear();
-  bridges_.clear();
-  craters_.clear();
-  tints_.clear();
-  images_.clear();
-  image_requests_.clear();
-  image_at_ = {1e9f, 1e9f};
-  dem_tiles_.clear();
-  requests_.clear();
-  if (job_ && converted::present(job_)->id) jobs::cancel(converted::present(job_)->id);
-  job_.reset();
-  grid_ = Grid{};
-  side_.clear();
-  corridors_.clear();
-  grid_ready_ = false;
-  ref_ready_ = false;
-  ref_height_ = 0;
-  dem_failures_ = 0;
-  retry_at_ = 0;
-  changes_.clear();
-  replan_ = true;
-  planned_focus_ = planned_anchor_ = {1e9f, 1e9f, 0};
-  stats_ = {};
-  settled_ = !dem_;
-}
 void CityStream::clear() {
   for (auto& [k, t] : tiles_) remove(*converted::present(t));
   tiles_.clear();
@@ -5922,269 +6507,25 @@ void CityStream::start(Renderer& renderer, World& world, f64 lon, f64 lat, bool 
   real_tiles_ = 0;
   terrain_.corridors_expected = true;
 }
-void training_level(MapFeatures& out) {
-  out.procedural = true;
-  auto road = [&](f32 x, f32 y, f32 w, f32 h, RoadClass c) {
-    // the plane's long side is the centreline (these match trainingRoutes())
-    MapFeatures::Road r;
-    r.cls = c;
-    if (w >= h) r.points = {{x - w / 2, y}, {x + w / 2, y}};
-    else r.points = {{x, y - h / 2}, {x, y + h / 2}};
-    out.roads.push_back(std::move(r));
-  };
-  road(0, -38, 124, 8, RoadClass::secondary);
-  road(0, 38, 124, 8, RoadClass::secondary);
-  road(-62, 0, 8, 76, RoadClass::secondary);
-  road(62, 0, 8, 76, RoadClass::secondary);
-  road(0, 0, 168, 11, RoadClass::primary);
-  road(0, 0, 10, 152, RoadClass::primary);
-  road(0, 54, 140, 8, RoadClass::tertiary);
-  {
-    // the pedestrian bridge over the pond (5 x 42 m)
-    MapFeatures::Road b;
-    b.cls = RoadClass::pedestrian;
-    b.bridge = true;
-    b.points = {{34, converted::minus(31, 21)}, {34, converted::plus(31, 21)}};
-    out.roads.push_back(std::move(b));
-  }
-  auto rect = [](f32 x, f32 y, f32 w, f32 h) { return std::vector<Vec2>{{x - w / 2, y - h / 2}, {x + w / 2, y - h / 2}, {x + w / 2, y + h / 2}, {x - w / 2, y + h / 2}}; };
-  for (const auto& [x, y, w, h] : std::initializer_list<std::array<f32, 4>>{{-38, 28, 42, 30}, {48, -25, 32, 22}}) {
-    MapFeatures::Area a;
-    a.kind = AreaKind::park;
-    a.rings.push_back(rect(x, y, w, h));
-    out.areas.push_back(std::move(a));
-  }
-  {
-    // the saturated harbour pond: a circle of 20 m stretched 1.55 x .92 at (34, 31)
-    MapFeatures::Area pond;
-    pond.kind = AreaKind::water;
-    std::vector<Vec2> ring;
-    for (int i = 0; i < 48; converted::pre_inc(i)) {
-      const f32 a = 2 * kPi * static_cast<f32>(i) / 48;
-      ring.push_back({34 + std::cos(a) * 20 * 1.55f, 31 + std::sin(a) * 20 * 0.92f});
-    }
-    pond.rings.push_back(std::move(ring));
-    out.areas.push_back(std::move(pond));
-  }
-  // the compact skyline: x, y, width, depth, height
-  const std::array<f32, 5> houses[] = {{-47, -22, 15, 13, 10}, {-27, -23, 13, 12, 15}, {31, -23, 15, 13, 12}, {50, -22, 12, 12, 18}, {-51, 18, 13, 12, 14},
-                                       {-18, 24, 14, 11, 20},  {54, 15, 13, 12, 11},   {-55, 61, 16, 11, 9},  {55, 64, 18, 12, 13}};
-  u32 n = 0;
-  for (const auto& [x, y, w, d, h] : houses) {
-    MapFeatures::Building b;
-    b.rings.push_back(rect(x, y, w, d));
-    b.base = 0;
-    b.top = h;
-    b.seed = 0x7a1e0u + n++ * 2654435761u;
-    out.buildings.push_back(std::move(b));
-  }
-}
-void procedural_city(f64 cx, f64 cy, f64 size, u32 seed, MapFeatures& out) {
-  // A walled-town grid with a market square: blocks of narrow terraced houses (3-6 storeys),
-  // a ring road, a park and a lake shore to the north. Nothing here comes from real map data.
-  Rng rng = Rng::seeded(seed);
-  out.procedural = true;
-  const f32 pitch = 76, street = 12;
-  const int blocks = std::max(3, static_cast<int>(converted::fits<int>(size / pitch)));
-  const f32 half = blocks * pitch * 0.5f;
-  const f32 x0 = static_cast<f32>(cx) - half, y0 = static_cast<f32>(cy) - half;
-  for (int i = 0; i <= blocks; converted::pre_inc(i)) {
-    const f32 t = -half + i * pitch;
-    MapFeatures::Road a, b;
-    const bool ring = i == 0 || i == blocks;
-    a.cls = b.cls = ring ? RoadClass::secondary : (i == blocks / 2 ? RoadClass::tertiary : RoadClass::minor);
-    a.points = {{static_cast<f32>(cx) + t, static_cast<f32>(cy) - half}, {static_cast<f32>(cx) + t, static_cast<f32>(cy) + half}};
-    b.points = {{static_cast<f32>(cx) - half, static_cast<f32>(cy) + t}, {static_cast<f32>(cx) + half, static_cast<f32>(cy) + t}};
-    out.roads.push_back(a);
-    out.roads.push_back(b);
-  }
-  for (int bx = 0; bx < blocks; converted::pre_inc(bx))
-    for (int by = 0; by < blocks; converted::pre_inc(by)) {
-      const f32 a0 = x0 + bx * pitch + street * 0.5f + 2, b0 = y0 + by * pitch + street * 0.5f + 2;
-      const f32 inner = pitch - street - 4;
-      const bool market = bx == blocks / 2 && by == blocks / 2;
-      const bool park = (bx == 1 && by == converted::minus(blocks, 2));
-      if (market || park) {
-        MapFeatures::Area a;
-        a.kind = market ? AreaKind::sand : AreaKind::park;
-        a.rings.push_back({{a0, b0}, {a0 + inner, b0}, {a0 + inner, b0 + inner}, {a0, b0 + inner}});
-        out.areas.push_back(a);
-        continue;
-      }
-      // Terraced houses along the four sides of the block, a courtyard in the middle.
-      const f32 depth = rng.range(10, 14);
-      for (int side = 0; side < 4; converted::pre_inc(side)) {
-        f32 along = 0;
-        while (along < inner - 4) {
-          const f32 w = converted::open_minmax(std::fmin(converted::mm(rng.range(7, 13)), converted::mm(inner - along)));
-          f32 ax, ay, bx2, by2;
-          switch (side) {
-            case 0: ax = a0 + along; ay = b0; bx2 = ax + w; by2 = b0 + depth; break;
-            case 1: ax = a0 + inner - depth; ay = b0 + along; bx2 = a0 + inner; by2 = ay + w; break;
-            case 2: ax = a0 + inner - along - w; ay = b0 + inner - depth; bx2 = ax + w; by2 = b0 + inner; break;
-            default: ax = a0; ay = b0 + inner - along - w; bx2 = a0 + depth; by2 = ay + w; break;
-          }
-          // Skip the corner overlaps of side 1..3 with side 0 / 2.
-          if ((side == 1 || side == 3) && (ay < b0 + depth || by2 > b0 + inner - depth)) { along += w; continue; }
-          MapFeatures::Building b;
-          b.rings.push_back({{ax, ay}, {bx2, ay}, {bx2, by2}, {ax, by2}});
-          b.top = 3.2f * static_cast<f32>(converted::plus(3, static_cast<int>(converted::fits<int>(rng.unit() * 4)))) + rng.range(0, 1.5f);
-          b.seed = rng.next();
-          out.buildings.push_back(std::move(b));
-          along += w;
-        }
-      }
-    }
-  // Lake shore to the north (a stand-in for the Bodensee).
-  MapFeatures::Area lake;
-  lake.kind = AreaKind::water;
-  const f32 ly = static_cast<f32>(cy) + half + 30;
-  lake.rings.push_back({{static_cast<f32>(cx) - half * 2, ly}, {static_cast<f32>(cx) + half * 2, ly}, {static_cast<f32>(cx) + half * 2, ly + 900},
-                        {static_cast<f32>(cx) - half * 2, ly + 900}});
-  out.areas.push_back(lake);
-}
-namespace tiles_cpp_local { struct FurnishIndex {
-  static constexpr f32 kCell = 20;
-  struct Seg { Vec2 a, b; f32 half; u32 road; bool paved; };
-  /// A house's outline: the outer ring of the tile's building `index`, or the apron's ring `index`
-  /// (the outlines that reach over the tile's edge), with its bounding box.
-  struct Ring { bool apron; u32 index; Vec4 box; };
-  std::vector<Seg> segs;
-  std::vector<Ring> rings;
-  kern::Map<u64, std::vector<u32>> seg_cells, ring_cells;
-  static u64 key(i32 x, i32 y) { return (static_cast<u64>(static_cast<u32>(x)) << 32) | static_cast<u32>(y); }
-  static i32 cell(f32 v) { return static_cast<i32>(converted::fits<int>(std::floor(v / kCell))); }
-  void add_seg(Vec2 a, Vec2 b, f32 half, u32 road, bool paved) {
-    const u32 id = static_cast<u32>(segs.size());
-    segs.push_back({a, b, half, road, paved});
-    const f32 m = half + 3;
-    for (i32 x = cell(converted::open_minmax(std::fmin(converted::mm(a.x), converted::mm(b.x))) - m); x <= cell(converted::open_minmax(std::fmax(converted::mm(a.x), converted::mm(b.x))) + m); converted::pre_inc(x))
-      for (i32 y = cell(converted::open_minmax(std::fmin(converted::mm(a.y), converted::mm(b.y))) - m); y <= cell(converted::open_minmax(std::fmax(converted::mm(a.y), converted::mm(b.y))) + m); converted::pre_inc(y)) seg_cells[key(x, y)].push_back(id);
-  }
-  void add_ring(const std::vector<Vec2>& r, bool apron, u32 index) {
-    if (r.size() < 3) return;
-    Vec4 box{1e30f, 1e30f, -1e30f, -1e30f};
-    for (Vec2 p : r) box = {converted::open_minmax(std::fmin(converted::mm(box.x), converted::mm(p.x))), converted::open_minmax(std::fmin(converted::mm(box.y), converted::mm(p.y))), converted::open_minmax(std::fmax(converted::mm(box.z), converted::mm(p.x))), converted::open_minmax(std::fmax(converted::mm(box.w), converted::mm(p.y)))};
-    if (box.z - box.x > 4000 || box.w - box.y > 4000) return;
-    const u32 id = static_cast<u32>(rings.size());
-    rings.push_back({apron, index, box});
-    for (i32 x = cell(box.x); x <= cell(box.z); converted::pre_inc(x))
-      for (i32 y = cell(box.y); y <= cell(box.w); converted::pre_inc(y)) ring_cells[key(x, y)].push_back(id);
-  }
-  /// Inside a house (of the tile's `buildings` or the `apron` the rings were added from).
-  bool built(Vec2 p, const std::vector<MapFeatures::Building>& buildings, const std::vector<std::vector<Vec2>>& apron) const {
-    const auto it = ring_cells.find(key(cell(p.x), cell(p.y)));
-    if (it == ring_cells.end()) return false;
-    for (u32 id : it->second) {
-      const Ring& g = converted::at(rings, id);
-      if (p.x < g.box.x || p.x > g.box.z || p.y < g.box.y || p.y > g.box.w) continue;
-      const std::vector<Vec2>& r = g.apron ? converted::at(apron, g.index) : converted::at(converted::at(buildings, g.index).rings, 0);
-      bool c = false;
-      for (std::size_t i = 0, j = r.size() - 1; i < r.size(); j = converted::post_inc(i))
-        if ((converted::at(r, i).y > p.y) != (converted::at(r, j).y > p.y) && p.x < (converted::at(r, j).x - converted::at(r, i).x) * (p.y - converted::at(r, i).y) / (converted::at(r, j).y - converted::at(r, i).y + 1e-12f) + converted::at(r, i).x) c = !c;
-      if (c) return true;
-    }
-    return false;
-  }
-  /// Clear of every street by `paved` beyond its carriageway and of every path by `unpaved`.
-  bool off_roads(Vec2 p, f32 paved, f32 unpaved) const {
-    const auto it = seg_cells.find(key(cell(p.x), cell(p.y)));
-    if (it == seg_cells.end()) return true;
-    for (u32 id : it->second) {
-      const Seg& s = converted::at(segs, id);
-      const Vec2 d = s.b - s.a;
-      const f32 l2 = d.x * d.x + d.y * d.y;
-      const f32 t = l2 > 1e-6f ? clampf(((p.x - s.a.x) * d.x + (p.y - s.a.y) * d.y) / l2, 0, 1) : 0;
-      if (std::hypot(p.x - s.a.x - d.x * t, p.y - s.a.y - d.y * t) < s.half + (s.paved ? paved : unpaved)) return false;
-    }
-    return true;
-  }
-}; }
-void furnish(MapFeatures& out, const Vec4& sq, const std::vector<std::vector<Vec2>>& apron) { using tiles_cpp_local::FurnishIndex;
-  out.trees.clear();
-  out.lamps.clear();
-  FurnishIndex ix;
-  for (u32 ri = 0; ri < out.roads.size(); ++ri) {
-    const MapFeatures::Road& r = converted::at(out.roads, ri);
-    if (road_is_water(r.cls)) continue;
-    const bool paved = r.cls != RoadClass::path && r.cls != RoadClass::track;
-    for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) ix.add_seg(converted::at(r.points, k), converted::at(r.points, k + 1), road_width(r.cls) / 2, ri, paved);
-  }
-  for (u32 bi = 0; bi < out.buildings.size(); ++bi)
-    if (!converted::at(out.buildings, bi).rings.empty()) ix.add_ring(converted::at(converted::at(out.buildings, bi).rings, 0), false, bi);
-  for (u32 ai = 0; ai < apron.size(); ++ai) ix.add_ring(converted::at(apron, ai), true, ai);
-  auto inside = [&](Vec2 p) { return p.x >= sq.x && p.x < sq.z && p.y >= sq.y && p.y < sq.w; };
-  constexpr f32 kPi2 = 6.2831853f;
-  kern::Set<u64> lamp_cells;
-  for (u32 ri = 0; ri < out.roads.size(); ++ri) {
-    const MapFeatures::Road& r = converted::at(out.roads, ri);
-    if (road_is_water(r.cls) || r.points.size() < 2) continue;
-    const f32 w = road_width(r.cls);
-    // ---- trees beside the streets cars drive (world_liveliness.mjs: trunk 2.3 m, crown 0.92 m,
-    // 2.4 m clear of houses): every 37 m, alternating sides, beyond the pavement
-    if (road_drivable(r.cls) && !r.bridge && w <= 14) {
-      f32 carry = 17;
-      u32 i = ri * 7;
-      for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) {
-        const Vec2 a = converted::at(r.points, k), d = converted::at(r.points, k + 1) - a;
-        const f32 len = std::hypot(d.x, d.y);
-        if (len < 1) continue;
-        const Vec2 u = d * (1 / len), right{u.y, -u.x};
-        for (f32 t = carry; t < len; t += 37, ++i) {
-          const f32 side = (i & 1) ? 1.0f : -1.0f, off = w * 0.5f + 2.2f + static_cast<f32>(i % 4) * 0.4f;
-          const Vec2 c = a + u * t + right * (side * off);
-          if (!inside(c) || !ix.off_roads(c, 1.9f, 0.6f) || ix.built(c, out.buildings, apron)) continue;
-          bool free = true;
-          for (int j = 0; j < 6 && free; converted::pre_inc(j)) free = !ix.built(c + Vec2{std::cos(static_cast<f32>(j) * kPi2 / 6), std::sin(static_cast<f32>(j) * kPi2 / 6)} * 2.4f, out.buildings, apron);
-          if (free) out.trees.push_back({c, 0.82f + static_cast<f32>(i % 5) * 0.045f});
-        }
-        carry = std::fmod(carry + 37 - std::fmod(len, 37.0f), 37.0f);
-      }
-    }
-    // ---- street lamps (street_lamps.mjs setLampRoads): every street but paths and tracks
-    if (r.cls != RoadClass::path && r.cls != RoadClass::track) {
-      f32 carry = 34 * 0.5f, side = 1;
-      for (std::size_t k = 0; k + 1 < r.points.size(); converted::pre_inc(k)) {
-        const Vec2 a = converted::at(r.points, k), d = converted::at(r.points, k + 1) - a;
-        const f32 len = std::hypot(d.x, d.y);
-        if (len < 0.5f) continue;
-        const Vec2 u = d * (1 / len), n{-u.y, u.x};
-        for (f32 t = carry; t < len; t += 34) {
-          side = -side;
-          const Vec2 c = a + u * t + n * ((w / 2 + 1.15f) * side);
-          if (!inside(c)) continue;
-          const u64 cell = (static_cast<u64>(static_cast<u32>(std::lround(c.x / 8))) << 32) | static_cast<u32>(std::lround(c.y / 8));
-          // on its kerb: off every other street's carriageway, not in a house (nor its arm's foot)
-          if (!ix.off_roads(c, 0.35f, 0.3f) || ix.built(c, out.buildings, apron)) continue;
-          if (!lamp_cells.insert(cell).second) continue;
-          out.lamps.push_back({c, std::atan2(-n.y * side, -n.x * side)});
-        }
-        carry = std::fmod(std::fmod(carry - len, 34.0f) + 34.0f, 34.0f);
-      }
-    }
-  }
-}
-void CityStream::go_offline() {
-  if (offline_) return;
-  offline_ = true;
-  for (auto& [k, t] : tiles_) remove(*converted::present(t));
+void MapFeed::start(Fetches& fetches, const MapSources& sources, bool offline, f64 now_ms) {
+  for (const MapFetch& m : tiles_) fetches.forget(m.id);
+  for (const MapFetch& m : dems_) fetches.forget(m.id);
+  for (const MapFetch& m : images_) fetches.forget(m.id);
+  if (template_id_) fetches.forget(template_id_);
+  sources_ = sources;
+  offline_ = offline;
+  failed_ = false;
+  template_ = sources.tiles;
+  template_id_ = 0;
+  template_tries_ = 0;
+  template_again_ = now_ms;
+  tile_queue_.clear();
+  dem_queue_.clear();
+  image_queue_.clear();
   tiles_.clear();
-  requests_.clear();
-  lanes_.clear();
-  // No map service: no elevation service either (flat ground, the stand-in town's lake).
-  terrain_.clear();
-  terrain_.disable_dem();
-  auto t = std::make_unique<Tile>();
-  converted::present(t)->procedural = true;
-  converted::present(t)->key = TileKey{0, -1, -1};
-  converted::present(t)->bounds = {-1e9f, -1e9f, 1e9f, 1e9f};  // the stand-in town has no square: it is everywhere
-  if (training_offline) training_level(converted::present(t)->features);  // training_test_level_v2.mjs
-  else procedural_city(0, 0, 760, 20261029, converted::present(t)->features);
-  furnish(converted::present(t)->features, converted::present(t)->bounds, {});
-  feed_terrain(*converted::present(t));
-  converted::present(t)->state = Tile::State::building;
-  finish_features(*converted::present(t));
-  tiles_[converted::present(t)->key.hash()] = std::move(t);
+  dems_.clear();
+  images_.clear();
+  done_ = 0;
 }
 bool CityStream::building_at(Vec2 p) const {
   for (const auto& [k, tp] : tiles_) {
@@ -6316,6 +6657,14 @@ std::string json_escape(const std::string& s) {
   }
   return o;
 }
+MapSources map_sources(const Engine& e) {
+  MapSources s;
+  if (e.has_arg("tilejson")) s.tilejson = e.arg("tilejson", "");
+  if (e.has_arg("tiles")) s.tiles = e.arg("tiles", "");
+  if (e.has_arg("demtiles")) s.dem = e.arg("demtiles", "");
+  if (e.has_arg("imagery")) s.imagery = e.arg("imagery", "");
+  return s;
+}
 bool pad_hit(const PadState& p, int b) { return (p.pressed & (converted::shl(1u, b))) != 0; }
 SpawnCity::SpawnCity() = default;
 bool SpawnCity::start(Engine& e) {
@@ -6356,6 +6705,7 @@ bool SpawnCity::start(Engine& e) {
   city_.training_offline = wsel == "training" || (wsel != "town" && e.arg_number("offline", 0) <= 0);
   city_.start(e.renderer(), converted::present(world_)->physics(), lon_, lat_, e.arg_number("dem", 1) > 0 && e.arg_number("offline", 0) <= 0);
   if (e.arg_number("offline", 0) > 0) city_.go_offline();
+  feed_.start(e.fetches(), map_sources(e), e.arg_number("offline", 0) > 0, ::converted_SpawnCity__spiel_cpp::now_ms());
   if (!art_.init(e.renderer())) return false;
   mouse_ = controls::RateStick{1500, 0.05f, {}};
   e.set_status("SpawnCity: Karte wird geladen ...");
@@ -6429,6 +6779,7 @@ void SpawnCity::move_world(f64 lon, f64 lat) {
   city_.clear();
   city_.start(engine_->renderer(), converted::present(world_)->physics(), lon_, lat_, engine_->arg_number("dem", 1) > 0 && engine_->arg_number("offline", 0) <= 0);
   if (engine_->arg_number("offline", 0) > 0) city_.go_offline();
+  feed_.start(engine_->fetches(), map_sources(*engine_), engine_->arg_number("offline", 0) > 0, ::converted_SpawnCity__spiel_cpp::now_ms());
   converted::present(world_)->set_alive(drone_actor_, false);
   converted::present(world_)->set_paused(true);
   placed_ = false;
@@ -6476,6 +6827,7 @@ void SpawnCity::update(Engine& e, const Frame& f) {
     ground_changes_.clear();
     city_.take_ground_changes(ground_changes_);
   }
+  feed_.step(e.fetches(), city_, ::converted_SpawnCity__spiel_cpp::now_ms());
   pad_was_ = pad.buttons;
   update_camera(e, dt);
   e.renderer().set_camera(cam_);
@@ -6753,6 +7105,7 @@ std::string SpawnCity::hud_json() {
                 st.t_request, st.t_data, st.t_decoded, st.t_terrain, st.t_built, st.t_collision, st.work_ms, st.worst_ms, st.worst_step, st.worst_step_ms, st.rebuilds, st.relays,
                 st.uploads, st.upload_vertices);
   s += b;
+  s += ",\"feed\":" + feed_.json();   // (what the game asked of the map service so far: map_feed.h)
   std::snprintf(b, sizeof b, ",\"fps\":%.0f,\"touch\":%s,\"steps\":%llu", static_cast<double>(fps_), touch_mode_ ? "true" : "false", static_cast<unsigned long long>(steps_));
   s += b;
   const DroneTelemetry& t = drone_.telemetry();
@@ -7463,6 +7816,53 @@ std::string SpawnCity::command(const std::string& cmd) {
 [[maybe_unused]] static bool defined(const CityStream& s) { return defined(s.anchor) && defined(s.view_lead) && defined(s.building_budget) && defined(s.ring) && defined(s.extra_foci) && defined(s.mate_ring) && defined(s.training_offline) && defined(s.damage_serial_) && defined(s.furniture_serial_) && defined(s.ground_changes_) && defined(s.near_) && defined(s.ms_) && defined(s.start_ms_) && defined(s.worst_) && defined(s.worst_at_) && defined(s.worst_step_) && defined(s.worst_step_ms_) && defined(s.rebuilds_) && defined(s.relays_) && defined(s.upload_count_) && defined(s.upload_vertices_) && defined(s.focus_) && defined(s.vis_at_) && defined(s.vis_ahead_) && defined(s.vis_ms_) && defined(s.damage_) && defined(s.damage_log_) && defined(s.damage_quiet_) && defined(s.r_) && defined(s.world_) && defined(s.proj_) && defined(s.origin_tile_) && defined(s.tiles_) && defined(s.requests_) && defined(s.lanes_) && defined(s.offline_) && defined(s.real_tiles_) && defined(s.stats_) && defined(s.terrain_) && defined(s.terrain_changes_) && defined(s.excl_tile_) && defined(s.excl_index_); }
 [[maybe_unused]] static std::string text(const CityStream& s) { return std::string("{") + text(s.anchor) + ", " + text(s.view_lead) + ", " + text(s.building_budget) + ", " + text(s.ring) + ", " + text(s.extra_foci) + ", " + text(s.mate_ring) + ", " + text(s.training_offline) + ", " + text(s.damage_serial_) + ", " + text(s.furniture_serial_) + ", " + text(s.ground_changes_) + ", " + text(s.near_) + ", " + text(s.ms_) + ", " + text(s.start_ms_) + ", " + text(s.worst_) + ", " + text(s.worst_at_) + ", " + text(s.worst_step_) + ", " + text(s.worst_step_ms_) + ", " + text(s.rebuilds_) + ", " + text(s.relays_) + ", " + text(s.upload_count_) + ", " + text(s.upload_vertices_) + ", " + text(s.focus_) + ", " + text(s.vis_at_) + ", " + text(s.vis_ahead_) + ", " + text(s.vis_ms_) + ", " + text(s.damage_) + ", " + text(s.damage_log_) + ", " + text(s.damage_quiet_) + ", " + text(s.r_) + ", " + text(s.world_) + ", " + text(s.proj_) + ", " + text(s.origin_tile_) + ", " + text(s.tiles_) + ", " + text(s.requests_) + ", " + text(s.lanes_) + ", " + text(s.offline_) + ", " + text(s.real_tiles_) + ", " + text(s.stats_) + ", " + text(s.terrain_) + ", " + text(s.terrain_changes_) + ", " + text(s.excl_tile_) + ", " + text(s.excl_index_) + "}"; }
 [[maybe_unused]] static void take(CityStream& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 42) return; converted::take_as<Vec3>(s.anchor, (*v.rows)[0]); converted::take_as<Vec3>(s.view_lead, (*v.rows)[1]); converted::take_as<unsigned int>(s.building_budget, (*v.rows)[2]); converted::take_as<int>(s.ring, (*v.rows)[3]); converted::take_as<std::vector<Vec3>>(s.extra_foci, (*v.rows)[4]); converted::take_as<int>(s.mate_ring, (*v.rows)[5]); converted::take_as<bool>(s.training_offline, (*v.rows)[6]); converted::take_as<unsigned int>(s.damage_serial_, (*v.rows)[7]); converted::take_as<unsigned int>(s.furniture_serial_, (*v.rows)[8]); converted::take_as<std::vector<Vec4>>(s.ground_changes_, (*v.rows)[9]); converted::take_as<CityStream::NearCollision>(s.near_, (*v.rows)[10]); converted::take_as<StreamStats>(s.ms_, (*v.rows)[11]); converted::take_as<double>(s.start_ms_, (*v.rows)[12]); converted::take_as<double>(s.worst_, (*v.rows)[13]); converted::take_as<double>(s.worst_at_, (*v.rows)[14]); converted::take_as<const char*>(s.worst_step_, (*v.rows)[15]); converted::take_as<double>(s.worst_step_ms_, (*v.rows)[16]); converted::take_as<unsigned int>(s.rebuilds_, (*v.rows)[17]); converted::take_as<unsigned int>(s.relays_, (*v.rows)[18]); converted::take_as<unsigned int>(s.upload_count_, (*v.rows)[19]); converted::take_as<u64>(s.upload_vertices_, (*v.rows)[20]); converted::take_as<Vec3>(s.focus_, (*v.rows)[21]); converted::take_as<Vec2>(s.vis_at_, (*v.rows)[22]); converted::take_as<Vec2>(s.vis_ahead_, (*v.rows)[23]); converted::take_as<double>(s.vis_ms_, (*v.rows)[24]); converted::take_as<kern::Map<unsigned int, CityStream::Damage>>(s.damage_, (*v.rows)[25]); converted::take_as<std::vector<unsigned int>>(s.damage_log_, (*v.rows)[26]); converted::take_as<bool>(s.damage_quiet_, (*v.rows)[27]); converted::take_as<Renderer*>(s.r_, (*v.rows)[28]); converted::take_as<World*>(s.world_, (*v.rows)[29]); converted::take_as<GeoProjector>(s.proj_, (*v.rows)[30]); converted::take_as<TileKey>(s.origin_tile_, (*v.rows)[31]); converted::take_as<kern::Map<u64, std::unique_ptr<CityStream::Tile>>>(s.tiles_, (*v.rows)[32]); converted::take_as<std::vector<TileKey>>(s.requests_, (*v.rows)[33]); converted::take_as<std::vector<Lane>>(s.lanes_, (*v.rows)[34]); converted::take_as<bool>(s.offline_, (*v.rows)[35]); converted::take_as<unsigned int>(s.real_tiles_, (*v.rows)[36]); converted::take_as<StreamStats>(s.stats_, (*v.rows)[37]); converted::take_as<Terrain>(s.terrain_, (*v.rows)[38]); converted::take_as<std::vector<Vec4>>(s.terrain_changes_, (*v.rows)[39]); converted::take_as<u64>(s.excl_tile_, (*v.rows)[40]); converted::take_as<int>(s.excl_index_, (*v.rows)[41]); }
+[[maybe_unused]] static MapSources draw_MapSources(converted::Draw& draw) {
+  MapSources s{};
+  s.tilejson = draw.word();
+  s.tiles = draw.word();
+  s.dem = draw.word();
+  s.imagery = draw.word();
+  return s;
+}
+[[maybe_unused]] static converted::Value arg(const MapSources& s) { return converted::Value::structure({arg(s.tilejson), arg(s.tiles), arg(s.dem), arg(s.imagery)}); }
+[[maybe_unused]] static bool same(const MapSources& want, const converted::Value& got) { return converted::rows_of(got, 4) && converted::at_place(same(want.tilejson, (*got.rows)[0]), ".tilejson") && converted::at_place(same(want.tiles, (*got.rows)[1]), ".tiles") && converted::at_place(same(want.dem, (*got.rows)[2]), ".dem") && converted::at_place(same(want.imagery, (*got.rows)[3]), ".imagery"); }
+[[maybe_unused]] static bool defined(const MapSources& s) { return defined(s.tilejson) && defined(s.tiles) && defined(s.dem) && defined(s.imagery); }
+[[maybe_unused]] static std::string text(const MapSources& s) { return std::string("{") + text(s.tilejson) + ", " + text(s.tiles) + ", " + text(s.dem) + ", " + text(s.imagery) + "}"; }
+[[maybe_unused]] static void take(MapSources& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 4) return; converted::take_as<std::string>(s.tilejson, (*v.rows)[0]); converted::take_as<std::string>(s.tiles, (*v.rows)[1]); converted::take_as<std::string>(s.dem, (*v.rows)[2]); converted::take_as<std::string>(s.imagery, (*v.rows)[3]); }
+[[maybe_unused]] static MapFetch draw_MapFetch(converted::Draw& draw) {
+  MapFetch s{};
+  s.id = static_cast<unsigned int>(draw.below(40));
+  s.key = draw_TileKey(draw);
+  return s;
+}
+[[maybe_unused]] static converted::Value arg(const MapFetch& s) { return converted::Value::structure({arg(s.id), arg(s.key)}); }
+[[maybe_unused]] static bool same(const MapFetch& want, const converted::Value& got) { return converted::rows_of(got, 2) && converted::at_place(same(want.id, (*got.rows)[0]), ".id") && converted::at_place(same(want.key, (*got.rows)[1]), ".key"); }
+[[maybe_unused]] static bool defined(const MapFetch& s) { return defined(s.id) && defined(s.key); }
+[[maybe_unused]] static std::string text(const MapFetch& s) { return std::string("{") + text(s.id) + ", " + text(s.key) + "}"; }
+[[maybe_unused]] static void take(MapFetch& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 2) return; converted::take_as<unsigned int>(s.id, (*v.rows)[0]); converted::take_as<TileKey>(s.key, (*v.rows)[1]); }
+[[maybe_unused]] static MapFeed draw_MapFeed(converted::Draw& draw) {
+  MapFeed s{};
+  s.sources_ = draw_MapSources(draw);
+  s.offline_ = draw.flag();
+  s.failed_ = draw.flag();
+  s.template_ = draw.word();
+  s.template_id_ = static_cast<unsigned int>(draw.below(40));
+  s.template_tries_ = static_cast<unsigned int>(draw.below(40));
+  s.template_again_ = draw.number();
+  s.tile_queue_ = draw_list(draw, [&]() -> TileKey { return draw_TileKey(draw); });
+  s.dem_queue_ = draw_list(draw, [&]() -> TileKey { return draw_TileKey(draw); });
+  s.image_queue_ = draw_list(draw, [&]() -> TileKey { return draw_TileKey(draw); });
+  s.tiles_ = draw_list(draw, [&]() -> MapFetch { return draw_MapFetch(draw); });
+  s.dems_ = draw_list(draw, [&]() -> MapFetch { return draw_MapFetch(draw); });
+  s.images_ = draw_list(draw, [&]() -> MapFetch { return draw_MapFetch(draw); });
+  s.done_ = static_cast<unsigned int>(draw.below(40));
+  return s;
+}
+[[maybe_unused]] static converted::Value arg(const MapFeed& s) { return converted::Value::structure({arg(s.sources_), arg(s.offline_), arg(s.failed_), arg(s.template_), arg(s.template_id_), arg(s.template_tries_), arg(s.template_again_), arg(s.tile_queue_), arg(s.dem_queue_), arg(s.image_queue_), arg(s.tiles_), arg(s.dems_), arg(s.images_), arg(s.done_)}); }
+[[maybe_unused]] static bool same(const MapFeed& want, const converted::Value& got) { return converted::rows_of(got, 14) && converted::at_place(same(want.sources_, (*got.rows)[0]), ".sources_") && converted::at_place(same(want.offline_, (*got.rows)[1]), ".offline_") && converted::at_place(same(want.failed_, (*got.rows)[2]), ".failed_") && converted::at_place(same(want.template_, (*got.rows)[3]), ".template_") && converted::at_place(same(want.template_id_, (*got.rows)[4]), ".template_id_") && converted::at_place(same(want.template_tries_, (*got.rows)[5]), ".template_tries_") && converted::at_place(same(want.template_again_, (*got.rows)[6]), ".template_again_") && converted::at_place(same(want.tile_queue_, (*got.rows)[7]), ".tile_queue_") && converted::at_place(same(want.dem_queue_, (*got.rows)[8]), ".dem_queue_") && converted::at_place(same(want.image_queue_, (*got.rows)[9]), ".image_queue_") && converted::at_place(same(want.tiles_, (*got.rows)[10]), ".tiles_") && converted::at_place(same(want.dems_, (*got.rows)[11]), ".dems_") && converted::at_place(same(want.images_, (*got.rows)[12]), ".images_") && converted::at_place(same(want.done_, (*got.rows)[13]), ".done_"); }
+[[maybe_unused]] static bool defined(const MapFeed& s) { return defined(s.sources_) && defined(s.offline_) && defined(s.failed_) && defined(s.template_) && defined(s.template_id_) && defined(s.template_tries_) && defined(s.template_again_) && defined(s.tile_queue_) && defined(s.dem_queue_) && defined(s.image_queue_) && defined(s.tiles_) && defined(s.dems_) && defined(s.images_) && defined(s.done_); }
+[[maybe_unused]] static std::string text(const MapFeed& s) { return std::string("{") + text(s.sources_) + ", " + text(s.offline_) + ", " + text(s.failed_) + ", " + text(s.template_) + ", " + text(s.template_id_) + ", " + text(s.template_tries_) + ", " + text(s.template_again_) + ", " + text(s.tile_queue_) + ", " + text(s.dem_queue_) + ", " + text(s.image_queue_) + ", " + text(s.tiles_) + ", " + text(s.dems_) + ", " + text(s.images_) + ", " + text(s.done_) + "}"; }
+[[maybe_unused]] static void take(MapFeed& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 14) return; converted::take_as<MapSources>(s.sources_, (*v.rows)[0]); converted::take_as<bool>(s.offline_, (*v.rows)[1]); converted::take_as<bool>(s.failed_, (*v.rows)[2]); converted::take_as<std::string>(s.template_, (*v.rows)[3]); converted::take_as<unsigned int>(s.template_id_, (*v.rows)[4]); converted::take_as<unsigned int>(s.template_tries_, (*v.rows)[5]); converted::take_as<double>(s.template_again_, (*v.rows)[6]); converted::take_as<std::vector<TileKey>>(s.tile_queue_, (*v.rows)[7]); converted::take_as<std::vector<TileKey>>(s.dem_queue_, (*v.rows)[8]); converted::take_as<std::vector<TileKey>>(s.image_queue_, (*v.rows)[9]); converted::take_as<std::vector<MapFetch>>(s.tiles_, (*v.rows)[10]); converted::take_as<std::vector<MapFetch>>(s.dems_, (*v.rows)[11]); converted::take_as<std::vector<MapFetch>>(s.images_, (*v.rows)[12]); converted::take_as<unsigned int>(s.done_, (*v.rows)[13]); }
 [[maybe_unused]] static DroneParams draw_DroneParams(converted::Draw& draw) {
   DroneParams s{};
   s.span = static_cast<float>(draw.number());
@@ -8178,6 +8578,7 @@ namespace controls { using converted::arg; using converted::same; using converte
   s->world_ = std::make_unique<GameWorld>(converted::owned(*converted::engine_object<GameWorld>(1 + draw.below(6))));
   s->drone_actor_ = static_cast<unsigned int>(draw.below(40));
   s->city_ = draw_CityStream(draw);
+  s->feed_ = draw_MapFeed(draw);
   s->drone_ = draw_Drone(draw);
   s->sticks_ = draw_DroneSticks(draw);
   s->art_ = draw_DroneArt(draw);
@@ -8225,11 +8626,11 @@ namespace controls { using converted::arg; using converted::same; using converte
   converted::bind_source_world(settings_cpp_local::g_rules);
   return s;
 }
-[[maybe_unused]] static converted::Variables variables_SpawnCity(const SpawnCity& s) { return {{"pad", arg(s.pad)}, {"engine_", arg(s.engine_)}, {"world_", arg(s.world_)}, {"drone_actor_", arg(s.drone_actor_)}, {"city_", arg(s.city_)}, {"drone_", arg(s.drone_)}, {"sticks_", arg(s.sticks_)}, {"art_", arg(s.art_)}, {"settings_table_", arg(s.settings_table_)}, {"settings_", arg(s.settings_)}, {"applied_", arg(s.applied_)}, {"touch_", arg(s.touch_)}, {"touch_mode_", arg(s.touch_mode_)}, {"mouse_", arg(s.mouse_)}, {"mouse_px_", arg(s.mouse_px_)}, {"locked_", arg(s.locked_)}, {"pad_was_", arg(s.pad_was_)}, {"lon_", arg(s.lon_)}, {"lat_", arg(s.lat_)}, {"mobile_", arg(s.mobile_)}, {"placed_", arg(s.placed_)}, {"paused_", arg(s.paused_)}, {"landing_", arg(s.landing_)}, {"height_held_", arg(s.height_held_)}, {"landing_still_", arg(s.landing_still_)}, {"accumulator_", arg(s.accumulator_)}, {"steps_", arg(s.steps_)}, {"cam_mode_", arg(s.cam_mode_)}, {"cam_", arg(s.cam_)}, {"cam_anchor_", arg(s.cam_anchor_)}, {"cam_vel_", arg(s.cam_vel_)}, {"cam_heading_", arg(s.cam_heading_)}, {"rig_init_", arg(s.rig_init_)}, {"focus_prev_", arg(s.focus_prev_)}, {"focus_prev_valid_", arg(s.focus_prev_valid_)}, {"fps_", arg(s.fps_)}, {"time_", arg(s.time_)}, {"toast_", arg(s.toast_)}, {"toast_age_", arg(s.toast_age_)}, {"resets_", arg(s.resets_)}, {"moves_", arg(s.moves_)}, {"ground_changes_", arg(s.ground_changes_)}, {"mixer_", arg(s.mixer_)}, {"bank_", arg(s.bank_)}, {"game_audio_", arg(s.game_audio_)}, {"fx_", arg(s.fx_)}, {"audio_out_", arg(s.audio_out_)}, {"web_audio_", arg(s.web_audio_)}, {"controls_g_rules", converted::arg(controls::controls_cpp_local::g_rules)}, {"settings_g_rules", converted::arg(settings_cpp_local::g_rules)}}; }
+[[maybe_unused]] static converted::Variables variables_SpawnCity(const SpawnCity& s) { return {{"pad", arg(s.pad)}, {"engine_", arg(s.engine_)}, {"world_", arg(s.world_)}, {"drone_actor_", arg(s.drone_actor_)}, {"city_", arg(s.city_)}, {"feed_", arg(s.feed_)}, {"drone_", arg(s.drone_)}, {"sticks_", arg(s.sticks_)}, {"art_", arg(s.art_)}, {"settings_table_", arg(s.settings_table_)}, {"settings_", arg(s.settings_)}, {"applied_", arg(s.applied_)}, {"touch_", arg(s.touch_)}, {"touch_mode_", arg(s.touch_mode_)}, {"mouse_", arg(s.mouse_)}, {"mouse_px_", arg(s.mouse_px_)}, {"locked_", arg(s.locked_)}, {"pad_was_", arg(s.pad_was_)}, {"lon_", arg(s.lon_)}, {"lat_", arg(s.lat_)}, {"mobile_", arg(s.mobile_)}, {"placed_", arg(s.placed_)}, {"paused_", arg(s.paused_)}, {"landing_", arg(s.landing_)}, {"height_held_", arg(s.height_held_)}, {"landing_still_", arg(s.landing_still_)}, {"accumulator_", arg(s.accumulator_)}, {"steps_", arg(s.steps_)}, {"cam_mode_", arg(s.cam_mode_)}, {"cam_", arg(s.cam_)}, {"cam_anchor_", arg(s.cam_anchor_)}, {"cam_vel_", arg(s.cam_vel_)}, {"cam_heading_", arg(s.cam_heading_)}, {"rig_init_", arg(s.rig_init_)}, {"focus_prev_", arg(s.focus_prev_)}, {"focus_prev_valid_", arg(s.focus_prev_valid_)}, {"fps_", arg(s.fps_)}, {"time_", arg(s.time_)}, {"toast_", arg(s.toast_)}, {"toast_age_", arg(s.toast_age_)}, {"resets_", arg(s.resets_)}, {"moves_", arg(s.moves_)}, {"ground_changes_", arg(s.ground_changes_)}, {"mixer_", arg(s.mixer_)}, {"bank_", arg(s.bank_)}, {"game_audio_", arg(s.game_audio_)}, {"fx_", arg(s.fx_)}, {"audio_out_", arg(s.audio_out_)}, {"web_audio_", arg(s.web_audio_)}, {"controls_g_rules", converted::arg(controls::controls_cpp_local::g_rules)}, {"settings_g_rules", converted::arg(settings_cpp_local::g_rules)}}; }
 struct State_SpawnCity { const SpawnCity* s; };
-[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 50) && converted::at_place(same(w.s->pad, (*got.rows)[0]), ".pad") && converted::at_place(same(w.s->engine_, (*got.rows)[1]), ".engine_") && converted::at_place(same(w.s->world_, (*got.rows)[2]), ".world_") && converted::at_place(same(w.s->drone_actor_, (*got.rows)[3]), ".drone_actor_") && converted::at_place(same(w.s->city_, (*got.rows)[4]), ".city_") && converted::at_place(same(w.s->drone_, (*got.rows)[5]), ".drone_") && converted::at_place(same(w.s->sticks_, (*got.rows)[6]), ".sticks_") && converted::at_place(same(w.s->art_, (*got.rows)[7]), ".art_") && converted::at_place(same(w.s->settings_table_, (*got.rows)[8]), ".settings_table_") && converted::at_place(same(w.s->settings_, (*got.rows)[9]), ".settings_") && converted::at_place(same(w.s->applied_, (*got.rows)[10]), ".applied_") && converted::at_place(same(w.s->touch_, (*got.rows)[11]), ".touch_") && converted::at_place(same(w.s->touch_mode_, (*got.rows)[12]), ".touch_mode_") && converted::at_place(same(w.s->mouse_, (*got.rows)[13]), ".mouse_") && converted::at_place(same(w.s->mouse_px_, (*got.rows)[14]), ".mouse_px_") && converted::at_place(same(w.s->locked_, (*got.rows)[15]), ".locked_") && converted::at_place(same(w.s->pad_was_, (*got.rows)[16]), ".pad_was_") && converted::at_place(same(w.s->lon_, (*got.rows)[17]), ".lon_") && converted::at_place(same(w.s->lat_, (*got.rows)[18]), ".lat_") && converted::at_place(same(w.s->mobile_, (*got.rows)[19]), ".mobile_") && converted::at_place(same(w.s->placed_, (*got.rows)[20]), ".placed_") && converted::at_place(same(w.s->paused_, (*got.rows)[21]), ".paused_") && converted::at_place(same(w.s->landing_, (*got.rows)[22]), ".landing_") && converted::at_place(same(w.s->height_held_, (*got.rows)[23]), ".height_held_") && converted::at_place(same(w.s->landing_still_, (*got.rows)[24]), ".landing_still_") && converted::at_place(same(w.s->accumulator_, (*got.rows)[25]), ".accumulator_") && converted::at_place(same(w.s->steps_, (*got.rows)[26]), ".steps_") && converted::at_place(same(w.s->cam_mode_, (*got.rows)[27]), ".cam_mode_") && converted::at_place(same(w.s->cam_, (*got.rows)[28]), ".cam_") && converted::at_place(same(w.s->cam_anchor_, (*got.rows)[29]), ".cam_anchor_") && converted::at_place(same(w.s->cam_vel_, (*got.rows)[30]), ".cam_vel_") && converted::at_place(same(w.s->cam_heading_, (*got.rows)[31]), ".cam_heading_") && converted::at_place(same(w.s->rig_init_, (*got.rows)[32]), ".rig_init_") && converted::at_place(same(w.s->focus_prev_, (*got.rows)[33]), ".focus_prev_") && converted::at_place(same(w.s->focus_prev_valid_, (*got.rows)[34]), ".focus_prev_valid_") && converted::at_place(same(w.s->fps_, (*got.rows)[35]), ".fps_") && converted::at_place(same(w.s->time_, (*got.rows)[36]), ".time_") && converted::at_place(same(w.s->toast_, (*got.rows)[37]), ".toast_") && converted::at_place(same(w.s->toast_age_, (*got.rows)[38]), ".toast_age_") && converted::at_place(same(w.s->resets_, (*got.rows)[39]), ".resets_") && converted::at_place(same(w.s->moves_, (*got.rows)[40]), ".moves_") && converted::at_place(same(w.s->ground_changes_, (*got.rows)[41]), ".ground_changes_") && converted::at_place(same(w.s->mixer_, (*got.rows)[42]), ".mixer_") && converted::at_place(same(w.s->bank_, (*got.rows)[43]), ".bank_") && converted::at_place(same(w.s->game_audio_, (*got.rows)[44]), ".game_audio_") && converted::at_place(same(w.s->fx_, (*got.rows)[45]), ".fx_") && converted::at_place(same(w.s->audio_out_, (*got.rows)[46]), ".audio_out_") && converted::at_place(same(w.s->web_audio_, (*got.rows)[47]), ".web_audio_") && converted::at_place(converted::same(controls::controls_cpp_local::g_rules, (*got.rows)[48]), ".controls_g_rules") && converted::at_place(converted::same(settings_cpp_local::g_rules, (*got.rows)[49]), ".settings_g_rules"); }
-[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return defined(w.s->pad) && defined(w.s->engine_) && defined(w.s->world_) && defined(w.s->drone_actor_) && defined(w.s->city_) && defined(w.s->drone_) && defined(w.s->sticks_) && defined(w.s->art_) && defined(w.s->settings_table_) && defined(w.s->settings_) && defined(w.s->applied_) && defined(w.s->touch_) && defined(w.s->touch_mode_) && defined(w.s->mouse_) && defined(w.s->mouse_px_) && defined(w.s->locked_) && defined(w.s->pad_was_) && defined(w.s->lon_) && defined(w.s->lat_) && defined(w.s->mobile_) && defined(w.s->placed_) && defined(w.s->paused_) && defined(w.s->landing_) && defined(w.s->height_held_) && defined(w.s->landing_still_) && defined(w.s->accumulator_) && defined(w.s->steps_) && defined(w.s->cam_mode_) && defined(w.s->cam_) && defined(w.s->cam_anchor_) && defined(w.s->cam_vel_) && defined(w.s->cam_heading_) && defined(w.s->rig_init_) && defined(w.s->focus_prev_) && defined(w.s->focus_prev_valid_) && defined(w.s->fps_) && defined(w.s->time_) && defined(w.s->toast_) && defined(w.s->toast_age_) && defined(w.s->resets_) && defined(w.s->moves_) && defined(w.s->ground_changes_) && defined(w.s->mixer_) && defined(w.s->bank_) && defined(w.s->game_audio_) && defined(w.s->fx_) && defined(w.s->audio_out_) && defined(w.s->web_audio_) && true && true; }
-[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "pad = " + text(w.s->pad) + ", " + "engine_ = " + text(w.s->engine_) + ", " + "world_ = " + text(w.s->world_) + ", " + "drone_actor_ = " + text(w.s->drone_actor_) + ", " + "city_ = " + text(w.s->city_) + ", " + "drone_ = " + text(w.s->drone_) + ", " + "sticks_ = " + text(w.s->sticks_) + ", " + "art_ = " + text(w.s->art_) + ", " + "settings_table_ = " + text(w.s->settings_table_) + ", " + "settings_ = " + text(w.s->settings_) + ", " + "applied_ = " + text(w.s->applied_) + ", " + "touch_ = " + text(w.s->touch_) + ", " + "touch_mode_ = " + text(w.s->touch_mode_) + ", " + "mouse_ = " + text(w.s->mouse_) + ", " + "mouse_px_ = " + text(w.s->mouse_px_) + ", " + "locked_ = " + text(w.s->locked_) + ", " + "pad_was_ = " + text(w.s->pad_was_) + ", " + "lon_ = " + text(w.s->lon_) + ", " + "lat_ = " + text(w.s->lat_) + ", " + "mobile_ = " + text(w.s->mobile_) + ", " + "placed_ = " + text(w.s->placed_) + ", " + "paused_ = " + text(w.s->paused_) + ", " + "landing_ = " + text(w.s->landing_) + ", " + "height_held_ = " + text(w.s->height_held_) + ", " + "landing_still_ = " + text(w.s->landing_still_) + ", " + "accumulator_ = " + text(w.s->accumulator_) + ", " + "steps_ = " + text(w.s->steps_) + ", " + "cam_mode_ = " + text(w.s->cam_mode_) + ", " + "cam_ = " + text(w.s->cam_) + ", " + "cam_anchor_ = " + text(w.s->cam_anchor_) + ", " + "cam_vel_ = " + text(w.s->cam_vel_) + ", " + "cam_heading_ = " + text(w.s->cam_heading_) + ", " + "rig_init_ = " + text(w.s->rig_init_) + ", " + "focus_prev_ = " + text(w.s->focus_prev_) + ", " + "focus_prev_valid_ = " + text(w.s->focus_prev_valid_) + ", " + "fps_ = " + text(w.s->fps_) + ", " + "time_ = " + text(w.s->time_) + ", " + "toast_ = " + text(w.s->toast_) + ", " + "toast_age_ = " + text(w.s->toast_age_) + ", " + "resets_ = " + text(w.s->resets_) + ", " + "moves_ = " + text(w.s->moves_) + ", " + "ground_changes_ = " + text(w.s->ground_changes_) + ", " + "mixer_ = " + text(w.s->mixer_) + ", " + "bank_ = " + text(w.s->bank_) + ", " + "game_audio_ = " + text(w.s->game_audio_) + ", " + "fx_ = " + text(w.s->fx_) + ", " + "audio_out_ = " + text(w.s->audio_out_) + ", " + "web_audio_ = " + text(w.s->web_audio_) + ", " + "controls_g_rules = " + converted::text(controls::controls_cpp_local::g_rules) + ", " + "settings_g_rules = " + converted::text(settings_cpp_local::g_rules) + "}"; }
+[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 51) && converted::at_place(same(w.s->pad, (*got.rows)[0]), ".pad") && converted::at_place(same(w.s->engine_, (*got.rows)[1]), ".engine_") && converted::at_place(same(w.s->world_, (*got.rows)[2]), ".world_") && converted::at_place(same(w.s->drone_actor_, (*got.rows)[3]), ".drone_actor_") && converted::at_place(same(w.s->city_, (*got.rows)[4]), ".city_") && converted::at_place(same(w.s->feed_, (*got.rows)[5]), ".feed_") && converted::at_place(same(w.s->drone_, (*got.rows)[6]), ".drone_") && converted::at_place(same(w.s->sticks_, (*got.rows)[7]), ".sticks_") && converted::at_place(same(w.s->art_, (*got.rows)[8]), ".art_") && converted::at_place(same(w.s->settings_table_, (*got.rows)[9]), ".settings_table_") && converted::at_place(same(w.s->settings_, (*got.rows)[10]), ".settings_") && converted::at_place(same(w.s->applied_, (*got.rows)[11]), ".applied_") && converted::at_place(same(w.s->touch_, (*got.rows)[12]), ".touch_") && converted::at_place(same(w.s->touch_mode_, (*got.rows)[13]), ".touch_mode_") && converted::at_place(same(w.s->mouse_, (*got.rows)[14]), ".mouse_") && converted::at_place(same(w.s->mouse_px_, (*got.rows)[15]), ".mouse_px_") && converted::at_place(same(w.s->locked_, (*got.rows)[16]), ".locked_") && converted::at_place(same(w.s->pad_was_, (*got.rows)[17]), ".pad_was_") && converted::at_place(same(w.s->lon_, (*got.rows)[18]), ".lon_") && converted::at_place(same(w.s->lat_, (*got.rows)[19]), ".lat_") && converted::at_place(same(w.s->mobile_, (*got.rows)[20]), ".mobile_") && converted::at_place(same(w.s->placed_, (*got.rows)[21]), ".placed_") && converted::at_place(same(w.s->paused_, (*got.rows)[22]), ".paused_") && converted::at_place(same(w.s->landing_, (*got.rows)[23]), ".landing_") && converted::at_place(same(w.s->height_held_, (*got.rows)[24]), ".height_held_") && converted::at_place(same(w.s->landing_still_, (*got.rows)[25]), ".landing_still_") && converted::at_place(same(w.s->accumulator_, (*got.rows)[26]), ".accumulator_") && converted::at_place(same(w.s->steps_, (*got.rows)[27]), ".steps_") && converted::at_place(same(w.s->cam_mode_, (*got.rows)[28]), ".cam_mode_") && converted::at_place(same(w.s->cam_, (*got.rows)[29]), ".cam_") && converted::at_place(same(w.s->cam_anchor_, (*got.rows)[30]), ".cam_anchor_") && converted::at_place(same(w.s->cam_vel_, (*got.rows)[31]), ".cam_vel_") && converted::at_place(same(w.s->cam_heading_, (*got.rows)[32]), ".cam_heading_") && converted::at_place(same(w.s->rig_init_, (*got.rows)[33]), ".rig_init_") && converted::at_place(same(w.s->focus_prev_, (*got.rows)[34]), ".focus_prev_") && converted::at_place(same(w.s->focus_prev_valid_, (*got.rows)[35]), ".focus_prev_valid_") && converted::at_place(same(w.s->fps_, (*got.rows)[36]), ".fps_") && converted::at_place(same(w.s->time_, (*got.rows)[37]), ".time_") && converted::at_place(same(w.s->toast_, (*got.rows)[38]), ".toast_") && converted::at_place(same(w.s->toast_age_, (*got.rows)[39]), ".toast_age_") && converted::at_place(same(w.s->resets_, (*got.rows)[40]), ".resets_") && converted::at_place(same(w.s->moves_, (*got.rows)[41]), ".moves_") && converted::at_place(same(w.s->ground_changes_, (*got.rows)[42]), ".ground_changes_") && converted::at_place(same(w.s->mixer_, (*got.rows)[43]), ".mixer_") && converted::at_place(same(w.s->bank_, (*got.rows)[44]), ".bank_") && converted::at_place(same(w.s->game_audio_, (*got.rows)[45]), ".game_audio_") && converted::at_place(same(w.s->fx_, (*got.rows)[46]), ".fx_") && converted::at_place(same(w.s->audio_out_, (*got.rows)[47]), ".audio_out_") && converted::at_place(same(w.s->web_audio_, (*got.rows)[48]), ".web_audio_") && converted::at_place(converted::same(controls::controls_cpp_local::g_rules, (*got.rows)[49]), ".controls_g_rules") && converted::at_place(converted::same(settings_cpp_local::g_rules, (*got.rows)[50]), ".settings_g_rules"); }
+[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return defined(w.s->pad) && defined(w.s->engine_) && defined(w.s->world_) && defined(w.s->drone_actor_) && defined(w.s->city_) && defined(w.s->feed_) && defined(w.s->drone_) && defined(w.s->sticks_) && defined(w.s->art_) && defined(w.s->settings_table_) && defined(w.s->settings_) && defined(w.s->applied_) && defined(w.s->touch_) && defined(w.s->touch_mode_) && defined(w.s->mouse_) && defined(w.s->mouse_px_) && defined(w.s->locked_) && defined(w.s->pad_was_) && defined(w.s->lon_) && defined(w.s->lat_) && defined(w.s->mobile_) && defined(w.s->placed_) && defined(w.s->paused_) && defined(w.s->landing_) && defined(w.s->height_held_) && defined(w.s->landing_still_) && defined(w.s->accumulator_) && defined(w.s->steps_) && defined(w.s->cam_mode_) && defined(w.s->cam_) && defined(w.s->cam_anchor_) && defined(w.s->cam_vel_) && defined(w.s->cam_heading_) && defined(w.s->rig_init_) && defined(w.s->focus_prev_) && defined(w.s->focus_prev_valid_) && defined(w.s->fps_) && defined(w.s->time_) && defined(w.s->toast_) && defined(w.s->toast_age_) && defined(w.s->resets_) && defined(w.s->moves_) && defined(w.s->ground_changes_) && defined(w.s->mixer_) && defined(w.s->bank_) && defined(w.s->game_audio_) && defined(w.s->fx_) && defined(w.s->audio_out_) && defined(w.s->web_audio_) && true && true; }
+[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "pad = " + text(w.s->pad) + ", " + "engine_ = " + text(w.s->engine_) + ", " + "world_ = " + text(w.s->world_) + ", " + "drone_actor_ = " + text(w.s->drone_actor_) + ", " + "city_ = " + text(w.s->city_) + ", " + "feed_ = " + text(w.s->feed_) + ", " + "drone_ = " + text(w.s->drone_) + ", " + "sticks_ = " + text(w.s->sticks_) + ", " + "art_ = " + text(w.s->art_) + ", " + "settings_table_ = " + text(w.s->settings_table_) + ", " + "settings_ = " + text(w.s->settings_) + ", " + "applied_ = " + text(w.s->applied_) + ", " + "touch_ = " + text(w.s->touch_) + ", " + "touch_mode_ = " + text(w.s->touch_mode_) + ", " + "mouse_ = " + text(w.s->mouse_) + ", " + "mouse_px_ = " + text(w.s->mouse_px_) + ", " + "locked_ = " + text(w.s->locked_) + ", " + "pad_was_ = " + text(w.s->pad_was_) + ", " + "lon_ = " + text(w.s->lon_) + ", " + "lat_ = " + text(w.s->lat_) + ", " + "mobile_ = " + text(w.s->mobile_) + ", " + "placed_ = " + text(w.s->placed_) + ", " + "paused_ = " + text(w.s->paused_) + ", " + "landing_ = " + text(w.s->landing_) + ", " + "height_held_ = " + text(w.s->height_held_) + ", " + "landing_still_ = " + text(w.s->landing_still_) + ", " + "accumulator_ = " + text(w.s->accumulator_) + ", " + "steps_ = " + text(w.s->steps_) + ", " + "cam_mode_ = " + text(w.s->cam_mode_) + ", " + "cam_ = " + text(w.s->cam_) + ", " + "cam_anchor_ = " + text(w.s->cam_anchor_) + ", " + "cam_vel_ = " + text(w.s->cam_vel_) + ", " + "cam_heading_ = " + text(w.s->cam_heading_) + ", " + "rig_init_ = " + text(w.s->rig_init_) + ", " + "focus_prev_ = " + text(w.s->focus_prev_) + ", " + "focus_prev_valid_ = " + text(w.s->focus_prev_valid_) + ", " + "fps_ = " + text(w.s->fps_) + ", " + "time_ = " + text(w.s->time_) + ", " + "toast_ = " + text(w.s->toast_) + ", " + "toast_age_ = " + text(w.s->toast_age_) + ", " + "resets_ = " + text(w.s->resets_) + ", " + "moves_ = " + text(w.s->moves_) + ", " + "ground_changes_ = " + text(w.s->ground_changes_) + ", " + "mixer_ = " + text(w.s->mixer_) + ", " + "bank_ = " + text(w.s->bank_) + ", " + "game_audio_ = " + text(w.s->game_audio_) + ", " + "fx_ = " + text(w.s->fx_) + ", " + "audio_out_ = " + text(w.s->audio_out_) + ", " + "web_audio_ = " + text(w.s->web_audio_) + ", " + "controls_g_rules = " + converted::text(controls::controls_cpp_local::g_rules) + ", " + "settings_g_rules = " + converted::text(settings_cpp_local::g_rules) + "}"; }
 [[maybe_unused]] static Frame draw_kern__Frame(converted::Draw& draw) {
   Frame s{};
   s.time = draw.number();
@@ -8669,6 +9070,7 @@ inline Earcut& Earcut::operator=(Earcut&& o) noexcept { if (kern_owned && kern_h
 inline double Engine::arg_number(const char* key, const double& fallback) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.arg_number", {converted::value_of(*this), converted::value_of(key), converted::value_of(fallback)}); double kern_result = converted::quiet<double>(); converted::take_as<double>(kern_result, kern_out[0]); return kern_result; }
 inline const char* Engine::arg(const char* key, const char* fallback) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.arg", {converted::value_of(*this), converted::value_of(key), converted::value_of(fallback)}); const char* kern_result = converted::quiet<const char*>(); converted::take_as<const char*>(kern_result, kern_out[0]); return kern_result; }
 inline Renderer& Engine::renderer() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.renderer", {converted::value_of(*this)}); Renderer& kern_result = *converted::engine_object<Renderer>(kern_out[0].as_object()); return kern_result; }
+inline Fetches& Engine::fetches() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.fetches", {converted::value_of(*this)}); Fetches& kern_result = *converted::engine_object<Fetches>(kern_out[0].as_object()); return kern_result; }
 inline void Engine::set_status(const char* text) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.set_status", {converted::value_of(*this), converted::value_of(text)}); }
 inline bool Engine::has_arg(const char* key) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.has_arg", {converted::value_of(*this), converted::value_of(key)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Input& Engine::input() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.input", {converted::value_of(*this)}); Input& kern_result = *converted::engine_object<Input>(kern_out[0].as_object()); return kern_result; }
@@ -8742,6 +9144,12 @@ inline SoundBank::~SoundBank() { if (kern_owned && kern_handle && !converted::g_
 inline bool SoundBank::prepare(const double& budget_ms) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.sound_bank.prepare", {converted::value_of(*this), converted::value_of(budget_ms)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline SoundBank::SoundBank(Mixer& mixer) { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.sound_bank.make", {converted::value_of(mixer)}); converted::take_made(*this, kern_out[0]); }
 inline SoundBank& SoundBank::operator=(SoundBank&& o) noexcept { if (kern_owned && kern_handle && !converted::g_keeping) converted::engine_call("engine.sound_bank.release", {arg(*this)}); converted::EngineObject::operator=(std::move(o)); return *this; }
+inline net::Got Fetches::state(const unsigned int& id) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.state", {converted::value_of(*this), converted::value_of(id)}); net::Got kern_result = converted::quiet<net::Got>(); converted::take_as<net::Got>(kern_result, kern_out[0]); return kern_result; }
+inline int Fetches::status(const unsigned int& id) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.status", {converted::value_of(*this), converted::value_of(id)}); int kern_result = converted::quiet<int>(); converted::take_as<int>(kern_result, kern_out[0]); return kern_result; }
+inline bool Fetches::take(const unsigned int& id, std::vector<unsigned char>& bytes, unsigned int* width, unsigned int* height) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.take", {converted::value_of(*this), converted::value_of(id), converted::value_of(bytes)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); converted::take_as<std::vector<unsigned char>>(bytes, kern_out[1]); if (width) converted::take_as<unsigned int>(*width, kern_out[2]); if (height) converted::take_as<unsigned int>(*height, kern_out[3]); return kern_result; }
+inline void Fetches::forget(const unsigned int& id) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.forget", {converted::value_of(*this), converted::value_of(id)}); }
+inline unsigned int Fetches::bytes(const char* url, const unsigned int& timeout_ms, const bool& gunzip) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.bytes", {converted::value_of(*this), converted::value_of(url), converted::value_of(timeout_ms), converted::value_of(gunzip)}); unsigned int kern_result = converted::quiet<unsigned int>(); converted::take_as<unsigned int>(kern_result, kern_out[0]); return kern_result; }
+inline unsigned int Fetches::image(const char* url, const unsigned int& width, const unsigned int& height, const unsigned int& timeout_ms) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.fetches.image", {converted::value_of(*this), converted::value_of(url), converted::value_of(width), converted::value_of(height), converted::value_of(timeout_ms)}); unsigned int kern_result = converted::quiet<unsigned int>(); converted::take_as<unsigned int>(kern_result, kern_out[0]); return kern_result; }
 inline physics::RayHit World::cast_sphere(const Vec3& origin, const float& radius, const Vec3& translation, const physics::QueryFilter& filter, const physics::Body& ignore) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.world.cast_sphere", {converted::value_of(*this), converted::value_of(origin), converted::value_of(radius), converted::value_of(translation), converted::value_of(filter), converted::value_of(ignore)}); physics::RayHit kern_result = converted::quiet<physics::RayHit>(); converted::take_as<physics::RayHit>(kern_result, kern_out[0]); return kern_result; }
 inline bool World::body_valid(const physics::Body& body) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.world.body_valid", {converted::value_of(*this), converted::value_of(body)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline void World::destroy_body(const physics::Body& body) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.world.destroy_body", {converted::value_of(*this), converted::value_of(body)}); }
@@ -8757,13 +9165,13 @@ inline Vec3 World::linear_velocity(const physics::Body& body) const { const std:
 inline Vec3 World::angular_velocity(const physics::Body& body) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.world.angular_velocity", {converted::value_of(*this), converted::value_of(body)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 template <class... KernA> inline bool fail(const char* text, KernA... kern_a) { const std::string kern_text = converted::formatted_of(text, kern_a...); const std::vector<converted::Value> kern_out = converted::engine_call("engine.fail", {converted::value_of(kern_text)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline const char* last_error() { const std::vector<converted::Value> kern_out = converted::engine_call("engine.last_error", {}); const char* kern_result = converted::quiet<const char*>(); converted::take_as<const char*>(kern_result, kern_out[0]); return kern_result; }
+inline double now_ms() { const std::vector<converted::Value> kern_out = converted::engine_call("engine.now_ms", {}); double kern_result = converted::quiet<double>(); converted::take_as<double>(kern_result, kern_out[0]); return kern_result; }
 inline float length(const Vec3& a) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.length_2", {converted::value_of(a)}); float kern_result = converted::quiet<float>(); converted::take_as<float>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 normalize(const Vec3& a, const Vec3& fallback) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.normalize", {converted::value_of(a), converted::value_of(fallback)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 namespace audio { inline void mix_into(std::vector<float>& dst, const std::vector<float>& src, const float& offset_seconds, const unsigned int& rate, const float& gain) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.mix_into", {converted::value_of(dst), converted::value_of(src), converted::value_of(offset_seconds), converted::value_of(rate), converted::value_of(gain)}); converted::take_as<std::vector<float>>(dst, kern_out[0]); } }
 namespace audio { inline std::vector<float> synthesize(const audio::SynthPatch& patch, const unsigned int& rate) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.synthesize", {converted::value_of(patch), converted::value_of(rate)}); std::vector<float> kern_result = converted::quiet<std::vector<float>>(); converted::take_as<std::vector<float>>(kern_result, kern_out[0]); return kern_result; } }
 namespace audio { inline void make_seamless(std::vector<float>& samples, const unsigned int& rate, const float& crossfade) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.make_seamless", {converted::value_of(samples), converted::value_of(rate), converted::value_of(crossfade)}); converted::take_as<std::vector<float>>(samples, kern_out[0]); } }
 namespace audio { inline void normalize(std::vector<float>& samples, const float& peak) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.audio.normalize", {converted::value_of(samples), converted::value_of(peak)}); converted::take_as<std::vector<float>>(samples, kern_out[0]); } }
-inline double now_ms() { const std::vector<converted::Value> kern_out = converted::engine_call("engine.now_ms", {}); double kern_result = converted::quiet<double>(); converted::take_as<double>(kern_result, kern_out[0]); return kern_result; }
 inline bool upsert(Renderer& renderer, const unsigned int& id, const MeshData& mesh, const MeshLook& look, Span<const float> transforms, Span<const float> tints) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.upsert", {converted::value_of(renderer), converted::value_of(id), converted::value_of(mesh), converted::value_of(look), converted::value_of(converted::as_list(transforms)), converted::value_of(converted::as_list(tints))}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Vec3 hex_color(const unsigned int& h) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.hex_color", {converted::value_of(h)}); Vec3 kern_result = converted::quiet<Vec3>(); converted::take_as<Vec3>(kern_result, kern_out[0]); return kern_result; }
 inline WeldStats weld(MeshData& mesh, const unsigned long& min_saving) { const std::vector<converted::Value> kern_out = converted::engine_call("engine.weld", {converted::value_of(mesh), converted::value_of(min_saving)}); WeldStats kern_result = converted::quiet<WeldStats>(); converted::take_as<WeldStats>(kern_result, kern_out[0]); converted::take_as<MeshData>(mesh, kern_out[1]); return kern_result; }

@@ -88,6 +88,12 @@ struct MouseGrab : converted::EngineObject {
 struct CharacterMover : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
+struct MapSources {
+  std::string tilejson = "https://tiles.openfreemap.org/planet";
+  std::string tiles;  // (a template {z}/{x}/{y} of the tiles: none - the TileJSON's first)
+  std::string dem = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
+  std::string imagery = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+};
 struct Value : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
@@ -137,6 +143,8 @@ struct Input : converted::EngineObject {
 };
 struct Engine : converted::EngineObject {
   using converted::EngineObject::EngineObject;
+  bool has_arg(const char* key) const;
+  const char* arg(const char* key, const char* fallback = nullptr) const;
 };
 struct App : converted::EngineObject {
   using converted::EngineObject::EngineObject;
@@ -165,12 +173,33 @@ std::string json_escape(const std::string& s) {
   }
   return o;
 }
+MapSources map_sources(const Engine& e) {
+  MapSources s;
+  if (e.has_arg("tilejson")) s.tilejson = e.arg("tilejson", "");
+  if (e.has_arg("tiles")) s.tiles = e.arg("tiles", "");
+  if (e.has_arg("demtiles")) s.dem = e.arg("demtiles", "");
+  if (e.has_arg("imagery")) s.imagery = e.arg("imagery", "");
+  return s;
+}
 bool pad_down(const PadState& p, int b) { return (p.buttons & (converted::shl(1u, b))) != 0; }
 bool pad_hit(const PadState& p, int b) { return (p.pressed & (converted::shl(1u, b))) != 0; }
 #undef private
 #undef protected
 #pragma GCC diagnostic pop
 
+[[maybe_unused]] static MapSources draw_MapSources(converted::Draw& draw) {
+  MapSources s{};
+  s.tilejson = draw.word();
+  s.tiles = draw.word();
+  s.dem = draw.word();
+  s.imagery = draw.word();
+  return s;
+}
+[[maybe_unused]] static converted::Value arg(const MapSources& s) { return converted::Value::structure({arg(s.tilejson), arg(s.tiles), arg(s.dem), arg(s.imagery)}); }
+[[maybe_unused]] static bool same(const MapSources& want, const converted::Value& got) { return converted::rows_of(got, 4) && converted::at_place(same(want.tilejson, (*got.rows)[0]), ".tilejson") && converted::at_place(same(want.tiles, (*got.rows)[1]), ".tiles") && converted::at_place(same(want.dem, (*got.rows)[2]), ".dem") && converted::at_place(same(want.imagery, (*got.rows)[3]), ".imagery"); }
+[[maybe_unused]] static bool defined(const MapSources& s) { return defined(s.tilejson) && defined(s.tiles) && defined(s.dem) && defined(s.imagery); }
+[[maybe_unused]] static std::string text(const MapSources& s) { return std::string("{") + text(s.tilejson) + ", " + text(s.tiles) + ", " + text(s.dem) + ", " + text(s.imagery) + "}"; }
+[[maybe_unused]] static void take(MapSources& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 4) return; converted::take_as<std::string>(s.tilejson, (*v.rows)[0]); converted::take_as<std::string>(s.tiles, (*v.rows)[1]); converted::take_as<std::string>(s.dem, (*v.rows)[2]); converted::take_as<std::string>(s.imagery, (*v.rows)[3]); }
 [[maybe_unused]] static PadState draw_PadState(converted::Draw& draw) {
   PadState s{};
   s.connected = draw.flag();
@@ -190,6 +219,8 @@ bool pad_hit(const PadState& p, int b) { return (p.pressed & (converted::shl(1u,
 [[maybe_unused]] static bool defined(const PadState& s) { return defined(s.connected) && defined(s.lx) && defined(s.ly) && defined(s.rx) && defined(s.ry) && defined(s.lt) && defined(s.rt) && defined(s.buttons) && defined(s.pressed) && defined(s.active); }
 [[maybe_unused]] static std::string text(const PadState& s) { return std::string("{") + text(s.connected) + ", " + text(s.lx) + ", " + text(s.ly) + ", " + text(s.rx) + ", " + text(s.ry) + ", " + text(s.lt) + ", " + text(s.rt) + ", " + text(s.buttons) + ", " + text(s.pressed) + ", " + text(s.active) + "}"; }
 [[maybe_unused]] static void take(PadState& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 10) return; converted::take_as<bool>(s.connected, (*v.rows)[0]); converted::take_as<float>(s.lx, (*v.rows)[1]); converted::take_as<float>(s.ly, (*v.rows)[2]); converted::take_as<float>(s.rx, (*v.rows)[3]); converted::take_as<float>(s.ry, (*v.rows)[4]); converted::take_as<float>(s.lt, (*v.rows)[5]); converted::take_as<float>(s.rt, (*v.rows)[6]); converted::take_as<unsigned int>(s.buttons, (*v.rows)[7]); converted::take_as<unsigned int>(s.pressed, (*v.rows)[8]); converted::take_as<bool>(s.active, (*v.rows)[9]); }
+inline bool Engine::has_arg(const char* key) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.has_arg", {converted::value_of(*this), converted::value_of(key)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
+inline const char* Engine::arg(const char* key, const char* fallback) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.arg", {converted::value_of(*this), converted::value_of(key), converted::value_of(fallback)}); const char* kern_result = converted::quiet<const char*>(); converted::take_as<const char*>(kern_result, kern_out[0]); return kern_result; }
 inline bool Input::down(const Key& k) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.down", {converted::value_of(*this), converted::value_of(k)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 
 KERN_TEST(converted_spiel_cpp) {
@@ -222,6 +253,27 @@ KERN_TEST(converted_spiel_cpp) {
     const auto run = [&]([[maybe_unused]] std::string& a0) { return converted::counted([&] { return converted_spiel_cpp::json_escape(a0); }); };
     for (int i = 0; tally.more(i); ++i) {
       std::string a0 = draw.word();
+      const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Watch watch;
+      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
+      converted::g_can_bail = true;
+      converted::may_bail(true);
+      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
+      converted::zero_stack();
+      const converted::Zeroed<decltype(run(a0))> held([&] { return run(a0); });
+      const auto& made = held.get();
+      const auto& want = made;
+      converted::g_can_bail = false;
+      converted::may_bail(false);
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {});
+    }
+  }
+  {  // map_sources
+    converted::Tally tally("map_sources");
+    converted::Draw draw;   // (every function its own arguments, the same in every run)
+    const auto run = [&]([[maybe_unused]] const Engine& a0) { return converted::counted([&] { return converted_spiel_cpp::map_sources(a0); }); };
+    for (int i = 0; tally.more(i); ++i) {
+      const Engine& a0 = *converted::engine_object<Engine>(1 + draw.below(6));
       const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
       const converted::Watch watch;
       if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
