@@ -11019,6 +11019,10 @@ class Emit:
         t = self.tp(n)
         if not leaves:
             return number_literal(Const(self.u).number(n), t), t   # (everything in it is known: it is its value)
+        if len(leaves) == 1:
+            (text, lt), name = next(iter(leaves.items()))
+            if body.strip("()") == name and lt == t:
+                return text, t   # (a formula that only gives its one value: the value - a && whose parts were made before it)
         types = ", ".join(lt for (_, lt) in leaves)
         params = ", ".join(f"auto {p}" for p in leaves.values())
         return f"kern::formula<{types}>([]({params}) {{ return {body}; }}, {', '.join(text for (text, _) in leaves)})", t
@@ -11029,6 +11033,10 @@ class Emit:
         that does not meet a value of its type, which the formula would take for an i32 or an f64)."""
         if t is None:
             t = self.tp(n)
+        if text is None and write is None and n is not None and self.cond_depth and self.called(n):
+            # (a call in a part C++ evaluates only sometimes - the right of && and ||, a branch of ?: - is made only then:
+            # as an input of the formula it would be made every time, its work done for nothing where C++ skips it)
+            raise Hoists("a call in a part of the expression that C++ does not always evaluate")
         if text is None:
             # (`write`: what writes the value where it is not self.ex(n, t) - a choice or an && / || whose parts need steps)
             write = write or (lambda: self.ex(n, t))
@@ -11066,6 +11074,22 @@ class Emit:
                 name = f"{base}_{i}"
             leaves[(text, t)] = name
         return leaves[(text, t)]
+
+    # (what a call that is no work of its own reads: a list's length, an entry where it stands - made every time, as cheap)
+    CHEAP_CALLS = {"size", "empty", "length", "operator[]", "at", "front", "back", "data", "c_str"}
+
+    def called(self, n):
+        """Is this value a call of a function - of the program, of a library, of the engine, a comparison of texts or
+        objects by their operator -, other than reading a list's length or an entry where it stands? (A function of numbers
+        the formula has is none: formula_function.)"""
+        b = bare(n)
+        while b.get("kind") in CAST + ("ParenExpr", "MaterializeTemporaryExpr", "CXXBindTemporaryExpr", "ExprWithCleanups") and kids(b):
+            b = bare(kids(b)[-1])
+        if b.get("kind") not in ("CallExpr", "CXXMemberCallExpr", "CXXOperatorCallExpr", "CXXRewrittenBinaryOperator"):
+            return False
+        if b.get("kind") == "CallExpr" and self.formula_function(b):
+            return False
+        return b.get("kind") == "CXXRewrittenBinaryOperator" or callee_name(b) not in self.CHEAP_CALLS
 
     def literal_only(self, b):
         """Is this expression made of numbers written out alone (and the operations of C++ on them)?"""
