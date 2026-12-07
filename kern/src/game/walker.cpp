@@ -1743,7 +1743,8 @@ void GameWorld::drive_walkers(f32 h) {
         walker_wheee(w, (in.robot & 128) != 0 || (w.autonomous && w.manual_left <= 0 && w.drive_left == 0 && w.auto_wheee));
         w.beak_trigger = chirp || (in.robot & 128) ? 1.0f : 0.0f;
       }
-      if (w.has_input || in.robot) {
+      // (the Lehrer's walking network on its stage: the network alone - no moves of Pollen's on the keys)
+      if (!w.gait && (w.has_input || in.robot)) {
         const u32 pressed = in.robot & ~w.robot_held;
         if ((pressed & 1) && walker_skill(w.actor, "sit").empty() && w.sit == WalkerBrain::Sit::sitting) walker_say(w, "peck");
         if (pressed & 2) walker_skill(w.actor, "pick");
@@ -1794,7 +1795,8 @@ void GameWorld::drive_walkers(f32 h) {
       if (w.play && w.play->engaged) steered = true;  // the play layer steers the head even when it holds it straight
       w.head_age = steered ? 0.0f : w.head_age + kControlPeriod;
       // A move running (a pick, a kick, sitting) is not standing still.
-      bool still = !w.sensors.fallen && !w.pickup.paused && cmd[0] == 0 && cmd[1] == 0 && cmd[2] == 0 && w.pick_phase < 0 && w.skill < 0 && w.sit == WalkerBrain::Sit::up;
+      // (the Lehrer's walking network: no idle look-around of the daemon - the head as in training)
+      bool still = !w.gait && !w.sensors.fallen && !w.pickup.paused && cmd[0] == 0 && cmd[1] == 0 && cmd[2] == 0 && w.pick_phase < 0 && w.skill < 0 && w.sit == WalkerBrain::Sit::up;
       for (f32 v : w.command) still = still && std::fabs(v) < 1e-3f;
       f32 idle[4];
       idle_walker(w, still, kControlPeriod, idle);
@@ -1851,10 +1853,11 @@ void GameWorld::drive_walkers(f32 h) {
       // wheels) or the Lehrer's learner own it outright, end a pause and forget the window.
       // ---- robotd's answer to a fall (main.rs, the block "limp_fall"; duck-control fall.rs), in its
       // order: the fall sequence, the stand-up watch, the park. The Lehrer's learner and Pollen's
-      // simulator script (set_walker_script_timing) have the robot without a daemon.
+      // simulator script (set_walker_script_timing) have the robot without a daemon, and so does the
+      // Lehrer's walking network on its stage (set_walker_gait): what it does is the network's alone.
       WalkerBrain::Fall& fl = w.fall;
       using FallPhase = WalkerBrain::Fall::Phase;
-      const bool daemon = !w.external && !w.script_timing;
+      const bool daemon = !w.external && !w.script_timing && !w.gait;
       const bool owned = w.skill >= 0 || w.pick_phase >= 0 || w.sit != WalkerBrain::Sit::up;  // controller.busy() || is_sitting()
       const f32 gyro_rate = length(gyro);
       auto measured = [&](f32 out[kJoints]) { for (i32 j = 0; j < kJoints; ++j) out[j] = obs[6 + j] + kDuckLinks[j + 1].home; };
@@ -1952,7 +1955,7 @@ void GameWorld::drive_walkers(f32 h) {
       WalkerBrain::Pickup& pk = w.pickup;
       const PickupDetector* detector = pickup_detector();
       // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
-      const bool watching = detector && !w.rollers && !w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
+      const bool watching = detector && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {
         pk.paused = false;
         pk.run = pk.filled = pk.next = 0;

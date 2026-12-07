@@ -13021,6 +13021,13 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   CHECK(-after.gravity.z > 0.8f);   // and stayed on its feet
   f.frames(150);
   CHECK(f.s->world().walker_driving(duck) == "walk");
+  // The network alone has the duck, as in training: the keys of Pollen's moves (1 sit, 2 pick) start none.
+  f.s->key("1", "Digit1", true, 0, false);
+  f.s->key("2", "Digit2", true, 0, false);
+  f.frames(30);
+  f.s->key("1", "Digit1", false, 0, false);
+  f.s->key("2", "Digit2", false, 0, false);
+  CHECK(f.s->world().walker_driving(duck) == "walk");
   // The run's next checkpoint takes over where the duck stands: the same stage, the same duck.
   game::GameWorld::WalkerProbe here;
   CHECK(f.s->world().walker_probe(duck, here));
