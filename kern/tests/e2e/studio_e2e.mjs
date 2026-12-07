@@ -612,6 +612,21 @@ const vpCenter = async (page, i = 0) => {
     check(await until(async () => /not given: levels\/a\.klevel, levels\/b\.klevel/.test(await page.locator("#toast").textContent())), "project: a .kproject without its levels is refused, the levels named");
     await page.setInputFiles("#fileProject", [second, levelFile("a.klevel"), levelFile("b.klevel")]);
     check(await until(async () => (await state(page)).project.name === "Zweites" && !(await state(page)).project.dirty), "project: a .kproject opens from its files, with its levels");
+    // (a link opens a project of the page with its levels: ?project=<its path> - kernengine.de/editor/?project=spawncity;
+    // another page's address is refused)
+    {
+      const linked = await ctx.newPage();
+      linked.on("pageerror", e => errors.push("linked: " + e.message));
+      await linked.goto(base + "/generated/studio.html?project=/kern/games/murmel/murmel.kproject");
+      await linked.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
+      check(await until(async () => { const p = (await state(linked)).project; return p?.name === "Murmel" && p.levels?.length === 2 && !p.dirty; }, 60000),
+            "project: ?project=<path> opens the project of the page with its levels");
+      await linked.goto(base + "/generated/studio.html?project=https://example.com/x.kproject");
+      await linked.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
+      check(await until(async () => /another page - a link opens only a project of this page/.test(await linked.locator("#toast").textContent())),
+            "project: ?project= of another page is refused");
+      await linked.close();
+    }
     // Play Project (docs/studio.md): the program Blueprint that implements App plays in the viewport - it starts a
     // level of the project, its widget is drawn over the viewport, Escape stops and the editor is back
     check((await cmd(page, {cmd: "logicOpen", program: "Spiel"})).ok, "play project: the App Blueprint opens");
