@@ -44,8 +44,8 @@ Value S_RendererOptions::to(EngineObjects& o, const kern::RendererOptions& x) { 
 void S_RendererOptions::from(EngineObjects& o, const Value& v, kern::RendererOptions& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.width); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.height); if (const Value* f = v.field(2)) ev::Conv<ev::Bool>::from(o, *f, x.shadows); if (const Value* f = v.field(3)) ev::Conv<ev::Struct<S_ShadowOptions>>::from(o, *f, x.shadow); if (const Value* f = v.field(4)) ev::Conv<ev::Struct<S_BloomOptions>>::from(o, *f, x.bloom); if (const Value* f = v.field(5)) ev::Conv<ev::Struct<S_AoOptions>>::from(o, *f, x.ao); if (const Value* f = v.field(6)) ev::Conv<ev::Bool>::from(o, *f, x.grade); }
 Value S_ShadowOptions::to(EngineObjects& o, const kern::ShadowOptions& x) { return Value::structure({ev::Conv<ev::Num<::kern::i32>>::to(o, x.resolution), ev::Conv<ev::Num<::kern::f32>>::to(o, x.extent), ev::Conv<ev::Num<::kern::f32>>::to(o, x.bias), ev::Conv<ev::Num<::kern::i32>>::to(o, x.filter)}); }
 void S_ShadowOptions::from(EngineObjects& o, const Value& v, kern::ShadowOptions& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.resolution); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.extent); if (const Value* f = v.field(2)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.bias); if (const Value* f = v.field(3)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.filter); }
-Value S_Touch::to(EngineObjects& o, const kern::Touch& x) { return Value::structure({ev::Conv<ev::Num<::kern::i32>>::to(o, x.id), ev::Conv<ev::Vector>::to(o, x.start), ev::Conv<ev::Vector>::to(o, x.position), ev::Conv<ev::Vector>::to(o, x.previous), ev::Conv<ev::Bool>::to(o, x.began)}); }
-void S_Touch::from(EngineObjects& o, const Value& v, kern::Touch& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.id); if (const Value* f = v.field(1)) ev::Conv<ev::Vector>::from(o, *f, x.start); if (const Value* f = v.field(2)) ev::Conv<ev::Vector>::from(o, *f, x.position); if (const Value* f = v.field(3)) ev::Conv<ev::Vector>::from(o, *f, x.previous); if (const Value* f = v.field(4)) ev::Conv<ev::Bool>::from(o, *f, x.began); }
+Value S_Touch::to(EngineObjects& o, const kern::Touch& x) { return Value::structure({ev::Conv<ev::Num<::kern::i32>>::to(o, x.id), ev::Conv<ev::Vector2>::to(o, x.start), ev::Conv<ev::Vector2>::to(o, x.position), ev::Conv<ev::Vector2>::to(o, x.previous), ev::Conv<ev::Bool>::to(o, x.began)}); }
+void S_Touch::from(EngineObjects& o, const Value& v, kern::Touch& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.id); if (const Value* f = v.field(1)) ev::Conv<ev::Vector2>::from(o, *f, x.start); if (const Value* f = v.field(2)) ev::Conv<ev::Vector2>::from(o, *f, x.position); if (const Value* f = v.field(3)) ev::Conv<ev::Vector2>::from(o, *f, x.previous); if (const Value* f = v.field(4)) ev::Conv<ev::Bool>::from(o, *f, x.began); }
 Value S_Vec4::to(EngineObjects& o, const kern::Vec4& x) { return Value::structure({ev::Conv<ev::Num<::kern::f32>>::to(o, x.x), ev::Conv<ev::Num<::kern::f32>>::to(o, x.y), ev::Conv<ev::Num<::kern::f32>>::to(o, x.z), ev::Conv<ev::Num<::kern::f32>>::to(o, x.w)}); }
 void S_Vec4::from(EngineObjects& o, const Value& v, kern::Vec4& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.x); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.y); if (const Value* f = v.field(2)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.z); if (const Value* f = v.field(3)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.w); }
 
@@ -87,7 +87,7 @@ bool c3(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out)
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   decltype(auto) r = self->pointer();
-  ev::give<ev::Vector>(o, out, 0, r);
+  ev::give<ev::Vector2>(o, out, 0, r);
   return true;
 }
 
@@ -96,7 +96,7 @@ bool c4(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out)
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   decltype(auto) r = self->pointer_delta();
-  ev::give<ev::Vector>(o, out, 0, r);
+  ev::give<ev::Vector2>(o, out, 0, r);
   return true;
 }
 
@@ -184,9 +184,9 @@ bool c13(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 1, a0);
+  ev::take<ev::Vector2>(o, in, 1, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 2, a1);
+  ev::take<ev::Vector2>(o, in, 2, a1);
   self->pointer_move(std::move(a0), std::move(a1));
   return true;
 }
@@ -220,7 +220,7 @@ bool c16(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   auto a1 = ev::blank<std::remove_cvref_t<int>>();
   ev::take<ev::Num<::kern::i32>>(o, in, 2, a1);
   auto a2 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
-  ev::take<ev::Vector>(o, in, 3, a2);
+  ev::take<ev::Vector2>(o, in, 3, a2);
   self->touch(std::move(a0), std::move(a1), std::move(a2));
   return true;
 }

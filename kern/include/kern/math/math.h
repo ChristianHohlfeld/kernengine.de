@@ -22,6 +22,7 @@ struct Vec2 {
   constexpr Vec2 operator-(Vec2 o) const { return {x - o.x, y - o.y}; }
   constexpr Vec2 operator*(f32 s) const { return {x * s, y * s}; }
   constexpr Vec2& operator+=(Vec2 o) { x += o.x; y += o.y; return *this; }
+  constexpr bool operator==(const Vec2& o) const { return x == o.x && y == o.y; }
 };
 constexpr f32 dot(Vec2 a, Vec2 b) { return a.x * b.x + a.y * b.y; }
 constexpr f32 cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }

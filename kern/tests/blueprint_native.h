@@ -1307,6 +1307,9 @@ inline std::vector<Value> samples(PinType t, std::size_t count = 0) {
     case PinType::vector:
       for (Vec3 v : {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{0, -2, 0}, Vec3{1.5f, 2.5f, -3.5f}, Vec3{1000, 0.001f, 7}}) r.push_back(Value::vector(v));
       break;
+    case PinType::vector2:
+      for (Vec2 v : {Vec2{0, 0}, Vec2{1, 0}, Vec2{0, -2}, Vec2{1.5f, -3.5f}, Vec2{1000, 0.001f}}) r.push_back(Value::vector2(v));
+      break;
     case PinType::text:
       // (and texts C reads numbers from: signs, exponents, hexadecimal, inf and nan, what is beyond the ends)
       for (const char* v : {"", "a", "Kern", "hello world", "a \"b\" \\ c\n\ttab", "\xC3\xA4\xE2\x82\xAC", " -12.5e3x 7", "0x1Fp-2,0b101 -0", "nan(0x7f) inf 99999999999999999999",
@@ -2182,9 +2185,11 @@ inline std::string builtin_cpp_type(PinType t) {
   if (logic::is_list(t) && logic::is_number(logic::element_of(t))) return "kern::List<kern::logic::num::Typed<kern::" + std::string(logic::pin_type_name(logic::element_of(t))) + ">>";
   switch (t) {
     case PinType::vector: return "kern::Vec3";
+    case PinType::vector2: return "kern::Vec2";
     case PinType::text: return "kern::logic::Text";
     case PinType::actor: return "kern::logic::ActorHandle";
     case PinType::vector_list: return "kern::List<kern::Vec3>";
+    case PinType::vector2_list: return "kern::List<kern::Vec2>";
     case PinType::text_list: return "kern::List<kern::logic::Text>";
     case PinType::actor_list: return "kern::List<kern::logic::ActorHandle>";
     default: return "void";
@@ -2225,6 +2230,7 @@ inline std::string cpp_value(const Value& v, const std::string& of = {}, const s
   switch (v.type) {
     case PinType::boolean: return v.b ? "true" : "false";
     case PinType::vector: return "kern::Vec3{" + number(v.v.x, "f") + ", " + number(v.v.y, "f") + ", " + number(v.v.z, "f") + "}";
+    case PinType::vector2: return "kern::Vec2{" + number(v.v.x, "f") + ", " + number(v.v.y, "f") + "}";
     case PinType::text: return "std::string(" + c_string(v.s) + ")";
     case PinType::actor: std::snprintf(b, sizeof b, "kern::logic::ActorHandle{%lluu, %uu}", static_cast<unsigned long long>(v.a), static_cast<unsigned>(v.world)); return b;   // (its id and its world, as they are)
     case PinType::object:  // (its handle and its world, as they are)
@@ -2268,6 +2274,7 @@ inline std::string value_source(const Value& v) {
     case PinType::i64: return L + "integer(" + cpp_value(v) + ")";
     case PinType::f64: return L + "number(" + cpp_value(v) + ")";
     case PinType::vector: return L + "vector(" + cpp_value(v) + ")";
+    case PinType::vector2: return L + "vector2(" + cpp_value(v) + ")";
     case PinType::text: return L + "text(" + cpp_value(v) + ")";
     case PinType::actor: return L + "actor(kern::logic::ActorHandle{" + std::to_string(v.a) + "u, " + std::to_string(v.world) + "u})";   // (its id and its world, as they are)
     case PinType::object: return L + "object(kern::logic::ObjectRef{" + std::to_string(v.i) + "LL, " + std::to_string(v.world) + "u})";

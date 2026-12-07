@@ -148,8 +148,8 @@ await until(async () => await page.locator("#logicEditor:not([hidden]) .lg-canva
 await cmd({cmd: "logicVariable", op: "add", name: "Scores", type: "f32"});
 await page.click('.lg-var[data-var="Scores"]');
 const typeSelect = page.locator('.lg-dbody [data-vk="type"]');
-check(await until(async () => await typeSelect.count() === 1) && (await typeSelect.locator("option").count()) === 30 && (await typeSelect.locator('option[value="u32"]').textContent()) === "u32",
-      "Details offers the ten number types, bool, Vector, Text, Actor, a list of each, a map and a set");
+check(await until(async () => await typeSelect.count() === 1) && (await typeSelect.locator("option").count()) === 32 && (await typeSelect.locator('option[value="u32"]').textContent()) === "u32",
+      "Details offers the ten number types, bool, Vector, Vector2, Text, Actor, a list of each, a map and a set");
 check((await typeSelect.locator("option").allTextContents()).slice(0, 3).join("|") === "Float (f32)|Int (i64)|f64" && (await typeSelect.locator("option:checked").textContent()) === "Float (f32)",
       "first the defaults Float (f32) and Int (i64), the other widths below them");
 await typeSelect.selectOption("f32_list");
@@ -250,7 +250,7 @@ check(await until(async () => await valueField(2).inputValue() === "Opening") &&
 await cmd({cmd: "logicVariable", op: "add", name: "State", type: "f32"});
 await page.click('.lg-var[data-var="State"]');
 const enumType = page.locator('.lg-dbody [data-vk="type"]');
-check(await until(async () => await enumType.count() === 1) && (await enumType.locator("option").count()) === 32 && (await enumType.locator('option[value="Mode_list"]').textContent()) === "Mode List",
+check(await until(async () => await enumType.count() === 1) && (await enumType.locator("option").count()) === 34 && (await enumType.locator('option[value="Mode_list"]').textContent()) === "Mode List",
       "a variable's Type offers the enum and a list of it");
 await enumType.selectOption("Mode");
 const stateVar = async () => (await logic()).variables.find(v => v.name === "State");
@@ -352,7 +352,7 @@ await settle(async () => await page.locator(".lg-dbody .lg-srow").count() === 3)
 await renameField("Field", "Type");
 await settle(async () => await fieldRow("Type").count() === 1);
 const fieldType = fieldRow("Type").locator('[data-sf="type"]');
-check((await fieldType.locator("option").count()) === 34 && (await fieldType.locator('option[value="Aim_list"]').textContent()) === "Aim List" && (await fieldType.locator('option[value="Weapon"]').count()) === 0,
+check((await fieldType.locator("option").count()) === 36 && (await fieldType.locator('option[value="Aim_list"]').textContent()) === "Aim List" && (await fieldType.locator('option[value="Weapon"]').count()) === 0,
       "a field's Type offers the value types, the enums, the other structs and lists of them - not the struct itself");
 await fieldType.selectOption("Kind");
 check(await settle(async () => await fieldsOf("Weapon") === "Damage:f32,Label:text,Type:Kind" && await fieldRow("Type").locator('select[data-sf="value"] option').count() === 2), "a field of an enum: its default is one of the values");
@@ -370,7 +370,7 @@ check(await settle(async () => await fieldsOf("Weapon") === "Damage:f32,Label:te
 await cmd({cmd: "logicVariable", op: "add", name: "Held", type: "f32"});
 await page.click('.lg-var[data-var="Held"]');
 const heldType = page.locator('.lg-dbody [data-vk="type"]');
-check(await settle(async () => await heldType.count() === 1) && (await heldType.locator("option").count()) === 36 && (await heldType.locator('option[value="Weapon_list"]').textContent()) === "Weapon List",
+check(await settle(async () => await heldType.count() === 1) && (await heldType.locator("option").count()) === 38 && (await heldType.locator('option[value="Weapon_list"]').textContent()) === "Weapon List",
       "a variable's Type offers the structs and lists of them");
 await heldType.selectOption("Weapon");
 const held = async () => (await logic()).variables.find(v => v.name === "Held");

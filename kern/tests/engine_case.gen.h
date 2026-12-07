@@ -27,7 +27,7 @@ struct Engine : kern::Blueprint {
   KERN_STRUCT(net_Address) { u64 id = 0; };
   KERN_STRUCT(net_SimulatorSettings) { f32 latency_ms = 0.0f; f32 jitter_ms = 0.0f; f32 loss_percent = 0.0f; f32 duplicate_percent = 0.0f; };
   KERN_ENUM(Key, unknown, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z, digit0, digit1, digit2, digit3, digit4, digit5, digit6, digit7, digit8, digit9, left, right, up, down, space, enter, escape, tab, backspace, shift_left, shift_right, control_left, control_right, alt_left, alt_right, count);
-  KERN_STRUCT(Touch) { i32 id = -1; Vector start = Vector{0.0, 0.0, 0.0}; Vector position = Vector{0.0, 0.0, 0.0}; Vector previous = Vector{0.0, 0.0, 0.0}; bool began = false; };
+  KERN_STRUCT(Touch) { i32 id = -1; Vector2 start = Vector2{0.0, 0.0}; Vector2 position = Vector2{0.0, 0.0}; Vector2 previous = Vector2{0.0, 0.0}; bool began = false; };
   KERN_STRUCT(Gamepad) { bool connected = false; f32 lx = 0.0f; f32 ly = 0.0f; f32 rx = 0.0f; f32 ry = 0.0f; f32 lt = 0.0f; f32 rt = 0.0f; u32 buttons = 0; };
   KERN_ENUM(BloomState, off, active, disabled_slow_device, unsupported);
   KERN_STRUCT(RenderStats) { u32 draw_calls = 0; u32 shadow_draw_calls = 0; u32 shadow_resolution = 0; bool ao = false; bool shadow_reused = false; f64 triangles = 0.0; u32 instances = 0; u32 culled_meshes = 0; u32 visible_meshes = 0; f64 cpu_ms = 0.0; f64 gpu_ms = -1.0; BloomState bloom = BloomState::off; };
@@ -77,7 +77,7 @@ struct Engine : kern::Blueprint {
   KERN_STRUCT(ParticleSpec) { Vector position = Vector{0.0, 0.0, 0.0}; Vector velocity = Vector{0.0, 0.0, 0.0}; Vec4 color = Vec4{1.0f, 1.0f, 1.0f, 1.0f}; f64 start_ms = 0.0; f32 life_ms = 350.0f; f32 size = 0.35f; f32 gravity = 0.0f; f32 grow = 0.0f; f32 fade_extra = 0.0f; };
   KERN_STRUCT(ParticleStats) { u32 active = 0; u32 dropped = 0; u32 uploaded = 0; u32 expired = 0; };
   KERN_STRUCT(PointLights) { u32 count = 0; Fixed<f32, 64> pos_range = List<f32>{}; Fixed<f32, 64> color_intensity = List<f32>{}; };
-  KERN_STRUCT(SkyState) { Vector sun = Vector{-0.45, -0.52, 0.72}; Vector moon = Vector{0.4, 0.5, 0.76}; f32 night = 0.0f; bool clouds = true; Vector blast_direction = Vector{0.0, 0.0, -1.0}; f32 blast_age = -1.0f; Vector wind = Vector{0.012, 0.004, 0.0}; };
+  KERN_STRUCT(SkyState) { Vector sun = Vector{-0.45, -0.52, 0.72}; Vector moon = Vector{0.4, 0.5, 0.76}; f32 night = 0.0f; bool clouds = true; Vector blast_direction = Vector{0.0, 0.0, -1.0}; f32 blast_age = -1.0f; Vector2 wind = Vector2{0.012, 0.004}; };
   KERN_STRUCT(SkyAtmosphere) { Vector fog_color = Vector{0.474, 0.584, 0.716}; Vector sun_color = Vector{2.8, 2.47, 2.11}; Vector sun_direction = Vector{-0.45, -0.52, 0.72}; f32 sun_scatter = 0.0f; f32 horizon = 0.0f; };
   KERN_STRUCT(BloomPass_Occlusion) { u32 texture = 0; f32 scale_x = 1.0f; f32 scale_y = 1.0f; Mat4 projection = Mat4{List<f32>{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}}; };
   KERN_STRUCT(Lighting) { Vector sun_direction = Vector{-0.45, -0.52, 0.72}; Vector sun_color = Vector{2.8, 2.47, 2.11}; Vector sky_color = Vector{0.469, 0.609, 0.85}; Vector ground_color = Vector{0.125, 0.094, 0.054}; Vector fog_color = Vector{0.474, 0.584, 0.716}; f32 fog_density = 0.00085f; f32 exposure = 1.0f; f32 env_intensity = 0.9f; Vector env_zenith = Vector{0.05, 0.2, 0.62}; Vector env_horizon = Vector{0.52, 0.66, 0.86}; Vector env_ground = Vector{0.105, 0.127, 0.084}; f32 fog_height_falloff = 0.0f; f32 fog_sun_scatter = 0.0f; f32 fog_horizon = 0.0f; };
@@ -124,8 +124,8 @@ struct Engine : kern::Blueprint {
   bool R0 = false;
   bool R1 = false;
   bool R2 = false;
-  Vector R3 = Vector{0.0, 0.0, 0.0};
-  Vector R4 = Vector{0.0, 0.0, 0.0};
+  Vector2 R3 = Vector2{0.0, 0.0};
+  Vector2 R4 = Vector2{0.0, 0.0};
   bool R5 = false;
   bool R6 = false;
   f32 R7 = 0.0f;
@@ -595,7 +595,7 @@ struct Engine : kern::Blueprint {
   f32 R449 = 0.0f;
   Object<kern::SkyPass> In76 = Object<kern::SkyPass>{};
   bool R450_0 = false;
-  SkyState In77 = SkyState{Vector{-0.45, -0.52, 0.72}, Vector{0.4, 0.5, 0.76}, 0.0f, true, Vector{0.0, 0.0, -1.0}, -1.0f, Vector{0.012, 0.004, 0.0}};
+  SkyState In77 = SkyState{Vector{-0.45, -0.52, 0.72}, Vector{0.4, 0.5, 0.76}, 0.0f, true, Vector{0.0, 0.0, -1.0}, -1.0f, Vector2{0.012, 0.004}};
   SkyAtmosphere In78 = SkyAtmosphere{Vector{0.474, 0.584, 0.716}, Vector{2.8, 2.47, 2.11}, Vector{-0.45, -0.52, 0.72}, 0.0f, 0.0f};
   Object<kern::BloomPass> In79 = Object<kern::BloomPass>{};
   BloomOptions In80 = BloomOptions{true, false, true};
@@ -643,7 +643,7 @@ struct Engine : kern::Blueprint {
   Camera R507 = Camera{Vector{0.0, -18.0, 8.0}, Vector{0.0, 0.0, 2.0}, Vector{0.0, 0.0, 1.0}, 1.0471976f, 0.05f, 1800.0f, false, 20.0f, false, Mat4{List<f32>{1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}}};
   Lighting R509 = Lighting{Vector{-0.45, -0.52, 0.72}, Vector{2.8, 2.47, 2.11}, Vector{0.469, 0.609, 0.85}, Vector{0.125, 0.094, 0.054}, Vector{0.474, 0.584, 0.716}, 0.00085f, 1.0f, 0.9f, Vector{0.05, 0.2, 0.62}, Vector{0.52, 0.66, 0.86}, Vector{0.105, 0.127, 0.084}, 0.0f, 0.0f, 0.0f};
   Lighting In86 = Lighting{Vector{-0.45, -0.52, 0.72}, Vector{2.8, 2.47, 2.11}, Vector{0.469, 0.609, 0.85}, Vector{0.125, 0.094, 0.054}, Vector{0.474, 0.584, 0.716}, 0.00085f, 1.0f, 0.9f, Vector{0.05, 0.2, 0.62}, Vector{0.52, 0.66, 0.86}, Vector{0.105, 0.127, 0.084}, 0.0f, 0.0f, 0.0f};
-  SkyState R511 = SkyState{Vector{-0.45, -0.52, 0.72}, Vector{0.4, 0.5, 0.76}, 0.0f, true, Vector{0.0, 0.0, -1.0}, -1.0f, Vector{0.012, 0.004, 0.0}};
+  SkyState R511 = SkyState{Vector{-0.45, -0.52, 0.72}, Vector{0.4, 0.5, 0.76}, 0.0f, true, Vector{0.0, 0.0, -1.0}, -1.0f, Vector2{0.012, 0.004}};
   PointLights In87 = PointLights{0, List<f32>{}, List<f32>{}};
   bool R513_0 = false;
   PointLights R514 = PointLights{0, List<f32>{}, List<f32>{}};
@@ -1294,10 +1294,10 @@ struct Engine : kern::Blueprint {
     R10 = engine_input_focused(In1);
     R11 = engine_input_gamepad(In1);
     engine_input_key(In1, In2, false);
-    engine_input_pointer_move(In1, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0});
+    engine_input_pointer_move(In1, Vector2{0.0, 0.0}, Vector2{0.0, 0.0});
     engine_input_pointer_buttons(In1, 0);
     engine_input_add_wheel(In1, 0.0f);
-    engine_input_touch(In1, 0, 0, Vector{0.0, 0.0, 0.0});
+    engine_input_touch(In1, 0, 0, Vector2{0.0, 0.0});
     engine_input_set_focus(In1, false);
     engine_input_set_gamepad(In1, In3);
     engine_input_end_frame(In1);
@@ -1771,7 +1771,7 @@ struct Engine : kern::Blueprint {
     engine_footprint_stream_begin(In59, 0, 0.0, 0.0);
     engine_footprint_stream_begin_2(In59, 0, 0.0, 0.0, 0.0, 0.0);
     R378 = engine_footprint_stream_empty(In59);
-    engine_footprint_stream_ring(In59, List<Vector>{}, 0);
+    engine_footprint_stream_ring(In59, List<Vector2>{}, 0);
     R380 = engine_footprint_stream_data(In59);
   }
 
@@ -1795,7 +1795,7 @@ struct Engine : kern::Blueprint {
     R408_3 = n133.result;
     R409 = engine_road_builder_roads(In63);
     R410 = engine_road_builder_triangles(In63);
-    engine_road_stream_road(In66, List<Vector>{}, 0, 0.0, false, 0, 0);
+    engine_road_stream_road(In66, List<Vector2>{}, 0, 0.0, false, 0, 0);
     R412 = engine_road_stream_data(In66);
     R413 = engine_road_stream_size(In66);
     R414 = engine_road_stream_values(In66);
@@ -2902,9 +2902,9 @@ struct Engine : kern::Blueprint {
     engine_key_of_code(n169, "", In2);
     R546_0 = n169.result;
     R546_1 = n169.out;
-    R547 = engine_dot(Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0});
-    R548 = engine_cross(Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0});
-    R549 = engine_length(Vector{0.0, 0.0, 0.0});
+    R547 = engine_dot(Vector2{0.0, 0.0}, Vector2{0.0, 0.0});
+    R548 = engine_cross(Vector2{0.0, 0.0}, Vector2{0.0, 0.0});
+    R549 = engine_length(Vector2{0.0, 0.0});
     R550 = engine_dot_2(Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0});
     R551 = engine_cross_2(Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0});
     R552 = engine_length_2(Vector{0.0, 0.0, 0.0});
