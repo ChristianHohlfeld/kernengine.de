@@ -12382,6 +12382,51 @@ TEST(net_game_replicates_logic_changes) {
   renderer.shutdown();
 }
 
+TEST(net_game_follows_a_world_with_its_own_time_scale) {
+  // A world whose time runs faster than the clock (WorldSettings::time_scale: the Micro Duck's room
+  // runs 2 simulated seconds a real second): the clients' clock follows the server's simulated time at
+  // that rate, so they render as far behind as in any world, not further and further.
+  Renderer renderer;
+  game::NightWindows windows;
+  ShaderExtension* ext[1] = {&windows};
+  RendererOptions o;
+  renderer.init(o, Span<ShaderExtension* const>(ext, 1));
+  game::Level l = game::basic_level();
+  l.world.time_scale = 2;
+  game::Actor ball;
+  ball.name = "Ball";
+  ball.transform.position = {0, 0, 0.6f};
+  ball.mesh = game::MeshComponent{};
+  ball.mesh->shape = game::Shape::sphere;
+  ball.body = game::BodyComponent{};
+  ball.controller = game::ControllerComponent{};
+  ball.controller->mode = game::ControlMode::rolling;
+  l.add(ball);
+  game_cases::add_pawn_template(l, "Ball");
+  net::LoopbackNetwork hub(12);
+  hub.simulator().settings.latency_ms = 30;
+  auto ts = hub.create(), t1 = hub.create();
+  game::GameWorld server_world(renderer, &windows), w1(renderer, &windows);
+  game::NetGame server(server_world), c1(w1);
+  CHECK(server.host(l, *ts));
+  CHECK(c1.join(l, *t1, ts->address()));
+  f64 time = 0;
+  game::PlayInput idle;
+  for (int i = 0; i < 600; ++i) {  // ten real seconds
+    time += 1.0 / 60;
+    hub.advance_time(time);
+    server.update(time, 1.0f / 60, idle);
+    c1.update(time, 1.0f / 60, idle);
+    server_world.sound_cues().clear();
+    w1.sound_cues().clear();
+  }
+  CHECK(c1.playing());
+  CHECK(std::fabs(server_world.sim_time() - 20.0f) < 0.1f);  // twenty simulated seconds
+  // Behind by the interpolation delay and the latency, in real milliseconds - as in any world.
+  CHECK(c1.stats().buffer_ms > 30 && c1.stats().buffer_ms < 250);
+  if (!(c1.stats().buffer_ms > 30 && c1.stats().buffer_ms < 250)) std::printf("  buffer %.0f ms\n", c1.stats().buffer_ms);
+}
+
 TEST(net_game_server_and_clients) {
   Renderer renderer;
   game::NightWindows windows;
@@ -16826,6 +16871,30 @@ TEST(micro_duck_blueprint_nodes_drive_and_sense) {
   logic::Instance* inst = f.world->logic_runtime()->find(0);
   CHECK(inst && inst->get("Sees").as_bool());                 // the cube is in its picture
   CHECK(inst && inst->get("Dist").as_number() > 0);           // and in its ToF
+}
+
+TEST(micro_duck_room_runs_at_the_real_robots_pace) {
+  // The duck is built kWalkerScale times its size, so its time runs kWalkerSlow times slower (Froude):
+  // the room plays it kWalkerSlow times as fast as the clock, at the real robot's pace - the same
+  // fixed steps, only more of them per real second. Other worlds keep the clock.
+  game::Level duck = game::micro_duck_level(), orb = game::orb_run_level();
+  CHECK(duck.world.time_scale == game::kWalkerSlow && orb.world.time_scale == 1);
+  GameFixture a, b;
+  a.world->sync(duck);
+  CHECK(a.world->start(duck, game::SimMode::play));
+  b.world->sync(orb);
+  CHECK(b.world->start(orb, game::SimMode::play));
+  for (int i = 0; i < 60; ++i) {
+    a.world->step(1.0f / 60, {});
+    b.world->step(1.0f / 60, {});
+  }
+  CHECK(std::fabs(a.world->sim_time() - game::kWalkerSlow) < 0.02f);  // one real second
+  CHECK(std::fabs(b.world->sim_time() - 1.0f) < 0.02f);
+  // The level file keeps it, and leaves the default out.
+  const json::Value w = game::world_to_json(duck.world);
+  CHECK(w.find("timeScale") && !game::world_to_json(orb.world).find("timeScale"));
+  game::WorldSettings back;
+  CHECK(game::world_from_json(w, back, nullptr) && back.time_scale == game::kWalkerSlow);
 }
 
 TEST(micro_duck_example_level_runs) {

@@ -87,6 +87,7 @@ game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, b
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
+  l.world.time_scale = game::kWalkerSlow;  // the real robot's pace (docs/walker.md section 3)
   l.motions = motions;
   duck = stage_duck(l, soles_only);
   return l;

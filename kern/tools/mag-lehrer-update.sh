@@ -27,13 +27,19 @@ here="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$here"
 auto=0
 if [ "${1:-}" = "--auto" ]; then auto=1; shift; fi
+# As it ends, mag reports how it trains (branch mag/bericht; at most every ten minutes).
+if [ "$auto" = 1 ]; then trap '"$here/kern/tools/mag-bericht.sh" "$here" >/dev/null || true' EXIT; fi
 sha="${1:-}"
 out="$here/build-hip"
 service_url="${KERN_LEHRER_URL:-http://127.0.0.1:8799}"
 live_url="${KERN_STUDIO_BUILD_URL:-https://kernengine.de/editor/build.json}"
 unit_dir="${KERN_LEHRER_UNIT_DIR:-/etc/systemd/system}"
 lib_dir="${KERN_LEHRER_LIB_DIR:-/usr/local/lib/kern-lehrer}"
-say() { echo "Kern Lehrer on mag: $*"; }
+# What it says goes to the journal, and into build-hip/update.log for mag's report (mag-bericht.sh).
+say() {
+  echo "Kern Lehrer on mag: $*"
+  { mkdir -p "$out" && printf '%s %s\n' "$(date -u '+%Y-%m-%d %H:%M')" "$*" >> "$out/update.log"; } 2>/dev/null || true
+}
 field() { python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
 ask() { curl -fsS --max-time 15 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
 # The trainer the service answers with, and the service's own file as Git names it ("" when it does not answer).

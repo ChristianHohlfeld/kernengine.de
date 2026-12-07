@@ -259,6 +259,7 @@ constexpr FieldDef kWorld[] = {
     {"contactDamping", "Contact damping ratio", F::number, 0, 1000, 0.5},
     {"contactSpeed", "Contact push-out speed", F::number, 0.01, 100, 0.1, "m/s"},
     {"stepHz", "Step rate", F::number, 15, 480, 1, "Hz"},
+    {"timeScale", "Time scale (simulated s per real s)", F::number, 0.0625, 16, 0.25, "x"},
     {"masterVolume", "Master volume", F::number, 0, 4, 0.05, "", nullptr, "Audio"},
     {"music", "Music", F::sound},
     {"musicVolume", "Music volume", F::number, 0, 4, 0.05},
@@ -611,9 +612,10 @@ json::Value Studio::world_json() const {
     f.set("value", level_.name);
     fields.push(std::move(f));
   }
-  const json::Value channels = level_.world.channels;  // (the level file leaves the default out)
+  const json::Value channels = level_.world.channels, time_scale = level_.world.time_scale;  // (the level file leaves the defaults out)
   for (const FieldDef& f : kWorld) {
-    const json::Value* v = std::string_view(f.key) == "channels" ? &channels : w.find(f.key);
+    const std::string_view key = f.key;
+    const json::Value* v = key == "channels" ? &channels : key == "timeScale" ? &time_scale : w.find(f.key);
     fields.push(field_json(f, std::string("world.") + f.key, {v}));
   }
   s.set("fields", std::move(fields));
@@ -699,7 +701,8 @@ bool Studio::set_world_property(const std::string& path, const json::Value& valu
       return true;
     }
     json::Value w = game::world_to_json(l.world);
-    if (!w.find("channels")) w.set("channels", l.world.channels);  // (the level file leaves the default out)
+    if (!w.find("channels")) w.set("channels", l.world.channels);  // (the level file leaves the defaults out)
+    if (!w.find("timeScale")) w.set("timeScale", l.world.time_scale);
     json::Value* target = at_path_mut(w, path.substr(6));
     if (!target) { error = "unknown world setting " + path; return false; }
     json::Value v = value;
