@@ -165,6 +165,8 @@ Von Hand gestartet hält er ein laufendes Training an und sichert es (das tut de
 **Ein Neustart unterbricht ein Training nur.** Beendet der Dienst ein Training selbst – beim Beenden
 (ein Update, ein Neustart von mag) oder durch einen Absturz –, setzt er es beim nächsten Start vom
 letzten Checkpoint fort (höchstens 25 Iterationen gehen verloren), wenn sein Trainer derselbe ist.
+Dafür spielt jede Ente ihre Episode bis zum Checkpoint nach, jeder Worker seine eigenen Enten
+(`ThreadBackend::load`; bis 6.12.2026 alle 4088 nacheinander auf einem Kern – über 20 Minuten).
 Gibt mag die GPU nicht her – die Dienste lassen sich nicht pausieren (`mag-exclusive.py take|enter`,
 etwa direkt nach dem Booten) oder eine GPU besteht die Prüfung nicht –, ist das mags Zustand, nicht der
 des Trainings: Es steht auf „stopped“ mit dem Grund, den systemd nennt, und der Dienst versucht es jede
@@ -226,6 +228,12 @@ antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`tr
 Ein Release, das ihn ändert, holt mag. Der erste Auftrag: Pollens Laufrezept, 4096 Enten, 50 000
 Iterationen (`docs/lehrer.md` Abschnitt 10). Im Studio ist er wie jedes Training zu sehen und zu
 stoppen.
+
+**Während der Auftrag trainiert, wartet ein Release, das anders rechnet** (ein anderer Trainer): Es
+finge den Lauf von null an – am 6.12.2026 kostete eine Änderung aus anderer Arbeit an main so 571
+Iterationen. Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
+Minuten, dass es wartet. Ein Release mit demselben Trainer (etwa schneller, Bit für Bit gleich) kommt
+sofort, und ein anderes Training (aus dem Studio) hält kein Release auf.
 
 ## Lauf und Ressourcen
 
