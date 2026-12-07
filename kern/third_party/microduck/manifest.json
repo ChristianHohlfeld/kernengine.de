@@ -13,8 +13,8 @@
   "policies": [
     { "file": "alpha_walking.onnx", "kind": "perpetual" },
     { "file": "velstand.onnx",      "kind": "perpetual", "slot": "walk", "entry_pose": "standing",
-      "description": "Walking gait that also stands still at zero command; the default walk policy since v5, with no separate standing network. From v7 the body is steerable while standing: the body_pose roll/pitch command tilts the trunk (about +-10 deg), as alpha_stand did. From v8 it gets up from a fall smoothly and reliably instead of violently or getting stuck on its back, and yaw commands are tracked (turning in place and while walking now reaches the commanded rate).",
-      "training": { "task_id": "Mjlab-VelStand-Rough-Backlash-MicroDuck", "repo": "pollen-robotics/microduck_rl", "commit": "3750776", "branch": "improve_standup_velstand", "dirty": false, "run": "pollen-robotics/mjlab_microduck/0045i2si", "checkpoint": 2749, "exported": "2026-10-12T00:00:00Z" } },
+      "description": "Walking gait that also stands still at zero command; the default walk policy since v5, with no separate standing network. From v7 the body is steerable while standing: the body_pose roll/pitch command tilts the trunk (about +-10 deg), as alpha_stand did.",
+      "training": { "task_id": "Mjlab-VelStand-Rough-Backlash-MicroDuck", "repo": "pollen-robotics/microduck_rl", "commit": "53fb7d1", "branch": "improve_velstand2", "dirty": false, "run": "pollen-robotics/mjlab_microduck/j4i6yoq2", "checkpoint": 1250, "exported": "2026-10-05T00:00:00Z" } },
     { "file": "alpha_stand.onnx",   "kind": "perpetual" },
     { "file": "roller.onnx",        "kind": "perpetual", "mode": "roller", "action_scale": 0.8 },
 

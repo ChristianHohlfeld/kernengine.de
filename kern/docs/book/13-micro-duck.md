@@ -323,7 +323,7 @@ encoding, duration, phase and `action_scale` from it.
 
 | Motion | Network | Kind | Command | Key | Pad | Touch |
 |---|---|---|---|---|---|---|
-| Walking and standing | `velstand.onnx` (v8) | continuous | twist, head, body pose | W A S D | left stick | MOVE |
+| Walking and standing | `velstand.onnx` (v7) | continuous | twist, head, body pose | W A S D | left stick | MOVE |
 | Walking, older gait | `alpha_walking.onnx` + `alpha_stand.onnx` (below twist 0.05) | continuous | twist | W A S D | left stick | MOVE |
 | Sit / stand up | `alpha_sitstand.onnx` | scripted | posture flag in vx (1 sit, 0 stand); 2 s sitting down, 1 s standing up | 1 | B | SIT |
 | Pick up sock | `alpha_ground_pick.onnx` | episodic | phase cos/sin(2π·φ), period 4 s, ends at φ = 0.7 | 2 | Y | PICK |
@@ -441,7 +441,7 @@ front of the trunk (test `micro_duck_camera_sees_the_floor_in_front_when_looking
 
 Gravity in the trunk frame. "Fallen" means the same as in the daemon: gz > −0.5 for 200 ms
 (`fall_gravity_z`, `fall_debounce_ms`). A brief tilt while stumbling does not count. When an
-autonomous duck has fallen, `walker_state` reports "GetUp"; velstand v8 gets back up by itself.
+autonomous duck has fallen, `walker_state` reports "GetUp"; velstand v7 gets back up by itself.
 
 ### Mouth encoder
 
@@ -806,7 +806,7 @@ starts, these networks become moves of the level's ducks (`GameWorld::learn_moti
 | Field | JSON key | Meaning |
 |---|---|---|
 | Autonomous (camera, ToF) | `autonomous` | own behavior when nobody is driving |
-| Walking network | `gait` | `velstand` (v8) or `alpha` (alpha_walking + alpha_stand) |
+| Walking network | `gait` | `velstand` (v7) or `alpha` (alpha_walking + alpha_stand) |
 | Actions to servo goals | `actions` | `training` (scale 1, no filter) or `robot` (0.9, low-pass 0.5 / 0.7) |
 | Kern extras | `kernExtras` | play layer (then takes over instead of BallPlay), beak during the pick |
 | – | `rollers` | roller-skate model |

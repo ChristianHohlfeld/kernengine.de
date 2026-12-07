@@ -14094,7 +14094,7 @@ TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
     CHECK(r.min_up > .9f);
   }
   for (const Vec3 fallen : {Vec3{0, 90, 0}, Vec3{0, -90, 0}}) {
-    // Lying on its front or its back: v8 of the policy gets up by itself.
+    // Lying on its front or its back: the policy (v7) gets up by itself.
     const DuckRun r = run_duck(std::getenv("KERN_UP_S") ? static_cast<f32>(std::atof(std::getenv("KERN_UP_S"))) : 12, {}, print, fallen);
     if (print) std::printf("fallen %.0f %.0f: up %.3f z %.3f\n", fallen.x, fallen.y, r.end_up, r.end.z);
     CHECK(r.end_up > .9f);

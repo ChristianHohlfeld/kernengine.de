@@ -2,8 +2,9 @@
 
 Die Micro Duck ist Pollen Robotics' zweibeiniger Roboter: 25 cm groß, 0,74 kg, 14 Servos
 (XL330) in der Policy, dazu ein Mundservo. Kern lässt sie mit genau dem neuronalen Netz laufen,
-mit dem der echte Roboter läuft: `velstand` v8. Das Netz steht, läuft, dreht und steht nach einem
-Sturz wieder auf. Dieses Dokument beschreibt den Vertrag zwischen Netz und Simulation. Wer daran
+mit dem der echte Roboter läuft: `velstand` v7, Pollens offizielles Laufnetz (auf dem Hub als v9
+unverändert neu veröffentlicht; v8 lief auf dem Roboter schlechter und wurde zurückgenommen). Das Netz
+steht, läuft, dreht und steht nach einem Sturz wieder auf. Dieses Dokument beschreibt den Vertrag zwischen Netz und Simulation. Wer daran
 etwas ändert, liest vorher auch `docs/physics.md`.
 
 Code: `src/game/walker.cpp`. Daten: `src/game/micro_duck_model.inc` und

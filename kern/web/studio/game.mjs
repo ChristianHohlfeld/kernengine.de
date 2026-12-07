@@ -334,7 +334,7 @@ const I18N_DE = {
   // details: fields, units and choices
   "Inner radius": "Innerer Radius", "Jump": "Sprung", "Fire": "Schuss", "Reload": "Nachladen", "Hit": "Treffer", "Multiple": "Mehrere",
   "rpm": "Schuss/min", "(rpm)": "(Schuss/min)", "limits in m, speed in m/s (wheel: °/s)": "Grenzen in m, Tempo in m/s (Rad: °/s)", "limits in °, speed in °/s": "Grenzen in °, Tempo in °/s",
-  "velstand (walks and stands, v8)": "velstand (läuft und steht, v8)", "alpha_walking + alpha_stand (older pair)": "alpha_walking + alpha_stand (älteres Paar)",
+  "velstand (walks and stands, v7)": "velstand (läuft und steht, v7)", "alpha_walking + alpha_stand (older pair)": "alpha_walking + alpha_stand (älteres Paar)",
 
   // place actors: names and descriptions
   "Micro Duck (Rollers)": "Micro Duck (Rollschuhe)", "60 rounds for soldiers; returns after 20 s": "60 Schuss für Soldaten; kommt nach 20 s zurück",
