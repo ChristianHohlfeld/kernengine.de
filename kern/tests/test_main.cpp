@@ -16611,6 +16611,30 @@ TEST(micro_duck_blueprint_nodes_drive_and_sense) {
   CHECK(inst && inst->get("Dist").as_number() > 0);           // and in its ToF
 }
 
+TEST(micro_duck_room_runs_at_the_real_robots_pace) {
+  // The duck is built kWalkerScale times its size, so its time runs kWalkerSlow times slower (Froude):
+  // the room plays it kWalkerSlow times as fast as the clock, at the real robot's pace - the same
+  // fixed steps, only more of them per real second. Other worlds keep the clock.
+  game::Level duck = game::micro_duck_level(), orb = game::orb_run_level();
+  CHECK(duck.world.time_scale == game::kWalkerSlow && orb.world.time_scale == 1);
+  GameFixture a, b;
+  a.world->sync(duck);
+  CHECK(a.world->start(duck, game::SimMode::play));
+  b.world->sync(orb);
+  CHECK(b.world->start(orb, game::SimMode::play));
+  for (int i = 0; i < 60; ++i) {
+    a.world->step(1.0f / 60, {});
+    b.world->step(1.0f / 60, {});
+  }
+  CHECK(std::fabs(a.world->sim_time() - game::kWalkerSlow) < 0.02f);  // one real second
+  CHECK(std::fabs(b.world->sim_time() - 1.0f) < 0.02f);
+  // The level file keeps it, and leaves the default out.
+  const json::Value w = game::world_to_json(duck.world);
+  CHECK(w.find("timeScale") && !game::world_to_json(orb.world).find("timeScale"));
+  game::WorldSettings back;
+  CHECK(game::world_from_json(w, back, nullptr) && back.time_scale == game::kWalkerSlow);
+}
+
 TEST(micro_duck_example_level_runs) {
   // File > New > Micro Duck: the room, the autonomous duck, the blueprint that quacks at the ball.
   game::Level l = game::micro_duck_level();
