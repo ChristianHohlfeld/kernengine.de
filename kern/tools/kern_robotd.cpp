@@ -25,7 +25,9 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <linux/joystick.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -361,6 +363,13 @@ class Daemon {
   f64 power_at = -1;
   std::string power_action;
   f64 walked_s = 0, stood_s = 0, twist_mag = 0;
+  // the gamepad on the duck itself (padd: a Bluetooth pad paired with the board, read as /dev/input/js*)
+  int js_fd = -1;
+  std::string js_name;
+  f64 js_retry = 0;
+  f32 js_axis[8] = {};
+  u32 js_buttons = 0;
+  std::string gait = "velstand";
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
@@ -741,7 +750,8 @@ class Daemon {
     brain.duck = game::add_micro_duck(l, {0, 0, 0});
     game::Actor* a = l.find(brain.duck);
     a->controller->autonomous = brain.autonomous;
-    a->controller->actions = "robot";   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
+    a->controller->actions = "robot";
+    a->controller->gait = gait;   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
     l.motions = brain.motions;
     l.world.player = 0;
     if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
@@ -1009,6 +1019,55 @@ class Daemon {
     return r;
   }
 
+  /// The pad paired with the board: its stick and buttons into the controller, as robotd's padd hands them on
+  /// (the robot's buttons: A sit/stand, B pick, LB / RB kicks, Y roulade, X beak, back jump; LT chirp, RT wheee).
+  void tick_joystick() {
+    if (js_fd < 0) {
+      if (mono_ms() < js_retry) return;
+      js_retry = mono_ms() + 2000;
+      for (int k = 0; k < 4 && js_fd < 0; ++k) {
+        const std::string dev = "/dev/input/js" + std::to_string(k);
+        js_fd = ::open(dev.c_str(), O_RDONLY | O_NONBLOCK);
+        if (js_fd >= 0) {
+          char name[128] = "";
+          ioctl(js_fd, JSIOCGNAME(sizeof name), name);
+          js_name = name;
+          log("pad", "info", "gamepad " + js_name + " on " + dev);
+        }
+      }
+      return;
+    }
+    js_event e;
+    bool any = false;
+    for (;;) {
+      const ssize_t k = ::read(js_fd, &e, sizeof e);
+      if (k != static_cast<ssize_t>(sizeof e)) {
+        if (k < 0 && errno != EAGAIN) { ::close(js_fd); js_fd = -1; log("pad", "warn", "gamepad gone"); }
+        break;
+      }
+      any = true;
+      const u8 type = e.type & ~JS_EVENT_INIT;
+      if (type == JS_EVENT_AXIS && e.number < 8) js_axis[e.number] = e.value / 32767.0f;
+      if (type == JS_EVENT_BUTTON && e.number < 32) js_buttons = e.value ? (js_buttons | 1u << e.number) : (js_buttons & ~(1u << e.number));
+    }
+    if (!brain.on || js_fd < 0) return;
+    auto dead = [](f32 v) { return std::fabs(v) < 0.12f ? 0.0f : v; };
+    auto b = [&](int i) { return (js_buttons >> i) & 1u; };
+    game::PlayInput in;
+    in.move_x = dead(js_axis[0]);
+    in.move_y = -dead(js_axis[1]);
+    // (the Linux joystick numbering of the common pads: A 0, B 1, X 2, Y 3, LB 4, RB 5, back 6, start 7; triggers as axes 2 and 5)
+    in.robot = (b(0) ? 1u : 0u) | (b(1) ? 2u : 0u) | (b(4) ? 4u : 0u) | (b(5) ? 8u : 0u) | (b(3) ? 16u : 0u) | (b(2) ? 32u : 0u) |
+               (js_axis[2] > 0.5f ? 64u : 0u) | (js_axis[5] > 0.5f ? 128u : 0u) | (b(6) ? 256u : 0u);
+    in.gamepad = true;
+    in.jump = js_axis[2] > 0.5f;
+    if (any || in.move_x != 0 || in.move_y != 0 || in.robot) {
+      brain.pad = in;
+      brain.pad_until = mono_ms() + 500;
+      record("pad");
+    }
+  }
+
   std::string backup_dir() { return state_dir + (is_virtual ? "/virtual-calib" : "/servo-calib"); }
 
   Value handle(const Value& m) {
@@ -1177,7 +1236,8 @@ class Daemon {
     }
     if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
-        op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
+        op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
+        op != "pad_state" && op != "policy" && op != "gait") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {
@@ -1544,6 +1604,75 @@ class Daemon {
       if (brain.on) { brain.world->walker_skill(brain.duck, "sit"); power_at = mono_ms() + 3000; }
       else power_at = mono_ms();
       log("power", "warn", a + ": the servos let go, then the board " + (a == "shutdown" ? "shuts down" : "reboots"));
+      return r;
+    }
+    if (op == "bt_scan" || op == "bt_pair" || op == "bt_forget" || op == "pad_state") {
+      // the pad on the duck: Bluetooth through BlueZ (bluetoothctl), then read as a joystick (padd / btd)
+      using namespace robotd_system;
+      std::string out;
+      if (op == "pad_state") {
+        r.set("connected", js_fd >= 0);
+        r.set("name", js_name);
+        Value ax = Value::array();
+        for (f32 a : js_axis) ax.push(std::round(a * 100) / 100);
+        r.set("axes", std::move(ax));
+        r.set("buttons", static_cast<f64>(js_buttons));
+        return r;
+      }
+      if (!have("bluetoothctl")) return refuse("BlueZ (bluetoothctl) is not on this board");
+      if (op == "bt_scan") {
+        robotd_system::run({"bluetoothctl", "--timeout", "8", "scan", "on"}, out, 12);
+        robotd_system::run({"bluetoothctl", "devices"}, out, 5);
+        Value devs = Value::array();
+        for (const std::string& line : split(trim(out), '\n')) {
+          // "Device AA:BB:CC:DD:EE:FF Name"
+          if (line.rfind("Device ", 0) != 0 || line.size() < 24) continue;
+          Value d = Value::object();
+          d.set("mac", line.substr(7, 17));
+          d.set("name", trim(line.substr(24)));
+          devs.push(std::move(d));
+        }
+        r.set("devices", std::move(devs));
+        return r;
+      }
+      const std::string mac = m["mac"].as_string();
+      bool ok_mac = mac.size() == 17;
+      for (std::size_t i = 0; i < mac.size() && ok_mac; ++i) ok_mac = (i % 3 == 2) ? mac[i] == ':' : std::isxdigit(static_cast<unsigned char>(mac[i])) != 0;
+      if (!ok_mac) return refuse("a Bluetooth address: AA:BB:CC:DD:EE:FF");
+      if (op == "bt_forget") { robotd_system::run({"bluetoothctl", "remove", mac}, out, 10); return r; }
+      for (const char* step : {"pair", "trust", "connect"}) {
+        if (robotd_system::run({"bluetoothctl", "--timeout", "15", step, mac}, out, 20) != 0 && std::string(step) != "pair") return refuse(std::string(step) + ": " + trim(out));
+      }
+      log("pad", "info", "paired " + mac);
+      js_retry = 0;
+      return r;
+    }
+    if (op == "policy") {
+      // a network of the policy set replaced (a walking network the Lehrer trained: velstand.onnx, alpha_walking.onnx ...)
+      Value man;
+      json::parse(game::micro_duck_manifest(), man);
+      const std::string file = m["file"].as_string();
+      bool known = false;
+      for (const Value& p : man["policies"].items()) known = known || p["file"].as_string() == file;
+      if (!known) return refuse("not a file of the policy set: " + file);
+      std::string bytes, why;
+      if (!base64_decode(m["onnx"].as_string(), bytes) || bytes.empty()) return refuse("onnx: the network's bytes, base64");
+      auto pol = std::make_shared<game::WalkerPolicy>();
+      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) return refuse("not a network the duck runs: " + why);
+      pol->file = file;
+      mkdirs(policies_dir);
+      if (!write_file_atomic(policies_dir + "/" + file, bytes)) return refuse("cannot write " + policies_dir);
+      game::register_walker_policy(pol);
+      log("policy", "info", file + " replaced (" + std::to_string(bytes.size()) + " bytes)");
+      if (brain.on) { end_brain("restarting with the new network", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      return r;
+    }
+    if (op == "gait") {
+      const std::string g = m["gait"].as_string();
+      if (g != "velstand" && g != "alpha") return refuse("gait: velstand or alpha");
+      gait = g;
+      if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      r.set("gait", gait);
       return r;
     }
     if (op == "poses") { r.set("poses", list_poses()); return r; }
@@ -1997,6 +2126,7 @@ class Daemon {
         next_tick = mono_ms() + 50;   // 20 Hz: the Studio's page polls at 10, the puppet wants more
         tick_move();
         tick_idle();
+        tick_joystick();
         if (power_at >= 0 && mono_ms() >= power_at) {
           power_at = -1;
           if (brain.on) end_brain("the board " + power_action, true);

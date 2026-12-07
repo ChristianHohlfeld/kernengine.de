@@ -268,6 +268,7 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
         `<label class="rb-check"><input type="checkbox" id="rbAuto"> Autonomous</label><label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
@@ -275,6 +276,10 @@ export class RobotPanel {
         field("Head yaw", range("rbYaw", -1, 1, 0.05)) + field("Head pitch", range("rbPitch", -0.6, 0.6, 0.05)) +
         `<div class="tr-buttons"><button class="btn small" id="rbBeak" type="button">Beak open / shut</button><button class="btn small" id="rbQuack" type="button">Quack</button></div>` +
         `<p class="tr-note" id="rbWalkState" data-i18n-skip></p><p class="tr-note dim" id="rbPadState" data-i18n-skip></p>`, true) +
+      sec("pad", "Gamepad on the duck",
+        `<p class="tr-note">A Bluetooth pad paired with the duck drives it without a phone (A sit/stand, B pick up, LB / RB kicks, Y roulade, X beak, LT chirp, RT wheee, Back jump).</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbBtScan" type="button">Search pads (8 s)</button><button class="btn small" id="rbPadCheck" type="button">Pad state</button></div>` +
+        `<div id="rbBtList" data-i18n-skip></div><p class="tr-note" id="rbPadInfo" data-i18n-skip></p>`, true) +
       sec("lehrer", "Lehrer",
         `<p class="tr-note">With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose. The level's taught networks go to the duck and run there as its moves.</p>` +
         `<label class="rb-check"><input type="checkbox" id="rbMirror"> Puppet follows the duck</label>` +
@@ -359,6 +364,13 @@ export class RobotPanel {
     for (const r of [el.rbYaw, el.rbPitch]) r.oninput = () => { el[r.id + "Out"].textContent = r.value; if (this.walking) this.call("look", {yaw: +el.rbYaw.value, pitch: +el.rbPitch.value, hold: -1}); };
     el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
     el.rbWalkStop.onclick = () => { for (const r of [el.rbVx, el.rbVy, el.rbWz]) { r.value = 0; el[r.id + "Out"].textContent = "0"; } this.act("walk", {on: 0}); };
+    el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
+    el.rbBtScan.onclick = async () => {
+      el.rbBtList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
+      const r = await this.call("bt_scan");
+      el.rbBtList.innerHTML = r.ok ? r.devices.map(d => `<div class="rb-found"><b>${escHtml(d.name)}</b><span class="dim">${escHtml(d.mac)}</span><button class="btn small" data-btpair="${escHtml(d.mac)}" type="button">${tr("Pair")}</button></div>`).join("") : `<p class="tr-note bad">${escHtml(r.error)}</p>`;
+    };
+    el.rbPadCheck.onclick = () => this.act("pad_state", {}, r => { el.rbPadInfo.textContent = r.connected ? `${r.name} · ${r.axes.join(" ")} · ${r.buttons}` : tr("No pad on the duck"); });
     el.rbAuto.onchange = () => this.act("autonomous", {on: el.rbAuto.checked});
     el.rbPad.onchange = () => (el.rbPad.checked ? this.padOn() : this.padOff());
     el.rbBeak.onclick = () => { this.beak = !this.beak; this.act("mouth", {open: this.beak ? 1 : 0}); };
@@ -439,6 +451,8 @@ export class RobotPanel {
       if (b.dataset.official) this.act("official", {key: b.dataset.official, ...opts});
       if (b.dataset.skill) this.act("skill", {name: b.dataset.skill});
       if (b.dataset.voice) this.act("voice", {tag: b.dataset.voice});
+      if (b.dataset.btpair) this.act("bt_pair", {mac: b.dataset.btpair}, () => this.toast(tr("Paired: the pad drives the duck when it is on its controller")));
+      if (b.dataset.asgait) this.sendPolicy(b.dataset.asgait);
       if (b.dataset.sshdel && confirm(`${tr("Remove the key")} ${b.dataset.sshdel}?`)) this.act("ssh_remove", {fingerprint: b.dataset.sshdel}, r => this.renderKeys(r));
       if (b.dataset.wifi) { this.el.rbWifiSsid.value = b.dataset.wifi; this.el.rbWifiPsk.focus(); }
       if (b.dataset.gopose) this.act("go_pose", {file: b.dataset.gopose, ...opts});
@@ -594,7 +608,7 @@ export class RobotPanel {
     const level = (this.getState()?.motions || []).filter(m => m.bytes > 0);
     const duck = this.duckMotions || [];
     this.el.rbMotions.innerHTML =
-      (level.length ? `<p class="tr-note">${tr("The level's taught motions")}:</p>` + level.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-sendmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("To the duck")}</button></div>`).join("") : "") +
+      (level.length ? `<p class="tr-note">${tr("The level's taught motions")}:</p>` + level.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-sendmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("To the duck")}</button><button class="btn small" data-asgait="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"} title="${tr("As the duck's walking network (velstand.onnx)")}">${tr("As walking network")}</button></div>`).join("") : "") +
       (duck.length ? `<p class="tr-note">${tr("On the duck")}:</p>` + duck.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-playmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("Play")}</button></div>`).join("") : "");
   }
 
@@ -603,6 +617,13 @@ export class RobotPanel {
     if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
     const m = (this.getState()?.motions || []).find(x => x.name === name);
     this.act("motion", {name, duration: m?.duration ?? 1.2, onnx: net.onnx}, r => { this.duckMotions = r.motions; this.renderMotions(); this.toast(`${name}: ${tr("on the duck")}`); });
+  }
+
+  async sendPolicy(name) {
+    if (!confirm(`${name}: ${tr("replace the duck's walking network (velstand.onnx) with it?")}`)) return;
+    const net = this.engine.command({cmd: "trainerNet", name});
+    if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
+    this.act("policy", {file: "velstand.onnx", onnx: net.onnx}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
   }
 
   // ---- a gamepad (the Gamepad API), as the robot's pad drives it ----

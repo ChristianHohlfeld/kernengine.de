@@ -126,6 +126,13 @@ case "$last" in
 esac
 """,
     "systemd-run": "#!/bin/sh\nexit 0\n",
+    "bluetoothctl": """#!/bin/sh
+case "$*" in
+  *devices*) echo "Device E4:17:D8:12:34:56 8BitDo Ultimate 2C"; echo "Device 11:22:33:44:55:66 Phone" ;;
+  *pair*|*trust*|*connect*) echo "ok $*" ;;
+esac
+exit 0
+""",
     "chown": "#!/bin/sh\nexit 0\n",
 }
 
@@ -345,6 +352,22 @@ def main():
         check(ws.op("ai_config")["config"]["key"] == "set", "the AI's key is not shown")
         ws.op("walk", on=0)
         check(not ws.op("power", action="shutdown")["ok"], "the virtual duck is not shut down")
+        # the pad on the duck itself: Bluetooth, then the joystick
+        bt = ws.op("bt_scan")
+        check(bt["ok"] and bt["devices"][0]["mac"] == "E4:17:D8:12:34:56" and "8BitDo" in bt["devices"][0]["name"], "Bluetooth: the pads around")
+        check(ws.op("bt_pair", mac="E4:17:D8:12:34:56")["ok"] and not ws.op("bt_pair", mac="nonsense")["ok"], "a pad paired (and a wrong address refused)")
+        check(ws.op("pad_state")["ok"], "the pad's state")
+        # a walking network from the Lehrer replaces one of the policy set; the other gait
+        vel = open(os.path.join(KERN, "third_party", "microduck", "velstand.onnx"), "rb").read()
+        check(ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(vel).decode())["ok"], "a walking network replaced")
+        check(not ws.op("policy", file="evil.onnx", onnx=base64.b64encode(vel).decode())["ok"], "... only files of the policy set")
+        ws.op("gait", gait="alpha")
+        ws.op("walk", on=1)
+        time.sleep(1.8)
+        st = ws.op("state")
+        check(st.get("driving") in ("stand", "walk"), f"the alpha gait drives ({st.get('driving')})")
+        ws.op("walk", on=0)
+        ws.op("gait", gait="velstand")
         # the Studio's saved poses, the Lebendigkeit, directions, the register table
         sp = ws.op("save_pose", name="test pose")
         check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")

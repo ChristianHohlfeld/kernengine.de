@@ -109,6 +109,10 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
 - **KI**: jeder OpenAI-kompatible Endpunkt (z. B. mag), die Ente als Werkzeuge (laufen, schauen,
   Bewegungen, quaken), auf Wunsch mit Kamerabild und gesprochener Antwort. Der Schlüssel bleibt auf der Ente.
 - **Strom**: Herunterfahren und Neustart – am Regler setzt sich die Ente erst hin.
+- **Gamepad an der Ente** (padd / btd): ein Bluetooth-Pad über BlueZ (`bluetoothctl`) suchen, koppeln,
+  vertrauen, verbinden; gelesen als `/dev/input/js*` und als Pad-Eingabe in den Regler gegeben (A
+  sitzen/stehen, B aufheben, LB/RB Kicks, Y Rolle, X Schnabel, LT Piepsen, RT Wheee, Back Sprung) – die
+  Ente läuft ohne Handy.
 
 Nicht übernommen: die cloud-gebundene Sprachausgabe des Studios (Doubao TTS) und seine Telefon-Brücke;
 Kern nutzt dafür `espeak-ng` und den Browser.
@@ -127,6 +131,10 @@ Antwort auf einen Sturz (schlaff, Landung, zurück in die Pose, Aufsteh-Wache, g
 Körperbefehle, Pad-Tasten, Autonomie. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
+
+Gangart velstand oder alpha (alpha_walking + alpha_stand). Ein im Lehrer trainiertes Laufnetz ersetzt per
+Knopf eine Datei des Policy-Sets auf der Ente (`velstand.onnx` …, gespeichert unter `--policies`), der Regler
+läuft sofort darauf.
 
 Vor dem Regler: Arm wie das Hauptprogramm, eine Sekunde Aufrichten in die Grundpose, IMU bereit.
 Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
