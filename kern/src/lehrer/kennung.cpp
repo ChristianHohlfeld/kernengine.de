@@ -115,10 +115,13 @@ Result run_probe_task(const ProbeTask& pt) {
           if (actor == Actor::wild)
             for (f32& x : a) x = wild.uniform(-1.2f, 1.2f);
           if (actor == Actor::cross_in || actor == Actor::cross_out) {
-            // the hips turned and rolled toward the other leg (left 0, 1; right 9, 10), the knees bent
-            const f32 in = actor == Actor::cross_in ? 1.0f : -1.0f, ramp = clamp(static_cast<f32>(step) / 25.0f, 0.0f, 1.0f);
-            a[0] += ramp * in * 0.6f; a[9] -= ramp * in * 0.6f;
-            a[1] += ramp * in * 0.5f; a[10] -= ramp * in * 0.5f;
+            // the hips turned and rolled toward the other leg (left 0, 1; right 9, 10), the knees bent -
+            // fast and far: with velstand v7 a slow, small crossing let the jump end before the legs
+            // met under one of the randomisation's draws (the gyro's noise 0.031: no self contact in
+            // the jump's probe, its term never gave anything, no id)
+            const f32 in = actor == Actor::cross_in ? 1.0f : -1.0f, ramp = clamp(static_cast<f32>(step) / 10.0f, 0.0f, 1.0f);
+            a[0] += ramp * in * 0.9f; a[9] -= ramp * in * 0.9f;
+            a[1] += ramp * in * 0.8f; a[10] -= ramp * in * 0.8f;
             a[3] += ramp * 0.4f; a[12] += ramp * 0.4f;
           }
           if (env->probe().self_contact) ++touches;
