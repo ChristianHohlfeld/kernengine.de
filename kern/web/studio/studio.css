@@ -257,7 +257,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-tile.lib::after { background: #8a5cc4; }
 .bp-tile.folder::after { background: #c9a54a; }
 .bp-tile:hover { border-color: var(--accent-line); background: #18191c; }
-.bp-tile.sel, .bp-tile:focus-visible { border-color: var(--accent); background: #1b2433; }
+/* (bp-on, not "sel": .sel is the editor's select field - 22 px high - and a selected tile would shrink under the pointer) */
+.bp-tile.bp-on, .bp-tile:focus-visible { border-color: var(--accent); background: #1b2433; }
 .bp-thumb { position: relative; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #23324a, #161c27); color: #7fb2ec; }
 .bp-tile.lib .bp-thumb { background: linear-gradient(160deg, #33264a, #1b1527); color: #b995ea; }
 .bp-tile.folder .bp-thumb { background: none; color: #c9a54a; }

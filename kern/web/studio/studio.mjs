@@ -1749,7 +1749,7 @@ class StudioPage {
     const subs = q || at == null ? [] : folders.filter(f => f.startsWith(at ? at + "/" : "") && depth(f) === (at ? depth(at) + 1 : 0) && f !== at);
     const tile = b => {
       const renaming = this.bpRenaming === b.name;
-      return `<div class="bp-tile${b.library ? " lib" : ""}${this.bpSel === b.name ? " sel" : ""}${b.open ? " open" : ""}" draggable="${renaming ? "false" : "true"}" tabindex="0" data-bp="${esc(b.name)}"
+      return `<div class="bp-tile${b.library ? " lib" : ""}${this.bpSel === b.name ? " bp-on" : ""}${b.open ? " open" : ""}" draggable="${renaming ? "false" : "true"}" tabindex="0" data-bp="${esc(b.name)}"
         title="${esc(b.name)} - ${esc(this.bpKind(b))}, ${b.functions} functions, ${b.nodes} nodes${b.folder ? " - in " + esc(b.folder) : ""}. Double-click: open in the Blueprint editor">
         <div class="bp-thumb">${icon(b.library ? "library" : "blueprint")}${b.open ? '<i class="bp-dot" title="Open in the Blueprint editor"></i>' : ""}</div>
         ${renaming ? `<input class="bp-rename" value="${esc(b.name)}" spellcheck="false">` : `<span class="bp-name">${esc(b.name)}</span>`}
@@ -1791,19 +1791,22 @@ class StudioPage {
       if (e.target.closest("[data-bp-save]")) return this.saveProject();
       const add = e.target.closest("[data-bp-add]");
       if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
-      // (the second click of a double-click opens - read from the click itself, e.detail: a tile is draggable, and
-      // what is pressed on stays the target of both clicks however the grid is drawn in between)
       // (with a finger, a tap on the tile that is selected opens it - a double tap is no double-click there)
       const name = bpOf(e);
       if (name != null) {
         const again = this.bpSel === name && this.bpPointer === "touch";
         this.bpSelect(name);
-        if (e.detail >= 2 || again) this.bpOpen(name);
+        if (again) this.bpOpen(name);
         return;
       }
       const f = folderOf(e);
-      if (f === undefined) return;
-      if (!e.target.closest(".bp-tile") || e.detail >= 2) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
+      if (f !== undefined && !e.target.closest(".bp-tile")) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
+    });
+    pane.addEventListener("dblclick", e => {
+      const name = bpOf(e);
+      if (name != null) return this.bpOpen(name);
+      const f = e.target.closest(".bp-tile.folder")?.dataset.folder;
+      if (f != null) { this.bpFolder = f; this.renderBlueprints(this.state.project); }
     });
     pane.addEventListener("pointerdown", e => { this.bpPointer = e.pointerType; });
     pane.addEventListener("contextmenu", e => {
@@ -1847,7 +1850,7 @@ class StudioPage {
   /** Selects a tile - and gives it the keys (Enter, F2, Delete, Ctrl+D are its, not the level's). */
   bpSelect(name) {
     this.bpSel = name;
-    for (const t of $$("#bpPane .bp-tile[data-bp]")) t.classList.toggle("sel", t.dataset.bp === name);
+    for (const t of $$("#bpPane .bp-tile[data-bp]")) t.classList.toggle("bp-on", t.dataset.bp === name);
     $(`#bpPane .bp-tile[data-bp="${CSS.escape(name)}"]`)?.focus();
   }
   bpOpen(name, cpp = false) {
