@@ -96,14 +96,31 @@ PlayInput as_sent(const PlayInput& in) {
 }
 
 template <class S>
+bool serialize_vec(S& s, Vec3& v) { return net::serialize_float(s, v.x) && net::serialize_float(s, v.y) && net::serialize_float(s, v.z); }
+
+template <class S>
 bool serialize_motion(S& s, PawnMotion& m) {
   using namespace net;
   // Full floats: the client goes on from exactly here.
-  return serialize_u32(s, m.sequence) && serialize_float(s, m.mover.position.x) && serialize_float(s, m.mover.position.y) &&
-         serialize_float(s, m.mover.position.z) && serialize_float(s, m.mover.velocity.x) && serialize_float(s, m.mover.velocity.y) &&
-         serialize_float(s, m.mover.velocity.z) && serialize_float(s, m.mover.pogo) && serialize_bool(s, m.mover.on_ground) &&
-         serialize_float(s, m.height) && serialize_float(s, m.crouch) && serialize_float(s, m.coyote) && serialize_float(s, m.jump_buffer) &&
-         serialize_bool(s, m.jump_latch);
+  i32 queued = static_cast<i32>(min_of<u32>(m.queued, 255)), starved = static_cast<i32>(min_of<u32>(m.starved, 255));
+  if (!serialize_u32(s, m.sequence) || !serialize_int(s, queued, 0, 255) || !serialize_int(s, starved, 0, 255) || !serialize_bool(s, m.walks)) return false;
+  m.queued = static_cast<u32>(queued);
+  m.starved = static_cast<u32>(starved);
+  if (m.walks) {
+    if (!serialize_vec(s, m.mover.position) || !serialize_vec(s, m.mover.velocity) || !serialize_float(s, m.mover.pogo) ||
+        !serialize_bool(s, m.mover.on_ground) || !serialize_float(s, m.height))
+      return false;
+  } else {
+    if (!serialize_vec(s, m.pose.position) || !serialize_float(s, m.pose.rotation.x) || !serialize_float(s, m.pose.rotation.y) ||
+        !serialize_float(s, m.pose.rotation.z) || !serialize_float(s, m.pose.rotation.w) || !serialize_vec(s, m.linear) || !serialize_vec(s, m.angular))
+      return false;
+  }
+  for (f32* f : {&m.crouch, &m.coyote, &m.jump_buffer, &m.clock, &m.facing, &m.boost, &m.boost_hold, &m.lift_hold, &m.boost_pulse, &m.fall_speed,
+                 &m.flip, &m.flip_dir, &m.tap_time, &m.tap_dir, &m.grip, &m.steer_vis, &m.pitch_vis, &m.last_forward})
+    if (!serialize_float(s, *f)) return false;
+  for (bool* b : {&m.jump_latch, &m.boost_latch, &m.lifting, &m.steer_released, &m.airborne, &m.was_boosting, &m.faces})
+    if (!serialize_bool(s, *b)) return false;
+  return true;
 }
 
 template <class S>
@@ -302,7 +319,11 @@ bool NetGame::join(const Level& level, net::Transport& transport, net::Address s
   predicting_ = authority_new_ = false;
   command_accum_ = 0;
   carry_ = PlayInput{};
-  correction_ = feet_before_ = feet_now_ = {};
+  correction_ = {};
+  turn_correction_ = Quat{};
+  pose_before_ = pose_now_ = physics::Pose{};
+  rate_ = 1;
+  queued_ = 2;
   refused_.clear();
   stats_ = NetStats{};
   return true;
@@ -628,11 +649,8 @@ void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
     }
   }
   if (welcomed_) client_predict(dt, input);
-  // Commands to the server every tick: all it has not confirmed yet (the newest kMaxCommands).
-  tick_accum_ += dt;
-  const f64 tick = 1.0 / clamp(settings_.tick_hz, 5.0f, 120.0f);
-  if (welcomed_ && tick_accum_ >= tick) {
-    tick_accum_ = std::fmod(tick_accum_, tick);
+  // Commands to the server as they are made: all it has not confirmed yet (the newest kMaxCommands).
+  if (welcomed_ && new_commands_) {
     ++tick_;
     if (!pending_.empty()) {
       const std::size_t from = pending_.size() > static_cast<std::size_t>(kMaxCommands) ? pending_.size() - kMaxCommands : 0;
@@ -646,12 +664,7 @@ void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
   if (welcomed_) {
     const f64 render_time = (time - settings_.delay()) * scale + clock_offset_;
     apply_snapshot_buffer(render_time);
-    if (predicting_) {
-      // Its own soldier: between the last two predicted steps (as far as the time to the next is gone),
-      // plus what is left of the last corrections.
-      const f32 alpha = static_cast<f32>(clamp(command_accum_ * static_cast<f64>(clamp(world_.level().world.step_hz, 15.0f, 480.0f)), 0.0, 1.0));
-      world_.present_local(feet_before_ + (feet_now_ - feet_before_) * alpha + correction_);
-    }
+    present_predicted();
     world_.step_replica(dt, static_cast<f32>(render_time), input);
     stats_.buffer_ms = static_cast<f32>((server_time_ - render_time) / scale * 1000.0);  // real milliseconds
   }
@@ -668,28 +681,39 @@ void NetGame::client_update(f64 time, f32 dt, const PlayInput& input) {
 void NetGame::client_predict(f32 dt, const PlayInput& input) {
   const f64 scale = static_cast<f64>(world_.level().world.clock_scale());
   const f32 h = 1.0f / clamp(world_.level().world.step_hz, 15.0f, 480.0f);
-  PawnMotion now;
+  const bool can = world_.predicts_local();
   // A confirmation: from the server's movement, the commands after it again.
-  if (authority_new_) {
+  if (authority_new_ && can) {
     authority_new_ = false;
-    const bool had = predicting_ && world_.local_motion(now);
-    const Vec3 before = had ? now.mover.position : Vec3{};
+    physics::Pose before;
+    const bool had = predicting_ && world_.local_pose(before);
     if (world_.set_local_motion(authority_)) {
       std::size_t done = 0;
       while (done < pending_.size() && pending_[done].sequence <= authority_.sequence) ++done;
       pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(done));
       for (const PawnCommand& c : pending_) world_.predict_local(c.input, h, false);
-      PawnMotion after;
-      world_.local_motion(after);
-      const Vec3 moved = had ? before - after.mover.position : Vec3{};
-      stats_.correction_mm = length(moved) * 1000;
+      physics::Pose after;
+      world_.local_pose(after);
       // The picture stays where it was; the difference fades (a teleport or a respawn jumps).
-      feet_before_ = had ? feet_before_ - moved : after.mover.position;
-      feet_now_ = after.mover.position;
-      correction_ = had && length(correction_ + moved) < kSnapDistance ? correction_ + moved : Vec3{};
-      if (!had) feet_before_ = feet_now_;
+      const Vec3 moved = had ? before.position - after.position : Vec3{};
+      const Quat turned = had ? before.rotation * Quat{-after.rotation.x, -after.rotation.y, -after.rotation.z, after.rotation.w} : Quat{};
+      stats_.correction_mm = length(moved) * 1000;
+      if (had && length(correction_ + moved) < kSnapDistance) {
+        correction_ = correction_ + moved;
+        turn_correction_ = nlerp(Quat{}, turn_correction_ * turned, 1);
+        pose_before_.position = pose_before_.position - moved;
+      } else {
+        correction_ = {};
+        turn_correction_ = Quat{};
+        pose_before_ = after;
+      }
+      pose_now_ = after;
       predicting_ = true;
     }
+    // Time dilation: about two of its commands waiting on the server - none missing, none late.
+    queued_ += (static_cast<f64>(authority_.queued) - queued_) * 0.1;
+    const f64 want = authority_.starved > 0 ? 1.05 : 1.0 + clamp((2.0 - queued_) * 0.02, -0.05, 0.05);
+    rate_ += (want - rate_) * 0.2;
   }
   // This frame's commands: one per fixed step of the world's time, run here at once.
   PlayInput frame = input;
@@ -697,7 +721,7 @@ void NetGame::client_predict(f32 dt, const PlayInput& input) {
   frame.has_view_yaw = true;
   frame.view_yaw = std::remainder(world_.camera_yaw(), 360.0f);
   frame.view_pitch = clamp(world_.camera_pitch(), -90.0f, 90.0f);
-  command_accum_ += static_cast<f64>(clamp(dt, 0.0f, 0.25f)) * scale;
+  command_accum_ += static_cast<f64>(clamp(dt, 0.0f, 0.25f)) * scale * (can ? rate_ : 1.0);
   int made = 0;
   while (command_accum_ >= h && made < 25) {
     command_accum_ -= h;
@@ -706,10 +730,10 @@ void NetGame::client_predict(f32 dt, const PlayInput& input) {
     c.sequence = next_command_++;
     c.input = as_sent(frame);
     pending_.push_back(c);
-    if (predicting_) {
-      feet_before_ = feet_now_;
+    if (predicting_ && can) {
+      pose_before_ = pose_now_;
       world_.predict_local(c.input, h, true);
-      if (world_.local_motion(now)) feet_now_ = now.mover.position;
+      world_.local_pose(pose_now_);
     }
   }
   if (made == 25) command_accum_ = 0;  // (a long stall: no backlog of steps to make up)
@@ -717,8 +741,22 @@ void NetGame::client_predict(f32 dt, const PlayInput& input) {
   if (!made) carry_.jump = frame.jump, carry_.fire = frame.fire, carry_.reload = frame.reload, carry_.interact = frame.interact;
   // Unconfirmed for long (no server): the oldest go, the server could not run them any more.
   if (pending_.size() > 256) pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(pending_.size() - 256));
-  correction_ = correction_ * static_cast<f32>(std::exp(-static_cast<f64>(dt) / kCorrectionTime));
+  const f32 fade = static_cast<f32>(std::exp(-static_cast<f64>(dt) / kCorrectionTime));
+  correction_ = correction_ * fade;
+  turn_correction_ = nlerp(Quat{}, turn_correction_, fade);
   stats_.unconfirmed = static_cast<u32>(pending_.size());
+  new_commands_ = made > 0;
+}
+
+void NetGame::present_predicted() {
+  if (!predicting_ || !world_.predicts_local()) return;
+  // Between the last two predicted steps (as far as the time to the next is gone), plus what is left of
+  // the last corrections.
+  const f32 alpha = static_cast<f32>(clamp(command_accum_ * static_cast<f64>(clamp(world_.level().world.step_hz, 15.0f, 480.0f)), 0.0, 1.0));
+  physics::Pose shown;
+  shown.position = pose_before_.position + (pose_now_.position - pose_before_.position) * alpha + correction_;
+  shown.rotation = turn_correction_ * nlerp(pose_before_.rotation, pose_now_.rotation, alpha);
+  world_.present_local(shown);
 }
 
 void NetGame::apply_snapshot_buffer(f64 render_time) {
