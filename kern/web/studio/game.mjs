@@ -74,7 +74,7 @@ const I18N_DE = {
   "Outliner": "Outliner", "Details": "Details", "World": "Welt", "World Settings": "Welteinstellungen", "Close": "Schließen",
   "New folder for the selection": "Neuer Ordner für die Auswahl", "Search actors": "Actors suchen", "Label": "Name", "Type": "Typ",
   "All Blueprints": "Alle Blueprints", "New Folder": "Neuer Ordner", "Function Library": "Funktionsbibliothek", "Folder": "Ordner", "(no folder)": "(kein Ordner)",
-  "Open": "Öffnen", "Open as C++": "Als C++ öffnen", "Open Graph": "Graph öffnen", "New Folder in it": "Neuer Ordner darin",
+  "Open": "Öffnen", "Open as C++": "Als C++ öffnen", "Open Graph": "Graph öffnen", "New Folder in it": "Neuer Ordner darin", "Rename Folder": "Ordner umbenennen", "An empty folder: a Blueprint's menu (long press) › Move to, or Add makes one here": "Ein leerer Ordner: im Menü eines Blueprints (lange drücken) › Verschieben nach, oder „Hinzufügen“ legt hier einen an",
   "New Blueprint in it": "Neuer Blueprint darin", "New Function Library in it": "Neue Funktionsbibliothek darin", "Function Library of the project": "Funktionsbibliothek des Projekts", "Move to": "Verschieben nach", "No Blueprint matches": "Kein Blueprint passt", "Save Project: the .kproject with its Blueprints": "Projekt speichern: die .kproject mit ihren Blueprints",
   "Function Library (actor)": "Funktionsbibliothek (Actor)", "Blueprint of the project": "Blueprint des Projekts", "An empty folder: drag Blueprints onto it, or Add makes one here": "Ein leerer Ordner: Blueprints hierher ziehen, oder „Hinzufügen“ legt hier einen an",
   "Double-click opens · right-click for more · drag onto a folder moves": "Doppelklick öffnet · Rechtsklick für mehr · auf einen Ordner ziehen verschiebt",

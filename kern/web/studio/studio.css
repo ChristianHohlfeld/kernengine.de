@@ -253,6 +253,10 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-bar .btn svg { width: 14px; height: 14px; }
 .bp-where { color: var(--text-hi); }
 .bp-bar .spacer { flex: 1; }
+/* (one line at any width and in any language: the labels keep theirs, the hint gives way first) */
+.bp-bar > * { white-space: nowrap; flex: none; }
+.bp-bar > .spacer { flex: 1 1 0; }
+.bp-bar > .bp-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* (rows as high as their tiles: in a grid of a fixed height, auto rows of tiles that clip would be squeezed to fit) */
 .bp-grid { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: max-content; gap: 8px; align-content: start; }
 .bp-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 0; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg1); cursor: pointer; user-select: none; text-align: center; overflow: hidden; outline: none; }
@@ -273,7 +277,12 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-bar .btn[disabled] { opacity: .45; }
 .bp-rename { width: 100%; font-size: 11px; }
 .bp-frename { flex: 1; min-width: 0; font-size: 11px; height: 20px; }
-#app.compact .bp-folders { flex-basis: 108px; }
+.bp-fselect { display: none; }
+#app.compact .bp-folders { display: none; }
+#app.compact .bp-fselect[hidden] { display: none; }
+#app.compact .bp-fbar { flex: 1 1 auto; min-width: 0; max-width: 60%; height: 26px; }
+#app.compact .bp-fselect { display: block; flex: 1 1 auto; min-width: 0; max-width: 60%; height: 26px; }
+#app.compact .bp-where { display: none; }
 #app.compact .bp-hint, #app.compact .bp-bar > .dim, #app.compact [data-bp-save] span { display: none; }
 #app.compact .bp-bar { gap: 6px; padding: 4px 6px; }
 #app.compact .bp-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
