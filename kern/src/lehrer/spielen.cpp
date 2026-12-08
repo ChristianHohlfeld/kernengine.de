@@ -561,7 +561,11 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
   // or walked (no hidden memory: the network learns exactly this).
   out[4] = dist < 0.15f ? 0.0f : min_of(out[4], 0.3f / 1.1f);  // close by the beak would brush it
   const f32 steer = clamp(2.0f * side / max_of(tx, 0.05f), -0.6f, 0.6f);
-  const bool in_place = std::fabs(ahead) <= tol && std::fabs(side) <= side_tol;
+  // Walking, it stops at the spot; standing, half a tolerance more is still the spot: the line
+  // between "go" and "round again" must not run where it stands most often (imitated, a line there
+  // is a network that wavers between the two and does neither).
+  const f32 slack = o[21] > 0.25f ? 1.5f : 1.0f;
+  const bool in_place = std::fabs(ahead) <= slack * tol && std::fabs(side) <= slack * side_tol;
   const bool standing = o[21] > 0.25f;
   if (standing && in_place) {
     out[4] = 0;
