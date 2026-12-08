@@ -492,6 +492,22 @@ def main():
         touched = {name: n for name, n in own.items() if n > 0}
         rep.info("lauf", "SOLL: der Roboter berührt sich selbst (Ticks je Lauf)",
                  ", ".join(f"{name} {n}" for name, n in touched.items()) if touched else "in keinem Lauf")
+    # Measured: what the fallen robot lies on (runs "home" and "home_spiel" after 2 s, no policy): the
+    # floor's normal force on each link, IST and SOLL, as the mean over the ticks.
+    for label in ("home", "home_spiel"):
+        x, y = next((r for r in ist["laeufe"] if r["name"] == label), None), soll_runs.get(label)
+        if not x or not y or "boden_glieder" not in x["ticks"][0] or "boden_glieder" not in y["ticks"][0]:
+            continue
+        settle = int(round(2.0 / dt))
+        def lies(run):
+            ticks = run["ticks"][settle:]
+            names = {k for t in ticks for k in t["boden_glieder"]}
+            return {k: float(np.mean([t["boden_glieder"].get(k, 0.0) for t in ticks])) for k in names}
+        la, lb = lies(x), lies(y)
+        order = sorted(set(la) | set(lb), key=lambda k: -max(la.get(k, 0.0), lb.get(k, 0.0)))
+        rep.info("lauf", f"{label} nach 2 s: worauf der Roboter liegt (Bodenkraft je Glied, N, IST / SOLL)",
+                 ", ".join(f"{k} {la.get(k, 0.0):.2f} / {lb.get(k, 0.0):.2f}" for k in order) +
+                 f"; zusammen {sum(la.values()):.2f} / {sum(lb.values()):.2f}")
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
     # still in the same state - the run "home" (no policy) until the reference tips over.
     names = km.get("servo", {}).get("namen")

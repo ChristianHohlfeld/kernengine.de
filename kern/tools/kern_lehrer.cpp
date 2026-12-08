@@ -475,6 +475,19 @@ int referenz(const Options& o) {
       foot[side] = w.actor_body(a.id);
       foot_start[side] = w.physics().pose(foot[side]).rotation;
     }
+    // What carries the robot on the floor, link by link (named after its servo joint, the trunk
+    // "trunk"; the beak's lower half is the head's in Pollen's model: "head_roll"), as
+    // tools/referenz/pollen_soll.py names MuJoCo's bodies: where a fallen robot lies.
+    std::vector<std::pair<std::string, physics::Body>> links;
+    for (const game::Actor& a : r.level.actors) {
+      if (a.id < r.duck) continue;
+      static const char* const kServos[] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch",
+                                            "head_yaw", "head_roll", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
+      const bool servo = std::any_of(std::begin(kServos), std::end(kServos), [&](const char* n) { return a.name == n; });
+      if (a.id == r.duck) links.push_back({"trunk", w.actor_body(a.id)});
+      else if (servo) links.push_back({a.name, w.actor_body(a.id)});
+      else if (a.name == "mouth") links.push_back({"head_roll", w.actor_body(a.id)});
+    }
     const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
     std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
                  static_cast<double>(l.wz));
@@ -529,6 +542,22 @@ int referenz(const Options& o) {
       json_numbers(f, p.servo_friction, 14);
       std::fprintf(f, "},\"reibkraft\":");
       json_numbers(f, p.servo_friction_given, 14);
+      std::map<std::string, f32> carried;
+      for (const auto& link : links) {
+        std::vector<physics::ContactPoint> points;
+        if (link.second.valid()) w.physics().contact_points(link.second, points);
+        for (const physics::ContactPoint& c : points)
+          if (std::fabs(c.normal.z) >= 0.7f && c.point.z <= 0.005f * S)  // the floor, not another link
+            carried[link.first] += c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3;
+      }
+      std::fprintf(f, ",\"boden_glieder\":{");
+      bool first_link = true;
+      for (const auto& c : carried) {
+        if (!(c.second > 0)) continue;
+        std::fprintf(f, "%s\"%s\":%.6g", first_link ? "" : ",", c.first.c_str(), static_cast<double>(c.second));
+        first_link = false;
+      }
+      std::fprintf(f, "}");
       std::fprintf(f, ",\"fuss\":[%d,%d],\"kontakt\":[", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
       // Each sole's contact points with the floor after this tick's last sub-step: where they are on
       // the sole (the link's frame of the home pose, real metres) and what each carries (N, real:

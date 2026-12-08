@@ -295,6 +295,36 @@ def wheel_frames(model, data):
     return wheels
 
 
+def link_name(model, body):
+    """A body as Kern names its link: after the servo joint that turns it (a body without one is part
+    of its parent's link), the trunk "trunk"."""
+    while body > 0:
+        for j in range(model.body_jntadr[body], model.body_jntadr[body] + model.body_jntnum[body]):
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                return "trunk"
+            joint = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, j)
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE and not joint.startswith("passive_"):
+                return joint
+        body = int(model.body_parentid[body])
+    return "welt"
+
+
+def floor_loads(model, data):
+    """What carries the robot on the floor now, link by link (link_name): the normal force (N) of all
+    its geoms' contacts with the floor, soles included - where a fallen robot lies."""
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    out, force = {}, np.zeros(6)
+    for i in range(data.ncon):
+        c = data.contact[i]
+        g1, g2 = int(c.geom[0]), int(c.geom[1])
+        if floor not in (g1, g2):
+            continue
+        mujoco.mj_contactForce(model, data, i, force)
+        name = link_name(model, int(model.geom_bodyid[g2 if g1 == floor else g1]))
+        out[name] = out.get(name, 0.0) + float(force[0])
+    return {k: v for k, v in out.items() if v > 0}
+
+
 def foot_contacts(model, data, feet):
     """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N,
     then in the contact's own frame: the foot's speed at the point along the normal and the two
@@ -461,7 +491,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere, "selbst": selbst, "servo": dict(servo),
+                      "kontakt": kontakt, "boden_sonst": andere, "boden_glieder": floor_loads(model, data), "selbst": selbst, "servo": dict(servo),
                       **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
                          if play and all(play_adr) else {}),
                       # the friction each servo's joint gave in the last step (N*m)
