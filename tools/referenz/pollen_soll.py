@@ -244,6 +244,7 @@ def contact_model(model, data):
             r = data.geom_xmat[g].reshape(3, 3)
             entry["punkte"] = (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist()
             entry["netz"] = hull_graph(model, g)
+            entry["netzname"] = name(model, mujoco.mjtObj.mjOBJ_MESH, m)
         geoms.append(entry)
     # Every hinge with what MuJoCo solves its friction with (the free wheels of the skates have a
     # bearing friction of their own, at the default softness), and every body's inverse inertia.
