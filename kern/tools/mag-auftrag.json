@@ -4,5 +4,5 @@
   "iterations": 50000,
   "envsTotal": 4096,
   "seed": 1,
-  "note": "Neu gegeben 7.12.2026, 22 Uhr: die Ente kollidiert mit ihrem ganzen Körper (65 Hüllen auf allen 15 Gliedern, Kopf und Hals eingeschlossen, keine verworfen; docs/walker.md Abschnitt 11), der Boden bleibt wie in Pollens Training. Der Lauf davor hatte verworfene Hüfthüllen und keinen Kopf; er wird ersetzt."
+  "note": "Neu gegeben 8.12.2026, 11 Uhr: self_collisions zählt jetzt auch die gedruckten Teile (docs/walker.md Abschnitt 11) - der Lauf davor wurde nie bestraft, wenn sich die Beine beim Gehen berührten (Netz 2076: 429 von 506 Kontakt-Ticks aufrecht). Ganzer Körper, Boden wie in Pollens Training, von null."
 }
