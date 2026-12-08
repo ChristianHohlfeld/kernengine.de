@@ -2226,7 +2226,7 @@ class StudioPage {
   }
 
   runCommand(cmd) {
-    if (cmd.cmd === "ui") this.uiAction({action: cmd.action});
+    if (cmd.cmd === "ui") { const {cmd: _, ...a} = cmd; this.uiAction(a); }   // (with what the entry carries: openExample's project)
     else if (cmd.cmd === "dialog") this.engine.command(cmd);
     else this.engine.command(cmd);
     this.flushUi();
