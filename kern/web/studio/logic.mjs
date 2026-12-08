@@ -3102,7 +3102,7 @@ select.lg-par,select.lg-lit{padding:0 2px}
 }
 /* phones: panels are sheets, big touch targets, a + button */
 @media (max-width:760px){
-  .lg-tb span,.lg-sep,.lg-cpp,.lg-help{display:none}
+  .lg-tb span,.lg-sep,.lg-help{display:none}  /* (C++ stays: an icon - the Blueprint's second notation on a phone too) */
   .lg-mybtn,.lg-boxbtn,.lg-fab{display:flex!important}
   .lg-fab{display:grid!important}
   .lg-owner{max-width:120px}
@@ -3122,5 +3122,8 @@ select.lg-par,select.lg-lit{padding:0 2px}
   .lg-palette.sheet .lg-pal-it{padding:9px 10px 9px 24px;font-size:14px}
   .lg-palette.sheet .lg-pal-cat{padding:9px 6px 5px;font-size:13px}
   .lg-crumb{font-size:12px}
+  .lg-cpphead{gap:4px;padding:0 4px 0 8px;overflow-x:auto;scrollbar-width:none}
+  .lg-cppname,.lg-cppnative{display:none}.lg-cppstate{margin-left:4px;white-space:nowrap}
+  .lg-cpphead .lg-tb{flex:none;padding:0 7px}
 }
 `;
