@@ -144,11 +144,11 @@ Gelenkgeschwindigkeiten einen Takt alt); Pollens Spalte ist Pollens eigener Lauf
 Bedingungen (Pollen-Referenz, Läufe `vor_0.4_studio`, `drehen_1.0_studio`; Kerns Lauf dort 0,2052 m/s
 und 0,0122 rad/s):
 
-| Fall | Kern (Spiel, 7.12.2026) | Pollen (MuJoCo, v7) |
+| Fall | Kern (Spiel, 8.12.2026) | Pollen (MuJoCo, v7) |
 |---|---|---|
 | Kommando 0 | steht 8 s, driftet unter 2 mm | steht |
 | W: vx = 0,4 m/s | 0,19 m/s echt (3,72 m Welt in 10 s, Start eingeschlossen) | 0,205 m/s |
-| A: ωz = 1 rad/s im Stand | dreht nicht (0,177 rad in 6 s, das Setzen nach dem Spawn eingeschlossen) | 0,0126 rad/s |
+| A: ωz = 1 rad/s im Stand | dreht nicht (0,134 rad in 6 s, das Setzen nach dem Spawn eingeschlossen) | 0,0126 rad/s |
 | Zappeln beim Laufen (Effektivwert der Winkelgeschwindigkeit, Test `micro_duck_holds_itself_steady`) | Rumpf 1,0 rad/s, Kopf 1,9 rad/s (ohne Armatur 3,6 und 6,7) | – |
 | liegt auf Bauch oder Rücken | steht nach höchstens 12 s wieder | steht auf |
 

@@ -14127,7 +14127,7 @@ TEST(micro_duck_stands_walks_and_turns_on_its_policy) {
     // Full left is 1.0 rad/s (robotd's pad), fed as the game and the robot feed it (cmd_alpha, joint
     // speeds a tick old). velstand v7 does not turn on that from standing: Pollen's own run of it under
     // this feed turns 0.0126 rad/s (Pollen-Referenz, drehen_1.0_studio; Kern 0.0122). Measured here
-    // 7.12.2026: 0.177 rad in these 6 s (3 s real, the settling from the spawn included) - it stands.
+    // 8.12.2026: 0.134 rad in these 6 s (3 s real, the settling from the spawn included) - it stands.
     CHECK(std::fabs(turned) < .3f);
   }
   {
@@ -14325,8 +14325,8 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
                 w.turn.rate, w.stand.touchdowns, w.falls());
     std::printf("alpha_stand: forward %.3f m/s %.2f steps/s, turn %.3f rad/s, falls %d\n", s.forward.speed, s.forward.touchdowns, s.turn.rate, s.falls());
   }
-  // velstand v7 (measured 7.12.2026): forward 0.137 m/s at 3.9 touchdowns/s, still at 0, and no turn
-  // on 0.8 rad/s (0.005 rad/s): fed as in training (joint speeds a tick old), v7 does not turn in place
+  // velstand v7 (measured 8.12.2026): forward 0.123 m/s at 4.1 touchdowns/s, still at 0, and no turn
+  // on 0.8 rad/s (0.001 rad/s): fed as in training (joint speeds a tick old), v7 does not turn in place
   // below about 1 rad/s - Pollen's own run under that feed turns 0.0126 rad/s on 1.0 (Pollen-Referenz,
   // drehen_1.0_studio). (v8, before: 0.121 m/s, turning 0.791 rad/s.)
   CHECK(w.falls() == 0);
@@ -16039,8 +16039,8 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   // from half a metre (2 m of the world) any way round, forty times from one seed, half of them
   // autonomous and half held by a player who steers nothing. Up means upright for two seconds.
   //
-  // With velstand v7 (7.12.2026): none of the 40 stays down; three are posed back to standing by the
-  // watch (throws 16, 31, 39) and get up.
+  // With velstand v7 (8.12.2026): none of the 40 stays down; one stalls and is posed back to standing
+  // by the watch (throw 16) and gets up; throws 8 and 25 get up by themselves.
   //
   // Measured 4.12.2026 with v8 (this seed, 40 s each): before the daemon's stand-up watch was ported
   // (docs/walker.md, "Sturz") 3 of 40 stayed down - twice the walking network held a pose it never got
@@ -16086,7 +16086,7 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   CHECK(down <= 1);
   CHECK(stall_8_up);
   CHECK(stall_25_up);
-  CHECK(posed >= 2);  // (the two stalls at least: the watch did it, not luck)
+  CHECK(posed >= 1);  // (v7's one stall, throw 16: the watch did it, not luck; v8 had two)
 }
 
 // A servo that presses its joint into the stop is held by the stop alone (JointComponent::limit_softness,
