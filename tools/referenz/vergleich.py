@@ -435,6 +435,23 @@ def main():
             rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
         rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
                   f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
+        # A run that both sides repeat from other start heights ("streuung": the standing robot and the
+        # robot turning on the spot, whose feet stick and slip - its numbers move by themselves from run to
+        # run, on both sides) is judged by the mean over all its runs; the single runs are named.
+        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
+        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
+        if repeated:
+            all_a = [a] + [run_metrics(r, dt) for r in more_a]
+            all_b = [b] + [run_metrics(r, dt) for r in more_b]
+
+        def mean_of(key):
+            """IST's and SOLL's value of a run - the mean over its repeats where it has them - and the words."""
+            if not repeated:
+                return a[key], b[key], f"IST {a[key]:.4f}, SOLL {b[key]:.4f}"
+            va, vb = [m[key] for m in all_a], [m[key] for m in all_b]
+            return (float(np.mean(va)), float(np.mean(vb)),
+                    f"Mittel aus {len(va)} Läufen: IST {np.mean(va):.4f} (einzeln {min(va):.4f} bis {max(va):.4f}), "
+                    f"SOLL {np.mean(vb):.4f} (einzeln {min(vb):.4f} bis {max(vb):.4f})")
         # A command the SOLL does not walk on (under a twentieth of it: velstand stands still when told to
         # go backwards) is judged as standing - a speed relative to none says nothing.
         walks = abs(cmd[0]) > 0 and abs(b["tempo_vor"]) >= 0.05 * abs(cmd[0])
@@ -442,19 +459,13 @@ def main():
             rep.check("lauf", "tempo", f"{label}: Laufgeschwindigkeit, Abweichung relativ zum SOLL", abs(a["tempo_vor"] - b["tempo_vor"]) / max(abs(b["tempo_vor"]), 1e-6),
                       f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}", lauf=label)
         else:
-            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]),
-                      f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}" + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
+            ma, mb, words = mean_of("drift")
+            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, ma - mb),
+                      words + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
         if abs(cmd[2]) > 0:
-            rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
-                      f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)
-        # A run that both sides repeat from other start heights ("streuung": the standing robot, whose
-        # joints stick and slip - its numbers move by themselves from run to run, on both sides) is
-        # judged by the mean over all its runs; the single runs are named.
-        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
-        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
-        if repeated:
-            all_a = [a] + [run_metrics(r, dt) for r in more_a]
-            all_b = [b] + [run_metrics(r, dt) for r in more_b]
+            ma, mb, words = mean_of("drehrate")
+            rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(ma - mb) / max(abs(mb), 1e-6),
+                      words + f" rad/s, Kommando {cmd[2]:.2f}", lauf=label)
         for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"),
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
             if repeated:
@@ -481,6 +492,39 @@ def main():
         touched = {name: n for name, n in own.items() if n > 0}
         rep.info("lauf", "SOLL: der Roboter berührt sich selbst (Ticks je Lauf)",
                  ", ".join(f"{name} {n}" for name, n in touched.items()) if touched else "in keinem Lauf")
+    # Measured: what the fallen robot lies on (runs "home" and "home_spiel" after 2 s, no policy): the
+    # floor's normal force on each link, IST and SOLL, as the mean over the ticks.
+    for label in ("home", "home_spiel"):
+        x, y = next((r for r in ist["laeufe"] if r["name"] == label), None), soll_runs.get(label)
+        if not x or not y or "boden_glieder" not in x["ticks"][0] or "boden_glieder" not in y["ticks"][0]:
+            continue
+        settle = int(round(2.0 / dt))
+        def lies(run):
+            ticks = run["ticks"][settle:]
+            names = {k for t in ticks for k in t["boden_glieder"]}
+            return {k: float(np.mean([t["boden_glieder"].get(k, 0.0) for t in ticks])) for k in names}
+        la, lb = lies(x), lies(y)
+        order = sorted(set(la) | set(lb), key=lambda k: -max(la.get(k, 0.0), lb.get(k, 0.0)))
+        rep.info("lauf", f"{label} nach 2 s: worauf der Roboter liegt (Bodenkraft je Glied, N, IST / SOLL)",
+                 ", ".join(f"{k} {la.get(k, 0.0):.2f} / {lb.get(k, 0.0):.2f}" for k in order) +
+                 f"; zusammen {sum(la.values()):.2f} / {sum(lb.values()):.2f}")
+        if "boden_punkte" in x["ticks"][0] and "boden_punkte" in y["ticks"][0]:
+            def points(run, k):
+                return float(np.mean([t["boden_punkte"].get(k, 0) for t in run["ticks"][settle:]]))
+            rep.info("lauf", f"{label} nach 2 s: Kontaktpunkte je Glied (Mittel, IST / SOLL)",
+                     ", ".join(f"{k} {points(x, k):.2f} / {points(y, k):.2f}" for k in order))
+        def spin(run):
+            w = np.array([t["w"] for t in run["ticks"][settle:]])
+            return np.sqrt(np.mean(w ** 2, axis=0))
+        sa, sb = spin(x), spin(y)
+        rep.info("lauf", f"{label} nach 2 s: Rumpf-Drehgeschwindigkeit je Weltachse x, y, z (Effektivwert, rad/s, IST / SOLL)",
+                 ", ".join(f"{a} {u:.4f} / {v:.4f}" for a, u, v in zip("xyz", sa, sb)))
+        if "boden_geome" in y["ticks"][0]:
+            ticks = y["ticks"][settle:]
+            geoms = {g for t in ticks for g in t["boden_geome"]}
+            mean = {g: float(np.mean([t["boden_geome"].get(g, 0.0) for t in ticks])) for g in geoms}
+            rep.info("lauf", f"{label} nach 2 s: die Geome des SOLL auf dem Boden (N)",
+                     ", ".join(f"{g} {v:.2f}" for g, v in sorted(mean.items(), key=lambda kv: -kv[1])))
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
     # still in the same state - the run "home" (no policy) until the reference tips over.
     names = km.get("servo", {}).get("namen")

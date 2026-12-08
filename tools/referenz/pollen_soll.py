@@ -63,7 +63,9 @@ PLAY_SCENE = "scene_backlash.xml"
 # The runs that are repeated from other start heights: those in which the robot stands. Its joints stick
 # and slip, a single run's joint speed is a few jerks (0.0004 to 0.005 rad/s) and moves by itself.
 # Backwards at 0.2 m/s is such a run too: Pollen's policy does not walk on that command.
-STREUUNG = ("stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel")
+# And turning on the spot: its feet stick and slip on the floor, and where the trunk ends up moves by
+# itself - measured in Kern, drehen_1.0_spiel's drift from 0.1 mm higher starts: 0.081 to 0.116 m.
+STREUUNG = ("stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel", "drehen_1.0", "drehen_1.0_spiel")
 STREUUNG_RUNS = 8
 STREUUNG_STEP = 1e-4           # m
 PICK_AT = 1.0                  # s
@@ -293,6 +295,46 @@ def wheel_frames(model, data):
     return wheels
 
 
+def link_name(model, body):
+    """A body as Kern names its link: after the servo joint that turns it (a body without one is part
+    of its parent's link), the trunk "trunk"."""
+    while body > 0:
+        for j in range(model.body_jntadr[body], model.body_jntadr[body] + model.body_jntnum[body]):
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
+                return "trunk"
+            joint = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, j)
+            if model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE and not joint.startswith("passive_"):
+                return joint
+        body = int(model.body_parentid[body])
+    return "welt"
+
+
+def floor_loads(model, data):
+    """What carries the robot on the floor now, link by link (link_name): the normal force (N) of all
+    its geoms' contacts with the floor, soles included - where a fallen robot lies; how many contact
+    points carry each link; and which geoms (by name, else "geom <id>") carry how much."""
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    out, points, geoms, force = {}, {}, {}, np.zeros(6)
+    for i in range(data.ncon):
+        c = data.contact[i]
+        g1, g2 = int(c.geom[0]), int(c.geom[1])
+        if floor not in (g1, g2):
+            continue
+        mujoco.mj_contactForce(model, data, i, force)
+        if not force[0] > 0:
+            continue
+        mine = g2 if g1 == floor else g1
+        name = link_name(model, int(model.geom_bodyid[mine]))
+        out[name] = out.get(name, 0.0) + float(force[0])
+        points[name] = points.get(name, 0) + 1
+        mesh = int(model.geom_dataid[mine]) if model.geom_type[mine] == mujoco.mjtGeom.mjGEOM_MESH else -1
+        geom = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, mine) or
+                f"{mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[mine]))}:"
+                f"{mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_MESH, mesh) if mesh >= 0 else mine}")
+        geoms[geom] = geoms.get(geom, 0.0) + float(force[0])
+    return out, points, geoms
+
+
 def foot_contacts(model, data, feet):
     """Each sole's contacts with the floor now: [x, y, z, normal force N, distance m, friction force N,
     then in the contact's own frame: the foot's speed at the point along the normal and the two
@@ -445,6 +487,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
         if watch:
             watch.tick(model, data, action, policy)
         kontakt, andere = foot_contacts(model, data, feet)
+        lying = floor_loads(model, data)
         # the robot touching itself (two of its own geoms): Pollen's test scene has that, training's model less
         selbst = int(sum(1 for c in data.contact[:data.ncon] if floor_geom not in (int(c.geom[0]), int(c.geom[1]))))
         quat = data.qpos[qadr + 3:qadr + 7].copy()
@@ -459,7 +502,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere, "selbst": selbst, "servo": dict(servo),
+                      "kontakt": kontakt, "boden_sonst": andere, "boden_glieder": lying[0], "boden_punkte": lying[1], "boden_geome": lying[2], "selbst": selbst, "servo": dict(servo),
                       **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
                          if play and all(play_adr) else {}),
                       # the friction each servo's joint gave in the last step (N*m)
@@ -688,8 +731,8 @@ def main():
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
         runs, cpu, scatter = [], [], {}
-        # How far a run's numbers move by themselves: the standing robot started a little higher, in
-        # steps of 0.1 mm. (Its joints stick and slip: the joint speed is a few short jerks a second.)
+        # How far a run's numbers move by themselves: the standing (and the turning) robot started a little
+        # higher, in steps of 0.1 mm. (Its joints and feet stick and slip: a few short jerks a second.)
         for lauf in LAEUFE:
             if lauf[0] in STREUUNG:
                 scatter[lauf[0]] = []

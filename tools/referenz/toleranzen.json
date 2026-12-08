@@ -115,17 +115,12 @@
   "rumpf_drehung_rms@home": {
    "grenze": 0.25,
    "stand": 0.55,
-   "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
+   "was": "der umgefallene Roboter liegt in beiden auf Kopf und Sohlen, mit denselben Kräften; im SOLL trägt den Kopf der Kieferrahmen (jaw) auf meist einem Punkt (MuJoCos Regel), in Kern die Kopfschale auf zwei (Box3D): er rollt in Kern kaum um die Längsachse (docs/referenzvergleich.md)"
   },
   "rumpf_drehung_rms@home_spiel": {
    "grenze": 0.25,
    "stand": 0.55,
-   "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
-  },
-  "drift@drehen_1.0_spiel": {
-   "grenze": 0.02,
-   "stand": 0.025,
-   "was": "velstand v7 (seit 7.12.2026, vorher v8) dreht sich mit Getriebespiel auf der Stelle in Kern 2,1 cm weiter vom Ort weg als im SOLL (IST 0,105, SOLL 0,085 m); die Drehrate liegt innerhalb ihrer Grenze (docs/referenzvergleich.md)"
+   "was": "der umgefallene Roboter liegt in beiden auf Kopf und Sohlen, mit denselben Kräften; im SOLL trägt den Kopf der Kieferrahmen (jaw) auf meist einem Punkt (MuJoCos Regel), in Kern die Kopfschale auf zwei (Box3D): er rollt in Kern kaum um die Längsachse (docs/referenzvergleich.md)"
   }
  },
  "rollen": {

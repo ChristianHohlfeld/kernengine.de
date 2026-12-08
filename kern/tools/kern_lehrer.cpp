@@ -6,6 +6,7 @@
 //
 // Long runs (on a server, say): --checkpoint run.ckpt saves the whole learner every --save-every
 // iterations; --resume run.ckpt carries on from it.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -14,6 +15,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <array>
+#include <iterator>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,6 +65,7 @@ struct Options : TrainOptions {
   i32 play = 0;
   std::string policies;
   std::string walking;  // --laufnetz: this network walks in place of velstand (the other direction: a network trained in Kern)
+  std::string replay;   // --aktionen soll.json: the reference's actions tick by tick in place of the network (open loop)
   i32 randomized = 0;
   std::string play_net, play_practice;
   i32 episodes = 10;
@@ -276,6 +281,24 @@ struct ReferenzWorld {
 };
 
 int referenz(const Options& o) {
+  // --aktionen: each run of the reference (pollen_soll.py) with the actions its network gave, tick by
+  // tick: Kern runs them open loop - no network, the same servo goals - and where the two simulations
+  // go apart is the physics alone, not a policy that answers its own difference.
+  std::map<std::string, std::vector<std::array<f32, 14>>> replay;
+  if (!o.replay.empty()) {
+    const std::vector<u8> bytes = read_file(o.replay);
+    json::Value soll;
+    if (bytes.empty() || !json::parse(std::string(bytes.begin(), bytes.end()), soll)) { std::fprintf(stderr, "cannot read %s\n", o.replay.c_str()); return 1; }
+    for (const json::Value& run : soll["laeufe"].items()) {
+      std::vector<std::array<f32, 14>>& actions = replay[run["name"].as_string()];
+      for (const json::Value& tick : run["ticks"].items()) {
+        std::array<f32, 14> a{};
+        const json::Value& v = tick["aktion"];
+        for (std::size_t j = 0; j < 14 && j < v.size(); ++j) a[j] = static_cast<f32>(v[j].as_number());
+        actions.push_back(a);
+      }
+    }
+  }
   FILE* f = std::fopen(o.referenz.c_str(), "wb");
   if (!f) { std::fprintf(stderr, "cannot write %s\n", o.referenz.c_str()); return 1; }
   const f32 S = game::kWalkerScale, S3 = S * S * S, S5 = S3 * S * S;
@@ -428,7 +451,10 @@ int referenz(const Options& o) {
     game::GameWorld& w = *r.world;
     const bool home = std::strncmp(l.name, "home", 4) == 0;
     const f32 zero[14] = {};
-    if (home) {
+    const auto actions = replay.find(l.name);
+    const bool open_loop = !o.replay.empty();
+    if (open_loop && actions == replay.end()) continue;  // (a run the reference does not have)
+    if (home || open_loop) {
       w.set_walker_external(r.duck, true);
       w.set_walker_action(r.duck, zero);
     }
@@ -449,6 +475,19 @@ int referenz(const Options& o) {
       foot[side] = w.actor_body(a.id);
       foot_start[side] = w.physics().pose(foot[side]).rotation;
     }
+    // What carries the robot on the floor, link by link (named after its servo joint, the trunk
+    // "trunk"; the beak's lower half is the head's in Pollen's model: "head_roll"), as
+    // tools/referenz/pollen_soll.py names MuJoCo's bodies: where a fallen robot lies.
+    std::vector<std::pair<std::string, physics::Body>> links;
+    for (const game::Actor& a : r.level.actors) {
+      if (a.id < r.duck) continue;
+      static const char* const kServos[] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch",
+                                            "head_yaw", "head_roll", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
+      const bool servo = std::any_of(std::begin(kServos), std::end(kServos), [&](const char* n) { return a.name == n; });
+      if (a.id == r.duck) links.push_back({"trunk", w.actor_body(a.id)});
+      else if (servo) links.push_back({a.name, w.actor_body(a.id)});
+      else if (a.name == "mouth") links.push_back({"head_roll", w.actor_body(a.id)});
+    }
     const f32 sub_step = 1.0f / (game::kWalkerStepHz * static_cast<f32>(game::kWalkerSubsteps));
     std::fprintf(f, "%s\n{\"name\":\"%s\",\"kommando\":[%.9g,%.9g,%.9g],\"ticks\":[", first_run ? "" : ",", l.name, static_cast<double>(l.vx), static_cast<double>(l.vy),
                  static_cast<double>(l.wz));
@@ -460,6 +499,7 @@ int referenz(const Options& o) {
         const std::string refused = w.walker_skill(r.duck, l.skill);
         if (!refused.empty()) { std::fprintf(stderr, "%s: %s\n", l.name, refused.c_str()); std::fclose(f); return 1; }
       }
+      if (open_loop) w.set_walker_action(r.duck, t < static_cast<int>(actions->second.size()) ? actions->second[t].data() : zero);
       int guard = 0;
       do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
       game::GameWorld::WalkerProbe p;
@@ -502,6 +542,32 @@ int referenz(const Options& o) {
       json_numbers(f, p.servo_friction, 14);
       std::fprintf(f, "},\"reibkraft\":");
       json_numbers(f, p.servo_friction_given, 14);
+      std::map<std::string, f32> carried;
+      std::map<std::string, int> carrying;
+      for (const auto& link : links) {
+        std::vector<physics::ContactPoint> points;
+        if (link.second.valid()) w.physics().contact_points(link.second, points);
+        for (const physics::ContactPoint& c : points) {
+          if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * S) continue;  // the floor, not another link
+          const f32 force = c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3;
+          if (!(force > 0)) continue;
+          carried[link.first] += force;
+          ++carrying[link.first];
+        }
+      }
+      std::fprintf(f, ",\"boden_glieder\":{");
+      bool first_link = true;
+      for (const auto& c : carried) {
+        std::fprintf(f, "%s\"%s\":%.6g", first_link ? "" : ",", c.first.c_str(), static_cast<double>(c.second));
+        first_link = false;
+      }
+      std::fprintf(f, "},\"boden_punkte\":{");
+      first_link = true;
+      for (const auto& c : carrying) {
+        std::fprintf(f, "%s\"%s\":%d", first_link ? "" : ",", c.first.c_str(), c.second);
+        first_link = false;
+      }
+      std::fprintf(f, "}");
       std::fprintf(f, ",\"fuss\":[%d,%d],\"kontakt\":[", p.foot_contact[0] ? 1 : 0, p.foot_contact[1] ? 1 : 0);
       // Each sole's contact points with the floor after this tick's last sub-step: where they are on
       // the sole (the link's frame of the home pose, real metres) and what each carries (N, real:
@@ -532,9 +598,11 @@ int referenz(const Options& o) {
   std::fprintf(f, ",\n\"streuung\":{");
   bool first_scatter = true;
   for (const Lauf& l : laeufe) {
-    // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too -
-    // tools/referenz/pollen_soll.py STREUUNG)
-    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0 && std::strcmp(l.name, "rueck_0.2") != 0 && std::strcmp(l.name, "rueck_0.2_spiel") != 0) continue;
+    // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too;
+    // and turning on the spot, whose drift is the feet's stick and slip - tools/referenz/pollen_soll.py STREUUNG)
+    static const char* const kScatter[] = {"stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel", "drehen_1.0", "drehen_1.0_spiel"};
+    if (std::none_of(std::begin(kScatter), std::end(kScatter), [&](const char* n) { return std::strcmp(l.name, n) == 0; })) continue;
+    if (!o.replay.empty()) break;  // (open loop: the runs only)
     std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
     first_scatter = false;
     for (int k = 1; k <= kScatterRuns; ++k) {
@@ -1029,6 +1097,7 @@ int main(int argc, char** argv) {
     else if (a == "--spielen") o.play = 1;
     else if (a == "--policies") o.policies = next();
     else if (a == "--laufnetz") o.walking = next();
+    else if (a == "--aktionen") o.replay = next();
     else if (a == "--spielen-spur") o.play = 2;
     else if (a == "--netz") o.play_net = next();
     else if (a == "--biss-fenster") o.play = 3;
@@ -1050,7 +1119,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
-                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
