@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18804
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18805   # (14b uses order_port + 1)
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
