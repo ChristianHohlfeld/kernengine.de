@@ -515,6 +515,15 @@ class CharacterMover {
   /// Planes touched in the last step (triggers and pickups the mover walked into).
   const std::vector<MoverPlane>& planes() const { return planes_; }
   Capsule capsule() const;   // relative to position()
+  /// Everything a step carries over to the next (network play: what a server confirms and a client
+  /// predicts from - the same state gives the same steps).
+  struct State {
+    Vec3 position, velocity;
+    f32 pogo = 0;
+    bool on_ground = false;
+  };
+  State state() const { return {position_, velocity_, pogo_, on_ground_}; }
+  void set_state(const State& s) { position_ = s.position; velocity_ = s.velocity; pogo_ = s.pogo; on_ground_ = s.on_ground; }
 
  private:
   Vec3 position_, velocity_;
