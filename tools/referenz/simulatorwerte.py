@@ -23,6 +23,10 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
   (scene.xml, robot_groundcontact.xml: the battery, the hips, the legs, the head's shells and the
   beak's frame) - what a robot that fell lies on there. Per geom its body, mesh ("netz"), friction
   and the hull with its graph, in the model's order.
+* "aussen": the same for the printed parts of the trunk and the head as the MJCF has them (every mesh
+  geom of "trunk_base" and "jaw_soft" but the servo housings, robot_allcollisions_backlash.xml): the
+  robot's outside, on which the real robot lies when it falls on its side or back; the importer
+  takes those that can touch flat ground.
 * "koerper_invweight0": per model ("laufen", "rollen") and body what MuJoCo takes as the body's
   inverse inertia where it sets a contact's softness (mjModel.body_invweight0: translation 1/kg,
   rotation 1/(kg m^2)), with BAM's rotor inertia on the servo joints.
@@ -106,6 +110,15 @@ def main(argv):
             print(f"{geom['koerper']}/{geom['netzname']}: condim {geom['condim']}, priority {geom['priority']} - not MJCF's defaults")
             return 1
         shells.append({"koerper": geom["koerper"], "netz": geom["netzname"], "reibung": geom["reibung"][0], **graph(geom)})
+    outside = []
+    for geom in soll.get("aussen", []):
+        if geom.get("netz") is None or geom["condim"] != 3 or geom["priority"] != 0:
+            print(f"{geom['koerper']}/{geom['netzname']}: no hull graph, or not MJCF's defaults")
+            return 1
+        outside.append({"koerper": geom["koerper"], "netz": geom["netzname"], "reibung": geom["reibung"][0], **graph(geom)})
+    if not outside:
+        print("the SOLL names no printed parts of trunk and head (aussen)")
+        return 1
     wheel_of = {j["koerper"]: j for j in roll["gelenke"] if j["name"].endswith("_wheel")}
     tyres, shared = [], None
     for geom in roll["geome"]:
@@ -149,7 +162,7 @@ def main(argv):
            "spiel": {"bereich": one["bereich"], "armatur": one["armatur"], "daempfung": one["daempfung"], "solref": one["solref_limit"],
                      "solimp": one["solimp_limit"], "dof_invweight0": {name: j["dof_invweight0"] for name, j in behind.items()}},
            "gelenkanschlag": {"solref": stop["solref_limit"], "solimp": stop["solimp_limit"]},
-           "sohlen": soles, "reifen": {**shared, "raeder": tyres}, "schalen": shells}
+           "sohlen": soles, "reifen": {**shared, "raeder": tyres}, "schalen": shells, "aussen": outside}
     if check:
         have = json.load(open(argv[2]))
         have.pop("quelle", None)

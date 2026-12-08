@@ -176,7 +176,26 @@ def static_model(repo, ip):
                        "begrenzt": bool(model.jnt_limited[j]), "home": home.get(j, 0.0),
                        "servo": j in home, "armatur": float(model.dof_armature[dof]),
                        "daempfung": float(model.dof_damping[dof]), "reibung": float(model.dof_frictionloss[dof])})
-    return {"modell": STATIC_XML, "koerper": bodies, "gelenke": joints,
+    # The printed parts of trunk and head as the MJCF has them (every mesh but the servo housings): the
+    # robot's outside. Pollen's test scene lets only some of them touch the floor (contact_model); the
+    # real robot lies on all of them. Each with MuJoCo's hull, relative to its body, home pose.
+    outside = []
+    for g in range(model.ngeom):
+        b = int(model.geom_bodyid[g])
+        if name(model, mujoco.mjtObj.mjOBJ_BODY, b) not in ("trunk_base", "jaw_soft") or model.geom_type[g] != mujoco.mjtGeom.mjGEOM_MESH:
+            continue
+        if model.geom_contype[g] == 0 and model.geom_conaffinity[g] == 0:
+            continue
+        m = int(model.geom_dataid[g])
+        mesh = name(model, mujoco.mjtObj.mjOBJ_MESH, m)
+        if mesh == "xl330":
+            continue
+        v = np.array(model.mesh_vert[model.mesh_vertadr[m]:model.mesh_vertadr[m] + model.mesh_vertnum[m]], dtype=float)
+        r = data.geom_xmat[g].reshape(3, 3)
+        outside.append({"koerper": name(model, mujoco.mjtObj.mjOBJ_BODY, b), "netzname": mesh, "name": name(model, mujoco.mjtObj.mjOBJ_GEOM, g),
+                        "reibung": model.geom_friction[g].tolist(), "condim": int(model.geom_condim[g]), "priority": int(model.geom_priority[g]),
+                        "punkte": (v @ r.T + data.geom_xpos[g] - data.xpos[b]).tolist(), "netz": hull_graph(model, g)})
+    return {"modell": STATIC_XML, "koerper": bodies, "gelenke": joints, "aussen": outside,
             "gesamt": {"masse": total, "schwerpunkt": (com - origin).tolist(), "traegheit": tensor6(whole)}}
 
 
