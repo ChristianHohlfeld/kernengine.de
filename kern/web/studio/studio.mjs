@@ -991,6 +991,8 @@ class StudioPage {
 
   render(s) {
     const logicOpen = !!s.logic?.open;
+    if (this.wasLogicOpen && !logicOpen && this.bpRestoreDrawer) this.toggleDrawer("blueprints");
+    this.wasLogicOpen = logicOpen;
     $("#logicEditor").hidden = !logicOpen;
     $("#main").classList.toggle("logic-open", logicOpen);  // the Blueprint editor has its own panels
     // Closing the editor must not leave the keyboard focus on a hidden control (keys would vanish).
@@ -1671,6 +1673,7 @@ class StudioPage {
 
   // ---- drawer ---------------------------------------------------------------------------
   toggleDrawer(tab) {
+    this.bpRestoreDrawer = false;   // (what one does with the drawer oneself counts - see bpOpen)
     const d = $("#drawer");
     if (tab === false) d.hidden = true;
     else if (typeof tab === "string") { d.hidden = false; this.drawerTab(tab); }
@@ -1897,7 +1900,11 @@ class StudioPage {
   }
   bpOpen(name, cpp = false) {
     if (!this.projectCommand({cmd: "logicOpen", program: name})?.ok) return;
-    this.toggleDrawer(false);   // (the Blueprint editor gets the room - Ctrl+Space brings the Blueprints back)
+    // (the Blueprint editor gets the room - Ctrl+Space brings the Blueprints back; back at the viewport the drawer is
+    // open again, as it was)
+    const wasOpen = !$("#drawer").hidden;
+    this.toggleDrawer(false);
+    this.bpRestoreDrawer = wasOpen;
     this.flushUi();
     if (cpp) this.logic.openCpp();
   }

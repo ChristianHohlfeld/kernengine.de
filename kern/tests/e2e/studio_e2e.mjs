@@ -613,9 +613,9 @@ const vpCenter = async (page, i = 0) => {
     const drawerAfter = await page.locator("#drawer").isHidden();
     check(bpOpened && drawerAfter, "blueprints: a double-click opens it in the Blueprint editor (the drawer makes room)" +
           (bpOpened && drawerAfter ? "" : `: opened ${!!bpOpened}, drawer hidden ${drawerAfter}, logic ${JSON.stringify((await state(page)).logic?.ownerName ?? null)}, errors ${JSON.stringify(errors.slice(-3))}`));
-    if (!drawerAfter) await page.click("#drawerClose");
     await cmd(page, {cmd: "logicClose"});
-    await page.click("#drawerBtn");
+    check(await until(async () => await page.locator("#drawer").isVisible() && await bpTile("Spiel").isVisible()),
+          "blueprints: back at the viewport the drawer is open again, as it was");
     await bpTile("Spiel").click({button: "right"});
     await page.locator("#menuLayer .mi", {hasText: /^Duplicate/}).click();
     const bpRename = page.locator("#bpPane .bp-rename");

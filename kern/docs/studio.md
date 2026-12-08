@@ -143,7 +143,8 @@ einer anderen Seite lehnt er ab.
 - **Blueprints im Content Drawer** – die Logik des Projekts wie in Unreals Content Browser: links die Ordner (das Feld
   `folder` eines Programm-Blueprints, `a/b` liegt in `a`; „Alle Blueprints“), rechts je Blueprint eine Kachel (Blueprint
   oder Funktionsbibliothek, Zahl der Funktionen und Knoten; ein grüner Punkt: offen im Blueprint-Editor). Doppelklick
-  oder Enter (mit dem Finger: den gewählten noch einmal antippen) öffnet ihn im Blueprint-Editor, das Kontextmenü außerdem **als C++** (dieselbe Sache in ihrer zweiten
+  oder Enter (mit dem Finger: den gewählten noch einmal antippen) öffnet ihn im Blueprint-Editor (der Drawer
+  macht Platz und ist zurück im Viewport wieder offen), das Kontextmenü außerdem **als C++** (dieselbe Sache in ihrer zweiten
   Schreibweise: lesen, ändern, anwenden); F2 benennt um, Strg+D kopiert (die Kopie wird gleich benannt), Entf löscht
   (Rückgängig im Hinweis und mit Strg+Z), „Verschieben nach“ oder Ziehen auf einen Ordner verschiebt, „Hinzufügen“ legt
   einen Blueprint oder eine Funktionsbibliothek im gezeigten Ordner an, „Neuer Ordner“ einen Ordner (gleich zum Benennen;
