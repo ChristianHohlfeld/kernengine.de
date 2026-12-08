@@ -14642,6 +14642,52 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
+TEST(micro_duck_fallen_on_its_back_lies_on_its_trunk) {
+  // On its back (or upside down) the trunk carries the robot - on what Pollen's test scene lets touch
+  // the floor (the battery) and the servo housings - on MuJoCo's soft contact, a fraction of a
+  // millimetre into the floor once it has settled. Measured (8.12.2026): with the trunk's printed
+  // shells as colliders as well (robot_allcollisions) every number here is the same to the last
+  // digit - the shells never reach the floor before battery, housings, hips and head do; on its side
+  // the legs and the head prop it up and the trunk does not touch at all.
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  for (const Vec3 turned : {Vec3{0, -90, 0}, Vec3{180, 0, 0}}) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, 0.3f}, false);
+    l.find(duck)->transform.rotation = turned;
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    // (no network: the servos hold the home pose, as the reference's run "home" - velstand would get up)
+    const f32 hold[14] = {};
+    f.world->set_walker_external(duck, true);
+    f.world->set_walker_action(duck, hold);
+    const physics::Body trunk = f.world->actor_body(duck);
+    int carrying = 0;
+    f32 deepest = 0;
+    for (int i = 0; i < 300; ++i) {
+      f.world->step(1.0f / 100, {});
+      if (i < 200) continue;  // (falling and settling)
+      std::vector<physics::ContactPoint> points;
+      f.world->physics().contact_points(trunk, points);
+      bool carries = false;
+      for (const physics::ContactPoint& c : points) {
+        if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * game::kWalkerScale) continue;
+        carries = carries || c.step_impulse > 0;
+        deepest = min_of(deepest, c.separation / game::kWalkerScale);
+      }
+      carrying += carries;
+    }
+    Mat4 m;
+    f.world->actor_matrix(duck, m);
+    if (print) std::printf("turned %+.0f %+.0f: trunk at %.4f m, carries in %d of the last 100 steps, deepest %.2f mm\n", turned.x, turned.y,
+                           m.translation().z / game::kWalkerScale, carrying, 1000 * deepest);
+    CHECK(carrying == 100);
+    CHECK(deepest > -0.001f);
+  }
+}
+
 TEST(micro_duck_housings_touch_by_mujocos_law_and_only_the_beaks_pads_are_tpu) {
   // What a hull is comes from the importer (DuckHullKind), not from its friction: since the housings
   // have MuJoCo's friction 1 on the floor, they must still touch by MuJoCo's contact law (soft) and
