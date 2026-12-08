@@ -1769,7 +1769,7 @@ class StudioPage {
       <div class="bp-bar"><button class="btn" data-bp-add>${icon("plus")}<span>Add</span></button><span class="bp-where">${where}</span><span class="dim">${shown.length} ${shown.length === 1 ? "item" : "items"}</span>
         <span class="spacer"></span><span class="dim bp-hint">Double-click opens · right-click for more · drag onto a folder moves</span>
         <button class="btn" data-bp-save title="Save Project: the .kproject with its Blueprints"${p.dirty ? "" : " disabled"}>${icon("save")}<span>Save Project${p.dirty ? " *" : ""}</span></button></div>
-      <div class="bp-grid">${grid || `<div class="empty dim">${list.length ? "No Blueprint here" : "The project has no Blueprints yet - Add makes one"}</div>`}</div></div></div>`;
+      <div class="bp-grid">${grid || `<div class="empty dim">${!list.length ? "The project has no Blueprints yet - Add makes one" : q ? "No Blueprint matches" : "An empty folder: drag Blueprints onto it, or Add makes one here"}</div>`}</div></div></div>`;
     if (hadFocus && this.bpSel != null) pane.querySelector(`.bp-tile[data-bp="${CSS.escape(this.bpSel)}"]`)?.focus();
     const finput = pane.querySelector(".bp-frename");
     if (finput) {
