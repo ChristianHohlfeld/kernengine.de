@@ -276,6 +276,13 @@ class World {
   bool awake(Body body) const;
   f32 mass(Body body) const;
   BodyType body_type(Body body) const;
+  /// Pose and velocities, to put a body back where it was.
+  struct BodyState {
+    Pose pose;
+    Vec3 linear, angular;
+  };
+  BodyState body_state(Body body) const { return {pose(body), linear_velocity(body), angular_velocity(body)}; }
+  void set_body_state(Body body, const BodyState& s) { set_pose(body, s.pose); set_linear_velocity(body, s.linear); set_angular_velocity(body, s.angular); }
   void set_body_type(Body body, BodyType type);
   /// What the body's shapes collide with (their mask bits, in shape order) - and setting it: one
   /// mask per shape (the last one repeats for the shapes beyond). The shapes' own categories stay,
@@ -520,6 +527,15 @@ class CharacterMover {
   /// Planes touched in the last step (triggers and pickups the mover walked into).
   const std::vector<MoverPlane>& planes() const { return planes_; }
   Capsule capsule() const;   // relative to position()
+  /// Everything a step carries over to the next (network play: what a server confirms and a client
+  /// predicts from - the same state gives the same steps).
+  struct State {
+    Vec3 position, velocity;
+    f32 pogo = 0;
+    bool on_ground = false;
+  };
+  State state() const { return {position_, velocity_, pogo_, on_ground_}; }
+  void set_state(const State& s) { position_ = s.position; velocity_ = s.velocity; pogo_ = s.pogo; on_ground_ = s.on_ground; }
 
  private:
   Vec3 position_, velocity_;

@@ -168,6 +168,32 @@ struct KERN_BLUEPRINT_TYPE SoldierState {
   f32 damage_yaw = 0;              // world yaw (degrees) the last damage came from
 };
 
+/// Network play: one fixed step of a player's input, numbered. The client sends them all and moves its
+/// own player with them at once (client-side prediction); the server runs each exactly once, in order.
+struct PawnCommand {
+  u32 sequence = 0;
+  PlayInput input;
+};
+
+/// Network play: where a player's movement stands after a command - what the server confirms and the
+/// client predicts from (the same state and the same commands give the same steps). A walking player
+/// (soldier, character) is its mover; a driven one (rolling, vehicle, hover car, flyer) its body. Then
+/// everything its controller carries from step to step.
+struct PawnMotion {
+  u32 sequence = 0;                      // the last command it ran
+  u32 queued = 0, starved = 0;           // its commands waiting on the server; steps since the last motion that had none
+  bool walks = false;                    // a mover (else: a body)
+  physics::CharacterMover::State mover;
+  f32 height = 0;                        // the capsule's (it follows the crouch)
+  physics::Pose pose;                    // a body: its pose and velocities
+  Vec3 linear, angular;
+  // the controller's state
+  f32 crouch = 0, coyote = 0, jump_buffer = 0, clock = 0, facing = 0;
+  f32 boost = 1, boost_hold = 0, lift_hold = 0, boost_pulse = 0, fall_speed = 0, flip = 0, flip_dir = 0;
+  f32 tap_time = -10, tap_dir = 0, grip = 7.5f, steer_vis = 0, pitch_vis = 0, last_forward = 0;
+  bool jump_latch = false, boost_latch = false, lifting = false, steer_released = true, airborne = false, was_boosting = false, faces = false;
+};
+
 struct KERN_BLUEPRINT_TYPE SimStats {
   u32 bodies = 0, awake = 0, shapes = 0, joints = 0, broken_joints = 0, contacts = 0;
   u64 steps = 0;
@@ -287,6 +313,29 @@ class GameWorld {
   ActorId pawn_source(ActorId pawn) const;
   /// Input of a remote player's pawn (used in the next fixed steps).
   void set_pawn_input(ActorId pawn, const PlayInput& input);
+  /// Server: a remote player's numbered commands (any order, repeats ignored). Its pawn runs each
+  /// exactly once, in order, one per fixed step. A walking player (soldier, character) runs more at once
+  /// only with the steps it waited (at most a quarter second): never faster than the clock. A driven
+  /// one (rolling, vehicle, hover car, flyer: one physics step each) runs its last one again when none
+  /// is there (PawnMotion::starved: its client then runs a little ahead). A lost command is the one
+  /// before it again. A walker takes the newest as its input (with a press of any of them).
+  void queue_pawn_commands(ActorId pawn, const std::vector<PawnCommand>& commands);
+  /// Server: a player's movement after the last command it ran. False: it runs no commands.
+  bool pawn_motion(ActorId pawn, PawnMotion& out);
+  /// Client: whether this machine's player can be moved here at once (every controller but the walker).
+  bool predicts_local() const;
+  /// Client: runs one command of this machine's player at once (prediction) - for a driven one with a
+  /// physics step of its body -, its sounds and camera feel with `effects`. False: it cannot be.
+  bool predict_local(const PlayInput& command, f32 dt, bool effects);
+  /// Client: this machine's player's movement, and setting it (the server's, to run the commands it
+  /// has not confirmed yet again from there).
+  bool local_motion(PawnMotion& out) const;
+  bool set_local_motion(const PawnMotion& motion);
+  /// Client: this machine's player's pose after its last predicted step, and how it is shown.
+  bool local_pose(physics::Pose& out) const;
+  void present_local(const physics::Pose& pose);
+  /// Client: a sound the server sent that this machine already played for its own player.
+  bool predicted_cue(const SoundCue& cue) const;
   /// The pawn this machine controls and the camera follows.
   void set_local_pawn(ActorId pawn);
   std::vector<ActorId> pawns() const;
@@ -756,6 +805,9 @@ class GameWorld {
   ActorId presented_player_id_ = 0;
   f32 camera_yaw_ = 0, camera_pitch_ = 18, camera_zoom_ = 1;
   bool camera_reset_ = true;
+  // network client: replaying its own player's commands (no sounds) / predicting it (no rules: what it
+  // touches, the server decides)
+  bool muted_ = false, predicting_ = false;
   bool interior_view_ = false, camera_latch_ = false;  // vehicles: the low interior view (no chassis drawn)
   f32 interior_ground_ = 0;
   f32 fov_kick_ = 0;                 // degrees added to the vehicle camera's view with throttle and boost
@@ -772,6 +824,15 @@ class GameWorld {
     ActorId actor = 0, source = 0;
     std::vector<ActorId> actors;      // the pawn's actors (root first)
     PlayInput input;                  // remote players: their latest input
+    // network play: a remote soldier's commands (queue_pawn_commands), the steps it may still run
+    bool commanded = false;
+    std::vector<PawnCommand> commands;  // ascending sequence
+    u32 command_last = 0;               // the last command it ran
+    f32 command_credit = 0;
+    u32 starved = 0;                    // driven: steps without a command since its last motion was sent
+    f32 clock = 0;                      // seconds of its own steps (taps are timed by it: the same on server and client)
+    f32 facing = 0;                     // character: the direction it faces (radians), once it walked
+    bool faces = false;
     f32 yaw = 0;                      // camera yaw for camera-relative movement (degrees)
     Vec3 spawn_position;
     Quat spawn_rotation;
@@ -843,6 +904,18 @@ class GameWorld {
   void start_logic();
   void logic_fire(const char* type, ActorId actor, ActorId other, std::vector<std::pair<std::string, logic::Value>> extra = {}, std::string key = {});
   void logic_inputs(Pawn& pawn, const PlayInput& in);
+  static void control_to_motion(const Pawn& p, PawnMotion& m);
+  static void motion_to_control(const PawnMotion& m, Pawn& p);
+  bool driven_mode(ControlMode m) const { return m == ControlMode::rolling || m == ControlMode::vehicle || m == ControlMode::hovercar || m == ControlMode::flyer; }
+  /// One step of this machine's player on a replica (predict_local): `effects` off - no sound, no feel.
+  void predict_physics_step(f32 dt, bool live);
+  struct SoldierStep { bool jumped = false, landed = false, sprint = false; f32 fall = 0; Vec3 jumped_at; };
+  /// One command of a soldier's movement (crouch, speeds, jump, the mover's step): what the server
+  /// runs for every command and a client for its own (drive_soldier, predict_local).
+  SoldierStep soldier_move(Pawn& p, const ControllerComponent& c, const PlayInput& in, f32 dt, bool dead, physics::Body body);
+  void soldier_footsteps(Pawn& p, f32 dt);
+  /// A remote soldier's queued commands for one fixed step (queue_pawn_commands). False: no soldier.
+  bool run_commands(Pawn& pawn, f32 h);
   void interact(Pawn& pawn);
   std::unique_ptr<LogicHost> logic_host_;
   std::unique_ptr<logic::Runtime> logic_;

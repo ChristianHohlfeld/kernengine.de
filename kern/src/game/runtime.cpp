@@ -1652,6 +1652,7 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
     for (auto& pawn : pawns_) {
       if (mode_ == SimMode::simulate && pawn.get() == local_) continue;  // ejected: the local pawn rests
       pw_ = pawn.get();
+      if (pawn->commanded && pawn.get() != local_ && run_commands(*pawn, h)) continue;
       PlayInput in = pawn.get() == local_ ? input : pawn->input;
       if (pawn.get() == local_) pawn->yaw = camera_yaw_;
       else if (in.has_view_yaw) pawn->yaw = in.view_yaw;
@@ -1723,6 +1724,72 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   } else {
     hud_.message_age += h;
   }
+}
+
+void GameWorld::predict_physics_step(f32 dt, bool live) {
+  // A network client's physics step for its own driven player. Only it moves: the others are kinematic
+  // where they are shown; the traffic (decoration) goes on with the live steps, not with replayed ones.
+  std::vector<std::pair<physics::Body, physics::World::BodyState>> traffic;
+  if (!live)
+    for (const auto& t : traffic_)
+      if (t->body.valid()) traffic.push_back({t->body, physics_.body_state(t->body)});
+  if (live) drive_traffic(dt);
+  physics_.step(dt, clamp(level_.world.substeps, 1, 64));
+  for (const auto& [body, state] : traffic) physics_.set_body_state(body, state);
+}
+
+bool GameWorld::run_commands(Pawn& pawn, f32 h) {
+  const Actor* a = level_.find(pawn.actor);
+  if (!a || !a->controller || a->controller->mode == ControlMode::walker) return false;
+  const ControlMode mode = a->controller->mode;
+  auto run = [&](const PlayInput& in) {
+    pawn.input = in;
+    if (in.has_view_yaw) pawn.yaw = in.view_yaw;
+    pawn.pitch = in.view_pitch;
+    logic_inputs(pawn, in);
+    if (mode == ControlMode::soldier) drive_soldier(in, h);
+    else drive_player(in, h);
+  };
+  if (driven_mode(mode)) {
+    // A driven player: one command a physics step. None there (late, or its client's clock behind):
+    // its last input once more, counted - the client then runs a little ahead (time dilation).
+    if (!pawn.commands.empty()) {
+      const PawnCommand cmd = pawn.commands.front();
+      pawn.commands.erase(pawn.commands.begin());
+      run(cmd.input);
+      pawn.command_last = cmd.sequence;
+    } else {
+      run(pawn.input);
+      ++pawn.starved;
+    }
+    return true;
+  }
+  // A walking player runs its commands: one a step, more only with the steps it waited (at most a
+  // quarter second of them) - never faster than the clock (Source's usercmds; no speed hack).
+  const f32 burst = max_of(1.0f, clamp(level_.world.step_hz, 15.0f, 480.0f) * 0.25f);
+  pawn.command_credit = min_of(burst, pawn.command_credit + 1);
+  bool ran = false;
+  while (pawn.command_credit >= 1 && !pawn.commands.empty()) {
+    const PawnCommand cmd = pawn.commands.front();
+    pawn.commands.erase(pawn.commands.begin());
+    pawn.command_credit -= 1;
+    run(cmd.input);
+    pawn.command_last = cmd.sequence;
+    ran = true;
+  }
+  if (!ran) {
+    ++pawn.starved;
+    // Waiting for its next command: it stands where its last one left it.
+    auto it = body_of_actor_.find(pawn.actor);
+    if (pawn.use_mover && it != body_of_actor_.end() && it->second->body.valid()) {
+      const physics::Body body = it->second->body;
+      const Quat facing = mode == ControlMode::soldier ? Quat::axis_angle({0, 0, 1}, pawn.yaw * rt::kDegree)
+                          : pawn.faces                 ? Quat::axis_angle({0, 0, 1}, pawn.facing)
+                                                       : physics_.pose(body).rotation;
+      physics_.set_target_pose(body, physics::Pose{pawn.mover.position() + Vec3{0, 0, pawn.mover_lift}, facing}, h);
+    }
+  }
+  return true;
 }
 
 bool GameWorld::grounded(physics::Body body, f32 reach) const {
@@ -1810,6 +1877,7 @@ void GameWorld::drive_player(const PlayInput& in, f32 dt) {
   const Vec3 g = physics_.gravity() * (a->body ? a->body->gravity_scale : 1.0f);
   const bool jump_pressed = in.jump && !pw_->jump_latch;
   pw_->jump_latch = in.jump;
+  pw_->clock += dt;
   // Reach of the body below its origin (for ground probes).
   f32 reach = 0.5f;
   for (const ShapePlan& s : it->second->plan.shapes) {
@@ -1917,7 +1985,7 @@ void GameWorld::drive_player(const PlayInput& in, f32 dt) {
         const f32 mx = in.move_x;
         const f32 tap = mx > 0.6f ? 1.0f : mx < -0.6f ? -1.0f : 0.0f;
         if (tap != 0 && pw_->steer_released) {
-          if (tap == pw_->tap_dir && sim_time_ - pw_->tap_time < 0.3f && pw_->flip <= 0 && hit.hit) {
+          if (tap == pw_->tap_dir && pw_->clock - pw_->tap_time < 0.3f && pw_->flip <= 0 && hit.hit) {
             pw_->flip = 0.7f;
             pw_->flip_dir = tap;
             physics_.apply_linear_impulse_to_center(body, (Vec3{0, 0, 6.5f - min_of(v.z, 0.0f)} - side * (tap * 6.0f)) * m);
@@ -1925,7 +1993,7 @@ void GameWorld::drive_player(const PlayInput& in, f32 dt) {
             pw_->tap_dir = 0;
           } else {
             pw_->tap_dir = tap;
-            pw_->tap_time = sim_time_;
+            pw_->tap_time = pw_->clock;
           }
           pw_->steer_released = false;
         }
@@ -1958,8 +2026,9 @@ void GameWorld::drive_player(const PlayInput& in, f32 dt) {
         const bool jumped = pw_->mover.step(physics_, dt, move, jump_pressed && c.jump_speed > 0, boosting, body);
         if (jumped) cue(c.jump_sound, pose.position, 0.8f, 1, true, audio::Bus::sfx, pw_->actor);
         if (pw_->mover.on_ground() && !was_ground && fall > 3.5f) cue("builtin:land", pw_->mover.position(), clamp(fall / 14.0f, 0.25f, 1.0f), 1, true, audio::Bus::sfx, pw_->actor);
-        // Face the walking direction (smoothly), the body follows the mover kinematically.
-        f32 yaw = yaw_of(pose.rotation);
+        // Face the walking direction (smoothly), the body follows the mover kinematically. (The facing
+        // is the pawn's: a network client moves its own character with it, its body only shows it.)
+        f32 yaw = pw_->faces ? pw_->facing : yaw_of(pose.rotation);
         const Vec3 hv{pw_->mover.velocity().x, pw_->mover.velocity().y, 0};
         if (length(move) > 0.1f && length(hv) > 0.3f) {
           const f32 want = kern::dm::atan2(move.y, move.x);
@@ -1968,6 +2037,8 @@ void GameWorld::drive_player(const PlayInput& in, f32 dt) {
           while (d < -kPi) d += 2 * kPi;
           yaw += clamp(d, -turn * dt, turn * dt);
         }
+        pw_->facing = yaw;
+        pw_->faces = true;
         physics_.set_target_pose(body, physics::Pose{pw_->mover.position() + Vec3{0, 0, pw_->mover_lift}, Quat::axis_angle({0, 0, 1}, yaw)}, dt);
         // Footsteps.
         const f32 hs = length(hv);
@@ -2068,7 +2139,8 @@ ActorId GameWorld::actor_for_body(physics::Body body) const {
 
 void GameWorld::touched(physics::Shape shape, physics::Body body) {
   // The player touched `shape` of `body`: the actor is the shape's contributor
-  // (a welded child) or the body's owner.
+  // (a welded child) or the body's owner. (A client predicting its player: the server decides.)
+  if (predicting_) return;
   ActorId target = static_cast<ActorId>(physics_.shape_user(shape));
   if (!target) target = actor_for_body(body);
   const Actor* a = level_.find(target);
@@ -2323,7 +2395,7 @@ void GameWorld::trigger(ActorId id) {
 }
 
 void GameWorld::cue(const std::string& sound, Vec3 at, f32 volume, f32 pitch, bool spatial, audio::Bus bus, ActorId actor) {
-  if (sound.empty() || sound == "none" || sound == "auto") return;
+  if (sound.empty() || sound == "none" || sound == "auto" || muted_) return;
   if (cues_.size() >= 64) cues_.erase(cues_.begin());  // nobody drains them (headless): keep the newest
   SoundCue c;
   c.sound = sound;
@@ -2370,6 +2442,7 @@ void GameWorld::respawn_player() {
   physics_.set_linear_velocity(it->second->body, {});
   physics_.set_angular_velocity(it->second->body, {});
   if (pw_->use_mover) pw_->mover.reset(pw_->spawn_position - Vec3{0, 0, pw_->mover_lift});
+  pw_->faces = false;  // (it faces where it spawns)
   if (pw_ == local_) camera_reset_ = true;
   cue("builtin:powerup", pw_->spawn_position, 0.6f, 0.8f, false, audio::Bus::ui);
   say("Respawned");
@@ -2399,6 +2472,61 @@ ActorId GameWorld::pawn_source(ActorId pawn) const {
 
 void GameWorld::set_pawn_input(ActorId pawn, const PlayInput& input) {
   if (Pawn* p = pawn_of(pawn)) p->input = input;
+}
+
+void GameWorld::queue_pawn_commands(ActorId pawn, const std::vector<PawnCommand>& commands) {
+  Pawn* p = pawn_of(pawn);
+  if (!p || commands.empty() || p == local_) return;
+  const Actor* a = level_.find(p->actor);
+  if (!a || !a->controller) return;
+  if (a->controller->mode == ControlMode::walker) {
+    // A walker (its network decides its steps) drives with the newest input; a press in any of the
+    // commands still counts.
+    const PawnCommand* newest = &commands.front();
+    for (const PawnCommand& c : commands)
+      if (c.sequence > newest->sequence) newest = &c;
+    if (p->commanded && newest->sequence <= p->command_last) return;
+    PlayInput in = newest->input;
+    for (const PawnCommand& c : commands)
+      if (c.sequence > p->command_last) in.jump |= c.input.jump, in.fire |= c.input.fire, in.reload |= c.input.reload, in.interact |= c.input.interact;
+    p->input = in;
+    p->command_last = newest->sequence;
+    p->commanded = true;  // (sequence bookkeeping only: it runs no commands)
+    return;
+  }
+  // In order, each once. The first command it hears starts its count.
+  const u32 after = p->commanded ? (p->commands.empty() ? p->command_last : p->commands.back().sequence) : 0;
+  std::vector<PawnCommand> fresh;
+  for (const PawnCommand& c : commands)
+    if (c.sequence > after) fresh.push_back(c);
+  std::sort(fresh.begin(), fresh.end(), [](const PawnCommand& x, const PawnCommand& y) { return x.sequence < y.sequence; });
+  if (fresh.empty()) return;
+  if (!p->commanded) {
+    p->commanded = true;
+    p->command_last = fresh.front().sequence - 1;
+    p->command_credit = 0;
+  }
+  u32 next = p->commands.empty() ? p->command_last + 1 : p->commands.back().sequence + 1;
+  for (const PawnCommand& c : fresh) {
+    if (c.sequence < next) continue;  // (a repeat in this batch)
+    // Lost on the way (none of the redundant copies came): the one before it again.
+    while (next < c.sequence) {
+      PawnCommand lost;
+      lost.sequence = next++;
+      lost.input = p->commands.empty() ? p->input : p->commands.back().input;
+      lost.input.jump = lost.input.fire = lost.input.reload = lost.input.interact = false;
+      p->commands.push_back(lost);
+    }
+    p->commands.push_back(c);
+    next = c.sequence + 1;
+  }
+  // A client far ahead (its clock runs fast, or it floods): what is older than a second goes.
+  const std::size_t keep = static_cast<std::size_t>(clamp(level_.world.step_hz, 15.0f, 480.0f));
+  if (p->commands.size() > keep) {
+    const std::size_t drop = p->commands.size() - keep;
+    p->command_last = p->commands[drop - 1].sequence;
+    p->commands.erase(p->commands.begin(), p->commands.begin() + static_cast<std::ptrdiff_t>(drop));
+  }
 }
 
 void GameWorld::set_local_pawn(ActorId pawn) {
@@ -2551,9 +2679,19 @@ void GameWorld::set_replica_pose(ActorId id, Vec3 position, Quat rotation) {
 void GameWorld::step_replica(f32 dt, f32 time, const PlayInput& input) {
   last_input_ = input;
   if (mode_ != SimMode::replica) return;
-  // Traffic is decoration: it drives locally.
-  drive_traffic(clamp(dt, 0.0f, 0.1f));
-  if (!traffic_.empty()) physics_.step(clamp(dt, 0.001f, 0.1f), 1);
+  // Traffic is decoration: it drives locally - with the steps of this machine's driven player when it
+  // moves it here (predict_local: one physics world, one clock).
+  bool own_steps = false;
+  if (local_) {
+    const Actor* a = level_.find(local_->actor);
+    auto b = body_of_actor_.find(local_->actor);
+    own_steps = a && a->controller && driven_mode(a->controller->mode) && b != body_of_actor_.end() && b->second->body.valid() &&
+                physics_.body_type(b->second->body) == physics::BodyType::dynamic;
+  }
+  if (!own_steps) {
+    drive_traffic(clamp(dt, 0.0f, 0.1f));
+    if (!traffic_.empty()) physics_.step(clamp(dt, 0.001f, 0.1f), 1);
+  }
   sim_time_ = max_of(0.0f, time);
   replica_soldier(input, clamp(dt, 0.0f, 0.1f));
   if (level_.world.day_length > 0) {
