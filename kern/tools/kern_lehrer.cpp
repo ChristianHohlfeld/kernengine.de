@@ -415,8 +415,9 @@ int referenz(const Options& o) {
   constexpr f32 kScatterStep = 1e-4f;
   // ("home": no policy - the servos hold the home pose, the robot stands on its motors alone)
   const Lauf laeufe[] = {{"home", 0, 0, 0, 4}, {"stehen", 0, 0, 0, 8}, {"vor_0.2", 0.2f, 0, 0, 10}, {"vor_0.4", 0.4f, 0, 0, 10}, {"drehen_1.0", 0, 0, 1.0f, 8},
-                         // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies)
-                         {"rollen_0.4", 0.4f, 0, 0, 8, true},
+                         // (on its roller skates, roller.onnx at the manifest's action scale: only with --policies; at full
+                         // stick on wheels - [pad_roller] vx_max - as tools/referenz/pollen_soll.py says why)
+                         {"rollen_0.6", 0.6f, 0, 0, 8, true},
                          // (one of its one-shot moves: it stands a second, then picks from the ground - alpha_ground_pick.onnx)
                          {"aufheben", 0, 0, 0, 6, false, "pick", 1.0f},
                          // (with gear play at every servo, as the policies are trained: Pollen's scene_backlash.xml)

@@ -137,6 +137,11 @@ constexpr f32 kControlPeriod = 0.02f;     // the policy runs at 50 Hz
 constexpr f32 kActuatorDelay = 0.02f;     // command -> servo latency (training: 15-30 ms)
 // Commands (training ranges) and their smoothing on the robot: EMA 0.2 per control tick.
 constexpr f32 kMaxForward = 0.4f, kMaxStrafe = 0.3f, kMaxTurn = 1.0f, kCommandAlpha = 0.2f;
+// On roller skates (robotd-params pad_axes.rs PadRollerParams, the prototype's roller shaping:
+// push harder than it brakes, no strafe, turns capped at 0.3 rad/s) and the forward command's
+// acceleration limit after the EMA (robotd-params lib.rs twist_accel: accel_vx 1 m/s^2 in roller
+// mode - a roller reversing from full forward to full back in the EMA's quarter second fell over).
+constexpr f32 kRollerVxMin = -0.5f, kRollerVxMax = 0.6f, kRollerVyaw = 0.3f, kRollerAccelVx = 1.0f;
 constexpr f32 kHeadRange[4] = {1.10f, 1.10f, 1.40f, 0.31f};  // head command limits (training)
 
 // Head sensors (microduck: kinematics/src/tof.rs, tof/, mediad/src/camera.rs).
@@ -1757,8 +1762,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     scale = 1.0f;  // the sit/rise cycle runs at scale 1
     w.driving = w.sit == Sit::sitting ? "sit" : "rise";
   } else if (w.rollers) {
-    net = walker_policy("roller.onnx");
-    for (int i = 51; i < 61; ++i) obs[i] = 0;  // trained without head or body commands
+    net = walker_policy("roller.onnx");  // (its observation as walking's: robotd builds one layout, obs.rs)
     w.driving = "walk";
   } else if (w.gait) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
@@ -1879,12 +1883,14 @@ void GameWorld::drive_walkers(f32 h) {
       }
       // (the Lehrer's walking network on its stage: the network alone - no moves of Pollen's on the keys)
       if (!w.gait && (w.has_input || in.robot)) {
-        const u32 pressed = in.robot & ~w.robot_held;
+        // (on skates sit and the held roll stay unbound: pad-map mapper.rs Config::ROLLER_UNBOUND, A and X)
+        const u32 bound = w.rollers ? ~(1u | 16u) : ~0u;
+        const u32 pressed = in.robot & ~w.robot_held & bound;
         if ((pressed & 1) && walker_skill(w.actor, "sit").empty() && w.sit == WalkerBrain::Sit::sitting) walker_say(w, "peck");
         if (pressed & 2) walker_skill(w.actor, "pick");
         if (pressed & 4) walker_skill(w.actor, "kick_left");
         if (pressed & 8) walker_skill(w.actor, "kick_right");
-        if (in.robot & 16) walker_skill(w.actor, "roulade");  // held: rolls on (CHAIN_WINDOW)
+        if (in.robot & bound & 16) walker_skill(w.actor, "roulade");  // held: rolls on (CHAIN_WINDOW)
         if (pressed & 32) w.mouth_open = w.mouth_open > 0.5f ? 0.0f : 1.0f;
         if (in.robot) w.manual_left = 2.0f;
         w.robot_held = in.robot;
@@ -1894,8 +1900,10 @@ void GameWorld::drive_walkers(f32 h) {
       play_walker(w, kControlPeriod);  // Kern's learned play layer (ball, sock), when engaged
       f32 cmd[3] = {0, 0, 0}, head[4] = {0, 0, 0, 0};
       if (w.manual_left > 0) {
-        cmd[0] = clamp(in.move_y, -1.0f, 1.0f) * kMaxForward;
-        cmd[2] = -clamp(in.move_x, -1.0f, 1.0f) * kMaxTurn;
+        // (robotd-params PadDriveParams::scale: forward deflection onto the upper limit, back onto the lower)
+        const f32 y = clamp(in.move_y, -1.0f, 1.0f), x = -clamp(in.move_x, -1.0f, 1.0f);
+        cmd[0] = w.rollers ? (y >= 0 ? y * kRollerVxMax : -y * kRollerVxMin) : y * kMaxForward;
+        cmd[2] = x * (w.rollers ? kRollerVyaw : kMaxTurn);
       } else if (w.drive_left != 0) {
         std::memcpy(cmd, w.drive_cmd, sizeof cmd);
       } else if (w.autonomous || w.soccer_on) {
@@ -1916,11 +1924,14 @@ void GameWorld::drive_walkers(f32 h) {
         std::memcpy(body_target, w.auto_body, sizeof body_target);
         cmd[0] = cmd[1] = cmd[2] = 0;
       }
-      cmd[0] = clamp(cmd[0], -kMaxForward, kMaxForward);
+      cmd[0] = w.rollers ? clamp(cmd[0], kRollerVxMin, kRollerVxMax) : clamp(cmd[0], -kMaxForward, kMaxForward);
       cmd[1] = clamp(cmd[1], -kMaxStrafe, kMaxStrafe);
       cmd[2] = clamp(cmd[2], -kMaxTurn, kMaxTurn);
       for (int i = 0; i < 4; ++i) head[i] = clamp(head[i], -kHeadRange[i], kHeadRange[i]);
+      const f32 vx_before = w.command[0];
       for (int i = 0; i < 3; ++i) w.command[i] += (w.script_timing ? 1.0f : kCommandAlpha) * (cmd[i] - w.command[i]);
+      // robotd main.rs ramp(): the EMA, then at most accel * dt of change (on skates, forward only).
+      if (w.rollers && !w.script_timing) w.command[0] = vx_before + clamp(w.command[0] - vx_before, -kRollerAccelVx * kControlPeriod, kRollerAccelVx * kControlPeriod);
       for (int i = 0; i < 4; ++i) w.head[i] += head_alpha * (head[i] - w.head[i]);
       // Body pose (robotd: glides at the command rate while held, snaps back when let go).
       for (int i = 0; i < 3; ++i) w.body[i] = body_active ? w.body[i] + kCommandAlpha * (body_target[i] - w.body[i]) : 0.0f;
@@ -1930,7 +1941,9 @@ void GameWorld::drive_walkers(f32 h) {
       w.head_age = steered ? 0.0f : w.head_age + kControlPeriod;
       // A move running (a pick, a kick, sitting) is not standing still.
       // (the Lehrer's walking network: no idle look-around of the daemon - the head as in training)
-      bool still = !w.gait && !w.sensors.fallen && !w.pickup.paused && cmd[0] == 0 && cmd[1] == 0 && cmd[2] == 0 && w.pick_phase < 0 && w.skill < 0 && w.sit == WalkerBrain::Sit::up;
+      // (on skates none at all: robotd-params IdleParams::enabled_in - roller.onnx folds under a head
+      // command it was not trained with)
+      bool still = !w.gait && !w.rollers && !w.sensors.fallen && !w.pickup.paused && cmd[0] == 0 && cmd[1] == 0 && cmd[2] == 0 && w.pick_phase < 0 && w.skill < 0 && w.sit == WalkerBrain::Sit::up;
       for (f32 v : w.command) still = still && std::fabs(v) < 1e-3f;
       f32 idle[4];
       idle_walker(w, still, kControlPeriod, idle);

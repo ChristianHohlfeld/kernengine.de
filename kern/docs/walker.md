@@ -560,7 +560,7 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 | Kick links / rechts | `ball_kick_left/right.onnx` | null, 0,5 s | 3 / 4 | | KICK L / R |
 | Rolle | `roulade.onnx` | null, 1 s; gehalten rollt sie weiter (Chain-Fenster 0,15 s) | 5 | X | ROLL |
 | Sprung (Kern) | derzeit nicht ausgeliefert: `kern/policies/jump.onnx` ist auf der Physik vor dem Referenzvergleich trainiert und kippt in der richtigen bei der Landung um; wird neu trainiert (`kern/policies/README.md`) | | | | |
-| Rollschuh fahren | `roller.onnx` (Action-Scale 0,8) | Twist | W A S D | | |
+| Rollschuh fahren | `roller.onnx` (Satz v10: Pollens „Swizzle“, Action-Scale 0,8) | Twist (vx −0,5 bis 0,6, kein Seitwärts, Drehen ±0,3), Kopf | W A S D | | |
 | Ducken auf Rollen | `roller_crouch.onnx` (0,8) | Phase, Periode 5 s | 2 | Y | PICK |
 | Schnabel auf / zu | Mund-Servo | | 6 | | BEAK |
 
@@ -593,8 +593,23 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
     Lagerreibung, mit der Pollens Skript sie fährt (0,003 N·m, `JointComponent::friction`).
   - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1, nach MuJoCos Kontaktgesetz und auf
     dem Punkt, den MuJoCo findet (der tiefste der 2952 Hüllenpunkte).
-  - *[gemessen]* Bei 0,4 m/s Kommando rollt sie in 8 s 1,16 m, in Pollens Simulator 1,18 m.
+  - *[gemessen]* Bei 0,6 m/s Kommando (voller Stick auf Rollen) rollt sie in 8 s 2,24 m, in Pollens
+    Simulator 2,23 m (Tempo ab 2 s 0,333 gegen 0,335 m/s). Bei 0,4 und 0,2 m/s fährt das Netz aus
+    Satz v10 auf den Lagern von Pollens Skript (0,003 N·m) nicht an, in beiden Simulatoren
+    (8.12.2026; trainiert ist es mit höchstens 0,0015 N·m).
   - Die Ente steht 23,5 mm (echt) höher.
+  - Das Netz ist seit Satz v10 Pollens „Swizzle“ (`microduck_rl` `Mjlab-Velocity-Swizzle-MicroDuck`):
+    beide Kufen bleiben am Boden, die Beine öffnen und schließen sich gleichzeitig. Ein negatives vx
+    heißt rückwärts (vorher: bremsen); das Netz sieht das Kopfkommando (im Training ein eigenes
+    Kommando) und dreht mit dem Twist.
+  - Gefahren wird es, wie robotd es im Rollen-Modus fährt (pollen-robotics/microduck `600d123`):
+    dieselbe Beobachtung wie beim Laufen, Kopf- und Körperkommando eingeschlossen (`obs.rs`); der
+    Stick auf `[pad_roller]` (vorwärts bis 0,6, rückwärts bis 0,5 m/s, kein Seitwärts, Drehen bis
+    0,3 rad/s); das Vorwärtskommando nach dem EMA höchstens 1 m/s² schnell (`twist_accel`: von voll
+    vorwärts auf voll rückwärts im Viertelsekunden-EMA fiel der Roller um); kein Umsehen im Stand
+    (`IdleParams::enabled_in`: das Netz knickt unter einem Kopfkommando ein, mit dem es nicht trainiert
+    ist); A (Sitzen) und X (Rolle gehalten) frei (`ROLLER_UNBOUND`). Test
+    `micro_duck_on_skates_is_driven_as_robotd_drives_roller_onnx`.
 - **Gelenkgrenzen:** Alle 15 Servo-Gelenke haben harte Box3D-Grenzen aus dem MJCF.
   - *[gemessen]* Test `micro_duck_runs_every_move_of_its_set`: Bei allen Moves überschreitet kein
     Gelenk seine Grenze um mehr als 0,004 rad.
