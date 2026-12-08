@@ -107,7 +107,32 @@ const ServoMotor* servo_motor(std::string_view name) {
                                 // scripts/infer_policy.py: BAM_STIFF_SOLREF_FRICTION (-5e4, -200) and
                                 // BAM_STIFF_SOLIMP_FRICTION (0.99, 0.9999, ...): B = 200 / 0.9999, d = 0.99
                                 200.0f / 0.9999f, 0.99f};
-  return name == xl330.name ? &xl330 : nullptr;
+  // A Feetech HD-1910 (HLS1910): LuwuDynamics/xgoduck_rl @ a4c78aa (Apache-2.0),
+  // src/mjlab_microduck/robot/xgoduck/params/1910_m6.json - BAM's fit of the servo on its STS3215
+  // firmware law, read here digit for digit - with the firmware gain and battery as that repository
+  // trains with it (robot/xgoduck_constants.py: kp_fw 5, 7.4 V, sag floor 7.0 V; the sag itself is
+  // drawn there, 0-0.2 V per N*m, and is 0 here) and the STS3215's own constants
+  // (bam/feetech/actuator.py at Rhoban BAM 62bd8ce, the same file as in that repository's vendored
+  // BAM: duty 0.166 per rad and P, times the fitted error_gain_ratio; PWM limit 0.97; the internal
+  // goal slewed at max_velocity, fitted 100 rad/s). The friction row is BAM's stiff one, as for the
+  // XL330 (bam/mjlab.py BamActuatorCfg.stiff_frictionloss, on by default there).
+  // (The fit's q_offset is the bench's encoder offset, bam/simulate.py only; its command_delay is the
+  // profile's delay.)
+  static const ServoMotor hd1910{"hd1910-m6", "LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json; Rhoban BAM 62bd8ce feetech/actuator.py",
+                                 0.6237611235393989f, 4.910191564179625f,
+                                 5.0f, 0.166f * 1.321738701681577f, 0.97f,
+                                 7.4f, 7.0f, 0.0f,
+                                 0.015803365327573494f, 0.009590058942953754f,
+                                 0.06851344455161522f, 0.15822186020023804f,
+                                 0.12202539397513879f, 0.07862542939514451f,
+                                 0.001967982142115035f, 0.0008854091803780388f,
+                                 0.946465692532126f, 1.5220506664931566f,
+                                 0.0003101648214055195f,
+                                 200.0f / 0.9999f, 0.99f,
+                                 100.0f};
+  if (name == xl330.name) return &xl330;
+  if (name == hd1910.name) return &hd1910;
+  return nullptr;
 }
 
 f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
@@ -146,7 +171,11 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   friction *= st.friction_scale;  // (this unit's gearbox: training draws it, as Pollen's FrictionDRBamActuator)
   // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
   const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
-  const f32 duty = clamp((target - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
+  // A Feetech closes its loop on an internal goal that follows the command at most `slew` rad/s
+  // (bam/feetech/actuator.py compute_control: q_target_smooth, clamped about its last value).
+  if (m.slew > 0) st.goal = clamp(target, st.goal - m.slew * h, st.goal + m.slew * h);
+  const f32 goal = m.slew > 0 ? st.goal : target;
+  const f32 duty = clamp((goal - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
   const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);

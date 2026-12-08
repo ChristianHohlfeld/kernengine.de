@@ -52,6 +52,35 @@ Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):
 Ein anderer Servo ist ein anderes Profil. Ein Gerät, das sich grundsätzlich anders verhält (ein
 Motor mit Momentenregelung, ein Linearaktor), bekommt ein eigenes Modell neben `servo_step`.
 
+### Der zweite Servo: Feetech HD-1910
+
+Neben dem XL330 kennt Kern den Feetech HD-1910 (auch HLS1910, die Bauform im XgoDuck), Profil
+`hd1910`, Motormodell `hd1910-m6` (`game::hd1910_profile`, `kern/src/game/servo.cpp`). Die Zahlen
+sind ein **gemessener** BAM-Fit, nicht aus dem Datenblatt: `params/1910_m6.json` aus
+[LuwuDynamics/xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl) @ `a4c78aa` (Apache-2.0),
+identifiziert auf BAMs Feetech-Gesetz (`bam/feetech/actuator.py`, `STS3215Actuator`). Das Gesetz
+unterscheidet sich vom XL330 an zwei Stellen: das Tastverhältnis ist 0,166 je rad und P-Einheit mal
+dem gefitteten Faktor 1,3217, begrenzt auf 0,97; und die Firmware regelt auf ein internes Ziel, das
+dem Kommando höchstens 100 rad/s folgt. Firmware-P 5 und Akku 7,4 V wie im XgoDuck-Training.
+
+| Parameter | HD-1910 (Fit) | XL330 (Pollen) |
+|---|---|---|
+| kt | 0,6238 N·m/A | 0,3660 N·m/A |
+| R | 4,910 Ω | 2,811 Ω |
+| Firmware-P | 5 | 200 |
+| Steifigkeit bei 7,4 V | 1,03 N·m/rad | 0,554 N·m/rad |
+| Haltemoment bei 7,4 V | 0,91 N·m | 0,963 N·m |
+| Armature | 0,00178 kg·m² | 0,00181 kg·m² |
+| Verzögerung (Fit) | 6 ms | 20 ms |
+
+Geprüft wird er wie der XL330 am Servo-Prüfstand gegen MuJoCo mit BAM
+(`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz, docs/referenzvergleich.md Teil 3).
+Trainieren für diese Servos: `kern_lehrer ... --profil hd1910`. Der Fit gilt für die Bauform des
+XgoDuck; ob die eigenen Servos dieselben sind, zeigt die Modellnummer (Feetech-Software FD) und am
+Ende eine eigene Messung (Abschnitt 2). Was das Training um ihn herum streut (XgoDuck: Akku 7,4–8,0 V,
+Spannungsabfall 0–0,2 V je N·m, Getriebereibung 0,9–1,3, Verzögerung 0–30 ms, Spiel ±1,5°), legt das
+Rezept fest, das für ihn trainiert; das Profil trägt nur den Servo.
+
 ## 2. Prüfstand: ein Servo, gemessen und angepasst
 
 ### Messprotokoll
@@ -132,6 +161,7 @@ ein echter Modellfehler und kein Rauschen der Simulation.
 
 ```
 kern_lehrer --task jump --profil xl330_unit3.json --out jump.onnx
+kern_lehrer --task velocity --profil hd1910 --out velocity.onnx   # ein Servo, den Kern beim Namen kennt
 ```
 
 Die Enten im Training bekommen die Servos des Profils, mit seinen Streuungen.

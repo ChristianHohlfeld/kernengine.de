@@ -59,6 +59,7 @@ void act_ppo(void* user, const f32* o, f32* a) { static_cast<const Ppo*>(user)->
 bool load_profile(const std::string& path, game::ServoProfile& p) {
   p = game::xl330_profile();
   if (path.empty()) return true;
+  if (game::servo_profile_named(path, p)) return true;  // a servo Kern knows by name: "xl330", "hd1910"
   const std::vector<u8> bytes = read_file(path);
   std::string err;
   if (bytes.empty() || !game::servo_profile_from_json(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {

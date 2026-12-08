@@ -67,8 +67,12 @@ struct ServoMotor {
   // joint's speed away at (1/s) and the row's impedance d (softness R = (1 - d) / d x the joint's
   // inverse inertia).
   f32 friction_rate, friction_impedance;
+  /// The firmware's goal slew (rad/s; 0: none): a Feetech moves its internal goal toward the
+  /// commanded one by at most this much per second (bam/feetech/actuator.py: q_target_smooth,
+  /// max_velocity) and closes its P loop on that internal goal.
+  f32 slew = 0;
 };
-/// A motor model by its name, nullptr when there is none of that name.
+/// A motor model by its name ("xl330-m6", "hd1910-m6"), nullptr when there is none of that name.
 const ServoMotor* servo_motor(std::string_view name);
 
 /// What a motor model remembers of its joint from the last step (real units).
@@ -85,6 +89,9 @@ struct ServoMotorState {
   /// The firmware's P gain for this step (0: the model's kp). The robot's daemon lowers it while a
   /// robot falls and while it is posed back to standing (game/walker.cpp, robotd's limp-fall).
   f32 gain = 0;
+  /// With a goal slew (ServoMotor::slew): the firmware's internal goal, rad. It starts at 0, as BAM's
+  /// starts it (load_log; bam.mjlab seeds it so).
+  f32 goal = 0;
   bool running = false;
 };
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the
@@ -99,6 +106,13 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
 /// The Micro Duck's XL330-M288 as Pollen trains it (BAM "m6" model at 7.4 V, docs/walker.md
 /// section 4; delay and spreads as in microduck_rl's randomisation).
 ServoProfile xl330_profile();
+
+/// A Feetech HD-1910 (HLS1910) as the XgoDuck trains it: the BAM "m6" fit of LuwuDynamics/xgoduck_rl
+/// (params/1910_m6.json, an identification on the STS3215 firmware law) at 7.4 V, firmware P 5. The
+/// servo alone - nothing is drawn around it yet (the recipe that trains for it decides that).
+ServoProfile hd1910_profile();
+/// A servo profile by its name ("xl330", "hd1910"); false when there is none of that name.
+bool servo_profile_named(std::string_view name, ServoProfile& out);
 
 std::string to_json(const ServoProfile& p);
 bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::string* error = nullptr);
