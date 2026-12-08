@@ -510,15 +510,18 @@ Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
 ### Offen
 
 **Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die Drehgeschwindigkeit
-des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %). Seit die
-Servogehäuse auf dem Boden haften, wie MuJoCo die Reibung mischt (8.12.2026, `docs/walker.md`), ist
-sie kleiner geworden (vorher 0,014 gegen 0,028), und mit Spiel liegt sie in der Grenze
-(„home_spiel“: 0,0276 gegen 0,0358 rad/s, 23 %; vorher 0,024 gegen 0,036).
-Hier vergleicht der Bericht zwei verschiedene Modelle: Im Training kollidieren nur die Sohlen (mit
-Reibung) und die Servogehäuse (ohne, `CollisionCfg FULL_COLLISION`), und so baut Kern den Roboter,
-dazu Schalen für Rumpf und Kopf. Pollens Testszene lässt dagegen die Netze des MJCF kollidieren
-(Rumpf, Hüfte, Bein, Schnabel, alle mit Reibung). Solange der Roboter auf den Sohlen steht, ist das
-dasselbe; liegt er, liegt er auf anderen Formen.
+des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %; mit Spiel
+„home_spiel“ 0,0276 gegen 0,0358 rad/s, 23 %). Gemessen (8.12.2026, Bericht „worauf der Roboter
+liegt“): Beide liegen auf denselben Gliedern mit denselben Kräften - Kopf 4,14 gegen 4,24 N, Sohlen
+1,57 / 1,52 gegen 1,50 / 1,50 N. Die Annahme, er liege in Kern auf anderen Formen, war falsch. Der
+Unterschied ist die Achse: Um die Hochachse und die Querachse dreht der Rumpf ähnlich (y 0,0155
+gegen 0,0193 rad/s), um die Längsachse kaum (x 0,0029 gegen 0,0197). Im SOLL trägt den Kopf das Netz
+`jaw` (der Kieferrahmen, 3,96 N) und ein wenig `bottom_head_shell` (0,28 N), auf 1,73 Punkten im
+Mittel - MuJoCos Regel für ein Netz auf einer Ebene, meist ein einziger Punkt, auf dem der Kopf
+kippeln kann. In Kern kollidiert der Kieferrahmen nicht (nur sein TPU-Polster), und der Kopf liegt
+mit seiner Schale nach Box3Ds Kontaktfläche auf 2,00 Punkten: einer Linie, die das Rollen hält.
+Zu korrigieren ist also der Kopf, nicht die Physik: Kieferrahmen und Kopfschale als die Netze, die
+MuJoCo kollidiert, mit MuJoCos Punktregel wie die Sohlen.
 
 **Integration.** MuJoCos Euler-Schritt lässt einen fallenden Körper je Sekunde Fallzeit um g · dt / 2
 = 24,5 mm/s voreilen. Kern tut das für den Roboter jetzt auch. Für alles andere in der Welt (Bälle,
