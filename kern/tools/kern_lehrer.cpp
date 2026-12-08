@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <array>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,6 +63,7 @@ struct Options : TrainOptions {
   i32 play = 0;
   std::string policies;
   std::string walking;  // --laufnetz: this network walks in place of velstand (the other direction: a network trained in Kern)
+  std::string replay;   // --aktionen soll.json: the reference's actions tick by tick in place of the network (open loop)
   i32 randomized = 0;
   std::string play_net, play_practice;
   i32 episodes = 10;
@@ -276,6 +279,24 @@ struct ReferenzWorld {
 };
 
 int referenz(const Options& o) {
+  // --aktionen: each run of the reference (pollen_soll.py) with the actions its network gave, tick by
+  // tick: Kern runs them open loop - no network, the same servo goals - and where the two simulations
+  // go apart is the physics alone, not a policy that answers its own difference.
+  std::map<std::string, std::vector<std::array<f32, 14>>> replay;
+  if (!o.replay.empty()) {
+    const std::vector<u8> bytes = read_file(o.replay);
+    json::Value soll;
+    if (bytes.empty() || !json::parse(std::string(bytes.begin(), bytes.end()), soll)) { std::fprintf(stderr, "cannot read %s\n", o.replay.c_str()); return 1; }
+    for (const json::Value& run : soll["laeufe"].items()) {
+      std::vector<std::array<f32, 14>>& actions = replay[run["name"].as_string()];
+      for (const json::Value& tick : run["ticks"].items()) {
+        std::array<f32, 14> a{};
+        const json::Value& v = tick["aktion"];
+        for (std::size_t j = 0; j < 14 && j < v.size(); ++j) a[j] = static_cast<f32>(v[j].as_number());
+        actions.push_back(a);
+      }
+    }
+  }
   FILE* f = std::fopen(o.referenz.c_str(), "wb");
   if (!f) { std::fprintf(stderr, "cannot write %s\n", o.referenz.c_str()); return 1; }
   const f32 S = game::kWalkerScale, S3 = S * S * S, S5 = S3 * S * S;
@@ -428,7 +449,10 @@ int referenz(const Options& o) {
     game::GameWorld& w = *r.world;
     const bool home = std::strncmp(l.name, "home", 4) == 0;
     const f32 zero[14] = {};
-    if (home) {
+    const auto actions = replay.find(l.name);
+    const bool open_loop = !o.replay.empty();
+    if (open_loop && actions == replay.end()) continue;  // (a run the reference does not have)
+    if (home || open_loop) {
       w.set_walker_external(r.duck, true);
       w.set_walker_action(r.duck, zero);
     }
@@ -460,6 +484,7 @@ int referenz(const Options& o) {
         const std::string refused = w.walker_skill(r.duck, l.skill);
         if (!refused.empty()) { std::fprintf(stderr, "%s: %s\n", l.name, refused.c_str()); std::fclose(f); return 1; }
       }
+      if (open_loop) w.set_walker_action(r.duck, t < static_cast<int>(actions->second.size()) ? actions->second[t].data() : zero);
       int guard = 0;
       do { w.step_once(); } while (!w.walker_tick_due(r.duck) && ++guard < 64);
       game::GameWorld::WalkerProbe p;
@@ -535,6 +560,7 @@ int referenz(const Options& o) {
     // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too -
     // tools/referenz/pollen_soll.py STREUUNG)
     if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0 && std::strcmp(l.name, "rueck_0.2") != 0 && std::strcmp(l.name, "rueck_0.2_spiel") != 0) continue;
+    if (!o.replay.empty()) break;  // (open loop: the runs only)
     std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
     first_scatter = false;
     for (int k = 1; k <= kScatterRuns; ++k) {
@@ -1029,6 +1055,7 @@ int main(int argc, char** argv) {
     else if (a == "--spielen") o.play = 1;
     else if (a == "--policies") o.policies = next();
     else if (a == "--laufnetz") o.walking = next();
+    else if (a == "--aktionen") o.replay = next();
     else if (a == "--spielen-spur") o.play = 2;
     else if (a == "--netz") o.play_net = next();
     else if (a == "--biss-fenster") o.play = 3;
@@ -1050,7 +1077,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
-                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp]   the Micro Duck as Kern simulates it, for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
+                   "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"

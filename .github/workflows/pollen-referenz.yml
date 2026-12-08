@@ -64,6 +64,18 @@ jobs:
           status=$?
           cat referenz/bericht.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # Where a run goes apart (kern/docs/referenzvergleich.md): Kern replays the SOLL's actions open
+      # loop - no network, the same servo goals - so a difference is the physics alone.
+      - name: Open loop - Pollen's actions in Kern
+        if: always()
+        run: |
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --referenz referenz/ist_offen.json --policies kern/third_party/microduck --aktionen referenz/soll.json
+      - name: Where runs go apart
+        if: always()
+        run: |
+          python3 -I tools/referenz/auseinander.py referenz/ist_offen.json referenz/soll.json \
+            --laeufe drehen_1.0,drehen_1.0_spiel,stehen_spiel,home,home_spiel | tee referenz/auseinander.txt
+          { echo '### Open loop: where the runs go apart'; echo '```'; cat referenz/auseinander.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # A servo pressed into its joint's stop (kern/docs/referenzvergleich.md, Gelenkanschlag): both
       # simulators run the same network, Pollen's walking policy with the neck's action held past the stop.
       - name: Joint stop - the network, SOLL and IST
