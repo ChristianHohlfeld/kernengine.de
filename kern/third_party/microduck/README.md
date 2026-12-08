@@ -9,7 +9,7 @@ Quellen für Kerns Micro Duck (`src/game/walker.cpp`, Doku: `docs/walker.md`).
 | `alpha_stand.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `1569268713e40deea795dd2922dba50d3621e15a872855408b6b1b125b1c094b` | Apache-2.0 |
 | `alpha_sitstand.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `a6f102d9fd655782ba85bfffe18175c34621da719cffcdd673be7982a06fc254` | Apache-2.0 |
 | `alpha_ground_pick.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `ffbf5109982ff999b0ba53afe86b9ae731bbec679d67fb7f8ab4c52152c88872` | Apache-2.0 |
-| `roller.onnx` | huggingface.co/pollen-robotics/microduck-policies @ `236d1835`, SHA-256 `7b581097a9bc4782a695fd7654edb0c565649ad593ae439563ddf4b2b2e8a8c7` | Apache-2.0 |
+| `roller.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main` vor `236d1835`, SHA-256 `cf05651d2708a2f9364212e86b866c97a70ace8131c492500105e8f28bf99afd` (in `236d1835` liegt ein neueres `roller.onnx`, SHA-256 `7b581097…`; noch nicht übernommen) | Apache-2.0 |
 | `roller_crouch.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `a1a084be240469c76ac9d3fa44d4792f16d4b1da60398b3ecd3cfc5e2244d990` | Apache-2.0 |
 | `roulade.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `3d60da08fc13f29c1b57f41977aa898132c0d60042100149d8e775affcbca32b` | Apache-2.0 |
 | `ball_kick_left.onnx` | huggingface.co/pollen-robotics/microduck-policies, Branch `main`, SHA-256 `d6928284dccd3dd61e08bf2f760effa74309fbefd97b2b31afb2a60f526d196a` | Apache-2.0 |
@@ -47,3 +47,12 @@ python3 tools/micro_duck_import.py kern/third_party/microduck/robot_allcollision
 Ergebnis: `src/game/micro_duck_model.inc`, `src/game/micro_duck_velstand.inc` und
 `third_party/microduck/micro_duck_meshes.inc`. Für die Meshes braucht das Werkzeug numpy
 (`tools/mesh_simplify.py`).
+
+**Jedes Netz gibt es einmal.** Pollens Satz liegt nur hier, Kerns eigene Netze nur in `kern/policies/`.
+Die Website, der Installer des Roboters und der Lehrer kopieren beim Bauen von hier; eingebaut sind
+`velstand.onnx` (`src/game/micro_duck_velstand.inc`, von `tools/micro_duck_import.py`), das Manifest
+und der Hand-Detektor. `tools/microduck_netze.py --check` (in der CI) prüft, dass jede Datei mit
+ihrer SHA-256 in dieser Tabelle steht, die eingebauten Kopien gleich sind und nirgends sonst ein
+`.onnx` liegt; dass die eingebauten Gewichte von velstand bitgleich sind, prüft der Test
+`micro_duck_policy_loader_reads_the_onnx_files`. Das Studio lädt die Netze immer frisch vom Server
+(Service Worker: Netz zuerst, die gespeicherte Kopie nur offline), nie die Kopie eines alten Stands.

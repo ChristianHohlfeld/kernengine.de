@@ -905,7 +905,9 @@ export class StudioEngine {
       // Kern's own networks live in policies/, Pollen's in microduck/ (no request that must fail).
       for (const base of bases.filter(b => /policies\/$/.test(b) === KERN_POLICIES.has(file))) {
         try {
-          const r = await fetch(base + file);
+          // (revalidated, never the HTTP cache's copy: a release that changes a network must not
+          // meet last release's file - every page plays the networks of its own build)
+          const r = await fetch(base + file, {cache: "no-cache"});
           if (!r.ok) continue;
           const bytes = new Uint8Array(await r.arrayBuffer());
           const ptr = this.e.kern_alloc(Math.max(4, bytes.length));

@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""The Micro Duck's networks exist once: every place that carries one carries the same.
+
+  python3 -I tools/microduck_netze.py --check
+
+Kern has one copy of each network: Pollen's set in kern/third_party/microduck/*.onnx, Kern's own in
+kern/policies/*.onnx. Everything else is made from these and must say the same:
+
+  * kern/third_party/microduck/README.md names each file of the set with its SHA-256 (and no file
+    that is not there); kern/policies/README.md names each of Kern's own files;
+  * micro_duck_manifest.inc (the manifest built into the engine) is manifest.json, byte for byte;
+  * pickup_detector.inc (the detector built in) is pickup_detector.onnx, byte for byte;
+  * micro_duck_velstand.inc (velstand built in) names velstand.onnx's shapes; that its weights are
+    velstand.onnx's to the bit is the test micro_duck_policy_loader_reads_the_onnx_files;
+  * the site, the robot's installer and the Lehrer copy the files from these two folders at build
+    time (.github/workflows/ci.yml, kern/tools/install_robotd.sh) - nowhere else lies an .onnx.
+
+Exit code 1 on the first difference.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SET = os.path.join(ROOT, "kern", "third_party", "microduck")
+OWN = os.path.join(ROOT, "kern", "policies")
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def main():
+    errors = []
+    readme = open(os.path.join(SET, "README.md"), encoding="utf-8").read()
+    files = sorted(f for f in os.listdir(SET) if f.endswith(".onnx"))
+    named = set(re.findall(r"^\| `([a-z_0-9]+\.onnx)` \|", readme, re.M))
+    for f in files:
+        row = re.search(r"^\| `" + re.escape(f) + r"` \|([^|]*)\|", readme, re.M)
+        if not row:
+            errors.append(f"third_party/microduck/README.md: no row for {f}")
+            continue
+        first = re.search(r"[0-9a-f]{64}", row.group(1))
+        if not first or first.group(0) != sha(os.path.join(SET, f)):
+            errors.append(f"third_party/microduck/README.md: {f} is {sha(os.path.join(SET, f))}, the README says {first.group(0) if first else 'nothing'}")
+    for f in sorted(named - set(files)):
+        errors.append(f"third_party/microduck/README.md names {f}, which is not there")
+    own_readme = open(os.path.join(OWN, "README.md"), encoding="utf-8").read()
+    for f in sorted(f for f in os.listdir(OWN) if f.endswith(".onnx")):
+        if f"`{f}`" not in own_readme:
+            errors.append(f"policies/README.md: no row for {f}")
+
+    inc = open(os.path.join(SET, "micro_duck_manifest.inc"), encoding="utf-8").read()
+    body = re.search(r'R"json\((.*)\)json"', inc, re.S)
+    if not body or body.group(1).strip() != open(os.path.join(SET, "manifest.json"), encoding="utf-8").read().strip():
+        errors.append("micro_duck_manifest.inc is not manifest.json")
+    manifest = json.load(open(os.path.join(SET, "manifest.json"), encoding="utf-8"))
+    for p in manifest["policies"]:
+        if p["file"] not in files:
+            errors.append(f"manifest.json names {p['file']}, which is not in third_party/microduck")
+
+    det = open(os.path.join(SET, "pickup_detector.inc"), encoding="utf-8").read()
+    numbers = bytes(int(x) for x in re.findall(r"\b\d+\b", "\n".join(l for l in det.splitlines() if not l.startswith("//"))))
+    if numbers != open(os.path.join(SET, "pickup_detector.onnx"), "rb").read():
+        errors.append("pickup_detector.inc is not pickup_detector.onnx")
+
+    vel = open(os.path.join(ROOT, "kern", "src", "game", "micro_duck_velstand.inc"), encoding="utf-8").read()
+    if "from velstand.onnx" not in vel:
+        errors.append("micro_duck_velstand.inc does not say it is made from velstand.onnx")
+
+    tracked = subprocess.run(["git", "-C", ROOT, "ls-files", "*.onnx"], capture_output=True, text=True, check=True).stdout.split()
+    for t in tracked:
+        if not (t.startswith("kern/third_party/microduck/") or t.startswith("kern/policies/")):
+            errors.append(f"{t}: a network outside kern/third_party/microduck and kern/policies (a copy?)")
+    known = {sha(os.path.join(SET, f)): f for f in files}
+    known.update({sha(os.path.join(OWN, f)): f for f in os.listdir(OWN) if f.endswith(".onnx")})
+
+    for e in errors:
+        print("microduck_netze:", e)
+    if errors:
+        return 1
+    print(f"microduck_netze: {len(files)} networks of Pollen's set and {len(known) - len(files)} of Kern's, each once; README, manifest and built-in copies agree")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -5,11 +5,14 @@
 //    network is unreachable does the stored copy start the editor offline.
 //  * build.json (the page's version check): network only, never cached.
 //  * Icons and the manifest: from the cache, refreshed in the background.
+//  * The robot's networks (microduck/*.onnx, policies/*.onnx): network first like the page - a
+//    release that changes a network must not start on last release's copy; the stored copy is
+//    for offline.
 //  * The Lehrer's module (kern_lehrer.wasm, fetched when a training run starts): network first like
 //    the page it belongs to; the stored copy trains offline once it was fetched.
 // A new worker takes over at once; the page itself decides when to reload into a new build
 // (never while you play or have unsaved changes - it offers an UPDATE button instead).
-const APP = "kern-studio-v1", PAGE = "./";
+const APP = "kern-studio-v2", PAGE = "./";
 const PRECACHE = ["./manifest.webmanifest", "./icons/kern-192.png", "./icons/kern-512.png", "./icons/kern-maskable-512.png",
                   "./icons/apple-touch-icon.png", "./icons/favicon-32.png"];
 
@@ -69,8 +72,8 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (req.mode === "navigate") { event.respondWith(pageFirst(req)); return; }
-  if (/\.wasm$/.test(url.pathname)) { event.respondWith(networkFirst(req)); return; }
-  if (/\.(png|webmanifest|onnx)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(req));
+  if (/\.(wasm|onnx)$/.test(url.pathname)) { event.respondWith(networkFirst(req)); return; }
+  if (/\.(png|webmanifest)$/.test(url.pathname)) event.respondWith(staleWhileRevalidate(req));
 });
 
 self.addEventListener("message", event => { if (event.data === "skip-waiting") self.skipWaiting(); });
