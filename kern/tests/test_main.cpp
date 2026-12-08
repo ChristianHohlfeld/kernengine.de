@@ -14631,6 +14631,23 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
+TEST(micro_duck_housings_touch_by_mujocos_law_and_only_the_beaks_pads_are_tpu) {
+  // What a hull is comes from the importer (DuckHullKind), not from its friction: since the housings
+  // have MuJoCo's friction 1 on the floor, they must still touch by MuJoCo's contact law (soft) and
+  // not as the beak's pads (Box3D's own contact, TPU).
+  int housings = 0, pads = 0, soles = 0;
+  for (const game::Actor& a : game::micro_duck_actors())
+    for (const game::ColliderComponent& c : a.colliders) {
+      if (c.shape != game::ColliderShape::hull) continue;
+      if (c.surface == "tpu") { ++pads; CHECK(c.soft_mass == 0); continue; }
+      CHECK(c.soft_mass > 0);
+      if (c.priority == 1) ++soles; else ++housings;
+    }
+  CHECK(pads == 2);
+  CHECK(soles == 2);
+  CHECK(housings >= 15);
+}
+
 TEST(micro_duck_rolls_forward_on_its_skates) {
   // roller.onnx at the manifest's action scale: forward on the stick it skates (the rollers model's
   // free wheels), and it stays on its feet.
@@ -15954,8 +15971,8 @@ TEST(micro_duck_picks_up_a_sock) {
   // aufheben): the beak tip comes down 80 mm ahead of the trunk (SOLL 80.4, IST 81.4 mm) and 6 mm to
   // the left, to 27.7 mm above the floor. On the physics before that comparison it came down 2 cm
   // nearer to the feet and lower, and the places of this test (5.9 cm ahead, 0.75 cm left, a heap
-  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.7 to
-  // 7.7 cm ahead at 2 cm left; the places below lie before, in and behind that window.
+  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.3 to
+  // 7.3 cm ahead, 2 cm right to 3 cm left; the places below lie before, in and behind that window.
   load_duck_policies();
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   const f32 xs[] = {0.13f, 0.19f, 0.23f, 0.25f, 0.27f, 0.29f, 0.37f, 0.43f};

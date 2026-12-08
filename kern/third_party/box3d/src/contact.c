@@ -1054,9 +1054,17 @@ static bool b3UpdateConvexContact( b3World* world, int workerIndex, b3Contact* c
 													   materialB->userMaterialId );
 
 	{
-		// KERN: soft contact - the two bodies' inverse weights add up; the law of the first shape that has one
+		// KERN: soft contact - the two bodies' inverse weights add up; the law of the first shape that has one.
+		// It holds against the static or kinematic world and where both shapes have it (the robot and itself).
+		// Against a dynamic body without it - a light thing the robot pushes or grips, moving in Box3D's
+		// sub-steps - the contact is Box3D's own (with the soft rows a beak's frame closing on a sock went
+		// through it).
+		const b3Body* bodyA = b3Array_Get( world->bodies, shapeA->bodyId );
+		const b3Body* bodyB = b3Array_Get( world->bodies, shapeB->bodyId );
+		bool firmA = shapeA->softMass > 0.0f || bodyA->type != b3_dynamicBody;
+		bool firmB = shapeB->softMass > 0.0f || bodyB->type != b3_dynamicBody;
 		const b3Shape* soft = shapeA->softMass > 0.0f ? shapeA : shapeB;
-		contact->softMass = b3KernSeries( shapeA->softMass, shapeB->softMass );
+		contact->softMass = firmA && firmB ? b3KernSeries( shapeA->softMass, shapeB->softMass ) : 0.0f;
 		contact->softStiffness = soft->softStiffness;
 		contact->softDamping = soft->softDamping;
 		memcpy( contact->softImpedance, soft->softImpedance, sizeof( contact->softImpedance ) );

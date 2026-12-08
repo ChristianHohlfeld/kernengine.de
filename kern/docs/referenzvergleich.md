@@ -510,19 +510,21 @@ Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
 
 ### Offen
 
-**Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die Drehgeschwindigkeit
-des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %; mit Spiel
-„home_spiel“ 0,0276 gegen 0,0358 rad/s, 23 %). Gemessen (8.12.2026, Bericht „worauf der Roboter
-liegt“): Beide liegen auf denselben Gliedern mit denselben Kräften - Kopf 4,14 gegen 4,24 N, Sohlen
-1,57 / 1,52 gegen 1,50 / 1,50 N. Die Annahme, er liege in Kern auf anderen Formen, war falsch. Der
-Unterschied ist die Achse: Um die Hochachse und die Querachse dreht der Rumpf ähnlich (y 0,0155
-gegen 0,0193 rad/s), um die Längsachse kaum (x 0,0029 gegen 0,0197). Im SOLL trägt den Kopf das Netz
-`jaw` (der Kieferrahmen, 3,96 N) und ein wenig `bottom_head_shell` (0,28 N), auf 1,73 Punkten im
-Mittel - MuJoCos Regel für ein Netz auf einer Ebene, meist ein einziger Punkt, auf dem der Kopf
-kippeln kann. In Kern kollidiert der Kieferrahmen nicht (nur sein TPU-Polster), und der Kopf liegt
-mit seiner Schale nach Box3Ds Kontaktfläche auf 2,00 Punkten: einer Linie, die das Rollen hält.
-Zu korrigieren ist also der Kopf, nicht die Physik: Kieferrahmen und Kopfschale als die Netze, die
-MuJoCo kollidiert, mit MuJoCos Punktregel wie die Sohlen.
+**Der umgefallene Roboter (Lauf „home“ nach 2 s) - gelöst (8.12.2026).** Die Drehgeschwindigkeit
+des liegenden Rumpfs lag 43 % unter dem SOLL (IST 0,0157, SOLL 0,0277 rad/s). Gemessen (Bericht
+„worauf der Roboter liegt“): Beide liegen auf denselben Gliedern mit denselben Kräften - Kopf 4,24
+gegen 4,24 N, Sohlen je 1,5 N. Die Annahme, er liege in Kern auf anderen Formen, war falsch; der
+Unterschied war die Achse: Um die Längsachse drehte Kern 0,0029, das SOLL 0,0197 rad/s. Pollens
+Testszene (`scene.xml`) ist `robot_groundcontact.xml`: Außer den Sohlen berühren dort Akku, Hüften,
+Beine, die beiden Kopfschalen und der Kieferrahmen den Boden, jedes Teil als seine Hülle nach
+MuJoCos Punktregel. Den Kopf trägt der Kieferrahmen (`jaw`, 3,96 N) auf meist einem Punkt, auf dem
+er kippelt. In Kern trug ihn eine Hülle um den ganzen Kopf auf zwei Punkten, einer Linie, und den
+Kieferrahmen gab es als Kollider nicht. Jetzt sind diese acht Teile in Kern dieselben Hüllen mit
+MuJoCos Punkten (`mujoco_constants.json` „schalen“): IST 0,0245, SOLL 0,0277 rad/s (11 %; x 0,0208
+gegen 0,0197, y 0,0126 gegen 0,0193, z 0,0029 gegen 0,0027), mit Spiel 0,0283 gegen 0,0358 (21 %).
+Die Ausnahmen in `toleranzen.json` sind entfernt. Dabei gefunden: Seit die Gehäuse MuJoCos Reibung 1
+tragen, hielt Kern sie für Schnabelpolster und ließ sie ohne MuJoCos Kontaktgesetz berühren
+(`DuckHullDef.kind` sagt es jetzt).
 
 **Integration.** MuJoCos Euler-Schritt lässt einen fallenden Körper je Sekunde Fallzeit um g · dt / 2
 = 24,5 mm/s voreilen. Kern tut das für den Roboter jetzt auch. Für alles andere in der Welt (Bälle,
@@ -544,7 +546,7 @@ Physik neu vermessen und neu trainiert werden.
 Die Socke ist neu vermessen (`docs/walker.md`, „Was der Schnabel greifen kann“): Die Polster des
 Schnabels stehen am tiefsten Punkt senkrecht, 30 bis 33 mm über dem Boden. Der alte Haufen (3,4 cm)
 kam nicht zwischen sie; die Socke ist jetzt ein Knäuel von 5,9 cm aus würfelförmigen Falten, und der
-Biss hält an 33 von 176 Orten des Bissfensters.
+Biss hält an 53 von 176 Orten des Bissfensters (seit der Kieferrahmen kollidiert; vorher 33).
 
 **Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
 Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in

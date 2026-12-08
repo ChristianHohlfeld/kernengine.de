@@ -50,8 +50,10 @@ PY
 echo "what changes what a training computes:"
 change other "physics: the servos' friction (walker.cpp)" kern/src/game/walker.cpp \
   'constexpr f32 kServoFriction = 0.0048f;' 'constexpr f32 kServoFriction = 0.0049f;'
+# (upwards: MuJoCo takes the larger of two frictions, and every part of the duck has 1 - a floor below
+# that leaves training as it was; the soles' priority 1 makes theirs the only one anyway)
 change other "physics: the training floor's friction (duck_env.cpp)" kern/src/lehrer/duck_env.cpp \
-  'l.world.ground_friction = 1.0f;' 'l.world.ground_friction = 0.95f;'
+  'l.world.ground_friction = 1.0f;' 'l.world.ground_friction = 1.05f;'
 change other "reward: a keyframe motion's pose term (motion.cpp)" kern/src/lehrer/motion.cpp \
   '12.0f * kern::dm::exp(-pose_error' '12.5f * kern::dm::exp(-pose_error'
 change other "reward: standing upright (tasks.cpp)" kern/src/lehrer/tasks.cpp \

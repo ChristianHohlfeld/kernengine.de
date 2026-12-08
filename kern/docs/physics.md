@@ -237,6 +237,12 @@ Was es ist, und woher jede Zahl kommt:
   (`walker.cpp`, `kSole*`, mit Quelle). Die Zeilen werden in die Trägheit des Baums gefaltet
   (M + Σ JᵀJ / R) und mit ihm zusammen gelöst; welche Kanten tragen, wird durch Probieren bestimmt.
   Ein Kontaktpunkt, der am Schrittanfang nicht im Boden steckt, trägt in diesem Schritt nichts.
+  Das Gesetz gilt gegen die ruhende (statische oder kinematische) Welt und zwischen zwei weichen
+  Formen. Gegen einen beweglichen Körper ohne es - ein leichtes Ding, das der Roboter schiebt oder
+  greift und das sich in Box3Ds Teilschritten bewegt - gilt Box3Ds eigener Kontakt. *[gemessen]* Mit
+  dem weichen Gesetz ging der Kieferrahmen der Ente durch die Socke, die er greifen soll; gegen den
+  Boden braucht es das Gesetz (der liegende Kopf: Rumpfdrehung 0,0245 rad/s mit ihm, 0,101 ohne,
+  im SOLL 0,0277).
 - **Kontaktpunkte** (`ColliderComponent::contact_model`): die Regel für Netz gegen Ebene, siehe
   `docs/referenzvergleich.md`. Die Micro Duck hat sie an den Sohlen und an den Reifen der Rollschuhe.
   Die Sohlen stehen auf den Punkten, die **MuJoCo Warp** findet, der Simulator, in dem Pollen trainiert

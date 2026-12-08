@@ -20,8 +20,10 @@ What is converted, and how (docs/walker.md explains why):
     into the world frame of the home pose.
   * Colliders are what collides in training (mjlab CollisionCfg FULL_COLLISION): the two soles
     (friction 1, priority 1) and every XL330 housing (condim 1, the default friction 1: against the
-    terrain MuJoCo takes the larger condim and friction, so a housing on the floor grips). Each
-    becomes the convex hull of its mesh.
+    terrain MuJoCo takes the larger condim and friction, so a housing on the floor grips); and what
+    else touches the floor in Pollen's test scene (robot_groundcontact.xml: battery, hips, legs,
+    head shells, the beak's frame - mujoco_constants.json "schalen"). Each becomes the convex hull
+    of its mesh.
   * The policy: obs normaliser (mean, divisor) and the four Gemm layers, as exact hex floats.
 """
 import json
@@ -190,9 +192,8 @@ MOUTH_PARTS = {"jaw": 1240.0, "jaw_soft": 1210.0}  # kg/m^3: printed PLA, TPU
 MOUTH_RANGE = (math.radians(0.0), math.radians(35.0))  # 0 = the CAD pose, pads together
 HOUSING_FRICTION = 1.0  # MJCF's default geom friction (1 0.005 0.0001): FULL_COLLISION sets the soles' only
 GRIP_PADS = {"jaw_soft": "mouth", "soft_mouth_top": "head"}  # the beak's soft pads (TPU, friction 1)
-SHELL_LINKS = ("trunk_base", "jaw_soft")  # bodies whose convex shell collides (housings inside)
-SHELL_FRICTION = 0.5  # PLA shell on a floor
 PAD_FRICTION = 1.0
+KIND_HOUSING, KIND_SOLE, KIND_PAD, KIND_SHELL = 0, 1, 2, 3  # DuckHullKind (walker.cpp): what a hull is, never told by its friction
 MESH_BUDGET = 0.08  # triangles kept per part (vertex clustering, tools/mesh_simplify.py)
 THIN_PARTS = ("shell", "face_part")  # printed shells: walls of about 1.5 mm
 THIN_CELL = 0.001  # m: clustering cells on them stay below the wall thickness
@@ -433,7 +434,7 @@ def box_rotation(R, size):
     return best[1], best[2]
 
 
-def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bodies, w):
+def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bodies, w, shell_parts):
     """What only the simulator knows about the model (mujoco_constants.json, written by
     tools/referenz/simulatorwerte.py from Pollen's simulator - MuJoCo's own data, made at its compile).
 
@@ -446,7 +447,8 @@ def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bod
 
     sole_links: geom -> (link, mesh points); wheels: joint -> (index in kDuckRollers, mesh points);
     link_bodies: the MJCF body of each link in kDuckLinks' order (None: Kern's own link);
-    roller_bodies: the same on the skates."""
+    roller_bodies: the same on the skates; shell_parts: the other parts on the floor in Pollen's test
+    scene (key, link, MuJoCo's hull and the mesh relative to the link, the file's entry)."""
     import numpy as np
     data = json.load(open(path))
     w("// What only the simulator knows about the model: %s." % data["quelle"])
@@ -487,8 +489,12 @@ def export_simulator_constants(path, sole_links, wheels, link_bodies, roller_bod
         else:
             fp = same[1]
         tyres.append((index, tyre["gelenk"], fp, len(p), shared_edges, len(net["kanten"]), net["abstand"]))
-    for array, defs in (("kDuckSoleContacts", soles), ("kDuckWheelContacts", tyres)):
-        w("const DuckContactDef %s[] = {  // %s" % (array, "link" if array == "kDuckSoleContacts" else "index in kDuckRollers"))
+    shells = []
+    for key, link, p, mesh, entry in shell_parts:
+        fp, fe = add(p, mesh, entry["kanten_start"], entry["kanten"], None)
+        shells.append((link, key, fp, len(p), fe, len(entry["kanten"]), entry["abstand"]))
+    for array, defs in (("kDuckSoleContacts", soles), ("kDuckWheelContacts", tyres), ("kDuckShellContacts", shells)):
+        w("const DuckContactDef %s[] = {  // %s" % (array, "index in kDuckRollers" if array == "kDuckWheelContacts" else "link"))
         for link, name, fp, np_, fe, ne, spacing in defs:
             w('    {%d, "%s", %d, %d, %d, %d, %s},' % (link, name, fp, np_, fe, ne, cf(spacing)))
         w("};")
@@ -719,7 +725,7 @@ def main():
                 one, floor_side, anywhere = ms.hull_points_fit(pw, 44, toward=(0, 0, -1), cone_deg=30.0, rest=14)
                 print("sole on link %d: %d points, %.3f mm from the mesh's hull on the floor's side, %.3f mm anywhere"
                       % (remap[i], len(one), 1000 * floor_side, 1000 * anywhere))
-                hulls.append((remap[i], 1.0, True, one))
+                hulls.append((remap[i], 1.0, KIND_SOLE, one))
                 sole_links[b["name"]] = (remap[i], pw)
             else:
                 # An XL330 housing: condim 1 and MJCF's default friction (1) in FULL_COLLISION. Against
@@ -727,13 +733,43 @@ def main():
                 # the larger of each (mj_contactParam, mujoco_warp collision_core.contact_params):
                 # condim 3, friction 1 - a housing on the floor grips. Among themselves (condim 1 both)
                 # they slide, and Kern's self-collision set is frictionless (micro_duck_self.inc).
-                hulls.append((remap[i], HOUSING_FRICTION, False, ms.hull_points(pw, 40)))
+                hulls.append((remap[i], HOUSING_FRICTION, KIND_HOUSING, ms.hull_points(pw, 40)))
     for li, p in pads:
-        hulls.append((li, PAD_FRICTION, False, p["hull"]))
+        hulls.append((li, PAD_FRICTION, KIND_PAD, p["hull"]))
+    # What else lies on the floor in Pollen's test scene (scene.xml, robot_groundcontact.xml): the
+    # battery, the hips, the legs, the head's shells and the beak's frame (on Kern's mouth link) -
+    # each its own convex hull, MJCF's friction, and on flat ground MuJoCo's points (mujoco_constants
+    # "schalen", which names them; the STL here must be the same mesh in the same place).
+    consts = json.load(open(os.path.join(os.path.dirname(xml_path), "mujoco_constants.json")))
+    shell_parts = []  # (key, Kern link, MuJoCo's hull relative to the link, the mesh relative to the link, the entry)
+    mouth = links[-1]
+
+    def verts(path):
+        if path not in mesh_cache:
+            mesh_cache[path] = ms.weld(ms.read_stl(path))
+        return mesh_cache[path][0]
+    for n, entry in enumerate(consts["schalen"]):
+        l = next(x for x in links if x["name"] == entry["koerper"])
+        carrier = mouth if entry["netz"] in MOUTH_PARTS else l
+        p = np.asarray(entry["punkte"], dtype=np.float64) + (np.array(l["origin"]) - np.array(carrier["origin"]))
+        best = None
+        for part in (x for x in l["parts"] if x["mesh"] == entry["netz"]):
+            rel = part_world(verts(part["path"]), l, part) - np.array(carrier["origin"])
+            far = max(float(np.min(np.linalg.norm(rel - q, axis=1))) for q in p[::25])
+            if best is None or far < best[0]:
+                best = (far, rel)
+        assert best is not None and best[0] < 5e-6, "%s/%s: not a part of the MJCF here" % (entry["koerper"], entry["netz"])
+        key = "%s/%s" % (entry["koerper"], entry["netz"])
+        link = remap[links.index(carrier)]
+        shell_parts.append((key, link, p, best[1], entry))
+        hulls.append((link, entry["reibung"], KIND_SHELL, ms.hull_points(best[1], 40), n))
+    assert len({k for k, *_ in shell_parts}) == len(shell_parts)
+    print("lying on: %s" % ", ".join(k for k, *_ in shell_parts))
     flat = []
     w("const DuckHullDef kDuckHulls[] = {")
-    for li, fr, sole, H in hulls:
-        w("    {%d, %s, %s, %d, %d}," % (li, cf(fr), "true" if sole else "false", len(flat) // 3, len(H)))
+    kinds = {KIND_HOUSING: "kDuckHousing", KIND_SOLE: "kDuckSole", KIND_PAD: "kDuckPad", KIND_SHELL: "kDuckShell"}
+    for li, fr, kind, H, *contact in hulls:
+        w("    {%d, %s, %s, %d, %d, %d}," % (li, cf(fr), kinds[kind], len(flat) // 3, len(H), contact[0] if contact else -1))
         flat += [x for p in H for x in p]
     w("};")
     w("const float kDuckHullPoints[] = {")
@@ -745,10 +781,7 @@ def main():
     # Each link's MJCF body (the mouth is a link of Kern's own: it takes its carrier's values) and its parent.
     link_bodies = [(links[i]["name"], remap[links[i]["parent"]] if links[i]["parent"] >= 0 else -1) for i in order]
     roller_bodies = [(ankles.get(k, body), parent) for k, (body, parent) in enumerate(link_bodies)]
-    export_simulator_constants(os.path.join(os.path.dirname(xml_path), "mujoco_constants.json"), sole_links, wheels, link_bodies, roller_bodies, w)
-    w("// Links whose convex shell collides (the shell encloses the servos; PLA on a floor).")
-    w("constexpr const char* kDuckShellBodies[] = {%s};" % ", ".join('"%s"' % n for n in SHELL_LINKS))
-    w("constexpr float kDuckShellFriction = %s;" % cf(SHELL_FRICTION))
+    export_simulator_constants(os.path.join(os.path.dirname(xml_path), "mujoco_constants.json"), sole_links, wheels, link_bodies, roller_bodies, w, shell_parts)
     if meshes_path:
         write_meshes(meshes_path, meshes)
     w("// Sensor sites: position relative to the link's origin and the site frame's axes, world-aligned in")

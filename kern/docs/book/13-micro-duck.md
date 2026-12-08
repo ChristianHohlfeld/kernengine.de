@@ -133,13 +133,14 @@ What collides is, as in MuJoCo, a convex hull each – in Kern the hulls of the 
 
 | Part | Friction | Surface |
 |---|---|---|
-| Soles | 1 | – (collider with `builtin:plastic_step` as impact sound) |
-| XL330 housings | 0 (as in training) | – |
+| Soles | 1, priority 1 | – (collider with `builtin:plastic_step` as impact sound) |
+| XL330 housings | 1 (as in training: MuJoCo mixes it with the floor's) | – |
 | Beak pads | 1 | `tpu` |
-| Shells of trunk and head (`trunk_base`, `jaw_soft`) | 0.5 | – |
+| Battery, hips, legs, head shells, beak frame (what touches the floor in Pollen's test scene) | 1 | – |
 
-The shells enclose the servos of the neighboring links and never touch the duck itself (Kern sets
-`no_collision` joints for that). A fallen duck lies on them and does not slide as if on ice.
+Trunk, head and mouth enclose the servos of the neighboring links and never touch the duck itself
+(Kern sets `no_collision` joints for that). A fallen duck lies on these parts, on the points MuJoCo
+finds on them.
 
 Since the rework of the play layer, the physics knows **surface materials with their own pair
 friction** (`physics::Surface`: `cloth`, `tpu`, `floor`). Two materials do not simply blend: TPU on

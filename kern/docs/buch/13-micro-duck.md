@@ -133,13 +133,14 @@ Was kollidiert, ist wie in MuJoCo jeweils eine konvexe Hülle – in Kern die H�
 
 | Teil | Reibung | Oberfläche |
 |---|---|---|
-| Sohlen | 1 | – (Kollider mit `builtin:plastic_step` als Aufprallgeräusch) |
-| XL330-Gehäuse | 0 (wie im Training) | – |
+| Sohlen | 1, Priorität 1 | – (Kollider mit `builtin:plastic_step` als Aufprallgeräusch) |
+| XL330-Gehäuse | 1 (wie im Training: MuJoCo mischt mit dem Boden) | – |
 | Schnabelpolster | 1 | `tpu` |
-| Schalen von Rumpf und Kopf (`trunk_base`, `jaw_soft`) | 0,5 | – |
+| Akku, Hüften, Beine, Kopfschalen, Kieferrahmen (was in Pollens Testszene den Boden berührt) | 1 | – |
 
-Die Schalen umschließen die Servos der Nachbarglieder und berühren die Ente selbst nie (Kern setzt
-dafür `no_collision`-Gelenke). Auf ihnen liegt eine gestürzte Ente und rutscht nicht wie auf Eis.
+Rumpf, Kopf und Mund umschließen die Servos der Nachbarglieder und berühren die Ente selbst nie
+(Kern setzt dafür `no_collision`-Gelenke). Auf diesen Teilen liegt eine gestürzte Ente, auf den
+Punkten, die MuJoCo auf ihnen findet.
 
 Seit der Überarbeitung der Spielschicht kennt die Physik **Oberflächenmaterialien mit eigener
 Paar-Reibung** (`physics::Surface`: `cloth`, `tpu`, `floor`). Zwei Materialien mischen sich nicht

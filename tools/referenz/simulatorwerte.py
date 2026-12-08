@@ -19,6 +19,10 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
   frame Kern builds its links in), metres; "kanten_start"[i] - where vertex i's neighbours begin in
   "kanten", a list that ends with -1; "abstand" - MuJoCo's spacing between the first contact and the
   others, 0.3 x the geom's bounding radius. The four tyres share one graph.
+* "schalen": the same for every other mesh geom that touches the floor in Pollen's test scene
+  (scene.xml, robot_groundcontact.xml: the battery, the hips, the legs, the head's shells and the
+  beak's frame) - what a robot that fell lies on there. Per geom its body, mesh ("netz"), friction
+  and the hull with its graph, in the model's order.
 * "koerper_invweight0": per model ("laufen", "rollen") and body what MuJoCo takes as the body's
   inverse inertia where it sets a contact's softness (mjModel.body_invweight0: translation 1/kg,
   rotation 1/(kg m^2)), with BAM's rotor inertia on the servo joints.
@@ -34,6 +38,8 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
 * "gelenkanschlag": solref and solimp of the servo joints' own limits (their range), the same for
   every servo joint of the three models, without a margin.
 """
+import base64
+import gzip
 import json
 import sys
 
@@ -87,6 +93,19 @@ def main(argv):
     if len(soles) != 2:
         print(f"expected the two soles in the SOLL's contact model, found {len(soles)}")
         return 1
+    shells = []
+    floor = walk["boden"]
+    for geom in walk["geome"]:
+        touches = (geom["contype"] & floor["conaffinity"]) or (floor["contype"] & geom["conaffinity"])
+        if not touches or geom["name"].endswith("_foot_collision"):
+            continue
+        if geom.get("netz") is None or not geom.get("netzname"):
+            print(f"{geom['koerper']}: a geom on the floor that is no mesh with a hull graph (type {geom['typ']})")
+            return 1
+        if geom["condim"] != 3 or geom["priority"] != 0:
+            print(f"{geom['koerper']}/{geom['netzname']}: condim {geom['condim']}, priority {geom['priority']} - not MJCF's defaults")
+            return 1
+        shells.append({"koerper": geom["koerper"], "netz": geom["netzname"], "reibung": geom["reibung"][0], **graph(geom)})
     wheel_of = {j["koerper"]: j for j in roll["gelenke"] if j["name"].endswith("_wheel")}
     tyres, shared = [], None
     for geom in roll["geome"]:
@@ -130,19 +149,30 @@ def main(argv):
            "spiel": {"bereich": one["bereich"], "armatur": one["armatur"], "daempfung": one["daempfung"], "solref": one["solref_limit"],
                      "solimp": one["solimp_limit"], "dof_invweight0": {name: j["dof_invweight0"] for name, j in behind.items()}},
            "gelenkanschlag": {"solref": stop["solref_limit"], "solimp": stop["solimp_limit"]},
-           "sohlen": soles, "reifen": {**shared, "raeder": tyres}}
+           "sohlen": soles, "reifen": {**shared, "raeder": tyres}, "schalen": shells}
     if check:
         have = json.load(open(argv[2]))
         have.pop("quelle", None)
         out.pop("quelle")
         d = difference(json.loads(json.dumps(out)), have)
         print(f"{argv[2]} is not the simulator's: {d}" if d else f"{argv[2]} is the simulator's")
+        if d:
+            # The simulator's file, to take over where the model or the simulator changed on purpose
+            # (gzip, base64, between the two marks): the runner's files do not leave it otherwise.
+            full = {"quelle": f"MuJoCo {soll.get('mujoco', '?')} with BAM, the scenes of {soll.get('modell', '?')} and of the skates (tools/referenz/quelle.json)", **out}
+            text = json.dumps(full, separators=(",", ":")) + "\n"
+            print("----- mujoco_constants.json (gzip, base64) -----")
+            blob = base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
+            for k in range(0, len(blob), 76):
+                print(blob[k:k + 76])
+            print("----- end -----")
         return 1 if d else 0
     with open(argv[2], "w") as f:
         json.dump(out, f, separators=(",", ":"))
         f.write("\n")
     for s in soles:
         print(f"{s['geom']}: {len(s['punkte'])} points, {len(s['kanten'])} edge entries, spacing {1000 * s['abstand']:.3f} mm")
+    print(f"shells: {len(shells)} geoms, {sum(len(x['punkte']) for x in shells)} points")
     print(f"tyres: {len(tyres)} x {len(tyres[0]['punkte'])} points, {len(shared['kanten'])} edge entries, spacing {1000 * shared['abstand']:.3f} mm")
     return 0
 
