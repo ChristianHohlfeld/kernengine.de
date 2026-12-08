@@ -178,6 +178,18 @@ eines hat – ein Programm-Blueprint implementiert `App` und das Start-Level ist
 startet und nicht das nackte Level; der Knopf nennt es („Play the game SpawnCity“). Simulate
 bleibt das des Levels, ein Netzwerk-Spiel auch. Ohne App, oder mit einem anderen Level offen, spielt Play das Level.
 
+### Die Welt des Spiels im Viewport
+
+Hat das Projekt ein Spiel (wie oben: eine App, das Start-Level offen), zeigt der Viewport beim Bearbeiten **die Welt,
+die das Spiel baut** – SpawnCity seine Stadt aus der Karte –, gesehen durch die Kameras des Editors (rechte Maustaste +
+WASD fliegt hindurch), wie Unreal die Welt eines Levels im Editor zeigt. Dafür läuft die App des Projekts im Editor
+mit (`Studio::previewing_project`): ihr Update (`AppRuntime::update`, app.md), nicht ihr eigenes Zeichnen, ohne
+Eingaben, Ton und Widgets auf der Seite; ihr Licht und Himmel gelten. Die Meshes des Levels im Editor ruhen solange
+(Ebene `level_hidden`) – das Level ist ein Teil dessen, was das Spiel daraus macht. Eine Änderung am Level oder am
+Projekt baut die Welt neu, sobald die Änderungen 1,5 s ruhen; Play und Simulate beenden die Vorschau, danach kommt sie
+wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je Stand). Der Zustand: `worldPreview`
+(was die App sagt) in `status`.
+
 Menü Play → **Play Project** spielt das Projekt, wie das Spiel es spielt: die Programm-Laufzeit des Projekts
 (`game::Program`) mit ihrer App – dem einen Programm-Blueprint, der `App` implementiert – auf einer App-Laufzeit
 (`kern::AppRuntime` in einem Host, app.md 1.) mit dem Renderer des Editors; dieselbe App wie bei `kern::run`

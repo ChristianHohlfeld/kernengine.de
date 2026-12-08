@@ -18066,6 +18066,28 @@ TEST(studio_play_project) {
   CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool() && f.s->playing_project() && f.s->project_program() &&
         f.s->project_program()->running());
   CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool() && !f.s->playing_project() && f.s->play_state() == studio::PlayState::editing);
+  // editing: the game's world in the viewport - its App runs (its update; the editor's cameras look at its world), no
+  // widgets on the page, no sound of its own; the level's meshes rest meanwhile
+  f.frames(2);
+  CHECK(f.s->previewing_project() && f.s->preview_program() && f.s->preview_program()->running() && !f.s->playing_project());
+  CHECK(f.s->status()["worldPreview"].is_object() && f.s->status()["projectPlay"].is_null());
+  // an edit of the level: the world anew once the edits pause (not at once)
+  const game::Program* first = f.s->preview_program();
+  f.cmd(R"({"cmd":"spawn","item":"cube"})");
+  f.frames(2);
+  CHECK(f.s->preview_program() == first);
+  f.frames(100);   // (1.7 s)
+  CHECK(f.s->previewing_project() && f.s->preview_program() && f.s->preview_program()->running());
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  // Play: the preview ends, the game plays (one App at a time); Simulate: the level, no preview
+  CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool() && f.s->playing_project() && !f.s->previewing_project());
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool() && !f.s->previewing_project() && !f.s->playing_project());
+  f.frames(2);
+  CHECK(!f.s->previewing_project());
+  f.s->stop();
+  f.frames(1);
+  CHECK(f.s->previewing_project());
   // refused with the reason: Play runs; a project whose program has no App
   CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
   why.clear();
@@ -18076,8 +18098,9 @@ TEST(studio_play_project) {
   CHECK(f.s->load_project_text(game::to_text(none), {{"a.klevel", game::to_text(a)}, {"b.klevel", game::to_text(b)}}, &error));
   const json::Value refused = f.cmd(R"({"cmd":"playProject"})");
   CHECK(!refused["ok"].as_bool() && refused["error"].as_string() == "the project Zweiteilig has no program Blueprints (\"blueprints\")");
-  // without a game Play is the level's again
-  CHECK(!f.s->state()["project"]["playsGame"].as_bool());
+  // without a game Play is the level's again - and the viewport the level's
+  f.frames(1);
+  CHECK(!f.s->state()["project"]["playsGame"].as_bool() && !f.s->previewing_project());
   CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool() && !f.s->playing_project() && f.s->play_state() != studio::PlayState::editing);
   f.s->stop();
 }

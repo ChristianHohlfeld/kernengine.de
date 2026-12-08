@@ -61,6 +61,18 @@ await page.click("#logicEditor .lg-cpp");
 check(await until(() => /\bmap_sources\b/.test(document.querySelector("#logicEditor .lg-cpptext")?.value || ""), 30000), "its C++: the same Blueprint, map_sources and all");
 await page.click("#logicEditor .lg-cppclose");
 await page.evaluate(() => window.KernStudio.command({cmd: "logicClose"}));
+// Editing, before any Play: the viewport shows the game's world - its App runs (update only), the editor's camera
+// looks at the city it builds from the map, as Unreal shows a level's world in the editor
+const previewed = await until(() => {
+  const w = window.KernStudio.status?.worldPreview?.widgets;
+  if (!w) return null;
+  const s = w.find(x => x.id === "status")?.text;
+  if (s === undefined) return "placed: the status line is gone";
+  const n = /(\d+) Gebaeude/.exec(s);
+  return n && +n[1] > 0 ? s : null;
+}, 600000);
+check(!!previewed && tiles >= 1 && !/Ersatzstadt/.test(previewed), `editing, the viewport shows the game's world: the city from the map (${previewed}; tiles ${tiles}x)`);
+check(await page.evaluate(() => !window.KernStudio.status?.projectPlay && window.KernStudio.state.play?.state === "editing"), "... while editing (not playing)");
 // The editor's Play (the toolbar's ▶, as a person presses it) plays the game, as Unreal's Play runs the game
 check(/Play the game SpawnCity/.test(await page.getAttribute("#playBtn", "title") || ""), "the Play button names the game");
 await page.click("#playBtn");

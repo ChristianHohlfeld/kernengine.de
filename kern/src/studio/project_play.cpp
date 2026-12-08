@@ -12,6 +12,7 @@
 namespace kern::studio {
 
 void StudioAppHost::pointer_lock(bool lock) {
+  if (preview) return;   // (the preview is looked at, not played: the pointer stays the editor's)
   // (the editor's own capture of the active viewport: its page locks the pointer there and releases it)
   json::Value a = json::Value::object();
   a.set("action", lock ? "capturePointer" : "releasePointer");
@@ -25,6 +26,76 @@ void StudioAppHost::widgets(std::string_view json) {
 
 Engine* Studio::project_engine() { return project_play_ ? &project_play_->runtime.engine() : nullptr; }
 game::Program* Studio::project_program() { return project_play_ ? &project_play_->app.program : nullptr; }
+game::Program* Studio::preview_program() { return project_preview_ ? &project_preview_->app.program : nullptr; }
+
+bool Studio::start_world_preview() {
+  // the project as it is now, its start level the open one - as Play Project takes it
+  game::Project pr = project_;
+  const std::string open = pr.first_level();
+  const std::string level = game::to_text(level_);
+  for (auto& [path, text] : pr.level_texts)
+    if (path == open) text = level;
+  const std::string state = std::to_string(project_rev_) + "\n" + level;
+  if (preview_refused_.rfind(state + "\n", 0) == 0) return false;   // (refused for this state: an edit tries again)
+  auto p = std::make_unique<ProjectPlay>(*this, *r_);
+  p->host.preview = true;
+  std::string why;
+  p->app.project = pr;
+  bool ok = p->app.program.start(pr, &why);
+  if (ok) {
+    p->runtime.give(p->app, pr.settings);
+    const Viewport& v = views_[active_view_];
+    p->runtime.set_view({v.rect.x, v.rect.y, v.rect.w, v.rect.h}, layer::scene);
+    ok = p->runtime.start(r_->width(), r_->height());
+    if (!ok) { why = last_error(); p->runtime.stop(); }
+  }
+  if (!ok) {
+    preview_refused_ = state + "\n" + why;
+    report("The game's world could not be shown: " + why, "warn");
+    return false;
+  }
+  world_->set_layers(layer::level_hidden);   // (its world is what the viewport shows - the level's meshes rest)
+  preview_level_ = level;
+  preview_scene_rev_ = scene_revision_;
+  preview_project_rev_ = project_rev_;
+  preview_changed_ms_ = -1;
+  project_preview_ = std::move(p);
+  return true;
+}
+
+void Studio::stop_world_preview() {
+  if (!project_preview_) return;
+  project_preview_->runtime.stop();   // (App::stop, the program ends: its worlds and meshes with it)
+  project_preview_.reset();
+  world_->set_layers(layer::scene);
+}
+
+void Studio::update_world_preview(f64 now_ms) {
+  if (play_ != PlayState::editing || project_play_ || net_ || trainer_open() || !plays_project_game()) {
+    stop_world_preview();
+    return;
+  }
+  if (project_preview_) {
+    // an edit of the level or the project: the game's world anew, once the edits pause (not a city per keystroke)
+    if (scene_revision_ != preview_scene_rev_) {
+      preview_scene_rev_ = scene_revision_;
+      if (game::to_text(level_) != preview_level_) preview_changed_ms_ = now_ms;
+    }
+    if (project_rev_ != preview_project_rev_) {
+      preview_project_rev_ = project_rev_;
+      preview_changed_ms_ = now_ms;
+    }
+    if (preview_changed_ms_ >= 0 && now_ms - preview_changed_ms_ > 1500) stop_world_preview();
+  }
+  if (!project_preview_ && !start_world_preview()) return;
+  ProjectPlay& p = *project_preview_;
+  const Viewport& v = views_[active_view_];
+  p.runtime.set_view({v.rect.x, v.rect.y, v.rect.w, v.rect.h}, layer::scene);
+  const bool running = p.runtime.update(now_ms);
+  for (const std::string& s : p.app.program.said())
+    if (s.rfind("error: ", 0) == 0) report(s, "error");
+  if (!running) stop_world_preview();
+}
 
 bool Studio::plays_project_game() const {
   if (project_.levels.empty() || level_.name != project_start_name_) return false;
@@ -41,6 +112,7 @@ bool Studio::play_project(std::string* error) {
   if (project_play_) return true;
   if (trainer_open()) return refuse("the Lehrer's stage is open - close it first");
   if (play_ != PlayState::editing) return refuse("Play or Simulate runs - stop it first (Esc)");
+  stop_world_preview();   // (one App of the project at a time: the played one)
   end_gizmo(false);
   for (auto& v : views_) end_drag(v);
   // the project as it is now: the open level (its start level) with the edits not saved yet

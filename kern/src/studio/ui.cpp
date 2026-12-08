@@ -1135,6 +1135,13 @@ json::Value Studio::status() {
     pp.set("widgets", std::move(widgets));
     s.set("projectPlay", std::move(pp));
   }
+  if (project_preview_) {   // (the game's world in the viewport while editing: what its App says, not drawn by the page)
+    json::Value wp = json::Value::object();
+    json::Value widgets;
+    if (!json::parse(project_preview_->host.widgets_json(), widgets)) widgets = json::Value::array();
+    wp.set("widgets", std::move(widgets));
+    s.set("worldPreview", std::move(wp));
+  }
   s.set("paused", paused_);
   s.set("captured", mouse_captured_);
   {

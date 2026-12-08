@@ -850,6 +850,7 @@ void Studio::frame(f64 now_ms) {
     world_->events().clear();
   } else {
     ensure_world_synced();
+    update_world_preview(now_ms);   // (a project's game: its world in the viewport - previewing_project)
   }
   sync_overlays();
   // Lighting and the presentation of the moving world use the active viewport's eye.
@@ -879,7 +880,7 @@ void Studio::render_viewport(Viewport& v, f64 now_ms) {
   const f32 aspect = static_cast<f32>(v.rect.w) / static_cast<f32>(max_of(1, v.rect.h));
   (void)aspect;
   r_->set_camera(cam);
-  world.apply_lighting(cam.eye);
+  if (!project_preview_ || client) world.apply_lighting(cam.eye);   // (previewing: the game's own light and sky)
   Lighting l = r_->lighting();
   const bool helpers = !v.game_view && !playing_here && !player_only_;
   if (!v.flags.fog || cam.orthographic) l.fog_density = 0;

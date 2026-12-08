@@ -65,6 +65,7 @@ enum : u32 {
   gizmo0 = 1u << 8,       // + viewport index (4 viewports)
   ortho_grid0 = 1u << 12, // + viewport index
   client0 = 1u << 16,     // + client index: worlds of network clients in multi-player Play
+  level_hidden = 1u << 24, // the editor's level while the viewport shows the project's game world (its preview)
 };
 }
 
@@ -408,6 +409,12 @@ class Studio {
   /// Simulate stays the level's.
   bool plays_project_game() const;
   bool playing_project() const { return project_play_ != nullptr; }
+  /// The world of the project's game in the viewport while editing (docs/studio.md "Die Welt des Spiels im Viewport"):
+  /// where Play plays the game (plays_project_game), its App runs - its update, not its drawing, no input, no sound, no
+  /// widgets - and the editor's cameras look at the world it builds (SpawnCity's city from the map); the editor's own
+  /// level meshes rest meanwhile. An edit of the level or the project starts it anew once the edits pause.
+  bool previewing_project() const { return project_preview_ != nullptr; }
+  game::Program* preview_program();
   /// The playing program's Engine (null: no Play Project) - its Input, widgets, mixer.
   Engine* project_engine();
   /// The playing program (null: no Play Project) - its runtime, what it said.
@@ -581,6 +588,14 @@ class Studio {
   struct ProjectPlay;
   std::unique_ptr<ProjectPlay> project_play_;
   std::string project_start_name_;   // the name of the project's start level as it opened (plays_project_game)
+  std::unique_ptr<ProjectPlay> project_preview_;   // previewing_project
+  u64 preview_scene_rev_ = 0, preview_project_rev_ = 0;
+  std::string preview_level_;        // the level the preview started from (an edit: another text)
+  f64 preview_changed_ms_ = -1;      // the last edit while previewing (a new start once they pause)
+  std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
+  void update_world_preview(f64 now_ms);
+  bool start_world_preview();
+  void stop_world_preview();
   void frame_project(f64 now_ms, f32 dt);
   void stop_project();
   bool project_key(std::string_view code, bool down, bool repeat);

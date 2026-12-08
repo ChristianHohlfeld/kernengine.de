@@ -29,6 +29,10 @@ class AppRuntime {
   bool start(i32 width, i32 height);
   /// One display frame: update, then render. False: not running, or rendering failed.
   bool frame(f64 now_ms, bool page_hidden);
+  /// The update of a frame without its rendering: the host draws the App's world itself - the editor's preview of a
+  /// project's world, seen through the editor's cameras (docs/studio.md "Die Welt des Spiels im Viewport"). False: not
+  /// running.
+  bool update(f64 now_ms);
   /// One WebXR frame (kern_app_frame_xr in runtime.cpp says what `views` holds).
   bool frame_xr(f64 now_ms, i32 count, const f32* views);
   bool resize(i32 width, i32 height);
