@@ -30,7 +30,7 @@ constexpr f32 kBallCoastM = -0.005f;  // to the ball it walks right up to the sp
 constexpr f32 kSockTolerance = 0.008f, kSockSideTolerance = 0.012f;
 constexpr f32 kCoastM = 0.007f;  // told to stop from 0.12 m/s, it still goes a little (kern_lehrer --halt-messen)
 constexpr f32 kSettleS = 1.5f;  // told to stop, it has come to rest after this long
-constexpr f32 kBackOffM = 0.1f;  // closer than this and crooked: back off and come in again
+constexpr f32 kNearM = 0.25f;  // nearer than this it lines up on a straight line
 constexpr f32 kPickOpen = kPlayBeakOpen, kPickClose = kPlayBeakClose;  // the beak opens on the way down, bites at the bottom
 constexpr f32 kCarryM = 0.3f;                         // carried this far, it spits the sock out
 constexpr f32 kDeliveredM = 0.25f, kKickedM = 0.25f;  // carried this far from where it was picked up; kicked this far
@@ -366,6 +366,46 @@ void measure_stop() {
     }
 }
 
+void measure_envelope() {
+  // What the walking network answers in the play layer's feed (the game's: cmd_alpha, joint speeds a
+  // tick old): commands held for 6 s from a stand, measured over the last 4 s; then the same walking
+  // at 0.3 m/s first. The play layer and its demonstration can only ask for what the gait does.
+  auto run = [](f32 vx, f32 wz, bool moving, u64 seed, f32 vy = 0) {
+    PlayEnv env(seed, false);
+    env.place_sock_next(3.0f, 2.0f);
+    env.reset();
+    PlayEnv::Impl& m = *env.impl_;
+    f32 a[kPlayActions] = {0, 0, 0, 0, 0, -1, -1, -1, 0};
+    game::GameWorld& w = *m.world;
+    auto hold = [&](f32 fx, f32 fy, f32 fz, i32 decisions) {
+      for (i32 i = 0; i < decisions; ++i) { w.walker_command(m.duck, fx, fy, fz, 1.0f); env.step(a); }
+    };
+    if (moving) hold(0.3f, 0, 0, 50);
+    game::GameWorld::WalkerProbe p0, p1;
+    hold(vx, vy, wz, 25);
+    w.walker_probe(m.duck, p0);
+    hold(vx, vy, wz, 50);
+    w.walker_probe(m.duck, p1);
+    auto yaw = [](const Quat& q) { const Vec3 f = q.rotate({1, 0, 0}); return kern::dm::atan2(f.y, f.x); };
+    const f32 h = yaw(p0.rotation), dt = 50 * kDecisionDt;
+    f32 d = yaw(p1.rotation) - h;
+    d = kern::dm::remainder(d, 2 * kPi);
+    const f32 dx = p1.position.x - p0.position.x, dy = p1.position.y - p0.position.y;
+    std::printf("%s forward %.2f, sideways %.2f m/s, turn %.2f rad/s: %+.3f m/s, %+.3f m/s, %+.3f rad/s%s\n", moving ? "walking, then" : "from a stand,", vx, vy, wz,
+                (kern::dm::cos(h) * dx + kern::dm::sin(h) * dy) / dt, (-kern::dm::sin(h) * dx + kern::dm::cos(h) * dy) / dt, d / dt,
+                p1.gravity.z > -0.3f ? ", fell" : "");
+    std::fflush(stdout);
+  };
+  for (f32 wz : {0.6f, 0.8f, 1.0f, 1.2f, 1.4f, 1.6f, 2.0f}) run(0, wz, false, 21);
+  for (f32 vx : {0.12f, 0.15f, 0.2f, 0.25f, 0.3f}) run(vx, 0, false, 22);
+  for (f32 vx : {0.08f, 0.1f, 0.12f, 0.15f, 0.2f}) run(vx, 0, true, 23);
+  for (f32 wz : {0.2f, 0.4f, 0.6f, 0.8f, 1.0f}) run(0.3f, wz, true, 24);
+  for (f32 wz : {0.4f, 0.8f, 1.0f}) run(0.12f, wz, true, 25);
+  for (f32 vx : {-0.15f, -0.3f}) run(vx, 0, false, 26);
+  for (f32 vy : {0.1f, 0.2f, 0.3f}) run(0, 0, false, 27, vy);
+  for (f32 vy : {0.1f, 0.2f}) run(0.12f, 0, true, 28, vy);
+}
+
 void PlayEnv::observe() {
   Impl& m = *impl_;
   m.world->walker_play_observation(m.duck, obs_.data());
@@ -477,8 +517,14 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
   const bool sock_known = o[4] > 0.5f, ball_known = o[0] > 0.5f;
   const bool ball_nearer = ball_known && (!sock_known || kern::dm::hypot(o[1], o[2]) < kern::dm::hypot(o[5], o[6]));
   const bool go_ball = ball_nearer, go_sock = sock_known && !go_ball;
-  if (!go_sock && !go_ball) {  // it turns on the spot, the head at home (bowed or swung out while it turns, it tips over)
-    out[2] = 0.8f;
+  // velstand v7 (kern_lehrer --huelle-messen, the game's feed): from a stand it only sets off forwards
+  // and only on 0.25 m/s or more; it does not turn on the spot, step sideways or back from a stand
+  // (on 1.0 rad/s it turns 0.008 rad/s). Walking, it turns (about half the command) and steps
+  // sideways, and it keeps walking down to 0.1 m/s. So it never turns on the spot: it turns while it
+  // walks, in arcs of about a quarter metre.
+  if (!go_sock && !go_ball) {  // it looks in an arc, the head at home (swung out while it turns, it tips over)
+    out[0] = 1;
+    out[2] = 1;
     return;
   }
   const f32 tx = go_sock ? o[5] : o[1], ty = go_sock ? o[6] : o[2];  // where it is (heading frame)
@@ -491,55 +537,55 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
   }
   const f32 dist = kern::dm::hypot(tx, ty), bearing = kern::dm::atan2(ty, tx);
   const f32 ahead = tx - want_ahead, side = ty - want_left;
+  const bool walking = o[22] > 0.0f, started = o[22] >= 0.5f;  // walking forwards; past its first firm steps
   // Keep it in the picture and look at it: the head pitches down (more, the closer it gets) and turns
   // to it - a little: bowed far while it walks fast and turns, it tips over.
   out[4] = clamp(kern::dm::atan2(0.12f, max_of(dist, 0.05f)) - 0.2f, 0.1f, 0.5f) / 1.1f;
-  if (dist > 0.25f) {
-    out[3] = clamp(0.5f * bearing, -0.3f, 0.3f) / 1.1f;  // not far: turning with the head swung out tips it over
-    const f32 vx = std::fabs(bearing) > 0.6f ? 0.0f : clamp(dist * 1.2f, 0.15f, 0.3f);
-    out[0] = vx / 0.3f;
-    if (vx == 0) out[3] = out[4] = 0;  // turning on the spot: the head at home (else it tips over)
-    // Not faster than 0.6 rad/s on the spot, 0.4 rad/s while it walks: faster tips it over.
-    out[2] = clamp(bearing * 1.5f, vx > 0 ? -0.4f : -0.6f, vx > 0 ? 0.4f : 0.6f);
+  const f32 tol = go_sock ? kSockTolerance : kKickTolerance, side_tol = go_sock ? kSockSideTolerance : kKickTolerance;
+  // Close by and crooked (it cannot step back or sideways from a stand, nor turn on the spot): off in
+  // an arc away from it, round, and in again from farther out.
+  // (From afar it aims beside it, where the spot puts it: on its line it then comes in straight.)
+  const f32 aim = kern::dm::atan2(side, max_of(tx, 0.05f));
+  const f32 coast = go_sock ? kCoastM : kBallCoastM;
+  const bool crooked = dist <= kNearM && ahead > coast && (std::fabs(aim) > 0.6f || std::fabs(side) > 0.05f + 0.4f * ahead);
+  if (dist > kNearM || crooked) {
+    out[3] = clamp(0.5f * bearing, -0.3f, 0.3f) / 1.1f;
+    out[0] = !started ? 1.0f : clamp(dist * 1.2f, 0.15f, 0.3f) / 0.3f;
+    out[2] = crooked ? (side > 0 ? -1.0f : 1.0f) : clamp(2.0f * (dist > 2 * kNearM ? bearing : aim), -1.0f, 1.0f);
+    if (std::fabs(out[2]) > 0.5f) out[3] = 0, out[4] = min_of(out[4], 0.2f / 1.1f);  // turning hard: the head nearly home
     return;
   }
-  // Close by, the same for both: the gait can only be stopped, not inched (below about 0.12 m/s from
-  // a stand it does not step at all), and a foot that swings into a sock shoves it away. So it walks
-  // up on a straight line at a slow steady pace, steering (not side-stepping) so the target stays on
-  // its line, says stop the coasting distance before the spot, stands, and starts the move once it
-  // has stood long enough; came in too far or crooked, it backs off and comes in again. Every answer
-  // follows from what it sees now and how long it has stood (no hidden memory: the network learns
-  // exactly this).
-  const f32 tol = go_sock ? kSockTolerance : kKickTolerance, side_tol = go_sock ? kSockSideTolerance : kKickTolerance;
+  // Close by and in line: up to it on a straight line at a slow pace, the side made good by stepping
+  // sideways and steering while it walks, told to stop the coasting distance before the spot; it
+  // stands, then starts the move. Every answer follows from what it sees now and how long it has stood
+  // or walked (no hidden memory: the network learns exactly this).
   out[4] = dist < 0.15f ? 0.0f : min_of(out[4], 0.3f / 1.1f);  // close by the beak would brush it
-  const f32 steer = clamp(2.0f * side / max_of(tx, 0.05f), -0.4f, 0.4f);
-  const bool in_place = std::fabs(ahead) <= tol && std::fabs(side) <= side_tol;
-  // Standing: both soles down longer than a step's double support lasts.
-  const bool standing = o[21] > 0.25f && ahead <= kBackOffM, backing = o[22] < 0.0f;
-  auto back_off = [&] {
-    out[0] = -1.0f;  // back at full speed: slower, a stiff duck does not step at all
-    out[2] = steer;
-  };
-  // Standing on the spot it goes on standing, then starts the move - whatever its walking command did
-  // a moment ago (a twitch backwards is no reason to back off).
-  if (!(standing && in_place) && backing && ahead <= kBackOffM) return back_off();  // until it has room again
-  if (standing) {  // stopped by the spot: stand still, then pick - or, not right, back off and come in again
+  const f32 steer = clamp(2.0f * side / max_of(tx, 0.05f), -0.6f, 0.6f);
+  // Walking, it stops at the spot; standing, half a tolerance more is still the spot: the line
+  // between "go" and "round again" must not run where it stands most often (imitated, a line there
+  // is a network that wavers between the two and does neither).
+  const f32 slack = o[21] > 0.25f ? 1.5f : 1.0f;
+  const bool in_place = std::fabs(ahead) <= slack * tol && std::fabs(side) <= slack * side_tol;
+  const bool standing = o[21] > 0.25f;
+  if (standing && in_place) {
     out[4] = 0;
-    if (!in_place) {
-      if (o[21] >= kSettleS) back_off();
-      return;
-    }
-  } else {
-    if (ahead < -tol) return back_off();  // too far in
-    if (ahead > (go_sock ? kCoastM : kBallCoastM)) {  // on its way: slowly (it coasts the rest when told to stop)
-      f32 vx = ahead > 0.06f ? 0.15f : 0.12f;
-      if (o[22] < 0.5f) vx = 0.3f;  // from a stand the gait needs a firm push
-      out[0] = vx / 0.3f;
-      out[2] = std::fabs(steer) < 0.04f ? 0.0f : steer;
-      return;
-    }
+  } else if (ahead > coast) {  // on its way (from a stand with a firm push)
+    // Walking, the pace falls off on a line that crosses the play layer's dead band (0.35) at the
+    // coasting distance: no step from "slowly" to "stop" (imitated, a step turns into a slope that
+    // never quite reaches 0 - it walked on through the spot), but a slope the network can follow.
+    out[0] = !walking || !started ? 1.0f : clamp(0.33f + 10.0f * (ahead - coast), 0.0f, 0.6f);
+    out[1] = walking ? clamp(side / 0.03f, -1.0f, 1.0f) * 0.5f : 0.0f;
+    out[2] = walking && std::fabs(steer) >= 0.04f ? steer : 0.0f;
+    return;
+  } else {  // there (or a little past): it stops and stands. In place, the move follows (above); not
+           // right once it has stood its while: off in an arc, round and in again. Walking it only
+           // stops: one answer near the spot, not "stop" beside "round again" (imitated, that pair
+           // blended into walking on through the ball).
     out[4] = 0;
-    return;  // stop here
+    if (in_place || !standing || o[21] < kSettleS) return;
+    out[0] = 1;
+    out[2] = side > 0 ? -1.0f : 1.0f;
+    return;
   }
   // There: head up (the moves were trained with the head at home), stand, then go. The move's wish
   // rises over the last half second (a ramp, not one decision's pulse: the network learns it from

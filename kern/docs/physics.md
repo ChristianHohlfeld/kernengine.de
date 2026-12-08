@@ -244,7 +244,9 @@ Was es ist, und woher jede Zahl kommt:
   (höchstens drei Nachbarn), bis ein Prüfstand in Warp sie prüft. Der Referenzvergleich gegen Pollens
   CPU-Simulator nimmt für den ganzen Roboter MuJoCos Regel (`game::use_cpu_mujoco_contacts`).
 - **Reibung mit Vorrang** (`ColliderComponent::priority`, MuJoCos `priority`): Berühren sich zwei
-  Formen mit verschiedenem Vorrang, gilt die Reibung der mit dem höheren allein. Die Sohlen haben 1
+  Formen mit verschiedenem Vorrang, gilt die Reibung der mit dem höheren allein. Bei gleichem Vorrang
+  nimmt eine Welt mit der Ente die größere der beiden wie MuJoCo (`WorldSettings::mujoco_friction`),
+  jede andere Box3Ds Wurzel aus dem Produkt (Box3Ds `frictionCallback`, `docs/walker.md`). Die Sohlen haben 1
   (Pollens `FULL_COLLISION`): Ihre Reibung ist die des Kontakts, der Boden hat nichts zu sagen, und
   der Zufallswert des Trainings (0,7 bis 1,3) ist die Reibung selbst – vorher die Wurzel aus Sohle mal
   Boden, also nur 0,84 bis 1,14.

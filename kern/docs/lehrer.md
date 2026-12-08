@@ -24,7 +24,7 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 | 7. Der Sprung: Vorbild → Nachahmen → Üben; als Bewegung im Studio | fertig |
 | 8. Determinismus: Bit für Bit auf jeder Plattform und mit jeder Zahl Worker | fertig |
 | 9. Digitaler Zwilling: Gerätemodelle, Kalibrierung, Abgleich (`docs/kalibrierung.md`) | fertig (ohne echte Messdaten) |
-| 10. Spielen: Ball kicken, Socke aufheben, wegtragen, ausspucken – ein gelerntes Netz (Abschnitt 8) | Ball fertig; Socke gelernt, Erfolgsquote niedrig |
+| 10. Spielen: Ball kicken, Socke aufheben, wegtragen, ausspucken – ein gelerntes Netz (Abschnitt 8) | Ball fertig (auf velstand v7); Socke gelernt, jede dritte |
 | 11. Laufen nach Pollens Rezept: Aufgabe `velocity`, Term für Term (Abschnitt 10) | Aufgabe fertig; Training von null steht aus |
 
 ## 1. Die Umgebung (`src/lehrer`)
@@ -179,31 +179,48 @@ Ohne Vorbild folgt der Rumpf zusätzlich einer Referenzhöhe (nur in der Belohnu
 
 ### Ergebnis
 
-`kern/policies/play.onnx` (12 Runden Nachahmen mit je 32 Episoden zu 60 s, halb sauberer Roboter,
-halb volle Variation mit Getriebespiel; ausgewählt ist Runde 9 von 12 nach Prüfung über 32 Episoden;
-trainiert auf der Physik des Referenzvergleichs und der neu vermessenen Socke, rund 45 min auf einer
-Maschine der CI). Gemessen über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide
-dicht beieinander:
+`kern/policies/play.onnx` (8.12.2026, auf velstand v7 und der Physik mit MuJoCos Reibungsmischung:
+12 Runden Nachahmen mit je 32 Episoden zu 60 s, halb sauberer Roboter, halb volle Variation mit
+Getriebespiel; ausgewählt ist Runde 4 von 12 nach Prüfung über 32 Episoden, unter den Runden 4, 5, 6
+und 9, die alle die festen Tests mit Ball und Socke bestehen; rund 50 min auf 2 Kernen). Gemessen
+über 32 Episoden je Zeile; Ball und Socke 0,12–1,2 m entfernt, oft beide dicht beieinander:
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Vorbild, sauberer Roboter | 9 von 11 (im Mittel nach 15 s) | 8 von 21 | 6 von 21 | 8 von 28 | 0 von 32 |
-| Vorbild, volle Variation | 9 von 11 | 8 von 21 | 7 von 21 | 8 von 32 | 0 von 32 |
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 20 s) | 9 von 21 | 8 von 21 | 9 von 12 | 0 von 32 |
-| Netz, volle Variation | 4 von 11 | 6 von 21 | 5 von 21 | 6 von 13 | 0 von 32 |
+| Vorbild, sauberer Roboter | 11 von 11 (im Mittel nach 21 s) | 11 von 21 | 5 von 21 | 12 von 36 | 0 von 32 |
+| Vorbild, volle Variation | 11 von 11 | 7 von 21 | 7 von 21 | 7 von 22 | 0 von 32 |
+| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 10 von 21 | 6 von 21 | 10 von 21 | 0 von 32 |
+| Netz, volle Variation | 9 von 11 | 9 von 21 | 7 von 21 | 9 von 18 | 0 von 32 |
 
-(Vor dem Referenzvergleich, auf der alten Physik: Ball 9 und 7 von 11, Socke weggetragen 1 und 0 von
-21, Stürze 2 und 10 von 32.)
+(Das Netz auf velstand v8, vor dem 8.12.2026: Ball 9 und 4 von 11, Socke weggetragen 8 und 5 von 21.
+Auf der Physik vor dem Referenzvergleich: Ball 9 und 7 von 11, Socke 1 und 0 von 21.)
+
+**Was velstand v7 dem Spielen abverlangt** (`kern_lehrer --huelle-messen`, im Futter des Spiels): Aus
+dem Stand geht v7 nur vorwärts und erst ab 0,25 m/s los; auf der Stelle dreht es nicht, seitwärts und
+rückwärts tritt es aus dem Stand nicht. Im Gehen dreht es (etwa halb so schnell wie verlangt), tritt
+seitwärts und geht bis 0,1 m/s weiter. Deshalb:
+
+- **Das Vorbild** dreht nie auf der Stelle, sondern in Bögen von etwa einem Viertelmeter, zielt von
+  weitem neben das Objekt (wo der Punkt es hinlegt), macht die Seite im Gehen mit Seitschritten gut
+  und bremst auf einer Rampe ab, die genau am Ausrollweg unter die Totzone fällt (ein Sprung von
+  „langsam“ auf „halt“ wird beim Nachahmen zu einer Rampe, die nie ganz 0 erreicht). Am Punkt hält
+  es nur an; steht es nicht richtig, geht es erst nach dem Stehen im Bogen herum und kommt neu
+  (stehend gilt eine halbe Toleranz mehr noch als richtig). Beides nebeneinander im Gehen verwischte
+  das Netz zu „durch den Ball laufen“.
+- **Die Spielschicht** (`src/game/walker_play.cpp`): vorwärts eine Totzone von 0,35 (0,105 m/s), unter
+  dem langsamsten Gang des Vorbilds (0,15 m/s); und autods Anstoß: Soll sie vorwärts gehen und stehen
+  nach 0,3 s noch beide Sohlen, gibt die Schicht volles Tempo, bis sie losgeht.
+- **Üben mit Belohnung** (`--spielen-ueben`) half nicht: nach 80 Iterationen Ball 6 → 2 von 6, Socke
+  5 → 0 von 10; abgebrochen.
 
 - **Ball:** gelernt. Das Netz geht zum näheren Objekt, stellt den linken Fuß hinter den Ball und
-  startet Pollens Kick. Passt es nicht, geht es zurück und kommt neu; es bleibt nicht mehr stehen.
+  startet Pollens Kick. Passt es nicht, geht es im Bogen herum und kommt neu.
 - **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Wo der Schnabel
-  die Socke trifft, hält der Biss (9 von 12 Griffen), und was gehoben ist, wird fast immer auch
-  weggetragen und ausgespuckt. Der Engpass ist das Hinstellen: Der Biss hält nur in einem Fenster von
+  die Socke trifft, hält der Biss (10 von 21 Griffen auf dem sauberen Roboter), und was gehoben
+  ist, wird meist auch weggetragen und ausgespuckt. Der Engpass ist das Hinstellen: Der Biss hält nur in einem Fenster von
   2 cm Länge vor dem Rumpf (`kern_lehrer --biss-fenster`, `docs/walker.md` Abschnitt 12).
-- **Variation:** Kein Sturz mehr in 64 Episoden. Auf dem variierten Roboter trifft das Netz den
-  Ball seltener als das Vorbild (4 gegen 9 von 11); mehr Runden oder Üben mit Belohnung
-  (`--spielen-ueben`) sind der nächste Schritt.
+- **Variation:** Kein Sturz in 64 Episoden. Auf dem variierten Roboter kickt das Netz den Ball in 9
+  von 11 (das Vorbild 11) und trägt die Socke so oft weg wie das Vorbild (7 von 21).
 - Tests: `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt weg) und
   `micro_duck_goes_for_a_sock_and_bites` (geht zur Socke, steht, hebt auf, beißt) – Studio-Physik,
   Bild für Bild, nur das Netz entscheidet.
@@ -313,10 +330,14 @@ Drehen, Schritte je Sekunde beim Laufen und Stürze als Kennzahlen.
 
 | Netz (7.12.2026) | vorwärts (0,3 m/s verlangt) | drehen (0,8 rad/s verlangt) | Stehen | Stürze |
 |---|---|---|---|---|
-| Pollens velstand (v8) | 0,121 m/s, 4,0 Aufsetzer/s | 0,791 rad/s, 3,9 Aufsetzer/s | still, 0 Aufsetzer | 0 |
+| Pollens velstand (v7, das Netz des Roboters) | 0,123 m/s, 4,1 Aufsetzer/s | 0,001 rad/s (dreht nicht) | still, 0 Aufsetzer | 0 |
+| (zuvor v8, zurückgenommen) | 0,121 m/s, 4,0 Aufsetzer/s | 0,791 rad/s, 3,9 Aufsetzer/s | still, 0 Aufsetzer | 0 |
 | Pollens alpha_walking | 0,147 m/s, 4,0 Aufsetzer/s | 0,001 rad/s (dreht nicht) | still | 0 |
 | Pollens alpha_stand (steht nur) | 0,000 m/s, 0 Aufsetzer | 0,001 rad/s | still | 0 |
 
+v7 dreht auf der Stelle aus dem Stand nicht, wenn es so gefüttert wird wie im Training (Gelenk-
+geschwindigkeiten einen Takt alt): Pollens eigener Lauf unter diesem Futter dreht auf 1,0 rad/s
+0,0126 rad/s (Pollen-Referenz, `drehen_1.0_studio`). Im Gehen dreht es (`kern_lehrer --huelle-messen`).
 Test `lehrer_checks_whether_a_walking_network_walks`.
 
 **Laufen lernt hier kein Aufstehen.** Jede Episode beginnt stehend und endet bei 70° Neigung; liegend

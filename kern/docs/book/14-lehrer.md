@@ -809,21 +809,23 @@ to stand, it finds out for itself. Half the environments are clean, half are var
 
 ### Play-layer results
 
-`kern/policies/play.onnx`: 12 rounds of imitation with 32 episodes of 60 s each, half on a clean robot,
-half with full variation; round 8 was chosen after checking over 32 episodes per row (`docs/lehrer.md`,
-section "Ergebnis"):
+`kern/policies/play.onnx` (8.12.2026, on velstand v7): 12 rounds of imitation with 32 episodes of 60 s
+each, half on a clean robot, half with full variation; round 4 was chosen after checking over 32
+episodes per row, among the rounds that pass the fixed ball and sock tests (`docs/lehrer.md`, section
+"Ergebnis"):
 
 | | ball kicked away | sock picked up | picked up, carried off, spat out | grips that held | falls |
 |---|---|---|---|---|---|
-| network, clean robot | 9 of 11 (17 s on average) | 4 of 21 | 1 of 21 | 2 of 14 | 2 of 32 |
-| network, full variation | 7 of 11 | 13 of 21 | 0 of 21 | 1 of 15 | 10 of 32 |
+| network, clean robot | 11 of 11 (15 s on average) | 10 of 21 | 6 of 21 | 10 of 21 | 0 of 32 |
+| network, full variation | 9 of 11 | 9 of 21 | 7 of 21 | 9 of 18 | 0 of 32 |
 
 The ball is learned: the network goes for the nearer object, places the left foot behind the ball and
-starts Pollen's kick; if the position is off, it backs off and comes in again instead of standing
-still. It approaches the sock the same way and bites – but with the measured friction of the TPU
-pads on cotton the bite rarely holds, and the sock often slips out on the way up. The bottleneck is
-the grip in this physics, not the decision; the next steps are a sock model that settles into the
-beak like fabric, and the practice phase with rewards.
+starts Pollen's kick; if the position is off, it goes round in an arc and comes in again. Velstand v7
+sets off from a stand only forwards and only at 0.25 m/s or more, and does not turn on the spot, so
+the demonstration turns in arcs and the play layer gives autod's push when a "go" leaves it standing
+(`docs/lehrer.md`). The sock is picked up and carried off in about one episode in three: the bite holds
+only in a window of 2 cm in front of the trunk. Practice with rewards did not help (the ball fell from
+6 to 2 of 6 after 80 iterations).
 
 ## 14.9 Jump results
 

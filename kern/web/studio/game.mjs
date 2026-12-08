@@ -340,7 +340,7 @@ const I18N_DE = {
   // details: fields, units and choices
   "Inner radius": "Innerer Radius", "Jump": "Sprung", "Fire": "Schuss", "Reload": "Nachladen", "Hit": "Treffer", "Multiple": "Mehrere",
   "rpm": "Schuss/min", "(rpm)": "(Schuss/min)", "limits in m, speed in m/s (wheel: °/s)": "Grenzen in m, Tempo in m/s (Rad: °/s)", "limits in °, speed in °/s": "Grenzen in °, Tempo in °/s",
-  "velstand (walks and stands, v8)": "velstand (läuft und steht, v8)", "alpha_walking + alpha_stand (older pair)": "alpha_walking + alpha_stand (älteres Paar)",
+  "velstand (walks and stands, v7)": "velstand (läuft und steht, v7)", "alpha_walking + alpha_stand (older pair)": "alpha_walking + alpha_stand (älteres Paar)",
 
   // place actors: names and descriptions
   "Micro Duck (Rollers)": "Micro Duck (Rollschuhe)", "60 rounds for soldiers; returns after 20 s": "60 Schuss für Soldaten; kommt nach 20 s zurück",
@@ -911,7 +911,9 @@ export class StudioEngine {
       // Kern's own networks live in policies/, Pollen's in microduck/ (no request that must fail).
       for (const base of bases.filter(b => /policies\/$/.test(b) === KERN_POLICIES.has(file))) {
         try {
-          const r = await fetch(base + file);
+          // (revalidated, never the HTTP cache's copy: a release that changes a network must not
+          // meet last release's file - every page plays the networks of its own build)
+          const r = await fetch(base + file, {cache: "no-cache"});
           if (!r.ok) continue;
           const bytes = new Uint8Array(await r.arrayBuffer());
           const ptr = this.e.kern_alloc(Math.max(4, bytes.length));

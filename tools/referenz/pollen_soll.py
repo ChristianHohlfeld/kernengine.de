@@ -24,6 +24,7 @@ Kern's side of the comparison is `kern_lehrer --referenz`; tools/referenz/vergle
 the two. docs/referenzvergleich.md says what is compared and why.
 """
 import importlib.util
+import copy
 import json
 import os
 import sys
@@ -51,7 +52,13 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           # The pick with gear play, as that policy is trained (Mjlab-GroundPick-Flat-Backlash-MicroDuck).
           ("aufheben_spiel", 0.0, 0.0, 0.0, 6.0),
           # Backwards, without and with gear play.
-          ("rueck_0.2", -0.2, 0.0, 0.0, 8.0), ("rueck_0.2_spiel", -0.2, 0.0, 0.0, 8.0)]
+          ("rueck_0.2", -0.2, 0.0, 0.0, 8.0), ("rueck_0.2_spiel", -0.2, 0.0, 0.0, 8.0),
+          # As the game and the robot feed the policy (Kern's Studio duck, robotd): the command through
+          # the daemon's EMA (cmd_alpha 0.2 per tick), the joint speeds one control tick old as in
+          # training (microduck_velocity_env_cfg.py: joint_vel delay_min_lag = delay_max_lag = 1), gyro and
+          # attitude of the state as it is now. Everything else as the script (start, no play, no daemon).
+          ("vor_0.4_studio", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0_studio", 0.0, 0.0, 1.0, 8.0)]
+STUDIO_CMD_ALPHA = 0.2
 PLAY_SCENE = "scene_backlash.xml"
 # The runs that are repeated from other start heights: those in which the robot stands. Its joints stick
 # and slip, a single run's joint speed is a few jerks (0.0004 to 0.005 rad/s) and moves by itself.
@@ -322,6 +329,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
     without it. `lift`: started this much higher (m). `watch`: an object with step(model, data) after
     every physics step and tick(model, data, action, policy) after every control tick (belohnung_soll.py)."""
     label, vx, vy, wz, seconds = lauf
+    studio = label.endswith("_studio")
     rollers = label.startswith("rollen")
     play = label.endswith("_spiel")
     scene_name = ROLLER_SCENE if rollers else PLAY_SCENE if play else RUN_SCENE
@@ -379,7 +387,15 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
     kontaktmodell = contact_model(model, data)
     if not rollers:
         kontaktmodell["wirksame_masse"] = effective_mass(model, data, feet)
-    policy.set_vel_cmd(vx, vy, wz)
+    policy.set_vel_cmd(0.0 if studio else vx, 0.0 if studio else vy, 0.0 if studio else wz)
+    if studio:
+        # (see LAEUFE: the command through the EMA, the joint speeds of the tick before, the IMU now)
+        state = {"cmd": np.zeros(3), "jv": np.zeros(len(policy.joint_qvel_indices), dtype=np.float32), "now": None}
+        policy.get_joint_vel = lambda: state["jv"].copy()
+        policy.get_base_ang_vel = lambda: state["now"].sensordata[model.sensor_adr[policy.imu_ang_vel_id]:model.sensor_adr[policy.imu_ang_vel_id] + 3].copy().astype(np.float32)
+        policy.get_projected_gravity = lambda: policy.quat_rotate_inverse(state["now"].xquat[policy.trunk_base_id].copy().astype(np.float32),
+                                                                         np.array([0.0, 0.0, -1.0], dtype=np.float32))
+        target = np.array([vx, vy, wz], dtype=np.float64)
     floor_geom = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
     ticks = []
     # What BAM's friction model is given and gives in the last step of each tick (bam/model.py
@@ -405,6 +421,13 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
             policy.trigger_ground_pick()
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
+        if studio:
+            state["cmd"] += STUDIO_CMD_ALPHA * (target - state["cmd"])
+            policy.vel_cmd = state["cmd"].astype(np.float32)
+            policy._update_command()
+            # the state as it is now, without touching the simulation's own data (BAM reads it)
+            state["now"] = copy.copy(data)
+            mujoco.mj_forward(model, state["now"])
         obs = policy.get_observations()
         if label in ("home", "home_spiel"):   # no policy: the servos hold the home pose
             action = np.zeros(len(policy.default_pose), dtype=np.float32)
@@ -412,6 +435,8 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
         else:
             action = policy.infer()
         policy.apply_action(action)
+        if studio:
+            state["jv"] = state["now"].qvel[policy.joint_qvel_indices].copy().astype(np.float32)   # this tick's, for the next
         for _ in range(DECIMATION):
             bam_ctrl.update()
             mujoco.mj_step(model, data)

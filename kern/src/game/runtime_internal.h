@@ -74,6 +74,12 @@ struct WalkerMove {
 };
 
 /// A walker's controller state (walker.cpp): the Micro Duck's velstand policy and its servo bus.
+struct Soccer;  // soccer.h
+/// The head joints (offsets from home: neck_pitch, head_pitch, head_yaw, head_roll) that point the
+/// head camera at `target_in_trunk` (real metres, the trunk's frame), the neck as given (walker.cpp;
+/// Pollen's kinematics::head::HeadFk::look_at).
+void micro_duck_look_at(const f64 target_in_trunk[3], f64 neck, f64 out[4]);
+
 struct GameWorld::WalkerBrain {
   ActorId actor = 0;
   physics::Body trunk;
@@ -148,6 +154,11 @@ struct GameWorld::WalkerBrain {
   // The autonomous brain (walker_brain.cpp).
   struct Brain;
   std::shared_ptr<Brain> brain;
+  // robotd's autonomous soccer (walker_brain.cpp, soccer.rs), switched on by the brain's BallPlay
+  std::shared_ptr<Soccer> soccer;
+  bool soccer_wanted = false;    // the brain is in BallPlay: autonomous soccer on (autod's robot.soccer)
+  bool soccer_external = false;  // switched on from outside (walker_soccer: robot.soccer by a pad or a client)
+  bool soccer_on = false;        // autonomous soccer has the robot (its twist and head are in auto_cmd, auto_head)
   // Kern's play layer: the learned network for ball and sock (walker_play.cpp).
   struct Play;
   std::shared_ptr<Play> play;

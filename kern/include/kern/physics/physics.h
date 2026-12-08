@@ -57,6 +57,11 @@ struct KERN_BLUEPRINT_TYPE WorldSettings {
   // Contact softness (Box3D "World Definition"): stiffness, bounciness and the cap on overlap push-out.
   f32 contact_hertz = 30, contact_damping_ratio = 10, contact_speed = 3;  // Hz, -, m/s
   f32 maximum_linear_speed = 400;  // m/s
+  // How two touching shapes of equal priority combine their friction (ShapeMaterial::priority).
+  // false: Box3D's root of the product. true: MuJoCo's rule (mj_contactParam), the larger of the two
+  // - the Micro Duck's world, in which its policies were trained (GameWorld sets it for a level with
+  // a walker). A pair of surfaces with a friction of its own (surface_friction) keeps it either way.
+  bool mujoco_friction = false;
 };
 
 struct KERN_BLUEPRINT_TYPE BodySettings {
@@ -102,7 +107,7 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   Surface surface = Surface::none;
   /// MuJoCo's geom priority (0..255): where two shapes touch and one has the higher priority, its
   /// friction alone is the contact's (MuJoCo: mj_contactParam). Equal: the surfaces' own friction, else
-  /// the root of the product.
+  /// the root of the product - or, in a world with WorldSettings::mujoco_friction, the larger.
   i32 priority = 0;
 };
 

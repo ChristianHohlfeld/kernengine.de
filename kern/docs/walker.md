@@ -2,8 +2,9 @@
 
 Die Micro Duck ist Pollen Robotics' zweibeiniger Roboter: 25 cm groß, 0,74 kg, 14 Servos
 (XL330) in der Policy, dazu ein Mundservo. Kern lässt sie mit genau dem neuronalen Netz laufen,
-mit dem der echte Roboter läuft: `velstand` v8. Das Netz steht, läuft, dreht und steht nach einem
-Sturz wieder auf. Dieses Dokument beschreibt den Vertrag zwischen Netz und Simulation. Wer daran
+mit dem der echte Roboter läuft: `velstand` v7, Pollens offizielles Laufnetz (auf dem Hub als v9
+unverändert neu veröffentlicht; v8 lief auf dem Roboter schlechter und wurde zurückgenommen). Das Netz
+steht, läuft, dreht und steht nach einem Sturz wieder auf. Dieses Dokument beschreibt den Vertrag zwischen Netz und Simulation. Wer daran
 etwas ändert, liest vorher auch `docs/physics.md`.
 
 Code: `src/game/walker.cpp`. Daten: `src/game/micro_duck_model.inc` und
@@ -138,11 +139,16 @@ Grenze trainiert wurde. Kern folgt dem.
 
 ## 6. Gemessen (Test `micro_duck_stands_walks_and_turns_on_its_policy`)
 
-| Fall | Kern | Pollen (MuJoCo, v8) |
+Mit velstand v7, gefüttert wie im Spiel und auf dem Roboter (Kommando durch `cmd_alpha` 0,2,
+Gelenkgeschwindigkeiten einen Takt alt); Pollens Spalte ist Pollens eigener Lauf unter denselben
+Bedingungen (Pollen-Referenz, Läufe `vor_0.4_studio`, `drehen_1.0_studio`; Kerns Lauf dort 0,2052 m/s
+und 0,0122 rad/s):
+
+| Fall | Kern (Spiel, 8.12.2026) | Pollen (MuJoCo, v7) |
 |---|---|---|
 | Kommando 0 | steht 8 s, driftet unter 2 mm | steht |
-| vx = 0,4 m/s | ≈ 0,135 m/s echt (ohne Armatur 0,105) | ≈ 0,17 m/s |
-| ωz = 1 rad/s im Stand | ≈ 0,61 rad/s echt (ohne Armatur 0,52) | ≈ 0,97 rad/s |
+| W: vx = 0,4 m/s | 0,19 m/s echt (3,72 m Welt in 10 s, Start eingeschlossen) | 0,205 m/s |
+| A: ωz = 1 rad/s im Stand | dreht nicht (0,134 rad in 6 s, das Setzen nach dem Spawn eingeschlossen) | 0,0126 rad/s |
 | Zappeln beim Laufen (Effektivwert der Winkelgeschwindigkeit, Test `micro_duck_holds_itself_steady`) | Rumpf 1,0 rad/s, Kopf 1,9 rad/s (ohne Armatur 3,6 und 6,7) | – |
 | liegt auf Bauch oder Rücken | steht nach höchstens 12 s wieder | steht auf |
 
@@ -170,10 +176,28 @@ Grenze trainiert wurde. Kern folgt dem.
 - **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
   `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
   Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
-- **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
-  nimmt die Sohle (Priorität).
-  - Auf Kerns Boden (0,6) ergibt das 0,77.
-  - Das liegt in der Trainings-Randomization von 0,7 bis 1,3.
+- **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen mit je einer
+  Reibungszahl. Box3D (Erin Catto, `github.com/erincatto/box3d`, eingebunden ist der aktuelle Stand
+  `c49bcc6`) lässt das die Anwendung entscheiden: `b3WorldDef::frictionCallback` bekommt beide Zahlen
+  und die Material-Kennungen; ohne eigene Funktion nimmt Box3D die Wurzel aus dem Produkt (die
+  Rückprallzahl: das Maximum; den Rollwiderstand: das Maximum mal dem größeren Radius). Kern setzt
+  diese Funktion (`pair_friction`, `src/physics/physics.cpp`). In einer Welt mit der Micro Duck
+  rechnet sie wie MuJoCo und MuJoCo Warp, die Simulatoren, in denen Pollen trainiert und prüft
+  (`mj_contactParam` in MuJoCo, `contact_params` in MuJoCo Warp 3.8.1, `fricmix` Standard „max“):
+  - verschiedene Priorität: allein die Reibung der Fläche mit der höheren;
+  - gleiche Priorität: die größere der beiden (und das größere `condim`).
+  Kern-Spiele ohne Ente behalten Box3Ds Wurzel (`physics::WorldSettings::mujoco_friction`; die
+  `GameWorld` schaltet es ein, sobald ein Level eine Ente hat).
+  - **Sohle auf Boden:** Priorität 1, Reibung 1,0, im Training gezogen aus 0,7 bis 1,3
+    (`microduck_constants.py`, `FULL_COLLISION`): Die Reibung des Bodens spielt keine Rolle.
+  - **Servogehäuse auf Boden:** `condim` 1 und MJCF-Standardreibung 1 bei Priorität 0, der Boden
+    `condim` 3 und Reibung 1: MuJoCo nimmt `condim` 3 und Reibung 1, ein Gehäuse auf dem Boden haftet.
+    Bis 8.12.2026 waren Kerns Gehäuse reibungslos (aus „`condim` 1“ geschlossen, ohne die Mischung).
+    Untereinander gleiten sie (`condim` 1 auf beiden Seiten); Kerns Selbstkollisionen sind reibungslos.
+  - **Ball:** Pollens Ball (`ball.xml`: 0,5) auf dem Boden (1,0) hat im Kick-Training 1,0; Kern mischt
+    für Ball und Boden jetzt ebenso.
+  - **Socke, Schnabelpolster:** nicht in Pollens Modell. Für Stoffpaare gelten Kerns gemessene Werte
+    (`surface_friction`: Baumwolle auf Baumwolle 0,5, TPU auf Baumwolle 0,8, Baumwolle auf Holz 0,4).
 
 ## 7. Neu importieren
 
@@ -282,27 +306,37 @@ Darüber, wie im Original:
 kommen deshalb über `walker_hear` und `walker_pet`. Die Odometrie ist die Rumpfpose; `autod` hält
 seine Odometrie ebenfalls für perfekt.
 
-**BallPlay, aus Pollens ursprünglicher Runtime, standardmäßig an.** Pollens Runtime
-(`apirrone/microduck_runtime`, `autonomous.rs`) hatte 16 Zustände, darunter BallPlay: „approach /
-line up / kick“ (`docs/ideas/autonomous_behavior.md`). `autod` hat es nur weggelassen, weil der Daemon
-noch keinen Balldetektor hat (`docs/design/autonomous.md` §4; Pollen plant die Ballerkennung im
-`mediad`, M5). Der Code der Runtime ist nicht öffentlich (der öffentliche Spiegel
-`TommyZihao/microduck_runtime` stammt von März 2026, vor der Autonomie). Kern baut BallPlay deshalb
-nach dieser Beschreibung nach, mit Pollens eigenem Kick-Netz (`ball_kick_left.onnx`) und der
-Ballposition aus dessen Training:
+**BallPlay und Fußball, portiert aus `pollen-robotics/microduck` @ `600d123`.** Seit Pollen das
+Ballspiel selbst veröffentlicht hat, ist es kein Nachbau mehr: `autod` (`brain.rs`, Zustand BallPlay)
+entscheidet, wann die Ente Lust auf den Ball hat (Gewicht 0,08 × (1 − Langeweile) × Energie, 60–180 s,
+Langeweile klingt ab), und schaltet `robot.soccer` ein; `robotd` (`soccer.rs`) spielt
+(`src/game/soccer.h`, Zeile für Zeile, mit den `[soccer]`-Vorgaben aus `params.rs`):
 
-- **Sehen:** Ein Ball im Bild der Kopfkamera (`walker_sees`: im Sichtfeld der IMX219-Optik und nicht
-  verdeckt) startet BallPlay.
-- **Anlaufen:** mit gesenktem Kopf, langsamer je näher, bis 35 cm.
-- **Ausrichten:** in kleinen Schritten, den Kopf auf dem Ball, bis er dort liegt, wo das Kick-Training
-  ihn hinlegt (`microduck_ball_kick_env_cfg.py`: 9 cm vor, 4,2 cm neben dem linken Fuß, ±1,5 cm,
-  gemessen vom Fuß). Verliert sie ihn aus dem Bild, tritt sie zurück, bis sie ihn wieder sieht.
-- **Kicken:** Kopf hoch (der Kick wurde mit dem Kopf in Grundstellung trainiert), 3 s ruhig, dann der
-  Kick; danach eine Quak-Salve, und der Ball ist 2–5 s uninteressant.
+- **Suchen:** kein Ball bekannt → auf der Stelle drehen mit 0,5 rad/s, der Kopf schaut im Takt von
+  5 Hz umher (`HeadFk::look_at`, `src/game/walker.cpp` `micro_duck_look_at`).
+- **Sehen:** ein Treffer im Kamerabild wird auf den Boden projiziert (`laser::floor_z`), 3 s gemerkt,
+  ein naher Ball (unter `approach_m` 0,45 m) 10 s. Kern sieht geometrisch (`walker_sees`: Sichtfeld
+  der IMX219-Optik, nicht verdeckt) statt mit einem Detektor im Bild.
+- **Anlaufen:** erst zum Ball drehen (bis `align_rad` 0,25), dann gehen; Regler 1,2 / 1,5 / 1,5,
+  höchstens 0,2 m/s, 0,1 m/s, 0,8 rad/s.
+- **Ausrichten:** den Fuß auf der Seite des Balls wählen und behalten, den Ball 15 cm vor und 5 cm
+  neben die Mitte bringen (±4 / ±2,5 cm), 0,3 s ruhig; nach 1,5 s Stillstand nahe genug kickt sie
+  trotzdem.
+- **Kicken:** 0,6 s still mit Kopf in Grundstellung, dann `kick_left` oder `kick_right`; während des
+  Kicks schaut der Kopf dorthin, wo der Ball lag; 2,5 s Pause, dann wieder suchen. Ohne Policy
+  („waiting for the policy“) kein Kick; ein abgelehnter Kick behält den Ball und versucht es erneut.
 
-Abweichungen vom Original, soweit bekannt: Der Detektor ist ein geometrischer Sichttest statt eines
-neuronalen Detektors im Kamerabild. Gekickt wird nur links, weil der rechte Kick sie in Kern umkippt
-(Abschnitt 12). Anlauf- und Ausrichtwerte sind Kerns, weil die Runtime-Werte nicht lesbar sind.
+Die eigenen Tests von `soccer.rs` sind portiert (`soccer_*` in `tests/test_main.cpp`) und grün.
+`walker_soccer` schaltet das Spiel wie `robot.soccer` von außen ein.
+
+*[gemessen, velstand v7]* Mit v7 und Pollens unveränderten `[soccer]`-Werten bewegt sich die saubere
+Ente nicht zum Ball: Ausrichten und Anlaufen aus dem Stand verlangen wenige cm/s und Zehntel rad/s,
+v7 setzt sich aus dem Stand erst ab etwa 0,25 m/s vorwärts in Gang und dreht aus dem Stand gar nicht
+(1,0 rad/s: 0,0126 rad/s in Pollens eigenem Lauf unter demselben Futter, Kern 0,0122;
+`docs/referenzvergleich.md`; `kern_lehrer --huelle-messen`). Pollen hat `soccer.rs` für v7
+nicht angepasst (keine Änderung bis `7e967da`); Kern stimmt es nicht um. Test
+`micro_duck_plays_ball_as_pollens_brain_does` hält das als Messung fest: steht, fällt nicht, kickt
+nicht, Ball bleibt liegen. Ändert Pollen das Netz oder die Werte, ändert sich diese Messung.
 
 **Kern-Verhalten, nicht im Original** (Details › Controller › „Kern extras“, `kernExtras`): Kerns
 gelerntes Spielnetz (`kern/policies/play.onnx`, 25 Hz, 23 Beobachtungen, 9 Aktionen, vom Lehrer
@@ -313,7 +347,7 @@ Kick und Ground Pick. Steuert jemand die Ente (Stick, Telefon, Taste) oder ein L
 das Netz. Das Beispiel-Level schaltet es ein.
 
 *[gemessen]* Tests `micro_duck_roams_on_its_own_with_its_tof`, `micro_duck_plays_ball_as_pollens_brain_does`
-(nur Pollens Software: sieht, läuft an, richtet aus, kickt; der Ball rollt weg),
+(nur Pollens Software, mit v7: steht vor dem Ball, siehe oben),
 `micro_duck_plays_with_a_ball_on_its_own` und `micro_duck_goes_for_a_sock_and_bites` (Spielnetz).
 
 ### Blick in die Runde (Idle-Look-around)
@@ -597,7 +631,7 @@ nur als Referenz für die Werte.
 | In der Hand | robotd `[pickup]`: pickup_detector.onnx, Latch 0,8×5 / 0,35×4, 300 ms | gleich; Ströme 0 (vom Modell nicht gelesen) |
 | Mund | −5° … 30°, nicht Teil der Policy | gleich |
 | Idle-Look-around, Stimme | idle_head.rs, sounds | portiert |
-| Autonomie | autod (12 Zustände); Runtime: dazu BallPlay | autod portiert; BallPlay nach Beschreibung nachgebaut (Abschnitt 9); ToF über Kerns Raycast, Hören/Streicheln per API |
+| Autonomie | autod mit BallPlay, robotd `soccer.rs` | autod und robotd `soccer.rs` portiert (`600d123`, Abschnitt 9); ToF über Kerns Raycast, Hören/Streicheln per API |
 | Policy umgangen? | – | nein: kein Pose-Setzen, kein Teleport, keine Zusatzkräfte, kein Blending |
 
 **Kern-eigen (nicht im Original, nur mit „Kern extras“):** das Spielnetz für Ball und Socke

@@ -1544,9 +1544,9 @@ struct S_physics_Version {
   };
 };
 struct S_physics_WorldSettings {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::WorldSettings& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10] = b; ev::Direct<ev::Vector>::from(o, field_0, x.gravity); ev::Direct<ev::Bool>::from(o, field_1, x.enable_sleep); ev::Direct<ev::Bool>::from(o, field_2, x.enable_continuous); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.restitution_threshold); ev::Direct<ev::Num<::kern::i32>>::from(o, field_4, x.restitution_iterations); ev::Direct<ev::Bool>::from(o, field_5, x.restitution_propagation); ev::Direct<ev::Num<::kern::f32>>::from(o, field_6, x.hit_event_threshold); ev::Direct<ev::Num<::kern::f32>>::from(o, field_7, x.contact_hertz); ev::Direct<ev::Num<::kern::f32>>::from(o, field_8, x.contact_damping_ratio); ev::Direct<ev::Num<::kern::f32>>::from(o, field_9, x.contact_speed); ev::Direct<ev::Num<::kern::f32>>::from(o, field_10, x.maximum_linear_speed); }
-  template <class B> static B make(EngineObjects& o, const kern::physics::WorldSettings& x) { B b{ev::made<ev::Vector>(o, x.gravity), ev::made<ev::Bool>(o, x.enable_sleep), ev::made<ev::Bool>(o, x.enable_continuous), ev::made<ev::Num<::kern::f32>>(o, x.restitution_threshold), ev::made<ev::Num<::kern::i32>>(o, x.restitution_iterations), ev::made<ev::Bool>(o, x.restitution_propagation), ev::made<ev::Num<::kern::f32>>(o, x.hit_event_threshold), ev::made<ev::Num<::kern::f32>>(o, x.contact_hertz), ev::made<ev::Num<::kern::f32>>(o, x.contact_damping_ratio), ev::made<ev::Num<::kern::f32>>(o, x.contact_speed), ev::made<ev::Num<::kern::f32>>(o, x.maximum_linear_speed)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.gravity); ev::Direct<ev::Bool>::pass(o, x.enable_sleep); ev::Direct<ev::Bool>::pass(o, x.enable_continuous); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.restitution_threshold); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.restitution_iterations); ev::Direct<ev::Bool>::pass(o, x.restitution_propagation); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.hit_event_threshold); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_hertz); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_damping_ratio); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_speed); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.maximum_linear_speed); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::WorldSettings& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11] = b; ev::Direct<ev::Vector>::from(o, field_0, x.gravity); ev::Direct<ev::Bool>::from(o, field_1, x.enable_sleep); ev::Direct<ev::Bool>::from(o, field_2, x.enable_continuous); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.restitution_threshold); ev::Direct<ev::Num<::kern::i32>>::from(o, field_4, x.restitution_iterations); ev::Direct<ev::Bool>::from(o, field_5, x.restitution_propagation); ev::Direct<ev::Num<::kern::f32>>::from(o, field_6, x.hit_event_threshold); ev::Direct<ev::Num<::kern::f32>>::from(o, field_7, x.contact_hertz); ev::Direct<ev::Num<::kern::f32>>::from(o, field_8, x.contact_damping_ratio); ev::Direct<ev::Num<::kern::f32>>::from(o, field_9, x.contact_speed); ev::Direct<ev::Num<::kern::f32>>::from(o, field_10, x.maximum_linear_speed); ev::Direct<ev::Bool>::from(o, field_11, x.mujoco_friction); }
+  template <class B> static B make(EngineObjects& o, const kern::physics::WorldSettings& x) { B b{ev::made<ev::Vector>(o, x.gravity), ev::made<ev::Bool>(o, x.enable_sleep), ev::made<ev::Bool>(o, x.enable_continuous), ev::made<ev::Num<::kern::f32>>(o, x.restitution_threshold), ev::made<ev::Num<::kern::i32>>(o, x.restitution_iterations), ev::made<ev::Bool>(o, x.restitution_propagation), ev::made<ev::Num<::kern::f32>>(o, x.hit_event_threshold), ev::made<ev::Num<::kern::f32>>(o, x.contact_hertz), ev::made<ev::Num<::kern::f32>>(o, x.contact_damping_ratio), ev::made<ev::Num<::kern::f32>>(o, x.contact_speed), ev::made<ev::Num<::kern::f32>>(o, x.maximum_linear_speed), ev::made<ev::Bool>(o, x.mujoco_friction)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.gravity); ev::Direct<ev::Bool>::pass(o, x.enable_sleep); ev::Direct<ev::Bool>::pass(o, x.enable_continuous); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.restitution_threshold); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.restitution_iterations); ev::Direct<ev::Bool>::pass(o, x.restitution_propagation); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.hit_event_threshold); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_hertz); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_damping_ratio); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.contact_speed); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.maximum_linear_speed); ev::Direct<ev::Bool>::pass(o, x.mujoco_friction); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::Vector, C, B, decltype(kern::physics::WorldSettings::gravity), decltype(B::gravity), &kern::physics::WorldSettings::gravity, &B::gravity> gravity;
     ev::Field<D, ev::Bool, C, B, decltype(kern::physics::WorldSettings::enable_sleep), decltype(B::enable_sleep), &kern::physics::WorldSettings::enable_sleep, &B::enable_sleep> enable_sleep;
@@ -1559,7 +1559,8 @@ struct S_physics_WorldSettings {
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::WorldSettings::contact_damping_ratio), decltype(B::contact_damping_ratio), &kern::physics::WorldSettings::contact_damping_ratio, &B::contact_damping_ratio> contact_damping_ratio;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::WorldSettings::contact_speed), decltype(B::contact_speed), &kern::physics::WorldSettings::contact_speed, &B::contact_speed> contact_speed;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::WorldSettings::maximum_linear_speed), decltype(B::maximum_linear_speed), &kern::physics::WorldSettings::maximum_linear_speed, &B::maximum_linear_speed> maximum_linear_speed;
-    explicit Fields(D* kern_d) : gravity(kern_d), enable_sleep(kern_d), enable_continuous(kern_d), restitution_threshold(kern_d), restitution_iterations(kern_d), restitution_propagation(kern_d), hit_event_threshold(kern_d), contact_hertz(kern_d), contact_damping_ratio(kern_d), contact_speed(kern_d), maximum_linear_speed(kern_d) { (void)kern_d; }
+    ev::Field<D, ev::Bool, C, B, decltype(kern::physics::WorldSettings::mujoco_friction), decltype(B::mujoco_friction), &kern::physics::WorldSettings::mujoco_friction, &B::mujoco_friction> mujoco_friction;
+    explicit Fields(D* kern_d) : gravity(kern_d), enable_sleep(kern_d), enable_continuous(kern_d), restitution_threshold(kern_d), restitution_iterations(kern_d), restitution_propagation(kern_d), hit_event_threshold(kern_d), contact_hertz(kern_d), contact_damping_ratio(kern_d), contact_speed(kern_d), maximum_linear_speed(kern_d), mujoco_friction(kern_d) { (void)kern_d; }
   };
 };
 struct S_physics_World_JointPlay {
@@ -8099,6 +8100,38 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_set_autonomous", {to_value(game_world), to_value(id), to_value(on)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Autonomous soccer on / off (robotd's robot.soccer {autonomous}, Pollen's soccer.rs): the duck looks for a ball, walks to it, lines a foot up and kicks it, again and again; the brain stands aside meanwhile. The autonomous brain switches it on by itself in its BallPlay.
+  void engine_game_world_walker_soccer(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, bool on) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.walker_soccer"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, on, kern_a1);
+      decltype(auto) kern_r = kern_self->walker_soccer(std::move(kern_a0), std::move(kern_a1));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.walker_soccer", {to_value(game_world), to_value(id), to_value(on)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_walker_soccer(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, bool on) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.walker_soccer"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, on, kern_a1);
+      decltype(auto) kern_r = kern_self->walker_soccer(std::move(kern_a0), std::move(kern_a1));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_soccer", {to_value(game_world), to_value(id), to_value(on)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
   void engine_game_world_walker_quack(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id) {

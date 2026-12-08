@@ -324,7 +324,7 @@ Kommando-Kodierung, Dauer, Phase und `action_scale`.
 
 | Bewegung | Netz | Art | Kommando | Taste | Pad | Touch |
 |---|---|---|---|---|---|---|
-| Laufen und Stehen | `velstand.onnx` (v8) | dauernd | Twist, Kopf, Körperpose | W A S D | linker Stick | **LAUFEN** (MOVE) |
+| Laufen und Stehen | `velstand.onnx` (v7) | dauernd | Twist, Kopf, Körperpose | W A S D | linker Stick | **LAUFEN** (MOVE) |
 | Laufen, ältere Gangart | `alpha_walking.onnx` + `alpha_stand.onnx` (unter Twist 0,05) | dauernd | Twist | W A S D | linker Stick | **LAUFEN** |
 | Sitzen / Aufstehen | `alpha_sitstand.onnx` | skriptgesteuert | Posture-Flag in vx (1 sitzen, 0 stehen); 2 s Sitzen, 1 s Aufstehen | 1 | B | **SITZ** (SIT) |
 | Socke aufheben | `alpha_ground_pick.onnx` | episodisch | Phase cos/sin(2π·φ), Periode 4 s, Ende bei φ = 0,7 | 2 | Y | **GREIFEN** (PICK) |
@@ -445,7 +445,7 @@ vor dem Rumpf (Test `micro_duck_camera_sees_the_floor_in_front_when_looking_down
 
 Schwerkraft im Rumpf-Frame. „Gefallen“ heißt wie im Daemon: gz > −0,5, 200 ms lang
 (`fall_gravity_z`, `fall_debounce_ms`). Ein kurzes Kippen beim Stolpern zählt nicht. Ist eine autonome Ente
-gefallen, meldet `walker_state` „GetUp“; velstand v8 steht von selbst wieder auf.
+gefallen, meldet `walker_state` „GetUp“; velstand v7 steht von selbst wieder auf.
 
 ### Mund-Encoder
 
@@ -748,8 +748,8 @@ Gemessen über 32 Episoden je Zeile (`docs/lehrer.md`, Abschnitt „Ergebnis“;
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 17 s) | 4 von 21 | 1 von 21 | 2 von 14 | 2 von 32 |
-| Netz, volle Variation | 7 von 11 | 13 von 21 | 0 von 21 | 1 von 15 | 10 von 32 |
+| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 10 von 21 | 6 von 21 | 10 von 21 | 0 von 32 |
+| Netz, volle Variation | 9 von 11 | 9 von 21 | 7 von 21 | 9 von 18 | 0 von 32 |
 
 Die Laufzeittests `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt
 mehr als 25 cm weg, kein Sturz) und `micro_duck_goes_for_a_sock_and_bites` (Socke 30 cm vor der Ente:
@@ -814,7 +814,7 @@ Start der Welt werden diese Netze zu Bewegungen der Enten des Levels (`GameWorld
 | Feld | JSON-Schlüssel | Bedeutung |
 |---|---|---|
 | **Autonom (Kamera, ToF)** (Autonomous (camera, ToF)) | `autonomous` | eigenes Verhalten, wenn niemand fährt |
-| **Laufnetz** (Walking network) | `gait` | `velstand` (v8) oder `alpha` (alpha_walking + alpha_stand) |
+| **Laufnetz** (Walking network) | `gait` | `velstand` (v7) oder `alpha` (alpha_walking + alpha_stand) |
 | **Aktionen zu Servo-Zielen** (Actions to servo goals) | `actions` | **Wie trainiert (Faktor 1, kein Filter)** (As trained (scale 1, no filter)), Wert `training`, oder **Wie der Daemon des Roboters (Faktor 0,9, Tiefpass 0,5 / 0,7)** (As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)), Wert `robot` |
 | **Kern-Extras (Ballspiel, Socke holen, Schnabel beim Greifen)** (Kern extras (ball play, sock fetching, beak in the pick)) | `kernExtras` | Spielschicht (übernimmt dann statt BallPlay), Schnabel beim Aufheben |
 | – | `rollers` | Rollschuh-Modell |

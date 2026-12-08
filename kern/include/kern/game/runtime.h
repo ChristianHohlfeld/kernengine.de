@@ -506,6 +506,10 @@ class GameWorld {
   bool walker_look(ActorId id, f32 yaw, f32 pitch, f32 hold, f32 neck = 0);  // neck: neck pitch (rad), as the head command's first slot
   /// Autonomy on / off (on: it roams on its own whenever nobody drives it).
   bool walker_set_autonomous(ActorId id, bool on);
+  /// Autonomous soccer on / off (robotd's robot.soccer {autonomous}, Pollen's soccer.rs): the duck
+  /// looks for a ball, walks to it, lines a foot up and kicks it, again and again; the brain stands
+  /// aside meanwhile. The autonomous brain switches it on by itself in its BallPlay.
+  bool walker_soccer(ActorId id, bool on);
   bool walker_quack(ActorId id);
   /// One of the robot's moves, as its daemon schedules them (robotd control.rs): "sit" (toggles
   /// sit / stand), "pick" (ground pick; the crouch on rollers), "kick_left", "kick_right",

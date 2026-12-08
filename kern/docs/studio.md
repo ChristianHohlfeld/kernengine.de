@@ -891,7 +891,7 @@ Actors werden repliziert, auch an Spieler, die später dazukommen.
   - Optik: Andere Spieler sehen die animierte Gelenkfigur mit Waffe, dazu Mündungsfeuer, Tracer,
     Einschusslöcher und Splitter.
 - **Micro Duck:** Pollen Robotics' zweibeiniger Roboter mit seinem echten, trainierten Netz
-  (velstand v8).
+  (velstand v7, Pollens offizielles Laufnetz).
   - Steuerung: W/S laufen, A/D drehen, Leertaste quakt.
   - Ohne Eingabe läuft sie autonom: Sie erkundet den Raum mit Kopf-ToF und Kamera, weicht
     Hindernissen aus und steht nach einem Sturz selbst wieder auf (Details › Walker › Autonomous).

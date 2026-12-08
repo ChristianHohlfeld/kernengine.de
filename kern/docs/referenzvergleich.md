@@ -126,6 +126,32 @@ entscheidet nicht diese Überlegung, sondern Teil 3 des Vergleichs, der in echte
 Der Bericht des letzten Laufs ist die Wahrheit (Artefakt `pollen-referenz`, `bericht.md`). Diese
 Liste erklärt, was dahinter steht.
 
+### Das Netz: velstand v7 (7.12.2026)
+
+Seit dem 7.12.2026 vergleicht der Workflow mit **velstand v7**, Pollens offiziellem Laufnetz
+(`kern/third_party/microduck/README.md`); v8 wurde zurückgenommen. Die Tabellen weiter unten mit
+älterem Datum sind mit v8 gemessen. Mit v7 (Lauf vom 7.12.2026, IST / SOLL):
+
+| Lauf | IST | SOLL |
+|---|---|---|
+| vor_0.2 | läuft nicht (0,0001 m/s) | läuft nicht (0,0000 m/s) |
+| vor_0.4 | 0,2083 m/s | 0,2085 m/s |
+| drehen_1.0 | 0,8209 rad/s | 0,8271 rad/s |
+| vor_0.4_spiel | 0,2083 m/s | 0,2080 m/s |
+| drehen_1.0_spiel | 0,6427 rad/s | 0,7027 rad/s |
+| vor_0.4_studio | 0,2052 m/s | 0,2046 m/s |
+| drehen_1.0_studio | 0,0122 rad/s | 0,0126 rad/s |
+
+**Gefüttert wie im Spiel und auf dem Roboter (`_studio`).** Pollens Skript gibt dem Netz das
+Kommando sofort, die Gelenkgeschwindigkeiten des laufenden Schritts und die IMU 5 ms alt. Das Spiel
+und `robotd` geben das Kommando durch die EMA des Daemons (`cmd_alpha` 0,2 je Takt), die
+Gelenkgeschwindigkeiten einen Takt alt wie im Training (`microduck_velocity_env_cfg.py`:
+`joint_vel` mit `delay_min_lag = delay_max_lag = 1`) und Lage und Gyro, wie sie sind. Die zwei Läufe
+mit Endung `_studio` rechnen beide Seiten so (`tools/referenz/pollen_soll.py`, `STUDIO_CMD_ALPHA`;
+`kern_lehrer --referenz`, `Lauf.studio`). Unter diesem Futter dreht v7 aus dem Stand **nicht**:
+Pollens eigener Lauf 0,0126 rad/s auf 1,0 rad/s, Kerns 0,0122. Das Drehen der Ente im Studio und das
+Ballspiel mit v7 folgen daraus (`docs/walker.md` Abschnitte 6 und 9).
+
 ### Erledigt
 
 **Rotorträgheit.** Pollens Motormodell rechnet die Trägheit des Servo-Rotors durch das Getriebe
@@ -457,9 +483,17 @@ Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
 
 ### Offen
 
-**Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
-die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und
-0,036; Grenze 25 %, Stand 55 %).
+**Drift beim Drehen mit Spiel (Lauf „drehen_1.0_spiel“, velstand v7).** Wie weit der Rumpf beim
+Drehen auf der Stelle wandert: IST 0,105 m, SOLL 0,085 m; über das SOLL hinaus 0,021 m, Grenze 0,02,
+Stand 0,025 (`toleranzen.json`, `drift@drehen_1.0_spiel`). Die Drehrate liegt in der Grenze
+(0,643 gegen 0,703 rad/s, 8,5 %). Ohne Spiel ist die Drift gleich (0,049 gegen 0,053 m). Offen,
+gemessen, nicht erklärt.
+
+**Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die Drehgeschwindigkeit
+des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %). Seit die
+Servogehäuse auf dem Boden haften, wie MuJoCo die Reibung mischt (8.12.2026, `docs/walker.md`), ist
+sie kleiner geworden (vorher 0,014 gegen 0,028), und mit Spiel liegt sie in der Grenze
+(„home_spiel“: 0,0276 gegen 0,0358 rad/s, 23 %; vorher 0,024 gegen 0,036).
 Hier vergleicht der Bericht zwei verschiedene Modelle: Im Training kollidieren nur die Sohlen (mit
 Reibung) und die Servogehäuse (ohne, `CollisionCfg FULL_COLLISION`), und so baut Kern den Roboter,
 dazu Schalen für Rumpf und Kopf. Pollens Testszene lässt dagegen die Netze des MJCF kollidieren

@@ -262,6 +262,8 @@ jobs:
             tools/export_game.sh kern/tests/e2e/native_export.klevel generated/native_export.html
             for f in kern/web/kern.mjs kern/web/app.mjs kern/web/jobs.mjs kern/web/studio/*.mjs tools/net_relay.mjs tools/export_game.mjs; do node --check "$f"; done
             python3 -I tools/kern_notices.py --check
+            # The duck's networks exist once (kern/third_party/microduck, kern/policies): README, manifest and built-in copies agree
+            python3 -I tools/microduck_netze.py --check
           }
           # Keep the build outside an if/! condition: Bash disables errexit in tested functions.
           set -euo pipefail

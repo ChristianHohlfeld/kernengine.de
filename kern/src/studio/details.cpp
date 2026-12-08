@@ -33,7 +33,7 @@ constexpr const char* kColliders[] = {"auto", "Fit to mesh", "box", "Box", "sphe
 constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slider (prismatic)", "ball", "Ball (spherical)", "fixed", "Fixed (weld)", "distance", "Distance / rope",
                                    "wheel", "Wheel (suspension)", "motor", "Motor", "parallel", "Parallel", "noCollision", "No collision (filter)", nullptr};
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
-constexpr const char* kGaits[] = {"velstand", "velstand (walks and stands, v8)", "alpha", "alpha_walking + alpha_stand (older pair)", nullptr};
+constexpr const char* kGaits[] = {"velstand", "velstand (walks and stands, v7)", "alpha", "alpha_walking + alpha_stand (older pair)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};
 constexpr const char* kWeaponKinds[] = {"rifle", "Rifle", "pistol", "Pistol", "shotgun", "Shotgun", "sniper", "Sniper rifle", nullptr};
 constexpr const char* kCameras[] = {"chase", "Chase", "firstPerson", "First person", "topDown", "Top down", nullptr};
