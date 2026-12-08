@@ -277,7 +277,12 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-bar .btn[disabled] { opacity: .45; }
 .bp-rename { width: 100%; font-size: 11px; }
 .bp-frename { flex: 1; min-width: 0; font-size: 11px; height: 20px; }
-#app.compact .bp-folders { flex-basis: 108px; }
+.bp-fselect { display: none; }
+#app.compact .bp-folders { display: none; }
+#app.compact .bp-fselect[hidden] { display: none; }
+#app.compact .bp-fbar { flex: 1 1 auto; min-width: 0; max-width: 60%; height: 26px; }
+#app.compact .bp-fselect { display: block; flex: 1 1 auto; min-width: 0; max-width: 60%; height: 26px; }
+#app.compact .bp-where { display: none; }
 #app.compact .bp-hint, #app.compact .bp-bar > .dim, #app.compact [data-bp-save] span { display: none; }
 #app.compact .bp-bar { gap: 6px; padding: 4px 6px; }
 #app.compact .bp-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
