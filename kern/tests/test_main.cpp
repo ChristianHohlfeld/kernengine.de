@@ -15933,8 +15933,8 @@ TEST(micro_duck_picks_up_a_sock) {
   // aufheben): the beak tip comes down 80 mm ahead of the trunk (SOLL 80.4, IST 81.4 mm) and 6 mm to
   // the left, to 27.7 mm above the floor. On the physics before that comparison it came down 2 cm
   // nearer to the feet and lower, and the places of this test (5.9 cm ahead, 0.75 cm left, a heap
-  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.7 to
-  // 7.7 cm ahead at 2 cm left; the places below lie before, in and behind that window.
+  // 3.4 cm high) were measured there. Now: kern_lehrer --biss-fenster holds the sock from 5.3 to
+  // 7.3 cm ahead, 2 cm right to 3 cm left; the places below lie before, in and behind that window.
   load_duck_policies();
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   const f32 xs[] = {0.13f, 0.19f, 0.23f, 0.25f, 0.27f, 0.29f, 0.37f, 0.43f};

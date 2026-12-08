@@ -577,10 +577,12 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
   Polster kommt nur, was höher als etwa 33 mm steht. Die Socke ist deshalb ein Knäuel von 5,9 cm
   (neun Stofffalten von 12,5 mm, die oberen drei stehen übereinander) und ihre Falten sind Würfel:
   Eine Kugel rollt aus dem schließenden Schnabel, Stoff nicht. Die Polster berühren, was sie
-  greifen, mit Box3Ds eigenem Kontakt (sie stehen nicht in Pollens Kollisionsmodell); mit dem
-  Kontaktgesetz des Simulators führe der Kiefer durch die 3 g leichte Falte hindurch.
-  `kern_lehrer --biss-fenster`: Der Biss hält an 33 von 176 Orten, von 5,7 bis 7,7 cm vor dem Rumpf
-  und 1 bis 2,5 cm links davon lückenlos; an 29 davon noch nach 3 s Tragen.
+  greifen, mit Box3Ds eigenem Kontakt, ebenso der Kieferrahmen: Gegen ein leichtes bewegliches
+  Ding gilt das Kontaktgesetz des Simulators in Kern nicht (mit ihm führe der Kiefer durch die 3 g
+  leichte Falte hindurch), gegen den Boden schon.
+  `kern_lehrer --biss-fenster` (8.12.2026, mit dem Kieferrahmen als Kollider): Der Biss hält an 53
+  von 176 Orten, von 5,3 bis 7,3 cm vor dem Rumpf und 2 cm rechts bis 3 cm links davon; an 46
+  davon noch nach 3 s Tragen (vorher, ohne Kieferrahmen: 33 und 29).
 - **Action-Scale und Filter:** Der Daemon fährt den echten Roboter mit Scale 0,9 und einem
   Tiefpass auf den Sollwerten (Kopf 0,5, Beine 0,7). Das ist Sim-to-Real-Tuning für die Hardware.
   - Kern simuliert die Trainingsphysik und fährt deshalb jedes Netz wie trainiert: Scale 1, kein

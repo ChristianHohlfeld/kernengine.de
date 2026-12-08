@@ -111,16 +111,6 @@
   },
   "drift": {
    "grenze": 0.02
-  },
-  "rumpf_drehung_rms@home": {
-   "grenze": 0.25,
-   "stand": 0.55,
-   "was": "der umgefallene Roboter liegt in beiden auf Kopf und Sohlen, mit denselben Kräften; im SOLL trägt den Kopf der Kieferrahmen (jaw) auf meist einem Punkt (MuJoCos Regel), in Kern die Kopfschale auf zwei (Box3D): er rollt in Kern kaum um die Längsachse (docs/referenzvergleich.md)"
-  },
-  "rumpf_drehung_rms@home_spiel": {
-   "grenze": 0.25,
-   "stand": 0.55,
-   "was": "der umgefallene Roboter liegt in beiden auf Kopf und Sohlen, mit denselben Kräften; im SOLL trägt den Kopf der Kieferrahmen (jaw) auf meist einem Punkt (MuJoCos Regel), in Kern die Kopfschale auf zwei (Box3D): er rollt in Kern kaum um die Längsachse (docs/referenzvergleich.md)"
   }
  },
  "rollen": {
