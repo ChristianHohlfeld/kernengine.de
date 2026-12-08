@@ -152,7 +152,7 @@ einer anderen Seite lehnt er ab.
   Verlauf; „Save“ schreibt sie in die `.kproject`.
 - **Ein Blueprint öffnet auf seiner Logik**: Steht bei seinen Events nichts (eine Bibliothek: alles steht in ihren
   Funktionen), öffnet er auf dem Graphen seiner ersten Funktion; `logicOpen {program, function}` öffnet auf dem einer
-  bestimmten. Jede Funktion ist ein Graph für sich: „Open“ in My Blueprint › Functions (oder Doppelklick) zeigt ihn,
+  bestimmten. Jede Funktion ist ein Graph für sich: ein Doppelklick in My Blueprint › Functions (oder „Open Graph“ in seinen Details) zeigt ihn,
   und das leere Event-Blatt einer Bibliothek bietet ihre Funktionen zum Öffnen an – nie „keine Logik“ für einen
   Blueprint, der welche hat.
 - **Settings**: der Abschnitt `settings` der Datei als JSON (Renderer, Geräteprofile `profiles`, Heap, Schleifenwache `loopBudget`).

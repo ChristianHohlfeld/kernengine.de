@@ -746,7 +746,7 @@ export class LogicEditor {
   renderMy(data) {
     const live = this.trace?.variables || {};
     const q = this.el.myq.value.trim().toLowerCase();
-    const k = JSON.stringify([data.owner, data.view, data.sheets?.map(x => x.name), data.variables, data.functions, data.otherFunctions, data.otherTypes, data.enums, data.structs, data.library, data.uses, data.libraries, data.events, data.machines?.map(m => [m.id, m.name]), live, q, [...this.collapsed], this.selVar, this.selFn, this.selEnum, this.selStruct]);
+    const k = JSON.stringify([data.owner, data.view, data.variables, data.functions, data.otherFunctions, data.otherTypes, data.enums, data.structs, data.library, data.uses, data.libraries, data.events, data.machines?.map(m => [m.id, m.name]), live, q, [...this.collapsed], this.selVar, this.selFn, this.selEnum, this.selStruct]);
     if (k === this.myKey) return;
     this.myKey = k;
     const match = s => !q || s.toLowerCase().includes(q);
@@ -765,9 +765,9 @@ export class LogicEditor {
     const named = p => p.name + (lgIsNumber(p.type) || lgIsNumber(lgIsList(p.type) ? lgItemType(p.type) : "") ? ": " + (lgIsList(p.type) ? lgItemType(p.type) + "[]" : p.type) : "");
     const sig = f => `(${f.inputs.map(named).join(", ")})${f.outputs.length ? " → " + f.outputs.map(named).join(", ") : ""}`;
     const fns = (data.functions || []).filter(f => match(f.name)).map(f => `
-        <div class="lg-item lg-fn${this.selFn === f.name ? " on" : ""}" draggable="true" data-fn="${lgEsc(f.name)}" title="${lgEsc(f.help || "Drag into the graph: a call of the function")}">
+        <div class="lg-item lg-fn${this.selFn === f.name ? " on" : ""}" draggable="true" data-fn="${lgEsc(f.name)}" title="${lgEsc(f.help || "Double-click: open its graph · drag into the graph: a call of the function")}">
           <i class="lg-fni"${f.external ? ' title="A function of another Blueprint: called on an actor"' : f.from ? ` title="A function of the library ${lgEsc(f.from)}: called directly, changed there"` : ""}>${f.external ? "↗" : f.from ? "L" : "ƒ"}</i><span class="lg-vn">${lgEsc(f.name)}</span><span class="lg-vt">${lgEsc(sig(f))}</span>
-          <span class="lg-acts">${(data.sheets || []).some(x => x.name === f.name) ? `<button data-open title="Open its graph (double-click)">Open</button>` : ""}<button data-call title="${f.external ? "Add a call of the function on an actor" : "Add a call of the function"}">Call</button>${f.external || f.from ? "" : `<button data-ret title="Add a Return node">Return</button>`}</span>
+          <span class="lg-acts"><button data-call title="${f.external ? "Add a call of the function on an actor" : "Add a call of the function"}">Call</button>${f.external || f.from ? "" : `<button data-ret title="Add a Return node">Return</button>`}</span>
         </div>`).join("") || `<div class="lg-none">No functions${q ? " match" : " yet: + adds one"}</div>`;
     // the functions of the level's other Blueprints: declared here, this Blueprint calls them on an actor
     const others = (data.otherFunctions || []).filter(f => match(f.name));
@@ -837,8 +837,6 @@ export class LogicEditor {
       row.onclick = e => { if (e.target.closest("button")) return; this.selectFunction(name); };
       row.ondblclick = () => this.focusFunction(name);
       row.querySelector("[data-call]").onclick = () => this.addCall(name);
-      const open = row.querySelector("[data-open]");
-      if (open) open.onclick = () => { this.focusFunction(name); if (this.phone) this.togglePanel(""); };
       const ret = row.querySelector("[data-ret]");
       if (ret) ret.onclick = () => this.addAtCenter("func.return", {function: name});
       row.ondragstart = e => { e.dataTransfer.setData("text/x-kern-function", name); e.dataTransfer.effectAllowed = "copy"; };
@@ -932,7 +930,7 @@ export class LogicEditor {
       {header: name},
       {label: "Call " + name, run: () => this.addCall(name)},
       {label: "Add Return Node", run: () => this.addAtCenter("func.return", {function: name})},
-      {label: "Go to Entry", run: () => this.focusFunction(name)},
+      {label: "Open Graph", run: () => this.focusFunction(name)},
       {label: "Find References", run: () => this.findText(name)},
       {label: "Rename / Edit...", run: () => this.selectFunction(name)},
       {separator: true},
@@ -1114,7 +1112,7 @@ export class LogicEditor {
     const bodies = !data.sheet ? (data.sheets || []).filter(f => f.nodes > 0) : [];
     const starts = `<div class="lg-starts"><button data-t="event.begin">Begin Play</button><button data-t="game.interact">On Interact</button><button data-t="game.overlap_begin">On Begin Overlap</button><button data-t="event.tick">Event Tick</button><button data-tpl>Templates…</button></div>`;
     this.el.empty.innerHTML = bodies.length
-      ? `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b>: its logic is in its ${bodies.length} ${bodies.length === 1 ? "function" : "functions"}</div><div class="lg-e2">Open one - each function is a graph of its own (My Blueprint › Functions: Open)</div>
+      ? `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b>: its logic is in its ${bodies.length} ${bodies.length === 1 ? "function" : "functions"}</div><div class="lg-e2">Open one - each function is a graph of its own (My Blueprint › Functions: double-click)</div>
         <div class="lg-fnstarts">${bodies.slice(0, 24).map(f => `<button data-sheet="${lgEsc(f.name)}" data-entry="${f.entry}" title="${f.nodes} nodes">${lgIco("pure")}<span>${lgEsc(f.name)}</span></button>`).join("")}</div>
         ${bodies.length > 24 ? `<div class="lg-e2">… and ${bodies.length - 24} more in My Blueprint › Functions</div>` : ""}
         <div class="lg-e2">or add an event here: right-click (long press), or start with</div>${starts}`
@@ -1574,7 +1572,7 @@ export class LogicEditor {
       ${ext ? "" : `<div class="lg-dsec"><div class="lg-dst" title="Variables of the function alone: every call starts with their defaults">Local Variables</div>${rows(f.locals || [], "local")}<div class="lg-dacts"><button data-act="fn-local">+ Local Variable</button></div></div>`}
       <div class="lg-dsec"><div class="lg-dst">References</div><div class="lg-dtxt">${refs} call${refs === 1 ? "" : "s"} of ${lgEsc(f.name)} in this Blueprint. ${ext ? "The function is another Blueprint's: Call on Actor runs it on Target's Blueprint, or on the Level's when Target is empty."
         : "The function starts at its Function Entry node and ends at a Return node."}</div></div>
-      <div class="lg-dacts">${ext ? "" : `<button data-act="fn-call">Add Call</button>`}<button data-act="fn-call-on" title="Calls this function on another actor's Blueprint">Call on Actor</button>${ext ? "" : `<button data-act="fn-return">Add Return</button><button data-act="fn-entry">Go to Entry</button>`}<button data-act="delete" class="danger">Delete</button></div>`;
+      <div class="lg-dacts">${ext ? "" : `<button data-act="fn-call">Add Call</button>`}<button data-act="fn-call-on" title="Calls this function on another actor's Blueprint">Call on Actor</button>${ext ? "" : `<button data-act="fn-return">Add Return</button><button data-act="fn-entry" title="Its graph: the function's own sheet, at its entry">Open Graph</button>`}<button data-act="delete" class="danger">Delete</button></div>`;
   }
 
   enumDetails(e) {
