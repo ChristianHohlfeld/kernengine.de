@@ -362,14 +362,16 @@ jobs:
   imu-firmware:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Host tests and Kern's bus
         run: kern/firmware/imu_board/host/run.sh "$RUNNER_TEMP/fw-host"
       - name: Build for the STM32G031
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi
+          # (only what the C build needs: the compiler and newlib - not the recommended C++ library, hundreds of MB
+          # that a slow mirror took longer than the job's limit to deliver, twice on 2026-12-08)
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
           kern/firmware/imu_board/build.sh "$RUNNER_TEMP/fw"
           mkdir -p fw-out && cp "$RUNNER_TEMP/fw/imu_to_dxl.hex" "$RUNNER_TEMP/fw/imu_to_dxl.bin" fw-out/
       - uses: actions/upload-artifact@v4
