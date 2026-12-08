@@ -263,7 +263,7 @@ den ganzen Roboter MuJoCos Regel (`game::use_cpu_mujoco_contacts`, Modellname mi
 prüft der Sohlen-Prüfstand in Warp selbst (oben, Teil 5).
 
 Die **Reifen** der Rollschuhe sind in Pollens Modell ebenfalls Netze, also rechnet Warp auch sie mit
-bis zu vier Punkten. Mit Warps Regel rollt `roller.onnx` in Kern 0,30 m in 8 s statt 1,1 m (Test
+bis zu vier Punkten. Mit Warps Regel rollte `roller.onnx` (bis Satz v9) in Kern 0,30 m in 8 s statt 1,1 m (Test
 `micro_duck_rolls_forward_on_its_skates` verlangt 0,3 m). Ohne Prüfstand in Warp ist das nicht
 geprüft; die Reifen bleiben deshalb bei MuJoCos Regel, bis einer es ist.
 

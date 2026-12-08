@@ -593,7 +593,10 @@ Die Ablaufsteuerung folgt `robotd/src/control.rs`:
     Lagerreibung, mit der Pollens Skript sie fährt (0,003 N·m, `JointComponent::friction`).
   - Die Reifen berühren den Boden als Mesh-Hülle, Reibung 1, nach MuJoCos Kontaktgesetz und auf
     dem Punkt, den MuJoCo findet (der tiefste der 2952 Hüllenpunkte).
-  - *[gemessen]* Bei 0,4 m/s Kommando rollt sie in 8 s 1,16 m, in Pollens Simulator 1,18 m.
+  - *[gemessen]* Bei 0,6 m/s Kommando (voller Stick auf Rollen) rollt sie in 8 s 2,24 m, in Pollens
+    Simulator 2,23 m (Tempo ab 2 s 0,333 gegen 0,335 m/s). Bei 0,4 und 0,2 m/s fährt das Netz aus
+    Satz v10 auf den Lagern von Pollens Skript (0,003 N·m) nicht an, in beiden Simulatoren
+    (8.12.2026; trainiert ist es mit höchstens 0,0015 N·m).
   - Die Ente steht 23,5 mm (echt) höher.
   - Das Netz ist seit Satz v10 Pollens „Swizzle“ (`microduck_rl` `Mjlab-Velocity-Swizzle-MicroDuck`):
     beide Kufen bleiben am Boden, die Beine öffnen und schließen sich gleichzeitig. Ein negatives vx
