@@ -43,7 +43,11 @@ ONNX-Leser und durch onnxruntime. Die Aktionen müssen gleich sein.
 (derselbe Aufbau wie am Roboter) und Kerns Servogesetz (`lehrer::simulate_servo`) bekommen dieselben
 Sollwerte: große und kleine Stufen, ein Chirp, Halten gegen die Schwerkraft, ein fast leerer Arm.
 Verglichen wird der Winkel über die Zeit. **Erst wenn ein einzelnes Gelenk das SOLL trifft, lohnt
-sich Arbeit am ganzen Roboter.**
+sich Arbeit am ganzen Roboter.** Derselbe Prüfstand läuft auch mit dem zweiten Servo, dem Feetech
+HD-1910 (`hd1910_<lauf>`): `tools/referenz/hd1910_soll.py` stellt BAMs Fit aus
+LuwuDynamics/xgoduck_rl (festgenagelt in `quelle.json`) mit BAMs Feetech-Regler in MuJoCo auf den
+Prüfstand, so wie `bam/mjlab.py` ihn fürs Training aufbaut; Kern spielt dieselben Sollwerte mit
+`hd1910_profile()` nach (es wählt den Servo am Dateinamen `pruefstand_hd1910_*.csv`).
 
 **4. Der Roboter auf seiner Policy.** Stehen, Laufen mit zwei Kommandos, Drehen: dieselben
 Kommandos auf beiden Seiten, `velstand.onnx`, Aktionen im Maßstab 1 wie im Training. Kontakt­

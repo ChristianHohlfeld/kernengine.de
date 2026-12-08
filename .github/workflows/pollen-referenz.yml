@@ -26,6 +26,7 @@ jobs:
           import json
           q = json.load(open("tools/referenz/quelle.json"))
           print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
+          print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
           print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
           print("python=" + q["python"])
           print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
@@ -35,6 +36,11 @@ jobs:
           repository: ${{ steps.quelle.outputs.rl_repo }}
           ref: ${{ steps.quelle.outputs.rl_commit }}
           path: _microduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.xgo_repo }}
+          ref: ${{ steps.quelle.outputs.xgo_commit }}
+          path: _xgoduck_rl
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ steps.quelle.outputs.python }}
@@ -49,6 +55,8 @@ jobs:
         run: |
           mkdir -p referenz
           python3 -I tools/referenz/pollen_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx referenz/soll.json
+      - name: SOLL - a second servo, the Feetech HD-1910, on the bench (MuJoCo + BAM)
+        run: python3 -I tools/referenz/hd1910_soll.py _xgoduck_rl referenz/soll.json
       - name: What Kern has of the simulator's own numbers is the pinned simulator's
         run: python3 -I tools/referenz/simulatorwerte.py referenz/soll.json --pruefen kern/third_party/microduck/mujoco_constants.json
       - name: IST - Kern

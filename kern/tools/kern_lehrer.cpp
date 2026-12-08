@@ -733,10 +733,13 @@ int referenz(const Options& o) {
   if (!o.pruefstand.empty()) {
     std::vector<ServoLog> logs;
     if (!load_bench(o.pruefstand, logs)) { std::fclose(f); return 1; }
-    game::ServoProfile servo = game::xl330_profile();
-    servo.delay = 0;  // (the bench is the motor alone: the reference's commands arrive as they are logged)
     std::fprintf(f, ",\n\"pruefstand\":[");
     for (std::size_t i = 0; i < logs.size(); ++i) {
+      // The servo by the log's name: pruefstand_hd1910_<run>.csv is the HD-1910's
+      // (tools/referenz/hd1910_soll.py), every other the robot's XL330 (pollen_soll.py).
+      const std::string base = logs[i].name.substr(logs[i].name.find_last_of('/') + 1);
+      game::ServoProfile servo = base.rfind("pruefstand_hd1910_", 0) == 0 ? game::hd1910_profile() : game::xl330_profile();
+      servo.delay = 0;  // (the bench is the motor alone: the reference's commands arrive as they are logged)
       const std::vector<f32> angle = simulate_servo(servo, logs[i]);
       std::fprintf(f, "%s\n{\"datei\":\"%s\",\"winkel\":", i ? "," : "", logs[i].name.c_str());
       json_numbers(f, angle.data(), static_cast<int>(angle.size()));
