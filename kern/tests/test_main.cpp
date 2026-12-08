@@ -13560,6 +13560,17 @@ TEST(studio_starts_with_orb_run) {
   CHECK(st["level"]["name"].as_string() == "Orb Run");
   CHECK(st["outliner"]["rows"].size() > 5);
   CHECK(st["menus"]["file"].size() > 5);
+  // the example projects: File > Example Projects > SpawnCity - its entry asks the page to open it by its name
+  json::Value example;
+  for (const json::Value& e : st["menus"]["file"].items())
+    if (e["label"].as_string() == "Example Projects")
+      for (const json::Value& x : e["submenu"].items())
+        if (x["label"].as_string() == "SpawnCity") example = x["cmd"];
+  CHECK(example["action"].as_string() == "openExample" && example["project"].as_string() == "spawncity");
+  f.s->take_ui();
+  CHECK(f.s->command(example)["ok"].as_bool());
+  const json::Value opens = f.s->take_ui();
+  CHECK(opens.size() == 1 && opens[0]["action"].as_string() == "openExample" && opens[0]["project"].as_string() == "spawncity");
   CHECK(st["viewports"].size() == 4);
   // The orbs live in a folder.
   bool folder = false;

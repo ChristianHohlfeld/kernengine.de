@@ -473,6 +473,7 @@ class StudioPage {
       case "open": this.openFile(); break;
       case "newProject": this.projectCommand({cmd: "projectNew"}); break;
       case "openProject": $("#fileProject").click(); break;
+      case "openExample": this.openProjectAt(a.project); break;
       case "saveProject": this.saveProject(); break;
       case "importTexture": $("#fileTexture").click(); break;
       case "packageGame":
@@ -1049,15 +1050,22 @@ class StudioPage {
    *  (/kern/games/murmel/murmel.kproject); each level it names is read beside it, as Open Project reads the files given.
    *  Another page's address is refused - a link opens only what this page holds. */
   async openProjectAt(where) {
-    let url;
+    // (a name: an example project - where the published editor holds it, projects/<name>/, or where the repository
+    // served as it is holds it, kern/games/<name>/level/ - the editor's own page in development and in the tests)
+    let urls;
     try {
-      url = new URL(/^[\w-]+$/.test(where) ? `projects/${where}/${where}.kproject` : where, location.href);
+      urls = /^[\w-]+$/.test(where) ? [`projects/${where}/${where}.kproject`, `/kern/games/${where}/level/${where}.kproject`].map(u => new URL(u, location.href))
+                                    : [new URL(where, location.href)];
     } catch { return this.toast(`Open Project: "${where}" is no address`); }
-    if (url.origin !== location.origin) return this.toast(`Open Project: ${url.origin} is another page - a link opens only a project of this page`);
+    if (urls[0].origin !== location.origin) return this.toast(`Open Project: ${urls[0].origin} is another page - a link opens only a project of this page`);
     const read = async u => { const r = await fetch(u); if (!r.ok) throw new Error(`${u.pathname}: ${r.status}`); return r.text(); };
     try {
-      this.toast(`Opening ${url.pathname.split("/").pop()} ...`);
-      const text = await read(url);
+      this.toast(`Opening ${urls[0].pathname.split("/").pop()} ...`);
+      let url = urls[0], text = null, miss = null;
+      for (const u of urls) {
+        try { text = await read(u); url = u; break; } catch (e) { miss ??= e; }
+      }
+      if (text == null) throw miss;
       let names = [];
       try { names = JSON.parse(text).levels || []; } catch { /* the engine says why */ }
       const levels = {};
@@ -2242,6 +2250,7 @@ class StudioPage {
       values.template = d.templates[0].id;
       body += `<div class="templates">${d.templates.map((t, i) => `<button class="tpl${i === 0 ? " on" : ""}" data-tpl="${esc(t.id)}"><b>${esc(t.label)}</b><span>${esc(t.help)}</span></button>`).join("")}</div>`;
     }
+    if (d.projects?.length) body += `<h4 class="tpl-head">Example Projects</h4><div class="templates">${d.projects.map(p => `<button class="tpl proj" data-project="${esc(p.id)}"><b>${esc(p.label)}</b><span>${esc(p.help)}</span></button>`).join("")}</div>`;
     if (d.table) body += `<table class="keys">${d.table.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
     if (d.history) body += `<div class="hist">${d.history.map(h => `<button data-hist="${h.index}" class="${h.current ? "cur" : d.history.findIndex(x => x.current) < h.index ? "future" : ""}">${esc(h.label)}</button>`).join("")}</div>`;
     for (const f of d.fields || []) {
@@ -2270,6 +2279,8 @@ class StudioPage {
     this.dialog.submit = submit;
     this.dialog.close = close;
     dlg.addEventListener("click", e => {
+      const proj = e.target.closest("[data-project]");
+      if (proj) { close(); return this.openProjectAt(proj.dataset.project); }
       const tpl = e.target.closest("[data-tpl]");
       if (tpl) { for (const t of dlg.querySelectorAll(".tpl")) t.classList.toggle("on", t === tpl); values.template = tpl.dataset.tpl; }
       const h = e.target.closest("[data-hist]");

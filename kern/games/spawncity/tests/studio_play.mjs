@@ -1,4 +1,4 @@
-// SpawnCity in the editor (Kern Studio): opened from its address (?project=<the .kproject>), Play Project - the game
+// SpawnCity in the editor (Kern Studio): an example project - File > Example Projects > SpawnCity -, Play Project - the game
 // fetches its map itself, through the engine (kern/net/fetch.h, map_feed.h), in the editor as on its page: the city
 // comes. The map service is played here (Playwright routes): the TileJSON names a tile address, every tile is
 // kachel.mjs's town centre, elevation and aerial images are not there (404: flat ground, the fallback colour).
@@ -28,7 +28,7 @@ await page.route("https://tiles.openfreemap.org/planet", r => { tileJson++; retu
 await page.route("https://tiles.test/t/**", r => { tiles++; return r.fulfill({body: tile, headers: {"content-type": "application/x-protobuf"}}); });
 await page.route("https://s3.amazonaws.com/**", r => r.fulfill({status: 404, body: ""}));
 await page.route("https://services.arcgisonline.com/**", r => r.fulfill({status: 404, body: ""}));
-await page.goto(`${base}/kern/web/studio/index.html?project=/kern/games/spawncity/level/spawncity.kproject`);
+await page.goto(`${base}/kern/web/studio/index.html`);
 const until = async (fn, ms) => {
   const end = Date.now() + ms;
   for (;;) {
@@ -38,8 +38,12 @@ const until = async (fn, ms) => {
     await page.waitForTimeout(500);
   }
 };
+await until(() => window.KernStudio?.frames?.() > 3, 120000);
+await page.click('.mb[data-menu="file"]');
+await page.locator(".menu .mi", {hasText: "Example Projects"}).hover();
+await page.locator(".menu .mi", {hasText: /^SpawnCity/}).click();
 check(await until(() => window.KernStudio?.state?.project?.name === "SpawnCity" && window.KernStudio.state.project.levels?.length === 1, 240000),
-      "the editor opens SpawnCity's project from its address, with its level");
+      "File > Example Projects > SpawnCity opens SpawnCity's project, with its level");
 // Its logic, seen and changed as in Unreal's Content Browser: the drawer shows the project's Blueprints, a double-click
 // opens one in the Blueprint editor - on its logic (a library on a function's graph, never an empty sheet) - and its
 // C++ is the same thing in its second notation.
