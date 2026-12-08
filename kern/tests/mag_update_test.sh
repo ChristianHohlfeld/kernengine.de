@@ -302,7 +302,9 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
 python3 "$work/netz_mock.py" "$work" "$netz_port" > /dev/null 2>&1 &
 pids+=($!)
-for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1/current" > /dev/null 2>&1 && break; sleep 0.1; done
+up=0
+for _ in $(seq 1 300); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1/current" > /dev/null 2>&1 && { up=1; break; }; sleep 0.1; done
+[ "$up" = 1 ] || fail "the mock service of 15b did not start"
 netz() { KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"; }
 netz
 [ "$(git -C "$work/origin" show netz/velocity-1250:n.onnx 2>/dev/null)" = "onnx of round 1250" ] || fail "the network of round 1250 did not go to netz/velocity-1250"
