@@ -566,7 +566,10 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
   if (standing && in_place) {
     out[4] = 0;
   } else if (ahead > coast) {  // on its way (from a stand with a firm push)
-    out[0] = !walking || !started ? 1.0f : (ahead > 0.06f ? 0.18f : 0.15f) / 0.3f;  // (above the play layer's dead band)
+    // Walking, the pace falls off on a line that crosses the play layer's dead band (0.35) at the
+    // coasting distance: no step from "slowly" to "stop" (imitated, a step turns into a slope that
+    // never quite reaches 0 - it walked on through the spot), but a slope the network can follow.
+    out[0] = !walking || !started ? 1.0f : clamp(0.33f + 10.0f * (ahead - coast), 0.0f, 0.6f);
     out[1] = walking ? clamp(side / 0.03f, -1.0f, 1.0f) * 0.5f : 0.0f;
     out[2] = walking && std::fabs(steer) >= 0.04f ? steer : 0.0f;
     return;
