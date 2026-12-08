@@ -142,7 +142,9 @@ int evaluate(const Options& o) {
   }
   if (o.task == "velocity") {  // does it walk? (stand, forward, turn on the clean robot; then as training varies it)
     const f32 seconds = 20;
-    const WalkReport r = evaluate_walking(act_onnx, &p, recipe_for("velocity"), seconds);
+    Recipe recipe = recipe_for("velocity");
+    if (!load_profile(o.profile, recipe.servo)) return 1;  // (--profil: a network trained for other servos, on those)
+    const WalkReport r = evaluate_walking(act_onnx, &p, recipe, seconds);
     std::printf("%s (clean robot, each command held %.0f s, measured after 2 s)\n", o.eval.c_str(), static_cast<double>(seconds));
     const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
     const char* names[3] = {"stand", "forward", "turn"};
@@ -153,9 +155,9 @@ int evaluate(const Options& o) {
                   static_cast<double>(t.touchdowns), t.fell ? "FELL" : "upright", static_cast<double>(t.seconds), t.self_contact_ticks);
     }
     const i32 n = std::max(o.episodes, 32);
-    const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe_for("velocity"), n, 5000, seconds);
-    std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s)\n",
-                o.eval.c_str(), w.episodes, static_cast<double>(seconds));
+    const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe, n, 5000, seconds);
+    std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s; servos %s)\n",
+                o.eval.c_str(), w.episodes, static_cast<double>(seconds), recipe.servo.name.c_str());
     std::printf("  falls %d of %d, stood %.1f of %.0f s, self-contact ticks %d (upright %d, in a fall's last second %d, else tilted)\n", w.falls, w.episodes,
                 static_cast<double>(w.seconds), static_cast<double>(seconds) * w.episodes, w.self_contact_ticks, w.self_contact_upright, w.self_contact_falling);
     std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
@@ -733,10 +735,13 @@ int referenz(const Options& o) {
   if (!o.pruefstand.empty()) {
     std::vector<ServoLog> logs;
     if (!load_bench(o.pruefstand, logs)) { std::fclose(f); return 1; }
-    game::ServoProfile servo = game::xl330_profile();
-    servo.delay = 0;  // (the bench is the motor alone: the reference's commands arrive as they are logged)
     std::fprintf(f, ",\n\"pruefstand\":[");
     for (std::size_t i = 0; i < logs.size(); ++i) {
+      // The servo by the log's name: pruefstand_hd1910_<run>.csv is the HD-1910's
+      // (tools/referenz/hd1910_soll.py), every other the robot's XL330 (pollen_soll.py).
+      const std::string base = logs[i].name.substr(logs[i].name.find_last_of('/') + 1);
+      game::ServoProfile servo = base.rfind("pruefstand_hd1910_", 0) == 0 ? game::hd1910_profile() : game::xl330_profile();
+      servo.delay = 0;  // (the bench is the motor alone: the reference's commands arrive as they are logged)
       const std::vector<f32> angle = simulate_servo(servo, logs[i]);
       std::fprintf(f, "%s\n{\"datei\":\"%s\",\"winkel\":", i ? "," : "", logs[i].name.c_str());
       json_numbers(f, angle.data(), static_cast<int>(angle.size()));
@@ -1112,17 +1117,17 @@ int main(int argc, char** argv) {
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
-                   "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json]\n"
+                   "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json|xl330|hd1910]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
-                   "       kern_lehrer --eval policy.onnx --task velocity                does a walking network walk (stand, forward, turn)\n"
+                   "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910]   does a walking network walk (stand, forward, turn), on these servos\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
-                   "       training with --profil servo.json builds the ducks with that servo profile\n"
+                   "       training with --profil servo.json (or a servo Kern knows: xl330, hd1910) builds the ducks with that servo profile\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
                    "       kern_lehrer --vorbild-pruefen builtin|demo.json             how the demonstration jumps\n"
                    "       training with --vorbild builtin|demo.json [--nachahmen 5] [--episoden 64] [--uebungs-std 0.2]: imitate first, then practise\n"

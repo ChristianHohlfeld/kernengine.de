@@ -335,6 +335,31 @@ ServoProfile xl330_profile() {
   return p;
 }
 
+ServoProfile hd1910_profile() {
+  // Everything from the motor model (servo.cpp, "hd1910-m6"), which holds the fit; the spring law's
+  // values are what that motor gives at its battery, as for the XL330 above: stiffness V x kt/R x the
+  // duty per rad, damping back-EMF + viscous, the torque at the PWM limit, the base Coulomb friction.
+  const ServoMotor& m = *servo_motor("hd1910-m6");
+  ServoProfile p;
+  p.name = "hd1910";
+  p.source = "LuwuDynamics xgoduck_rl a4c78aa: BAM m6 fit of the HD-1910 (HLS1910, STS3215 firmware) at 7.4 V, P 5";
+  p.motor = m.name;
+  p.stiffness = m.vin * m.kt / m.resistance * m.kp * m.error_gain;
+  p.damping = m.kt * m.kt / m.resistance + m.friction_viscous;
+  p.friction = m.friction_base;
+  p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
+  p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
+  p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
+  return p;
+}
+
+bool servo_profile_named(std::string_view name, ServoProfile& out) {
+  if (name == "xl330") out = xl330_profile();
+  else if (name == "hd1910") out = hd1910_profile();
+  else return false;
+  return true;
+}
+
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
   const Actor* t = level.find(trunk);
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
@@ -2101,9 +2126,12 @@ void GameWorld::drive_walkers(f32 h) {
       const bool in_limp_fall = fl.phase != FallPhase::idle;
       if (in_limp_fall)
         for (int i = 0; i < 3; ++i) w.command[i] = 0;  // the twist is held at zero through the whole sequence
-      // The firmware's gain: soft while it falls, softened while it is posed, else the policy's.
-      for (i32 j = 0; j < kJoints; ++j)
-        w.joint[j]->motor_state.gain = fl.phase == FallPhase::limp ? kLimpGain : fl.phase == FallPhase::posing ? kLimpPoseGain : 0.0f;
+      // The firmware's gain: soft while it falls, softened while it is posed, else the policy's. robotd's
+      // gains are an XL330's; another servo's motor model gets the same share of its own gain.
+      for (i32 j = 0; j < kJoints; ++j) {
+        const f32 kp = w.joint[j]->motor ? w.joint[j]->motor->kp : kPolicyGain;
+        w.joint[j]->motor_state.gain = fl.phase == FallPhase::limp ? kp * kLimpGain / kPolicyGain : fl.phase == FallPhase::posing ? kp * kLimpPoseGain / kPolicyGain : 0.0f;
+      }
 
       WalkerBrain::Pickup& pk = w.pickup;
       const PickupDetector* detector = pickup_detector();

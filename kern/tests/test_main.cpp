@@ -15411,6 +15411,45 @@ TEST(lehrer_calibrates_a_servo_from_bench_logs) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":-1,\"torque\":1}", q));
 }
 
+TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
+  // The second servo Kern knows: a Feetech HD-1910 (HLS1910) from BAM's fit in LuwuDynamics/xgoduck_rl
+  // (params/1910_m6.json) on the STS3215 firmware law. Its numbers are the fit's; the spring law's
+  // stand-ins follow from them; profiles are found by name.
+  const game::ServoMotor* m = game::servo_motor("hd1910-m6");
+  CHECK(m && game::servo_motor("xl330-m6") && !game::servo_motor("sts3215"));
+  CHECK(m->kt == 0.6237611235393989f && m->resistance == 4.910191564179625f && m->kp == 5.0f && m->max_pwm == 0.97f);
+  CHECK(m->error_gain == 0.166f * 1.321738701681577f && m->slew == 100.0f && game::servo_motor("xl330-m6")->slew == 0.0f);
+  game::ServoProfile p;
+  CHECK(game::servo_profile_named("hd1910", p) && p.motor == "hd1910-m6" && p.armature == 0.0017819049974475338f);
+  CHECK(game::servo_profile_named("xl330", p) && p.motor == "xl330-m6" && !game::servo_profile_named("sts3215", p));
+  const game::ServoProfile hd = game::hd1910_profile();
+  CHECK(std::fabs(hd.torque - 7.4f * 0.97f * 0.6237611f / 4.9101916f) < 1e-5f);
+  game::ServoProfile back;
+  std::string error;
+  CHECK(game::servo_profile_from_json(game::to_json(hd), back, &error) && back.motor == hd.motor && back.armature == hd.armature);
+  // On the bench against BAM's own simulator (bam/simulate.py, the one the fit was made with: Rhoban BAM
+  // 62bd8ce, a point mass of 0.12 kg on a 6 cm arm, 0 hanging down, the goal 1.2 rad from 0.2 s on, 7.4 V,
+  // no delay): there it hangs at 1.10652 rad after 2.4 s, the XL330 at 1.07809 rad. That simulator
+  // integrates by hand and clips its friction outright; Kern's rig solves the friction as MuJoCo does (its
+  // soft row), as training has it. Against MuJoCo with BAM the XL330's bench agrees to 0.04 mrad here
+  // (workflow Pollen-Referenz), against BAM's simulator to 11 mrad (measured: Kern 1.08880). So the new
+  // servo has to come out no further from BAM's simulator than the XL330 does (measured: 1.11525, 8.7
+  // mrad); its check against MuJoCo is tools/referenz/hd1910_soll.py in that workflow.
+  lehrer::ServoLog hold;
+  hold.load = {0.12f, 0.06f, 1e-12f, true};
+  for (int i = 0; i < 480; ++i) {
+    hold.time.push_back(static_cast<f32>(i) * 0.005f);
+    hold.target.push_back((i / 4) * 4 * 0.005f >= 0.2f ? 1.2f : 0.0f);
+    hold.angle.push_back(0);
+  }
+  game::ServoProfile hd_now = hd, xl_now = game::xl330_profile();
+  hd_now.delay = xl_now.delay = 0;
+  const f32 hd_end = lehrer::simulate_servo(hd_now, hold).back(), xl_end = lehrer::simulate_servo(xl_now, hold).back();
+  std::printf("    holding 1.2 rad with 0.12 kg on 6 cm: HD-1910 %.5f rad (BAM 1.10652), XL330 %.5f rad (BAM 1.07809)\n", hd_end, xl_end);
+  CHECK(std::fabs(xl_end - 1.07809f) < 0.012f);
+  CHECK(std::fabs(hd_end - 1.10652f) < std::fabs(xl_end - 1.07809f) + 0.001f);
+}
+
 TEST(lehrer_replays_robot_logs_against_the_simulation) {
   // A whole-robot log (what the policy saw and sent each tick) replayed in the simulation: with the
   // servos it was made with the distance is exactly 0 (bit for bit); with other servos it is not.
