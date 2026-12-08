@@ -149,17 +149,18 @@ void GameWorld::apply_soldier_state(const SoldierState& s) {
 }
 
 void GameWorld::replica_soldier(const PlayInput& in, f32 dt) {
-  // Network client: the server simulates; this machine predicts what only it sees -
-  // crouch height of the eye, aiming, and the camera kick of its own shots.
+  // Network client: the server simulates; this machine predicts what only it sees - aiming and the
+  // camera kick of its own shots, and (predict_local) its own movement; without that, the crouch.
   Pawn* p = local_;
   const Actor* a = p ? level_.find(p->actor) : nullptr;
   if (!a || !a->controller || a->controller->mode != ControlMode::soldier) return;
   const bool dead = hud_.respawn_in >= 0 || (health_.count(p->actor) && health_[p->actor].dead);
-  p->crouch = in.crouch && !dead ? min_of(1.0f, p->crouch + dt * 8) : max_of(0.0f, p->crouch - dt * 8);
+  if (!p->use_mover) p->crouch = in.crouch && !dead ? min_of(1.0f, p->crouch + dt * 8) : max_of(0.0f, p->crouch - dt * 8);
   const bool sprint = in.boost && in.move_y > 0.3f && !in.aim && p->crouch < 0.5f;
   hud_.soldier = true;
   hud_.aiming = in.aim && !sprint && !dead;
-  hud_.speed = length(Vec3{p->seen_vel.x, p->seen_vel.y, 0});
+  const Vec3 v = p->use_mover ? p->mover.velocity() : p->seen_vel;
+  hud_.speed = length(Vec3{v.x, v.y, 0});
   if (a->weapon && in.fire && !dead && !sprint && hud_.ammo > 0 && hud_.reload < 0 && sim_time_ >= p->client_next_fire) {
     const WeaponComponent& w = *a->weapon;
     if (w.automatic || !p->fire_latch) {
@@ -173,6 +174,97 @@ void GameWorld::replica_soldier(const PlayInput& in, f32 dt) {
     }
   }
   p->fire_latch = in.fire;
+}
+
+// ---------------------------------------------------------------------------
+// network play: client-side prediction of this machine's soldier (net_game.cpp drives it)
+
+bool GameWorld::predict_local(const PlayInput& command, f32 dt, bool effects) {
+  if (mode_ != SimMode::replica || !local_) return false;
+  Pawn& p = *local_;
+  const Actor* a = level_.find(p.actor);
+  auto it = body_of_actor_.find(p.actor);
+  if (!a || !a->controller || a->controller->mode != ControlMode::soldier || it == body_of_actor_.end() || !it->second->body.valid()) return false;
+  if (!p.use_mover) {
+    Pawn* keep = pw_;
+    pw_ = &p;
+    possess_character(true);  // (the replica's body stays kinematic: the presented pose places it)
+    pw_ = keep;
+    if (!p.use_mover) return false;
+  }
+  const bool dead = hud_.respawn_in >= 0 || (health_.count(p.actor) && health_[p.actor].dead);
+  if (command.has_view_yaw) p.yaw = command.view_yaw;
+  p.pitch = command.view_pitch;
+  const ControllerComponent& c = *a->controller;
+  const SoldierStep step = soldier_move(p, c, command, dt, dead, it->second->body);
+  if (!effects) return true;
+  // What this machine hears and feels of its own steps at once (the server's cues of them stay away:
+  // predicted_cue).
+  if (step.jumped) cue(c.jump_sound, step.jumped_at, 0.5f, 1, true, audio::Bus::sfx, p.actor);
+  if (step.landed) {
+    if (step.fall > 3.5f) cue("builtin:land", p.mover.position(), clamp(step.fall / 14.0f, 0.25f, 1.0f), 1, true, audio::Bus::sfx, p.actor);
+    land_dip_ = min_of(0.12f, 0.02f + step.fall * 0.008f);
+    shake_energy_ = min_of(1.35f, shake_energy_ + 0.12f + 0.05f * step.fall);
+  }
+  soldier_footsteps(p, dt);
+  return true;
+}
+
+bool GameWorld::local_motion(PawnMotion& out) const {
+  if (!local_ || !local_->use_mover) return false;
+  out.mover = local_->mover.state();
+  out.height = local_->mover.settings.height;
+  out.crouch = local_->crouch;
+  out.coyote = local_->coyote;
+  out.jump_buffer = local_->jump_buffer;
+  out.jump_latch = local_->jump_latch;
+  return true;
+}
+
+bool GameWorld::set_local_motion(const PawnMotion& m) {
+  if (mode_ != SimMode::replica || !local_) return false;
+  if (!local_->use_mover) {
+    Pawn* keep = pw_;
+    pw_ = local_;
+    possess_character(true);
+    pw_ = keep;
+    if (!local_->use_mover) return false;
+  }
+  Pawn& p = *local_;
+  p.mover.set_state(m.mover);
+  p.crouch = m.crouch;
+  p.coyote = m.coyote;
+  p.jump_buffer = m.jump_buffer;
+  p.jump_latch = m.jump_latch;
+  p.mover.settings.height = m.height;  // (and the step height, as soldier_move sets it)
+  p.mover.settings.step_height = clamp(m.height * 0.22f, 0.05f, max_of(0.05f, m.height - 2 * p.mover.settings.radius - 0.02f));
+  return true;
+}
+
+void GameWorld::present_local(Vec3 feet) {
+  if (!local_) return;
+  set_replica_pose(local_->actor, feet + Vec3{0, 0, local_->mover_lift}, Quat::axis_angle({0, 0, 1}, local_->yaw * kDegree));
+}
+
+bool GameWorld::predicted_cue(const SoundCue& cue) const {
+  if (!local_ || !local_->use_mover || cue.actor != local_->actor) return false;
+  const Actor* a = level_.find(local_->actor);
+  const std::string jump = a && a->controller ? a->controller->jump_sound : std::string();
+  return cue.sound == "builtin:step" || cue.sound == "builtin:land" || (!jump.empty() && cue.sound == jump);
+}
+
+bool GameWorld::pawn_motion(ActorId pawn, PawnMotion& out) const {
+  const Pawn* p = const_cast<GameWorld*>(this)->pawn_of(pawn);
+  const Actor* a = p ? level_.find(p->actor) : nullptr;
+  if (!p || !p->commanded || !p->use_mover || !a || !a->controller || a->controller->mode != ControlMode::soldier) return false;
+  out.sequence = p->command_last;
+  out.mover = p->mover.state();
+  out.height = p->mover.settings.height;
+  out.crouch = p->crouch;
+  out.coyote = p->coyote;
+  out.jump_buffer = p->jump_buffer;
+  out.jump_latch = p->jump_latch;
+  return true;
 }
 
 void GameWorld::damage(ActorId target, f32 amount, ActorId attacker, bool head, Vec3 from) {
@@ -293,6 +385,73 @@ void GameWorld::update_health(f32 dt) {
 // ---------------------------------------------------------------------------
 // movement and weapon (fixed steps on the authority)
 
+GameWorld::SoldierStep GameWorld::soldier_move(Pawn& p, const ControllerComponent& c, const PlayInput& in, f32 dt, bool dead, physics::Body body) {
+  physics::CharacterMover& mover = p.mover;
+  SoldierStep r;
+  // Camera-relative wish direction.
+  const f32 yaw = p.yaw * kDegree;
+  const Vec3 forward{kern::dm::cos(yaw), kern::dm::sin(yaw), 0}, right{kern::dm::sin(yaw), -kern::dm::cos(yaw), 0};
+  Vec3 wish = right * clamp(in.move_x, -1.0f, 1.0f) + forward * clamp(in.move_y, -1.0f, 1.0f);
+  if (length(wish) > 1) wish = normalize(wish);
+  if (dead) wish = {};
+
+  // Crouch (hold), standing up only with headroom.
+  const f32 stand = max_of(0.6f, mover.settings.height / max_of(0.4f, 1 - 0.4f * p.crouch));
+  const bool want_crouch = in.crouch && !dead;
+  if (want_crouch) p.crouch = min_of(1.0f, p.crouch + dt * 8);
+  else if (p.crouch > 0) {
+    const physics::Capsule cap = mover.capsule();
+    const f32 rise = stand - mover.settings.height;
+    const f32 free = rise > 0.001f ? physics_.cast_mover(mover.position(), cap, Vec3{0, 0, rise}, mover.settings.mask_bits, body) : 1.0f;
+    if (free > 0.99f) p.crouch = max_of(0.0f, p.crouch - dt * 8);
+  }
+  mover.settings.height = stand * (1 - 0.4f * p.crouch);
+  mover.settings.step_height = clamp(mover.settings.height * 0.22f, 0.05f, max_of(0.05f, mover.settings.height - 2 * mover.settings.radius - 0.02f));
+
+  // Speeds: walk, sprint (forward only, not while aiming or crouched), crouch, aim.
+  r.sprint = in.boost && c.boost && in.move_y > 0.3f && !in.aim && p.crouch < 0.5f && !dead;
+  const f32 walk = max_of(0.1f, c.max_speed);
+  mover.settings.max_speed = (p.crouch > 0.5f ? min_of(walk, c.crouch_speed) : in.aim ? walk * 0.6f : walk) * clamp(in.speed_scale, 0.1f, 2.5f);
+  mover.settings.sprint = r.sprint ? max_of(1.0f, c.boost_speed / mover.settings.max_speed) : 1.0f;
+
+  // Jump: buffered presses and coyote time.
+  const bool jump_pressed = in.jump && !p.jump_latch && !dead;
+  p.jump_latch = in.jump;
+  if (jump_pressed) p.jump_buffer = kJumpBuffer;
+  else p.jump_buffer = max_of(0.0f, p.jump_buffer - dt);
+  p.coyote = mover.on_ground() ? kCoyote : max_of(0.0f, p.coyote - dt);
+  if (p.jump_buffer > 0 && p.coyote > 0 && c.jump_speed > 0 && p.crouch < 0.5f) {
+    mover.jump(c.jump_speed);
+    p.jump_buffer = 0;
+    p.coyote = 0;
+    r.jumped = true;
+    r.jumped_at = mover.position();
+  }
+  const bool was_ground = mover.on_ground();
+  r.fall = -mover.velocity().z;
+  mover.step(physics_, dt, wish, false, r.sprint, body);
+  r.landed = mover.on_ground() && !was_ground;
+  return r;
+}
+
+void GameWorld::soldier_footsteps(Pawn& p, f32 dt) {
+  // Footsteps on an interval that shortens with speed.
+  const Vec3 hv{p.mover.velocity().x, p.mover.velocity().y, 0};
+  const f32 speed = length(hv);
+  if (p.mover.on_ground() && speed > 0.55f) {
+    p.stride += dt;
+    const f32 interval = clamp(0.50f - 0.025f * speed, 0.27f, 0.48f) * (p.crouch > 0.5f ? 1.4f : 1.0f);
+    if (p.stride >= interval) {
+      p.stride = 0;
+      ++p.steps;
+      const f32 vary = 0.9f + 0.2f * static_cast<f32>((p.steps * 2654435761u >> 16) % 1000) / 1000.0f;
+      cue("builtin:step", p.mover.position(), clamp(0.2f + speed * 0.05f, 0.2f, 0.6f) * (p.crouch > 0.5f ? 0.5f : 1.0f), vary, true, audio::Bus::sfx, p.actor);
+    }
+  } else {
+    p.stride = 0.2f;
+  }
+}
+
 void GameWorld::drive_soldier(const PlayInput& in, f32 dt) {
   const Actor* a = level_.find(pw_->actor);
   auto it = body_of_actor_.find(pw_->actor);
@@ -309,69 +468,21 @@ void GameWorld::drive_soldier(const PlayInput& in, f32 dt) {
   pw_->history.push_back({sim_time_, mover.position()});
   if (pw_->history.size() > 128) pw_->history.erase(pw_->history.begin(), pw_->history.begin() + 32);
 
-  // Camera-relative wish direction.
-  const f32 yaw = pw_->yaw * kDegree;
-  const Vec3 forward{kern::dm::cos(yaw), kern::dm::sin(yaw), 0}, right{kern::dm::sin(yaw), -kern::dm::cos(yaw), 0};
-  Vec3 wish = right * clamp(in.move_x, -1.0f, 1.0f) + forward * clamp(in.move_y, -1.0f, 1.0f);
-  if (length(wish) > 1) wish = normalize(wish);
-  if (dead) wish = {};
-
-  // Crouch (hold), standing up only with headroom.
-  const f32 stand = max_of(0.6f, mover.settings.height / max_of(0.4f, 1 - 0.4f * pw_->crouch));
-  const bool want_crouch = in.crouch && !dead;
-  if (want_crouch) pw_->crouch = min_of(1.0f, pw_->crouch + dt * 8);
-  else if (pw_->crouch > 0) {
-    const physics::Capsule cap = mover.capsule();
-    const f32 rise = stand - mover.settings.height;
-    const f32 free = rise > 0.001f ? physics_.cast_mover(mover.position(), cap, Vec3{0, 0, rise}, mover.settings.mask_bits, body) : 1.0f;
-    if (free > 0.99f) pw_->crouch = max_of(0.0f, pw_->crouch - dt * 8);
-  }
-  mover.settings.height = stand * (1 - 0.4f * pw_->crouch);
-  mover.settings.step_height = clamp(mover.settings.height * 0.22f, 0.05f, max_of(0.05f, mover.settings.height - 2 * mover.settings.radius - 0.02f));
-
-  // Speeds: walk, sprint (forward only, not while aiming or crouched), crouch, aim.
-  const bool sprint = in.boost && c.boost && in.move_y > 0.3f && !in.aim && pw_->crouch < 0.5f && !dead;
+  const SoldierStep step = soldier_move(*pw_, c, in, dt, dead, body);
+  const bool sprint = step.sprint;
   const f32 walk = max_of(0.1f, c.max_speed);
-  mover.settings.max_speed = (pw_->crouch > 0.5f ? min_of(walk, c.crouch_speed) : in.aim ? walk * 0.6f : walk) * clamp(in.speed_scale, 0.1f, 2.5f);
-  mover.settings.sprint = sprint ? max_of(1.0f, c.boost_speed / mover.settings.max_speed) : 1.0f;
-
-  // Jump: buffered presses and coyote time.
-  const bool jump_pressed = in.jump && !pw_->jump_latch && !dead;
-  pw_->jump_latch = in.jump;
-  if (jump_pressed) pw_->jump_buffer = kJumpBuffer;
-  else pw_->jump_buffer = max_of(0.0f, pw_->jump_buffer - dt);
-  pw_->coyote = mover.on_ground() ? kCoyote : max_of(0.0f, pw_->coyote - dt);
-  if (pw_->jump_buffer > 0 && pw_->coyote > 0 && c.jump_speed > 0 && pw_->crouch < 0.5f) {
-    mover.jump(c.jump_speed);
-    pw_->jump_buffer = 0;
-    pw_->coyote = 0;
-    cue(c.jump_sound, mover.position(), 0.5f, 1, true, audio::Bus::sfx, pw_->actor);
-  }
-  const bool was_ground = mover.on_ground();
-  const f32 fall = -mover.velocity().z;
-  mover.step(physics_, dt, wish, false, sprint, body);
-  if (mover.on_ground() && !was_ground) {
+  if (step.jumped) cue(c.jump_sound, step.jumped_at, 0.5f, 1, true, audio::Bus::sfx, pw_->actor);
+  if (step.landed) {
+    const f32 fall = step.fall;
     if (fall > 3.5f) cue("builtin:land", mover.position(), clamp(fall / 14.0f, 0.25f, 1.0f), 1, true, audio::Bus::sfx, pw_->actor);
     if (local) land_dip_ = min_of(0.12f, 0.02f + fall * 0.008f), shake_energy_ = min_of(1.35f, shake_energy_ + 0.12f + 0.05f * fall);
     if (fall > kFallSafe && !dead) damage(pw_->actor, 100 * (fall - kFallSafe) / (kFallLethal - kFallSafe), 0, false, mover.position());
   }
   // Face the view (the body turns with the camera).
+  const f32 yaw = pw_->yaw * kDegree;
   physics_.set_target_pose(body, physics::Pose{mover.position() + Vec3{0, 0, pw_->mover_lift}, Quat::axis_angle({0, 0, 1}, yaw)}, dt);
-  // Footsteps on an interval that shortens with speed.
-  const Vec3 hv{mover.velocity().x, mover.velocity().y, 0};
-  const f32 speed = length(hv);
-  if (mover.on_ground() && speed > 0.55f) {
-    pw_->stride += dt;
-    const f32 interval = clamp(0.50f - 0.025f * speed, 0.27f, 0.48f) * (pw_->crouch > 0.5f ? 1.4f : 1.0f);
-    if (pw_->stride >= interval) {
-      pw_->stride = 0;
-      ++pw_->steps;
-      const f32 vary = 0.9f + 0.2f * static_cast<f32>((pw_->steps * 2654435761u >> 16) % 1000) / 1000.0f;
-      cue("builtin:step", mover.position(), clamp(0.2f + speed * 0.05f, 0.2f, 0.6f) * (pw_->crouch > 0.5f ? 0.5f : 1.0f), vary, true, audio::Bus::sfx, pw_->actor);
-    }
-  } else {
-    pw_->stride = 0.2f;
-  }
+  soldier_footsteps(*pw_, dt);
+  const f32 speed = length(Vec3{mover.velocity().x, mover.velocity().y, 0});
   for (const physics::MoverPlane& mp : mover.planes()) touched(mp.shape, mp.body);
 
   // Weapon.

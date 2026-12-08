@@ -12297,6 +12297,112 @@ TEST(net_game_soldier_replication) {
   renderer.shutdown();
 }
 
+TEST(net_game_predicts_its_own_soldier) {
+  // Client-side prediction (Quake / Source / Overwatch): the client moves its own soldier at once with
+  // the server's code; the server runs each of its commands once, in order, and confirms; the client
+  // goes on from the server's movement with the commands after it. The same commands give the same
+  // steps: walking, turning, jumping and crouching, the confirmations move nothing - with lost and
+  // late packets too. Its own steps it hears once.
+  Renderer renderer;
+  game::NightWindows windows;
+  ShaderExtension* ext[1] = {&windows};
+  RendererOptions o;
+  renderer.init(o, Span<ShaderExtension* const>(ext, 1));
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  add_soldier(l, {0, 0, 0.8f});
+  game_cases::add_pawn_template(l, "Soldier");
+  net::LoopbackNetwork hub(9);
+  hub.simulator().settings.latency_ms = 60;
+  auto ts = hub.create(), t1 = hub.create();
+  game::GameWorld sw(renderer, &windows), cw(renderer, &windows);
+  game::NetGame server(sw), client(cw);
+  CHECK(server.host(l, *ts));
+  CHECK(client.join(l, *t1, ts->address()));
+  f64 time = 0;
+  const f32 dt = 1.0f / 60;
+  game::PlayInput host_in, in;
+  Camera cam;
+  f32 worst_mm = 0;
+  int server_steps = 0, client_steps = 0;
+  game::ActorId pawn = 0;
+  auto frame = [&]() {
+    time += dt;
+    hub.advance_time(time);
+    server.update(time, dt, host_in);
+    client.update(time, dt, in);
+    if (client.playing()) cw.update_camera(cam, dt, in);
+    in.look_x = in.look_y = 0;
+    worst_mm = std::max(worst_mm, client.stats().correction_mm);
+    for (const game::SoundCue& c : sw.sound_cues()) server_steps += c.actor == pawn && c.sound == "builtin:step";
+    for (const game::SoundCue& c : cw.sound_cues()) client_steps += c.actor == pawn && c.sound == "builtin:step";
+    sw.sound_cues().clear();
+    cw.sound_cues().clear();
+  };
+  auto shown = [&]() { Mat4 m; return cw.actor_matrix(pawn, m) ? m.translation() : Vec3{-1e9f, 0, 0}; };
+  auto real = [&]() { return sw.physics().pose(sw.actor_body(pawn)).position; };
+  for (int i = 0; i < 180; ++i) frame();
+  CHECK(client.playing());
+  pawn = client.local_pawn();
+  CHECK(pawn != 0);
+  CHECK(distance(shown(), real()) < 0.001f);  // at rest: where the server has it
+  // At once: a frame after the key it walks here, the server has not heard of it yet (60 ms away).
+  const Vec3 here0 = shown(), there0 = real();
+  in.move_y = 1;
+  frame();
+  frame();
+  CHECK(shown().x > here0.x + 0.002f || shown().y > here0.y + 0.002f || distance(shown(), here0) > 0.002f);
+  CHECK(distance(real(), there0) < 1e-5f);
+  // Walking, turning, jumping, crouching: the confirmations move nothing.
+  worst_mm = 0;
+  for (int i = 0; i < 240; ++i) {
+    in.look_x = i < 120 ? 0.6f : -0.4f;
+    in.jump = i % 70 < 3;
+    in.crouch = i >= 160 && i < 200;
+    in.boost = i >= 60 && i < 110;
+    frame();
+  }
+  CHECK(distance(real(), there0) > 5);  // the server walked it too
+  CHECK(worst_mm < 0.5f);
+  if (!(worst_mm < 0.5f)) std::printf("  largest correction %.3f mm\n", worst_mm);
+  in = game::PlayInput{};
+  for (int i = 0; i < 60; ++i) frame();
+  CHECK(distance(shown(), real()) < 0.001f);
+  CHECK(client.stats().unconfirmed < 12);
+  CHECK(std::abs(client_steps - server_steps) <= 1 && server_steps > 5);  // its own steps once, not twice
+  // Lost and late packets: the commands go again with every packet until confirmed.
+  hub.simulator().settings.loss_percent = 15;
+  hub.simulator().settings.jitter_ms = 25;
+  worst_mm = 0;
+  for (int i = 0; i < 300; ++i) {
+    in.move_y = 1;
+    in.move_x = i < 150 ? 0.5f : -0.5f;
+    in.look_x = 0.3f;
+    in.jump = i % 90 < 2;
+    frame();
+  }
+  in = game::PlayInput{};
+  for (int i = 0; i < 90; ++i) frame();
+  CHECK(worst_mm < 0.5f);
+  if (!(worst_mm < 0.5f)) std::printf("  largest correction with loss %.3f mm\n", worst_mm);
+  CHECK(distance(shown(), real()) < 0.001f);
+  // What the client cannot foresee (a respawn): it takes the server's place.
+  hub.simulator().settings.loss_percent = 0;
+  hub.simulator().settings.jitter_ms = 0;
+  sw.damage(pawn, 1000, sw.player(), false, real());
+  for (int i = 0; i < 30; ++i) frame();
+  const Vec3 died = shown();
+  worst_mm = 0;
+  CHECK(sw.respawn_now(pawn));
+  for (int i = 0; i < 60; ++i) frame();
+  CHECK(worst_mm > 1000);  // (the confirmation moved it: what it measures, it measures)
+  CHECK(distance(shown(), died) > 1);
+  CHECK(distance(shown(), real()) < 0.001f);
+  server.stop();
+  client.stop();
+  renderer.shutdown();
+}
+
 TEST(net_game_replicates_logic_changes) {
   Renderer renderer;
   game::NightWindows windows;
