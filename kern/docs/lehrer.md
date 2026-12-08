@@ -187,10 +187,16 @@ und 9, die alle die festen Tests mit Ball und Socke bestehen; rund 50 min auf 2 
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Vorbild, sauberer Roboter | 11 von 11 (im Mittel nach 21 s) | 11 von 21 | 5 von 21 | 12 von 36 | 0 von 32 |
-| Vorbild, volle Variation | 11 von 11 | 7 von 21 | 7 von 21 | 7 von 22 | 0 von 32 |
-| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 10 von 21 | 6 von 21 | 10 von 21 | 0 von 32 |
-| Netz, volle Variation | 9 von 11 | 9 von 21 | 7 von 21 | 9 von 18 | 0 von 32 |
+| Vorbild, sauberer Roboter | 10 von 11 (im Mittel nach 18 s) | 14 von 21 | 10 von 21 | 14 von 24 | 0 von 32 |
+| Vorbild, volle Variation | 10 von 11 | 8 von 21 | 6 von 21 | 8 von 32 | 0 von 32 |
+| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 13 von 21 | 13 von 21 | 13 von 14 | 0 von 32 |
+| Netz, volle Variation | 10 von 11 | 14 von 21 | 10 von 21 | 15 von 17 | 0 von 32 |
+
+Neu gemessen am 8.12.2026 abends, nach zwei Änderungen der Physik am selben Tag: Der Kopf berührt den
+Boden mit den Teilen aus Pollens Testszene (der Kieferrahmen kollidiert jetzt), und gegen leichte
+bewegliche Dinge (Ball, Socke) gilt Box3Ds eigener Kontakt statt MuJoCos Gesetz. Das Netz ist
+unverändert; es hält jetzt fast jeden Griff. Vorher, auf derselben Ente: sauber Ball 11, Socke
+aufgehoben 10, weggetragen 6, Griffe 10 von 21; variiert Ball 9, Socke 9 und 7, Griffe 9 von 18.
 
 (Das Netz auf velstand v8, vor dem 8.12.2026: Ball 9 und 4 von 11, Socke weggetragen 8 und 5 von 21.
 Auf der Physik vor dem Referenzvergleich: Ball 9 und 7 von 11, Socke 1 und 0 von 21.)
@@ -216,11 +222,12 @@ seitwärts und geht bis 0,1 m/s weiter. Deshalb:
 - **Ball:** gelernt. Das Netz geht zum näheren Objekt, stellt den linken Fuß hinter den Ball und
   startet Pollens Kick. Passt es nicht, geht es im Bogen herum und kommt neu.
 - **Socke:** Das Netz geht hin, stellt sich hin, startet das Aufheben und beißt. Wo der Schnabel
-  die Socke trifft, hält der Biss (10 von 21 Griffen auf dem sauberen Roboter), und was gehoben
+  die Socke trifft, hält der Biss (13 von 14 Griffen auf dem sauberen Roboter), und was gehoben
   ist, wird meist auch weggetragen und ausgespuckt. Der Engpass ist das Hinstellen: Der Biss hält nur in einem Fenster von
-  2 cm Länge vor dem Rumpf (`kern_lehrer --biss-fenster`, `docs/walker.md` Abschnitt 12).
-- **Variation:** Kein Sturz in 64 Episoden. Auf dem variierten Roboter kickt das Netz den Ball in 9
-  von 11 (das Vorbild 11) und trägt die Socke so oft weg wie das Vorbild (7 von 21).
+  2 cm Länge vor dem Rumpf (`kern_lehrer --biss-fenster`, `docs/walker.md` Abschnitt 12; seit der
+  Kieferrahmen kollidiert, 5,3 bis 7,3 cm vor dem Rumpf).
+- **Variation:** Kein Sturz in 64 Episoden. Auf dem variierten Roboter kickt das Netz den Ball in 10
+  von 11 (das Vorbild ebenso) und trägt die Socke öfter weg als das Vorbild (10 gegen 6 von 21).
 - Tests: `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt weg) und
   `micro_duck_goes_for_a_sock_and_bites` (geht zur Socke, steht, hebt auf, beißt) – Studio-Physik,
   Bild für Bild, nur das Netz entscheidet.
