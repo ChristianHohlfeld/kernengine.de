@@ -80,8 +80,10 @@ struct DuckSiteDef {
 
 constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLinks[0]);
 // Collision channels (ColliderComponent::category): the soles, and the parts that collide only among the
-// robot's own (micro_duck_self.inc). What a self-contact counts - Pollen's self_collisions sensor sees
-// only its colliding geoms - leaves the parts out (World::touching_of with ~kDuckPartBit).
+// robot's own (micro_duck_self.inc). The probe's self_contact (the other tasks' sensor) leaves the parts
+// out (World::touching_of with ~kDuckPartBit); its part_contact and the walk's self_contacts (the velocity
+// recipe's self_collisions) count them: the term is there to keep the robot off itself, and here it has
+// the parts it would hit.
 constexpr u32 kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
 constexpr i32 kJoints = 14;
 constexpr i32 kMouthLink = kJoints + 1;  // the beak's lower half on the mouth servo (not in any policy)
@@ -1241,10 +1243,11 @@ bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {
     // A world newton is S^3 real ones (mass S^3, length S, time sqrt(S)).
     out.foot_force[f] = physics_.contact_force(b, Span<const physics::Body>(own.data(), own.size())) * (1 / (S * S * S));
   }
-  // Pairs of its own parts in contact (each counted once: the lower index lists it).
+  // Pairs of its own links in contact, by any of their colliders - soles and printed parts (each counted
+  // once: the lower index lists it).
   for (std::size_t i = 0; i < own.size(); ++i) {
     touch.clear();
-    physics_.touching_of(own[i], ~static_cast<u64>(kDuckPartBit), touch);
+    physics_.touching_of(own[i], ~0ull, touch);
     for (const auto& [other, impulse] : touch) {
       if (!(impulse > 0)) continue;
       for (std::size_t j = i + 1; j < own.size(); ++j)

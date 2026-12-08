@@ -489,9 +489,14 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
     `micro_duck_in_training_does_not_go_through_itself` prüft, dass keine Hülle verworfen wird.
   - Nie gegeneinander: Eltern und Kind (MuJoCos Regel), Pollens eigene Ausnahme (Hals / Kiefer), und
     Glieder, deren Teile sich in der Home-Pose bis auf 1 mm nähern - gerechnet: keine.
-  - Was der Boden sieht, bleibt Pollens: nur die Sohlen. Die Belohnung `self_collisions` zählt wie
-    Pollens Sensor nur die kollidierenden Teile seines Modells, die Sohlen
-    (`World::touching_of`, ohne `kDuckPartBit`).
+  - Was der Boden sieht, bleibt Pollens: nur die Sohlen. Die Belohnung `self_collisions` zählt die
+    Paare eigener Glieder, die sich berühren, mit allen ihren Hüllen – Sohlen und gedruckte Teile.
+    Pollens Sensor zählt die kollidierenden Teile seines Modells; in seinem Laufmodell sind das nur
+    die Sohlen, er sieht die Teile also nie, und ein Netz wird für sie nie bestraft. Gemessen
+    (8.12.2026, `kern_lehrer --eval`, 32 gestreute Episoden): Netz 2076 des Laufs ohne diese Strafe
+    berührte sich in 506 Ticks, 429 davon aufrecht beim Gehen (Pollens velstand: 168, 127 aufrecht).
+    Der Term ist dazu da, den Roboter von sich fernzuhalten; hier hat er die Teile, an die er stieße.
+    Die Prüfung gegen Pollens Simulator bleibt gleich: Eine saubere Gangart berührt sich nicht.
   - Die Teile kosten auf mag etwa 6 % Rechenzeit beim Sammeln (9,7 statt 9,1 s je Runde mit
     4096 Enten, 41 Hüllen).
   - Eine Abweichung von Pollens Rezept mit Absicht: Ein Netz, das nur läuft, weil seine Beine
