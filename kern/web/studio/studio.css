@@ -220,7 +220,9 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .slider-row .num { flex: 0 0 64px; }
 
 /* ---- drawer ---- */
-#drawer { display: flex; flex-direction: column; height: var(--drawer, 230px); background: var(--bg2); border-top: 1px solid var(--line); min-height: 0; }
+#drawer { position: relative; display: flex; flex-direction: column; height: var(--drawer, 230px); background: var(--bg2); border-top: 1px solid var(--line); min-height: 0; }
+#drawerSplit { position: absolute; left: 0; right: 0; top: -3px; height: 6px; z-index: 5; background: transparent; }
+#drawerSplit:hover, #drawerSplit.drag { background: var(--accent); }
 .drawer-head { display: flex; align-items: center; height: 30px; background: var(--bg1); border-bottom: 1px solid var(--line); flex: none; }
 .drawer-body { flex: 1; overflow: auto; min-height: 0; }
 .dpane { padding: 10px 12px; }
@@ -232,6 +234,51 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tile .ti { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #2a2b30, #1b1b1f); color: #aeb4c0; }
 .tile .ti svg { width: 22px; height: 22px; }
 .tile span { font-size: 11px; line-height: 1.2; }
+/* the project's Blueprints (Content Drawer): folders left, assets right - as a content browser */
+#bpPane { padding: 0; height: 100%; }
+.bp-browser { display: flex; height: 100%; min-height: 0; }
+.bp-folders { flex: 0 0 190px; overflow: auto; border-right: 1px solid var(--line); padding: 6px 0; background: var(--bg1); }
+.bp-frow { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; cursor: pointer; color: var(--dim); font-size: 12px; white-space: nowrap; }
+.bp-frow svg { width: 15px; height: 15px; flex: none; color: #c9a54a; }
+.bp-frow[data-folder-all] svg { color: #5b9bd5; }
+.bp-frow span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.bp-frow em { font-style: normal; font-size: 10px; color: var(--faint); }
+.bp-frow:hover { background: #1c1d21; color: var(--text-hi); }
+.bp-frow.on { background: var(--accent-bg, #1d2a3d); color: var(--text-hi); }
+.bp-newfolder { display: flex; align-items: center; gap: 6px; margin: 6px 8px; padding: 3px 6px; border: 1px dashed #3a3a40; border-radius: 4px; background: none; color: var(--dim); font-size: 11px; }
+.bp-newfolder svg { width: 14px; height: 14px; }
+.bp-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.bp-bar { display: flex; align-items: center; gap: 10px; padding: 5px 10px; border-bottom: 1px solid var(--line); flex: none; font-size: 12px; }
+.bp-bar .btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; }
+.bp-bar .btn svg { width: 14px; height: 14px; }
+.bp-where { color: var(--text-hi); }
+.bp-bar .spacer { flex: 1; }
+/* (rows as high as their tiles: in a grid of a fixed height, auto rows of tiles that clip would be squeezed to fit) */
+.bp-grid { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); grid-auto-rows: max-content; gap: 8px; align-content: start; }
+.bp-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 0; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg1); cursor: pointer; user-select: none; text-align: center; overflow: hidden; outline: none; }
+.bp-tile::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #3d7cc9; }
+.bp-tile.lib::after { background: #8a5cc4; }
+.bp-tile.folder::after { background: #c9a54a; }
+.bp-tile:hover { border-color: var(--accent-line); background: #18191c; }
+/* (bp-on, not "sel": .sel is the editor's select field - 22 px high - and a selected tile would shrink under the pointer) */
+.bp-tile.bp-on, .bp-tile:focus-visible { border-color: var(--accent); background: #1b2433; }
+.bp-thumb { position: relative; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #23324a, #161c27); color: #7fb2ec; }
+.bp-tile.lib .bp-thumb { background: linear-gradient(160deg, #33264a, #1b1527); color: #b995ea; }
+.bp-tile.folder .bp-thumb { background: none; color: #c9a54a; }
+.bp-thumb svg { width: 26px; height: 26px; }
+.bp-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #4caf50; border: 2px solid var(--bg1); }
+.bp-name { font-size: 11.5px; line-height: 1.25; color: var(--text-hi); max-width: 100%; padding: 0 3px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bp-kind, .bp-meta { font-size: 10px; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-meta { padding-bottom: 6px; }
+.bp-bar .btn[disabled] { opacity: .45; }
+.bp-rename { width: 100%; font-size: 11px; }
+#app.compact .bp-folders { flex-basis: 108px; }
+#app.compact .bp-hint, #app.compact .bp-bar > .dim, #app.compact [data-bp-save] span { display: none; }
+#app.compact .bp-bar { gap: 6px; padding: 4px 6px; }
+#app.compact .bp-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#app.compact .bp-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); padding: 6px; gap: 6px; }
+#app.compact .drawer-head { overflow-x: auto; scrollbar-width: none; }
+#app.compact .drawer-head .tab { white-space: nowrap; flex: none; }
 .tex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
 .tex { border: 1px solid var(--line2); border-radius: 6px; background: var(--bg1); overflow: hidden; }
 .tex img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: repeating-conic-gradient(#222 0 25%, #2a2a2a 0 50%) 0 0 / 16px 16px; }

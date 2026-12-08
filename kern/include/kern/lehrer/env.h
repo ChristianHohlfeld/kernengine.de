@@ -298,6 +298,7 @@ struct WalkTrial {
   f32 speed = 0, rate = 0, touchdowns = 0;  // m/s, rad/s, per second (both soles)
   f32 seconds = 0;                         // how long it held the command (less when it fell)
   bool fell = false;
+  i32 self_contact_ticks = 0;              // control ticks in which two of its own parts touched
 };
 struct WalkReport {
   WalkTrial stand, forward, turn;
@@ -305,6 +306,15 @@ struct WalkReport {
 };
 struct Recipe;
 WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds = 10);
+/// The walk as training varies it: `episodes` episodes of the recipe's randomised robot (build, servos,
+/// sensors, start, pushes at full strength) with its own commands, each up to `seconds`.
+struct WalkSweep {
+  i32 episodes = 0, falls = 0, self_contact_ticks = 0;
+  f32 seconds = 0;                          // all episodes together, as long as each stood
+  f32 speed_error = 0, rate_error = 0;      // mean |measured - commanded| (m/s in its heading, rad/s), after its first 2 s
+  f32 speed_commanded = 0, rate_commanded = 0;  // mean |commanded| over the same ticks
+};
+WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed, f32 seconds = 20);
 /// The report as the Lehrer shows it (evaluate_training's "velocity" report).
 std::string walk_report_json(const WalkReport& r);
 

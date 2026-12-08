@@ -350,6 +350,16 @@ Sturz nicht auf: Der Daemon legt es dreimal in die Stehpose und parkt dann (`doc
 ```
 kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx
 kern_lehrer --trace velocity.onnx --task velocity [--randomized]
-kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorwärts, drehen)
+kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorwärts, drehen; dann gestreut)
 ```
+
+`--eval` eines Laufnetzes prüft zweierlei:
+
+- Auf der sauberen Ente hält es jeden Befehl 20 s: Stehen, vorwärts 0,3 m/s, drehen 0,8 rad/s. Gemessen ab
+  der zweiten Sekunde werden Geschwindigkeit, Drehrate, Schritte pro Sekunde, ob es fällt und die Ticks, in
+  denen sich zwei eigene Teile oder Sohlen berühren (`WalkerProbe::part_contact`, die Selbstkollision).
+- Gestreut wie am Ende des Trainings (Bauteile, Servos, Sensoren, Start, Stöße, alle Kurrikula am Ende) mit
+  den eigenen Befehlen des Rezepts: 32 Episoden zu je 20 s (`--episodes` mehr). Ausgegeben werden Stürze,
+  wie lange es stand, Selbstkontakt-Ticks und wie gut es den Befehlen folgt: mittlerer Fehler der
+  Geschwindigkeit (in seiner Blickrichtung) und der Drehrate, jeweils neben dem mittleren Befehl.
 

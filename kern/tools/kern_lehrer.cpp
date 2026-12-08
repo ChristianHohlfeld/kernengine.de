@@ -135,17 +135,26 @@ int evaluate(const Options& o) {
     std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
     return 1;
   }
-  if (o.task == "velocity") {  // does it walk? (evaluate_walking: stand, forward, turn on the clean robot)
-    const WalkReport r = evaluate_walking(act_onnx, &p, recipe_for("velocity"));
-    std::printf("%s (clean robot, each command held 10 s, measured after 2 s)\n", o.eval.c_str());
+  if (o.task == "velocity") {  // does it walk? (stand, forward, turn on the clean robot; then as training varies it)
+    const f32 seconds = 20;
+    const WalkReport r = evaluate_walking(act_onnx, &p, recipe_for("velocity"), seconds);
+    std::printf("%s (clean robot, each command held %.0f s, measured after 2 s)\n", o.eval.c_str(), static_cast<double>(seconds));
     const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
     const char* names[3] = {"stand", "forward", "turn"};
     for (i32 k = 0; k < 3; ++k) {
       const WalkTrial& t = *trials[k];
-      std::printf("  %-8s command %+.2f m/s %+.2f rad/s:  speed %+.3f m/s  yaw rate %+.3f rad/s  touchdowns %.2f /s  %s after %.1f s\n", names[k],
+      std::printf("  %-8s command %+.2f m/s %+.2f rad/s:  speed %+.3f m/s  yaw rate %+.3f rad/s  touchdowns %.2f /s  %s after %.1f s  self-contact ticks %d\n", names[k],
                   static_cast<double>(t.command[0]), static_cast<double>(t.command[2]), static_cast<double>(t.speed), static_cast<double>(t.rate),
-                  static_cast<double>(t.touchdowns), t.fell ? "FELL" : "upright", static_cast<double>(t.seconds));
+                  static_cast<double>(t.touchdowns), t.fell ? "FELL" : "upright", static_cast<double>(t.seconds), t.self_contact_ticks);
     }
+    const i32 n = std::max(o.episodes, 32);
+    const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe_for("velocity"), n, 5000, seconds);
+    std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s)\n",
+                o.eval.c_str(), w.episodes, static_cast<double>(seconds));
+    std::printf("  falls %d of %d, stood %.1f of %.0f s, self-contact ticks %d\n", w.falls, w.episodes, static_cast<double>(w.seconds),
+                static_cast<double>(seconds) * w.episodes, w.self_contact_ticks);
+    std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
+                static_cast<double>(w.speed_commanded), static_cast<double>(w.rate_error), static_cast<double>(w.rate_commanded));
     return 0;
   }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));

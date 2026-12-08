@@ -40,6 +40,23 @@ const until = async (fn, ms) => {
 };
 check(await until(() => window.KernStudio?.state?.project?.name === "SpawnCity" && window.KernStudio.state.project.levels?.length === 1, 240000),
       "the editor opens SpawnCity's project from its address, with its level");
+// Its logic, seen and changed as in Unreal's Content Browser: the drawer shows the project's Blueprints, a double-click
+// opens one in the Blueprint editor - on its logic (a library on a function's graph, never an empty sheet) - and its
+// C++ is the same thing in its second notation.
+const blueprints = await page.evaluate(() => window.KernStudio.state.project.blueprints.length);
+check(blueprints > 30 && await until(() => !document.querySelector("#drawer").hidden && !document.querySelector("#bpPane").hidden &&
+        document.querySelectorAll("#bpPane .bp-tile[data-bp]").length === window.KernStudio.state.project.blueprints.length, 30000),
+      `the Content Drawer opens on the project's ${blueprints} Blueprints, a tile each`);
+await page.dblclick('#bpPane .bp-tile[data-bp="spiel_cpp"]');
+const opened = await until(() => {
+  const l = window.KernStudio.state.logic;
+  return l?.open && l.program && l.ownerName === "spiel_cpp" && l.sheet && document.querySelectorAll("#logicEditor .lg-node").length > 0 ? l.sheet : null;
+}, 30000);
+check(!!opened, `a double-click opens the library spiel_cpp on the graph of its function ${opened} - its nodes are drawn`);
+await page.click("#logicEditor .lg-cpp");
+check(await until(() => /\bmap_sources\b/.test(document.querySelector("#logicEditor .lg-cpptext")?.value || ""), 30000), "its C++: the same Blueprint, map_sources and all");
+await page.click("#logicEditor .lg-cppclose");
+await page.evaluate(() => window.KernStudio.command({cmd: "logicClose"}));
 const r = await page.evaluate(() => window.KernStudio.command({cmd: "playProject"}));
 check(r?.ok === true, `Play Project starts (${JSON.stringify(r)})`);
 // (the App's status line: "SpawnCity: die Stadt wird geladen ... N Gebaeude" until it stands)

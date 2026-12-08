@@ -117,6 +117,18 @@ const logic::Graph* graph_of(const game::Level& l, u32 owner) {
   return a && a->logic ? &*a->logic : nullptr;
 }
 
+/// The sheet a Blueprint opens on (logicOpen) when none of it is open yet: `function` when it has that function (""
+/// asks for none); else the events - and where nothing stands with them (a library: all its logic is in its
+/// functions), the first function with a body, so the Blueprint opens on its logic, never on an empty sheet.
+std::string first_sheet(const logic::Graph& g, const std::string& function) {
+  if (!function.empty() && g.function(function)) return function;
+  const std::unordered_map<u32, std::string> bodies = g.bodies(logic::library());
+  if (bodies.size() < g.nodes.size()) return {};
+  for (const logic::Node& n : g.nodes)
+    if (n.type == "func.entry" && bodies.count(n.id)) return n.param("function");
+  return {};
+}
+
 /// The other Blueprints of the level: (owner, its name, its graph) for each but `owner`'s.
 std::vector<std::tuple<u32, std::string, const logic::Graph*>> other_blueprints(const game::Level& l, u32 owner) {
   std::vector<std::tuple<u32, std::string, const logic::Graph*>> r;
@@ -1712,18 +1724,21 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     return true;
   };
   if (name == "logicOpen") {
-    // {program: "<name>"}: a program Blueprint of the project; else {owner}: the level's graph (0) or an actor's.
+    // {program: "<name>", function}: a program Blueprint of the project, on the sheet of that function (else
+    // first_sheet); else {owner}: the level's graph (0) or an actor's.
     if (c["program"].is_string()) {
       const std::string which = str("program");
       std::size_t at = project_.blueprints.size();
       for (std::size_t i = 0; i < project_.blueprints.size(); ++i)
         if (project_.blueprints[i].name == which) at = i;
       if (at == project_.blueprints.size()) return fail_result("the project has no Blueprint \"" + which + "\"");
+      if (c["function"].is_string() && !project_.blueprints[at].logic.function(str("function")))
+        return fail_result("the Blueprint " + which + " has no function \"" + str("function") + "\"");
       logic_program_ = true;
       logic_owner_ = static_cast<u32>(at + 1);
       logic_open_ = true;
       logic_view_ = "graph";
-      logic_sheets_.erase(logic_owner_);
+      logic_sheets_[logic_owner_] = first_sheet(project_.blueprints[at].logic, str("function"));
       touch();
       return ok_result();
     }
@@ -1732,7 +1747,9 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     logic_program_ = false;
     logic_owner_ = owner;
     logic_open_ = true;
-    logic_view_ = "graph";   // (its sheet is the one it had open last - logic_sheets_)
+    logic_view_ = "graph";   // (its sheet is the one it had open last - logic_sheets_; the first time, first_sheet)
+    if (!logic_sheets_.count(owner))
+      if (const logic::Graph* g = graph_of(level_, owner)) logic_sheets_[owner] = first_sheet(*g, {});
     touch();
     return ok_result();
   }

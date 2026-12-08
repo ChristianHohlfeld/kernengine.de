@@ -61,6 +61,9 @@ const ICONS = {
   eyeOff: '<path d="M3 3l18 18M10.5 6c.5-.1 1-.1 1.5-.1 6 0 9.5 6.5 9.5 6.5a17 17 0 01-2.6 3.4M6.6 6.6A16 16 0 002.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.3-1"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   drawer: '<path d="M3 5h18v14H3zM3 14h18"/><path d="M9 17h6"/>',
+  blueprint: '<path d="M4 4h16v16H4z"/><path d="M7 8.5h4v3H7zM13 12.5h4v3h-4zM11 10h2.5v4H13"/>',
+  code: '<path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.5 5l-3 14"/>',
+  library: '<path d="M4 4h16v16H4z"/><path d="M14.5 7.5c-1.8-.5-2.8.3-3.1 2l-1.4 7M9 11h4.5"/>',
   log: '<path d="M4 5h16M4 10h16M4 15h10M4 20h7"/>',
   lock: '<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 017 0v3"/>',
   unlock: '<path d="M6 11h12v9H6z"/><path d="M8.5 11V8a3.5 3.5 0 016.8-1"/>',
@@ -428,6 +431,7 @@ class StudioPage {
     const root = document.documentElement.style;
     root.removeProperty("--side");
     root.removeProperty("--outliner");
+    root.removeProperty("--drawer");
     this.drawerTab("place");
     $("#drawer").hidden = true;
     $("#drawerBtn").classList.remove("on");
@@ -899,7 +903,7 @@ class StudioPage {
     $("#drawerClose").onclick = () => this.toggleDrawer(false);
     $("#drawerBtn").onclick = () => this.toggleDrawer();
     $("#logBtn").onclick = () => this.toggleDrawer("log");
-    $("#drawerFilter").oninput = () => { this.renderCatalog(); this.panelKeys.sounds = ""; if (this.state) this.renderSounds(this.state.sounds); };
+    $("#drawerFilter").oninput = () => { this.renderCatalog(); this.panelKeys.sounds = ""; if (this.state) { this.renderSounds(this.state.sounds); this.renderBlueprints(this.state.project); } };
     // Outliner.
     const filter = $("#outlinerFilter");
     filter.oninput = () => this.engine.command({cmd: "filter", text: filter.value});
@@ -997,6 +1001,7 @@ class StudioPage {
     this.renderToolbar(s);
     this.renderViewports(s);
     this.renderProject(s.project);
+    this.renderBlueprints(s.project);
     this.renderOutliner(s.outliner);
     this.renderDetails(s);
     this.renderWorld(s.world);
@@ -1056,7 +1061,15 @@ class StudioPage {
       for (const path of names) {
         try { levels[path] = await read(new URL(String(path), url)); } catch { /* not there: the engine names it */ }
       }
-      return this.projectCommand({cmd: "projectOpen", text, levels});
+      const r = this.projectCommand({cmd: "projectOpen", text, levels});
+      // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
+      if (r?.ok && this.engine.state().project?.blueprints?.length) {
+        this.bpFolder = null;
+        // (room for a few rows of them, unless the drawer has a height one gave it)
+        if (!document.documentElement.style.getPropertyValue("--drawer")) document.documentElement.style.setProperty("--drawer", "300px");
+        this.toggleDrawer("blueprints");
+      }
+      return r;
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
   }
   initProject() {
@@ -1671,6 +1684,7 @@ class StudioPage {
     this.dtab = tab;
     for (const t of $$("#drawer .tab")) t.classList.toggle("active", t.dataset.dtab === tab);
     $("#placePane").hidden = tab !== "place";
+    $("#bpPane").hidden = tab !== "blueprints";
     $("#texturePane").hidden = tab !== "textures";
     $("#soundPane").hidden = tab !== "sounds";
     $("#logPane").hidden = tab !== "log";
@@ -1702,6 +1716,210 @@ class StudioPage {
         if (t) this.engine.command({cmd: "spawn", item: t.dataset.item});
       });
     }
+  }
+
+  // ---- the project's Blueprints in the Content Drawer ---------------------------------------
+  // As Unreal's Content Browser: the program Blueprints of the project (kern/docs/project.md) as assets in their
+  // folders - a double-click opens one in the Blueprint editor (its graphs, and its C++: the same thing in its second
+  // notation), the context menu renames, copies, moves and deletes it; a tile dragged onto a folder moves it there.
+  // Every change is a project command and a step of the undo history; Save Project writes them to the .kproject.
+  bpKind(b) { return b.library ? "Function Library" : b.implements ? "Blueprint · " + b.implements : "Blueprint"; }
+
+  /** The folders: every folder a Blueprint is in, their parents ("a/b" is in "a") and the new ones not yet used. */
+  bpFolders(list) {
+    const all = new Set(this.bpNewFolders || []);
+    for (const b of list) for (let f = b.folder || ""; f; f = f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "") all.add(f);
+    return [...all].sort((a, b) => a.localeCompare(b));
+  }
+
+  renderBlueprints(p) {
+    if (!p) return;
+    const list = p.blueprints || [];
+    const q = ($("#drawerFilter").value || "").trim().toLowerCase();
+    const folders = this.bpFolders(list);
+    if (this.bpFolder != null && !folders.includes(this.bpFolder) && this.bpFolder !== "") this.bpFolder = null;
+    const at = this.bpFolder;   // null: all; "": the ones in no folder; else a folder
+    const key = JSON.stringify([list, p.dirty, q, at, folders, this.bpRenaming]);   // (the selection: bpSelect, without drawing anew)
+    if (key === this.panelKeys.blueprints) return;
+    this.panelKeys.blueprints = key;
+    const pane = $("#bpPane");
+    const count = f => list.filter(b => (b.folder || "") === f || (b.folder || "").startsWith(f + "/")).length;
+    const depth = f => f.split("/").length - 1, leaf = f => f.slice(f.lastIndexOf("/") + 1);
+    const nav = `<div class="bp-frow${at == null ? " on" : ""}" data-folder-all>${icon("blueprint")}<span>All Blueprints</span><em>${list.length}</em></div>` +
+      folders.map(f => `<div class="bp-frow${at === f ? " on" : ""}" data-folder="${esc(f)}" style="padding-left:${10 + depth(f) * 14}px" title="${esc(f)}">${icon("folder")}<span>${esc(leaf(f))}</span><em>${count(f)}</em></div>`).join("") +
+      (list.some(b => !b.folder) && folders.length ? `<div class="bp-frow${at === "" ? " on" : ""}" data-folder="">${icon("folder")}<span class="dim">(no folder)</span><em>${list.filter(b => !b.folder).length}</em></div>` : "") +
+      `<button class="bp-newfolder" data-bp-newfolder>${icon("folderPlus")}<span>New Folder</span></button>`;
+    // what the grid shows: a search - every Blueprint that matches; a folder - its Blueprints and its subfolders
+    const shown = list.filter(b => q ? (b.name.toLowerCase().includes(q) || (b.folder || "").toLowerCase().includes(q) || this.bpKind(b).toLowerCase().includes(q))
+                                      : at == null || (b.folder || "") === at).sort((a, b) => a.name.localeCompare(b.name));
+    const subs = q || at == null ? [] : folders.filter(f => f.startsWith(at ? at + "/" : "") && depth(f) === (at ? depth(at) + 1 : 0) && f !== at);
+    const tile = b => {
+      const renaming = this.bpRenaming === b.name;
+      return `<div class="bp-tile${b.library ? " lib" : ""}${this.bpSel === b.name ? " bp-on" : ""}${b.open ? " open" : ""}" draggable="${renaming ? "false" : "true"}" tabindex="0" data-bp="${esc(b.name)}"
+        title="${esc(b.name)} - ${esc(this.bpKind(b))}, ${b.functions} functions, ${b.nodes} nodes${b.folder ? " - in " + esc(b.folder) : ""}. Double-click: open in the Blueprint editor">
+        <div class="bp-thumb">${icon(b.library ? "library" : "blueprint")}${b.open ? '<i class="bp-dot" title="Open in the Blueprint editor"></i>' : ""}</div>
+        ${renaming ? `<input class="bp-rename" value="${esc(b.name)}" spellcheck="false">` : `<span class="bp-name">${esc(b.name)}</span>`}
+        <span class="bp-kind">${esc(this.bpKind(b))}</span><span class="bp-meta">${b.functions} ƒ · ${b.nodes} nodes</span></div>`;
+    };
+    const where = q ? `Search: “${esc(q)}”` : at == null ? "All Blueprints" : at === "" ? "(no folder)" : esc(at).split("/").join(" › ");
+    const grid = subs.map(f => `<div class="bp-tile folder" data-folder="${esc(f)}" title="${esc(f)} - double-click: open"><div class="bp-thumb">${icon("folder")}</div><span class="bp-name">${esc(leaf(f))}</span><span class="bp-kind">Folder</span><span class="bp-meta">${count(f)} Blueprints</span></div>`).join("") +
+      shown.map(tile).join("");
+    const hadFocus = pane.contains(document.activeElement) && !document.activeElement.matches(".bp-rename");
+    pane.innerHTML = `<div class="bp-browser"><nav class="bp-folders">${nav}</nav><div class="bp-main">
+      <div class="bp-bar"><button class="btn" data-bp-add>${icon("plus")}<span>Add</span></button><span class="bp-where">${where}</span><span class="dim">${shown.length} ${shown.length === 1 ? "item" : "items"}</span>
+        <span class="spacer"></span><span class="dim bp-hint">Double-click opens · right-click for more · drag onto a folder moves</span>
+        <button class="btn" data-bp-save title="Save Project: the .kproject with its Blueprints"${p.dirty ? "" : " disabled"}>${icon("save")}<span>Save Project${p.dirty ? " *" : ""}</span></button></div>
+      <div class="bp-grid">${grid || `<div class="empty dim">${list.length ? "No Blueprint here" : "The project has no Blueprints yet - Add makes one"}</div>`}</div></div></div>`;
+    if (hadFocus && this.bpSel != null) pane.querySelector(`.bp-tile[data-bp="${CSS.escape(this.bpSel)}"]`)?.focus();
+    const input = pane.querySelector(".bp-rename");
+    if (input) {
+      input.focus();
+      input.select();
+      const done = ok => {
+        if (this.bpRenaming == null) return;
+        const from = this.bpRenaming, to = input.value.trim();
+        this.bpRenaming = null;
+        if (ok && to && to !== from && this.projectCommand({cmd: "projectBlueprint", op: "rename", name: from, to})?.ok) this.bpSel = to;
+        this.panelKeys.blueprints = "";
+        this.flushUi();
+        this.renderBlueprints(this.engine.state().project);
+        if (this.bpSel != null) this.bpSelect(this.bpSel);   // (the named one stays chosen, in view, with the keys)
+      };
+      input.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
+      input.addEventListener("blur", () => done(true));
+    }
+    if (pane.dataset.wired) return;
+    pane.dataset.wired = "1";
+    const bpOf = e => e.target.closest?.("[data-bp]")?.dataset.bp;
+    const folderOf = e => { const f = e.target.closest?.("[data-folder], [data-folder-all]"); return !f ? undefined : "folderAll" in f.dataset ? null : f.dataset.folder; };
+    pane.addEventListener("click", e => {
+      if (e.target.closest(".bp-rename")) return;
+      if (e.target.closest("[data-bp-newfolder]")) return this.bpNewFolder();
+      if (e.target.closest("[data-bp-save]")) return this.saveProject();
+      const add = e.target.closest("[data-bp-add]");
+      if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
+      // (with a finger, a tap on the tile that is selected opens it - a double tap is no double-click there)
+      const name = bpOf(e);
+      if (name != null) {
+        const again = this.bpSel === name && this.bpPointer === "touch";
+        this.bpSelect(name);
+        if (again) this.bpOpen(name);
+        return;
+      }
+      const f = folderOf(e);
+      if (f !== undefined && !e.target.closest(".bp-tile")) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
+    });
+    pane.addEventListener("dblclick", e => {
+      const name = bpOf(e);
+      if (name != null) return this.bpOpen(name);
+      const f = e.target.closest(".bp-tile.folder")?.dataset.folder;
+      if (f != null) { this.bpFolder = f; this.renderBlueprints(this.state.project); }
+    });
+    pane.addEventListener("pointerdown", e => { this.bpPointer = e.pointerType; });
+    pane.addEventListener("contextmenu", e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const name = bpOf(e);
+      if (name != null) { this.bpSelect(name); this.openMenu(this.bpMenu(name), e.clientX, e.clientY); }
+      else this.openMenu(this.bpAddMenu(), e.clientX, e.clientY);
+    });
+    pane.addEventListener("keydown", e => {
+      const name = bpOf(e);
+      if (name == null || e.target.closest(".bp-rename")) return;
+      const mod = e.ctrlKey || e.metaKey;
+      let done = true;
+      if (e.key === "Enter") this.bpOpen(name);
+      else if (e.key === "F2") this.bpRename(name);
+      else if (e.key === "Delete") this.bpDelete(name);
+      else if (mod && e.key.toLowerCase() === "d") this.bpDuplicate(name);
+      else done = false;
+      if (done) { e.preventDefault(); e.stopPropagation(); }
+    });
+    pane.addEventListener("dragstart", e => {
+      const name = bpOf(e);
+      if (name == null) return;
+      e.dataTransfer.setData("text/x-kern-blueprint", name);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    pane.addEventListener("dragover", e => {
+      if (!e.dataTransfer.types.includes("text/x-kern-blueprint") || folderOf(e) === undefined) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    });
+    pane.addEventListener("drop", e => {
+      const name = e.dataTransfer.getData("text/x-kern-blueprint"), f = folderOf(e);
+      if (!name || f === undefined) return;
+      e.preventDefault();
+      this.bpMove(name, f ?? "");
+    });
+  }
+
+  /** Selects a tile - and gives it the keys (Enter, F2, Delete, Ctrl+D are its, not the level's). */
+  bpSelect(name) {
+    this.bpSel = name;
+    for (const t of $$("#bpPane .bp-tile[data-bp]")) t.classList.toggle("bp-on", t.dataset.bp === name);
+    $(`#bpPane .bp-tile[data-bp="${CSS.escape(name)}"]`)?.focus();
+  }
+  bpOpen(name, cpp = false) {
+    if (!this.projectCommand({cmd: "logicOpen", program: name})?.ok) return;
+    this.toggleDrawer(false);   // (the Blueprint editor gets the room - Ctrl+Space brings the Blueprints back)
+    this.flushUi();
+    if (cpp) this.logic.openCpp();
+  }
+  bpRename(name) { this.bpSel = name; this.bpRenaming = name; this.panelKeys.blueprints = ""; this.renderBlueprints(this.state.project); }
+  bpDelete(name) {
+    if (!this.projectCommand({cmd: "projectBlueprint", op: "remove", name})?.ok) return;
+    this.flushUi();
+    this.toast(`Deleted ${name}`, [{label: "Undo", run: () => this.runCommand({cmd: "undo"})}]);
+  }
+  bpDuplicate(name) {
+    const names = new Set(this.state.project.blueprints.map(b => b.name));
+    let to = name + "_Copy";
+    for (let i = 2; names.has(to); i++) to = `${name}_Copy${i}`;
+    if (this.projectCommand({cmd: "projectBlueprint", op: "duplicate", name, to})?.ok) { this.flushUi(); this.bpRename(to); }
+  }
+  bpMove(name, folder) {
+    if (this.projectCommand({cmd: "projectBlueprint", op: "move", name, folder})?.ok) { this.bpNewFolders?.delete(folder); this.flushUi(); }
+  }
+  bpNew(library) {
+    const names = new Set(this.state.project.blueprints.map(b => b.name));
+    const base = library ? "NewFunctionLibrary" : "NewBlueprint";
+    let name = base;
+    for (let i = 2; names.has(name); i++) name = base + i;
+    if (this.projectCommand({cmd: "projectBlueprint", op: "add", name, library, folder: this.bpFolder || ""})?.ok) { this.flushUi(); this.bpRename(name); }
+  }
+  bpNewFolder() {
+    const where = this.bpFolder ? this.bpFolder + "/" : "";
+    const taken = new Set(this.bpFolders(this.state.project.blueprints));
+    let f = where + "NewFolder";
+    for (let i = 2; taken.has(f); i++) f = where + "NewFolder" + i;
+    // (a folder is where Blueprints are: a new one is the page's until a Blueprint is moved into it)
+    (this.bpNewFolders ??= new Set()).add(f);
+    this.bpFolder = f;
+    this.panelKeys.blueprints = "";
+    this.renderBlueprints(this.state.project);
+    this.toast(`${f}: drag Blueprints onto it, or add one here`);
+  }
+  bpAddMenu() {
+    return [{header: this.bpFolder ? "Add in " + this.bpFolder : "Add"},
+      {label: "Blueprint", icon: "blueprint", run: () => this.bpNew(false)},
+      {label: "Function Library", icon: "library", run: () => this.bpNew(true)},
+      {separator: true},
+      {label: "New Folder", icon: "folderPlus", run: () => this.bpNewFolder()}];
+  }
+  bpMenu(name) {
+    const folders = this.bpFolders(this.state.project.blueprints);
+    const here = this.state.project.blueprints.find(b => b.name === name)?.folder || "";
+    return [{header: name},
+      {label: "Open", shortcut: "Enter", run: () => this.bpOpen(name)},
+      {label: "Open as C++", icon: "code", run: () => this.bpOpen(name, true)},
+      {separator: true},
+      {label: "Rename", shortcut: "F2", run: () => this.bpRename(name)},
+      {label: "Duplicate", shortcut: "Ctrl+D", run: () => this.bpDuplicate(name)},
+      {label: "Move to", submenu: [{label: "(no folder)", checked: !here, disabled: !here, run: () => this.bpMove(name, "")},
+        ...folders.map(f => ({label: f, checked: f === here, disabled: f === here, run: () => this.bpMove(name, f)}))]},
+      {separator: true},
+      {label: "Delete", icon: "trash", shortcut: "Delete", run: () => this.bpDelete(name)}];
   }
 
   renderTextures(list) {
@@ -2110,7 +2328,8 @@ class StudioPage {
       }
       if (this.state?.logic?.open) {
         const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-        if (!(mod && (k === "z" || k === "y" || k === "s")) && e.code !== "F1") return;
+        // (and Ctrl+Space: the Content Drawer - the project's Blueprints - opens over the Blueprint editor too)
+        if (!(mod && (k === "z" || k === "y" || k === "s" || e.code === "Space")) && e.code !== "F1") return;
       }
       if (e.key === "Alt") e.preventDefault();  // keep the browser's menu bar out of Alt shortcuts
       if (down && e.code === "F1" && !e.shiftKey) { e.preventDefault(); this.engine.command({cmd: "dialog", name: "controls"}); this.flushUi(); return; }
@@ -2232,6 +2451,10 @@ class StudioPage {
       const w = Math.max(240, Math.min(innerWidth * 0.6, innerWidth - e.clientX));
       document.documentElement.style.setProperty("--side", w + "px");
     });
+    drag($("#drawerSplit"), e => {   // (the Content Drawer: as high as one drags it - between a strip and most of the window)
+      const h = Math.max(140, Math.min(innerHeight * 0.75, innerHeight - e.clientY - ($("#statusbar")?.offsetHeight || 0)));
+      document.documentElement.style.setProperty("--drawer", h + "px");
+    });
     drag($("#panelSplit"), e => {
       const r = $("#side").getBoundingClientRect();
       const h = Math.max(80, Math.min(r.height - 120, e.clientY - r.top));
@@ -2242,7 +2465,7 @@ class StudioPage {
   saveLayout() {
     const root = document.documentElement.style;
     try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({side: root.getPropertyValue("--side"), outliner: root.getPropertyValue("--outliner"), drawer: !$("#drawer").hidden, dtab: this.dtab}));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({side: root.getPropertyValue("--side"), outliner: root.getPropertyValue("--outliner"), drawerHeight: root.getPropertyValue("--drawer"), drawer: !$("#drawer").hidden, dtab: this.dtab}));
     } catch { /* ignore */ }
   }
 
@@ -2253,6 +2476,7 @@ class StudioPage {
     if (!l) return;
     if (l.side) document.documentElement.style.setProperty("--side", l.side);
     if (l.outliner) document.documentElement.style.setProperty("--outliner", l.outliner);
+    if (l.drawerHeight) document.documentElement.style.setProperty("--drawer", l.drawerHeight);
     if (l.drawer) { $("#drawer").hidden = false; }
     if (l.dtab) this.drawerTab(l.dtab);
   }

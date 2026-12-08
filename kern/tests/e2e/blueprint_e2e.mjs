@@ -770,8 +770,11 @@ if (gameLevel) {
       let l = await logic();
       const issues = errorsOf(l);
       let ok = issues.length === 0 && l.nodes.every(n => n.title);
-      // (it opens on the sheet of its events: what stands in no function, and nothing else)
-      ok = ok && Array.isArray(l.sheets) && l.sheet === "" && l.nodes.length === l.sheetEvents;
+      // (it opens on its logic: on the sheet of its events - what stands in no function, and nothing else -, or, where
+      // nothing stands with its events (a library), on the sheet of its first function with a body, and nothing else)
+      const first = l.sheetEvents === 0 ? (l.sheets || []).find(f => f.nodes > 0) : null;
+      ok = ok && Array.isArray(l.sheets) && (first ? l.sheet === first.name && l.nodes.length === first.nodes
+                                                   : l.sheet === "" && l.nodes.length === l.sheetEvents);
       if (l.sheets.length) {
         // (sheets: what is shown is one function's body - the largest one is drawn too, and it is that function's)
         const largest = l.sheets.reduce((x, y) => (y.nodes > x.nodes ? y : x));

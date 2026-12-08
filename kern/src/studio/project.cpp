@@ -7,7 +7,9 @@
 //                                     level opens (errors say where and why; nothing changes then)
 //   projectSave -> {text, file}       the project as text and its file name; projectSaved when it is written
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
-//   projectBlueprint {op: add|remove|rename, name, to, library}   a program Blueprint
+//   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
+//                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
+//                                     ("" none) - as the Content Drawer's Blueprints show them
 //
 // Every change is a step of the undo history (HistoryEntry::project).
 
@@ -122,6 +124,8 @@ json::Value Studio::project_json() const {
     x.set("library", b.logic.library);
     x.set("implements", b.logic.implements);
     x.set("nodes", static_cast<u32>(b.logic.nodes.size()));
+    x.set("functions", static_cast<u32>(b.logic.functions.size()));
+    x.set("folder", b.folder);
     x.set("open", logic_open_ && logic_program_ && logic_owner_ == i + 1);
     bps.push(std::move(x));
   }
@@ -210,6 +214,7 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
         game::ProgramBlueprint nb;
         nb.name = which;
         nb.logic.library = library;
+        nb.folder = str("folder");
         project_.blueprints.push_back(std::move(nb));
         program_view_stale_ = true;
         project_touched_ = true;
@@ -244,7 +249,30 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
       }
       return ok_result(done);
     }
-    return fail_result("projectBlueprint: op must be add, remove or rename (not \"" + op + "\")");
+    if (op == "duplicate") {
+      if (const std::string why = taken(to); !why.empty()) return fail_result(why);
+      if (b->key) return fail_result("the Blueprint " + which + " is built with its class - the project holds only what the program needs of it, not its logic: copy its source");
+      const std::size_t at = static_cast<std::size_t>(b - project_.blueprints.data());
+      return ok_result(edit("Duplicate Program Blueprint", [&](game::Level&) {
+        game::ProgramBlueprint copy = project_.blueprints[at];
+        copy.name = to;
+        project_.blueprints.push_back(std::move(copy));   // (at the end: the open one keeps its place)
+        program_view_stale_ = true;
+        project_touched_ = true;
+        return true;
+      }));
+    }
+    if (op == "move") {
+      if (!c["folder"].is_string()) return fail_result("projectBlueprint move: folder is the folder's name (\"\": none)");
+      const std::string folder = str("folder");
+      if (b->folder == folder) return ok_result();
+      return ok_result(edit("Move Program Blueprint", [&](game::Level&) {
+        project_.blueprint(which)->folder = folder;
+        project_touched_ = true;
+        return true;
+      }));
+    }
+    return fail_result("projectBlueprint: op must be add, remove, rename, duplicate or move (not \"" + op + "\")");
   }
   return fail_result("unknown command " + name);
 }

@@ -765,7 +765,7 @@ export class LogicEditor {
     const named = p => p.name + (lgIsNumber(p.type) || lgIsNumber(lgIsList(p.type) ? lgItemType(p.type) : "") ? ": " + (lgIsList(p.type) ? lgItemType(p.type) + "[]" : p.type) : "");
     const sig = f => `(${f.inputs.map(named).join(", ")})${f.outputs.length ? " → " + f.outputs.map(named).join(", ") : ""}`;
     const fns = (data.functions || []).filter(f => match(f.name)).map(f => `
-        <div class="lg-item lg-fn${this.selFn === f.name ? " on" : ""}" draggable="true" data-fn="${lgEsc(f.name)}" title="${lgEsc(f.help || "Drag into the graph: a call of the function")}">
+        <div class="lg-item lg-fn${this.selFn === f.name ? " on" : ""}" draggable="true" data-fn="${lgEsc(f.name)}" title="${lgEsc(f.help || "Double-click: open its graph · drag into the graph: a call of the function")}">
           <i class="lg-fni"${f.external ? ' title="A function of another Blueprint: called on an actor"' : f.from ? ` title="A function of the library ${lgEsc(f.from)}: called directly, changed there"` : ""}>${f.external ? "↗" : f.from ? "L" : "ƒ"}</i><span class="lg-vn">${lgEsc(f.name)}</span><span class="lg-vt">${lgEsc(sig(f))}</span>
           <span class="lg-acts"><button data-call title="${f.external ? "Add a call of the function on an actor" : "Add a call of the function"}">Call</button>${f.external || f.from ? "" : `<button data-ret title="Add a Return node">Return</button>`}</span>
         </div>`).join("") || `<div class="lg-none">No functions${q ? " match" : " yet: + adds one"}</div>`;
@@ -930,7 +930,7 @@ export class LogicEditor {
       {header: name},
       {label: "Call " + name, run: () => this.addCall(name)},
       {label: "Add Return Node", run: () => this.addAtCenter("func.return", {function: name})},
-      {label: "Go to Entry", run: () => this.focusFunction(name)},
+      {label: "Open Graph", run: () => this.focusFunction(name)},
       {label: "Find References", run: () => this.findText(name)},
       {label: "Rename / Edit...", run: () => this.selectFunction(name)},
       {separator: true},
@@ -1107,8 +1107,17 @@ export class LogicEditor {
   renderGraph(data) {
     const nodes = data.nodes || [];
     this.el.empty.hidden = nodes.length > 0 || (data.comments || []).length > 0;
-    this.el.empty.innerHTML = `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b> has no logic yet</div><div class="lg-e2">Right-click (long press) anywhere to add a node, or start with</div>
-      <div class="lg-starts"><button data-t="event.begin">Begin Play</button><button data-t="game.interact">On Interact</button><button data-t="game.overlap_begin">On Begin Overlap</button><button data-t="event.tick">Event Tick</button><button data-tpl>Templates…</button></div>`;
+    // (the events' sheet is empty, the Blueprint's logic is in its functions - a library: they are its graphs, one click
+    // away; never "no logic" for a Blueprint that has some)
+    const bodies = !data.sheet ? (data.sheets || []).filter(f => f.nodes > 0) : [];
+    const starts = `<div class="lg-starts"><button data-t="event.begin">Begin Play</button><button data-t="game.interact">On Interact</button><button data-t="game.overlap_begin">On Begin Overlap</button><button data-t="event.tick">Event Tick</button><button data-tpl>Templates…</button></div>`;
+    this.el.empty.innerHTML = bodies.length
+      ? `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b>: its logic is in its ${bodies.length} ${bodies.length === 1 ? "function" : "functions"}</div><div class="lg-e2">Open one - each function is a graph of its own (My Blueprint › Functions: double-click)</div>
+        <div class="lg-fnstarts">${bodies.slice(0, 24).map(f => `<button data-sheet="${lgEsc(f.name)}" data-entry="${f.entry}" title="${f.nodes} nodes">${lgIco("pure")}<span>${lgEsc(f.name)}</span></button>`).join("")}</div>
+        ${bodies.length > 24 ? `<div class="lg-e2">… and ${bodies.length - 24} more in My Blueprint › Functions</div>` : ""}
+        <div class="lg-e2">or add an event here: right-click (long press), or start with</div>${starts}`
+      : `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b> has no logic yet</div><div class="lg-e2">Right-click (long press) anywhere to add a node, or start with</div>${starts}`;
+    for (const b of this.el.empty.querySelectorAll("[data-sheet]")) b.onclick = () => this.openSheet(b.dataset.sheet, +b.dataset.entry);
     for (const b of this.el.empty.querySelectorAll("[data-t]")) b.onclick = () => this.addAtCenter(b.dataset.t);
     this.el.empty.querySelector("[data-tpl]").onclick = () => this.templatesMenu(this.host.querySelector(".lg-templates"));
     this.el.crumb.innerHTML = `${lgEsc(data.ownerName)} <span>›</span> Event Graph`;
@@ -1563,7 +1572,7 @@ export class LogicEditor {
       ${ext ? "" : `<div class="lg-dsec"><div class="lg-dst" title="Variables of the function alone: every call starts with their defaults">Local Variables</div>${rows(f.locals || [], "local")}<div class="lg-dacts"><button data-act="fn-local">+ Local Variable</button></div></div>`}
       <div class="lg-dsec"><div class="lg-dst">References</div><div class="lg-dtxt">${refs} call${refs === 1 ? "" : "s"} of ${lgEsc(f.name)} in this Blueprint. ${ext ? "The function is another Blueprint's: Call on Actor runs it on Target's Blueprint, or on the Level's when Target is empty."
         : "The function starts at its Function Entry node and ends at a Return node."}</div></div>
-      <div class="lg-dacts">${ext ? "" : `<button data-act="fn-call">Add Call</button>`}<button data-act="fn-call-on" title="Calls this function on another actor's Blueprint">Call on Actor</button>${ext ? "" : `<button data-act="fn-return">Add Return</button><button data-act="fn-entry">Go to Entry</button>`}<button data-act="delete" class="danger">Delete</button></div>`;
+      <div class="lg-dacts">${ext ? "" : `<button data-act="fn-call">Add Call</button>`}<button data-act="fn-call-on" title="Calls this function on another actor's Blueprint">Call on Actor</button>${ext ? "" : `<button data-act="fn-return">Add Return</button><button data-act="fn-entry" title="Its graph: the function's own sheet, at its entry">Open Graph</button>`}<button data-act="delete" class="danger">Delete</button></div>`;
   }
 
   enumDetails(e) {
@@ -2956,6 +2965,9 @@ select.lg-par,select.lg-lit{padding:0 2px}
 .lg-starts button{height:32px;padding:0 14px;border-radius:5px;border:1px solid #6a2020;background:#3a1414;color:#fff}
 .lg-starts button:hover{background:#5a1c1c}
 .lg-starts button[data-tpl]{border-color:#444;background:#222}
+.lg-fnstarts{display:flex;gap:6px;justify-content:center;margin:10px auto 4px;flex-wrap:wrap;max-width:720px;max-height:40vh;overflow:auto}
+.lg-fnstarts button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:5px;border:1px solid #2f5a3a;background:#16301d;color:#fff}
+.lg-fnstarts button:hover{background:#1f4429}
 /* action menu */
 .lg-palette{position:absolute;width:340px;display:flex;flex-direction:column;border-radius:6px;background:#1c1c1c;border:1px solid #444;box-shadow:0 16px 44px rgba(0,0,0,.7);z-index:6}
 .lg-pal-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 2px;font-weight:700;color:#eee}
