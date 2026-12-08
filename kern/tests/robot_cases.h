@@ -412,3 +412,72 @@ TEST(robot_imu_mount_is_the_studios) {
     CHECK(same);
   }
 }
+
+TEST(robot_bam_trajectories_are_bams) {
+  // bam/trajectory.py @ 62bd8ce, evaluated by BAM itself (numpy) at these times.
+  using namespace kern::robot;
+  const kern::f64 ts[] = {0.0, 0.37, 1.0, 1.99, 2.0, 2.5, 3.0, 4.21, 5.5, 6.0, 6.5};
+  struct Want { const char* name; kern::f64 angle[11]; bool torque[11]; };
+  static const Want want[] = {
+      {"lift_and_drop", {0, -0.14139012626838052, -0.78539816339744828, -1.5706789097694682, -1.5707963267948966, -1.5707963267948966, -1.5707963267948966, -1.5707963267948966, -1.5707963267948966, -1.5707963267948966, -1.5707963267948966}, {true, true, true, true, false, false, false, false, false, false, false}},
+      {"sin_time_square", {0, 0.1364727794684335, 0.8414709848078965, -0.73012669566925237, -0.7568024953079282, -0.033179216547556817, 0.41211848524175659, -0.90246408297862379, -0.91915369420357729, -0.99177885344311578, -0.98698706311271112}, {true, true, true, true, true, true, true, true, true, true, true}},
+      {"up_and_down", {0, 0.065786928205989192, 0.40724349213201017, 1.1565541807176727, 1.1635528346628863, 1.4544410433286079, 1.570796326794897, 1.4587022297907672, 1.2799081181291747, 1.2566370614359172, 1.2566370614359172}, {true, true, true, true, true, true, true, true, true, true, true}},
+      {"sin_sin", {0, 0.89211231679998027, 0.88580584430479048, 1.6212035495770416, 1.634179325132465, 0.97187668430345253, 0.1308205398826035, -1.0356079346012188, -1.4578767436532978, -0.17382933241233095, 0.5235962955084823}, {true, true, true, true, true, true, true, true, true, true, true}},
+      {"nothing", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {false, false, false, false, false, false, false, false, false, false, false}}};
+  CHECK(bam_trajectories().size() == 5);
+  for (const Want& w : want)
+    for (int k = 0; k < 11; ++k) {
+      kern::f64 angle = 9;
+      bool torque = !w.torque[k];
+      CHECK(bam_trajectory(w.name, ts[k], angle, torque));
+      CHECK_NEAR(angle, w.angle[k], 1e-12);
+      CHECK(torque == w.torque[k]);
+    }
+  kern::f64 a = 0;
+  bool on = false;
+  CHECK(!bam_trajectory("brutal", 0, a, on));   // (all_record.py names it; bam/trajectory.py does not have it)
+}
+
+TEST(robot_bam_drive_writes_bams_log_on_the_virtual_servo) {
+  // record.py on the virtual HD-1910: the log BAM reads (bam/logs.py, bam/process.py), the servo in
+  // position mode with P as asked and D 0, the torque off after lift_and_drop's two seconds and at the end.
+  using namespace kern::robot;
+  const kern::u8 ids[] = {7};
+  VirtualBus vb{kern::Span<const kern::u8>(ids, 1)};
+  vb.latency_ms = 1.5;
+  Bus bus(vb);
+  BamRecording r;
+  r.id = 7;
+  r.mass = 0.2;
+  r.length = 0.1;
+  r.kp = 16;
+  std::string why;
+  CHECK(bam_record(bus, BamRecording{}, &why).is_null() && why.find("mass") != std::string::npos);
+  BamRecording bad = r;
+  bad.trajectory = "brutal";
+  CHECK(bam_record(bus, bad, &why).is_null() && why.find("unknown trajectory") != std::string::npos);
+  const kern::json::Value log = bam_record(bus, r, &why);
+  CHECK(!log.is_null());
+  CHECK(log["mass"].as_number() == 0.2 && log["length"].as_number() == 0.1 && log["kp"].as_number() == 16);
+  CHECK(log["motor"].as_string() == "hd1910" && log["trajectory"].as_string() == "lift_and_drop" && log["vin"].as_number() == 7.4);
+  const kern::json::Value& e = log["entries"];
+  CHECK(e.size() > 300);   // one reading every few milliseconds over 6 s
+  CHECK(e[0]["timestamp"].as_number() < 0.02 && e[e.size() - 1]["timestamp"].as_number() < 6.0 && e[e.size() - 1]["timestamp"].as_number() > 5.9);
+  int on = 0, off = 0;
+  kern::f64 worst = 0;
+  for (const kern::json::Value& x : e.items()) {
+    for (const char* key : {"position", "speed", "load", "input_volts", "temp", "timestamp", "goal_position", "torque_enable"}) CHECK(x.has(key));
+    if (x["torque_enable"].as_bool()) {
+      ++on;
+      CHECK(x["timestamp"].as_number() < 2.0 + 0.01);
+      // with its torque on the virtual servo stands at its goal: the position is the goal, to a step
+      worst = kern::max_of(worst, std::fabs(x["position"].as_number() - x["goal_position"].as_number()));
+    } else {
+      ++off;
+    }
+  }
+  CHECK(on > 100 && off > 100);
+  CHECK(worst <= 6.283185307179586 / 4096);
+  VirtualServo* v = vb.servo(7);
+  CHECK(v->r[kRegPRun] == 16 && v->r[kRegDRun] == 0 && v->r[kRegMode] == 0 && v->r[kRegTorque] == 0);
+}

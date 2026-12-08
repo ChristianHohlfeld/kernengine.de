@@ -140,6 +140,38 @@ Vor dem Regler: Arm wie das Hauptprogramm, eine Sekunde Aufrichten in die Grundp
 Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
 dieselbe Sperre wie bei der Replik.
 
+## Messfahrt (ein Servo für BAM)
+
+Ein Servomodell wie das des XL330 entsteht aus Messfahrten: ein Servo mit einem Pendelarm und bekannter
+Masse, entlang fester Bahnen gefahren, Stellung, Geschwindigkeit und Spannung mitgeschrieben. Rhobans
+BAM (`github.com/Rhoban/bam` @ `62bd8ce`, dasselbe, gegen das Kern den XL330 prüft) passt daraus die
+Zahlen des Modells an. Kern fährt diese Messfahrt selbst, auf seinem eigenen Bus:
+
+```
+systemctl stop kern-robotd        # (der Dienst hält sonst den Bus)
+kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --trajektorie alle [--kp 32] [--vin 7.4] [--armmasse 0.01] [--null 2048]
+```
+
+- **Aufbau:** ein Servo allein am Bus (`--id`), ein Arm, am Ende die Masse (`--masse` kg, Abstand zur
+  Achse `--laenge` m, Eigenmasse des Arms `--armmasse`). Winkel 0 ist der senkrecht hängende Arm, bei
+  der Rohstellung `--null` (2048 = Mitte). Gefahren wird ±90° und mehr: Der Arm braucht Platz.
+- **Die Bahnen** sind BAMs (`bam/trajectory.py`): `lift_and_drop` (hochheben, Drehmoment aus, fallen
+  lassen), `sin_time_square` (immer schneller), `up_and_down` (langsam hoch und zurück), `sin_sin`
+  (viele Frequenzen), `nothing` (ohne Drehmoment). `alle` ist BAMs `all_record.py`: P 4, 8, 16 und 32,
+  je `sin_sin`, `lift_and_drop`, `up_and_down`, `sin_time_square` – 16 Fahrten. (`all_record.py` nennt
+  auch `brutal`, das es in `bam/trajectory.py` bei `62bd8ce` nicht gibt.)
+- **Ablauf je Fahrt** wie `bam/feetech/record.py`: eine Sekunde in der Startpose (Positionsmodus, P wie
+  angegeben in den laufenden P, D 0), 6 s Bahn – je geschriebenem Ziel eine Lesung von Stellung,
+  Geschwindigkeit, Spannung und Temperatur in einem Lesebefehl (record.py liest dreimal) –, zurück auf 0
+  mit 1 rad/s, eine Sekunde dort, Drehmoment aus.
+- **Das Protokoll** ist BAMs JSON, je Fahrt eine Datei `<Zeit>.json`. Geprüft: `bam.logs` liest es,
+  `bam.process` rechnet es auf das feste Raster um. Danach `bam.fit` mit dem Feetech-Gesetz
+  (`--actuator sts3215 --model m6`), wie der HLS1910-Fit in LuwuDynamics/xgoduck_rl entstanden ist.
+- **Wozu:** prüfen, ob die eigenen HD-1910 zu diesem Fit passen (`params/1910_m6.json`), und sonst
+  einen eigenen Fit machen. Ohne Servo: `--virtual` fährt dieselbe Messfahrt gegen den HD-1910-Simulator.
+- Tests: `robot_bam_trajectories_are_bams` (die Bahnen gegen BAMs eigene Werte),
+  `robot_bam_drive_writes_bams_log_on_the_virtual_servo`.
+
 ## Prüfen
 
 ```

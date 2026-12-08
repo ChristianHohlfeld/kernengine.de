@@ -4,6 +4,8 @@
 //
 //   kern_robotd [--port /dev/ttyUSB0] [--virtual] [--http 8080] [--web <dir>] [--state <dir>]
 //               [--calibration /etc/robot/feetech-ft5/hd1910-calibration.toml]
+//   kern_robotd --messfahrt --id N --masse KG --laenge M --logs DIR [--trajektorie NAME | alle] ...
+//               BAM's identification drive of one servo on a pendulum (see messfahrt below)
 //
 // What it does on the bus is kern::robot's (src/robot): the replica Studio's servo page, packet for packet
 // (ServoOps), the runtime's tick (one sync read of the IMU board and the servos). --virtual puts the
@@ -2158,7 +2160,88 @@ class Daemon {
 
 }  // namespace
 
+// --messfahrt: BAM's identification drive (docs/roboter.md "Messfahrt"): one servo on a pendulum, the
+// trajectories of bam/trajectory.py, one log per drive in BAM's format into --logs (named as record.py
+// names it: the time). Then bam.fit makes the servo's model from them.
+static int messfahrt(int argc, char** argv) {
+  BamRecording r;
+  std::string port = "/dev/ttyUSB0", logs, trajectory = "lift_and_drop";
+  bool is_virtual = false, have_mass = false, have_length = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
+    if (a == "--messfahrt") continue;
+    else if (a == "--port") port = next();
+    else if (a == "--virtual") is_virtual = true;
+    else if (a == "--id") r.id = static_cast<u8>(std::atoi(next().c_str()));
+    else if (a == "--masse") { r.mass = std::atof(next().c_str()); have_mass = true; }
+    else if (a == "--laenge") { r.length = std::atof(next().c_str()); have_length = true; }
+    else if (a == "--armmasse") r.arm_mass = std::atof(next().c_str());
+    else if (a == "--kp") r.kp = std::atoi(next().c_str());
+    else if (a == "--vin") r.vin = std::atof(next().c_str());
+    else if (a == "--motor") r.motor = next();
+    else if (a == "--null") r.zero_raw = std::atoi(next().c_str());
+    else if (a == "--trajektorie") trajectory = next();
+    else if (a == "--logs") logs = next();
+    else {
+      std::fprintf(stderr, "usage: kern_robotd --messfahrt --id N --masse KG --laenge M --logs DIR [--trajektorie %s | alle] [--kp 32] [--vin 7.4] "
+                           "[--armmasse KG] [--motor hd1910] [--null 2048] [--port /dev/ttyUSB0 | --virtual]\n",
+                   [] { std::string n; for (const std::string& t : bam_trajectories()) n += (n.empty() ? "" : "|") + t; return n; }().c_str());
+      return 2;
+    }
+  }
+  if (!have_mass || !have_length || logs.empty()) {
+    std::fprintf(stderr, "kern_robotd --messfahrt: --masse, --laenge and --logs are needed\n");
+    return 2;
+  }
+  mkdirs(logs);
+  std::unique_ptr<VirtualBus> virt;
+  SerialPort serial;
+  Transport* wire = nullptr;
+  if (is_virtual) {
+    const u8 one[] = {r.id};
+    virt = std::make_unique<VirtualBus>(Span<const u8>(one, 1));
+    virt->latency_ms = 1.5;
+    wire = virt.get();
+  } else {
+    std::string why;
+    if (!serial.open_port(port, why)) {
+      std::fprintf(stderr, "kern_robotd --messfahrt: %s (is the service running? systemctl stop kern-robotd)\n", why.c_str());
+      return 1;
+    }
+    wire = &serial;
+  }
+  Bus bus(*wire);
+  r.trajectory = trajectory;
+  std::string why;
+  std::vector<Value> runs;
+  if (trajectory == "alle") {
+    runs = bam_record_all(bus, r, &why);
+  } else {
+    Value one = bam_record(bus, r, &why);
+    if (!one.is_null()) runs.push_back(std::move(one));
+  }
+  for (std::size_t k = 0; k < runs.size(); ++k) {
+    // record.py: <logdir>/<YYYY-MM-DD_HHhMMmSS>.json (a second per drive and more: no two alike; the
+    // virtual bus has no wall time, so its drives are numbered)
+    char name[64];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(name, sizeof name, "%Y-%m-%d_%Hh%Mm%S", std::localtime(&now));
+    std::string file = logs + "/" + name + (runs.size() > 1 || is_virtual ? "_" + std::to_string(k + 1) : std::string()) + ".json";
+    std::ofstream(file) << json::stringify(runs[k]);
+    std::printf("%s: kp %d, %s, %d readings\n", file.c_str(), static_cast<int>(runs[k]["kp"].as_number()), runs[k]["trajectory"].as_string().c_str(),
+                static_cast<int>(runs[k]["entries"].size()));
+  }
+  if (!why.empty()) {
+    std::fprintf(stderr, "kern_robotd --messfahrt: %s\n", why.c_str());
+    return 1;
+  }
+  return 0;
+}
+
 int main(int argc, char** argv) {
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--messfahrt") return messfahrt(argc, argv);
   Daemon d;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {

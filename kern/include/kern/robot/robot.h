@@ -401,4 +401,36 @@ class ServoOps {
   Bus& bus_;
 };
 
+
+// ---- BAM's identification drive (a servo on a pendulum, docs/roboter.md "Messfahrt") -----------
+//
+// What Rhoban's BAM (github.com/Rhoban/bam @ 62bd8ce, the one Pollen and Kern use) fits a servo's model
+// from: one servo with an arm and a known mass, driven along a trajectory while its position, speed and
+// supply voltage are logged. Ported from bam/trajectory.py and bam/feetech/record.py; the log is BAM's
+// own JSON (bam/logs.py reads it, bam.fit fits it). Angle 0 is the arm hanging straight down
+// (bam/testbench.py Pendulum: gravity torque m g l sin q).
+
+/// The trajectories of bam/trajectory.py, by name: lift_and_drop, sin_time_square, up_and_down, sin_sin, nothing.
+const std::vector<std::string>& bam_trajectories();
+/// One trajectory at `t` seconds: the angle (rad) and whether the torque is on. False for an unknown name.
+bool bam_trajectory(std::string_view name, f64 t, f64& angle, bool& torque);
+/// Every trajectory of BAM lasts this long (s).
+constexpr f64 kBamTrajectorySeconds = 6.0;
+
+struct BamRecording {
+  u8 id = 1;
+  f64 mass = 0, length = 0;   // the mass at the arm's end (kg) and its distance from the axis (m)
+  f64 arm_mass = 0;           // the arm's own mass (kg; bam/logs.py takes 0 when it is not given)
+  i32 kp = 32;                // the servo's P (written to its running P, register 50; D 0)
+  f64 vin = 7.4;              // the supply as BAM is told it (V); the log also holds what the servo measures
+  std::string motor = "hd1910", trajectory = "lift_and_drop";
+  i32 zero_raw = 2048;        // the raw position at which the arm hangs straight down
+};
+/// record.py, on Kern's bus: one second at the start pose (position mode, P, D 0, torque as the trajectory
+/// says), the trajectory with one position, speed and voltage reading per goal written, the way back to 0
+/// at 1 rad/s, a second there, torque off. The log as BAM writes it; null and `why` on failure.
+json::Value bam_record(Bus& bus, const BamRecording& r, std::string* why = nullptr);
+/// all_record.py: every trajectory at every P of [4, 8, 16, 32]; one log each, in that order.
+std::vector<json::Value> bam_record_all(Bus& bus, BamRecording r, std::string* why = nullptr);
+
 }  // namespace kern::robot
