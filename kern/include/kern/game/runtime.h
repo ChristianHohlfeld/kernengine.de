@@ -168,6 +168,23 @@ struct KERN_BLUEPRINT_TYPE SoldierState {
   f32 damage_yaw = 0;              // world yaw (degrees) the last damage came from
 };
 
+/// Network play: one fixed step of a player's input, numbered. The client sends them all and moves its
+/// own player with them at once (client-side prediction); the server runs each exactly once, in order.
+struct PawnCommand {
+  u32 sequence = 0;
+  PlayInput input;
+};
+
+/// Network play: where a soldier's movement stands after a command - what the server confirms and the
+/// client predicts from (the same state and the same commands give the same steps).
+struct PawnMotion {
+  u32 sequence = 0;                      // the last command it ran
+  physics::CharacterMover::State mover;
+  f32 height = 0;                        // the capsule's (it follows the crouch)
+  f32 crouch = 0, coyote = 0, jump_buffer = 0;
+  bool jump_latch = false;
+};
+
 struct KERN_BLUEPRINT_TYPE SimStats {
   u32 bodies = 0, awake = 0, shapes = 0, joints = 0, broken_joints = 0, contacts = 0;
   u64 steps = 0;
@@ -287,6 +304,24 @@ class GameWorld {
   ActorId pawn_source(ActorId pawn) const;
   /// Input of a remote player's pawn (used in the next fixed steps).
   void set_pawn_input(ActorId pawn, const PlayInput& input);
+  /// Server: a remote player's numbered commands (any order, repeats ignored). A soldier runs each
+  /// exactly once, one per fixed step, in order - more at once only with the steps it waited (at most
+  /// a quarter second): never faster than the clock. A lost command is the one before it again. Other
+  /// pawns take the newest as their input (with a jump, a shot, a reload of any of them).
+  void queue_pawn_commands(ActorId pawn, const std::vector<PawnCommand>& commands);
+  /// Server: a soldier's movement after the last command it ran. False: it runs no commands.
+  bool pawn_motion(ActorId pawn, PawnMotion& out) const;
+  /// Client: runs one command of this machine's soldier at once (prediction), its sounds and camera
+  /// feel with `effects`. False when the local pawn is no soldier.
+  bool predict_local(const PlayInput& command, f32 dt, bool effects);
+  /// Client: this machine's soldier's movement, and setting it (the server's, to run the commands
+  /// it has not confirmed yet again from there).
+  bool local_motion(PawnMotion& out) const;
+  bool set_local_motion(const PawnMotion& motion);
+  /// Client: shows this machine's soldier with its feet at `feet`.
+  void present_local(Vec3 feet);
+  /// Client: a sound the server sent that this machine already played for its own soldier.
+  bool predicted_cue(const SoundCue& cue) const;
   /// The pawn this machine controls and the camera follows.
   void set_local_pawn(ActorId pawn);
   std::vector<ActorId> pawns() const;
@@ -768,6 +803,11 @@ class GameWorld {
     ActorId actor = 0, source = 0;
     std::vector<ActorId> actors;      // the pawn's actors (root first)
     PlayInput input;                  // remote players: their latest input
+    // network play: a remote soldier's commands (queue_pawn_commands), the steps it may still run
+    bool commanded = false;
+    std::vector<PawnCommand> commands;  // ascending sequence
+    u32 command_last = 0;               // the last command it ran
+    f32 command_credit = 0;
     f32 yaw = 0;                      // camera yaw for camera-relative movement (degrees)
     Vec3 spawn_position;
     Quat spawn_rotation;
@@ -839,6 +879,13 @@ class GameWorld {
   void start_logic();
   void logic_fire(const char* type, ActorId actor, ActorId other, std::vector<std::pair<std::string, logic::Value>> extra = {}, std::string key = {});
   void logic_inputs(Pawn& pawn, const PlayInput& in);
+  struct SoldierStep { bool jumped = false, landed = false, sprint = false; f32 fall = 0; Vec3 jumped_at; };
+  /// One command of a soldier's movement (crouch, speeds, jump, the mover's step): what the server
+  /// runs for every command and a client for its own (drive_soldier, predict_local).
+  SoldierStep soldier_move(Pawn& p, const ControllerComponent& c, const PlayInput& in, f32 dt, bool dead, physics::Body body);
+  void soldier_footsteps(Pawn& p, f32 dt);
+  /// A remote soldier's queued commands for one fixed step (queue_pawn_commands). False: no soldier.
+  bool run_commands(Pawn& pawn, f32 h);
   void interact(Pawn& pawn);
   std::unique_ptr<LogicHost> logic_host_;
   std::unique_ptr<logic::Runtime> logic_;

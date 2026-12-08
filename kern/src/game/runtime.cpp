@@ -1649,6 +1649,7 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
     for (auto& pawn : pawns_) {
       if (mode_ == SimMode::simulate && pawn.get() == local_) continue;  // ejected: the local pawn rests
       pw_ = pawn.get();
+      if (pawn->commanded && pawn.get() != local_ && run_commands(*pawn, h)) continue;
       PlayInput in = pawn.get() == local_ ? input : pawn->input;
       if (pawn.get() == local_) pawn->yaw = camera_yaw_;
       else if (in.has_view_yaw) pawn->yaw = in.view_yaw;
@@ -1720,6 +1721,35 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   } else {
     hud_.message_age += h;
   }
+}
+
+bool GameWorld::run_commands(Pawn& pawn, f32 h) {
+  // A remote soldier runs its commands: one a step, more only with the steps it waited (at most a
+  // quarter second of them) - never faster than the clock (Source's usercmds; no speed hack).
+  const Actor* a = level_.find(pawn.actor);
+  if (!a || !a->controller || a->controller->mode != ControlMode::soldier) return false;
+  const f32 burst = max_of(1.0f, clamp(level_.world.step_hz, 15.0f, 480.0f) * 0.25f);
+  pawn.command_credit = min_of(burst, pawn.command_credit + 1);
+  bool ran = false;
+  while (pawn.command_credit >= 1 && !pawn.commands.empty()) {
+    const PawnCommand cmd = pawn.commands.front();
+    pawn.commands.erase(pawn.commands.begin());
+    pawn.command_credit -= 1;
+    pawn.input = cmd.input;
+    if (cmd.input.has_view_yaw) pawn.yaw = cmd.input.view_yaw;
+    pawn.pitch = cmd.input.view_pitch;
+    logic_inputs(pawn, cmd.input);
+    drive_soldier(cmd.input, h);
+    pawn.command_last = cmd.sequence;
+    ran = true;
+  }
+  if (!ran) {
+    // Waiting for its next command: it stands where its last one left it.
+    auto it = body_of_actor_.find(pawn.actor);
+    if (pawn.use_mover && it != body_of_actor_.end() && it->second->body.valid())
+      physics_.set_target_pose(it->second->body, physics::Pose{pawn.mover.position() + Vec3{0, 0, pawn.mover_lift}, Quat::axis_angle({0, 0, 1}, pawn.yaw * rt::kDegree)}, h);
+  }
+  return true;
 }
 
 bool GameWorld::grounded(physics::Body body, f32 reach) const {
@@ -2396,6 +2426,60 @@ ActorId GameWorld::pawn_source(ActorId pawn) const {
 
 void GameWorld::set_pawn_input(ActorId pawn, const PlayInput& input) {
   if (Pawn* p = pawn_of(pawn)) p->input = input;
+}
+
+void GameWorld::queue_pawn_commands(ActorId pawn, const std::vector<PawnCommand>& commands) {
+  Pawn* p = pawn_of(pawn);
+  if (!p || commands.empty() || p == local_) return;
+  const Actor* a = level_.find(p->actor);
+  const bool soldier = a && a->controller && a->controller->mode == ControlMode::soldier;
+  if (!soldier) {
+    // Other pawns drive with the newest input; an edge in any of the commands still counts.
+    const PawnCommand* newest = &commands.front();
+    for (const PawnCommand& c : commands)
+      if (c.sequence > newest->sequence) newest = &c;
+    if (p->commanded && newest->sequence <= p->command_last) return;
+    PlayInput in = newest->input;
+    for (const PawnCommand& c : commands)
+      if (c.sequence > p->command_last) in.jump |= c.input.jump, in.fire |= c.input.fire, in.reload |= c.input.reload, in.interact |= c.input.interact;
+    p->input = in;
+    p->command_last = newest->sequence;
+    p->commanded = true;  // (sequence bookkeeping only: it runs no commands)
+    return;
+  }
+  // A soldier: in order, each once. The first command it hears starts its count.
+  const u32 after = p->commanded ? (p->commands.empty() ? p->command_last : p->commands.back().sequence) : 0;
+  std::vector<PawnCommand> fresh;
+  for (const PawnCommand& c : commands)
+    if (c.sequence > after) fresh.push_back(c);
+  std::sort(fresh.begin(), fresh.end(), [](const PawnCommand& x, const PawnCommand& y) { return x.sequence < y.sequence; });
+  if (fresh.empty()) return;
+  if (!p->commanded) {
+    p->commanded = true;
+    p->command_last = fresh.front().sequence - 1;
+    p->command_credit = 0;
+  }
+  u32 next = p->commands.empty() ? p->command_last + 1 : p->commands.back().sequence + 1;
+  for (const PawnCommand& c : fresh) {
+    if (c.sequence < next) continue;  // (a repeat in this batch)
+    // Lost on the way (none of the redundant copies came): the one before it again.
+    while (next < c.sequence) {
+      PawnCommand lost;
+      lost.sequence = next++;
+      lost.input = p->commands.empty() ? p->input : p->commands.back().input;
+      lost.input.jump = lost.input.fire = lost.input.reload = lost.input.interact = false;
+      p->commands.push_back(lost);
+    }
+    p->commands.push_back(c);
+    next = c.sequence + 1;
+  }
+  // A client far ahead (its clock runs fast, or it floods): what is older than a second goes.
+  const std::size_t keep = static_cast<std::size_t>(clamp(level_.world.step_hz, 15.0f, 480.0f));
+  if (p->commands.size() > keep) {
+    const std::size_t drop = p->commands.size() - keep;
+    p->command_last = p->commands[drop - 1].sequence;
+    p->commands.erase(p->commands.begin(), p->commands.begin() + static_cast<std::ptrdiff_t>(drop));
+  }
 }
 
 void GameWorld::set_local_pawn(ActorId pawn) {

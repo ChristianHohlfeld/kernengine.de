@@ -8,11 +8,18 @@
 //           the poses of moving actors, prioritised so a snapshot always fits
 //           one packet (bodies that changed most and the client's own pawn
 //           first; resting bodies are sent rarely).
-//   client  runs the same level as a replica (no physics of its own), sends
-//           its input every tick (the last few inputs redundantly, so a lost
-//           packet costs nothing) and renders the replica ~100 ms in the past,
+//   client  runs the same level as a replica (no physics of its own) and
+//           renders the others two snapshot intervals in the past,
 //           interpolating between snapshots (jitter buffer), extrapolating
-//           briefly over gaps.
+//           briefly over gaps. Its own soldier it moves at once (client-side
+//           prediction, Quake / Source / Overwatch): every fixed step of its
+//           input is a numbered command, run here at once with the same code
+//           as on the server and sent with every command the server has not
+//           confirmed yet (a lost packet costs nothing). The server runs each
+//           command once, in order, and tells the client the last one and the
+//           movement after it; the client takes that and runs the commands
+//           after it again - what differs fades out over 100 ms instead of
+//           jumping (a teleport or a respawn jumps).
 //   events  that must arrive (pawn spawned / left, pickup collected, game
 //           over, the welcome) go over the reliable-ordered channel; sound
 //           cues over the unreliable one.
@@ -36,7 +43,9 @@ enum class NetRole : u8 { none, server, client };
 
 struct NetSettings {
   f32 tick_hz = 30;              // snapshots and inputs per second
-  f32 interpolation_delay = 0.1f;  // seconds the client renders behind the server
+  f32 interpolation_delay = 0;   // seconds the client renders the others behind the server (0: two snapshot intervals)
+  /// The interpolation delay in seconds (two snapshot intervals unless set).
+  f32 delay() const { return interpolation_delay > 0 ? interpolation_delay : 2.0f / (tick_hz < 5 ? 5.0f : tick_hz > 120 ? 120.0f : tick_hz); }
   int snapshot_budget = 900;     // bytes of entity state per snapshot
   int max_players = 8;
 };
@@ -46,6 +55,8 @@ struct NetStats {
   f32 rtt_ms = 0, packet_loss = 0, sent_kbps = 0, received_kbps = 0;
   u32 snapshots_sent = 0, snapshots_received = 0, entities_last_snapshot = 0;
   f32 buffer_ms = 0;             // client: how far ahead the newest snapshot is of the render time
+  f32 correction_mm = 0;         // client: how far the server's movement moved its own soldier at the last confirmation
+  u32 unconfirmed = 0;           // client: its commands the server has not confirmed yet
 };
 
 /// Serialises the level for the checksum both sides compare.
@@ -81,6 +92,7 @@ class NetGame {
   void client_update(f64 time, f32 dt, const PlayInput& input);
   void server_send_snapshots();
   void apply_snapshot_buffer(f64 render_time);
+  void client_predict(f32 dt, const PlayInput& input);
 
   GameWorld& world_;
   NetRole role_ = NetRole::none;
@@ -98,7 +110,15 @@ class NetGame {
   bool connect_pending_ = false;  // the client connects on its first update (it needs the clock)
   net::Address server_address_;
   int local_slot_ = -1;
-  std::vector<PlayInput> recent_inputs_;
+  // client: prediction of its own soldier
+  std::vector<PawnCommand> pending_;   // sent, not confirmed (ascending)
+  u32 next_command_ = 1;
+  bool predicting_ = false;            // the server confirmed a first command: its own soldier moves here
+  bool authority_new_ = false;
+  PawnMotion authority_;
+  f64 command_accum_ = 0;              // simulated seconds towards the next command
+  PlayInput carry_;                    // presses of frames that made no command (they go with the next)
+  Vec3 feet_before_, feet_now_, correction_;
   NetStats stats_;
   std::string refused_;
 };

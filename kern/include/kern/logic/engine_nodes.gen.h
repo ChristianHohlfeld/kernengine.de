@@ -6425,6 +6425,65 @@ template <class Core> struct EngineNodesOf : Core {
     }
     this->kern_engine("engine.game_world.set_pawn_input", {to_value(game_world), to_value(pawn), to_value(::kern::logic::engine_values::input_value(input))}, {});
   }
+  /// Client: runs one command of this machine's soldier at once (prediction), its sounds and camera feel with `effects`. False when the local pawn is no soldier.
+  template <class T1> void engine_game_world_predict_local(::kern::logic::Object<::kern::game::GameWorld> game_world, const T1& command, f32 dt, bool effects) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.predict_local"); return; }
+      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_PlayInput>, std::remove_cvref_t<kern::game::PlayInput const&>>(*kern_o, ::kern::logic::engine_values::input_value(command));
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, dt, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, effects, kern_a2);
+      decltype(auto) kern_r = kern_self->predict_local(kern_a0, std::move(kern_a1), std::move(kern_a2));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.predict_local", {to_value(game_world), to_value(::kern::logic::engine_values::input_value(command)), to_value(dt), to_value(effects)}, {PinType::boolean});
+  }
+  template <class KernNode, class T1> void engine_game_world_predict_local(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, const T1& command, f32 dt, bool effects) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.predict_local"); return; }
+      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_PlayInput>, std::remove_cvref_t<kern::game::PlayInput const&>>(*kern_o, ::kern::logic::engine_values::input_value(command));
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, dt, kern_a1);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, effects, kern_a2);
+      decltype(auto) kern_r = kern_self->predict_local(kern_a0, std::move(kern_a1), std::move(kern_a2));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.predict_local", {to_value(game_world), to_value(::kern::logic::engine_values::input_value(command)), to_value(dt), to_value(effects)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
+  /// Client: shows this machine's soldier with its feet at `feet`.
+  void engine_game_world_present_local(::kern::logic::Object<::kern::game::GameWorld> game_world, Vector feet) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.present_local"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec3>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::from(*kern_o, feet, kern_a0);
+      kern_self->present_local(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.game_world.present_local", {to_value(game_world), to_value(feet)}, {});
+  }
+  /// Client: a sound the server sent that this machine already played for its own soldier.
+  template <class T1> bool engine_game_world_predicted_cue(::kern::logic::Object<::kern::game::GameWorld> game_world, const T1& cue) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.predicted_cue"); return bool{}; }
+      decltype(auto) kern_a0 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_SoundCue>, std::remove_cvref_t<kern::game::SoundCue const&>>(*kern_o, ::kern::logic::engine_values::input_value(cue));
+      decltype(auto) kern_r = kern_self->predicted_cue(kern_a0);
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<bool>(*kern_o, kern_r);
+    }
+    return from_value<bool>(this->kern_engine("engine.game_world.predicted_cue", {to_value(game_world), to_value(::kern::logic::engine_values::input_value(cue))}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
+  }
   /// The pawn this machine controls and the camera follows.
   void engine_game_world_set_local_pawn(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 pawn) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
