@@ -75,7 +75,8 @@ const I18N_DE = {
   "New folder for the selection": "Neuer Ordner für die Auswahl", "Search actors": "Actors suchen", "Label": "Name", "Type": "Typ",
   "All Blueprints": "Alle Blueprints", "New Folder": "Neuer Ordner", "Function Library": "Funktionsbibliothek", "Folder": "Ordner", "(no folder)": "(kein Ordner)",
   "Open": "Öffnen", "Open as C++": "Als C++ öffnen", "Open Graph": "Graph öffnen", "New Folder in it": "Neuer Ordner darin",
-  "New Blueprint in it": "Neuer Blueprint darin", "New Function Library in it": "Neue Funktionsbibliothek darin", "Function Library of the project": "Funktionsbibliothek des Projekts", "Move to": "Verschieben nach", "No Blueprint matches": "Kein Blueprint passt", "An empty folder: drag Blueprints onto it, or Add makes one here": "Ein leerer Ordner: Blueprints hierher ziehen, oder „Hinzufügen“ legt hier einen an",
+  "New Blueprint in it": "Neuer Blueprint darin", "New Function Library in it": "Neue Funktionsbibliothek darin", "Function Library of the project": "Funktionsbibliothek des Projekts", "Move to": "Verschieben nach", "No Blueprint matches": "Kein Blueprint passt", "Save Project: the .kproject with its Blueprints": "Projekt speichern: die .kproject mit ihren Blueprints",
+  "Function Library (actor)": "Funktionsbibliothek (Actor)", "Blueprint of the project": "Blueprint des Projekts", "An empty folder: drag Blueprints onto it, or Add makes one here": "Ein leerer Ordner: Blueprints hierher ziehen, oder „Hinzufügen“ legt hier einen an",
   "Double-click opens · right-click for more · drag onto a folder moves": "Doppelklick öffnet · Rechtsklick für mehr · auf einen Ordner ziehen verschiebt",
   "The project's Blueprints - its logic: open, rename, copy, move, delete": "Die Blueprints des Projekts – seine Logik: öffnen, umbenennen, kopieren, verschieben, löschen",
   "The project has no Blueprints yet - Add makes one": "Das Projekt hat noch keine Blueprints – „Hinzufügen“ legt einen an",
@@ -633,6 +634,10 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
+  // The project's Blueprints in the Content Drawer.
+  [/^(\d+) ƒ · (\d+) nodes$/, "$1 ƒ · $2 Knoten"], [/^1 item$/, "1 Eintrag"], [/^(\d+) items$/, "$1 Einträge"], [/^Search: “(.*)”$/, "Suche: „%1“"],
+  [/^Save Project( \*)?$/, "Projekt speichern$1"], [/^Deleted (.+)$/, "%1 gelöscht"], [/^(\d+) Blueprints$/, "$1 Blueprints"],
+  [/^Blueprint · (.+)$/, "Blueprint · %1"], [/^Add in (.+)$/, "Hinzufügen in %1"],
   // The Lehrer's workspace: the run's status line and notes.
   [/^Ready\. (\S+) cores on this device\.$/, "Bereit. $1 Kerne auf diesem Gerät."],
   [/^Starting 1 worker with 1 duck each \.\.\.$/, "Starte 1 Worker mit 1 Ente ..."], [/^Starting (\d+) workers? with 1 duck each \.\.\.$/, "Starte $1 Worker mit je 1 Ente ..."],
@@ -744,9 +749,15 @@ export function tr(s) {
   }
   // Shortcuts as German keyboards label them: Strg, Umschalt, Leertaste, Entf, Ende.
   if (out === undefined && (/^(Ctrl|Shift|Alt)\+/.test(key) || (I18N_KEYS.test(key) && /\b(Ctrl|Shift|Space|Delete|End)\b/.test(key))))
-    out = key.replace(/\bCtrl\b/g, "Strg").replace(/\bShift\b/g, "Umschalt").replace(/\bSpace\b/g, "Leertaste").replace(/\bDelete\b/g, "Entf").replace(/\bEnd\b/g, "Ende");
+    out = trKeys(key);
   if (out === undefined || out === key) return s;
   return s.replace(key, out);
+}
+
+/** A shortcut as German keyboards label it (Strg+D, Entf) - for a menu's shortcut column, where "Delete" is the key,
+ *  not the menu entry. */
+function trKeys(key) {
+  return key.replace(/\bCtrl\b/g, "Strg").replace(/\bShift\b/g, "Umschalt").replace(/\bSpace\b/g, "Leertaste").replace(/\bDelete\b/g, "Entf").replace(/\bEnd\b/g, "Ende");
 }
 
 function i18nSkipped(el) {
@@ -757,7 +768,7 @@ function i18nText(node) {
   const v = node.nodeValue;
   if (!v || !/[A-Za-z]/.test(v)) return;
   if (i18nSkipped(node.parentElement)) return;
-  const out = tr(v);
+  const out = node.parentElement?.matches?.(".mi > .k") ? (I18N_LANG === "de" ? trKeys(v) : v) : tr(v);
   if (out !== v) node.nodeValue = out;
 }
 
