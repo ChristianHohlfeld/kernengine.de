@@ -307,7 +307,11 @@ for _ in $(seq 1 300); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1
 [ "$up" = 1 ] || fail "the mock service of 15b did not start"
 netz() { KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"; }
 netz
-[ "$(git -C "$work/origin" show netz/velocity-1250:n.onnx 2>/dev/null)" = "onnx of round 1250" ] || fail "the network of round 1250 did not go to netz/velocity-1250"
+if [ "$(git -C "$work/origin" show netz/velocity-1250:n.onnx 2>/dev/null)" != "onnx of round 1250" ]; then
+  curl -sS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$netz_port/v1/current" || true
+  KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" bash -x "$co/kern/tools/mag-bericht.sh" "$co" 2>&1 | grep -v '^++ *python3\|^import\|^try\|^    \|^except\|^job, it\|^if re' | head -60
+  fail "the network of round 1250 did not go to netz/velocity-1250"
+fi
 echo 1400 > "$work/netz_round"
 netz
 git -C "$work/origin" rev-parse --verify --quiet netz/velocity-1400 > /dev/null && fail "a network went out before the next 500 rounds"
