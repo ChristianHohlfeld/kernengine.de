@@ -742,8 +742,8 @@ Measured over 32 episodes per row (`docs/lehrer.md`, section "Ergebnis"; details
 
 | | ball kicked away | sock picked up | picked up, carried off, spat out | grips that held | falls |
 |---|---|---|---|---|---|
-| network, clean robot | 9 of 11 (17 s on average) | 4 of 21 | 1 of 21 | 2 of 14 | 2 of 32 |
-| network, full variation | 7 of 11 | 13 of 21 | 0 of 21 | 1 of 15 | 10 of 32 |
+| network, clean robot | 11 of 11 (15 s on average) | 10 of 21 | 6 of 21 | 10 of 21 | 0 of 32 |
+| network, full variation | 9 of 11 | 9 of 21 | 7 of 21 | 9 of 18 | 0 of 32 |
 
 The runtime tests `micro_duck_plays_with_a_ball_on_its_own` (ball 30 cm in front of the duck: kicked,
 rolls more than 25 cm away, no fall) and `micro_duck_goes_for_a_sock_and_bites` (sock 30 cm in front:

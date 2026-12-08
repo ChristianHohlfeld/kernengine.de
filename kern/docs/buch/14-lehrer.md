@@ -810,21 +810,23 @@ sauber, zur Hälfte variiert.
 
 ### Ergebnisse der Spielschicht
 
-`kern/policies/play.onnx`: 12 Runden Nachahmen mit je 32 Episoden zu 60 s, halb sauberer Roboter, halb
-volle Variation; ausgewählt ist Runde 8 nach Prüfung über 32 Episoden je Zeile (`docs/lehrer.md`,
-Abschnitt „Ergebnis“):
+`kern/policies/play.onnx` (8.12.2026, auf velstand v7): 12 Runden Nachahmen mit je 32 Episoden zu
+60 s, halb sauberer Roboter, halb volle Variation; ausgewählt ist Runde 4 nach Prüfung über 32
+Episoden je Zeile, unter den Runden, die die festen Tests mit Ball und Socke bestehen
+(`docs/lehrer.md`, Abschnitt „Ergebnis“):
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 17 s) | 4 von 21 | 1 von 21 | 2 von 14 | 2 von 32 |
-| Netz, volle Variation | 7 von 11 | 13 von 21 | 0 von 21 | 1 von 15 | 10 von 32 |
+| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 10 von 21 | 6 von 21 | 10 von 21 | 0 von 32 |
+| Netz, volle Variation | 9 von 11 | 9 von 21 | 7 von 21 | 9 von 18 | 0 von 32 |
 
 Der Ball ist gelernt: Das Netz geht zum näheren Objekt, stellt den linken Fuß hinter den Ball und
-startet Pollens Kick; passt es nicht, geht es zurück und kommt neu, statt stehen zu bleiben. Die
-Socke steuert es genauso an und beißt – aber mit der gemessenen Reibung der TPU-Polster auf
-Baumwolle hält der Biss selten, und beim Hochheben rutscht die Socke oft heraus. Der Engpass ist der
-Griff in dieser Physik, nicht die Entscheidung; nächste Schritte sind ein Sockenmodell, das sich als
-Stoff in den Schnabel legt, und die Übungsphase mit Belohnung.
+startet Pollens Kick; passt es nicht, geht es im Bogen herum und kommt neu. velstand v7 geht aus dem
+Stand nur vorwärts und erst ab 0,25 m/s los und dreht nicht auf der Stelle; deshalb dreht das Vorbild
+in Bögen, und die Spielschicht gibt autods Anstoß, wenn ein „Geh“ sie stehen lässt (`docs/lehrer.md`).
+Die Socke hebt es in etwa jeder dritten Episode auf und trägt sie weg: Der Biss hält nur in einem
+Fenster von 2 cm vor dem Rumpf. Üben mit Belohnung half nicht (der Ball fiel nach 80 Iterationen von
+6 auf 2 von 6).
 
 ## 14.9 Ergebnisse des Sprungs
 

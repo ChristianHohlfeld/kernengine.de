@@ -748,8 +748,8 @@ Gemessen über 32 Episoden je Zeile (`docs/lehrer.md`, Abschnitt „Ergebnis“;
 
 | | Ball weggekickt | Socke aufgehoben | aufgehoben, weggetragen, ausgespuckt | Griffe, die hielten | Stürze |
 |---|---|---|---|---|---|
-| Netz, sauberer Roboter | 9 von 11 (im Mittel nach 17 s) | 4 von 21 | 1 von 21 | 2 von 14 | 2 von 32 |
-| Netz, volle Variation | 7 von 11 | 13 von 21 | 0 von 21 | 1 von 15 | 10 von 32 |
+| Netz, sauberer Roboter | 11 von 11 (im Mittel nach 15 s) | 10 von 21 | 6 von 21 | 10 von 21 | 0 von 32 |
+| Netz, volle Variation | 9 von 11 | 9 von 21 | 7 von 21 | 9 von 18 | 0 von 32 |
 
 Die Laufzeittests `micro_duck_plays_with_a_ball_on_its_own` (Ball 30 cm vor der Ente: gekickt, rollt
 mehr als 25 cm weg, kein Sturz) und `micro_duck_goes_for_a_sock_and_bites` (Socke 30 cm vor der Ente:
