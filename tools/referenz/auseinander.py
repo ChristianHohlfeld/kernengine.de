@@ -84,6 +84,22 @@ def compare(ist, soll, every):
     return rows, first, play
 
 
+def servos(ist, soll, ticks):
+    """Per tick, the servo whose load (BAM's te) differs most: its te, speed, motor torque, budget and play."""
+    print(f"   tick | servo | te IST / SOLL N*m | dq IST / SOLL rad/s | tm IST / SOLL N*m | budget IST / SOLL | play IST / SOLL mrad | te rms all")
+    for k in range(min(ticks, len(ist["ticks"]), len(soll["ticks"]))):
+        a, b = ist["ticks"][k]["servo"], soll["ticks"][k]["servo"]
+        if not a.get("te") or not b.get("te"):
+            continue
+        te_a, te_b = np.array(a["te"]), np.array(b["te"])
+        j = int(np.argmax(np.abs(te_a - te_b)))
+        pa = ist["ticks"][k].get("spiel")
+        pb = soll["ticks"][k].get("spiel")
+        play = f"{1000 * pa[j]:+7.3f} / {1000 * pb[j]:+7.3f}" if pa and pb else "      -"
+        print(f"   {k + 1:4d} | {j:5d} | {te_a[j]:+.4f} / {te_b[j]:+.4f} | {a['dq'][j]:+.4f} / {b['dq'][j]:+.4f} | {a['tm'][j]:+.4f} / {b['tm'][j]:+.4f} | "
+              f"{a['reibung'][j]:.4f} / {b['reibung'][j]:.4f} | {play} | {rms(te_a, te_b):.4f}")
+
+
 def main():
     args = sys.argv[1:]
     if len(args) < 2:
@@ -112,6 +128,8 @@ def main():
             print(f"{(k + 1) * dt:6.2f} | {ti:+.4f} / {ts:+.4f} | {d['kurs_rad']:.4f} | {d['weg_mm']:7.2f} | {dz:+6.2f} | {d['gelenk_mrad']:6.2f} | "
                   f"{d['spiel_mrad']:6.2f} | {d['te_Nm']:.4f} | {budget:.4f} | "
                   f"L {si[0][0]:5.2f} ({si[0][1]}) R {si[1][0]:5.2f} ({si[1][1]}) | L {ss[0][0]:5.2f} ({ss[0][1]}) R {ss[1][0]:5.2f} ({ss[1][1]})")
+        if "--servos" in args:
+            servos(run, ref, int(args[args.index("--servos") + 1]))
         print("   first beyond: " + ", ".join(f"{k} > {THRESHOLDS[k]} at {first[k] * dt:.2f} s" for k in THRESHOLDS if k in first) or "   nothing beyond")
         print()
     return 0

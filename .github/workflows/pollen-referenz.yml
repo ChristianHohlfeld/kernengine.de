@@ -75,6 +75,8 @@ jobs:
         run: |
           python3 -I tools/referenz/auseinander.py referenz/ist_offen.json referenz/soll.json \
             --laeufe drehen_1.0,drehen_1.0_spiel,stehen_spiel,home,home_spiel | tee referenz/auseinander.txt
+          # (the servos tick by tick at the start: the robot holding its home pose, without and with gear play)
+          python3 -I tools/referenz/auseinander.py referenz/ist_offen.json referenz/soll.json --laeufe home,home_spiel --alle 25 --servos 30 | tee -a referenz/auseinander.txt
           { echo '### Open loop: where the runs go apart'; echo '```'; cat referenz/auseinander.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # A servo pressed into its joint's stop (kern/docs/referenzvergleich.md, Gelenkanschlag): both
       # simulators run the same network, Pollen's walking policy with the neck's action held past the stop.
