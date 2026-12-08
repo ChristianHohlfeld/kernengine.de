@@ -19,10 +19,10 @@ instead: the hulls' graphs must be the same, every number within 1e-9 of its siz
   frame Kern builds its links in), metres; "kanten_start"[i] - where vertex i's neighbours begin in
   "kanten", a list that ends with -1; "abstand" - MuJoCo's spacing between the first contact and the
   others, 0.3 x the geom's bounding radius. The four tyres share one graph.
-* "schalen": the same for every mesh geom of the trunk and the head (bodies "trunk_base" and
-  "jaw_soft") but the servo housings: the printed shells, the beak, the boards - what Pollen's test
-  scene collides when the robot lies on the floor. Per geom its body, mesh ("netz"), friction and
-  the hull with its graph; the importer takes those that can touch flat ground.
+* "schalen": the same for every other mesh geom that touches the floor in Pollen's test scene
+  (scene.xml, robot_groundcontact.xml: the battery, the hips, the legs, the head's shells and the
+  beak's frame) - what a robot that fell lies on there. Per geom its body, mesh ("netz"), friction
+  and the hull with its graph, in the model's order.
 * "koerper_invweight0": per model ("laufen", "rollen") and body what MuJoCo takes as the body's
   inverse inertia where it sets a contact's softness (mjModel.body_invweight0: translation 1/kg,
   rotation 1/(kg m^2)), with BAM's rotor inertia on the servo joints.
@@ -44,8 +44,6 @@ import json
 import sys
 
 SPACING = 0.3   # MuJoCo engine_collision_convex.c: tolplanemesh
-SHELL_BODIES = ("trunk_base", "jaw_soft")
-SERVO_MESH = "xl330"
 
 
 def graph(geom):
@@ -96,15 +94,18 @@ def main(argv):
         print(f"expected the two soles in the SOLL's contact model, found {len(soles)}")
         return 1
     shells = []
+    floor = walk["boden"]
     for geom in walk["geome"]:
-        if geom["koerper"] in SHELL_BODIES and geom.get("netz") and geom.get("netzname") != SERVO_MESH:
-            if geom["condim"] != 3 or geom["priority"] != 0:
-                print(f"{geom['koerper']}/{geom['netzname']}: condim {geom['condim']}, priority {geom['priority']} - not MJCF's defaults")
-                return 1
-            shells.append({"koerper": geom["koerper"], "netz": geom["netzname"], "reibung": geom["reibung"][0], **graph(geom)})
-    if not shells or any(not s_["netz"] for s_ in shells):
-        print("the SOLL's contact model names no mesh geoms of the trunk and the head")
-        return 1
+        touches = (geom["contype"] & floor["conaffinity"]) or (floor["contype"] & geom["conaffinity"])
+        if not touches or geom["name"].endswith("_foot_collision"):
+            continue
+        if geom.get("netz") is None or not geom.get("netzname"):
+            print(f"{geom['koerper']}: a geom on the floor that is no mesh with a hull graph (type {geom['typ']})")
+            return 1
+        if geom["condim"] != 3 or geom["priority"] != 0:
+            print(f"{geom['koerper']}/{geom['netzname']}: condim {geom['condim']}, priority {geom['priority']} - not MJCF's defaults")
+            return 1
+        shells.append({"koerper": geom["koerper"], "netz": geom["netzname"], "reibung": geom["reibung"][0], **graph(geom)})
     wheel_of = {j["koerper"]: j for j in roll["gelenke"] if j["name"].endswith("_wheel")}
     tyres, shared = [], None
     for geom in roll["geome"]:
