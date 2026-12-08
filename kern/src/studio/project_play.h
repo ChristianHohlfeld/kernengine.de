@@ -17,6 +17,7 @@ namespace kern::studio {
 class StudioAppHost final : public AppHost {
  public:
   explicit StudioAppHost(Studio& studio) : studio_(studio) {}
+  bool preview = false;   // the editor's preview of the game's world: no pointer lock (its widgets: kept, not shown)
   void pointer_lock(bool lock) override;
   void widgets(std::string_view json) override;
   const std::string& widgets_json() const { return widgets_; }

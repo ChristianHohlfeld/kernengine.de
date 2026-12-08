@@ -89,7 +89,8 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   // mouse turns the camera, and a mouse event the test sends under the lock comes with a movement of its own (seen in
   // CI 45742664680 and 45743657968: the click's move, then -340/-341 px with each press and release), so the arrow
   // would roll the marble past the coin. So the test sends no mouse event in Play.
-  await cmd({cmd: "play", mode: "play"});
+  // (Play plays the project's game - Murmel has one; this checks the level in the editor: Play > Play Level)
+  await cmd({cmd: "play", mode: "play", level: true});
   check(await until(async () => /Level 1/.test((await status()).hud?.message ?? "")), "Play runs the level's Blueprint (its message: " + ((await status()).hud?.message ?? "-") + ")");
   // (every mouse movement the page sees from here on, and whether the pointer was locked: printed with the state below)
   await page.evaluate(() => { window.__moves = []; document.addEventListener("mousemove", e => window.__moves.push([e.movementX, e.movementY, !!document.pointerLockElement])); });

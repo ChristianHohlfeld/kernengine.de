@@ -88,7 +88,7 @@ Frame AppRuntime::next_frame(f64 now_ms) {
   return frame;
 }
 
-bool AppRuntime::frame(f64 now_ms, bool page_hidden) {
+bool AppRuntime::update(f64 now_ms) {
   if (!running_) return false;
   engine_.set_xr(false);
   const Frame frame = next_frame(now_ms);
@@ -96,6 +96,11 @@ bool AppRuntime::frame(f64 now_ms, bool page_hidden) {
   app_->update(engine_, frame);
   engine_.ui_end();
   engine_.input().end_frame();
+  return true;
+}
+
+bool AppRuntime::frame(f64 now_ms, bool page_hidden) {
+  if (!update(now_ms)) return false;
   if (engine_.renderer().lost()) return true;
   RenderParams params;
   params.clear_color = engine_.clear_color();

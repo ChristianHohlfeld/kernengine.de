@@ -869,10 +869,11 @@ class StudioPage {
     $("#undoBtn").title = s.history.canUndo ? `Undo ${s.history.undo} (Ctrl+Z)` : "Undo (Ctrl+Z)";
     $("#redoBtn").title = s.history.canRedo ? `Redo ${s.history.redo} (Ctrl+Y)` : "Redo (Ctrl+Y)";
     $("#addBtn").disabled = !editing;
-    const playing = s.play.state === "playing";
+    const playing = s.play.state === "playing" || !!this.status?.projectPlay;   // (the project's game plays: Play is on)
     $("#playBtn").classList.toggle("running", playing);
     $("#playBtn").disabled = playing;
-    $("#playBtn").title = s.play.state === "simulating" ? "Possess the player (F8)" : "Play in the viewport (Alt+P)";
+    $("#playBtn").title = s.play.state === "simulating" ? "Possess the player (F8)"
+                        : s.project?.playsGame ? `Play the game ${s.project.name} (Alt+P)` : "Play in the viewport (Alt+P)";
     $("#simBtn").classList.toggle("on", s.play.state === "simulating");
     $("#simBtn").disabled = !editing;
     $("#pauseBtn").disabled = editing;

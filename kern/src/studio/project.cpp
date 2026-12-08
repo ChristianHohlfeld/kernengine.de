@@ -104,6 +104,7 @@ bool Studio::load_project_text(std::string_view text, const std::vector<std::pai
   program_view_stale_ = true;
   if (logic_program_) logic_open_ = false;
   logic_program_ = false;
+  project_start_name_ = start.name;
   load_level(std::move(start));  // its start level, a new history: its first step holds this project
   report("Opened project " + project_.name);
   return true;
@@ -132,6 +133,7 @@ json::Value Studio::project_json() const {
     bps.push(std::move(x));
   }
   o.set("blueprints", std::move(bps));
+  o.set("playsGame", plays_project_game());
   return o;
 }
 
@@ -150,6 +152,7 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     program_view_stale_ = true;
     if (logic_program_) logic_open_ = false;
     logic_program_ = false;
+    project_start_name_ = start.name;
     load_level(std::move(start));
     report("New project: " + project_.name);
     return ok_result();

@@ -530,7 +530,12 @@ json::Value Studio::menu_json(std::string_view name) const {
     m.push(entry("Output Log", cmd("ui", "action", "toggleLog"), ""));
     m.push(entry("Fullscreen", cmd("ui", "action", "fullscreen"), "F11"));
   } else if (name == "play") {
-    m.push(entry("Play", cmd("play", "mode", "play"), "Alt+P", play_ != PlayState::playing));
+    m.push(entry("Play", cmd("play", "mode", "play"), "Alt+P", play_ != PlayState::playing && !project_play_));
+    if (plays_project_game()) {   // (Play plays the game; the level alone, for a test of its own)
+      json::Value lc = cmd("play", "mode", "play");
+      lc.set("level", true);
+      m.push(entry("Play Level", std::move(lc), "", play_ == PlayState::editing && !project_play_));
+    }
     m.push(entry("Simulate", cmd("play", "mode", "simulate"), "Alt+S", play_ == PlayState::editing || trainer_open()));
     m.push(entry(paused_ ? "Resume" : "Pause", cmd("pause"), "Pause", !editing));
     m.push(entry("Advance One Frame", cmd("stepFrame"), ".", !editing && paused_));
@@ -1135,6 +1140,13 @@ json::Value Studio::status() {
     pp.set("widgets", std::move(widgets));
     s.set("projectPlay", std::move(pp));
   }
+  if (project_preview_) {   // (the game's world in the viewport while editing: what its App says, not drawn by the page)
+    json::Value wp = json::Value::object();
+    json::Value widgets;
+    if (!json::parse(project_preview_->host.widgets_json(), widgets)) widgets = json::Value::array();
+    wp.set("widgets", std::move(widgets));
+    s.set("worldPreview", std::move(wp));
+  }
   s.set("paused", paused_);
   s.set("captured", mouse_captured_);
   {
@@ -1539,7 +1551,7 @@ json::Value Studio::run(const json::Value& c) {
   // ---- play ----
   if (name == "play") {
     if (c["players"].is_number()) net_play_.players = clamp(static_cast<i32>(num("players")), 1, 4);
-    return ok(play(str("mode") == "simulate" ? game::SimMode::simulate : game::SimMode::play));
+    return ok(play(str("mode") == "simulate" ? game::SimMode::simulate : game::SimMode::play, c["level"].is_bool() && c["level"].as_bool()));
   }
   if (name == "netPlayers") {
     net_play_.players = clamp(static_cast<i32>(num("players", 1)), 1, 4);
