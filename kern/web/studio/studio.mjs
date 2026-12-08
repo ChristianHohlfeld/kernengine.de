@@ -1821,16 +1821,28 @@ class StudioPage {
       if (e.target.closest("[data-bp-save]")) return this.saveProject();
       const add = e.target.closest("[data-bp-add]");
       if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
-      // (with a finger, a tap on the tile that is selected opens it - a double tap is no double-click there)
+      // (with a finger, a tap on the tile that was selected opens it - a double tap is no double-click there)
+      const name = bpOf(e);
+      if (name != null && this.bpTapAgain === name) this.bpOpen(name);
+    });
+    // Choosing a tile or a folder happens as it is pressed, not when it is let go: a name being typed is taken on
+    // that press (its field loses the focus), the grid is drawn anew - and a click whose press and release land on
+    // different elements would be lost.
+    pane.addEventListener("pointerdown", e => {
+      this.bpPointer = e.pointerType;
+      if (e.button !== 0 || e.target.closest(".bp-rename, .bp-frename, button")) return;
+      pane.querySelector(".bp-rename, .bp-frename")?.blur();   // (the name being typed is taken first)
       const name = bpOf(e);
       if (name != null) {
-        const again = this.bpSel === name && this.bpPointer === "touch";
+        this.bpTapAgain = e.pointerType === "touch" && this.bpSel === name ? name : null;
         this.bpSelect(name);
-        if (again) this.bpOpen(name);
+        // (and the keys stay the tile's once the press is done: drawn anew under it, the pressed element is gone -
+        // Delete, F2, Enter must not reach the level)
+        setTimeout(() => { if (!pane.querySelector(".bp-rename, .bp-frename")) this.bpSelect(name); }, 0);
         return;
       }
       const f = folderOf(e);
-      if (f !== undefined && !e.target.closest(".bp-tile")) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
+      if (f !== undefined && !e.target.closest(".bp-tile")) { this.bpFolder = f; $("#drawerFilter").value = ""; this.panelKeys.blueprints = ""; this.renderBlueprints(this.state.project); }
     });
     pane.addEventListener("dblclick", e => {
       const name = bpOf(e);
@@ -1838,7 +1850,6 @@ class StudioPage {
       const f = e.target.closest(".bp-tile.folder")?.dataset.folder;
       if (f != null) { this.bpFolder = f; this.renderBlueprints(this.state.project); }
     });
-    pane.addEventListener("pointerdown", e => { this.bpPointer = e.pointerType; });
     pane.addEventListener("contextmenu", e => {
       e.preventDefault();
       e.stopPropagation();
@@ -1912,16 +1923,14 @@ class StudioPage {
     for (let i = 2; names.has(name); i++) name = base + i;
     if (this.projectCommand({cmd: "projectBlueprint", op: "add", name, library, folder: this.bpFolder || ""})?.ok) { this.flushUi(); this.bpRename(name); }
   }
-  bpNewFolder() {
-    const where = this.bpFolder ? this.bpFolder + "/" : "";
+  bpNewFolder(parent = this.bpFolder) {
+    const where = parent ? parent + "/" : "";
     const taken = new Set(this.bpFolders(this.state.project.blueprints));
     let f = where + "NewFolder";
     for (let i = 2; taken.has(f); i++) f = where + "NewFolder" + i;
     // (a folder is where Blueprints are: a new one is the page's until a Blueprint is moved into it; it is named
-    // right away)
+    // right away - and the view stays where it is, with the Blueprints one drags onto it in sight)
     (this.bpNewFolders ??= new Set()).add(f);
-    this.bpFolder = f;
-    $("#drawerFilter").value = "";
     this.bpFolderRenaming = f;
     this.panelKeys.blueprints = "";
     this.renderBlueprints(this.state.project);
@@ -1930,7 +1939,7 @@ class StudioPage {
     return [{header: folder},
       {label: "Open", run: () => { this.bpFolder = folder; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }},
       {label: "Rename", run: () => { this.bpFolderRenaming = folder; this.panelKeys.blueprints = ""; this.renderBlueprints(this.state.project); }},
-      {label: "New Folder in it", icon: "folderPlus", run: () => { this.bpFolder = folder; this.bpNewFolder(); }},
+      {label: "New Folder in it", icon: "folderPlus", run: () => this.bpNewFolder(folder)},
       {label: "New Blueprint in it", icon: "blueprint", run: () => { this.bpFolder = folder; this.bpNew(false); }},
       {label: "New Function Library in it", icon: "library", run: () => { this.bpFolder = folder; this.bpNew(true); }}];
   }
