@@ -1,5 +1,6 @@
 // Play Project in the editor (docs/studio.md "Play Project", Studio::play_project): the project's program as the game
 // runs it - game::ProgramApp on an app runtime (kern/app/runtime.h) of the editor's renderer, in the editor's host.
+#include <algorithm>
 #include "project_play.h"
 
 #include <string>
@@ -24,6 +25,12 @@ void StudioAppHost::widgets(std::string_view json) {
 
 Engine* Studio::project_engine() { return project_play_ ? &project_play_->runtime.engine() : nullptr; }
 game::Program* Studio::project_program() { return project_play_ ? &project_play_->app.program : nullptr; }
+
+bool Studio::plays_project_game() const {
+  if (project_.levels.empty() || level_.name != project_start_name_) return false;
+  return std::any_of(project_.blueprints.begin(), project_.blueprints.end(),
+                     [](const game::ProgramBlueprint& b) { return b.logic.implements == "App"; });
+}
 
 bool Studio::play_project(std::string* error) {
   auto refuse = [&](const std::string& why) {

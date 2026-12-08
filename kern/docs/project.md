@@ -376,7 +376,8 @@ Projekt; eine eigene Quelle im Level, die das Programm benutzt, hält den Lauf a
   `tools/converter_cases/run.sh`. Akteure einer Welt vom Programm aus (7.).
 - Gebaut im Editor: „Projekt“ (`kern/src/studio/project.cpp`, docs/studio.md „Das Projekt“): öffnen mit seinen
   Levels (das Start-Level ist das offene Level), speichern, Levels, Start-Level, Einstellungen, Programm-Blueprints im
-  Blueprint-Editor; Play spielt das offene Level mit den Bibliotheken des Projekts. „Play Project“
+  Blueprint-Editor; Play spielt das Spiel des Projekts (eine App, das Start-Level offen), sonst das offene Level mit
+  den Bibliotheken des Projekts. „Play Project“
   (`kern/src/studio/project_play.cpp`): das Programm mit seiner App im Viewport – `game::ProgramApp` auf einer
   `AppRuntime` im Host des Editors (`kern::AppHost`, app.md 1.). Tests `studio_project`, `studio_play_project`, e2e.
 - Zweites Spiel: `kern/games/murmel` (zwei Levels, Wechsel, Punkte über die Levels) – nativ und im Browser belegt

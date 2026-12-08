@@ -18060,6 +18060,12 @@ TEST(studio_play_project) {
   CHECK(f.s->play_project(&why));
   CHECK(f.s->project_program() && f.s->project_program()->running());
   CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool() && !f.s->playing_project());
+  // Play - the button, Alt+P, the menu - plays the project's game (an App in its program, its start level open), as
+  // Unreal's Play runs the game; the state says so (the page names the game on the button)
+  CHECK(f.s->state()["project"]["playsGame"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool() && f.s->playing_project() && f.s->project_program() &&
+        f.s->project_program()->running());
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool() && !f.s->playing_project() && f.s->play_state() == studio::PlayState::editing);
   // refused with the reason: Play runs; a project whose program has no App
   CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
   why.clear();
@@ -18070,6 +18076,10 @@ TEST(studio_play_project) {
   CHECK(f.s->load_project_text(game::to_text(none), {{"a.klevel", game::to_text(a)}, {"b.klevel", game::to_text(b)}}, &error));
   const json::Value refused = f.cmd(R"({"cmd":"playProject"})");
   CHECK(!refused["ok"].as_bool() && refused["error"].as_string() == "the project Zweiteilig has no program Blueprints (\"blueprints\")");
+  // without a game Play is the level's again
+  CHECK(!f.s->state()["project"]["playsGame"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool() && !f.s->playing_project() && f.s->play_state() != studio::PlayState::editing);
+  f.s->stop();
 }
 
 TEST(studio_project) {

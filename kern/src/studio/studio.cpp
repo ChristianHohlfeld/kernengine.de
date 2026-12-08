@@ -887,6 +887,10 @@ bool Studio::soldier_pawn() const {
 bool Studio::play(game::SimMode mode) {
   play_buttons_ = 0;
   if (trainer_open()) close_trainer();  // Play and Simulate run the level, not the Lehrer's stage
+  // A project's game (an App in its program, its start level open): Play plays that game - the button, Alt+P, the
+  // menu and the console alike (plays_project_game); a networked session and Simulate run the level.
+  if (mode == game::SimMode::play && play_ == PlayState::editing && !net_remote_ && !project_play_ && plays_project_game())
+    return play_project();
   if (play_ != PlayState::editing) {
     // Simulate <-> Play while running.
     if (!world_->set_mode(mode)) { report(last_error(), "warn"); return false; }

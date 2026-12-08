@@ -403,6 +403,10 @@ class Studio {
   /// False with the reason (reported, and in `error`): Play or Simulate runs, the program does not start (its reason:
   /// no App, two, a Blueprint with errors ...), the App does not.
   bool play_project(std::string* error = nullptr);
+  /// Play (Alt+P, the toolbar's Play) plays the project's game when there is one: a project whose program has an App
+  /// (its game, kern/docs/project.md) with its start level open - as Unreal's Play runs the game, not the bare level.
+  /// Simulate stays the level's.
+  bool plays_project_game() const;
   bool playing_project() const { return project_play_ != nullptr; }
   /// The playing program's Engine (null: no Play Project) - its Input, widgets, mixer.
   Engine* project_engine();
@@ -576,6 +580,7 @@ class Studio {
   // Play Project (project_play.cpp)
   struct ProjectPlay;
   std::unique_ptr<ProjectPlay> project_play_;
+  std::string project_start_name_;   // the name of the project's start level as it opened (plays_project_game)
   void frame_project(f64 now_ms, f32 dt);
   void stop_project();
   bool project_key(std::string_view code, bool down, bool repeat);

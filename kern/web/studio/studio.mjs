@@ -775,6 +775,8 @@ class StudioPage {
       else if (drag === "grab") hint = "Grabbing - release to throw";
       else if (active && st.play === "playing" && !st.captured && !s.play.ejected && st.hud?.status === "playing" && st.input?.device !== "touch") hint = "Click the viewport to control the game · Esc stops · F8 ejects";
       else if (active && s.trainer) hint = s.trainer.stage === "pose" ? "Lehrer · drag a part of the duck to pose it · it holds where you let go · Esc leaves" : "Lehrer · the duck tries the move on its network · Esc leaves";
+      else if (active && st.play === "editing" && !st.projectPlay && s.project?.playsGame && !s.logic?.open)
+        hint = `${s.project.name}: its world is built by its game when it plays · ▶ Play (Alt+P) starts it`;   // (an empty level is not a broken one)
       else if (active && st.play === "simulating") hint = s.play.ejected ? "Ejected · free camera · F8 possess · Esc stop" : "Simulating · drag grabs bodies · K keeps poses · Esc stops";
       if (hint !== v.hintKey) { v.hintKey = hint; v.hint.textContent = hint; v.hint.hidden = !hint; }
       const gz = active && st.gizmo ? (st.gizmo.delta ? `Δ ${st.gizmo.delta.map(n => n.toFixed(2)).join("  ")} m` : st.gizmo.angle != null ? `${st.gizmo.angle.toFixed(1)}°` : `× ${st.gizmo.factor.map(n => n.toFixed(2)).join("  ")}`) : "";
@@ -878,6 +880,8 @@ class StudioPage {
     $("#pauseBtn").disabled = editing;
     $("#pauseBtn").classList.toggle("on", s.play.paused);
     $("#pauseBtn").innerHTML = icon(s.play.paused ? "play" : "pause");
+    const playTitle = s.project?.playsGame ? `Play the game ${s.project.name} (Alt+P)` : "Play in the viewport (Alt+P)";
+    if ($("#playBtn").dataset.t !== playTitle) { $("#playBtn").dataset.t = playTitle; $("#playBtn").title = playTitle; }
     $("#stepBtn").disabled = editing || !s.play.paused;
     const tp = $("#touchPause"), tpText = s.play.paused ? "▶ RESUME" : "❚❚ PAUSE";
     if (tp.textContent !== tpText) { tp.textContent = tpText; tp.setAttribute("aria-label", s.play.paused ? "Resume" : "Pause"); }
