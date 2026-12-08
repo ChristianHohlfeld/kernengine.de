@@ -10,6 +10,8 @@
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
 //                                     ("" none) - as the Content Drawer's Blueprints show them
+//   projectFolder {from, to}          a folder of program Blueprints renamed (or moved: "a/b" to "c/b"), with its
+//                                     subfolders - every Blueprint in it, one step
 //
 // Every change is a step of the undo history (HistoryEntry::project).
 
@@ -273,6 +275,22 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
       }));
     }
     return fail_result("projectBlueprint: op must be add, remove, rename, duplicate or move (not \"" + op + "\")");
+  }
+  if (name == "projectFolder") {
+    const std::string from = str("from"), to = str("to");
+    if (from.empty() || to.empty()) return fail_result("projectFolder: from and to are folders' names");
+    if (to.front() == '/' || to.back() == '/' || to.find("//") != std::string::npos) return fail_result("projectFolder: \"" + to + "\" is no folder's name (a/b: b in a)");
+    if (to == from) return ok_result();
+    if (to.rfind(from + "/", 0) == 0) return fail_result("projectFolder: " + from + " cannot go into its own subfolder " + to);
+    auto in_it = [&](const std::string& f) { return f == from || f.rfind(from + "/", 0) == 0; };
+    if (std::none_of(project_.blueprints.begin(), project_.blueprints.end(), [&](const game::ProgramBlueprint& b) { return in_it(b.folder); }))
+      return fail_result("projectFolder: no Blueprint is in the folder " + from);
+    return ok_result(edit("Rename Folder", [&](game::Level&) {
+      for (game::ProgramBlueprint& b : project_.blueprints)
+        if (in_it(b.folder)) b.folder = to + b.folder.substr(from.size());
+      project_touched_ = true;
+      return true;
+    }));
   }
   return fail_result("unknown command " + name);
 }

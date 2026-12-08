@@ -1267,7 +1267,7 @@ json::Value Studio::run(const json::Value& c) {
   if (name.rfind("logic", 0) == 0) return logic_command(name, c);
   if (name.rfind("trainer", 0) == 0) return trainer_command(name, c);
   if (name == "projectNew" || name == "projectOpen" || name == "projectSave" || name == "projectSaved" || name == "projectSet" ||
-      name == "projectBlueprint")
+      name == "projectBlueprint" || name == "projectFolder")
     return project_command(name, c);
 
   // ---- selection ----

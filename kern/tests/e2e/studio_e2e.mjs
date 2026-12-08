@@ -630,6 +630,13 @@ const vpCenter = async (page, i = 0) => {
     await bpTile("Spiel2").dragTo(page.locator('#bpPane .bp-frow[data-folder="NewFolder"]'));
     check(await until(async () => (await state(page)).project.blueprints.find(b => b.name === "Spiel2")?.folder === "NewFolder"),
           "blueprints: a tile dragged onto a folder moves the Blueprint there");
+    await page.locator('#bpPane .bp-frow[data-folder="NewFolder"]').click({button: "right"});
+    await page.locator("#menuLayer .mi", {hasText: /^Rename/}).click();
+    await page.locator("#bpPane .bp-frename").fill("Regeln");
+    await page.locator("#bpPane .bp-frename").press("Enter");
+    check(await until(async () => (await state(page)).project.blueprints.find(b => b.name === "Spiel2")?.folder === "Regeln" &&
+                                  await page.locator('#bpPane .bp-frow[data-folder="Regeln"]').isVisible()),
+          "blueprints: a folder renamed from its menu takes its Blueprints with it");
     const actorsBefore = JSON.stringify((await state(page)).actors);
     await bpTile("Spiel2").click();
     await page.keyboard.press("Delete");

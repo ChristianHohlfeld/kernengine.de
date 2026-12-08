@@ -689,16 +689,27 @@ export class LogicEditor {
 
   renderTabs(data) {
     const machines = data.machines || [];
-    // (a Blueprint with sheets: beside the events' sheet, the function whose body is shown)
-    const sheet = data.sheets && data.sheet ? [{id: "f:" + data.sheet, label: data.sheet, icon: "pure"}] : [];
-    const tabs = [{id: "graph", label: "Event Graph", icon: "graph"}, ...sheet, ...machines.map(m => ({id: "m:" + m.id, label: m.name, icon: "machine"}))];
-    const k = JSON.stringify([tabs, data.view, data.sheet]);
+    // (a Blueprint with sheets: beside the events' sheet, the functions whose graphs were opened - each stays a tab,
+    // as in any Blueprint editor, until its x closes it; the one shown is active)
+    const key = `${data.owner}:${data.program ? "p" : "l"}`;
+    const opened = (this.openedSheets ??= new Map()).get(key) || [];
+    if (data.sheets && data.sheet && !opened.includes(data.sheet)) opened.push(data.sheet);
+    const names = new Set((data.sheets || []).map(f => f.name));
+    const kept = opened.filter(n => names.has(n));   // (a function renamed or removed: its tab goes)
+    this.openedSheets.set(key, kept);
+    const tabs = [{id: "graph", label: "Event Graph", icon: "graph"}, ...kept.map(n => ({id: "f:" + n, label: n, icon: "pure", close: true})),
+      ...machines.map(m => ({id: "m:" + m.id, label: m.name, icon: "machine"}))];
+    const active = data.view === "graph" && data.sheets && data.sheet ? "f:" + data.sheet : data.view;
+    const k = JSON.stringify([tabs, active]);
     if (k === this.tabKey) return;
     this.tabKey = k;
-    this.el.tabs.innerHTML = tabs.map(t => `<button class="lg-tab${t.id === (data.view === "graph" && data.sheets && data.sheet ? "f:" + data.sheet : data.view) ? " active" : ""}" data-view="${t.id}">${lgIco(t.icon)}<span>${lgEsc(t.label)}</span></button>`).join("") +
+    this.el.tabs.innerHTML = tabs.map(t => `<button class="lg-tab${t.id === active ? " active" : ""}" data-view="${lgEsc(t.id)}">${lgIco(t.icon)}<span>${lgEsc(t.label)}</span>${t.close ? `<i class="lg-tabx" data-close title="Close the tab">×</i>` : ""}</button>`).join("") +
       `<button class="lg-tab add" title="Add a state machine">${lgIco("plus")}</button>`;
     for (const b of this.el.tabs.querySelectorAll("[data-view]")) {
-      b.onclick = () => this.openView(b.dataset.view);
+      b.onclick = e => {
+        if (e.target.closest("[data-close]")) return this.closeSheetTab(key, b.dataset.view.slice(2));
+        this.openView(b.dataset.view);
+      };
       if (b.dataset.view.startsWith("m:")) {
         const id = +b.dataset.view.slice(2);
         b.ondblclick = () => this.renameMachine(id);
@@ -708,8 +719,16 @@ export class LogicEditor {
     this.el.tabs.querySelector(".add").onclick = () => this.addMachine();
   }
 
+  /** Closes a function's tab; when it is the one shown, the events' sheet shows. */
+  closeSheetTab(key, name) {
+    this.openedSheets.set(key, (this.openedSheets.get(key) || []).filter(n => n !== name));
+    this.tabKey = "";
+    if (this.data?.sheet === name) this.openSheet("");
+    else this.renderTabs(this.data);
+  }
+
   openView(view) {
-    if (view.startsWith("f:")) return;   // (the sheet that is shown)
+    if (view.startsWith("f:")) return view.slice(2) === this.data?.sheet && this.data?.view === "graph" ? undefined : this.focusFunction(view.slice(2));
     if (view === "graph" && this.data?.sheets && this.data.view === "graph") return this.openSheet("");
     if (view === "graph" && this.data?.sheets) this.cmd({cmd: "logicSheet", function: ""});
     this.selection.clear();
@@ -1120,8 +1139,9 @@ export class LogicEditor {
     for (const b of this.el.empty.querySelectorAll("[data-sheet]")) b.onclick = () => this.openSheet(b.dataset.sheet, +b.dataset.entry);
     for (const b of this.el.empty.querySelectorAll("[data-t]")) b.onclick = () => this.addAtCenter(b.dataset.t);
     this.el.empty.querySelector("[data-tpl]").onclick = () => this.templatesMenu(this.host.querySelector(".lg-templates"));
-    this.el.crumb.innerHTML = `${lgEsc(data.ownerName)} <span>›</span> Event Graph`;
-    this.el.water.textContent = "EVENT GRAPH";
+    // (where one is: the events' sheet, or a function's own graph)
+    this.el.crumb.innerHTML = `${lgEsc(data.ownerName)} <span>›</span> ${data.sheet ? lgEsc(data.sheet) : "Event Graph"}`;
+    this.el.water.textContent = data.sheet ? "FUNCTION" : "EVENT GRAPH";
     const actors = this.studio.state()?.actors || [];
     this.el.cboxes.innerHTML = (data.comments || []).map(c => this.commentHtml(c)).join("");
     this.el.nodes.innerHTML = nodes.map(n => this.nodeHtml(n, actors)).join("");
@@ -1654,7 +1674,7 @@ export class LogicEditor {
     if (m) return `<div class="lg-dh">${lgEsc(m.name)}</div><div class="lg-dsub">State machine</div>
       <div class="lg-dtxt">${m.states.length} states, ${m.transitions.length} transitions. Double-click empty space for a new state; select a transition arrow to edit its rule.</div>
       <div class="lg-dacts"><button data-act="rename-m">Rename</button><button data-act="delete-m" class="danger">Delete</button></div>`;
-    return `<div class="lg-dh">${lgEsc(d.ownerName)}</div><div class="lg-dsub">${d.owner ? "Actor Blueprint" : "Level Blueprint"}</div>
+    return `<div class="lg-dh">${lgEsc(d.ownerName)}</div><div class="lg-dsub">${d.program ? (d.library ? "Function Library of the project" : "Blueprint of the project" + (d.implements ? " · " + lgEsc(d.implements) : "")) : d.owner ? (d.library ? "Function Library (actor)" : "Actor Blueprint") : "Level Blueprint"}</div>
       <div class="lg-dtxt">${d.counts?.nodes ?? (d.nodes || []).length} nodes · ${d.counts?.links ?? (d.links || []).length} wires · ${(d.variables || []).length} variables. Select a node, a variable or a comment to edit it here.</div>
       <div class="lg-dsec"><div class="lg-dst">Shortcuts</div><table class="lg-keys">
         <tr><td>Right-click / long press</td><td>Add node</td></tr><tr><td>Drag pin</td><td>Wire (empty space: nodes that fit)</td></tr>
@@ -2968,6 +2988,8 @@ select.lg-par,select.lg-lit{padding:0 2px}
 .lg-fnstarts{display:flex;gap:6px;justify-content:center;margin:10px auto 4px;flex-wrap:wrap;max-width:720px;max-height:40vh;overflow:auto}
 .lg-fnstarts button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:5px;border:1px solid #2f5a3a;background:#16301d;color:#fff}
 .lg-fnstarts button:hover{background:#1f4429}
+.lg-tabx{font-style:normal;margin-left:6px;padding:0 3px;border-radius:3px;color:#888;line-height:1}
+.lg-tabx:hover{background:#333;color:#fff}
 /* action menu */
 .lg-palette{position:absolute;width:340px;display:flex;flex-direction:column;border-radius:6px;background:#1c1c1c;border:1px solid #444;box-shadow:0 16px 44px rgba(0,0,0,.7);z-index:6}
 .lg-pal-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 2px;font-weight:700;color:#eee}
