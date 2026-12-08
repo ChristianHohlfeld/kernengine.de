@@ -500,14 +500,22 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
     abgezogen.
 - **Kollision wie in MuJoCo:** jedes kollidierende Teil eine konvexe Hülle, aus dem Import
   (`src/game/micro_duck_model.inc`).
-  - Sohlen: Reibung 1.
-  - XL330-Gehäuse: reibungsfrei, wie im Training.
+  - Sohlen: Reibung 1, Priorität 1 (Training, `FULL_COLLISION`).
+  - XL330-Gehäuse: wie im Training (`condim` 1, Reibung 1; MuJoCo mischt mit dem Boden: es haftet).
   - Schnabelpolster: Reibung 1. Sie greifen.
-  - Schalen von Rumpf und Kopf: Reibung 0,5. Darauf liegt eine gestürzte Ente und rutscht nicht
-    wie auf Eis. Die Schalen berühren die Ente selbst nie.
+  - Was in Pollens Testszene (`scene.xml`, `robot_groundcontact.xml`) außer den Sohlen den Boden
+    berührt: Akku (`np_f970`), Hüften, Beine, die beiden Kopfschalen und der Kieferrahmen (auf dem
+    Mund-Glied) - jedes Teil seine eigene Hülle, Reibung 1 (MJCF). Darauf liegt eine gestürzte
+    Ente. Rumpf, Kopf und Mund berühren die Ente selbst nie (sie umschließen die Servos ihrer
+    Nachbarn); die Hüften und Beine schon, wie in der Testszene.
   - Alle diese Teile berühren nach MuJoCos Kontaktgesetz, jedes Glied mit seiner Punktmasse
-    (`body_invweight0`); Sohlen und Reifen stehen auf den Punkten, die MuJoCo findet
-    (`kern/third_party/microduck/mujoco_constants.json`).
+    (`body_invweight0`), gegen den Boden und gegeneinander. Gegen ein bewegliches Ding ohne dieses
+    Gesetz (Socke, Ball) ist es Box3Ds eigener Kontakt: Kern löst die weichen Zeilen nicht mit dem
+    leichten Ding zusammen, und der Kieferrahmen ging durch die Socke (Box3D-Patch, `KERN: soft
+    contact`).
+  - Auf flachem Boden stehen Sohlen, Reifen und die Teile der Testszene auf den Punkten, die MuJoCo
+    findet (`kern/third_party/microduck/mujoco_constants.json`): meist einem, auf dem ein liegender
+    Kopf kippeln kann.
 - **Selbstkollision (Training und Lehrer-Bühne, `micro_duck_actors(…, soles_only)`).** In Pollens
   Laufrezept berühren nur die zwei Sohlen etwas (mjlab `CollisionCfg FULL_COLLISION`,
   `disable_other_geoms`): Dort geht ein Fuß durch die Hüfte oder das andere Bein, der echte Roboter
