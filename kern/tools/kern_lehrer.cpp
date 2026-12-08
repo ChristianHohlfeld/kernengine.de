@@ -543,18 +543,28 @@ int referenz(const Options& o) {
       std::fprintf(f, "},\"reibkraft\":");
       json_numbers(f, p.servo_friction_given, 14);
       std::map<std::string, f32> carried;
+      std::map<std::string, int> carrying;
       for (const auto& link : links) {
         std::vector<physics::ContactPoint> points;
         if (link.second.valid()) w.physics().contact_points(link.second, points);
-        for (const physics::ContactPoint& c : points)
-          if (std::fabs(c.normal.z) >= 0.7f && c.point.z <= 0.005f * S)  // the floor, not another link
-            carried[link.first] += c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3;
+        for (const physics::ContactPoint& c : points) {
+          if (std::fabs(c.normal.z) < 0.7f || c.point.z > 0.005f * S) continue;  // the floor, not another link
+          const f32 force = c.step_impulse / (sub_step * static_cast<f32>(game::kWalkerSubsteps)) / S3;
+          if (!(force > 0)) continue;
+          carried[link.first] += force;
+          ++carrying[link.first];
+        }
       }
       std::fprintf(f, ",\"boden_glieder\":{");
       bool first_link = true;
       for (const auto& c : carried) {
-        if (!(c.second > 0)) continue;
         std::fprintf(f, "%s\"%s\":%.6g", first_link ? "" : ",", c.first.c_str(), static_cast<double>(c.second));
+        first_link = false;
+      }
+      std::fprintf(f, "},\"boden_punkte\":{");
+      first_link = true;
+      for (const auto& c : carrying) {
+        std::fprintf(f, "%s\"%s\":%d", first_link ? "" : ",", c.first.c_str(), c.second);
         first_link = false;
       }
       std::fprintf(f, "}");

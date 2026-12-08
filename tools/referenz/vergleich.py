@@ -508,6 +508,23 @@ def main():
         rep.info("lauf", f"{label} nach 2 s: worauf der Roboter liegt (Bodenkraft je Glied, N, IST / SOLL)",
                  ", ".join(f"{k} {la.get(k, 0.0):.2f} / {lb.get(k, 0.0):.2f}" for k in order) +
                  f"; zusammen {sum(la.values()):.2f} / {sum(lb.values()):.2f}")
+        if "boden_punkte" in x["ticks"][0] and "boden_punkte" in y["ticks"][0]:
+            def points(run, k):
+                return float(np.mean([t["boden_punkte"].get(k, 0) for t in run["ticks"][settle:]]))
+            rep.info("lauf", f"{label} nach 2 s: Kontaktpunkte je Glied (Mittel, IST / SOLL)",
+                     ", ".join(f"{k} {points(x, k):.2f} / {points(y, k):.2f}" for k in order))
+        def spin(run):
+            w = np.array([t["w"] for t in run["ticks"][settle:]])
+            return np.sqrt(np.mean(w ** 2, axis=0))
+        sa, sb = spin(x), spin(y)
+        rep.info("lauf", f"{label} nach 2 s: Rumpf-Drehgeschwindigkeit je Weltachse x, y, z (Effektivwert, rad/s, IST / SOLL)",
+                 ", ".join(f"{a} {u:.4f} / {v:.4f}" for a, u, v in zip("xyz", sa, sb)))
+        if "boden_geome" in y["ticks"][0]:
+            ticks = y["ticks"][settle:]
+            geoms = {g for t in ticks for g in t["boden_geome"]}
+            mean = {g: float(np.mean([t["boden_geome"].get(g, 0.0) for t in ticks])) for g in geoms}
+            rep.info("lauf", f"{label} nach 2 s: die Geome des SOLL auf dem Boden (N)",
+                     ", ".join(f"{g} {v:.2f}" for g, v in sorted(mean.items(), key=lambda kv: -kv[1])))
     # Measured: what BAM's friction model is given and gives, tick by tick, where the two robots are
     # still in the same state - the run "home" (no policy) until the reference tips over.
     names = km.get("servo", {}).get("namen")

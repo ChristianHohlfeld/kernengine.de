@@ -311,18 +311,25 @@ def link_name(model, body):
 
 def floor_loads(model, data):
     """What carries the robot on the floor now, link by link (link_name): the normal force (N) of all
-    its geoms' contacts with the floor, soles included - where a fallen robot lies."""
+    its geoms' contacts with the floor, soles included - where a fallen robot lies; how many contact
+    points carry each link; and which geoms (by name, else "geom <id>") carry how much."""
     floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
-    out, force = {}, np.zeros(6)
+    out, points, geoms, force = {}, {}, {}, np.zeros(6)
     for i in range(data.ncon):
         c = data.contact[i]
         g1, g2 = int(c.geom[0]), int(c.geom[1])
         if floor not in (g1, g2):
             continue
         mujoco.mj_contactForce(model, data, i, force)
-        name = link_name(model, int(model.geom_bodyid[g2 if g1 == floor else g1]))
+        if not force[0] > 0:
+            continue
+        mine = g2 if g1 == floor else g1
+        name = link_name(model, int(model.geom_bodyid[mine]))
         out[name] = out.get(name, 0.0) + float(force[0])
-    return {k: v for k, v in out.items() if v > 0}
+        points[name] = points.get(name, 0) + 1
+        geom = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, mine) or f"geom {mine}"
+        geoms[geom] = geoms.get(geom, 0.0) + float(force[0])
+    return out, points, geoms
 
 
 def foot_contacts(model, data, feet):
@@ -477,6 +484,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
         if watch:
             watch.tick(model, data, action, policy)
         kontakt, andere = foot_contacts(model, data, feet)
+        lying = floor_loads(model, data)
         # the robot touching itself (two of its own geoms): Pollen's test scene has that, training's model less
         selbst = int(sum(1 for c in data.contact[:data.ncon] if floor_geom not in (int(c.geom[0]), int(c.geom[1]))))
         quat = data.qpos[qadr + 3:qadr + 7].copy()
@@ -491,7 +499,7 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
                       "tempo": data.qvel[policy.joint_qvel_indices].tolist(),
                       "aktion": action.tolist(), "obs": obs.tolist(),
                       "moment": data.ctrl[:len(policy.default_pose)].tolist(),
-                      "kontakt": kontakt, "boden_sonst": andere, "boden_glieder": floor_loads(model, data), "selbst": selbst, "servo": dict(servo),
+                      "kontakt": kontakt, "boden_sonst": andere, "boden_glieder": lying[0], "boden_punkte": lying[1], "boden_geome": lying[2], "selbst": selbst, "servo": dict(servo),
                       **({"spiel": [float(data.qpos[a[0]]) for a in play_adr], "spiel_tempo": [float(data.qvel[a[1]]) for a in play_adr]}
                          if play and all(play_adr) else {}),
                       # the friction each servo's joint gave in the last step (N*m)
