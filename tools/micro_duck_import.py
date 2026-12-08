@@ -193,6 +193,7 @@ GRIP_PADS = {"jaw_soft": "mouth", "soft_mouth_top": "head"}  # the beak's soft p
 SHELL_LINKS = ("trunk_base", "jaw_soft")  # bodies whose convex shell collides (housings inside)
 SHELL_FRICTION = 0.5  # PLA shell on a floor
 PAD_FRICTION = 1.0
+KIND_HOUSING, KIND_SOLE, KIND_PAD = 0, 1, 2  # DuckHullKind (walker.cpp): what a hull is, never told by its friction
 MESH_BUDGET = 0.08  # triangles kept per part (vertex clustering, tools/mesh_simplify.py)
 THIN_PARTS = ("shell", "face_part")  # printed shells: walls of about 1.5 mm
 THIN_CELL = 0.001  # m: clustering cells on them stay below the wall thickness
@@ -719,7 +720,7 @@ def main():
                 one, floor_side, anywhere = ms.hull_points_fit(pw, 44, toward=(0, 0, -1), cone_deg=30.0, rest=14)
                 print("sole on link %d: %d points, %.3f mm from the mesh's hull on the floor's side, %.3f mm anywhere"
                       % (remap[i], len(one), 1000 * floor_side, 1000 * anywhere))
-                hulls.append((remap[i], 1.0, True, one))
+                hulls.append((remap[i], 1.0, KIND_SOLE, one))
                 sole_links[b["name"]] = (remap[i], pw)
             else:
                 # An XL330 housing: condim 1 and MJCF's default friction (1) in FULL_COLLISION. Against
@@ -727,13 +728,14 @@ def main():
                 # the larger of each (mj_contactParam, mujoco_warp collision_core.contact_params):
                 # condim 3, friction 1 - a housing on the floor grips. Among themselves (condim 1 both)
                 # they slide, and Kern's self-collision set is frictionless (micro_duck_self.inc).
-                hulls.append((remap[i], HOUSING_FRICTION, False, ms.hull_points(pw, 40)))
+                hulls.append((remap[i], HOUSING_FRICTION, KIND_HOUSING, ms.hull_points(pw, 40)))
     for li, p in pads:
-        hulls.append((li, PAD_FRICTION, False, p["hull"]))
+        hulls.append((li, PAD_FRICTION, KIND_PAD, p["hull"]))
     flat = []
     w("const DuckHullDef kDuckHulls[] = {")
-    for li, fr, sole, H in hulls:
-        w("    {%d, %s, %s, %d, %d}," % (li, cf(fr), "true" if sole else "false", len(flat) // 3, len(H)))
+    kinds = {KIND_HOUSING: "kDuckHousing", KIND_SOLE: "kDuckSole", KIND_PAD: "kDuckPad"}
+    for li, fr, kind, H in hulls:
+        w("    {%d, %s, %s, %d, %d}," % (li, cf(fr), kinds[kind], len(flat) // 3, len(H)))
         flat += [x for p in H for x in p]
     w("};")
     w("const float kDuckHullPoints[] = {")

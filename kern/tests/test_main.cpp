@@ -14631,6 +14631,23 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
+TEST(micro_duck_housings_touch_by_mujocos_law_and_only_the_beaks_pads_are_tpu) {
+  // What a hull is comes from the importer (DuckHullKind), not from its friction: since the housings
+  // have MuJoCo's friction 1 on the floor, they must still touch by MuJoCo's contact law (soft) and
+  // not as the beak's pads (Box3D's own contact, TPU).
+  int housings = 0, pads = 0, soles = 0;
+  for (const game::Actor& a : game::micro_duck_actors())
+    for (const game::ColliderComponent& c : a.colliders) {
+      if (c.shape != game::ColliderShape::hull) continue;
+      if (c.surface == "tpu") { ++pads; CHECK(c.soft_mass == 0); continue; }
+      CHECK(c.soft_mass > 0);
+      if (c.priority == 1) ++soles; else ++housings;
+    }
+  CHECK(pads == 2);
+  CHECK(soles == 2);
+  CHECK(housings >= 15);
+}
+
 TEST(micro_duck_rolls_forward_on_its_skates) {
   // roller.onnx at the manifest's action scale: forward on the stick it skates (the rollers model's
   // free wheels), and it stays on its feet.
