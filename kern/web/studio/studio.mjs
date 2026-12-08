@@ -991,8 +991,9 @@ class StudioPage {
 
   render(s) {
     const logicOpen = !!s.logic?.open;
-    if (this.wasLogicOpen && !logicOpen && this.bpRestoreDrawer) this.toggleDrawer("blueprints");
-    this.wasLogicOpen = logicOpen;
+    // (bpOpen put the drawer away for the Blueprint editor: once it is closed - whenever the page sees that, at any
+    // frame rate - the drawer is back)
+    if (!logicOpen && this.bpRestoreDrawer) this.toggleDrawer("blueprints");
     $("#logicEditor").hidden = !logicOpen;
     $("#main").classList.toggle("logic-open", logicOpen);  // the Blueprint editor has its own panels
     // Closing the editor must not leave the keyboard focus on a hidden control (keys would vanish).
