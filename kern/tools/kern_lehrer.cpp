@@ -142,7 +142,9 @@ int evaluate(const Options& o) {
   }
   if (o.task == "velocity") {  // does it walk? (stand, forward, turn on the clean robot; then as training varies it)
     const f32 seconds = 20;
-    const WalkReport r = evaluate_walking(act_onnx, &p, recipe_for("velocity"), seconds);
+    Recipe recipe = recipe_for("velocity");
+    if (!load_profile(o.profile, recipe.servo)) return 1;  // (--profil: a network trained for other servos, on those)
+    const WalkReport r = evaluate_walking(act_onnx, &p, recipe, seconds);
     std::printf("%s (clean robot, each command held %.0f s, measured after 2 s)\n", o.eval.c_str(), static_cast<double>(seconds));
     const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
     const char* names[3] = {"stand", "forward", "turn"};
@@ -153,9 +155,9 @@ int evaluate(const Options& o) {
                   static_cast<double>(t.touchdowns), t.fell ? "FELL" : "upright", static_cast<double>(t.seconds), t.self_contact_ticks);
     }
     const i32 n = std::max(o.episodes, 32);
-    const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe_for("velocity"), n, 5000, seconds);
-    std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s)\n",
-                o.eval.c_str(), w.episodes, static_cast<double>(seconds));
+    const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe, n, 5000, seconds);
+    std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s; servos %s)\n",
+                o.eval.c_str(), w.episodes, static_cast<double>(seconds), recipe.servo.name.c_str());
     std::printf("  falls %d of %d, stood %.1f of %.0f s, self-contact ticks %d (upright %d, in a fall's last second %d, else tilted)\n", w.falls, w.episodes,
                 static_cast<double>(w.seconds), static_cast<double>(seconds) * w.episodes, w.self_contact_ticks, w.self_contact_upright, w.self_contact_falling);
     std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
@@ -1119,7 +1121,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
-                   "       kern_lehrer --eval policy.onnx --task velocity                does a walking network walk (stand, forward, turn)\n"
+                   "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910]   does a walking network walk (stand, forward, turn), on these servos\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
