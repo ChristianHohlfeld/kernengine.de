@@ -566,7 +566,7 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
   if (standing && in_place) {
     out[4] = 0;
   } else if (ahead > coast) {  // on its way (from a stand with a firm push)
-    out[0] = !walking || !started ? 1.0f : (ahead > 0.06f ? 0.15f : 0.12f) / 0.3f;
+    out[0] = !walking || !started ? 1.0f : (ahead > 0.06f ? 0.18f : 0.15f) / 0.3f;  // (above the play layer's dead band)
     out[1] = walking ? clamp(side / 0.03f, -1.0f, 1.0f) * 0.5f : 0.0f;
     out[2] = walking && std::fabs(steer) >= 0.04f ? steer : 0.0f;
     return;

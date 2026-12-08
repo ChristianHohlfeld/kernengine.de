@@ -40,7 +40,10 @@ constexpr f32 kBallRestS = 15, kSockRestS = 40;  // habituation after a kick / a
 constexpr f32 kPutDownM = 0.25f;                // carried at least this far, letting go is putting it down
 constexpr f32 kStillCapS = 4;                   // standing still / walking: reported up to this long
 constexpr f32 kStartKickS = 0.6f, kMinWalkVx = 0.15f;  // autod's (walker_brain.cpp kStartKickS, kMinWalkVx)
-constexpr f32 kDeadBand = 0.2f;  // of the walking command's range (0.06 m/s, 0.04 m/s, 0.2 rad/s), like a gamepad stick's
+constexpr f32 kDeadBand = 0.2f;  // of the walking command's range (0.04 m/s sideways, 0.2 rad/s), like a gamepad stick's
+// Forwards wider: velstand v7 keeps walking down to 0.1 m/s (kern_lehrer --huelle-messen), so "stop"
+// must lie clearly below the slowest pace the play layer walks at (0.15 m/s).
+constexpr f32 kForwardDeadBand = 0.35f;  // 0.105 m/s
 // The action's ranges (the pad's: robotd_params::drive; the head's training ranges).
 constexpr f32 kVx = 0.3f, kVy = 0.2f, kWz = 1.0f, kYaw = 1.1f, kPitch = 1.1f, kNeck = 1.1f;
 
@@ -228,7 +231,7 @@ void GameWorld::play_walker(WalkerBrain& w, f32 dt) {
   // when a network answers 0.1 instead of 0.
   auto band = [](f32 v, f32 b) { v = clamp(v, -1.0f, 1.0f); return std::fabs(v) < b ? 0.0f : v; };
   auto walk = [&](f32 v) { return band(v, kDeadBand); };
-  auto forward = walk;
+  auto forward = [&](f32 v) { return band(v, kForwardDeadBand); };
   // Standing still is what the legs do, not what it was told: both soles on the floor. (Told "a little
   // forward", Pollen's gait may not step at all - that is standing, wherever the threshold lies in
   // this physics or on the real duck.)
