@@ -122,7 +122,9 @@
   </main>
 
   <section id="drawer" hidden>
+    <div class="splitter h" id="drawerSplit" title="Drag: the drawer's height"></div>
     <div class="drawer-head tabs">
+      <button class="tab" data-dtab="blueprints" title="The project's Blueprints - its logic: open, rename, copy, move, delete">Blueprints</button>
       <button class="tab active" data-dtab="place">Place Actors</button>
       <button class="tab" data-dtab="textures">Textures</button>
       <button class="tab" data-dtab="sounds">Sounds</button>
@@ -132,6 +134,7 @@
       <button class="ph icon" id="drawerClose" title="Close (Ctrl+Space)" data-icon="close"></button>
     </div>
     <div class="drawer-body">
+      <div id="bpPane" class="dpane" hidden></div>
       <div id="placePane" class="dpane"></div>
       <div id="texturePane" class="dpane" hidden></div>
       <div id="soundPane" class="dpane" hidden></div>

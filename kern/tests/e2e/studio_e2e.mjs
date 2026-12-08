@@ -602,6 +602,43 @@ const vpCenter = async (page, i = 0) => {
     await page.click('#projectBody [data-act="addBp"]');
     check(await until(async () => /the project has a Blueprint "Spiel" already/.test(await page.locator("#toast").textContent())) &&
           (await state(page)).project.blueprints.length === 1, "project: a name stands once (the page says so)");
+    // The project's Blueprints in the Content Drawer, as a content browser: a tile each; a double-click opens it;
+    // copied (and named) from its menu, moved by dragging it onto a folder, deleted with Delete - each one undo step
+    if (await page.locator("#drawer").isHidden()) await page.click("#drawerBtn");
+    await page.click('#drawer .tab[data-dtab="blueprints"]');
+    const bpTile = name => page.locator(`#bpPane .bp-tile[data-bp="${name}"]`);
+    check(await until(async () => await bpTile("Spiel").isVisible()), "blueprints: the Content Drawer shows the project's Blueprint as a tile");
+    await bpTile("Spiel").dblclick();
+    const bpOpened = await until(async () => { const l = (await state(page)).logic; return l?.open && l.program && l.ownerName === "Spiel"; });
+    const drawerAfter = await page.locator("#drawer").isHidden();
+    check(bpOpened && drawerAfter, "blueprints: a double-click opens it in the Blueprint editor (the drawer makes room)" +
+          (bpOpened && drawerAfter ? "" : `: opened ${!!bpOpened}, drawer hidden ${drawerAfter}, logic ${JSON.stringify((await state(page)).logic?.ownerName ?? null)}, errors ${JSON.stringify(errors.slice(-3))}`));
+    if (!drawerAfter) await page.click("#drawerClose");
+    await cmd(page, {cmd: "logicClose"});
+    await page.click("#drawerBtn");
+    await bpTile("Spiel").click({button: "right"});
+    await page.locator("#menuLayer .mi", {hasText: /^Duplicate/}).click();
+    const bpRename = page.locator("#bpPane .bp-rename");
+    check(await until(async () => await bpRename.isVisible()) && (await state(page)).project.blueprints.some(b => b.name === "Spiel_Copy"),
+          "blueprints: Duplicate copies it - and asks for the copy's name");
+    await bpRename.fill("Spiel2");
+    await bpRename.press("Enter");
+    check(await until(async () => (await state(page)).project.blueprints.map(b => b.name).join() === "Spiel,Spiel2"), "blueprints: the copy is named in place");
+    await page.click("#bpPane [data-bp-newfolder]");
+    check(await until(async () => await page.locator('#bpPane .bp-frow[data-folder="NewFolder"]').isVisible()), "blueprints: New Folder makes a folder");
+    await page.click("#bpPane [data-folder-all]");
+    await bpTile("Spiel2").dragTo(page.locator('#bpPane .bp-frow[data-folder="NewFolder"]'));
+    check(await until(async () => (await state(page)).project.blueprints.find(b => b.name === "Spiel2")?.folder === "NewFolder"),
+          "blueprints: a tile dragged onto a folder moves the Blueprint there");
+    const actorsBefore = JSON.stringify((await state(page)).actors);
+    await bpTile("Spiel2").click();
+    await page.keyboard.press("Delete");
+    check(await until(async () => (await state(page)).project.blueprints.map(b => b.name).join() === "Spiel") &&
+          JSON.stringify((await state(page)).actors) === actorsBefore, "blueprints: Delete removes it (and nothing of the level)");
+    await cmd(page, {cmd: "undo"});
+    check(await until(async () => (await state(page)).project.blueprints.some(b => b.name === "Spiel2")), "blueprints: undo brings it back");
+    await cmd(page, {cmd: "projectBlueprint", op: "remove", name: "Spiel2"});
+    await page.click("#drawerClose");
     await page.setInputFiles("#fileProject", {name: "bad.kproject", mimeType: "application/json", buffer: Buffer.from('{"format":"kern-project","startLevel":"x"}')});
     check(await until(async () => (await state(page)).log.some(e => /startLevel "x": is none of the project.s levels/.test(e[1]))), "project: a wrong file is refused with where and why");
     // (a project opens with its levels - the .kproject and the files of the levels it names, chosen together; alone it

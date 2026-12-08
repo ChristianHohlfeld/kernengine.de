@@ -17715,8 +17715,25 @@ TEST(studio_project) {
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", "Mathe"}, {"library", true}})["ok"].as_bool());
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", "Spiel"}})["error"].as_string() == "the project has a Blueprint \"Spiel\" already");
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", ""}})["error"].as_string() == "a program Blueprint needs a name");
-  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "move"}, {"name", "Spiel"}})["error"].as_string().find("op must be add, remove or rename") != std::string::npos);
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "fly"}, {"name", "Spiel"}})["error"].as_string().find("op must be add, remove, rename, duplicate or move") != std::string::npos);
   CHECK(f.s->project().blueprints.size() == 2 && f.s->project().blueprints[1].logic.library);
+  // folders (the Content Drawer's Blueprints): a Blueprint is added in one, moved to another or to none - each an undo step
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", "Hilfe"}, {"library", true}, {"folder", "Werkzeug"}})["ok"].as_bool());
+  CHECK(f.s->project().blueprint("Hilfe")->folder == "Werkzeug");
+  st = f.s->state();
+  CHECK(st["project"]["blueprints"][2]["folder"].as_string() == "Werkzeug" && st["project"]["blueprints"][2]["functions"].as_number() == 0);
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "move"}, {"name", "Hilfe"}, {"folder", "Spiel/Regeln"}})["ok"].as_bool());
+  CHECK(f.s->project().blueprint("Hilfe")->folder == "Spiel/Regeln");
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "move"}, {"name", "Hilfe"}})["error"].as_string().find("folder is the folder's name") != std::string::npos);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.s->project().blueprint("Hilfe")->folder == "Werkzeug");
+  // a copy: under its own name, at the end, its folder and logic the original's; a name stands once
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "duplicate"}, {"name", "Hilfe"}, {"to", "Spiel"}})["error"].as_string() == "the project has a Blueprint \"Spiel\" already");
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "duplicate"}, {"name", "Hilfe"}, {"to", "Hilfe2"}})["ok"].as_bool());
+  CHECK(f.s->project().blueprints.size() == 4 && f.s->project().blueprints[3].name == "Hilfe2" && f.s->project().blueprints[3].folder == "Werkzeug" &&
+        f.s->project().blueprints[3].logic.library);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool() && f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.s->project().blueprints.size() == 2);
   // a program Blueprint in the logic editor: its edits change the project, not the level, and are undone like any
   CHECK(!cmd({{"cmd", "logicOpen"}, {"program", "Nope"}})["ok"].as_bool());
   CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Mathe"}})["ok"].as_bool());
@@ -17725,8 +17742,16 @@ TEST(studio_project) {
   CHECK(applied["ok"].as_bool());
   if (!applied["ok"].as_bool()) std::printf("    %s\n", applied["error"].as_string().c_str());
   CHECK(f.s->project().blueprints[1].logic.functions.size() == 1 && f.s->project().blueprints[1].logic.library);
+  // a Blueprint opens on its logic: nothing stands with the events of the library - it opens on its function's sheet;
+  // or on the function asked for (one it does not have: refused, with the name)
+  CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Spiel"}})["ok"].as_bool() && cmd({{"cmd", "logicOpen"}, {"program", "Mathe"}})["ok"].as_bool());
+  CHECK(f.s->state()["logic"]["sheet"].as_string() == "clamped" && f.s->state()["logic"]["nodes"].size() > 0);
+  CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Mathe"}, {"function", "clamped"}})["ok"].as_bool() && f.s->state()["logic"]["sheet"].as_string() == "clamped");
+  CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Mathe"}, {"function", "nope"}})["error"].as_string() == "the Blueprint Mathe has no function \"nope\"");
+  CHECK(f.s->state()["project"]["blueprints"][1]["functions"].as_number() == 1);
   CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Spiel"}})["ok"].as_bool());
   st = f.s->state();
+  CHECK(st["logic"]["sheet"].as_string().empty());   // (an empty Blueprint: its events)
   CHECK(st["logic"]["program"].as_bool() && st["logic"]["ownerName"].as_string() == "Spiel" && st["project"]["blueprints"][0]["open"].as_bool());
   CHECK(st["logic"]["owners"].size() == 2);  // the program's Blueprints, no level graph
   CHECK(cmd({{"cmd", "logicVariable"}, {"op", "add"}, {"name", "Score"}, {"type", "i64"}})["ok"].as_bool());
