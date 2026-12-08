@@ -1733,7 +1733,7 @@ class StudioPage {
     const folders = this.bpFolders(list);
     if (this.bpFolder != null && !folders.includes(this.bpFolder) && this.bpFolder !== "") this.bpFolder = null;
     const at = this.bpFolder;   // null: all; "": the ones in no folder; else a folder
-    const key = JSON.stringify([list, q, at, folders, this.bpRenaming]);   // (the selection: bpSelect, without drawing anew)
+    const key = JSON.stringify([list, p.dirty, q, at, folders, this.bpRenaming]);   // (the selection: bpSelect, without drawing anew)
     if (key === this.panelKeys.blueprints) return;
     this.panelKeys.blueprints = key;
     const pane = $("#bpPane");
@@ -1761,7 +1761,8 @@ class StudioPage {
     const hadFocus = pane.contains(document.activeElement) && !document.activeElement.matches(".bp-rename");
     pane.innerHTML = `<div class="bp-browser"><nav class="bp-folders">${nav}</nav><div class="bp-main">
       <div class="bp-bar"><button class="btn" data-bp-add>${icon("plus")}<span>Add</span></button><span class="bp-where">${where}</span><span class="dim">${shown.length} ${shown.length === 1 ? "item" : "items"}</span>
-        <span class="spacer"></span><span class="dim bp-hint">Double-click opens · right-click for more · drag onto a folder moves</span></div>
+        <span class="spacer"></span><span class="dim bp-hint">Double-click opens · right-click for more · drag onto a folder moves</span>
+        <button class="btn" data-bp-save title="Save Project: the .kproject with its Blueprints"${p.dirty ? "" : " disabled"}>${icon("save")}<span>Save Project${p.dirty ? " *" : ""}</span></button></div>
       <div class="bp-grid">${grid || `<div class="empty dim">${list.length ? "No Blueprint here" : "The project has no Blueprints yet - Add makes one"}</div>`}</div></div></div>`;
     if (hadFocus && this.bpSel != null) pane.querySelector(`.bp-tile[data-bp="${CSS.escape(this.bpSel)}"]`)?.focus();
     const input = pane.querySelector(".bp-rename");
@@ -1787,6 +1788,7 @@ class StudioPage {
     pane.addEventListener("click", e => {
       if (e.target.closest(".bp-rename")) return;
       if (e.target.closest("[data-bp-newfolder]")) return this.bpNewFolder();
+      if (e.target.closest("[data-bp-save]")) return this.saveProject();
       const add = e.target.closest("[data-bp-add]");
       if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
       const name = bpOf(e);
@@ -2312,7 +2314,8 @@ class StudioPage {
       }
       if (this.state?.logic?.open) {
         const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
-        if (!(mod && (k === "z" || k === "y" || k === "s")) && e.code !== "F1") return;
+        // (and Ctrl+Space: the Content Drawer - the project's Blueprints - opens over the Blueprint editor too)
+        if (!(mod && (k === "z" || k === "y" || k === "s" || e.code === "Space")) && e.code !== "F1") return;
       }
       if (e.key === "Alt") e.preventDefault();  // keep the browser's menu bar out of Alt shortcuts
       if (down && e.code === "F1" && !e.shiftKey) { e.preventDefault(); this.engine.command({cmd: "dialog", name: "controls"}); this.flushUi(); return; }

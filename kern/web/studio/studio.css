@@ -258,14 +258,15 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-tile.folder::after { background: #c9a54a; }
 .bp-tile:hover { border-color: var(--accent-line); background: #18191c; }
 .bp-tile.sel, .bp-tile:focus-visible { border-color: var(--accent); background: #1b2433; }
-.bp-thumb { position: relative; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #23324a, #161c27); color: #7fb2ec; }
+.bp-thumb { position: relative; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #23324a, #161c27); color: #7fb2ec; }
 .bp-tile.lib .bp-thumb { background: linear-gradient(160deg, #33264a, #1b1527); color: #b995ea; }
 .bp-tile.folder .bp-thumb { background: none; color: #c9a54a; }
-.bp-thumb svg { width: 30px; height: 30px; }
+.bp-thumb svg { width: 26px; height: 26px; }
 .bp-dot { position: absolute; right: -3px; top: -3px; width: 9px; height: 9px; border-radius: 50%; background: #4caf50; border: 2px solid var(--bg1); }
 .bp-name { font-size: 11.5px; color: var(--text-hi); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 .bp-kind, .bp-meta { font-size: 10px; color: var(--faint); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bp-meta { padding-bottom: 7px; }
+.bp-meta { padding-bottom: 6px; }
+.bp-bar .btn[disabled] { opacity: .45; }
 .bp-rename { width: 100%; font-size: 11px; }
 #app.compact .bp-folders { flex-basis: 130px; }
 #app.compact .bp-hint { display: none; }
