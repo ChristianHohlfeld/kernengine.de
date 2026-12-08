@@ -85,9 +85,12 @@ order() {
 import json, sys, uuid
 order = json.load(open(sys.argv[1]))
 workers = int(sys.argv[4])
-print(json.dumps({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[2])), "build": sys.argv[3],
-                  "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
-                  "seed": order["seed"]}))
+job = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[2])), "build": sys.argv[3],
+       "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
+       "seed": order["seed"]}
+if "servo" in order:
+    job["servo"] = order["servo"]   # the robot's servos (kern_lehrer --profil)
+print(json.dumps(job))
 PY
   )"; then
     say "the standing order kern/tools/mag-auftrag.json cannot be read" >&2; return 0

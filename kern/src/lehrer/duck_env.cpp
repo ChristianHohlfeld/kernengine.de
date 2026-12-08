@@ -135,7 +135,9 @@ void DuckEnv::reset() {
     };
     // This robot's gears and battery (Pollen's training: one friction factor, one voltage and one
     // sag per robot - FrictionDRBamActuator, vin_range, vin_drop_gain_range).
-    const f32 friction_scale = spread(servo.friction_scale, servo.spread_friction, "gear_friction");
+    if (servo.friction_scale_max > servo.friction_scale_min) note_varied("gear_friction");
+    const f32 friction_scale = servo.friction_scale_max > servo.friction_scale_min ? rng_.uniform(servo.friction_scale_min, servo.friction_scale_max)
+                                                                                   : spread(servo.friction_scale, servo.spread_friction, "gear_friction");
     if (servo.voltage_max > servo.voltage_min) note_varied("battery_voltage");
     if (servo.voltage_drop_max > servo.voltage_drop_min) note_varied("battery_sag");
     const f32 voltage = servo.voltage_max > servo.voltage_min ? rng_.uniform(servo.voltage_min, servo.voltage_max) : servo.voltage;

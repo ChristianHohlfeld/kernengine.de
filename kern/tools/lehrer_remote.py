@@ -188,7 +188,7 @@ def atomic_json(path, data):
     finally: os.close(fd)
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -214,6 +214,13 @@ def validate(data, build, workers):
             if type(val) not in (int,float) or not math.isfinite(val) or not 0 < val <= 1:
                 raise ValueError("invalid "+key)
             cfg[key] = val
+    # The robot's servos (kern_lehrer --profil, a servo Kern knows by name); none: Pollen's XL330.
+    servo = data.get("servo")
+    if servo is not None:
+        if servo not in ("xl330","hd1910"):
+            raise ValueError("invalid servo")
+        if servo != "xl330":
+            cfg["servo"] = servo
     return cfg
 
 class Job:
@@ -447,7 +454,7 @@ class Job:
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             resume = self.dir/"resume.ckpt"

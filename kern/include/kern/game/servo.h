@@ -41,6 +41,12 @@ struct ServoProfile {
   // factor is drawn within spread_friction.
   f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
   f32 voltage_min = 0, voltage_max = 0, voltage_drop_min = 0, voltage_drop_max = -1;
+  /// The range training draws the gearbox's friction factor from (per robot; max below min: within
+  /// spread_friction about friction_scale instead).
+  f32 friction_scale_min = 0, friction_scale_max = -1;
+  /// The gear play, half its range in rad (0: the robot model's own, the Micro Duck's +-1 degree). It
+  /// is in the robot where training has it (Task::gear_play).
+  f32 play = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;

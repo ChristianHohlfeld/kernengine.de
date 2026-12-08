@@ -350,6 +350,22 @@ ServoProfile hd1910_profile() {
   p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
   p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
   p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
+  // What training draws around it, as xgoduck_rl trains this servo (the robot's own randomisation stays
+  // the Micro Duck's): the battery 7.4-8.0 V with a sag of 0-0.2 V per N*m (robot/xgoduck_constants.py
+  // vin_range, vin_drop_gain_range), the gearbox's friction budget x0.9-1.3 (tasks/xgoduck_physics.py
+  // SERVO_FRICTION_SCALE_RANGE), the rotor inertia +-10 % (ARMATURE_RANDOMIZATION_RANGE), the command
+  // 0-6 physics steps of 5 ms late (delay_min_lag, delay_max_lag), gear play +-1.5 degrees
+  // (robot_walk_backlash.xml, class backlash: range +-0.02618 rad).
+  p.voltage_min = 7.4f;
+  p.voltage_max = 8.0f;
+  p.voltage_drop_min = 0.0f;
+  p.voltage_drop_max = 0.2f;
+  p.friction_scale_min = 0.9f;
+  p.friction_scale_max = 1.3f;
+  p.spread_armature = 0.1f;
+  p.delay_min = 0.0f;
+  p.delay_max = 0.030f;
+  p.play = 0.026179938779914945f;
   return p;
 }
 
@@ -386,6 +402,7 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_voltage = p.voltage;
     j.servo_voltage_drop = p.voltage_drop;
     j.servo_friction_scale = p.friction_scale;
+    if (j.play > 0 && p.play > 0) j.play = p.play / rt::kDegree;  // (a duck built with gear play: this servo's)
   }
 }
 

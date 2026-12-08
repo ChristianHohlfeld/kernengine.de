@@ -15427,6 +15427,20 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   game::ServoProfile back;
   std::string error;
   CHECK(game::servo_profile_from_json(game::to_json(hd), back, &error) && back.motor == hd.motor && back.armature == hd.armature);
+  // What training draws around it (xgoduck_rl's ranges) survives the file; the XL330's file is as before
+  // (no keys it does not use: its recipe and so the trainer stay the same).
+  CHECK(back.friction_scale_min == 0.9f && back.friction_scale_max == 1.3f && back.play == hd.play && back.voltage_max == 8.0f && back.delay_max == 0.03f);
+  CHECK(game::to_json(game::xl330_profile()).find("play") == std::string::npos && game::to_json(game::xl330_profile()).find("frictionScaleMin") == std::string::npos);
+  // Its gear play goes into a duck built with play (+-1.5 degrees instead of the Micro Duck's +-1).
+  {
+    game::Level l;
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+    game::set_micro_duck_servos(l, duck, hd);
+    const game::Actor* knee = l.find(duck + 4);
+    bool played = false;
+    for (const game::JointComponent& j : knee->joints) played = played || (j.servo && std::fabs(j.play - 1.5f) < 1e-4f);
+    CHECK(played);
+  }
   // On the bench against BAM's own simulator (bam/simulate.py, the one the fit was made with: Rhoban BAM
   // 62bd8ce, a point mass of 0.12 kg on a 6 cm arm, 0 hanging down, the goal 1.2 rad from 0.2 s on, 7.4 V,
   // no delay): there it hangs at 1.10652 rad after 2.4 s, the XL330 at 1.07809 rad. That simulator

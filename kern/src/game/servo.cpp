@@ -10,7 +10,9 @@ namespace kern::game {
 
 namespace {
 
-struct Field { const char* key; f32 ServoProfile::*member; f32 lo, hi; };
+// `quiet`: written only when it differs from a profile's default (the fields that came later), so that
+// a profile without them is the same file as before.
+struct Field { const char* key; f32 ServoProfile::*member; f32 lo, hi; bool quiet = false; };
 constexpr Field kFields[] = {
     {"stiffness", &ServoProfile::stiffness, 0, 1e6f},          {"damping", &ServoProfile::damping, 0, 1e6f},
     {"friction", &ServoProfile::friction, 0, 1e6f},            {"torque", &ServoProfile::torque, 0, 1e6f},
@@ -23,6 +25,8 @@ constexpr Field kFields[] = {
     {"frictionScale", &ServoProfile::friction_scale, 0, 100},   {"voltageMin", &ServoProfile::voltage_min, 0, 100},
     {"voltageMax", &ServoProfile::voltage_max, 0, 100},         {"voltageDropMin", &ServoProfile::voltage_drop_min, 0, 100},
     {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
+    {"frictionScaleMin", &ServoProfile::friction_scale_min, 0, 100, true}, {"frictionScaleMax", &ServoProfile::friction_scale_max, -1, 100, true},
+    {"play", &ServoProfile::play, 0, 0.5f, true},
 };
 
 }  // namespace
@@ -33,7 +37,9 @@ std::string to_json(const ServoProfile& p) {
   o.set("name", p.name);
   if (!p.source.empty()) o.set("source", p.source);
   if (!p.motor.empty()) o.set("motor", p.motor);
-  for (const Field& f : kFields) o.set(f.key, static_cast<f64>(p.*(f.member)));
+  const ServoProfile defaults;
+  for (const Field& f : kFields)
+    if (!f.quiet || p.*(f.member) != defaults.*(f.member)) o.set(f.key, static_cast<f64>(p.*(f.member)));
   return json::stringify(o, 2) + "\n";
 }
 
