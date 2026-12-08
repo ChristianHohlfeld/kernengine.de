@@ -609,8 +609,11 @@ const vpCenter = async (page, i = 0) => {
     const bpTile = name => page.locator(`#bpPane .bp-tile[data-bp="${name}"]`);
     check(await until(async () => await bpTile("Spiel").isVisible()), "blueprints: the Content Drawer shows the project's Blueprint as a tile");
     await bpTile("Spiel").dblclick();
-    check(await until(async () => { const l = (await state(page)).logic; return l?.open && l.program && l.ownerName === "Spiel"; }) &&
-          await page.locator("#drawer").isHidden(), "blueprints: a double-click opens it in the Blueprint editor (the drawer makes room)");
+    const bpOpened = await until(async () => { const l = (await state(page)).logic; return l?.open && l.program && l.ownerName === "Spiel"; });
+    const drawerAfter = await page.locator("#drawer").isHidden();
+    check(bpOpened && drawerAfter, "blueprints: a double-click opens it in the Blueprint editor (the drawer makes room)" +
+          (bpOpened && drawerAfter ? "" : `: opened ${!!bpOpened}, drawer hidden ${drawerAfter}, logic ${JSON.stringify((await state(page)).logic?.ownerName ?? null)}, errors ${JSON.stringify(errors.slice(-3))}`));
+    if (!drawerAfter) await page.click("#drawerClose");
     await cmd(page, {cmd: "logicClose"});
     await page.click("#drawerBtn");
     await bpTile("Spiel").click({button: "right"});

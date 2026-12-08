@@ -1791,16 +1791,13 @@ class StudioPage {
       if (e.target.closest("[data-bp-save]")) return this.saveProject();
       const add = e.target.closest("[data-bp-add]");
       if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
+      // (the second click of a double-click opens - read from the click itself, e.detail: a tile is draggable, and
+      // what is pressed on stays the target of both clicks however the grid is drawn in between)
       const name = bpOf(e);
-      if (name != null) return this.bpSelect(name);
+      if (name != null) { this.bpSelect(name); if (e.detail >= 2) this.bpOpen(name); return; }
       const f = folderOf(e);
-      if (f !== undefined && !e.target.closest(".bp-tile")) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
-    });
-    pane.addEventListener("dblclick", e => {
-      const name = bpOf(e);
-      if (name != null) return this.bpOpen(name);
-      const f = e.target.closest(".bp-tile.folder")?.dataset.folder;
-      if (f != null) { this.bpFolder = f; this.renderBlueprints(this.state.project); }
+      if (f === undefined) return;
+      if (!e.target.closest(".bp-tile") || e.detail >= 2) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
     });
     pane.addEventListener("contextmenu", e => {
       e.preventDefault();
