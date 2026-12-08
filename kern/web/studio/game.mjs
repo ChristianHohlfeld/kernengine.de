@@ -89,7 +89,8 @@ const I18N_DE = {
 
   // menus
   "New Level...": "Neues Level...", "New Level": "Neues Level", "Open Level...": "Level öffnen...", "Save": "Speichern", "Save As...": "Speichern unter...",
-  "Example Levels": "Beispiel-Levels", "Package Game (HTML)...": "Spiel verpacken (HTML)...", "Package Game": "Spiel verpacken", "Package": "Verpacken",
+  "Example Levels": "Beispiel-Levels", "Example Projects": "Beispielprojekte",
+  "The drone game over real cities (OpenStreetMap): its whole logic as Program Blueprints - graph and C++, Play Project builds the city": "Das Drohnenspiel über echten Städten (OpenStreetMap): seine ganze Logik als Programm-Blueprints – Graph und C++, Play Project baut die Stadt", "Package Game (HTML)...": "Spiel verpacken (HTML)...", "Package Game": "Spiel verpacken", "Package": "Verpacken",
   "Import Texture...": "Textur importieren...", "Import texture": "Textur importieren", "Import Sound": "Sound importieren", "Import image": "Bild importieren",
   "Import an image": "Ein Bild importieren", "Import audio (WAV, MP3, OGG, M4A, FLAC)": "Audio importieren (WAV, MP3, OGG, M4A, FLAC)",
   "Undo": "Rückgängig", "Redo": "Wiederholen", "History...": "Verlauf...", "Undo History": "Rückgängig-Verlauf",

@@ -44,6 +44,12 @@ Die Seite enthält keine Editorlogik. Sie zeichnet die Panels aus dem JSON von `
 Beispiel-Levels (File › Example Levels und File › New Level): Orb Run, Physics Lab, Shooting Range,
 Micro Duck, Basic, Empty.
 
+Beispielprojekte (File › Example Projects und unten in File › New Level): **SpawnCity** – das Drohnenspiel, ganz:
+seine Logik als Programm-Blueprints im Content Drawer (Graph und C++), sein Level, Play Project baut die Stadt.
+Ein Beispielprojekt ist ein Projekt der Seite, geöffnet mit seinem Namen wie `?project=spawncity`: der
+veröffentlichte Editor hält es in `projects/<name>/`, das Repository (so wie es ausgeliefert wird, die Seite des
+Editors in Entwicklung und in den Tests) in `kern/games/<name>/level/`.
+
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
 Stelle, mit einer Zurück-Zeile oben. So liegt nie ein Menü unter dem Finger, der es geöffnet hat.

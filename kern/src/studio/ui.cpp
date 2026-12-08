@@ -42,6 +42,19 @@ std::vector<ActorId> ids_of(const json::Value& v) {
   return out;
 }
 
+/// The example projects the editor offers (File > Example Projects, the New Level dialog): a project of the page, opened
+/// by its name - the published editor holds it in projects/<name>/ (kern/docs/studio.md, "Projekt").
+struct ExampleProject {
+  const char* id;
+  const char* label;
+  const char* help;
+};
+constexpr ExampleProject kExampleProjects[] = {
+    {"spawncity", "SpawnCity",
+     "The drone game over real cities (OpenStreetMap): its whole logic as Program Blueprints - graph and C++, "
+     "Play Project builds the city"},
+};
+
 json::Value cmd(const char* name) {
   json::Value c = json::Value::object();
   c.set("cmd", name);
@@ -439,6 +452,13 @@ json::Value Studio::menu_json(std::string_view name) const {
     recent.push(entry("Basic", cmd("new", "template", "basic"), "", editing));
     recent.push(entry("Empty", cmd("new", "template", "empty"), "", editing));
     m.push(submenu("Example Levels", std::move(recent)));
+    json::Value examples = json::Value::array();
+    for (const ExampleProject& x : kExampleProjects) {
+      json::Value c = cmd("ui", "action", "openExample");
+      c.set("project", x.id);
+      examples.push(entry(x.label, std::move(c), "", editing));
+    }
+    m.push(submenu("Example Projects", std::move(examples)));
   } else if (name == "edit") {
     std::string u = "Undo", r = "Redo";
     if (can_undo()) u += " " + history_[history_index_].label;
@@ -660,6 +680,15 @@ json::Value Studio::dialog_json(std::string_view name, const json::Value& args) 
       cards.push(std::move(c));
     }
     d.set("templates", std::move(cards));
+    json::Value projects = json::Value::array();   // (beside the levels: whole projects to open)
+    for (const ExampleProject& x : kExampleProjects) {
+      json::Value c = json::Value::object();
+      c.set("id", x.id);
+      c.set("label", x.label);
+      c.set("help", x.help);
+      projects.push(std::move(c));
+    }
+    d.set("projects", std::move(projects));
     if (dirty()) d.set("text", "Unsaved changes of the current level are kept in the autosave until you start editing the new one.");
     buttons("Create");
   } else if (name == "preferences") {
@@ -1778,6 +1807,7 @@ json::Value Studio::run(const json::Value& c) {
     json::Value a = json::Value::object();
     a.set("action", str("action"));
     if (str("action") == "rename") a.set("id", primary());
+    if (str("action") == "openExample") a.set("project", str("project"));
     push_ui(std::move(a));
     return ok();
   }
