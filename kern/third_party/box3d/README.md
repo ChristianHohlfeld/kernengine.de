@@ -66,7 +66,10 @@ Erin Catto's [Box3D](https://github.com/erincatto/box3d) physics engine, MIT lic
     nothing in that step. Against a body that does not move the rows are part of the tree's one
     solve per step (a body on no joint is a tree of one body); between two moving bodies they are
     solved row by row in the sub-steps. Such contacts sit in the overflow colour; Box3D's own
-    contact solver leaves them out.
+    contact solver leaves them out. The law holds where that is exact: against the static or
+    kinematic world, or where both shapes have it (the robot and itself). Against a dynamic body
+    without it - a light thing the robot pushes or grips, which moves in Box3D's sub-steps - the
+    contact is Box3D's own (a beak's frame closing on a sock went through it).
   - `KERN: armature` also adds `b3RevoluteJoint_GetStepMotorTorque` (the motor's torque as its mean
     over the step's sub-steps).
   To update Box3D: copy upstream, then `patch -p1 < kern-armature.patch` in this folder.
