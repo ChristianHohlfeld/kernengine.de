@@ -175,8 +175,7 @@ die Seite schickt, prüft der Editor wie den Leser der Datei (dieselben Meldunge
 
 **Play** (▶ in der Toolbar, Alt+P, Menü Play → Play, Konsole `play`) spielt das Spiel des Projekts, wenn es
 eines hat – ein Programm-Blueprint implementiert `App` und das Start-Level ist offen –, wie Unreals Play das Spiel
-startet und nicht das nackte Level; der Knopf nennt es („Play the game SpawnCity“), und solange nicht gespielt wird,
-sagt der Viewport, dass die Welt dieses Projekts sein Spiel baut (ein leeres Level ist dort kein kaputtes). Simulate
+startet und nicht das nackte Level; der Knopf nennt es („Play the game SpawnCity“). Simulate
 bleibt das des Levels, ein Netzwerk-Spiel auch. Ohne App, oder mit einem anderen Level offen, spielt Play das Level.
 
 Menü Play → **Play Project** spielt das Projekt, wie das Spiel es spielt: die Programm-Laufzeit des Projekts

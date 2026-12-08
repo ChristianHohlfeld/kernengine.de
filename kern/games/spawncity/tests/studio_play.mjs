@@ -61,10 +61,7 @@ await page.click("#logicEditor .lg-cpp");
 check(await until(() => /\bmap_sources\b/.test(document.querySelector("#logicEditor .lg-cpptext")?.value || ""), 30000), "its C++: the same Blueprint, map_sources and all");
 await page.click("#logicEditor .lg-cppclose");
 await page.evaluate(() => window.KernStudio.command({cmd: "logicClose"}));
-// Back at the viewport the level is empty - SpawnCity's world is built by its game - and the viewport says so; the
-// editor's Play (the toolbar's ▶, as a person presses it) plays the game, as Unreal's Play runs the game
-const hint = await until(() => { const h = [...document.querySelectorAll(".vp-hint")].find(e => !e.hidden)?.textContent || ""; return /Play \(Alt\+P\) starts it/.test(h) ? h : null; }, 20000);
-check(!!hint, `the empty viewport says how the world comes: ${JSON.stringify(hint)}`);
+// The editor's Play (the toolbar's ▶, as a person presses it) plays the game, as Unreal's Play runs the game
 check(/Play the game SpawnCity/.test(await page.getAttribute("#playBtn", "title") || ""), "the Play button names the game");
 await page.click("#playBtn");
 check(await until(() => !!window.KernStudio.status?.projectPlay, 30000), "the editor's Play starts the game (Play Project), not the bare level");

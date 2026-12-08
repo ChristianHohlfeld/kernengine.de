@@ -634,8 +634,7 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
-  // A project whose game builds its world: the viewport's hint, the Play button.
-  [/^(.+): its world is built by its game when it plays · ▶ Play \(Alt\+P\) starts it$/, "%1: seine Welt baut sein Spiel, wenn es läuft · ▶ Spielen (Alt+P) startet es"],
+  // A project whose game builds its world: the Play button.
   [/^Play the game (.+) \(Alt\+P\)$/, "Das Spiel %1 spielen (Alt+P)"],
   // The project's Blueprints in the Content Drawer.
   [/^(\d+) ƒ · (\d+) nodes$/, "$1 ƒ · $2 Knoten"], [/^1 item$/, "1 Eintrag"], [/^(\d+) items$/, "$1 Einträge"], [/^Search: “(.*)”$/, "Suche: „%1“"],
