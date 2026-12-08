@@ -146,8 +146,9 @@ einer anderen Seite lehnt er ab.
   oder Enter (mit dem Finger: den gewählten noch einmal antippen) öffnet ihn im Blueprint-Editor, das Kontextmenü außerdem **als C++** (dieselbe Sache in ihrer zweiten
   Schreibweise: lesen, ändern, anwenden); F2 benennt um, Strg+D kopiert (die Kopie wird gleich benannt), Entf löscht
   (Rückgängig im Hinweis und mit Strg+Z), „Verschieben nach“ oder Ziehen auf einen Ordner verschiebt, „Hinzufügen“ legt
-  einen Blueprint oder eine Funktionsbibliothek im gezeigten Ordner an, „Neuer Ordner“ einen Ordner (er bleibt, sobald
-  ein Blueprint darin liegt). Die Suche oben im Drawer sucht über alle Ordner. Ein Projekt, das ein Link öffnet
+  einen Blueprint oder eine Funktionsbibliothek im gezeigten Ordner an, „Neuer Ordner“ einen Ordner (gleich zum Benennen;
+  er bleibt, sobald ein Blueprint darin liegt); Rechtsklick auf einen Ordner benennt ihn um (mit allem darin, ein
+  Schritt: `projectFolder {from, to}`) oder legt darin an. Die Suche oben im Drawer sucht über alle Ordner. Ein Projekt, das ein Link öffnet
   (`?project=`), zeigt seine Blueprints gleich im Drawer. Jede Änderung ist ein Projekt-Kommando und ein Schritt im
   Verlauf; „Save“ schreibt sie in die `.kproject`.
 - **Ein Blueprint öffnet auf seiner Logik**: Steht bei seinen Events nichts (eine Bibliothek: alles steht in ihren
@@ -161,7 +162,7 @@ Jede Änderung am Projekt ist ein Schritt im Verlauf (Undo/Redo zusammen mit dem
 Verlauf. Projekt und Level werden getrennt gespeichert; „*“ hinter dem Namen heißt: ungespeicherte Änderungen. Was
 die Seite schickt, prüft der Editor wie den Leser der Datei (dieselben Meldungen mit Stelle und Grund). Kommandos:
 `projectNew`, `projectOpen {text, levels: {pfad: text}}` (jedes Level des Projekts), `projectSave`, `projectSaved`, `projectSet {name, levels, startLevel, settings}`,
-`projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}`, `logicOpen {program, function}` (`kern/src/studio/project.cpp`).
+`projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}`, `projectFolder {from, to}`, `logicOpen {program, function}` (`kern/src/studio/project.cpp`).
 
 ### Play Project
 

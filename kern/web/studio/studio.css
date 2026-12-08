@@ -272,6 +272,7 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .bp-meta { padding-bottom: 6px; }
 .bp-bar .btn[disabled] { opacity: .45; }
 .bp-rename { width: 100%; font-size: 11px; }
+.bp-frename { flex: 1; min-width: 0; font-size: 11px; height: 20px; }
 #app.compact .bp-folders { flex-basis: 108px; }
 #app.compact .bp-hint, #app.compact .bp-bar > .dim, #app.compact [data-bp-save] span { display: none; }
 #app.compact .bp-bar { gap: 6px; padding: 4px 6px; }

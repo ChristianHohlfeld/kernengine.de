@@ -17733,6 +17733,15 @@ TEST(studio_project) {
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "move"}, {"name", "Hilfe"}})["error"].as_string().find("folder is the folder's name") != std::string::npos);
   CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
   CHECK(f.s->project().blueprint("Hilfe")->folder == "Werkzeug");
+  // a folder renamed: every Blueprint in it (and in its subfolders), one step; checked like a name
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "move"}, {"name", "Mathe"}, {"folder", "Werkzeug/Mathe"}})["ok"].as_bool());
+  CHECK(cmd({{"cmd", "projectFolder"}, {"from", "Werkzeug"}, {"to", "Kiste/Werkzeug"}})["ok"].as_bool());
+  CHECK(f.s->project().blueprint("Hilfe")->folder == "Kiste/Werkzeug" && f.s->project().blueprint("Mathe")->folder == "Kiste/Werkzeug/Mathe");
+  CHECK(cmd({{"cmd", "projectFolder"}, {"from", "Leer"}, {"to", "X"}})["error"].as_string() == "projectFolder: no Blueprint is in the folder Leer");
+  CHECK(cmd({{"cmd", "projectFolder"}, {"from", "Kiste"}, {"to", "Kiste/Innen"}})["error"].as_string().find("its own subfolder") != std::string::npos);
+  CHECK(cmd({{"cmd", "projectFolder"}, {"from", "Kiste"}, {"to", "a//b"}})["error"].as_string().find("is no folder's name") != std::string::npos);
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool() && f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(f.s->project().blueprint("Hilfe")->folder == "Werkzeug" && f.s->project().blueprint("Mathe")->folder.empty());
   // a copy: under its own name, at the end, its folder and logic the original's; a name stands once
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "duplicate"}, {"name", "Hilfe"}, {"to", "Spiel"}})["error"].as_string() == "the project has a Blueprint \"Spiel\" already");
   CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "duplicate"}, {"name", "Hilfe"}, {"to", "Hilfe2"}})["ok"].as_bool());
