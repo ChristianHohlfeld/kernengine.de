@@ -310,6 +310,8 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
 /// sensors, start, pushes at full strength) with its own commands, each up to `seconds`.
 struct WalkSweep {
   i32 episodes = 0, falls = 0, self_contact_ticks = 0;
+  i32 self_contact_upright = 0;             // ... of them while it stood upright (tilt under 25 degrees) and not in its last second
+  i32 self_contact_falling = 0;             // ... in the last second of an episode that ended in a fall
   f32 seconds = 0;                          // all episodes together, as long as each stood
   f32 speed_error = 0, rate_error = 0;      // mean |measured - commanded| (m/s in its heading, rad/s), after its first 2 s
   f32 speed_commanded = 0, rate_commanded = 0;  // mean |commanded| over the same ticks

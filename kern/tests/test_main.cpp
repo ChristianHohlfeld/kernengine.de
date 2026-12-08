@@ -14663,6 +14663,44 @@ TEST(micro_duck_rolls_forward_on_its_skates) {
   CHECK(r.min_up > 0.8f);
 }
 
+TEST(micro_duck_on_skates_is_driven_as_robotd_drives_roller_onnx) {
+  // robotd in roller mode (pollen-robotics/microduck 600d123): the stick onto [pad_roller]
+  // (-0.5 .. 0.6 m/s, no strafe, 0.3 rad/s), the forward command's EMA then at most 1 m/s^2
+  // (twist_accel), no idle look-around - and the head command reaches the observation as walking's.
+  load_duck_policies();
+  for (const bool rollers : {true, false}) {
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, 0}, false, rollers);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::play));
+    game::PlayInput in;
+    f32 obs[61] = {}, last_vx = 0, top = 0, bottom = 0, steepest = 0, head = 0;
+    for (f32 t = 0; t < 16; t += 1.0f / 60) {  // (simulated seconds: real ones are half as long, walker.h)
+      in.move_y = t < 3 ? 1.0f : t < 7 ? -1.0f : 0.0f;
+      in.move_x = t < 3 ? -1.0f : 0.0f;
+      f.world->step(1.0f / 60, in);
+      CHECK(f.world->walker_last_observation(duck, obs));
+      steepest = max_of(steepest, std::fabs(obs[48] - last_vx));
+      last_vx = obs[48];
+      top = max_of(top, obs[48]);
+      bottom = min_of(bottom, obs[48]);
+      if (t > 7) for (int i = 51; i < 55; ++i) head = max_of(head, std::fabs(obs[i]));
+    }
+    if (rollers) {
+      CHECK(top > 0.5f && top <= 0.6f + 1e-6f);
+      CHECK(bottom < -0.4f && bottom >= -0.5f - 1e-6f);
+      CHECK(steepest <= 1.0f * 0.02f + 1e-5f);  // 1 m/s^2 over a 20 ms tick
+      CHECK(head == 0);                          // still on skates: no look-around
+    } else {
+      CHECK(top <= 0.4f + 1e-6f && bottom >= -0.4f - 1e-6f);
+      CHECK(steepest > 0.05f);                   // walking: the bare EMA
+      CHECK(head > 0.01f);                       // still on its feet: it looks around
+    }
+  }
+}
+
 TEST(lehrer_mlp_gradient_matches_finite_differences) {
   lehrer::Rng rng(3);
   lehrer::Mlp net;

@@ -41,7 +41,10 @@ LAEUFE = [("home", 0.0, 0.0, 0.0, 4.0), ("stehen", 0.0, 0.0, 0.0, 8.0), ("vor_0.
           ("vor_0.4", 0.4, 0.0, 0.0, 10.0), ("drehen_1.0", 0.0, 0.0, 1.0, 8.0),
           # On its roller skates, as infer_policy.py --roller runs it: the rollers scene, roller.onnx,
           # the wheels' bearing friction, started 13.5 mm higher; the action scale of Pollen's manifest.
-          ("rollen_0.4", 0.4, 0.0, 0.0, 8.0),
+          # At full stick on wheels ([pad_roller] vx_max, infer_policy.py vel_max_x): roller.onnx of set v10
+          # (Swizzle) does not start at 0.4 or 0.2 m/s on the script's 0.003 N*m bearings (measured:
+          # 0.003 m in 8 s here, 0.002 m in Kern), at 0.6 it skates.
+          ("rollen_0.6", 0.6, 0.0, 0.0, 8.0),
           # One of the one-shot moves: it stands a second, then picks from the ground
           # (alpha_ground_pick.onnx, as infer_policy.py --ground-pick runs it: trigger_ground_pick).
           ("aufheben", 0.0, 0.0, 0.0, 6.0),

@@ -75,7 +75,8 @@ wie hoch steht der Rumpf, wie stark arbeiten Gelenke und Aktionen (Effektivwerte
   Verdrehung, Kraft bis 1 / 10 mm Rutschen.
 
 **6. Auf Rollschuhen.** Gemessen, noch ohne Grenzen: die Rollen-Ente mit `roller.onnx` bei Kommando
-0,4 m/s, im SOLL so, wie `infer_policy.py --roller` sie laufen lässt (Szene `scene_rollers.xml`,
+0,6 m/s (voller Stick auf Rollen, `[pad_roller]`; das Netz aus Satz v10 fährt bei 0,4 und 0,2 m/s auf
+den Lagern des Skripts nicht an - im SOLL 0,003 m in 8 s, in Kern 0,002 m), im SOLL so, wie `infer_policy.py --roller` sie laufen lässt (Szene `scene_rollers.xml`,
 Lagerreibung 0,003 N·m je Rad, Start 13,5 mm höher, Aktionsmaßstab 0,8 aus Pollens Manifest). Der Weg
 nach 4 und 8 s entscheidet, was Kerns Test `micro_duck_rolls_forward_on_its_skates` verlangen darf.
 
@@ -262,7 +263,7 @@ den ganzen Roboter MuJoCos Regel (`game::use_cpu_mujoco_contacts`, Modellname mi
 prüft der Sohlen-Prüfstand in Warp selbst (oben, Teil 5).
 
 Die **Reifen** der Rollschuhe sind in Pollens Modell ebenfalls Netze, also rechnet Warp auch sie mit
-bis zu vier Punkten. Mit Warps Regel rollt `roller.onnx` in Kern 0,30 m in 8 s statt 1,1 m (Test
+bis zu vier Punkten. Mit Warps Regel rollte `roller.onnx` (bis Satz v9) in Kern 0,30 m in 8 s statt 1,1 m (Test
 `micro_duck_rolls_forward_on_its_skates` verlangt 0,3 m). Ohne Prüfstand in Warp ist das nicht
 geprüft; die Reifen bleiben deshalb bei MuJoCos Regel, bis einer es ist.
 
