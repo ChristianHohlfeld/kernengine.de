@@ -121,11 +121,6 @@
    "grenze": 0.25,
    "stand": 0.55,
    "was": "der umgefallene Roboter: im Training kollidieren Sohlen und Servogehäuse (so baut Kern ihn), in Pollens Testszene die Netze des MJCF - er liegt auf anderen Formen (docs/referenzvergleich.md)"
-  },
-  "drift@drehen_1.0_spiel": {
-   "grenze": 0.02,
-   "stand": 0.025,
-   "was": "velstand v7 (seit 7.12.2026, vorher v8) dreht sich mit Getriebespiel auf der Stelle in Kern 2,1 cm weiter vom Ort weg als im SOLL (IST 0,105, SOLL 0,085 m); die Drehrate liegt innerhalb ihrer Grenze (docs/referenzvergleich.md)"
   }
  },
  "rollen": {

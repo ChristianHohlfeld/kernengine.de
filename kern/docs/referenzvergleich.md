@@ -382,12 +382,38 @@ der Zeit, als die Rotorzeilen der Servos noch über die Teilschritte konvergiere
   Beide Seiten rechnen deshalb die neun Läufe in jedem Vergleich mit („streuung“), und die vier
   Effektivwerte des Stehens werden am Mittel geprüft, mit den Grenzen wie zuvor; die Einzelwerte
   stehen in der Anmerkung. Mittel: 0,0050 / 0,0058 (13 %); mit Spiel 0,0049 / 0,0049.
+- **Drehen auf der Stelle.** Wohin der Rumpf beim Drehen wandert, ist Haften und Gleiten der Sohlen:
+  Ein Lauf, 0,1 mm höher gestartet, endet anderswo. Gemessen (8.12.2026, velstand v7, neun Starthöhen
+  je Seite), Drift mit Spiel im SOLL 0,074 bis 0,122 m, in Kern 0,081 bis 0,116 m; ohne Spiel 0,045
+  bis 0,055 und 0,039 bis 0,053 m. Ein einzelner Lauf lag in Kern 2,1 cm über dem einzelnen des SOLL
+  (0,105 gegen 0,085 m), über der Grenze von 2 cm - im Mittel der neun Läufe sind es 1,8 mm (0,0910
+  gegen 0,0892 m), die Drehrate 0,668 gegen 0,681 rad/s (1,9 %). „drehen_1.0“ und
+  „drehen_1.0_spiel“ werden deshalb wie „stehen“ aus neun Starthöhen gerechnet; Drift und Drehrate
+  werden am Mittel geprüft, mit den Grenzen wie zuvor. Dass sich die Drift mit Spiel verdoppelt,
+  tun beide Simulatoren gleich.
 - **Das SOLL ist nicht auf jeder Maschine dasselbe.** Zwei Läufe desselben Workflows auf demselben
   Commit ergaben im SOLL eine Drehrate von 1,3498 und von 1,3130 rad/s (Laufen 0,1695 und 0,1692,
   Rollschuhe 1,181 und 1,182 m). Kerns Werte sind in beiden Läufen dieselben, Bit für Bit. Woran es
   im SOLL liegt, ist nicht untersucht (naheliegend: die Rechenkerne von onnxruntime oder MuJoCo je
   Prozessor). Für die Grenzen heißt das: Unter etwa 3 % ist ein Unterschied zum SOLL beim Laufen und
   Drehen nicht mehr von dessen eigener Streuung zu trennen.
+
+### Wo zwei Läufe auseinandergehen
+
+`kern_lehrer --referenz … --aktionen soll.json` spielt die Aktionen des SOLL in Kern nach, ohne Netz
+(offener Kreis); `tools/referenz/auseinander.py` legt die beiden Läufe Tick für Tick nebeneinander
+(Kurs, Weg, Gelenke, Spiel, BAMs Last te, Sohlenlast), mit `--servos N` je Tick den Servo, dessen
+Last am weitesten abweicht. Die CI rechnet es in jedem Lauf (Abschnitt „Open loop“ der
+Zusammenfassung). Nachgespielt mit Kerns eigenen Aktionen gibt Kern seinen Lauf Bit für Bit wieder.
+
+Gemessen (8.12.2026): Gelenke und Spiel liegen in den ersten 0,5 s auf 0,1 mrad beieinander, BAMs
+Last auf 0,0002 N·m - mit Spiel wie ohne. Auseinander gehen die Läufe an den Sohlen: Die Last eines
+Knöchels springt von Tick zu Tick zwischen etwa 0,015 und 0,04 N·m, je nachdem, auf wie vielen Punkten
+die Sohle gerade steht (MuJoCos Regel: einer bis drei), und das in beiden Simulatoren, aber nicht in
+denselben Ticks. Ab da laufen die Läufe auseinander (Kurs über 0,01 rad meist nach 0,7 bis 1,3 s, im
+Stand mit Spiel nach 7,4 s); beim Drehen fällt der Roboter im offenen Kreis nach etwa 2 s, weil keine
+Policy mehr gegenhält. Einzelne Läufe sind deshalb
+nicht vergleichbar, nur ihre Mittel (oben, „Wie weit die Zahlen von selbst wandern“).
 
 ### Gelenkanschlag
 
@@ -482,12 +508,6 @@ Kern aufrecht 0,52 und Luftzeit 28, bei Pollen aufrecht 4,8 und Luftzeit 0,1. Se
 Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
 
 ### Offen
-
-**Drift beim Drehen mit Spiel (Lauf „drehen_1.0_spiel“, velstand v7).** Wie weit der Rumpf beim
-Drehen auf der Stelle wandert: IST 0,105 m, SOLL 0,085 m; über das SOLL hinaus 0,021 m, Grenze 0,02,
-Stand 0,025 (`toleranzen.json`, `drift@drehen_1.0_spiel`). Die Drehrate liegt in der Grenze
-(0,643 gegen 0,703 rad/s, 8,5 %). Ohne Spiel ist die Drift gleich (0,049 gegen 0,053 m). Offen,
-gemessen, nicht erklärt.
 
 **Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die Drehgeschwindigkeit
 des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %). Seit die
