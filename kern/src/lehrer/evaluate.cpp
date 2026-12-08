@@ -136,6 +136,9 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
     env->task().randomize = true;
     env->reset();
     ++r.episodes;
+    std::vector<std::pair<i32, bool>> touched;  // (tick, upright) of each self-contact tick
+    i32 last_step = 0;
+    bool fell = false;
     for (i32 step = 1; step <= ticks; ++step) {
       const f32* o = env->observation();
       const f32 command[3] = {o[48], o[49], o[50]};
@@ -144,6 +147,8 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
       const Env::Step s = env->step(a);
       const auto& p = env->probe();
       r.self_contact_ticks += p.self_contact || p.part_contact;
+      if (p.self_contact || p.part_contact) touched.push_back({step, p.gravity.z < -0.906f});  // (cos 25 degrees)
+      last_step = step;
       r.seconds += kControlDt;
       if (step > settle) {
         const Quat& q = p.rotation;
@@ -156,8 +161,13 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
         rate_cmd += std::fabs(command[2]);
         ++samples;
       }
-      if (s.terminal) { ++r.falls; break; }
+      if (s.terminal) { ++r.falls; fell = true; break; }
       if (s.timeout) break;
+    }
+    const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
+    for (const auto& [t, upright] : touched) {
+      if (fell && t > last_step - last_second) ++r.self_contact_falling;
+      else if (upright) ++r.self_contact_upright;
     }
   }
   if (samples > 0) {

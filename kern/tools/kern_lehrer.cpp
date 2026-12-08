@@ -151,8 +151,8 @@ int evaluate(const Options& o) {
     const WalkSweep w = evaluate_walking_randomised(act_onnx, &p, recipe_for("velocity"), n, 5000, seconds);
     std::printf("%s (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; %d episodes of up to %.0f s)\n",
                 o.eval.c_str(), w.episodes, static_cast<double>(seconds));
-    std::printf("  falls %d of %d, stood %.1f of %.0f s, self-contact ticks %d\n", w.falls, w.episodes, static_cast<double>(w.seconds),
-                static_cast<double>(seconds) * w.episodes, w.self_contact_ticks);
+    std::printf("  falls %d of %d, stood %.1f of %.0f s, self-contact ticks %d (upright %d, in a fall's last second %d, else tilted)\n", w.falls, w.episodes,
+                static_cast<double>(w.seconds), static_cast<double>(seconds) * w.episodes, w.self_contact_ticks, w.self_contact_upright, w.self_contact_falling);
     std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
                 static_cast<double>(w.speed_commanded), static_cast<double>(w.rate_error), static_cast<double>(w.rate_commanded));
     return 0;
