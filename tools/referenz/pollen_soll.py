@@ -327,7 +327,10 @@ def floor_loads(model, data):
         name = link_name(model, int(model.geom_bodyid[mine]))
         out[name] = out.get(name, 0.0) + float(force[0])
         points[name] = points.get(name, 0) + 1
-        geom = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, mine) or f"geom {mine}"
+        mesh = int(model.geom_dataid[mine]) if model.geom_type[mine] == mujoco.mjtGeom.mjGEOM_MESH else -1
+        geom = (mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, mine) or
+                f"{mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_BODY, int(model.geom_bodyid[mine]))}:"
+                f"{mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_MESH, mesh) if mesh >= 0 else mine}")
         geoms[geom] = geoms.get(geom, 0.0) + float(force[0])
     return out, points, geoms
 
