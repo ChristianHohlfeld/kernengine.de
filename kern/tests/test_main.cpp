@@ -16079,8 +16079,9 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   // from half a metre (2 m of the world) any way round, forty times from one seed, half of them
   // autonomous and half held by a player who steers nothing. Up means upright for two seconds.
   //
-  // With velstand v7 (8.12.2026): none of the 40 stays down; one stalls and is posed back to standing
-  // by the watch (throw 16) and gets up; throws 8 and 25 get up by themselves.
+  // With velstand v7 and the housings gripping the floor as in training (8.12.2026): none of the 40
+  // stays down; three stall and are posed back to standing by the watch (throws 16, 17, 31) and get
+  // up; throws 8 and 25 get up by themselves. (Frictionless housings, before: one stall, throw 16.)
   //
   // Measured 4.12.2026 with v8 (this seed, 40 s each): before the daemon's stand-up watch was ported
   // (docs/walker.md, "Sturz") 3 of 40 stayed down - twice the walking network held a pose it never got
@@ -16126,7 +16127,7 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   CHECK(down <= 1);
   CHECK(stall_8_up);
   CHECK(stall_25_up);
-  CHECK(posed >= 1);  // (v7's one stall, throw 16: the watch did it, not luck; v8 had two)
+  CHECK(posed >= 1);  // (v7's stalls: the watch did it, not luck)
 }
 
 // A servo that presses its joint into the stop is held by the stop alone (JointComponent::limit_softness,
