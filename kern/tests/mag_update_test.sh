@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18804
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -283,4 +283,34 @@ after="$(git -C "$work/origin" rev-parse mag/bericht)"
 git -C "$work/origin" show mag/bericht:bericht.txt | grep -q "^Checkout: $(git -C "$co" rev-parse HEAD)" || fail "the report does not name the checkout"
 KERN_BERICHT_EVERY=3600 "$co/kern/tools/mag-bericht.sh" "$co"
 [ "$(git -C "$work/origin" rev-parse mag/bericht)" = "$after" ] || fail "a report within the hour went out (KERN_BERICHT_EVERY)"
+echo "15b. every 500 rounds the newest network goes to netz/<task>-<round> (n.onnx), once"
+job=0123abcd-0000-4000-8000-00000000abcd
+mkdir -p "$work/jobs/$job"
+printf 'onnx of round 1250' > "$work/jobs/$job/network.onnx"
+echo 1250 > "$work/netz_round"
+cat > "$work/netz_mock.py" <<'PY'
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+work, port = sys.argv[1], int(sys.argv[2])
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        it = int(open(work + "/netz_round").read())
+        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": "velocity", "state": "running"}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+HTTPServer(("127.0.0.1", port), H).serve_forever()
+PY
+python3 "$work/netz_mock.py" "$work" "$netz_port" > /dev/null 2>&1 &
+pids+=($!)
+for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1/current" > /dev/null 2>&1 && break; sleep 0.1; done
+netz() { KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"; }
+netz
+[ "$(git -C "$work/origin" show netz/velocity-1250:n.onnx 2>/dev/null)" = "onnx of round 1250" ] || fail "the network of round 1250 did not go to netz/velocity-1250"
+echo 1400 > "$work/netz_round"
+netz
+git -C "$work/origin" rev-parse --verify --quiet netz/velocity-1400 > /dev/null && fail "a network went out before the next 500 rounds"
+echo 1500 > "$work/netz_round"
+printf 'onnx of round 1500' > "$work/jobs/$job/network.onnx"
+netz
+[ "$(git -C "$work/origin" show netz/velocity-1500:n.onnx 2>/dev/null)" = "onnx of round 1500" ] || fail "the network of round 1500 did not go to netz/velocity-1500"
 echo "mag follows the Studio's release: passed"

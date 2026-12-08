@@ -250,8 +250,14 @@ hineinzukommen – von jedem Rechner, von der CI, von Claude:
 git fetch origin mag/bericht && git show FETCH_HEAD:bericht.txt
 ```
 
+Alle 500 Runden (`KERN_NETZ_EVERY`) legt es außerdem das neueste Netz des Laufs auf einen eigenen Zweig
+**`netz/<Aufgabe>-<Runde>`** (eine Datei `n.onnx`, einmal je Runde) – so lässt es sich von überall
+prüfen: in Kern und mit dem Workflow „Pollen-Referenz“ (Eingabe `netz`) gegen Pollens Simulator. Den
+ersten Zweig gibt es mit dem ersten Bericht nach dem Update, für die Runde, bei der der Lauf gerade ist.
+
 - Drin: der Checkout und der gebaute Trainer, `/v1/info` des Dienstes, der aktuelle Lauf (`/v1/current`
-  ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung), die letzten Sätze
+  ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung; findet er es weder
+  beim ROCm des Builds noch im PATH noch unter `/opt/rocm`, dieselben Werte aus sysfs), die letzten Sätze
   des Updaters (`build-hip/update.log`) und das Trainings-Log des neuesten Laufs: sein Kopf, die erste
   und die letzten 40 Zeilen.
 - Nicht drin: Netzwerk, Benutzer, Dateien außerhalb des Lehrers – das Repository ist öffentlich.

@@ -8,6 +8,9 @@
 # The repository is public: the report holds the training's numbers and states, nothing of mag's
 # network, its users or its files beyond the Lehrer's own. It never fails its caller: whatever does
 # not work is left out, or the report is not sent.
+# Every KERN_NETZ_EVERY (500) rounds the training's newest network goes to a branch of its own,
+# netz/<task>-<round> (one file n.onnx, as the Pollen-Referenz workflow reads it): it can be checked
+# from anywhere too - in Kern and against Pollen's simulator.
 set -uo pipefail
 here="${1:?checkout}"
 out="$here/build-hip"
@@ -17,6 +20,46 @@ jobs_dir="${KERN_LEHRER_JOBS:-/var/lib/kern-lehrer/jobs}"
 stamp="$out/.bericht"
 branch="mag/bericht"
 mkdir -p "$out" 2>/dev/null || exit 0
+ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
+
+# ---- the network, every KERN_NETZ_EVERY rounds (its own stamp: the report's ten minutes do not hold it)
+send_network() {
+  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind label tmp blob tree commit
+  current() {
+    ask /v1/current | python3 -c '
+import json, re, sys
+try:
+    j = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+job, it, kind = j.get("id") or "", int(j.get("networkIteration") or 0), j.get("taskKind") or ""
+if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0:
+    print(job, it, kind)' 2>/dev/null
+  }
+  info="$(current)"
+  [ -n "$info" ] || return 0
+  read -r job round kind <<< "$info"
+  label="$job $((round / every_rounds))"
+  [ "$(cat "$stamp_file" 2>/dev/null)" != "$label" ] || return 0
+  [ -r "$jobs_dir/$job/network.onnx" ] || return 0
+  tmp="$(mktemp)"
+  cp "$jobs_dir/$job/network.onnx" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  # (saved anew while it was copied: the round it names is no longer this one - next time)
+  [ "$(current)" = "$info" ] || { rm -f "$tmp"; return 0; }
+  (
+    cd "$here" || exit 0
+    if git ls-remote --exit-code origin "refs/heads/netz/$kind-$round" >/dev/null 2>&1; then exit 0; fi
+    blob="$(git hash-object -w "$tmp")" || exit 0
+    tree="$(printf '100644 blob %s\tn.onnx\n' "$blob" | git mktree)" || exit 0
+    export GIT_AUTHOR_NAME="mag" GIT_AUTHOR_EMAIL="mag@kernengine.de" GIT_COMMITTER_NAME="mag" GIT_COMMITTER_EMAIL="mag@kernengine.de"
+    commit="$(git commit-tree "$tree" -m "Netz $kind, Runde $round (Lauf $job)")" || exit 0
+    timeout 120 git push --quiet origin "$commit:refs/heads/netz/$kind-$round" 2>/dev/null ||
+      { echo "Kern Lehrer on mag: the network of round $round could not be sent to netz/$kind-$round" >&2; exit 0; }
+  )
+  rm -f "$tmp"
+  echo "$label" > "$stamp_file"
+}
+send_network
 # (the updater's own log stays short)
 if [ -f "$out/update.log" ] && [ "$(wc -l < "$out/update.log")" -gt 2000 ]; then
   tail -n 500 "$out/update.log" > "$out/update.log.new" 2>/dev/null && mv "$out/update.log.new" "$out/update.log"
@@ -24,7 +67,6 @@ fi
 now="$(date +%s)"
 last="$(cat "$stamp" 2>/dev/null || echo 0)"
 [ $((now - last)) -ge "$every" ] || exit 0
-ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/null || true; }
 report="$(mktemp)"
 trap 'rm -f "$report" "$report.index"' EXIT
 {
@@ -49,8 +91,25 @@ config = j.get("config") or {}
 print(json.dumps({k: v for k, v in config.items() if k != "onnx"}, ensure_ascii=False))' 2>/dev/null
   echo
   echo "== GPUs"
-  smi="$(dirname "$(cat "$out/.hipcc" 2>/dev/null || echo /opt/rocm/bin/hipcc)")/rocm-smi"
-  if [ -x "$smi" ]; then timeout 20 "$smi" --showuse --showmemuse --showtemp --showpower 2>/dev/null | grep -v '^=*$' | grep -iE 'GPU\[|use|temp|power|vram' | head -40; fi
+  # rocm-smi where the build's ROCm, the PATH or /opt/rocm has it; else what the kernel says (sysfs).
+  gpus=""
+  for smi in "$(dirname "$(cat "$out/.hipcc" 2>/dev/null || echo /opt/rocm/bin/hipcc)")/rocm-smi" "$(command -v rocm-smi 2>/dev/null)" /opt/rocm/bin/rocm-smi; do
+    [ -n "$smi" ] && [ -x "$smi" ] || continue
+    gpus="$(timeout 20 "$smi" --showuse --showmemuse --showtemp --showpower 2>/dev/null | grep -v '^=*$' | grep -iE 'GPU\[|use|temp|power|vram' | head -40)"
+    [ -n "$gpus" ] && break
+  done
+  if [ -z "$gpus" ]; then
+    for d in /sys/class/drm/card*/device; do
+      [ -r "$d/gpu_busy_percent" ] || continue
+      hw="$(ls -d "$d"/hwmon/hwmon* 2>/dev/null | head -1)"
+      busy="$(cat "$d/gpu_busy_percent" 2>/dev/null)"
+      used="$(cat "$d/mem_info_vram_used" 2>/dev/null || echo 0)"; total="$(cat "$d/mem_info_vram_total" 2>/dev/null || echo 0)"
+      temp="$(cat "$hw/temp1_input" 2>/dev/null || echo 0)"
+      power="$(cat "$hw/power1_average" 2>/dev/null || cat "$hw/power1_input" 2>/dev/null || echo 0)"
+      gpus="$gpus$(basename "$(dirname "$d")"): Last ${busy} %, VRAM $((used / 1048576)) / $((total / 1048576)) MiB, $((temp / 1000)) °C, $((power / 1000000)) W (sysfs)"$'\n'
+    done
+  fi
+  printf '%s' "$gpus"
   echo
   echo "== Updater (zuletzt)"
   tail -n 15 "$out/update.log" 2>/dev/null
