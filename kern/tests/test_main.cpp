@@ -14574,6 +14574,12 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   json::Value v;
   CHECK(json::parse(lehrer::walk_report_json(w), v));
   CHECK(v["falls"].as_number() == 0 && v["forward"]["command"][std::size_t{0}].as_number() > 0.29);
+  // A real gait does not touch itself (its printed parts and soles: WalkerProbe::part_contact).
+  CHECK(w.stand.self_contact_ticks == 0 && w.forward.self_contact_ticks == 0 && w.turn.self_contact_ticks == 0);
+  // As training varies it (kern_lehrer --eval): episodes of the randomised duck with its own commands.
+  const lehrer::WalkSweep r = lehrer::evaluate_walking_randomised(act, &walk, lehrer::recipe_for("velocity"), 2, 5000, 4);
+  CHECK(r.episodes == 2 && r.falls == 0 && r.seconds > 7.9f);
+  CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
 TEST(micro_duck_rolls_forward_on_its_skates) {

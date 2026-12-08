@@ -115,12 +115,58 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
         t.touchdowns = static_cast<f32>(touchdowns) / time;
       }
       for (i32 f = 0; f < 2; ++f) contact[f] = p.foot_contact[f];
+      t.self_contact_ticks += p.self_contact || p.part_contact;
       t.seconds = static_cast<f32>(step) * kControlDt;
       if (s.terminal) { t.fell = true; break; }
       if (s.timeout) break;
     }
   }
   return rep;
+}
+
+WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed, f32 seconds) {
+  WalkSweep r;
+  f64 speed_error = 0, rate_error = 0, speed_cmd = 0, rate_cmd = 0;
+  i64 samples = 0;
+  const i32 ticks = static_cast<i32>(std::lround(seconds / kControlDt)), settle = static_cast<i32>(std::lround(2.0f / kControlDt));
+  for (i32 e = 0; e < episodes; ++e) {
+    std::unique_ptr<DuckEnv> env = make_env(recipe, seed, e);
+    if (!env) return r;
+    prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation and pushes)
+    env->task().randomize = true;
+    env->reset();
+    ++r.episodes;
+    for (i32 step = 1; step <= ticks; ++step) {
+      const f32* o = env->observation();
+      const f32 command[3] = {o[48], o[49], o[50]};
+      f32 a[kActions];
+      act(user, o, a);
+      const Env::Step s = env->step(a);
+      const auto& p = env->probe();
+      r.self_contact_ticks += p.self_contact || p.part_contact;
+      r.seconds += kControlDt;
+      if (step > settle) {
+        const Quat& q = p.rotation;
+        const f32 yaw = kern::dm::atan2(2.0f * (q.w * q.z + q.x * q.y), 1.0f - 2.0f * (q.y * q.y + q.z * q.z));
+        const f32 c = kern::dm::cos(yaw), sn = kern::dm::sin(yaw);
+        const f32 vx = c * p.velocity.x + sn * p.velocity.y, vy = -sn * p.velocity.x + c * p.velocity.y;
+        speed_error += std::sqrt((vx - command[0]) * (vx - command[0]) + (vy - command[1]) * (vy - command[1]));
+        rate_error += std::fabs(p.spin.z - command[2]);
+        speed_cmd += std::sqrt(command[0] * command[0] + command[1] * command[1]);
+        rate_cmd += std::fabs(command[2]);
+        ++samples;
+      }
+      if (s.terminal) { ++r.falls; break; }
+      if (s.timeout) break;
+    }
+  }
+  if (samples > 0) {
+    r.speed_error = static_cast<f32>(speed_error / static_cast<f64>(samples));
+    r.rate_error = static_cast<f32>(rate_error / static_cast<f64>(samples));
+    r.speed_commanded = static_cast<f32>(speed_cmd / static_cast<f64>(samples));
+    r.rate_commanded = static_cast<f32>(rate_cmd / static_cast<f64>(samples));
+  }
+  return r;
 }
 
 std::string walk_report_json(const WalkReport& r) {
