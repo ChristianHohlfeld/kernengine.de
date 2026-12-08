@@ -38,7 +38,7 @@ Die Seite enthält keine Editorlogik. Sie zeichnet die Panels aus dem JSON von `
 | Outliner | Ordner, Hierarchie, Suche, Sichtbarkeit (Auge), Sperren, Drag-and-drop zum Anhängen, in Ordner verschieben oder Lösen; Doppelklick fokussiert, F2 benennt um |
 | Details | Name, alle Komponenten der Auswahl (Mehrfachauswahl zeigt „Multiple“), **+ Add** für Komponenten, Suche, Zurücksetzen. Zahlenfelder lassen sich ziehen (Label oder Feld seitwärts ziehen, Shift ×10, Ctrl ×0,1) und rechnen (`2*3`). Der Farbwähler bleibt offen, solange man darin klickt und zieht: jede Farbe wirkt sofort, die ganze Sitzung ist ein Undo-Schritt |
 | World Settings | Spieltitel, Siegbedingung, Zeitlimit, Kill-Z, Tageszeit, Tageslänge, Sonne, Nebel, Belichtung, Wolken, Boden (mit Reibung und Restitution), Schwerkraft, Substeps, Schrittrate, Kontakt-Steifigkeit, -Dämpfung und -Ausstoßgeschwindigkeit |
-| Content Drawer (Ctrl+Space) | Place Actors (Klick oder Ziehen in einen Viewport), Texturen, Output Log |
+| Content Drawer (Ctrl+Space) | **Blueprints** des Projekts (wie Unreals Content Browser, siehe Projekt), Place Actors (Klick oder Ziehen in einen Viewport), Texturen, Sounds, Output Log |
 | Statusleiste | Konsole (`help`), Statusmeldung, Physik-Statistik, Auswahl |
 
 Beispiel-Levels (File › Example Levels und File › New Level): Orb Run, Physics Lab, Shooting Range,
@@ -140,13 +140,28 @@ einer anderen Seite lehnt er ab.
   **einem** Ort: Ein Programm-Blueprint mit dem Namen eines Blueprints im Level wird abgelehnt, ebenso ein Projekt
   oder ein Level, das so einen Namen mitbringt (Meldung mit beiden Stellen). Eine Bibliothek, die noch jemand
   benutzt, wird weder umbenannt noch entfernt (die Meldung nennt die Benutzer).
+- **Blueprints im Content Drawer** – die Logik des Projekts wie in Unreals Content Browser: links die Ordner (das Feld
+  `folder` eines Programm-Blueprints, `a/b` liegt in `a`; „Alle Blueprints“), rechts je Blueprint eine Kachel (Blueprint
+  oder Funktionsbibliothek, Zahl der Funktionen und Knoten; ein grüner Punkt: offen im Blueprint-Editor). Doppelklick
+  oder Enter öffnet ihn im Blueprint-Editor, das Kontextmenü außerdem **als C++** (dieselbe Sache in ihrer zweiten
+  Schreibweise: lesen, ändern, anwenden); F2 benennt um, Strg+D kopiert (die Kopie wird gleich benannt), Entf löscht
+  (Rückgängig im Hinweis und mit Strg+Z), „Verschieben nach“ oder Ziehen auf einen Ordner verschiebt, „Hinzufügen“ legt
+  einen Blueprint oder eine Funktionsbibliothek im gezeigten Ordner an, „Neuer Ordner“ einen Ordner (er bleibt, sobald
+  ein Blueprint darin liegt). Die Suche oben im Drawer sucht über alle Ordner. Ein Projekt, das ein Link öffnet
+  (`?project=`), zeigt seine Blueprints gleich im Drawer. Jede Änderung ist ein Projekt-Kommando und ein Schritt im
+  Verlauf; „Save“ schreibt sie in die `.kproject`.
+- **Ein Blueprint öffnet auf seiner Logik**: Steht bei seinen Events nichts (eine Bibliothek: alles steht in ihren
+  Funktionen), öffnet er auf dem Graphen seiner ersten Funktion; `logicOpen {program, function}` öffnet auf dem einer
+  bestimmten. Jede Funktion ist ein Graph für sich: „Open“ in My Blueprint › Functions (oder Doppelklick) zeigt ihn,
+  und das leere Event-Blatt einer Bibliothek bietet ihre Funktionen zum Öffnen an – nie „keine Logik“ für einen
+  Blueprint, der welche hat.
 - **Settings**: der Abschnitt `settings` der Datei als JSON (Renderer, Geräteprofile `profiles`, Heap, Schleifenwache `loopBudget`).
 
 Jede Änderung am Projekt ist ein Schritt im Verlauf (Undo/Redo zusammen mit dem Level); Öffnen beginnt einen neuen
 Verlauf. Projekt und Level werden getrennt gespeichert; „*“ hinter dem Namen heißt: ungespeicherte Änderungen. Was
 die Seite schickt, prüft der Editor wie den Leser der Datei (dieselben Meldungen mit Stelle und Grund). Kommandos:
 `projectNew`, `projectOpen {text, levels: {pfad: text}}` (jedes Level des Projekts), `projectSave`, `projectSaved`, `projectSet {name, levels, startLevel, settings}`,
-`projectBlueprint {op: add|remove|rename, name, to, library}`, `logicOpen {program}` (`kern/src/studio/project.cpp`).
+`projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}`, `logicOpen {program, function}` (`kern/src/studio/project.cpp`).
 
 ### Play Project
 
