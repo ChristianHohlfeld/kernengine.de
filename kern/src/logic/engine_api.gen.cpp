@@ -2218,7 +2218,7 @@ const std::vector<EngineFunction>& engine_functions() {
        {},
        {{"result", PinType::structure, "physics_Version", "{www}"}}},
       {"engine.world.create", "kern::physics::World::create", "Create", "Engine: World", "", false,
-       {{"world", PinType::object, "physics_World", "o"}, {"settings", PinType::structure, "physics_WorldSettings", "{vbbfwbfffff}"}},
+       {{"world", PinType::object, "physics_World", "o"}, {"settings", PinType::structure, "physics_WorldSettings", "{vbbfwbfffffb}"}},
        {{"result", PinType::boolean, "", "b"}}},
       {"engine.world.destroy", "kern::physics::World::destroy", "Destroy", "Engine: World", "", false,
        {{"world", PinType::object, "physics_World", "o"}},

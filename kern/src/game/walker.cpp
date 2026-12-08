@@ -498,7 +498,8 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
     a.mesh->collision = false;
     a.mesh->material.color = {1, 1, 1};
     a.mesh->material.roughness = .5f;
-    // What collides: the soles (friction 1) and the XL330 housings (frictionless) as in training,
+    // What collides: the soles (friction 1, priority 1) and the XL330 housings (friction 1 on the
+    // floor: condim 1, but MuJoCo takes the floor's condim 3 and the larger friction) as in training,
     // the beak's soft pads (what grips), and the trunk's and head's shells (they enclose the
     // servos: what a fallen duck lies and slides on).
     for (const DuckHullDef& h : kDuckHulls) {
@@ -511,8 +512,8 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
         c.points.push_back({p[0], p[1], p[2]});
       }
       c.friction = h.friction;
-      // Every part touches as in the simulator: MuJoCo's contact law (the housings without friction,
-      // as training has them: condim 1).
+      // Every part touches as in the simulator: MuJoCo's contact law, MuJoCo's mix of the two
+      // frictions (physics::WorldSettings::mujoco_friction).
       // The beak's pads are not in Pollen's collision model (its training lets the mouth carry a
       // force instead of a thing). What they grip is a thing of Kern's world, light against a servo:
       // they touch it as everything in that world touches, with Box3D's own contact - the lump stops

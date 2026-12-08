@@ -176,19 +176,28 @@ und 0,0122 rad/s):
 - **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
   `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
   Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
-- **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen, und beide haben
-  eine Reibungszahl. Kern mischt sie wie MuJoCo (`physics::ShapeMaterial::priority`,
-  `pair_friction` in `src/physics/physics.cpp`): Hat eine Fläche die höhere Priorität, gilt allein
-  ihre Reibung.
-  - **Sohle auf Boden:** Im Training haben die Sohlen Priorität 1 und Reibung 1,0, gezogen aus 0,7
-    bis 1,3 (`microduck_constants.py`, `FULL_COLLISION`; mjlab `foot_friction`). Kern baut sie genauso:
-    Die Reibung des Bodens spielt für die Sohlen keine Rolle, weder Kerns Boden (0,6) noch der
-    Boden des Lehrers (1,0). Gehäuse der Servos: reibungslos (`condim` 1), wie im Training.
-  - **Alles andere** (Ball, Socke, Schnabelpolster, Schalen von Rumpf und Kopf, beide Priorität 0):
-    Für Stoffpaare nimmt Kern gemessene Werte aus seiner Tabelle (`surface_friction`: Baumwolle auf
-    Baumwolle 0,5, TPU auf Baumwolle 0,8, Baumwolle auf Holzboden 0,4), sonst das geometrische Mittel. MuJoCo nimmt bei gleicher Priorität das **Maximum** der beiden. Pollens Ball
-    im Kick-Training (Reibung 0,5 auf dem Boden mit 1,0) hat dort also 1,0. Das ist eine offene,
-    noch nicht gemessene Abweichung für Ball und Socke; für das Laufen gilt sie nicht.
+- **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen mit je einer
+  Reibungszahl. Box3D (Erin Catto, `github.com/erincatto/box3d`, eingebunden ist der aktuelle Stand
+  `c49bcc6`) lässt das die Anwendung entscheiden: `b3WorldDef::frictionCallback` bekommt beide Zahlen
+  und die Material-Kennungen; ohne eigene Funktion nimmt Box3D die Wurzel aus dem Produkt (die
+  Rückprallzahl: das Maximum; den Rollwiderstand: das Maximum mal dem größeren Radius). Kern setzt
+  diese Funktion (`pair_friction`, `src/physics/physics.cpp`). In einer Welt mit der Micro Duck
+  rechnet sie wie MuJoCo und MuJoCo Warp, die Simulatoren, in denen Pollen trainiert und prüft
+  (`mj_contactParam` in MuJoCo, `contact_params` in MuJoCo Warp 3.8.1, `fricmix` Standard „max“):
+  - verschiedene Priorität: allein die Reibung der Fläche mit der höheren;
+  - gleiche Priorität: die größere der beiden (und das größere `condim`).
+  Kern-Spiele ohne Ente behalten Box3Ds Wurzel (`physics::WorldSettings::mujoco_friction`; die
+  `GameWorld` schaltet es ein, sobald ein Level eine Ente hat).
+  - **Sohle auf Boden:** Priorität 1, Reibung 1,0, im Training gezogen aus 0,7 bis 1,3
+    (`microduck_constants.py`, `FULL_COLLISION`): Die Reibung des Bodens spielt keine Rolle.
+  - **Servogehäuse auf Boden:** `condim` 1 und MJCF-Standardreibung 1 bei Priorität 0, der Boden
+    `condim` 3 und Reibung 1: MuJoCo nimmt `condim` 3 und Reibung 1, ein Gehäuse auf dem Boden haftet.
+    Bis 8.12.2026 waren Kerns Gehäuse reibungslos (aus „`condim` 1“ geschlossen, ohne die Mischung).
+    Untereinander gleiten sie (`condim` 1 auf beiden Seiten); Kerns Selbstkollisionen sind reibungslos.
+  - **Ball:** Pollens Ball (`ball.xml`: 0,5) auf dem Boden (1,0) hat im Kick-Training 1,0; Kern mischt
+    für Ball und Boden jetzt ebenso.
+  - **Socke, Schnabelpolster:** nicht in Pollens Modell. Für Stoffpaare gelten Kerns gemessene Werte
+    (`surface_friction`: Baumwolle auf Baumwolle 0,5, TPU auf Baumwolle 0,8, Baumwolle auf Holz 0,4).
 
 ## 7. Neu importieren
 

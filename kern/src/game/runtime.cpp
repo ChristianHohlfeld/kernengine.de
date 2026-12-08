@@ -1361,6 +1361,9 @@ bool GameWorld::start(const Level& given, SimMode mode) {
     for (const ColliderComponent& c : a.colliders) any |= sounds(c.impact_sound);
     if (any) ws.hit_event_threshold = min_of(ws.hit_event_threshold, max_of(kMinImpactThreshold, a.body->impact_threshold));
   }
+  // A world with a Micro Duck combines friction as the simulator its policies were trained in
+  // (MuJoCo: equal priority, the larger; physics::WorldSettings::mujoco_friction).
+  for (const Actor& a : level.actors) ws.mujoco_friction = ws.mujoco_friction || (a.controller && a.controller->mode == ControlMode::walker);
   shape_sound_.clear();
   if (!physics_.create(ws)) return false;
   mode_ = mode;

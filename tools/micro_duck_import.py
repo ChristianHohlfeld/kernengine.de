@@ -19,8 +19,9 @@ What is converted, and how (docs/walker.md explains why):
   * Actor frames are world-aligned (no rotation): inertia tensors and collider boxes are rotated
     into the world frame of the home pose.
   * Colliders are what collides in training (mjlab CollisionCfg FULL_COLLISION): the two soles
-    (friction 1) and every XL330 housing (frictionless, condim 1). Each becomes an oriented box
-    fitted to its mesh.
+    (friction 1, priority 1) and every XL330 housing (condim 1, the default friction 1: against the
+    terrain MuJoCo takes the larger condim and friction, so a housing on the floor grips). Each
+    becomes the convex hull of its mesh.
   * The policy: obs normaliser (mean, divisor) and the four Gemm layers, as exact hex floats.
 """
 import json
@@ -187,6 +188,7 @@ def load_robot(xml_path, assets):
 # PLA frame whose ears ride the hinge) and the soft TPU pad it carries.
 MOUTH_PARTS = {"jaw": 1240.0, "jaw_soft": 1210.0}  # kg/m^3: printed PLA, TPU
 MOUTH_RANGE = (math.radians(0.0), math.radians(35.0))  # 0 = the CAD pose, pads together
+HOUSING_FRICTION = 1.0  # MJCF's default geom friction (1 0.005 0.0001): FULL_COLLISION sets the soles' only
 GRIP_PADS = {"jaw_soft": "mouth", "soft_mouth_top": "head"}  # the beak's soft pads (TPU, friction 1)
 SHELL_LINKS = ("trunk_base", "jaw_soft")  # bodies whose convex shell collides (housings inside)
 SHELL_FRICTION = 0.5  # PLA shell on a floor
@@ -695,7 +697,7 @@ def main():
         meshes.append((links[i]["name"], (P, N, C, T, H)))
         pads += [(remap[i], p) for p in link_pads]
     w("// Colliders, as MuJoCo collides mesh geoms: the convex hull of each mesh. The soles (friction 1)")
-    w("// and the XL330 housings (frictionless) as in training, then the beak's soft pads (TPU, friction")
+    w("// and the XL330 housings (friction 1 on the floor, as MuJoCo mixes them) as in training, then the beak's soft pads (TPU, friction")
     w("// %g): what grips. Points relative to the link's origin, world-aligned, home pose." % PAD_FRICTION)
     import numpy as np
     import mesh_simplify as ms
@@ -720,7 +722,12 @@ def main():
                 hulls.append((remap[i], 1.0, True, one))
                 sole_links[b["name"]] = (remap[i], pw)
             else:
-                hulls.append((remap[i], 0.0, False, ms.hull_points(pw, 40)))
+                # An XL330 housing: condim 1 and MJCF's default friction (1) in FULL_COLLISION. Against
+                # the terrain (condim 3, friction 1, the same priority 0) MuJoCo and MuJoCo Warp take
+                # the larger of each (mj_contactParam, mujoco_warp collision_core.contact_params):
+                # condim 3, friction 1 - a housing on the floor grips. Among themselves (condim 1 both)
+                # they slide, and Kern's self-collision set is frictionless (micro_duck_self.inc).
+                hulls.append((remap[i], HOUSING_FRICTION, False, ms.hull_points(pw, 40)))
     for li, p in pads:
         hulls.append((li, PAD_FRICTION, False, p["hull"]))
     flat = []

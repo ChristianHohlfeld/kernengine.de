@@ -903,6 +903,46 @@ TEST(level_collision_channels_have_names) {
   CHECK(!game::to_json(game::Level())["world"].find("channels"));
 }
 
+TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
+  // A box slides on a floor, both with a friction of their own: its deceleration is mu g. Box3D's
+  // default mix (b3DefaultFrictionCallback) is the root of the product; a world with mujoco_friction
+  // mixes as MuJoCo and MuJoCo Warp do (mj_contactParam, contact_params): equal priority the larger,
+  // else the higher priority's alone.
+  using namespace physics;
+  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p) {
+    World w;
+    WorldSettings ws;
+    ws.mujoco_friction = mujoco;
+    ws.enable_sleep = false;
+    CHECK(w.create(ws));
+    BodySettings fs;
+    fs.type = BodyType::fixed;
+    ShapeSettings floor;
+    floor.size = {40, 40, 1};
+    floor.center = {0, 0, -0.5f};
+    floor.material.friction = floor_f;
+    floor.material.priority = floor_p;
+    CHECK(w.create_shape(w.create_body(fs), floor).valid());
+    BodySettings bs;
+    bs.position = {0, 0, 0.1f};
+    bs.linear_velocity = {3, 0, 0};
+    const Body b = w.create_body(bs);
+    ShapeSettings box;
+    box.size = {0.2f, 0.2f, 0.2f};
+    box.material.friction = box_f;
+    box.material.priority = box_p;
+    CHECK(w.create_shape(b, box).valid());
+    for (int i = 0; i < 6; ++i) w.step(1.0f / 120, 4);  // settled on the floor
+    const f32 v0 = w.linear_velocity(b).x;
+    for (int i = 0; i < 24; ++i) w.step(1.0f / 120, 4);
+    return (v0 - w.linear_velocity(b).x) / (0.2f * 9.80665f);
+  };
+  CHECK(std::fabs(mu(false, 0.8f, 0.2f, 0, 0) - 0.4f) < 0.02f);  // Box3D: sqrt(0.8 * 0.2)
+  CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 0) - 0.8f) < 0.02f);   // MuJoCo: the larger
+  CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 1) - 0.2f) < 0.02f);   // MuJoCo: the higher priority's
+  CHECK(std::fabs(mu(false, 0.8f, 0.2f, 1, 0) - 0.8f) < 0.02f);  // (priority in either world)
+}
+
 TEST(physics_world_bodies_and_events) {
   using namespace physics;
   World w;

@@ -97,7 +97,7 @@ struct Engine : kern::Blueprint {
   KERN_ENUM(physics_Surface, none, cloth, tpu, floor_);
   KERN_STRUCT(physics_Pose) { Vector position = Vector{0.0, 0.0, 0.0}; Quat rotation = Quat{0.0f, 0.0f, 0.0f, 1.0f}; };
   KERN_STRUCT(physics_Version) { i32 major = 0; i32 minor = 0; i32 revision = 0; };
-  KERN_STRUCT(physics_WorldSettings) { Vector gravity = Vector{0.0, 0.0, -9.80665}; bool enable_sleep = true; bool enable_continuous = true; f32 restitution_threshold = 1.0f; i32 restitution_iterations = 2; bool restitution_propagation = false; f32 hit_event_threshold = 1.0f; f32 contact_hertz = 30.0f; f32 contact_damping_ratio = 10.0f; f32 contact_speed = 3.0f; f32 maximum_linear_speed = 400.0f; };
+  KERN_STRUCT(physics_WorldSettings) { Vector gravity = Vector{0.0, 0.0, -9.80665}; bool enable_sleep = true; bool enable_continuous = true; f32 restitution_threshold = 1.0f; i32 restitution_iterations = 2; bool restitution_propagation = false; f32 hit_event_threshold = 1.0f; f32 contact_hertz = 30.0f; f32 contact_damping_ratio = 10.0f; f32 contact_speed = 3.0f; f32 maximum_linear_speed = 400.0f; bool mujoco_friction = false; };
   KERN_ENUM(physics_BodyType, fixed, kinematic, dynamic);
   KERN_STRUCT(physics_BodySettings) { physics_BodyType type = physics_BodyType::dynamic; Vector position = Vector{0.0, 0.0, 0.0}; Quat rotation = Quat{0.0f, 0.0f, 0.0f, 1.0f}; Vector linear_velocity = Vector{0.0, 0.0, 0.0}; Vector angular_velocity = Vector{0.0, 0.0, 0.0}; f32 linear_damping = 0.0f; f32 angular_damping = 0.0f; f32 gravity_scale = 1.0f; bool enable_sleep = true; bool awake = true; bool enabled = true; bool bullet = false; u64 user = 0; };
   KERN_STRUCT(physics_ShapeMaterial) { f32 density = 1.0f; f32 friction = 0.6f; f32 restitution = 0.0f; f32 rolling_resistance = 0.0f; f32 soft_mass = 0.0f; f32 soft_stiffness = 0.0f; f32 soft_damping = 0.0f; Fixed<f32, 5> soft_impedance = List<f32>{0.9f, 0.95f, 0.001f, 0.5f, 2.0f}; bool sensor = false; u64 category_bits = 1; u64 mask_bits = 18446744073709551615u; i32 group_index = 0; bool contact_events = true; bool sensor_events = true; bool hit_events = false; u64 user = 0; physics_Surface surface = physics_Surface::none; i32 priority = 0; };
@@ -874,7 +874,7 @@ struct Engine : kern::Blueprint {
   physics_Pose R735 = physics_Pose{Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}};
   physics_Version R736 = physics_Version{0, 0, 0};
   Object<kern::physics::World> In118 = Object<kern::physics::World>{};
-  physics_WorldSettings In119 = physics_WorldSettings{Vector{0.0, 0.0, -9.80665}, true, true, 1.0f, 2, false, 1.0f, 30.0f, 10.0f, 3.0f, 400.0f};
+  physics_WorldSettings In119 = physics_WorldSettings{Vector{0.0, 0.0, -9.80665}, true, true, 1.0f, 2, false, 1.0f, 30.0f, 10.0f, 3.0f, 400.0f, false};
   bool R737_0 = false;
   bool R739 = false;
   physics_BodySettings In120 = physics_BodySettings{physics_BodyType::dynamic, Vector{0.0, 0.0, 0.0}, Quat{0.0f, 0.0f, 0.0f, 1.0f}, Vector{0.0, 0.0, 0.0}, Vector{0.0, 0.0, 0.0}, 0.0f, 0.0f, 1.0f, true, true, true, false, 0};
