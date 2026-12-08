@@ -176,10 +176,19 @@ und 0,0122 rad/s):
 - **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
   `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
   Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
-- **Reibungsmischung:** Box3D mischt die Reibung zweier Flächen als geometrisches Mittel. MuJoCo
-  nimmt die Sohle (Priorität).
-  - Auf Kerns Boden (0,6) ergibt das 0,77.
-  - Das liegt in der Trainings-Randomization von 0,7 bis 1,3.
+- **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen, und beide haben
+  eine Reibungszahl. Kern mischt sie wie MuJoCo (`physics::ShapeMaterial::priority`,
+  `pair_friction` in `src/physics/physics.cpp`): Hat eine Fläche die höhere Priorität, gilt allein
+  ihre Reibung.
+  - **Sohle auf Boden:** Im Training haben die Sohlen Priorität 1 und Reibung 1,0, gezogen aus 0,7
+    bis 1,3 (`microduck_constants.py`, `FULL_COLLISION`; mjlab `foot_friction`). Kern baut sie genauso:
+    Die Reibung des Bodens spielt für die Sohlen keine Rolle, weder Kerns Boden (0,6) noch der
+    Boden des Lehrers (1,0). Gehäuse der Servos: reibungslos (`condim` 1), wie im Training.
+  - **Alles andere** (Ball, Socke, Schnabelpolster, Schalen von Rumpf und Kopf, beide Priorität 0):
+    Für Stoffpaare nimmt Kern gemessene Werte aus seiner Tabelle (`surface_friction`: Baumwolle auf
+    Baumwolle 0,5, TPU auf Baumwolle 0,8, Baumwolle auf Holzboden 0,4), sonst das geometrische Mittel. MuJoCo nimmt bei gleicher Priorität das **Maximum** der beiden. Pollens Ball
+    im Kick-Training (Reibung 0,5 auf dem Boden mit 1,0) hat dort also 1,0. Das ist eine offene,
+    noch nicht gemessene Abweichung für Ball und Socke; für das Laufen gilt sie nicht.
 
 ## 7. Neu importieren
 
