@@ -271,6 +271,13 @@ class World {
   bool awake(Body body) const;
   f32 mass(Body body) const;
   BodyType body_type(Body body) const;
+  /// Pose and velocities, to put a body back where it was.
+  struct BodyState {
+    Pose pose;
+    Vec3 linear, angular;
+  };
+  BodyState body_state(Body body) const { return {pose(body), linear_velocity(body), angular_velocity(body)}; }
+  void set_body_state(Body body, const BodyState& s) { set_pose(body, s.pose); set_linear_velocity(body, s.linear); set_angular_velocity(body, s.angular); }
   void set_body_type(Body body, BodyType type);
   /// What the body's shapes collide with (their mask bits, in shape order) - and setting it: one
   /// mask per shape (the last one repeats for the shapes beyond). The shapes' own categories stay,

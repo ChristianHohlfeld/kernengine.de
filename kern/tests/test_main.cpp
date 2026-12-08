@@ -12403,6 +12403,143 @@ TEST(net_game_predicts_its_own_soldier) {
   renderer.shutdown();
 }
 
+namespace {
+
+/// A client plays `mode` against a server 60 ms away; what its prediction does (millimetres).
+struct PredictionRun {
+  bool walked_at_once = false, server_waited = false;
+  f32 worst_mm = 0, worst_lossy_mm = 0, rest_mm = 1e9f, moved_m = 0, rate = 0;
+  int server_cues = 0, client_cues = 0;
+};
+
+PredictionRun predict_player(game::ControlMode mode) {
+  PredictionRun r;
+  Renderer renderer;
+  game::NightWindows windows;
+  ShaderExtension* ext[1] = {&windows};
+  RendererOptions o;
+  renderer.init(o, Span<ShaderExtension* const>(ext, 1));
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  for (game::Actor& a : l.actors) if (a.name == "Floor") a.transform.scale = {5, 5, 1};  // (200 m: room to drive)
+  game::Actor p;
+  p.name = "Racer";
+  p.transform.position = {0, 0, mode == game::ControlMode::flyer ? 3.0f : 1.0f};
+  p.mesh = game::MeshComponent{};
+  p.mesh->shape = mode == game::ControlMode::rolling ? game::Shape::sphere : game::Shape::box;
+  p.body = game::BodyComponent{};
+  p.body->linear_damping = 1.5f;  // (it comes to rest when let go)
+  p.body->angular_damping = 1.5f;
+  p.controller = game::ControllerComponent{};
+  p.controller->mode = mode;
+  p.controller->max_speed = 6;
+  p.controller->boost_speed = 9;
+  p.controller->acceleration = 12;
+  l.add(p);
+  game_cases::add_pawn_template(l, "Racer");
+  net::LoopbackNetwork hub(17);
+  hub.simulator().settings.latency_ms = 60;
+  auto ts = hub.create(), t1 = hub.create();
+  game::GameWorld sw(renderer, &windows), cw(renderer, &windows);
+  game::NetGame server(sw), client(cw);
+  CHECK(server.host(l, *ts));
+  CHECK(client.join(l, *t1, ts->address()));
+  f64 time = 0;
+  const f32 dt = 1.0f / 60;
+  game::PlayInput host_in, in;
+  Camera cam;
+  game::ActorId pawn = 0;
+  f32 worst = 0;
+  auto frame = [&]() {
+    time += dt;
+    hub.advance_time(time);
+    server.update(time, dt, host_in);
+    client.update(time, dt, in);
+    if (client.playing()) cw.update_camera(cam, dt, in);
+    in.look_x = in.look_y = 0;
+    worst = std::max(worst, client.stats().correction_mm);
+    for (const game::SoundCue& c : sw.sound_cues()) r.server_cues += pawn && c.actor == pawn && c.sound != "builtin:powerup";
+    for (const game::SoundCue& c : cw.sound_cues()) r.client_cues += pawn && c.actor == pawn && c.sound != "builtin:powerup";
+    sw.sound_cues().clear();
+    cw.sound_cues().clear();
+  };
+  auto shown = [&]() { Mat4 m; return cw.actor_matrix(pawn, m) ? m.translation() : Vec3{-1e9f, 0, 0}; };
+  auto real = [&]() { return sw.physics().pose(sw.actor_body(pawn)).position; };
+  for (int i = 0; i < 240; ++i) frame();
+  pawn = client.local_pawn();
+  if (!client.playing() || !pawn) { renderer.shutdown(); return r; }
+  const Vec3 here0 = shown(), there0 = real();
+  in.move_y = 1;
+  frame();
+  frame();
+  r.walked_at_once = distance(shown(), here0) > 0.001f;
+  r.server_waited = distance(real(), there0) < 1e-4f;
+  worst = 0;
+  for (int i = 0; i < 300; ++i) {
+    in.move_y = i < 250 ? 1.0f : -1.0f;
+    in.move_x = i < 100 ? 0.0f : i < 180 ? 0.6f : -0.6f;
+    in.look_x = i < 150 ? 0.5f : -0.3f;
+    in.jump = i % 80 < 4;
+    in.boost = i >= 40 && i < 90;
+    in.up = mode == game::ControlMode::flyer ? (i < 150 ? 0.4f : -0.4f) : 0.0f;
+    frame();
+  }
+  r.worst_mm = worst;
+  r.moved_m = distance(real(), there0);
+  in = game::PlayInput{};
+  for (int i = 0; i < 180; ++i) frame();
+  hub.simulator().settings.loss_percent = 15;
+  hub.simulator().settings.jitter_ms = 25;
+  worst = 0;
+  for (int i = 0; i < 300; ++i) {
+    in.move_y = 1;
+    in.move_x = i < 150 ? 0.5f : -0.5f;
+    in.look_x = 0.3f;
+    in.jump = i % 90 < 3;
+    frame();
+  }
+  r.worst_lossy_mm = worst;
+  hub.simulator().settings.loss_percent = 0;
+  hub.simulator().settings.jitter_ms = 0;
+  in = game::PlayInput{};
+  // At rest (moving, the client is ahead of the server by the way its commands take): where the server has it.
+  for (int i = 0; i < 1200; ++i) {
+    frame();
+    if (i > 60 && length(sw.physics().linear_velocity(sw.actor_body(pawn))) < 0.001f) break;
+  }
+  for (int i = 0; i < 30; ++i) frame();
+  r.rest_mm = distance(shown(), real()) * 1000;
+  r.rate = static_cast<f32>(client.stats().unconfirmed);
+  server.stop();
+  client.stop();
+  renderer.shutdown();
+  return r;
+}
+
+}  // namespace
+
+TEST(net_game_predicts_every_player) {
+  // Every controller but the walker moves on its client at once: a walking one (character) with its
+  // mover, a driven one (rolling, vehicle, hover car, flyer) with a physics step of its body - from the
+  // server's state at each confirmation, the commands after it again.
+  const std::pair<game::ControlMode, const char*> modes[] = {{game::ControlMode::character, "character"}, {game::ControlMode::rolling, "rolling"},
+                                                            {game::ControlMode::vehicle, "vehicle"}, {game::ControlMode::hovercar, "hovercar"},
+                                                            {game::ControlMode::flyer, "flyer"}};
+  for (const auto& [mode, name] : modes) {
+    const PredictionRun r = predict_player(mode);
+    std::printf("  %-9s at once %d, server waited %d, moved %.1f m, largest correction %.3f mm (with loss %.3f mm), at rest %.3f mm, cues %d / %d\n", name,
+                r.walked_at_once, r.server_waited, r.moved_m, r.worst_mm, r.worst_lossy_mm, r.rest_mm, r.server_cues, r.client_cues);
+    CHECK(r.walked_at_once && r.server_waited);
+    CHECK(r.moved_m > 3);
+    CHECK(r.rest_mm < 1);
+    CHECK(std::abs(r.server_cues - r.client_cues) <= 3);  // its own sounds once, not twice
+    // A walking player's steps are the server's to the bit; a driven one's physics step starts from
+    // Box3D's contact cache of its newest prediction, not the server's of that step: a little apart.
+    CHECK(r.worst_mm < (mode == game::ControlMode::character ? 0.5f : 5.0f));
+    CHECK(r.worst_lossy_mm < (mode == game::ControlMode::character ? 0.5f : 5.0f));
+  }
+}
+
 TEST(net_game_replicates_logic_changes) {
   Renderer renderer;
   game::NightWindows windows;

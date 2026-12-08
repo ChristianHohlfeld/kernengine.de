@@ -14,12 +14,15 @@
 //           briefly over gaps. Its own soldier it moves at once (client-side
 //           prediction, Quake / Source / Overwatch): every fixed step of its
 //           input is a numbered command, run here at once with the same code
-//           as on the server and sent with every command the server has not
-//           confirmed yet (a lost packet costs nothing). The server runs each
-//           command once, in order, and tells the client the last one and the
-//           movement after it; the client takes that and runs the commands
-//           after it again - what differs fades out over 100 ms instead of
-//           jumping (a teleport or a respawn jumps).
+//           as on the server - a driven one with a physics step of its body -
+//           and sent with every command the server has not confirmed yet (a
+//           lost packet costs nothing). The server runs each command once, in
+//           order, and tells the client the last one and the movement after
+//           it; the client takes that and runs the commands after it again -
+//           what differs fades out over 100 ms instead of jumping (a teleport
+//           or a respawn jumps). The client's commands run a little faster or
+//           slower until the server has about two waiting (time dilation): it
+//           never waits for one, and they are not late.
 //   events  that must arrive (pawn spawned / left, pickup collected, game
 //           over, the welcome) go over the reliable-ordered channel; sound
 //           cues over the unreliable one.
@@ -93,6 +96,7 @@ class NetGame {
   void server_send_snapshots();
   void apply_snapshot_buffer(f64 render_time);
   void client_predict(f32 dt, const PlayInput& input);
+  void present_predicted();
 
   GameWorld& world_;
   NetRole role_ = NetRole::none;
@@ -118,7 +122,11 @@ class NetGame {
   PawnMotion authority_;
   f64 command_accum_ = 0;              // simulated seconds towards the next command
   PlayInput carry_;                    // presses of frames that made no command (they go with the next)
-  Vec3 feet_before_, feet_now_, correction_;
+  physics::Pose pose_before_, pose_now_;  // after the last two predicted steps
+  Vec3 correction_;                    // what is left to fade of the confirmations' moves
+  Quat turn_correction_;               // ... and turns (a driven player)
+  f64 rate_ = 1, queued_ = 2;          // time dilation: the commands' pace, the server's queue (smoothed)
+  bool new_commands_ = false;
   NetStats stats_;
   std::string refused_;
 };

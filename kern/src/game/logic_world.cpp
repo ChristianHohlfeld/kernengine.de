@@ -424,7 +424,7 @@ bool GameWorld::teleport(ActorId id, Vec3 position, const Vec3* rotation_deg) {
     if (rotation_deg) p.rotation = euler_to_quat(*rotation_deg);
     if (Pawn* pawn = pawn_of(id); pawn && pawn->use_mover) {
       pawn->mover.reset(position - Vec3{0, 0, pawn->mover_lift});
-      if (rotation_deg) pawn->yaw = rotation_deg->z;
+      if (rotation_deg) pawn->yaw = rotation_deg->z, pawn->faces = false;
     }
     physics_.set_pose(b.body, p);
     b.prev = p;

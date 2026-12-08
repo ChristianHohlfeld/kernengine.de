@@ -179,91 +179,168 @@ void GameWorld::replica_soldier(const PlayInput& in, f32 dt) {
 // ---------------------------------------------------------------------------
 // network play: client-side prediction of this machine's soldier (net_game.cpp drives it)
 
-bool GameWorld::predict_local(const PlayInput& command, f32 dt, bool effects) {
+void GameWorld::control_to_motion(const Pawn& p, PawnMotion& m) {
+  m.crouch = p.crouch, m.coyote = p.coyote, m.jump_buffer = p.jump_buffer, m.clock = p.clock, m.facing = p.facing;
+  m.boost = p.boost, m.boost_hold = p.boost_hold, m.lift_hold = p.lift_hold, m.boost_pulse = p.boost_pulse, m.fall_speed = p.fall_speed;
+  m.flip = p.flip, m.flip_dir = p.flip_dir, m.tap_time = p.tap_time, m.tap_dir = p.tap_dir, m.grip = p.grip;
+  m.steer_vis = p.steer_vis, m.pitch_vis = p.pitch_vis, m.last_forward = p.last_forward;
+  m.jump_latch = p.jump_latch, m.boost_latch = p.boost_latch, m.lifting = p.lifting, m.steer_released = p.steer_released;
+  m.airborne = p.airborne, m.was_boosting = p.was_boosting, m.faces = p.faces;
+}
+
+void GameWorld::motion_to_control(const PawnMotion& m, Pawn& p) {
+  p.crouch = m.crouch, p.coyote = m.coyote, p.jump_buffer = m.jump_buffer, p.clock = m.clock, p.facing = m.facing;
+  p.boost = m.boost, p.boost_hold = m.boost_hold, p.lift_hold = m.lift_hold, p.boost_pulse = m.boost_pulse, p.fall_speed = m.fall_speed;
+  p.flip = m.flip, p.flip_dir = m.flip_dir, p.tap_time = m.tap_time, p.tap_dir = m.tap_dir, p.grip = m.grip;
+  p.steer_vis = m.steer_vis, p.pitch_vis = m.pitch_vis, p.last_forward = m.last_forward;
+  p.jump_latch = m.jump_latch, p.boost_latch = m.boost_latch, p.lifting = m.lifting, p.steer_released = m.steer_released;
+  p.airborne = m.airborne, p.was_boosting = m.was_boosting, p.faces = m.faces;
+}
+
+bool GameWorld::predicts_local() const {
   if (mode_ != SimMode::replica || !local_) return false;
+  const Actor* a = level_.find(local_->actor);
+  auto it = body_of_actor_.find(local_->actor);
+  return a && a->controller && a->controller->mode != ControlMode::walker && it != body_of_actor_.end() && it->second->body.valid();
+}
+
+bool GameWorld::predict_local(const PlayInput& command, f32 dt, bool effects) {
+  if (!predicts_local()) return false;
   Pawn& p = *local_;
   const Actor* a = level_.find(p.actor);
-  auto it = body_of_actor_.find(p.actor);
-  if (!a || !a->controller || a->controller->mode != ControlMode::soldier || it == body_of_actor_.end() || !it->second->body.valid()) return false;
-  if (!p.use_mover) {
-    Pawn* keep = pw_;
-    pw_ = &p;
-    possess_character(true);  // (the replica's body stays kinematic: the presented pose places it)
-    pw_ = keep;
-    if (!p.use_mover) return false;
-  }
-  const bool dead = hud_.respawn_in >= 0 || (health_.count(p.actor) && health_[p.actor].dead);
+  const ControllerComponent& c = *a->controller;
+  const physics::Body body = body_of_actor_.find(p.actor)->second->body;
+  Pawn* keep = pw_;
+  pw_ = &p;
+  if (!driven_mode(c.mode) && !p.use_mover) possess_character(true);  // (the replica's body stays kinematic: present_local places it)
+  if (driven_mode(c.mode) && physics_.body_type(body) != physics::BodyType::dynamic) physics_.set_body_type(body, physics::BodyType::dynamic);
   if (command.has_view_yaw) p.yaw = command.view_yaw;
   p.pitch = command.view_pitch;
-  const ControllerComponent& c = *a->controller;
-  const SoldierStep step = soldier_move(p, c, command, dt, dead, it->second->body);
-  if (!effects) return true;
-  // What this machine hears and feels of its own steps at once (the server's cues of them stay away:
-  // predicted_cue).
-  if (step.jumped) cue(c.jump_sound, step.jumped_at, 0.5f, 1, true, audio::Bus::sfx, p.actor);
-  if (step.landed) {
-    if (step.fall > 3.5f) cue("builtin:land", p.mover.position(), clamp(step.fall / 14.0f, 0.25f, 1.0f), 1, true, audio::Bus::sfx, p.actor);
-    land_dip_ = min_of(0.12f, 0.02f + step.fall * 0.008f);
-    shake_energy_ = min_of(1.35f, shake_energy_ + 0.12f + 0.05f * step.fall);
+  muted_ = !effects;
+  predicting_ = true;
+  if (c.mode == ControlMode::soldier) {
+    const bool dead = hud_.respawn_in >= 0 || (health_.count(p.actor) && health_[p.actor].dead);
+    const SoldierStep step = soldier_move(p, c, command, dt, dead, body);
+    // What this machine hears and feels of its own steps at once (the server's cues of them stay away:
+    // predicted_cue).
+    if (step.jumped) cue(c.jump_sound, step.jumped_at, 0.5f, 1, true, audio::Bus::sfx, p.actor);
+    if (step.landed) {
+      if (step.fall > 3.5f) cue("builtin:land", p.mover.position(), clamp(step.fall / 14.0f, 0.25f, 1.0f), 1, true, audio::Bus::sfx, p.actor);
+      if (effects) land_dip_ = min_of(0.12f, 0.02f + step.fall * 0.008f), shake_energy_ = min_of(1.35f, shake_energy_ + 0.12f + 0.05f * step.fall);
+    }
+    if (effects) soldier_footsteps(p, dt);
+  } else {
+    // The server's own step: the controller's forces (a driven player) or its mover (a character) ...
+    drive_player(command, dt);
+    if (driven_mode(c.mode)) {
+      // ... and a physics step for a driven one.
+      predict_physics_step(dt, effects);
+    }
   }
-  soldier_footsteps(p, dt);
+  muted_ = predicting_ = false;
+  pw_ = keep;
   return true;
 }
 
 bool GameWorld::local_motion(PawnMotion& out) const {
-  if (!local_ || !local_->use_mover) return false;
-  out.mover = local_->mover.state();
-  out.height = local_->mover.settings.height;
-  out.crouch = local_->crouch;
-  out.coyote = local_->coyote;
-  out.jump_buffer = local_->jump_buffer;
-  out.jump_latch = local_->jump_latch;
+  if (!predicts_local()) return false;
+  const Pawn& p = *local_;
+  const Actor* a = level_.find(p.actor);
+  out.walks = !driven_mode(a->controller->mode);
+  if (out.walks && !p.use_mover) return false;
+  if (out.walks) {
+    out.mover = p.mover.state();
+    out.height = p.mover.settings.height;
+  } else {
+    const physics::Body body = body_of_actor_.find(p.actor)->second->body;
+    out.pose = physics_.pose(body);
+    out.linear = physics_.linear_velocity(body);
+    out.angular = physics_.angular_velocity(body);
+  }
+  control_to_motion(p, out);
   return true;
 }
 
 bool GameWorld::set_local_motion(const PawnMotion& m) {
-  if (mode_ != SimMode::replica || !local_) return false;
-  if (!local_->use_mover) {
-    Pawn* keep = pw_;
-    pw_ = local_;
-    possess_character(true);
-    pw_ = keep;
-    if (!local_->use_mover) return false;
-  }
+  if (!predicts_local()) return false;
   Pawn& p = *local_;
-  p.mover.set_state(m.mover);
-  p.crouch = m.crouch;
-  p.coyote = m.coyote;
-  p.jump_buffer = m.jump_buffer;
-  p.jump_latch = m.jump_latch;
-  p.mover.settings.height = m.height;  // (and the step height, as soldier_move sets it)
-  p.mover.settings.step_height = clamp(m.height * 0.22f, 0.05f, max_of(0.05f, m.height - 2 * p.mover.settings.radius - 0.02f));
+  const Actor* a = level_.find(p.actor);
+  const physics::Body body = body_of_actor_.find(p.actor)->second->body;
+  if (m.walks != !driven_mode(a->controller->mode)) return false;
+  if (m.walks) {
+    if (!p.use_mover) {
+      Pawn* keep = pw_;
+      pw_ = &p;
+      possess_character(true);
+      pw_ = keep;
+      if (!p.use_mover) return false;
+    }
+    p.mover.set_state(m.mover);
+    p.mover.settings.height = m.height;  // (and the step height, as soldier_move sets it)
+    p.mover.settings.step_height = clamp(m.height * 0.22f, 0.05f, max_of(0.05f, m.height - 2 * p.mover.settings.radius - 0.02f));
+  } else {
+    if (physics_.body_type(body) != physics::BodyType::dynamic) physics_.set_body_type(body, physics::BodyType::dynamic);
+    physics_.set_pose(body, m.pose);
+    physics_.set_linear_velocity(body, m.linear);
+    physics_.set_angular_velocity(body, m.angular);
+    physics_.set_awake(body, true);
+  }
+  motion_to_control(m, p);
   return true;
 }
 
-void GameWorld::present_local(Vec3 feet) {
-  if (!local_) return;
-  set_replica_pose(local_->actor, feet + Vec3{0, 0, local_->mover_lift}, Quat::axis_angle({0, 0, 1}, local_->yaw * kDegree));
+bool GameWorld::local_pose(physics::Pose& out) const {
+  PawnMotion m;
+  if (!local_motion(m)) return false;
+  if (!m.walks) { out = m.pose; return true; }
+  const Actor* a = level_.find(local_->actor);
+  const f32 yaw = a->controller->mode == ControlMode::soldier ? local_->yaw * kDegree
+                  : local_->faces                             ? local_->facing
+                                                              : [](Quat q) { const Vec3 f = q.rotate({1, 0, 0}); return kern::dm::atan2(f.y, f.x); }(physics_.pose(body_of_actor_.find(local_->actor)->second->body).rotation);
+  out = physics::Pose{m.mover.position + Vec3{0, 0, local_->mover_lift}, Quat::axis_angle({0, 0, 1}, yaw)};
+  return true;
+}
+
+void GameWorld::present_local(const physics::Pose& pose) {
+  if (mode_ != SimMode::replica || !local_ || !level_.find(local_->actor)) return;
+  // Shown here; a walking player's (kinematic) body goes there too, a driven one's body is its own.
+  replica_poses_[local_->actor] = {pose.position, pose.rotation};
+  const Actor* a = level_.find(local_->actor);
+  auto b = body_of_actor_.find(local_->actor);
+  if (a->controller && !driven_mode(a->controller->mode) && b != body_of_actor_.end() && b->second->body.valid()) physics_.set_pose(b->second->body, pose);
 }
 
 bool GameWorld::predicted_cue(const SoundCue& cue) const {
-  if (!local_ || !local_->use_mover || cue.actor != local_->actor) return false;
+  if (!local_ || cue.actor != local_->actor) return false;
   const Actor* a = level_.find(local_->actor);
-  const std::string jump = a && a->controller ? a->controller->jump_sound : std::string();
-  return cue.sound == "builtin:step" || cue.sound == "builtin:land" || (!jump.empty() && cue.sound == jump);
+  if (!a || !a->controller) return false;
+  const ControllerComponent& c = *a->controller;
+  return cue.sound == "builtin:step" || cue.sound == "builtin:land" || (!c.jump_sound.empty() && cue.sound == c.jump_sound) ||
+         (!c.boost_sound.empty() && cue.sound == c.boost_sound);
 }
 
-bool GameWorld::pawn_motion(ActorId pawn, PawnMotion& out) const {
-  const Pawn* p = const_cast<GameWorld*>(this)->pawn_of(pawn);
+bool GameWorld::pawn_motion(ActorId pawn, PawnMotion& out) {
+  Pawn* p = pawn_of(pawn);
   const Actor* a = p ? level_.find(p->actor) : nullptr;
-  if (!p || !p->commanded || !p->use_mover || !a || !a->controller || a->controller->mode != ControlMode::soldier) return false;
+  if (!p || !p->commanded || !a || !a->controller || a->controller->mode == ControlMode::walker) return false;
+  auto it = body_of_actor_.find(p->actor);
+  if (it == body_of_actor_.end() || !it->second->body.valid()) return false;
+  out.walks = !driven_mode(a->controller->mode);
+  if (out.walks && !p->use_mover) return false;
   out.sequence = p->command_last;
-  out.mover = p->mover.state();
-  out.height = p->mover.settings.height;
-  out.crouch = p->crouch;
-  out.coyote = p->coyote;
-  out.jump_buffer = p->jump_buffer;
-  out.jump_latch = p->jump_latch;
+  out.queued = static_cast<u32>(p->commands.size());
+  out.starved = p->starved;
+  p->starved = 0;
+  if (out.walks) {
+    out.mover = p->mover.state();
+    out.height = p->mover.settings.height;
+  } else {
+    const physics::Body body = it->second->body;
+    out.pose = physics_.pose(body);
+    out.linear = physics_.linear_velocity(body);
+    out.angular = physics_.angular_velocity(body);
+  }
+  control_to_motion(*p, out);
   return true;
 }
 
