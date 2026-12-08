@@ -1793,12 +1793,19 @@ class StudioPage {
       if (add) { const r = add.getBoundingClientRect(); return this.openMenu(this.bpAddMenu(), r.left, r.bottom + 2); }
       // (the second click of a double-click opens - read from the click itself, e.detail: a tile is draggable, and
       // what is pressed on stays the target of both clicks however the grid is drawn in between)
+      // (with a finger, a tap on the tile that is selected opens it - a double tap is no double-click there)
       const name = bpOf(e);
-      if (name != null) { this.bpSelect(name); if (e.detail >= 2) this.bpOpen(name); return; }
+      if (name != null) {
+        const again = this.bpSel === name && this.bpPointer === "touch";
+        this.bpSelect(name);
+        if (e.detail >= 2 || again) this.bpOpen(name);
+        return;
+      }
       const f = folderOf(e);
       if (f === undefined) return;
       if (!e.target.closest(".bp-tile") || e.detail >= 2) { this.bpFolder = f; $("#drawerFilter").value = ""; this.renderBlueprints(this.state.project); }
     });
+    pane.addEventListener("pointerdown", e => { this.bpPointer = e.pointerType; });
     pane.addEventListener("contextmenu", e => {
       e.preventDefault();
       e.stopPropagation();
