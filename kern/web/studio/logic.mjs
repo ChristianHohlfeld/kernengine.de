@@ -1114,7 +1114,7 @@ export class LogicEditor {
     const bodies = !data.sheet ? (data.sheets || []).filter(f => f.nodes > 0) : [];
     const starts = `<div class="lg-starts"><button data-t="event.begin">Begin Play</button><button data-t="game.interact">On Interact</button><button data-t="game.overlap_begin">On Begin Overlap</button><button data-t="event.tick">Event Tick</button><button data-tpl>Templates…</button></div>`;
     this.el.empty.innerHTML = bodies.length
-      ? `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b>: its logic is in its ${bodies.length} ${bodies.length === 1 ? "function" : "functions"}</div><div class="lg-e2">Open one - each function is a graph of its own (My Blueprint › Functions: double-click)</div>
+      ? `<div class="lg-e1"><b>${lgEsc(data.ownerName)}</b>: its logic is in its ${bodies.length} ${bodies.length === 1 ? "function" : "functions"}</div><div class="lg-e2">Open one - each function is a graph of its own (My Blueprint › Functions: Open)</div>
         <div class="lg-fnstarts">${bodies.slice(0, 24).map(f => `<button data-sheet="${lgEsc(f.name)}" data-entry="${f.entry}" title="${f.nodes} nodes">${lgIco("pure")}<span>${lgEsc(f.name)}</span></button>`).join("")}</div>
         ${bodies.length > 24 ? `<div class="lg-e2">… and ${bodies.length - 24} more in My Blueprint › Functions</div>` : ""}
         <div class="lg-e2">or add an event here: right-click (long press), or start with</div>${starts}`

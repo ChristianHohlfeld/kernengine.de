@@ -431,6 +431,7 @@ class StudioPage {
     const root = document.documentElement.style;
     root.removeProperty("--side");
     root.removeProperty("--outliner");
+    root.removeProperty("--drawer");
     this.drawerTab("place");
     $("#drawer").hidden = true;
     $("#drawerBtn").classList.remove("on");
@@ -1062,7 +1063,12 @@ class StudioPage {
       }
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
-      if (r?.ok && this.engine.state().project?.blueprints?.length) { this.bpFolder = null; this.toggleDrawer("blueprints"); }
+      if (r?.ok && this.engine.state().project?.blueprints?.length) {
+        this.bpFolder = null;
+        // (room for a few rows of them, unless the drawer has a height one gave it)
+        if (!document.documentElement.style.getPropertyValue("--drawer")) document.documentElement.style.setProperty("--drawer", "300px");
+        this.toggleDrawer("blueprints");
+      }
       return r;
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
   }
@@ -1777,6 +1783,7 @@ class StudioPage {
         this.panelKeys.blueprints = "";
         this.flushUi();
         this.renderBlueprints(this.engine.state().project);
+        if (this.bpSel != null) this.bpSelect(this.bpSel);   // (the named one stays chosen, in view, with the keys)
       };
       input.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
       input.addEventListener("blur", () => done(true));
@@ -2444,6 +2451,10 @@ class StudioPage {
       const w = Math.max(240, Math.min(innerWidth * 0.6, innerWidth - e.clientX));
       document.documentElement.style.setProperty("--side", w + "px");
     });
+    drag($("#drawerSplit"), e => {   // (the Content Drawer: as high as one drags it - between a strip and most of the window)
+      const h = Math.max(140, Math.min(innerHeight * 0.75, innerHeight - e.clientY - ($("#statusbar")?.offsetHeight || 0)));
+      document.documentElement.style.setProperty("--drawer", h + "px");
+    });
     drag($("#panelSplit"), e => {
       const r = $("#side").getBoundingClientRect();
       const h = Math.max(80, Math.min(r.height - 120, e.clientY - r.top));
@@ -2454,7 +2465,7 @@ class StudioPage {
   saveLayout() {
     const root = document.documentElement.style;
     try {
-      localStorage.setItem(LAYOUT_KEY, JSON.stringify({side: root.getPropertyValue("--side"), outliner: root.getPropertyValue("--outliner"), drawer: !$("#drawer").hidden, dtab: this.dtab}));
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify({side: root.getPropertyValue("--side"), outliner: root.getPropertyValue("--outliner"), drawerHeight: root.getPropertyValue("--drawer"), drawer: !$("#drawer").hidden, dtab: this.dtab}));
     } catch { /* ignore */ }
   }
 
@@ -2465,6 +2476,7 @@ class StudioPage {
     if (!l) return;
     if (l.side) document.documentElement.style.setProperty("--side", l.side);
     if (l.outliner) document.documentElement.style.setProperty("--outliner", l.outliner);
+    if (l.drawerHeight) document.documentElement.style.setProperty("--drawer", l.drawerHeight);
     if (l.drawer) { $("#drawer").hidden = false; }
     if (l.dtab) this.drawerTab(l.dtab);
   }
