@@ -71,6 +71,10 @@ def bench(fit, folder, spec):
     ctrl = MujocoController(model_bam, ["servo"], model, data)
     mujoco.mj_forward(model, data)
     ctrl.reset(data.qpos)
+    # The firmware's goal slew moves by max_velocity x dt. bam/mujoco.py takes dt as the time since its
+    # last update, 0 at the first; training (bam/mjlab.py BamActuator.compute) passes the physics step
+    # from the first step on. The bench runs as training does.
+    ctrl.last_ts = data.time - pollen_soll.STEP
     time, target, angle, torque = [], [], [], []
     for i in range(480):
         goal = pollen_soll.signal(kind, size, i)
