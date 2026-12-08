@@ -1139,9 +1139,13 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   };
   std::vector<std::pair<physics::Body, f32>> touch;
   const i32 feet[2] = {5, 14};  // the ankle links carry the soles (left, right)
-  out.self_contact = out.body_contact = false;
+  out.self_contact = out.body_contact = out.part_contact = false;
   for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
     if (!w->bodies[i].valid()) continue;
+    touch.clear();
+    physics_.touching_of(w->bodies[i], static_cast<u64>(kDuckPartBit | kDuckSoleBit), touch);  // (a part or a sole on a part or a sole)
+    for (const auto& [other, impulse] : touch)
+      if (impulse > 0 && own(other)) out.part_contact = true;
     touch.clear();
     physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBit), touch);  // (the parts touch only the robot itself)
     // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
