@@ -435,6 +435,23 @@ def main():
             rep.check("lauf", "steht_soll", f"{label}: Aufrichtung, 1 - kleinster Wert (SOLL)", 1 - b["min_auf"], lauf=label)
         rep.check("lauf", "hoehe", f"{label}: mittlere Rumpfhöhe, Abweichung (m)", abs(a["hoehe"] - b["hoehe"]),
                   f"IST {a['hoehe']:.4f}, SOLL {b['hoehe']:.4f}", lauf=label)
+        # A run that both sides repeat from other start heights ("streuung": the standing robot and the
+        # robot turning on the spot, whose feet stick and slip - its numbers move by themselves from run to
+        # run, on both sides) is judged by the mean over all its runs; the single runs are named.
+        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
+        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
+        if repeated:
+            all_a = [a] + [run_metrics(r, dt) for r in more_a]
+            all_b = [b] + [run_metrics(r, dt) for r in more_b]
+
+        def mean_of(key):
+            """IST's and SOLL's value of a run - the mean over its repeats where it has them - and the words."""
+            if not repeated:
+                return a[key], b[key], f"IST {a[key]:.4f}, SOLL {b[key]:.4f}"
+            va, vb = [m[key] for m in all_a], [m[key] for m in all_b]
+            return (float(np.mean(va)), float(np.mean(vb)),
+                    f"Mittel aus {len(va)} Läufen: IST {np.mean(va):.4f} (einzeln {min(va):.4f} bis {max(va):.4f}), "
+                    f"SOLL {np.mean(vb):.4f} (einzeln {min(vb):.4f} bis {max(vb):.4f})")
         # A command the SOLL does not walk on (under a twentieth of it: velstand stands still when told to
         # go backwards) is judged as standing - a speed relative to none says nothing.
         walks = abs(cmd[0]) > 0 and abs(b["tempo_vor"]) >= 0.05 * abs(cmd[0])
@@ -442,19 +459,13 @@ def main():
             rep.check("lauf", "tempo", f"{label}: Laufgeschwindigkeit, Abweichung relativ zum SOLL", abs(a["tempo_vor"] - b["tempo_vor"]) / max(abs(b["tempo_vor"]), 1e-6),
                       f"IST {a['tempo_vor']:.4f} m/s, SOLL {b['tempo_vor']:.4f} m/s, Kommando {cmd[0]:.2f}", lauf=label)
         else:
-            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, a["drift"] - b["drift"]),
-                      f"IST {a['drift']:.4f}, SOLL {b['drift']:.4f}" + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
+            ma, mb, words = mean_of("drift")
+            rep.check("lauf", "drift", f"{label}: Drift am Ort (m), IST über SOLL hinaus", max(0.0, ma - mb),
+                      words + (f"; Kommando {cmd[0]:.2f} m/s: das SOLL läuft darauf nicht ({b['tempo_vor']:.4f} m/s), IST {a['tempo_vor']:.4f} m/s" if abs(cmd[0]) > 0 else ""), lauf=label)
         if abs(cmd[2]) > 0:
-            rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(a["drehrate"] - b["drehrate"]) / max(abs(b["drehrate"]), 1e-6),
-                      f"IST {a['drehrate']:.4f} rad/s, SOLL {b['drehrate']:.4f} rad/s, Kommando {cmd[2]:.2f}", lauf=label)
-        # A run that both sides repeat from other start heights ("streuung": the standing robot, whose
-        # joints stick and slip - its numbers move by themselves from run to run, on both sides) is
-        # judged by the mean over all its runs; the single runs are named.
-        more_a, more_b = ist.get("streuung", {}).get(label), soll.get("streuung", {}).get(label)
-        repeated = bool(more_a) and bool(more_b) and len(more_a) == len(more_b)
-        if repeated:
-            all_a = [a] + [run_metrics(r, dt) for r in more_a]
-            all_b = [b] + [run_metrics(r, dt) for r in more_b]
+            ma, mb, words = mean_of("drehrate")
+            rep.check("lauf", "drehrate", f"{label}: Drehrate, Abweichung relativ zum SOLL", abs(ma - mb) / max(abs(mb), 1e-6),
+                      words + f" rad/s, Kommando {cmd[2]:.2f}", lauf=label)
         for key, text in (("gelenk_rms", "Gelenkwinkel um Home (Effektivwert)"), ("tempo_rms", "Gelenkgeschwindigkeit (Effektivwert)"),
                           ("aktion_rms", "Aktionen (Effektivwert)"), ("rumpf_drehung_rms", "Rumpf-Drehgeschwindigkeit (Effektivwert)")):
             if repeated:

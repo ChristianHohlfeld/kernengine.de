@@ -63,7 +63,9 @@ PLAY_SCENE = "scene_backlash.xml"
 # The runs that are repeated from other start heights: those in which the robot stands. Its joints stick
 # and slip, a single run's joint speed is a few jerks (0.0004 to 0.005 rad/s) and moves by itself.
 # Backwards at 0.2 m/s is such a run too: Pollen's policy does not walk on that command.
-STREUUNG = ("stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel")
+# And turning on the spot: its feet stick and slip on the floor, and where the trunk ends up moves by
+# itself - measured in Kern, drehen_1.0_spiel's drift from 0.1 mm higher starts: 0.081 to 0.116 m.
+STREUUNG = ("stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel", "drehen_1.0", "drehen_1.0_spiel")
 STREUUNG_RUNS = 8
 STREUUNG_STEP = 1e-4           # m
 PICK_AT = 1.0                  # s
@@ -688,8 +690,8 @@ def main():
     os.chdir(repo)   # infer_policy.py names its files relative to the repository
     try:
         runs, cpu, scatter = [], [], {}
-        # How far a run's numbers move by themselves: the standing robot started a little higher, in
-        # steps of 0.1 mm. (Its joints stick and slip: the joint speed is a few short jerks a second.)
+        # How far a run's numbers move by themselves: the standing (and the turning) robot started a little
+        # higher, in steps of 0.1 mm. (Its joints and feet stick and slip: a few short jerks a second.)
         for lauf in LAEUFE:
             if lauf[0] in STREUUNG:
                 scatter[lauf[0]] = []

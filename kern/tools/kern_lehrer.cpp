@@ -6,6 +6,7 @@
 //
 // Long runs (on a server, say): --checkpoint run.ckpt saves the whole learner every --save-every
 // iterations; --resume run.ckpt carries on from it.
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <memory>
 #include <array>
+#include <iterator>
 #include <map>
 #include <string>
 #include <thread>
@@ -557,9 +559,10 @@ int referenz(const Options& o) {
   std::fprintf(f, ",\n\"streuung\":{");
   bool first_scatter = true;
   for (const Lauf& l : laeufe) {
-    // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too -
-    // tools/referenz/pollen_soll.py STREUUNG)
-    if (std::strcmp(l.name, "stehen") != 0 && std::strcmp(l.name, "stehen_spiel") != 0 && std::strcmp(l.name, "rueck_0.2") != 0 && std::strcmp(l.name, "rueck_0.2_spiel") != 0) continue;
+    // (and backwards at 0.2 m/s: Pollen's policy does not walk on that command, the robot stands there too;
+    // and turning on the spot, whose drift is the feet's stick and slip - tools/referenz/pollen_soll.py STREUUNG)
+    static const char* const kScatter[] = {"stehen", "stehen_spiel", "rueck_0.2", "rueck_0.2_spiel", "drehen_1.0", "drehen_1.0_spiel"};
+    if (std::none_of(std::begin(kScatter), std::end(kScatter), [&](const char* n) { return std::strcmp(l.name, n) == 0; })) continue;
     if (!o.replay.empty()) break;  // (open loop: the runs only)
     std::fprintf(f, "%s\n\"%s\":[", first_scatter ? "" : ",", l.name);
     first_scatter = false;
