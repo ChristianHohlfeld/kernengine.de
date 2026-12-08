@@ -489,9 +489,11 @@ Stand 0,025 (`toleranzen.json`, `drift@drehen_1.0_spiel`). Die Drehrate liegt in
 (0,643 gegen 0,703 rad/s, 8,5 %). Ohne Spiel ist die Drift gleich (0,049 gegen 0,053 m). Offen,
 gemessen, nicht erklärt.
 
-**Der umgefallene Roboter (Läufe „home“ und „home_spiel“ nach 2 s).** Je eine Zeile bleibt offen:
-die Drehgeschwindigkeit des liegenden Rumpfs (IST 0,014, SOLL 0,028 rad/s; mit Spiel 0,024 und
-0,036; Grenze 25 %, Stand 55 %).
+**Der umgefallene Roboter (Lauf „home“ nach 2 s).** Eine Zeile bleibt offen: die Drehgeschwindigkeit
+des liegenden Rumpfs (IST 0,0157, SOLL 0,0277 rad/s, 43 %; Grenze 25 %, Stand 55 %). Seit die
+Servogehäuse auf dem Boden haften, wie MuJoCo die Reibung mischt (8.12.2026, `docs/walker.md`), ist
+sie kleiner geworden (vorher 0,014 gegen 0,028), und mit Spiel liegt sie in der Grenze
+(„home_spiel“: 0,0276 gegen 0,0358 rad/s, 23 %; vorher 0,024 gegen 0,036).
 Hier vergleicht der Bericht zwei verschiedene Modelle: Im Training kollidieren nur die Sohlen (mit
 Reibung) und die Servogehäuse (ohne, `CollisionCfg FULL_COLLISION`), und so baut Kern den Roboter,
 dazu Schalen für Rumpf und Kopf. Pollens Testszene lässt dagegen die Netze des MJCF kollidieren
