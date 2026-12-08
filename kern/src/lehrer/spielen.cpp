@@ -577,10 +577,12 @@ void PlayEnv::teacher(f32 out[kPlayActions]) {
     out[1] = walking ? clamp(side / 0.03f, -1.0f, 1.0f) * 0.5f : 0.0f;
     out[2] = walking && std::fabs(steer) >= 0.04f ? steer : 0.0f;
     return;
-  } else {  // there (or a little past) and not right: off in an arc, round and in again - straight from
-           // walking; stopped, once it has stood (in place it stands: the move follows)
+  } else {  // there (or a little past): it stops and stands. In place, the move follows (above); not
+           // right once it has stood its while: off in an arc, round and in again. Walking it only
+           // stops: one answer near the spot, not "stop" beside "round again" (imitated, that pair
+           // blended into walking on through the ball).
     out[4] = 0;
-    if (in_place || (!walking && o[21] < kSettleS)) return;
+    if (in_place || !standing || o[21] < kSettleS) return;
     out[0] = 1;
     out[2] = side > 0 ? -1.0f : 1.0f;
     return;
