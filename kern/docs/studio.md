@@ -176,7 +176,9 @@ die Seite schickt, prüft der Editor wie den Leser der Datei (dieselben Meldunge
 **Play** (▶ in der Toolbar, Alt+P, Menü Play → Play, Konsole `play`) spielt das Spiel des Projekts, wenn es
 eines hat – ein Programm-Blueprint implementiert `App` und das Start-Level ist offen –, wie Unreals Play das Spiel
 startet und nicht das nackte Level; der Knopf nennt es („Play the game SpawnCity“). Simulate
-bleibt das des Levels, ein Netzwerk-Spiel auch. Ohne App, oder mit einem anderen Level offen, spielt Play das Level.
+bleibt das des Levels, ein Netzwerk-Spiel auch. Ohne App, oder mit einem anderen Level offen, spielt Play das Level;
+Menü Play → **Play Level** (`play {mode: "play", level: true}`) spielt das offene Level allein auch dann – der Test
+eines Levels im Editor. Während das Spiel läuft, ist Play aus (Esc beendet es).
 
 ### Die Welt des Spiels im Viewport
 

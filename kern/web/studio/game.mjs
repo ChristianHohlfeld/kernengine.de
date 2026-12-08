@@ -110,7 +110,7 @@ const I18N_DE = {
   "Fullscreen": "Vollbild", "Game View": "Spielansicht", "Game view": "Spielansicht", "Game view (hide editor helpers)": "Spielansicht (Editor-Hilfen ausblenden)",
   "Stats": "Statistik", "Icons": "Symbole", "Grid": "Raster", "Bounds": "Begrenzungen", "Collision Shapes": "Kollisionsformen", "Contact Points": "Kontaktpunkte",
   "Constraints": "Gelenke", "Selection Outline": "Auswahlumriss", "Fog": "Nebel", "Sky": "Himmel",
-  "Simulate": "Simulieren", "Stop": "Stopp", "Advance One Frame": "Ein Bild weiter", "Restart Game": "Spiel neu starten", "Restart": "Neu starten",
+  "Simulate": "Simulieren", "Play Level": "Level spielen", "Play Project": "Projekt spielen", "Stop": "Stopp", "Advance One Frame": "Ein Bild weiter", "Restart Game": "Spiel neu starten", "Restart": "Neu starten",
   "Eject from Player": "Aus dem Spieler aussteigen", "Possess Player": "Spieler übernehmen", "Number of Players": "Anzahl der Spieler", "Play: one player": "Spielen: ein Spieler",
   "Host Online Game...": "Online-Spiel hosten...", "Host Online Game": "Online-Spiel hosten", "Join Online Game...": "Online-Spiel beitreten...", "Join Online Game": "Online-Spiel beitreten",
   "Leave Online Game": "Online-Spiel verlassen", "Host": "Hosten", "Join": "Beitreten", "Joining the game...": "Trete dem Spiel bei...", "Network Emulation": "Netzwerk-Emulation",

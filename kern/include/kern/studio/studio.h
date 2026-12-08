@@ -394,7 +394,9 @@ class Studio {
   const game::MotionAsset& trainer_motion() const;
 
   // play
-  bool play(game::SimMode mode);
+  /// Play or Simulate. Play plays the project's game where it has one (plays_project_game); `level`: the open level
+  /// alone all the same (Play > Play Level - a level's own test in the editor).
+  bool play(game::SimMode mode, bool level = false);
   /// Play Project (docs/studio.md "Play Project"): the project's program as the game runs it - its program Blueprints
   /// on a logic runtime of their own (game::Program), the one that implements App started on an Engine of the
   /// editor's renderer in the editor's host (pointer lock, widgets: AppHost) - start, update each frame, stop. The
