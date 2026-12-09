@@ -195,15 +195,43 @@ std::string project_type_conflict(const game::Level& l, u32 owner, const logic::
   }
   return {};
 }
-/// Does `other` have a function this declaration describes: of that name, with inputs and
-/// outputs of the same types in the same order?
-bool declares(const logic::Function& f, const logic::Function& other) {
-  auto same = [](const std::vector<logic::FunctionPin>& a, const std::vector<logic::FunctionPin>& b) {
+/// The name the other Blueprint has a function under that this one declares (KERN_EXTERN): its own name here, or -
+/// KERN_EXTERN_AS("Update") ... Zombies_Update(...) - the one it names (Function::remote), which Call on Actor calls.
+const std::string& name_there(const logic::Function& f) { return f.remote.empty() ? f.name : f.remote; }
+/// Is a value of the type `a` of the Blueprint `ga` one of the type `b` of `gb`, as Call on Actor hands it over
+/// (Runtime::call_on, from_outside): the same pin type; an enum with as many values (a value is its place); a struct
+/// with fields of the same types in the same order, as deep as they go (a struct goes over field by field). The names
+/// do not count - neither the types' nor the fields': two Blueprints each declare the type, in words of their own.
+bool same_shape(const logic::Graph& ga, const logic::TypeRef& a, const logic::Graph& gb, const logic::TypeRef& b, int depth = 0) {
+  if (a.type != b.type || a.count != b.count || depth > 32) return false;
+  const std::vector<logic::TypeRef> na = logic::types_named(a), nb = logic::types_named(b);
+  if (na.size() != nb.size()) return false;
+  logic::TypeRef as_there = a;   // (a, each of its types called as b calls it: what is left to compare is the rest - a map's "int>...")
+  for (std::size_t k = 0; k < na.size(); ++k) {
+    if (na[k].type != nb[k].type) return false;
+    if (logic::element_of(na[k].type) == logic::PinType::enumeration) {
+      const logic::EnumType *ea = ga.enumeration(na[k].of), *eb = gb.enumeration(nb[k].of);
+      if (!ea || !eb || ea->values.size() != eb->values.size()) return false;
+    } else {
+      const logic::StructType *sa = ga.structure(na[k].of), *sb = gb.structure(nb[k].of);
+      if (!sa || !sb || sa->fields.size() != sb->fields.size()) return false;
+      for (std::size_t i = 0; i < sa->fields.size(); ++i)
+        if (!same_shape(ga, sa->fields[i].type, gb, sb->fields[i].type, depth + 1)) return false;
+    }
+    if (na[k].of != nb[k].of) as_there = logic::type_renamed(as_there, na[k].of, nb[k].of);
+  }
+  return as_there.of == b.of;
+}
+/// Does `other` (a function of the Blueprint `there`) have what this declaration of the Blueprint `here` describes: that
+/// name (name_there), with inputs and outputs of the same types (same_shape) in the same order?
+bool declares(const logic::Graph& here, const logic::Function& f, const logic::Graph& there, const logic::Function& other) {
+  auto same = [&](const std::vector<logic::FunctionPin>& a, const std::vector<logic::FunctionPin>& b) {
     if (a.size() != b.size()) return false;
-    for (std::size_t k = 0; k < a.size(); ++k) if (a[k].type != b[k].type || a[k].of != b[k].of) return false;
+    for (std::size_t k = 0; k < a.size(); ++k)
+      if (!same_shape(here, logic::TypeRef{a[k].type, a[k].of, a[k].count}, there, logic::TypeRef{b[k].type, b[k].of, b[k].count})) return false;
     return true;
   };
-  return !other.external && f.name == other.name && same(f.inputs, other.inputs) && same(f.outputs, other.outputs);
+  return !other.external && name_there(f) == other.name && same(f.inputs, other.inputs) && same(f.outputs, other.outputs);
 }
 
 /// Custom event names used anywhere in the level (for Call Event and transitions).
@@ -793,19 +821,26 @@ json::Value Studio::logic_json() const {
   std::unordered_map<u32, std::vector<const logic::Issue*>> by_node;
   std::vector<logic::Issue> issues = whole_issues(logic_level(), logic_project(), *g);
   {
-    // A function of another Blueprint: one of this level should have it as it is declared here.
-    const auto others = other_blueprints(logic_level(), logic_owner_);
+    // A function of another Blueprint: one of this level should have it as it is declared here - under the name the
+    // declaration calls it by there (name_there: KERN_EXTERN_AS). A Blueprint of the program calls the actors of the
+    // level the program plays: the Blueprints of the open level count for it too.
+    auto others = other_blueprints(logic_level(), logic_owner_);
+    if (logic_program_)
+      for (auto& of_level : other_blueprints(level_, ~0u)) others.push_back(std::move(of_level));
     for (const logic::Function& f : g->functions) {
       if (!f.external) continue;
+      const std::string& there = name_there(f);
       bool found = false, named = false;
       for (const auto& [id, name, other] : others)
-        if (const logic::Function* of = other->function(f.name)) {
+        if (const logic::Function* of = other->function(there)) {
           named = named || !of->external;
-          found = found || declares(f, *of);
+          found = found || declares(*g, f, *other, *of);
         }
-      if (!found)
-        issues.push_back({0, false, "no other Blueprint of this level has " + std::string(named ? "the function \"" + f.name + "\" with these inputs and outputs" : "a function \"" + f.name + "\"") +
-                                        ": a call of it gives the outputs' defaults"});
+      if (!found) {
+        const std::string which = "\"" + there + "\"" + (f.remote.empty() ? std::string() : " (" + f.name + " here)");
+        issues.push_back({0, false, std::string("no other Blueprint of ") + (logic_program_ ? "the project or the open level" : "this level") + " has " +
+                                        (named ? "the function " + which + " with these inputs and outputs" : "a function " + which) + ": a call of it gives the outputs' defaults"});
+      }
     }
   }
   for (const logic::Issue& i : issues) by_node[i.node].push_back(&i);
