@@ -785,7 +785,9 @@ class Daemon {
     // and runs as it was trained (walker.cpp); this duck has HD-1910 servos (docs/roboter.md).
     if (const auto net = game::walker_policy(gait == "alpha" ? "alpha_walking.onnx" : "velstand.onnx"); net && !net->meta("lehrer").empty()) {
       const std::string servo = net->meta("servo");
-      if (servo == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      game::ServoProfile trained;
+      const game::ServoMotor* motor = game::servo_profile_named(servo, trained) ? game::servo_motor(trained.motor) : nullptr;
+      if (motor && std::string_view(motor->device) == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
       else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
     } else if (gait != "alpha") {
       log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +

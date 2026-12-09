@@ -15654,6 +15654,52 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   CHECK(std::fabs(hd_end - 1.10652f) < std::fabs(xl_end - 1.07809f) + 0.001f);
 }
 
+TEST(servo_hd1910_has_a_second_fit_for_the_same_duck) {
+  // LuwuDynamics/xgoduck_rl carries a second fit of the HD-1910 (params/roulade/1910_m6.json, which none of
+  // its trainings reads). The profile "hd1910-b" is the same duck on it: everything of the robot as in
+  // "hd1910", the servo's numbers the other fit's (held against the file value by value in
+  // robot_bam_bench_is_bams).
+  CHECK(game::servo_profile_names().size == 3);
+  for (std::string_view name : game::servo_profile_names()) {
+    game::ServoProfile p;
+    CHECK(game::servo_profile_named(name, p) && p.name == name && game::servo_motor(p.motor));
+  }
+  const game::ServoProfile a = game::hd1910_profile(), b = game::hd1910_b_profile();
+  const game::ServoMotor* ma = game::servo_motor(a.motor);
+  const game::ServoMotor* mb = game::servo_motor(b.motor);
+  CHECK(b.name == "hd1910-b" && b.motor == "hd1910-m6-b" && ma != mb);
+  // (both are models of one servo, the XL330's of another: the daemon takes a network for either on this duck)
+  CHECK(std::string_view(ma->device) == "hd1910" && std::string_view(mb->device) == "hd1910" && std::string_view(game::servo_motor("xl330-m6")->device) == "xl330");
+  // The robot is the same: its battery, its weight, what training draws around the servo.
+  CHECK(b.voltage_min == a.voltage_min && b.voltage_max == a.voltage_max && b.voltage_drop_min == a.voltage_drop_min && b.voltage_drop_max == a.voltage_drop_max);
+  CHECK(b.robot_mass_min == a.robot_mass_min && b.robot_mass_max == a.robot_mass_max && b.play == a.play);
+  CHECK(b.friction_scale_min == a.friction_scale_min && b.friction_scale_max == a.friction_scale_max && b.spread_armature == a.spread_armature);
+  CHECK(b.delay_min == a.delay_min && b.delay_max == a.delay_max);
+  // The firmware is the same (P 5 on the Feetech law, its goal slewed, the same friction row), the motor the other fit's.
+  CHECK(mb->kp == ma->kp && mb->max_pwm == ma->max_pwm && mb->slew == ma->slew && mb->vin == ma->vin && mb->vin_min == ma->vin_min && mb->vin_drop == ma->vin_drop);
+  CHECK(mb->friction_rate == ma->friction_rate && mb->friction_impedance == ma->friction_impedance);
+  CHECK(mb->kt == 0.5902751281248466f && mb->resistance == 3.873416730120185f && mb->error_gain == 0.166f * 1.094087993482008f && b.armature == 0.0016061152351689203f);
+  // The two fits agree on how stiff the servo is at P 5 and differ in how strong: 1.03 and 1.02 N*m/rad,
+  // 0.91 and 1.09 N*m at the duty's limit (Feetech's data sheet: 1.47 N*m at stall).
+  std::printf("    HD-1910 at 7.4 V and P 5: fit 1 %.3f N*m/rad, %.3f N*m; fit 2 %.3f N*m/rad, %.3f N*m\n", a.stiffness, a.torque, b.stiffness, b.torque);
+  CHECK(std::fabs(a.stiffness - 1.031f) < 0.001f && std::fabs(b.stiffness - 1.024f) < 0.001f);
+  CHECK(std::fabs(a.torque - 0.912f) < 0.001f && std::fabs(b.torque - 1.094f) < 0.001f);
+  // It survives its file, and a duck built with it runs its joints on the second motor.
+  game::ServoProfile back;
+  CHECK(game::servo_profile_from_json(game::to_json(b), back) && back.name == b.name && back.motor == b.motor && back.armature == b.armature && back.delay == b.delay);
+  game::Level l;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+  game::set_micro_duck_servos(l, duck, b);
+  int joints = 0;
+  for (int link = 0; link < 16; ++link)
+    for (const game::JointComponent& j : l.find(duck + static_cast<game::ActorId>(link))->joints)
+      if (j.servo) {
+        ++joints;
+        CHECK(j.servo_motor == "hd1910-m6-b");
+      }
+  CHECK(joints == 15);   // (the duck's 15 servos: five a leg, four in neck and head, the beak)
+}
+
 TEST(servo_motor_gives_no_more_than_its_stall_torque) {
   // Pollen's simulator never lets a motor give more than its stall torque at the battery, voltage x kt / R
   // (scripts/infer_policy.py on its one battery; bam/mjlab.py at the highest battery training draws).

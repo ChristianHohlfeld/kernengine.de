@@ -102,7 +102,7 @@ const ServoMotor* servo_motor(std::string_view name) {
   // the battery as pollen-robotics/microduck_rl @ b02fdea runs it (scripts/infer_policy.py: kp 200,
   // 7.4 V, sag 0.1 V per N*m down to 6 V, no current limit) and the XL330's own constants
   // (bam/dynamixel/actuator.py: 4096 counts per turn, kp divisor 256, PWM limit 885).
-  static const ServoMotor xl330{"xl330-m6", "Rhoban BAM 62bd8ce params/xl330/m6.json; microduck_rl b02fdea",
+  static const ServoMotor xl330{"xl330-m6", "Rhoban BAM 62bd8ce params/xl330/m6.json; microduck_rl b02fdea", "xl330",
                                 0.36601349688984386f, 2.8113923539223227f,
                                 200.0f, (4096.0f / (2 * 3.14159265358979f)) / (256.0f * 885.0f), 1.0f,
                                 7.4f, 6.0f, 0.1f,
@@ -129,7 +129,7 @@ const ServoMotor* servo_motor(std::string_view name) {
   // (6 V, as for the XL330; the XgoDuck's own battery has 7 V).
   // (The fit's q_offset is the bench's encoder offset, bam/simulate.py only. Its command_delay is what
   // the identification found on its bench; training does not read it - the bus delay is the profile's.)
-  static const ServoMotor hd1910{"hd1910-m6", "LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json; Rhoban BAM 62bd8ce feetech/actuator.py",
+  static const ServoMotor hd1910{"hd1910-m6", "LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json; Rhoban BAM 62bd8ce feetech/actuator.py", "hd1910",
                                  0.6237611235393989f, 4.910191564179625f,
                                  5.0f, 0.166f * 1.321738701681577f, 0.97f,
                                  7.4f, 6.0f, 0.0f,
@@ -141,8 +141,27 @@ const ServoMotor* servo_motor(std::string_view name) {
                                  0.0003101648214055195f,
                                  200.0f / 0.9999f, 0.99f,
                                  100.0f};
+  // The same servo, fitted a second time: the same repository's params/roulade/1910_m6.json (the same
+  // bytes as robot/xgoduck_roller/1910_m6.json), which none of its trainings reads. The two fits agree
+  // on the stiffness at P 5 (1.03 and 1.02 N*m/rad) and differ in the rest: 1.13 instead of 0.94 N*m at
+  // stall, three times the friction per N*m of motor torque. Here so that a servo that was measured
+  // (robot/bam_bench.h) can be held against both, and a network against a servo that is not the one it
+  // was trained on. Firmware, battery and friction row as above.
+  static const ServoMotor hd1910_b{"hd1910-m6-b", "LuwuDynamics xgoduck_rl a4c78aa params/roulade/1910_m6.json; Rhoban BAM 62bd8ce feetech/actuator.py", "hd1910",
+                                   0.5902751281248466f, 3.873416730120185f,
+                                   5.0f, 0.166f * 1.094087993482008f, 0.97f,
+                                   7.4f, 6.0f, 0.0f,
+                                   0.013650829169246578f, 6.809781750384922e-09f,
+                                   0.22486490009385338f, 0.12430089061191386f,
+                                   1.976437354908368e-06f, 0.2899395727280123f,
+                                   0.0033279821079753363f, 0.001790096486000897f,
+                                   0.9999969764758595f, 1.00000668079038f,
+                                   0.007757596996348061f,
+                                   200.0f / 0.9999f, 0.99f,
+                                   100.0f};
   if (name == xl330.name) return &xl330;
   if (name == hd1910.name) return &hd1910;
+  if (name == hd1910_b.name) return &hd1910_b;
   return nullptr;
 }
 

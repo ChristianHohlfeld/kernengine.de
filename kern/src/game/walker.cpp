@@ -365,21 +365,23 @@ ServoProfile xl330_profile() {
   return p;
 }
 
-ServoProfile hd1910_profile() {
-  // Everything from the motor model (servo.cpp, "hd1910-m6"), which holds the fit; the spring law's
-  // values are what that motor gives at its battery, as for the XL330 above: stiffness V x kt/R x the
-  // duty per rad, damping back-EMF + viscous, the torque at the PWM limit, the base Coulomb friction.
-  const ServoMotor& m = *servo_motor("hd1910-m6");
+namespace {
+/// The Micro Duck built with HD-1910 servos, on one fit of the servo: `m` (servo.cpp), the fit's rotor
+/// inertia on the joint and the command delay its identification found.
+ServoProfile hd1910_duck(const char* name, const char* source, const ServoMotor& m, f32 armature, f32 delay) {
+  // Everything from the motor model, which holds the fit; the spring law's values are what that motor
+  // gives at its battery, as for the XL330 above: stiffness V x kt/R x the duty per rad, damping
+  // back-EMF + viscous, the torque at the PWM limit, the base Coulomb friction.
   ServoProfile p;
-  p.name = "hd1910";
-  p.source = "LuwuDynamics xgoduck_rl a4c78aa: BAM m6 fit of the HD-1910 (HLS1910, STS3215 firmware) at 7.4 V, P 5";
+  p.name = name;
+  p.source = source;
   p.motor = m.name;
   p.stiffness = m.vin * m.kt / m.resistance * m.kp * m.error_gain;
   p.damping = m.kt * m.kt / m.resistance + m.friction_viscous;
   p.friction = m.friction_base;
   p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
-  p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
-  p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
+  p.armature = armature;
+  p.delay = delay;
   // What training draws around it. The servo's own, as xgoduck_rl trains this servo: the gearbox's
   // friction budget x0.9-1.3 (tasks/xgoduck_physics.py SERVO_FRICTION_SCALE_RANGE), the rotor inertia
   // +-10 % (ARMATURE_RANDOMIZATION_RANGE), gear play +-1.5 degrees (robot_walk_backlash.xml, class
@@ -409,12 +411,34 @@ ServoProfile hd1910_profile() {
   p.robot_mass_max = 0.820f;
   return p;
 }
+}  // namespace
+
+ServoProfile hd1910_profile() {
+  // 1910_m6.json: "armature" (kg*m^2 on the joint) and "command_delay" (s).
+  return hd1910_duck("hd1910", "LuwuDynamics xgoduck_rl a4c78aa: BAM m6 fit of the HD-1910 (HLS1910, STS3215 firmware) at 7.4 V, P 5",
+                     *servo_motor("hd1910-m6"), 0.0017819049974475338f, 0.006005265953265889f);
+}
+
+ServoProfile hd1910_b_profile() {
+  // roulade/1910_m6.json: "armature" and "command_delay".
+  return hd1910_duck("hd1910-b", "LuwuDynamics xgoduck_rl a4c78aa: the second BAM m6 fit of the HD-1910 it carries (params/roulade), at 7.4 V, P 5",
+                     *servo_motor("hd1910-m6-b"), 0.0016061152351689203f, 0.0015342180751358608f);
+}
+
+namespace {
+constexpr std::string_view kProfileNames[] = {"xl330", "hd1910", "hd1910-b"};
+ServoProfile (*const kProfileMakers[])() = {xl330_profile, hd1910_profile, hd1910_b_profile};
+}  // namespace
+
+Span<const std::string_view> servo_profile_names() { return Span<const std::string_view>(kProfileNames); }
 
 bool servo_profile_named(std::string_view name, ServoProfile& out) {
-  if (name == "xl330") out = xl330_profile();
-  else if (name == "hd1910") out = hd1910_profile();
-  else return false;
-  return true;
+  for (std::size_t i = 0; i < std::size(kProfileNames); ++i)
+    if (name == kProfileNames[i]) {
+      out = kProfileMakers[i]();
+      return true;
+    }
+  return false;
 }
 
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
