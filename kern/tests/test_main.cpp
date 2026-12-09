@@ -15429,8 +15429,12 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   CHECK(game::servo_profile_from_json(game::to_json(hd), back, &error) && back.motor == hd.motor && back.armature == hd.armature);
   // What training draws around it (xgoduck_rl's ranges) survives the file; the XL330's file is as before
   // (no keys it does not use: its recipe and so the trainer stay the same).
-  CHECK(back.friction_scale_min == 0.9f && back.friction_scale_max == 1.3f && back.play == hd.play && back.voltage_max == 8.0f && back.delay_max == 0.03f);
-  CHECK(game::to_json(game::xl330_profile()).find("play") == std::string::npos && game::to_json(game::xl330_profile()).find("frictionScaleMin") == std::string::npos);
+  CHECK(back.friction_scale_min == 0.9f && back.friction_scale_max == 1.3f && back.play == hd.play && back.delay_max == 0.03f);
+  // (its battery is the robot's own, the Micro Duck's two cells as Pollen trains them, and the motor's floor under load with it)
+  CHECK(back.voltage_min == game::xl330_profile().voltage_min && back.voltage_max == game::xl330_profile().voltage_max && m->vin_min == game::servo_motor("xl330-m6")->vin_min);
+  CHECK(back.robot_mass == 0 && back.robot_mass_min == hd.robot_mass_min && back.robot_mass_max == 0.820f);
+  CHECK(game::to_json(game::xl330_profile()).find("play") == std::string::npos && game::to_json(game::xl330_profile()).find("frictionScaleMin") == std::string::npos &&
+        game::to_json(game::xl330_profile()).find("robotMass") == std::string::npos);
   // Its gear play goes into a duck built with play (+-1.5 degrees instead of the Micro Duck's +-1).
   {
     game::Level l;
@@ -15464,6 +15468,221 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   CHECK(std::fabs(hd_end - 1.10652f) < std::fabs(xl_end - 1.07809f) + 0.001f);
 }
 
+TEST(servo_motor_gives_no_more_than_its_stall_torque) {
+  // Pollen's simulator never lets a motor give more than its stall torque at the battery, voltage x kt / R
+  // (scripts/infer_policy.py on its one battery; bam/mjlab.py at the highest battery training draws).
+  // A rotor driven against its saturated motor would ask for more: the back-EMF adds to the torque.
+  for (const char* name : {"xl330-m6", "hd1910-m6"}) {
+    const game::ServoMotor& m = *game::servo_motor(name);
+    game::ServoMotorState st;
+    const f32 stall = m.vin * m.kt / m.resistance;
+    // at rest and in its own direction: the law as it is (the duty's limit keeps a Feetech below its stall torque)
+    game::ServoTorque t = game::servo_motor_torque(m, st, m.vin, m.max_pwm, 0.0f);
+    CHECK(t.given == t.asked && std::fabs(t.asked - m.max_pwm * stall) < 1e-6f);
+    t = game::servo_motor_torque(m, st, m.vin, 0.3f, 2.0f);
+    CHECK(t.given == t.asked && std::fabs(t.asked - (0.3f * stall - m.kt * m.kt * 2.0f / m.resistance)) < 1e-6f);
+    // driven against it at 5 rad/s: it asks for more than the stall torque, the joint gets the stall torque - either way round
+    t = game::servo_motor_torque(m, st, m.vin, m.max_pwm, -5.0f);
+    CHECK(t.asked > stall && t.given == stall);
+    t = game::servo_motor_torque(m, st, m.vin, -m.max_pwm, 5.0f);
+    CHECK(t.asked < -stall && t.given == -stall);
+    // this unit on another battery: its own stall torque; a robot whose battery training drew: the range's top
+    st.voltage = 6.5f;
+    t = game::servo_motor_torque(m, st, 6.5f, m.max_pwm, -5.0f);
+    CHECK(std::fabs(t.given - 6.5f * m.kt / m.resistance) < 1e-6f);
+    st.voltage_limit = 8.2f;
+    t = game::servo_motor_torque(m, st, 6.5f, m.max_pwm, -5.0f);
+    CHECK(t.given == min_of(t.asked, 8.2f * m.kt / m.resistance) && t.given > 6.5f * m.kt / m.resistance);
+  }
+  // A duck whose battery was drawn from its profile's range carries the range's top; the Studio's does not.
+  game::Level l;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0});
+  game::ServoProfile p = game::xl330_profile();
+  game::set_micro_duck_servos(l, duck, p);
+  for (const game::JointComponent& j : l.find(duck + 4)->joints) CHECK(!j.servo || j.servo_voltage_limit == 0.0f);
+  p.voltage = 7.0f;
+  game::set_micro_duck_servo(l, duck, 4, p);
+  bool top = false;
+  for (const game::JointComponent& j : l.find(duck + 4)->joints) top = top || (j.servo && j.servo_voltage_limit == p.voltage_max);
+  CHECK(top);
+}
+
+TEST(micro_duck_command_lag_is_set_for_every_physics_step) {
+  // Training draws the bus delay anew in every physics step, as Pollen's (mjlab's delay buffer):
+  // GameWorld::set_walker_lag says how many steps late the command arrives in the next step.
+  // Four ducks whose history holds 6 steps (30 ms): one on that constant delay, one told 6 in every
+  // step, one told 0, and one that is never commanded (what the others are compared with). A step in
+  // the command reaches the first two at the same time, bit for bit, and the third six steps earlier.
+  GameFixture f[4];
+  game::ActorId duck = 0;
+  for (GameFixture& x : f) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->servo_delay = 0.030f;
+    x.world->sync(l);
+    CHECK(x.world->start(l, game::SimMode::play));
+    CHECK(x.world->set_walker_external(duck, true));
+  }
+  CHECK(!f[0].world->set_walker_lag(duck + 1000, 0));  // (no such walker)
+  f32 home[14] = {}, action[14] = {};
+  game::GameWorld::WalkerProbe p[4];
+  auto step = [&] {
+    f[1].world->set_walker_lag(duck, 6);
+    f[2].world->set_walker_lag(duck, 0);
+    for (GameFixture& x : f) x.world->step_once();
+    for (int k = 0; k < 4; ++k) CHECK(f[k].world->walker_probe(duck, p[k]));
+  };
+  // Standing on the home command for a second: the four are the same duck (the command does not change).
+  for (GameFixture& x : f) x.world->set_walker_action(duck, home);
+  for (int i = 0; i < 200; ++i) step();
+  for (int k = 0; k < 3; ++k) CHECK(std::memcmp(&p[k], &p[3], sizeof p[k]) == 0);
+  // The neck is told half a radian down at the next control tick - all but the fourth.
+  int guard = 0;
+  while (!f[0].world->walker_tick_due(duck) && ++guard < 8) step();
+  action[5] = 0.5f;
+  for (int k = 0; k < 3; ++k) f[k].world->set_walker_action(duck, action);
+  int first[3] = {-1, -1, -1};
+  for (int i = 1; i <= 16; ++i) {
+    step();
+    CHECK(std::memcmp(&p[0], &p[1], sizeof p[0]) == 0);  // told 6 = its constant delay of 6, in every bit
+    for (int k = 0; k < 3; ++k)
+      if (first[k] < 0 && p[k].joint[5] != p[3].joint[5]) first[k] = i;
+  }
+  std::printf("    the neck answers a command after %d steps on its delay of 6, %d told 6, %d told 0\n", first[0], first[1], first[2]);
+  CHECK(first[2] == 1 && first[0] == 7 && first[1] == 7);
+  // A lag reaches no further back than the commands sent since the start (mjlab's buffer after a
+  // reset): told 6 from its first step, a fresh duck acts on its first command at once, as one told 0 -
+  // the duck on its constant delay still holds the home pose it started with.
+  GameFixture g[3];
+  for (int k = 0; k < 3; ++k) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->servo_delay = 0.030f;
+    g[k].world->sync(l);
+    CHECK(g[k].world->start(l, game::SimMode::play));
+    CHECK(g[k].world->set_walker_external(duck, true));
+    g[k].world->set_walker_action(duck, action);
+  }
+  game::GameWorld::WalkerProbe q[3];
+  for (int i = 0; i < 3; ++i) {
+    g[1].world->set_walker_lag(duck, 6);
+    g[2].world->set_walker_lag(duck, 0);
+    for (GameFixture& x : g) x.world->step_once();
+  }
+  for (int k = 0; k < 3; ++k) CHECK(g[k].world->walker_probe(duck, q[k]));
+  CHECK(std::memcmp(&q[1], &q[2], sizeof q[1]) == 0);
+  CHECK(q[1].joint[5] != q[0].joint[5]);
+}
+
+TEST(micro_duck_built_with_hd1910_weighs_what_its_profile_says) {
+  // A robot built with another servo than the model's weighs differently where its servos sit
+  // (ServoProfile::robot_mass): the HD-1910's 21 g against the XL330's 18 g, and what the replica's
+  // builders train on. Each link carries its share by the servos it houses, mass and inertia alike.
+  const f32 s3 = game::kWalkerScale * game::kWalkerScale * game::kWalkerScale;
+  auto weigh = [&](const game::Level& l, game::ActorId duck) {
+    f64 m = 0;
+    for (game::ActorId i = 0; i < 16; ++i) m += static_cast<f64>(l.find(duck + i)->body->mass) / s3;
+    return static_cast<f32>(m);
+  };
+  game::Level stock;
+  const game::ActorId duck = game::add_micro_duck(stock, {0, 0, 0});
+  const f32 model = weigh(stock, duck);
+  CHECK(std::fabs(model - 0.73724f) < 1e-4f);  // Pollen's MJCF: 737.2 g
+  // With its own servo nothing changes, in any bit.
+  game::Level same = stock;
+  game::set_micro_duck_servos(same, duck, game::xl330_profile());
+  for (game::ActorId i = 0; i < 16; ++i) {
+    CHECK(same.find(duck + i)->body->mass == stock.find(duck + i)->body->mass);
+    CHECK(std::memcmp(same.find(duck + i)->body->inertia, stock.find(duck + i)->body->inertia, sizeof stock.find(duck + i)->body->inertia) == 0);
+  }
+  // The HD-1910 duck: between 15 x 3 g more than the model and the builders' 820 g; a duck nothing is drawn for has the middle.
+  const game::ServoProfile hd = game::hd1910_profile();
+  CHECK(std::fabs(hd.robot_mass_min - (model + 0.045f)) < 1e-5f && hd.robot_mass_max == 0.820f);
+  game::Level built = stock;
+  game::set_micro_duck_servos(built, duck, hd);
+  CHECK(std::fabs(weigh(built, duck) - 0.5f * (hd.robot_mass_min + hd.robot_mass_max)) < 1e-5f);
+  // Weighed: that weight. The difference sits by the housings: the trunk's two servos carry 2/15 of it,
+  // the feet (no servo) none; a link's inertia grows with its mass.
+  game::ServoProfile weighed = hd;
+  weighed.robot_mass = 0.812f;
+  game::Level w = stock;
+  game::set_micro_duck_servos(w, duck, weighed);
+  CHECK(std::fabs(weigh(w, duck) - 0.812f) < 1e-5f);
+  const f32 more = 0.812f - model;
+  CHECK(std::fabs((w.find(duck)->body->mass - stock.find(duck)->body->mass) / s3 - more * 2 / 15) < 1e-6f);
+  CHECK(w.find(duck + 5)->body->mass == stock.find(duck + 5)->body->mass && w.find(duck + 14)->body->mass == stock.find(duck + 14)->body->mass);
+  const f32 thigh = w.find(duck + 3)->body->mass / stock.find(duck + 3)->body->mass;
+  CHECK(std::fabs(thigh - (1 + more * 2 / 15 / 0.0482067f)) < 1e-5f);
+  CHECK(std::fabs(w.find(duck + 3)->body->inertia[0] / stock.find(duck + 3)->body->inertia[0] - thigh) < 1e-5f);
+  // Setting it again changes nothing (from the model's numbers each time).
+  game::Level again = w;
+  game::set_micro_duck_servos(again, duck, weighed);
+  for (game::ActorId i = 0; i < 16; ++i) CHECK(again.find(duck + i)->body->mass == w.find(duck + i)->body->mass);
+  // In training the weight is drawn per robot until it is weighed: two episodes of one environment
+  // are two robots - their thighs (which no other variation touches) weigh differently, within the
+  // range's shares; a weighed robot's, and the XL330 duck's, weigh the same every time.
+  auto thighs = [&](const game::ServoProfile& servo, f32 out[2]) {
+    lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+    recipe.servo = servo;
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    env->task().randomize = true;
+    for (int k = 0; k < 2; ++k) {
+      env->reset();
+      out[k] = env->world().physics().mass(env->world().actor_body(env->duck() + 3)) / s3;
+    }
+  };
+  f32 drawn[2], pinned[2], xl[2];
+  thighs(hd, drawn);
+  thighs(weighed, pinned);
+  thighs(game::xl330_profile(), xl);
+  std::printf("    thigh in two episodes: HD-1910 %.2f g and %.2f g, weighed at 812 g %.2f g, XL330 %.2f g\n", static_cast<double>(1000 * drawn[0]),
+              static_cast<double>(1000 * drawn[1]), static_cast<double>(1000 * pinned[0]), static_cast<double>(1000 * xl[0]));
+  CHECK(drawn[0] != drawn[1]);
+  for (f32 t : drawn) CHECK(t > 0.0482067f + (hd.robot_mass_min - model) * 2 / 15 - 1e-6f && t < 0.0482067f + (hd.robot_mass_max - model) * 2 / 15 + 1e-6f);
+  CHECK(pinned[0] == pinned[1] && std::fabs(pinned[0] - (0.0482067f + more * 2 / 15)) < 1e-6f);
+  CHECK(xl[0] == xl[1] && std::fabs(xl[0] - 0.0482067f) < 1e-7f);
+}
+
+TEST(micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained) {
+  // The robot's daemon softens Pollen's networks for Pollen's robot (action scale 0.9, a low-pass on
+  // the targets). A walking network Kern's Lehrer trained - its file says "lehrer" - runs on the robot
+  // as it was trained: the same targets as in the simulation it was trained in.
+  auto pollen = game::walker_policy("velstand.onnx");
+  CHECK(pollen != nullptr && pollen->meta("lehrer").empty());
+  auto own = std::make_shared<game::WalkerPolicy>(*pollen);   // the same network, as the Lehrer would have written it
+  for (const auto& kv : lehrer::micro_duck_metadata("velocity", game::hd1910_profile())) own->metadata.push_back(kv);
+  CHECK(!own->meta("lehrer").empty() && own->meta("servo") == "hd1910");
+  struct Case { const char* actions; std::shared_ptr<const game::WalkerPolicy> net; };
+  const Case cases[3] = {{"", own}, {"robot", own}, {"robot", pollen}};
+  GameFixture f[3];
+  game::ActorId duck = 0;
+  for (int k = 0; k < 3; ++k) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->actions = cases[k].actions;
+    f[k].world->sync(l);
+    CHECK(f[k].world->start(l, game::SimMode::play));
+    CHECK(f[k].world->set_walker_gait(duck, cases[k].net));
+    f[k].world->walker_command(duck, 0.2f, 0, 0, 0);
+  }
+  bool same = true, softened = false;
+  for (int tick = 0; tick < 100; ++tick) {
+    for (GameFixture& x : f) {
+      int guard = 0;
+      do { x.world->step_once(); } while (!x.world->walker_tick_due(duck) && ++guard < 64);
+    }
+    game::GameWorld::WalkerOutput o[3];
+    for (int k = 0; k < 3; ++k) CHECK(f[k].world->walker_output(duck, o[k]));
+    same = same && std::memcmp(o[0].target, o[1].target, sizeof o[0].target) == 0;
+    softened = softened || std::memcmp(o[0].target, o[2].target, sizeof o[0].target) != 0;
+  }
+  CHECK(same);      // the Lehrer's network: on the robot what it is in the simulation, in every bit
+  CHECK(softened);  // Pollen's network on the robot: as Pollen's daemon runs it
+}
+
 TEST(lehrer_replays_robot_logs_against_the_simulation) {
   // A whole-robot log (what the policy saw and sent each tick) replayed in the simulation: with the
   // servos it was made with the distance is exactly 0 (bit for bit); with other servos it is not.
@@ -15491,7 +15710,7 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
   std::vector<f32> data(61 * 40);
   for (f32& v : data) v = rng.normal() * 2 + 0.5f;
   norm.update(data.data(), 40);
-  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump"));
+  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump", game::xl330_profile()));
   if (const char* path = std::getenv("KERN_ONNX_OUT")) {
     if (FILE* f = std::fopen(path, "wb")) { std::fwrite(bytes.data(), 1, bytes.size(), f); std::fclose(f); }
   }
@@ -15502,6 +15721,18 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
   CHECK(p.dims == std::vector<i32>({61, 64, 32, 14}));
   CHECK(p.meta("task") == "jump");
   CHECK(p.meta("joint_names").rfind("left_hip_yaw,", 0) == 0);
+  // It says who trained it and for which robot (the robot's daemon reads that): Pollen's servos and
+  // weight here; a network for the HD-1910 duck names that servo and what the robot weighed in training.
+  CHECK(!p.meta("lehrer").empty() && p.meta("servo") == "xl330" && p.meta("robot_mass_kg") == "model");
+  {
+    game::ServoProfile hd = game::hd1910_profile();
+    auto meta = lehrer::micro_duck_metadata("velocity", hd);
+    auto value = [&](const char* key) { for (const auto& [k, v] : meta) if (k == key) return v; return std::string(); };
+    CHECK(value("servo") == "hd1910" && value("robot_mass_kg") == "0.7822..0.8200");
+    hd.robot_mass = 0.812f;
+    meta = lehrer::micro_duck_metadata("velocity", hd);
+    CHECK(value("robot_mass_kg") == "0.8120");
+  }
   // The file computes what the Lehrer's actor computes.
   f32 worst = 0;
   for (int trial = 0; trial < 5; ++trial) {
@@ -15635,7 +15866,7 @@ TEST(micro_duck_jumps_with_a_network_trained_in_kern) {
   actor.init({61, 32, 14}, rng, 0.01f);
   lehrer::Normalizer norm;
   norm.init(61);
-  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump"));
+  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump", game::xl330_profile()));
   auto p = std::make_shared<game::WalkerPolicy>();
   CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *p));
   p->file = "jump.onnx";
