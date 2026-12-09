@@ -72,7 +72,10 @@ daraus 40 Hex-Ziffern (Gits Hash über den Text). Der Text hat zwei Teile:
   und mit eingedrehten Beinen. Jeder Tick geht Bit für Bit in einen Hash: Zustand, beide
   Beobachtungen, Belohnung, jeder Belohnungsanteil. Dazu eine Episode, die mitten im Lauf gesichert
   und wieder eingespielt wird, wie es das Fortsetzen eines Checkpoints tut; sie muss Bit für Bit
-  gleich weitergehen. Der Probelauf rechnet nur die CPU-Seite und dauert etwa 20 Sekunden.
+  gleich weitergehen. Dazu das Laufen einmal auf jedem anderen Servo, den ein Training nennen kann
+  (`--profil hd1910`, im Dauerauftrag `servo`): Was ein Training für die HD-1910-Ente rechnet, gehört
+  zur Kennung – ändert sich deren Modell, ist es ein anderer Trainer. Der Probelauf rechnet nur die
+  CPU-Seite und dauert etwa eine Minute.
 - **Wie gelernt wird, verglichen**: je Art Aufgabe die Lern-Einstellungen (PPO, Netzform, Lernrate,
   Warmstart, Nachahmen, das Servo-Profil) und Gits Hash über die Quellen des Lerners (PPO, das Netz,
   sein Export, die Rezepte, das Nachahmen des Sprungs, die GPU-Kernel `lehrer_hip.hip`, der
