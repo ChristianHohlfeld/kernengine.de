@@ -283,7 +283,7 @@ after="$(git -C "$work/origin" rev-parse mag/bericht)"
 git -C "$work/origin" show mag/bericht:bericht.txt | grep -q "^Checkout: $(git -C "$co" rev-parse HEAD)" || fail "the report does not name the checkout"
 KERN_BERICHT_EVERY=3600 "$co/kern/tools/mag-bericht.sh" "$co"
 [ "$(git -C "$work/origin" rev-parse mag/bericht)" = "$after" ] || fail "a report within the hour went out (KERN_BERICHT_EVERY)"
-echo "15b. every 500 rounds the newest network goes to netz/<task>-<round> (n.onnx), once"
+echo "15b. every 500 rounds the newest network goes to netz/<task>-<run>-<round> (n.onnx), once, beside another run's round"
 job=0123abcd-0000-4000-8000-00000000abcd
 mkdir -p "$work/jobs/$job"
 printf 'onnx of round 1250' > "$work/jobs/$job/network.onnx"
@@ -307,16 +307,18 @@ for _ in $(seq 1 300); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1
 [ "$up" = 1 ] || fail "the mock service of 15b did not start"
 netz() { KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"; }
 netz
-if [ "$(git -C "$work/origin" show netz/velocity-1250:n.onnx 2>/dev/null)" != "onnx of round 1250" ]; then
+if [ "$(git -C "$work/origin" show netz/velocity-0123abcd-1250:n.onnx 2>/dev/null)" != "onnx of round 1250" ]; then
   curl -sS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$netz_port/v1/current" || true
   KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" bash -x "$co/kern/tools/mag-bericht.sh" "$co" 2>&1 | grep -v '^++ *python3\|^import\|^try\|^    \|^except\|^job, it\|^if re' | head -60
-  fail "the network of round 1250 did not go to netz/velocity-1250"
+  fail "the network of round 1250 did not go to netz/velocity-0123abcd-1250"
 fi
 echo 1400 > "$work/netz_round"
 netz
-git -C "$work/origin" rev-parse --verify --quiet netz/velocity-1400 > /dev/null && fail "a network went out before the next 500 rounds"
+git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*1400' | grep -q . && fail "a network went out before the next 500 rounds"
+# (an earlier run's round 1500, as mag has it from runs before: this run's round 1500 goes out beside it)
+git -C "$work/origin" branch -q netz/velocity-1500 "$(git -C "$work/origin" rev-parse netz/velocity-0123abcd-1250)"
 echo 1500 > "$work/netz_round"
 printf 'onnx of round 1500' > "$work/jobs/$job/network.onnx"
 netz
-[ "$(git -C "$work/origin" show netz/velocity-1500:n.onnx 2>/dev/null)" = "onnx of round 1500" ] || fail "the network of round 1500 did not go to netz/velocity-1500"
+[ "$(git -C "$work/origin" show netz/velocity-0123abcd-1500:n.onnx 2>/dev/null)" = "onnx of round 1500" ] || fail "the network of round 1500 did not go to netz/velocity-0123abcd-1500"
 echo "mag follows the Studio's release: passed"
