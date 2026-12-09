@@ -1629,16 +1629,10 @@ void add_structs(Library& lib) {
       const bytes::Layout l = bytes::layout(c.param("layout", ""));
       const Value list = c.in(std::size_t{0});
       const i64 from = c.in_int("at");
-      // (the bytes: the last 8 bits of each number of the list, whatever whole type it is of)
-      std::vector<i64> held;
-      if (is_list(list.type) && is_integer(element_of(list.type)))
-        with_number(element_of(list.type), [&](auto t) {
-          using T = typename decltype(t)::type;
-          for (const auto& x : list.items<T>()) held.push_back(static_cast<i64>(x));
-        });
-      auto byte = [&](u32 i) { return bytes::byte_at(held.data(), held.size(), from, i); };
+      // (the bytes: the last 8 bits of each number of the list, whatever whole type it is of - read where they stand,
+      // only those of the struct: a struct read from a long list costs its own bytes, not the list's)
       std::vector<Value> fields;
-      if (st) {
+      const auto read = [&](auto byte) {
         for (std::size_t k = 0; k < st->fields.size(); ++k) {
           if (l.error || k >= l.count) {
             fields.push_back(field_of(Value(), *st, k, g));
@@ -1649,6 +1643,21 @@ void add_structs(Library& lib) {
           const PinType t = st->fields[k].type.type;
           fields.push_back(is_number(t) ? Value::of_bits(t, v) : field_of(Value(), *st, k, g));
         }
+      };
+      if (st) {
+        if (is_list(list.type) && is_integer(element_of(list.type)))
+          with_number(element_of(list.type), [&](auto t) {
+            using T = typename decltype(t)::type;
+            const std::vector<T>& items = list.items<T>();
+            const u64 n = items.size();
+            read([&](u32 i) -> u64 {   // (bytes::byte_at: before the list, beyond it - 0)
+              if (from >= 0 && static_cast<u64>(from) >= n) return 0;
+              const i64 k = from + static_cast<i64>(i);
+              return k >= 0 && static_cast<u64>(k) < n ? bytes::byte_of(static_cast<i64>(items[static_cast<std::size_t>(k)])) : 0;
+            });
+          });
+        else
+          read([](u32) { return u64{0}; });
       }
       c.out(std::size_t{0}, structs::make(std::move(fields)));
       return kStop;
