@@ -7,15 +7,20 @@
 # level's).
 #
 #   kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]     prints the sources, one a line
+#   kern/tools/project_sources.sh <game.kproject> <out-dir> --classes-only   the classes alone: the project not embedded
 #
-# kern/build.sh --project and kern/tools/build_native.sh --project use it; a game does not list them itself.
+# kern/build.sh --project and kern/tools/build_native.sh --project use it; a game does not list them itself. --classes-only
+# is for a program that opens the project itself - Kern Studio, whose example projects run as their classes as long as
+# their Blueprints are as they were written (kern/build.sh --classes-of; an edited one runs in the JIT or the interpreter).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="${1:?usage: kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]}"
 out="${2:?usage: kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]}"
 classes="${3:-}"
 [ -f "$project" ] || { echo "project_sources.sh: $project: no such project file" >&2; exit 1; }
-[ -z "$classes" ] || [ "$classes" = --classes ] || { echo "project_sources.sh: $classes: unknown option (--classes)" >&2; exit 1; }
+[ -z "$classes" ] || [ "$classes" = --classes ] || [ "$classes" = --classes-only ] || { echo "project_sources.sh: $classes: unknown option (--classes, --classes-only)" >&2; exit 1; }
+only=0
+if [ "$classes" = --classes-only ]; then only=1 classes=--classes; fi
 mkdir -p "$out"
 name="$(basename "$project" .kproject)"
 embedded="$project"
@@ -31,7 +36,7 @@ if [ "$classes" = --classes ]; then
     # (a project of one level whose Blueprints all get their classes: the program carries each of the project's as its
     # class_shell with the key of its class - tools/blueprint_cpp --shell; with more levels, each written by itself, as it is)
     # - cooked (--cook: kern/game/project.h cook_blueprints): the program reads them without JSON, without the engine's libraries
-    if python3 -c 'import json,sys; sys.exit(0 if len(json.load(open(sys.argv[1])).get("levels", [])) == 1 else 1)' "$project"; then
+    if [ "$only" = 0 ] && python3 -c 'import json,sys; sys.exit(0 if len(json.load(open(sys.argv[1])).get("levels", [])) == 1 else 1)' "$project"; then
       embedded="$out/${name}.shell.kproject"
       cooked="$out/${name}.cooked"
       own=(--shell "$embedded" --cook "$cooked" "${own[@]}")
@@ -46,6 +51,7 @@ if [ "$classes" = --classes ]; then
     echo "$c"
   done < <(python3 -c 'import json,sys; [print(l) for l in json.load(open(sys.argv[1])).get("levels", [])]' "$project")
 fi
+[ "$only" = 0 ] || exit 0
 # (the levels as the project file names them - beside the project file, wherever the project embedded comes from)
 levels=()
 if [ "$embedded" != "$project" ]; then

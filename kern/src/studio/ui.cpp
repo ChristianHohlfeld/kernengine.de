@@ -14,6 +14,7 @@
 #include "project_play.h"
 #include "kern/game/walker.h"
 #include "kern/game/demos.h"
+#include "kern/logic/logic.h"
 #include "kern/studio/studio.h"
 
 namespace kern::studio {
@@ -1133,11 +1134,28 @@ json::Value Studio::status() {
   s.set("fps", internal::round_num(fps_, 10));
   static const char* play_names[] = {"editing", "simulating", "playing"};
   s.set("play", play_names[static_cast<u32>(play_)]);
+  // (the program's Blueprints: how many, how many run as their C++ class compiled into the editor - an example project
+  // as it was written - and how many the JIT compiled; the rest the interpreter runs)
+  const auto program_logic = [](game::Program* program) {
+    json::Value lg = json::Value::object();
+    u32 graphs = 0, compiled = 0, native = 0;
+    if (logic::Runtime* rt = program ? program->runtime() : nullptr)
+      for (const auto& i : rt->instances()) {
+        ++graphs;
+        compiled += i->compiled() ? 1 : 0;
+        native += i->native() ? 1 : 0;
+      }
+    lg.set("graphs", graphs);
+    lg.set("compiled", compiled);
+    lg.set("native", native);
+    return lg;
+  };
   if (project_play_) {   // (Play Project: the App's widgets as the page draws them, every frame - kern/docs/app.md 6.)
     json::Value pp = json::Value::object();
     json::Value widgets;
     if (!json::parse(project_play_->host.widgets_json(), widgets)) widgets = json::Value::array();
     pp.set("widgets", std::move(widgets));
+    pp.set("logic", program_logic(project_program()));
     s.set("projectPlay", std::move(pp));
   }
   if (project_preview_) {   // (the game's world in the viewport while editing: what its App says, not drawn by the page)
@@ -1145,7 +1163,16 @@ json::Value Studio::status() {
     json::Value widgets;
     if (!json::parse(project_preview_->host.widgets_json(), widgets)) widgets = json::Value::array();
     wp.set("widgets", std::move(widgets));
+    wp.set("logic", program_logic(preview_program()));
     s.set("worldPreview", std::move(wp));
+  }
+  {   // (what the last frame drew: the viewport's Stats, and how a test sees that a world is drawn, not only loaded)
+    const RenderStats& rs = r_->last_stats();
+    json::Value rj = json::Value::object();
+    rj.set("drawCalls", rs.draw_calls);
+    rj.set("meshes", rs.visible_meshes);
+    rj.set("triangles", rs.triangles);
+    s.set("render", std::move(rj));
   }
   s.set("paused", paused_);
   s.set("captured", mouse_captured_);

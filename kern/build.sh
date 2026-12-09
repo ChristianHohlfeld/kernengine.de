@@ -2,7 +2,7 @@
 # Builds a Kern WebAssembly module: the engine plus the optional components and
 # game sources given.
 #
-#   kern/build.sh [--app] [--physics] [--game] [--studio] [--lehrer] [--project <game.kproject> [--classes]] <out.wasm> [compiler flags / game sources...]
+#   kern/build.sh [--app] [--physics] [--game] [--studio] [--lehrer] [--project <game.kproject> [--classes]] [--classes-of <game.kproject>]... <out.wasm> [compiler flags / game sources...]
 #
 # Components (the core renderer, geometry and JSON are always linked):
 #   --app      application runtime (kern/src/app) for games written entirely in
@@ -18,6 +18,8 @@
 #              Apache 2.0 or permissive (kern/LICENSES.md).
 #   --project  the game's project with its levels embedded (kern/game/embedded.h, kern/docs/app.md 7.); with
 #              --classes the Blueprints of its levels compiled in as C++ classes (kern/tools/project_sources.sh).
+#   --classes-of  the Blueprints of a project compiled in as C++ classes, the project itself not embedded: a program that
+#              opens it runs each Blueprint as its class while it is as it was written (Kern Studio's example projects).
 #   --lehrer   the headless Lehrer (kern/src/lehrer: environments, PPO, ONNX
 #              export) and its C ABI for the browser's Web Workers; implies --game.
 #
@@ -34,7 +36,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-with_app=0 with_physics=0 with_game=0 with_studio=0 with_lehrer=0 commercial=0 project="" classes=""
+with_app=0 with_physics=0 with_game=0 with_studio=0 with_lehrer=0 commercial=0 project="" classes="" classes_of=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) with_app=1 ;;
@@ -45,6 +47,7 @@ while [ $# -gt 0 ]; do
     --commercial) commercial=1 ;;
     --project) project="${2:?--project needs a project file}"; shift ;;
     --classes) classes=--classes ;;
+    --classes-of) classes_of+=("${2:?--classes-of needs a project file}"); shift ;;
     *) break ;;
   esac
   shift
@@ -128,6 +131,10 @@ if [ -n "$project" ]; then
   gen="$cache_root/project-$(echo "$(cd "$(dirname "$project")" && pwd)/$(basename "$project") $classes" | sha256sum | cut -c1-12)"
   while IFS= read -r f; do set -- "$@" "$f"; done < <("$here/tools/project_sources.sh" "$project" "$gen" $classes)
 fi
+for p in "${classes_of[@]}"; do
+  gen="$cache_root/classes-$(echo "$(cd "$(dirname "$p")" && pwd)/$(basename "$p")" | sha256sum | cut -c1-12)"
+  while IFS= read -r f; do set -- "$@" "$f"; done < <("$here/tools/project_sources.sh" "$p" "$gen" --classes-only)
+done
 extra_flags=()
 [ "$commercial" = 1 ] && extra_flags+=(-DKERN_NO_NONCOMMERCIAL_ASSETS)
 for a in "$@"; do

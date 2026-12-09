@@ -50,6 +50,14 @@ Ein Beispielprojekt ist ein Projekt der Seite, geöffnet mit seinem Namen wie `?
 veröffentlichte Editor hält es in `projects/<name>/`, das Repository (so wie es ausgeliefert wird, die Seite des
 Editors in Entwicklung und in den Tests) in `kern/games/<name>/level/`.
 
+Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen in sich (tools/build_studio.sh:
+`kern/build.sh --classes-of <projekt>`), so wie das Spiel selbst gebaut ist. Geöffnet läuft ein Beispielprojekt
+darum so schnell wie sein Spiel: die Welt im Viewport, Play. Jeder Blueprint läuft als seine Klasse, solange er
+ist, wie er geschrieben wurde (der Schlüssel seines Graphen und seiner Bibliotheken, `logic::blueprint_key`). Ein
+geänderter Blueprint - und jeder, der ihn als Bibliothek nutzt - läuft von da an im JIT oder im Interpreter, genau
+wie geändert. Welche Stufe läuft, zeigt der Viewport unter Anzeigen › Stats ("Blueprints: N als C++ …"), der
+Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`).
+
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
 Stelle, mit einer Zurück-Zeile oben. So liegt nie ein Menü unter dem Finger, der es geöffnet hat.
