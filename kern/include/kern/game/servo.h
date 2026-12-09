@@ -109,6 +109,13 @@ struct ServoMotorState {
   f32 goal = 0;
   bool running = false;
 };
+/// The motor at PWM `duty` and rotor speed `speed` (rad/s) on a battery of `vin` volts (as it sags):
+/// what the DC motor law asks for (torque less back-EMF, bam/actuator.py compute_torque) and what the
+/// joint is given of it - no more than the stall torque at the battery the simulator's ceiling is
+/// reckoned at (ServoMotorState::voltage_limit, else this servo's own battery unsagged). N*m.
+struct ServoTorque { f32 asked = 0, given = 0; };
+ServoTorque servo_motor_torque(const ServoMotor& motor, const ServoMotorState& state, f32 vin, f32 duty, f32 speed);
+
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the
 /// gearbox's friction (the joint's motor at speed 0). `bus_load`: the sum of what all servos on its
 /// battery gave in the last step (N*m, real). `scale`: the similarity scale the joint is built at

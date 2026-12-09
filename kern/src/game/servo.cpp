@@ -144,6 +144,16 @@ const ServoMotor* servo_motor(std::string_view name) {
   return nullptr;
 }
 
+ServoTorque servo_motor_torque(const ServoMotor& m, const ServoMotorState& st, f32 vin, f32 duty, f32 speed) {
+  ServoTorque t;
+  t.asked = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * speed / m.resistance;
+  // The simulator's ceiling: no more than the stall torque at the battery (ServoMotorState::voltage_limit).
+  // The back-EMF of a rotor driven against a saturated motor would ask for more.
+  const f32 ceiling = (st.voltage_limit > 0 ? st.voltage_limit : st.voltage > 0 ? st.voltage : m.vin) * m.kt / m.resistance;
+  t.given = clamp(t.asked, -ceiling, ceiling);
+  return t;
+}
+
 f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
                      f32 step, f32 invweight) {
   // The joint in real units: Box3D holds it at the similarity scale (lengths x S, time x sqrt S).
@@ -192,11 +202,8 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   }
   const f32 goal = m.slew > 0 ? st.goal : target;
   const f32 duty = clamp((goal - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
-  const f32 asked = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
-  // The simulator's ceiling: no more than the stall torque at the battery (ServoMotorState::voltage_limit).
-  // The back-EMF of a rotor driven against a saturated motor would ask for more.
-  const f32 ceiling = (st.voltage_limit > 0 ? st.voltage_limit : st.voltage > 0 ? st.voltage : m.vin) * m.kt / m.resistance;
-  const f32 torque = clamp(asked, -ceiling, ceiling);
+  const ServoTorque motor = servo_motor_torque(m, st, vin, duty, dq);
+  const f32 asked = motor.asked, torque = motor.given;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
   if (geared) world.set_joint_drive(joint, torque * s4, m.friction_viscous * s4 * rs);   // the motor and its viscous friction: on the rotor
