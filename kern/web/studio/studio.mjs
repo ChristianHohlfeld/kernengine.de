@@ -749,7 +749,13 @@ class StudioPage {
       if (vst) {
         if (vs.type !== "perspective") info = `${vs.typeName}  ${vst.orthoWidth >= 1000 ? (vst.orthoWidth / 1000).toFixed(2) + " km" : vst.orthoWidth.toFixed(1) + " m"} wide`;
         else if (active && st.camera) info = `Speed ${st.camera.speed}   ${st.camera.position.map(n => n.toFixed(1)).join("  ")}`;
-        if (vs.flags.stats && active) info += `\n${this.fpsShown || 0} fps${st.sim ? `  ${st.sim.bodies} bodies  ${st.sim.contacts} contacts  step ${st.sim.steps}` : ""}`;
+        if (vs.flags.stats && active) {
+          info += `\n${this.fpsShown || 0} fps${st.sim ? `  ${st.sim.bodies} bodies  ${st.sim.contacts} contacts  step ${st.sim.steps}` : ""}`;
+          if (st.render) info += `\n${st.render.drawCalls} draw calls  ${st.render.meshes} meshes  ${Math.round(st.render.triangles / 1000)}k triangles`;
+          // (the game's Blueprints: as their C++ classes, compiled by the JIT, or in the interpreter)
+          const lg = (st.worldPreview || st.projectPlay)?.logic;
+          if (lg?.graphs) info += `\nBlueprints: ${lg.native} native C++  ${lg.compiled - lg.native} compiled  ${lg.graphs - lg.compiled} interpreted`;
+        }
       }
       if (st.play === "playing" && active && !s.play.ejected) info = "";
       if (info !== v.infoKey) { v.infoKey = info; v.info.textContent = info.split("\n").map(line => tr(line)).join("\n"); }

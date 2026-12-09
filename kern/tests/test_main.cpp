@@ -18085,6 +18085,7 @@ TEST(studio_play_project) {
   f.frames(3);
   CHECK(var("Punkte").as_int() == 3);
   json::Value st = f.s->status();
+  CHECK(st["projectPlay"]["logic"]["graphs"].as_number() == 1 && st["projectPlay"]["logic"]["native"].as_number() == 0);
   CHECK(st["projectPlay"]["widgets"].size() == 2 && st["projectPlay"]["widgets"][0]["id"].as_string() == "punkte" &&
         st["projectPlay"]["widgets"][1]["id"].as_string() == "ende");
   if (st["projectPlay"]["widgets"].size() != 2) std::printf("  studio_play_project (widgets): %s\n", json::stringify(st["projectPlay"]).c_str());
@@ -18124,6 +18125,15 @@ TEST(studio_play_project) {
   f.frames(2);
   CHECK(f.s->previewing_project() && f.s->preview_program() && f.s->preview_program()->running() && !f.s->playing_project());
   CHECK(f.s->status()["worldPreview"].is_object() && f.s->status()["projectPlay"].is_null());
+  // ... and in which tier its Blueprints run: here the interpreter (this program has no class of it; the editor's own
+  // build carries those of its example projects - tools/build_studio.sh); what the last frame drew
+  {
+    json::Value st = f.s->status();
+    const json::Value& lg = st["worldPreview"]["logic"];
+    CHECK(lg["graphs"].as_number() == 1 && lg["native"].as_number() == 0 && lg["compiled"].as_number() == 0);
+    CHECK(st["render"]["drawCalls"].is_number() && st["render"]["meshes"].is_number() && st["render"]["triangles"].is_number());
+    if (lg["graphs"].as_number() != 1) std::printf("  studio_play_project (logic): %s\n", json::stringify(lg).c_str());
+  }
   // an edit of the level: the world anew once the edits pause (not at once)
   const game::Program* first = f.s->preview_program();
   f.cmd(R"({"cmd":"spawn","item":"cube"})");

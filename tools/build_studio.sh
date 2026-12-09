@@ -4,7 +4,11 @@
 #   tools/build_studio.sh [--skip-wasm] [out.html]     (default: generated/studio.html)
 #
 # Steps:
-#   1. kern/build.sh --studio generated/kern_studio.wasm   (C++ engine, Box3D, game runtime, studio)
+#   1. kern/build.sh --studio generated/kern_studio.wasm   (C++ engine, Box3D, game runtime, studio) - with the
+#      Blueprints of the example projects (File > Example Projects, kExampleProjects in kern/src/studio/ui.cpp) as their
+#      C++ classes (--classes-of): opened in the editor, such a project runs as its game does, compiled - its world
+#      in the viewport, Play - while its Blueprints are as they were written; one that is edited runs in the JIT or
+#      the interpreter from then on (the tier of each: kern/docs/studio.md, "Beispielprojekte")
 #   2. inline kern/web/studio/studio.css, the module sources kern/web/kern.mjs, kern/web/audio.mjs,
 #      kern/web/app.mjs (the widgets of an App: Play Project draws them, mountUi),
 #      kern/web/studio/game.mjs, logic.mjs, trainer.mjs, robot.mjs and studio.mjs and the
@@ -28,7 +32,8 @@ if [ "${1:-}" = "--skip-wasm" ]; then skip_wasm=1; shift; fi
 out="${1:-$root/generated/studio.html}"
 wasm="$root/generated/kern_studio.wasm"
 mkdir -p "$(dirname "$out")" "$root/generated"
-if [ "$skip_wasm" = 0 ]; then "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "$wasm"; fi
+examples=(--classes-of "$root/kern/games/spawncity/level/spawncity.kproject")
+if [ "$skip_wasm" = 0 ]; then "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "${examples[@]}" "$wasm"; fi
 trainer="${KERN_TRAINER_ID:-}"
 if [ -z "$trainer" ]; then
   "$root/kern/tools/lehrer.sh" "$root/kern/build" >/dev/null

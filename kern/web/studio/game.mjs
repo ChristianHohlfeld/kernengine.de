@@ -698,6 +698,8 @@ const I18N_PATTERNS = [
   // Viewport info, hints and the status bar's simulation line.
   [/^(\S+) {2}([\d.]+ k?m) wide$/, "$1  $2 breit", true],
   [/^(\d+) fps {2}(\d+) bodies {2}(\d+) contacts {2}step (\d+)$/, "$1 fps  $2 Körper  $3 Kontakte  Schritt $4"],
+  [/^(\d+) draw calls {2}(\d+) meshes {2}(\d+)k triangles$/, "$1 Draw Calls  $2 Meshes  $3k Dreiecke"],
+  [/^Blueprints: (\d+) native C\+\+ {2}(\d+) compiled {2}(\d+) interpreted$/, "Blueprints: $1 als C++  $2 kompiliert  $3 interpretiert"],
   [/^Flying · WASD move · Q\/E down\/up · wheel speed (\S*) · Shift faster · Z\/C zoom$/, "Fliegen · WASD bewegen · Q/E runter/hoch · Mausrad Tempo $1 · Umschalt schneller · Z/C Zoom"],
   [/^(Server|Client) · (\d+) players? · ([\d.]+) ms · ([\d.]+)% loss · (.+)$/, "$1 · $2 Spieler · $3 ms · $4 % Verlust · $5"],
   // Undo history: the step's own label is translated too.

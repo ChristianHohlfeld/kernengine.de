@@ -38,6 +38,16 @@ const until = async (fn, ms) => {
     await page.waitForTimeout(500);
   }
 };
+// (the same, for a test of this side - fn runs here, not in the page)
+const untilHere = async (fn, ms) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn().catch(() => null);
+    if (v) return v;
+    if (Date.now() > end) return null;
+    await page.waitForTimeout(1000);
+  }
+};
 await until(() => window.KernStudio?.frames?.() > 3, 120000);
 await page.click('.mb[data-menu="file"]');
 await page.locator(".menu .mi", {hasText: "Example Projects"}).hover();
@@ -61,18 +71,50 @@ await page.click("#logicEditor .lg-cpp");
 check(await until(() => /\bmap_sources\b/.test(document.querySelector("#logicEditor .lg-cpptext")?.value || ""), 30000), "its C++: the same Blueprint, map_sources and all");
 await page.click("#logicEditor .lg-cppclose");
 await page.evaluate(() => window.KernStudio.command({cmd: "logicClose"}));
+// What of the viewport is neither the ground nor the sky - the city's walls, roofs and streets: the share of its pixels
+// (a 160 x 90 copy) far from the ground's colour (the most common one of its lowest rows) that are not the sky's (bluish,
+// or a cloud's white). The ground alone, the editor's grid hidden, is about 0.005 of it.
+const cityShare = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => {
+  const c = document.getElementById("gl"), r = window.KernStudio.viewportRect(0), cr = c.getBoundingClientRect();
+  const sx = c.width / cr.width, sy = c.height / cr.height;
+  const t = document.createElement("canvas");
+  t.width = 160; t.height = 90;
+  const g = t.getContext("2d");
+  g.drawImage(c, (r.left - cr.left) * sx, (r.top - cr.top) * sy, r.width * sx, r.height * sy, 0, 0, t.width, t.height);
+  const d = g.getImageData(0, 0, t.width, t.height).data;
+  const counts = new Map();
+  for (let i = 80 * 160 * 4; i < d.length; i += 4) { const k = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3; counts.set(k, (counts.get(k) || 0) + 1); }
+  let best = 0, key = 0;
+  for (const [k, n] of counts) if (n > best) { best = n; key = k; }
+  const gr = ((key >> 10) << 3) + 4, gg = (((key >> 5) & 31) << 3) + 4, gb = ((key & 31) << 3) + 4;
+  let other = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const [R, G, B] = [d[i], d[i + 1], d[i + 2]];
+    const ground = Math.abs(R - gr) + Math.abs(G - gg) + Math.abs(B - gb) < 60;
+    const sky = (B > R + 20 && B >= G) || (R > 200 && G > 200 && B > 200 && Math.abs(R - B) < 25);
+    if (!ground && !sky) ++other;
+  }
+  resolve(other / (d.length / 4));
+})));
 // Editing, before any Play: the viewport shows the game's world - its App runs (update only), the editor's camera
-// looks at the city it builds from the map, as Unreal shows a level's world in the editor
+// looks at the city it builds from the map, as Unreal shows a level's world in the editor. Its Blueprints run as their C++
+// classes, compiled into the editor (tools/build_studio.sh --classes-of): as fast as the game itself
+const tier = await until(() => { const l = window.KernStudio.status?.worldPreview?.logic; return l?.graphs > 30 ? l : null; }, 120000);
+check(!!tier && tier.native === tier.graphs, `editing, the game's Blueprints run in the editor as their C++ classes, as in the game (${JSON.stringify(tier)})`);
 const previewed = await until(() => {
   const w = window.KernStudio.status?.worldPreview?.widgets;
   if (!w) return null;
-  const s = w.find(x => x.id === "status")?.text;
-  if (s === undefined) return "placed: the status line is gone";
-  const n = /(\d+) Gebaeude/.exec(s);
-  return n && +n[1] > 0 ? s : null;
-}, 600000);
-check(!!previewed && tiles >= 1 && !/Ersatzstadt/.test(previewed), `editing, the viewport shows the game's world: the city from the map (${previewed}; tiles ${tiles}x)`);
+  return w.find(x => x.id === "status") ? null : "placed: the status line is gone";
+}, 300000);
+check(!!previewed && tiles >= 1, `editing, the game's world stands: the drone placed in the city from the map (tiles ${tiles}x)`);
 check(await page.evaluate(() => !window.KernStudio.status?.projectPlay && window.KernStudio.state.play?.state === "editing"), "... while editing (not playing)");
+await page.click("#drawerClose").catch(() => {});
+await page.evaluate(() => window.KernStudio.command({cmd: "gameView", viewport: 0}));   // (G: the grid and the icons hidden)
+let seen = 0;
+await untilHere(async () => (seen = await cityShare()) > 0.03, 120000);
+await page.screenshot({path: path.join(os.tmpdir(), "spawncity-studio-preview.png")}).catch(() => {});
+check(seen > 0.03, `... and the viewport shows it: walls, roofs and streets are ${(seen * 100).toFixed(1)} % of the picture (the ground alone: about 0.5 %)`);
+await page.evaluate(() => window.KernStudio.command({cmd: "gameView", viewport: 0}));
 // The editor's Play (the toolbar's ▶, as a person presses it) plays the game, as Unreal's Play runs the game
 check(/Play the game SpawnCity/.test(await page.getAttribute("#playBtn", "title") || ""), "the Play button names the game");
 await page.click("#playBtn");
@@ -90,6 +132,13 @@ const built = await until(() => {
 console.log(`  the map service was asked: TileJSON ${tileJson}x, tiles ${tiles}x; the status: ${JSON.stringify(await page.evaluate(status).catch(() => null))}`);
 check(tileJson >= 1 && tiles >= 1, "the game asks the map service itself, in the editor (TileJSON, tiles)");
 check(!!built && !/Ersatzstadt/.test(built), `the city comes in the editor - from the map, not the stand-in town (${built})`);
+const playTier = await page.evaluate(() => window.KernStudio.status?.projectPlay?.logic);
+check(playTier?.graphs > 30 && playTier.native === playTier.graphs, `playing, every Blueprint of the game runs as its C++ class (${JSON.stringify(playTier)})`);
+const placed = await until(() => { const w = window.KernStudio.status?.projectPlay?.widgets; return w && !w.find(x => x.id === "status"); }, 300000);
+let played = 0;
+if (placed) await untilHere(async () => (played = await cityShare()) > 0.03, 120000);
+await page.screenshot({path: path.join(os.tmpdir(), "spawncity-studio-play.png")}).catch(() => {});
+check(!!placed && played > 0.03, `the game stands in the editor and is seen: the city is ${(played * 100).toFixed(1)} % of the picture`);
 check(errors.length === 0, `no error in the console${errors.length ? ": " + errors.slice(0, 5).join(" | ") : ""}`);
 await browser.close();
 console.log(failures ? `${failures} failing` : "SpawnCity plays in the editor with its map");
