@@ -1200,6 +1200,7 @@ void GameWorld::create_joints(const Actor& a) {
       sj->motor_voltage = j.servo_voltage;
       sj->motor_voltage_drop = j.servo_voltage_drop;
       sj->motor_friction_scale = j.servo_friction_scale;
+      sj->motor_voltage_limit = j.servo_voltage_limit;
       if (!j.servo_motor.empty() && !sj->motor) events_.push_back("Joint on \"" + a.name + "\": no motor model \"" + j.servo_motor + "\", it runs on the spring law");
     }
     joints_.push_back(std::move(sj));

@@ -162,7 +162,7 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
     const f32 sent = static_cast<f32>(n - delay) * dt;  // the command that arrives now was sent then
     while (k_cmd + 1 < log.time.size() && log.time[k_cmd + 1] <= sent + 1e-6f) ++k_cmd;
     const f32 target = sent < log.time[0] ? log.target[0] : log.target[k_cmd];
-    if (motor) game::servo_motor_step(w, joint, target, *motor, motor_state, std::fabs(motor_state.motor), s, 1.0f / hz);
+    if (motor) game::servo_motor_step(w, joint, target, *motor, motor_state, std::fabs(motor_state.asked), s, 1.0f / hz);
     else game::servo_step(w, joint, target, k, d, f, t);
     w.step(1.0f / hz, substeps);
     const f32 now = static_cast<f32>(n + 1) * dt;

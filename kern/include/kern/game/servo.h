@@ -75,7 +75,8 @@ struct ServoMotor {
   f32 friction_rate, friction_impedance;
   /// The firmware's goal slew (rad/s; 0: none): a Feetech moves its internal goal toward the
   /// commanded one by at most this much per second (bam/feetech/actuator.py: q_target_smooth,
-  /// max_velocity) and closes its P loop on that internal goal.
+  /// max_velocity) and closes its P loop on that internal goal. The goal starts where the servo
+  /// stands when its torque comes on.
   f32 slew = 0;
 };
 /// A motor model by its name ("xl330-m6", "hd1910-m6"), nullptr when there is none of that name.
@@ -84,6 +85,9 @@ const ServoMotor* servo_motor(std::string_view name);
 /// What a motor model remembers of its joint from the last step (real units).
 struct ServoMotorState {
   f32 speed = 0, motor = 0, viscous = 0, external = 0;
+  /// What the motor law asked for in the last step, before the simulator's ceiling on it (`motor` is
+  /// what the joint got): the battery sags by this (bam/mjlab.py: _prev_motor_torque).
+  f32 asked = 0;
   f32 motor_before = 0, friction = 0;  // what the friction budget was reckoned from, and the budget
   /// On a joint with gear play: the firmware reads the angle at the motor's side of the play, as
   /// Pollen's script for its CPU simulator does. false: at the link, where the servo's encoder sits
@@ -92,11 +96,16 @@ struct ServoMotorState {
   /// This servo against its model (JointComponent::servo_voltage ...): the battery (V; 0: the
   /// model's), its sag (V per N*m; negative: the model's), a factor on the friction budget.
   f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  /// The battery the ceiling on the motor's torque is reckoned at (V; 0: this servo's own). Pollen's
+  /// simulator never lets a motor give more than its stall torque, voltage x kt / R: its CPU script at
+  /// the one battery it runs (scripts/infer_policy.py), training at the highest battery it draws
+  /// (bam/mjlab.py edit_spec: forcerange from max(vin_range)).
+  f32 voltage_limit = 0;
   /// The firmware's P gain for this step (0: the model's kp). The robot's daemon lowers it while a
   /// robot falls and while it is posed back to standing (game/walker.cpp, robotd's limp-fall).
   f32 gain = 0;
-  /// With a goal slew (ServoMotor::slew): the firmware's internal goal, rad. It starts at 0, as BAM's
-  /// starts it (load_log; bam.mjlab seeds it so).
+  /// With a goal slew (ServoMotor::slew): the firmware's internal goal, rad. It starts at the angle
+  /// the encoder reads in the servo's first step.
   f32 goal = 0;
   bool running = false;
 };

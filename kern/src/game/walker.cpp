@@ -402,6 +402,8 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_voltage = p.voltage;
     j.servo_voltage_drop = p.voltage_drop;
     j.servo_friction_scale = p.friction_scale;
+    // (a robot whose battery was drawn from the profile's range: the torque's ceiling at the range's top)
+    j.servo_voltage_limit = p.voltage > 0 && p.voltage_max > p.voltage_min ? p.voltage_max : 0.0f;
     if (j.play > 0 && p.play > 0) j.play = p.play / rt::kDegree;  // (a duck built with gear play: this servo's)
   }
 }
@@ -2255,13 +2257,13 @@ void GameWorld::drive_walkers(f32 h) {
 }
 
 void GameWorld::drive_servos(f32 h) {
-  // One battery per robot: what its servos gave in the last step (N*m, real), for each of them.
+  // One battery per robot: what its servos' motors asked for in the last step (N*m, real), for each of them.
   std::unordered_map<const SimJoint*, f32> bus_load;
   for (const auto& w : walkers_) {
     f32 load = 0;
     for (i32 j = 0; j < kJoints; ++j)
-      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
-    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
+      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.asked);
+    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.asked);
     for (i32 j = 0; j < kJoints; ++j)
       if (w->joint[j]) {
         bus_load[w->joint[j]] = load;
@@ -2309,7 +2311,8 @@ void GameWorld::drive_servos(f32 h) {
       sj->motor_state.voltage = sj->motor_voltage;
       sj->motor_state.voltage_drop = sj->motor_voltage_drop;
       sj->motor_state.friction_scale = sj->motor_friction_scale;
-      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
+      sj->motor_state.voltage_limit = sj->motor_voltage_limit;
+      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.asked),
                                           sj->motor_scale, h, sj->motor_invweight);
       (void)torque;
     } else if (!posing) {

@@ -174,6 +174,10 @@ struct JointComponent {
   /// under load (V per N*m of all servos on its bus; negative: the model's) and a factor on the
   /// gearbox's friction budget. What a robot's battery and gears differ by from unit to unit.
   f32 servo_voltage = 0, servo_voltage_drop = -1, servo_friction_scale = 1;
+  /// The battery the ceiling on its motor's torque is reckoned at (V; 0: its own battery) -
+  /// game::ServoMotorState::voltage_limit: a robot whose battery training drew from a range has the
+  /// range's top here, as Pollen's training does it.
+  f32 servo_voltage_limit = 0;
   /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
   /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
   /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed

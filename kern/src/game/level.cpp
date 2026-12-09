@@ -561,6 +561,7 @@ json::Value actor_to_json(const Actor& a) {
         if (j.servo_voltage > 0) x.set("servoVoltage", sig(j.servo_voltage));
         if (j.servo_voltage_drop >= 0) x.set("servoVoltageDrop", sig(j.servo_voltage_drop));
         if (j.servo_friction_scale != 1) x.set("servoFrictionScale", sig(j.servo_friction_scale));
+        if (j.servo_voltage_limit > 0) x.set("servoVoltageLimit", sig(j.servo_voltage_limit));
       }
       if (j.friction > 0) {
         x.set("friction", sig(j.friction));   // (seven digits: small numbers at a large similarity scale)
@@ -871,6 +872,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoVoltage", j.servo_voltage, 0, 100);
         jr.number("servoVoltageDrop", j.servo_voltage_drop, -1, 100);
         jr.number("servoFrictionScale", j.servo_friction_scale, 0, 100);
+        jr.number("servoVoltageLimit", j.servo_voltage_limit, 0, 100);
         jr.number("friction", j.friction, 0, 1e9);
         jr.number("frictionRate", j.friction_rate, 0, 1e9);
         jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
