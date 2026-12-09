@@ -113,6 +113,8 @@ struct GameWorld::WalkerBrain {
   f32 command[3] = {}, head[4] = {};  // smoothed twist (vx, vy, wz) and head command
   f32 beak_open = 0;               // real seconds the beak stays open for a call
   std::vector<std::vector<f32>> pending;  // targets on their way to the servos, oldest first
+  i32 lag = -1;                    // set_walker_lag: how late the command of the next step arrives (-1: `delay` steps, always)
+  i32 lag_sent = 0;                // with a lag: the commands sent since the start, up to the history's length
   PlayInput input;
   bool has_input = false;
   static constexpr i32 kBodies = 16;

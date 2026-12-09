@@ -55,7 +55,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Was | Kern | Pollens Training |
 |---|---|---|
 | Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
-| Totzeit des Busses | 15–30 ms je Episode | 3–6 Physikschritte zu 5 ms |
+| Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
 | Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |

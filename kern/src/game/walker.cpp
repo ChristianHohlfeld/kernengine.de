@@ -1039,6 +1039,13 @@ bool GameWorld::set_walker_external(ActorId id, bool on) {
   return true;
 }
 
+bool GameWorld::set_walker_lag(ActorId id, i32 steps) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->lag = steps < 0 ? -1 : min_of(steps, w->delay);
+  return true;
+}
+
 void GameWorld::hold_walker_pose(WalkerBrain& w) {
   for (i32 j = 0; j < kJoints; ++j) w.pose_hold[j] = physics_.joint_angle(w.joint[j]->joint);
   if (w.mouth) w.pose_mouth_hold = physics_.joint_angle(w.mouth->joint);
@@ -2251,7 +2258,14 @@ void GameWorld::drive_walkers(f32 h) {
     // ---- every physics step: the servos get the command sent `delay` steps ago ------------------
     w.pending.erase(w.pending.begin());
     w.pending.emplace_back(w.target, w.target + kJoints);
-    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending.front()[static_cast<std::size_t>(j)];
+    // (a lag set for this step, set_walker_lag: that many steps back from the newest, and no further
+    // than the commands sent since the start)
+    std::size_t sent = 0;  // the oldest: `delay` steps ago
+    if (w.lag >= 0) {
+      w.lag_sent = min_of(w.lag_sent + 1, w.delay + 1);
+      sent = static_cast<std::size_t>(w.delay - min_of(w.lag, w.lag_sent - 1));
+    }
+    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending[sent][static_cast<std::size_t>(j)];
     ++w.step;
   }
 }

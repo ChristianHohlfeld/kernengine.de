@@ -34,7 +34,8 @@ im Studio, im Lehrer und auf dem Prüfstand):
 | Verzögerung | 20 (Training: 15–30) | ms |
 
 Das Profil trägt auch, wie sicher die Werte sind (`spread*`, `delayMin/Max`). Das Training zieht
-daraus je Episode für jeden Servo eigene Werte und für den Bus eine Verzögerung. So hängt das Netz
+daraus je Episode für jeden Servo eigene Werte und für den Bus in jedem Physikschritt eine
+Verzögerung (in ganzen Schritten, wie Pollens Training). So hängt das Netz
 nicht an dem, was die Messung nicht festlegen konnte.
 
 Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):

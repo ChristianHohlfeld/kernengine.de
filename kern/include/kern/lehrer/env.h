@@ -244,6 +244,7 @@ class DuckEnv : public Env {
   f32 imu_[6] = {};            // the IMU part of the last observation (for the delay)
   Quat imu_mount_;             // how the IMU sits against the trunk in this episode (Task::Noise::imu_mount)
   i32 imu_lag_ = 0, imu_lag_left_ = 0;
+  i32 lag_min_ = -1, lag_max_ = -1;  // the bus delay's range in physics steps, drawn anew each step (-1: the profile's one delay)
   std::vector<f32> obs_, critic_;
   game::GameWorld::WalkerProbe probe_;
   bool checkpoint_enabled_ = false;

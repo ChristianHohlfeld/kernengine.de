@@ -154,9 +154,19 @@ void DuckEnv::reset() {
       p.voltage_drop = voltage_drop;
       game::set_micro_duck_servo(l, duck_, link, p);
     }
-    if (servo.delay_max > servo.delay_min) note_varied("bus_delay");
-    l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
+    // The bus delay: a lag in whole physics steps, drawn anew in every step from the profile's range
+    // (DuckEnv::step) - Pollen's training (mjlab's actuator delay, delay_min_lag .. delay_max_lag with
+    // its update period 0). The duck's history of commands is as long as the longest lag.
+    lag_min_ = lag_max_ = -1;
+    if (servo.delay_max > servo.delay_min) {
+      note_varied("bus_delay");
+      const f32 hz = game::kWalkerSlow * l.world.step_hz;  // physics steps per real second
+      lag_min_ = max_of(0, static_cast<i32>(std::lround(servo.delay_min * hz)));
+      lag_max_ = max_of(lag_min_, static_cast<i32>(std::lround(servo.delay_max * hz)));
+    }
+    l.find(duck_)->controller->servo_delay = lag_max_ >= 0 ? servo.delay_max : servo.delay;
   } else {
+    lag_min_ = lag_max_ = -1;
     game::set_micro_duck_servos(l, duck_, servo);
   }
   game::GameWorld& w = *impl_->world;
@@ -243,6 +253,8 @@ Env::Step DuckEnv::step(const f32* action) {
   // One control tick: the fixed steps until the next one is due (4 at the walker rate).
   i32 guard = 0;
   do {
+    if (lag_max_ >= 0)  // (uniform over lag_min_ .. lag_max_, both ends included)
+      w.set_walker_lag(duck_, lag_min_ + min_of(static_cast<i32>(rng_.uniform() * static_cast<f32>(lag_max_ - lag_min_ + 1)), lag_max_ - lag_min_));
     w.step_once();
     task_->physics_step(w, duck_);
   } while (!w.walker_tick_due(duck_) && ++guard < 64);
