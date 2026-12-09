@@ -257,6 +257,8 @@ Alle 500 Runden (`KERN_NETZ_EVERY`) legt es außerdem das neueste Netz des Laufs
 derselben Nummer bleibt dessen eigener Zweig) – so lässt es sich von überall
 prüfen: in Kern und mit dem Workflow „Pollen-Referenz“ (Eingabe `netz`) gegen Pollens Simulator. Den
 ersten Zweig gibt es mit dem ersten Bericht nach dem Update, für die Runde, bei der der Lauf gerade ist.
+Das Skript gehört zu mags Dateien (`trainer_id.sh --mag`): ändert ein Release nur den Bericht, holt mag
+es trotzdem, ohne dass der Lauf unterbrochen wird.
 
 - Drin: der Checkout und der gebaute Trainer, `/v1/info` des Dienstes, der aktuelle Lauf (`/v1/current`
   ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung; findet er es weder
