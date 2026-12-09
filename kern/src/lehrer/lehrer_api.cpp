@@ -294,7 +294,7 @@ KERN_EXPORT(kern_lehrer_load_learner) i32 kern_lehrer_load_learner(const u8* dat
 /// The learner's actor as an ONNX file in the shape of Pollen's networks.
 KERN_EXPORT(kern_lehrer_export_onnx) const u8* kern_lehrer_export_onnx() {
   if (!g || !g->learner) return nullptr;
-  g->bytes = export_onnx(g->learner->actor(), g->learner->actor_normalizer(), micro_duck_metadata(g->task));
+  g->bytes = export_onnx(g->learner->actor(), g->learner->actor_normalizer(), micro_duck_metadata(g->task, g->recipe.servo));
   g->length = static_cast<u32>(g->bytes.size());
   return g->bytes.data();
 }

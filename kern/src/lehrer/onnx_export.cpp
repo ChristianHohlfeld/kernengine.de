@@ -1,6 +1,7 @@
 // ONNX export (see onnx_export.h): a small protobuf writer, just the messages a model needs.
 #include "kern/lehrer/onnx_export.h"
 
+#include <cstdio>
 #include <cstring>
 
 namespace kern::lehrer {
@@ -127,7 +128,11 @@ std::vector<u8> export_onnx(const Mlp& actor, const Normalizer& normalizer,
   return model.bytes;
 }
 
-std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::string& task) {
+std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::string& task, const game::ServoProfile& servo) {
+  char mass[64] = "";
+  if (servo.robot_mass > 0) std::snprintf(mass, sizeof mass, "%.4f", static_cast<double>(servo.robot_mass));
+  else if (servo.robot_mass_max > servo.robot_mass_min)
+    std::snprintf(mass, sizeof mass, "%.4f..%.4f", static_cast<double>(servo.robot_mass_min), static_cast<double>(servo.robot_mass_max));
   // As in Pollen's networks (ball_kick_right.onnx): the robot reads the joint order and home pose.
   return {
       {"action_scale", "1.0"},
@@ -139,6 +144,8 @@ std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::
       {"joint_damping", "0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000,0.000"},
       {"task", task},
       {"lehrer", "Kern (C++ PPO on Box3D)"},
+      {"servo", servo.name},
+      {"robot_mass_kg", mass[0] ? mass : "model"},
   };
 }
 

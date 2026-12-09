@@ -794,7 +794,11 @@ constexpr f32 kActionScaleWalk = 1.0f, kActionScaleRoller = 0.8f;
 constexpr f32 kStandingActionScale = 1.0f;
 constexpr f32 kHeadLowpass = 1.0f, kLegsLowpass = 1.0f;            // 1 = pass-through
 // The robot's daemon (robotd-params: action_scale 0.9 walking, head_lowpass 0.5, legs_lowpass 0.7),
-// selectable per walker (ControllerComponent::actions = "robot").
+// selectable per walker (ControllerComponent::actions = "robot"). That is how Pollen runs Pollen's
+// networks on Pollen's robot. A walking network Kern's Lehrer trained (its metadata says so: "lehrer")
+// runs on the robot as it was trained - scale 1, no filter: the twin trains what the robot runs, and
+// a filter the network never met changes the gait it learned (the replica's builders measured it on
+// their HD-1910 ducks: at scale 0.83 the stance knee no longer straightens; docs/roboter.md).
 constexpr f32 kRobotActionScaleWalk = 0.9f, kRobotHeadLowpass = 0.5f, kRobotLegsLowpass = 0.7f;
 constexpr f32 kStandingThreshold = 0.05f;                          // DEFAULT_STANDING_THRESHOLD (twist)
 constexpr f32 kChainWindow = 0.15f;                                // CHAIN_WINDOW
@@ -1831,6 +1835,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   if (w.sit == Sit::rising && w.sit_remaining <= 0) w.sit = Sit::up;
   // The command each network is trained on, and which network drives.
   std::shared_ptr<const WalkerPolicy> net;
+  bool walking = false;  // the gait's own network drives (not a move, the pick, sitting)
   f32 scale = w.rollers ? kActionScaleRoller : w.robot_actions ? kRobotActionScaleWalk : kActionScaleWalk;
   const f32 twist = std::sqrt(obs[48] * obs[48] + obs[49] * obs[49] + obs[50] * obs[50]);
   if (w.skill >= 0) {
@@ -1869,6 +1874,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (w.gait) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
+    walking = true;
   } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx")) {
     net = walker_policy("alpha_stand.onnx");
     scale = kStandingActionScale;
@@ -1876,7 +1882,11 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else {
     net = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
     w.driving = "walk";
+    walking = true;
   }
+  // (a walking network of Kern's Lehrer on the robot: as trained, see kRobotActionScaleWalk)
+  const bool as_trained = w.robot_actions && walking && net && !net->meta("lehrer").empty();
+  if (as_trained) scale = kActionScaleWalk;
   if (w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == Sit::up) {
     std::memcpy(w.action, w.external_action, sizeof w.action);  // training: the learner drives, as trained
     scale = kActionScaleWalk;
@@ -1900,7 +1910,8 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     // (JointComponent::limit_softness).
     f32 t = clamp(kDuckLinks[j + 1].home + scale * a, -kActuatorTravel, kActuatorTravel);
     if (w.has_previous) {
-      const f32 alpha = j >= 5 && j < 9 ? (w.robot_actions ? kRobotHeadLowpass : kHeadLowpass) : (w.robot_actions ? kRobotLegsLowpass : kLegsLowpass);
+      const bool filtered = w.robot_actions && !as_trained;
+      const f32 alpha = j >= 5 && j < 9 ? (filtered ? kRobotHeadLowpass : kHeadLowpass) : (filtered ? kRobotLegsLowpass : kLegsLowpass);
       t = alpha * t + (1 - alpha) * w.previous_target[j];
     }
     w.previous_target[j] = w.target[j] = t;

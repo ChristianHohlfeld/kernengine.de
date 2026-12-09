@@ -761,8 +761,19 @@ class Daemon {
       brain.start[j] = static_cast<f32>(s.positions[model_joint(j)]);
       brain.home[j] = game::micro_duck_joint(j).home;
     }
+    // The servos as the motor model has them: no ramp of the firmware's own on the way to a goal. A pose
+    // move that was cut short (stop_move above) leaves its acceleration and running speed in the servos,
+    // and the controller writes goals only - the legs would follow the network at that speed.
+    ops->release_speed(Span<const u8>(present));
     std::vector<u8> bad = robot->arm(Span<const u8>(present), Gains{ops->gains.kp, ops->gains.kd, ops->gains.limit});
     if (!bad.empty()) { robot->torque_off(Span<const u8>(present)); return "could not arm servo " + std::to_string(bad[0]); }
+    // Which network walks, and for which robot it was trained. One of Kern's Lehrer says so in its file
+    // and runs as it was trained (walker.cpp); this duck has HD-1910 servos (docs/roboter.md).
+    if (const auto net = game::walker_policy(gait == "alpha" ? "alpha_walking.onnx" : "velstand.onnx"); net && !net->meta("lehrer").empty()) {
+      const std::string servo = net->meta("servo");
+      if (servo == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
+    }
     ops->halted = false;
     brain.on = true;
     brain.ticks = 0;
