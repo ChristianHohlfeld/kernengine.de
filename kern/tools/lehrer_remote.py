@@ -188,7 +188,7 @@ def atomic_json(path, data):
     finally: os.close(fd)
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -221,6 +221,13 @@ def validate(data, build, workers):
             raise ValueError("invalid servo")
         if servo != "xl330":
             cfg["servo"] = servo
+    # The built robot's weight, weighed (kg; kern_lehrer --masse); none: what the servo's profile says
+    # the robot may weigh.
+    mass = data.get("robotMass")
+    if mass is not None:
+        if type(mass) not in (int,float) or not math.isfinite(mass) or not 0.3 <= mass <= 2:
+            raise ValueError("invalid robotMass")
+        cfg["robotMass"] = mass
     return cfg
 
 class Job:
@@ -454,7 +461,7 @@ class Job:
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             resume = self.dir/"resume.ckpt"

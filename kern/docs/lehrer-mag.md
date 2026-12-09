@@ -222,7 +222,9 @@ Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf de
 
 `kern/tools/mag-auftrag.json` nennt ein Training: Aufgabe, Iterationen, Enten in allen
 (`envsTotal`, je Worker abgerundet), Seed und, wenn nicht Pollens XL330, die Servos des Roboters
-(`servo`: `hd1910`, im Job `servo`, für `kern_lehrer --profil`). Jeder Lauf der Aktualisierung, der den Dienst als den
+(`servo`: `hd1910`, im Job `servo`, für `kern_lehrer --profil`). Ist die gebaute Ente gewogen, steht ihr
+Gewicht in kg dabei (`robotMass`, für `kern_lehrer --masse`); sonst zieht das Training es aus dem
+Bereich, den das Servo-Profil nennt. Jeder Lauf der Aktualisierung, der den Dienst als den
 des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Trainer (der Schlüssel steht in
 `build-hip/.auftrag`), und nur, wenn kein Training läuft, pausiert oder wartet. Ein Training aus dem
 Studio hat also Vorrang; danach beginnt der Auftrag. Ein beendetes oder gestopptes Training des
