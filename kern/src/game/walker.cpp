@@ -310,6 +310,36 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
     a->body->center_of_mass = a->body->center_of_mass + v.head_com * S;
 }
 
+namespace {
+
+// The model's own weight (Pollen's MJCF, built with the XL330), and what a robot built with another
+// servo weighs differently: the difference sits where the servos sit - each link carries it by the
+// servo housings it has (kDuckHulls, the MJCF's xl330 geoms: 15 in all) - as a factor on the link's
+// mass and inertia (its centre of mass stays). 1 for the model's own weight.
+f32 duck_model_mass() {
+  f32 m = 0;
+  for (const DuckLinkDef& l : kDuckLinks) m += l.mass;
+  return m;
+}
+f32 duck_build_factor(i32 link, f32 total) {
+  if (total <= 0) return 1.0f;
+  i32 here = 0, all = 0;
+  for (const DuckHullDef& h : kDuckHulls) {
+    if (h.kind != kDuckHousing) continue;
+    ++all;
+    if (h.link == link) ++here;
+  }
+  if (here == 0 || all == 0) return 1.0f;
+  return 1.0f + (total - duck_model_mass()) * static_cast<f32>(here) / static_cast<f32>(all) / kDuckLinks[link].mass;
+}
+// What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
+f32 duck_build_mass(const ServoProfile& p) {
+  if (p.robot_mass > 0) return p.robot_mass;
+  return p.robot_mass_max > p.robot_mass_min ? 0.5f * (p.robot_mass_min + p.robot_mass_max) : 0.0f;
+}
+
+}  // namespace
+
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
@@ -350,22 +380,33 @@ ServoProfile hd1910_profile() {
   p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
   p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
   p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
-  // What training draws around it, as xgoduck_rl trains this servo (the robot's own randomisation stays
-  // the Micro Duck's): the battery 7.4-8.0 V with a sag of 0-0.2 V per N*m (robot/xgoduck_constants.py
-  // vin_range, vin_drop_gain_range), the gearbox's friction budget x0.9-1.3 (tasks/xgoduck_physics.py
-  // SERVO_FRICTION_SCALE_RANGE), the rotor inertia +-10 % (ARMATURE_RANDOMIZATION_RANGE), the command
-  // 0-6 physics steps of 5 ms late (delay_min_lag, delay_max_lag), gear play +-1.5 degrees
-  // (robot_walk_backlash.xml, class backlash: range +-0.02618 rad).
-  p.voltage_min = 7.4f;
-  p.voltage_max = 8.0f;
-  p.voltage_drop_min = 0.0f;
-  p.voltage_drop_max = 0.2f;
+  // What training draws around it. The servo's own, as xgoduck_rl trains this servo: the gearbox's
+  // friction budget x0.9-1.3 (tasks/xgoduck_physics.py SERVO_FRICTION_SCALE_RANGE), the rotor inertia
+  // +-10 % (ARMATURE_RANDOMIZATION_RANGE), gear play +-1.5 degrees (robot_walk_backlash.xml, class
+  // backlash: range +-0.02618 rad), the command 0-6 physics steps of 5 ms late (delay_min_lag,
+  // delay_max_lag; the Micro Duck's own 3-6 lie inside).
   p.friction_scale_min = 0.9f;
   p.friction_scale_max = 1.3f;
   p.spread_armature = 0.1f;
   p.delay_min = 0.0f;
   p.delay_max = 0.030f;
   p.play = 0.026179938779914945f;
+  // The battery is the robot's, not the servo's: the Micro Duck's two cells, 6.5-8.2 V with a sag of
+  // 0-0.2 V per N*m as Pollen trains them (xl330_profile; the daemon's own scale reads 6.6 V empty,
+  // 8.2 V full). The XgoDuck's 7.4-8.0 V would leave a robot on this battery outside what its
+  // network has seen for most of a charge.
+  const ServoProfile duck = xl330_profile();
+  p.voltage_min = duck.voltage_min;
+  p.voltage_max = duck.voltage_max;
+  p.voltage_drop_min = duck.voltage_drop_min;
+  p.voltage_drop_max = duck.voltage_drop_max;
+  // The robot's weight. A HD-1910 weighs 21 g (+-2, Feetech's data sheet HD-1910-C001), the XL330 the
+  // model is built with 18 g: with its 15 servos the robot weighs at least 45 g more than the model.
+  // The replica's builders train on a model of 820 g (kissqy's deployment contract, total_mass_kg 0.82;
+  // fanhao375/microduck-replica docs/HD1910-20261014: mating parts and more), which nobody has put on
+  // scales yet. Between the two until the built robot is weighed (ServoProfile::robot_mass).
+  p.robot_mass_min = duck_model_mass() + 15 * (0.021f - 0.018f);
+  p.robot_mass_max = 0.820f;
   return p;
 }
 
@@ -379,17 +420,19 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
   const Actor* t = level.find(trunk);
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
-  if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
+  if (!t || !t->controller || !a || !a->body || link < 0 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
-  (void)s3;
   const f32* base = kDuckLinks[link].inertia;
+  f32 base_mass = kDuckLinks[link].mass;
   if (t->controller->rollers)
     for (const DuckRollerDef& r : kDuckRollers)
-      if (r.kind < 0 && r.ankle == link) base = r.inertia;
-  f32 inertia[6];
-  std::memcpy(inertia, base, sizeof inertia);
-  for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
+      if (r.kind < 0 && r.ankle == link) { base = r.inertia; base_mass = r.mass; }
+  // A robot built with this servo weighs differently where its servos sit (duck_build_factor): from
+  // the model's numbers each time, so that another profile set later leaves nothing of this one.
+  const f32 built = duck_build_factor(link, p.robot_mass);
+  a->body->mass = base_mass * built * s3;
+  for (int k = 0; k < 6; ++k) a->body->inertia[k] = base[k] * built * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;
@@ -408,8 +451,10 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   }
 }
 
-void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& p) {
-  for (i32 link = 1; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
+void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile) {
+  ServoProfile p = profile;
+  p.robot_mass = duck_build_mass(profile);  // (weighed, else the middle of what it may weigh)
+  for (i32 link = 0; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
   if (Actor* t = level.find(trunk); t && t->controller) t->controller->servo_delay = p.delay;
 }
 

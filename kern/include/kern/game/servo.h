@@ -47,6 +47,12 @@ struct ServoProfile {
   /// The gear play, half its range in rad (0: the robot model's own, the Micro Duck's +-1 degree). It
   /// is in the robot where training has it (Task::gear_play).
   f32 play = 0;
+  /// What the whole robot weighs when it is built with this servo (kg; 0: the robot model's own
+  /// weight, built with its own servo). The difference is carried where the servos sit
+  /// (set_micro_duck_servo). robot_mass: this robot's, weighed; until it is, training draws the
+  /// weight per robot from robot_mass_min .. robot_mass_max (max below min: not drawn), and a robot
+  /// that nothing is drawn for has the middle.
+  f32 robot_mass = 0, robot_mass_min = 0, robot_mass_max = -1;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
@@ -129,9 +135,11 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
 /// section 4; delay and spreads as in microduck_rl's randomisation).
 ServoProfile xl330_profile();
 
-/// A Feetech HD-1910 (HLS1910) as the XgoDuck trains it: the BAM "m6" fit of LuwuDynamics/xgoduck_rl
-/// (params/1910_m6.json, an identification on the STS3215 firmware law) at 7.4 V, firmware P 5. The
-/// servo alone - nothing is drawn around it yet (the recipe that trains for it decides that).
+/// The Micro Duck built with Feetech HD-1910 servos (HD-1910-C001; fanhao375/microduck-replica): the
+/// servo is the BAM "m6" fit of LuwuDynamics/xgoduck_rl (params/1910_m6.json, an identification on
+/// the STS3215 firmware law, "HLS1910" there) at firmware P 5, with the gear play and the gearbox
+/// spread that repository trains it with; the battery is the Micro Duck's own; the robot weighs more
+/// than Pollen's (docs/kalibrierung.md, "Der zweite Servo").
 ServoProfile hd1910_profile();
 /// A servo profile by its name ("xl330", "hd1910"); false when there is none of that name.
 bool servo_profile_named(std::string_view name, ServoProfile& out);
@@ -149,7 +157,9 @@ void servo_step(physics::World& world, const physics::Joint& joint, f32 target, 
 /// inertia on each link, the delay). Its servos are built from xl330_profile() by add_micro_duck.
 void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile);
 /// One servo of it: `link` 1..14 the policy's joints in their order, 15 the mouth (no delay: the
-/// delay belongs to the bus and is set by set_micro_duck_servos).
+/// delay belongs to the bus and is set by set_micro_duck_servos). `link` 0 is the trunk: no servo
+/// turns it, but it carries its share of what a robot built with this servo weighs
+/// (ServoProfile::robot_mass: each link by the servos it houses).
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& profile);
 
 }  // namespace kern::game

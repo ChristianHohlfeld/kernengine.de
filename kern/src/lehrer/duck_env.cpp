@@ -28,8 +28,8 @@ const std::vector<const char*>& varied_quantities() {
   static const std::vector<const char*> names = {
       // the start (Task::reset) and a task's own scene
       "start_yaw", "start_roll", "start_pitch", "start_height", "sole_friction", "scene",
-      // the build (game::vary_micro_duck)
-      "trunk_mass", "trunk_com", "head_com",
+      // the build (game::vary_micro_duck; what a robot built with another servo weighs)
+      "trunk_mass", "trunk_com", "head_com", "robot_mass",
       // each servo, the gears, the battery, the bus (ServoProfile's spreads and ranges)
       "servo_stiffness", "servo_damping", "servo_friction", "servo_torque", "servo_armature",
       "gear_friction", "battery_voltage", "battery_sag", "bus_delay",
@@ -119,6 +119,18 @@ void DuckEnv::reset() {
       if (c.impact_sound == "builtin:plastic_step") c.friction *= s.foot_friction;  // the soles
   const Task::Noise& n = task_->noise;
   if (task_->randomize) {
+    // What this robot weighs, built with its servos: weighed, or drawn from what it may weigh
+    // (ServoProfile::robot_mass). The trunk's share first: the variation below scales the built trunk.
+    f32 robot_mass = servo.robot_mass;
+    if (robot_mass <= 0 && servo.robot_mass_max > servo.robot_mass_min) {
+      note_varied("robot_mass");
+      robot_mass = rng_.uniform(servo.robot_mass_min, servo.robot_mass_max);
+    }
+    {
+      game::ServoProfile p = servo;
+      p.robot_mass = robot_mass;
+      game::set_micro_duck_servo(l, duck_, 0, p);
+    }
     game::DuckVariation v;
     if (n.mass_max > n.mass_min) note_varied("trunk_mass");
     if (n.com > 0) note_varied("trunk_com");
@@ -152,6 +164,7 @@ void DuckEnv::reset() {
       p.friction_scale = friction_scale;
       p.voltage = voltage;
       p.voltage_drop = voltage_drop;
+      p.robot_mass = robot_mass;
       game::set_micro_duck_servo(l, duck_, link, p);
     }
     // The bus delay: a lag in whole physics steps, drawn anew in every step from the profile's range

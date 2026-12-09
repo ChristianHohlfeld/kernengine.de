@@ -20,6 +20,7 @@ struct TrainOptions {
   bool progress_json = false, full_checkpoint = false;
   i32 rounds = 0, round_episodes = 0, keep_every = 0;
   f32 practice_std = 0, imitate_reward = -1;
+  f32 robot_mass = 0;   // --masse: the built robot's weight, weighed (kg; 0: what the profile says it may weigh)
   i32 envs = 0, threads = 0, iterations = 600, steps = 0, save_every = 25;
   i32 substeps = 0, eval_every = 10, stop_after_jump = 0;
   f32 init_std = 0, learning_rate = 0, entropy = -1;
@@ -36,8 +37,9 @@ int train(TrainOptions o, const std::atomic<bool>& stop);
 bool write_file(const std::string& path, const std::vector<u8>& bytes);
 std::vector<u8> read_file(const std::string& path);
 void act_ppo(void* user, const f32* o, f32* a);
-/// The servo profile in `path` (empty: the XL330's).
-bool load_profile(const std::string& path, game::ServoProfile& p);
+/// The servo profile in `path` (empty: the XL330's; "xl330", "hd1910": one Kern knows by name).
+/// `robot_mass` > 0: the built robot's weight, weighed (kg; --masse) - nothing is drawn for it then.
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass = 0);
 /// "builtin" or a demonstration file.
 bool load_demo(const std::string& name, JumpDemo& d);
 void print_report(const char* what, const JumpReport& r);

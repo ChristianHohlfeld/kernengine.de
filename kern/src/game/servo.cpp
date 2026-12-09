@@ -27,6 +27,8 @@ constexpr Field kFields[] = {
     {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
     {"frictionScaleMin", &ServoProfile::friction_scale_min, 0, 100, true}, {"frictionScaleMax", &ServoProfile::friction_scale_max, -1, 100, true},
     {"play", &ServoProfile::play, 0, 0.5f, true},
+    {"robotMass", &ServoProfile::robot_mass, 0, 100, true},
+    {"robotMassMin", &ServoProfile::robot_mass_min, 0, 100, true}, {"robotMassMax", &ServoProfile::robot_mass_max, -1, 100, true},
 };
 
 }  // namespace

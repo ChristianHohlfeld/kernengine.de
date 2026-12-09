@@ -56,15 +56,23 @@ std::vector<u8> read_file(const std::string& path) {
 
 void act_ppo(void* user, const f32* o, f32* a) { static_cast<const Ppo*>(user)->act(o, a); }
 
-bool load_profile(const std::string& path, game::ServoProfile& p) {
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass) {
   p = game::xl330_profile();
-  if (path.empty()) return true;
-  if (game::servo_profile_named(path, p)) return true;  // a servo Kern knows by name: "xl330", "hd1910"
-  const std::vector<u8> bytes = read_file(path);
-  std::string err;
-  if (bytes.empty() || !game::servo_profile_from_json(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
-    std::fprintf(stderr, "cannot read the profile %s: %s\n", path.c_str(), err.c_str());
-    return false;
+  if (!path.empty() && !game::servo_profile_named(path, p)) {  // (a servo Kern knows by name: "xl330", "hd1910" - or a file)
+    const std::vector<u8> bytes = read_file(path);
+    std::string err;
+    if (bytes.empty() || !game::servo_profile_from_json(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
+      std::fprintf(stderr, "cannot read the profile %s: %s\n", path.c_str(), err.c_str());
+      return false;
+    }
+  }
+  if (robot_mass > 0) {
+    // (a robot of 0.3 to 2 kg: a typing slip - grams for kilograms - would train a robot that is not there)
+    if (robot_mass < 0.3f || robot_mass > 2.0f) {
+      std::fprintf(stderr, "--masse: the built robot's weight in kg (the Micro Duck: about 0.74 to 0.85), not %g\n", static_cast<double>(robot_mass));
+      return false;
+    }
+    p.robot_mass = robot_mass;
   }
   return true;
 }
@@ -107,7 +115,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (o.kl > 0) recipe.ppo.desired_kl = o.kl;
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
-  if (!load_profile(o.profile, recipe.servo)) return 1;
+  if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
     else if (!load_demo(o.demo, recipe.demo)) return 1;

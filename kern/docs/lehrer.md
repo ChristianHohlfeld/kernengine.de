@@ -70,6 +70,13 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 
 Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
 
+Kein Motor gibt mehr als sein Haltemoment beim höchsten gezogenen Akku (mjlabs `forcerange` aus
+`max(vin_range)`, `bam/mjlab.py`); der Akku sackt um das, was die Motoren verlangen.
+
+**Die HD-1910-Ente** (`--profil hd1910`, auf mag `"servo": "hd1910"`): dasselbe Rezept mit dem Servo,
+dem Getriebespiel, der Getriebereibung und der Bus-Verzögerung des HD-1910 und mit dem Gewicht der
+gebauten Ente – die Tabelle dazu steht in docs/kalibrierung.md („Der zweite Servo“).
+
 ## 2. Netze, PPO, Nachahmung (`nn.cpp`, `ppo.cpp`)
 
 - **`Mlp`:** ELU zwischen den Schichten, lineare Ausgabe, wie rsl_rls Actor und Critic. Gewichte
