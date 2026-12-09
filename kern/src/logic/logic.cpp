@@ -3080,6 +3080,7 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
   return r;
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
+bool native_blueprint_registered(u64 key) { return key != 0 && blueprint_registry().count(key) != 0; }
 
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph's JSON without positions and comments (moving a node keeps the code valid) - of the bytes that

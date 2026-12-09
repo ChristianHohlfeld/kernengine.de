@@ -55,8 +55,18 @@ Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen in
 darum so schnell wie sein Spiel: die Welt im Viewport, Play. Jeder Blueprint läuft als seine Klasse, solange er
 ist, wie er geschrieben wurde (der Schlüssel seines Graphen und seiner Bibliotheken, `logic::blueprint_key`). Ein
 geänderter Blueprint - und jeder, der ihn als Bibliothek nutzt - läuft von da an im JIT oder im Interpreter, genau
-wie geändert. Welche Stufe läuft, zeigt der Viewport unter Anzeigen › Stats ("Blueprints: N als C++ …"), der
-Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`).
+wie geändert - und viel langsamer (SpawnCity im Interpreter: rund 800-mal). Der Editor sagt, welche Stufe läuft:
+
+- Die C++-Ansicht eines Blueprints nennt sie neben dem Namen: „runs as its C++ class“ (seine Klasse steckt im Editor),
+  „a game build compiles it · JIT or interpreter here“ (ein C++-Compiler führt den Text aus, wie er dasteht - die
+  Klasse dazu hat erst ein Spiel-Build) oder „runs in the interpreter for now“ (ein Knoten ist noch keine Funktion).
+  Sie folgt dem Blueprint, auch wenn sich nur eine Bibliothek ändert, die er nutzt.
+- Startet die Welt des Spiels - im Viewport oder mit Play - und laufen einige seiner Blueprints als Klassen, andere
+  nicht, steht das einmal im Output Log und in der Statuszeile: „Not as C++ classes here: … As classes: 33 of 35.“
+  Laufen danach wieder alle als Klassen (die Änderung zurückgenommen), steht auch das da. Ein Projekt, von dem der
+  Editor keine Klasse hat, läuft als Ganzes im JIT und im Interpreter: dazu steht nichts im Log.
+- Der Viewport zeigt es unter Anzeigen › Stats ("Blueprints: N als C++ …"), der Status unter `worldPreview.logic`
+  und `projectPlay.logic` (`graphs`, `native`, `compiled`).
 
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
@@ -508,7 +518,9 @@ es die Schleifen-Knoten).
 Jeden Blueprint führt ein C++-Compiler als genau diesen Text aus (`kern/logic/blueprint.h`) –
 auch seine Gameplay-Knoten: Actors, Physik, Kampf, Effekte, Roboter. Graph und Text rufen
 dieselben Funktionen auf (`kern/logic/nodes.h`, `kern/game/blueprint_nodes.h`). Die Ansicht zeigt
-das neben dem Namen an („runs as compiled C++“). **Download**
+neben dem Namen an, wo: als seine Klasse schon im Editor („runs as its C++ class“ - ein Blueprint eines
+Beispielprojekts, wie er geschrieben wurde) oder erst im Spiel-Build („a game build compiles it · JIT or
+interpreter here“). **Download**
 gibt die Quelle, die ein Spiel-Build dafür kompiliert – die Klasse des Blueprints samt dem
 Kleber, über den die Engine sie beim Namen erreicht; `tools/blueprint_cpp.sh level.klevel out.cpp`
 schreibt dasselbe für alle Blueprints eines Levels, und ein Spiel, das `out.cpp` einbindet, führt

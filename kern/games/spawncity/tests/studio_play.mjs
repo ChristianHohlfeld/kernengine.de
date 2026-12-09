@@ -24,8 +24,11 @@ const errors = [];
 page.on("pageerror", e => errors.push(`uncaught: ${e.message}`));
 page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
 let tileJson = 0, tiles = 0;
-await page.route("https://tiles.openfreemap.org/planet", r => { tileJson++; return r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}); });
-await page.route("https://tiles.test/t/**", r => { tiles++; return r.fulfill({body: tile, headers: {"content-type": "application/x-protobuf"}}); });
+// (the map can be held back - mapHeld: a request waits for mapReleased, as on a slow line; one the game gave up meanwhile is gone)
+let mapHeld = null, mapReleased = () => {};
+const answer = async (r, with_) => { if (mapHeld) await mapHeld; return r.fulfill(with_).catch(() => {}); };
+await page.route("https://tiles.openfreemap.org/planet", r => { tileJson++; return answer(r, {contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}); });
+await page.route("https://tiles.test/t/**", r => { tiles++; return answer(r, {body: tile, headers: {"content-type": "application/x-protobuf"}}); });
 await page.route("https://s3.amazonaws.com/**", r => r.fulfill({status: 404, body: ""}));
 await page.route("https://services.arcgisonline.com/**", r => r.fulfill({status: 404, body: ""}));
 await page.goto(`${base}/kern/web/studio/index.html`);
@@ -69,6 +72,26 @@ const opened = await until(() => {
 check(!!opened, `a double-click opens the library spiel_cpp on the graph of its function ${opened} - its nodes are drawn`);
 await page.click("#logicEditor .lg-cpp");
 check(await until(() => /\bmap_sources\b/.test(document.querySelector("#logicEditor .lg-cpptext")?.value || ""), 30000), "its C++: the same Blueprint, map_sources and all");
+// ... and the view says where it runs: the editor has the classes of SpawnCity's Blueprints as they were written
+// (tools/build_studio.sh --classes-of) - it runs as its C++ class here, as in the game
+check(await until(() => document.querySelector("#logicEditor .lg-cppnative")?.textContent === "runs as its C++ class", 30000), "the view says that it runs as its C++ class, in the editor too");
+// Changed - a function more -, it is no longer what its class was built from, nor is the App that uses it: the view says
+// so, and the game's world, started anew in the viewport once the edit pauses, says which Blueprints run without their
+// classes. (The map is held back meanwhile: the App the interpreter runs waits for it and builds nothing.)
+mapHeld = new Promise(resolve => { mapReleased = resolve; });
+const changed = await page.evaluate(() => window.KernStudio.command({cmd: "logicAdd", type: "func.entry", x: 0, y: 0, params: {function: "tier_probe"}}));
+check(changed?.ok === true && await until(() => document.querySelector("#logicEditor .lg-cppnative")?.textContent === "a game build compiles it \u00b7 JIT or interpreter here", 60000),
+      "a function added: the view says that a game build compiles it, and that the JIT or the interpreter runs it here");
+const without = await until(() => window.KernStudio.state.log.find(l => l[0] === "warn" && l[1].startsWith("Not as C++ classes here: "))?.[1], 300000);
+check(/^Not as C\+\+ classes here: (SpawnCity, spiel_cpp|spiel_cpp, SpawnCity) \(changed, or using a changed Blueprint\) - in the JIT or the interpreter, far slower\. As classes: 33 of 35\.$/.test(without || ""),
+      `... and the Output Log says which Blueprints run without their classes now - it and the App that uses it (${without})`);
+// undone: it is what its class was built from again - the view says so at once, the log once the world started anew
+const undone = await page.evaluate(() => window.KernStudio.command({cmd: "undo"}));
+check(undone?.ok === true && await until(() => document.querySelector("#logicEditor .lg-cppnative")?.textContent === "runs as its C++ class", 300000), "undone, it runs as its C++ class again");
+check(await until(() => window.KernStudio.state.log.some(l => l[0] === "info" && l[1] === "Every Blueprint of the program runs as its C++ class again"), 300000),
+      "... and the Output Log says that every Blueprint of the program does");
+mapHeld = null;
+mapReleased();
 await page.click("#logicEditor .lg-cppclose");
 await page.evaluate(() => window.KernStudio.command({cmd: "logicClose"}));
 // What of the viewport is neither the ground nor the sky - the city's walls, roofs and streets: the share of its pixels

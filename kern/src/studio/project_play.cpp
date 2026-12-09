@@ -8,6 +8,7 @@
 #include "kern/core/base.h"
 #include "kern/game/level.h"
 #include "kern/input/actions.h"
+#include "kern/logic/logic.h"
 
 namespace kern::studio {
 
@@ -27,6 +28,32 @@ void StudioAppHost::widgets(std::string_view json) {
 Engine* Studio::project_engine() { return project_play_ ? &project_play_->runtime.engine() : nullptr; }
 game::Program* Studio::project_program() { return project_play_ ? &project_play_->app.program : nullptr; }
 game::Program* Studio::preview_program() { return project_preview_ ? &project_preview_->app.program : nullptr; }
+
+void Studio::say_tiers(game::Program& program) {
+  logic::Runtime* rt = program.runtime();
+  if (!rt) return;
+  std::string without;
+  u32 classes = 0, others = 0;
+  for (const auto& i : rt->instances()) {
+    if (!i) continue;
+    if (i->native()) { ++classes; continue; }
+    without += (others++ ? ", " : "") + i->name();
+  }
+  // (a program none of whose Blueprints runs as its class - every project the editor has no classes of - runs in the JIT
+  // and the interpreter as a whole, as the C++ view says of each: nothing differs from the rest, nothing to say)
+  if (!classes) without.clear();
+  const std::string of = (program.project() ? program.project()->name : std::string()) + "\n";
+  const std::string said = without.empty() ? std::string() : of + without;
+  if (said == tiers_said_) return;
+  const bool again = said.empty() && classes && tiers_said_.rfind(of, 0) == 0;   // (of this project it was said)
+  tiers_said_ = said;
+  if (!said.empty())
+    report("Not as C++ classes here: " + without + " (changed, or using a changed Blueprint) - in the JIT or the interpreter, far slower. As classes: " +
+               std::to_string(classes) + " of " + std::to_string(classes + others) + ".",
+           "warn");
+  else if (again)
+    report("Every Blueprint of the program runs as its C++ class again");
+}
 
 bool Studio::start_world_preview() {
   // the project as it is now, its start level the open one - as Play Project takes it
@@ -55,6 +82,7 @@ bool Studio::start_world_preview() {
     return false;
   }
   world_->set_layers(layer::level_hidden);   // (its world is what the viewport shows - the level's meshes rest)
+  say_tiers(p->app.program);
   preview_level_ = level;
   preview_scene_rev_ = scene_revision_;
   preview_project_rev_ = project_rev_;
@@ -139,6 +167,7 @@ bool Studio::play_project(std::string* error) {
     stop_project();
     return refuse(why);
   }
+  say_tiers(project_play_->app.program);   // (before the line that says how to stop: that one stays in sight)
   report("Playing the project " + pr.name + " - Esc stops");
   touch();
   return true;
