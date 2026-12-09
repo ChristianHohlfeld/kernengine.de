@@ -18589,6 +18589,77 @@ TEST(studio_logic_project_types) {
   CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
 }
 
+TEST(studio_logic_function_under_another_name) {
+  // A function of another Blueprint, declared here under a name of this Blueprint's own (KERN_EXTERN_AS) and with
+  // types each of the two declares in its own words: the editor looks for it under the name it has there, and takes
+  // its types as a call hands them over - an enum's place, a struct's fields in their order (Runtime::call_on). No
+  // hint then. Where nobody has it, or has it with other inputs, the hint names it as it is called there.
+  // (SpawnCity's App declares 40 functions of the level's Controls and Settings so: the editor said of each that
+  // no Blueprint had it - it looked for "Controls_DeviceInput", the name here, not for "DeviceInput".)
+  StudioFixture f;
+  auto cmd = [&](std::initializer_list<std::pair<const char*, json::Value>> fields) {
+    json::Value c = json::Value::object();
+    for (const auto& [k, v] : fields) c.set(k, v);
+    return f.s->command(c);
+  };
+  const auto hints = [&] {
+    std::vector<std::string> r;
+    const json::Value st = f.s->state();
+    for (const json::Value& i : st["logic"]["issues"].items())
+      if (i["text"].as_string().find("no other Blueprint") != std::string::npos) {
+        CHECK(!i["error"].as_bool());
+        r.push_back(i["text"].as_string());
+      }
+    return r;
+  };
+  CHECK(cmd({{"cmd", "projectNew"}, {"name", "Spiel"}})["ok"].as_bool());
+  CHECK(cmd({{"cmd", "spawn"}, {"item", "empty"}})["ok"].as_bool());
+  CHECK(!f.s->level().actors.empty());
+  if (f.s->level().actors.empty()) return;
+  // the Level has the function, with its types
+  CHECK(cmd({{"cmd", "logicOpen"}, {"owner", 0}})["ok"].as_bool());
+  const json::Value level = cmd({{"cmd", "logicCppApply"}, {"text", "struct Level : kern::Blueprint {\n  KERN_ENUM(Mode, Closed, Open);\n  KERN_STRUCT(Pair) {\n    f64 A = 0.0;\n    f64 B = 0.0;\n  };\n\n"
+                                                                    "  struct SumResult { f64 out = 0.0; };\n  SumResult Sum(Pair p = Pair{0.0, 0.0}, Mode m = Mode::Closed) {\n"
+                                                                    "    return {math_add<f64>(struct_break<Pair>(p).A, struct_break<Pair>(p).B)};\n  }\n};\n"}});
+  CHECK(level["ok"].as_bool());
+  if (!level["ok"].as_bool()) std::printf("  the Level: %s\n", level["error"].as_string().c_str());
+  // an actor declares it: another name here, the types in its own words - found
+  const auto declared = [](const char* there, const char* fields, const char* zero) {
+    return std::string("struct Asker : kern::Blueprint {\n  KERN_ENUM(State, shut, open);\n  KERN_STRUCT(Two) {\n") + fields + "  };\n\n  f64 Got = 0.0;\n\n"
+           "  struct Level_SumResult { f64 out = 0.0; };\n  KERN_EXTERN_AS(\"" + there + "\") Level_SumResult Level_Sum(Two p = Two{" + zero + "}, State m = State::shut);\n};\n";
+  };
+  const game::ActorId actor = f.s->level().actors.front().id;
+  CHECK(cmd({{"cmd", "logicOpen"}, {"owner", static_cast<f64>(actor)}})["ok"].as_bool());
+  const json::Value asked = cmd({{"cmd", "logicCppApply"}, {"text", declared("Sum", "    f64 x = 0.0;\n    f64 y = 0.0;\n", "0.0, 0.0")}});
+  CHECK(asked["ok"].as_bool());
+  if (!asked["ok"].as_bool()) std::printf("  the actor: %s\n", asked["error"].as_string().c_str());
+  CHECK(hints().empty());
+  for (const std::string& h : hints()) std::printf("  %s\n", h.c_str());
+  // the function is there, but not with these inputs (a struct with a field more): the hint says so, by the name there
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", declared("Sum", "    f64 x = 0.0;\n    f64 y = 0.0;\n    f64 z = 0.0;\n", "0.0, 0.0, 0.0")}})["ok"].as_bool());
+  std::vector<std::string> said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of this level has the function \"Sum\" (Level_Sum here) with these inputs and outputs: a call of it gives the outputs' defaults");
+  // nobody has a function of that name
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", declared("Total", "    f64 x = 0.0;\n    f64 y = 0.0;\n", "0.0, 0.0")}})["ok"].as_bool());
+  said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of this level has a function \"Total\" (Level_Sum here): a call of it gives the outputs' defaults");
+  // A Blueprint of the program calls the actors of the level the program plays: the open level's Blueprints count for it
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", "Regeln"}})["ok"].as_bool());
+  CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Regeln"}})["ok"].as_bool());
+  const auto rules = [](const char* there) {
+    return std::string("struct Regeln : kern::Blueprint {\n  KERN_ENUM(Zustand, zu, auf);\n  KERN_STRUCT(Paar) {\n    f64 a = 0.0;\n    f64 b = 0.0;\n  };\n\n  f64 Summe = 0.0;\n\n"
+                       "  struct Welt_SumResult { f64 out = 0.0; };\n  KERN_EXTERN_AS(\"") + there + "\") Welt_SumResult Welt_Sum(Paar p = Paar{0.0, 0.0}, Zustand m = Zustand::zu);\n};\n";
+  };
+  const json::Value program = cmd({{"cmd", "logicCppApply"}, {"text", rules("Sum")}});
+  CHECK(program["ok"].as_bool());
+  if (!program["ok"].as_bool()) std::printf("  the program: %s\n", program["error"].as_string().c_str());
+  CHECK(f.s->state()["logic"]["program"].as_bool() && f.s->state()["logic"]["ownerName"].as_string() == "Regeln" && hints().empty());
+  for (const std::string& h : hints()) std::printf("  %s\n", h.c_str());
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", rules("Total")}})["ok"].as_bool());
+  said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of the project or the open level has a function \"Total\" (Welt_Sum here): a call of it gives the outputs' defaults");
+}
+
 TEST(studio_logic_cpp_view) {
   // The editor's C++ view: a Blueprint written as C++ from nothing, played, changed in the text.
   StudioFixture f;
