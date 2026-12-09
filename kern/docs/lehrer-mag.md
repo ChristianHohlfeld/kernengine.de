@@ -252,7 +252,9 @@ git fetch origin mag/bericht && git show FETCH_HEAD:bericht.txt
 ```
 
 Alle 500 Runden (`KERN_NETZ_EVERY`) legt es außerdem das neueste Netz des Laufs auf einen eigenen Zweig
-**`netz/<Aufgabe>-<Runde>`** (eine Datei `n.onnx`, einmal je Runde) – so lässt es sich von überall
+**`netz/<Aufgabe>-<Lauf>-<Runde>`** (Lauf: die ersten 8 Zeichen seiner Kennung, etwa
+`netz/velocity-9555725f-3000`; eine Datei `n.onnx`, einmal je Runde; die Runde eines früheren Laufs mit
+derselben Nummer bleibt dessen eigener Zweig) – so lässt es sich von überall
 prüfen: in Kern und mit dem Workflow „Pollen-Referenz“ (Eingabe `netz`) gegen Pollens Simulator. Den
 ersten Zweig gibt es mit dem ersten Bericht nach dem Update, für die Runde, bei der der Lauf gerade ist.
 

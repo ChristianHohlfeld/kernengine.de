@@ -9,7 +9,8 @@
 # network, its users or its files beyond the Lehrer's own. It never fails its caller: whatever does
 # not work is left out, or the report is not sent.
 # Every KERN_NETZ_EVERY (500) rounds the training's newest network goes to a branch of its own,
-# netz/<task>-<round> (one file n.onnx, as the Pollen-Referenz workflow reads it): it can be checked
+# netz/<task>-<run>-<round>, the run's first 8 characters (one file n.onnx, as the Pollen-Referenz
+# workflow reads it; an earlier run's round of the same number stays its own): it can be checked
 # from anywhere too - in Kern and against Pollen's simulator.
 set -uo pipefail
 here="${1:?checkout}"
@@ -48,13 +49,14 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
   [ "$(current)" = "$info" ] || { rm -f "$tmp"; return 0; }
   (
     cd "$here" || exit 0
-    if git ls-remote --exit-code origin "refs/heads/netz/$kind-$round" >/dev/null 2>&1; then exit 0; fi
+    branch="netz/$kind-${job:0:8}-$round"   # (the run in the name: another run's round of the same number is another network)
+    if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then exit 0; fi
     blob="$(git hash-object -w "$tmp")" || exit 0
     tree="$(printf '100644 blob %s\tn.onnx\n' "$blob" | git mktree)" || exit 0
     export GIT_AUTHOR_NAME="mag" GIT_AUTHOR_EMAIL="mag@kernengine.de" GIT_COMMITTER_NAME="mag" GIT_COMMITTER_EMAIL="mag@kernengine.de"
     commit="$(git commit-tree "$tree" -m "Netz $kind, Runde $round (Lauf $job)")" || exit 0
-    timeout 120 git push --quiet origin "$commit:refs/heads/netz/$kind-$round" 2>/dev/null ||
-      { echo "Kern Lehrer on mag: the network of round $round could not be sent to netz/$kind-$round" >&2; exit 0; }
+    timeout 120 git push --quiet origin "$commit:refs/heads/$branch" 2>/dev/null ||
+      { echo "Kern Lehrer on mag: the network of round $round could not be sent to $branch" >&2; exit 0; }
   )
   rm -f "$tmp"
   echo "$label" > "$stamp_file"
