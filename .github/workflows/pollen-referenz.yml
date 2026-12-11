@@ -72,6 +72,43 @@ jobs:
           status=$?
           cat referenz/bericht.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # The check of an identification drive (kern/docs/roboter.md "Messfahrt"): the drives of
+      # `kern_robotd --messfahrt --trajektorie alle`, run by the reference on the servo's fit and written as
+      # BAM's logs, must come out of `kern_lehrer --messfahrt-pruefen` as the servo the model describes -
+      # against MuJoCo + BAM (the simulator Kern's servo is checked against) to a milliradian, with no
+      # offset; against BAM's own simulator (the one the fit was made with, another integrator) as fitting.
+      - name: Messfahrt - the HD-1910's drives in MuJoCo + BAM, judged by Kern
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl referenz/messfahrt || exit 1
+          python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl referenz/messfahrt_bam --simulator bam || exit 1
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --messfahrt-pruefen referenz/messfahrt > referenz/messfahrt.txt
+          a=$?
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --messfahrt-pruefen referenz/messfahrt_bam > referenz/messfahrt_bam.txt
+          b=$?
+          { echo '### Messfahrt: MuJoCo + BAM'; echo '```'; cat referenz/messfahrt.txt; echo '```';
+            echo '### Messfahrt: BAMs eigener Simulator'; echo '```'; cat referenz/messfahrt_bam.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$a" = 0 ] && [ "$b" = 0 ] || exit 1
+          python3 -I - referenz/messfahrt.txt referenz/messfahrt_bam.txt <<'PY'
+          import re, sys
+          def read(path):
+              text = open(path).read()
+              rows = [l.split() for l in text.splitlines() if l.startswith("  ") and ".json" in l]
+              return (float(re.search(r"all drives: mean ([0-9.]+) mrad", text).group(1)), float(re.search(r"offset ([-+0-9.]+) mrad", text).group(1)),
+                      max(float(r[-1]) for r in rows), len(rows), "verdict: FITS" in text)
+          mean, offset, worst, n, fits = read(sys.argv[1])
+          bad = []
+          if n != 16: bad.append(f"{n} drives, not 16")
+          if not fits or mean > 1.0: bad.append(f"MuJoCo + BAM: mean {mean} mrad (at most 1)")
+          if worst > 5.0: bad.append(f"MuJoCo + BAM: worst {worst} mrad (at most 5)")
+          if abs(offset) > 0.5: bad.append(f"MuJoCo + BAM: offset {offset} mrad (at most 0.5)")
+          mean_b, offset_b, worst_b, n_b, fits_b = read(sys.argv[2])
+          if not fits_b or n_b != 16: bad.append(f"BAM's simulator: mean {mean_b} mrad does not fit")
+          if abs(offset_b) > 2.0: bad.append(f"BAM's simulator: offset {offset_b} mrad (at most 2)")
+          for b in bad: print("::error::Messfahrt: " + b)
+          sys.exit(1 if bad else 0)
+          PY
       # Where a run goes apart (kern/docs/referenzvergleich.md): Kern replays the SOLL's actions open
       # loop - no network, the same servo goals - so a difference is the physics alone.
       - name: Open loop - Pollen's actions in Kern

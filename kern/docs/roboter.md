@@ -186,6 +186,54 @@ kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --tra
 - Tests: `robot_bam_trajectories_are_bams` (die Bahnen gegen BAMs eigene Werte),
   `robot_bam_drive_writes_bams_log_on_the_virtual_servo`.
 
+### Die Messfahrt beurteilen: ist das der Servo, für den trainiert wird?
+
+Nach der letzten Fahrt hält `kern_robotd --messfahrt` die Protokolle selbst gegen das Servomodell, mit
+dem Kern trainiert (Profil `hd1910`, BAMs Fit), und druckt das Urteil. Für Protokolle, die schon da
+sind:
+
+```
+kern_robotd --messfahrt-pruefen messfahrten          # auf der Ente
+kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit kern_lehrer (auch a.json,b.json)
+```
+
+- **Was geschieht:** Jede Fahrt wird auf Kerns Servo-Prüfstand nachgefahren (`lehrer::simulate_bam_drive`:
+  derselbe Prüfstand und dasselbe Motormodell wie im Roboter) – mit dem Pendel des Protokolls (Masse,
+  Länge, Armmasse wie `bam/testbench.py`), dem P der Fahrt, der Spannung, die der Servo selbst gemessen
+  hat (Median; ohne Messwert das `vin` des Protokolls), ohne Bus-Verzögerung, ab der ersten gemessenen
+  Stellung. Wo die Bahn das Drehmoment abschaltet (`lift_and_drop`), gibt der Motor nichts, auch keine
+  Gegen-EMK; die Getriebereibung bleibt. Verglichen wird der simulierte Winkel mit dem gemessenen, zu
+  jeder Lesung.
+- **Versatz:** Der Arm hängt selten genau dort senkrecht, wo der Servo 0 liest (`--null`). Diese eine
+  Zahl wird über alle Fahrten mitgeschätzt (±150 mrad) und ausgewiesen, wie BAM sein `q_offset` anpasst.
+- **Ausgabe:** je Fahrt die mittlere absolute Abweichung (BAMs eigenes Maß), ihr quadratisches Mittel
+  und die größte, in mrad; dann der Versatz, das Mittel über alle Lesungen und das Urteil:
+
+  | Urteil | Mittel über alle Fahrten | Was folgt |
+  |---|---|---|
+  | `FITS` | bis 20 mrad | Der Servo ist der des Modells. Das Netz von mag ist für ihn trainiert. |
+  | `BORDERLINE` | 20 bis 50 mrad | Nah am Modell, nicht dasselbe. Erst Masse, Länge und Akku der Messfahrt prüfen und ansehen, welche Fahrten weit weg sind; ein eigener Fit ist besser. |
+  | `DIFFERS` | über 50 mrad | Ein anderer Servo als der des Modells: eigener Fit aus diesen Protokollen (`bam.fit --actuator sts3215 --model m6`), dann auf diesem Fit neu trainieren, bevor die Ente läuft. |
+
+  `kern_lehrer --messfahrt-pruefen` und `kern_robotd --messfahrt-pruefen` enden mit 0 (`FITS`,
+  `BORDERLINE`), 3 (`DIFFERS`) oder 1 (ein Protokoll ist nicht lesbar). Nach `--messfahrt` selbst bleibt
+  der Code 0, wenn die Fahrt gelang.
+- **Wie genau die Prüfung selbst ist:** Der Workflow Pollen-Referenz lässt die 16 Fahrten von
+  `--trajektorie alle` von der Referenz fahren (`tools/referenz/messfahrt_soll.py`: der Fit in MuJoCo mit
+  BAMs Regler, als BAM-Protokolle) und von Kern beurteilen. Gegen MuJoCo + BAM bleibt im Mittel 0,2 mrad
+  (größte Abweichung einer Lesung 3,3 mrad, bei `lift_and_drop`), der Versatz 0. Gegen BAMs eigenen
+  Simulator (`bam/simulate.py`, mit dem der Fit entstanden ist; er integriert die Reibung anders als
+  MuJoCo) sind es im Mittel 8 mrad, fast alles beim frei schwingenden Arm von `lift_and_drop` (26 bis
+  30 mrad je Fahrt, sonst 0,1 bis 6). Ein Servo, der dem Fit genau entspricht, kommt also mit höchstens
+  etwa 8 mrad heraus – so viel der 20 mrad gehört der Prüfung, nicht dem Servo.
+- **Die Schwellen** (20 und 50 mrad, `kBamFits`, `kBamBorderline` in `kern/lehrer/kalibrierung.h`) sind
+  eine erste Setzung: An einem echten HD-1910 ist noch keine Messfahrt gefahren worden. Die erste echte
+  Messfahrt zeigt, ob sie halten.
+- Ein Fit, der aus den eigenen Protokollen entsteht, lässt sich noch nicht laden: Das Motormodell steht
+  im Quelltext (`kern/src/game/servo.cpp`, `hd1910-m6`). Die Prüfung sagt, ob das nötig wird.
+- Tests: `servo_drive_of_the_model_itself_fits_the_model`, `servo_drive_of_another_servo_does_not_fit`,
+  `servo_drive_finds_the_benchs_zero`, `servo_drive_log_is_bams`.
+
 ## Prüfen
 
 ```

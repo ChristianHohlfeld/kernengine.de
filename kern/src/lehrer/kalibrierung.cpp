@@ -1,11 +1,13 @@
 // Calibration of the digital twin (kalibrierung.h, docs/kalibrierung.md).
 #include "kern/lehrer/kalibrierung.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
+#include "kern/core/json.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
 #include "kern/lehrer/cmaes.h"
@@ -107,23 +109,24 @@ std::string servo_log_csv(const ServoLog& log) {
   return s;
 }
 
-std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log) {
-  // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
-  // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
+namespace {
+
+/// The rig: a fixed base and one link on a hinge about y, the load's mass at `arm` below the axis, at
+/// the walker scale, with the walker's servo-joint softness (GameWorld builds servo joints so) and
+/// the rotor (armature) on the joint, as on the duck. The link starts at angle `a0`.
+physics::Joint build_rig(physics::World& w, const ServoLoad& load, f32 armature, f32 a0) {
   using namespace physics;
-  const f32 s = kS, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
+  const f32 s = kS, s3 = s * s * s, s5 = s3 * s * s;
   const f32 hz = game::kWalkerStepHz;
   const i32 substeps = game::kWalkerSubsteps;
-  World w;
   WorldSettings ws;
   ws.enable_sleep = false;
-  ws.gravity = log.load.horizontal_axis ? Vec3{0, 0, -9.80665f} : Vec3{0, 0, 0};
+  ws.gravity = load.horizontal_axis ? Vec3{0, 0, -9.80665f} : Vec3{0, 0, 0};
   w.create(ws);
   BodySettings bs;
   bs.type = BodyType::fixed;
   const Body base = w.create_body(bs);
   const Vec3 axis{0, 1, 0};
-  const f32 a0 = log.angle.empty() ? 0.0f : log.angle[0];
   BodySettings ls;
   ls.rotation = Quat::axis_angle(axis, a0);
   ls.enable_sleep = false;
@@ -131,14 +134,14 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   ShapeSettings sh;  // a token shape (it touches nothing); the mass comes from the load
   sh.kind = ShapeKind::sphere;
   sh.radius = 0.005f * s;
-  sh.center = Vec3{0, 0, -log.load.arm} * s;
+  sh.center = Vec3{0, 0, -load.arm} * s;
   sh.material.mask_bits = 0;
   w.create_shape(link, sh);
   // The arm's inertia about its centre of mass; the rotor (armature) is on the joint, as on the duck.
-  const f32 i0 = log.load.inertia;
+  const f32 i0 = load.inertia;
   f32 inertia[6] = {i0, i0, i0, 0, 0, 0};
   for (f32& v : inertia) v *= s5;
-  w.set_mass_data(link, log.load.mass * s3, Vec3{0, 0, -log.load.arm} * s, inertia);
+  w.set_mass_data(link, load.mass * s3, Vec3{0, 0, -load.arm} * s, inertia);
   JointSettings j;
   j.body_a = base;
   j.body_b = link;
@@ -146,8 +149,22 @@ std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log
   j.frame_b = frame_from_axis({}, axis, false);
   j.constraint_hertz = min_of(240.0f, 0.5f * hz * static_cast<f32>(substeps));
   j.constraint_damping_ratio = 2;
-  j.armature = p.armature * s5;
-  const Joint joint = w.create_joint(j);
+  j.armature = armature * s5;
+  return w.create_joint(j);
+}
+
+}  // namespace
+
+std::vector<f32> simulate_servo(const game::ServoProfile& p, const ServoLog& log) {
+  // The rig at the walker scale, with the walker's step rate, sub-steps and servo-joint softness
+  // (GameWorld builds servo joints so), the servo law of the robot (game::servo_step).
+  using namespace physics;
+  const f32 s = kS, s4 = s * s * s * s, rs = std::sqrt(s);
+  const f32 hz = game::kWalkerStepHz;
+  const i32 substeps = game::kWalkerSubsteps;
+  World w;
+  const f32 a0 = log.angle.empty() ? 0.0f : log.angle[0];
+  const Joint joint = build_rig(w, log.load, p.armature, a0);
   // As GameWorld feeds it: the command `delay` steps late, held between samples.
   const f32 dt = step_seconds();
   const i32 delay = max_of(0, static_cast<i32>(std::lround(p.delay / dt)));
@@ -177,6 +194,232 @@ f32 servo_error(const game::ServoProfile& p, const ServoLog& log) {
   f64 e = 0;
   for (std::size_t i = 0; i < sim.size(); ++i) e += static_cast<f64>(sim[i] - log.angle[i]) * (sim[i] - log.angle[i]);
   return sim.empty() ? 0.0f : static_cast<f32>(std::sqrt(e / static_cast<f64>(sim.size())));
+}
+
+// ---- an identification drive against the model ---------------------------------------------------
+
+bool parse_bam_drive(std::string_view text, BamDrive& out, std::string* error) {
+  auto fail = [&](const char* why) {
+    if (error) *error = why;
+    return false;
+  };
+  json::Value v;
+  if (!json::parse(text, v, error)) return false;
+  if (!v.is_object() || !v["entries"].is_array()) return fail("not a BAM log (no entries)");
+  BamDrive d;
+  auto number = [&](const char* key, f32& to, bool needed) {
+    const json::Value* x = v.find(key);
+    if (!x || !x->is_number() || !std::isfinite(x->as_number())) return !needed;
+    to = static_cast<f32>(x->as_number());
+    return true;
+  };
+  if (!number("mass", d.mass, true) || !number("length", d.length, true) || !number("kp", d.kp, true)) return fail("a BAM log names mass, length and kp");
+  number("arm_mass", d.arm_mass, false);
+  number("vin", d.vin, false);
+  if (!(d.mass > 0) || !(d.length > 0) || d.arm_mass < 0 || !(d.kp > 0)) return fail("bad mass, length or kp");
+  if (v["trajectory"].is_string()) d.trajectory = v["trajectory"].as_string();
+  const f64 dt = v["dt"].as_number(0);   // (a processed log: a fixed raster, no timestamps)
+  const json::Value& entries = v["entries"];
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    const json::Value& e = entries[i];
+    const json::Value* position = e.find("position");
+    const json::Value* goal = e.find("goal_position");
+    const json::Value* stamp = e.find("timestamp");
+    if (!position || !position->is_number() || !goal || !goal->is_number()) return fail("each entry needs position and goal_position");
+    if (!(stamp && stamp->is_number()) && !(dt > 0)) return fail("each entry needs a timestamp (or the log a dt)");
+    const f64 t = stamp && stamp->is_number() ? stamp->as_number() : static_cast<f64>(i) * dt;
+    if (!std::isfinite(t) || !std::isfinite(position->as_number()) || !std::isfinite(goal->as_number())) return fail("not a number");
+    if (!d.time.empty() && static_cast<f32>(t) < d.time.back()) return fail("time goes backwards");
+    const json::Value* on = e.find("torque_enable");
+    d.time.push_back(static_cast<f32>(t));
+    d.position.push_back(static_cast<f32>(position->as_number()));
+    d.goal.push_back(static_cast<f32>(goal->as_number()));
+    d.torque.push_back(!on || on->truthy() ? 1 : 0);
+    d.volts.push_back(static_cast<f32>(e["input_volts"].as_number(0)));
+  }
+  if (d.time.size() < 2) return fail("too few entries");
+  out = std::move(d);
+  return true;
+}
+
+f32 bam_drive_voltage(const BamDrive& d) {
+  std::vector<f32> measured;
+  for (f32 x : d.volts)
+    if (x > 4.0f) measured.push_back(x);
+  if (measured.empty() || measured.size() * 2 < d.volts.size()) return d.vin;
+  std::sort(measured.begin(), measured.end());
+  return measured[measured.size() / 2];
+}
+
+ServoLoad bam_drive_load(const BamDrive& d) {
+  // bam/testbench.py Pendulum: about the axis m l^2 + m_arm l^2 / 3; gravity (m + m_arm / 2) g l sin q.
+  ServoLoad load;
+  const f64 mass = static_cast<f64>(d.mass) + d.arm_mass, l = d.length;
+  const f64 centre = (d.mass * l + d.arm_mass * l / 2) / mass;
+  const f64 about_axis = d.mass * l * l + d.arm_mass * l * l / 3;
+  load.mass = static_cast<f32>(mass);
+  load.arm = static_cast<f32>(centre);
+  load.inertia = static_cast<f32>(max_of(0.0, about_axis - mass * centre * centre));
+  load.horizontal_axis = true;
+  return load;
+}
+
+std::vector<f32> simulate_bam_drive(const game::ServoProfile& p, const BamDrive& d, f32 offset) {
+  const game::ServoMotor* motor = game::servo_motor(p.motor);
+  if (!motor || d.time.empty()) return {};
+  using namespace physics;
+  const f32 hz = game::kWalkerStepHz;
+  const i32 substeps = game::kWalkerSubsteps;
+  // The rig's angle is the arm's against the plumb line; the servo reads it less `offset`.
+  const f32 a0 = d.position[0] + offset;
+  World w;
+  const Joint joint = build_rig(w, bam_drive_load(d), p.armature, a0);
+  game::ServoMotorState st;
+  st.gain = d.kp;                       // the firmware's P of this drive
+  st.voltage = bam_drive_voltage(d);    // the bench's supply, as the servo measured it: no sag on top
+  st.voltage_drop = 0;
+  st.friction_scale = p.friction_scale;
+  const f64 dt = step_seconds(), t0 = d.time[0], t_end = d.time.back();
+  const std::size_t count = d.time.size();
+  std::vector<f32> out(count, d.position[0]);
+  std::size_t k_cmd = 0, k_out = 0;
+  while (k_out < count && d.time[k_out] <= t0) ++k_out;
+  f32 before = a0;
+  for (i32 n = 0; k_out < count && t0 + n * dt <= t_end; ++n) {
+    // The command that stands at this step's begin, held over the step.
+    const f64 now = t0 + n * dt;
+    while (k_cmd + 1 < count && d.time[k_cmd + 1] <= now + 1e-6) ++k_cmd;
+    st.off = d.torque[k_cmd] == 0;
+    game::servo_motor_step(w, joint, d.goal[k_cmd] + offset, *motor, st, 0.0f, kS, 1.0f / hz);
+    w.step(1.0f / hz, substeps);
+    const f32 q = w.joint_angle(joint);
+    // The readings within this step: between the angles at its two ends.
+    while (k_out < count && d.time[k_out] <= now + dt + 1e-6) {
+      const f32 part = clamp(static_cast<f32>((d.time[k_out] - now) / dt), 0.0f, 1.0f);
+      out[k_out++] = before + part * (q - before) - offset;
+    }
+    before = q;
+  }
+  while (k_out < count) out[k_out++] = before - offset;
+  return out;
+}
+
+namespace {
+
+BamDriveError bam_drive_error(const game::ServoProfile& p, const BamDrive& d, f32 offset) {
+  BamDriveError e;
+  e.name = d.name;
+  e.trajectory = d.trajectory;
+  e.kp = d.kp;
+  e.volts = bam_drive_voltage(d);
+  const std::vector<f32> sim = simulate_bam_drive(p, d, offset);
+  e.readings = static_cast<i32>(sim.size());
+  f64 sum = 0, squares = 0;
+  for (std::size_t i = 0; i < sim.size(); ++i) {
+    const f64 x = std::fabs(static_cast<f64>(sim[i]) - d.position[i]);
+    sum += x;
+    squares += x * x;
+    e.worst = max_of(e.worst, static_cast<f32>(x));
+  }
+  if (!sim.empty()) {
+    e.mean = static_cast<f32>(sum / static_cast<f64>(sim.size()));
+    e.rms = static_cast<f32>(std::sqrt(squares / static_cast<f64>(sim.size())));
+  }
+  return e;
+}
+
+/// The mean absolute difference over all readings of all drives (each drive a simulation of its own:
+/// `run` spreads them over the threads there are).
+f32 bam_mean(const game::ServoProfile& p, const std::vector<BamDrive>& drives, f32 offset, const ParallelFor& run, std::vector<BamDriveError>* each = nullptr) {
+  std::vector<BamDriveError> errors(drives.size());
+  run(static_cast<i32>(drives.size()), [&](i32 i) { errors[static_cast<std::size_t>(i)] = bam_drive_error(p, drives[static_cast<std::size_t>(i)], offset); });
+  f64 sum = 0;
+  i64 n = 0;
+  for (const BamDriveError& e : errors) {
+    sum += static_cast<f64>(e.mean) * e.readings;
+    n += e.readings;
+  }
+  if (each) *each = std::move(errors);
+  return n ? static_cast<f32>(sum / static_cast<f64>(n)) : 0.0f;
+}
+
+}  // namespace
+
+bool judge_bam_drives(const game::ServoProfile& p, const std::vector<BamDrive>& drives, BamJudgement& out, std::string* error) {
+  if (!game::servo_motor(p.motor)) {
+    if (error) *error = "the profile " + p.name + " has no motor model to hold a drive against";
+    return false;
+  }
+  if (drives.empty()) {
+    if (error) *error = "no drives";
+    return false;
+  }
+  BamJudgement j;
+  const ParallelFor run = thread_pool();
+  j.mean_without_offset = bam_mean(p, drives, 0, run);
+  // One number for the bench: where the arm hangs against the servo's zero. A golden-section search
+  // (gravity pulls every drive toward the same line: the distance has one valley).
+  const f64 golden = 0.6180339887498949;
+  f64 lo = -0.15, hi = 0.15;
+  f64 a = hi - golden * (hi - lo), b = lo + golden * (hi - lo);
+  f32 fa = bam_mean(p, drives, static_cast<f32>(a), run), fb = bam_mean(p, drives, static_cast<f32>(b), run);
+  for (i32 k = 0; k < 14; ++k) {   // (to a third of a milliradian)
+    if (fa < fb) {
+      hi = b; b = a; fb = fa;
+      a = hi - golden * (hi - lo);
+      fa = bam_mean(p, drives, static_cast<f32>(a), run);
+    } else {
+      lo = a; a = b; fa = fb;
+      b = lo + golden * (hi - lo);
+      fb = bam_mean(p, drives, static_cast<f32>(b), run);
+    }
+  }
+  j.offset = static_cast<f32>(fa < fb ? a : b);
+  if (min_of(fa, fb) >= j.mean_without_offset) j.offset = 0;   // (nothing gained: the bench's zero is the plumb line)
+  j.mean = bam_mean(p, drives, j.offset, run, &j.drives);
+  j.verdict = j.mean <= kBamFits ? BamVerdict::fits : j.mean <= kBamBorderline ? BamVerdict::borderline : BamVerdict::differs;
+  out = std::move(j);
+  return true;
+}
+
+std::string bam_judgement_text(const BamJudgement& j, const game::ServoProfile& p) {
+  std::string s;
+  char line[512];
+  const game::ServoMotor* motor = game::servo_motor(p.motor);
+  std::snprintf(line, sizeof line, "drives against the servo model %s (%s): simulated - measured angle, mrad\n", p.name.c_str(), p.motor.c_str());
+  s += line;
+  std::snprintf(line, sizeof line, "  %-28s %-16s %4s %5s %8s %8s %8s %8s\n", "drive", "trajectory", "P", "V", "readings", "mean", "rms", "worst");
+  s += line;
+  bool low = false;
+  for (const BamDriveError& e : j.drives) {
+    std::snprintf(line, sizeof line, "  %-28s %-16s %4.0f %5.1f %8d %8.1f %8.1f %8.1f\n", e.name.c_str(), e.trajectory.c_str(), static_cast<double>(e.kp),
+                  static_cast<double>(e.volts), e.readings, static_cast<double>(e.mean) * 1000, static_cast<double>(e.rms) * 1000,
+                  static_cast<double>(e.worst) * 1000);
+    s += line;
+    if (motor && e.volts < motor->vin_min) low = true;
+  }
+  if (low) {
+    std::snprintf(line, sizeof line, "  (a drive below %.1f V is replayed at %.1f V, the model's lowest battery: drive on the robot's battery, 7.4 V)\n",
+                  static_cast<double>(motor->vin_min), static_cast<double>(motor->vin_min));
+    s += line;
+  }
+  std::snprintf(line, sizeof line, "offset %+.1f mrad: where the arm hangs against the servo's zero (--null); without it the mean is %.1f mrad\n",
+                static_cast<double>(j.offset) * 1000, static_cast<double>(j.mean_without_offset) * 1000);
+  s += line;
+  if (std::fabs(j.offset) > 0.149f) s += "  (the offset is at the end of what is searched, 150 mrad: the arm does not hang near the servo's zero, or this is another servo)\n";
+  std::snprintf(line, sizeof line, "all drives: mean %.1f mrad\n", static_cast<double>(j.mean) * 1000);
+  s += line;
+  const double fits = static_cast<double>(kBamFits) * 1000, borderline = static_cast<double>(kBamBorderline) * 1000;
+  if (j.verdict == BamVerdict::fits)
+    std::snprintf(line, sizeof line, "verdict: FITS (up to %.0f mrad) - this servo is the one the model describes; a network trained on the model is for this servo\n", fits);
+  else if (j.verdict == BamVerdict::borderline)
+    std::snprintf(line, sizeof line, "verdict: BORDERLINE (%.0f to %.0f mrad) - close to the model, not the same: check mass, length and battery as given, "
+                                     "see which drives are far, and consider a fit of this servo (bam.fit) before walking\n", fits, borderline);
+  else
+    std::snprintf(line, sizeof line, "verdict: DIFFERS (over %.0f mrad) - not the servo the model describes: fit it from these logs "
+                                     "(bam.fit --actuator sts3215 --model m6) and train on that fit before the robot walks\n", borderline);
+  s += line;
+  return s;
 }
 
 namespace {

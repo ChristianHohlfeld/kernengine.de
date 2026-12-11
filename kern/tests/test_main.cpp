@@ -15411,6 +15411,152 @@ TEST(lehrer_calibrates_a_servo_from_bench_logs) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":-1,\"torque\":1}", q));
 }
 
+namespace {
+// A drive as kern_robotd --messfahrt logs it (BAM's JSON), driven by a model: `truth` on the rig along
+// one of BAM's trajectories at firmware P `kp`, 200 readings a second; `offset`: the arm hangs down
+// where the servo reads -offset.
+std::string model_drive_json(const game::ServoProfile& truth, const char* trajectory, f32 kp, f32 offset = 0) {
+  lehrer::BamDrive d;
+  d.mass = 0.2f;
+  d.length = 0.1f;
+  d.arm_mass = 0.01f;
+  d.kp = kp;
+  for (int i = 0; i < 1200; ++i) {
+    f64 angle = 0;
+    bool on = false;
+    robot::bam_trajectory(trajectory, i * 0.005, angle, on);
+    d.time.push_back(static_cast<f32>(i * 0.005));
+    d.goal.push_back(static_cast<f32>(angle));
+    d.torque.push_back(on ? 1 : 0);
+    d.position.push_back(0);
+    d.volts.push_back(7.4f);
+  }
+  d.position = lehrer::simulate_bam_drive(truth, d, offset);
+  json::Value log = json::Value::object();
+  log.set("mass", static_cast<f64>(d.mass));
+  log.set("length", static_cast<f64>(d.length));
+  log.set("arm_mass", static_cast<f64>(d.arm_mass));
+  log.set("kp", static_cast<f64>(kp));
+  log.set("vin", 7.4);
+  log.set("motor", "hd1910");
+  log.set("trajectory", trajectory);
+  json::Value entries = json::Value::array();
+  for (std::size_t i = 0; i < d.time.size(); ++i) {
+    json::Value e = json::Value::object();
+    e.set("position", static_cast<f64>(d.position[i]));
+    e.set("speed", 0.0);
+    e.set("load", 0.0);
+    e.set("input_volts", 7.4);
+    e.set("temp", 30.0);
+    e.set("timestamp", static_cast<f64>(d.time[i]));
+    e.set("goal_position", static_cast<f64>(d.goal[i]));
+    e.set("torque_enable", d.torque[i] != 0);
+    entries.push(std::move(e));
+  }
+  log.set("entries", std::move(entries));
+  return json::stringify(log);
+}
+std::vector<lehrer::BamDrive> model_drives(const game::ServoProfile& truth, f32 offset = 0) {
+  std::vector<lehrer::BamDrive> drives;
+  const std::pair<const char*, f32> runs[] = {{"sin_sin", 8.0f}, {"lift_and_drop", 16.0f}, {"up_and_down", 32.0f}, {"sin_time_square", 4.0f}};
+  for (const auto& [trajectory, kp] : runs) {
+    lehrer::BamDrive d;
+    std::string error;
+    if (lehrer::parse_bam_drive(model_drive_json(truth, trajectory, kp, offset), d, &error)) drives.push_back(std::move(d));
+  }
+  return drives;
+}
+}  // namespace
+
+TEST(servo_drive_of_the_model_itself_fits_the_model) {
+  // kern_robotd --messfahrt, judged (kalibrierung.h): drives of a servo that is the HD-1910 model - made
+  // on the rig, written as BAM's log, read back - are that model's, to rounding; the arm of
+  // lift_and_drop falls with its torque off.
+  const game::ServoProfile hd = game::hd1910_profile();
+  const std::vector<lehrer::BamDrive> drives = model_drives(hd);
+  CHECK(drives.size() == 4);
+  CHECK(drives[1].trajectory == "lift_and_drop" && drives[1].kp == 16 && drives[1].torque[0] == 1 && drives[1].torque[1199] == 0);
+  // lifted to nearly -90 degrees in two seconds, then released: it swings through the plumb line and comes to rest near it
+  f32 lifted = 0, swung = 0;
+  for (std::size_t i = 0; i < 1200; ++i) {
+    if (i <= 400) lifted = min_of(lifted, drives[1].position[i]);
+    else swung = max_of(swung, drives[1].position[i]);
+  }
+  CHECK(lifted < -1.3f && swung > 0.3f && std::fabs(drives[1].position[1199]) < 0.4f);
+  CHECK(std::fabs(lehrer::bam_drive_voltage(drives[0]) - 7.4f) < 1e-6f);
+  const lehrer::ServoLoad load = lehrer::bam_drive_load(drives[0]);   // bam/testbench.py Pendulum
+  CHECK(std::fabs(load.mass - 0.21f) < 1e-6f && std::fabs(load.mass * load.arm - (0.2f + 0.005f) * 0.1f) < 1e-7f);
+  CHECK(std::fabs(load.inertia + load.mass * load.arm * load.arm - (0.2f + 0.01f / 3) * 0.01f) < 1e-7f);
+  lehrer::BamJudgement j;
+  std::string error;
+  CHECK(lehrer::judge_bam_drives(hd, drives, j, &error));
+  CHECK(j.verdict == lehrer::BamVerdict::fits && j.drives.size() == 4 && j.drives[0].readings == 1200);
+  CHECK(j.mean < 1e-4f && std::fabs(j.offset) < 1e-3f);
+  const std::string text = lehrer::bam_judgement_text(j, hd);
+  CHECK(text.find("verdict: FITS") != std::string::npos && text.find("lift_and_drop") != std::string::npos);
+}
+
+TEST(servo_drive_of_another_servo_does_not_fit) {
+  // Another servo under the same drives: the XL330 (another motor, another firmware law) is not the
+  // HD-1910, and an HD-1910 whose gearbox has three times the friction and twice the rotor is far
+  // from the model too - further than the model from itself by orders.
+  const game::ServoProfile hd = game::hd1910_profile();
+  lehrer::BamJudgement j;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(game::xl330_profile()), j));
+  CHECK(j.verdict == lehrer::BamVerdict::differs && j.mean > lehrer::kBamBorderline);
+  CHECK(lehrer::bam_judgement_text(j, hd).find("verdict: DIFFERS") != std::string::npos);
+  game::ServoProfile worn = hd;
+  worn.friction_scale = 3;
+  worn.armature *= 2;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(worn), j));
+  CHECK(j.mean > 0.010f && j.verdict != lehrer::BamVerdict::fits);
+  // (no motor model: nothing to hold a drive against)
+  std::string error;
+  CHECK(!lehrer::judge_bam_drives(game::ServoProfile{}, model_drives(hd), j, &error) && error.find("no motor model") != std::string::npos);
+  CHECK(!lehrer::judge_bam_drives(hd, {}, j, &error) && error == "no drives");
+}
+
+TEST(servo_drive_finds_the_benchs_zero) {
+  // The arm does not hang down exactly where the servo reads 0 (--null): one offset for all drives is
+  // estimated with the judgement, as BAM fits its q_offset. 0.05 rad built in is found to a milliradian,
+  // and the servo then fits as before.
+  const game::ServoProfile hd = game::hd1910_profile();
+  lehrer::BamJudgement j;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(hd, 0.05f), j));
+  CHECK(std::fabs(j.offset - 0.05f) < 1e-3f);
+  CHECK(j.verdict == lehrer::BamVerdict::fits && j.mean < 1e-3f && j.mean_without_offset > 5 * j.mean);
+}
+
+TEST(servo_drive_log_is_bams) {
+  // BAM's log: recorded (timestamps) or processed (a dt); what is missing is said.
+  lehrer::BamDrive d;
+  std::string error;
+  CHECK(!lehrer::parse_bam_drive("nothing", d, &error));
+  CHECK(!lehrer::parse_bam_drive("{\"mass\":0.2}", d, &error) && error.find("no entries") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive("{\"length\":0.1,\"kp\":8,\"entries\":[]}", d, &error) && error.find("mass, length and kp") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive("{\"mass\":0,\"length\":0.1,\"kp\":8,\"entries\":[]}", d, &error) && error.find("bad mass") != std::string::npos);
+  const std::string head = "{\"mass\":0.2,\"length\":0.1,\"kp\":8,";
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":0,\"position\":0,\"goal_position\":0}]}", d, &error) && error == "too few entries");
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":0,\"position\":0},{\"timestamp\":1,\"position\":0}]}", d, &error) &&
+        error.find("position and goal_position") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"position\":0,\"goal_position\":0},{\"position\":0,\"goal_position\":0}]}", d, &error) &&
+        error.find("timestamp") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":1,\"position\":0,\"goal_position\":0},{\"timestamp\":0.5,\"position\":0,\"goal_position\":0}]}", d,
+                                 &error) && error == "time goes backwards");
+  // recorded: arm_mass and vin may be missing (bam/logs.py takes 0; 7.4 V), a reading without volts falls back on vin
+  CHECK(lehrer::parse_bam_drive(head + "\"trajectory\":\"sin_sin\",\"entries\":[{\"timestamp\":0,\"position\":0.1,\"goal_position\":0.2,\"torque_enable\":true},"
+                                       "{\"timestamp\":0.004,\"position\":0.11,\"goal_position\":0.2,\"torque_enable\":false,\"input_volts\":7.9}]}", d, &error));
+  CHECK(d.trajectory == "sin_sin" && d.arm_mass == 0 && d.vin == 7.4f && d.kp == 8 && d.time.size() == 2 && d.torque[0] == 1 && d.torque[1] == 0);
+  CHECK(d.position[1] == 0.11f && d.goal[1] == 0.2f && d.volts[0] == 0 && d.volts[1] == 7.9f);
+  CHECK(lehrer::bam_drive_voltage(d) == 7.9f);
+  d.volts[1] = 0;
+  CHECK(lehrer::bam_drive_voltage(d) == 7.4f);
+  // processed (bam/process.py): a raster of dt, no timestamps
+  CHECK(lehrer::parse_bam_drive(head + "\"dt\":0.005,\"vin\":8.0,\"arm_mass\":0.01,\"entries\":[{\"position\":0,\"goal_position\":0,\"torque_enable\":true},"
+                                       "{\"position\":0,\"goal_position\":0,\"torque_enable\":true},{\"position\":0,\"goal_position\":0,\"torque_enable\":true}]}", d, &error));
+  CHECK(d.time.size() == 3 && d.time[2] == 0.01f && d.vin == 8.0f && d.arm_mass == 0.01f);
+}
+
 TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   // The second servo Kern knows: a Feetech HD-1910 (HLS1910) from BAM's fit in LuwuDynamics/xgoduck_rl
   // (params/1910_m6.json) on the STS3215 firmware law. Its numbers are the fit's; the spring law's

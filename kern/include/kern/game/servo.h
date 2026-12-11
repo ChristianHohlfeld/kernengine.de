@@ -114,6 +114,11 @@ struct ServoMotorState {
   /// the encoder reads in the servo's first step.
   f32 goal = 0;
   bool running = false;
+  /// The servo's torque switched off (register "torque enable" 0): the motor gives nothing - no
+  /// torque and no back-EMF either, the bridge is open (bam/actuator.py compute_torque: the torque
+  /// times torque_enable) - and the gearbox's friction stays. The internal goal goes on following
+  /// the command, as BAM's does. BAM's identification drives let the arm fall so (lift_and_drop).
+  bool off = false;
 };
 /// The motor at PWM `duty` and rotor speed `speed` (rad/s) on a battery of `vin` volts (as it sags):
 /// what the DC motor law asks for (torque less back-EMF, bam/actuator.py compute_torque) and what the
