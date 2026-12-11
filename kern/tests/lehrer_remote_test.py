@@ -41,6 +41,9 @@ total=int(args[args.index("--iterations")+1])
 first=1
 if "--resume" in args:
     first=struct.unpack_from("<Ii",Path(args[args.index("--resume")+1]).read_bytes())[1]+1
+elif "--weiter-von" in args:   # (another training's learner goes on: from its iteration)
+    first=struct.unpack_from("<Ii",Path(args[args.index("--weiter-von")+1]).read_bytes())[1]+1
+    print("going on from "+args[args.index("--weiter-von")+1],flush=True)
 for it in range(first,total+1):
     time.sleep(.04)
     tmp=out.with_suffix(".tmp");tmp.write_bytes(b"onnx");os.replace(tmp,out)
@@ -192,6 +195,42 @@ class RemoteTest(unittest.TestCase):
         jobs=self.request("/v1/jobs")[2]["jobs"]
         self.assertEqual([j["id"] for j in jobs],[self.id,first])
         self.assertIsInstance(jobs[1]["started"],float)
+
+    def test_a_training_goes_on_from_the_furthest_earlier_one(self):
+        # Three earlier trainings: stand to 3, velocity (the HD-1910) to 2 and to 5, velocity on other
+        # servos to 6. A new velocity training for the HD-1910 that may go on from any of them takes the
+        # one of its task and servos that got furthest - not from nothing.
+        earlier=[]
+        for task,servo,rounds in (("stand","hd1910",3),("velocity","hd1910",2),("velocity","hd1910",5),("velocity",None,6)):
+            self.id=str(uuid.uuid4());earlier.append(self.id)
+            body={**self.body,"id":self.id,"task":task,"iterations":rounds}
+            if servo:body["servo"]=servo
+            self.assertEqual(self.request("/v1/jobs",body)[0],200)
+            self.wait(lambda d:d["state"]=="done")
+        self.id=str(uuid.uuid4())
+        body={**self.body,"id":self.id,"task":"velocity","servo":"hd1910","robotMass":0.8,"iterations":9,"goOnFrom":earlier+[str(uuid.uuid4())]}
+        code,_,job=self.request("/v1/jobs",body)
+        self.assertEqual(code,200)
+        self.assertEqual(job["config"]["goOnFrom"],earlier[2])
+        # (asked again - the updater's next run -: the same job, whatever the candidates are by then)
+        self.assertEqual(self.request("/v1/jobs",{**body,"goOnFrom":earlier[:1]})[2]["id"],self.id)
+        self.assertEqual(self.request("/v1/jobs",{**body,"iterations":10})[0],409)
+        done=self.wait(lambda d:d["state"]=="done")
+        self.assertEqual(done["stats"]["iteration"],9)
+        log=(self.root/"jobs"/self.id/"training.log").read_text()
+        self.assertIn("going on from "+str(self.root/"jobs"/earlier[2]/"learner.ckpt"),log)
+        self.assertEqual([p["it"] for p in self.request("/v1/jobs/"+self.id+"/history")[2]["history"]],[6,7,8,9])
+        # None that fits (another task; one that already reached this one's end): from nothing, and it says nothing of it.
+        self.id=str(uuid.uuid4())
+        code,_,job=self.request("/v1/jobs",{**self.body,"id":self.id,"task":"jump","iterations":2,"goOnFrom":earlier})
+        self.assertEqual(code,200);self.assertNotIn("goOnFrom",job["config"])
+        self.wait(lambda d:d["state"]=="done")
+        self.id=str(uuid.uuid4())
+        code,_,job=self.request("/v1/jobs",{**self.body,"id":self.id,"task":"stand","servo":"hd1910","iterations":3,"goOnFrom":earlier[0]})
+        self.assertEqual(code,200);self.assertNotIn("goOnFrom",job["config"])
+        self.wait(lambda d:d["state"]=="done")
+        for bad in ("x",["x"],7,[earlier[0]]*33,{"id":earlier[0]}):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"id":str(uuid.uuid4()),"goOnFrom":bad})[0],400)
 
     def test_checkpoint_roundtrip(self):
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)

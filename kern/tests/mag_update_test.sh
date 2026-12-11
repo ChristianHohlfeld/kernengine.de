@@ -243,6 +243,7 @@ echo "13. a release with a standing order: checked out, and the service is given
 live "$o"
 out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "order: exit $?"; }
 case "$out" in *"started the standing order: a test order"*) ;; *) echo "$out" | tail -20; fail "order said: $out";; esac
+case "$out" in *"it begins from nothing"*) ;; *) echo "$out" | tail -20; fail "order (the first of its kind) did not say that it begins from nothing: $out";; esac
 current() { curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/current" | python3 -c 'import json,sys; j=json.load(sys.stdin); c=j["config"]; print(j["id"], c["task"], c["iterations"], c["seed"], c["envs"] == max(1, 2 // j["workers"]))'; }
 first="$(current)" || fail "order: no current job"
 case "$first" in *" stand 1 3 True") ;; *) fail "order: the job is not the order's: $first";; esac
@@ -312,6 +313,10 @@ if [ "$(git -C "$work/origin" show netz/velocity-0123abcd-1250:n.onnx 2>/dev/nul
   KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" bash -x "$co/kern/tools/mag-bericht.sh" "$co" 2>&1 | grep -v '^++ *python3\|^import\|^try\|^    \|^except\|^job, it\|^if re' | head -60
   fail "the network of round 1250 did not go to netz/velocity-0123abcd-1250"
 fi
+# (a walking network is checked before it goes out: what the check said - here that this is no network - is the branch's second file, and a line in the log)
+git -C "$work/origin" show netz/velocity-0123abcd-1250:pruefung.txt 2>/dev/null | grep -q "kern_lehrer --eval n.onnx --task velocity --profil xl330" || fail "the network of round 1250 went out without its check (pruefung.txt)"
+grep -q "netz/velocity-0123abcd-1250 verdict: none" "$co/build-hip/netz-pruefung.log" || fail "the check of round 1250 is not in build-hip/netz-pruefung.log"
+git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*bestanden' | grep -q . && fail "a network that did not pass went to netz/...-bestanden"
 echo 1400 > "$work/netz_round"
 netz
 git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*1400' | grep -q . && fail "a network went out before the next 500 rounds"
