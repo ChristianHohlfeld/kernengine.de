@@ -103,6 +103,30 @@ eintragen: `kern_lehrer ... --masse 0.812` oder `"robotMass": 0.812` im Dauerauf
 (`kern/tools/ente-gewicht.sh 812` trägt es ein, bis zum Merge) – dann wird nichts mehr gezogen, und
 mag trainiert vom Stand des laufenden Trainings weiter (docs/lehrer-mag.md, „Weiter statt von null“).
 
+**Berechnet, bis die Waage es sagt (11.12.2026): 820 g.** Stückgewichte nennt keine der Stücklisten
+(Replik `BOM/README.md`: 33 Druckteile, 23 Kaufteile, ohne Massen; Pollens README nur „about 800 g“
+für das Original). Gerechnet ist deshalb aus dem, was Massen hat:
+
+| Teil | g | Woher |
+|---|---|---|
+| Rumpf mit Akku (NP-F550), Radxa, Platinen, 2 Servos | 199,2 | Pollens Modell (Massen aus dem CAD, XL330) |
+| Bein links: Hüfte 23,0 + 6,2, Oberschenkel 48,2, Unterschenkel 21,6, Knöchel und Fuß 30,0 | 129,0 | Pollens Modell |
+| Bein rechts, dasselbe | 129,0 | Pollens Modell |
+| Hals 36,8 + 5,7 | 42,5 | Pollens Modell |
+| Kopf 48,6 + 188,8 | 237,4 | Pollens Modell |
+| **Pollens Modell** | **737,2** | |
+| 15 Servos HD-1910 statt XL330, je 21 statt 18 g | +45,0 | Datenblätter |
+| **Untergrenze** | **782,2** | |
+| HD-1910-Fassung der Replik: andere Teile am Servohorn, 2 Verstärkungsplatten am Oberschenkel, Metallteile, ToF-Modul | +37,8 | Modell der Erbauer der Replik: 820 g gesamt |
+| **Eingetragen** | **820** | |
+
+Die Gegenprobe von oben: Pollens gebautes Original wiegt „about 800 g“, 63 g mehr als sein Modell
+(Kabel, Schrauben, was ein CAD nicht wiegt); mit den 45 g der Servos wären es 845 g. 820 g liegt
+zwischen Untergrenze und dieser Obergrenze, 6 g über ihrer Mitte, und ist die einzige Zahl, die für
+genau diese Bauform gerechnet wurde. Unsicher bleibt es um etwa ±30 g. Das Training zieht mit festem
+Gewicht weiter die Rumpfmasse je Roboter (Pollens Rezept), die Ente ist also nicht auf das Gramm
+trainiert. Eingetragen mit `kern/tools/ente-gewicht.sh 820 --berechnet`.
+
 **Wie sicher ist das Servomodell?** Geprüft ist, dass Kern das Modell richtig rechnet: am
 Servo-Prüfstand gegen MuJoCo mit BAM (`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz,
 docs/referenzvergleich.md Teil 3). Nicht geprüft ist, wie gut der Fit die eigenen Servos trifft. Es
