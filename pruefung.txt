@@ -1,0 +1,11 @@
+Netz velocity, Runde 14806 (Lauf 9555725f-5b6f-5152-917c-185c0a6a2486), geprüft auf mag 2026-12-11 19:45 UTC
+Trainiert auf dem Zwilling vor der Berichtigung (Trainer e856d3a3), geprüft auf dem berichtigten (Stand c91612c, Trainer ccea4518): kern_lehrer --eval n.onnx --task velocity --profil hd1910
+
+n.onnx (clean robot, each command held 20 s, measured after 2 s)
+  stand    command +0.00 m/s +0.00 rad/s:  speed -0.000 m/s  yaw rate +0.000 rad/s  touchdowns 0.00 /s  upright after 20.0 s  self-contact ticks 0
+  forward  command +0.30 m/s +0.00 rad/s:  speed +0.227 m/s  yaw rate +0.032 rad/s  touchdowns 4.39 /s  upright after 20.0 s  self-contact ticks 0
+  turn     command +0.00 m/s +0.80 rad/s:  speed +0.001 m/s  yaw rate +0.862 rad/s  touchdowns 4.22 /s  upright after 20.0 s  self-contact ticks 0
+n.onnx (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; 32 episodes of up to 20 s; servos hd1910)
+  falls 0 of 32, stood 640.0 of 640 s, self-contact ticks 57 (upright 57, in a fall's last second 0, else tilted)
+  tracking: speed error 0.140 m/s (commanded 0.191), yaw rate error 0.190 rad/s (commanded 0.346)
+verdict: PASS (stands, walks 0.227 m/s at 0.3, turns 0.862 rad/s at 0.8, falls 0 of 32 varied episodes)
