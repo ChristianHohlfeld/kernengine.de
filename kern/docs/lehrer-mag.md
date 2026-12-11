@@ -113,7 +113,12 @@ dem Grund.
 
 Jedes Release veröffentlicht in `editor/build.json` drei Werte: `sha` (der Commit), `trainer` (die
 Kennung des Trainers) und `mag` (dieselbe Art Hash über die Dateien, die auf mag neben dem Trainer
-laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich danach selbst aktuell:
+laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). Veröffentlicht ist ein Release erst, wenn
+kernengine.de es ausliefert: Die Seite baut GitHub aus dem Zweig `gh-pages` (`pages-build-deployment`),
+und dieser Bau kann bei GitHub scheitern („Deployment failed, try again later“, 11.12.2026 – mag blieb
+auf dem Release davor, ohne etwas zu sagen, denn für mag gab es kein neues). Der Job `deploy` der CI
+wartet deshalb, bis `editor/build.json` auf der Seite den Commit nennt, stößt den Bau sonst bis zu
+dreimal neu an und scheitert danach sichtbar. mag hält sich danach selbst aktuell:
 
 - Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
   (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
@@ -175,8 +180,8 @@ etwa direkt nach dem Booten) oder eine GPU besteht die Prüfung nicht –, ist d
 des Trainings: Es steht auf „stopped“ mit dem Grund, den systemd nennt, und der Dienst versucht es jede
 Minute wieder (`RETRY_AFTER`). Am 6.12.2026 endete ein Lauf so mit einem Fehler, für immer.
 Ein Training, das der Benutzer gestoppt oder pausiert hat, bleibt so. Mit einem anderen Trainer
-(anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag beginnt
-dann neu.
+(anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag bekommt
+dann einen neuen Lauf, der vom Stand des alten weitergeht („Weiter statt von null“).
 
 **Ein angehaltenes oder unterbrochenes Training fortsetzen.** Der Dienst hebt von jedem Auftrag das
 letzte Netz und den vollständigen Checkpoint auf (alle 25 Iterationen und beim Stoppen). Im Studio
@@ -229,15 +234,68 @@ des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Train
 `build-hip/.auftrag`), und nur, wenn kein Training läuft, pausiert oder wartet. Ein Training aus dem
 Studio hat also Vorrang; danach beginnt der Auftrag. Ein beendetes oder gestopptes Training des
 Auftrags startet nicht noch einmal; ein neuer Trainer (ein Release, das ändert, was Training rechnet)
-startet ihn neu, von null. Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
+oder ein geänderter Auftrag startet ihn neu – als neuen Lauf, der vom Stand des alten weitergeht (unten,
+„Weiter statt von null“). Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
 antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`trainer_id.sh --mag`):
 Ein Release, das ihn ändert, holt mag. Der erste Auftrag: Pollens Laufrezept, 4096 Enten, 50 000
 Iterationen (`docs/lehrer.md` Abschnitt 10). Im Studio ist er wie jedes Training zu sehen und zu
 stoppen.
 
+### Weiter statt von null
+
+Ein neu gegebener Auftrag – das Gewicht der Ente ist gewogen, der Akku oder die Streuung des Trainings
+hat sich geändert, die Physik des Zwillings ist berichtigt – beginnt nicht von vorn. Sein Lauf **geht
+vom weitesten früheren Lauf des Auftrags weiter**: Der Lerner dieses Laufs (Netze, Normalisierer,
+Aktionsrauschen, Adam, Lernrate und die erreichte Runde) wird geladen, die Enten sind neu, auf dem
+Roboter des neuen Auftrags (`kern_lehrer --weiter-von <learner.ckpt des alten Laufs>`). Die Rundenzahl
+läuft weiter: Ein Lauf, der bei Runde 14 800 übernimmt, trainiert bis zu den `iterations` des Auftrags,
+nicht noch einmal so viele.
+
+- **Welcher Lauf:** Das Update nennt dem Dienst die Läufe der früheren Aufträge (ihre Job-IDs folgen aus
+  `build-hip/.auftrag`, die neuesten 32). Der Dienst nimmt von ihnen den mit derselben Aufgabe und
+  denselben Servos, dessen Checkpoint am weitesten ist und das Ende des neuen Auftrags noch nicht
+  erreicht hat (`carry_from` in `lehrer_remote.py`); der Job trägt ihn als `goOnFrom`, und das Update
+  sagt es in seinem Protokoll („it goes on from the training …“ oder „it begins from nothing“).
+- **Wann doch von null:** wenn das Modell es verlangt. Ein Lerner mit anderen Netzen (andere
+  Beobachtung, andere Aktionen, andere Schichten) passt nicht; der Trainer merkt das beim Laden, sagt
+  es im Trainings-Log („cannot go on from …: training from scratch“) und beginnt von vorn. Wer es
+  erzwingen will (ein anderes Belohnungsrezept etwa, das ein altes Netz nicht mehr verlässt), schreibt
+  `"goOnFrom": false` in den Auftrag; `"goOnFrom": "<Job-ID>"` nennt einen bestimmten Lauf.
+- **Was es nicht ist:** kein bitgenaues Fortsetzen. Das gibt es nur im selben Lauf mit demselben Trainer
+  (`--resume`, oben); ein Lauf, der weitergeht, ist ein neuer Lauf mit eigener Kennung, eigenen
+  Netz-Zweigen und einer Kurve, die bei der übernommenen Runde beginnt.
+- **Warum:** Am 11.12.2026 stand der Auftrag nach drei Tagen bei Runde 14 800, als der berichtigte
+  Zwilling kam. Dessen Netz bestand auf dem berichtigten Zwilling die Prüfung fast unverändert (steht,
+  0,23 m/s bei 0,3, dreht, kein Sturz in 32 gestreuten Episoden) – von null wären diese drei Tage noch
+  einmal fällig gewesen, und mit dem gewogenen Gewicht ein drittes Mal.
+- Tests: `kern/tests/lehrer_native_checkpoint_test.py` (der Trainer: geht weiter, auf einem anderen
+  Roboter, mit dem eigenen Checkpoint danach bitgenau fortsetzbar; fremde Netze: von vorn),
+  `kern/tests/lehrer_remote_test.py` (der Dienst wählt den weitesten passenden Lauf).
+
+### Netz-Prüfung: wann ein Netz auf die Ente darf
+
+Ein Lauf von 50 000 Runden dauert auf mag neun bis zehn Tage (rund 215 Runden je Stunde: je Runde
+etwa 10 s Physik auf allen 56 Kernen und 5 s Lernen auf den GPUs). Auf sein Ende muss niemand warten:
+`mag-bericht.sh` prüft alle 500 Runden das neueste Laufnetz, bevor es als Zweig hinausgeht – auf dem
+Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity --profil hd1910
+[--masse …]`): Stehen, vorwärts 0,3 m/s und Drehen 0,8 rad/s je 20 s auf dem sauberen Roboter, dann
+32 Episoden von 20 s, gestreut wie das Training an seinem Ende. Die letzte Zeile ist das Urteil:
+
+- `verdict: PASS`, wenn es steht (Drift unter 0,05 m/s), mindestens halb so schnell läuft und dreht wie
+  befohlen (ein junges Netz schlurft: 0,07 m/s bei 0,3), in keinem der drei Versuche fällt und gestreut
+  in höchstens einer von 16 Episoden.
+- Was die Prüfung sagt, liegt als `pruefung.txt` neben `n.onnx` im Zweig des Netzes; das Urteil steht
+  in `build-hip/netz-pruefung.log` und im Bericht („Netz-Prüfungen“).
+- **`netz/velocity-hd1910-bestanden`** ist immer das neueste Netz, das bestanden hat: das Netz für die
+  Ente (`git fetch origin netz/velocity-hd1910-bestanden && git show FETCH_HEAD:n.onnx > velstand.onnx`).
+  Das Training läuft danach weiter und wird besser; gestoppt wird es von Hand (im Studio), nicht von
+  der Prüfung.
+- Die Prüfung läuft auf einem Kern mit niedrigster Priorität, drei bis fünf Minuten;
+  `KERN_NETZ_PRUEFEN=0` schaltet sie ab.
+
 **Während der Auftrag trainiert, wartet ein Release, das anders rechnet** (ein anderer Trainer): Es
-finge den Lauf von null an – am 6.12.2026 kostete eine Änderung aus anderer Arbeit an main so 571
-Iterationen. Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
+gäbe dem Auftrag einen neuen Lauf (am 6.12.2026, als das noch „von null“ hieß, kostete eine Änderung
+aus anderer Arbeit an main so 571 Iterationen). Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
 Minuten, dass es wartet. Ein Release mit demselben Trainer (etwa schneller, Bit für Bit gleich) kommt
 sofort, und ein anderes Training (aus dem Studio) hält kein Release auf. Ebenso ein Release, das den
 Dauerauftrag selbst ändert oder entfernt (`keeps_order`: der Auftrag des Release gegen den des
@@ -265,6 +323,7 @@ ersten Zweig gibt es mit dem ersten Bericht nach dem Update, für die Runde, bei
 Das Skript gehört zu mags Dateien (`trainer_id.sh --mag`): ändert ein Release nur den Bericht, holt mag
 es trotzdem, ohne dass der Lauf unterbrochen wird.
 
+- Ein Laufnetz wird vorher geprüft; `pruefung.txt` liegt neben `n.onnx` (oben, „Netz-Prüfung“).
 - Drin: der Checkout und der gebaute Trainer, `/v1/info` des Dienstes, der aktuelle Lauf (`/v1/current`
   ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung; findet er es weder
   beim ROCm des Builds noch im PATH noch unter `/opt/rocm`, dieselben Werte aus sysfs), die letzten Sätze

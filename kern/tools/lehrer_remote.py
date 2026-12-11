@@ -188,7 +188,7 @@ def atomic_json(path, data):
     finally: os.close(fd)
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -228,7 +228,35 @@ def validate(data, build, workers):
         if type(mass) not in (int,float) or not math.isfinite(mass) or not 0.3 <= mass <= 2:
             raise ValueError("invalid robotMass")
         cfg["robotMass"] = mass
+    # Another training whose learner goes on in this one (kern_lehrer --weiter-von): the job it is
+    # (as a job that goes on from one keeps it), or the jobs it may be (as it is asked for:
+    # POST /v1/jobs picks among them, carry_from).
+    origin = data.get("goOnFrom")
+    if origin is not None:
+        many = origin if isinstance(origin,list) else [origin]
+        if not isinstance(origin,(str,list)) or len(many) > 32 or not all(isinstance(j,str) and JOB_ID.fullmatch(j) for j in many):
+            raise ValueError("invalid goOnFrom")
+        cfg["goOnFrom"] = origin
     return cfg
+
+def carry_from(server, candidates, cfg):
+    """The job whose learner the training `cfg` goes on from: of `candidates` (job ids) the one of
+    the same task and the same servos that has got furthest (its checkpoint's iteration) and has not
+    yet reached this training's end; None when there is none. A training on a robot whose numbers
+    changed - its weight, its battery, what training varies - so does not begin from nothing
+    (docs/lehrer-mag.md, "Weiter statt von null"). Whether the learner fits this trainer's networks
+    is the trainer's to say (it trains from scratch when it does not)."""
+    best = None
+    for jid in candidates:
+        job = stored_job(server, jid)
+        if job is None or job.config.get("task") != cfg["task"] or job.config.get("servo") != cfg.get("servo"):continue
+        try:
+            with open(job.dir/"learner.ckpt","rb") as f:
+                magic,it = struct.unpack("<Ii",f.read(8))
+        except (OSError,struct.error):continue
+        if magic != 0x4b4c4e33 or not 0 < it < cfg["iterations"]:continue
+        if best is None or it > best[0]:best = (it,jid)
+    return best[1] if best else None
 
 class Job:
     def __init__(self, server, job_id, config, recovered=None):
@@ -466,6 +494,10 @@ class Job:
                                     cmd += [flag,str(cfg[field])]
                             resume = self.dir/"resume.ckpt"
                             if resume.is_file():cmd += ["--resume",str(resume)]
+                            elif isinstance(cfg.get("goOnFrom"),str):
+                                # (its first start: the other training's learner; later its own checkpoint)
+                                origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
+                                if origin.is_file():cmd += ["--weiter-von",str(origin)]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:
                                 with self.lock:
                                     if self.stop.is_set():
@@ -796,12 +828,17 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(length) or b"{}")
             if self.path=="/v1/jobs":
                 cfg=validate(data,server.build,server.workers)
+                # (which training it goes on from is settled once, as the job is made)
+                origin=cfg.pop("goOnFrom",None)
+                origin=carry_from(server,origin if isinstance(origin,list) else [origin] if origin else [],cfg)
+                asked=dict(cfg)
+                if origin:cfg["goOnFrom"]=origin
                 with server.job_lock:
                     if server.closing:
                         self.reply(503,{"error":"MAG service is shutting down"});return
                     job=server.job
                     if job and (job.id==data["id"] or job.state not in TERMINAL):
-                        if job.id!=data["id"] or job.config!=cfg:
+                        if job.id!=data["id"] or {k:v for k,v in job.config.items() if k!="goOnFrom"}!=asked:
                             self.reply(409,{"error":"MAG already has a different training job"});return
                     else:
                         job=Job(server,data["id"],cfg)

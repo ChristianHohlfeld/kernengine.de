@@ -384,7 +384,10 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 35   # (the publish itself: a minute; the rest is waiting for GitHub's page build, below)
+    permissions:
+      contents: write
+      pages: write   # (to ask GitHub Pages for another build when its own failed)
     concurrency:
       group: pages
       cancel-in-progress: false  # a running publish finishes; only the newest waiting one follows
@@ -425,6 +428,32 @@ jobs:
           git add -A
           git commit -q -m "Pages: ${GITHUB_SHA}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+      # The push is not the release: GitHub builds the page from the branch by itself
+      # (pages-build-deployment), and that build can fail on GitHub's side ("Deployment failed, try
+      # again later" - 11.12.2026: the branch held the release, kernengine.de served the one before,
+      # and mag, which follows editor/build.json, never saw it). So this job ends only when the page
+      # serves this commit's build; when it does not after six minutes, it asks GitHub Pages to build
+      # the branch again - three times, then the job fails, loudly.
+      - name: The page serves this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          live() {
+            curl -fsS --max-time 15 "https://kernengine.de/editor/build.json?t=$(date +%s)" 2>/dev/null |
+              python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])' 2>/dev/null || true
+          }
+          for attempt in 1 2 3 4; do
+            for i in $(seq 1 36); do
+              if [ "$(live)" = "$GITHUB_SHA" ]; then echo "kernengine.de serves ${GITHUB_SHA}"; exit 0; fi
+              sleep 10
+            done
+            if [ "$attempt" = 4 ]; then break; fi
+            echo "::warning::kernengine.de does not serve ${GITHUB_SHA} after six minutes: asking GitHub Pages to build gh-pages again (${attempt} of 3)"
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" >/dev/null || echo "::warning::GitHub Pages did not take the request"
+          done
+          echo "::error::kernengine.de does not serve ${GITHUB_SHA}: the release is on gh-pages but not published (Actions: pages-build-deployment - run it again)"
+          exit 1
   e2e:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     needs: build

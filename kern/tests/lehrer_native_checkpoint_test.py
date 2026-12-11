@@ -40,3 +40,45 @@ with tempfile.TemporaryDirectory() as directory:
         assert a[index]==b[index],name+" differs after resume"
     assert (root/"baseline.onnx").read_bytes()==(root/"resumed.onnx").read_bytes()
     print("Native exact checkpoint continuation passed")
+
+    # --weiter-von: another training's learner goes on, on another robot, with fresh ducks.
+    def go_on(name,iterations,source,extra=(),resume=None,check=True):
+        checkpoint=root/(name+".ckpt")
+        cmd=[binary,"--full-checkpoint","--progress-json","--task","stand","--threads","2","--envs","4",
+             "--steps","4","--epochs","1","--minibatches","1","--critic","16,16",
+             "--warm-start","none","--seed","17","--iterations",str(iterations),"--save-every","25",
+             "--out",str(root/(name+".onnx")),"--checkpoint",str(checkpoint),"--weiter-von",str(source)]
+        if not any(x=="--actor" for x in extra):cmd+=["--actor","16,16"]
+        cmd+=list(extra)
+        if resume:cmd+=["--resume",str(resume)]
+        done=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+        if check:assert done.returncode==0,done.stdout
+        return checkpoint,done
+    robot=("--profil","hd1910","--masse","0.8")
+    carried,done=go_on("carried",4,partial,robot)
+    assert "going on from" in done.stdout and "at iteration 2" in done.stdout,done.stdout
+    rounds=[line for line in done.stdout.splitlines() if line.startswith("it ")]
+    assert len(rounds)==2 and rounds[0].split()[1]=="3",rounds     # iterations 3 and 4, not 1 to 4
+    i,a=sections(carried)
+    assert i==4 and a[0][:8]==b"KERNPPO2" and a[3]
+    assert a[0]!=sections(resumed)[1][0]     # (it learned on another robot)
+    # stopped early and resumed: the carried run's own checkpoint, exactly
+    half,_=go_on("half",3,partial,robot)
+    assert sections(half)[0]==3
+    whole,done=go_on("whole",4,partial,robot,resume=half)
+    assert "resumed at iteration 3" in done.stdout,done.stdout
+    for index,name in enumerate(("PPO","collectors","imitation","ONNX")):
+        assert sections(whole)[1][index]==a[index],name+" differs after resuming a carried training"
+    # a plain checkpoint (the learner alone) carries too
+    plain=root/"plain.ckpt";plain.write_bytes(sections(partial)[1][0])
+    assert sections(go_on("from_plain",4,plain,robot)[0])[1][0]==a[0]
+    # other networks: it says so and trains from scratch
+    scratch,done=go_on("scratch",2,partial,("--actor","8,8"))
+    assert "training from scratch" in done.stdout and "going on from" not in done.stdout,done.stdout
+    assert len([line for line in done.stdout.splitlines() if line.startswith("it ")])==2
+    missing,done=go_on("missing",2,root/"none.ckpt")
+    assert "training from scratch" in done.stdout,done.stdout
+    # nothing left to train: an error, not a training that ends at once
+    _,done=go_on("late",2,partial,check=False)
+    assert done.returncode==1 and "nothing is left to train" in done.stdout,done.stdout
+    print("Going on from another training passed")

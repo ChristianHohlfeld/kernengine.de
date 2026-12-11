@@ -17,6 +17,13 @@ namespace kern::lehrer {
 /// What a training is told from the command line (0, -1 or empty: the recipe's, recipe.h).
 struct TrainOptions {
   std::string task = "jump", out, log, checkpoint, resume, warm, profile, demo;
+  /// --weiter-von: another training's checkpoint (--checkpoint's file, with or without
+  /// --full-checkpoint). Its learner - networks, normalisers, action noise, Adam, learning rate and
+  /// the iteration it had reached - goes on here, on this training's robot and with fresh ducks: a
+  /// change of the robot's numbers (its weight, its battery, what training varies) does not start
+  /// the learning from nothing. A learner of other networks (another observation, action or layers)
+  /// does not fit: the training says so and begins from scratch. --resume, when given, wins.
+  std::string from;
   bool progress_json = false, full_checkpoint = false;
   i32 rounds = 0, round_episodes = 0, keep_every = 0;
   f32 practice_std = 0, imitate_reward = -1;

@@ -165,6 +165,25 @@ int evaluate(const Options& o) {
                 static_cast<double>(w.seconds), static_cast<double>(seconds) * w.episodes, w.self_contact_ticks, w.self_contact_upright, w.self_contact_falling);
     std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
                 static_cast<double>(w.speed_commanded), static_cast<double>(w.rate_error), static_cast<double>(w.rate_commanded));
+    // The verdict (docs/eigene-ente.md, "Trainieren"): is this a network to put on the duck? On the
+    // clean robot it stands still, walks at half the commanded speed or more (a network of a young
+    // training shuffles: 0.07 m/s at 0.3), turns at half the commanded rate or more, and does not
+    // fall in any of the three; as training varies the robot it falls in no more than one episode of
+    // sixteen. The last line of the output, for a script to read (mag-bericht.sh); the exit code stays 0.
+    std::string why;
+    char part[160];
+    auto fails = [&](const char* format, double a, double b) {
+      std::snprintf(part, sizeof part, format, a, b);
+      why += (why.empty() ? "" : "; ") + std::string(part);
+    };
+    if (r.stand.fell || r.forward.fell || r.turn.fell) fails("fell on the clean robot (%.0f of 3 trials)%.0s", r.falls(), 0);
+    if (std::fabs(r.stand.speed) > 0.05f) fails("standing it drifts at %.3f m/s (over %.2f)", std::fabs(r.stand.speed), 0.05);
+    if (r.forward.speed < 0.5f * r.forward.command[0]) fails("forward %.3f m/s, under %.2f", r.forward.speed, 0.5 * r.forward.command[0]);
+    if (r.turn.rate < 0.5f * r.turn.command[2]) fails("turning %.3f rad/s, under %.2f", r.turn.rate, 0.5 * r.turn.command[2]);
+    if (w.falls * 16 > w.episodes) fails("falls %.0f of %.0f varied episodes", w.falls, w.episodes);
+    if (why.empty()) std::printf("verdict: PASS (stands, walks %.3f m/s at %.1f, turns %.3f rad/s at %.1f, falls %d of %d varied episodes)\n", static_cast<double>(r.forward.speed),
+                                 static_cast<double>(r.forward.command[0]), static_cast<double>(r.turn.rate), static_cast<double>(r.turn.command[2]), w.falls, w.episodes);
+    else std::printf("verdict: FAIL (%s)\n", why.c_str());
     return 0;
   }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
@@ -1118,6 +1137,7 @@ int main(int argc, char** argv) {
     else if (a == "--warm-start") o.warm = next();
     else if (a == "--checkpoint") o.checkpoint = next();
     else if (a == "--resume") o.resume = next();
+    else if (a == "--weiter-von") o.from = next();
     else if (a == "--eval-every") o.eval_every = std::atoi(next());
     else if (a == "--stop-after-jump") o.stop_after_jump = 1;
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
@@ -1164,6 +1184,7 @@ int main(int argc, char** argv) {
                    "usage: kern_lehrer [--task jump|stand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
+                   "                  [--weiter-von other.ckpt]   another training's learner goes on here, on this robot (a changed weight, battery, randomisation)\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json|xl330|hd1910] [--masse kg]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
