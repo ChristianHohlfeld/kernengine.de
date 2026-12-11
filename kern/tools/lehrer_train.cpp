@@ -150,6 +150,41 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       [&](Env& e, i32 it) { prepare_env(static_cast<DuckEnv&>(e), recipe, it); });
   std::unique_ptr<Ppo> learner = make_learner(recipe, o.seed);
   if (!learner) { std::fprintf(stderr, "cannot warm-start from %s\n", recipe.warm_start.c_str()); return 1; }
+  // --weiter-von: the learner of another training, as its checkpoint holds it (lehrer_train.h).
+  bool carried = false;
+  if (!o.from.empty() && o.resume.empty() && recipe.imitate) {
+    // (its first part is the imitation of a demonstration, which a learner from elsewhere has not had)
+    std::printf("a task that imitates a demonstration first does not go on from another training: training from scratch\n");
+  } else if (!o.from.empty() && o.resume.empty()) {
+    const std::vector<u8> bytes = read_file(o.from);
+    // (a full checkpoint holds the learner as its first part; a plain one is the learner)
+    const u8* part = bytes.data();
+    std::size_t part_size = bytes.size();
+    std::vector<u8> p;
+    u32 magic = 0;
+    if (bytes.size() >= 4) std::memcpy(&magic, bytes.data(), 4);
+    if (magic == 0x4b4c4e33) {
+      checkpoint::Reader r{bytes.data(), bytes.size()};
+      i32 iteration = -1;
+      if (r.scalar(magic) && r.scalar(iteration) && r.vector(p, bytes.size())) { part = p.data(); part_size = p.size(); }
+      else part_size = 0;
+    }
+    if (part_size >= 8 && learner->load(part, part_size)) {
+      if (learner->iteration() >= o.iterations) {
+        std::fprintf(stderr, "--weiter-von %s: that training reached iteration %d, this one ends at %d: nothing is left to train (raise --iterations)\n",
+                     o.from.c_str(), learner->iteration(), o.iterations);
+        return 1;
+      }
+      carried = true;
+      std::printf("going on from %s: its learner at iteration %d (%lld steps), on this robot, with fresh ducks\n", o.from.c_str(), learner->iteration(),
+                  static_cast<long long>(learner->total_steps()));
+    } else {
+      // (a failed load may have touched the learner: a new one)
+      std::printf("cannot go on from %s (no checkpoint, or a learner of other networks): training from scratch\n", o.from.c_str());
+      learner = make_learner(recipe, o.seed);
+      if (!learner) return 1;
+    }
+  }
   Ppo& ppo = *learner;
   std::unique_ptr<JumpImitation> imitation;
   std::string checkpoint_progress;
@@ -184,6 +219,14 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     if(!loaded||ppo.iteration()>o.iterations){std::fprintf(stderr,"cannot resume from %s\n",o.resume.c_str());return 1;}
     std::printf("resumed at iteration %d (%lld steps)\n", ppo.iteration(), static_cast<long long>(ppo.total_steps()));
   }
+  if (carried) {
+    // (a checkpoint past iteration 0 says where it stands: the service reads it from there)
+    json::Value v = json::Value::object();
+    v.set("iteration", ppo.iteration()); v.set("steps", static_cast<f64>(ppo.total_steps()));
+    v.set("episodes", 0); v.set("meanReturn", 0.0); v.set("meanLength", 0.0); v.set("meanStd", 0.0);
+    v.set("collectSeconds", 0.0); v.set("learnSeconds", 0.0); v.set("sps", 0.0); v.set("snapshot", false);
+    checkpoint_progress = json::stringify(v);
+  }
   if(o.full_checkpoint){
     if(o.resume.empty()&&!save_checkpoint())return 1;
     if(imitation){
@@ -195,7 +238,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     }
     if(!write_file(o.out,export_onnx(ppo.actor(),ppo.actor_normalizer(),micro_duck_metadata(o.task, recipe.servo))))return 1;
   }
-  if (!o.full_checkpoint && recipe.imitate && o.resume.empty()) {
+  if (!o.full_checkpoint && recipe.imitate && o.resume.empty() && !carried) {
     // Imitate the demonstration first (vorbild.h), then practise with PPO.
     std::printf("imitating the demonstration: %d rounds of %d episodes\n", recipe.imitation_rounds, recipe.imitation_episodes);
     const auto t0 = std::chrono::steady_clock::now();
@@ -218,7 +261,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (log && o.resume.empty())
     std::fprintf(log, "iteration,steps,seconds,mean_reward,mean_return,mean_length,episodes,value_loss,entropy,mean_std,learning_rate,steps_per_second,jumps,height_mm,flight_s,falls\n");
   std::printf("training %s: %d envs on %d threads, %d steps each per iteration, physics %d sub-steps, warm start %s\n", o.task.c_str(), o.envs,
-              threads, recipe.ppo.steps_per_env, recipe.substeps, o.resume.empty() ? recipe.warm_start.c_str() : "(resumed)");
+              threads, recipe.ppo.steps_per_env, recipe.substeps, !o.resume.empty() ? "(resumed)" : carried ? "(another training's learner)" : recipe.warm_start.c_str());
   const auto start = std::chrono::steady_clock::now();
   bool jumped = false;
   for (i32 it = ppo.iteration() + 1; it <= o.iterations && !stop_requested; ++it) {

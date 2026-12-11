@@ -73,21 +73,38 @@ wait_for_service() {
 # The standing order: once for each order and trainer (the key in build-hip/.auftrag), given to the
 # service when it has no training that runs or waits. Its job id is the key's (uuid5): asked twice,
 # the service answers with the same job.
+# An order given anew - its robot's numbers changed (the weight, weighed), or the trainer computes
+# otherwise - does not begin from nothing: its training goes on from the earlier orders' trainings
+# (their jobs: the keys in build-hip/.auftrag), the one of its task and servos that got furthest
+# (the service picks it, lehrer_remote.py carry_from; kern_lehrer --weiter-von). The order says
+# otherwise with "goOnFrom": false (from nothing - when the model demands it: another observation,
+# action or network; the trainer finds that out by itself too) or a job's id (from that one).
 order() {
-  local file="$here/kern/tools/mag-auftrag.json" build workers key body
+  local file="$here/kern/tools/mag-auftrag.json" build workers key body answer origin
   [ -f "$file" ] || return 0
   build="$(running build)"; workers="$(running workers)"
   [ -n "$build" ] && [ -n "$workers" ] || return 0
   key="$(git -C "$here" hash-object "$file") $build"
   if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then return 0; fi
   if training; then return 0; fi
-  if ! body="$(python3 - "$file" "$key" "$build" "$workers" <<'PY'
+  if ! body="$(python3 - "$file" "$key" "$build" "$workers" "$out/.auftrag" <<'PY'
 import json, sys, uuid
 order = json.load(open(sys.argv[1]))
 workers = int(sys.argv[4])
-job = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[2])), "build": sys.argv[3],
+job_of = lambda key: str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
+job = {"id": job_of(sys.argv[2]), "build": sys.argv[3],
        "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
        "seed": order["seed"]}
+# What its training goes on from: the earlier orders' jobs (the newest 32), unless the order says.
+origin = order.get("goOnFrom")
+if origin is None:
+    try:
+        keys = [line.strip() for line in open(sys.argv[5]) if line.strip()]
+    except OSError:
+        keys = []
+    origin = [job_of(key) for key in keys[-32:] if key != sys.argv[2]]
+if origin:
+    job["goOnFrom"] = origin
 if "servo" in order:
     job["servo"] = order["servo"]   # the robot's servos (kern_lehrer --profil)
 if "robotMass" in order:
@@ -97,9 +114,13 @@ PY
   )"; then
     say "the standing order kern/tools/mag-auftrag.json cannot be read" >&2; return 0
   fi
-  if curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" >/dev/null 2>&1; then
+  if answer="$(curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" 2>/dev/null)"; then
     printf '%s\n' "$key" >> "$out/.auftrag"
+    # (said without the candidates: what it goes on from is one job, or nothing)
+    body="$(printf '%s' "$body" | python3 -c 'import json,sys; j=json.load(sys.stdin); j.pop("goOnFrom", None); print(json.dumps(j))' 2>/dev/null || printf '%s' "$body")"
+    origin="$(printf '%s' "$answer" | python3 -c 'import json,sys; print(json.load(sys.stdin)["config"].get("goOnFrom") or "")' 2>/dev/null || true)"
     say "started the standing order: $(python3 -c 'import json,sys; o=json.load(open(sys.argv[1])); print(o["name"])' "$file") ($body)"
+    if [ -n "$origin" ]; then say "it goes on from the training $origin (its learner, on the order's robot)"; else say "it begins from nothing (no earlier training of its task and servos to go on from)"; fi
   else
     say "the service did not take the standing order ($body)" >&2
   fi

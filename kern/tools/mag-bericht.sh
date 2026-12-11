@@ -12,6 +12,12 @@
 # netz/<task>-<run>-<round>, the run's first 8 characters (one file n.onnx, as the Pollen-Referenz
 # workflow reads it; an earlier run's round of the same number stays its own): it can be checked
 # from anywhere too - in Kern and against Pollen's simulator.
+# A walking network (velocity) is checked before it goes out, on the robot it is trained for
+# (kern_lehrer --eval: stand, forward, turn, 20 s each on the clean robot, then 32 episodes as
+# training varies it): what the check says is the branch's second file, pruefung.txt, its verdict a
+# line in build-hip/netz-pruefung.log (the report shows the last of them), and a network that
+# passes is also the branch netz/<task>-<servo>-bestanden - the newest network to put on the duck,
+# long before the training's last round (docs/lehrer-mag.md, "Netz-Prüfung").
 set -uo pipefail
 here="${1:?checkout}"
 out="$here/build-hip"
@@ -25,7 +31,7 @@ ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/nu
 
 # ---- the network, every KERN_NETZ_EVERY rounds (its own stamp: the report's ten minutes do not hold it)
 send_network() {
-  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind label tmp blob tree commit
+  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass label tmp dir verdict
   current() {
     ask /v1/current | python3 -c '
 import json, re, sys
@@ -34,12 +40,14 @@ try:
 except Exception:
     sys.exit(0)
 job, it, kind = j.get("id") or "", int(j.get("networkIteration") or 0), j.get("taskKind") or ""
-if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0:
-    print(job, it, kind)' 2>/dev/null
+config = j.get("config") or {}
+servo, mass = config.get("servo") or "xl330", config.get("robotMass") or 0
+if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9]{1,20}", servo) and isinstance(mass, (int, float)):
+    print(job, it, kind, servo, mass)' 2>/dev/null
   }
   info="$(current)"
   [ -n "$info" ] || return 0
-  read -r job round kind <<< "$info"
+  read -r job round kind servo mass <<< "$info"
   label="$job $((round / every_rounds))"
   [ "$(cat "$stamp_file" 2>/dev/null)" != "$label" ] || return 0
   [ -r "$jobs_dir/$job/network.onnx" ] || return 0
@@ -47,18 +55,44 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
   cp "$jobs_dir/$job/network.onnx" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
   # (saved anew while it was copied: the round it names is no longer this one - next time)
   [ "$(current)" = "$info" ] || { rm -f "$tmp"; return 0; }
+  dir="$(mktemp -d)"
+  mv "$tmp" "$dir/n.onnx"
   (
     cd "$here" || exit 0
     branch="netz/$kind-${job:0:8}-$round"   # (the run in the name: another run's round of the same number is another network)
     if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then exit 0; fi
-    blob="$(git hash-object -w "$tmp")" || exit 0
-    tree="$(printf '100644 blob %s\tn.onnx\n' "$blob" | git mktree)" || exit 0
+    # The check (a walking network; some minutes on one core, at the lowest priority). Whatever
+    # becomes of it, the network goes out.
+    verdict=""
+    if [ "$kind" = velocity ] && [ "${KERN_NETZ_PRUEFEN:-1}" = 1 ] && [ -x "$out/kern_lehrer" ]; then
+      args=(--eval n.onnx --task velocity --profil "$servo")
+      if [ "$mass" != 0 ]; then args+=(--masse "$mass"); fi
+      {
+        echo "Netz $kind, Runde $round (Lauf $job), geprüft auf mag $(date -u '+%Y-%m-%d %H:%M UTC')"
+        echo "Trainer $(cat "$out/BUILD" 2>/dev/null): kern_lehrer ${args[*]}"
+        echo
+        (cd "$dir" && timeout "${KERN_NETZ_PRUEFEN_SECONDS:-2400}" nice -n 19 "$out/kern_lehrer" "${args[@]}" 2>&1) || echo "(the check did not end: $?)"
+      } > "$dir/pruefung.txt" 2>/dev/null
+      verdict="$(grep -a -m 1 '^verdict: ' "$dir/pruefung.txt" 2>/dev/null || true)"
+      printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M')" "$branch" "${verdict:-verdict: none (the check did not end)}" >> "$out/netz-pruefung.log" 2>/dev/null || true
+    fi
+    blob="$(git hash-object -w "$dir/n.onnx")" || exit 0
+    files="$(printf '100644 blob %s\tn.onnx\n' "$blob")"
+    if [ -s "$dir/pruefung.txt" ] && check="$(git hash-object -w "$dir/pruefung.txt")"; then
+      files="$(printf '%s\n100644 blob %s\tpruefung.txt\n' "$files" "$check")"
+    fi
+    tree="$(printf '%s\n' "$files" | git mktree)" || exit 0
     export GIT_AUTHOR_NAME="mag" GIT_AUTHOR_EMAIL="mag@kernengine.de" GIT_COMMITTER_NAME="mag" GIT_COMMITTER_EMAIL="mag@kernengine.de"
-    commit="$(git commit-tree "$tree" -m "Netz $kind, Runde $round (Lauf $job)")" || exit 0
+    commit="$(git commit-tree "$tree" -m "Netz $kind, Runde $round (Lauf $job)${verdict:+: $verdict}")" || exit 0
     timeout 120 git push --quiet origin "$commit:refs/heads/$branch" 2>/dev/null ||
       { echo "Kern Lehrer on mag: the network of round $round could not be sent to $branch" >&2; exit 0; }
+    # A network that passes: the newest of them under one name (moved along, the only forced push here).
+    case "$verdict" in "verdict: PASS"*)
+      timeout 120 git push --quiet --force origin "$commit:refs/heads/netz/$kind-$servo-bestanden" 2>/dev/null ||
+        echo "Kern Lehrer on mag: the passed network of round $round could not be sent to netz/$kind-$servo-bestanden" >&2;;
+    esac
   )
-  rm -f "$tmp"
+  rm -rf "$dir"
   echo "$label" > "$stamp_file"
 }
 send_network
@@ -113,6 +147,11 @@ print(json.dumps({k: v for k, v in config.items() if k != "onnx"}, ensure_ascii=
   fi
   printf '%s' "$gpus"
   echo
+  if [ -s "$out/netz-pruefung.log" ]; then
+    echo "== Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)"
+    tail -n 12 "$out/netz-pruefung.log" 2>/dev/null
+    echo
+  fi
   echo "== Updater (zuletzt)"
   tail -n 15 "$out/update.log" 2>/dev/null
   echo

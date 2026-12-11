@@ -99,8 +99,9 @@ Solange die eigene Ente nicht gewogen ist, zieht das Training das Gewicht je Rob
 Der Unterschied zum Modell sitzt dort, wo die Servos sitzen: Jeder Körper trägt ihn nach der Zahl
 seiner Servos (Rumpf 2, Hüftteil 1, Oberschenkel 2, Unterschenkel 1, Hals 2, Kopfgelenk 1, Kopf 2),
 Masse und Trägheit gleichermaßen. **Die gebaute Ente wiegen** (mit Akku, Küchenwaage) und das Gewicht
-eintragen: `kern_lehrer ... --masse 0.812` oder `"robotMass": 0.812` im Dauerauftrag – dann wird
-nichts mehr gezogen.
+eintragen: `kern_lehrer ... --masse 0.812` oder `"robotMass": 0.812` im Dauerauftrag
+(`kern/tools/ente-gewicht.sh 812` trägt es ein, bis zum Merge) – dann wird nichts mehr gezogen, und
+mag trainiert vom Stand des laufenden Trainings weiter (docs/lehrer-mag.md, „Weiter statt von null“).
 
 **Wie sicher ist das Servomodell?** Geprüft ist, dass Kern das Modell richtig rechnet: am
 Servo-Prüfstand gegen MuJoCo mit BAM (`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz,
