@@ -12,7 +12,7 @@ Laufen auf einem selbst trainierten Netz. Jeder Schritt nennt, wo die Einzelheit
 | 4. Kern auf die Ente | ein Befehl auf der Radxa | Panel verbindet |
 | 5. Einrichten | Panel: Richtung, Nullpunkte, IMU | Start-Checkliste grün |
 | 6. Wiegen | Küchenwaage, `kern/tools/ente-gewicht.sh 812` | Gewicht im Dauerauftrag |
-| 7. Servo nachmessen (empfohlen) | `kern_robotd --messfahrt` | Urteil „passt“ |
+| 7. Servo nachmessen (empfohlen) | `kern_robotd --messfahrt` | Urteil `FITS` |
 | 8. Trainieren | mag, von selbst | Zweig `netz/velocity-hd1910-bestanden` |
 | 9. Netz auf die Ente | Panel oder Datei | Daemon meldet das Netz |
 | 10. Laufen | Panel, Gamepad: aufgehängt, stehen, gehen | läuft |
@@ -126,15 +126,23 @@ systemctl start kern-robotd
 ```
 
 Das sind 16 Fahrten von je etwa zehn Sekunden. Am Ende steht das **Urteil**: jede Fahrt gegen das
-Modell nachgerechnet, die mittlere Abweichung in mrad, und „passt“ (bis 20 mrad), „grenzwertig“ (bis
-50 mrad) oder „passt nicht“. Für schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten`
-(auf mag: `kern_lehrer --messfahrt-pruefen messfahrten`).
+Modell nachgerechnet, die mittlere Abweichung in mrad, ein mitgeschätzter Nullpunkt-Versatz des Arms und
+`FITS` (bis 20 mrad), `BORDERLINE` (bis 50 mrad) oder `DIFFERS` (docs/roboter.md, „Messfahrt“). Für
+schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten` (auf mag:
+`kern_lehrer --messfahrt-pruefen messfahrten`).
 
-- **passt**: nichts zu tun, das Training gilt für diese Servos.
-- **grenzwertig / passt nicht**: die Protokolle aufheben (BAMs Format) und Claude geben. Aus ihnen
-  entsteht mit BAM ein eigener Fit (`bam.fit --actuator sts3215 --model m6`), der als Motormodell in
-  Kern kommt; danach trainiert mag weiter. Was dazu bekannt ist – auch der zweite, offizielle Fit von
-  Feetech – steht in docs/kalibrierung.md, „Wie sicher ist das Servomodell?“.
+- **`FITS`**: nichts zu tun, das Training gilt für diese Servos.
+- **`BORDERLINE`**: erst Masse, Länge und Akku der Messfahrt prüfen und noch einmal fahren. Bleibt es
+  dabei, die Protokolle aufheben und Claude geben.
+- **`DIFFERS`**: nicht auf dem Boden laufen lassen. Die Protokolle (BAMs Format) aufheben und Claude
+  geben: Aus ihnen entsteht mit BAM ein eigener Fit (`bam.fit --actuator sts3215 --model m6`), der als
+  Motormodell in Kern kommt; danach trainiert mag weiter. Was dazu bekannt ist – auch der zweite,
+  offizielle Fit von Feetech – steht in docs/kalibrierung.md, „Wie sicher ist das Servomodell?“.
+
+Die Prüfung selbst hat eine Grundabweichung: Gegen MuJoCo mit BAM (den Simulator, in dem trainiert
+wird) rechnet Kern die 16 Fahrten auf 0,2 mrad gleich, gegen BAMs eigenen Simulator (mit dem der Fit
+entstand) auf 8 mrad, fast alles beim frei fallenden Arm. Von den 20 mrad gehören also bis zu 8 der
+Prüfung, nicht dem Servo.
 
 ## 8. Trainieren
 
