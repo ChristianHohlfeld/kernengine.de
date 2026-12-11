@@ -113,7 +113,12 @@ dem Grund.
 
 Jedes Release veröffentlicht in `editor/build.json` drei Werte: `sha` (der Commit), `trainer` (die
 Kennung des Trainers) und `mag` (dieselbe Art Hash über die Dateien, die auf mag neben dem Trainer
-laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich danach selbst aktuell:
+laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). Veröffentlicht ist ein Release erst, wenn
+kernengine.de es ausliefert: Die Seite baut GitHub aus dem Zweig `gh-pages` (`pages-build-deployment`),
+und dieser Bau kann bei GitHub scheitern („Deployment failed, try again later“, 11.12.2026 – mag blieb
+auf dem Release davor, ohne etwas zu sagen, denn für mag gab es kein neues). Der Job `deploy` der CI
+wartet deshalb, bis `editor/build.json` auf der Seite den Commit nennt, stößt den Bau sonst bis zu
+dreimal neu an und scheitert danach sichtbar. mag hält sich danach selbst aktuell:
 
 - Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
   (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
