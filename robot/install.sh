@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Puts kern_robotd on the duck's Radxa (docs/roboter.md "Auf der Ente"), as root:
+#
+#   curl -fsSL https://kernengine.de/robot/install.sh | sudo bash
+#   sudo kern/tools/install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build]
+#
+# What it does, and nothing else:
+#   1. the daemon: the CI's arm64 build from https://kernengine.de/robot/kern_robotd-arm64, or (--build, or
+#      no download) built here from a checkout of the repository (g++, libssl-dev)
+#   2. the robot's policy set (Pollen's microduck-policies and Kern's networks) and Kern Studio for offline use,
+#      from https://kernengine.de/editor/
+#   3. /etc/kern-robot.conf (the servo bus, the ports) - kept when it is there
+#   4. the service kern-robotd (systemd), enabled and started
+# With --replace it stops and disables the replica's own services that hold the servo bus (robotd, studio).
+# The calibration file /etc/robot/feetech-ft5/hd1910-calibration.toml is read, never overwritten here.
+set -euo pipefail
+site="${KERN_SITE:-https://kernengine.de}"
+port="" replace=0 build=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --port) port="$2"; shift 2 ;;
+    --replace) replace=1; shift ;;
+    --build) build=1; shift ;;
+    *) echo "usage: install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build]" >&2; exit 2 ;;
+  esac
+done
+[ "$(id -u)" = 0 ] || { echo "install_robotd.sh: run it as root (sudo)" >&2; exit 1; }
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+mkdir -p /opt/kern-robot/bin /opt/kern-robot/policies /opt/kern-robot/web/editor/microduck /opt/kern-robot/web/editor/policies /var/lib/kern-robot
+
+# 1. the daemon
+got=0
+if [ "$build" = 0 ] && [ "$(uname -m)" = aarch64 ]; then
+  if curl -fsSL --retry 3 -o /opt/kern-robot/bin/kern_robotd.new "$site/robot/kern_robotd-arm64"; then
+    chmod +x /opt/kern-robot/bin/kern_robotd.new && mv /opt/kern-robot/bin/kern_robotd.new /opt/kern-robot/bin/kern_robotd && got=1
+  fi
+fi
+if [ "$got" = 0 ]; then
+  if [ -z "$here" ] || [ ! -f "$here/build_robotd.sh" ]; then
+    command -v git >/dev/null || apt-get install -y git
+    rm -rf /opt/kern-robot/src && git clone --depth 1 https://github.com/ChristianHohlfeld/kernengine.de /opt/kern-robot/src
+    here=/opt/kern-robot/src/kern/tools
+  fi
+  dpkg -s g++ libssl-dev >/dev/null 2>&1 || { apt-get update && apt-get install -y g++ libssl-dev; }
+  "$here/build_robotd.sh" /opt/kern-robot/build/kern_robotd
+  install -m 755 /opt/kern-robot/build/kern_robotd /opt/kern-robot/bin/kern_robotd
+fi
+dpkg -s libssl3 >/dev/null 2>&1 || dpkg -s libssl3t64 >/dev/null 2>&1 || { apt-get update && apt-get install -y libssl3 || apt-get install -y libssl3t64; }
+
+# what the system pages use: speaker and microphone (ALSA), speech, the camera's still, Wi-Fi, downloads
+missing=""
+for pkg in alsa-utils espeak-ng ffmpeg curl network-manager; do dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"; done
+if [ -n "$missing" ]; then apt-get update -q && apt-get install -y -q $missing || echo "could not install:$missing (the pages that need them say so)"; fi
+
+# 2. the policy set and Kern Studio (the duck serves it itself: no internet needed in the field)
+manifest="$(curl -fsSL --retry 3 "$site/editor/microduck/manifest.json" 2>/dev/null || true)"
+for f in $(printf '%s' "$manifest" | grep -o '"[a-z_0-9]*\.onnx"' | tr -d '"' | sort -u) velstand.onnx alpha_walking.onnx alpha_stand.onnx alpha_sitstand.onnx alpha_ground_pick.onnx ball_kick_left.onnx ball_kick_right.onnx; do
+  curl -fsSL --retry 3 -o "/opt/kern-robot/policies/$f" "$site/editor/microduck/$f" 2>/dev/null || true
+done
+if [ -n "$here" ] && [ -d "$here/../third_party/microduck" ]; then cp "$here"/../third_party/microduck/*.onnx /opt/kern-robot/policies/ 2>/dev/null || true; fi
+for f in index.html build.json kern_lehrer.wasm; do curl -fsSL --retry 3 -o "/opt/kern-robot/web/editor/$f" "$site/editor/$f" || true; done
+cp /opt/kern-robot/policies/*.onnx /opt/kern-robot/web/editor/microduck/ 2>/dev/null || true
+curl -fsSL --retry 3 -o /opt/kern-robot/web/editor/microduck/manifest.json "$site/editor/microduck/manifest.json" 2>/dev/null || true
+
+# 3. the settings
+if [ ! -f /etc/kern-robot.conf ]; then
+  if [ -z "$port" ]; then
+    port="$(ls /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | head -1 || true)"
+    [ -n "$port" ] || port=/dev/ttyS3
+  fi
+  printf 'KERN_ROBOT_PORT=%s\nKERN_ROBOT_HTTP=8080\nKERN_ROBOT_HTTPS=8443\n' "$port" > /etc/kern-robot.conf
+elif [ -n "$port" ]; then
+  sed -i "s|^KERN_ROBOT_PORT=.*|KERN_ROBOT_PORT=$port|" /etc/kern-robot.conf
+fi
+
+# 4. the service
+if [ "$replace" = 1 ]; then
+  for s in robotd studio robot-studio; do
+    if systemctl list-unit-files "$s.service" >/dev/null 2>&1 && systemctl list-unit-files "$s.service" | grep -q "^$s.service"; then
+      systemctl disable --now "$s.service" && echo "stopped and disabled $s.service (it held the servo bus)"
+    fi
+  done
+fi
+if [ -n "$here" ] && [ -f "$here/kern-robotd.service" ]; then cp "$here/kern-robotd.service" /etc/systemd/system/kern-robotd.service
+else curl -fsSL --retry 3 -o /etc/systemd/system/kern-robotd.service "$site/robot/kern-robotd.service"; fi
+systemctl daemon-reload
+systemctl enable kern-robotd.service
+systemctl restart kern-robotd.service
+sleep 2
+systemctl --no-pager --lines 5 status kern-robotd.service || true
+name="$(hostname)"
+echo
+echo "kern_robotd runs. Kern Studio: https://kernengine.de/editor/ -> Roboter -> address $name.local"
+echo "(the first time: \"Trust the duck\"), or on the duck itself: http://$name.local:8080/"

@@ -1,0 +1,793 @@
+// Kern Studio's Roboter panel: the real Micro Duck (docs/roboter.md). The duck's own daemon
+// (kern/tools/kern_robotd.cpp, on its Radxa) owns the servo bus; this panel speaks to it over a
+// WebSocket - ws:// when the Studio comes from the duck itself, wss:// (port 8443, the duck's own
+// certificate, trusted once) when it comes from https://kernengine.de.
+//
+// Everything of the replica Studio's servo and IMU pages (servo_ops.py, imu.py / imu_calib.py): finding
+// servos and giving them ids, holding and releasing, goals, the official and the saved poses, the
+// Lebendigkeit, the zero calibration and its undo, directions, registers, the timing test, the IMU
+// mounting; and Kern's own: the duck on Kern's controller (walking, its moves, head, beak, autonomy, a
+// gamepad), the Lehrer's networks sent to the duck, its pose mirrored onto the Lehrer's puppet, the
+// robot log for the digital twin, the calibration file.
+import {tr, escHtml} from "./game.mjs";
+
+/** The address of the duck last connected to (this device). */
+const ROBOT_ADDRESS = "kern-studio.robot-address.v1";
+/** The servos in Pollen's order (JOINT_IDS) and what they are. */
+const ROBOT_IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
+const ROBOT_NAMES = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw",
+  "head_roll", "mouth", "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"];
+const ROBOT_MOUTH = 9;   // the model (and the Lehrer's puppet) has 14 joints: all but the mouth
+const ROBOT_OFFICIAL = [["zero", "Zero"], ["stand", "Stand"], ["sit", "Sit"], ["fold", "Fold"]];
+const ROBOT_SKILLS = [["sit", "Sit / stand"], ["pick", "Pick up"], ["kick_left", "Kick left"], ["kick_right", "Kick right"], ["roulade", "Roulade"], ["jump", "Jump"]];
+const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Tilt forward (head down), hold 1 s"], ["back", "Tilt back, hold 1 s"],
+  ["left", "Tilt to its left, hold 1 s"], ["right", "Tilt to its right, hold 1 s"]];
+const ROBOT_STATUS_BITS = {0: "voltage", 1: "encoder", 2: "temperature", 3: "current", 5: "load"};
+const ROBOT_DEG = 180 / Math.PI;
+const robotStore = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } },
+};
+
+export class RobotPanel {
+  /** engine: the Studio's engine (its commands drive the Lehrer's puppet); toast(text); runCommand(c); getState(). */
+  constructor({engine, icon, toast, runCommand, getState}) {
+    this.engine = engine;
+    this.icon = icon;
+    this.toast = toast;
+    this.runCommand = runCommand;
+    this.getState = getState || (() => null);
+    this.ws = null;
+    this.seq = 0;
+    this.waiting = new Map();
+    this.info = null;
+    this.rows = new Map();
+    this.open = false;
+    this.mirror = false;
+    this.selected = new Set();
+    this.imuResult = null;
+    this.logLines = [];
+    this.host = document.getElementById("robot");
+    document.getElementById("robotBtn").onclick = () => this.toggle();
+    document.getElementById("robotClose").onclick = () => this.toggle(false);
+    // the duck's trust page (https://<duck>:8443/robot/trust) says when the browser trusts it
+    addEventListener("message", e => { if (e.data === "kern-robot-trusted" && this.address && !this.info) this.connect(this.address); });
+  }
+
+  toggle(open = !this.open) {
+    this.open = open;
+    document.getElementById("main").classList.toggle("robot-open", open);
+    document.getElementById("robotPanel").hidden = !open;
+    document.getElementById("robotBtn").classList.toggle("on", open);
+    if (open && !this.built) this.build();
+    if (open && !this.ws) this.connect(this.el.rbAddress.value || this.defaultAddress());
+    if (this.ws?.readyState === 1) this.call("telemetry", {on: open});
+    if (!open) this.padOff();
+  }
+
+  /** The duck's own Studio (served by kern_robotd, http 8080 or https 8443) speaks to it on its own origin;
+   *  Kern Studio elsewhere (kernengine.de) to the address last used, else duck.local. */
+  defaultAddress() {
+    if (location.port === "8080" || location.port === "8443") return location.host;
+    return robotStore.get(ROBOT_ADDRESS) || "duck.local";
+  }
+
+  /** The WebSocket's URL: a page on https may only open wss:// - the duck's https port (8443, its own certificate). */
+  socketUrl(address) {
+    const m = address.match(/^(\[[^\]]+\]|[^:/]+)(?::(\d+))?$/);
+    if (!m) return null;
+    const host = m[1], port = m[2];
+    if (location.protocol === "https:") {
+      const p = port && port !== "8080" ? port : "8443";
+      return {url: `wss://${host}:${p}/robot/ws`, trust: `https://${host}:${p}/robot/trust`};
+    }
+    return {url: `ws://${host}:${port || "8080"}/robot/ws`, trust: null};
+  }
+
+  // ---- the connection ----
+  connect(address) {
+    address = (address || "").trim().replace(/^wss?:\/\//, "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    this.el.rbAddress.value = address;
+    clearTimeout(this.retry);
+    if (this.ws) { this.ws.onclose = null; this.ws.close(); this.ws = null; }
+    this.info = null;
+    this.el.rbTrust.hidden = true;
+    const where = address && this.socketUrl(address);
+    if (!where) { this.status("Enter the duck's address (its name or IP, port 8080)."); this.sync(); return; }
+    this.address = address;
+    this.status(`Connecting to ${address} ...`);
+    let ws, opened = false;
+    try { ws = new WebSocket(where.url); } catch (e) { this.status(String(e.message || e), true); return; }
+    this.ws = ws;
+    ws.onopen = async () => {
+      opened = true;
+      robotStore.set(ROBOT_ADDRESS, address);
+      const info = await this.call("hello");
+      if (!info.ok) return;
+      this.info = info;
+      this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
+      this.el.rbCal.textContent = info.calibration;
+      this.logLines = [];
+      for (const l of info.log || []) this.log(l, false);
+      this.renderLog();
+      this.duckMotions = info.motions || [];
+      if (this.open) this.call("telemetry", {on: true});
+      this.directions = null;
+      this.renderImuMount();
+      this.call("poses").then(r => r.ok && this.renderPoses(r.poses));
+      this.call("info").then(r => { if (r.ok) { this.registers = r; this.renderRegisterTable(); } });
+      this.sync();
+    };
+    ws.onmessage = e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.t === "state") { this.state(m); return; }
+      if (m.t === "log") { this.log(m); return; }
+      const w = this.waiting.get(m.seq);
+      if (w) { this.waiting.delete(m.seq); w(m); }
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.info = null;
+      for (const w of this.waiting.values()) w({ok: false, error: "The connection closed"});
+      this.waiting.clear();
+      if (!opened && where.trust) {
+        // https: the browser has not trusted the duck's certificate yet (or the duck is not there)
+        this.status(`No connection to ${address}. The first time from https: confirm the duck's certificate once, then it connects by itself.`, true);
+        this.el.rbTrust.hidden = false;
+        this.el.rbTrust.onclick = () => window.open(where.trust, "_blank");
+      } else {
+        this.status(`No connection to ${address}. Is the duck on and kern_robotd running?`, true);
+      }
+      this.padOff();
+      this.sync();
+      // the duck may still be starting: try again while the panel is open
+      if (this.open) this.retry = setTimeout(() => { if (!this.ws && this.open && this.address === address) this.connect(address); }, 4000);
+    };
+  }
+
+  /** One operation of the daemon; resolves with its answer ({ok, ...} or {ok: false, error}). */
+  call(op, args = {}) {
+    if (!this.ws || this.ws.readyState !== 1) return Promise.resolve({ok: false, error: "Not connected to the duck"});
+    const seq = ++this.seq;
+    this.ws.send(JSON.stringify({seq, op, ...args}));
+    return new Promise(resolve => this.waiting.set(seq, resolve));
+  }
+
+  async act(op, args = {}, done = null) {
+    const r = await this.call(op, args);
+    if (!r.ok) this.toast(tr(r.error || r.reason || "The duck refused"));
+    else if (done) done(r);
+    return r;
+  }
+
+  status(text, bad = false) {
+    if (!this.el) return;
+    this.el.rbStatus.textContent = text;
+    this.el.rbStatus.classList.toggle("bad", bad);
+  }
+
+  log(m, render = true) {
+    this.logLines.push(m);
+    if (this.logLines.length > 300) this.logLines.shift();
+    if (render) this.renderLog();
+  }
+
+  renderLog() {
+    if (!this.el) return;
+    this.el.rbLog.innerHTML = this.logLines.slice(-80).reverse().map(l =>
+      `<div class="rb-log ${l.level === "warn" || l.level === "error" ? "bad" : ""}"><span class="dim">${escHtml(l.cat)}</span> ${escHtml(l.text)}</div>`).join("");
+  }
+
+  // ---- what the duck says ----
+  state(m) {
+    for (const r of m.rows) this.rows.set(r.id, r);
+    this.halted = m.halted;
+    this.imu = m.imu || null;
+    this.walking = !!m.walking;
+    const el = this.el;
+    if (el) {
+      el.rbWalkState.textContent = m.walking ? `On Kern's controller · ${m.driving || ""} · ${m.walk_ticks} ticks` : m.walk_ended ? `Not on the controller (${m.walk_ended})` : "";
+      el.rbBattery.textContent = m.battery_v ? `Battery ${m.battery_v.toFixed(2)} V · ${m.battery_pct}%` : "";
+      el.rbLogState.textContent = m.logging ? `Recording · ${m.log_ticks} ticks` : m.log_ticks ? `${m.log_ticks} ticks recorded` : "";
+      el.rbIdle.classList.toggle("on", !!m.idle);
+      el.rbImuCount.textContent = m.imu_recording ? `${m.imu_recording}: ${m.imu_samples} readings` : "";
+      el.rbHalted.hidden = !m.halted;
+    }
+    this.renderRows();
+    if (this.mirror) this.mirrorPose();
+  }
+
+  /** The real duck's 14 model joints (the puppet's order), null where a servo did not answer. */
+  pose() {
+    const out = [];
+    ROBOT_IDS.forEach((id, i) => {
+      if (i === ROBOT_MOUTH) return;
+      const r = this.rows.get(id);
+      out.push(r?.at && Number.isFinite(r.rad) ? r.rad : null);
+    });
+    return out;
+  }
+
+  mirrorPose() {
+    const joints = this.pose();
+    if (joints.some(v => v == null) || !this.lehrerPosing()) return;
+    const r = this.engine.command({cmd: "trainerMirror", joints});
+    if (!r?.ok && r?.error) { this.mirror = false; this.el.rbMirror.checked = false; this.toast(tr(r.error)); }
+  }
+
+  lehrerPosing() {
+    const s = this.getState();
+    return !!s?.trainer && s.trainer.stage !== "test";
+  }
+
+  // ---- the panel ----
+  build() {
+    this.built = true;
+    const icon = this.icon;
+    const sec = (id, label, body, closed = false) => `<div class="sec${closed ? " closed" : ""}" data-rsec="${id}"><div class="sec-head"><span class="tw">${icon("chevron")}</span><span>${label}</span></div><div class="sec-body">${body}</div></div>`;
+    const field = (label, editor) => `<div class="f"><label>${label}</label><div class="v">${editor}</div><span></span></div>`;
+    const range = (id, min, max, step) => `<input type="range" class="tr-range" id="${id}" min="${min}" max="${max}" step="${step}" value="0"><output class="tr-out" id="${id}Out">0</output>`;
+    this.host.innerHTML =
+      sec("link", "Connection",
+        field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
+        `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
+        `<p class="tr-note" id="rbStatus"></p><p class="tr-note dim" id="rbCal" data-i18n-skip></p><p class="tr-note" id="rbBattery" data-i18n-skip></p>`) +
+      sec("servos", "Servos",
+        `<p class="tr-note bad" id="rbHalted" hidden>Everything released: hold again to move.</p>` +
+        `<div class="tr-buttons"><button class="btn small go" id="rbHoldAll" type="button" title="Torque on: each goal first onto where the joint is (no jump), with the main program's P / D / limit">Hold all</button>` +
+        `<button class="btn small" id="rbRelease" type="button" title="Every torque off at once, latched until someone holds again">Release all</button>` +
+        `<button class="btn small" id="rbStop" type="button" title="Moves stop where the joints are">Stop</button>` +
+        `<button class="btn small" id="rbIdle" type="button" title="The head's small random moves (Lebendigkeit)">Lebendigkeit</button>` +
+        `<button class="btn small" id="rbScan" type="button" title="Which of the 15 answer">Scan</button>` +
+        `<button class="btn small" id="rbTiming" type="button" title="200 sync reads of all servos: time and misses">Timing test</button></div>` +
+        `<div class="rb-imu" id="rbImu" data-i18n-skip></div>` +
+        `<div class="rb-table" id="rbRows"></div>`) +
+      sec("ids", "New servos (ids)",
+        `<p class="tr-note">One new servo on the bus at a time: a servo comes with id 1. Find it, give it the id of its place, stick the number on it.</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbFind" type="button">Find servos (0-253)</button></div>` +
+        `<div id="rbFound" data-i18n-skip></div>`, true) +
+      sec("poses", "Poses",
+        field("Time", `<input class="num" id="rbSeconds" value="2" inputmode="decimal"> <span class="dim">s</span>`) +
+        field("Way", `<select class="txt" id="rbMode"><option value="profile">smooth (the servos' own ramp)</option><option value="stream">streamed (20 Hz)</option></select>`) +
+        `<div class="tr-buttons">${ROBOT_OFFICIAL.map(([k, l]) => `<button class="btn small" data-official="${k}" type="button">${l}</button>`).join("")}</div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbPoseName" placeholder="name" maxlength="40" spellcheck="false"><button class="btn small" id="rbSavePose" type="button">Save the present pose</button></div>` +
+        `<div id="rbPoses" data-i18n-skip></div>`) +
+      sec("zero", "Zero calibration",
+        `<p class="tr-note">Hold the duck in its zero pose (the official keyframe "Zero"), select the servos in the table, then calibrate: each one's present reading becomes 2048, the calibration file and the saved poses follow. Undo writes the old offsets back.</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbSelectAll" type="button">Select all</button><button class="btn small" id="rbSelectNone" type="button">Select none</button>` +
+        `<button class="btn small" id="rbCalibrate" type="button">Calibrate selected</button><button class="btn small" id="rbUndo" type="button">Undo last</button></div>` +
+        `<p class="tr-note">Direction: hold a joint and press + in the table: the puppet (Lehrer, "Puppet follows the duck") must turn the same way. If not, flip its direction with ±.</p>`, true) +
+      sec("imu", "IMU mounting",
+        `<p class="tr-note">The duck stands on the table. Each step: press Start, do it, then Done. Then Solve; confirm what it asks and write it.</p>` +
+        field("Kind", `<select class="txt" id="rbImuMode"><option value="full">standing, five steps</option><option value="coarse">coarse: held, still and forward</option></select>`) +
+        `<div id="rbImuSteps">${ROBOT_IMU_STEPS.map(([k, l]) => `<div class="rb-found" data-imustep="${k}"><span>${l}</span><button class="btn small" data-imu="${k}" type="button">Start</button><span class="dim" data-imucount="${k}"></span></div>`).join("")}</div>` +
+        `<p class="tr-note" id="rbImuCount" data-i18n-skip></p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbImuSolve" type="button">Solve</button><button class="btn small go" id="rbImuApply" type="button" disabled>Write the mount</button></div>` +
+        `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
+      sec("walk", "Walk (Kern's controller)",
+        `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
+        `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
+        `<label class="rb-check"><input type="checkbox" id="rbAuto"> Autonomous</label><label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
+        `<div class="tr-buttons">${ROBOT_SKILLS.map(([k, l]) => `<button class="btn small" data-skill="${k}" type="button">${l}</button>`).join("")}</div>` +
+        field("Head yaw", range("rbYaw", -1, 1, 0.05)) + field("Head pitch", range("rbPitch", -0.6, 0.6, 0.05)) +
+        `<div class="tr-buttons"><button class="btn small" id="rbBeak" type="button">Beak open / shut</button><button class="btn small" id="rbQuack" type="button">Quack</button></div>` +
+        `<p class="tr-note" id="rbWalkState" data-i18n-skip></p><p class="tr-note dim" id="rbPadState" data-i18n-skip></p>`, true) +
+      sec("pad", "Gamepad on the duck",
+        `<p class="tr-note">A Bluetooth pad paired with the duck drives it without a phone (A sit/stand, B pick up, LB / RB kicks, Y roulade, X beak, LT chirp, RT wheee, Back jump).</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbBtScan" type="button">Search pads (8 s)</button><button class="btn small" id="rbPadCheck" type="button">Pad state</button></div>` +
+        `<div id="rbBtList" data-i18n-skip></div><p class="tr-note" id="rbPadInfo" data-i18n-skip></p>`, true) +
+      sec("lehrer", "Lehrer",
+        `<p class="tr-note">With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose. The level's taught networks go to the duck and run there as its moves.</p>` +
+        `<label class="rb-check"><input type="checkbox" id="rbMirror"> Puppet follows the duck</label>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbToDuck" type="button">Duck takes the puppet's pose</button></div>` +
+        `<div id="rbMotions" data-i18n-skip></div>`, true) +
+      sec("twin", "Robot log (digital twin)",
+        `<p class="tr-note">While the duck is on Kern's controller: every tick's 61 observations and 14 actions. The file goes to the Lehrer's comparison with the simulation (kern_lehrer --abgleich, docs/kalibrierung.md).</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbLogOn" type="button">Record</button><button class="btn small" id="rbLogOff" type="button">Stop</button>` +
+        `<button class="btn small" id="rbLogSave" type="button">Download CSV</button><button class="btn small" id="rbLogClear" type="button">Clear</button></div>` +
+        `<p class="tr-note" id="rbLogState" data-i18n-skip></p>`, true) +
+      sec("regs", "Registers",
+        field("Servo", `<select class="txt" id="rbRegId">${ROBOT_IDS.map(id => `<option value="${id}">${id}</option>`).join("")}</select>`) +
+        `<div class="tr-buttons"><button class="btn small" id="rbDump" type="button">Read 0-86</button><button class="btn small" id="rbReboot" type="button">Reboot (0x08)</button></div>` +
+        `<div class="tr-buttons"><input class="num" id="rbRegAddr" placeholder="addr" inputmode="numeric"><select class="txt" id="rbRegSize"><option value="1">1 byte</option><option value="2">2 bytes</option></select>` +
+        `<input class="num" id="rbRegValue" placeholder="value" inputmode="numeric"><label class="rb-check"><input type="checkbox" id="rbRegUnlock"> EEPROM (unlock)</label><button class="btn small" id="rbRegWrite" type="button">Write</button></div>` +
+        `<p class="tr-note bad" id="rbRegDanger" data-i18n-skip></p><div class="rb-regs" id="rbRegs" data-i18n-skip></div>`, true) +
+      sec("system", "System",
+        `<div class="tr-buttons"><button class="btn small" id="rbSysRefresh" type="button">Refresh</button></div>` +
+        `<div id="rbSys" class="rb-sys" data-i18n-skip></div><div id="rbCheck"></div>`, true) +
+      sec("wifi", "Wi-Fi",
+        `<div class="tr-buttons"><button class="btn small" id="rbWifiScan" type="button">Search networks</button>` +
+        `<button class="btn small" id="rbHotspotOn" type="button">Hotspot on</button><button class="btn small" id="rbHotspotOff" type="button">Hotspot off</button></div>` +
+        `<p class="tr-note" id="rbWifiState" data-i18n-skip></p><div id="rbWifiList" data-i18n-skip></div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbWifiSsid" placeholder="network" spellcheck="false" autocomplete="off"><input class="txt" id="rbWifiPsk" type="password" placeholder="password" autocomplete="off">` +
+        `<button class="btn small" id="rbWifiConnect" type="button">Connect</button></div>`, true) +
+      sec("ssh", "SSH keys",
+        `<p class="tr-note">Paste a public key (one line: type, key, comment); then this computer logs in without a password.</p>` +
+        `<textarea id="rbSshKey" class="rb-file rb-short" spellcheck="false" data-i18n-skip></textarea>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbSshAdd" type="button">Add key</button></div><div id="rbSshList" data-i18n-skip></div>`, true) +
+      sec("update", "Updates",
+        `<div class="tr-buttons"><button class="btn small" id="rbUpdCheck" type="button">Check</button><button class="btn small go" id="rbUpdApply" type="button" disabled>Install the new build</button></div>` +
+        `<p class="tr-note" id="rbUpd" data-i18n-skip></p>`, true) +
+      sec("camera", "Camera",
+        `<div class="tr-buttons"><label class="rb-check"><input type="checkbox" id="rbCamOn"> Live (2 pictures a second)</label><button class="btn small" id="rbCamShot" type="button">Picture</button></div>` +
+        `<img id="rbCam" class="rb-cam" alt="" hidden>`, true) +
+      sec("audio", "Speaker and microphone",
+        `<div class="tr-buttons">${["greet", "inquire", "chirp", "peck", "alarm"].map(t => `<button class="btn small" data-voice="${t}" type="button">${t}</button>`).join("")}</div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbSay" placeholder="text" spellcheck="false"><button class="btn small" id="rbSayGo" type="button">Say</button></div>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbMic" type="button">Microphone level</button><button class="btn small" id="rbAudioDev" type="button">Devices</button></div>` +
+        `<p class="tr-note" id="rbAudio" data-i18n-skip></p>`, true) +
+      sec("ai", "AI",
+        field("Endpoint", `<input class="txt" id="rbAiUrl" placeholder="http://mag.local:8000/v1" spellcheck="false" autocomplete="off">`) +
+        field("Model", `<input class="txt" id="rbAiModel" spellcheck="false" autocomplete="off">`) +
+        field("Key", `<input class="txt" id="rbAiKey" type="password" autocomplete="off">`) +
+        `<div class="tr-buttons"><label class="rb-check"><input type="checkbox" id="rbAiSpeak"> Speak the answers</label><label class="rb-check"><input type="checkbox" id="rbAiCam"> Show the camera's picture</label><button class="btn small" id="rbAiSave" type="button">Save</button></div>` +
+        `<div id="rbAiLog" class="rb-logs" data-i18n-skip></div>` +
+        `<div class="tr-buttons"><input class="txt" id="rbAiText" placeholder="say something to the duck" spellcheck="false"><button class="btn small go" id="rbAiSend" type="button">Send</button></div>`, true) +
+      sec("power", "Power",
+        `<p class="tr-note">On its controller the duck sits down first; then the servos let go and the board shuts down or reboots.</p>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbShutdown" type="button">Shut down</button><button class="btn small" id="rbReboot2" type="button">Reboot the board</button></div>`, true) +
+      sec("file", "Calibration file",
+        `<p class="tr-note">/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.</p>` +
+        `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbLoad" type="button">Read</button><button class="btn small" id="rbSave" type="button">Save</button></div>`, true) +
+      sec("log", "Log", `<div id="rbLog" class="rb-logs" data-i18n-skip></div>`, true);
+    this.el = {};
+    for (const n of this.host.querySelectorAll("[id]")) this.el[n.id] = n;
+    for (const h of this.host.querySelectorAll(".sec-head")) h.onclick = () => h.parentElement.classList.toggle("closed");
+    const el = this.el;
+    el.rbAddress.value = this.defaultAddress();
+    el.rbConnect.onclick = () => this.connect(el.rbAddress.value);
+    el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
+    el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
+    el.rbRelease.onclick = () => this.act("estop");
+    el.rbStop.onclick = () => this.act("stop");
+    el.rbIdle.onclick = () => this.act("idle", {on: !el.rbIdle.classList.contains("on")});
+    el.rbScan.onclick = () => this.act("scan", {}, r => this.toast(`Answer: ${r.found.join(", ") || "none"}` + (r.lost.length ? ` · missing: ${r.lost.join(", ")}` : "")));
+    el.rbTiming.onclick = () => this.act("timing", {n: 200}, r => this.toast(`200 reads: min ${r.min_ms.toFixed(2)} ms, mean ${r.avg_ms.toFixed(2)}, p99 ${r.p99_ms.toFixed(2)}, max ${r.max_ms.toFixed(2)}, ${r.fails} misses`));
+    el.rbFind.onclick = () => this.find();
+    el.rbSelectAll.onclick = () => { for (const id of ROBOT_IDS) this.selected.add(id); this.renderRows(true); };
+    el.rbSelectNone.onclick = () => { this.selected.clear(); this.renderRows(true); };
+    el.rbCalibrate.onclick = () => this.calibrate();
+    el.rbUndo.onclick = () => this.act("undo", {}, r => { this.toast(`Undone: ${r.undone.join(", ") || "none"}`); this.call("poses").then(p => p.ok && this.renderPoses(p.poses)); });
+    el.rbSavePose.onclick = () => this.act("save_pose", {name: el.rbPoseName.value}, r => { this.renderPoses(r.poses); this.toast(`Saved: ${r.file}`); });
+    // the IMU mounting
+    for (const b of this.host.querySelectorAll("[data-imu]")) b.onclick = () => this.imuStep(b);
+    el.rbImuSolve.onclick = () => this.imuSolve();
+    el.rbImuApply.onclick = () => this.imuApply();
+    // walking
+    const twist = () => [+el.rbVx.value, +el.rbVy.value, +el.rbWz.value];
+    for (const r of [el.rbVx, el.rbVy, el.rbWz]) r.oninput = () => { el[r.id + "Out"].textContent = r.value; if (this.walking) this.call("walk", {on: 1, twist: twist()}); };
+    for (const r of [el.rbYaw, el.rbPitch]) r.oninput = () => { el[r.id + "Out"].textContent = r.value; if (this.walking) this.call("look", {yaw: +el.rbYaw.value, pitch: +el.rbPitch.value, hold: -1}); };
+    el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
+    el.rbWalkStop.onclick = () => { for (const r of [el.rbVx, el.rbVy, el.rbWz]) { r.value = 0; el[r.id + "Out"].textContent = "0"; } this.act("walk", {on: 0}); };
+    el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
+    el.rbBtScan.onclick = async () => {
+      el.rbBtList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
+      const r = await this.call("bt_scan");
+      el.rbBtList.innerHTML = r.ok ? r.devices.map(d => `<div class="rb-found"><b>${escHtml(d.name)}</b><span class="dim">${escHtml(d.mac)}</span><button class="btn small" data-btpair="${escHtml(d.mac)}" type="button">${tr("Pair")}</button></div>`).join("") : `<p class="tr-note bad">${escHtml(r.error)}</p>`;
+    };
+    el.rbPadCheck.onclick = () => this.act("pad_state", {}, r => { el.rbPadInfo.textContent = r.connected ? `${r.name} · ${r.axes.join(" ")} · ${r.buttons}` : tr("No pad on the duck"); });
+    el.rbAuto.onchange = () => this.act("autonomous", {on: el.rbAuto.checked});
+    el.rbPad.onchange = () => (el.rbPad.checked ? this.padOn() : this.padOff());
+    el.rbBeak.onclick = () => { this.beak = !this.beak; this.act("mouth", {open: this.beak ? 1 : 0}); };
+    el.rbQuack.onclick = () => this.act("quack");
+    // the Lehrer
+    el.rbMirror.onchange = () => {
+      this.mirror = el.rbMirror.checked;
+      if (this.mirror && !this.getState()?.trainer) this.runCommand?.({cmd: "trainer", open: true});
+    };
+    el.rbToDuck.onclick = () => {
+      const r = this.engine.command({cmd: "trainerPose"});
+      if (!r?.ok) { this.toast(tr(r?.error || "Open the Lehrer first")); return; }
+      const rad = [];
+      let k = 0;
+      ROBOT_IDS.forEach((id, i) => rad.push(i === ROBOT_MOUTH ? null : r.joints[k++]));
+      this.act("joints", {rad, seconds: this.seconds(), mode: this.el.rbMode.value});
+    };
+    // the robot log
+    el.rbLogOn.onclick = () => this.act("log", {on: true});
+    el.rbLogOff.onclick = () => this.act("log", {on: false});
+    el.rbLogClear.onclick = () => this.act("log", {clear: true});
+    el.rbLogSave.onclick = () => this.act("log", {csv: true}, r => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([r.csv], {type: "text/csv"}));
+      a.download = "micro-duck-log.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    // registers
+    el.rbDump.onclick = () => this.dump();
+    el.rbReboot.onclick = () => this.act("reboot", {id: +el.rbRegId.value}, () => this.toast(`${el.rbRegId.value} reboots (about 0.8 s, torque off)`));
+    el.rbRegAddr.oninput = () => { el.rbRegDanger.textContent = this.registers?.danger?.[String(+el.rbRegAddr.value)] || ""; };
+    el.rbRegWrite.onclick = () => {
+      const addr = +el.rbRegAddr.value, value = +el.rbRegValue.value;
+      if (!Number.isInteger(addr) || !Number.isInteger(value) || el.rbRegAddr.value === "" || el.rbRegValue.value === "") { this.toast("Address and value: whole numbers"); return; }
+      const danger = this.registers?.danger?.[String(addr)];
+      if (danger && !confirm(`${danger}. Write ${value} to register ${addr} of servo ${el.rbRegId.value}?`)) return;
+      this.act("write_reg", {id: +el.rbRegId.value, addr, size: +el.rbRegSize.value, value, unlock: el.rbRegUnlock.checked},
+        r => { this.toast(`Register ${addr}: ${r.old} -> ${r.new}${r.same ? "" : " (reads back differently: read only? out of range?)"}`); this.dump(); });
+    };
+    // the system pages
+    el.rbSysRefresh.onclick = () => this.system();
+    el.rbWifiScan.onclick = () => this.wifi(true);
+    el.rbWifiConnect.onclick = () => this.act("wifi_connect", {ssid: el.rbWifiSsid.value, psk: el.rbWifiPsk.value}, () => { el.rbWifiPsk.value = ""; this.toast(tr("Connected")); this.wifi(false); });
+    el.rbHotspotOn.onclick = () => this.act("hotspot", {on: true}, r => { el.rbWifiState.textContent = `Hotspot ${r.ssid} · ${r.psk} · ${r.address}`; });
+    el.rbHotspotOff.onclick = () => this.act("hotspot", {on: false}, () => this.wifi(false));
+    el.rbSshAdd.onclick = () => this.act("ssh_add", {key: el.rbSshKey.value}, r => { el.rbSshKey.value = ""; this.renderKeys(r); });
+    el.rbUpdCheck.onclick = () => this.act("update_check", {}, r => {
+      el.rbUpd.textContent = `${tr("On the duck")}: ${r.installed || "-"} · kernengine.de: ${r.available}` + (r.newer ? ` · ${tr("a newer build")}` : ` · ${tr("up to date")}`);
+      el.rbUpdApply.disabled = !r.newer;
+    });
+    el.rbUpdApply.onclick = () => { if (confirm(tr("Install the new build? The daemon restarts (about a minute)."))) this.act("update_apply", {}, () => this.toast(tr("The update runs; the panel reconnects by itself"))); };
+    el.rbCamShot.onclick = () => this.cameraShot();
+    el.rbCamOn.onchange = () => { clearInterval(this.camTimer); if (el.rbCamOn.checked) { this.cameraShot(); this.camTimer = setInterval(() => this.cameraShot(), 500); } };
+    el.rbSayGo.onclick = () => this.act("speak", {text: el.rbSay.value});
+    el.rbMic.onclick = () => this.act("mic_level", {}, r => { el.rbAudio.textContent = `${tr("Microphone")}: ${r.dbfs} dBFS`; });
+    el.rbAudioDev.onclick = () => this.act("audio", {}, r => { el.rbAudio.textContent = `${r.speakers}\n${r.microphones}`; });
+    el.rbAiSave.onclick = () => this.act("ai_config", {set: {url: el.rbAiUrl.value, model: el.rbAiModel.value, speak: el.rbAiSpeak.checked, ...(el.rbAiKey.value ? {key: el.rbAiKey.value} : {})}}, () => { el.rbAiKey.value = ""; this.toast(tr("Saved")); });
+    el.rbAiSend.onclick = () => this.aiSend();
+    el.rbAiText.onkeydown = e => { if (e.key === "Enter") this.aiSend(); };
+    el.rbShutdown.onclick = () => { if (confirm(tr("Shut the duck down?"))) this.act("power", {action: "shutdown"}); };
+    el.rbReboot2.onclick = () => { if (confirm(tr("Reboot the duck's board?"))) this.act("power", {action: "reboot"}); };
+    for (const h of this.host.querySelectorAll('[data-rsec="system"] .sec-head, [data-rsec="wifi"] .sec-head, [data-rsec="ssh"] .sec-head, [data-rsec="ai"] .sec-head'))
+      h.addEventListener("click", () => {
+        const id = h.parentElement.dataset.rsec;
+        if (h.parentElement.classList.contains("closed") || !this.info) return;
+        if (id === "system") this.system();
+        if (id === "wifi") this.wifi(false);
+        if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
+        if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
+      });
+    el.rbLoad.onclick = () => this.act("calibration", {}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); });
+    el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); this.toast("Calibration saved"); });
+    this.host.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (!b || b.disabled) return;
+      const opts = {seconds: this.seconds(), mode: this.el.rbMode.value};
+      if (b.dataset.official) this.act("official", {key: b.dataset.official, ...opts});
+      if (b.dataset.skill) this.act("skill", {name: b.dataset.skill});
+      if (b.dataset.voice) this.act("voice", {tag: b.dataset.voice});
+      if (b.dataset.btpair) this.act("bt_pair", {mac: b.dataset.btpair}, () => this.toast(tr("Paired: the pad drives the duck when it is on its controller")));
+      if (b.dataset.asgait) this.sendPolicy(b.dataset.asgait);
+      if (b.dataset.sshdel && confirm(`${tr("Remove the key")} ${b.dataset.sshdel}?`)) this.act("ssh_remove", {fingerprint: b.dataset.sshdel}, r => this.renderKeys(r));
+      if (b.dataset.wifi) { this.el.rbWifiSsid.value = b.dataset.wifi; this.el.rbWifiPsk.focus(); }
+      if (b.dataset.gopose) this.act("go_pose", {file: b.dataset.gopose, ...opts});
+      if (b.dataset.delpose && confirm(`Delete the pose ${b.dataset.delpose}? (It goes to the bin.)`)) this.act("delete_pose", {file: b.dataset.delpose}, r => this.renderPoses(r.poses));
+      if (b.dataset.sendmotion) this.sendMotion(b.dataset.sendmotion);
+      if (b.dataset.playmotion) this.act("skill", {name: b.dataset.playmotion});
+      const row = b.closest("[data-id]");
+      const id = row ? +row.dataset.id : NaN;
+      if (b.dataset.hold != null) this.act("torque", {ids: [id], on: +b.dataset.hold}, r => this.reportTorque(r));
+      if (b.dataset.jog) {
+        const r = this.rows.get(id);
+        if (r?.at) this.act("goal", {id, pos: r.goal + +b.dataset.jog});
+      }
+      if (b.dataset.dir) this.act("set_dir", {id, dir: -this.direction(id)}, r => { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); });
+      if (b.dataset.setid) {
+        const to = +this.host.querySelector(`[data-target="${b.dataset.setid}"]`).value;
+        this.act("set_id", {old: +b.dataset.setid, new: to}, () => { this.toast(`Servo ${b.dataset.setid} is now ${to}: stick the number on it`); this.find(); });
+      }
+    });
+    this.host.addEventListener("change", e => {
+      const c = e.target.closest("[data-pick]");
+      if (c) { if (c.checked) this.selected.add(+c.dataset.pick); else this.selected.delete(+c.dataset.pick); }
+      if (e.target.closest("[data-confirm]")) this.syncImuApply();
+    });
+    this.buildRows();
+    this.sync();
+  }
+
+  seconds() { const s = parseFloat(this.el.rbSeconds.value); return Number.isFinite(s) && s >= 0 ? Math.min(s, 20) : 2; }
+
+  reportTorque(r) {
+    const bad = Object.entries(r.bad || {});
+    if (bad.length) this.toast(bad.map(([id, why]) => `${id}: ${why}`).join(" · "));
+  }
+
+  // ---- directions (the calibration file's) ----
+  parseDirections(text) {
+    const d = {};
+    let id = null;
+    for (const line of (text || "").split("\n")) {
+      const mi = line.match(/^id = (\d+)/);
+      if (mi) id = +mi[1];
+      const md = line.match(/^direction = (-?1)/);
+      if (md && id != null) d[id] = +md[1];
+    }
+    this.directions = d;
+  }
+  direction(id) { return this.directions?.[id] ?? -1; }
+
+  // ---- finding servos ----
+  async find() {
+    this.el.rbFound.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
+    const r = await this.call("find");
+    if (!r.ok) { this.el.rbFound.innerHTML = `<p class="tr-note bad">${escHtml(r.error)}</p>`; return; }
+    const free = ROBOT_IDS.filter(id => !r.found.some(f => f.id === id));
+    const opts = free.map(id => `<option value="${id}">${id} · ${ROBOT_NAMES[ROBOT_IDS.indexOf(id)]}</option>`).join("");
+    this.el.rbFound.innerHTML = r.found.map(f => {
+      const what = f.kind === "imu" ? tr("IMU board") : f.known ? `${f.joint}` : tr("new servo");
+      const set = f.kind === "servo" && !f.known && free.length
+        ? `<select class="txt" data-target="${f.id}">${opts}</select><button class="btn small" data-setid="${f.id}" type="button">${tr("Set id")}</button>` : "";
+      return `<div class="rb-found"><b>${f.id}</b><span>${escHtml(what)}${f.firmware ? ` · fw ${f.firmware}` : ""}</span>${set}</div>`;
+    }).join("") + (r.missing.length ? `<p class="tr-note">${tr("Not on the bus")}: ${r.missing.join(", ")}</p>` : `<p class="tr-note">${tr("All 15 servos answer.")}</p>`);
+  }
+
+  // ---- the zero calibration ----
+  async calibrate() {
+    const ids = ROBOT_IDS.filter(id => this.selected.has(id));
+    if (!ids.length) { this.toast(tr("Select the servos to calibrate in the table")); return; }
+    const plan = await this.call("calib_plan", {ids});
+    if (!plan.ok) { this.toast(tr(plan.error)); return; }
+    const far = plan.rows.filter(r => r.diff_deg != null && Math.abs(r.diff_deg) > plan.big_deg);
+    if (far.length && !confirm(`${far.map(r => `${r.id}: ${r.diff_deg}°`).join(", ")} - more than ${plan.big_deg}° from zero. Calibrate anyway?`)) return;
+    this.act("calibrate", {ids}, r => {
+      const bad = Object.entries(r.bad);
+      const big = Object.entries(r.big || {});
+      this.toast(`Calibrated: ${r.calibrated.join(", ") || "none"}` + (bad.length ? ` · not: ${bad.map(([id, w]) => `${id} (${w})`).join(", ")}` : "") +
+        (big.length ? ` · far from zero: ${big.map(([id, d]) => `${id} ${d}°`).join(", ")} - check the direction` : ""));
+      this.call("poses").then(p => p.ok && this.renderPoses(p.poses));
+      this.call("calibration").then(c => { if (c.ok) { this.el.rbFile.value = c.text; this.parseDirections(c.text); } });
+    });
+  }
+
+  // ---- poses ----
+  renderPoses(poses) {
+    if (!this.el) return;
+    this.el.rbPoses.innerHTML = (poses || []).map(p => `<div class="rb-found"><b>${escHtml(p.name)}</b><span class="dim">${escHtml(p.time)}</span>` +
+      `<button class="btn small" data-gopose="${escHtml(p.file)}" type="button">${tr("Go")}</button><button class="btn small" data-delpose="${escHtml(p.file)}" type="button">${tr("Delete")}</button></div>`).join("");
+  }
+
+  // ---- the IMU mounting ----
+  async imuStep(b) {
+    const step = b.dataset.imu;
+    if (this.imuRecording === step) {
+      const r = await this.call("imu_record", {step, on: false});
+      this.imuRecording = null;
+      b.textContent = tr("Start");
+      this.host.querySelector(`[data-imucount="${step}"]`).textContent = `${r.n}`;
+      return;
+    }
+    if (this.imuRecording) { this.toast(tr("Finish the step under way first")); return; }
+    const r = await this.call("imu_record", {step, on: true});
+    if (!r.ok) { this.toast(tr(r.error)); return; }
+    this.imuRecording = step;
+    b.textContent = tr("Done");
+  }
+
+  async imuSolve() {
+    const r = await this.call("imu_solve", {mode: this.el.rbImuMode.value});
+    this.imuResult = r;
+    const el = this.el;
+    const steps = Object.values(r.steps || {}).map(s => `<div class="${s.ok ? "" : "bad"}">${escHtml(s.name)}: ${escHtml(s.msg || "")}${s.skew_deg != null ? ` · askew ${s.skew_deg}°` : ""}</div>`).join("");
+    if (!r.ok) {
+      el.rbImuResult.innerHTML = `<p class="tr-note bad">${escHtml(r.reason || r.error || "")}</p>${steps}<p class="tr-note">${tr("Do again")}: ${(r.redo || []).join(", ")}</p>`;
+      el.rbImuApply.disabled = true;
+      return;
+    }
+    const q = r.quality || {}, p = r.parts || {};
+    el.rbImuResult.innerHTML = steps +
+      `<p class="tr-note">Quality ${escHtml(q.grade || "")} · forward-back ${q.fb_pair_deg ?? "-"}° · left-right ${q.lr_pair_deg ?? "-"}° · cross ${q.cross_deg ?? "-"}° · askew ${q.max_skew_deg ?? "-"}°</p>` +
+      `<p class="tr-note">Correction ${p.total_deg}° (pitch ${p.pitch_deg}°, roll ${p.roll_deg}°, yaw ${p.yaw_deg}°) · ${escHtml(r.standard?.text || "")} (${r.standard?.off_deg ?? "-"}° off)</p>` +
+      (r.notes || []).map(n => `<p class="tr-note dim">${escHtml(n)}</p>`).join("") +
+      (r.confirm || []).map((c, i) => `<label class="rb-check bad"><input type="checkbox" data-confirm="${i}"> ${escHtml(c)}</label>`).join("") +
+      `<p class="tr-note">New mount [w x y z]: ${(r.mount || []).map(v => v.toFixed(6)).join(" ")}</p>`;
+    this.syncImuApply();
+  }
+
+  syncImuApply() {
+    const r = this.imuResult;
+    const all = [...this.host.querySelectorAll("[data-confirm]")].every(c => c.checked);
+    this.el.rbImuApply.disabled = !(r?.ok && r.mount && all);
+  }
+
+  imuApply() {
+    const r = this.imuResult;
+    if (!r?.ok || !r.mount) return;
+    // a coarse result is checked again standing: written as not yet verified
+    this.act("imu_apply", {mount: r.mount, verified: this.el.rbImuMode.value !== "coarse"}, x => {
+      this.toast(tr("IMU mount written"));
+      this.el.rbFile.value = x.text;
+      if (this.info) { this.info.imu_mount = r.mount; this.info.imu_mount_verified = this.el.rbImuMode.value !== "coarse"; }
+      this.renderImuMount();
+    });
+  }
+
+  renderImuMount() {
+    if (!this.el || !this.info) return;
+    this.el.rbImuMount.textContent = `Present mount [w x y z]: ${(this.info.imu_mount || []).map(v => (+v).toFixed(6)).join(" ")} · ${this.info.imu_mount_verified ? "verified" : "not verified"}`;
+  }
+
+  // ---- the Lehrer's networks on the duck ----
+  renderMotions() {
+    if (!this.el) return;
+    const level = (this.getState()?.motions || []).filter(m => m.bytes > 0);
+    const duck = this.duckMotions || [];
+    this.el.rbMotions.innerHTML =
+      (level.length ? `<p class="tr-note">${tr("The level's taught motions")}:</p>` + level.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-sendmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("To the duck")}</button><button class="btn small" data-asgait="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"} title="${tr("As the duck's walking network (velstand.onnx)")}">${tr("As walking network")}</button></div>`).join("") : "") +
+      (duck.length ? `<p class="tr-note">${tr("On the duck")}:</p>` + duck.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-playmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("Play")}</button></div>`).join("") : "");
+  }
+
+  async sendMotion(name) {
+    const net = this.engine.command({cmd: "trainerNet", name});
+    if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
+    const m = (this.getState()?.motions || []).find(x => x.name === name);
+    this.act("motion", {name, duration: m?.duration ?? 1.2, onnx: net.onnx}, r => { this.duckMotions = r.motions; this.renderMotions(); this.toast(`${name}: ${tr("on the duck")}`); });
+  }
+
+  async sendPolicy(name) {
+    if (!confirm(`${name}: ${tr("replace the duck's walking network (velstand.onnx) with it?")}`)) return;
+    const net = this.engine.command({cmd: "trainerNet", name});
+    if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
+    this.act("policy", {file: "velstand.onnx", onnx: net.onnx}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
+  }
+
+  // ---- a gamepad (the Gamepad API), as the robot's pad drives it ----
+  padOn() {
+    clearInterval(this.padTimer);
+    this.padTimer = setInterval(() => {
+      const pad = [...(navigator.getGamepads?.() || [])].find(p => p && p.connected);
+      this.el.rbPadState.textContent = pad ? `${pad.id}` : tr("No gamepad: press a button on it");
+      if (!pad || !this.walking) return;
+      const b = i => !!pad.buttons[i]?.pressed;
+      const dead = v => Math.abs(v) < 0.12 ? 0 : v;
+      // the robot's buttons (PlayInput::robot): A sit/stand, B pick, LB / RB kicks, Y roulade, X beak, LT chirp, RT wheee, back jump
+      const buttons = (b(0) ? 1 : 0) | (b(1) ? 2 : 0) | (b(4) ? 4 : 0) | (b(5) ? 8 : 0) | (b(3) ? 16 : 0) | (b(2) ? 32 : 0) | (b(6) ? 64 : 0) | (b(7) ? 128 : 0) | (b(8) ? 256 : 0);
+      this.call("pad", {x: dead(pad.axes[0] || 0), y: -dead(pad.axes[1] || 0), buttons, chirp: b(6)});
+    }, 50);
+  }
+  padOff() {
+    clearInterval(this.padTimer);
+    this.padTimer = null;
+    if (this.el) { this.el.rbPad.checked = false; this.el.rbPadState.textContent = ""; }
+  }
+
+  // ---- the system pages ----
+  async system() {
+    const r = await this.call("system");
+    if (!r.ok) return;
+    const up = r.uptime_s != null ? `${Math.floor(r.uptime_s / 3600)} h ${Math.floor(r.uptime_s % 3600 / 60)} min` : "-";
+    const b = r.battery || {};
+    this.el.rbSys.innerHTML = [
+      [tr("Board"), `${escHtml(r.hostname)} · ${(r.addresses || []).join(", ")}`],
+      [tr("Running"), `${up} · ${tr("load")} ${r.load ?? "-"} · ${r.cpu_temp_c ?? "-"} °C · ${r.cpu_mhz ?? "-"} MHz`],
+      [tr("Memory"), `${r.mem_free_mb ?? "-"} / ${r.mem_total_mb ?? "-"} MB · ${tr("disk free")} ${r.disk_free_mb ?? "-"} MB`],
+      [tr("Battery"), `${b.percent != null ? b.percent + " % · " : ""}${b.pack_volts ?? b.volts ?? "-"} V · ${escHtml(tr(b.state || ""))}`],
+      [tr("Build"), escHtml(r.build?.sha || "-")],
+    ].map(([k, v]) => `<div class="rb-reg"><span></span><span>${k}</span><b>${v}</b></div>`).join("");
+    this.el.rbCheck.innerHTML = (r.checklist || []).map(c => `<div class="rb-found"><b>${c.done ? "✓" : "○"}</b><span>${escHtml(tr(c.what))}</span><span class="dim">${escHtml(tr(c.note))}</span></div>`).join("");
+  }
+
+  async wifi(scan) {
+    const st = await this.call("wifi_status");
+    if (!st.ok) { this.el.rbWifiState.textContent = tr(st.error); return; }
+    const w = (st.devices || []).find(d => d.type === "wifi");
+    this.el.rbWifiState.textContent = `${tr(st.mode === "hotspot" ? "Hotspot" : st.mode === "wifi" ? "Wi-Fi" : "No network")}${w ? ` · ${w.device} · ${w.connection || ""}` : ""}`;
+    if (!scan) return;
+    this.el.rbWifiList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
+    const r = await this.call("wifi_scan");
+    this.el.rbWifiList.innerHTML = r.ok ? r.networks.map(n => `<div class="rb-found"><b>${n.in_use ? "●" : ""}</b><span>${escHtml(n.ssid)}</span><span class="dim">${n.signal} % ${escHtml(n.security || "")}</span><button class="btn small" data-wifi="${escHtml(n.ssid)}" type="button">${tr("Choose")}</button></div>`).join("") : `<p class="tr-note bad">${escHtml(r.error)}</p>`;
+  }
+
+  renderKeys(r) {
+    this.el.rbSshList.innerHTML = `<p class="tr-note">${tr("User")}: ${escHtml(r.user)}</p>` + (r.keys || []).map(k => `<div class="rb-found"><span>${escHtml(k.type)}</span><span>${escHtml(k.comment)}</span><span class="dim">${escHtml(k.fingerprint)}</span><button class="btn small" data-sshdel="${escHtml(k.fingerprint)}" type="button">${tr("Remove")}</button></div>`).join("");
+  }
+
+  /** The camera's still from the duck's own origin (http 8080 or https 8443, like the WebSocket). */
+  cameraShot() {
+    const where = this.address && this.socketUrl(this.address);
+    if (!where || !this.info) return;
+    const img = this.el.rbCam;
+    img.hidden = false;
+    img.src = where.url.replace(/^ws/, "http").replace("/robot/ws", "/robot/camera.jpg") + "?t=" + Date.now();
+  }
+
+  async aiSend() {
+    const text = this.el.rbAiText.value.trim();
+    if (!text) return;
+    this.el.rbAiText.value = "";
+    this.chat = this.chat || [];
+    this.chat.push({role: "user", content: text});
+    this.renderChat();
+    const r = await this.call("ai_chat", {messages: this.chat.filter(m => m.role !== "error").map(m => ({role: m.role, content: m.content.replace(/  \[.*\]$/, "")})).slice(-20), camera: this.el.rbAiCam.checked});
+    if (!r.ok) { this.chat.push({role: "error", content: r.error}); this.renderChat(); return; }
+    this.chat.push({role: "assistant", content: r.reply + (r.tools?.length ? `  [${r.tools.map(t => `${t.tool}: ${t.result}`).join(", ")}]` : "")});
+    this.renderChat();
+  }
+
+  renderChat() {
+    this.el.rbAiLog.innerHTML = (this.chat || []).map(m => `<div class="rb-log ${m.role === "error" ? "bad" : ""}"><span class="dim">${m.role === "user" ? tr("You") : m.role === "assistant" ? tr("Duck") : "!"}</span> ${escHtml(m.content)}</div>`).join("");
+    this.el.rbAiLog.scrollTop = 1e9;
+  }
+
+  // ---- registers ----
+  async dump() {
+    const r = await this.call("dump", {id: +this.el.rbRegId.value});
+    if (!r.ok) { this.toast(tr(r.error)); return; }
+    this.raw = r.raw;
+    this.renderRegisterTable();
+  }
+
+  renderRegisterTable() {
+    if (!this.el || !this.registers) return;
+    const raw = this.raw;
+    this.el.rbRegs.innerHTML = this.registers.registers.map(g => {
+      const v = raw ? (g.size === 1 ? raw[g.addr] : raw[g.addr] | raw[g.addr + 1] << 8) : "";
+      const danger = this.registers.danger[String(g.addr)];
+      return `<div class="rb-reg${danger ? " danger" : ""}" title="${escHtml(danger || "")}"><span>${g.addr}</span><span>${escHtml(g.name)}</span><span class="dim">${escHtml(g.area)}</span><b>${v}</b></div>`;
+    }).join("");
+  }
+
+  sync() {
+    if (!this.el) return;
+    const on = !!this.info;
+    for (const b of this.host.querySelectorAll("button")) {
+      if (b.id === "rbConnect" || b.id === "rbTrust" || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
+      b.disabled = !on;
+    }
+    for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
+    if (on) this.el.rbImuApply.disabled = this.el.rbUpdApply.disabled = true;
+    if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); } });
+    this.renderMotions();
+    this.renderRows(true);
+  }
+
+  // ---- the servo table: built once, its cells updated in place (a click never meets a new button) ----
+  buildRows() {
+    const head = `<div class="rb-row rb-head"><span></span><span>Id</span><span>Joint</span><span>Angle</span><span>Raw</span><span>°C</span><span>V</span><span>mA</span><span></span></div>`;
+    this.el.rbRows.innerHTML = head + ROBOT_IDS.map((id, i) =>
+      `<div class="rb-row off" data-id="${id}"><input type="checkbox" data-pick="${id}" aria-label="Select ${id}">` +
+      `<b>${id}</b><span class="rb-name" data-i18n-skip>${ROBOT_NAMES[i].replace(/_/g, " ")}</span>` +
+      `<span data-c="angle" data-i18n-skip>-</span><span data-c="raw" data-i18n-skip>-</span><span data-c="temp" data-i18n-skip></span><span data-c="volt" data-i18n-skip></span><span data-c="ma" data-i18n-skip></span>` +
+      `<span class="rb-acts"><button class="btn small" data-jog="-20" type="button" title="Goal 20 steps down">-</button>` +
+      `<button class="btn small" data-jog="20" type="button" title="Goal 20 steps up">+</button>` +
+      `<button class="btn small" data-dir="1" type="button" title="Flip the joint's direction (calibration file)" data-i18n-skip>−</button>` +
+      `<button class="btn small go" data-hold="1" type="button">Hold</button></span></div>`).join("");
+    this.rowEls = new Map();
+    for (const row of this.el.rbRows.querySelectorAll("[data-id]")) {
+      const c = {row};
+      for (const n of row.querySelectorAll("[data-c]")) c[n.dataset.c] = n;
+      c.pick = row.querySelector("[data-pick]");
+      c.hold = row.querySelector("[data-hold]");
+      c.jogs = row.querySelectorAll("[data-jog]");
+      c.dir = row.querySelector("[data-dir]");
+      this.rowEls.set(+row.dataset.id, c);
+    }
+  }
+
+  renderRows(full = false) {
+    if (!this.el || !this.rowEls) return;
+    const imu = this.imu;
+    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : this.info ? tr("IMU board: no answer") : "";
+    const set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
+    for (const [id, c] of this.rowEls) {
+      const r = this.rows.get(id);
+      const at = !!r?.at, hold = r?.torque === 1;
+      c.row.classList.toggle("off", !at);
+      c.row.classList.toggle("hold", hold);
+      const alarm = at && r.status ? Object.entries(ROBOT_STATUS_BITS).filter(([b]) => r.status & (1 << b)).map(([, n]) => n).join(", ") : "";
+      c.row.classList.toggle("alarm", !!alarm);
+      c.row.title = alarm ? `${tr("Alarm")}: ${alarm}` : "";
+      set(c.angle, at && Number.isFinite(r.rad) ? (r.rad * ROBOT_DEG).toFixed(1) + "°" : "-");
+      set(c.raw, at ? String(r.pos) : "-");
+      set(c.temp, at ? String(r.temp) : "");
+      set(c.volt, at ? r.volt.toFixed(1) : "");
+      set(c.ma, at ? String(Math.round(r.current_ma)) : "");
+      const want = hold ? "0" : "1";
+      if (c.hold.dataset.hold !== want || full) {
+        c.hold.dataset.hold = want;
+        c.hold.textContent = tr(hold ? "Release" : "Hold");
+        c.hold.classList.toggle("go", !hold);
+      }
+      c.hold.disabled = !(at && this.info);
+      for (const j of c.jogs) j.disabled = !(at && hold && this.info);
+      c.dir.disabled = !this.info;
+      set(c.dir, this.direction(id) > 0 ? "+" : "−");
+      if (c.pick.checked !== this.selected.has(id)) c.pick.checked = this.selected.has(id);
+    }
+  }
+}
