@@ -9,6 +9,7 @@
 #include <thread>
 #endif
 
+#include "kern/game/servo.h"
 #include "kern/game/walker_policy.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/recipe.h"
@@ -51,6 +52,7 @@ struct ProbeTask {
   std::string label, kind, task;  // kind: the TaskKind's name (a kind's terms count over all its probe tasks)
   bool imitate = true;        // the jump: with its demonstration's teacher (the recipe's), or without
   bool spread_servos = false; // servos that differ in every quantity a profile can spread
+  std::string servo = {};     // the robot's servos by name (game::servo_profile_named; "": the recipe's)
 };
 
 struct Result {
@@ -67,6 +69,7 @@ Result run_probe_task(const ProbeTask& pt) {
   ledger() = &led;
   Recipe recipe = recipe_for(pt.task);
   if (!pt.imitate) { recipe.imitate = false; recipe.imitate_reward = 0; }
+  if (!pt.servo.empty()) game::servo_profile_named(pt.servo, recipe.servo);
   if (pt.spread_servos) {
     recipe.servo.spread_stiffness = recipe.servo.spread_damping = recipe.servo.spread_torque = 0.1f;
   }
@@ -174,7 +177,9 @@ Result run_probe_task(const ProbeTask& pt) {
 
 BehaviourProbe behaviour_probe(i32 threads) {
   // Every kind of task with its probe tasks; the jump also without its teacher (the recipe's
-  // other way), and standing once with servos that differ in every quantity a profile can spread.
+  // other way), standing once with servos that differ in every quantity a profile can spread, and
+  // walking once on every other servo a training can name (kern_lehrer --profil, mag's standing
+  // order): what such a training computes is part of the id too.
   std::vector<ProbeTask> tasks;
   std::vector<std::string> kinds_run;
   for (const TaskKind& k : task_kinds()) {
@@ -188,6 +193,7 @@ BehaviourProbe behaviour_probe(i32 threads) {
   }
   tasks.push_back({"jump_without_teacher", "jump", "jump", false});
   tasks.push_back({"stand_spread_servos", "stand", "stand", true, true});
+  tasks.push_back({"velocity_hd1910", "velocity", "velocity", true, false, "hd1910"});
 
   std::vector<Result> results(tasks.size());
   const i32 n = static_cast<i32>(tasks.size());

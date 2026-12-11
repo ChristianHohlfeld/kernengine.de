@@ -310,6 +310,36 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
     a->body->center_of_mass = a->body->center_of_mass + v.head_com * S;
 }
 
+namespace {
+
+// The model's own weight (Pollen's MJCF, built with the XL330), and what a robot built with another
+// servo weighs differently: the difference sits where the servos sit - each link carries it by the
+// servo housings it has (kDuckHulls, the MJCF's xl330 geoms: 15 in all) - as a factor on the link's
+// mass and inertia (its centre of mass stays). 1 for the model's own weight.
+f32 duck_model_mass() {
+  f32 m = 0;
+  for (const DuckLinkDef& l : kDuckLinks) m += l.mass;
+  return m;
+}
+f32 duck_build_factor(i32 link, f32 total) {
+  if (total <= 0) return 1.0f;
+  i32 here = 0, all = 0;
+  for (const DuckHullDef& h : kDuckHulls) {
+    if (h.kind != kDuckHousing) continue;
+    ++all;
+    if (h.link == link) ++here;
+  }
+  if (here == 0 || all == 0) return 1.0f;
+  return 1.0f + (total - duck_model_mass()) * static_cast<f32>(here) / static_cast<f32>(all) / kDuckLinks[link].mass;
+}
+// What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
+f32 duck_build_mass(const ServoProfile& p) {
+  if (p.robot_mass > 0) return p.robot_mass;
+  return p.robot_mass_max > p.robot_mass_min ? 0.5f * (p.robot_mass_min + p.robot_mass_max) : 0.0f;
+}
+
+}  // namespace
+
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
@@ -350,22 +380,33 @@ ServoProfile hd1910_profile() {
   p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
   p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
   p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
-  // What training draws around it, as xgoduck_rl trains this servo (the robot's own randomisation stays
-  // the Micro Duck's): the battery 7.4-8.0 V with a sag of 0-0.2 V per N*m (robot/xgoduck_constants.py
-  // vin_range, vin_drop_gain_range), the gearbox's friction budget x0.9-1.3 (tasks/xgoduck_physics.py
-  // SERVO_FRICTION_SCALE_RANGE), the rotor inertia +-10 % (ARMATURE_RANDOMIZATION_RANGE), the command
-  // 0-6 physics steps of 5 ms late (delay_min_lag, delay_max_lag), gear play +-1.5 degrees
-  // (robot_walk_backlash.xml, class backlash: range +-0.02618 rad).
-  p.voltage_min = 7.4f;
-  p.voltage_max = 8.0f;
-  p.voltage_drop_min = 0.0f;
-  p.voltage_drop_max = 0.2f;
+  // What training draws around it. The servo's own, as xgoduck_rl trains this servo: the gearbox's
+  // friction budget x0.9-1.3 (tasks/xgoduck_physics.py SERVO_FRICTION_SCALE_RANGE), the rotor inertia
+  // +-10 % (ARMATURE_RANDOMIZATION_RANGE), gear play +-1.5 degrees (robot_walk_backlash.xml, class
+  // backlash: range +-0.02618 rad), the command 0-6 physics steps of 5 ms late (delay_min_lag,
+  // delay_max_lag; the Micro Duck's own 3-6 lie inside).
   p.friction_scale_min = 0.9f;
   p.friction_scale_max = 1.3f;
   p.spread_armature = 0.1f;
   p.delay_min = 0.0f;
   p.delay_max = 0.030f;
   p.play = 0.026179938779914945f;
+  // The battery is the robot's, not the servo's: the Micro Duck's two cells, 6.5-8.2 V with a sag of
+  // 0-0.2 V per N*m as Pollen trains them (xl330_profile; the daemon's own scale reads 6.6 V empty,
+  // 8.2 V full). The XgoDuck's 7.4-8.0 V would leave a robot on this battery outside what its
+  // network has seen for most of a charge.
+  const ServoProfile duck = xl330_profile();
+  p.voltage_min = duck.voltage_min;
+  p.voltage_max = duck.voltage_max;
+  p.voltage_drop_min = duck.voltage_drop_min;
+  p.voltage_drop_max = duck.voltage_drop_max;
+  // The robot's weight. A HD-1910 weighs 21 g (+-2, Feetech's data sheet HD-1910-C001), the XL330 the
+  // model is built with 18 g: with its 15 servos the robot weighs at least 45 g more than the model.
+  // The replica's builders train on a model of 820 g (kissqy's deployment contract, total_mass_kg 0.82;
+  // fanhao375/microduck-replica docs/HD1910-20261014: mating parts and more), which nobody has put on
+  // scales yet. Between the two until the built robot is weighed (ServoProfile::robot_mass).
+  p.robot_mass_min = duck_model_mass() + 15 * (0.021f - 0.018f);
+  p.robot_mass_max = 0.820f;
   return p;
 }
 
@@ -379,17 +420,19 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
   const Actor* t = level.find(trunk);
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
-  if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
+  if (!t || !t->controller || !a || !a->body || link < 0 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
-  (void)s3;
   const f32* base = kDuckLinks[link].inertia;
+  f32 base_mass = kDuckLinks[link].mass;
   if (t->controller->rollers)
     for (const DuckRollerDef& r : kDuckRollers)
-      if (r.kind < 0 && r.ankle == link) base = r.inertia;
-  f32 inertia[6];
-  std::memcpy(inertia, base, sizeof inertia);
-  for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
+      if (r.kind < 0 && r.ankle == link) { base = r.inertia; base_mass = r.mass; }
+  // A robot built with this servo weighs differently where its servos sit (duck_build_factor): from
+  // the model's numbers each time, so that another profile set later leaves nothing of this one.
+  const f32 built = duck_build_factor(link, p.robot_mass);
+  a->body->mass = base_mass * built * s3;
+  for (int k = 0; k < 6; ++k) a->body->inertia[k] = base[k] * built * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;
@@ -402,12 +445,16 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_voltage = p.voltage;
     j.servo_voltage_drop = p.voltage_drop;
     j.servo_friction_scale = p.friction_scale;
+    // (a robot whose battery was drawn from the profile's range: the torque's ceiling at the range's top)
+    j.servo_voltage_limit = p.voltage > 0 && p.voltage_max > p.voltage_min ? p.voltage_max : 0.0f;
     if (j.play > 0 && p.play > 0) j.play = p.play / rt::kDegree;  // (a duck built with gear play: this servo's)
   }
 }
 
-void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& p) {
-  for (i32 link = 1; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
+void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile) {
+  ServoProfile p = profile;
+  p.robot_mass = duck_build_mass(profile);  // (weighed, else the middle of what it may weigh)
+  for (i32 link = 0; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
   if (Actor* t = level.find(trunk); t && t->controller) t->controller->servo_delay = p.delay;
 }
 
@@ -747,7 +794,11 @@ constexpr f32 kActionScaleWalk = 1.0f, kActionScaleRoller = 0.8f;
 constexpr f32 kStandingActionScale = 1.0f;
 constexpr f32 kHeadLowpass = 1.0f, kLegsLowpass = 1.0f;            // 1 = pass-through
 // The robot's daemon (robotd-params: action_scale 0.9 walking, head_lowpass 0.5, legs_lowpass 0.7),
-// selectable per walker (ControllerComponent::actions = "robot").
+// selectable per walker (ControllerComponent::actions = "robot"). That is how Pollen runs Pollen's
+// networks on Pollen's robot. A walking network Kern's Lehrer trained (its metadata says so: "lehrer")
+// runs on the robot as it was trained - scale 1, no filter: the twin trains what the robot runs, and
+// a filter the network never met changes the gait it learned (the replica's builders measured it on
+// their HD-1910 ducks: at scale 0.83 the stance knee no longer straightens; docs/roboter.md).
 constexpr f32 kRobotActionScaleWalk = 0.9f, kRobotHeadLowpass = 0.5f, kRobotLegsLowpass = 0.7f;
 constexpr f32 kStandingThreshold = 0.05f;                          // DEFAULT_STANDING_THRESHOLD (twist)
 constexpr f32 kChainWindow = 0.15f;                                // CHAIN_WINDOW
@@ -1034,6 +1085,13 @@ bool GameWorld::set_walker_external(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   w->external = on;
+  return true;
+}
+
+bool GameWorld::set_walker_lag(ActorId id, i32 steps) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->lag = steps < 0 ? -1 : min_of(steps, w->delay);
   return true;
 }
 
@@ -1777,6 +1835,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   if (w.sit == Sit::rising && w.sit_remaining <= 0) w.sit = Sit::up;
   // The command each network is trained on, and which network drives.
   std::shared_ptr<const WalkerPolicy> net;
+  bool walking = false;  // the gait's own network drives (not a move, the pick, sitting)
   f32 scale = w.rollers ? kActionScaleRoller : w.robot_actions ? kRobotActionScaleWalk : kActionScaleWalk;
   const f32 twist = std::sqrt(obs[48] * obs[48] + obs[49] * obs[49] + obs[50] * obs[50]);
   if (w.skill >= 0) {
@@ -1815,6 +1874,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (w.gait) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
+    walking = true;
   } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx")) {
     net = walker_policy("alpha_stand.onnx");
     scale = kStandingActionScale;
@@ -1822,7 +1882,11 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else {
     net = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
     w.driving = "walk";
+    walking = true;
   }
+  // (a walking network of Kern's Lehrer on the robot: as trained, see kRobotActionScaleWalk)
+  const bool as_trained = w.robot_actions && walking && net && !net->meta("lehrer").empty();
+  if (as_trained) scale = kActionScaleWalk;
   if (w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == Sit::up) {
     std::memcpy(w.action, w.external_action, sizeof w.action);  // training: the learner drives, as trained
     scale = kActionScaleWalk;
@@ -1846,7 +1910,8 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     // (JointComponent::limit_softness).
     f32 t = clamp(kDuckLinks[j + 1].home + scale * a, -kActuatorTravel, kActuatorTravel);
     if (w.has_previous) {
-      const f32 alpha = j >= 5 && j < 9 ? (w.robot_actions ? kRobotHeadLowpass : kHeadLowpass) : (w.robot_actions ? kRobotLegsLowpass : kLegsLowpass);
+      const bool filtered = w.robot_actions && !as_trained;
+      const f32 alpha = j >= 5 && j < 9 ? (filtered ? kRobotHeadLowpass : kHeadLowpass) : (filtered ? kRobotLegsLowpass : kLegsLowpass);
       t = alpha * t + (1 - alpha) * w.previous_target[j];
     }
     w.previous_target[j] = w.target[j] = t;
@@ -2249,19 +2314,26 @@ void GameWorld::drive_walkers(f32 h) {
     // ---- every physics step: the servos get the command sent `delay` steps ago ------------------
     w.pending.erase(w.pending.begin());
     w.pending.emplace_back(w.target, w.target + kJoints);
-    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending.front()[static_cast<std::size_t>(j)];
+    // (a lag set for this step, set_walker_lag: that many steps back from the newest, and no further
+    // than the commands sent since the start)
+    std::size_t sent = 0;  // the oldest: `delay` steps ago
+    if (w.lag >= 0) {
+      w.lag_sent = min_of(w.lag_sent + 1, w.delay + 1);
+      sent = static_cast<std::size_t>(w.delay - min_of(w.lag, w.lag_sent - 1));
+    }
+    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending[sent][static_cast<std::size_t>(j)];
     ++w.step;
   }
 }
 
 void GameWorld::drive_servos(f32 h) {
-  // One battery per robot: what its servos gave in the last step (N*m, real), for each of them.
+  // One battery per robot: what its servos' motors asked for in the last step (N*m, real), for each of them.
   std::unordered_map<const SimJoint*, f32> bus_load;
   for (const auto& w : walkers_) {
     f32 load = 0;
     for (i32 j = 0; j < kJoints; ++j)
-      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
-    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
+      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.asked);
+    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.asked);
     for (i32 j = 0; j < kJoints; ++j)
       if (w->joint[j]) {
         bus_load[w->joint[j]] = load;
@@ -2309,7 +2381,8 @@ void GameWorld::drive_servos(f32 h) {
       sj->motor_state.voltage = sj->motor_voltage;
       sj->motor_state.voltage_drop = sj->motor_voltage_drop;
       sj->motor_state.friction_scale = sj->motor_friction_scale;
-      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
+      sj->motor_state.voltage_limit = sj->motor_voltage_limit;
+      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.asked),
                                           sj->motor_scale, h, sj->motor_invweight);
       (void)torque;
     } else if (!posing) {

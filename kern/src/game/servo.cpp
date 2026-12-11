@@ -27,6 +27,8 @@ constexpr Field kFields[] = {
     {"voltageDropMax", &ServoProfile::voltage_drop_max, -1, 100},
     {"frictionScaleMin", &ServoProfile::friction_scale_min, 0, 100, true}, {"frictionScaleMax", &ServoProfile::friction_scale_max, -1, 100, true},
     {"play", &ServoProfile::play, 0, 0.5f, true},
+    {"robotMass", &ServoProfile::robot_mass, 0, 100, true},
+    {"robotMassMin", &ServoProfile::robot_mass_min, 0, 100, true}, {"robotMassMax", &ServoProfile::robot_mass_max, -1, 100, true},
 };
 
 }  // namespace
@@ -116,18 +118,21 @@ const ServoMotor* servo_motor(std::string_view name) {
   // A Feetech HD-1910 (HLS1910): LuwuDynamics/xgoduck_rl @ a4c78aa (Apache-2.0),
   // src/mjlab_microduck/robot/xgoduck/params/1910_m6.json - BAM's fit of the servo on its STS3215
   // firmware law, read here digit for digit - with the firmware gain and battery as that repository
-  // trains with it (robot/xgoduck_constants.py: kp_fw 5, 7.4 V, sag floor 7.0 V; the sag itself is
-  // drawn there, 0-0.2 V per N*m, and is 0 here) and the STS3215's own constants
+  // trains with it (robot/xgoduck_constants.py: kp_fw 5, 7.4 V; the sag itself is drawn in training,
+  // 0-0.2 V per N*m, and is 0 here) and the STS3215's own constants
   // (bam/feetech/actuator.py at Rhoban BAM 62bd8ce, the same file as in that repository's vendored
   // BAM: duty 0.166 per rad and P, times the fitted error_gain_ratio; PWM limit 0.97; the internal
-  // goal slewed at max_velocity, fitted 100 rad/s). The friction row is BAM's stiff one, as for the
-  // XL330 (bam/mjlab.py BamActuatorCfg.stiff_frictionloss, on by default there).
-  // (The fit's q_offset is the bench's encoder offset, bam/simulate.py only; its command_delay is the
-  // profile's delay.)
+  // goal slewed at the file's max_velocity, 100 rad/s - set there, not fitted: "max_velocity=100
+  // disables the firmware goal-slew", xgoduck_constants.py; half a radian per 5 ms step). The friction
+  // row is BAM's stiff one, as for the XL330 (bam/mjlab.py BamActuatorCfg.stiff_frictionloss, on by
+  // default there). The battery's floor under load is the robot's, not the servo's: the Micro Duck's
+  // (6 V, as for the XL330; the XgoDuck's own battery has 7 V).
+  // (The fit's q_offset is the bench's encoder offset, bam/simulate.py only. Its command_delay is what
+  // the identification found on its bench; training does not read it - the bus delay is the profile's.)
   static const ServoMotor hd1910{"hd1910-m6", "LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json; Rhoban BAM 62bd8ce feetech/actuator.py",
                                  0.6237611235393989f, 4.910191564179625f,
                                  5.0f, 0.166f * 1.321738701681577f, 0.97f,
-                                 7.4f, 7.0f, 0.0f,
+                                 7.4f, 6.0f, 0.0f,
                                  0.015803365327573494f, 0.009590058942953754f,
                                  0.06851344455161522f, 0.15822186020023804f,
                                  0.12202539397513879f, 0.07862542939514451f,
@@ -139,6 +144,16 @@ const ServoMotor* servo_motor(std::string_view name) {
   if (name == xl330.name) return &xl330;
   if (name == hd1910.name) return &hd1910;
   return nullptr;
+}
+
+ServoTorque servo_motor_torque(const ServoMotor& m, const ServoMotorState& st, f32 vin, f32 duty, f32 speed) {
+  ServoTorque t;
+  t.asked = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * speed / m.resistance;
+  // The simulator's ceiling: no more than the stall torque at the battery (ServoMotorState::voltage_limit).
+  // The back-EMF of a rotor driven against a saturated motor would ask for more.
+  const f32 ceiling = (st.voltage_limit > 0 ? st.voltage_limit : st.voltage > 0 ? st.voltage : m.vin) * m.kt / m.resistance;
+  t.given = clamp(t.asked, -ceiling, ceiling);
+  return t;
 }
 
 f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 target, const ServoMotor& m, ServoMotorState& st, f32 bus_load, f32 scale,
@@ -178,11 +193,19 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   // The firmware and the motor (bam/actuator.py VoltageControlledActuator).
   const f32 vin = max_of(m.vin_min, (st.voltage > 0 ? st.voltage : m.vin) - (st.voltage_drop >= 0 ? st.voltage_drop : m.vin_drop) * bus_load);
   // A Feetech closes its loop on an internal goal that follows the command at most `slew` rad/s
-  // (bam/feetech/actuator.py compute_control: q_target_smooth, clamped about its last value).
-  if (m.slew > 0) st.goal = clamp(target, st.goal - m.slew * h, st.goal + m.slew * h);
+  // (bam/feetech/actuator.py compute_control: q_target_smooth, clamped about its last value). The goal
+  // starts where the servo stands: a robot set down in a pose is not pulled toward angle 0 first.
+  // (BAM creates the goal at 0 on its bench, where the arm starts at 0 - the same there; a training
+  // on mjlab keeps the last episode's goal, which fanhao375/microduck-replica replaces by the joint's
+  // angle at each reset for the same reason, software/training/docs/hd1910-baseline.md.)
+  if (m.slew > 0) {
+    if (!st.running) st.goal = q;
+    st.goal = clamp(target, st.goal - m.slew * h, st.goal + m.slew * h);
+  }
   const f32 goal = m.slew > 0 ? st.goal : target;
   const f32 duty = clamp((goal - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
-  const f32 torque = m.kt * (vin * duty) / m.resistance - m.kt * m.kt * dq / m.resistance;
+  const ServoTorque motor = servo_motor_torque(m, st, vin, duty, dq);
+  const f32 asked = motor.asked, torque = motor.given;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
   if (geared) world.set_joint_drive(joint, torque * s4, m.friction_viscous * s4 * rs);   // the motor and its viscous friction: on the rotor
@@ -202,6 +225,7 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   st.motor_before = tm;
   st.friction = friction;
   st.motor = torque;
+  st.asked = asked;
   st.viscous = viscous;
   st.running = true;
   return torque;

@@ -55,7 +55,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Was | Kern | Pollens Training |
 |---|---|---|
 | Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
-| Totzeit des Busses | 15–30 ms je Episode | 3–6 Physikschritte zu 5 ms |
+| Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
 | Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
@@ -69,6 +69,13 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Latenz der IMU | 0 oder 1 Takt | (Kern) |
 
 Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
+
+Kein Motor gibt mehr als sein Haltemoment beim höchsten gezogenen Akku (mjlabs `forcerange` aus
+`max(vin_range)`, `bam/mjlab.py`); der Akku sackt um das, was die Motoren verlangen.
+
+**Die HD-1910-Ente** (`--profil hd1910`, auf mag `"servo": "hd1910"`): dasselbe Rezept mit dem Servo,
+dem Getriebespiel, der Getriebereibung und der Bus-Verzögerung des HD-1910 und mit dem Gewicht der
+gebauten Ente – die Tabelle dazu steht in docs/kalibrierung.md („Der zweite Servo“).
 
 ## 2. Netze, PPO, Nachahmung (`nn.cpp`, `ppo.cpp`)
 

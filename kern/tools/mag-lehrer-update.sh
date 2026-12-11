@@ -90,6 +90,8 @@ job = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.arg
        "seed": order["seed"]}
 if "servo" in order:
     job["servo"] = order["servo"]   # the robot's servos (kern_lehrer --profil)
+if "robotMass" in order:
+    job["robotMass"] = order["robotMass"]   # the built robot's weight, weighed, kg (kern_lehrer --masse)
 print(json.dumps(job))
 PY
   )"; then

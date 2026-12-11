@@ -1,5 +1,7 @@
 # Roboter: die echte Micro Duck in Kern
 
+> Der ganze Weg von den Teilen bis zum Laufen, Schritt für Schritt: [eigene-ente.md](eigene-ente.md).
+
 Die echte Ente (Feetech HD-1910-Servos und die IMU-Platine an einem Halbduplex-Bus, Radxa Zero 3W)
 läuft ohne fremde Werkzeuge: kein FD-Programm, keine Studio-Python-App, kein robotd. Kern hat dafür
 drei Teile:
@@ -126,9 +128,18 @@ Geschwindigkeiten) statt der simulierten. Was er kommandiert (`walker_output`: 1
 Firmware-Gain), geht als ein Sync-Write an die Servos; der Gain als P des HD-1910 (Lauf-P des
 Hauptprogramms, die anderen anteilig wie `bus_feetech.rs`: 200 → P, 50 → P/4). Damit gelten auf der Ente:
 das Policy-Set (velstand, alpha, Sitzen/Aufstehen, Aufheben, Kicks, Rolle, Sprung, die Bewegungen des
-Lehrers), robotds Aktionsskala 0,9 und Tiefpass, die Pause beim Hochheben (der CNN-Detektor), die
-Antwort auf einen Sturz (schlaff, Landung, zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und
-Körperbefehle, Pad-Tasten, Autonomie. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
+Lehrers), die Pause beim Hochheben (der CNN-Detektor), die Antwort auf einen Sturz (schlaff, Landung,
+zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und Körperbefehle, Pad-Tasten, Autonomie.
+
+**Aktionsskala und Tiefpass.** Pollens Daemon fährt Pollens Netze auf Pollens Roboter mit Aktionsskala
+0,9 und einem Tiefpass auf den Zielen (Kopf 0,5, Beine 0,7) – so auch hier, für Pollens Netze. Ein
+Laufnetz aus Kerns Lehrer (seine Datei sagt es: Metadatum `lehrer`) läuft auf der Ente, **wie es
+trainiert wurde**: Skala 1, kein Filter. Der Zwilling trainiert, was der Roboter fährt; ein Filter, den
+das Netz nie gesehen hat, verändert den gelernten Gang (die Erbauer der Replik haben es an ihren
+HD-1910-Enten gemessen: bei Skala 0,83 streckt sich das Standbein nicht mehr). Test
+`micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained`. Beim Start des Reglers meldet der
+Daemon, für welche Servos das Netz trainiert ist (`servo`: `hd1910`), und warnt bei einem Netz für
+andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
 
@@ -136,7 +147,10 @@ Gangart velstand oder alpha (alpha_walking + alpha_stand). Ein im Lehrer trainie
 Knopf eine Datei des Policy-Sets auf der Ente (`velstand.onnx` …, gespeichert unter `--policies`), der Regler
 läuft sofort darauf.
 
-Vor dem Regler: Arm wie das Hauptprogramm, eine Sekunde Aufrichten in die Grundpose, IMU bereit.
+Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
+Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie
+das Hauptprogramm (P 5, D 0, Limit 1000 – das Modell des Servos rechnet mit genau diesem P und ohne D),
+eine Sekunde Aufrichten in die Grundpose, IMU bereit.
 Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
 dieselbe Sperre wie bei der Replik.
 

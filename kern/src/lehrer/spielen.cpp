@@ -53,6 +53,11 @@ struct PlayEnv::Impl {
   Vec3 carry_from;  // where the sock was picked up
   bool carry_other = false;  // it is the second sock it carries
   bool was_picking = false;  // the pick was running at the last decision
+  i32 lag_min = -1, lag_max = -1;  // the bus delay's range in physics steps, drawn anew each step (as DuckEnv)
+  /// The next physics step's bus delay (DuckEnv::step: uniform over the range, both ends included).
+  void draw_lag(Rng& rng) {
+    if (lag_max >= 0) world->set_walker_lag(duck, lag_min + min_of(static_cast<i32>(rng.uniform() * static_cast<f32>(lag_max - lag_min + 1)), lag_max - lag_min));
+  }
   f32 progress_distance = -1;
   // The demonstration's own memory.
   f32 foot_home[2] = {0, 0};
@@ -201,7 +206,12 @@ void PlayEnv::reset() {
       p.voltage_drop = voltage_drop;
       game::set_micro_duck_servo(l, m.duck, link, p);
     }
-    l.find(m.duck)->controller->servo_delay = rng_.uniform(servo.delay_min, servo.delay_max);
+    const f32 hz = game::kWalkerSlow * l.world.step_hz;  // physics steps per real second
+    m.lag_min = max_of(0, static_cast<i32>(std::lround(servo.delay_min * hz)));
+    m.lag_max = max_of(m.lag_min, static_cast<i32>(std::lround(servo.delay_max * hz)));
+    l.find(m.duck)->controller->servo_delay = servo.delay_max;  // (its history: as long as the longest lag)
+  } else {
+    m.lag_min = m.lag_max = -1;
   }
   game::GameWorld& w = *m.world;
   w.start(l, game::SimMode::simulate);
@@ -216,7 +226,10 @@ void PlayEnv::reset() {
   w.set_walker_detector(m.duck, det);
   if (m.sock) m.sock_start = m.centre(m.sock, m.sock_parts);
   i32 guard = 0;
-  while (!w.walker_play_due(m.duck) && ++guard < 64) w.step_once();
+  while (!w.walker_play_due(m.duck) && ++guard < 64) {
+    m.draw_lag(rng_);
+    w.step_once();
+  }
   decisions_ = 0;
   m.kick_seen = m.was_holding = m.carrying = false;
   m.progress_distance = -1;
@@ -439,6 +452,7 @@ Env::Step PlayEnv::step(const f32* action) {
   // Until the next decision.
   i32 guard = 0;
   do {
+    m.draw_lag(rng_);
     w.step_once();
     if (w.walker_driving(m.duck) == "kick_left") m.kick_seen = true;
   } while (!w.walker_play_due(m.duck) && ++guard < 64);

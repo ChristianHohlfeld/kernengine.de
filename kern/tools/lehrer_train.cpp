@@ -56,15 +56,23 @@ std::vector<u8> read_file(const std::string& path) {
 
 void act_ppo(void* user, const f32* o, f32* a) { static_cast<const Ppo*>(user)->act(o, a); }
 
-bool load_profile(const std::string& path, game::ServoProfile& p) {
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass) {
   p = game::xl330_profile();
-  if (path.empty()) return true;
-  if (game::servo_profile_named(path, p)) return true;  // a servo Kern knows by name: "xl330", "hd1910"
-  const std::vector<u8> bytes = read_file(path);
-  std::string err;
-  if (bytes.empty() || !game::servo_profile_from_json(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
-    std::fprintf(stderr, "cannot read the profile %s: %s\n", path.c_str(), err.c_str());
-    return false;
+  if (!path.empty() && !game::servo_profile_named(path, p)) {  // (a servo Kern knows by name: "xl330", "hd1910" - or a file)
+    const std::vector<u8> bytes = read_file(path);
+    std::string err;
+    if (bytes.empty() || !game::servo_profile_from_json(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
+      std::fprintf(stderr, "cannot read the profile %s: %s\n", path.c_str(), err.c_str());
+      return false;
+    }
+  }
+  if (robot_mass > 0) {
+    // (a robot of 0.3 to 2 kg: a typing slip - grams for kilograms - would train a robot that is not there)
+    if (robot_mass < 0.3f || robot_mass > 2.0f) {
+      std::fprintf(stderr, "--masse: the built robot's weight in kg (the Micro Duck: about 0.74 to 0.85), not %g\n", static_cast<double>(robot_mass));
+      return false;
+    }
+    p.robot_mass = robot_mass;
   }
   return true;
 }
@@ -107,7 +115,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (o.kl > 0) recipe.ppo.desired_kl = o.kl;
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
-  if (!load_profile(o.profile, recipe.servo)) return 1;
+  if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
     else if (!load_demo(o.demo, recipe.demo)) return 1;
@@ -156,7 +164,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     w.vector(ppo.save());w.vector(collectors);
     w.vector(imitation?imitation->save():std::vector<u8>{});
     // ONNX and the training state come from the same barrier, not separate files.
-    w.vector(export_onnx(ppo.actor(),ppo.actor_normalizer(),micro_duck_metadata(o.task)));
+    w.vector(export_onnx(ppo.actor(),ppo.actor_normalizer(),micro_duck_metadata(o.task, recipe.servo)));
     w.vector(std::vector<u8>(checkpoint_progress.begin(),checkpoint_progress.end()));
     return write_file(o.checkpoint,w.bytes);
   };
@@ -185,7 +193,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
         if(!save_checkpoint())return 1;
       }
     }
-    if(!write_file(o.out,export_onnx(ppo.actor(),ppo.actor_normalizer(),micro_duck_metadata(o.task))))return 1;
+    if(!write_file(o.out,export_onnx(ppo.actor(),ppo.actor_normalizer(),micro_duck_metadata(o.task, recipe.servo))))return 1;
   }
   if (!o.full_checkpoint && recipe.imitate && o.resume.empty()) {
     // Imitate the demonstration first (vorbild.h), then practise with PPO.
@@ -203,7 +211,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     (void)r;
     // What imitation alone gives (and where practice can start again from: --resume).
     const std::string stem = o.out.size() > 5 && o.out.substr(o.out.size() - 5) == ".onnx" ? o.out.substr(0, o.out.size() - 5) : o.out;
-    write_file(stem + "_nachgeahmt.onnx", export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task)));
+    write_file(stem + "_nachgeahmt.onnx", export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)));
     if (!o.checkpoint.empty()) write_file(o.checkpoint + ".nachgeahmt", ppo.save());
   }
   FILE* log = o.log.empty() ? nullptr : std::fopen(o.log.c_str(), o.resume.empty() ? "w" : "a");
@@ -228,7 +236,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     if (evaluated && rep.jumps >= 4 && !jumped) {
       jumped = true;
       std::printf("FIRST REAL JUMP at iteration %d: %lld steps, %.0f s (%d threads)\n", s.iteration, static_cast<long long>(s.steps), seconds, threads);
-      write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task)));
+      write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)));
     }
     std::fflush(stdout);
     if (log) {
@@ -241,7 +249,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       char name[64];
       std::snprintf(name, sizeof name, "_it%05d.onnx", it);
       const std::string stem = o.out.size() > 5 && o.out.substr(o.out.size() - 5) == ".onnx" ? o.out.substr(0, o.out.size() - 5) : o.out;
-      write_file(stem + name, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task)));
+      write_file(stem + name, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)));
     }
     const bool snapshot = it % o.save_every == 0 || it == o.iterations || stop_requested;
     if (o.progress_json || o.full_checkpoint) {
@@ -259,7 +267,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       checkpoint_progress=json::stringify(v);
     }
     if (snapshot) {
-      if ((!jumped || !o.stop_after_jump) && !write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task)))) {
+      if ((!jumped || !o.stop_after_jump) && !write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)))) {
         std::fprintf(stderr, "cannot write network\n"); if (log) std::fclose(log); return 1;
       }
       if (!save_checkpoint()) {
@@ -278,7 +286,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   }
   if (log) std::fclose(log);
   if (stop_requested) {
-    if (!write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task)))) return 1;
+    if (!write_file(o.out, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)))) return 1;
     if (!save_checkpoint()) return 1;
     std::printf("stopped at iteration %d\n", ppo.iteration());
   }

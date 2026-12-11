@@ -34,7 +34,8 @@ im Studio, im Lehrer und auf dem Prüfstand):
 | Verzögerung | 20 (Training: 15–30) | ms |
 
 Das Profil trägt auch, wie sicher die Werte sind (`spread*`, `delayMin/Max`). Das Training zieht
-daraus je Episode für jeden Servo eigene Werte und für den Bus eine Verzögerung. So hängt das Netz
+daraus je Episode für jeden Servo eigene Werte und für den Bus in jedem Physikschritt eine
+Verzögerung (in ganzen Schritten, wie Pollens Training). So hängt das Netz
 nicht an dem, was die Messung nicht festlegen konnte.
 
 Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):
@@ -52,16 +53,22 @@ Profil als Datei (`kern_lehrer --beispiele DIR` schreibt `xl330.json`):
 Ein anderer Servo ist ein anderes Profil. Ein Gerät, das sich grundsätzlich anders verhält (ein
 Motor mit Momentenregelung, ein Linearaktor), bekommt ein eigenes Modell neben `servo_step`.
 
-### Der zweite Servo: Feetech HD-1910
+### Der zweite Servo: die Micro Duck mit Feetech HD-1910
 
-Neben dem XL330 kennt Kern den Feetech HD-1910 (auch HLS1910, die Bauform im XgoDuck), Profil
-`hd1910`, Motormodell `hd1910-m6` (`game::hd1910_profile`, `kern/src/game/servo.cpp`). Die Zahlen
-sind ein **gemessener** BAM-Fit, nicht aus dem Datenblatt: `params/1910_m6.json` aus
-[LuwuDynamics/xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl) @ `a4c78aa` (Apache-2.0),
-identifiziert auf BAMs Feetech-Gesetz (`bam/feetech/actuator.py`, `STS3215Actuator`). Das Gesetz
-unterscheidet sich vom XL330 an zwei Stellen: das Tastverhältnis ist 0,166 je rad und P-Einheit mal
-dem gefitteten Faktor 1,3217, begrenzt auf 0,97; und die Firmware regelt auf ein internes Ziel, das
-dem Kommando höchstens 100 rad/s folgt. Firmware-P 5 und Akku 7,4 V wie im XgoDuck-Training.
+Neben Pollens Ente mit XL330 kennt Kern die Micro Duck mit Feetech HD-1910-C001, wie sie die Replik
+baut ([fanhao375/microduck-replica](https://github.com/fanhao375/microduck-replica)): Profil `hd1910`,
+Motormodell `hd1910-m6` (`game::hd1910_profile`, `kern/src/game/servo.cpp`). Trainiert wird für sie
+mit `kern_lehrer ... --profil hd1910`, auf mag mit `"servo": "hd1910"` im Dauerauftrag.
+
+**Der Servo.** Die Zahlen sind ein gemessener BAM-Fit, nicht aus dem Datenblatt: `params/1910_m6.json`
+aus [LuwuDynamics/xgoduck_rl](https://github.com/LuwuDynamics/xgoduck_rl) @ `a4c78aa` (Apache-2.0;
+dort „HLS1910“), identifiziert auf BAMs Feetech-Gesetz (`bam/feetech/actuator.py`,
+`STS3215Actuator`). Die Replik trainiert mit demselben Fit, und ihre Netze laufen auf echten
+HD-1910-Enten. Das Gesetz unterscheidet sich vom XL330 an zwei Stellen: Das Tastverhältnis ist 0,166
+je rad und P-Einheit mal dem gefitteten Faktor 1,3217, begrenzt auf 0,97; und die Firmware regelt auf
+ein internes Ziel, das dem Kommando höchstens 100 rad/s folgt (dort so gesetzt, damit die Rampe der
+Firmware nicht greift) und dort beginnt, wo der Servo steht. Firmware-P 5, D 0 – so stellt
+`kern_robotd` die Servos vor dem Laufen ein.
 
 | Parameter | HD-1910 (Fit) | XL330 (Pollen) |
 |---|---|---|
@@ -69,17 +76,43 @@ dem Kommando höchstens 100 rad/s folgt. Firmware-P 5 und Akku 7,4 V wie im XgoD
 | R | 4,910 Ω | 2,811 Ω |
 | Firmware-P | 5 | 200 |
 | Steifigkeit bei 7,4 V | 1,03 N·m/rad | 0,554 N·m/rad |
-| Haltemoment bei 7,4 V | 0,91 N·m | 0,963 N·m |
+| Haltemoment bei 7,4 V (Grenze des Tastverhältnisses) | 0,91 N·m | 0,963 N·m |
 | Armature | 0,00178 kg·m² | 0,00181 kg·m² |
-| Verzögerung (Fit) | 6 ms | 20 ms |
 
-Geprüft wird er wie der XL330 am Servo-Prüfstand gegen MuJoCo mit BAM
-(`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz, docs/referenzvergleich.md Teil 3).
-Trainieren für diese Servos: `kern_lehrer ... --profil hd1910`. Der Fit gilt für die Bauform des
-XgoDuck; ob die eigenen Servos dieselben sind, zeigt die Modellnummer (Feetech-Software FD) und am
-Ende eine eigene Messung (Abschnitt 2). Was das Training um ihn herum streut (XgoDuck: Akku 7,4–8,0 V,
-Spannungsabfall 0–0,2 V je N·m, Getriebereibung 0,9–1,3, Verzögerung 0–30 ms, Spiel ±1,5°), legt das
-Rezept fest, das für ihn trainiert; das Profil trägt nur den Servo.
+**Was das Training um ihn streut**, und woher:
+
+| Größe | HD-1910-Ente | Quelle |
+|---|---|---|
+| Getriebereibung | Faktor 0,9–1,3, einer je Roboter | xgoduck_rl `SERVO_FRICTION_SCALE_RANGE` |
+| Rotorträgheit | ±10 % je Servo | xgoduck_rl `ARMATURE_RANDOMIZATION_RANGE` (wie Pollen) |
+| Getriebespiel | ±1,5° (statt ±1°) | xgoduck_rl `robot_walk_backlash.xml` |
+| Bus-Verzögerung | 0–6 Physikschritte (0–30 ms), in jedem Schritt neu | xgoduck_rl `delay_min_lag`, `delay_max_lag`; Pollens 3–6 liegen darin |
+| Akku | 6,5–8,2 V, Einbruch 0–0,2 V je N·m, nie unter 6 V | der Akku der Micro Duck (Pollens `vin_range`), nicht der des XgoDuck (7,4–8,0 V): Die Replik hat Pollens Akku, und der Daemon zeigt ihn von 6,6 V (leer) bis 8,2 V (voll) |
+| Gewicht des Roboters | 782–820 g, je Roboter gezogen, bis die gebaute Ente gewogen ist | unten |
+
+Alles andere am Roboter (Massen- und Schwerpunktstreuung, Sohlen, Stöße, Sensoren) ist Pollens Rezept.
+
+**Das Gewicht.** Pollens Modell wiegt 737 g und ist mit dem XL330 gebaut (18 g). Ein HD-1910 wiegt
+21 g (±2, Datenblatt): Mit 15 Servos wiegt die Ente mindestens 45 g mehr, also 782 g. Die Erbauer
+der Replik trainieren auf einem Modell von 820 g (auch die geänderten Druckteile; nicht gewogen).
+Solange die eigene Ente nicht gewogen ist, zieht das Training das Gewicht je Roboter zwischen beiden.
+Der Unterschied zum Modell sitzt dort, wo die Servos sitzen: Jeder Körper trägt ihn nach der Zahl
+seiner Servos (Rumpf 2, Hüftteil 1, Oberschenkel 2, Unterschenkel 1, Hals 2, Kopfgelenk 1, Kopf 2),
+Masse und Trägheit gleichermaßen. **Die gebaute Ente wiegen** (mit Akku, Küchenwaage) und das Gewicht
+eintragen: `kern_lehrer ... --masse 0.812` oder `"robotMass": 0.812` im Dauerauftrag – dann wird
+nichts mehr gezogen.
+
+**Wie sicher ist das Servomodell?** Geprüft ist, dass Kern das Modell richtig rechnet: am
+Servo-Prüfstand gegen MuJoCo mit BAM (`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz,
+docs/referenzvergleich.md Teil 3). Nicht geprüft ist, wie gut der Fit die eigenen Servos trifft. Es
+gibt einen zweiten, offiziellen Fit von Feetech (`ftservo/ftservo-bam` auf Gitee,
+`feetech_hd1910_7_4V/m6.json`, mit einem eigenen HD1910-Gesetz: 0,163 je rad und P). Er weicht ab –
+laut der Replik (docs/HD-1910-M6参数来源.md): Haltemoment 1,37 statt 0,91 N·m (das Datenblatt nennt
+15 kg·cm = 1,47 N·m bei 7,4 V), Steifigkeit bei P 5 1,15 statt 1,03 N·m/rad, andere lastabhängige
+Reibung. Im Bereich kleiner Regelfehler, in dem die Ente läuft, liegen beide nah beieinander; an der
+Sättigung ist der hier verwendete Fit schwächer als das Datenblatt. Welcher die eigenen Servos besser
+trifft, zeigt nur eine Messung: `kern_robotd --messfahrt` an einem Servo mit Pendelarm
+(docs/roboter.md, „Messfahrt“), danach der Vergleich mit dem Modell.
 
 ## 2. Prüfstand: ein Servo, gemessen und angepasst
 

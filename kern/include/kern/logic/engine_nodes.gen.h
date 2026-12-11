@@ -8599,6 +8599,38 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_action", {to_value(game_world), to_value(id), to_value(action)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
+  /// Training: how many physics steps late the command reaches walker `id`'s servos in the next step (0 .. its servo_delay in steps, which is how long its history is). Pollen's training draws the bus delay anew in every physics step (mjlab's DelayBuffer with its update period 0: "each step, a lag is sampled uniformly"), and a lag reaches no further back than the commands sent since the start, as that buffer has it. Negative: the walker's own constant servo_delay again.
+  void engine_game_world_set_walker_lag(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, i32 steps) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.set_walker_lag"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::i32>>::from(*kern_o, steps, kern_a1);
+      decltype(auto) kern_r = kern_self->set_walker_lag(std::move(kern_a0), std::move(kern_a1));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.set_walker_lag", {to_value(game_world), to_value(id), to_value(steps)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_set_walker_lag(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, i32 steps) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.set_walker_lag"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::i32>>::from(*kern_o, steps, kern_a1);
+      decltype(auto) kern_r = kern_self->set_walker_lag(std::move(kern_a0), std::move(kern_a1));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_lag", {to_value(game_world), to_value(id), to_value(steps)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
   /// True when the next fixed step starts a control tick of walker `id`.
   bool engine_game_world_walker_tick_due(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {

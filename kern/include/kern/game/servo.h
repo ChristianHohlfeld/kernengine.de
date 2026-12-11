@@ -47,6 +47,12 @@ struct ServoProfile {
   /// The gear play, half its range in rad (0: the robot model's own, the Micro Duck's +-1 degree). It
   /// is in the robot where training has it (Task::gear_play).
   f32 play = 0;
+  /// What the whole robot weighs when it is built with this servo (kg; 0: the robot model's own
+  /// weight, built with its own servo). The difference is carried where the servos sit
+  /// (set_micro_duck_servo). robot_mass: this robot's, weighed; until it is, training draws the
+  /// weight per robot from robot_mass_min .. robot_mass_max (max below min: not drawn), and a robot
+  /// that nothing is drawn for has the middle.
+  f32 robot_mass = 0, robot_mass_min = 0, robot_mass_max = -1;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
@@ -75,7 +81,8 @@ struct ServoMotor {
   f32 friction_rate, friction_impedance;
   /// The firmware's goal slew (rad/s; 0: none): a Feetech moves its internal goal toward the
   /// commanded one by at most this much per second (bam/feetech/actuator.py: q_target_smooth,
-  /// max_velocity) and closes its P loop on that internal goal.
+  /// max_velocity) and closes its P loop on that internal goal. The goal starts where the servo
+  /// stands when its torque comes on.
   f32 slew = 0;
 };
 /// A motor model by its name ("xl330-m6", "hd1910-m6"), nullptr when there is none of that name.
@@ -84,6 +91,9 @@ const ServoMotor* servo_motor(std::string_view name);
 /// What a motor model remembers of its joint from the last step (real units).
 struct ServoMotorState {
   f32 speed = 0, motor = 0, viscous = 0, external = 0;
+  /// What the motor law asked for in the last step, before the simulator's ceiling on it (`motor` is
+  /// what the joint got): the battery sags by this (bam/mjlab.py: _prev_motor_torque).
+  f32 asked = 0;
   f32 motor_before = 0, friction = 0;  // what the friction budget was reckoned from, and the budget
   /// On a joint with gear play: the firmware reads the angle at the motor's side of the play, as
   /// Pollen's script for its CPU simulator does. false: at the link, where the servo's encoder sits
@@ -92,14 +102,26 @@ struct ServoMotorState {
   /// This servo against its model (JointComponent::servo_voltage ...): the battery (V; 0: the
   /// model's), its sag (V per N*m; negative: the model's), a factor on the friction budget.
   f32 voltage = 0, voltage_drop = -1, friction_scale = 1;
+  /// The battery the ceiling on the motor's torque is reckoned at (V; 0: this servo's own). Pollen's
+  /// simulator never lets a motor give more than its stall torque, voltage x kt / R: its CPU script at
+  /// the one battery it runs (scripts/infer_policy.py), training at the highest battery it draws
+  /// (bam/mjlab.py edit_spec: forcerange from max(vin_range)).
+  f32 voltage_limit = 0;
   /// The firmware's P gain for this step (0: the model's kp). The robot's daemon lowers it while a
   /// robot falls and while it is posed back to standing (game/walker.cpp, robotd's limp-fall).
   f32 gain = 0;
-  /// With a goal slew (ServoMotor::slew): the firmware's internal goal, rad. It starts at 0, as BAM's
-  /// starts it (load_log; bam.mjlab seeds it so).
+  /// With a goal slew (ServoMotor::slew): the firmware's internal goal, rad. It starts at the angle
+  /// the encoder reads in the servo's first step.
   f32 goal = 0;
   bool running = false;
 };
+/// The motor at PWM `duty` and rotor speed `speed` (rad/s) on a battery of `vin` volts (as it sags):
+/// what the DC motor law asks for (torque less back-EMF, bam/actuator.py compute_torque) and what the
+/// joint is given of it - no more than the stall torque at the battery the simulator's ceiling is
+/// reckoned at (ServoMotorState::voltage_limit, else this servo's own battery unsagged). N*m.
+struct ServoTorque { f32 asked = 0, given = 0; };
+ServoTorque servo_motor_torque(const ServoMotor& motor, const ServoMotorState& state, f32 vin, f32 duty, f32 speed);
+
 /// One step of a joint on a motor model: the motor's torque on the joint for the next step and the
 /// gearbox's friction (the joint's motor at speed 0). `bus_load`: the sum of what all servos on its
 /// battery gave in the last step (N*m, real). `scale`: the similarity scale the joint is built at
@@ -113,9 +135,11 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
 /// section 4; delay and spreads as in microduck_rl's randomisation).
 ServoProfile xl330_profile();
 
-/// A Feetech HD-1910 (HLS1910) as the XgoDuck trains it: the BAM "m6" fit of LuwuDynamics/xgoduck_rl
-/// (params/1910_m6.json, an identification on the STS3215 firmware law) at 7.4 V, firmware P 5. The
-/// servo alone - nothing is drawn around it yet (the recipe that trains for it decides that).
+/// The Micro Duck built with Feetech HD-1910 servos (HD-1910-C001; fanhao375/microduck-replica): the
+/// servo is the BAM "m6" fit of LuwuDynamics/xgoduck_rl (params/1910_m6.json, an identification on
+/// the STS3215 firmware law, "HLS1910" there) at firmware P 5, with the gear play and the gearbox
+/// spread that repository trains it with; the battery is the Micro Duck's own; the robot weighs more
+/// than Pollen's (docs/kalibrierung.md, "Der zweite Servo").
 ServoProfile hd1910_profile();
 /// A servo profile by its name ("xl330", "hd1910"); false when there is none of that name.
 bool servo_profile_named(std::string_view name, ServoProfile& out);
@@ -133,7 +157,9 @@ void servo_step(physics::World& world, const physics::Joint& joint, f32 target, 
 /// inertia on each link, the delay). Its servos are built from xl330_profile() by add_micro_duck.
 void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile);
 /// One servo of it: `link` 1..14 the policy's joints in their order, 15 the mouth (no delay: the
-/// delay belongs to the bus and is set by set_micro_duck_servos).
+/// delay belongs to the bus and is set by set_micro_duck_servos). `link` 0 is the trunk: no servo
+/// turns it, but it carries its share of what a robot built with this servo weighs
+/// (ServoProfile::robot_mass: each link by the servos it houses).
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& profile);
 
 }  // namespace kern::game

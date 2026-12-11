@@ -56,6 +56,7 @@ struct GameWorld::SimJoint {
   bool play = false;         // JointComponent::play: gear play between its drive and its link
   physics::World::JointPlay play_def;  // (what it is set to; a posed walker's joints have it taken out meanwhile)
   f32 motor_voltage = 0, motor_voltage_drop = -1, motor_friction_scale = 1;  // JointComponent::servo_voltage ...
+  f32 motor_voltage_limit = 0;  // JointComponent::servo_voltage_limit
 };
 
 /// A one-shot move of a walker as its controller runs it (walker.cpp): a hard swap to the move's
@@ -112,6 +113,8 @@ struct GameWorld::WalkerBrain {
   f32 command[3] = {}, head[4] = {};  // smoothed twist (vx, vy, wz) and head command
   f32 beak_open = 0;               // real seconds the beak stays open for a call
   std::vector<std::vector<f32>> pending;  // targets on their way to the servos, oldest first
+  i32 lag = -1;                    // set_walker_lag: how late the command of the next step arrives (-1: `delay` steps, always)
+  i32 lag_sent = 0;                // with a lag: the commands sent since the start, up to the history's length
   PlayInput input;
   bool has_input = false;
   static constexpr i32 kBodies = 16;
