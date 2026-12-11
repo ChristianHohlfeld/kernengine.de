@@ -204,7 +204,7 @@ f32 servo_motor_step(physics::World& world, const physics::Joint& joint, f32 tar
   }
   const f32 goal = m.slew > 0 ? st.goal : target;
   const f32 duty = clamp((goal - q) * (st.gain > 0 ? st.gain : m.kp) * m.error_gain, -m.max_pwm, m.max_pwm);
-  const ServoTorque motor = servo_motor_torque(m, st, vin, duty, dq);
+  const ServoTorque motor = st.off ? ServoTorque{} : servo_motor_torque(m, st, vin, duty, dq);
   const f32 asked = motor.asked, torque = motor.given;
   const f32 viscous = -m.friction_viscous * dq;
   world.set_joint_spring(joint, 0, 0, 0);
