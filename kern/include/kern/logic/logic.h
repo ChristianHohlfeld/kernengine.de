@@ -1341,6 +1341,9 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
+/// Is the class of the Blueprint with this key in the binary (register_native_blueprint; never under 0)? What an
+/// editor says of a Blueprint before it runs: as its class here, or in the JIT or the interpreter.
+bool native_blueprint_registered(u64 key);
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test

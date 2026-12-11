@@ -598,6 +598,11 @@ class Studio {
   void update_world_preview(f64 now_ms);
   bool start_world_preview();
   void stop_world_preview();
+  /// Says (once for each set of them) which Blueprints of a started program do not run as their classes where others
+  /// do - the editor carries the classes of its example projects' Blueprints as they were written; one that was
+  /// changed, and each that uses it, runs in the JIT or the interpreter - and when all run as their classes again.
+  void say_tiers(game::Program& program);
+  std::string tiers_said_;           // (what it said last: the project's name and theirs - "" nothing)
   void frame_project(f64 now_ms, f32 dt);
   void stop_project();
   bool project_key(std::string_view code, bool down, bool repeat);

@@ -539,13 +539,22 @@ export class LogicEditor {
     this.el.cppText.value = this.cppBase;
     this.el.cppText.readOnly = !r?.ok;
     this.el.cpp.querySelector(".lg-cppname").textContent = r?.name ? " · " + r.name : "";
-    // Does a C++ compiler run this text as it stands, or is a node not yet a function there?
-    const native = this.el.cpp.querySelector(".lg-cppnative");
-    native.textContent = !r?.ok ? "" : r.native ? "runs as compiled C++" : "runs in the interpreter for now";
-    native.title = !r?.ok ? "" : r.native ? "A game build compiles this text as it stands: every node is a function, nothing is looked up at run time." : (r.nativeWhy || "");
-    native.classList.toggle("ready", !!(r?.ok && r.native));
+    this.cppWhere(r);
     this.cppProblem(r?.ok ? "" : (r?.error || "This Blueprint cannot be written as C++ yet.") + " Fix it in the graph (Compiler Results).");
     this.cppState();
+  }
+
+  /// Where the text runs (r: logicCpp's answer): a C++ compiler runs it as it stands - as its class in this editor (a
+  /// Blueprint of an example project as it was written), or in a game build only, the JIT or the interpreter here -, or a
+  /// node of it is no function yet.
+  cppWhere(r) {
+    const native = this.el.cpp.querySelector(".lg-cppnative");
+    native.textContent = !r?.ok ? "" : r.class ? "runs as its C++ class" : r.native ? "a game build compiles it \u00b7 JIT or interpreter here" : "runs in the interpreter for now";
+    native.title = !r?.ok ? "" : !r.native ? (r.nativeWhy || "")
+      : "A C++ compiler runs this text as it stands: every node is a function, nothing is looked up at run time. " +
+        (r.class ? "The editor has its class: it runs compiled here, as in the game - until it is changed, or a Blueprint it uses."
+                 : "The editor has no class of it as it stands (its own build has those of the example projects, as they were written): here it runs in the JIT or the interpreter, far slower. A game build compiles it.");
+    native.classList.toggle("ready", !!(r?.ok && r.native));
   }
 
   cppDirty() { return this.cppOpen && this.el.cppText.value !== this.cppBase; }
@@ -675,6 +684,7 @@ export class LogicEditor {
     if (this.cppOpen && !this.cppDirty()) {
       const r = this.engine.command({cmd: "logicCpp"});
       if ((r?.ok ? r.text : "") !== this.cppBase) this.loadCpp();
+      else this.cppWhere(r);   // (the same text - where it runs follows too: a Blueprint it uses was changed)
     }
     this.applyView();
     this.renderStatus(data);
@@ -757,7 +767,9 @@ export class LogicEditor {
     this.el.rcount.textContent = issues.length ? issues.length : "";
     this.el.rcount.className = "lg-rcount " + state;
     if (this.trace?.tier) {
-      this.el.compile.querySelector("span").textContent = this.trace.disabled ? "Stopped" : this.trace.tier === "compiled (WebAssembly)" ? "Running · native" : "Running";
+      // (the tier as it is: its C++ class, the JIT's WebAssembly, or the interpreter)
+      const tier = {"native C++": "C++ class", "compiled (WebAssembly)": "JIT"}[this.trace.tier] || "interpreter";
+      this.el.compile.querySelector("span").textContent = this.trace.disabled ? "Stopped" : "Running \u00b7 " + tier;
     } else this.el.compile.querySelector("span").textContent = "Compile";
   }
 

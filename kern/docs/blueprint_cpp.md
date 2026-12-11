@@ -113,8 +113,13 @@ Code, ohne den Layout-Block (wo die Knoten stehen, bleibt beim Graphen).
   Ansicht den Text in der kanonischen Form.
 - Was sich nicht lesen lässt, wird nicht angewendet: Die Fehlerzeile nennt Zeile, Spalte und
   Grund, ein Klick setzt den Cursor dorthin. **Reset** verwirft die Änderungen.
-- Neben dem Namen steht, dass ein C++-Compiler diesen Text ausführt, so wie er dasteht („runs as
-  compiled C++“) – das gilt für jeden Blueprint, der fehlerfrei kompiliert.
+- Neben dem Namen steht, wo der Text läuft. Ein C++-Compiler führt ihn aus, so wie er dasteht – das
+  gilt für jeden Blueprint, der fehlerfrei kompiliert –, und zwar als seine Klasse schon im Editor
+  („runs as its C++ class“: ein Blueprint eines Beispielprojekts, wie er geschrieben wurde – der
+  Editor trägt dessen Klassen in sich) oder erst im Spiel-Build („a game build compiles it · JIT or
+  interpreter here“: im Editor führen ihn JIT oder Interpreter aus, viel langsamer). Ein geänderter
+  Blueprint und jeder, der ihn als Bibliothek nutzt, wechselt vom ersten zum zweiten
+  (`logic::blueprint_key`, `logic::native_blueprint_registered`).
 - **Download** lädt die Quelle, die ein Spiel-Build für diesen Blueprint kompiliert: seine eigene
   Klasse – der Text und dahinter der Kleber (`blueprint_<name>.cpp`, dasselbe, was
   `tools/blueprint_cpp.sh` für ein ganzes Level schreibt). Ein Blueprint, der nicht kompiliert,

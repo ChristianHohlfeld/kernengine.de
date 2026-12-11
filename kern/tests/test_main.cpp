@@ -18399,6 +18399,133 @@ TEST(studio_play_project) {
   f.s->stop();
 }
 
+// The editor says in which tier a Blueprint runs. Its own build has the classes of its example projects' Blueprints as
+// they were written (tools/build_studio.sh): the C++ view says of the open Blueprint whether its class is here, and a
+// started program some of whose Blueprints run as their classes and some not says once which do not - a changed one
+// and each that uses it - and when all do again. (A program none of whose Blueprints is a class here says nothing.)
+TEST(studio_says_tiers) {
+  StudioFixture f;
+  const auto library = [](const char* name, const char* function, const char* by) {
+    return std::string("struct ") + name + " : virtual kern::Library {\n  // ---- functions ----\n  struct " + function + "Result { f64 r = 0.0; };\n" +
+           "  KERN_PURE " + function + "Result " + function + "(f64 x = 0.0) {\n    return {kern::formula<f64>([](auto x) { return x * " + by + "; }, x)};\n  }\n};\n";
+  };
+  const std::string app =
+      "struct Spiel : virtual kern::Blueprint, virtual Regeln, kern::Implements<kern::App> {\n"
+      "  // ---- types ----\n"
+      "  KERN_STRUCT(Frame) {\n    f64 time = 0.0;\n    f32 dt = 0.0f;\n    u64 index = 0;\n  };\n\n"
+      "  // ---- variables ----\n"
+      "  f64 Punkte = 1.0;\n\n"
+      "  // ---- functions ----\n"
+      "  struct startResult { bool result = false; };\n"
+      "  KERN_OVERRIDE startResult start(Object<kern::Engine> engine = Object<kern::Engine>{}) {\n    return {true};\n  }\n\n"
+      "  KERN_OVERRIDE void update(Object<kern::Engine> engine = Object<kern::Engine>{}, Frame frame = Frame{0.0, 0.0f, 0}) {\n"
+      "    Punkte = Regeln::doppelt(Punkte).r;\n  }\n};\n";
+  // three Blueprints of a program: the library Frei that uses nothing, the library Regeln, and the App that uses Regeln
+  std::map<std::string, logic::Graph> graphs;
+  const logic::Blueprints all = [&](std::string_view name) -> const logic::Graph* {
+    const auto at = graphs.find(std::string(name));
+    return at == graphs.end() ? nullptr : &at->second;
+  };
+  std::string error;
+  for (const auto& [name, text] : std::vector<std::pair<std::string, std::string>>{{"Frei", library("Frei", "halb", "0.5")}, {"Regeln", library("Regeln", "doppelt", "2.0")}, {"Spiel", app}}) {
+    logic::Graph g;
+    CHECK(logic::from_cpp(text, g, nullptr, &error, logic::library(), all));
+    if (!error.empty()) std::printf("  studio_says_tiers (%s): %s\n", name.c_str(), error.c_str());
+    graphs[name] = std::move(g);
+  }
+  game::Level a = game::basic_level();
+  a.name = "Erstes";
+  game::Project pr;
+  pr.name = "Stufen";
+  pr.levels = {"a.klevel"};
+  pr.start_level = "a.klevel";
+  for (const char* name : {"Frei", "Regeln", "Spiel"}) pr.blueprints.push_back({name, graphs[name], ""});
+  CHECK(f.s->load_project_text(game::to_text(pr), {{"a.klevel", game::to_text(a)}}, &error));
+  if (!error.empty()) std::printf("  studio_says_tiers (open): %s\n", error.c_str());
+  // what the C++ view says of a Blueprint of the program: {a game build compiles it, its class is in this program}
+  const std::pair<bool, bool> in_a_game{true, false}, here_too{true, true};
+  const auto view = [&](const char* name) {
+    json::Value open = json::Value::object();
+    open.set("cmd", "logicOpen");
+    open.set("program", name);
+    CHECK(f.s->command(open)["ok"].as_bool());
+    const json::Value r = f.cmd(R"({"cmd":"logicCpp"})");
+    CHECK(r["ok"].as_bool() && r["class"].is_bool());
+    return std::make_pair(r["native"].as_bool(), r["class"].as_bool());
+  };
+  const auto said = [&](std::string_view part, const char* level) {   // (the lines of the Output log that have it)
+    int n = 0;
+    for (const studio::LogLine& l : f.s->log()) n += l.text.find(part) != std::string::npos && l.level == level ? 1 : 0;
+    return n;
+  };
+  const auto tiers = [&](const char* of) {   // ({Blueprints, those that run as their classes} - the page's Stats)
+    const json::Value st = f.s->status();
+    return std::make_pair(static_cast<int>(st[of]["logic"]["graphs"].as_number()), static_cast<int>(st[of]["logic"]["native"].as_number()));
+  };
+  const char* without = "Not as C++ classes here: ";
+  const char* again = "Every Blueprint of the program runs as its C++ class again";
+  std::string why;
+  // no class of them in this program: each compiles in a game build, none is a class here - and the program, in the
+  // viewport and played, says nothing: nothing differs from the rest
+  CHECK(view("Frei") == in_a_game && view("Regeln") == in_a_game && view("Spiel") == in_a_game);
+  f.frames(2);
+  CHECK(f.s->previewing_project() && tiers("worldPreview") == std::make_pair(3, 0));
+  CHECK(f.s->play_project(&why) && tiers("projectPlay") == std::make_pair(3, 0));
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool() && said(without, "warn") == 0 && said(again, "info") == 0);
+  // their classes as they are written (by hand here, as the editor's build has those of its example projects - what the
+  // registry holds is all that counts; the App's starts)
+  struct Class final : logic::NativeBlueprint {
+    void attach(const logic::BlueprintWorld&) override {}
+    void run(u32, int) override {}
+    bool call(std::string_view function, std::span<const logic::Value>, logic::Results& results) override {
+      results.clear();
+      if (function == "start") results = {logic::Value::boolean(true)};
+      return true;
+    }
+    bool get(std::string_view, logic::Value&) const override { return false; }
+    bool set(std::string_view, const logic::Value&) override { return false; }
+  };
+  const u64 regeln = logic::blueprint_key(graphs["Regeln"], all);
+  CHECK(regeln != 0 && !logic::native_blueprint_registered(regeln) && !logic::native_blueprint_registered(0));
+  for (const char* name : {"Frei", "Regeln", "Spiel"})
+    logic::register_native_blueprint(logic::blueprint_key(graphs[name], all), [] { return std::unique_ptr<logic::NativeBlueprint>(new Class()); });
+  CHECK(logic::native_blueprint_registered(regeln) && !logic::native_blueprint_registered(regeln ^ 1) && !logic::native_blueprint_registered(0));
+  CHECK(view("Frei") == here_too && view("Regeln") == here_too && view("Spiel") == here_too);
+  // ... each runs as its class, played and in the viewport: nothing to say (and nothing was said that would be over now)
+  CHECK(f.s->play_project(&why) && tiers("projectPlay") == std::make_pair(3, 3));
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+  f.frames(2);
+  CHECK(f.s->previewing_project() && tiers("worldPreview") == std::make_pair(3, 3) && said(without, "warn") == 0 && said(again, "info") == 0);
+  // Regeln changed: it is no longer what its class was built from - nor is Spiel, which uses it; Frei is
+  CHECK(view("Regeln") == here_too);
+  json::Value edit = json::Value::object();
+  edit.set("cmd", "logicCppApply");
+  edit.set("text", library("Regeln", "doppelt", "3.0"));
+  const json::Value edited = f.s->command(edit);
+  CHECK(edited["ok"].as_bool());
+  if (!edited["ok"].as_bool()) std::printf("  studio_says_tiers (edit): %s\n", edited["error"].as_string().c_str());
+  CHECK(view("Regeln") == in_a_game && view("Spiel") == in_a_game && view("Frei") == here_too);
+  // the game's world in the viewport starts anew once the edit pauses, and says which run without their classes - once
+  const std::string line = std::string(without) + "Regeln, Spiel (changed, or using a changed Blueprint) - in the JIT or the interpreter, far slower. As classes: 1 of 3.";
+  f.frames(110);   // (1.8 s)
+  CHECK(f.s->previewing_project() && tiers("worldPreview") == std::make_pair(3, 1));
+  CHECK(said(line, "warn") == 1 && said(without, "warn") == 1);
+  if (said(line, "warn") != 1)
+    for (const studio::LogLine& l : f.s->log()) std::printf("  studio_says_tiers (log): %s: %s\n", l.level.c_str(), l.text.c_str());
+  // Play runs the same Blueprints without their classes: not said again - nor by the viewport's world after it
+  CHECK(f.s->play_project(&why) && tiers("projectPlay") == std::make_pair(3, 1));
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+  f.frames(2);
+  CHECK(f.s->previewing_project() && said(without, "warn") == 1 && said(again, "info") == 0);
+  // the change undone: each is what its class was built from again, and the next start says that all run as classes - once
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(view("Regeln") == here_too && view("Spiel") == here_too && view("Frei") == here_too);
+  CHECK(f.s->play_project(&why) && tiers("projectPlay") == std::make_pair(3, 3) && said(again, "info") == 1);
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+  f.frames(2);
+  CHECK(f.s->previewing_project() && tiers("worldPreview") == std::make_pair(3, 3) && said(again, "info") == 1 && said(without, "warn") == 1);
+}
+
 TEST(studio_project) {
   StudioFixture f;
   auto cmd = [&](std::initializer_list<std::pair<const char*, json::Value>> fields) {

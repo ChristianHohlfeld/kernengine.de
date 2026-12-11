@@ -700,6 +700,10 @@ const I18N_PATTERNS = [
   [/^(\d+) fps {2}(\d+) bodies {2}(\d+) contacts {2}step (\d+)$/, "$1 fps  $2 Körper  $3 Kontakte  Schritt $4"],
   [/^(\d+) draw calls {2}(\d+) meshes {2}(\d+)k triangles$/, "$1 Draw Calls  $2 Meshes  $3k Dreiecke"],
   [/^Blueprints: (\d+) native C\+\+ {2}(\d+) compiled {2}(\d+) interpreted$/, "Blueprints: $1 als C++  $2 kompiliert  $3 interpretiert"],
+  // (Studio::say_tiers: which Blueprints of the game run without their classes in the editor)
+  [/^Not as C\+\+ classes here: (.+) \(changed, or using a changed Blueprint\) - in the JIT or the interpreter, far slower\. As classes: (\d+) of (\d+)\.$/,
+   "Hier nicht als C++-Klassen: %1 (geändert oder nutzt einen geänderten Blueprint) – im JIT oder im Interpreter, viel langsamer. Als Klassen: $2 von $3."],
+  [/^Every Blueprint of the program runs as its C\+\+ class again$/, "Jeder Blueprint des Programms läuft wieder als seine C++-Klasse"],
   [/^Flying · WASD move · Q\/E down\/up · wheel speed (\S*) · Shift faster · Z\/C zoom$/, "Fliegen · WASD bewegen · Q/E runter/hoch · Mausrad Tempo $1 · Umschalt schneller · Z/C Zoom"],
   [/^(Server|Client) · (\d+) players? · ([\d.]+) ms · ([\d.]+)% loss · (.+)$/, "$1 · $2 Spieler · $3 ms · $4 % Verlust · $5"],
   // Undo history: the step's own label is translated too.

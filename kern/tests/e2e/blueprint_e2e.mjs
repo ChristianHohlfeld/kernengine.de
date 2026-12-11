@@ -111,8 +111,11 @@ let code = await cppText.inputValue();
 check(code.includes("return {kern::formula<f32, f32>([](auto x, auto bonus) { return x * 2.0f + bonus; }, x, 0.5f)};"), "the Formula node is the expression itself");
 check(/n\d+ = Twice\(20\.0f\);/.test(code) && code.includes("game_message(num_text<f32>(n") && code.includes("KERN_EVENT(on") && !code.includes("KERN_LAYOUT") && !/call_node|read_pin/.test(code), "the call is a call, the event a method; no layout, no callbacks");
 // (an event, a call, Show Message - a gameplay node: a compiler runs this text as it stands, and the view says so)
+// (... where: in a game build - the editor has no class of this Blueprint, its own build has those of its example projects)
 const nativeNote = page.locator(".lg-cppnative");
-check((await nativeNote.textContent()) === "runs as compiled C++" && /every node is a function/.test(await nativeNote.getAttribute("title")), "the view says that a compiler runs the text as it stands");
+const inAGameBuild = "a game build compiles it \u00b7 JIT or interpreter here";
+check((await nativeNote.textContent()) === inAGameBuild && /every node is a function/.test(await nativeNote.getAttribute("title")) && /A game build compiles it\.$/.test(await nativeNote.getAttribute("title")),
+      "the view says that a compiler runs the text as it stands - in a game build, the JIT or the interpreter here");
 // a change typed into the text becomes the graph (Ctrl+Enter), and the nodes stay where they are
 const places = async () => JSON.stringify((await logic()).nodes.map(n => [n.id, n.x, n.y]).sort((a, b) => a[0] - b[0]));
 const placesBefore = await places();
@@ -210,7 +213,7 @@ code = await cppText.inputValue();
 // (Get Scores is read by inputs of several bodies - the loop, the message, the Length nothing reads: a value with a name, n<id>())
 check(code.includes("list_add(Scores, 0.5f);") && /for \(auto it\d+ = flow_for_each<f32>\(n\d+, n\d+\(\)\); it\d+\.next\(\);\) \{/.test(code) && /list_text<f32>\(n\d+\(\)\)/.test(code) && code.includes("num_text<f32>(Sum)") &&
       /auto n\d+\(\) \{ return Scores; \}/.test(code), "Add to List names its variable, For Each is a for loop, a list and a number become Text by their nodes");
-check((await nativeNote.textContent()) === "runs as compiled C++", "a compiler runs it as it stands");
+check((await nativeNote.textContent()) === inAGameBuild, "a compiler runs it as it stands");
 // an item added in the text is an item in Details
 await cppText.fill(code.replace("List<f32>{1.5f, 40.0f};", "List<f32>{1.5f, 40.0f, 0.25f};"));
 await cppText.press("Control+Enter");
@@ -292,7 +295,7 @@ check(await until(async () => (await cppText.inputValue()).includes("KERN_ENUM(M
 code = await cppText.inputValue();
 check(code.includes("Mode State = Mode::Open;") && code.includes("State = Mode::Opening;") && /switch \(flow_switch_enum<Mode>\(n\d+\(\)\)\) \{\n\s+case Mode::Closed: \{\n\s+\} break;\n\s+case Mode::Opening: \{/.test(code) &&
       /enum_name<Mode>\(n\d+\(\)\)/.test(code), "a variable of the enum, its values by name, a switch with a case for every value");
-check((await nativeNote.textContent()) === "runs as compiled C++", "a compiler runs it as it stands");
+check((await nativeNote.textContent()) === inAGameBuild, "a compiler runs it as it stands");
 // a value renamed in the text is renamed in the Blueprint
 await cppText.fill(code.replaceAll("Opening", "Ajar"));
 await cppText.press("Control+Enter");
@@ -436,7 +439,7 @@ check(code.includes("  KERN_STRUCT(Aim) {\n    i64 Tries = 3;\n  };\n  KERN_STRU
       code.includes("Weapon Held = Weapon{25.0f, \"Fist\", Aim{7}, Kind::Second};") && code.includes("Held.Power = 12.5f;") && /struct_break<Weapon>\(Held\)/.test(code) && /n\d+\(\)\.Label/.test(code) &&
       /num_text<f32>\(n\d+\(\)\.Power\)/.test(code) && code.includes("struct_make<Weapon>(10.0f, \"Fist\", Aim{9}, Kind::First)"),
       "the structs with their fields, a variable written out with every field, the Set of a field as an assignment, Break read by the field's name");
-check((await nativeNote.textContent()) === "runs as compiled C++", "a compiler runs it as it stands");
+check((await nativeNote.textContent()) === inAGameBuild, "a compiler runs it as it stands");
 // a field renamed in the text is renamed in the Blueprint
 await cppText.fill(code.replaceAll("Label", "Title"));
 await cppText.press("Control+Enter");

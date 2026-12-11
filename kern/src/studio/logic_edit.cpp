@@ -1935,6 +1935,9 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     // Does a C++ compiler run this text as it stands? (If not: what is missing.)
     r.set("native", logic::native_ready(g ? *g : none, &why));
     if (!r["native"].as_bool()) r.set("nativeWhy", why);
+    // ... and is its class in this program - an example project's Blueprint as it was written (tools/build_studio.sh)?
+    // Then it runs as that class here, as in the game; any other runs in the JIT or the interpreter in the editor.
+    r.set("class", g != nullptr && logic::native_blueprint_registered(logic::blueprint_key(*g, blueprints_of(logic_level(), logic_project()))));
     return r;
   }
   if (name == "logicExportCpp") {
