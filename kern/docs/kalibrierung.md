@@ -112,7 +112,14 @@ laut der Replik (docs/HD-1910-M6参数来源.md): Haltemoment 1,37 statt 0,91 N�
 Reibung. Im Bereich kleiner Regelfehler, in dem die Ente läuft, liegen beide nah beieinander; an der
 Sättigung ist der hier verwendete Fit schwächer als das Datenblatt. Welcher die eigenen Servos besser
 trifft, zeigt nur eine Messung: `kern_robotd --messfahrt` an einem Servo mit Pendelarm
-(docs/roboter.md, „Messfahrt“), danach der Vergleich mit dem Modell.
+(docs/roboter.md, „Messfahrt“). Den Vergleich mit dem Modell macht die Messfahrt am Ende selbst, und
+`kern_lehrer --messfahrt-pruefen <Ordner>` (oder `kern_robotd --messfahrt-pruefen`) für vorhandene
+Protokolle: Jede Fahrt wird mit dem Modell nachgefahren, die mittlere Abweichung des Winkels über alle
+Fahrten ist das Urteil – bis 20 mrad ist es der Servo des Modells (`FITS`), bis 50 mrad grenzwertig,
+darüber ein anderer Servo, der einen eigenen Fit und ein neues Training braucht (docs/roboter.md, „Die
+Messfahrt beurteilen“). Geprüft ist die Prüfung selbst gegen die Referenz: dieselben 16 Fahrten in
+MuJoCo mit BAM kommen mit 0,2 mrad heraus, in BAMs eigenem Simulator mit 8 mrad. Die Schwellen sind an
+echten Servos noch nicht geeicht.
 
 ## 2. Prüfstand: ein Servo, gemessen und angepasst
 
