@@ -33,6 +33,8 @@
 #include "kern/lehrer/checkpoint.h"
 #include "kern/lehrer/hip_dense.h"
 #include "kern/lehrer/env.h"
+#include <dirent.h>
+
 #include "kern/lehrer/kalibrierung.h"
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/ppo.h"
@@ -61,6 +63,7 @@ struct Options : TrainOptions {
   std::string scenario, eval, trace;
   std::string command;  // --kommando vx,vy,wz: --trace holds this command (velocity)
   std::string referenz, pruefstand;
+  std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string calibrate, holdout, compare, examples, demo_search, demo_check, play_eval;
   i32 play = 0;
   std::string policies;
@@ -205,6 +208,49 @@ bool load_bench(const std::string& list, std::vector<ServoLog>& out) {
     out.push_back(std::move(l));
   }
   return true;
+}
+
+// --messfahrt-pruefen: is the servo that was driven the one the model describes (kalibrierung.h,
+// docs/roboter.md "Messfahrt")? 0: it fits or is borderline, 3: it differs, 1: the logs cannot be read.
+int judge_drives(const Options& o) {
+  game::ServoProfile servo;
+  if (!load_profile(o.profile.empty() ? "hd1910" : o.profile, servo)) return 1;
+  std::vector<std::string> files;
+  for (const std::string& item : split(o.drives)) {
+    if (DIR* dir = opendir(item.c_str())) {   // a folder: its *.json, by name (record.py names a log by its time)
+      std::vector<std::string> inside;
+      while (const dirent* e = readdir(dir)) {
+        const std::string name = e->d_name;
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0) inside.push_back(item + "/" + name);
+      }
+      closedir(dir);
+      std::sort(inside.begin(), inside.end());
+      files.insert(files.end(), inside.begin(), inside.end());
+    } else {
+      files.push_back(item);
+    }
+  }
+  std::vector<BamDrive> drives;
+  for (const std::string& f : files) {
+    const std::vector<u8> bytes = read_file(f);
+    BamDrive d;
+    std::string err;
+    if (bytes.empty() || !parse_bam_drive(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), d, &err)) {
+      std::fprintf(stderr, "cannot read the drive %s: %s\n", f.c_str(), bytes.empty() ? "no such file, or empty" : err.c_str());
+      return 1;
+    }
+    const std::size_t slash = f.find_last_of('/');
+    d.name = slash == std::string::npos ? f : f.substr(slash + 1);
+    drives.push_back(std::move(d));
+  }
+  BamJudgement j;
+  std::string err;
+  if (!judge_bam_drives(servo, drives, j, &err)) {
+    std::fprintf(stderr, "--messfahrt-pruefen %s: %s\n", o.drives.c_str(), err.c_str());
+    return 1;
+  }
+  std::fputs(bam_judgement_text(j, servo).c_str(), stdout);
+  return j.verdict == BamVerdict::differs ? 3 : 0;
 }
 
 void print_profile(const game::ServoProfile& p) {
@@ -1090,6 +1136,7 @@ int main(int argc, char** argv) {
       kontakte = k;
     }
     else if (a == "--pruefstand") o.pruefstand = next();
+    else if (a == "--messfahrt-pruefen") o.drives = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -1127,6 +1174,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
+                   "       kern_lehrer --messfahrt-pruefen DIR|a.json,b.json [--profil hd1910]   drives of kern_robotd --messfahrt (BAM's logs) against the servo's model: is this servo the one Kern trains for?\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json (or a servo Kern knows: xl330, hd1910) builds the ducks with that servo profile;\n"
                    "       --masse 0.812: the built robot's weight, weighed (kg) - until then training draws it from what the profile says it may weigh\n"
@@ -1182,6 +1230,7 @@ int main(int argc, char** argv) {
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
   if (!o.calibrate.empty()) return calibrate(o);
+  if (!o.drives.empty()) return judge_drives(o);
   if (!o.compare.empty()) return compare(o);
   if (!o.referenz.empty()) return referenz(o);
   if (!o.examples.empty()) return examples(o);
