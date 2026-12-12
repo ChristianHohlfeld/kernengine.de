@@ -57,7 +57,7 @@ root_files() {
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
     kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer" \
     kern/tools/mag-gesund.sh "$lib_dir/mag-gesund.sh" \
-    kern/tools/mag-schutz/mag-lehrer.slice "$unit_dir/mag-lehrer.slice" \
+    kern/tools/mag-schutz/lehrer.slice "$unit_dir/lehrer.slice" \
     kern/tools/mag-schutz/mag-oom-schutz.service "$unit_dir/mag-oom-schutz.service" \
     kern/tools/mag-schutz/mag-oom-schutz.timer "$unit_dir/mag-oom-schutz.timer" \
     kern/tools/mag-schutz/mag-oom-schutz.sh "$lib_dir/schutz/mag-oom-schutz.sh" \

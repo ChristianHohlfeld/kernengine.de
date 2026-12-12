@@ -28,7 +28,7 @@ Environment=ROCR_VISIBLE_DEVICES=0,1
 # mag's protection (docs/lehrer-mag.md, "Schutz"): what it may take of mag is the slice's (RAM capped,
 # the rest of mag first at the CPUs); when memory runs out it is taken before anything else; a
 # training starts only when mag is well (--gate) and with the workers that fit it then (--fit).
-Slice=mag-lehrer.slice
+Slice=lehrer.slice
 OOMScoreAdjust=500
 [Install]
 WantedBy=multi-user.target

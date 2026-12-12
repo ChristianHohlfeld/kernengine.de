@@ -14,7 +14,7 @@ Nice=10
 # boot, the kernel unhurt, the network and ssh answering, RAM free (not well: skipped, the timer
 # asks again); the build runs in the Lehrer's slice and is taken first when memory runs out.
 ExecCondition=/usr/local/lib/kern-lehrer/mag-gesund.sh update
-Slice=mag-lehrer.slice
+Slice=lehrer.slice
 OOMScoreAdjust=500
 ExecStart=/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh --auto
 TimeoutStartSec=3600

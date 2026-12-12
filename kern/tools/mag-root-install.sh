@@ -37,7 +37,7 @@ kern/tools/mag-lehrer.service $unit_dir/mag-lehrer.service 644
 kern/tools/mag-lehrer-update.service $unit_dir/mag-lehrer-update.service 644
 kern/tools/mag-lehrer-update.timer $unit_dir/mag-lehrer-update.timer 644
 kern/tools/mag-gesund.sh $lib_dir/mag-gesund.sh 755
-kern/tools/mag-schutz/mag-lehrer.slice $unit_dir/mag-lehrer.slice 644
+kern/tools/mag-schutz/lehrer.slice $unit_dir/lehrer.slice 644
 kern/tools/mag-schutz/mag-oom-schutz.service $unit_dir/mag-oom-schutz.service 644
 kern/tools/mag-schutz/mag-oom-schutz.timer $unit_dir/mag-oom-schutz.timer 644
 kern/tools/mag-schutz/mag-oom-schutz.sh $lib_dir/schutz/mag-oom-schutz.sh 755
@@ -90,7 +90,7 @@ if [ "$real" = 1 ]; then
   modprobe mag_wext_guard || echo "mag-root-install: mag_wext_guard could not be loaded: a read of /proc/net/wireless can still freeze mag's network" >&2
   # earlyoom: from Ubuntu's archive, once; without it the kernel's own OOM killer and the slice's cap remain.
   if ! command -v earlyoom >/dev/null; then
-    DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -q earlyoom >/dev/null 2>&1 || echo "mag-root-install: earlyoom could not be installed (apt-get install earlyoom)" >&2
+    DEBIAN_FRONTEND=noninteractive timeout 300 apt-get install -y -q -o Dpkg::Options::=--force-confold earlyoom >/dev/null 2>&1 || echo "mag-root-install: earlyoom could not be installed (apt-get install earlyoom)" >&2
   fi
   if command -v earlyoom >/dev/null; then
     "$systemctl" enable earlyoom.service >/dev/null 2>&1 || true

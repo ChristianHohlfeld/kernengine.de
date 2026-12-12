@@ -1,6 +1,8 @@
 # What the Kern Lehrer may take of mag (docs/lehrer-mag.md, "Schutz"): its service with the training
 # (mag-lehrer.service) and its update with the build (mag-lehrer-update.service) run in here.
 # mag has 440 GiB of RAM and 56 CPUs; a training of 4088 ducks holds 12 GiB (measured 12.12.2026).
+# Its name has no dash on purpose: systemd reads "a-b.slice" as b inside a.slice, and a weight in
+# there would only count against its siblings - this one stands beside system.slice and user.slice.
 [Unit]
 Description=Kern Lehrer on mag: what the training and its build may take
 
