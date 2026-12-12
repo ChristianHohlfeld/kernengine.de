@@ -77,7 +77,7 @@ chmod +x "$work/bin/sudo"
 export PATH="$work/bin:$PATH"
 install_root_files() {
   cp "$co/kern/tools/mag-exclusive.py" "$co/kern/tools/mag-root-install.sh" "$work/lib/"
-  cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
+  cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-training.slice "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
 }
 install_root_files
 echo "building $x (CPU) ..."

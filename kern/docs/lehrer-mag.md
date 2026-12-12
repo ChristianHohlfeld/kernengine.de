@@ -128,7 +128,7 @@ laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich dan
 - mag läuft mit der Engine des Studios: Ein laufendes oder pausiertes Training hält kein Update auf.
   Der Dienst sichert es (gestoppt), wenn er für das Update endet; ein Training lässt sich jederzeit
   neu beginnen.
-- Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`,
+- Ändert ein Release eine der Dateien, die root installiert hat (`mag-lehrer.service`, `mag-training.slice`,
   `mag-exclusive.py`, `mag-root-install.sh`, die beiden Update-Units), installiert `--auto` sie
   selbst: `sudo -n mag-root-install.sh` (das root gehörende Skript, die eine Sache, die sudoers dem
   Timer erlaubt). Ein mag, dessen sudoers das nicht erlaubt, ist nicht eingerichtet: Das Update
