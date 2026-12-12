@@ -464,6 +464,85 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(log.read_text().split(),["enter","leave","enter","leave"])
         self.server.retry()   # (a finished one is not started again)
         self.assertEqual(self.job()["state"],"done")
+    def test_a_training_waits_until_mag_is_well(self):
+        # 12.12.2026 on mag: two minutes after a boot the full training started again by itself. The
+        # gate (mag-gesund.sh) is asked first; while it says no, nothing of MAG's is paused or taken.
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        well=self.root/"well"
+        gate=self.root/"gate";gate.write_text("#!/bin/sh\n[ \"$1\" = start ] || exit 2\n[ -e '"+str(well)+"' ] || { echo 'mag booted 120 s ago'; exit 1; }\n");gate.chmod(0o700)
+        self.server.gate=[str(gate)]
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        self.assertEqual(data["state"],"stopped")
+        self.assertTrue(data["interrupted"])
+        self.assertIn("mag booted 120 s ago",data["message"])
+        self.assertFalse(log.exists())
+        well.touch()
+        self.server.retry()
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
+        self.server.job.thread.join(5)
+        self.assertEqual(log.read_text().split(),["enter","leave"])
+    def test_a_training_starts_with_the_workers_that_fit(self):
+        # A checkpoint holds its ducks: with another number of workers than it was saved with, its
+        # learner goes on with fresh ducks (--weiter-von), it is not resumed.
+        self.server.fit=True
+        argv=self.root/"argv"
+        binary=Path(self.server.binary)
+        binary.write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        last=lambda:argv.read_text().splitlines()[-1]
+        starts=[0]
+        def ended_by_the_service():
+            starts[0]+=1   # (its next start has said how it was called, and learns)
+            self.wait(lambda d:d["state"]=="running" and argv.exists() and len(argv.read_text().splitlines())==starts[0])
+            time.sleep(.2)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            self.assertTrue(self.job()["interrupted"])
+        with patch.object(self.server,"workers",4):
+            with patch.object(remote,"fit",return_value=(2,"RAM (9.0 GiB free for it)")):
+                self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300,"envs":5})[0],200)
+                ended_by_the_service()
+                self.assertIn("--threads 2 --envs 10 ",last())
+                self.assertEqual(json.loads((self.server.job.dir/"workers.json").read_text()),{"workers":2})
+                self.server.retry();ended_by_the_service()      # as many workers as it was saved with: resumed
+                self.assertIn("--threads 2 --envs 10 ",last());self.assertIn("--resume",last())
+            with patch.object(remote,"fit",return_value=(4,"")):
+                self.server.retry();ended_by_the_service()      # all four now: its learner goes on, with fresh ducks
+                self.assertIn("--threads 4 --envs 20 ",last());self.assertIn("--weiter-von",last());self.assertNotIn("--resume",last())
+                self.server.retry();ended_by_the_service()
+                self.assertIn("--threads 4 --envs 20 ",last());self.assertIn("--resume",last())
+            with patch.object(remote,"fit",return_value=(0,"RAM (1.0 GiB free for it)")):
+                self.server.retry()                             # no room at all: it waits, and says why
+                data=self.wait(lambda d:d["state"] in remote.TERMINAL and "no room" in d["message"])
+                self.server.job.thread.join(5)
+                self.assertTrue(data["interrupted"]);self.assertIn("RAM (1.0 GiB",data["message"])
+    def test_fit_shrinks_with_what_is_free(self):
+        # A made-up machine: /proc/meminfo, /proc/stat, the service's cgroup, two GPUs.
+        def machine(available_gib,cap="max",used=0,vram_used=(0,0),busy=0.0,cpus=8):
+            root=Path(tempfile.mkdtemp(dir=self.root));proc=root/"proc";sys_=root/"sys"
+            (proc/"self").mkdir(parents=True)
+            (proc/"meminfo").write_text("MemTotal: 1 kB\nMemAvailable: %d kB\n" % (available_gib*1024*1024))
+            (proc/"self/cgroup").write_text("0::/mag.slice/mag-lehrer.service\n")
+            idle=int(1000*(1-busy))
+            (proc/"stat").write_text("cpu  %d 0 0 %d 0 0 0 0 0 0\n" % (1000-idle,idle))
+            group=sys_/"fs/cgroup/mag.slice/mag-lehrer.service";group.mkdir(parents=True)
+            for g,c in ((group,"max"),(group.parent,cap)):
+                (g/"memory.current").write_text(str(used));(g/"memory.high").write_text(c+"\n");(g/"memory.max").write_text("max\n")
+            for i,u in enumerate(vram_used):
+                card=sys_/"class/drm"/("card%d" % i)/"device";card.mkdir(parents=True)
+                (card/"mem_info_vram_total").write_text(str(32*remote.GIB));(card/"mem_info_vram_used").write_text(str(u))
+            return dict(proc=str(proc),sys_=str(sys_),sample=0)
+        with patch.object(remote.time,"sleep"), patch.object(remote.os,"cpu_count",return_value=8):
+            # (the two reads of /proc/stat are the same file here: the busy share comes from one read)
+            self.assertEqual(remote.fit(8,73,"0,1",**machine(400)),(8,""))
+            fits,why=remote.fit(8,73,"0,1",**machine(20));self.assertEqual(fits,3);self.assertIn("RAM",why)   # 20-16-2 GiB, 648 MiB a worker
+            fits,why=remote.fit(8,73,"0,1",**machine(400,cap=str(4*remote.GIB),used=remote.GIB));self.assertEqual(fits,1);self.assertIn("RAM",why)
+            self.assertEqual(remote.fit(8,73,"0,1",**machine(10))[0],0)
+            fits,why=remote.fit(8,73,"0,1",**machine(400,vram_used=(0,32*remote.GIB-remote.GIB//2)));self.assertEqual(fits,4);self.assertIn("VRAM",why)
+            self.assertEqual(remote.fit(8,73,"0",**machine(400,vram_used=(0,32*remote.GIB)))[0],8)   # (a GPU that is not the training's)
+            self.assertEqual(remote.fit(8,73,"",proc=str(self.root/"none"),sys_=str(self.root/"none"),sample=0),(8,""))
     def test_a_free_gpu_is_not_taken(self):
         log=self.root/"hook.log"
         hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")

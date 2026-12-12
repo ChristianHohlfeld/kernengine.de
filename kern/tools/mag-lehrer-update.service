@@ -10,5 +10,11 @@ Group=chris
 # The build is a guest on mag: fourteen compilers at low priority, as other work there.
 Environment=KERN_JOBS=14
 Nice=10
+# mag's protection (docs/lehrer-mag.md, "Schutz"): only on a mag that is well - ten minutes after a
+# boot, the kernel unhurt, the network and ssh answering, RAM free (not well: skipped, the timer
+# asks again); the build runs in the Lehrer's slice and is taken first when memory runs out.
+ExecCondition=/usr/local/lib/kern-lehrer/mag-gesund.sh update
+Slice=mag-lehrer.slice
+OOMScoreAdjust=500
 ExecStart=/opt/kern-lehrer/kern/tools/mag-lehrer-update.sh --auto
 TimeoutStartSec=3600

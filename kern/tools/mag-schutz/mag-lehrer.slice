@@ -1,0 +1,20 @@
+# What the Kern Lehrer may take of mag (docs/lehrer-mag.md, "Schutz"): its service with the training
+# (mag-lehrer.service) and its update with the build (mag-lehrer-update.service) run in here.
+# mag has 440 GiB of RAM and 56 CPUs; a training of 4088 ducks holds 12 GiB (measured 12.12.2026).
+[Unit]
+Description=Kern Lehrer on mag: what the training and its build may take
+
+[Slice]
+# Above 64 GiB the kernel takes memory back from it (and slows it), at 96 GiB it kills in here -
+# and nowhere else: 340 GiB stay for mag's models, its VMs and the system. No swap for it.
+MemoryAccounting=yes
+MemoryHigh=64G
+MemoryMax=96G
+MemorySwapMax=0
+# When the CPUs are contended the rest of mag (system.slice, user.slice: weight 100 each) comes
+# first; alone, the training still has every core.
+CPUAccounting=yes
+CPUWeight=30
+# A training is one process with a thread a worker; a build is some hundred processes.
+TasksAccounting=yes
+TasksMax=4096

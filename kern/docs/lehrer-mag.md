@@ -339,7 +339,8 @@ es trotzdem, ohne dass der Lauf unterbrochen wird.
 
 Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
 bestehenden PPO-Einstellungen. Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
-keine CPU-Quote. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
+keine CPU-Quote – auf einem mag, der frei ist; was ein Training von mag nehmen darf und wann es
+beginnt, steht unter „Schutz“. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
 Idol-GPU-Aufgabe darf fertig werden (nicht mitten in GPU-Arbeit einfrieren); danach pausiert
 der Root-Hook die bekannten MAG-Rechendienste. Bereits vorher inaktive oder eingefrorene
 Dienste werden nicht gestartet/aufgetaut. h3d wird nach Erwerb des GPU-Locks regulär gestoppt,
@@ -376,6 +377,57 @@ Ein Neustart des Dienstes setzt einen laufenden Job mit demselben Trainer vom le
 fort (siehe oben). Ein Checkpoint enthält den Lernzustand, nicht jeden laufenden Physikzustand;
 keine bitgleiche Fortsetzung nach Prozessneustart versprechen.
 
+## Schutz: mag bleibt erreichbar
+
+Am 11.12.2026 (23:21:51) und am 12.12.2026 (13:23:04) war mag von außen nicht mehr zu erreichen, bis
+Chris ihn am Gerät zurücksetzte. Die Ursache war beide Male dieselbe, und sie war nicht das Training:
+
+- mags WLAN-Stick läuft als Access Point mit dem Hersteller-Treiber `aic8800_fdrv`. Dessen
+  „wireless extensions“ (`aicwf_get_name`, `aicwf_get_wireless_stats`) lesen `rwnx_vif->sta.ap`, ein
+  Feld, das nur an einer Station ein Zeiger ist. Am Access Point stirbt der Kernel darin
+  (`BUG: kernel NULL pointer dereference … RIP: aicwf_get_name` bzw. `aicwf_get_wireless_stats`) –
+  während er die Netzwerk-Sperre (rtnl) hält. Der tote Prozess gibt sie nie zurück.
+- Auslösen kann das jedes Programm: am 11.12. ein Chromium beim Start (ioctl `SIOCGIWNAME`), am 12.12.
+  ein Lesen von `/proc/net/wireless`.
+- Danach hängt alles, was den Kernel nach seinen Netzwerk-Geräten fragt: `systemd-networkd`
+  (`Watchdog timeout`, nicht mehr zu beenden), DNS, jede neue ssh-Anmeldung vor der Authentifizierung.
+  Die hängenden Anmeldungen füllten sshds zehn Plätze (`MaxStartups 10:30:100`), sshd wies jede neue
+  Verbindung ab (`drop connection … past MaxStartups`). Bestehende Verbindungen und das Training
+  liefen weiter: am 11.12. bis zum Reset 13,8 Stunden lang (Runde 14 807 bis 17 747), bei 18 % belegtem
+  RAM, ohne OOM-Kill, ohne GPU-Fehler.
+
+Was seither davor schützt, kommt mit jedem Release auf mag (`mag-root-install.sh`,
+`kern/tools/mag-schutz`):
+
+| Schutz | Was er tut |
+| --- | --- |
+| `mag_wext_guard` (Kernel-Modul, DKMS, `wext-guard/`) | Nimmt dem Treiber seine wext-Handler von jedem Netzwerk-Gerät (`wireless_handlers = NULL`), beim Laden und bei jedem neuen Gerät. Der Kernel beantwortet wext dann selbst über cfg80211, das Access Point und Station unterscheidet. Geladen bei jedem Boot (`/etc/modules-load.d`) und vor dem Treiber (`softdep`). hostapd und nl80211 bleiben unberührt. |
+| `mag-gesund.sh` (die Schranke) | Vor jedem Start eines Trainings (`lehrer_remote.py --gate`) und vor jedem Update des Timers (`ExecCondition`): mag ist seit zehn Minuten oben, der Kernel ist in keinem Treiber gestorben (`tainted`, Bit D), er antwortet in 5 s auf eine Frage nach seinen Netzwerk-Geräten, der Treiber ist nur mit seinem Wächter geladen, sshd grüßt in 5 s, 32 GiB RAM sind verfügbar, der Speicher steht nicht unter Druck; für ein Training zusätzlich: die Last liegt unter der Hälfte der CPUs. Sonst startet nichts; das Training fragt nach einer Minute wieder, der Timer nach fünf. |
+| `--fit` | Ein Training beginnt mit so vielen Workern (und damit Enten), wie mag in dem Moment frei hat: RAM (verfügbar minus 16 GiB, und was die Slice noch erlaubt; 2 GiB + 8 MiB je Ente), VRAM seiner GPUs (1 GiB frei je GPU), CPUs (was gerade nicht arbeitet; bis zu vier belegte Kerne zählen nicht). Auf einem freien mag sind das alle 56 Worker und 4088 Enten. Ein Checkpoint enthält seine Enten: Er wird nur mit der Worker-Zahl fortgesetzt, mit der er gesichert wurde (`workers.json` im Job); mit einer anderen geht sein Lerner mit frischen Enten weiter (`--weiter-von`). |
+| `mag-lehrer.slice` | Dienst mit Training und Update mit Build laufen darin: `MemoryHigh=64G`, `MemoryMax=96G` (ein Training mit 4088 Enten hält 12 GiB), kein Swap, `CPUWeight=30` (bei Andrang kommt der Rest von mag zuerst), `TasksMax=4096`. Beide tragen `OOMScoreAdjust=500`: Geht der Speicher aus, trifft es sie zuerst. |
+| OOM-Schutz des Zugangs | `tailscaled`, die S23-API (Port 8700) und das bambu-Gateway (Port 4844) erhalten `OOMScoreAdjust=-900` – je ein Drop-in, sonst wird an ihnen nichts angefasst. Das Gateway ist eine Unit des Benutzers, dessen Dienstverwalter den Wert nicht unter seinen eigenen (100) senken kann; `mag-oom-schutz.timer` setzt ihn deshalb jede Minute als root an den laufenden Prozessen. sshd schützt sich selbst (−1000) und erhält bewusst kein Drop-in: Seine Anmeldungen würden den Wert erben. |
+| earlyoom | Beendet den Prozess mit dem höchsten `oom_score`, bevor mag im Speichermangel steht: SIGTERM unter 2 % verfügbarem RAM, SIGKILL unter 1 %; zuerst `kern_lehrer` und Compiler, nie sshd, tailscaled, systemd, die VMs. |
+| sshd | `MaxStartups 100:30:300`, `PerSourceMaxStartups 30`, `LoginGraceTime 30` (`/etc/ssh/sshd_config.d/10-mag-schutz.conf`): mehr Plätze für noch nicht angemeldete Verbindungen, keiner davon nur für einen Client, und eine hängende Anmeldung gibt ihren nach 30 s zurück. |
+| Timer | `mag-lehrer-update.timer` feuert zehn Minuten nach dem Boot statt zwei, und das Update läuft nur, wenn die Schranke ja sagt. |
+
+Gegen die Ursache selbst hilft nur der Wächter: Hält ein toter Prozess die Netzwerk-Sperre, kommt
+auch ein sshd mit mehr Plätzen nicht mehr durch die Anmeldung. Die übrigen Maßnahmen sorgen dafür,
+dass ein Training mag nicht belasten kann, solange er nicht gesund ist, und dass Speichermangel den
+Zugang als Letztes trifft.
+
+Nachsehen auf mag:
+
+~~~bash
+cat /sys/module/mag_wext_guard/parameters/entschaerft   # 1: dem WLAN-Gerät sind die Handler genommen
+/usr/local/lib/kern-lehrer/mag-gesund.sh start          # sagt, ob und warum (nicht) trainiert würde
+systemctl status mag-lehrer.slice earlyoom mag-oom-schutz.timer
+cat /proc/$(pgrep -x tailscaled)/oom_score_adj          # -900
+sudo sshd -T | grep -i maxstartups
+~~~
+
+Stirbt der Kernel trotzdem in einem Treiber (`journalctl -k | grep Oops`), startet danach kein
+Training mehr, bis mag neu gestartet ist; die Schranke sagt es im Zustand des Laufs.
+
 ## Frühere Läufe
 
 Jedes Training behält auf mag seinen Ordner unter `/var/lib/kern-lehrer/jobs/<id>/`: `job.json`
@@ -410,10 +462,15 @@ weiter).
 ~~~bash
 python3 kern/tests/lehrer_remote_test.py
 node kern/tests/lehrer_remote_test.mjs
+kern/tests/mag_schutz_test.sh
 ~~~
 
 Die Tests verwenden einen simulierten Trainer und prüfen HTTP, Origin- und Header-Prüfung, Versionskonflikt,
-Ressourcensperren, Pause, Resume, Stopp, Ergebnisübertragung und Wiederherstellung.
+Ressourcensperren, Pause, Resume, Stopp, Ergebnisübertragung und Wiederherstellung, dazu die Schranke
+(ein Training wartet, bis mag gesund ist) und den Start mit den Workern, die passen.
+`mag_schutz_test.sh` stellt der Schranke die Zustände vom 11. und 12.12.2026 nach (zwei Minuten nach
+dem Boot, Kernel im Treiber gestorben, Treiber ohne Wächter, Netzwerk-Sperre gehalten, sshd grüßt
+nicht, wenig RAM, Last) und prüft den OOM-Schutz an einem nachgebauten cgroup-Baum.
 Auf MAG zusätzlich: je ein kurzer Stand- und Keyframe-Lauf mit CPU/GPU-Lastmessung,
 ONNX-Import im Studio und Nachweis der wiederhergestellten MAG-Dienste. Kein Live-Release
 der HIP-Integration ohne diesen Hardwaretest.

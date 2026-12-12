@@ -55,7 +55,18 @@ root_files() {
     kern/tools/mag-root-install.sh "$lib_dir/mag-root-install.sh" \
     kern/tools/mag-lehrer.service "$unit_dir/mag-lehrer.service" \
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
-    kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
+    kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer" \
+    kern/tools/mag-gesund.sh "$lib_dir/mag-gesund.sh" \
+    kern/tools/mag-schutz/mag-lehrer.slice "$unit_dir/mag-lehrer.slice" \
+    kern/tools/mag-schutz/mag-oom-schutz.service "$unit_dir/mag-oom-schutz.service" \
+    kern/tools/mag-schutz/mag-oom-schutz.timer "$unit_dir/mag-oom-schutz.timer" \
+    kern/tools/mag-schutz/mag-oom-schutz.sh "$lib_dir/schutz/mag-oom-schutz.sh" \
+    kern/tools/mag-schutz/oom-schutz.conf "$lib_dir/schutz/oom-schutz.conf" \
+    kern/tools/mag-schutz/sshd-mag-schutz.conf "$lib_dir/schutz/sshd-mag-schutz.conf" \
+    kern/tools/mag-schutz/earlyoom.default "$lib_dir/schutz/earlyoom.default" \
+    kern/tools/mag-schutz/wext-guard/mag_wext_guard.c "$lib_dir/schutz/wext-guard/mag_wext_guard.c" \
+    kern/tools/mag-schutz/wext-guard/Makefile "$lib_dir/schutz/wext-guard/Makefile" \
+    kern/tools/mag-schutz/wext-guard/dkms.conf "$lib_dir/schutz/wext-guard/dkms.conf"
 }
 # Waits until the service answers as what is checked out here: this trainer, this service file - as
 # long as systemd gives a service to end (TimeoutStopSec=360: it saves a training first), and its start.

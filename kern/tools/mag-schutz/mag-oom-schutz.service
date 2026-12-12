@@ -1,0 +1,6 @@
+[Unit]
+Description=mag: the way in (ssh, tailscale, the gateways) is the last the OOM killer takes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/kern-lehrer/schutz/mag-oom-schutz.sh

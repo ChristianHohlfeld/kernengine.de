@@ -1,0 +1,6 @@
+# mag's protection (kernengine.de, kern/tools/mag-schutz; docs/lehrer-mag.md, "Schutz").
+# earlyoom ends the process with the highest oom_score before mag stalls in reclaim: SIGTERM below
+# 2 % available RAM (9 GiB of 440), SIGKILL below 1 %; swap is not waited for. The training and its
+# build are taken first; tailscaled and the gateways carry OOMScoreAdjust=-900 (sshd its own -1000) and what
+# carries the system is never chosen.
+EARLYOOM_ARGS="-r 3600 -m 2,1 -s 100,100 --prefer '^(kern_lehrer|cc1plus|hipcc|clang.*)$' --avoid '^(sshd|tailscaled|systemd|systemd-journal|systemd-network|systemd-resolve|systemd-logind|dbus-daemon|qemu-system-x86)$'"
