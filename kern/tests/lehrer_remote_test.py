@@ -529,7 +529,8 @@ class RemoteTest(unittest.TestCase):
             (proc/"stat").write_text("cpu  %d 0 0 %d 0 0 0 0 0 0\n" % (1000-idle,idle))
             group=sys_/"fs/cgroup/mag.slice/mag-lehrer.service";group.mkdir(parents=True)
             for g,c in ((group,"max"),(group.parent,cap)):
-                (g/"memory.current").write_text(str(used));(g/"memory.high").write_text(c+"\n");(g/"memory.max").write_text("max\n")
+                (g/"memory.current").write_text(str(used+50*remote.GIB));(g/"memory.stat").write_text("anon %d\nfile %d\n" % (used,50*remote.GIB))   # (50 GiB of file cache do not count)
+                (g/"memory.high").write_text(c+"\n");(g/"memory.max").write_text("max\n")
             for i,u in enumerate(vram_used):
                 card=sys_/"class/drm"/("card%d" % i)/"device";card.mkdir(parents=True)
                 (card/"mem_info_vram_total").write_text(str(32*remote.GIB));(card/"mem_info_vram_used").write_text(str(u))

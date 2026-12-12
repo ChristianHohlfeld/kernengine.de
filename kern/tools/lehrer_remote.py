@@ -196,7 +196,10 @@ def fit(workers, envs_each, visible="", proc="/proc", sys_="/sys", sample=0.5):
             root = Path(sys_,"fs/cgroup")
             while group != root and root in group.parents:
                 with contextlib.suppress(OSError, ValueError):
+                    # (what it holds and cannot give back: its processes' memory, not the file cache)
                     used = int((group/"memory.current").read_text())
+                    with contextlib.suppress(OSError, ValueError, StopIteration):
+                        used = next(int(line.split()[1]) for line in (group/"memory.stat").read_text().splitlines() if line.startswith("anon "))
                     for name in ("memory.high","memory.max"):
                         cap = (group/name).read_text().strip()
                         if cap != "max": free = min(free, int(cap) - used)
