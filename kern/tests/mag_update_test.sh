@@ -68,13 +68,16 @@ export KERN_LEHRER_UNIT_DIR="$work/units" KERN_LEHRER_LIB_DIR="$work/lib"
 # sudo runs what it is given - unless "$work/sudo-refuses" exists (a mag whose sudoers does not yet
 # let the timer install).
 export KERN_LEHRER_SYSTEMCTL=true KERN_LEHRER_VISUDO=true KERN_LEHRER_SUDOERS="$work/sudoers" KERN_LEHRER_USER="$(id -un)"
+# (and the protection's files: kept in the work folder, nothing of this machine's)
+export KERN_LEHRER_SYSTEMD_CONF_DIR="$work/conf" KERN_LEHRER_SYSCTL_DIR="$work/sysctl" KERN_LEHRER_MODULES_DIR="$work/modules"
+export KERN_LEHRER_WATCHDOG_DEV="$work/watchdog" KERN_LEHRER_SS=true KERN_LEHRER_MODPROBE=true KERN_LEHRER_SYSCTL=true
 mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs" "$work/bin"
 printf '%s\n' '#!/usr/bin/env bash' "[ -e '$work/sudo-refuses' ] && exit 1" '[ "$1" = -n ] && shift' '[ "$1" = -l ] && exit 0' 'exec "$@"' > "$work/bin/sudo"
 chmod +x "$work/bin/sudo"
 export PATH="$work/bin:$PATH"
 install_root_files() {
   cp "$co/kern/tools/mag-exclusive.py" "$co/kern/tools/mag-root-install.sh" "$work/lib/"
-  cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
+  cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-training.slice "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
 }
 install_root_files
 echo "building $x (CPU) ..."

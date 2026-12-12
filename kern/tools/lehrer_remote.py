@@ -168,6 +168,27 @@ def history_points(job):
     return points
 
 STOP_GRACE = 90
+# The memory guard (docs/lehrer-mag.md "Schutz"): a training that leaves MAG less than MEM_FLOOR percent of
+# its memory available for MEM_SAMPLES samples in a row is saved and stopped - MAG stays reachable (its
+# ssh, its gateway) instead of thrashing until it hangs (11.12.2026).
+MEM_FLOOR = 5.0
+MEM_INTERVAL = 5.0
+MEM_SAMPLES = 3
+
+def memory_available_percent(path="/proc/meminfo"):
+    """MemAvailable as a percentage of MemTotal (None when the file does not say)."""
+    values = {}
+    try:
+        with open(path,encoding="ascii") as f:
+            for line in f:
+                key,_,rest = line.partition(":")
+                if key in ("MemTotal","MemAvailable"):
+                    values[key] = int(rest.split()[0])
+    except (OSError,ValueError,IndexError):
+        return None
+    if values.get("MemTotal",0) <= 0 or "MemAvailable" not in values:
+        return None
+    return 100.0*values["MemAvailable"]/values["MemTotal"]
 TAKE_AFTER = 5  # seconds a training waits for MAG's GPU before it takes it
 RETRY_AFTER = 60  # seconds until a training MAG did not hand the GPU to tries again
 
@@ -280,6 +301,7 @@ class Job:
         # Ended by the service, not by the user (its stop as it ends, or a crash): with the same trainer
         # it continues from its last checkpoint when the service starts again (continues()).
         self.interrupted = False
+        self.memory_stop = None  # set by the memory guard: what it saw when it stopped the training
         self.thread = threading.Thread(target=self.run, name="lehrer-"+job_id, daemon=False)
         if recovered is not None:
             self.state = recovered["state"]
@@ -372,6 +394,24 @@ class Job:
                 self.change("paused" if action=="pause" else "running", "Paused on MAG" if action=="pause" else "Learning on MAG")
             else:
                 raise ValueError("training is not ready to pause or resume")
+    def watch_memory(self, proc):
+        """Saves and stops the training when MAG's memory runs out (MEM_FLOOR): see above."""
+        server = self.server
+        if server.mem_floor <= 0:
+            return
+        low = 0
+        while not self.finished.wait(server.mem_interval):
+            if proc.poll() is not None or self.stop.is_set():
+                return
+            free = memory_available_percent(server.meminfo)
+            low = low + 1 if free is not None and free < server.mem_floor else 0
+            if low >= MEM_SAMPLES:
+                self.memory_stop = ("Stopped by the memory guard: %.1f %% of MAG's memory left (floor %g %%); "
+                                    "saved, and it continues when the service starts again" % (free,server.mem_floor))
+                print("MAG memory guard:",self.memory_stop,flush=True)
+                self.control("stop",by_service=True)
+                return
+
     def stop_watchdog(self, proc):
         if self.finished.wait(STOP_GRACE): return
         with self.lock:
@@ -506,6 +546,7 @@ class Job:
                                         self.proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                             text=True,bufsize=1,start_new_session=True,pass_fds=lease_fds)
                                         self.change("running","Learning on MAG")
+                                        threading.Thread(target=self.watch_memory,args=(self.proc,),daemon=True).start()
                                 if self.proc:
                                     for line in self.proc.stdout:
                                         log.write(line); log.flush()
@@ -528,6 +569,8 @@ class Job:
                                     self.snapshot()
                                     if code != 0:
                                         state,message = "error","Native training exited with code "+str(code)
+                                    elif self.memory_stop:
+                                        state,message = "stopped",self.memory_stop
                                     elif self.stop.is_set() and self.interrupted:
                                         state,message = "stopped","Saved as MAG's service ended; it continues when the service starts again"
                                     elif self.stop.is_set():
@@ -600,6 +643,8 @@ class Server(ThreadingHTTPServer):
         self.origins = set(args.origin)
         self.workers = len(os.sched_getaffinity(0))
         self.gpu_lock = args.gpu_lock
+        self.mem_floor, self.mem_interval = getattr(args,"mem_floor",MEM_FLOOR), getattr(args,"mem_interval",MEM_INTERVAL)
+        self.meminfo = getattr(args,"meminfo","/proc/meminfo")
         self.hook = ["/usr/bin/sudo","-n",args.hook] if args.hook else []
         self.job,self.job_lock = None,threading.RLock()
         self.closing = False
@@ -869,6 +914,9 @@ def main():
     p.add_argument("--origin",action="append",default=["https://kernengine.de","https://www.kernengine.de"])
     p.add_argument("--gpu-lock",default="/var/lib/mag-idol/gpu.lock")
     p.add_argument("--hook",default="")
+    p.add_argument("--mem-floor",type=float,default=MEM_FLOOR,help="percent of memory that must stay available (0: no guard)")
+    p.add_argument("--mem-interval",type=float,default=MEM_INTERVAL,help="seconds between the guard's samples")
+    p.add_argument("--meminfo",default="/proc/meminfo",help=argparse.SUPPRESS)
     p.add_argument("--tailnet-only",action="store_true",help="Trust the private Tailscale access policy; no application token")
     args=p.parse_args()
     if bool(args.build)==bool(args.build_file):p.error("exactly one of --build and --build-file")

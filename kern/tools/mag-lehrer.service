@@ -8,6 +8,11 @@ User=chris
 Group=chris
 SupplementaryGroups=render video
 EnvironmentFile=/etc/kern-lehrer.env
+# What it may take of mag: mag-training.slice (memory, CPU and disk weights). The OOM killer takes it first.
+Slice=mag-training.slice
+OOMScoreAdjust=500
+# One process the kernel kills ends the service's training (it starts again from its checkpoint: Restart=always).
+OOMPolicy=stop
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 /opt/kern-lehrer/kern/tools/lehrer_remote.py --binary /opt/kern-lehrer/build-hip/kern_lehrer --build-file /opt/kern-lehrer/build-hip/BUILD --jobs /var/lib/kern-lehrer/jobs --tailnet-only --hook /usr/local/lib/kern-lehrer/mag-exclusive.py
 ExecStopPost=+/usr/bin/python3 /usr/local/lib/kern-lehrer/mag-exclusive.py leave
@@ -22,8 +27,9 @@ KillMode=mixed
 TimeoutStopSec=360
 CPUAccounting=yes
 # The training's GPUs: the two on NUMA node 0 (rocm-smi --showtoponuma on mag, 6.12.2026: GPU 0 and 1
-# on node 0, GPU 2 on node 1) - its learning does not cross the sockets. No CPUAffinity, CPUQuota or
-# memory cap: its physics uses every core.
+# on node 0, GPU 2 on node 1) - its learning does not cross the sockets. No CPUAffinity or
+# CPU quota: its physics uses every core - the slice's weights, not a cap, keep ssh and the gateway ahead
+# of it. Its memory has the slice's ends (and the service's own guard, lehrer_remote.py --mem-floor).
 Environment=ROCR_VISIBLE_DEVICES=0,1
 [Install]
 WantedBy=multi-user.target

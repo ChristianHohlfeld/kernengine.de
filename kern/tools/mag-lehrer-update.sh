@@ -54,6 +54,7 @@ root_files() {
   printf '%s %s\n' kern/tools/mag-exclusive.py "$lib_dir/mag-exclusive.py" \
     kern/tools/mag-root-install.sh "$lib_dir/mag-root-install.sh" \
     kern/tools/mag-lehrer.service "$unit_dir/mag-lehrer.service" \
+    kern/tools/mag-training.slice "$unit_dir/mag-training.slice" \
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
     kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
 }

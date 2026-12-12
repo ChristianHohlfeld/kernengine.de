@@ -368,6 +368,37 @@ class RemoteTest(unittest.TestCase):
         done=self.wait(lambda d:d["state"] in remote.TERMINAL)
         self.assertEqual((done["state"],done["stats"]["iteration"]),("done",12))
 
+    def meminfo(self,available):
+        path=self.root/"meminfo"
+        path.write_text("MemTotal:       1000000 kB\nMemFree:          1000 kB\nMemAvailable:   %d kB\n"%available)
+        return str(path)
+
+    def test_memory_percent_is_read_from_meminfo(self):
+        self.assertAlmostEqual(remote.memory_available_percent(self.meminfo(250000)),25.0)
+        self.assertIsNone(remote.memory_available_percent(str(self.root/"nothing")))
+        (self.root/"bad").write_text("MemTotal: x kB\n")
+        self.assertIsNone(remote.memory_available_percent(str(self.root/"bad")))
+
+    def test_the_memory_guard_saves_and_stops_a_training_when_mag_runs_out(self):
+        self.server.meminfo=self.meminfo(20000);self.server.mem_interval=0.05   # 2 % available, floor 5 %
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":100000})[0],200)
+        ended=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.assertEqual(ended["state"],"stopped")
+        self.assertIn("memory guard",ended["message"])
+        self.assertTrue(ended["interrupted"])   # it continues when the service starts again
+        self.assertGreaterEqual(ended["stats"]["iteration"],1)
+
+    def test_the_memory_guard_leaves_a_healthy_training_alone(self):
+        self.server.meminfo=self.meminfo(500000);self.server.mem_interval=0.05
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":40})[0],200)
+        done=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.assertEqual(done["state"],"done")
+
+    def test_a_dip_below_the_floor_shorter_than_the_samples_does_not_stop_it(self):
+        self.server.meminfo=self.meminfo(20000);self.server.mem_interval=3600   # never samples in this test
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":30})[0],200)
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
+
     def test_a_training_the_service_ends_does_not_go_on_with_another_trainer(self):
         self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300})[0],200)
         self.wait(lambda d:d["state"]=="running" and (d.get("stats") or {}).get("iteration",0)>=3)

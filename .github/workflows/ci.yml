@@ -230,6 +230,7 @@ jobs:
           python3 kern/tests/lehrer_remote_test.py
           node kern/tests/lehrer_remote_test.mjs
           bash -n kern/tools/lehrer.sh
+          kern/tests/mag_schutz_test.sh
       - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
         run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
       - name: The trainer's id (kern_lehrer --kennung, docs/lehrer-mag.md) - what the Studio and build.json name
