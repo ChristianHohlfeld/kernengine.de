@@ -68,6 +68,9 @@ export KERN_LEHRER_UNIT_DIR="$work/units" KERN_LEHRER_LIB_DIR="$work/lib"
 # sudo runs what it is given - unless "$work/sudo-refuses" exists (a mag whose sudoers does not yet
 # let the timer install).
 export KERN_LEHRER_SYSTEMCTL=true KERN_LEHRER_VISUDO=true KERN_LEHRER_SUDOERS="$work/sudoers" KERN_LEHRER_USER="$(id -un)"
+# mag's protection (kern/tools/mag-schutz): the system's own files of it go under here, and nothing
+# of the system is run (no dkms, modprobe, sshd, apt).
+export KERN_SCHUTZ_ROOT="$work/root"
 mkdir -p "$work/units" "$work/lib" "$work/live" "$work/jobs" "$work/bin"
 printf '%s\n' '#!/usr/bin/env bash' "[ -e '$work/sudo-refuses' ] && exit 1" '[ "$1" = -n ] && shift' '[ "$1" = -l ] && exit 0' 'exec "$@"' > "$work/bin/sudo"
 chmod +x "$work/bin/sudo"
@@ -75,6 +78,15 @@ export PATH="$work/bin:$PATH"
 install_root_files() {
   cp "$co/kern/tools/mag-exclusive.py" "$co/kern/tools/mag-root-install.sh" "$work/lib/"
   cp "$co"/kern/tools/mag-lehrer.service "$co"/kern/tools/mag-lehrer-update.service "$co"/kern/tools/mag-lehrer-update.timer "$work/units/"
+  # (mag's protection: the gate, the slice, the OOM protection's units and what the installer keeps of the rest)
+  cp "$co/kern/tools/mag-gesund.sh" "$work/lib/"
+  cp "$co"/kern/tools/mag-schutz/lehrer.slice "$co"/kern/tools/mag-schutz/mag-oom-schutz.service "$co"/kern/tools/mag-schutz/mag-oom-schutz.timer "$work/units/"
+  cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.service "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.timer "$work/units/"
+  cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.sh "$work/lib/schutz/" 2>/dev/null || { mkdir -p "$work/lib/schutz"; cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.sh "$work/lib/schutz/"; }
+  mkdir -p "$work/lib/schutz"
+  cp "$co"/kern/tools/mag-schutz/mag-oom-schutz.sh "$co"/kern/tools/mag-schutz/oom-schutz.conf "$co"/kern/tools/mag-schutz/sshd-mag-schutz.conf \
+     "$co"/kern/tools/mag-schutz/earlyoom.default "$work/lib/schutz/"
+  cp -r "$co/kern/tools/mag-schutz/wext-guard" "$work/lib/schutz/"
 }
 install_root_files
 echo "building $x (CPU) ..."
@@ -179,6 +191,24 @@ out="$(KERN_LEHRER_URL="http://127.0.0.1:$paused_port" KERN_LEHRER_PID="$paused_
 case "$out" in *"is built already"*"installed root's files of ${s:0:7}"*"the training on mag is saved"*"running ${s:0:7}, trainer $t1"*) ;; *) echo "$out" | tail -20; fail "service: not as expected";; esac
 cmp -s "$work/units/mag-lehrer.service" "$co/kern/tools/mag-lehrer.service" || fail "root's file was not installed"
 grep -q "mag-root-install.sh" "$work/sudoers" || fail "no sudoers line for the installer"
+# mag's protection came with it (docs/lehrer-mag.md, "Schutz"): the gate the service and the update ask,
+# the slice they run in, the OOM protection of the way in, sshd's places, earlyoom's settings, and
+# the WLAN driver's guard with what loads it - each where the system reads it.
+[ -x "$work/lib/mag-gesund.sh" ] || fail "protection: no gate"
+[ -x "$work/lib/schutz/mag-rtnl-wacht.sh" ] && [ -f "$work/units/mag-rtnl-wacht.timer" ] || fail "protection: no watchdog for the network lock"
+grep -q -- "--gate $work/lib/mag-gesund.sh\|--gate /usr/local/lib/kern-lehrer/mag-gesund.sh" "$work/units/mag-lehrer.service" || fail "protection: the service does not ask the gate"
+grep -q "^Slice=lehrer.slice" "$work/units/mag-lehrer.service" && grep -q "^MemoryMax=" "$work/units/lehrer.slice" || fail "protection: no memory cap for the training"
+grep -q "^ExecCondition=.*mag-gesund.sh update" "$work/units/mag-lehrer-update.service" || fail "protection: the update does not ask the gate"
+grep -q "^OnBootSec=10min" "$work/units/mag-lehrer-update.timer" || fail "protection: the timer still fires two minutes after a boot"
+for unit in "$work/units/tailscaled.service.d" "$work/units/s23-api.service.d" /etc/systemd/user/bambu-gateway.service.d; do
+  [ "$(grep -c . "$KERN_SCHUTZ_ROOT$unit/10-mag-schutz.conf")" -ge 2 ] && grep -qx "OOMScoreAdjust=-900" "$KERN_SCHUTZ_ROOT$unit/10-mag-schutz.conf" || fail "protection: no OOM drop-in for $unit"
+done
+[ ! -e "$KERN_SCHUTZ_ROOT$work/units/ssh.service.d" ] || fail "protection: sshd got a drop-in (its logins would inherit it)"
+grep -q "^MaxStartups 100:30:300" "$KERN_SCHUTZ_ROOT/etc/ssh/sshd_config.d/10-mag-schutz.conf" || fail "protection: sshd's places"
+grep -q "kern_lehrer" "$KERN_SCHUTZ_ROOT/etc/default/earlyoom" || fail "protection: earlyoom's settings"
+cmp -s "$co/kern/tools/mag-schutz/wext-guard/mag_wext_guard.c" "$KERN_SCHUTZ_ROOT/usr/src/mag-wext-guard-1.0.0/mag_wext_guard.c" || fail "protection: the guard's source"
+grep -qx "mag_wext_guard" "$KERN_SCHUTZ_ROOT/etc/modules-load.d/mag-wext-guard.conf" || fail "protection: the guard is not loaded at boot"
+grep -qx "softdep aic8800_fdrv pre: mag_wext_guard" "$KERN_SCHUTZ_ROOT/etc/modprobe.d/mag-wext-guard.conf" || fail "protection: the guard does not come before the driver"
 # (the real service of this test, started again as the checkout's, as systemd would)
 kill -TERM "$(cat "$work/service.pid")"
 for _ in $(seq 1 50); do [ "$(answers service)" = "$(service_of "$s")" ] && break; sleep 0.2; done

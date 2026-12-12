@@ -2,7 +2,9 @@
 Description=Kern Lehrer on mag: look for a new Studio build every five minutes
 
 [Timer]
-OnBootSec=2min
+# Not two minutes after a boot (12.12.2026: mag was still coming up, and the full training started
+# again by itself): ten, and then only when mag is well (mag-gesund.sh, the service's ExecCondition).
+OnBootSec=10min
 OnUnitInactiveSec=5min
 
 [Install]

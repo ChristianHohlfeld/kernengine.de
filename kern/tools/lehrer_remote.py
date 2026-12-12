@@ -174,6 +174,60 @@ RETRY_AFTER = 60  # seconds until a training MAG did not hand the GPU to tries a
 class HandOver(Exception):
     """MAG did not hand its GPU to the training (the hook's take or enter, the GPU check): MAG's
     state, not the training's - the job tries again (Server.retry), it does not fail."""
+GIB = 1 << 30
+def fit(workers, envs_each, visible="", proc="/proc", sys_="/sys", sample=0.5):
+    """How many of the service's workers a training may start with on the machine as it is right
+    now (docs/lehrer-mag.md, "Schutz"): all of them on a mag that is free - and fewer when its RAM,
+    the VRAM of the training's GPUs or its CPUs are taken by something else. Each worker has its
+    own ducks (envs_each), so fewer workers are fewer ducks too. Returns (workers, why): why is
+    "" when all of them fit; 0 workers when nothing fits (the training waits and tries again).
+      RAM   what is available (MemAvailable) less 16 GiB that stay the system's, and what the
+            service's own cgroup still allows (memory.high/memory.max of its slice); a training
+            needs 2 GiB and 8 MiB a duck (measured on mag: 2.8 MiB a duck at 4088).
+      VRAM  1 GiB free on each of its GPUs (measured: 0.33 GiB); less, and it shrinks with it.
+      CPU   the cores that idle right now; up to four busy ones do not count (noise).
+    A machine it cannot read (no /proc, no such GPU file) does not shrink a training."""
+    limits = []
+    try:
+        mem = dict(line.split(":",1) for line in Path(proc,"meminfo").read_text().splitlines())
+        free = int(mem["MemAvailable"].split()[0])*1024 - 16*GIB
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            group = Path(sys_,"fs/cgroup",Path(proc,"self/cgroup").read_text().split("::",1)[1].strip().lstrip("/"))
+            root = Path(sys_,"fs/cgroup")
+            while group != root and root in group.parents:
+                with contextlib.suppress(OSError, ValueError):
+                    # (what it holds and cannot give back: its processes' memory, not the file cache)
+                    used = int((group/"memory.current").read_text())
+                    with contextlib.suppress(OSError, ValueError, StopIteration):
+                        used = next(int(line.split()[1]) for line in (group/"memory.stat").read_text().splitlines() if line.startswith("anon "))
+                    for name in ("memory.high","memory.max"):
+                        cap = (group/name).read_text().strip()
+                        if cap != "max": free = min(free, int(cap) - used)
+                group = group.parent
+        limits.append((int((free - 2*GIB) // (envs_each*8*(1<<20) + 64*(1<<20))), "RAM (%.1f GiB free for it)" % (free/GIB)))
+    except (OSError, KeyError, ValueError, IndexError):
+        pass
+    try:
+        cards = sorted((p.resolve().name, p) for p in Path(sys_,"class/drm").glob("card*/device") if (p/"mem_info_vram_total").is_file())
+        wanted = [int(i) for i in visible.split(",") if i.strip().isdigit()] or list(range(len(cards)))
+        free = min(int((cards[i][1]/"mem_info_vram_total").read_text()) - int((cards[i][1]/"mem_info_vram_used").read_text())
+                   for i in wanted if i < len(cards))
+        if free < GIB: limits.append((int(workers*free//GIB), "VRAM (%.2f GiB free on its fullest GPU)" % (free/GIB)))
+    except (OSError, ValueError):
+        pass
+    try:
+        def ticks():
+            v = [int(x) for x in Path(proc,"stat").read_text().splitlines()[0].split()[1:9]]
+            return sum(v), v[3]+v[4]
+        t0,i0 = ticks(); time.sleep(sample); t1,i1 = ticks()
+        cpus = os.cpu_count() or workers
+        busy = cpus*(1 - (i1-i0)/(t1-t0)) if t1 > t0 else 0
+        if busy > 4: limits.append((int(cpus - busy), "CPU (%.0f of %d cores busy)" % (busy,cpus)))
+    except (OSError, ValueError, IndexError):
+        pass
+    fits, why = min(limits, default=(workers,""))
+    if fits >= workers: return workers, ""
+    return max(0,fits), why
 JOB_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 def atomic_json(path, data):
@@ -420,6 +474,15 @@ class Job:
         entered = False
         state,message = "error","Training failed"
         try:
+            # Only on a mag that is well (the gate, mag-gesund.sh: some minutes after its boot, the
+            # kernel unhurt, its network answering, ssh reachable, RAM free, no other load) - asked
+            # before anything of MAG's is paused or taken. Not well: it tries again (HandOver).
+            if server.gate and not self.stop.is_set():
+                try:
+                    subprocess.run(server.gate+["start"],check=True,timeout=120,capture_output=True,text=True)
+                except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError) as exc:
+                    said = getattr(exc,"stdout","") or ""
+                    raise HandOver("mag is not well enough to train: "+((said if isinstance(said,str) else "").strip() or repr(exc))[-300:]) from exc
             with contextlib.ExitStack() as stack:
                 # The existing MAG GPU guard yields when .idol is locked; active
                 # Idol work holds it shared. A training comes first: when the
@@ -484,8 +547,14 @@ class Job:
                             state,message = "stopped","Stopped before training"
                         else:
                             cfg = self.config
+                            # With as many workers as fit mag right now (fit, above).
+                            threads,why = fit(server.workers,cfg["envs"],os.environ.get("ROCR_VISIBLE_DEVICES","")) if server.fit else (server.workers,"")
+                            if threads < 1:
+                                raise HandOver("mag has no room for a training: "+why)
+                            if why:
+                                print("MAG has room for %d of %d workers (%d ducks): %s" % (threads,server.workers,threads*cfg["envs"],why),flush=True)
                             cmd = [server.binary,"--progress-json","--full-checkpoint","--task",cfg["task"],
-                                   "--threads",str(server.workers),"--envs",str(server.workers*cfg["envs"]),
+                                   "--threads",str(threads),"--envs",str(threads*cfg["envs"]),
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
@@ -493,7 +562,15 @@ class Job:
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             resume = self.dir/"resume.ckpt"
-                            if resume.is_file():cmd += ["--resume",str(resume)]
+                            # A checkpoint holds its ducks: it only continues with as many workers as
+                            # it was saved with (workers.json; all of them when it does not say). With
+                            # another number its learner goes on, with fresh ducks (--weiter-von).
+                            shape = self.dir/"workers.json"
+                            saved = server.workers
+                            with contextlib.suppress(OSError,ValueError,TypeError):
+                                saved = int(json.loads(shape.read_text())["workers"])
+                            if resume.is_file() and saved == threads:cmd += ["--resume",str(resume)]
+                            elif resume.is_file():cmd += ["--weiter-von",str(resume)]
                             elif isinstance(cfg.get("goOnFrom"),str):
                                 # (its first start: the other training's learner; later its own checkpoint)
                                 origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
@@ -503,6 +580,7 @@ class Job:
                                     if self.stop.is_set():
                                         state,message = "stopped","Stopped before training"
                                     else:
+                                        atomic_json(shape,{"workers":threads})
                                         self.proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                             text=True,bufsize=1,start_new_session=True,pass_fds=lease_fds)
                                         self.change("running","Learning on MAG")
@@ -601,6 +679,10 @@ class Server(ThreadingHTTPServer):
         self.workers = len(os.sched_getaffinity(0))
         self.gpu_lock = args.gpu_lock
         self.hook = ["/usr/bin/sudo","-n",args.hook] if args.hook else []
+        # mag's protection (docs/lehrer-mag.md, "Schutz"): a training starts only when the gate says
+        # mag is well, and with as many workers as fit the machine at that moment.
+        self.gate = [getattr(args,"gate","")] if getattr(args,"gate","") else []
+        self.fit = bool(getattr(args,"fit",False))
         self.job,self.job_lock = None,threading.RLock()
         self.closing = False
         self.current_file = self.root/"current.json"
@@ -869,6 +951,8 @@ def main():
     p.add_argument("--origin",action="append",default=["https://kernengine.de","https://www.kernengine.de"])
     p.add_argument("--gpu-lock",default="/var/lib/mag-idol/gpu.lock")
     p.add_argument("--hook",default="")
+    p.add_argument("--gate",default="",help="A program asked (with \"start\") before a training starts: only when it exits 0")
+    p.add_argument("--fit",action="store_true",help="Start a training with as many workers as the machine's free RAM, VRAM and CPUs allow")
     p.add_argument("--tailnet-only",action="store_true",help="Trust the private Tailscale access policy; no application token")
     args=p.parse_args()
     if bool(args.build)==bool(args.build_file):p.error("exactly one of --build and --build-file")

@@ -1,0 +1,7 @@
+[Unit]
+Description=mag: watchdog for the kernel's network lock (rtnl) - says so when it hangs
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/kern-lehrer/schutz/mag-rtnl-wacht.sh
+TimeoutStartSec=30
