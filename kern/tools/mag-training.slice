@@ -1,0 +1,19 @@
+[Unit]
+Description=Kern Lehrer training on mag (what it may take of the machine)
+# The training is a guest on mag (11.12.2026: it left the machine no room, and mag hung - ping went on,
+# ssh was reset, the gateway did not answer). So what it takes has an end that is its own: the kernel
+# keeps the rest of mag for ssh, Tailscale, the gateway and the chat models. docs/lehrer-mag.md "Schutz".
+
+[Slice]
+# MemoryHigh: past it the training's own pages are reclaimed and it is slowed down - mag is not.
+# MemoryMax: past it the kernel's OOM kill takes the training's processes, nothing else.
+MemoryHigh=75%
+MemoryMax=85%
+# No swap for it: a training that swaps thrashes the disks mag's other work needs.
+MemorySwapMax=0
+# Under contention the machine's services (weight 100) get twice what the training gets.
+CPUWeight=50
+IOWeight=50
+# systemd-oomd (enabled by mag-root-install.sh) ends the training's cgroup when memory pressure holds.
+ManagedOOMMemoryPressure=kill
+ManagedOOMMemoryPressureLimit=50%

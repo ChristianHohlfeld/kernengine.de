@@ -275,7 +275,7 @@ es trotzdem, ohne dass der Lauf unterbrochen wird.
 
 Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
 bestehenden PPO-Einstellungen. Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
-keine CPU-Quote. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
+keine CPU-Quote (die Gewichte der Slice, siehe „Schutz", halten mag erreichbar). Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
 Idol-GPU-Aufgabe darf fertig werden (nicht mitten in GPU-Arbeit einfrieren); danach pausiert
 der Root-Hook die bekannten MAG-Rechendienste. Bereits vorher inaktive oder eingefrorene
 Dienste werden nicht gestartet/aufgetaut. h3d wird nach Erwerb des GPU-Locks regulär gestoppt,
@@ -311,6 +311,38 @@ Lokal die Voreinstellung. Die Kurve eines Laufs (`GET /v1/jobs/<id>/history`) li
 Ein Neustart des Dienstes setzt einen laufenden Job mit demselben Trainer vom letzten Checkpoint
 fort (siehe oben). Ein Checkpoint enthält den Lernzustand, nicht jeden laufenden Physikzustand;
 keine bitgleiche Fortsetzung nach Prozessneustart versprechen.
+
+## Schutz: mag bleibt erreichbar, was das Training auch tut
+
+Am 11.12.2026 gegen 23:20 hing mag: Ping ging, SSH wurde sofort zurückgesetzt, das Gateway (Ports 4844/8700)
+antwortete nicht. Das Training lief mit 56 Workern × 73 Enten = 4088 Enten auf GPU 0 und 1; die Unit hatte
+ausdrücklich keine Speichergrenze. **Die Ursache ist aus dem Repository nicht belegt** (Berichte enden am
+9.12.; auf mag: `journalctl -b -1 -k | grep -i -E "oom|out of memory|hung|blocked"`,
+`journalctl -b -1 -u mag-lehrer.service`, `dmesg` nach dem Neustart) – die Schutzschichten gelten
+unabhängig davon, denn jede Art von Überlastung durch das Training wird eingehegt:
+
+1. **Slice** `mag-training.slice` (`kern/tools/mag-training.slice`), in der das Training läuft:
+   `MemoryHigh=75%` (darüber wird nur das Training gedrosselt), `MemoryMax=85%` (darüber tötet der Kernel nur
+   dessen Prozesse), `MemorySwapMax=0`, `CPUWeight=50`/`IOWeight=50` (keine Quote: bei Konkurrenz bekommen
+   die Dienste von mag doppelt so viel wie das Training), `ManagedOOMMemoryPressure=kill` (systemd-oomd).
+   Der Dienst `mag-lehrer.service` hat `OOMScoreAdjust=500` und `OOMPolicy=stop`; mit `Restart=always`
+   setzt er vom letzten Checkpoint fort.
+2. **Vorrang für das, was mag erreichbar hält**: `mag-root-install.sh` legt für `ssh`, `sshd`, `tailscaled` und
+   die Units, die auf den Gateway-Ports hören (`KERN_LEHRER_PROTECT_PORTS`, Voreinstellung `4844 8700`), eine
+   Drop-in-Datei `10-mag-schutz.conf` an: `OOMScoreAdjust=-900`, `CPUWeight=500`, `IOWeight=500`,
+   `ManagedOOMPreference=omit`. Läuft das Gateway beim Installieren nicht, wird es beim nächsten Lauf
+   des Installers erfasst (er läuft bei jeder Release-Änderung der Root-Dateien).
+3. **Watchdog**: `RuntimeWatchdogSec=60s` (systemd, `10-mag-watchdog.conf`): reagiert systemd nicht mehr,
+   startet mag neu – mit der Hardware-Watchdog, sonst mit dem Kernel-`softdog` (wird dann geladen).
+   `kernel.panic = 30` startet nach einem Kernel-Panic selbst neu. `systemd-oomd` wird eingeschaltet.
+4. **Speicherwächter im Dienst** (`lehrer_remote.py --mem-floor`, Voreinstellung 5 %): sind drei Messungen
+   (5 s Abstand) in Folge weniger als 5 % des Speichers verfügbar, sichert und stoppt der Dienst das Training
+   (Meldung „Stopped by the memory guard …“, Zustand `interrupted`: beim nächsten Dienststart setzt es fort).
+   `--mem-floor 0` schaltet ihn ab.
+
+Nicht gebaut, weil nicht gemessen: eine Anpassung der Enten-Zahl an den freien Speicher. Dafür fehlt der
+Speicherbedarf je Ente auf mag; er kommt aus der Messung des nächsten Laufs (`memory.peak` der Slice:
+`systemctl show mag-training.slice -p MemoryPeak`), nicht aus einer Schätzung.
 
 ## Frühere Läufe
 
