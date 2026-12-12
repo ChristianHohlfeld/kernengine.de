@@ -233,7 +233,7 @@ jobs:
       - name: mag's protection (docs/lehrer-mag.md, Schutz) - the gate on the states of 11./12.12.2026, the OOM protection, the WLAN driver's guard
         run: |
           kern/tests/mag_schutz_test.sh
-          for f in kern/tools/mag-root-install.sh kern/tools/mag-gesund.sh kern/tools/mag-schutz/mag-oom-schutz.sh; do bash -n "$f"; done
+          for f in kern/tools/mag-root-install.sh kern/tools/mag-gesund.sh kern/tools/mag-schutz/mag-oom-schutz.sh kern/tools/mag-schutz/mag-rtnl-wacht.sh; do bash -n "$f"; done
           # The guard is a kernel module: built here when the runner has its kernel's headers (mag builds it with DKMS).
           if [ -d "/lib/modules/$(uname -r)/build" ]; then make -C kern/tools/mag-schutz/wext-guard && make -C kern/tools/mag-schutz/wext-guard clean
           else echo "no kernel headers for $(uname -r) on this runner: mag_wext_guard is not built here"; fi

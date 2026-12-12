@@ -1,0 +1,10 @@
+[Unit]
+Description=mag: ask the kernel about its network devices every minute (rtnl watchdog)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

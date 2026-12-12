@@ -61,6 +61,9 @@ root_files() {
     kern/tools/mag-schutz/mag-oom-schutz.service "$unit_dir/mag-oom-schutz.service" \
     kern/tools/mag-schutz/mag-oom-schutz.timer "$unit_dir/mag-oom-schutz.timer" \
     kern/tools/mag-schutz/mag-oom-schutz.sh "$lib_dir/schutz/mag-oom-schutz.sh" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.service "$unit_dir/mag-rtnl-wacht.service" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.timer "$unit_dir/mag-rtnl-wacht.timer" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.sh "$lib_dir/schutz/mag-rtnl-wacht.sh" \
     kern/tools/mag-schutz/oom-schutz.conf "$lib_dir/schutz/oom-schutz.conf" \
     kern/tools/mag-schutz/sshd-mag-schutz.conf "$lib_dir/schutz/sshd-mag-schutz.conf" \
     kern/tools/mag-schutz/earlyoom.default "$lib_dir/schutz/earlyoom.default" \

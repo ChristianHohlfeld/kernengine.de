@@ -75,4 +75,19 @@ echo 31 > "$cg/system.slice/ssh.service/cgroup.procs"
 KERN_SCHUTZ_CGROUP="$cg" KERN_SCHUTZ_PROC="$pr" "$repo/kern/tools/mag-schutz/mag-oom-schutz.sh" >/dev/null
 [ "$(cat "$pr/11/oom_score_adj") $(cat "$pr/12/oom_score_adj") $(cat "$pr/21/oom_score_adj") $(cat "$pr/31/oom_score_adj")" = "-900 -1000 -900 0" ] ||
   fail "oom: $(cat "$pr"/*/oom_score_adj | tr '\n' ' ')"
+echo "10. the watchdog: a network lock that hangs is said once, after two runs in a row, and written down; it does not restart mag unless told to"
+ws="$work/wacht"; mkdir -p "$ws/proc/sys/kernel"; echo 12288 > "$ws/proc/sys/kernel/tainted"
+printf '#!/bin/sh\nexit 0\n' > "$work/ip-ok"; chmod +x "$work/ip-ok"
+printf '#!/bin/sh\necho "$*" >> "%s/said"\n' "$work" > "$work/say"; printf '#!/bin/sh\necho reboot >> "%s/rebooted"\n' "$work" > "$work/reboot"; chmod +x "$work/say" "$work/reboot"
+wacht() { KERN_WACHT_ROOT="$ws" KERN_WACHT_STATE="$ws/state" KERN_WACHT_IP="$1" KERN_WACHT_SAY="$work/say" KERN_WACHT_REBOOT="$work/reboot" KERN_WACHT_AKTION="${2:-melden}" "$repo/kern/tools/mag-schutz/mag-rtnl-wacht.sh"; }
+wacht "$work/ip-ok"; [ ! -e "$work/said" ] || fail "watchdog: a well mag was reported"
+wacht "$work/ip"; [ ! -e "$work/said" ] && [ ! -e "$ws/state/rtnl-haengt" ] || fail "watchdog: one slow answer was taken for the lock"
+wacht "$work/ip"; grep -q "rtnl) hangs" "$work/said" && [ -s "$ws/state/rtnl-haengt" ] || fail "watchdog: the hanging lock was not reported"
+wacht "$work/ip"; [ "$(grep -c "rtnl) hangs" "$work/said")" = 1 ] || fail "watchdog: reported more than once"
+[ ! -e "$work/rebooted" ] || fail "watchdog: it restarted mag without being told to"
+says "network lock hanging" env KERN_GESUND_ROOT="$(machine 3600 0 430 0.00 0.30 56)" KERN_WACHT_STATE="/../wacht/state" KERN_GESUND_SSH="" KERN_GESUND_IP="" "$gate" start
+wacht "$work/ip-ok"; [ ! -e "$ws/state/rtnl-haengt" ] && grep -q "well again" "$work/said" || fail "watchdog: recovery was not noticed"
+rm -f "$work/said"; wacht "$work/ip" neustart; wacht "$work/ip" neustart; [ "$(cat "$work/rebooted")" = reboot ] || fail "watchdog: told to restart, it did not"
+echo 12416 > "$ws/proc/sys/kernel/tainted"; rm -rf "$ws/state" "$work/said"
+wacht "$work/ip-ok"; wacht "$work/ip-ok"; [ "$(grep -c "died in a driver" "$work/said")" = 1 ] || fail "watchdog: a kernel that died in a driver was not reported once"
 echo "ok"

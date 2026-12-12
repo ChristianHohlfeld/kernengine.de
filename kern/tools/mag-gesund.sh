@@ -30,6 +30,8 @@ need="${KERN_GESUND_UPTIME:-600}"
 tainted="$(cat "$root/proc/sys/kernel/tainted" 2>/dev/null || echo 0)"
 [ $(( tainted & 128 )) -eq 0 ] || no "the kernel died in a driver since the boot (tainted $tainted, bit D; journalctl -k | grep -B2 -A40 Oops): mag needs a reboot before it trains"
 
+[ ! -e "$root${KERN_WACHT_STATE:-/var/lib/mag-schutz}/rtnl-haengt" ] || no "the watchdog found the kernel's network lock hanging ($(head -1 "$root${KERN_WACHT_STATE:-/var/lib/mag-schutz}/rtnl-haengt")): mag needs a reboot"
+
 if [ -e "$root/sys/module/aic8800_fdrv" ] && [ ! -e "$root/sys/module/mag_wext_guard" ]; then
   no "the WLAN driver aic8800_fdrv is loaded without its guard (sudo modprobe mag_wext_guard): a read of /proc/net/wireless would freeze mag's network"
 fi

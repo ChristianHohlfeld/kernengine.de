@@ -41,6 +41,9 @@ kern/tools/mag-schutz/lehrer.slice $unit_dir/lehrer.slice 644
 kern/tools/mag-schutz/mag-oom-schutz.service $unit_dir/mag-oom-schutz.service 644
 kern/tools/mag-schutz/mag-oom-schutz.timer $unit_dir/mag-oom-schutz.timer 644
 kern/tools/mag-schutz/mag-oom-schutz.sh $lib_dir/schutz/mag-oom-schutz.sh 755
+kern/tools/mag-schutz/mag-rtnl-wacht.service $unit_dir/mag-rtnl-wacht.service 644
+kern/tools/mag-schutz/mag-rtnl-wacht.timer $unit_dir/mag-rtnl-wacht.timer 644
+kern/tools/mag-schutz/mag-rtnl-wacht.sh $lib_dir/schutz/mag-rtnl-wacht.sh 755
 kern/tools/mag-schutz/oom-schutz.conf $lib_dir/schutz/oom-schutz.conf 644
 kern/tools/mag-schutz/sshd-mag-schutz.conf $lib_dir/schutz/sshd-mag-schutz.conf 644
 kern/tools/mag-schutz/earlyoom.default $lib_dir/schutz/earlyoom.default 644
@@ -105,7 +108,7 @@ printf '%s ALL=(root) NOPASSWD: %s take, %s enter, %s leave, %s\n' "$user" \
 install "${owner[@]}" -m 440 "$tmp/sudoers" "$sudoers"
 "$systemctl" daemon-reload
 # Both come back after a reboot: the service, and the timer that keeps it on the Studio's build.
-"$systemctl" enable mag-lehrer.service mag-lehrer-update.timer mag-oom-schutz.timer
-"$systemctl" start mag-lehrer-update.timer mag-oom-schutz.timer
+"$systemctl" enable mag-lehrer.service mag-lehrer-update.timer mag-oom-schutz.timer mag-rtnl-wacht.timer
+"$systemctl" start mag-lehrer-update.timer mag-oom-schutz.timer mag-rtnl-wacht.timer
 if [ "$real" = 1 ]; then "$systemctl" start mag-oom-schutz.service || true; fi
 echo "mag-root-install: root's files of ${sha:0:7} installed"

@@ -81,6 +81,8 @@ install_root_files() {
   # (mag's protection: the gate, the slice, the OOM protection's units and what the installer keeps of the rest)
   cp "$co/kern/tools/mag-gesund.sh" "$work/lib/"
   cp "$co"/kern/tools/mag-schutz/lehrer.slice "$co"/kern/tools/mag-schutz/mag-oom-schutz.service "$co"/kern/tools/mag-schutz/mag-oom-schutz.timer "$work/units/"
+  cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.service "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.timer "$work/units/"
+  cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.sh "$work/lib/schutz/" 2>/dev/null || { mkdir -p "$work/lib/schutz"; cp "$co"/kern/tools/mag-schutz/mag-rtnl-wacht.sh "$work/lib/schutz/"; }
   mkdir -p "$work/lib/schutz"
   cp "$co"/kern/tools/mag-schutz/mag-oom-schutz.sh "$co"/kern/tools/mag-schutz/oom-schutz.conf "$co"/kern/tools/mag-schutz/sshd-mag-schutz.conf \
      "$co"/kern/tools/mag-schutz/earlyoom.default "$work/lib/schutz/"
@@ -193,6 +195,7 @@ grep -q "mag-root-install.sh" "$work/sudoers" || fail "no sudoers line for the i
 # the slice they run in, the OOM protection of the way in, sshd's places, earlyoom's settings, and
 # the WLAN driver's guard with what loads it - each where the system reads it.
 [ -x "$work/lib/mag-gesund.sh" ] || fail "protection: no gate"
+[ -x "$work/lib/schutz/mag-rtnl-wacht.sh" ] && [ -f "$work/units/mag-rtnl-wacht.timer" ] || fail "protection: no watchdog for the network lock"
 grep -q -- "--gate $work/lib/mag-gesund.sh\|--gate /usr/local/lib/kern-lehrer/mag-gesund.sh" "$work/units/mag-lehrer.service" || fail "protection: the service does not ask the gate"
 grep -q "^Slice=lehrer.slice" "$work/units/mag-lehrer.service" && grep -q "^MemoryMax=" "$work/units/lehrer.slice" || fail "protection: no memory cap for the training"
 grep -q "^ExecCondition=.*mag-gesund.sh update" "$work/units/mag-lehrer-update.service" || fail "protection: the update does not ask the gate"

@@ -408,7 +408,13 @@ Was seither davor schützt, kommt mit jedem Release auf mag (`mag-root-install.s
 | OOM-Schutz des Zugangs | `tailscaled`, die S23-API (Port 8700) und das bambu-Gateway (Port 4844) erhalten `OOMScoreAdjust=-900` – je ein Drop-in, sonst wird an ihnen nichts angefasst. Das Gateway ist eine Unit des Benutzers, dessen Dienstverwalter den Wert nicht unter seinen eigenen (100) senken kann; `mag-oom-schutz.timer` setzt ihn deshalb jede Minute als root an den laufenden Prozessen. sshd schützt sich selbst (−1000) und erhält bewusst kein Drop-in: Seine Anmeldungen würden den Wert erben. |
 | earlyoom | Beendet den Prozess mit dem höchsten `oom_score`, bevor mag im Speichermangel steht: SIGTERM unter 2 % verfügbarem RAM, SIGKILL unter 1 %; zuerst `kern_lehrer` und Compiler, nie sshd, tailscaled, systemd, die VMs. |
 | sshd | `MaxStartups 100:30:300`, `PerSourceMaxStartups 30`, `LoginGraceTime 30` (`/etc/ssh/sshd_config.d/10-mag-schutz.conf`): mehr Plätze für noch nicht angemeldete Verbindungen, keiner davon nur für einen Client, und eine hängende Anmeldung gibt ihren nach 30 s zurück. |
+| `mag-rtnl-wacht.timer` (Watchdog) | Fragt den Kernel jede Minute nach seinen Netzwerk-Geräten. Antwortet er zweimal hintereinander nicht in 5 s, hängt die Sperre: Das wird einmal mit höchster Priorität gesagt (Journal, jedes offene Terminal, Konsole) und in `/var/lib/mag-schutz/rtnl-haengt` festgehalten; ebenso, wenn der Kernel in einem Treiber gestorben ist. Die Schranke lässt dann nichts mehr starten. Neu starten tut er mag nur mit `KERN_WACHT_AKTION=neustart` in `/etc/default/mag-rtnl-wacht` – auf mag nicht gesetzt, ein Neustart ist Chris' Entscheidung. |
 | Timer | `mag-lehrer-update.timer` feuert zehn Minuten nach dem Boot statt zwei, und das Update läuft nur, wenn die Schranke ja sagt. |
+
+Das WLAN bleibt, wie es ist: Der Wächter entfernt, sperrt oder entlädt den Treiber nicht, er nimmt
+ihm nur die Antwort auf die alten wext-Abfragen ab. Der Access Point `MAG-BAMBU` (192.168.237.1,
+hostapd über nl80211) läuft mit geladenem Wächter weiter (geprüft 12.12.2026: Station verbunden,
+Ping beantwortet, `iw dev … station dump` zeigt sie).
 
 Gegen die Ursache selbst hilft nur der Wächter: Hält ein toter Prozess die Netzwerk-Sperre, kommt
 auch ein sshd mit mehr Plätzen nicht mehr durch die Anmeldung. Die übrigen Maßnahmen sorgen dafür,
