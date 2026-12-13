@@ -167,27 +167,39 @@ ist der Zweig `netz/velocity-<servo>-bestanden`:
 ```
 git fetch origin netz/velocity-hd1910-bestanden
 git show FETCH_HEAD:pruefung.txt            # was die Prüfung gemessen hat
-git show FETCH_HEAD:n.onnx > velstand.onnx  # das Netz
+git show FETCH_HEAD:n.onnx > alpha_walking.onnx  # das Netz
 ```
 
 Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--masse 0.812]`.
 
 ## 9. Netz auf die Ente
 
-Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen. Deshalb läuft die Ente in der
-**Gangart alpha**: das eigene Netz als `alpha_walking.onnx`, daneben Pollens `alpha_stand.onnx`, das sie
-aus jeder Lage aufrichtet (docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen).
+**Zu kopieren ist nichts.** `kern_robotd` trägt das Laufnetz für diese Ente in sich
+(`kern/policies/velocity_hd1910.onnx`, von Kerns Lehrer für HD-1910 trainiert) und läuft ohne Zutun in
+der **Gangart alpha**: Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen, deshalb hat die
+Ente ohne Laufbefehl und nach einem Sturz Pollens `alpha_stand.onnx`, das sie aus jeder Lage aufrichtet
+(docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen). Auch das ist eingebaut. Im Panel
+steht unter „Laufen (Kern-Regler)“ die Gangart **alpha_walking + alpha_stand**; „Pause beim Hochheben“
+bleibt auf „automatisch“ (mit einem Lehrer-Netz aus: Die Erkennung kennt Pollens Gangart, nicht diese).
 
-- Als Datei (das Netz aus Schritt 8):
+**Ein neueres Netz** (Schritt 8) kommt als `alpha_walking.onnx` auf die Ente und hat dann Vorrang vor dem
+eingebauten:
+
+- Als Datei:
 
 ```
-scp velstand.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.onnx
+scp alpha_walking.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.onnx
 ssh root@<ente>.local systemctl restart kern-robotd
 ```
 
-- Oder im Panel: unter „Lehrer“ ein Netz des Levels als `alpha_walking.onnx` senden.
-- Im Panel unter „Laufen (Kern-Regler)“: Gangart **alpha_walking + alpha_stand**. „Pause beim Hochheben“
-  bleibt auf „automatisch“ (mit einem Lehrer-Netz aus: Die Erkennung kennt Pollens Gangart, nicht diese).
+- Oder im Panel: unter „Lehrer“ ein Netz des Levels „Als Laufnetz“ senden (bei Gangart alpha wird es
+  `alpha_walking.onnx`).
+
+Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
+Teil des installierten Satzes) übergeht der Daemon. Ein Update über `install.sh` legt Pollens Satz neu nach
+`/opt/kern-robot/policies` und überschreibt dabei ein dort abgelegtes `alpha_walking.onnx`: Danach läuft
+wieder das eingebaute Netz des neuen Daemons. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
+oder `builtin`) und das Protokoll beim Start des Reglers.
 
 **Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
 Pollens, für XL330 trainiert. In der Simulation tun sie mit den HD-1910 (beide Fits, 0,82 kg, so wie der
@@ -197,14 +209,15 @@ Kopf – auf dem ersten Fit nicht ganz herum (Aufrichtung bis −0,72 statt −1
 Füßen. Das ist je ein Lauf ohne Variation (Test `micro_duck_moves_of_pollens_set_on_the_hd1910`): dass sie
 gehen, nicht wie robust. Ein eigenes Training dieser Netze gibt es noch nicht.
 
-Beim Start des Reglers meldet der Daemon im Protokoll, für welche Servos das Netz trainiert ist
-(„trained by Kern for this duck's HD-1910 servos … it runs as trained“). Ein Netz von Kerns Lehrer läuft
-auf der Ente so, wie es trainiert wurde (docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser
-Ente meldet er als Warnung – dann nicht laufen lassen. Dasselbe, wenn Pollens eigenes Netz läuft
-(„Pollen's network for XL330 servos“): Es ist eingebaut und läuft, solange in `/opt/kern-robot/policies`
-kein `velstand.onnx` liegt. (Bis zum 13.12.2026 lief es nach einem Neustart des Dienstes auch dann, wenn
-dort eines lag: Die Datei wurde beim Start übergangen. `hello` nennt jetzt die Herkunft, `velstand`:
-`file` oder `builtin`.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
+Beim Start des Reglers meldet der Daemon im Protokoll, welches Netz läuft, woher es kommt und für welche
+Servos es trainiert ist („alpha_walking.onnx (built in): trained by Kern for this duck's HD-1910 servos …
+it runs as trained“). Ein Netz von Kerns Lehrer läuft auf der Ente so, wie es trainiert wurde
+(docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser Ente meldet er als Warnung – dann nicht
+laufen lassen. Dasselbe, wenn jemand die Gangart velstand wählt und Pollens eigenes Netz läuft („Pollen's
+network for XL330 servos“): Es ist eingebaut und läuft in dieser Gangart, solange in
+`/opt/kern-robot/policies` kein `velstand.onnx` liegt. (Bis zum 13.12.2026 lief es nach einem Neustart des
+Dienstes auch dann, wenn dort eines lag: Die Datei wurde beim Start übergangen. `hello` nennt die Herkunft,
+`velstand`: `file` oder `builtin`.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
 
 ## 10. Laufen: aufgehängt, stehen, gehen
 
@@ -214,7 +227,7 @@ ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht is
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
-2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (Schritt 9) → „Laufen“. Die Ente richtet sich
+2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (die Voreinstellung, Schritt 9) → „Laufen“. Die Ente richtet sich
    eine Sekunde lang in die Grundpose auf und hält sie. Erwartet: kein Zittern, kein Brummen, kein
    Servo über 50 °C, die Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung
    dieses Gelenks prüfen (Schritt 5).

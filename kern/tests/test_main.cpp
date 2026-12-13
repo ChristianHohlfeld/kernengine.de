@@ -17317,6 +17317,86 @@ TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
   }
 }
 
+TEST(micro_duck_stands_quietly_and_changes_between_standing_and_walking) {
+  // What the duck does by itself on the replica (kern_robotd's default: the alpha gait, the Lehrer's
+  // walking network for the HD-1910, Pollen's alpha_stand; robotd's action scale and filter; 0.82 kg):
+  // without a command it stands on alpha_stand - half a minute, upright, in place, its legs calm -,
+  // and the change between the two networks, ten times there and back, never brings it down.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  GameFixture f;
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  const game::ActorId duck = add_duck(l, {0, 0, 0});
+  game::Actor* trunk = l.find(duck);
+  trunk->controller->gait = "alpha";
+  trunk->controller->actions = "robot";
+  game::set_micro_duck_servos(l, duck, servo);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  Mat4 m;
+  // (100 steps are half a real second: the duck's world runs at twice the robot's time)
+  for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});
+  f.world->actor_matrix(duck, m);
+  const Vec3 at = m.translation();
+  f32 min_up = 1, drift = 0, swing = 0;
+  int not_standing = 0;
+  std::vector<f32> lo, hi;
+  for (int i = 0; i < 6000; ++i) {  // 30 s
+    f.world->step(1.0f / 100, {});
+    f.world->actor_matrix(duck, m);
+    min_up = min_of(min_up, m.m[10]);
+    const Vec3 d = m.translation() - at;
+    drift = max_of(drift, std::sqrt(d.x * d.x + d.y * d.y) / 4);   // real metres
+    not_standing += f.world->walker_driving(duck) != "stand";
+    const auto joints = f.world->walker_joints(duck);
+    if (lo.empty()) { lo.assign(joints.size(), 1e9f); hi.assign(joints.size(), -1e9f); }
+    for (std::size_t j = 0; j < joints.size(); ++j) { lo[j] = min_of(lo[j], joints[j].angle); hi[j] = max_of(hi[j], joints[j].angle); }
+  }
+  // (the legs: the head and the beak move while it stands - the idle look-around, as on Pollen's robot)
+  {
+    const auto joints = f.world->walker_joints(duck);
+    for (std::size_t j = 0; j < lo.size(); ++j) {
+      const bool leg = joints[j].name.rfind("left_", 0) == 0 || joints[j].name.rfind("right_", 0) == 0;
+      if (leg) swing = max_of(swing, hi[j] - lo[j]);
+      if (print) std::printf("    %-18s %+.3f .. %+.3f\n", joints[j].name.c_str(), lo[j], hi[j]);
+    }
+  }
+  if (print) std::printf("  stands 30 s: lowest up %.3f, drift %.3f m, widest swing of a leg joint %.3f rad, %d steps not on the stand network\n", min_up, drift, swing, not_standing);
+  // Measured (13.12.2026): up 1.000, 2 mm of drift, no leg joint moves more than 0.019 rad.
+  CHECK(min_up > 0.97f);
+  CHECK(drift < 0.03f);
+  CHECK(swing < 0.05f);
+  CHECK(not_standing == 0);
+  // There and back: 2 s walking at 0.3 m/s, 2 s without a command.
+  f32 min_up_changing = 1;
+  int walked = 0, stood = 0;
+  for (int k = 0; k < 10; ++k) {
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 400; ++i) {
+      f.world->step(1.0f / 100, {});
+      f.world->actor_matrix(duck, m);
+      min_up_changing = min_of(min_up_changing, m.m[10]);
+      walked += f.world->walker_driving(duck) == "walk";
+    }
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    for (int i = 0; i < 400; ++i) {
+      f.world->step(1.0f / 100, {});
+      f.world->actor_matrix(duck, m);
+      min_up_changing = min_of(min_up_changing, m.m[10]);
+      stood += f.world->walker_driving(duck) == "stand";
+    }
+  }
+  if (print) std::printf("  ten changes: lowest up %.3f, %d steps walking, %d standing (of 4000 each)\n", min_up_changing, walked, stood);
+  // Measured: up never below 0.999; 3990 steps on the walking network, 3670 on the standing one (it
+  // takes the duck over a third of a second after the command ends: robotd's hand-over).
+  CHECK(min_up_changing > 0.9f);
+  CHECK(walked > 3600 && stood > 3600);
+  CHECK(f.world->walker_driving(duck) == "stand");
+}
+
 TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {
   // Pollen's other networks - sit, the pick from the ground, the kicks, the roulade - were trained for
   // the XL330. Here each runs on the replica's servos as the robot runs it (both fits of the HD-1910,
