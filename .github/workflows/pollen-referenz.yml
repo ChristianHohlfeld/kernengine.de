@@ -11,10 +11,72 @@ on:
         description: "A branch with a velocity network n.onnx (e.g. a training result): its rewards in both simulators"
         required: false
         default: ""
+      servo_fit:
+        description: "The proof of the own servo fit instead (kern/tools/servo_fit.sh): BAM's tries, e.g. 100000 (hours)"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
+  # The proof of the own fit (kern/docs/kalibrierung.md "Der eigene Fit"), on demand - it takes hours:
+  # the 16 drives of a servo that is known (the HD-1910's fit, run by BAM's own simulator, the one
+  # bam.fit fits with) go through kern/tools/servo_fit.sh as one's own drives would. What must come
+  # out: a servo that holds on the drives the fit never saw (the script's verdict) - and, to read, how
+  # close it is to the servo the drives were made with (the table of --servo-aus-fit: hd1910).
+  servo-fit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.servo_fit != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      KERN_RUN_DIR: ${{ github.workspace }}/_lauf
+      TRIES: ${{ inputs.servo_fit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.xgo_repo }}
+          ref: ${{ steps.quelle.outputs.xgo_commit }}
+          path: _xgoduck_rl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo and BAM (the drives' simulator)
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - name: The drives of the known servo (BAM's own simulator, as kern_robotd --messfahrt writes them)
+        run: python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl "$RUNNER_TEMP/fahrten" --simulator bam
+      - name: From the drives to the servo (kern/tools/servo_fit.sh)
+        run: |
+          set +e
+          mkdir -p beleg
+          CXX=clang++ CC=clang kern/tools/servo_fit.sh "$RUNNER_TEMP/fahrten" hd1910-beleg --trials "$TRIES" --out beleg/hd1910-beleg.json 2>&1 | tee beleg/servo_fit.txt
+          status=${PIPESTATUS[0]}
+          cp "$KERN_RUN_DIR"/servo-fit/fit.json "$KERN_RUN_DIR"/servo-fit/verdict-*.txt beleg/ 2>/dev/null
+          tail -c 20000 "$KERN_RUN_DIR/servo-fit/fit.log" > beleg/fit-log-ende.txt 2>/dev/null
+          # (the floor: the same drives against the servo they were made with)
+          "$KERN_RUN_DIR/servo-fit/lehrer/kern_lehrer" --messfahrt-pruefen "$KERN_RUN_DIR/servo-fit/held" --profil hd1910 > beleg/verdict-held-hd1910.txt 2>&1
+          { echo "### Der eigene Fit: $TRIES Versuche"; echo '```'; cat beleg/servo_fit.txt; echo '```';
+            echo '### Dieselben zurückgehaltenen Fahrten gegen den Servo, mit dem sie gefahren wurden (hd1910)'; echo '```'; tail -3 beleg/verdict-held-hd1910.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: servo-fit
+          path: beleg/
+          if-no-files-found: warn
+          retention-days: 30
   referenz:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

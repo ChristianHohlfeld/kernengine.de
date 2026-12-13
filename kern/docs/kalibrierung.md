@@ -265,6 +265,45 @@ beurteilt gegen den zweiten.
 Dass die Wahl zählt, ist gemessen (13.12.2026, Netz `velocity-ede63ecc-19500`, auf `hd1910` trainiert,
 `kern_lehrer --eval n.onnx --task velocity --profil … --masse 0.82`): auf `hd1910` steht es, läuft
 0,240 m/s, dreht 0,791 rad/s und fällt in 0 von 32 variierten Episoden; auf `hd1910-b` läuft es 0,218 m/s,
-dreht 0,792 rad/s und fällt in 4 von 32. Trainieren auf dem zweiten Fit (`"servo": "hd1910-b"` im
-Dauerauftrag) nimmt der Dienst auf mag noch nicht an – das kommt mit dem Release, das ihn braucht, weil es
-den Dienst neu startet.
+dreht 0,792 rad/s und fällt in 4 von 32. Trainieren auf dem zweiten Fit: `"servo": "hd1910-b"` im
+Dauerauftrag (der Dienst auf mag kennt die Namen des Trainers, `lehrer_remote.py` `SERVOS`).
+
+## Der eigene Fit
+
+Passt keiner der beiden Fits zu den eigenen Servos, entsteht aus den Messfahrten ein eigener – mit
+demselben Werkzeug, mit dem die beiden entstanden sind (Rhoban BAM, `bam.fit --actuator sts3215 --model m6`):
+
+```
+kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --armmasse 0.01 --logs messfahrten --trajektorie alle
+kern/tools/servo_fit.sh messfahrten hd1910-chris        # schreibt kern/servos/hd1910-chris.json
+```
+
+Dann `"servo": "hd1910-chris"` in `kern/tools/mag-auftrag.json`, die Profildatei mit eingecheckt. Das Profil
+gehört zum Auftrag (sein Hash steht im Schlüssel des Auftrags, `mag-lehrer-update.sh` `note`): Ein neu
+vermessener Servo unter demselben Namen ist ein neuer Auftrag; sein Training setzt auf dem bisherigen auf.
+
+**Was das Skript tut** (`kern/tools/servo_fit.sh`, jeder Schritt mit dem Werkzeug, das ihn festlegt):
+
+1. BAM beim festgenagelten Stand (`tools/referenz/quelle.json`, auch die Pakete: `pakete_fit`) rechnet die
+   Fahrten auf 5 ms um (`bam.process`) und sucht die Parameter (CMA-ES, 100000 Versuche – BAMs Vorgabe).
+   Angepasst wird jeder Parameter des Modells m6, auch die Sollwert-Rampe der Firmware (`max_velocity`).
+   Die Fahrten eines P (8; `--validierung`) hält BAM zurück (`--validation_kp`): Der Fit sieht sie nie.
+2. `kern_lehrer --servo-aus-fit fit.json --name <name>` macht daraus das Servoprofil: den Motor aus dem Fit
+   (`register_servo_fit`, `kern/src/game/servo.cpp`) im selben Aufbau wie `hd1910` (`hd1910_duck`: dieselben
+   Gelenke, Grenzen, P). Was BAM nicht anpasst, bleibt das des HD-1910: 7,4 V, die Firmware-Konstanten der
+   STS-Familie, die Totzeit des Befehls (`command_delay`; BAMs Datei hat keine, XgoDucks Dateien haben eine).
+3. `kern_lehrer --messfahrt-pruefen` hält die Fahrten gegen das neue Profil: erst die, aus denen der Fit
+   entstand, dann die zurückgehaltenen. Erst `FITS` auf den zurückgehaltenen beendet das Skript mit Erfolg.
+
+**Was bewiesen ist.** Aus XgoDucks Fit-Datei gemacht, ist das Profil Bit für Bit der eingebaute `hd1910`:
+Motor, Profil, 40 variierte Regelschritte, und es übersteht den Weg durch die Datei
+(`servo_of_ones_own_fit_is_the_servo_kern_trains_on`). Ein Netz trägt den Servo, auf dem es trainiert
+wurde, mit (`servo`, `servo_device` in seinen Metadaten); `kern_robotd` sagt beim Start, ob es für die
+Servos der Ente trainiert wurde, und warnt sonst.
+
+**Was `FITS` nicht beweist.** Ein Fit trifft die Fahrten, aus denen er entstand, auch mit falschen
+Parametern: Nach 4000 Versuchen an 16 Fahrten des zweiten Fits (13.12.2026, von BAMs Simulator gefahren)
+lagen BAMs Wert bei 14,8 mrad und Kerns Urteil bei 14,1 mrad (`FITS`) – das Blockiermoment aber bei
+1,66 statt 1,09 N·m. Mit den wahren Parametern sind es 3,5 mrad. Darum die zurückgehaltenen Fahrten und
+BAMs volle 100000 Versuche als Vorgabe; und darum misst der Job `servo-fit` (Pollen-Referenz, von Hand
+gestartet, er rechnet Stunden) an Fahrten eines bekannten Servos, wie nah der ganze Weg dem wahren Servo kommt.

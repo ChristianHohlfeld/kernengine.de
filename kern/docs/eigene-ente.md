@@ -136,10 +136,12 @@ schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten` (auf m
 - **`FITS`**: nichts zu tun, das Training gilt für diese Servos.
 - **`BORDERLINE`**: erst Masse, Länge und Akku der Messfahrt prüfen und noch einmal fahren. Bleibt es
   dabei, die Protokolle aufheben und Claude geben.
-- **`DIFFERS`**: nicht auf dem Boden laufen lassen. Die Protokolle (BAMs Format) aufheben und Claude
-  geben: Aus ihnen entsteht mit BAM ein eigener Fit (`bam.fit --actuator sts3215 --model m6`), der als
-  Motormodell in Kern kommt; danach trainiert mag weiter. Was dazu bekannt ist – auch der zweite,
-  offizielle Fit von Feetech – steht in docs/kalibrierung.md, „Wie sicher ist das Servomodell?“.
+- **`DIFFERS`**: nicht auf dem Boden laufen lassen. Das Urteil nennt, ob der zweite Fit (`hd1910-b`)
+  passt; dann genügt `"servo": "hd1910-b"` im Dauerauftrag. Passt keiner, wird aus denselben Protokollen
+  der eigene Servo: `kern/tools/servo_fit.sh messfahrten hd1910-chris` (auf einem Rechner mit dem
+  Repository; es rechnet Stunden) schreibt `kern/servos/hd1910-chris.json` und sagt selbst, ob das
+  Modell auch die Fahrten trifft, die es nie gesehen hat. Die Datei und `"servo": "hd1910-chris"` im
+  Dauerauftrag einchecken – mag trainiert darauf. Einzelheiten: docs/kalibrierung.md, „Der eigene Fit“.
 
 Die Prüfung selbst hat eine Grundabweichung: Gegen MuJoCo mit BAM (den Simulator, in dem trainiert
 wird) rechnet Kern die 16 Fahrten auf 0,2 mrad gleich, gegen BAMs eigenen Simulator (mit dem der Fit
