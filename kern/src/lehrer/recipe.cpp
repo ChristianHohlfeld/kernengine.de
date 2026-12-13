@@ -19,6 +19,7 @@ const std::vector<TaskKind>& task_kinds() {
       {"jump", false, [](const std::string&) { return make_jump_task(); }, {"jump"}},
       {"stand", false, [](const std::string&) { return make_stand_task(); }, {"stand"}},
       {"velocity", false, [](const std::string&) { return make_velocity_task(); }, {"velocity"}},
+      {"standup", false, [](const std::string&) { return make_standup_task(); }, {"standup"}},
       // The probe's scenarios: every reward term weighed, two waypoints (the first where the duck
       // starts, the second ahead of it: progress, waypoint, finish), a box and a ball that rolls.
       {"scenario:", true, [](const std::string& spec) { return make_scenario_task(spec); },
@@ -66,6 +67,12 @@ Recipe recipe_for(const std::string& task) {
   if (task == "velocity") {
     // Pollen's MicroduckRlCfg: from scratch, actor and critic 512/256/128, PpoConfig's defaults
     // (init_std 1, 24 steps per env, lr 1e-3 adaptive, ...); the shoves from the first iteration.
+    r.ppo.critic_hidden = {512, 256, 128};
+    r.push_ramp = false;
+  }
+  if (task == "standup") {
+    // Pollen's MicroduckStandUpRlCfg: as the velocity recipe's learner (from scratch, 512/256/128,
+    // PpoConfig's defaults); the shoves by the task's own curriculum (none, +-0.08, +-0.3 m/s).
     r.ppo.critic_hidden = {512, 256, 128};
     r.push_ramp = false;
   }

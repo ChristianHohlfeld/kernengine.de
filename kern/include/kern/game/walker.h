@@ -98,6 +98,12 @@ struct DuckVariation {
 };
 /// Applies `v` to the duck whose trunk is `trunk` in `level` (as add_micro_duck laid it out).
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v);
+/// Lays the duck whose trunk is `trunk` in `level` out in another pose than home, before the world
+/// starts: its 14 servo joints at `joints` (radians, relative to home, kept within each joint's range)
+/// - every link where its parents' joints carry it, every joint reading its angle, every servo's first
+/// target that angle. What a simulator does by writing the joint positions at a reset (MuJoCo's qpos):
+/// a duck that begins sitting, or lying with its legs anywhere (the Lehrer's stand-up starts).
+void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]);
 /// A crumpled sock for the duck to pick up (seven lumps of fabric on soft springs, tagged "sock"),
 /// in the same convention.
 std::vector<Actor> micro_duck_sock_actors();

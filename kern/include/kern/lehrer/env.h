@@ -79,6 +79,12 @@ class Task {
     f32 yaw = 0, roll = 0, pitch = 0;  // degrees
     f32 dz = 0;                        // real metres above the standing pose
     f32 foot_friction = 1;             // the soles' friction scale
+    /// A start that is not standing (a stand-up's: lying, sitting): the trunk turned as `rotation`
+    /// says (world frame; yaw, roll and pitch above are not used then) and the 14 servo joints at
+    /// `joints` (radians, relative to home) - what a simulator's reset writes into its state.
+    bool posed = false;
+    Quat rotation;
+    f32 joints[kActions] = {};
   };
   /// Randomisation of the episode (matched to Pollen's velocity / kick recipes): noise on what the
   /// actor observes, an encoder bias per joint, shoves at random intervals.
@@ -159,6 +165,12 @@ std::unique_ptr<Task> make_stand_task();
 /// Pollen's velocity recipe (microduck_velocity_env_cfg.py on mjlab 1.3.0), term for term: walk at a
 /// commanded velocity, hold a commanded head pose (docs/lehrer.md, "velocity").
 std::unique_ptr<Task> make_velocity_task();
+/// Pollen's stand-up recipe (standup.cpp; docs/lehrer.md, "standup"): from lying, sitting or
+/// standing to the standing pose - the network the runtime calls alpha_stand. `start` holds every
+/// episode's start to one family (0 on its front, 1 on its back, 2 sitting, 3 standing, 4 on its
+/// side) for an evaluation; -1: the recipe's mix. `plain`: every command at zero (no twist, the head
+/// at home, the body at its nominal pose) - the runtime's "get up and stand", what an evaluation asks.
+std::unique_ptr<Task> make_standup_task(i32 start = -1, bool plain = false);
 /// How many ducks can train at once: every duck has a Box3D world of its own, and Box3D keeps its
 /// worlds in a table of B3_MAX_WORLDS (128 unless the build sets it; kern/tools/lehrer.sh: 8192).
 i32 world_capacity();
@@ -320,6 +332,40 @@ struct WalkSweep {
 WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed, f32 seconds = 20);
 /// The report as the Lehrer shows it (evaluate_training's "velocity" report).
 std::string walk_report_json(const WalkReport& r);
+
+/// Does a stand-up network get up (the standup task)? The clean robot starts in each of the recipe's
+/// starts - on its front, on its back, sitting, standing, and on its side (on its back, rolled 90
+/// degrees: the far end of the recipe's face-up starts) - and has the recipe's episode (6 s), every
+/// command at zero (the plain stand: a commanded tilt or crouch is not asked of it here). It is
+/// up when the trunk is at kUpHeight or higher and tilted kUpTilt degrees or less from then to the
+/// episode's end, for at least its last second; `seconds` is when that began. Both thresholds are
+/// set here (the recipe has no pass mark): 1.5 cm under STAND_Z, and a tilt a standing duck does not
+/// reach.
+constexpr f32 kUpHeight = 0.10f, kUpTilt = 15.0f;
+constexpr i32 kStandupStarts = 5;
+const char* standup_start_name(i32 start);  // "front", "back", "sitting", "standing", "side"
+struct StandupTrial {
+  bool up = false;
+  f32 seconds = 0;       // when it was up for good (0 when it is not)
+  f32 height = 0;        // the trunk's height at the end, m
+  f32 tilt = 0;          // its tilt at the end, degrees
+  f32 peak_spin = 0;     // the fastest the trunk turned on the way, rad/s (how violent the rise is)
+};
+struct StandupReport {
+  StandupTrial trial[kStandupStarts];
+  i32 up() const { i32 n = 0; for (const StandupTrial& t : trial) n += t.up; return n; }
+};
+StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe);
+/// The stand-up as training varies it at its end: `episodes` episodes of the randomised robot (build,
+/// servos, sensors, pushes at full strength) from the recipe's own mix of starts, 6 s each, every
+/// command at zero; how many
+/// end up, of how many, per kind of start (front, back, sitting, standing).
+struct StandupSweep {
+  i32 episodes = 0, up = 0;
+  i32 started[4] = {}, got_up[4] = {};
+};
+StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed);
+std::string standup_report_json(const StandupReport& r);
 
 }  // namespace kern::lehrer
 

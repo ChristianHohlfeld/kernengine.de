@@ -27,7 +27,7 @@ Ledger*& ledger() {
 const std::vector<const char*>& varied_quantities() {
   static const std::vector<const char*> names = {
       // the start (Task::reset) and a task's own scene
-      "start_yaw", "start_roll", "start_pitch", "start_height", "sole_friction", "scene",
+      "start_yaw", "start_roll", "start_pitch", "start_height", "start_pose", "sole_friction", "scene",
       // the build (game::vary_micro_duck; what a robot built with another servo weighs)
       "trunk_mass", "trunk_com", "head_com", "robot_mass",
       // each servo, the gears, the battery, the bus (ServoProfile's spreads and ranges)
@@ -39,7 +39,10 @@ const std::vector<const char*>& varied_quantities() {
       "push", "push_interval",
       // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
       // turn-in-place envs, the head's and the body's pose
-      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command"};
+      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command",
+      // the stand-up recipe's starts (standup.cpp: lying on its front, on its back, sitting, standing)
+      // and its plain-stand body commands
+      "start_face_down", "start_face_up", "start_sitting", "start_standing", "body_command_zero"};
   return names;
 }
 
@@ -113,6 +116,11 @@ void DuckEnv::reset() {
   }
   game::Actor* trunk = l.find(duck_);
   trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
+  if (s.posed) {
+    note_varied("start_pose");
+    trunk->transform.rotation = game::quat_to_euler(s.rotation);
+    game::pose_micro_duck(l, duck_, s.joints);
+  }
   trunk->transform.position.z += s.dz * game::kWalkerScale;
   for (game::Actor& a : l.actors)
     for (game::ColliderComponent& c : a.colliders)

@@ -14682,6 +14682,129 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
+TEST(walker_is_laid_out_in_a_pose_before_the_world_starts) {
+  // pose_micro_duck: what a simulator's reset does by writing joint positions. With no offsets the
+  // level is the one add_micro_duck built; with offsets every joint reads its angle when the world
+  // starts, and the servos hold it there.
+  game::Level home;
+  home.world.ground = true;
+  home.world.step_hz = game::kWalkerStepHz;
+  const game::ActorId duck = game::add_micro_duck(home, {0, 0, 0});
+  home.find(duck)->controller->autonomous = false;
+  home.world.player = 0;
+  {
+    game::Level same = home;
+    const f32 none[14] = {};
+    game::pose_micro_duck(same, duck, none);
+    for (i32 i = 0; i < 16; ++i) {
+      const game::Actor* a = home.find(duck + static_cast<game::ActorId>(i));
+      const game::Actor* b = same.find(duck + static_cast<game::ActorId>(i));
+      CHECK(a && b);
+      CHECK(length(a->transform.position - b->transform.position) < 1e-6f);
+      CHECK(length(a->transform.rotation - b->transform.rotation) < 1e-4f);
+      if (i > 0) CHECK(std::fabs(a->joints[0].reference - b->joints[0].reference) < 1e-4f && std::fabs(a->joints[0].servo_target - b->joints[0].servo_target) < 1e-4f);
+    }
+  }
+  // Pollen's sit keyframe (relative to home): the knees bent 1.35 rad, the ankles and hips flat.
+  f32 sit[14] = {};
+  const f32 angle[14] = {0, 0.0f, -0.4079f, 1.35f, 0.0f, 0, 0, 0, 0, 0, 0.0f, 0.4079f, -1.35f, 0.0f};
+  for (i32 j : {1, 2, 3, 4, 10, 11, 12, 13}) sit[j] = angle[j] - game::micro_duck_joint(j).home;
+  game::Level posed = home;
+  game::pose_micro_duck(posed, duck, sit);
+  GameFixture f;
+  game::GameWorld& world = *f.world;
+  CHECK(world.start(posed, game::SimMode::simulate));
+  world.set_walker_external(duck, true);
+  game::GameWorld::WalkerProbe p;
+  CHECK(world.walker_probe(duck, p));
+  for (i32 j = 0; j < 14; ++j) CHECK(std::fabs(p.joint[j] - sit[j]) < 2e-3f);
+  CHECK(!p.self_contact);  // (laid out, not pressed together)
+  // Held there for a second it sits: low, upright, the joints where they were put.
+  for (i32 i = 0; i < 200; ++i) {
+    world.set_walker_action(duck, sit);
+    world.step_once();
+  }
+  CHECK(world.walker_probe(duck, p));
+  if (std::getenv("KERN_DUCK_PRINT")) std::printf("sitting: z %.4f up %.3f knee %.3f\n", p.position.z, -p.gravity.z, p.joint[3]);
+  CHECK(p.position.z > 0.045f && p.position.z < 0.075f);  // (Pollen's SIT_Z: 0.060 m)
+  CHECK(-p.gravity.z > 0.9f);
+  CHECK(std::fabs(p.joint[3] - sit[3]) < 0.25f && std::fabs(p.joint[12] - sit[12]) < 0.25f);
+}
+
+TEST(lehrer_standup_starts_as_pollens_recipe_does) {
+  // set_random_ground_state's four starts and the side (the far end of the face-up starts), on the
+  // clean robot: where gravity points in the trunk, how high the trunk is, what the joints are.
+  struct Want { f32 gx, gy, gz, z_min, z_max; };
+  const Want want[5] = {{1, 0, 0, 0.05f, 0.09f}, {-1, 0, 0, 0.05f, 0.09f}, {0, 0, -1, 0.05f, 0.09f}, {0, 0, -1, 0.11f, 0.12f}, {0, 1, 0, 0.05f, 0.09f}};
+  for (i32 k = 0; k < lehrer::kStandupStarts; ++k) {
+    lehrer::DuckEnv env(lehrer::make_standup_task(k, true), 11);
+    env.task().randomize = false;
+    env.reset();
+    game::GameWorld::WalkerProbe p;
+    CHECK(env.world().walker_probe(env.duck(), p));
+    CHECK(std::fabs(p.gravity.x - want[k].gx) < 0.02f && std::fabs(p.gravity.y - want[k].gy) < 0.02f && std::fabs(p.gravity.z - want[k].gz) < 0.02f);
+    CHECK(p.position.z >= want[k].z_min - 1e-3f && p.position.z <= want[k].z_max + 1e-3f);
+    const f32 knee = k == 2 ? 1.35f - game::micro_duck_joint(3).home : 0.0f;
+    CHECK(std::fabs(p.joint[3] - knee) < 2e-3f && std::fabs(p.joint[12] + knee) < 2e-3f);
+    // every command at zero (the plain stand)
+    for (i32 i = 48; i < lehrer::kObs; ++i) CHECK(env.observation()[i] == 0);
+  }
+  // The recipe's own mix draws all four kinds, and its episode never ends early: 6 s, whatever happens.
+  lehrer::Recipe recipe = lehrer::recipe_for("standup");
+  i32 kinds[4] = {};
+  for (i32 e = 0; e < 48; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, e);
+    lehrer::prepare_env(*env, recipe, 4000);
+    env->reset();
+    const auto& p = env->probe();
+    ++kinds[p.gravity.z < -0.9f ? (p.position.z > 0.10f ? 3 : 2) : p.gravity.x > 0.7f ? 0 : 1];
+  }
+  CHECK(kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0);
+  {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, 0);
+    env->reset();
+    const f32 a[lehrer::kActions] = {};
+    i32 ticks = 0;
+    for (;;) {
+      const lehrer::Env::Step s = env->step(a);
+      ++ticks;
+      CHECK(!s.terminal);
+      if (s.terminal || s.timeout) break;
+    }
+    CHECK(ticks == 300);
+  }
+}
+
+TEST(lehrer_checks_whether_a_standup_network_gets_up) {
+  // Pollen's alpha_stand is the network of this recipe (trained in MuJoCo, on its XL330): in Kern's
+  // port of the recipe's starts it gets up from every one of them. Measured 13.12.2026: up after
+  // 0.4 s from its front, 0.7 s from its back, 0.2 s sitting, 0.6 s from its side; with the
+  // randomised robot 128 of 128 (XL330) and 126 of 128 (HD-1910, 0.82 kg).
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../third_party/microduck/alpha_stand.onnx";
+  std::vector<u8> bytes;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    u8 buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+    std::fclose(f);
+  }
+  game::WalkerPolicy stand;
+  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), stand));
+  auto act = [](void* u, const f32* o, f32* a) { static_cast<const game::WalkerPolicy*>(u)->run(o, a); };
+  const lehrer::StandupReport r = lehrer::evaluate_standup(act, &stand, lehrer::recipe_for("standup"));
+  for (i32 k = 0; k < lehrer::kStandupStarts; ++k) {
+    if (std::getenv("KERN_DUCK_PRINT"))
+      std::printf("%s: up %d after %.1f s, trunk %.3f m, tilt %.0f deg\n", lehrer::standup_start_name(k), r.trial[k].up, r.trial[k].seconds, r.trial[k].height, r.trial[k].tilt);
+    CHECK(r.trial[k].up);
+    CHECK(r.trial[k].height > 0.105f && r.trial[k].tilt < 8.0f);
+  }
+  // A network that does nothing is not up from the floor: the measure tells them apart.
+  auto idle = [](void*, const f32*, f32* a) { for (i32 j = 0; j < lehrer::kActions; ++j) a[j] = 0; };
+  const lehrer::StandupReport none = lehrer::evaluate_standup(idle, nullptr, lehrer::recipe_for("standup"));
+  CHECK(!none.trial[0].up && !none.trial[1].up && !none.trial[4].up);
+}
+
 TEST(micro_duck_fallen_on_its_back_lies_on_its_trunk) {
   // On its back (or upside down) the trunk carries the robot - on what Pollen's test scene lets touch
   // the floor (the battery) and the servo housings - on MuJoCo's soft contact, a fraction of a

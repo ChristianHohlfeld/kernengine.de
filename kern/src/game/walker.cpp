@@ -441,6 +441,29 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
   return false;
 }
 
+void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]) {
+  // Forward kinematics in the trunk's frame. kDuckLinks holds the home pose in the world's axes: a
+  // link's joint sits at `pos`, turns about `axis`, and its parent comes before it in the table.
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  turn[0] = Quat{};
+  at[0] = kDuckLinks[0].pos;
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const DuckLinkDef& l = kDuckLinks[i];
+    const i32 parent = l.parent < 0 ? 0 : l.parent;
+    const f32 angle = i <= kJoints ? clamp(l.home + joints[i - 1], l.lower, l.upper) : l.home;  // (the mouth stays)
+    turn[i] = turn[parent] * Quat::axis_angle(l.axis, angle - l.home);
+    at[i] = at[parent] + turn[parent].rotate(l.pos - kDuckLinks[parent].pos);
+    Actor* a = level.find(trunk + static_cast<ActorId>(i));
+    if (!a || a->joints.empty()) continue;
+    a->transform.position = (at[i] - at[0]) * kDuckScale;  // (the level is the robot x kDuckScale)
+    a->transform.rotation = quat_to_euler(turn[i]);
+    JointComponent& j = a->joints[0];
+    j.reference = angle / rt::kDegree;  // the joint reads the MJCF angle in the pose it is built in
+    if (i != kMouthLink) j.servo_target = j.reference;
+  }
+}
+
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
   const Actor* t = level.find(trunk);
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
@@ -1085,7 +1108,15 @@ void GameWorld::create_walkers() {
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
       events_.push_back("Walker \"" + a.name + "\": its policy runs at 50 Hz on a " + std::to_string(static_cast<int>(kWalkerStepHz)) +
                         " Hz physics step - set World Settings > Step Rate to " + std::to_string(static_cast<int>(kWalkerStepHz)));
-    for (i32 j = 0; j < kJoints; ++j) w->target[j] = kDuckLinks[j + 1].home;
+    for (i32 j = 0; j < kJoints; ++j) {
+      // Its servos hold the pose it is built in: home, or what pose_micro_duck laid out.
+      w->target[j] = kDuckLinks[j + 1].home;
+      const Actor* link = level_.find(a.id + static_cast<ActorId>(j + 1));
+      if (link && !link->joints.empty() && link->joints[0].servo) {
+        const f32 built = link->joints[0].reference * rt::kDegree;
+        if (std::fabs(built - kDuckLinks[j + 1].home) > 1e-5f) w->target[j] = built;
+      }
+    }
     w->pending.assign(static_cast<std::size_t>(w->delay + 1), std::vector<f32>(w->target, w->target + kJoints));
     walkers_.push_back(std::move(w));
   }

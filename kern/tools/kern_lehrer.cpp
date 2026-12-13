@@ -186,6 +186,40 @@ int evaluate(const Options& o) {
     else std::printf("verdict: FAIL (%s)\n", why.c_str());
     return 0;
   }
+  if (o.task == "standup") {  // does it get up? (from each start on the clean robot; then as training varies it)
+    Recipe recipe = recipe_for("standup");
+    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;
+    const StandupReport r = evaluate_standup(act_onnx, &p, recipe);
+    std::printf("%s (clean robot, one 6 s episode from each start, every command at zero; up: trunk at %.2f m or higher, tilted %.0f degrees or less, to the end)\n", o.eval.c_str(),
+                static_cast<double>(kUpHeight), static_cast<double>(kUpTilt));
+    for (i32 k = 0; k < kStandupStarts; ++k) {
+      const StandupTrial& t = r.trial[k];
+      if (t.up) std::printf("  %-8s up after %.1f s  (trunk %.3f m, tilt %.0f deg at the end; fastest turn %.1f rad/s)\n", standup_start_name(k), static_cast<double>(t.seconds),
+                            static_cast<double>(t.height), static_cast<double>(t.tilt), static_cast<double>(t.peak_spin));
+      else std::printf("  %-8s NOT UP  (trunk %.3f m, tilt %.0f deg at the end; fastest turn %.1f rad/s)\n", standup_start_name(k), static_cast<double>(t.height),
+                       static_cast<double>(t.tilt), static_cast<double>(t.peak_spin));
+    }
+    const i32 n = std::max(o.episodes, 64);
+    const StandupSweep w = evaluate_standup_randomised(act_onnx, &p, recipe, n, 5000);
+    std::printf("%s (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; %d episodes of 6 s; servos %s)\n", o.eval.c_str(), w.episodes,
+                recipe.servo.name.c_str());
+    std::printf("  up %d of %d:", w.up, w.episodes);
+    for (i32 k = 0; k < 4; ++k) std::printf(" %s %d of %d%s", standup_start_name(k), w.got_up[k], w.started[k], k < 3 ? "," : "\n");
+    // The verdict (docs/lehrer.md, "standup"): a network to put on the duck gets up from every start
+    // on the clean robot and, as training varies the robot, in nine episodes of ten. The last line of
+    // the output, for a script to read; the exit code stays 0.
+    std::string why;
+    for (i32 k = 0; k < kStandupStarts; ++k)
+      if (!r.trial[k].up) why += (why.empty() ? "not up from " : ", ") + std::string(standup_start_name(k));
+    if (w.up * 10 < w.episodes * 9) {
+      char part[96];
+      std::snprintf(part, sizeof part, "%sup in %d of %d varied episodes (under nine in ten)", why.empty() ? "" : "; ", w.up, w.episodes);
+      why += part;
+    }
+    if (why.empty()) std::printf("verdict: PASS (up from front, back, sitting, standing and side; up in %d of %d varied episodes)\n", w.up, w.episodes);
+    else std::printf("verdict: FAIL (%s)\n", why.c_str());
+    return 0;
+  }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
   print_report((o.eval + " (randomised: build, servos, sensors, start)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 5000, game::kWalkerSubsteps, true));
   return 0;
@@ -1181,7 +1215,7 @@ int main(int argc, char** argv) {
     else if (a == "--nachahmungs-lohn") o.imitate_reward = static_cast<f32>(std::atof(next()));
     else {
       std::fprintf(stderr,
-                   "usage: kern_lehrer [--task jump|stand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
+                   "usage: kern_lehrer [--task jump|stand|velocity|standup] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--weiter-von other.ckpt]   another training's learner goes on here, on this robot (a changed weight, battery, randomisation)\n"
@@ -1191,6 +1225,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
                    "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910] [--masse kg]   does a walking network walk (stand, forward, turn), on this robot\n"
+                   "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"

@@ -26,6 +26,7 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 | 9. Digitaler Zwilling: Gerätemodelle, Kalibrierung, Abgleich (`docs/kalibrierung.md`) | fertig (ohne echte Messdaten) |
 | 10. Spielen: Ball kicken, Socke aufheben, wegtragen, ausspucken – ein gelerntes Netz (Abschnitt 8) | Ball fertig (auf velstand v7); Socke gelernt, jede dritte |
 | 11. Laufen nach Pollens Rezept: Aufgabe `velocity`, Term für Term (Abschnitt 10) | Aufgabe fertig; Training von null steht aus |
+| 12. Aufstehen nach Pollens Rezept: Aufgabe `standup`, Term für Term (Abschnitt 11) | Aufgabe und Prüfung fertig; Pollens Netz steht darin auf; eigenes Training steht aus |
 
 ## 1. Die Umgebung (`src/lehrer`)
 
@@ -360,6 +361,7 @@ anderen Rezept (`microduck_velstand_env_cfg.py`, Aufgabe `Mjlab-VelStand-*-Micro
 Laufnetz, Starts liegend und in der Hocke, Umstoß-Stöße, Kosten für Aufschläge, alle Kollisionskörper,
 Getriebespiel). Das steht noch aus. Ein hier trainiertes Laufnetz auf der echten Ente steht nach einem
 Sturz nicht auf: Der Daemon legt es dreimal in die Stehpose und parkt dann (`docs/walker.md`, „Sturz“).
+Das Aufstehen selbst ist ein eigenes Netz aus einem eigenen Rezept: Abschnitt 11, Aufgabe `standup`.
 
 ```
 kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx
@@ -377,3 +379,54 @@ kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorw�
   wie lange es stand, Selbstkontakt-Ticks und wie gut es den Befehlen folgt: mittlerer Fehler der
   Geschwindigkeit (in seiner Blickrichtung) und der Drehrate, jeweils neben dem mittleren Befehl.
 
+## 11. Aufstehen nach Pollens Rezept (`standup`, `standup.cpp`)
+
+Das Netz, das Pollens Laufzeit `alpha_stand` nennt: aus dem Liegen (Bauch, Rücken, Seite), aus dem Sitzen
+und aus dem Stand in die Stehpose, sanft, und danach hält es den Rumpf, wie der Körperbefehl es verlangt.
+Die Aufgabe ist `make_microduck_standup_env_cfg` (microduck_rl b02fdea, `Mjlab-StandUp-Flat-MicroDuck`,
+mjlab 1.3.0), Term für Term: Formel, Gewicht und Parameter jeder Belohnung, die Starts, die Befehle, die
+Lehrpläne. Quelle und Zuordnung stehen im Kopf von `kern/src/lehrer/standup.cpp`.
+
+| | |
+|---|---|
+| Episode | 6 s, **kein vorzeitiges Ende** (das Rezept streicht `fell_over`) |
+| Starts (`set_random_ground_state`) | auf dem Bauch (Rumpf 5–9 cm hoch, +90° geneigt), auf dem Rücken (−90°, bis 90° zur Seite gerollt), sitzend (Sitz-Keyframe, je Gelenk ±0,12 rad Streuung, bis 10° gekippt), stehend (11–12 cm) |
+| Mischung der Starts | erst stehend/sitzend 40/40 % und Bauch 20 %; Rücken ab Runde 600; ab 2500: Bauch 30, Rücken 35, sitzend 20, stehend 15 % |
+| Aufgaben-Belohnungen | Beinpose (Gauß und L1), Rumpfhöhe 0,115 m (weit, scharf, L1), Aufwärtsgeschwindigkeit, aufrecht (linear und scharf), `standing_composite` (Höhe × aufrecht × Pose) |
+| Sanftheit | `gentle_rise` (Vertikalbeschleunigung), `action_rate_l2` (−0,1 → −1,0 bis Runde 1500), ab Runde 3000: `arrival_damping`, `joint_torque_rate_l2`, `head_pose_bias` |
+| Befehle | Kopf wie beim Laufen; Körper (z, Rollen, Nicken) ab Runde 2500 bis ±15° und −4/+3 cm, 30 % der Befehle sind null; Twist winzig (20 % der Envs bekommen mjlabs „vorwärts 0,3 m/s“ – keine Belohnung liest ihn) |
+| Stöße | keine → ±0,08 m/s ab Runde 500 → ±0,3 m/s ab 1000 |
+| Lerner | wie `velocity`: von null, 512/256/128, PPO-Voreinstellungen; Pollen trainiert 15 000 Runden |
+
+**Was nicht Pollens ist:** der Roboter. Das Rezept trainiert auf `robot_groundcontact.xml` (Sohlen und zehn
+Druckteile kollidieren), Kerns Ente ist die aus `robot_allcollisions.xml` (alle Teile, auch die
+Servogehäuse) – das Modell, auf dem Pollens VelStand Stürze und Aufstehen lernt. Folge: Im Sitzen
+berühren sich hier Ober- und Unterschenkel (`self_collisions` zählt das), im Bodenkontakt-Modell nicht
+belegt. Und kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
+
+**Der Start in einer Pose** ist neu in der Engine: `game::pose_micro_duck` legt die Ente vor dem Weltstart in
+Gelenkwinkeln aus (Vorwärtskinematik über `kDuckLinks`; jedes Gelenk liest seinen Winkel, jeder Servo hält
+ihn) – das, was ein Simulator beim Reset mit `qpos` tut. `Task::Start::posed` trägt Rumpflage und Gelenke.
+
+**Prüfung** (`kern_lehrer --eval netz.onnx --task standup [--profil hd1910] [--masse kg]`): die saubere
+Ente aus jedem der fünf Starts (Bauch, Rücken, sitzend, stehend, Seite), eine Episode, alle Befehle null;
+dann die variierte Ente aus der Mischung des Rezepts. **Oben** ist sie, wenn der Rumpf ab einem Zeitpunkt
+bis zum Episodenende mindestens 0,10 m hoch und höchstens 15° geneigt ist, mindestens die letzte Sekunde.
+Die Schwellen sind hier gesetzt (das Rezept hat keine Bestehensgrenze). Urteil `PASS`: aus allen fünf
+Starts oben und in neun von zehn variierten Episoden.
+
+Gemessen am 13.12.2026 mit **Pollens eigenem `alpha_stand.onnx`** (in MuJoCo auf dem XL330 trainiert):
+
+| Ente | sauber | variiert (128 Episoden) | Zeit bis oben (Bauch / Rücken / sitzend / Seite) |
+|---|---|---|---|
+| XL330 | 5 von 5 | 128 von 128 | 0,4 / 0,7 / 0,2 / 0,6 s |
+| HD-1910 (`hd1910`, 0,82 kg) | 5 von 5 | 126 von 128 | 0,4 / 0,7 / 0,2 / 0,6 s |
+| HD-1910, zweiter Fit (`hd1910-b`, 0,82 kg) | 4 von 5 (Rücken nicht) | 128 von 128 | 0,4 / – / 0,2 / 0,6 s |
+
+Das sagt zweierlei. Der Nachbau trägt: Pollens Netz tut in Kerns Starts, wofür es trainiert ist. Und es
+steht in der Simulation auch mit den HD-1910 auf – ein Aufsteh-Netz für die eigene Ente gibt es damit
+schon vor einem eigenen Training (an echter Hardware ungeprüft; der Aufstieg ist schnell: der Rumpf dreht
+mit bis zu 10 rad/s). Ein eigenes Training für den HD-1910 läuft mit
+`kern_lehrer --task standup --profil hd1910 --masse 0.82`; auf mag nimmt der Dienst die Aufgabe an.
+Tests: `walker_is_laid_out_in_a_pose_before_the_world_starts`,
+`lehrer_standup_starts_as_pollens_recipe_does`, `lehrer_checks_whether_a_standup_network_gets_up`.
