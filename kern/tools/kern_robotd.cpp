@@ -2197,7 +2197,7 @@ class Daemon {
 static int judge_drives(const std::vector<std::pair<std::string, std::string>>& logs, const std::string& profile) {
   kern::game::ServoProfile servo;
   if (!kern::game::servo_profile_named(profile, servo)) {
-    std::fprintf(stderr, "kern_robotd: no servo model \"%s\" (hd1910, xl330)\n", profile.c_str());
+    std::fprintf(stderr, "kern_robotd: no servo model \"%s\" (hd1910, hd1910-b, xl330)\n", profile.c_str());
     return 1;
   }
   std::vector<kern::lehrer::BamDrive> drives;
@@ -2219,6 +2219,31 @@ static int judge_drives(const std::vector<std::pair<std::string, std::string>>& 
     return 1;
   }
   std::fputs(kern::lehrer::bam_judgement_text(j, servo).c_str(), stdout);
+  // The same servo has more than one fit (docs/kalibrierung.md: hd1910, hd1910-b - two measurements of the
+  // HD-1910, neither on this robot's own servos): the drives against each of them, and which is nearest.
+  const kern::game::ServoMotor* motor = kern::game::servo_motor(servo.motor);
+  std::string nearest = profile;
+  kern::f32 nearest_mean = j.mean;
+  bool nearest_differs = j.verdict == kern::lehrer::BamVerdict::differs;
+  std::string lines;
+  for (const std::string_view name : kern::game::servo_profile_names()) {
+    kern::game::ServoProfile other;
+    if (!kern::game::servo_profile_named(name, other)) continue;
+    const kern::game::ServoMotor* m = kern::game::servo_motor(other.motor);
+    if (!motor || !m || std::string_view(m->device) != motor->device) continue;
+    kern::lehrer::BamJudgement k = j;
+    if (name != profile && !kern::lehrer::judge_bam_drives(other, drives, k, nullptr)) continue;
+    char line[160];
+    std::snprintf(line, sizeof line, "  %-10.*s %6.2f deg from the drives (zero %+.2f deg)\n", static_cast<int>(name.size()), name.data(),
+                  static_cast<double>(k.mean) * 57.29577951308232, static_cast<double>(k.offset) * 57.29577951308232);
+    lines += line;
+    if (k.mean < nearest_mean) { nearest_mean = k.mean; nearest = std::string(name); nearest_differs = k.verdict == kern::lehrer::BamVerdict::differs; }
+  }
+  if (lines.find('\n') != lines.rfind('\n')) {   // (more than one fit of this servo)
+    std::printf("the fits Kern has of this servo:\n%snearest: %s", lines.c_str(), nearest.c_str());
+    if (nearest_differs) std::printf(" - and it differs too: none of them is this servo\n");
+    else std::printf(" - to train on it: \"servo\": \"%s\" in the standing order\n", nearest.c_str());
+  }
   return j.verdict == kern::lehrer::BamVerdict::differs ? 3 : 0;
 }
 
@@ -2231,7 +2256,7 @@ static int messfahrt_pruefen(int argc, char** argv) {
     if (a == "--messfahrt-pruefen" && i + 1 < argc) dir = argv[++i];
     else if (a == "--profil" && i + 1 < argc) profile = argv[++i];
     else {
-      std::fprintf(stderr, "usage: kern_robotd --messfahrt-pruefen DIR [--profil hd1910]\n");
+      std::fprintf(stderr, "usage: kern_robotd --messfahrt-pruefen DIR [--profil hd1910|hd1910-b]\n");
       return 2;
     }
   }

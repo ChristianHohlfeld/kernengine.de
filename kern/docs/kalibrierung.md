@@ -245,3 +245,26 @@ Die Enten im Training bekommen die Servos des Profils, mit seinen Streuungen.
   IMU-Profil folgt, wenn ein Log zeigt, dass es nötig ist.
 - **Skalierung:** Die 4-fache Ente ist der echte Roboter in anderen Einheiten
   (docs/physics.md, Abschnitt 1).
+
+## Zwei Fits desselben Servos: `hd1910` und `hd1910-b`
+
+Chris' beide Servo-Sätze sind derselbe Servo, der **Feetech HD-1910-C001** („9 kg" und „12 kg" in den
+Shop-Titeln sind dessen Blockiermoment bei 4,8 V bzw. 6 V, nicht zwei Bauarten). Für ihn liegen in
+LuwuDynamics/xgoduck_rl (a4c78aa) zwei BAM-Fits, beide an fremden Exemplaren gemessen:
+
+| Profil | Datei | Blockiermoment bei 7,4 V · 0,97 | wer trainiert damit |
+|---|---|---|---|
+| `hd1910` | `xgoduck/params/1910_m6.json` | 0,912 N·m | XgoDuck; mags Dauerauftrag |
+| `hd1910-b` | `xgoduck/params/roulade/1910_m6.json` | 1,094 N·m | niemand (liegt daneben) |
+
+Ein dritter, von Feetech selbst (1,37 N·m), ist bekannt, seine Datei aber nicht abrufbar; das Datenblatt
+nennt 1,47 N·m. Welcher zu den eigenen Servos passt, sagt nur die Messfahrt: `kern_robotd --messfahrt-pruefen`
+hält die Fahrten gegen jeden Fit desselben Servos und nennt den nächsten („nearest: …"); `--profil hd1910-b`
+beurteilt gegen den zweiten.
+
+Dass die Wahl zählt, ist gemessen (13.12.2026, Netz `velocity-ede63ecc-19500`, auf `hd1910` trainiert,
+`kern_lehrer --eval n.onnx --task velocity --profil … --masse 0.82`): auf `hd1910` steht es, läuft
+0,240 m/s, dreht 0,791 rad/s und fällt in 0 von 32 variierten Episoden; auf `hd1910-b` läuft es 0,218 m/s,
+dreht 0,792 rad/s und fällt in 4 von 32. Trainieren auf dem zweiten Fit (`"servo": "hd1910-b"` im
+Dauerauftrag) nimmt der Dienst auf mag noch nicht an – das kommt mit dem Release, das ihn braucht, weil es
+den Dienst neu startet.

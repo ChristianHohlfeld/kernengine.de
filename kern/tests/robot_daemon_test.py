@@ -161,6 +161,10 @@ def drives(exe):
     check(len(rows) == 16 and "drives against the servo model hd1910 (hd1910-m6)" in j.stdout and "offset " in j.stdout,
           "--messfahrt-pruefen reads the 16 logs and holds them against the HD-1910's model")
     check(j.returncode == 3 and "verdict: DIFFERS" in j.stdout, f"a servo that stands at its goal is not the model's (exit {j.returncode})")
+    check("the fits Kern has of this servo" in j.stdout and "hd1910-b" in j.stdout and "nearest: " in j.stdout,
+          "--messfahrt-pruefen holds the drives against every fit of the servo and names the nearest")
+    b = subprocess.run([exe, "--messfahrt-pruefen", logs, "--profil", "hd1910-b"], capture_output=True, text=True, timeout=300)
+    check(b.returncode in (0, 3) and "nearest: " in b.stdout, "--messfahrt-pruefen --profil hd1910-b judges against the second fit")
     e = subprocess.run([exe, "--messfahrt-pruefen", os.path.join(logs, "none")], capture_output=True, text=True, timeout=60)
     check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
 
