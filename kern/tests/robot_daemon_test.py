@@ -155,13 +155,13 @@ def drives(exe):
     r = subprocess.run([exe, "--messfahrt", "--virtual", "--id", "1", "--masse", "0.2", "--laenge", "0.1", "--logs", logs, "--trajektorie", "alle"],
                        capture_output=True, text=True, timeout=300)
     files = sorted(f for f in os.listdir(logs) if f.endswith(".json"))
-    check(r.returncode == 0 and len(files) == 16, f"--messfahrt --virtual: 16 drives written ({len(files)}, exit {r.returncode})")
+    check(r.returncode == 0 and len(files) == 20, f"--messfahrt --virtual: 20 drives written ({len(files)}, exit {r.returncode})")
     check("virtual servo: the drives are not held against the servo's model" in r.stdout and "verdict:" not in r.stdout,
           "--messfahrt --virtual does not judge the wire's simulator")
     j = subprocess.run([exe, "--messfahrt-pruefen", logs], capture_output=True, text=True, timeout=300)
     rows = [l for l in j.stdout.splitlines() if ".json" in l]
-    check(len(rows) == 16 and "drives against the servo model hd1910 (hd1910-m6)" in j.stdout and "offset " in j.stdout,
-          "--messfahrt-pruefen reads the 16 logs and holds them against the HD-1910's model")
+    check(len(rows) == 20 and "drives against the servo model hd1910 (hd1910-m6)" in j.stdout and "offset " in j.stdout,
+          "--messfahrt-pruefen reads the 20 logs and holds them against the HD-1910's model")
     check(j.returncode == 3 and "verdict: DIFFERS" in j.stdout, f"a servo that stands at its goal is not the model's (exit {j.returncode})")
     check("the fits Kern has of this servo" in j.stdout and "hd1910-b" in j.stdout and "nearest: " in j.stdout,
           "--messfahrt-pruefen holds the drives against every fit of the servo and names the nearest")

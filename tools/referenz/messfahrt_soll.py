@@ -36,7 +36,14 @@ STEP = 0.005
 SECONDS = 6.0           # every trajectory of BAM
 MASS, LENGTH, ARM_MASS = 0.2, 0.1, 0.01   # the bench of docs/roboter.md's example, with an arm that weighs
 KPS = (4, 8, 16, 32)
-TRAJECTORIES = ("sin_sin", "lift_and_drop", "up_and_down", "sin_time_square")
+TRAJECTORIES = ("brutal", "sin_sin", "lift_and_drop", "up_and_down", "sin_time_square")
+
+
+def brutal(t):
+    """BAM's Brutal (bam/trajectory.py from 0639780 until it was taken out; all_record.py named it on):
+    a quarter turn at once between a quarter and two thirds of the six seconds - the one drive that
+    holds the servo at its voltage's limit (kern/src/robot/bam_record.cpp, docs/kalibrierung.md)."""
+    return (np.pi / 2, True) if SECONDS / 4 < t < SECONDS / 1.5 else (0.0, True)
 # bam/mjlab.py BamActuator._STIFF_SOLREF_FRICTION / _STIFF_SOLIMP_FRICTION (as tools/referenz/hd1910_soll.py)
 SOLREF_FRICTION = (-5.0e4, -2.0e2)
 SOLIMP_FRICTION = (0.99, 0.9999, 0.001, 0.5, 2.0)
@@ -79,7 +86,7 @@ def run_mujoco(fit, kp, name):
     mujoco.mj_forward(model, data)
     ctrl.reset(data.qpos)
     ctrl.last_ts = data.time - STEP      # (the goal slew's dt from the first step on, as training: hd1910_soll.py)
-    trajectory = trajectories[name]
+    trajectory = brutal if name == "brutal" else trajectories[name]
     entries = []
     for i in range(int(round(SECONDS / STEP))):
         t = i * STEP
@@ -103,7 +110,7 @@ def run_bam(fit, kp, name):
     model_bam.actuator.testbench = Pendulum({"mass": MASS, "arm_mass": ARM_MASS, "length": LENGTH})
     sim = Simulator(model_bam)
     sim.reset(0.0, 0.0)
-    trajectory = trajectories[name]
+    trajectory = brutal if name == "brutal" else trajectories[name]
     entries = []
     for i in range(int(round(SECONDS / STEP))):
         t = i * STEP

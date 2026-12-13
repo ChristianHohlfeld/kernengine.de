@@ -175,9 +175,12 @@ kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --tra
   der Rohstellung `--null` (2048 = Mitte). Gefahren wird ±90° und mehr: Der Arm braucht Platz.
 - **Die Bahnen** sind BAMs (`bam/trajectory.py`): `lift_and_drop` (hochheben, Drehmoment aus, fallen
   lassen), `sin_time_square` (immer schneller), `up_and_down` (langsam hoch und zurück), `sin_sin`
-  (viele Frequenzen), `nothing` (ohne Drehmoment). `alle` ist BAMs `all_record.py`: P 4, 8, 16 und 32,
-  je `sin_sin`, `lift_and_drop`, `up_and_down`, `sin_time_square` – 16 Fahrten. (`all_record.py` nennt
-  auch `brutal`, das es in `bam/trajectory.py` bei `62bd8ce` nicht gibt.)
+  (viele Frequenzen), `nothing` (ohne Drehmoment) – und `brutal`: eine Vierteldrehung auf einen Schlag
+  (π/2 zwischen 1,5 s und 4 s), BAMs eigene Bahn aus `0639780`, die `bam/trajectory.py` bei `62bd8ce`
+  nicht mehr hat, `all_record.py` aber weiter nennt. Nur sie hält den Servo an der Grenze seiner
+  Spannung; ohne sie lässt ein Fit das Blockiermoment offen (docs/kalibrierung.md, „Der eigene Fit“).
+  `alle` ist BAMs `all_record.py`: P 4, 8, 16 und 32, je `brutal`, `sin_sin`, `lift_and_drop`,
+  `up_and_down`, `sin_time_square` – 20 Fahrten.
 - **Ablauf je Fahrt** wie `bam/feetech/record.py`: eine Sekunde in der Startpose (Positionsmodus, P wie
   angegeben in den laufenden P, D 0), 6 s Bahn – je geschriebenem Ziel eine Lesung von Stellung,
   Geschwindigkeit, Spannung und Temperatur in einem Lesebefehl (record.py liest dreimal) –, zurück auf 0
@@ -222,7 +225,7 @@ kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit ker
   `kern_lehrer --messfahrt-pruefen` und `kern_robotd --messfahrt-pruefen` enden mit 0 (`FITS`,
   `BORDERLINE`), 3 (`DIFFERS`) oder 1 (ein Protokoll ist nicht lesbar). Nach `--messfahrt` selbst bleibt
   der Code 0, wenn die Fahrt gelang.
-- **Wie genau die Prüfung selbst ist:** Der Workflow Pollen-Referenz lässt die 16 Fahrten von
+- **Wie genau die Prüfung selbst ist:** Der Workflow Pollen-Referenz lässt die 20 Fahrten von
   `--trajektorie alle` von der Referenz fahren (`tools/referenz/messfahrt_soll.py`: der Fit in MuJoCo mit
   BAMs Regler, als BAM-Protokolle) und von Kern beurteilen. Gegen MuJoCo + BAM bleibt im Mittel 0,2 mrad
   (größte Abweichung einer Lesung 3,3 mrad, bei `lift_and_drop`), der Versatz 0. Gegen BAMs eigenen

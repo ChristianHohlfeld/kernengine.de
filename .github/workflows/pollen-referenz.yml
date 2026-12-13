@@ -19,7 +19,7 @@ permissions:
   contents: read
 jobs:
   # The proof of the own fit (kern/docs/kalibrierung.md "Der eigene Fit"), on demand - it takes hours:
-  # the 16 drives of a servo that is known (the HD-1910's fit, run by BAM's own simulator, the one
+  # the 20 drives of a servo that is known (the HD-1910's fit, run by BAM's own simulator, the one
   # bam.fit fits with) go through kern/tools/servo_fit.sh as one's own drives would. What must come
   # out: a servo that holds on the drives the fit never saw (the script's verdict) - and, to read, how
   # close it is to the servo the drives were made with (the table of --servo-aus-fit: hd1910).
@@ -67,7 +67,21 @@ jobs:
           "$KERN_RUN_DIR/servo-fit/lehrer/kern_lehrer" --messfahrt-pruefen "$KERN_RUN_DIR/servo-fit/held" --profil hd1910 > beleg/verdict-held-hd1910.txt 2>&1
           { echo "### Der eigene Fit: $TRIES Versuche"; echo '```'; cat beleg/servo_fit.txt; echo '```';
             echo '### Dieselben zurückgehaltenen Fahrten gegen den Servo, mit dem sie gefahren wurden (hd1910)'; echo '```'; tail -3 beleg/verdict-held-hd1910.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
+          [ "$status" = 0 ] || exit "$status"
+          # The servo found is the servo the drives were made with: what the robot's training depends on,
+          # each within a tenth - the stall torque above all (without the drive "brutal" a fit of the same
+          # drives had it at twice the true value and still reproduced them: docs/kalibrierung.md).
+          python3 -I - beleg/servo_fit.txt <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, sys
+          rows = {}
+          for line in open(sys.argv[1]):
+              m = re.match(r"\s+(\S+)\s+stall ([0-9.]+) N\*m, stiffness ([0-9.]+) N\*m/rad, damping ([0-9.]+) N\*m\*s/rad", line)
+              if m: rows[m.group(1)] = [float(x) for x in m.groups()[1:]]
+          found, true = rows["hd1910-beleg"], rows["hd1910"]
+          bad = [f"{name} {a} against {b}" for name, a, b in zip(("stall torque", "stiffness", "damping"), found, true) if abs(a / b - 1) > 0.10]
+          print("found against true (stall torque, stiffness, damping):", found, true)
+          if bad: sys.exit("the fit is not the servo: " + "; ".join(bad))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -161,12 +175,12 @@ jobs:
                       max(float(r[-1]) for r in rows), len(rows), "verdict: FITS" in text)
           mean, offset, worst, n, fits = read(sys.argv[1])
           bad = []
-          if n != 16: bad.append(f"{n} drives, not 16")
+          if n != 20: bad.append(f"{n} drives, not 20")
           if not fits or mean > 1.0: bad.append(f"MuJoCo + BAM: mean {mean} mrad (at most 1)")
           if worst > 5.0: bad.append(f"MuJoCo + BAM: worst {worst} mrad (at most 5)")
           if abs(offset) > 0.5: bad.append(f"MuJoCo + BAM: offset {offset} mrad (at most 0.5)")
           mean_b, offset_b, worst_b, n_b, fits_b = read(sys.argv[2])
-          if not fits_b or n_b != 16: bad.append(f"BAM's simulator: mean {mean_b} mrad does not fit")
+          if not fits_b or n_b != 20: bad.append(f"BAM's simulator: mean {mean_b} mrad does not fit")
           if abs(offset_b) > 2.0: bad.append(f"BAM's simulator: offset {offset_b} mrad (at most 2)")
           for b in bad: print("::error::Messfahrt: " + b)
           sys.exit(1 if bad else 0)

@@ -4,8 +4,9 @@
 #
 #   kern/tools/servo_fit.sh LOGS NAME [--trials N] [--validierung P] [--lehrer kern_lehrer] [--out FILE]
 #
-#   LOGS   the folder kern_robotd --messfahrt --trajektorie alle wrote (BAM's raw logs: 16 drives,
-#          four trajectories at each of P 4, 8, 16, 32)
+#   LOGS   the folder kern_robotd --messfahrt --trajektorie alle wrote (BAM's raw logs: 20 drives,
+#          five trajectories at each of P 4, 8, 16, 32 - "brutal" among them, the one that holds the
+#          servo at its voltage's limit; without it the stall torque stays open)
 #   NAME   the servo's name in the stack: lower-case letters, digits, '-' (e.g. hd1910-chris)
 #
 # What it does, each step with the tool that defines it:
