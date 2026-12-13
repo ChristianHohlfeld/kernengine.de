@@ -126,6 +126,7 @@ struct GameWorld::WalkerBrain {
   // robotd's controller (walker.cpp): which network drives and its windows; real seconds.
   bool rollers = false;            // roller skates: roller.onnx walks, the crouch is the pick
   bool alpha_gait = false;
+  enum class PickupWatch : u8 { automatic, on, off } pickup_watch = PickupWatch::automatic;  // ControllerComponent::pickup
   bool robot_actions = false;
   bool kern_extras = false;        // ControllerComponent::kern_extras      // the daemon's action scale and low-pass (ControllerComponent::actions)         // alpha_walking + alpha_stand instead of velstand
   enum class Sit : u8 { up, sitting, rising } sit = Sit::up;

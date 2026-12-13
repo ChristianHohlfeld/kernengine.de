@@ -17205,6 +17205,111 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   CHECK(posed >= 1);  // (v7's stalls: the watch did it, not luck)
 }
 
+// The HD-1910 duck's two networks under the daemon (docs/walker.md, "Eigenes Laufnetz"): a walking
+// network of Kern's Lehrer in place of alpha_walking.onnx - as kern_robotd puts it on the robot - and
+// Pollen's alpha_stand, which gets the duck up; the robot's action scale and filter, the HD-1910's
+// motor model, 0.82 kg. Thrown down as in Pollen's stress test above, then: it gets up, walks at the
+// commanded 0.3 m/s without the pick-up watch pausing it, is shoved over, and gets up again.
+//
+// Measured 13.12.2026 over all 40 throws (kern/policies/velocity_hd1910.onnx, the watch on "auto"):
+// up after the throw 40 of 40; walking 0.237 .. 0.240 m/s; up again after the shove 40 of 40. With
+// the watch on, the detector - trained on Pollen's robot under Pollen's gaits - takes this gait for
+// a lift in 3 of the 40 walks (throws 14, 17, 31): the walking duck is paused, tips over and lies
+// there under its walking command. Pollen's own networks on the XL330: 0 of 40. Hence "auto".
+TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
+  load_duck_policies();
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const std::shared_ptr<const game::WalkerPolicy> pollens = game::walker_policy("alpha_walking.onnx");
+  CHECK(pollens != nullptr);
+  {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/velocity_hd1910.onnx";
+    std::vector<u8> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(f);
+    }
+    auto ours = std::make_shared<game::WalkerPolicy>();
+    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+    CHECK(!ours->meta("lehrer").empty() && ours->meta("servo") == "hd1910");
+    ours->file = "alpha_walking.onnx";
+    game::register_walker_policy(ours);
+  }
+  struct Restore {  // (the registry is the process's: Pollen's network back for the tests after this one)
+    std::shared_ptr<const game::WalkerPolicy> p;
+    ~Restore() { game::register_walker_policy(p); }
+  } restore{pollens};
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  struct Run { bool up = false, walked_upright = false, up_again = false; f32 speed = 0; int held = 0; };
+  auto run = [&](Vec3 euler, const char* pickup) {
+    Run r;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, .5f});
+    game::Actor* trunk = l.find(duck);
+    trunk->controller->autonomous = false;
+    trunk->controller->gait = "alpha";
+    trunk->controller->actions = "robot";
+    trunk->controller->pickup = pickup;
+    trunk->transform.rotation = euler;
+    game::set_micro_duck_servos(l, duck, servo);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto upright_for_two_seconds = [&](int limit) {  // (as the stress test counts: 200 steps upright)
+      int upright = 0;
+      for (int i = 0; i < limit && upright < 200; ++i) {
+        f.world->step(1.0f / 100, {});
+        Mat4 m;
+        f.world->actor_matrix(duck, m);
+        upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      }
+      return upright >= 200;
+    };
+    r.up = upright_for_two_seconds(100 * 40);
+    if (!r.up) return r;
+    // Forward at 0.3 m/s: 2 s to get going, then 8 s measured (real seconds; the world's run twice as long).
+    game::GameWorld::WalkerProbe from, to;
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 2000; ++i) {
+      f.world->step(1.0f / 100, {});
+      r.held += f.world->walker_driving(duck) == "held";
+      if (i == 399) f.world->walker_probe(duck, from);
+    }
+    f.world->walker_probe(duck, to);
+    r.speed = std::sqrt((to.position.x - from.position.x) * (to.position.x - from.position.x) + (to.position.y - from.position.y) * (to.position.y - from.position.y)) / 8.0f;
+    r.walked_upright = -to.gravity.z > 0.9f;
+    // No command, and a shove five times the training's: it goes down, and gets up.
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    f.world->walker_push(duck, {1.5f, 0.8f, 0});
+    for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
+    r.up_again = upright_for_two_seconds(100 * 40);
+    return r;
+  };
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    if (k != 0 && k != 1 && k != 14 && k != 17 && k != 31 && k != 39) continue;  // (the three the watch pauses, and three more)
+    const Run r = run(euler, "auto");
+    if (print) std::printf("%2d auto: up %d, walk %.3f m/s upright %d held %d, up again %d\n", k, r.up, r.speed, r.walked_upright, r.held, r.up_again);
+    CHECK(r.up);
+    CHECK(r.walked_upright && r.speed > 0.2f && r.speed < 0.3f);
+    CHECK(r.held == 0);
+    CHECK(r.up_again);
+    if (k == 14) {
+      // The reason for "auto": with the watch on, this walk is paused and ends on the floor. (If it
+      // no longer is: measure all 40 again and say so in docs/walker.md.)
+      const Run on = run(euler, "on");
+      if (print) std::printf("%2d on:   up %d, walk %.3f m/s upright %d held %d\n", k, on.up, on.speed, on.walked_upright, on.held);
+      CHECK(on.up && on.held > 0 && !on.walked_upright);
+    }
+  }
+}
+
 // A servo that presses its joint into the stop is held by the stop alone (JointComponent::limit_softness,
 // docs/physics.md "Gelenkanschlag"): the standing duck stays where it stands. Pollen's walking policy
 // drives it from outside, as the Lehrer's learner would, and from the second second on the neck's

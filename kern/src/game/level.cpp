@@ -599,6 +599,7 @@ json::Value actor_to_json(const Actor& a) {
       x.set("autonomous", k.autonomous);
       x.set("gait", k.gait);
       x.set("actions", k.actions);
+      if (k.pickup != "auto") x.set("pickup", k.pickup);
       if (k.kern_extras) x.set("kernExtras", true);
       if (k.rollers) x.set("rollers", true);
       if (k.servo_delay != 0.02f) x.set("servoDelay", num(k.servo_delay));
@@ -902,6 +903,8 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       kr.string("gait", k.gait);
       kr.string("actions", k.actions);
       if (k.actions != "robot") k.actions = "training";
+      kr.string("pickup", k.pickup);
+      if (k.pickup != "on" && k.pickup != "off") k.pickup = "auto";
       kr.boolean("kernExtras", k.kern_extras);
       if (k.gait != "velstand" && k.gait != "alpha") k.gait = "velstand";
       kr.boolean("rollers", k.rollers);

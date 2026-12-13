@@ -405,6 +405,11 @@ def main():
         check(st.get("driving") in ("stand", "walk"), f"the alpha gait drives ({st.get('driving')})")
         ws.op("walk", on=0)
         ws.op("gait", gait="velstand")
+        # the pause when lifted (the pick-up detector): auto, on or off, nothing else
+        pk = ws.op("pickup", pickup="off")
+        check(pk["ok"] and pk["pickup"] == "off", "the pick-up pause switched off")
+        check(not ws.op("pickup", pickup="sometimes")["ok"], "... auto, on or off only")
+        check(ws.op("pickup", pickup="auto")["pickup"] == "auto", "... and back to auto")
         # the Studio's saved poses, the Lebendigkeit, directions, the register table
         sp = ws.op("save_pose", name="test pose")
         check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")

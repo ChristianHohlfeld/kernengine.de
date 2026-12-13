@@ -269,6 +269,7 @@ export class RobotPanel {
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
         field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on with Pollen's walking networks)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
         `<label class="rb-check"><input type="checkbox" id="rbAuto"> Autonomous</label><label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
@@ -365,6 +366,7 @@ export class RobotPanel {
     el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
     el.rbWalkStop.onclick = () => { for (const r of [el.rbVx, el.rbVy, el.rbWz]) { r.value = 0; el[r.id + "Out"].textContent = "0"; } this.act("walk", {on: 0}); };
     el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
+    el.rbPickup.onchange = () => this.act("pickup", {pickup: el.rbPickup.value});
     el.rbBtScan.onclick = async () => {
       el.rbBtList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
       const r = await this.call("bt_scan");

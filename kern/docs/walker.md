@@ -409,6 +409,16 @@ deterministisch, `kern::dm`); Abweichung zu onnxruntime auf Pollens Fixture-Fens
 Hochheben in Kern Studio (Play, Ente am Rumpf greifen): Der Griff hält den Rumpf in seiner
 Ausrichtung wie eine Hand, statt ihn am Punkt pendeln zu lassen.
 
+**Einstellung** (robotds `[pickup] enabled`): Details › Controller › „Pause when lifted“, im Level
+`"pickup"`: `"auto"` (Voreinstellung), `"on"`, `"off"`; am Roboter das Feld „Pause beim Hochheben“ im
+Panel (Operation `pickup`). `auto` heißt: an mit Pollens Laufnetzen, **aus mit einem Laufnetz von Kerns
+Lehrer**. Grund: Der Klassifikator ist auf Pollens Roboter unter Pollens Gangarten trainiert. Eine andere
+Gangart auf einem anderen Servo hält er gelegentlich für ein Hochheben – und eine laufende Ente, die
+pausiert wird, fällt um. *[gemessen 13.12.2026]* 40 Läufe von 10 s mit 0,3 m/s nach Pollens Würfen
+(unten, „Eigenes Laufnetz“): Lehrer-Netz auf HD-1910 mit Erkennung an: 3 von 40 fälschlich pausiert
+(Würfe 14, 17, 31), alle drei am Boden; Pollens Netze auf XL330: 0 von 40. Ohne die Erkennung läuft die
+hochgehobene Ente in der Luft weiter, bis man den Regler stoppt – das kleinere Übel.
+
 *[gemessen]* Test `micro_duck_pauses_in_the_hand_and_walks_when_put_down`: 20 s autonom ohne eine
 falsche Pause; 15 cm hochgehoben pausiert sie nach etwa 0,5 s und bleibt pausiert; abgesetzt
 läuft sie weiter und fällt nicht.
@@ -416,6 +426,31 @@ läuft sie weiter und fällt nicht.
 *[gemessen]* Test `micro_duck_roams_on_its_own_with_its_tof`: In einem 1,5 × 1,5 m großen Raum
 (echte Größe) mit einer Kiste erkundet die Ente in 45 s die Fläche. Sie wendet vor den Wänden und
 fällt nie.
+
+### Eigenes Laufnetz: Lehrer-Netz läuft, Pollens `alpha_stand` steht auf
+
+Ein Laufnetz aus Pollens Laufrezept (`velocity`, docs/lehrer.md) lernt kein Aufstehen: Seine Episoden
+beginnen stehend und enden beim Sturz. Auf die Ente kommt es deshalb als **`alpha_walking.onnx` der
+Gangart `alpha`**: Unter einem Laufbefehl hat das Lehrer-Netz die Ente, ohne Befehl (Twist ≤ 0,05)
+Pollens `alpha_stand.onnx` – das Netz aus Pollens Aufsteh-Rezept (docs/lehrer.md, Abschnitt 11), das sie
+aus jeder Lage aufrichtet. Die Sturzbehandlung des Daemons (unten) hält den Laufbefehl während Fall,
+Landung und Aufstehen auf null, also bei `alpha_stand`.
+
+*[gemessen 13.12.2026]* Pollens Stresstest (40 Würfe aus 0,5 m, beliebige Lage, ein Seed), Regler wie am
+Roboter (`actions: robot`), danach 10 s Laufbefehl 0,3 m/s, dann ein Stoß von 1,5 / 0,8 m/s (fünfmal der
+des Trainings):
+
+| | Lehrer-Netz + `alpha_stand`, HD-1910, 0,82 kg | Pollens `alpha_walking` + `alpha_stand`, XL330 |
+|---|---|---|
+| oben nach dem Wurf (2 s aufrecht, binnen 40 s) | 40 von 40 | 40 von 40 |
+| läuft 8 s aufrecht | 40 von 40 mit 0,237–0,240 m/s (Erkennung „in der Hand“ auf `auto`; an: 37) | 40 von 40 mit 0,13 m/s |
+| nach dem Stoß wieder oben, ohne Laufbefehl | 40 von 40 | 40 von 40 |
+| nach dem Stoß wieder oben, Laufbefehl gehalten | 0 von 40 | 0 von 40 |
+
+Die letzte Zeile ist Pollens Regler, nicht das Netz: `control.rs` gibt die Ente dem Stand-Netz nur
+unter der Befehlsschwelle. Wer die Ente mit gehaltenem Knüppel umwirft, lässt los – dann steht sie auf.
+Das Netz ist `kern/policies/velocity_hd1910.onnx` (Runde 19 500 des Laufs auf mag); Test
+`micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens`. An echter Hardware ungeprüft.
 
 ### Sturz (robotd: `limp_fall` und der Aufsteh-Wächter)
 

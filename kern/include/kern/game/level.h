@@ -237,6 +237,11 @@ struct ControllerComponent {
   // How network outputs become servo goals: "training" (scale 1, no filter, as the networks were
   // trained) or "robot" (the robot's daemon: scale 0.9, low-pass head 0.5 / legs 0.7).
   std::string actions = "training";
+  // The pause while a hand lifts it (robotd's [pickup] enabled; docs/walker.md, "In der Hand"): "on",
+  // "off", or "auto" - on with Pollen's walking networks, off with one of Kern's Lehrer. The detector
+  // is a network trained on Pollen's robot walking Pollen's gaits: another gait on another servo it
+  // takes for a lift now and then, and a walking duck that is paused falls.
+  std::string pickup = "auto";
   // Kern's own additions on top of Pollen's software, off by default (then only Pollen's runtime
   // and brain run): ball play, sock fetching, the beak opening and biting during a ground pick.
   bool kern_extras = false;
