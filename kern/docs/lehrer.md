@@ -398,11 +398,15 @@ Lehrpläne. Quelle und Zuordnung stehen im Kopf von `kern/src/lehrer/standup.cpp
 | Stöße | keine → ±0,08 m/s ab Runde 500 → ±0,3 m/s ab 1000 |
 | Lerner | wie `velocity`: von null, 512/256/128, PPO-Voreinstellungen; Pollen trainiert 15 000 Runden |
 
-**Was nicht Pollens ist:** der Roboter. Das Rezept trainiert auf `robot_groundcontact.xml` (Sohlen und zehn
-Druckteile kollidieren), Kerns Ente ist die aus `robot_allcollisions.xml` (alle Teile, auch die
-Servogehäuse) – das Modell, auf dem Pollens VelStand Stürze und Aufstehen lernt. Folge: Im Sitzen
-berühren sich hier Ober- und Unterschenkel (`self_collisions` zählt das), im Bodenkontakt-Modell nicht
-belegt. Und kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
+**Was nicht Pollens ist:** der Roboter. Das Rezept trainiert auf `robot_groundcontact.xml` (Sohlen und acht
+Druckteile kollidieren). Kerns Ente liegt am Boden zusätzlich auf den Servogehäusen, wie Pollens Modell
+`robot_allcollisions.xml` (alle Teile) – das Modell, auf dem Pollens VelStand Stürze und Aufstehen lernt.
+Sich selbst berührt sie wie die des Rezepts: Rumpf, Kopf und Schnabel berühren die eigene Ente nie
+(`docs/walker.md`), nur Hüften und Beine einander. Gemessen (unten): Aus Rücken- und Seitenlage ist sie
+später oben als Pollens Simulator mit dem Roboter des Rezepts (0,62 gegen 0,50 und 0,34 s) und früher als
+mit allen Teilen (0,64 und 0,72 s); `self_collisions` zählt wie beim Rezept (aus dem Sitz zwei Kontakte im
+ersten Tick, sonst keine), während das Modell mit allen Teilen Kiefer am Hals und Hüften am Rumpf zählt.
+Und kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
 
 **Der Start in einer Pose** ist neu in der Engine: `game::pose_micro_duck` legt die Ente vor dem Weltstart in
 Gelenkwinkeln aus (Vorwärtskinematik über `kDuckLinks`; jedes Gelenk liest seinen Winkel, jeder Servo hält
@@ -430,3 +434,29 @@ mit bis zu 10 rad/s). Ein eigenes Training für den HD-1910 läuft mit
 `kern_lehrer --task standup --profil hd1910 --masse 0.82`; auf mag nimmt der Dienst die Aufgabe an.
 Tests: `walker_is_laid_out_in_a_pose_before_the_world_starts`,
 `lehrer_standup_starts_as_pollens_recipe_does`, `lehrer_checks_whether_a_standup_network_gets_up`.
+
+**Die Belohnungen sind gegen Pollens Simulator geprüft** (`tools/referenz/aufstehen_soll.py`, in jedem
+Lauf des Workflows `Pollen-Referenz`; Zahlen und Grenzen in `docs/referenzvergleich.md`, „Die Belohnungen
+des Aufstehrezepts“). Gemessen am 13.12.2026 mit `alpha_stand.onnx`:
+
+- **Formeln, Gewichte, Tore, gestufte Gewichte:** Das Skript liest das Rezept aus Pollens Datei und rechnet
+  Pollens Formeln auf den Zuständen nach, die Kerns Aufgabe selbst liest (`kern_lehrer --trace … --start S
+  [--befehle] --runde N --zustand F`). Alle 20 Terme stimmen Tick für Tick auf Rundung, in 18 Läufen: aus
+  allen fünf Starts ab Runde 4000, schlicht und mit den Befehlen des Rezepts, und in jeder Runde, in der
+  ein Gewicht wechselt. Von den 62 Zahlen des Rezepts, an denen eine Belohnung hängt, merkt die Prüfung
+  bei 61 eine Änderung um 5 %; nicht bei `max_height` von `com_upward_velocity` (der Rumpf kommt beim
+  Aufsteigen nie über 0,125 m). **Kein Fehler in `standup.cpp` gefunden; an der Aufgabe ist nichts
+  geändert** (die Kennung des Trainers ist dieselbe).
+- **Beide Simulatoren, letzte Lehrplanstufe:** Aus demselben Start unter denselben Befehlen liegt die
+  Summe jedes Terms über die Episode innerhalb von 15 % oder 0,5 (größte Abweichung: 0,32 der Grenze).
+  Summe aller Terme, Pollens Simulator mit dem Roboter des Rezepts gegen Kern: Bauch 64,50 / 64,58, Rücken
+  61,01 / 59,98, sitzend 65,67 / 65,58, stehend 67,53 / 67,57, Seite 63,30 / 61,26.
+- **Nicht gedeckt:** frühere Lehrplanstufen als Läufe in Pollens Simulator (dort sind nur die Gewichte
+  geprüft), die variierte Ente und gezogene Starts, die Lehrpläne der Starts, Stöße, Schwerpunkte und
+  Befehlsbereiche (gegen Pollens Datei gelesen: gleich), die Verteilung der Befehle, die Beobachtungen
+  des Kritikers, MuJoCo Warp. In der ersten Sekunde aus Rücken- und Seitenlage gehen die Bahnen über die
+  Grenze auseinander (Kern zwischen Pollens beiden Robotermodellen); dort trägt die Prüfung der Formeln.
+
+**Wie lange Pollen trainiert:** `max_iterations` 15 000 im Rezept, `save_interval` 250; das ausgelieferte
+`alpha_stand` ist nach Pollens `docs/velstand_policy.md` Checkpoint 9750 des Laufs `69u48n8l`. Der letzte Lehrplan
+endet in Runde 4000.
