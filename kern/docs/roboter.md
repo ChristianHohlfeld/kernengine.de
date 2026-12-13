@@ -193,7 +193,7 @@ dem Kern trainiert (Profil `hd1910`, BAMs Fit), und druckt das Urteil. Für Prot
 sind:
 
 ```
-kern_robotd --messfahrt-pruefen messfahrten          # auf der Ente
+kern_robotd --messfahrt-pruefen messfahrten          # auf der Ente - gegen jeden Fit des Servos, mit dem nächsten
 kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit kern_lehrer (auch a.json,b.json)
 ```
 

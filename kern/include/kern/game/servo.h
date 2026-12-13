@@ -65,6 +65,7 @@ struct ServoProfile {
 struct ServoMotor {
   const char* name;
   const char* source;
+  const char* device;            // the servo it is a model of ("xl330", "hd1910"): two fits of one servo say the same
   f32 kt, resistance;            // N*m/A (and V*s/rad), ohm
   f32 kp, error_gain, max_pwm;   // the firmware's P gain; duty per rad per kp; the duty's limit
   f32 vin, vin_min, vin_drop;    // battery V; its floor under load; V per N*m of all servos on the bus
@@ -85,7 +86,7 @@ struct ServoMotor {
   /// stands when its torque comes on.
   f32 slew = 0;
 };
-/// A motor model by its name ("xl330-m6", "hd1910-m6"), nullptr when there is none of that name.
+/// A motor model by its name ("xl330-m6", "hd1910-m6", "hd1910-m6-b"), nullptr when there is none of that name.
 const ServoMotor* servo_motor(std::string_view name);
 
 /// What a motor model remembers of its joint from the last step (real units).
@@ -146,7 +147,14 @@ ServoProfile xl330_profile();
 /// spread that repository trains it with; the battery is the Micro Duck's own; the robot weighs more
 /// than Pollen's (docs/kalibrierung.md, "Der zweite Servo").
 ServoProfile hd1910_profile();
-/// A servo profile by its name ("xl330", "hd1910"); false when there is none of that name.
+/// The same duck on the second fit of its servo that repository carries (params/roulade/1910_m6.json,
+/// motor "hd1910-m6-b"): everything of the robot as in hd1910_profile, the servo's own numbers the other
+/// fit's. Not what anyone trains with - for a servo that was measured and is nearer to this fit, and to
+/// see what a network makes of a servo that is not the one it was trained on.
+ServoProfile hd1910_b_profile();
+/// The names servo_profile_named knows: "xl330", "hd1910", "hd1910-b".
+Span<const std::string_view> servo_profile_names();
+/// A servo profile by its name; false when there is none of that name.
 bool servo_profile_named(std::string_view name, ServoProfile& out);
 
 std::string to_json(const ServoProfile& p);
