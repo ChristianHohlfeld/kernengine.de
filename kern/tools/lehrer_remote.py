@@ -251,7 +251,7 @@ def validate(data, build, workers):
     task = data.get("task")
     if not isinstance(task,str) or len(task.encode()) > 16384:
         raise ValueError("invalid task")
-    if task not in ("jump","stand","velocity"):
+    if task not in ("jump","stand","velocity","standup"):
         kind,sep,spec = task.partition(":")
         if not sep or kind not in ("motion","scenario") or not isinstance(json.loads(spec),dict):
             raise ValueError("invalid task")

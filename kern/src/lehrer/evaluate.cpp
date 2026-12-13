@@ -200,7 +200,92 @@ std::string walk_report_json(const WalkReport& r) {
   return json::stringify(v);
 }
 
+const char* standup_start_name(i32 start) {
+  static const char* names[kStandupStarts] = {"front", "back", "sitting", "standing", "side"};
+  return start >= 0 && start < kStandupStarts ? names[start] : "";
+}
+
+namespace {
+// One stand-up episode to its end: is the duck up at the end, since when, how it got there.
+StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
+  StandupTrial t;
+  i32 since = -1, step = 0;
+  for (;;) {
+    f32 a[kActions];
+    act(user, env.observation(), a);
+    const Env::Step s = env.step(a);
+    ++step;
+    const auto& p = env.probe();
+    t.height = p.position.z;
+    t.tilt = kern::dm::acos(clamp(-p.gravity.z, -1.0f, 1.0f)) * (180.0f / 3.14159265f);
+    t.peak_spin = max_of(t.peak_spin, std::sqrt(p.spin.x * p.spin.x + p.spin.y * p.spin.y + p.spin.z * p.spin.z));
+    const bool up = t.height >= kUpHeight && t.tilt <= kUpTilt;
+    if (!up) since = -1;
+    else if (since < 0) since = step;
+    if (s.terminal || s.timeout) break;
+  }
+  const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
+  t.up = since >= 0 && step - since + 1 >= last_second;
+  t.seconds = t.up ? static_cast<f32>(since) * kControlDt : 0.0f;
+  return t;
+}
+}  // namespace
+
+StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe) {
+  StandupReport rep;
+  for (i32 k = 0; k < kStandupStarts; ++k) {
+    DuckEnv env(make_standup_task(k, true), 3000 * 1000003ull + static_cast<u64>(k), recipe.substeps);
+    env.servo = recipe.servo;
+    env.task().progress(1 << 20);  // (the commands' and the rewards' final stage)
+    env.task().randomize = false;
+    env.reset();
+    rep.trial[k] = standup_episode(env, act, user);
+  }
+  return rep;
+}
+
+StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed) {
+  StandupSweep r;
+  for (i32 e = 0; e < episodes; ++e) {
+    auto env = std::make_unique<DuckEnv>(make_standup_task(-1, true), seed * 1000003ull + static_cast<u64>(e), recipe.substeps);
+    env->servo = recipe.servo;
+    prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation, pushes, the final mix of starts)
+    env->task().randomize = true;
+    env->reset();
+    // What it started as, read from the start itself: upright and high (standing), upright and low
+    // (sitting), nose down (front), else on its back.
+    const auto& p = env->probe();
+    const i32 kind = p.gravity.z < -0.9f ? (p.position.z > 0.10f ? 3 : 2) : p.gravity.x > 0.7f ? 0 : 1;
+    const StandupTrial t = standup_episode(*env, act, user);
+    ++r.episodes;
+    ++r.started[kind];
+    r.up += t.up;
+    r.got_up[kind] += t.up;
+  }
+  return r;
+}
+
+std::string standup_report_json(const StandupReport& r) {
+  json::Value v = json::Value::object();
+  for (i32 k = 0; k < kStandupStarts; ++k) {
+    const StandupTrial& t = r.trial[k];
+    json::Value x = json::Value::object();
+    x.set("up", t.up);
+    x.set("seconds", static_cast<f64>(t.seconds));
+    x.set("height", static_cast<f64>(t.height));
+    x.set("tilt", static_cast<f64>(t.tilt));
+    x.set("peakSpin", static_cast<f64>(t.peak_spin));
+    v.set(standup_start_name(k), x);
+  }
+  v.set("up", static_cast<f64>(r.up()));
+  return json::stringify(v);
+}
+
 std::string evaluate_training(const Recipe& recipe, Ppo& learner, i32 episodes) {
+  if (recipe.task == "standup") {
+    (void)episodes;
+    return standup_report_json(evaluate_standup([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, recipe));
+  }
   if (recipe.task == "velocity") {
     (void)episodes;
     return walk_report_json(evaluate_walking([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, recipe));

@@ -104,8 +104,8 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/jobs",{**self.body,"build":"0"*40})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"--out /tmp/evil"})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"walk"})[0],400)
-        # (the trainer's named tasks, Pollen's velocity recipe among them)
-        for task in ("jump","stand","velocity"):
+        # (the trainer's named tasks, Pollen's velocity and stand-up recipes among them)
+        for task in ("jump","stand","velocity","standup"):
             self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
         # (the robot's servos: Pollen's XL330 by default, the HD-1910 by name, nothing else)
         self.assertNotIn("servo",remote.validate({**self.body,"servo":"xl330"},BUILD,4))
