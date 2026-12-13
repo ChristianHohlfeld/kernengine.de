@@ -375,6 +375,7 @@ class Daemon {
   f32 js_axis[8] = {};
   u32 js_buttons = 0;
   std::string gait = "velstand";
+  std::string pickup = "auto";   // the pause while a hand lifts it: ControllerComponent::pickup (auto, on, off)
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
@@ -768,6 +769,7 @@ class Daemon {
     a->controller->autonomous = brain.autonomous;
     a->controller->actions = "robot";
     a->controller->gait = gait;   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
+    a->controller->pickup = pickup;
     l.motions = brain.motions;
     l.world.player = 0;
     if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
@@ -788,6 +790,9 @@ class Daemon {
       game::ServoProfile trained;
       const game::ServoMotor* motor = game::servo_profile_named(servo, trained) ? game::servo_motor(trained.motor) : nullptr;
       if (motor && std::string_view(motor->device) == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      // The pick-up pause with a network the detector was not trained on (docs/walker.md, "In der Hand").
+      if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
+      else if (pickup == "on") log("policy", "warn", "the pause when lifted is on with " + net->file + ": the detector was trained on Pollen's gaits and may pause the walking duck (it falls then)");
       else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
     } else if (gait != "alpha") {
       log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +
@@ -1270,7 +1275,7 @@ class Daemon {
     if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
-        op != "pad_state" && op != "policy" && op != "gait") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
+        op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {
@@ -1707,6 +1712,14 @@ class Daemon {
       gait = g;
       if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       r.set("gait", gait);
+      return r;
+    }
+    if (op == "pickup") {
+      const std::string p = m["pickup"].as_string();
+      if (p != "auto" && p != "on" && p != "off") return refuse("pickup: auto, on or off");
+      pickup = p;
+      if (brain.on) { end_brain("restarting with the other pick-up setting", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      r.set("pickup", pickup);
       return r;
     }
     if (op == "poses") { r.set("poses", list_poses()); return r; }
