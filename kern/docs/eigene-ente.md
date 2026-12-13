@@ -13,7 +13,7 @@ Laufen auf einem selbst trainierten Netz. Jeder Schritt nennt, wo die Einzelheit
 | 5. Einrichten | Panel: Richtung, Nullpunkte, IMU | Start-Checkliste grün |
 | 6. Wiegen | Küchenwaage, `kern/tools/ente-gewicht.sh 812` | Gewicht im Dauerauftrag |
 | 7. Servo nachmessen (empfohlen) | `kern_robotd --messfahrt` | Urteil `FITS` |
-| 8. Trainieren | mag, von selbst | Zweig `netz/velocity-hd1910-bestanden` |
+| 8. Trainieren | Kern Studio → Lehrer, auf mag | ein Netz besteht mags Prüfung |
 | 9. Netz auf die Ente | Panel oder Datei | Daemon meldet das Netz |
 | 10. Laufen | Panel, Gamepad: aufgehängt, stehen, gehen | läuft |
 
@@ -155,10 +155,25 @@ Prüfung, nicht dem Servo.
 19 500; geprüft: steht, läuft 0,240 m/s bei 0,3, dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten
 Episoden). mag trainiert zurzeit nicht (docs/lehrer-mag.md, „Der Dauerauftrag“).
 
-Neu trainiert wird nur, wenn Schritt 7 es verlangt: Passt `hd1910` nicht zu den eigenen Servos, kommt das
-passende Servomodell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`) mit dem gewogenen Gewicht als
-neuer Auftrag in `kern/tools/mag-auftrag.json` (docs/lehrer-mag.md). Das Training geht dann vom bisherigen
-Lerner weiter. mag prüft alle 500 Runden das neueste Netz auf dem Roboter, für den es trainiert ist
+Neu trainiert wird nur, wenn Schritt 7 es verlangt: Passt `hd1910` nicht zu den eigenen Servos, wird für
+das passende Servomodell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`) mit dem gewogenen Gewicht
+trainiert – **im Studio**:
+
+1. Kern Studio → **Lehrer** → „2 · Trainieren“ → **Wo: Auf mag** (mags Adresse einmal eintragen).
+2. **Was: Laufen (Pollens Rezept)**.
+3. **Roboter des Trainings:** die Servos wählen und das Gewicht in kg eintragen. Ein eigener Servo steht
+   zur Wahl, sobald sein Profil eingecheckt und auf mag angekommen ist.
+4. „Endet, wenn seine Netze mags Prüfung bestehen“ (3 in Folge) und „Geht von mags weitestem Training …
+   weiter“ bleiben angehakt: Die 50 000 Iterationen sind nur die Obergrenze, und das Training beginnt nicht
+   von null, wenn mag schon eines derselben Aufgabe und Servos hat.
+5. **Start.** Das Training läuft auf mag weiter, auch wenn das Studio geschlossen wird; beim nächsten Öffnen
+   findet der Lehrer es wieder. Das Laufnetz läuft mit jedem Checkpoint auf der Testbühne vor.
+
+Was das Panel im Einzelnen anbietet: docs/studio.md, „Der Lehrer“; was der Job trägt: docs/lehrer-mag.md,
+„Aus dem Studio“. Der Dauerauftrag (`kern/tools/mag-auftrag.json`) bleibt der Weg für Folgen, die ohne
+Zutun nacheinander laufen sollen (Lauf-Lehrer, dann Aufsteh-Lehrer: docs/lehrer-mag.md, „Stufen“).
+
+mag prüft alle 500 Runden das neueste Netz auf dem Roboter, für den es trainiert ist
 (Stehen, vorwärts 0,3 m/s, Drehen 0,8 rad/s je 20 s, dann 32 gestreute Episoden: Gewicht, Akku, Reibung,
 Verzögerung, Stöße wie im Training), und legt es als Zweig `netz/velocity-<Lauf>-<Runde>` ab, mit
 `pruefung.txt` daneben (letzte Zeile: `verdict: PASS` oder `FAIL` mit dem Grund). Das neueste bestandene
@@ -193,8 +208,10 @@ scp alpha_walking.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.
 ssh root@<ente>.local systemctl restart kern-robotd
 ```
 
-- Oder im Panel: unter „Lehrer“ ein Netz des Levels „Als Laufnetz“ senden (bei Gangart alpha wird es
-  `alpha_walking.onnx`).
+- Oder aus dem Studio: im Lehrer nach einem Lauf-Training (oder unter „Frühere Läufe“ → „Testen“) **„Als
+  Laufnetz auf die echte Ente“**; das Roboter-Panel muss mit der Ente verbunden sein und fragt vor dem
+  Ersetzen nach (bei Gangart alpha wird es `alpha_walking.onnx`). Ein Netz des Levels geht im
+  Roboter-Panel unter „Lehrer“ mit „Als Laufnetz“ denselben Weg.
 
 Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
 Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
