@@ -180,7 +180,8 @@ der **Gangart alpha**: Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Au
 Ente ohne Laufbefehl und nach einem Sturz Pollens `alpha_stand.onnx`, das sie aus jeder Lage aufrichtet
 (docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen). Auch das ist eingebaut. Im Panel
 steht unter „Laufen (Kern-Regler)“ die Gangart **alpha_walking + alpha_stand**; „Pause beim Hochheben“
-bleibt auf „automatisch“ (mit einem Lehrer-Netz aus: Die Erkennung kennt Pollens Gangart, nicht diese).
+bleibt auf „automatisch“: an im Stand, aus, solange das Lehrer-Netz läuft (die Erkennung kennt Pollens
+Netze, nicht dieses).
 
 **Ein neueres Netz** (Schritt 8) kommt als `alpha_walking.onnx` auf die Ente und hat dann Vorrang vor dem
 eingebauten:
@@ -196,9 +197,9 @@ ssh root@<ente>.local systemctl restart kern-robotd
   `alpha_walking.onnx`).
 
 Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
-Teil des installierten Satzes) übergeht der Daemon. Ein Update über `install.sh` legt Pollens Satz neu nach
-`/opt/kern-robot/policies` und überschreibt dabei ein dort abgelegtes `alpha_walking.onnx`: Danach läuft
-wieder das eingebaute Netz des neuen Daemons. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
+Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
+`/opt/kern-robot/policies`: Ein Update lässt ein dort abgelegtes Lehrer-Netz stehen. Es hat dann auch
+Vorrang vor dem Netz, das ein neuerer Daemon mitbringt – wer das eingebaute will, löscht die Datei. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
 oder `builtin`) und das Protokoll beim Start des Reglers.
 
 **Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
@@ -227,16 +228,19 @@ ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht is
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
-2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (die Voreinstellung, Schritt 9) → „Laufen“. Die Ente richtet sich
-   eine Sekunde lang in die Grundpose auf und hält sie. Erwartet: kein Zittern, kein Brummen, kein
-   Servo über 50 °C, die Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung
-   dieses Gelenks prüfen (Schritt 5).
-3. Vorwärts langsam auf 0,1, dann 0,2 m/s: Die Beine schreiten abwechselnd, etwa vier Aufsetzer je
-   Sekunde. Drehen ±0,5 rad/s: Die Schritte drehen in die befohlene Richtung.
-   Steht unter den Reglern „held“ statt „walk“, hat der Regler ein Hochheben erkannt und hält das Netz
-   an (die Pause beim Hochheben, docs/roboter.md): Die Beine stehen dann still, das ist kein Fehler. Die
-   virtuelle Ente meldet das nach etwa vier Sekunden; ob eine aufgehängte echte als hochgehoben gilt, ist
-   nicht erprobt.
+2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (die Voreinstellung, Schritt 9) →
+   „Laufen“. Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
+   bewegt das Stand-Netz die Beine kurz, dann erkennt der Regler, dass sie gehalten wird (unter den
+   Reglern steht „held“, in der Simulation nach höchstens zwei Sekunden), und die Beine gehen in die
+   Haltepose und stehen still. Erwartet: danach kein Zittern, kein Brummen, kein Servo über 50 °C, die
+   Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung dieses Gelenks prüfen
+   (Schritt 5). Bleibt „held“ aus und die Beine suchen weiter: Regler stoppen – ob eine aufgehängte
+   echte Ente als gehalten gilt, ist nur in der Simulation erprobt.
+3. Vorwärts langsam auf 0,1, dann 0,2 m/s: Die Beine schreiten abwechselnd in der Luft, etwa vier
+   Aufsetzer je Sekunde (unter einem Laufbefehl ruht die Erkennung, „walk“ steht da). Drehen
+   ±0,5 rad/s: Die Schritte drehen in die befohlene Richtung. Regler auf 0: Das Stand-Netz bewegt die
+   Beine noch, bis die Erkennung wieder sicher ist (in der Simulation zehn bis zwölf Sekunden), dann „held“.
+   Wer nicht warten will, stoppt den Regler.
 4. Die Ente von Hand 20° nach vorn, hinten, links, rechts kippen: Die Füße arbeiten **gegen** das
    Kippen. Arbeiten sie mit dem Kippen, ist die IMU-Einbaulage falsch (Schritt 5.4) – nicht auf den Boden.
 5. „Laufen stoppen“, Log „Stopp“ → „CSV herunterladen“. Die Datei aufheben (`aufgehaengt.csv`).

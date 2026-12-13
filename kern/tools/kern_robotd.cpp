@@ -829,7 +829,8 @@ class Daemon {
       // (the alpha gait's other network: it has the duck without a command, and after a fall)
       if (gait == "alpha") log("policy", "info", std::string("alpha_stand.onnx (") + (alpha_stand_from == "file" ? "the file in " + policies_dir : std::string("built in, Pollen's")) + "): it stands and gets the duck up after a fall");
       // The pick-up pause with a network the detector was not trained on (docs/walker.md, "In der Hand").
-      if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
+      if (pickup == "auto" && gait == "alpha") log("policy", "info", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while " + net->file + " walks - the pick-up detector knows Pollen's networks, not this one (pickup: on or off sets it for both)");
+      else if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
       else if (pickup == "on") log("policy", "warn", "the pause when lifted is on with " + net->file + ": the detector was trained on Pollen's gaits and may pause the walking duck (it falls then)");
     } else if (gait != "alpha") {
       log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +

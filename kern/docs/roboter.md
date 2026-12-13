@@ -167,8 +167,9 @@ Ein neueres Laufnetz kommt als `alpha_walking.onnx` auf die Ente: per Knopf aus 
 (docs/eigene-ente.md, Schritt 9). Die Gangart velstand bleibt wählbar (Feld „Gangart“, Operation `gait`); sie
 gilt bis zum Neustart des Daemons, er speichert sie nicht. Ohne ein eigenes `velstand.onnx` ist das Pollens
 Netz für XL330, und der Daemon warnt beim Start des Reglers. Die Pause beim Hochheben (Feld „Pause beim
-Hochheben“, Operation `pickup`: `auto`, `on`, `off`) ist mit einem Lehrer-Netz auf `auto` aus; der Daemon
-sagt es beim Start des Reglers im Protokoll.
+Hochheben“, Operation `pickup`: `auto`, `on`, `off`) ist auf `auto` an, solange Pollens Netz die Ente hat
+(im Stand: `alpha_stand`), und aus, solange ein Lehrer-Netz läuft (docs/walker.md, „In der Hand“); der
+Daemon sagt es beim Start des Reglers im Protokoll.
 
 Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
 Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie
