@@ -239,9 +239,23 @@ Auftrags startet nicht noch einmal; ein neuer Trainer (ein Release, das ändert,
 oder ein geänderter Auftrag startet ihn neu – als neuen Lauf, der vom Stand des alten weitergeht (unten,
 „Weiter statt von null“). Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
 antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`trainer_id.sh --mag`):
-Ein Release, das ihn ändert, holt mag. Der erste Auftrag: Pollens Laufrezept, 4096 Enten, 50 000
-Iterationen (`docs/lehrer.md` Abschnitt 10). Im Studio ist er wie jedes Training zu sehen und zu
-stoppen.
+Ein Release, das ihn ändert oder herausnimmt, holt mag. Im Studio ist er wie jedes Training zu sehen
+und zu stoppen.
+
+**Stand 13.12.2026: kein Auftrag, mag trainiert nicht.** Der erste Auftrag war Pollens Laufrezept für
+die HD-1910-Ente, 4096 Enten, 50 000 Iterationen (`docs/lehrer.md` Abschnitt 10). Er ist bei Runde
+22 751 beendet worden, nicht ausgelaufen: Bestandene Netze gab es seit Runde 14 800, das Netz für die
+Ente ist das von Runde 19 500 (`kern/policies/velocity_hd1910.onnx`; steht, läuft 0,240 m/s bei 0,3,
+dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten Episoden), und die Netze danach wurden nicht
+besser (Runde 20 500 fiel durch, 21 000 bestand mit 0,163 m/s). Die 50 000 waren die Obergrenze aus
+Pollens Rezept (`max_iterations`), nicht der Punkt, an dem Pollen aufhört: Ihr ausgeliefertes Laufnetz
+ist Runde 3750 desselben Rezepts (`microduck_rl/docs/velstand_policy.md`). Der Lerner des Laufs bleibt
+auf mag in seinem Job; ein späterer Auftrag derselben Aufgabe und Servos geht von ihm weiter.
+
+Ein nächster Auftrag kommt erst, wenn es etwas zu lernen gibt, das belegt fehlt – zuerst: wenn die
+Messfahrt an Chris' Servos ein anderes Servomodell verlangt (docs/kalibrierung.md, „Der eigene Fit“).
+Für jeden gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
+Endpunkt kommt aus dem, was die Quelle ausliefert, nicht aus der Obergrenze ihrer Konfiguration.
 
 ### Weiter statt von null
 
