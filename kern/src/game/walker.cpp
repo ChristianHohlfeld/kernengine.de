@@ -1103,6 +1103,7 @@ void GameWorld::create_walkers() {
     w->alpha_gait = a.controller->gait == "alpha";
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
+    w->pickup_watch = a.controller->pickup == "on" ? WalkerBrain::PickupWatch::on : a.controller->pickup == "off" ? WalkerBrain::PickupWatch::off : WalkerBrain::PickupWatch::automatic;
     w->decimation = max_of(1, static_cast<i32>(std::lround(kControlPeriod * slow * hz)));
     w->delay = max_of(0, static_cast<i32>(std::lround(a.controller->servo_delay * slow * hz)));
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
@@ -2273,7 +2274,14 @@ void GameWorld::drive_walkers(f32 h) {
       WalkerBrain::Pickup& pk = w.pickup;
       const PickupDetector* detector = pickup_detector();
       // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
-      const bool watching = detector && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
+      // robotd's [pickup] enabled, and Kern's "auto": the detector knows Pollen's robot under Pollen's
+      // gaits - not a walking network of the Lehrer's (measured: docs/walker.md, "In der Hand").
+      bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
+      if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
+        const std::shared_ptr<const WalkerPolicy> walks = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+        enabled = !walks || walks->meta("lehrer").empty();
+      }
+      const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {
         pk.paused = false;
         pk.run = pk.filled = pk.next = 0;
