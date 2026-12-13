@@ -483,7 +483,7 @@ def main():
         check(ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(own).decode())["ok"], "the Lehrer's walking network as alpha_walking.onnx")
         check(ws.op("hello").get("alpha_walking") == "file" and open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == own,
               "... it is the file in --policies now, and the hello says so")
-        for setting, says in (("off", None), ("auto", "the pause when lifted is off"), ("on", "the pause when lifted is on")):
+        for setting, says in (("off", None), ("auto", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while alpha_walking.onnx walks"), ("on", "the pause when lifted is on")):
             ws.op("pickup", pickup=setting)
             ws.logs.clear()
             ws.op("walk", on=1)

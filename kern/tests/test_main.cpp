@@ -17300,7 +17300,8 @@ TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
   auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
   for (int k = 0; k < 40; ++k) {
     const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
-    if (k != 0 && k != 1 && k != 14 && k != 17 && k != 31 && k != 39) continue;  // (the three the watch pauses, and three more)
+    // (the three the watch pauses when it is on, and three more; KERN_DUCK_ALL: all forty - they pass)
+    if (!std::getenv("KERN_DUCK_ALL") && k != 0 && k != 1 && k != 14 && k != 17 && k != 31 && k != 39) continue;
     const Run r = run(euler, "auto");
     if (print) std::printf("%2d auto: up %d, walk %.3f m/s upright %d held %d, up again %d\n", k, r.up, r.speed, r.walked_upright, r.held, r.up_again);
     CHECK(r.up);
@@ -17395,6 +17396,72 @@ TEST(micro_duck_stands_quietly_and_changes_between_standing_and_walking) {
   CHECK(min_up_changing > 0.9f);
   CHECK(walked > 3600 && stood > 3600);
   CHECK(f.world->walker_driving(duck) == "stand");
+}
+
+TEST(micro_duck_held_in_the_air_is_held_and_its_legs_are_still) {
+  // The first thing done with the built duck (docs/eigene-ente.md, step 10 A): held by the trunk, the
+  // feet off the table, the controller on with no command - kern_robotd's default, the alpha gait with
+  // the Lehrer's walking network. alpha_stand with nothing under its feet throws the legs about (each
+  // leg joint 0.5 to 1 rad, measured with the watch off); the pick-up watch on "auto" is on while
+  // Pollen's network has the duck, so the duck is held within two seconds and its legs are still.
+  // Under a walking command the watch rests (the Lehrer's network walks): the legs step in the air.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  GameFixture f;
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  const game::ActorId duck = add_duck(l, {0, 0, 0.5f});
+  game::Actor* trunk = l.find(duck);
+  trunk->controller->gait = "alpha";
+  trunk->controller->actions = "robot";
+  for (int i = 0; i < 3; ++i) trunk->body->lock_linear[i] = trunk->body->lock_angular[i] = true;   // the hand
+  game::set_micro_duck_servos(l, duck, servo);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  auto legs_swing_over = [&](int steps) {
+    std::vector<f32> lo, hi;
+    for (int i = 0; i < steps; ++i) {
+      f.world->step(1.0f / 100, {});
+      const auto joints = f.world->walker_joints(duck);
+      if (lo.empty()) { lo.assign(joints.size(), 1e9f); hi.assign(joints.size(), -1e9f); }
+      for (std::size_t j = 0; j < joints.size(); ++j) { lo[j] = min_of(lo[j], joints[j].angle); hi[j] = max_of(hi[j], joints[j].angle); }
+    }
+    f32 legs = 0;
+    const auto joints = f.world->walker_joints(duck);
+    for (std::size_t j = 0; j < joints.size(); ++j)
+      if (joints[j].name.rfind("left_", 0) == 0 || joints[j].name.rfind("right_", 0) == 0) legs = max_of(legs, hi[j] - lo[j]);
+    return legs;
+  };
+  for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});   // 2 s (100 steps are half a real second); held after 1.1 s
+  CHECK(f.world->walker_driving(duck) == "held");
+  const f32 still = legs_swing_over(2000);                        // 10 s with no command
+  if (print) std::printf("  held, no command: widest swing of a leg joint %.3f rad (driving %s)\n", still, f.world->walker_driving(duck).c_str());
+  CHECK(still < 0.15f);   // measured 0.087 (the ramp into the pause pose), 0.978 without the watch
+  CHECK(f.world->walker_driving(duck) == "held");
+  f.world->walker_command(duck, 0.1f, 0, 0, 0);
+  const f32 stepping = legs_swing_over(1000);                     // 5 s of a slow walk in the air
+  if (print) std::printf("  held, 0.1 m/s:    widest swing of a leg joint %.3f rad (driving %s)\n", stepping, f.world->walker_driving(duck).c_str());
+  CHECK(f.world->walker_driving(duck) == "walk");
+  CHECK(stepping > 0.3f);   // (it steps: measured 1.44)
+  f.world->walker_command(duck, 0, 0, 0, 0);
+  // The command ends: alpha_stand has the duck again and moves its legs until the watch, begun anew,
+  // is sure - measured 10.5 s (12.2 s until it stays), against 1.1 s at the start: the legs come out
+  // of a stride.
+  int until = -1;
+  for (int i = 0; i < 4000 && until < 0; ++i) {
+    f.world->step(1.0f / 100, {});
+    if (f.world->walker_driving(duck) == "held") until = i;
+  }
+  if (print) std::printf("  after the walk: held after %.1f s\n", until / 200.0);
+  CHECK(until >= 0 && until < 3000);
+  // (measured: let go once more 0.7 s later for a second, then held for good)
+  for (int i = 0; i < 1000; ++i) f.world->step(1.0f / 100, {});
+  CHECK(f.world->walker_driving(duck) == "held");
+  const f32 again = legs_swing_over(1000);
+  if (print) std::printf("  held again:       widest swing of a leg joint %.3f rad\n", again);
+  CHECK(again < 0.15f);   // measured 0.068
 }
 
 TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {

@@ -411,13 +411,25 @@ Ausrichtung wie eine Hand, statt ihn am Punkt pendeln zu lassen.
 
 **Einstellung** (robotds `[pickup] enabled`): Details › Controller › „Pause when lifted“, im Level
 `"pickup"`: `"auto"` (Voreinstellung), `"on"`, `"off"`; am Roboter das Feld „Pause beim Hochheben“ im
-Panel (Operation `pickup`). `auto` heißt: an mit Pollens Laufnetzen, **aus mit einem Laufnetz von Kerns
-Lehrer**. Grund: Der Klassifikator ist auf Pollens Roboter unter Pollens Gangarten trainiert. Eine andere
-Gangart auf einem anderen Servo hält er gelegentlich für ein Hochheben – und eine laufende Ente, die
-pausiert wird, fällt um. *[gemessen 13.12.2026]* 40 Läufe von 10 s mit 0,3 m/s nach Pollens Würfen
-(unten, „Eigenes Laufnetz“): Lehrer-Netz auf HD-1910 mit Erkennung an: 3 von 40 fälschlich pausiert
-(Würfe 14, 17, 31), alle drei am Boden; Pollens Netze auf XL330: 0 von 40. Ohne die Erkennung läuft die
-hochgehobene Ente in der Luft weiter, bis man den Regler stoppt – das kleinere Übel.
+Panel (Operation `pickup`). `auto` heißt: an, solange ein Netz von Pollen die Ente hat, **aus, solange
+ein Laufnetz von Kerns Lehrer läuft**. In der Gangart alpha mit einem Lehrer-Netz also: an im Stand (ohne
+Laufbefehl hat Pollens `alpha_stand` die Ente), aus unter einem Laufbefehl. Grund: Der Klassifikator ist
+auf Pollens Roboter unter Pollens Netzen trainiert. Eine andere Gangart auf einem anderen Servo hält er
+gelegentlich für ein Hochheben – und eine laufende Ente, die pausiert wird, fällt um. *[gemessen
+13.12.2026]* 40 Läufe von 10 s mit 0,3 m/s nach Pollens Würfen (unten, „Eigenes Laufnetz“): Lehrer-Netz
+auf HD-1910 mit Erkennung an: 3 von 40 fälschlich pausiert (Würfe 14, 17, 31), alle drei am Boden;
+Pollens Netze auf XL330: 0 von 40. Eine laufende Ente, die hochgehoben wird, läuft deshalb in der Luft
+weiter, bis der Laufbefehl endet – das kleinere Übel.
+
+Im Stand muss die Erkennung an sein: *[gemessen 13.12.2026, HD-1910, 0,82 kg]* Am Rumpf in der Luft
+gehalten, ohne Laufbefehl, wirft `alpha_stand` ohne sie die Beine umher (jedes Beingelenk 0,5 bis 1 rad,
+die Hüftdrehung bis an den Anschlag) – ein Netz, das Boden sucht. Mit ihr gilt die Ente nach 1,1 s als
+gehalten, und die Beine stehen (unter 0,09 rad). Nach einem Laufbefehl in der Luft beginnt die Erkennung
+neu und braucht länger, gemessen 10,5 s (dauerhaft nach 12,2 s): So lange bewegt `alpha_stand` die Beine
+noch. Am Boden pausiert sie den Stand nicht
+fälschlich: 30 s Stehen und zehn Wechsel zwischen Stehen und Laufen ohne eine Pause, und alle 40 Würfe
+kommen mit ihr hoch (Tests `micro_duck_held_in_the_air_is_held_and_its_legs_are_still`,
+`micro_duck_stands_quietly_and_changes_between_standing_and_walking`).
 
 *[gemessen]* Test `micro_duck_pauses_in_the_hand_and_walks_when_put_down`: 20 s autonom ohne eine
 falsche Pause; 15 cm hochgehoben pausiert sie nach etwa 0,5 s und bleibt pausiert; abgesetzt
