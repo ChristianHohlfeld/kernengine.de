@@ -254,7 +254,7 @@ def servo_file(name):
     return path if path.is_file() else None
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -289,6 +289,13 @@ def validate(data, build, workers):
             raise ValueError("invalid servo")
         if servo != "xl330":
             cfg["servo"] = servo
+    # A training that ends by its checks: after this many networks in a row that passed mag's check
+    # (kern/tools/mag-bericht.sh asks it to end then); its iterations stay the most it may take.
+    passes = data.get("endAfterPasses")
+    if passes is not None:
+        if type(passes) is not int or not 1 <= passes <= 100:
+            raise ValueError("invalid endAfterPasses")
+        cfg["endAfterPasses"] = passes
     # The built robot's weight, weighed (kg; kern_lehrer --masse); none: what the servo's profile says
     # the robot may weigh.
     mass = data.get("robotMass")

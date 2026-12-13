@@ -31,7 +31,7 @@ ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/nu
 
 # ---- the network, every KERN_NETZ_EVERY rounds (its own stamp: the report's ten minutes do not hold it)
 send_network() {
-  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass label tmp dir verdict
+  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass passes label tmp dir verdict ckpt
   current() {
     ask /v1/current | python3 -c '
 import json, re, sys
@@ -41,20 +41,24 @@ except Exception:
     sys.exit(0)
 job, it, kind = j.get("id") or "", int(j.get("networkIteration") or 0), j.get("taskKind") or ""
 config = j.get("config") or {}
-servo, mass = config.get("servo") or "xl330", config.get("robotMass") or 0
-if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9]{1,20}", servo) and isinstance(mass, (int, float)):
-    print(job, it, kind, servo, mass)' 2>/dev/null
+servo, mass, passes = config.get("servo") or "xl330", config.get("robotMass") or 0, config.get("endAfterPasses") or 0
+if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9-]{1,32}", servo) and isinstance(mass, (int, float)) and type(passes) is int:
+    print(job, it, kind, servo, mass, passes)' 2>/dev/null
   }
   info="$(current)"
   [ -n "$info" ] || return 0
-  read -r job round kind servo mass <<< "$info"
+  read -r job round kind servo mass passes <<< "$info"
   label="$job $((round / every_rounds))"
   [ "$(cat "$stamp_file" 2>/dev/null)" != "$label" ] || return 0
   [ -r "$jobs_dir/$job/network.onnx" ] || return 0
   tmp="$(mktemp)"
   cp "$jobs_dir/$job/network.onnx" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  # The learner as it stood with this network (the trainer saves both each time; on the disk, it is
+  # large): kept if the network passes - what a later training can go on from, chosen by the check.
+  ckpt="$out/.netz-learner.ckpt"
+  cp "$jobs_dir/$job/learner.ckpt" "$ckpt" 2>/dev/null || rm -f "$ckpt"
   # (saved anew while it was copied: the round it names is no longer this one - next time)
-  [ "$(current)" = "$info" ] || { rm -f "$tmp"; return 0; }
+  [ "$(current)" = "$info" ] || { rm -f "$tmp" "$ckpt"; return 0; }
   dir="$(mktemp -d)"
   mv "$tmp" "$dir/n.onnx"
   (
@@ -64,14 +68,18 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
     # The check (a walking network; some minutes on one core, at the lowest priority). Whatever
     # becomes of it, the network goes out.
     verdict=""
-    if [ "$kind" = velocity ] && [ "${KERN_NETZ_PRUEFEN:-1}" = 1 ] && [ -x "$out/kern_lehrer" ]; then
-      args=(--eval n.onnx --task velocity --profil "$servo")
+    pruefer="${KERN_NETZ_PRUEFER:-$out/kern_lehrer}"
+    if { [ "$kind" = velocity ] || [ "$kind" = standup ]; } && [ "${KERN_NETZ_PRUEFEN:-1}" = 1 ] && [ -x "$pruefer" ]; then
+      # (one's own servo is its profile file of the checkout, kern/servos/<name>.json)
+      profile="$servo"
+      if [ -f "$here/kern/servos/$servo.json" ]; then profile="$here/kern/servos/$servo.json"; fi
+      args=(--eval n.onnx --task "$kind" --profil "$profile")
       if [ "$mass" != 0 ]; then args+=(--masse "$mass"); fi
       {
         echo "Netz $kind, Runde $round (Lauf $job), geprüft auf mag $(date -u '+%Y-%m-%d %H:%M UTC')"
         echo "Trainer $(cat "$out/BUILD" 2>/dev/null): kern_lehrer ${args[*]}"
         echo
-        (cd "$dir" && timeout "${KERN_NETZ_PRUEFEN_SECONDS:-2400}" nice -n 19 "$out/kern_lehrer" "${args[@]}" 2>&1) || echo "(the check did not end: $?)"
+        (cd "$dir" && timeout "${KERN_NETZ_PRUEFEN_SECONDS:-2400}" nice -n 19 "$pruefer" "${args[@]}" 2>&1) || echo "(the check did not end: $?)"
       } > "$dir/pruefung.txt" 2>/dev/null
       verdict="$(grep -a -m 1 '^verdict: ' "$dir/pruefung.txt" 2>/dev/null || true)"
       printf '%s %s %s\n' "$(date -u '+%Y-%m-%d %H:%M')" "$branch" "${verdict:-verdict: none (the check did not end)}" >> "$out/netz-pruefung.log" 2>/dev/null || true
@@ -86,13 +94,38 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
     commit="$(git commit-tree "$tree" -m "Netz $kind, Runde $round (Lauf $job)${verdict:+: $verdict}")" || exit 0
     timeout 120 git push --quiet origin "$commit:refs/heads/$branch" 2>/dev/null ||
       { echo "Kern Lehrer on mag: the network of round $round could not be sent to $branch" >&2; exit 0; }
-    # A network that passes: the newest of them under one name (moved along, the only forced push here).
+    # A network that passes: the newest of them under one name (moved along, the only forced push here) -
+    # and here on mag with the learner of its round, build-hip/bestanden/<task>-<servo>/ (n.onnx,
+    # learner.ckpt, stand.txt: the run, the round, the verdict).
     case "$verdict" in "verdict: PASS"*)
       timeout 120 git push --quiet --force origin "$commit:refs/heads/netz/$kind-$servo-bestanden" 2>/dev/null ||
-        echo "Kern Lehrer on mag: the passed network of round $round could not be sent to netz/$kind-$servo-bestanden" >&2;;
+        echo "Kern Lehrer on mag: the passed network of round $round could not be sent to netz/$kind-$servo-bestanden" >&2
+      if [ -s "$ckpt" ]; then
+        kept="$out/bestanden/$kind-$servo"
+        mkdir -p "$kept" 2>/dev/null &&
+          cp "$dir/n.onnx" "$kept/n.onnx.new" && mv "$ckpt" "$kept/learner.ckpt.new" &&
+          printf '%s %s %s\n' "$job" "$round" "$verdict" > "$kept/stand.txt.new" &&
+          mv "$kept/n.onnx.new" "$kept/n.onnx" && mv "$kept/learner.ckpt.new" "$kept/learner.ckpt" && mv "$kept/stand.txt.new" "$kept/stand.txt" ||
+          echo "Kern Lehrer on mag: the passed network of round $round could not be kept with its learner in $kept" >&2
+      fi;;
     esac
+    # A stage that ends by its checks ("endAfterPasses": N in the standing order): when the last N
+    # networks of this run all passed, the training is asked to end - saved, as a person would end
+    # it -, and the next stage begins. Its rounds ("iterations") stay the most it may take.
+    if [ "$passes" -gt 0 ] && [ -n "$verdict" ]; then
+      last="$(grep -a -F " netz/$kind-${job:0:8}-" "$out/netz-pruefung.log" 2>/dev/null | tail -n "$passes")"
+      if [ "$(printf '%s\n' "$last" | grep -c ' verdict: PASS')" -ge "$passes" ]; then
+        if curl -fsS --max-time 30 -X POST -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data '{}' "$service_url/v1/jobs/$job/stop" >/dev/null 2>&1; then
+          echo "Kern Lehrer on mag: the last $passes networks of the run $job passed - its training is ended at round $round (endAfterPasses)"
+          printf '%s %s ended: the last %s networks passed\n' "$(date -u '+%Y-%m-%d %H:%M')" "netz/$kind-${job:0:8}-$round" "$passes" >> "$out/netz-pruefung.log" 2>/dev/null || true
+        else
+          echo "Kern Lehrer on mag: the run $job could not be asked to end after $passes passed networks" >&2
+        fi
+      fi
+    fi
   )
   rm -rf "$dir"
+  rm -f "$ckpt"
   echo "$label" > "$stamp_file"
 }
 send_network

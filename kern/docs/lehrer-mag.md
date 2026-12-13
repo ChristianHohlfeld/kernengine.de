@@ -257,6 +257,30 @@ Messfahrt an Chris' Servos ein anderes Servomodell verlangt (docs/kalibrierung.m
 Für jeden gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
 Endpunkt kommt aus dem, was die Quelle ausliefert, nicht aus der Obergrenze ihrer Konfiguration.
 
+### Stufen: mehrere Trainings nacheinander
+
+Der Auftrag ist ein Training – oder eine Folge: `{"stufen": [ {…}, {…} ]}`, jede Stufe mit denselben
+Feldern wie ein einzelner Auftrag. mag trainiert sie **in ihrer Reihenfolge, eine nach der anderen**:
+Die erste Stufe, die noch nicht gegeben wurde, beginnt, sobald kein Training läuft, pausiert oder wartet.
+Jede Stufe hat ihren eigenen Schlüssel (der Hash dieser Stufe allein, bei einem eigenen Servo mit dessen
+Profil; ein einzelner Auftrag behält den Hash der Datei, den er immer hatte): Eine Stufe dahinter
+anhängen oder eine daneben ändern lässt die übrigen, was sie waren. Ein Release mit anderem Trainer
+wartet, solange die **laufende** Stufe in ihm unverändert steht; ändert es sie oder nimmt es sie heraus,
+ersetzt es ihr Training sofort, mit Absicht.
+
+So entsteht, was die Ente braucht, wie bei Pollen (`microduck_rl/docs/velstand_policy.md`): erst der
+Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Pollen fährt keinen
+dieser Läufe bis zur Obergrenze seines Rezepts (`max_iterations`: 50 000 beim Laufen, 15 000 beim
+Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Runde 3750, Aufstehen: 9750).
+
+**Eine Stufe endet durch ihre Prüfungen:** Mit `"endAfterPasses": N` bittet mag das Training zu enden,
+sobald die letzten N geprüften Netze des Laufs alle bestanden haben (alle 500 Runden eines, unten
+„Netz-Prüfung“); es wird gesichert wie von Hand beendet, und die nächste Stufe beginnt. `iterations`
+bleibt das Höchste, was die Stufe rechnen darf. Zu jedem bestandenen Netz bleibt auf mag **der Lerner
+derselben Runde**: `build-hip/bestanden/<Aufgabe>-<Servo>/` (`n.onnx`, `learner.ckpt`, `stand.txt`: Lauf,
+Runde, Urteil) – der Stand, von dem ein späteres Training weitergehen kann, von der Prüfung gewählt und
+nicht einfach der letzte.
+
 ### Weiter statt von null
 
 Ein neu gegebener Auftrag – das Gewicht der Ente ist gewogen, der Akku oder die Streuung des Trainings
@@ -300,6 +324,9 @@ Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity -
 - `verdict: PASS`, wenn es steht (Drift unter 0,05 m/s), mindestens halb so schnell läuft und dreht wie
   befohlen (ein junges Netz schlurft: 0,07 m/s bei 0,3), in keinem der drei Versuche fällt und gestreut
   in höchstens einer von 16 Episoden.
+- Ein Aufsteh-Netz (`standup`) wird genauso geprüft (`kern_lehrer --eval n.onnx --task standup --profil …`):
+  `PASS`, wenn es aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage hochkommt und in den gestreuten Episoden
+  besteht (docs/lehrer.md Abschnitt 11). Andere Aufgaben gehen ungeprüft hinaus.
 - Was die Prüfung sagt, liegt als `pruefung.txt` neben `n.onnx` im Zweig des Netzes; das Urteil steht
   in `build-hip/netz-pruefung.log` und im Bericht („Netz-Prüfungen“).
 - **`netz/velocity-hd1910-bestanden`** ist immer das neueste Netz, das bestanden hat: das Netz für die
