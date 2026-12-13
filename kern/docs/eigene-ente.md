@@ -196,9 +196,9 @@ ssh root@<ente>.local systemctl restart kern-robotd
   `alpha_walking.onnx`).
 
 Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
-Teil des installierten Satzes) übergeht der Daemon. Ein Update über `install.sh` legt Pollens Satz neu nach
-`/opt/kern-robot/policies` und überschreibt dabei ein dort abgelegtes `alpha_walking.onnx`: Danach läuft
-wieder das eingebaute Netz des neuen Daemons. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
+Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
+`/opt/kern-robot/policies`: Ein Update lässt ein dort abgelegtes Lehrer-Netz stehen. Es hat dann auch
+Vorrang vor dem Netz, das ein neuerer Daemon mitbringt – wer das eingebaute will, löscht die Datei. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
 oder `builtin`) und das Protokoll beim Start des Reglers.
 
 **Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
