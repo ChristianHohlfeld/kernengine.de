@@ -396,7 +396,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         it = int(open(work + "/netz_round").read())
-        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": "velocity", "state": "running"}).encode()
+        try: passes = int(open(work + "/netz_passes").read())
+        except OSError: passes = 0
+        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": "velocity", "state": "running",
+                           "config": {"endAfterPasses": passes} if passes else {}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_POST(self):
+        open(work + "/netz_stop", "a").write(self.path + "\n")
+        body = b"{}"
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 HTTPServer(("127.0.0.1", port), H).serve_forever()
 PY
@@ -425,4 +432,22 @@ echo 1500 > "$work/netz_round"
 printf 'onnx of round 1500' > "$work/jobs/$job/network.onnx"
 netz
 [ "$(git -C "$work/origin" show netz/velocity-0123abcd-1500:n.onnx 2>/dev/null)" = "onnx of round 1500" ] || fail "the network of round 1500 did not go to netz/velocity-0123abcd-1500"
+echo "15c. a network that passes is kept on mag with the learner of its round; a run that ends by its checks is asked to end after so many passed in a row"
+printf '#!/bin/sh\necho "verdict: PASS (a test)"\n' > "$work/pruefer"
+chmod +x "$work/pruefer"
+kept="$co/build-hip/bestanden/velocity-xl330"
+echo 2 > "$work/netz_passes"
+for round in 2000 2500; do
+  printf 'onnx of round %s' "$round" > "$work/jobs/$job/network.onnx"
+  printf 'learner of round %s' "$round" > "$work/jobs/$job/learner.ckpt"
+  echo "$round" > "$work/netz_round"
+  KERN_NETZ_PRUEFER="$work/pruefer" netz
+  [ "$(cat "$kept/n.onnx" 2>/dev/null)" = "onnx of round $round" ] && [ "$(cat "$kept/learner.ckpt" 2>/dev/null)" = "learner of round $round" ] &&
+    grep -q "^$job $round verdict: PASS" "$kept/stand.txt" || fail "the passed network of round $round is not kept with its learner in build-hip/bestanden/velocity-xl330"
+  [ "$(git -C "$work/origin" show netz/velocity-xl330-bestanden:n.onnx 2>/dev/null)" = "onnx of round $round" ] || fail "the passed network of round $round is not netz/velocity-xl330-bestanden"
+  if [ "$round" = 2000 ]; then [ ! -e "$work/netz_stop" ] || fail "the run was asked to end after one passed network of two (the round before did not pass)"; fi
+done
+[ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks in a row: $(cat "$work/netz_stop" 2>/dev/null)"
+grep -q "netz/velocity-0123abcd-2500 ended: the last 2 networks passed" "$co/build-hip/netz-pruefung.log" || fail "that the run was ended is not in build-hip/netz-pruefung.log"
+[ ! -e "$co/build-hip/.netz-learner.ckpt" ] || fail "the learner's working copy was left behind"
 echo "mag follows the Studio's release: passed"

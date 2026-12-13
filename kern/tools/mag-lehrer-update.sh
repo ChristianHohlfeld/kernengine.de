@@ -171,6 +171,8 @@ if "servo" in order:
     job["servo"] = order["servo"]   # the robot's servos (kern_lehrer --profil)
 if "robotMass" in order:
     job["robotMass"] = order["robotMass"]   # the built robot's weight, weighed, kg (kern_lehrer --masse)
+if "endAfterPasses" in order:
+    job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
 print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then
