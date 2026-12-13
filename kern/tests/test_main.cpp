@@ -17141,12 +17141,15 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
 // the watch on, the detector - trained on Pollen's robot under Pollen's gaits - takes this gait for
 // a lift in 3 of the 40 walks (throws 14, 17, 31): the walking duck is paused, tips over and lies
 // there under its walking command. Pollen's own networks on the XL330: 0 of 40. Hence "auto".
-TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
-  load_duck_policies();
-  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  const std::shared_ptr<const game::WalkerPolicy> pollens = game::walker_policy("alpha_walking.onnx");
-  CHECK(pollens != nullptr);
-  {
+// The walking network Kern's Lehrer trained for the HD-1910 (kern/policies/velocity_hd1910.onnx) as the
+// alpha gait's, the way docs/eigene-ente.md puts it on the robot - for as long as this lives: the
+// registry is the process's, Pollen's network is back for the tests after.
+struct LehrersWalkingNetwork {
+  std::shared_ptr<const game::WalkerPolicy> pollens;
+  LehrersWalkingNetwork() {
+    load_duck_policies();
+    pollens = game::walker_policy("alpha_walking.onnx");
+    CHECK(pollens != nullptr);
     std::string path = __FILE__;
     path = path.substr(0, path.find_last_of('/')) + "/../policies/velocity_hd1910.onnx";
     std::vector<u8> bytes;
@@ -17162,10 +17165,14 @@ TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
     ours->file = "alpha_walking.onnx";
     game::register_walker_policy(ours);
   }
-  struct Restore {  // (the registry is the process's: Pollen's network back for the tests after this one)
-    std::shared_ptr<const game::WalkerPolicy> p;
-    ~Restore() { game::register_walker_policy(p); }
-  } restore{pollens};
+  ~LehrersWalkingNetwork() { game::register_walker_policy(pollens); }
+  LehrersWalkingNetwork(const LehrersWalkingNetwork&) = delete;
+  LehrersWalkingNetwork& operator=(const LehrersWalkingNetwork&) = delete;
+};
+
+TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
   game::ServoProfile servo = game::hd1910_profile();
   servo.robot_mass = 0.82f;
   struct Run { bool up = false, walked_upright = false, up_again = false; f32 speed = 0; int held = 0; };
@@ -17231,6 +17238,85 @@ TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
       const Run on = run(euler, "on");
       if (print) std::printf("%2d on:   up %d, walk %.3f m/s upright %d held %d\n", k, on.up, on.speed, on.walked_upright, on.held);
       CHECK(on.up && on.held > 0 && !on.walked_upright);
+    }
+  }
+}
+
+TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {
+  // Pollen's other networks - sit, the pick from the ground, the kicks, the roulade - were trained for
+  // the XL330. Here each runs on the replica's servos as the robot runs it (both fits of the HD-1910,
+  // 0.82 kg, the alpha gait with the Lehrer's walking network, robotd's action scale and filter), and
+  // beside it on the XL330: each does what it is for, and the duck stands three seconds after.
+  // Measured (13.12.2026; xl330 / hd1910 / hd1910-b): sitting lowers the trunk to 0.53 / 0.53 / 0.54 of
+  // its height; the pick bends it to an up of 0.85 / 0.87 / 0.88; the kicks send the ball 6.3 and 6.3 /
+  // 6.9 and 5.8 / 6.4 and 5.8 m; the roulade turns it to an up of -1.00 / -0.72 / -0.98 - on the first
+  // fit it does not go fully over, and still ends on its feet. One run each, nothing varied: that the
+  // moves work on these servos, not how robustly.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  struct Case { const char* move; f32 seconds; const char* label; };
+  const Case cases[] = {{"sit", 6, "sit"}, {"pick", 6, "ground_pick"}, {"kick_left", 4, "kick_left"}, {"kick_right", 4, "kick_right"}, {"roulade", 8, "roulade"}};
+  for (const char* profile : {"xl330", "hd1910", "hd1910-b"}) {
+    game::ServoProfile servo;
+    CHECK(game::servo_profile_named(profile, servo));
+    if (std::string(profile) != "xl330") servo.robot_mass = 0.82f;
+    for (const Case& c : cases) {
+      GameFixture f;
+      game::Level l = game::basic_level();
+      for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+      if (std::string(c.move).rfind("kick", 0) == 0) {
+        game::Actor ball;   // (as in training, see micro_duck_runs_every_move_of_its_set)
+        ball.name = "Ball";
+        ball.transform.position = {0.09f * 4, (std::string(c.move) == "kick_left" ? 0.042f : -0.042f) * 4, 0.035f * 4};
+        ball.mesh = game::MeshComponent{};
+        ball.mesh->shape = game::Shape::sphere;
+        ball.mesh->radius = 0.14f;
+        ball.body = game::BodyComponent{};
+        ball.body->mass = 0.015f * 64;
+        l.add(ball);
+      }
+      const game::ActorId duck = add_duck(l, {0, 0, 0});
+      game::Actor* trunk = l.find(duck);
+      trunk->controller->gait = "alpha";
+      trunk->controller->actions = "robot";
+      game::set_micro_duck_servos(l, duck, servo);
+      f.world->sync(l);
+      CHECK(f.world->start(l, game::SimMode::simulate));
+      for (int i = 0; i < 100; ++i) f.world->step(1.0f / 100, {});
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      const f32 z0 = m.translation().z;
+      Vec3 ball0{};
+      game::ActorId ball_id = 0;
+      for (const game::Actor& a : l.actors)
+        if (a.name == "Ball") { Mat4 bm; f.world->actor_matrix(a.id, bm); ball0 = bm.translation(); ball_id = a.id; }
+      CHECK(f.world->walker_skill(duck, c.move).empty());
+      bool saw = false;
+      f32 min_up = 1, low = 1;
+      for (int i = 0; i < static_cast<int>(c.seconds * 100); ++i) {
+        f.world->step(1.0f / 100, {});
+        saw = saw || f.world->walker_driving(duck) == c.label;
+        f.world->actor_matrix(duck, m);
+        min_up = min_of(min_up, m.m[10]);
+        low = min_of(low, m.translation().z / z0);
+        if (std::string(c.move) == "sit" && i == 500) f.world->walker_skill(duck, "sit");  // stand up again
+      }
+      f32 up_3 = 0;
+      for (int i = 0; i < 1000; ++i) {  // 10 s: time to get up on Pollen's stand-up network, if it fell
+        f.world->step(1.0f / 100, {});
+        if (i == 299) { f.world->actor_matrix(duck, m); up_3 = m.m[10]; }
+      }
+      f.world->actor_matrix(duck, m);
+      f32 ball = 0;   // how far the ball went (real m)
+      if (ball_id) { Mat4 bm; f.world->actor_matrix(ball_id, bm); const Vec3 d = bm.translation() - ball0; ball = std::sqrt(d.x * d.x + d.y * d.y) / 4; }
+      if (print) std::printf("  %-8s %-10s drove %d, lowest up %+.2f, trunk down to %.2f of its height, ball %.2f m, up after 3 s %+.2f, after 10 s %+.2f, driving %s\n", profile, c.move, saw, min_up, low, ball, up_3, m.m[10], f.world->walker_driving(duck).c_str());
+      CHECK(saw);
+      CHECK(up_3 > 0.9f);
+      const std::string move = c.move;
+      if (move == "sit") CHECK(low < 0.65f);
+      if (move == "pick") CHECK(min_up < 0.92f && low < 0.85f);
+      if (move.rfind("kick", 0) == 0) CHECK(ball > 2.0f);
+      if (move == "roulade") CHECK(min_up < -0.5f);
     }
   }
 }
