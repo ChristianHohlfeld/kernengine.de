@@ -1,9 +1,9 @@
-Bericht von mag, 2026-12-13 23:29:18 UTC
-Checkout: e908cc11ed13fd62257b7c302c67150987324c69
+Bericht von mag, 2026-12-13 23:41:14 UTC
+Checkout: dbe5327b51c3ff5c48736cda37cd8f0873c43632
 Trainer gebaut: 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 
 == Dienst (/v1/info)
-{"build": "57d1bc3ab397077582fbb898605a9a6a9b3fd6c7", "service": "1ea413437fc1399f80bd034fe5f6bc39f2434096", "program": "1cb8724619787eb2b4c9ced81ee828b57e6d967c", "workers": 56, "gpuRequired": true}
+{"build": "57d1bc3ab397077582fbb898605a9a6a9b3fd6c7", "service": "75ef96e5927bc74d40bac50fbfd9f641737a0487", "program": "a68a1d27f5b9b20162d8714a367b105d34e83703", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup"], "checkedTasks": ["velocity", "standup"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "ede63ecc-576d-5f96-9040-1413585f9481",
@@ -36,7 +36,7 @@ Trainer gebaut: 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 == GPUs
 =================================== Temperature ====================================
 GPU[0]		: Temperature (Sensor edge) (C): 24.0
-GPU[0]		: Temperature (Sensor junction) (C): 27.0
+GPU[0]		: Temperature (Sensor junction) (C): 26.0
 GPU[0]		: Temperature (Sensor memory) (C): 26.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
@@ -89,9 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-13 18:57 netz/velocity-ede63ecc-23000 verdict: PASS (stands, walks 0.214 m/s at 0.3, turns 0.752 rad/s at 0.8, falls 1 of 32 varied episodes)
 
 == Updater (zuletzt)
-2026-12-13 19:38 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
-2026-12-13 19:43 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
-2026-12-13 19:48 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
 2026-12-13 19:54 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
 2026-12-13 19:59 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
 2026-12-13 20:04 release 97830cf computes otherwise (trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7): it waits while the standing order's training is under way
@@ -104,6 +101,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-13 20:36 building e908cc1 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-13 20:37 built trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 2026-12-13 20:37 release e908cc1 is checked out; the service runs as it is
+2026-12-13 23:34 building dbe5327 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-13 23:36 built trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
+2026-12-13 23:36 running dbe5327, trainer 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 
 == Training: ede63ecc-576d-5f96-9040-1413585f9481, begonnen 2026-12-13 00:10:15.389882805 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
