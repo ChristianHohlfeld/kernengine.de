@@ -115,8 +115,28 @@ bool Studio::start_walk_stage() {
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";
+  trainer_.show_time = 0;
   touch();
   return true;
+}
+
+/// The walking network's show: with nobody at the controls the duck on the stage walks by itself what
+/// the Lehrer's check asks of it (evaluate_walking: stand, forward at 0.3 m/s, turn at 0.8 rad/s), there
+/// and back again - what the training has learned so far is seen without a key, a pad or a stick (a
+/// phone has no keys). Whoever touches the controls drives; two seconds after, the show goes on.
+void Studio::show_walk(f32 dt) {
+  static constexpr struct { f32 seconds, forward, turn; } kShow[] = {{2, 0, 0}, {6, 0.3f, 0}, {4, 0, 0.8f}, {6, 0.3f, 0}, {4, 0, -0.8f}};
+  if (world_->walker_state(trainer_.duck) == "Driven") return;  // (the player's command comes first in the walker anyway)
+  game::GameWorld::WalkerProbe probe;
+  if (world_->walker_probe(trainer_.duck, probe) && -probe.gravity.z < 0.34f) return;  // fallen (past 70 degrees): it lies where it fell
+  f32 whole = 0;
+  for (const auto& s : kShow) whole += s.seconds;
+  trainer_.show_time = std::fmod(trainer_.show_time + max_of(dt, 0.0f), whole);
+  f32 t = trainer_.show_time;
+  for (const auto& s : kShow) {
+    if (t < s.seconds) { world_->walker_command(trainer_.duck, s.forward, 0, s.turn, 0.5f); return; }
+    t -= s.seconds;
+  }
 }
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode) {

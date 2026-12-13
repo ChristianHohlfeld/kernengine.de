@@ -556,6 +556,7 @@ class Studio {
     std::string testing;                    // the learned move running on the test stage
     f32 lift = 0, pitch = 0;                // the posed robot's body: metres above standing, radians nose down (trainerBody)
     std::shared_ptr<const game::WalkerPolicy> walk;  // the walking network on the stage ("lehrer_walk")
+    f32 show_time = 0;                      // where the walking network's show is (show_walk)
     // What the stage took over in the editor; close_trainer puts it back.
     struct Before {
       Layout layout = Layout::single;
@@ -577,6 +578,7 @@ class Studio {
   /// falls lies there, as the real one would, until "Again" stands it up. False when the stage did
   /// not start.
   bool start_walk_stage();
+  void show_walk(f32 dt);
   json::Value trainer_json() const;
   json::Value motions_json() const;
   /// A change of the motion being taught as one undo step; a new motion enters the level with it.

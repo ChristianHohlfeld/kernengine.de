@@ -836,6 +836,7 @@ void Studio::frame(f64 now_ms) {
     // In multi-player Play the active viewport's player gets the input; the others idle.
     const bool main_has_input = !net_ || clients_.empty() || active_view_ == 0;
     const game::PlayInput main_in = main_has_input ? in : game::PlayInput{};
+    if (trainer_.stage == TrainerStage::test && trainer_.testing == "lehrer_walk" && !paused_) show_walk(dt);
     if (net_) update_net(dt, in);
     else world_->step(dt, in);
     check_logic_breakpoints();

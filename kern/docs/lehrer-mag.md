@@ -445,6 +445,13 @@ Klick: zurück zum aktuellen Lauf). Sein letztes Netz lässt sich an der Ente te
 sein Checkpoint auch (zum Fortsetzen: „Checkpoint hochladen“). Nur lesen: Steuern lässt sich nur der
 aktuelle Lauf.
 
+**Ein Laufnetz zeigt sich selbst.** „Netz an der Ente testen“ stellt die Micro Duck mit dem Netz auf die
+Testbühne, und dort läuft sie von allein vor, was die Prüfung von ihr verlangt (`Studio::show_walk`):
+2 s stehen, 6 s vorwärts mit 0,3 m/s, 4 s drehen mit 0,8 rad/s, zurück, andersherum drehen – immer
+wieder, mit jedem neuen Checkpoint des Laufs weiter. Es braucht keine Taste (ein Handy hat keine). Wer
+W A S D, Gamepad oder Stick anfasst, fährt selbst; zwei Sekunden nach dem Loslassen geht die Vorführung
+weiter. Fällt sie, bleibt sie liegen, bis „Nochmal“ sie neu hinstellt.
+
 | Anfrage | Antwort |
 |---|---|
 | `GET /v1/jobs` | `{"jobs": [...]}`, das neueste zuerst (höchstens 200): `id`, `state`, `taskKind`, `name`, `total`, `iteration`, `meanReturn`, `meanLength`, `meanStd`, `steps`, `report` (die letzte Prüfung), `duration` (einer Bewegung), `network`, `current`, `started`, `updated` (Sekunden seit 1970), `build` |

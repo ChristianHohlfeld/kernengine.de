@@ -652,7 +652,7 @@ export class Trainer {
     const posing = open && s.stage === "pose" && task === "motion", testing = open && s.stage === "test";
     this.bar.hidden = this.covered || (!posing && !testing);
     this.bar.classList.toggle("test", testing);
-    if (testing) this.text(el.trTesting, s.testing === "lehrer_walk" ? tr("Walking network: W A S D, the pad or the stick") + (this.onnx?.iteration ? " · " + tr("iteration") + " " + this.onnx.iteration : "") : s.testing || "");
+    if (testing) this.text(el.trTesting, s.testing === "lehrer_walk" ? tr("Walking network: it shows itself; W A S D, the pad or the stick take over") + (this.onnx?.iteration ? " · " + tr("iteration") + " " + this.onnx.iteration : "") : s.testing || "");
     const badge = document.getElementById("trainerRun");
     badge.hidden = !run;
     if (run) this.text(badge, `${Math.floor(100 * run.iteration / run.total)}%`);

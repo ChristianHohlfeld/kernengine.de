@@ -72,7 +72,9 @@ hängt; nichts hier lässt sie laufen.
    das Gelenk muss sich so bewegen wie die Puppe im Lehrer („Puppe folgt der Ente“). Läuft eines
    verkehrt, „Richtung ±“ in seiner Zeile.
 3. **Nullpunkt-Kalibrierung**: „Alle loslassen“, die Ente von Hand gerade hinstellen – Beine gestreckt,
-   Füße flach und parallel, Rumpf aufrecht, Kopf geradeaus, Schnabel zu. Alle Gelenke auswählen →
+   Füße flach und parallel, Rumpf aufrecht, Kopf geradeaus, Schnabel zu. Dann „Alle halten“: Sie hält
+   genau diese Stellung, und erst gehalten nimmt die Ente das Kalibrieren an (losgelassen lehnt sie es
+   ab: „alles wurde losgelassen: erst wieder halten (Drehmoment an)“). Alle Gelenke auswählen →
    Vorschau ansehen (über 30° fragt das Panel nach: dann sitzt meist ein Servohorn einen Zahn versetzt –
    umstecken statt wegkalibrieren) → „Ausgewählte kalibrieren“. „Letzte rückgängig“ nimmt es zurück.
    Danach „Alle halten“ und die Pose „Null“ anfahren: Die Ente steht so gerade wie eben von Hand.
