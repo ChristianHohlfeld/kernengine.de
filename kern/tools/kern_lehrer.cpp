@@ -62,6 +62,11 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options : TrainOptions {
   std::string scenario, eval, trace;
   std::string command;  // --kommando vx,vy,wz: --trace holds this command (velocity)
+  // --trace of the standup task for a comparison (tools/referenz/aufstehen_soll.py):
+  std::string start;         // --start front|back|sitting|standing|side: the episode's start, held, on the clean robot
+  bool own_commands = false; // --befehle: with --start, the recipe's own head and body commands instead of the plain stand
+  i32 round = -1;            // --runde N: the task's curricula as at PPO iteration N
+  std::string state;         // --zustand out.json: every tick's state as the task reads it, and its terms in full
   std::string referenz, pruefstand;
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
@@ -82,6 +87,8 @@ void act_onnx(void* user, const f32* o, f32* a) { static_cast<const game::Walker
 
 /// One clean episode of `policy`, tick by tick: the trunk's height, contacts and every reward term.
 std::vector<std::string> split(const std::string& list);
+void json_numbers(FILE* f, const f32* v, int n);
+void json_vec(FILE* f, Vec3 v);
 
 // --kontakte mujoco|warp: which simulator's contact points the soles take (docs/referenzvergleich.md).
 // --referenz takes Pollen's CPU MuJoCo's (the SOLL: scripts/infer_policy.py) unless "warp"; --trace
@@ -104,10 +111,28 @@ int trace(const Options& o) {
       return 1;
     }
   }
-  DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  std::unique_ptr<Task> task;
+  if (!o.start.empty()) {
+    // A stand-up from one of the recipe's starts, held (evaluate_standup's): the plain stand, or with
+    // --befehle the recipe's own commands as it draws them.
+    i32 start = -1;
+    for (i32 k = 0; k < kStandupStarts; ++k) if (o.start == standup_start_name(k)) start = k;
+    if (o.task != "standup" || start < 0) {
+      std::fprintf(stderr, "--start front|back|sitting|standing|side: a start of the standup task (--task standup)\n");
+      return 1;
+    }
+    task = make_standup_task(start, !o.own_commands);
+  } else if (o.own_commands) {
+    std::fprintf(stderr, "--befehle: with --start (without it the task draws its own commands anyway)\n");
+    return 1;
+  } else {
+    task = make_task(o.task);
+  }
+  DuckEnv env(std::move(task), 1000 + o.seed, game::kWalkerSubsteps);
   if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
+  if (o.round >= 0) env.task().progress(o.round);
   if (!o.command.empty()) {
     const std::vector<std::string> c = split(o.command);
     const f32 twist[3] = {c.size() > 0 ? std::strtof(c[0].c_str(), nullptr) : 0.0f, c.size() > 1 ? std::strtof(c[1].c_str(), nullptr) : 0.0f,
@@ -119,12 +144,59 @@ int trace(const Options& o) {
   }
   env.reset();
   const f32 z0 = env.probe().position.z;
+  // --zustand: what the task's terms read, tick by tick, in real units - the trunk's place, attitude
+  // (w, x, y, z), its origin's velocity and its turning in the world, the joints relative to home, the
+  // action, the observation the policy acted on (its slots 48..60 are the commands), each servo's motor
+  // torque, the robot's angular momentum, the pairs of its own links in contact - and every term in full.
+  FILE* state = nullptr;
+  auto write_pose = [&](const game::GameWorld::WalkerProbe& q) {
+    const f32 r[4] = {q.rotation.w, q.rotation.x, q.rotation.y, q.rotation.z};
+    std::fprintf(state, "\"p\":");
+    json_vec(state, q.position);
+    std::fprintf(state, ",\"q\":");
+    json_numbers(state, r, 4);
+    std::fprintf(state, ",\"gelenk\":");
+    json_numbers(state, q.joint, kActions);
+  };
+  if (!o.state.empty()) {
+    state = std::fopen(o.state.c_str(), "w");
+    if (!state) { std::fprintf(stderr, "cannot write %s\n", o.state.c_str()); return 1; }
+    std::fprintf(state, "{\"task\":\"%s\",\"start\":{\"name\":\"%s\",", env.task().name().c_str(), o.start.c_str());
+    write_pose(env.probe());
+    std::fprintf(state, "},\"ticks\":[");
+  }
   for (;;) {
-    f32 a[kActions];
+    f32 a[kActions], seen[kObs];
+    std::memcpy(seen, env.observation(), sizeof seen);
     if (teacher) teacher->act(env.observation(), env.probe(), env.steps(), a);
     else p.run(env.observation(), a);
     const Env::Step s = env.step(a);
     const auto& q = env.probe();
+    if (state) {
+      game::GameWorld::WalkerMotion m;
+      env.world().walker_motion(env.duck(), m);
+      std::fprintf(state, "%s\n{", env.steps() > 1 ? "," : "");
+      write_pose(q);
+      std::fprintf(state, ",\"v\":");
+      json_vec(state, q.rotation.rotate(m.root_velocity));
+      std::fprintf(state, ",\"w\":");
+      json_vec(state, q.spin);
+      std::fprintf(state, ",\"aktion\":");
+      json_numbers(state, a, kActions);
+      std::fprintf(state, ",\"obs\":");
+      json_numbers(state, seen, kObs);
+      std::fprintf(state, ",\"moment\":");
+      json_numbers(state, q.servo_motor, kActions);
+      std::fprintf(state, ",\"drehimpuls\":");
+      json_vec(state, m.angular_momentum);
+      std::fprintf(state, ",\"selbst\":%d,\"anteile\":{", m.self_contacts);
+      bool first = true;
+      for (const auto& [name, v] : env.task().terms) {
+        std::fprintf(state, "%s\"%s\":%.9g", first ? "" : ",", name, static_cast<double>(v));
+        first = false;
+      }
+      std::fprintf(state, "}}");
+    }
     std::printf("%4d  z %+6.1f mm  feet %d%d body %d  up %.2f  tilt x %+.2f y %+.2f |", env.steps(), (q.position.z - z0) * 1000, q.foot_contact[0], q.foot_contact[1],
                 q.body_contact, -q.gravity.z, q.gravity.x, q.gravity.y);
     for (const auto& [name, v] : env.task().terms)
@@ -133,6 +205,10 @@ int trace(const Options& o) {
     if (s.terminal || s.timeout) break;
   }
   std::printf("return %.3f\n", env.episode_return());
+  if (state) {
+    std::fprintf(state, "\n]}\n");
+    std::fclose(state);
+  }
   return 0;
 }
 
@@ -1215,6 +1291,10 @@ int main(int argc, char** argv) {
     else if (a == "--kennung") o.kennung = true;
     else if (a == "--trace") o.trace = next();
     else if (a == "--kommando") o.command = next();
+    else if (a == "--start") o.start = next();
+    else if (a == "--befehle") o.own_commands = true;
+    else if (a == "--runde") o.round = std::atoi(next());
+    else if (a == "--zustand") o.state = next();
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--servo-aus-fit") o.fit = next();
     else if (a == "--name") o.fit_name = next();
@@ -1268,6 +1348,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --servo-aus-fit bam_fit.json --name hd1910-mine [--quelle text] [--out servo.json]   BAM's fit of one's own servos (bam.fit --actuator sts3215 --model m6) as a servo profile: --profil servo.json trains and checks on it\n"
                    "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
+                   "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"

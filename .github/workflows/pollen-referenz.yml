@@ -225,6 +225,18 @@ jobs:
           status=${PIPESTATUS[0]}
           { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # The stand-up recipe's rewards (kern/src/lehrer/standup.cpp): Pollen's formulas, with the weights and
+      # curricula read from Pollen's file, on Kern's own states tick by tick; then alpha_stand getting up
+      # from each of the recipe's starts in both simulators, the terms' sums side by side.
+      - name: Stand-up rewards - Kern's formulas are Pollen's, Kern as Pollen's simulator
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/aufstehen_soll.py _microduck_rl kern/third_party/microduck/alpha_stand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" \
+            --ordner referenz/aufstehen | tee referenz/aufstehen.txt
+          status=${PIPESTATUS[0]}
+          { echo '### Die Belohnungen des Aufstehrezepts'; echo '```'; cat referenz/aufstehen.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - uses: actions/checkout@v4
         if: always() && inputs.netz != ''
         with:
