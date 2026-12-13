@@ -14,9 +14,12 @@
 // mjlab's reward is sum(weight x term x dt), dt the control step (0.02 s).
 //
 // One thing is not Pollen's: the robot. The recipe trains on robot_groundcontact.xml (the soles and
-// ten printed parts collide); Kern's duck is robot_allcollisions.xml's (every part collides, the servo
-// housings too) - the model Pollen's VelStand trains its falls and get-ups on. A duck lying on a
-// housing lies on it here, as the real one does.
+// eight printed parts collide); Kern's duck lies on the floor with robot_allcollisions.xml's parts as
+// well (the servo housings) - the model Pollen's VelStand trains its falls and get-ups on: a duck lying
+// on a housing lies on it here, as the real one does. It touches itself as the recipe's robot does
+// (its trunk, head and beak never touch their own robot: docs/walker.md).
+// The rewards are checked against Pollen's simulator, term for term: tools/referenz/aufstehen_soll.py
+// (docs/referenzvergleich.md, "Die Belohnungen des Aufstehrezepts").
 #include <cmath>
 #include <cstring>
 
