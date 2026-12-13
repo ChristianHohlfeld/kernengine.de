@@ -792,10 +792,10 @@ class Daemon {
       // (a network trained on a fit of one's own servos names the device itself: servo_device)
       const std::string device = motor ? std::string(motor->device) : net->meta("servo_device");
       if (device == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
       // The pick-up pause with a network the detector was not trained on (docs/walker.md, "In der Hand").
       if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
       else if (pickup == "on") log("policy", "warn", "the pause when lifted is on with " + net->file + ": the detector was trained on Pollen's gaits and may pause the walking duck (it falls then)");
-      else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
     } else if (gait != "alpha") {
       log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +
           "), this duck has HD-1910 - put a network trained with --profil hd1910 there");
