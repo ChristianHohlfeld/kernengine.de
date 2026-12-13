@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-13 05:18:03 UTC
+Bericht von mag, 2026-12-13 05:28:18 UTC
 Checkout: b7a1126716513ca9bcee08ac62de5671b0270d74
 Trainer gebaut: 8e239a2f4025b8d8d494fdc4d0d58d655e7b3f54
 
@@ -10,18 +10,18 @@ Trainer gebaut: 8e239a2f4025b8d8d494fdc4d0d58d655e7b3f54
  "state": "running",
  "message": "Learning on MAG",
  "stats": {
-  "iteration": 20059,
-  "steps": 1968028608,
-  "episodes": 57,
-  "meanReturn": 134.5347900390625,
-  "meanLength": 963.5614013671875,
-  "meanStd": 0.11998628824949265,
-  "collectSeconds": 9.962573811,
-  "learnSeconds": 4.867437055,
-  "sps": 6615.773979298715,
+  "iteration": 20097,
+  "steps": 1971756864,
+  "episodes": 70,
+  "meanReturn": 140.7960662841797,
+  "meanLength": 1000,
+  "meanStd": 0.11991755664348602,
+  "collectSeconds": 9.973783957,
+  "learnSeconds": 4.925472303,
+  "sps": 6585.026681056628,
   "snapshot": false
  },
- "networkIteration": 20050,
+ "networkIteration": 20075,
  "workers": 56,
  "gpus": 2,
  "total": 50000,
@@ -36,14 +36,14 @@ Trainer gebaut: 8e239a2f4025b8d8d494fdc4d0d58d655e7b3f54
 == GPUs
 =================================== Temperature ====================================
 GPU[0]		: Temperature (Sensor edge) (C): 29.0
-GPU[0]		: Temperature (Sensor junction) (C): 32.0
-GPU[0]		: Temperature (Sensor memory) (C): 30.0
+GPU[0]		: Temperature (Sensor junction) (C): 31.0
+GPU[0]		: Temperature (Sensor memory) (C): 31.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[1]		: Temperature (Sensor edge) (C): 33.0
-GPU[1]		: Temperature (Sensor junction) (C): 37.0
+GPU[1]		: Temperature (Sensor junction) (C): 33.0
 GPU[1]		: Temperature (Sensor memory) (C): 37.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
@@ -66,9 +66,9 @@ GPU[1]		: Average Graphics Package Power (W): N/A
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: Average Graphics Package Power (W): N/A
-GPU[0]		: GPU use (%): 13
+GPU[0]		: GPU use (%): 0
 GPU[0]		: GFX Activity: 0
-GPU[1]		: GPU use (%): 75
+GPU[1]		: GPU use (%): 0
 GPU[1]		: GFX Activity: 0
 GPU[2]		: GPU use (%): 0
 GPU[2]		: GFX Activity: 0
@@ -107,43 +107,43 @@ going on from /var/lib/kern-lehrer/jobs/7f488f31-3d28-5079-a6ab-740045844969/lea
 training velocity: 4088 envs on 56 threads, 24 steps each per iteration, physics 16 sub-steps, warm start (another training's learner)
 it 18773        16 s  return   0.000  len   0.0  value  0.0068  std 0.119  lr 1.7e-04   5963 steps/s (collect 11.45s, learn 5.01s)
 ...
-it 20040     21711 s  return 137.758  len 979.8  value  0.0366  std 0.119  lr 2.6e-04   6489 steps/s (collect 10.10s, learn 5.02s)
-KERN_PROGRESS {"iteration":20040,"steps":1966164480,"episodes":53,"meanReturn":137.75787353515625,"meanLength":979.8490600585938,"meanStd":0.11872126162052155,"collectSeconds":10.09573261,"learnSeconds":5.024119479,"sps":6488.952366893752,"snapshot":false}
-it 20041     21727 s  return 139.645  len 991.1  value  0.0749  std 0.119  lr 2.6e-04   6568 steps/s (collect 9.99s, learn 4.94s)
-KERN_PROGRESS {"iteration":20041,"steps":1966262592,"episodes":53,"meanReturn":139.64500427246094,"meanLength":991.0943603515625,"meanStd":0.11888803541660309,"collectSeconds":9.993267076,"learnSeconds":4.943723039,"sps":6568.391573177391,"snapshot":false}
-it 20042     21743 s  return 138.073  len 980.5  value  0.0844  std 0.119  lr 1.7e-04   6597 steps/s (collect 9.99s, learn 4.88s)
-KERN_PROGRESS {"iteration":20042,"steps":1966360704,"episodes":66,"meanReturn":138.07264709472656,"meanLength":980.51513671875,"meanStd":0.11922527104616165,"collectSeconds":9.991770469,"learnSeconds":4.88043851,"sps":6597.002512440287,"snapshot":false}
-it 20043     21760 s  return 134.721  len 962.5  value  0.0596  std 0.119  lr 2.6e-04   6536 steps/s (collect 9.96s, learn 5.05s)
-KERN_PROGRESS {"iteration":20043,"steps":1966458816,"episodes":63,"meanReturn":134.72061157226562,"meanLength":962.5396728515625,"meanStd":0.11935627460479736,"collectSeconds":9.957880538,"learnSeconds":5.054152914,"sps":6535.556979253126,"snapshot":false}
-it 20044     21776 s  return 138.184  len 985.5  value  0.0433  std 0.119  lr 1.7e-04   6555 steps/s (collect 9.97s, learn 5.00s)
-KERN_PROGRESS {"iteration":20044,"steps":1966556928,"episodes":66,"meanReturn":138.18397521972656,"meanLength":985.4697265625,"meanStd":0.11913205683231354,"collectSeconds":9.967653016,"learnSeconds":4.999178038,"sps":6555.295482792185,"snapshot":false}
-it 20045     21792 s  return 140.776  len 1000.0  value  0.0623  std 0.119  lr 1.1e-04   6549 steps/s (collect 10.04s, learn 4.94s)
-KERN_PROGRESS {"iteration":20045,"steps":1966655040,"episodes":63,"meanReturn":140.77622985839844,"meanLength":1000,"meanStd":0.1190565899014473,"collectSeconds":10.041616773,"learnSeconds":4.938675907,"sps":6549.404747678134,"snapshot":false}
-it 20046     21808 s  return 136.142  len 969.5  value  0.0599  std 0.119  lr 1.1e-04   6545 steps/s (collect 9.96s, learn 5.03s)
-KERN_PROGRESS {"iteration":20046,"steps":1966753152,"episodes":58,"meanReturn":136.14173889160156,"meanLength":969.4827880859375,"meanStd":0.11909057199954987,"collectSeconds":9.962764407,"learnSeconds":5.026573518,"sps":6545.452540392974,"snapshot":false}
-it 20047     21825 s  return 140.344  len 993.5  value  0.0441  std 0.119  lr 1.7e-04   6538 steps/s (collect 9.97s, learn 5.03s)
-KERN_PROGRESS {"iteration":20047,"steps":1966851264,"episodes":55,"meanReturn":140.34400939941406,"meanLength":993.5272827148438,"meanStd":0.11883503943681717,"collectSeconds":9.971603647,"learnSeconds":5.034997921,"sps":6537.922630611685,"snapshot":false}
-it 20048     21841 s  return 140.315  len 994.4  value  0.0600  std 0.119  lr 2.6e-04   6528 steps/s (collect 10.01s, learn 5.02s)
-KERN_PROGRESS {"iteration":20048,"steps":1966949376,"episodes":55,"meanReturn":140.31492614746094,"meanLength":994.4363403320312,"meanStd":0.11913253366947174,"collectSeconds":10.014308999,"learnSeconds":5.016042994,"sps":6527.591638951179,"snapshot":false}
-it 20049     21857 s  return 134.803  len 960.1  value  0.0735  std 0.120  lr 1.7e-04   6531 steps/s (collect 10.01s, learn 5.01s)
-KERN_PROGRESS {"iteration":20049,"steps":1967047488,"episodes":44,"meanReturn":134.80345153808594,"meanLength":960.0908813476562,"meanStd":0.11950244754552841,"collectSeconds":10.011226266,"learnSeconds":5.010341013,"sps":6531.409018628808,"snapshot":false}
-it 20050     21874 s  return 137.882  len 983.3  value  0.0551  std 0.119  lr 2.6e-04   6603 steps/s (collect 10.04s, learn 4.82s)
-KERN_PROGRESS {"iteration":20050,"steps":1967145600,"episodes":52,"meanReturn":137.88243103027344,"meanLength":983.2884521484375,"meanStd":0.11939077824354172,"collectSeconds":10.03756999,"learnSeconds":4.820859203,"sps":6603.1206075418695,"snapshot":true,"report":{"stand":{"command":[0,0,0],"speed":-0.000015614787116646767,"rate":0.0004435093142092228,"touchdowns":0,"seconds":10,"fell":false},"forward":{"command":[0.30000001192092896,0,0],"speed":0.24701029062271118,"rate":0.006634887307882309,"touchdowns":4,"seconds":10,"fell":false},"turn":{"command":[0,0,0.800000011920929],"speed":-0.002824233379215002,"rate":0.8226079940795898,"touchdowns":4.125,"seconds":10,"fell":false},"falls":0}}
-it 20051     21896 s  return 139.055  len 988.6  value  0.0525  std 0.119  lr 2.6e-04   6564 steps/s (collect 10.01s, learn 4.94s)
-KERN_PROGRESS {"iteration":20051,"steps":1967243712,"episodes":62,"meanReturn":139.05528259277344,"meanLength":988.5645141601562,"meanStd":0.11934656649827957,"collectSeconds":10.007360206,"learnSeconds":4.939209036,"sps":6564.181947808087,"snapshot":false}
-it 20052     21912 s  return 140.728  len 995.2  value  0.0626  std 0.119  lr 2.6e-04   6501 steps/s (collect 10.06s, learn 5.03s)
-KERN_PROGRESS {"iteration":20052,"steps":1967341824,"episodes":63,"meanReturn":140.72825622558594,"meanLength":995.2380981445312,"meanStd":0.11944929510354996,"collectSeconds":10.062523391,"learnSeconds":5.02935119,"sps":6500.981668872246,"snapshot":false}
-it 20053     21929 s  return 140.458  len 996.4  value  0.0612  std 0.120  lr 2.6e-04   6536 steps/s (collect 10.01s, learn 5.00s)
-KERN_PROGRESS {"iteration":20053,"steps":1967439936,"episodes":75,"meanReturn":140.4580535888672,"meanLength":996.4000244140625,"meanStd":0.11966150999069214,"collectSeconds":10.009498541,"learnSeconds":5.000771874,"sps":6536.324615574889,"snapshot":false}
-it 20054     21945 s  return 136.982  len 967.6  value  0.0574  std 0.120  lr 1.7e-04   6565 steps/s (collect 10.03s, learn 4.92s)
-KERN_PROGRESS {"iteration":20054,"steps":1967538048,"episodes":57,"meanReturn":136.98178100585938,"meanLength":967.5964965820312,"meanStd":0.11964671313762665,"collectSeconds":10.025018887,"learnSeconds":4.919818131,"sps":6564.942788056573,"snapshot":false}
-it 20055     21962 s  return 139.725  len 986.1  value  0.0918  std 0.120  lr 1.1e-04   6491 steps/s (collect 9.99s, learn 5.13s)
-KERN_PROGRESS {"iteration":20055,"steps":1967636160,"episodes":70,"meanReturn":139.7245330810547,"meanLength":986.0999755859375,"meanStd":0.11977346986532211,"collectSeconds":9.988258867,"learnSeconds":5.127098364,"sps":6490.8819884708155,"snapshot":false}
-it 20056     21978 s  return 137.184  len 976.4  value  0.0508  std 0.120  lr 1.7e-04   6540 steps/s (collect 9.96s, learn 5.04s)
-KERN_PROGRESS {"iteration":20056,"steps":1967734272,"episodes":58,"meanReturn":137.18423461914062,"meanLength":976.362060546875,"meanStd":0.11950800567865372,"collectSeconds":9.957763212,"learnSeconds":5.043960055,"sps":6540.048649998871,"snapshot":false}
-it 20057     21995 s  return 138.601  len 988.4  value  0.0716  std 0.120  lr 1.7e-04   6513 steps/s (collect 10.01s, learn 5.05s)
-KERN_PROGRESS {"iteration":20057,"steps":1967832384,"episodes":66,"meanReturn":138.6005401611328,"meanLength":988.4091186523438,"meanStd":0.11982405185699463,"collectSeconds":10.012318188,"learnSeconds":5.051910422,"sps":6512.912313005584,"snapshot":false}
-it 20058     22011 s  return 139.254  len 983.9  value  0.0671  std 0.120  lr 1.7e-04   6558 steps/s (collect 10.00s, learn 4.96s)
-KERN_PROGRESS {"iteration":20058,"steps":1967930496,"episodes":64,"meanReturn":139.25390625,"meanLength":983.875,"meanStd":0.1199771985411644,"collectSeconds":9.998199678,"learnSeconds":4.96291825,"sps":6557.798720133182,"snapshot":false}
-it 20059     22027 s  return 134.535  len 963.6  value  0.0484  std 0.120  lr 2.6e-04   6616 steps/s (collect 9.96s, learn 4.87s)
-KERN_PROGRESS {"iteration":20059,"steps":1968028608,"episodes":57,"meanReturn":134.5347900390625,"meanLength":963.5614013671875,"meanStd":0.11998628824949265,"collectSeconds":9.962573811,"learnSeconds":4.867437055,"sps":6615.773979298715,"snapshot":false}
+it 20078     22339 s  return 132.073  len 940.7  value  0.0407  std 0.118  lr 1.7e-04   6494 steps/s (collect 10.06s, learn 5.05s)
+KERN_PROGRESS {"iteration":20078,"steps":1969892736,"episodes":62,"meanReturn":132.07284545898438,"meanLength":940.6774291992188,"meanStd":0.11849579960107803,"collectSeconds":10.055542471,"learnSeconds":5.05339843,"sps":6493.6384782275745,"snapshot":false}
+it 20079     22355 s  return 136.377  len 970.1  value  0.0391  std 0.118  lr 1.7e-04   6551 steps/s (collect 10.02s, learn 4.96s)
+KERN_PROGRESS {"iteration":20079,"steps":1969990848,"episodes":29,"meanReturn":136.37722778320312,"meanLength":970.0689697265625,"meanStd":0.1179887130856514,"collectSeconds":10.020095007,"learnSeconds":4.95562313,"sps":6551.405355152752,"snapshot":false}
+it 20080     22371 s  return 140.168  len 1000.0  value  0.0744  std 0.118  lr 1.1e-04   6582 steps/s (collect 10.00s, learn 4.91s)
+KERN_PROGRESS {"iteration":20080,"steps":1970088960,"episodes":43,"meanReturn":140.16795349121094,"meanLength":1000,"meanStd":0.11801780015230179,"collectSeconds":9.998298507,"learnSeconds":4.906898569,"sps":6582.402064175162,"snapshot":false}
+it 20081     22387 s  return 134.779  len 963.2  value  0.0769  std 0.118  lr 1.7e-04   6582 steps/s (collect 9.96s, learn 4.94s)
+KERN_PROGRESS {"iteration":20081,"steps":1970187072,"episodes":49,"meanReturn":134.77857971191406,"meanLength":963.2041015625,"meanStd":0.11828627437353134,"collectSeconds":9.964844092,"learnSeconds":4.94066547,"sps":6582.264067652275,"snapshot":false}
+it 20082     22403 s  return 133.057  len 951.4  value  0.0791  std 0.119  lr 1.7e-04   6553 steps/s (collect 9.98s, learn 4.99s)
+KERN_PROGRESS {"iteration":20082,"steps":1970285184,"episodes":52,"meanReturn":133.0570526123047,"meanLength":951.4423217773438,"meanStd":0.1185794472694397,"collectSeconds":9.982134738,"learnSeconds":4.990952905,"sps":6552.556315655302,"snapshot":false}
+it 20083     22419 s  return 137.830  len 979.8  value  0.0794  std 0.119  lr 2.6e-04   6602 steps/s (collect 9.96s, learn 4.90s)
+KERN_PROGRESS {"iteration":20083,"steps":1970383296,"episodes":61,"meanReturn":137.82981872558594,"meanLength":979.786865234375,"meanStd":0.11918757855892181,"collectSeconds":9.964069922,"learnSeconds":4.895856004,"sps":6602.455522899759,"snapshot":false}
+it 20084     22435 s  return 137.591  len 978.1  value  0.0540  std 0.119  lr 2.6e-04   6570 steps/s (collect 9.97s, learn 4.97s)
+KERN_PROGRESS {"iteration":20084,"steps":1970481408,"episodes":62,"meanReturn":137.59136962890625,"meanLength":978.0968017578125,"meanStd":0.11913216859102249,"collectSeconds":9.9672044,"learnSeconds":4.966887162,"sps":6569.666430172916,"snapshot":false}
+it 20085     22452 s  return 138.651  len 985.6  value  0.0398  std 0.119  lr 2.6e-04   6548 steps/s (collect 9.99s, learn 5.00s)
+KERN_PROGRESS {"iteration":20085,"steps":1970579520,"episodes":70,"meanReturn":138.6514129638672,"meanLength":985.5714111328125,"meanStd":0.1190003752708435,"collectSeconds":9.985362113,"learnSeconds":4.998089813,"sps":6548.023812173174,"snapshot":false}
+it 20086     22468 s  return 139.868  len 992.8  value  0.0776  std 0.119  lr 1.7e-04   6591 steps/s (collect 9.99s, learn 4.90s)
+KERN_PROGRESS {"iteration":20086,"steps":1970677632,"episodes":66,"meanReturn":139.86753845214844,"meanLength":992.8333129882812,"meanStd":0.11917191743850708,"collectSeconds":9.989265746,"learnSeconds":4.895656863,"sps":6591.367827514111,"snapshot":false}
+it 20087     22484 s  return 137.757  len 971.1  value  0.0804  std 0.119  lr 1.7e-04   6556 steps/s (collect 10.04s, learn 4.93s)
+KERN_PROGRESS {"iteration":20087,"steps":1970775744,"episodes":58,"meanReturn":137.75698852539062,"meanLength":971.1206665039062,"meanStd":0.11948884278535843,"collectSeconds":10.038510377,"learnSeconds":4.927181555,"sps":6555.794442769104,"snapshot":false}
+it 20088     22500 s  return 133.793  len 960.6  value  0.0387  std 0.119  lr 2.6e-04   6597 steps/s (collect 9.97s, learn 4.90s)
+KERN_PROGRESS {"iteration":20088,"steps":1970873856,"episodes":63,"meanReturn":133.79283142089844,"meanLength":960.5714111328125,"meanStd":0.11930792778730392,"collectSeconds":9.970877549,"learnSeconds":4.90122567,"sps":6597.049425709745,"snapshot":false}
+it 20089     22516 s  return 140.656  len 997.1  value  0.0515  std 0.119  lr 2.6e-04   6608 steps/s (collect 9.94s, learn 4.90s)
+KERN_PROGRESS {"iteration":20089,"steps":1970971968,"episodes":49,"meanReturn":140.65574645996094,"meanLength":997.10205078125,"meanStd":0.11927062273025513,"collectSeconds":9.944170174,"learnSeconds":4.903481367,"sps":6607.913697939067,"snapshot":false}
+it 20090     22532 s  return 137.700  len 984.5  value  0.0725  std 0.119  lr 2.6e-04   6595 steps/s (collect 9.96s, learn 4.92s)
+KERN_PROGRESS {"iteration":20090,"steps":1971070080,"episodes":58,"meanReturn":137.70030212402344,"meanLength":984.5,"meanStd":0.11934341490268707,"collectSeconds":9.958094953,"learnSeconds":4.918471979,"sps":6595.069981432192,"snapshot":false}
+it 20091     22549 s  return 134.643  len 956.9  value  0.0390  std 0.119  lr 2.6e-04   6587 steps/s (collect 9.98s, learn 4.92s)
+KERN_PROGRESS {"iteration":20091,"steps":1971168192,"episodes":49,"meanReturn":134.64291381835938,"meanLength":956.89794921875,"meanStd":0.11930297315120697,"collectSeconds":9.975282036,"learnSeconds":4.918861098,"sps":6587.287305976819,"snapshot":false}
+it 20092     22565 s  return 140.451  len 996.1  value  0.0633  std 0.119  lr 2.6e-04   6527 steps/s (collect 10.01s, learn 5.02s)
+KERN_PROGRESS {"iteration":20092,"steps":1971266304,"episodes":55,"meanReturn":140.45050048828125,"meanLength":996.07275390625,"meanStd":0.11920096725225449,"collectSeconds":10.007333964,"learnSeconds":5.024809516,"sps":6526.81369962549,"snapshot":false}
+it 20093     22581 s  return 139.846  len 991.7  value  0.0537  std 0.119  lr 2.6e-04   6563 steps/s (collect 10.05s, learn 4.90s)
+KERN_PROGRESS {"iteration":20093,"steps":1971364416,"episodes":63,"meanReturn":139.8456573486328,"meanLength":991.6825561523438,"meanStd":0.1191021054983139,"collectSeconds":10.045861708,"learnSeconds":4.903135051,"sps":6563.116012513145,"snapshot":false}
+it 20094     22598 s  return 138.908  len 988.6  value  0.0704  std 0.119  lr 2.6e-04   6598 steps/s (collect 9.99s, learn 4.88s)
+KERN_PROGRESS {"iteration":20094,"steps":1971462528,"episodes":64,"meanReturn":138.90773010253906,"meanLength":988.5625,"meanStd":0.11948210000991821,"collectSeconds":9.991651411,"learnSeconds":4.878964051,"sps":6597.709439176405,"snapshot":false}
+it 20095     22615 s  return 138.130  len 979.7  value  0.0852  std 0.120  lr 1.7e-04   6592 steps/s (collect 9.96s, learn 4.92s)
+KERN_PROGRESS {"iteration":20095,"steps":1971560640,"episodes":73,"meanReturn":138.13003540039062,"meanLength":979.73974609375,"meanStd":0.11972033977508545,"collectSeconds":9.960616613,"learnSeconds":4.922635878,"sps":6592.1074751186925,"snapshot":false}
+it 20096     22631 s  return 136.167  len 966.6  value  0.0441  std 0.120  lr 2.6e-04   6590 steps/s (collect 9.96s, learn 4.93s)
+KERN_PROGRESS {"iteration":20096,"steps":1971658752,"episodes":62,"meanReturn":136.16680908203125,"meanLength":966.6451416015625,"meanStd":0.11964503675699234,"collectSeconds":9.956179283,"learnSeconds":4.931704109,"sps":6590.056989076127,"snapshot":false}
+it 20097     22647 s  return 140.796  len 1000.0  value  0.0592  std 0.120  lr 2.6e-04   6585 steps/s (collect 9.97s, learn 4.93s)
+KERN_PROGRESS {"iteration":20097,"steps":1971756864,"episodes":70,"meanReturn":140.7960662841797,"meanLength":1000,"meanStd":0.11991755664348602,"collectSeconds":9.973783957,"learnSeconds":4.925472303,"sps":6585.026681056628,"snapshot":false}
