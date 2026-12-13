@@ -337,6 +337,13 @@ const TRAINER_PASSES = 3;
 /** The robot last trained for on mag, kept on this device: {servo, mass}. */
 const TRAINER_ROBOT = "kern-lehrer.robot.v1";
 
+/**
+ * Did mag fail to answer, or answer with an error? Every error remoteRequest throws is marked `remote`
+ * (no connection, no answer in time, an answer that cannot be read), and an HTTP status carries `http`.
+ * Anything else that is thrown while a run on mag is followed is a fault of the Studio itself.
+ */
+const trainerRemoteFailure = error => !!(error && (error.remote || error.http));
+
 /** A translated sentence with its values in place of {0}, {1}, ... */
 const trainerFill = (text, ...values) => tr(text).replace(/\{(\d)\}/g, (_, i) => values[+i]);
 
@@ -1352,6 +1359,7 @@ export class Trainer {
       if(checked&&!run.lastReport){run.lastReport=checked.report;this.goal(run,checked.report);}
       this.draw();
     }catch(error){
+      if(!trainerRemoteFailure(error))throw error;  // (the Studio's own fault: said as one, studioFault)
       // Older MAG builds have no history endpoint. Live control still works.
       if(error.http!==404 && this.run===run)this.note="Progress history temporarily unavailable.";
     }
@@ -1510,7 +1518,7 @@ export class Trainer {
         return;
       }
       if (this.run !== run) return;
-      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario","velocity","standup"].includes(data.taskKind)) throw Error("Invalid MAG job");
+      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario","velocity","standup"].includes(data.taskKind)) throw Object.assign(Error("Invalid MAG job"), {remote: true});
       const terminal = ["done","stopped","error"].includes(data.state);
       if (automatic && terminal && (record?.id !== data.id || this.lastRemoteResult===data.id)) {
         // A terminal result already displayed in this tab must not be
@@ -1539,6 +1547,8 @@ export class Trainer {
       if(this.run===run)await this.remotePractice(run);
     } catch (error) {
       if (run && this.run !== run) return;
+      // Not mag's failure but the Studio's: said as what it is, and not tried again as if mag were away.
+      if (run && !trainerRemoteFailure(error)) { this.studioFault(run, error); return; }
       if (run) this.end(run);
       if (automatic && !record) {
         // A stored address does not make MAG the default for new training.
@@ -1557,6 +1567,19 @@ export class Trainer {
         }
       } else this.status(error.message, true);
     }
+  }
+
+  /**
+   * An error that is not mag's (trainerRemoteFailure) while a run on mag is followed - a fault in the
+   * Studio's own code: the run is let go here (on mag it goes on), the error is the panel's status and
+   * goes to the console. It is not a lost connection: nothing reconnects by itself.
+   */
+  studioFault(run, error) {
+    console.error(error);
+    clearTimeout(this.remoteProbeTimer);
+    this.remoteProbeTimer = null;
+    if (this.run === run) this.end(run);
+    this.status("Studio error: " + (error?.message || error), true);
   }
 
   // A second transport, not a second trainer. The existing run, stats, goal
@@ -1580,7 +1603,10 @@ export class Trainer {
       }
       return binary ? new Uint8Array(await response.arrayBuffer()) : await response.json();
     } catch (error) {
-      if (controller.signal.aborted) throw Error(timeoutMs===12000?"MAG did not respond within 12 seconds. Check Tailscale and browser local network access.":"Checkpoint transfer interrupted. Check MAG before retrying.");
+      // Whatever fails here is mag's or the way to it (trainerRemoteFailure): no connection, no answer in
+      // time, an HTTP error, an answer that cannot be read.
+      if (controller.signal.aborted) throw Object.assign(Error(timeoutMs===12000?"MAG did not respond within 12 seconds. Check Tailscale and browser local network access.":"Checkpoint transfer interrupted. Check MAG before retrying."), {remote: true});
+      error.remote = true;
       throw error;
     } finally { clearTimeout(timeout); }
   }
@@ -1653,6 +1679,7 @@ export class Trainer {
         await wait(1000);
       } catch (error) {
         if (!live()) return;
+        if (!trainerRemoteFailure(error)) { this.studioFault(run, error); return; }
         if (error.http && error.http < 500 && (!remote.id || error.http === 404 || error.http === 403)) {
           this.end(run); this.status(error.message + (remote.id ? " — check MAG if the job is still running." : ""), true); return;
         }

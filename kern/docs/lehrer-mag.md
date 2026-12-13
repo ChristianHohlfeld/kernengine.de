@@ -455,6 +455,10 @@ automatisch wiedergefunden. Ein Reload sendet weder einen Start- noch einen Stop
 Eine zuvor ausdrücklich angeforderte Beendigung wird ausschließlich für dieselbe Job-ID
 erneut zugestellt, falls nötig. Ein wiederverbundener Lauf übernimmt Fortschritt und Steuerung;
 der Download ist verfügbar, aber kein automatischer Import in ein möglicherweise anderes Level.
+Antwortet mag nicht (keine Verbindung, keine Antwort in der Zeit, ein HTTP-Fehler), meldet das Panel die
+unterbrochene Verbindung und fragt von selbst wieder; ein Fehler des Studios selbst ist kein
+Verbindungsproblem: Er steht mit seiner Meldung als „Studio-Fehler: …“ im Status und in der Konsole,
+und nichts fragt von selbst weiter (`trainerRemoteFailure`, `studioFault` in `trainer.mjs`).
 "Mit MAG wiederverbinden" bleibt für eine manuelle Abfrage verfügbar. Ohne laufenden Job bleibt
 Lokal die Voreinstellung. Die Kurve eines Laufs (`GET /v1/jobs/<id>/history`) liest der Dienst aus dessen
 `training.log`: je Iteration Rückgabe und Episodenlänge, bei jedem gesicherten Netz auch dessen Prüfung.

@@ -22,6 +22,8 @@ const src=fs.readFileSync(new URL("../web/studio/trainer.mjs",import.meta.url),"
 const {Trainer,encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord,trainerOffer,TRAINER_RECIPES}=await import(
   "data:text/javascript;base64,"+Buffer.from(src+"\nexport {encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord,trainerOffer,TRAINER_RECIPES};").toString("base64"));
 const p=Trainer.prototype;
+/** An error as remoteRequest throws it when mag does not answer: marked `remote` (trainer.mjs trainerRemoteFailure). */
+const unreachable=message=>Object.assign(Error(message),{remote:true});
 const field=value=>({value:String(value)});
 // The panel teaches one task: the motion as the engine hands it out (trainerTask).
 const motionTask="motion:"+JSON.stringify({name:"wave",duration:1.5,frames:[]});
@@ -90,7 +92,7 @@ for (const [http,message,expected,isError] of [
   t.status=(message,error=false)=>{t.message=message;t.statusError=error;};
   t.remoteRequest=async (_,path)=>{
     assert.equal(path,"/v1/current");
-    throw Object.assign(Error(message),{http});
+    throw Object.assign(unreachable(message),{http});
   };
   await t.reconnectRemote();
   assert.equal(t.run,null);
@@ -215,7 +217,7 @@ for (const [serverId,state,stopping] of [[id,"running",true],[id,"done",false],[
 // when there is no known remote job.
 store.clear();
 const offline=trainer("local");
-offline.remoteRequest=async()=>{throw Error("timeout");};
+offline.remoteRequest=async()=>{throw unreachable("timeout");};
 await offline.reconnectRemote({automatic:true});
 assert.equal(offline.el.trCompute.value,"local");
 assert.equal(offline.run,null);
@@ -299,7 +301,7 @@ console.log("Checkpoint archive integrity and section framing passed");
   // The answer was lost on the way: the job may exist, so the panel looks.
   const lost=trainer("mag");
   lost.remoteDone={id,state:"stopped",iteration:50,total:300,name:task};
-  lost.remoteRequest=async (_,path)=>{if(path.endsWith("/checkpoint"))return ckpt;throw Error("Failed to fetch");};
+  lost.remoteRequest=async (_,path)=>{if(path.endsWith("/checkpoint"))return ckpt;throw unreachable("Failed to fetch");};
   let looked=0;
   lost.reconnectRemote=async ()=>{looked++;};
   await lost.continueRemote();
@@ -478,7 +480,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     [{trServo:field("hd1910-anna")},null,/does not train for these servos/],
     [{},t=>{t.remoteInfo=trainerOffer("u",{workers:56});},/choose mag under Where/],     // (a mag that names no recipes)
     [{},t=>{t.el.trCompute.value="local";},/choose mag under Where/],                     // (a recipe is mag's, never this device's)
-    [{},t=>{t.remoteRequest=async()=>{throw Error("MAG did not respond")};},/MAG did not respond/],   // (asked to go on, and mag does not say from what)
+    [{},t=>{t.remoteRequest=async()=>{throw unreachable("MAG did not respond")};},/MAG did not respond/],   // (asked to go on, and mag does not say from what)
   ]){
     const t=robotTrainer(fields);
     change?.(t);
@@ -536,6 +538,115 @@ console.log("Checkpoint archive integrity and section framing passed");
     assert.equal(tile.textContent,"4 / 5");
   }
   console.log("A training for one's own robot and Pollen's recipes on MAG passed");
+}
+
+// A lost connection and a fault of the Studio's own are told apart - by what remoteRequest marks, not
+// by a message: mag not answering is "reconnecting" and tried again; anything else thrown while a run
+// on mag is followed (a programming error) is the panel's status with its message, goes to the
+// console, and nothing is tried again as if mag were away.
+{
+  const jid="a".repeat(8)+"-aaaa-aaaa-aaaa-"+"a".repeat(12);
+  const said=[];
+  const quiet=async fn=>{const real=console.error;console.error=(...args)=>said.push(args);try{return await fn();}finally{console.error=real;}};
+  // remoteRequest itself: whatever fails on the way to mag is marked, an HTTP status keeps its number.
+  {
+    const t=trainer("mag"),realFetch=globalThis.fetch;
+    try{
+      for(const [answer,http,message] of [
+        [()=>Promise.reject(new TypeError("Failed to fetch")),undefined,"Failed to fetch"],
+        [async()=>({ok:false,status:503,json:async()=>({error:"MAG job storage unavailable"})}),503,"MAG job storage unavailable"],
+        [async()=>({ok:false,status:404,json:async()=>{throw SyntaxError("no JSON")}}),404,"MAG HTTP 404"],
+        [async()=>({ok:true,json:async()=>{throw SyntaxError("Unexpected token <")}}),undefined,"Unexpected token <"],
+      ]){
+        globalThis.fetch=answer;
+        const error=await p.remoteRequest.call(t,{remote:{url:"https://mag.test:8443"}},"/v1/current").then(()=>null,e=>e);
+        assert.equal(error?.message,message);assert.equal(error.remote,true);assert.equal(error.http,http);
+      }
+      // (no answer in time)
+      globalThis.fetch=(_,options)=>new Promise((_,reject)=>options.signal.addEventListener("abort",()=>reject(Error("aborted"))));
+      const late=await p.remoteRequest.call(t,{remote:{url:"https://mag.test:8443"}},"/v1/current",undefined,false,20).then(()=>null,e=>e);
+      assert.match(late.message,/interrupted|did not respond/);assert.equal(late.remote,true);
+    }finally{globalThis.fetch=realFetch;}
+  }
+  // Reconnecting to a job this device knows of (the workspace is open: it probes again by itself).
+  const known=()=>{
+    store.clear();
+    store.set("kern-lehrer.remote-job",JSON.stringify({url:"https://mag.test:8443",id:jid,stopping:false}));
+    const t=trainer("mag");
+    t.s={};t.remoteProbeTimer=null;
+    t.status=(message,error=false)=>{t.message=message;t.statusError=error;};
+    return t;
+  };
+  const job={id:jid,taskKind:"motion",state:"running",total:1500,envs:8,workers:56,gpus:1,stats:null,network:null,config:{task:"motion:{}",iterations:1500,envs:8,seed:1}};
+  // mag does not answer: the reconnecting status, and a next try in five seconds - as before.
+  for(const error of [unreachable("Failed to fetch"),Object.assign(Error("MAG HTTP 502"),{http:502})]){
+    const t=known();
+    t.remoteRequest=async()=>{throw error;};
+    await quiet(()=>t.reconnectRemote({automatic:true}));
+    assert.equal(t.message,"MAG connection interrupted — job may still be running. Reconnecting ...");
+    assert.equal(t.statusError,true);assert.equal(t.run,null);
+    assert.notEqual(t.remoteProbeTimer,null,"a lost connection is tried again");
+    clearTimeout(t.remoteProbeTimer);
+  }
+  assert.deepEqual(said,[]);
+  // The Studio's own fault, wherever it is thrown while the found run is taken up: said as what it is, once.
+  for(const [where,arrange] of [
+    ["recoveredConfig",t=>{t.recoveredConfig=()=>{throw TypeError("cfg is not iterable");};}],
+    ["restoreRemoteHistory",t=>{t.goal=()=>{throw TypeError("cfg is not iterable");};t.remoteRequest=async (_,path)=>path.endsWith("/history")?{history:[{it:1,ret:1,len:1,report:{}}]}:job;}],
+    ["remotePractice",t=>{t.remotePractice=async()=>{throw TypeError("cfg is not iterable");};}],
+  ]){
+    const t=known();
+    let requests=0;
+    t.remoteRequest=async (_,path)=>{requests++;return path.endsWith("/history")?{history:[]}:job;};
+    arrange(t);
+    said.length=0;
+    await quiet(()=>t.reconnectRemote({automatic:true}));
+    assert.equal(t.message,"Studio error: cfg is not iterable",where);
+    assert.equal(t.statusError,true,where);assert.equal(t.run,null,where);
+    assert.equal(t.remoteProbeTimer,null,where+": not tried again as if mag were away");
+    assert.equal(said.length,1,where);assert.ok(said[0][0] instanceof TypeError,where);
+  }
+  // The same while a run is followed (remotePractice's own loop): a fault ends it at once, with one request;
+  // a lost connection says so and asks again until mag answers.
+  {
+    const t=known();
+    const run=t.run={task:"motion",remote:{id:jid,url:"https://mag.test:8443"},history:[],iteration:0,total:1500};
+    let requests=0;
+    t.remoteRequest=async()=>{requests++;return {...job,stats:{iteration:5,collectSeconds:1,learnSeconds:1}};};
+    t.stats=()=>{throw RangeError("Invalid array length");};
+    said.length=0;
+    await quiet(()=>p.remotePractice.call(t,run));
+    assert.equal(requests,1);assert.equal(t.run,null);
+    assert.equal(t.message,"Studio error: Invalid array length");assert.equal(t.statusError,true);
+    assert.equal(said.length,1);assert.ok(said[0][0] instanceof RangeError);
+  }
+  {
+    const t=known(),seen=[];
+    const run=t.run={task:"motion",remote:{id:jid,url:"https://mag.test:8443"},history:[],iteration:0,total:1500};
+    let requests=0;
+    t.status=(message,error=false)=>{seen.push([message,error]);t.message=message;};
+    t.stats=t.goal=()=>{};t.restoreRemoteHistory=async()=>{};
+    t.remoteRequest=async()=>{if(++requests===1)throw unreachable("Failed to fetch");return {...job,state:"done",message:"Training complete"};};
+    said.length=0;
+    await quiet(()=>p.remotePractice.call(t,run));
+    assert.equal(requests,2,"a lost connection is asked again");
+    assert.deepEqual(seen.find(([m])=>m.startsWith("MAG connection interrupted")),["MAG connection interrupted: Failed to fetch — job may still be running. Reconnecting ...",true]);
+    assert.equal(t.message,"Training complete");assert.deepEqual(said,[]);
+  }
+  // The run's history: mag not giving it is a note, as before; a fault in showing it is not hidden as one.
+  {
+    const t=known();
+    const run=t.run={task:"motion",remote:{id:jid},history:[],iteration:0,total:1500};
+    t.remoteRequest=async()=>{throw unreachable("Failed to fetch");};
+    await p.restoreRemoteHistory.call(t,run);
+    assert.equal(t.note,"Progress history temporarily unavailable.");
+    t.remoteRequest=async()=>({history:[{it:1,ret:1,len:1,report:{}}]});
+    t.goal=()=>{throw TypeError("cfg is not iterable");};
+    await assert.rejects(p.restoreRemoteHistory.call(t,run),/cfg is not iterable/);
+    t.run=null;
+  }
+  store.clear();
+  console.log("A lost connection and a fault of the Studio's own are told apart");
 }
 // (no assertion failed where the panel caught it)
 passed();

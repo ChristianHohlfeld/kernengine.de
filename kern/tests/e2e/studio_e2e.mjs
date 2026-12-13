@@ -1286,6 +1286,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       const request = route.request(), path = new URL(request.url()).pathname;
       const reply = (status, data) => route.fulfill({status, headers: {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
         contentType: Buffer.isBuffer(data) ? "application/octet-stream" : "application/json", body: Buffer.isBuffer(data) ? data : JSON.stringify(data)});
+      if (mag.down) return route.abort("connectionrefused");   // (mag is away: no answer at all)
       if (request.headers()["x-kern-lehrer"] !== "1") return reply(403, {error: "forbidden"});
       mag.requests.push(request.method() + " " + path);
       if (path === "/v1/info") return reply(200, {build: await build(), workers: 56, gpuRequired: true, tasks: ["jump", "stand", "velocity", "standup"],
@@ -1410,6 +1411,43 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
           JSON.stringify(await options(old.page, "#trServo")) === '["xl330"]' && /does not say yet which robots/.test(await old.page.locator("#trRobotNote").textContent()),
           "Lehrer and mag: a mag that does not say what it trains gets the level's motion for Pollen's servos, and the panel says so");
     await old.ctx.close();
+  }
+
+  // A run on mag is followed: mag going away is a lost connection (said, and asked again until it is
+  // back); a fault of the Studio's own is said as one, goes to the console, and is not tried again as
+  // if mag were away.
+  {
+    const lost = await openStudio(base + "/generated/studio.html?train=1", {width: 1280, height: 800});
+    const lmag = await fakeMag(lost.ctx, lost.page);
+    const id = "22222222-2222-4333-8444-555555555555";
+    const stats = iteration => ({iteration, steps: iteration * 1e4, episodes: 100, meanReturn: 3.4, meanLength: 950, meanStd: 0.4, collectSeconds: 10, learnSeconds: 5, sps: 6500});
+    lmag.job = {id, state: "running", message: "Learning on MAG", stats: stats(100), report: null, network: null, networkIteration: 0, workers: 56, gpus: 2, total: 50000, envs: 73,
+      taskKind: "velocity", config: {task: "velocity", iterations: 50000, envs: 73, seed: 1, servo: "hd1910"}, build: "0".repeat(40), interrupted: false};
+    const text = () => lost.page.locator("#trStatus").textContent();
+    const polls = () => lmag.requests.filter(r => r === "GET /v1/jobs/" + id).length;
+    await chooseMag(lost.page);
+    await lost.page.click("#trReconnect");
+    check(await until(async () => await lost.page.evaluate(() => window.KernStudio.training) && (await lost.page.locator('[data-stat="it"] b').textContent()) === "100", 20000) && await lost.page.inputValue("#trServo") === "hd1910",
+          "Lehrer and mag: a training found on mag is followed, with the robot it is for");
+    const clean = lost.errors.length;
+    lmag.down = true;
+    check(await until(async () => /^MAG connection interrupted: .* Reconnecting \.\.\.$/.test(await text()), 20000) && await lost.page.evaluate(() => window.KernStudio.training),
+          "Lehrer and mag: mag going away is a lost connection - the run stays attached: " + await text());
+    lmag.down = false;
+    lmag.job.stats = stats(125);
+    check(await until(async () => (await lost.page.locator('[data-stat="it"] b').textContent()) === "125" && /^Learning/.test(await text()), 20000), "Lehrer and mag: when mag is back, the run goes on being followed");
+    check(clean === 0, "Lehrer and mag: no page errors before mag went away" + (clean ? ": " + lost.errors.join(" | ") : ""));
+    // (a fault of the Studio's own, put into the page: showing the next progress throws)
+    const seen = lost.errors.length;
+    await lost.page.evaluate(() => { window.KernStudio.trainer.stats = () => { throw new TypeError("e2e: a fault of the Studio"); }; });
+    lmag.job.stats = stats(150);
+    check(await until(async () => (await text()) === "Studio error: e2e: a fault of the Studio" && !(await lost.page.evaluate(() => window.KernStudio.training)), 20000) &&
+          await lost.page.locator("#trStatus.err").count() === 1, "Lehrer and mag: a fault of the Studio is the panel's status, with its message: " + await text());
+    check(lost.errors.slice(seen).some(e => /e2e: a fault of the Studio/.test(e)), "Lehrer and mag: the fault is in the console");
+    const before = lmag.requests.length;
+    await lost.page.waitForTimeout(7000);
+    check(lmag.requests.length === before && polls() > 2 && (await text()) === "Studio error: e2e: a fault of the Studio", "Lehrer and mag: after the fault mag is not asked again by itself (7 s: " + (lmag.requests.length - before) + " requests)");
+    await lost.ctx.close();
   }
 
   // On a phone, in German: the same choices in the sheet, touch-sized, inside the screen.
