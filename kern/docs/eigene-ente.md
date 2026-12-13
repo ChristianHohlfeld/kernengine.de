@@ -186,6 +186,14 @@ ssh root@<ente>.local systemctl restart kern-robotd
 - Im Panel unter „Laufen (Kern-Regler)“: Gangart **alpha_walking + alpha_stand**. „Pause beim Hochheben“
   bleibt auf „automatisch“ (mit einem Lehrer-Netz aus: Die Erkennung kennt Pollens Gangart, nicht diese).
 
+**Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
+Pollens, für XL330 trainiert. In der Simulation tun sie mit den HD-1910 (beide Fits, 0,82 kg, so wie der
+Roboter sie fährt), was sie sollen, und die Ente steht drei Sekunden danach: Sitzen senkt den Rumpf auf
+0,53 seiner Höhe, der Schuss treibt den Ball so weit wie mit Pollens Servos, die Rolle geht über den
+Kopf – auf dem ersten Fit nicht ganz herum (Aufrichtung bis −0,72 statt −1,0), sie endet trotzdem auf den
+Füßen. Das ist je ein Lauf ohne Variation (Test `micro_duck_moves_of_pollens_set_on_the_hd1910`): dass sie
+gehen, nicht wie robust. Ein eigenes Training dieser Netze gibt es noch nicht.
+
 Beim Start des Reglers meldet der Daemon im Protokoll, für welche Servos das Netz trainiert ist
 („trained by Kern for this duck's HD-1910 servos … it runs as trained“). Ein Netz von Kerns Lehrer läuft
 auf der Ente so, wie es trainiert wurde (docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser
