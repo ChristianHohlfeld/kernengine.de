@@ -181,7 +181,11 @@ ssh root@<ente>.local systemctl restart kern-robotd
 Beim Start des Reglers meldet der Daemon im Protokoll, für welche Servos das Netz trainiert ist
 („trained by Kern for this duck's HD-1910 servos … it runs as trained“). Ein Netz von Kerns Lehrer läuft
 auf der Ente so, wie es trainiert wurde (docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser
-Ente meldet er als Warnung – dann nicht laufen lassen.
+Ente meldet er als Warnung – dann nicht laufen lassen. Dasselbe, wenn Pollens eigenes Netz läuft
+(„Pollen's network for XL330 servos“): Es ist eingebaut und läuft, solange in `/opt/kern-robot/policies`
+kein `velstand.onnx` liegt. (Bis zum 13.12.2026 lief es nach einem Neustart des Dienstes auch dann, wenn
+dort eines lag: Die Datei wurde beim Start übergangen. `hello` nennt jetzt die Herkunft, `velstand`:
+`file` oder `builtin`.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
 
 ## 10. Laufen: aufgehängt, stehen, gehen
 
@@ -197,6 +201,10 @@ ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht is
    dieses Gelenks prüfen (Schritt 5).
 3. Vorwärts langsam auf 0,1, dann 0,2 m/s: Die Beine schreiten abwechselnd, etwa vier Aufsetzer je
    Sekunde. Drehen ±0,5 rad/s: Die Schritte drehen in die befohlene Richtung.
+   Steht unter den Reglern „held“ statt „walk“, hat der Regler ein Hochheben erkannt und hält das Netz
+   an (die Pause beim Hochheben, docs/roboter.md): Die Beine stehen dann still, das ist kein Fehler. Die
+   virtuelle Ente meldet das nach etwa vier Sekunden; ob eine aufgehängte echte als hochgehoben gilt, ist
+   nicht erprobt.
 4. Die Ente von Hand 20° nach vorn, hinten, links, rechts kippen: Die Füße arbeiten **gegen** das
    Kippen. Arbeiten sie mit dem Kippen, ist die IMU-Einbaulage falsch (Schritt 5.4) – nicht auf den Boden.
 5. „Laufen stoppen“, Log „Stopp“ → „CSV herunterladen“. Die Datei aufheben (`aufgehaengt.csv`).

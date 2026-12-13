@@ -218,6 +218,18 @@ def main():
         h = ws.op("hello")
         check(h["ok"] and h["virtual"] and h["ids"] == [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14], "hello: the virtual duck, Pollen's 15 ids")
         check(h["gains"] == {"kp": 5, "kd": 0, "limit": 1000}, "the main program's gains: P5 D0 limit 1000")
+        # The walking network: velstand.onnx in --policies is the one the duck walks on (the network copied
+        # or sent to it, as docs/eigene-ente.md has it) - the built-in one only where there is none.
+        check(h.get("velstand") == "file", f"velstand.onnx of --policies walks the duck ({h.get('velstand')})")
+        bare = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--ssh-home", ssh_home,
+                                 "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            bare.stdout.readline()
+            bh = Ws(int(bare.stdout.readline().split("0.0.0.0:")[1].split("/")[0])).op("hello")
+            check(bh["ok"] and bh.get("velstand") == "builtin", f"without one the built-in network walks ({bh.get('velstand')})")
+        finally:
+            bare.terminate()
+            bare.wait()
         f = ws.op("find")
         ids = [r["id"] for r in f["found"]]
         check(ids == [10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 200], f"find 0-253: 15 servos and the IMU board ({ids})")
