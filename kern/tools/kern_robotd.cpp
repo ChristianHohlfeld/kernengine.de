@@ -517,20 +517,31 @@ class Daemon {
   /// The robot's policy set (micro_duck_manifest: velstand built in, the others from --policies: Pollen's
   /// microduck-policies files and Kern's, as kern/third_party/microduck holds them).
   std::string policies_dir = "/opt/kern-robot/policies";
+  /// Where the walking network velstand.onnx is from: "file" (--policies: the one put there, a network the
+  /// Lehrer trained for this duck) or "builtin" (Pollen's, trained for XL330 servos) - the hello says so.
+  std::string velstand_from = "builtin";
   i32 load_policies() {
     Value m;
     if (!json::parse(game::micro_duck_manifest(), m)) return 0;
     i32 n = 0;
     for (const Value& p : m["policies"].items()) {
       const std::string file = p["file"].as_string();
-      if (game::walker_policy(file)) { ++n; continue; }
+      // The file in --policies comes first: velstand.onnx there is the network this duck walks on (the
+      // one copied or sent to it), and only without it the built-in one walks.
       std::string bytes, why;
-      if (!read_file(policies_dir + "/" + file, bytes)) continue;
-      auto pol = std::make_shared<game::WalkerPolicy>();
-      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) { log("policy", "warn", file + ": " + why); continue; }
-      pol->file = file;
-      game::register_walker_policy(pol);
-      ++n;
+      if (read_file(policies_dir + "/" + file, bytes)) {
+        auto pol = std::make_shared<game::WalkerPolicy>();
+        if (game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) {
+          pol->file = file;
+          game::register_walker_policy(pol);
+          if (file == "velstand.onnx") velstand_from = "file";
+          ++n;
+          continue;
+        }
+        log("policy", "warn", file + ": " + why);
+        std::fprintf(stderr, "kern_robotd: %s/%s is not a network the duck runs: %s\n", policies_dir.c_str(), file.c_str(), why.c_str());
+      }
+      if (game::walker_policy(file)) ++n;
     }
     return n;
   }
@@ -776,6 +787,9 @@ class Daemon {
       const std::string servo = net->meta("servo");
       if (servo == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
       else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
+    } else if (gait != "alpha") {
+      log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +
+          "), this duck has HD-1910 - put a network trained with --profil hd1910 there");
     }
     ops->halted = false;
     brain.on = true;
@@ -1096,6 +1110,7 @@ class Daemon {
     const i32 acc = static_cast<i32>(m["acc"].as_number(30));
     if (op == "hello") {
       r.set("virtual", is_virtual);
+      r.set("velstand", velstand_from);  // "file": the walking network in --policies; "builtin": Pollen's, for XL330 servos
       r.set("port", port_name);
       r.set("calibration", cal_note);
       r.set("ids", ids_value(std::vector<u8>(std::begin(kJointIds), std::end(kJointIds))));
@@ -1679,6 +1694,7 @@ class Daemon {
       mkdirs(policies_dir);
       if (!write_file_atomic(policies_dir + "/" + file, bytes)) return refuse("cannot write " + policies_dir);
       game::register_walker_policy(pol);
+      if (file == "velstand.onnx") velstand_from = "file";
       log("policy", "info", file + " replaced (" + std::to_string(bytes.size()) + " bytes)");
       if (brain.on) { end_brain("restarting with the new network", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       return r;

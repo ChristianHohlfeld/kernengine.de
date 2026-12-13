@@ -13356,6 +13356,46 @@ TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
 
 // A trained network belongs to the level: the Lehrer hands it over, the level file carries it, the
 // duck tries it on the Lehrer's test stage and plays it in the level. Play leaves the workspace.
+TEST(studio_lehrer_shows_a_walking_network_by_itself) {
+  // "Try the network on the duck" with nobody at the controls (a phone has no keys): the duck shows by
+  // itself what its network has learned - it stands, walks forward, turns, walks back (Studio::show_walk).
+  // Whoever touches the controls drives; let go, the show goes on.
+  StudioFixture f;
+  std::string file = __FILE__, onnx;
+  file = file.substr(0, file.find_last_of('/')) + "/../third_party/microduck/velstand.onnx";
+  if (FILE* fp = std::fopen(file.c_str(), "rb")) {
+    char buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) onnx.append(buf, n);
+    std::fclose(fp);
+  }
+  CHECK(onnx.size() > 100000);
+  json::Value c = json::Value::object();
+  c.set("cmd", "trainerPreview");
+  c.set("kind", "velocity");
+  c.set("onnx", json::base64_encode(Span<const u8>(reinterpret_cast<const u8*>(onnx.data()), onnx.size())));
+  CHECK(f.s->open_trainer());
+  CHECK(f.s->command(c)["ok"].as_bool());
+  const game::ActorId duck = f.s->trainer_duck();
+  game::GameWorld::WalkerProbe start, walked, turned;
+  CHECK(f.s->world().walker_probe(duck, start));
+  f.frames(8 * 60);  // 2 s standing, 6 s forward at 0.3 m/s
+  CHECK(f.s->world().walker_probe(duck, walked));
+  CHECK(std::hypot(walked.position.x - start.position.x, walked.position.y - start.position.y) > 0.5f);  // no key was pressed
+  CHECK(-walked.gravity.z > 0.8f);
+  CHECK(f.s->world().walker_state(duck) == "Logic");
+  f.frames(4 * 60);  // 4 s turning at 0.8 rad/s: it stays about where it is, facing back
+  CHECK(f.s->world().walker_probe(duck, turned));
+  CHECK(std::hypot(turned.position.x - walked.position.x, turned.position.y - walked.position.y) < 0.5f);
+  CHECK(-turned.gravity.z > 0.8f);
+  f.s->key("s", "KeyS", true, 0, false);  // the player takes over
+  f.frames(30);
+  CHECK(f.s->world().walker_state(duck) == "Driven");
+  f.s->key("s", "KeyS", false, 0, false);
+  f.frames(150);                          // two seconds after the last touch the show goes on
+  CHECK(f.s->world().walker_state(duck) == "Logic");
+}
+
 TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   // A network of the velocity task (here Pollen's velstand, the robot's own walk): "Try the network on
   // the duck" puts it in place of the duck's gait on the Lehrer's stage, and the keys drive it.
