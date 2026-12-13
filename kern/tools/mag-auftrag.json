@@ -1,0 +1,16 @@
+{
+  "stufen": [
+    {
+      "name": "Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (standup, 4096 Enten; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden)",
+      "task": "standup",
+      "servo": "hd1910",
+      "robotMass": 0.82,
+      "iterations": 15000,
+      "envsTotal": 4096,
+      "seed": 1,
+      "endAfterPasses": 3,
+      "endNotBefore": 4000,
+      "note": "13.12.2026: Pollens Aufstehrezept (microduck_standup_env_cfg.py), an seinen Belohnungen gegen Pollens Simulator geprüft (docs/referenzvergleich.md). 15000 ist Pollens Obergrenze (max_iterations), ihr ausgeliefertes alpha_stand ist Runde 9750; die letzte Lehrplanstufe beginnt in Runde 4000. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task standup: hoch aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage und in den gestreuten Episoden). Der Lerner des bestandenen Netzes bleibt als Aufsteh-Lehrer für das Kernnetz (build-hip/bestanden/standup-hd1910)."
+    }
+  ]
+}

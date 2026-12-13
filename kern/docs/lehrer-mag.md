@@ -283,7 +283,10 @@ antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`tr
 Ein Release, das ihn ändert oder herausnimmt, holt mag. Im Studio ist er wie jedes Training zu sehen
 und zu stoppen.
 
-**Stand 13.12.2026: kein Auftrag, mag trainiert nicht.** Der erste Auftrag war Pollens Laufrezept für
+**Stand 13.12.2026: mag trainiert das Aufstehen** (`standup` für die HD-1910-Ente, 0,82 kg, 4096 Enten):
+eine Stufe, die endet, wenn ab Runde 4000 drei geprüfte Netze in Folge bestehen, höchstens 15 000 Runden
+(Pollens Obergrenze; ihr ausgeliefertes `alpha_stand` ist Runde 9750). Das Rezept ist vorher an seinen
+Belohnungen gegen Pollens Simulator geprüft worden (docs/referenzvergleich.md). Der erste Auftrag war Pollens Laufrezept für
 die HD-1910-Ente, 4096 Enten, 50 000 Iterationen (`docs/lehrer.md` Abschnitt 10). Er ist bei Runde
 22 751 beendet worden, nicht ausgelaufen: Bestandene Netze gab es seit Runde 14 800, das Netz für die
 Ente ist das von Runde 19 500 (`kern/policies/velocity_hd1910.onnx`; steht, läuft 0,240 m/s bei 0,3,
@@ -293,9 +296,7 @@ Pollens Rezept (`max_iterations`), nicht der Punkt, an dem Pollen aufhört: Ihr 
 ist Runde 3750 desselben Rezepts (`microduck_rl/docs/velstand_policy.md`). Der Lerner des Laufs bleibt
 auf mag in seinem Job; ein späterer Auftrag derselben Aufgabe und Servos geht von ihm weiter.
 
-Ein nächster Auftrag kommt erst, wenn es etwas zu lernen gibt, das belegt fehlt – zuerst: wenn die
-Messfahrt an Chris' Servos ein anderes Servomodell verlangt (docs/kalibrierung.md, „Der eigene Fit“).
-Für jeden gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
+Für jeden Auftrag gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
 Endpunkt kommt aus dem, was die Quelle ausliefert, nicht aus der Obergrenze ihrer Konfiguration.
 
 ### Stufen: mehrere Trainings nacheinander
