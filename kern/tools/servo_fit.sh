@@ -11,11 +11,14 @@
 # What it does, each step with the tool that defines it:
 #   1. Rhoban BAM (the commit tools/referenz/quelle.json pins, its packages as pinned there) resamples
 #      the drives (bam.process, 5 ms) and identifies the servo on the STS3215's firmware law with its
-#      friction model m6 (bam.fit: CMA-ES, --trials tries; 100000 is BAM's own default). Every
-#      parameter is fitted, the firmware's goal ramp (max_velocity) among them: the drives are
-#      recorded with the servo's speed set as the walking controller sets it. The drives of one P
-#      (--validierung, 8: between the gains beside the robot's own) are held back - BAM's own
-#      --validation_kp: the fit never sees them.
+#      friction model m6 (bam.fit: CMA-ES, --trials tries; 100000 is BAM's own default). The
+#      firmware's goal ramp is not fitted but set to "none" (max_velocity 100 rad/s), as in the fits
+#      the stack trains on (XgoDuck's 1910_m6.json files say exactly 100.0) and as the drives are
+#      recorded: kern_robotd --messfahrt frees the servo's running speed. Fitted with the rest, it
+#      keeps the search from converging (measured: 0.22 rad after 20000 tries, against 0.03 rad
+#      after 2500 with it set - docs/kalibrierung.md). The drives of one P (--validierung, 8: between
+#      the gains beside the robot's own) are held back - BAM's own --validation_kp: the fit never
+#      sees them.
 #   2. kern_lehrer --servo-aus-fit turns BAM's file into the servo profile kern/servos/NAME.json - the
 #      whole servo, the fit inside.
 #   3. kern_lehrer --messfahrt-pruefen holds the drives against the new servo. The verdict on the
@@ -89,7 +92,8 @@ bam() { (cd "$work" && WANDB_MODE=disabled PYTHONPATH="$work/bam" "$work/env/bin
 echo "servo_fit: $count_fit drives of $logs to fit, $count_held held back (P $held); BAM ${commit:0:7}, $trials tries"
 bam bam.process --raw "$logs" --logdir "$work/processed" --dt 0.005 > "$work/process.log" 2>&1 || { tail -5 "$work/process.log" >&2; fail "bam.process"; }
 rm -f "$work/fit.json"
-bam bam.fit --actuator sts3215 --model m6 --logdir "$work/processed" --output "$work/fit.json" --trials "$trials" --validation_kp "$held" > "$work/fit.log" 2>&1 ||
+bam bam.fit --actuator sts3215 --model m6 --logdir "$work/processed" --output "$work/fit.json" --trials "$trials" --validation_kp "$held" \
+  --set "{'max_velocity': 100.0}" > "$work/fit.log" 2>&1 ||
   { tail -5 "$work/fit.log" >&2; fail "bam.fit"; }
 python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("model")=="m6" and "kt" in d' "$work/fit.json" 2>/dev/null || fail "bam.fit wrote no fit ($work/fit.log)"
 echo "servo_fit: BAM's score on the drives it fitted: $(grep -o 'Best score: [0-9.e-]*' "$work/fit.log" | tail -1 | cut -d' ' -f3) rad"

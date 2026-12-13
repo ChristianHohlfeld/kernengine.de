@@ -3,7 +3,9 @@
 
 #include <cmath>
 #include <deque>
+#if !defined(__wasi__)
 #include <mutex>
+#endif
 
 #include "kern/core/dmath.h"
 #include "kern/core/json.h"
@@ -43,10 +45,17 @@ struct FitEntry {
   ServoMotor motor{};
   f32 armature = 0, command_delay = 0;
 };
+// The Lehrer builds worlds on several threads at once: one at a time in the registry. (WebAssembly
+// runs on one thread, as in builtin_meshes.cpp.)
+#if !defined(__wasi__)
 std::mutex& fits_mutex() { static std::mutex m; return m; }
+#define KERN_FITS_LOCK() const std::lock_guard<std::mutex> lock(fits_mutex())
+#else
+#define KERN_FITS_LOCK() do {} while (false)
+#endif
 std::deque<FitEntry>& fits() { static std::deque<FitEntry> f; return f; }
 const FitEntry* find_fit(std::string_view name) {
-  std::lock_guard<std::mutex> lock(fits_mutex());
+  KERN_FITS_LOCK();
   for (const FitEntry& e : fits()) if (e.name == name) return &e;
   return nullptr;
 }
@@ -95,7 +104,7 @@ bool register_servo_fit(std::string_view name, std::string_view source, std::str
   kept.set("model", std::string("m6"));
   kept.set("actuator", std::string("sts3215"));
   const std::string canonical = json::stringify(kept);
-  std::lock_guard<std::mutex> lock(fits_mutex());
+  KERN_FITS_LOCK();
   for (const FitEntry& e : fits())
     if (e.name == name) {
       if (e.json != canonical || e.device != device) return fail("another fit is registered as " + std::string(name) + " already");

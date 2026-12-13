@@ -286,7 +286,10 @@ vermessener Servo unter demselben Namen ist ein neuer Auftrag; sein Training set
 
 1. BAM beim festgenagelten Stand (`tools/referenz/quelle.json`, auch die Pakete: `pakete_fit`) rechnet die
    Fahrten auf 5 ms um (`bam.process`) und sucht die Parameter (CMA-ES, 100000 Versuche – BAMs Vorgabe).
-   Angepasst wird jeder Parameter des Modells m6, auch die Sollwert-Rampe der Firmware (`max_velocity`).
+   Die Sollwert-Rampe der Firmware wird nicht angepasst, sondern auf „keine“ gesetzt (`max_velocity`
+   100 rad/s) – wie in XgoDucks Fit-Dateien (dort steht genau 100,0) und wie die Messfahrt fährt (sie gibt
+   die Laufgeschwindigkeit des Servos frei). Mit angepasst, findet die Suche nicht hin: 0,22 rad nach
+   20000 Versuchen (CI-Lauf vom 13.12.2026), gegen 0,03 rad nach 2500 mit gesetzter Rampe.
    Die Fahrten eines P (8; `--validierung`) hält BAM zurück (`--validation_kp`): Der Fit sieht sie nie.
 2. `kern_lehrer --servo-aus-fit fit.json --name <name>` macht daraus das Servoprofil: den Motor aus dem Fit
    (`register_servo_fit`, `kern/src/game/servo.cpp`) im selben Aufbau wie `hd1910` (`hd1910_duck`: dieselben
