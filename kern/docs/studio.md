@@ -66,8 +66,18 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
 **Handy und kleine Fenster** (bis 900 px Breite, oder Touch mit bis 600 px Höhe):
 - Der Viewport bekommt die ganze Fläche.
 - Outliner, Details und World Settings öffnen sich über den Panels-Knopf rechts in der Toolbar als
-  ein Blatt mit großen Tabs. Im Querformat erscheint es neben dem Viewport, im Hochformat von unten.
+  ein Blatt mit großen Tabs. Das Blatt ist angedockt, es liegt nicht über dem Viewport: im Querformat
+  daneben, im Hochformat darunter – was man bearbeitet, bleibt im Bild.
 - Der Content Drawer belegt höchstens die halbe Höhe.
+- **Ein Blatt zur Zeit, alle gleich zu schließen**: Die Panels und der Drawer (Blueprints … Output Log)
+  haben denselben Kopf (44 px, Tabs oder Name, Schließen-Knopf fest am rechten Rand). Öffnet man das
+  eine, geht das andere zu. In der Statusleiste zeigt **Content Drawer** den Inhalt, **Output Log** das
+  Protokoll; ein zweiter Tipp auf denselben Knopf schließt den Drawer (so auch Ctrl+Space am Rechner).
+- **Lehrer und Roboter** behalten ihr Blatt, solange sie offen sind: eingeklappt auf den Kopf (die Bühne
+  hat den Platz), ausgeklappt per Tipp auf den Kopf, den Klapp-Knopf darin oder den Panels-Knopf. Die
+  Leiste „+ Keyframe / Grundpose" bleibt in beiden Fällen über dem Blatt erreichbar. Der
+  Schließen-Knopf verlässt den Lehrer. Abschnitte im Blatt („1 · Pose", „Mehr", die MAG-Verbindung)
+  klappen alle über einen Kopf mit Pfeil, fingerhoch.
 - **Play und Simulate sind immer mit einem Tipp erreichbar**, nie nur im Menü: Sie liegen zusammen mit
   dem Panels-Knopf in einem Dock am rechten Rand der Toolbar. Der Rest der Toolbar scrollt darunter
   durch, das Dock bleibt stehen – auch bei offenem Outliner/Details/World-Blatt, Content Drawer oder

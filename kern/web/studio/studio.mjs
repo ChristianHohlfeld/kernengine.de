@@ -1691,9 +1691,15 @@ class StudioPage {
   toggleDrawer(tab) {
     this.bpRestoreDrawer = false;   // (what one does with the drawer oneself counts - see bpOpen)
     const d = $("#drawer");
+    // The status bar's two buttons (and Ctrl+Space, Window > Output Log) work alike: each shows its side of the
+    // drawer - the content, the log - and puts the drawer away when that side is already the one shown.
+    const showing = d.hidden ? "" : this.dtab === "log" ? "log" : "content";
     if (tab === false) d.hidden = true;
+    else if (tab === "log") { d.hidden = showing === "log"; if (!d.hidden) this.drawerTab("log"); }
     else if (typeof tab === "string") { d.hidden = false; this.drawerTab(tab); }
-    else d.hidden = !d.hidden;
+    else { d.hidden = showing === "content"; if (!d.hidden && this.dtab === "log") this.drawerTab(this.contentTab || "place"); }
+    // (one sheet at a time on a phone: the drawer puts the panels away - a Lehrer's sheet folds to its head)
+    if (!d.hidden && $("#app").classList.contains("compact")) this.setPanels?.(false);
     $("#drawerBtn").classList.toggle("on", !d.hidden && this.dtab !== "log");
     $("#logBtn").classList.toggle("on", !d.hidden && this.dtab === "log");
     this.saveLayout();
@@ -1701,6 +1707,7 @@ class StudioPage {
 
   drawerTab(tab) {
     this.dtab = tab;
+    if (tab !== "log") this.contentTab = tab;   // (the content side's tab: where Content Drawer comes back to)
     for (const t of $$("#drawer .tab")) t.classList.toggle("active", t.dataset.dtab === tab);
     $("#placePane").hidden = tab !== "place";
     $("#bpPane").hidden = tab !== "blueprints";
@@ -2507,7 +2514,17 @@ class StudioPage {
     this.setPanels = open => {
       main.classList.toggle("panels-open", open);
       $("#panelsBtn").classList.toggle("on", open);
+      // (one sheet at a time on a phone: the panels put the drawer away - toggleDrawer does the same the other way)
+      if (open && app.classList.contains("compact") && !$("#drawer").hidden) this.toggleDrawer(false);
     };
+    // The Lehrer's and the Roboter's sheet: folded to its head or unfolded - by its fold button, or a tap on the
+    // folded head. Leaving them (their close button) leaves the editor without a sheet, as it was.
+    for (const panel of ["#trainerPanel", "#robotPanel"]) $(panel + " > .panel-head").addEventListener("click", e => {
+      if (!app.classList.contains("compact") || e.target.closest(".ph:not(.sheet-fold)")) return;
+      const open = main.classList.contains("panels-open");
+      if (e.target.closest(".sheet-fold") || !open) this.setPanels(!open);
+    });
+    for (const close of ["#trainerClose", "#robotClose"]) $(close).addEventListener("click", () => this.setPanels(false));
     for (const t of $$("#sideTabs .tab")) t.onclick = () => this.showPane(t.dataset.pane);
     $("#sideClose").onclick = () => this.setPanels(false);
     $("#panelsBtn").onclick = () => {

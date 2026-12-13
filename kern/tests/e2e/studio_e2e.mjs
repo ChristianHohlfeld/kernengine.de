@@ -912,7 +912,21 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await page.tap('#menubar .mb[data-menu="window"]');
   await until(() => page.locator(".menu").isVisible());
   await page.locator(".menu .mi", {hasText: "Content Drawer"}).tap();
-  await expect(["#playBtn", "#simBtn"], "Play and Simulate with the content drawer open");
+  await expect(["#playBtn", "#simBtn", "#drawerClose"], "Play, Simulate and the drawer's close button with the content drawer open");
+  // One sheet at a time, each closed the same way: the drawer put the panels away; the panels put the drawer away.
+  check(await until(async () => !(await page.locator("#side").isVisible())), `${tag}: the drawer puts the panels sheet away`);
+  await page.tap("#logBtn");
+  check(await until(async () => await page.locator("#logPane").isVisible() && !(await page.locator("#placePane").isVisible())), `${tag}: Output Log shows the log in the open drawer`);
+  await page.tap("#logBtn");
+  check(await until(() => page.locator("#drawer").isHidden()), `${tag}: Output Log again puts the drawer away`);
+  await page.tap("#drawerBtn");
+  check(await until(async () => await page.locator("#placePane").isVisible()), `${tag}: Content Drawer shows the content again`);
+  await page.tap("#panelsBtn");
+  check(await until(async () => await page.locator("#side").isVisible() && await page.locator("#drawer").isHidden()), `${tag}: the panels sheet puts the drawer away`);
+  {
+    const [view, side] = await page.evaluate(() => ["#viewArea", "#side"].map(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+    check(viewport.width > viewport.height ? view[2] <= side[0] + 1 : view[3] <= side[1] + 1, `${tag}: the sheet is docked beside the viewport, not over it`);
+  }
   await page.tap("#sideClose");
   await cmd(page, {cmd: "logicOpen", owner: 0});
   await expect(["#playBtn", "#simBtn", "#panelsBtn"], "Play and Simulate with the Logic editor open");
@@ -1235,9 +1249,17 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(apart(await pose(), home) > 0.05, "Lehrer on a phone: the finger poses real joints");
   await page.tap("#trCapture");
   check(await until(async () => (await state(page)).trainer.motion.keys.length === 2), "Lehrer on a phone: a tap on + Keyframe takes the pose");
-  // The panel is the sheet over the stage, as the editor's panels are.
+  // The panel is a sheet docked below the stage: folded to its head while one poses, unfolded by the head's
+  // fold button or the panels button - and the stage's bar stays under the fingers either way.
+  check(await reachable("#trainerFold") && await reachable("#trainerClose") && !(await page.locator("#trainer").isVisible()), "Lehrer on a phone: the sheet is folded to its head, with its fold and close buttons");
+  await page.tap("#trainerFold");
+  check(await until(() => page.locator("#trainer").isVisible()) && await until(() => reachable("#trCapture")), "Lehrer on a phone: the fold button unfolds the sheet; + Keyframe stays reachable above it");
+  await page.tap("#logBtn");
+  check(await until(async () => await page.locator("#logPane").isVisible() && !(await page.locator("#trainer").isVisible())) && await reachable("#drawerClose"), "Lehrer on a phone: the Output Log folds the Lehrer's sheet; its close button is at hand");
+  await page.tap("#drawerClose");
+  check(await until(() => page.locator("#drawer").isHidden()) && await reachable("#trainerFold"), "Lehrer on a phone: closing the log leaves the folded sheet");
   await page.tap("#panelsBtn");
-  check(await until(() => page.locator("#trainerPanel").isVisible()), "Lehrer on a phone: the panels button opens the Lehrer's panel as a sheet");
+  check(await until(() => page.locator("#trainer").isVisible()), "Lehrer on a phone: the panels button opens the Lehrer's panel as a sheet");
   await page.locator("#trStart").scrollIntoViewIfNeeded();
   check(await until(() => reachable("#trStart")), "Lehrer on a phone: Start is touch-sized in the sheet");
   check(await page.locator("#trKeys .tr-key").count() === 2 && !(await page.locator("#sideTabs").isVisible()), "Lehrer on a phone: the sheet shows the Lehrer, not the editor's tabs");
