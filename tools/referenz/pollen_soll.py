@@ -370,15 +370,20 @@ def foot_contacts(model, data, feet):
     return out, other
 
 
-def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch=None):
+def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch=None, scene_name=None, start=None):
     """One run. `cpu_index`: BAM's CPU controller exactly as it ships (see below); the SOLL is computed
     without it. `lift`: started this much higher (m). `watch`: an object with step(model, data) after
-    every physics step and tick(model, data, action, policy) after every control tick (belohnung_soll.py)."""
+    every physics step and tick(model, data, action, policy) after every control tick (belohnung_soll.py);
+    if it has before(tick, policy), that is called before each tick's observation (aufstehen_soll.py: the
+    tick's commands). `scene_name`: this scene of Pollen's, not the run's own. `start`: the robot begins
+    as a simulator's reset leaves it, not as infer_policy.py's main() - {"z": the trunk's height (m),
+    "q": its attitude (w, x, y, z), "gelenk": the servo joints relative to home}, at rest, every servo
+    holding its angle until the first action reaches it."""
     label, vx, vy, wz, seconds = lauf
     studio = label.endswith("_studio")
     rollers = label.startswith("rollen")
     play = label.endswith("_spiel")
-    scene_name = ROLLER_SCENE if rollers else PLAY_SCENE if play else RUN_SCENE
+    scene_name = scene_name or (ROLLER_SCENE if rollers else PLAY_SCENE if play else RUN_SCENE)
     scene = os.path.join(repo, ROBOT_DIR, scene_name)
     if rollers:
         onnx = os.path.join(os.path.dirname(onnx), "roller.onnx")
@@ -425,8 +430,17 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
     data.qpos[qadr + 3:qadr + 7] = [1, 0, 0, 0]
     for i, index in enumerate(policy.joint_qpos_indices):
         data.qpos[index] = policy.default_pose[i]
+    pose = policy.default_pose
+    if start:
+        pose = policy.default_pose + np.array(start["gelenk"], dtype=np.float32)
+        data.qpos[qadr + 2] = start["z"]
+        data.qpos[qadr + 3:qadr + 7] = start["q"]
+        for i, index in enumerate(policy.joint_qpos_indices):
+            data.qpos[index] = pose[i]
+        # (the commands on their way through the bus: the pose it starts in)
+        policy.action_buffer = [(pose - policy.default_pose) / policy.action_scale for _ in policy.action_buffer]
     bam_ctrl.reset(data.qpos)
-    policy.set_position_targets(policy.default_pose)
+    policy.set_position_targets(pose)
     mujoco.mj_forward(model, data)
     # What stands on the floor: the two soles, on the skates the four tyres (in the order of the model).
     feet = wheel_frames(model, data) if rollers else foot_frames(model, data)
@@ -467,6 +481,8 @@ def run(repo, ip, onnx, lauf, cpu_index=False, lift=0.0, soles_only=False, watch
             policy.trigger_ground_pick()
         policy.update_ground_pick_phase(CONTROL_DT)
         policy.update_behavior(CONTROL_DT)
+        if watch and hasattr(watch, "before"):
+            watch.before(tick, policy)
         if studio:
             state["cmd"] += STUDIO_CMD_ALPHA * (target - state["cmd"])
             policy.vel_cmd = state["cmd"].astype(np.float32)
