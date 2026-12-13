@@ -169,14 +169,20 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 
 ## 9. Netz auf die Ente
 
+Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen. Deshalb läuft die Ente in der
+**Gangart alpha**: das eigene Netz als `alpha_walking.onnx`, daneben Pollens `alpha_stand.onnx`, das sie
+aus jeder Lage aufrichtet (docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen).
+
 - Als Datei (das Netz aus Schritt 8):
 
 ```
-scp velstand.onnx root@<ente>.local:/opt/kern-robot/policies/velstand.onnx
+scp velstand.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.onnx
 ssh root@<ente>.local systemctl restart kern-robotd
 ```
 
-- Oder im Panel: unter „Lehrer“ ein Netz des Levels „Als Laufnetz“ senden.
+- Oder im Panel: unter „Lehrer“ ein Netz des Levels als `alpha_walking.onnx` senden.
+- Im Panel unter „Laufen (Kern-Regler)“: Gangart **alpha_walking + alpha_stand**. „Pause beim Hochheben“
+  bleibt auf „automatisch“ (mit einem Lehrer-Netz aus: Die Erkennung kennt Pollens Gangart, nicht diese).
 
 Beim Start des Reglers meldet der Daemon im Protokoll, für welche Servos das Netz trainiert ist
 („trained by Kern for this duck's HD-1910 servos … it runs as trained“). Ein Netz von Kerns Lehrer läuft
@@ -195,7 +201,7 @@ ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht is
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
-2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart velstand → „Laufen“. Die Ente richtet sich
+2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (Schritt 9) → „Laufen“. Die Ente richtet sich
    eine Sekunde lang in die Grundpose auf und hält sie. Erwartet: kein Zittern, kein Brummen, kein
    Servo über 50 °C, die Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung
    dieses Gelenks prüfen (Schritt 5).

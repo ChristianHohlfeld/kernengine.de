@@ -145,7 +145,11 @@ Abweichung 0).
 
 Gangart velstand oder alpha (alpha_walking + alpha_stand). Ein im Lehrer trainiertes Laufnetz ersetzt per
 Knopf eine Datei des Policy-Sets auf der Ente (`velstand.onnx` …, gespeichert unter `--policies`), der Regler
-läuft sofort darauf.
+läuft sofort darauf. **Der Weg für die HD-1910-Ente ist die Gangart alpha mit dem Lehrer-Netz als
+`alpha_walking.onnx`**: Es läuft, Pollens `alpha_stand.onnx` steht auf (docs/walker.md, „Eigenes
+Laufnetz“, mit den Messwerten). Die Pause beim Hochheben (Feld „Pause beim Hochheben“, Operation
+`pickup`: `auto`, `on`, `off`) ist mit einem Lehrer-Netz auf `auto` aus; der Daemon sagt es beim Start im
+Protokoll.
 
 Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
 Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie
