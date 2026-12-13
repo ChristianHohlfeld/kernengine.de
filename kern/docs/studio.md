@@ -278,7 +278,33 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
   über der Bühne): drei Schritte – „1 · Posieren“ (Name, Länge, Höhe und Neigung des Rumpfs, Keyframes),
   „2 · Trainieren“ (auf diesem Gerät oder auf mag; Start / Pause / Stopp; Checkpoints und
   Experteneinstellungen unter „Mehr“), Fortschritt mit Kurve, „3 · Bewegungen dieses Levels“.
-  Das Panel lehrt eine Aufgabe: eine Bewegung aus Keyframes (`docs/keyframe-lehrer.md`).
+  Auf diesem Gerät lehrt das Panel eine Aufgabe: eine Bewegung aus Keyframes (`docs/keyframe-lehrer.md`).
+- **Auf mag: der eigene Roboter und Pollens Rezepte.** Mit „Wo: Auf mag“ fragt das Panel mag, was es
+  trainiert (`GET /v1/info`, [lehrer-mag.md](lehrer-mag.md)), und bietet genau das an:
+  - **Was:** die Bewegung des Levels (wie bisher) oder eines von Pollens Rezepten – **Laufen** (`velocity`)
+    und **Aufstehen** (`standup`). Ein Rezept hat keine Keyframes; Schritt „1 · Posieren“ ist dann weggeräumt.
+    Vorgeschlagen werden Pollens Obergrenze der Iterationen (50 000 beim Laufen, 15 000 beim Aufstehen) und
+    4096 Enten über mags Worker (bei 56 Workern 73 je Worker).
+  - **Roboter des Trainings:** die Servos (die Namen des Trainers – `xl330`, Pollens, voreingestellt; `hd1910`,
+    `hd1910-b` – und eigene, vermessene, deren Profil `kern/servos/<name>.json` in mags Checkout liegt) und
+    optional das gewogene Gewicht in kg (0,3 bis 2; leer: aus dem Bereich des Servoprofils). Beides gilt für
+    jedes Training auf mag, auch für die Bewegung des Levels; das lokale Training rechnet immer mit Pollens
+    Servos. Die letzte Wahl merkt sich das Gerät.
+  - **„Endet, wenn seine Netze mags Prüfung bestehen“** (nur bei Aufgaben, die mag prüft: Laufen und
+    Aufstehen; voreingestellt, 3 in Folge): Die Iterationen sind dann nur die Obergrenze. mag beendet das
+    Training selbst; das Panel meldet „auf mag gestoppt, nicht von diesem Studio“, und es lässt sich
+    fortsetzen. Ohne Haken läuft es bis zur letzten Iteration oder bis jemand stoppt.
+  - **„Geht von mags weitestem Training … weiter“** (bei den Rezepten, voreingestellt): Das Panel nennt mag
+    dessen frühere Läufe derselben Aufgabe (`goOnFrom`), mag nimmt den weitesten mit denselben Servos, und
+    das Panel sagt, von welchem es weitergeht – oder dass es von null beginnt.
+  - Unter den Wahlen steht in einem Satz, was „Start“ beginnt (Aufgabe, Roboter, Obergrenze, Enten, Ende).
+  - **Ergebnis:** Fortschritt, Kurve und frühere Läufe wie bei jedem Lauf auf mag; beim Laufen die Prüfung
+    auf den Kacheln, beim Aufstehen „Am Ende oben (von 5 Startlagen)“. Ein Laufnetz läuft mit jedem
+    Checkpoint auf der Testbühne vor und geht mit **„Als Laufnetz auf die echte Ente“** an das Roboter-Panel
+    (bei Gangart alpha als `alpha_walking.onnx`; die Ente muss dort verbunden sein). Ein Aufsteh-Netz lässt
+    sich herunterladen; zeigen oder senden kann das Studio es noch nicht.
+  - Ein mag mit älterem Dienst nennt weder Aufgaben noch Roboter: Das Panel bietet dann nur die Bewegung
+    des Levels für Pollens Servos an und sagt das.
 - **Training:** standardmäßig lokal in Web Workern der Seite, je Worker ein `kern_lehrer.wasm` (Sammler und ein Lerner).
   Unter „2 · Trainieren“ → Wo ist optional MAG als privater nativer Trainingsserver wählbar ([Installation und Grenzen](lehrer-mag.md)).
   Es läuft weiter, während man bearbeitet, spielt oder den Arbeitsbereich verlässt; der Knopf in der

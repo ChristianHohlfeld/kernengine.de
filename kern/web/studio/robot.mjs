@@ -625,12 +625,28 @@ export class RobotPanel {
   }
 
   async sendPolicy(name) {
-    // the walking network of the gait the duck is on: the alpha gait's alpha_walking.onnx, or velstand.onnx
+    this.policyToDuck(name, () => {
+      const net = this.engine.command({cmd: "trainerNet", name});
+      if (!net?.ok) this.toast(tr(net?.error || "The level has no such network"));
+      return net?.ok ? net.onnx : null;
+    });
+  }
+
+  /** A walking network the Lehrer trained (a training of the task "velocity"; trainer.mjs hands it
+   *  over, Base64) becomes the duck's: asked for in the Lehrer's panel, sent from here. */
+  sendWalking(name, onnx) {
+    if (!this.open) this.toggle(true);
+    if (!this.info) { this.toast(tr("Connect to the duck first (Roboter panel), then send the network again.")); return; }
+    this.policyToDuck(name, () => onnx);
+  }
+
+  /** `name`'s network (onnx(): its bytes as Base64, or null) replaces the walking network of the gait the
+   *  duck is on: the alpha gait's alpha_walking.onnx, or velstand.onnx. */
+  policyToDuck(name, onnx) {
     const file = this.el.rbGait.value === "alpha" ? "alpha_walking.onnx" : "velstand.onnx";
     if (!confirm(`${name}: ${tr("replace the duck's walking network with it?")} (${file})`)) return;
-    const net = this.engine.command({cmd: "trainerNet", name});
-    if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
-    this.act("policy", {file, onnx: net.onnx}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
+    const bytes = onnx();
+    if (bytes) this.act("policy", {file, onnx: bytes}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
   }
 
   // ---- a gamepad (the Gamepad API), as the robot's pad drives it ----

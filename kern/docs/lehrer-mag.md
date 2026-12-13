@@ -223,6 +223,47 @@ tailscale serve status
 Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf den Lehrer-Port zugreifen. Kein Funnel und keine weitere Weiterleitung des Loopback-Ports. Jeder berechtigte Client kann Trainingsaufträge steuern; der feste X-Kern-Lehrer-Header ist kein Geheimnis, sondern verhindert einfache browserbasierte Cross-Origin-Schreibanfragen zusammen mit der Origin-Prüfung. Der Dienst muss ausdrücklich mit --tailnet-only gestartet werden. Im Editor die HTTPS-Adresse aus der Ausgabe (inkl. Port) einmalig in den Verbindungseinstellungen eintragen. Im Browser ggf. den lokalen Netzwerkzugriff erlauben. Die private Adresse bleibt auf dem Gerät und wird nicht in die öffentliche Website eingebaut. HTTP-Status und Methode (ohne Nutzdaten, Header oder Job-IDs) erscheinen im Journal.
 
 
+## Aus dem Studio: der eigene Roboter, Pollens Rezepte
+
+Ein Training für die eigene Ente braucht keinen Dauerauftrag mehr: Im Lehrer („2 · Trainieren“, Wo: Auf
+mag) wählt man, **was** trainiert wird (die Bewegung des Levels, Laufen `velocity`, Aufstehen `standup`),
+den **Roboter** (Servos, optional das gewogene Gewicht) und ob das Training **durch seine Prüfungen
+endet** ([studio.md](studio.md), „Der Lehrer“). Der Dauerauftrag bleibt der Weg für Folgen, die ohne
+Zutun nacheinander laufen sollen (unten, „Stufen“).
+
+Was das Studio anbietet, sagt ihm der Dienst – nichts davon steht ein zweites Mal im Studio:
+
+| `GET /v1/info` | Bedeutung |
+|---|---|
+| `build`, `service`, `program`, `workers`, `gpuRequired` | wie bisher: Kennung des Trainers, Dienstdatei, Trainer-Binary, Worker |
+| `tasks` | die benannten Aufgaben, die ein Job nennen darf (`TASKS`: `jump`, `stand`, `velocity`, `standup`); dazu jede `motion:{…}` und `scenario:{…}` |
+| `checkedTasks`, `checkEvery` | die Aufgaben, deren Netze mag prüft (`velocity`, `standup`), und alle wie viele Runden (500). Die Liste führt `lehrer_remote.py` (`CHECKED_TASKS`, `CHECK_EVERY`); geprüft wird in `mag-bericht.sh`, und `lehrer_remote_test.py` hält beide gegeneinander |
+| `servos`, `ownServos` | die Servos des Trainers mit Namen (`SERVOS`) und die eigenen, deren Profil `kern/servos/<name>.json` in mags Checkout liegt |
+| `envsMax` | Enten je Worker, höchstens: 4096 in allen, durch die Worker geteilt und abgerundet |
+
+Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`validate`):
+
+| Feld | Bedeutung |
+|---|---|
+| `id`, `build` | UUID des Jobs; die Kennung des Trainers, die die des Dienstes sein muss |
+| `task`, `iterations`, `envs`, `seed` | Aufgabe, Runden (1 bis 100 000), Enten je Worker (1 bis `envsMax`), Seed |
+| `initStd`, `learningRate` | optional, die beiden PPO-Einstellungen (0 bis 1) |
+| `servo` | optional, ein Name aus `servos` oder `ownServos`; ohne: Pollens `xl330` |
+| `robotMass` | optional, das Gewicht der gebauten Ente in kg (0,3 bis 2); ohne: aus dem Bereich des Servoprofils |
+| `endAfterPasses` | optional, 1 bis 100: Das Training endet, sobald so viele geprüfte Netze in Folge bestanden haben („Stufen“, unten); `iterations` ist dann die Obergrenze. Wirkt nur bei Aufgaben aus `checkedTasks` – das Studio bietet es nur dort an |
+| `goOnFrom` | optional, bis zu 32 Job-IDs: der Dienst nimmt den weitesten Lauf derselben Aufgabe und Servos („Weiter statt von null“); das Studio nennt die früheren Läufe der Aufgabe aus `GET /v1/jobs` |
+
+Das Ende durch die Prüfungen kommt von `mag-bericht.sh`, das mit dem Timer läuft (alle fünf Minuten): Es
+liest `endAfterPasses` aus `/v1/current` und stoppt den Job wie eine Person. Der Lauf steht danach auf
+„stopped“; das Studio meldet, dass nicht es selbst gestoppt hat, und bietet das Fortsetzen an. Auch die
+Netze eines Trainings aus dem Studio gehen alle 500 Runden als Zweig `netz/<Aufgabe>-<Lauf>-<Runde>` ins
+(öffentliche) Repository, ein bestandenes zusätzlich nach `netz/<Aufgabe>-<Servo>-bestanden` (unten,
+„Netz-Prüfung“).
+
+Ein eigener Servo steht dem Studio erst zur Wahl, wenn sein Profil eingecheckt und auf mag angekommen
+ist. Nicht geprüft ist das Ganze gegen einen echten mag: Die Tests fahren den Dienst mit einem
+nachgestellten Trainer und das Studio gegen nachgestellte Antworten (unten, „Prüfungen“).
+
 ## Der Dauerauftrag: was mag von selbst trainiert
 
 `kern/tools/mag-auftrag.json` nennt ein Training: Aufgabe, Iterationen, Enten in allen
@@ -331,8 +372,8 @@ Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity -
   in `build-hip/netz-pruefung.log` und im Bericht („Netz-Prüfungen“).
 - **`netz/velocity-hd1910-bestanden`** ist immer das neueste Netz, das bestanden hat: das Netz für die
   Ente (`git fetch origin netz/velocity-hd1910-bestanden && git show FETCH_HEAD:n.onnx > velstand.onnx`).
-  Das Training läuft danach weiter und wird besser; gestoppt wird es von Hand (im Studio), nicht von
-  der Prüfung.
+  Das Training läuft danach weiter und wird besser; gestoppt wird es von Hand (im Studio) – oder von
+  der Prüfung, wenn der Job `endAfterPasses` trägt.
 - Die Prüfung läuft auf einem Kern mit niedrigster Priorität, drei bis fünf Minuten;
   `KERN_NETZ_PRUEFEN=0` schaltet sie ab.
 
@@ -380,8 +421,9 @@ es trotzdem, ohne dass der Lauf unterbrochen wird.
 
 ## Lauf und Ressourcen
 
-Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
-bestehenden PPO-Einstellungen. Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
+Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen, die beiden
+bestehenden PPO-Einstellungen und, was oben unter „Aus dem Studio“ steht (Roboter, Ende durch die
+Prüfungen, Weitergehen). Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
 keine CPU-Quote – auf einem mag, der frei ist; was ein Training von mag nehmen darf und wann es
 beginnt, steht unter „Schutz“. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
 Idol-GPU-Aufgabe darf fertig werden (nicht mitten in GPU-Arbeit einfrieren); danach pausiert
@@ -413,6 +455,10 @@ automatisch wiedergefunden. Ein Reload sendet weder einen Start- noch einen Stop
 Eine zuvor ausdrücklich angeforderte Beendigung wird ausschließlich für dieselbe Job-ID
 erneut zugestellt, falls nötig. Ein wiederverbundener Lauf übernimmt Fortschritt und Steuerung;
 der Download ist verfügbar, aber kein automatischer Import in ein möglicherweise anderes Level.
+Antwortet mag nicht (keine Verbindung, keine Antwort in der Zeit, ein HTTP-Fehler), meldet das Panel die
+unterbrochene Verbindung und fragt von selbst wieder; ein Fehler des Studios selbst ist kein
+Verbindungsproblem: Er steht mit seiner Meldung als „Studio-Fehler: …“ im Status und in der Konsole,
+und nichts fragt von selbst weiter (`trainerRemoteFailure`, `studioFault` in `trainer.mjs`).
 "Mit MAG wiederverbinden" bleibt für eine manuelle Abfrage verfügbar. Ohne laufenden Job bleibt
 Lokal die Voreinstellung. Die Kurve eines Laufs (`GET /v1/jobs/<id>/history`) liest der Dienst aus dessen
 `training.log`: je Iteration Rückgabe und Episodenlänge, bei jedem gesicherten Netz auch dessen Prüfung.
@@ -524,6 +570,11 @@ kern/tests/mag_schutz_test.sh
 Die Tests verwenden einen simulierten Trainer und prüfen HTTP, Origin- und Header-Prüfung, Versionskonflikt,
 Ressourcensperren, Pause, Resume, Stopp, Ergebnisübertragung und Wiederherstellung, dazu die Schranke
 (ein Training wartet, bis mag gesund ist) und den Start mit den Workern, die passen.
+Für das Training aus dem Studio: was `/v1/info` nennt und dass ein Job es tragen darf, die Liste der
+geprüften Aufgaben gegen `mag-bericht.sh`, ein Lauf-Job mit Servos, Gewicht und `endAfterPasses` bis zum
+Trainer (`lehrer_remote_test.py`); was das Panel daraus anbietet und sendet (`lehrer_remote_test.mjs`);
+das Panel im Browser gegen nachgestellte Antworten von mag, auch am Telefon (`e2e/studio_e2e.mjs`,
+„Lehrer and mag“).
 `mag_schutz_test.sh` stellt der Schranke die Zustände vom 11. und 12.12.2026 nach (zwei Minuten nach
 dem Boot, Kernel im Treiber gestorben, Treiber ohne Wächter, Netzwerk-Sperre gehalten, sshd grüßt
 nicht, wenig RAM, Last) und prüft den OOM-Schutz an einem nachgebauten cgroup-Baum.

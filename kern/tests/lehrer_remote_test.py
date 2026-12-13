@@ -515,6 +515,62 @@ class RemoteTest(unittest.TestCase):
             self.assertIn("--profil "+str(servos/"hd1910-chris.json"),argv.read_text().splitlines()[-1])
             self.server.job.control("stop");self.server.job.thread.join(10)
 
+    def test_info_says_what_this_mag_trains(self):
+        # The Studio offers exactly what /v1/info names: the named tasks and which of them mag checks,
+        # how often, the robots (the trainer's servos by name, one's own by the profiles of this
+        # checkout) and the ducks a worker may have. Whatever it names, a job may carry.
+        import re
+        servos=self.root/"servos";servos.mkdir()
+        for name in ("hd1910-chris.json","hd1910.json","Not A Servo.json","README.md"):(servos/name).write_text("{}")
+        with patch.object(remote,"SERVO_DIR",servos):
+            info=self.request("/v1/info")[2]
+            self.assertEqual(info["servos"],list(remote.SERVOS))
+            self.assertEqual(info["ownServos"],["hd1910-chris"])
+            for servo in info["servos"]+info["ownServos"]:
+                remote.validate({**self.body,"servo":servo},BUILD,4)
+        self.assertEqual(info["tasks"],["jump","stand","velocity","standup"])
+        for task in info["tasks"]:
+            self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
+        self.assertEqual(info["envsMax"],max(1,4096//len(os.sched_getaffinity(0))))
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":info["envsMax"]+1})[0],400)
+        with patch.object(remote,"SERVO_DIR",self.root/"none"):
+            self.assertEqual(self.request("/v1/info")[2]["ownServos"],[])
+        # The tasks it says mag checks are the ones mag-bericht.sh checks (a training of another
+        # task never ends by its checks: nothing gives its networks a verdict).
+        self.assertEqual(info["checkedTasks"],["velocity","standup"])
+        self.assertTrue(set(info["checkedTasks"])<=set(info["tasks"]))
+        checks=[line for line in (TOOLS/"mag-bericht.sh").read_text().splitlines() if "KERN_NETZ_PRUEFEN:-1" in line]
+        self.assertEqual(len(checks),1)
+        self.assertEqual(set(re.findall(r'\[ "\$kind" = ([a-z_]+) \]',checks[0])),set(remote.CHECKED_TASKS))
+        self.assertEqual(info["checkEvery"],500)
+        self.assertEqual(re.findall(r'\$\{KERN_NETZ_EVERY:-(\d+)\}',(TOOLS/"mag-bericht.sh").read_text()),[str(remote.CHECK_EVERY)])
+
+    def test_a_training_for_ones_own_robot_that_ends_by_its_checks(self):
+        # What the Studio's Lehrer posts for the built duck: Pollen's walking recipe, the duck's servos,
+        # its weight, and the end by mag's checks - the trainer gets the robot, the job keeps the
+        # passes for mag-bericht.sh (which reads them from /v1/current and asks the training to end).
+        argv=self.root/"argv"
+        Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        body={**self.body,"task":"velocity","servo":"hd1910","robotMass":0.82,"endAfterPasses":3}
+        code,_,job=self.request("/v1/jobs",body)
+        self.assertEqual(code,200)
+        self.assertEqual(job["taskKind"],"velocity")
+        self.assertEqual({k:job["config"].get(k) for k in ("task","servo","robotMass","endAfterPasses")},
+                         {"task":"velocity","servo":"hd1910","robotMass":0.82,"endAfterPasses":3})
+        self.assertEqual(self.request("/v1/jobs",body)[2]["id"],self.id)   # (posted twice: the same job)
+        self.wait(lambda d:d["state"]=="running" and argv.exists())
+        line=argv.read_text().splitlines()[-1]
+        for said in ("--task velocity","--profil hd1910","--masse 0.82"):
+            self.assertIn(said,line)
+        self.assertNotIn("endAfterPasses",line)   # (the trainer does not end itself: mag's check asks)
+        self.assertEqual(self.request("/v1/current")[2]["config"]["endAfterPasses"],3)
+        # (ended as mag-bericht.sh ends it: stopped, its network and checkpoint kept, listed with its task)
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"stopped")
+        self.server.job.thread.join(10)
+        listed=self.request("/v1/jobs")[2]["jobs"][0]
+        self.assertEqual((listed["id"],listed["taskKind"],listed["name"],listed["network"]),(self.id,"velocity","velocity",True))
+
     def test_a_training_starts_with_the_workers_that_fit(self):
         # A checkpoint holds its ducks: with another number of workers than it was saved with, its
         # learner goes on with fresh ducks (--weiter-von), it is not resumed.
