@@ -227,7 +227,9 @@ Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf de
 
 `kern/tools/mag-auftrag.json` nennt ein Training: Aufgabe, Iterationen, Enten in allen
 (`envsTotal`, je Worker abgerundet), Seed und, wenn nicht Pollens XL330, die Servos des Roboters
-(`servo`: `hd1910`, im Job `servo`, für `kern_lehrer --profil`). Ist die gebaute Ente gewogen, steht ihr
+(`servo`, im Job `servo`, für `kern_lehrer --profil`: ein Name des Trainers – `hd1910`, `hd1910-b` – oder
+der eines eigenen, vermessenen Servos, dessen Profil `kern/servos/<name>.json` dann zum Auftrag gehört;
+docs/kalibrierung.md, „Der eigene Fit“). Ist die gebaute Ente gewogen, steht ihr
 Gewicht in kg dabei (`robotMass`, für `kern_lehrer --masse`); sonst zieht das Training es aus dem
 Bereich, den das Servo-Profil nennt. Jeder Lauf der Aktualisierung, der den Dienst als den
 des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Trainer (der Schlüssel steht in

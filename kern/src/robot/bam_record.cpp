@@ -89,6 +89,12 @@ json::Value bam_record(Bus& bus, const BamRecording& r, std::string* why) {
   Reply ph = bus.read(r.id, kRegPhase, 1);
   if (!ph.ok()) return fail("servo " + std::to_string(r.id) + " does not answer");
   const f64 speed_unit = (ph.params[0] & 0x04) ? 1.0 : 50.0;
+  // The servo as the walking controller has it (ServoOps::release_speed): no acceleration ramp, the
+  // running speed at "no limit" (phase bit 3: 0 is fastest, else 3000 steps/s). BAM's record.py leaves
+  // both as it finds them; the fit is of the servo as the robot runs it, so the drive sets them first -
+  // what the firmware still does to a goal then is what the fit's max_velocity measures.
+  bus.write_u8(r.id, kRegAcc, 0);
+  bus.write_u16(r.id, kRegSpeed, static_cast<u16>((ph.params[0] & 0x08) ? 0 : static_cast<i32>(3000 / speed_unit)));
   // Position mode (record.py: set_mode 0). The mode is in the EEPROM: written only where it is another.
   Reply mode = bus.read(r.id, kRegMode, 1);
   if (mode.ok() && mode.params[0] != 0) {

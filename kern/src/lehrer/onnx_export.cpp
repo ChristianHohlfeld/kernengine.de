@@ -145,6 +145,8 @@ std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::
       {"task", task},
       {"lehrer", "Kern (C++ PPO on Box3D)"},
       {"servo", servo.name},
+      // (the servo that model is a fit of, "hd1910": a robot's daemon knows the device, not every fit)
+      {"servo_device", game::servo_motor(servo.motor) ? game::servo_motor(servo.motor)->device : ""},
       {"robot_mass_kg", mass[0] ? mass : "model"},
   };
 }

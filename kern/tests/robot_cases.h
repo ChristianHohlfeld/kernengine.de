@@ -456,8 +456,19 @@ TEST(robot_bam_drive_writes_bams_log_on_the_virtual_servo) {
   BamRecording bad = r;
   bad.trajectory = "brutal";
   CHECK(bam_record(bus, bad, &why).is_null() && why.find("unknown trajectory") != std::string::npos);
+  // (a servo left slowed down - by a tool, an aborted run: the drive measures it as the walking
+  // controller runs it, ServoOps::release_speed - no acceleration ramp, the running speed free)
+  vb.servo(7)->r[kRegAcc] = 50;
+  vb.servo(7)->r[kRegSpeed] = 0xf4;
+  vb.servo(7)->r[kRegSpeed + 1] = 0x01;
   const kern::json::Value log = bam_record(bus, r, &why);
   CHECK(!log.is_null());
+  {
+    const kern::u8 phase = vb.servo(7)->r[kRegPhase];
+    const int free_speed = (phase & 0x08) ? 0 : ((phase & 0x04) ? 3000 : 60);
+    CHECK(vb.servo(7)->r[kRegAcc] == 0);
+    CHECK((vb.servo(7)->r[kRegSpeed] | (vb.servo(7)->r[kRegSpeed + 1] << 8)) == free_speed);
+  }
   CHECK(log["mass"].as_number() == 0.2 && log["length"].as_number() == 0.1 && log["kp"].as_number() == 16);
   CHECK(log["motor"].as_string() == "hd1910" && log["trajectory"].as_string() == "lift_and_drop" && log["vin"].as_number() == 7.4);
   const kern::json::Value& e = log["entries"];

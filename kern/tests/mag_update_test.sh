@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18805   # (14b uses order_port + 1)
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18805 servo_port=18806   # (14b uses order_port + 1)
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -53,6 +53,15 @@ w="$(release "the trainer, another again; the same standing order")"
 sed -i 's/r.add("upright", 3.0f, upright(p));/r.add("upright", 3.5f, upright(p));/' "$tasks"
 printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3, "note": "the physics fixed"}' > "$work/origin/kern/tools/mag-auftrag.json"
 n="$(release "the trainer, another, and the standing order renewed")"
+# (the order on one's own servo, kern/servos: E; F another trainer with the same order and servo; G the servo measured anew)
+mkdir -p "$work/origin/kern/servos"
+printf '%s\n' '{"name": "hd1910-test", "measured": 1}' > "$work/origin/kern/servos/hd1910-test.json"
+printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3, "servo": "hd1910-test"}' > "$work/origin/kern/tools/mag-auftrag.json"
+e="$(release "the standing order on one's own servo")"
+sed -i 's/r.add("upright", 3.5f, upright(p));/r.add("upright", 4.0f, upright(p));/' "$tasks"
+f="$(release "the trainer, another again; the same order on the same servo")"
+printf '%s\n' '{"name": "hd1910-test", "measured": 2}' > "$work/origin/kern/servos/hd1910-test.json"
+g="$(release "the servo measured anew")"
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
 [ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" != "$(mag_of "$s")" ] && [ "$(mag_of "$p")" != "$(mag_of "$r")" ] && [ "$(mag_of "$z")" != "$(mag_of "$p")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files (and the trainer's sources)"
@@ -305,6 +314,22 @@ live "$n" "$t1"
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" timeout 25 "$update" --auto 2>&1)"; set -e
 case "$out" in *"it waits"*) echo "$out" | tail -20; fail "renewed order: the release waited";; esac
 [ "$(head_of)" = "$n" ] || { echo "$out" | tail -20; fail "renewed order: N was not checked out"; }
+echo "14d. the order trains on one's own servo (kern/servos/<name>.json): a release with another trainer that leaves order and profile waits"
+git -C "$co" fetch --quiet origin
+git -C "$co" checkout --quiet --detach "$e"   # (mag's checkout with the order on its own servo)
+servo_note="$(printf '%s %s\n' "$(git -C "$co" rev-parse "$e:kern/tools/mag-auftrag.json")" "$(git -C "$co" rev-parse "$e:kern/servos/hd1910-test.json")" | git hash-object --stdin)"
+servo_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$servo_note" "$t2")"
+mock "$servo_port" "$t2" "$(service_of "$e")" running "$(service_of "$e")" "$(git hash-object "$co/build-hip/kern_lehrer")" "$servo_job"
+for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$servo_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
+live "$f" "$t1"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$servo_port" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "own servo, waits: exit $?"; }
+case "$out" in *"release ${f:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "own servo, waits said: $out";; esac
+[ "$(head_of)" = "$e" ] || fail "own servo, waits: something was checked out"
+echo "14e. the servo measured anew (another profile under its name) is another order: the release does not wait - it is checked out"
+live "$g" "$t1"
+set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$servo_port" timeout 25 "$update" --auto 2>&1)"; set -e
+case "$out" in *"it waits"*) echo "$out" | tail -20; fail "servo measured anew: the release waited";; esac
+[ "$(head_of)" = "$g" ] || { echo "$out" | tail -20; fail "servo measured anew: G was not checked out"; }
 echo "15. mag reports how it trains: a commit on mag/bericht in the origin after each other (no force), bericht.txt"
 git -C "$work/origin" show mag/bericht:bericht.txt 2>/dev/null | grep -q "^Bericht von mag" || fail "the updater's runs sent no report to mag/bericht"
 before="$(git -C "$work/origin" rev-parse mag/bericht)"

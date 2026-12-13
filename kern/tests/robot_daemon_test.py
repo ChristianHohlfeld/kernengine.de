@@ -57,7 +57,7 @@ class Ws:
         import hashlib
         want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         check(b"101" in head.split(b"\r\n")[0] and want.encode() in head, "the WebSocket handshake (Sec-WebSocket-Accept)")
-        self.buf, self.seq = b"", 0
+        self.buf, self.seq, self.logs = b"", 0, []
 
     def send(self, obj):
         data = json.dumps(obj).encode()
@@ -88,6 +88,8 @@ class Ws:
         self.send({"seq": self.seq, "op": op, **kw})
         while True:
             m = self.frame()
+            if m.get("t") == "log":
+                self.logs.append(m)   # (what the duck says on the way, for the checks that read it)
             if m.get("seq") == self.seq:
                 return m
 
@@ -410,6 +412,27 @@ def main():
         check(pk["ok"] and pk["pickup"] == "off", "the pick-up pause switched off")
         check(not ws.op("pickup", pickup="sometimes")["ok"], "... auto, on or off only")
         check(ws.op("pickup", pickup="auto")["pickup"] == "auto", "... and back to auto")
+        # a walking network of Kern's Lehrer for this duck's servos (kern/policies/velocity_hd1910.onnx) as the
+        # alpha gait's: the duck says that it runs as trained, and what the pause when lifted does with it -
+        # whatever that setting is, it does not call the network one for other servos
+        own = open(os.path.join(KERN, "policies", "velocity_hd1910.onnx"), "rb").read()
+        pollens = open(os.path.join(KERN, "third_party", "microduck", "alpha_walking.onnx"), "rb").read()
+        check(ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(own).decode())["ok"], "the Lehrer's walking network as alpha_walking.onnx")
+        ws.op("gait", gait="alpha")
+        for setting, says in (("off", None), ("auto", "the pause when lifted is off"), ("on", "the pause when lifted is on")):
+            ws.op("pickup", pickup=setting)
+            ws.logs.clear()
+            ws.op("walk", on=1)
+            time.sleep(0.3)
+            ws.op("walk", on=0)
+            said = [m["text"] for m in ws.logs if m.get("cat") == "policy"]
+            check(any("trained by Kern for this duck's HD-1910 servos" in t for t in said) and not any("this duck has HD-1910" in t for t in said),
+                  f"pickup {setting}: the Lehrer's network is said to be this duck's ({said})")
+            check(any("pause when lifted" in t for t in said) == (says is not None) and (says is None or any(says in t for t in said)),
+                  f"pickup {setting}: what the pause when lifted does with it is said")
+        ws.op("pickup", pickup="auto")
+        check(ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(pollens).decode())["ok"], "... and Pollen's back")
+        ws.op("gait", gait="velstand")
         # the Studio's saved poses, the Lebendigkeit, directions, the register table
         sp = ws.op("save_pose", name="test pose")
         check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")

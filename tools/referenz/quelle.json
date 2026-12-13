@@ -9,5 +9,7 @@
    "dateien": ["robotd/src/main.rs", "robotd/src/control.rs", "duck-control/src/fall.rs", "duck-control/src/safety.rs", "robotd-params/src/lib.rs", "deploy/robotd.toml", "autod/src/getup.rs", "autod/src/main.rs"]},
  "python": "3.12",
  "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1", "warp-lang": "1.12.0", "mujoco-warp": "3.8.1"},
+ "pakete_fit": {"colorama": "0.4.6", "optuna": "5.1.0", "cmaes": "0.13.1", "wandb": "0.31.3"},
+ "pakete_fit_wofuer": "Was BAMs Fit (bam/fit.py) über numpy hinaus lädt: kern/tools/servo_fit.sh macht damit aus den Messfahrten des eigenen Servos sein Modell (kern/docs/kalibrierung.md, 'Der eigene Fit').",
  "pakete_wofuer": "mujoco, warp-lang und mujoco-warp wie in microduck_rl/uv.lock (dem Stand, mit dem Pollen trainiert): MuJoCo Warp rechnet den Sohlen-Prüfstand so, wie das Training rechnet."
 }

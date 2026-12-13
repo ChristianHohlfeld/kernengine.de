@@ -233,8 +233,13 @@ kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit ker
 - **Die Schwellen** (20 und 50 mrad, `kBamFits`, `kBamBorderline` in `kern/lehrer/kalibrierung.h`) sind
   eine erste Setzung: An einem echten HD-1910 ist noch keine Messfahrt gefahren worden. Die erste echte
   Messfahrt zeigt, ob sie halten.
-- Ein Fit, der aus den eigenen Protokollen entsteht, lässt sich noch nicht laden: Das Motormodell steht
-  im Quelltext (`kern/src/game/servo.cpp`, `hd1910-m6`). Die Prüfung sagt, ob das nötig wird.
+- Passt keiner der Fits, wird aus denselben Protokollen der eigene: `kern/tools/servo_fit.sh messfahrten
+  <name>` (BAM, dann `kern_lehrer --servo-aus-fit`) schreibt das Servoprofil `kern/servos/<name>.json`;
+  `--profil` nimmt bei `kern_lehrer` und `kern_robotd` einen Namen oder eine solche Datei
+  (docs/kalibrierung.md, „Der eigene Fit“).
+- Die Messfahrt stellt den Servo so, wie der Laufregler ihn stellt: Beschleunigung 0, Laufgeschwindigkeit
+  frei (`ServoOps::release_speed`). BAMs `record.py` lässt beides, wie es ist; ein Fit soll aber den
+  Servo beschreiben, wie der Roboter ihn fährt.
 - Tests: `servo_drive_of_the_model_itself_fits_the_model`, `servo_drive_of_another_servo_does_not_fit`,
   `servo_drive_finds_the_benchs_zero`, `servo_drive_log_is_bams`.
 

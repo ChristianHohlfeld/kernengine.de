@@ -485,6 +485,31 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
         self.server.job.thread.join(5)
         self.assertEqual(log.read_text().split(),["enter","leave"])
+    def test_ones_own_servo_is_its_profile_file_of_the_checkout(self):
+        # The servos by name are the trainer's own list (kern/src/game/walker.cpp kProfileNames).
+        import re
+        source=(Path(__file__).resolve().parent.parent/"src/game/walker.cpp").read_text()
+        names=re.search(r"kProfileNames\[\] = \{([^}]*)\}",source).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"',names)),remote.SERVOS)
+        self.assertEqual(remote.validate({**self.body,"servo":"hd1910-b"},BUILD,4)["servo"],"hd1910-b")
+        # One's own: kern/servos/<name>.json (servo_fit.sh). A name without its file is no servo; a
+        # file under a built-in's name does not stand in for it; a name is letters, digits and '-'.
+        servos=self.root/"servos";servos.mkdir()
+        (servos/"hd1910-chris.json").write_text("{}");(servos/"hd1910.json").write_text("{}")
+        argv=self.root/"argv"
+        Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        with patch.object(remote,"SERVO_DIR",servos):
+            self.assertIsNone(remote.servo_file("hd1910"))
+            self.assertIsNone(remote.servo_file("../servos/hd1910-chris"))
+            self.assertEqual(remote.servo_file("hd1910-chris"),servos/"hd1910-chris.json")
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-anna"})[0],400)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"../servos/hd1910-chris"})[0],400)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-chris","iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            self.assertEqual(self.job()["config"]["servo"],"hd1910-chris")
+            self.assertIn("--profil "+str(servos/"hd1910-chris.json"),argv.read_text().splitlines()[-1])
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
     def test_a_training_starts_with_the_workers_that_fit(self):
         # A checkpoint holds its ducks: with another number of workers than it was saved with, its
         # learner goes on with fresh ducks (--weiter-von), it is not resumed.
