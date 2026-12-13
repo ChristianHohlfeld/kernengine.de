@@ -107,6 +107,9 @@ export class RobotPanel {
       this.info = info;
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.el.rbCal.textContent = info.calibration;
+      // the gait and the pause when lifted as the duck has them (kern_robotd's own: alpha, auto)
+      if (info.gait) this.el.rbGait.value = info.gait;
+      if (info.pickup) this.el.rbPickup.value = info.pickup;
       this.logLines = [];
       for (const l of info.log || []) this.log(l, false);
       this.renderLog();
@@ -268,7 +271,7 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="alpha">alpha_walking + alpha_stand</option><option value="velstand">velstand (walks and stands)</option></select>`) +
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on with Pollen's walking networks)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
@@ -610,7 +613,7 @@ export class RobotPanel {
     const level = (this.getState()?.motions || []).filter(m => m.bytes > 0);
     const duck = this.duckMotions || [];
     this.el.rbMotions.innerHTML =
-      (level.length ? `<p class="tr-note">${tr("The level's taught motions")}:</p>` + level.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-sendmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("To the duck")}</button><button class="btn small" data-asgait="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"} title="${tr("As the duck's walking network (velstand.onnx)")}">${tr("As walking network")}</button></div>`).join("") : "") +
+      (level.length ? `<p class="tr-note">${tr("The level's taught motions")}:</p>` + level.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-sendmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("To the duck")}</button><button class="btn small" data-asgait="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"} title="${tr("As the walking network of the duck's gait (alpha_walking.onnx or velstand.onnx)")}">${tr("As walking network")}</button></div>`).join("") : "") +
       (duck.length ? `<p class="tr-note">${tr("On the duck")}:</p>` + duck.map(m => `<div class="rb-found"><b>${escHtml(m.name)}</b><span class="dim">${m.duration} s</span><button class="btn small" data-playmotion="${escHtml(m.name)}" type="button"${this.info ? "" : " disabled"}>${tr("Play")}</button></div>`).join("") : "");
   }
 
@@ -622,10 +625,12 @@ export class RobotPanel {
   }
 
   async sendPolicy(name) {
-    if (!confirm(`${name}: ${tr("replace the duck's walking network (velstand.onnx) with it?")}`)) return;
+    // the walking network of the gait the duck is on: the alpha gait's alpha_walking.onnx, or velstand.onnx
+    const file = this.el.rbGait.value === "alpha" ? "alpha_walking.onnx" : "velstand.onnx";
+    if (!confirm(`${name}: ${tr("replace the duck's walking network with it?")} (${file})`)) return;
     const net = this.engine.command({cmd: "trainerNet", name});
     if (!net?.ok) { this.toast(tr(net?.error || "The level has no such network")); return; }
-    this.act("policy", {file: "velstand.onnx", onnx: net.onnx}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
+    this.act("policy", {file, onnx: net.onnx}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
   }
 
   // ---- a gamepad (the Gamepad API), as the robot's pad drives it ----
