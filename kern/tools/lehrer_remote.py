@@ -253,6 +253,23 @@ def servo_file(name):
     path = SERVO_DIR/(name+".json")
     return path if path.is_file() else None
 
+def own_servos():
+    """One's own servos this checkout has a profile of, by name (GET /v1/info: what a training may name)."""
+    with contextlib.suppress(OSError):
+        return sorted(p.stem for p in SERVO_DIR.glob("*.json") if servo_file(p.stem))
+    return []
+
+# The tasks a training may name (kern_lehrer --task), beside a motion's or a scenario's own
+# ("motion:{...}", "scenario:{...}").
+TASKS = ("jump","stand","velocity","standup")
+# Of them, the ones whose networks mag checks while it trains, and every how many rounds
+# (kern/tools/mag-bericht.sh: kern_lehrer --eval, KERN_NETZ_EVERY): only a training of one of these
+# ends by its checks (endAfterPasses). lehrer_remote_test.py holds both against the script.
+CHECKED_TASKS = ("velocity","standup")
+CHECK_EVERY = 500
+# The ducks a training may have in all, over the service's workers (Pollen's recipes train with 4096).
+DUCKS = 4096
+
 def validate(data, build, workers):
     if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses"}:
         raise ValueError("invalid job fields")
@@ -263,7 +280,7 @@ def validate(data, build, workers):
     task = data.get("task")
     if not isinstance(task,str) or len(task.encode()) > 16384:
         raise ValueError("invalid task")
-    if task not in ("jump","stand","velocity","standup"):
+    if task not in TASKS:
         kind,sep,spec = task.partition(":")
         if not sep or kind not in ("motion","scenario") or not isinstance(json.loads(spec),dict):
             raise ValueError("invalid task")
@@ -273,7 +290,7 @@ def validate(data, build, workers):
             raise ValueError("invalid "+key)
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
-           "envs":integer("envs",1,max(1,4096//workers)),"seed":integer("seed",1,4294967295)}
+           "envs":integer("envs",1,max(1,DUCKS//workers)),"seed":integer("seed",1,4294967295)}
     for key in ("initStd","learningRate"):
         val = data.get(key)
         if val is not None:
@@ -800,7 +817,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():return
         server=self.server
         if self.path=="/v1/info":
-            self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True));return
+            # What this mag trains, for the Studio to offer exactly that: the named tasks, which of
+            # them it checks and how often, the robots (the servos by name, one's own by their profiles here), and
+            # the ducks a worker may have.
+            self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True,
+                                tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
+                                envsMax=max(1,DUCKS//server.workers)));return
         with server.job_lock:
             job=server.job
         if self.path=="/v1/current":
