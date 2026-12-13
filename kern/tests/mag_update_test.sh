@@ -31,7 +31,8 @@ og() { git -C "$work/origin" -c user.name=test -c user.email=test@example.com "$
 release() { og add -A; og commit --quiet -m "$1"; og rev-parse HEAD; }
 # (X without the repository's standing order: case 13 gives mag one of its own)
 rm -f "$work/origin/kern/tools/mag-auftrag.json"
-x="$(release "no standing order")"
+# (a commit of its own even when the repository has no standing order to take out)
+og add -A; og commit --quiet --allow-empty -m "no standing order"; x="$(og rev-parse HEAD)"
 echo "a note" > "$work/origin/kern/docs/a-note.md";                           d="$(release "a document")"
 echo "# a remark" >> "$work/origin/kern/tools/lehrer_remote.py";              s="$(release "the service")"
 tasks="$work/origin/kern/src/lehrer/tasks.cpp"

@@ -327,6 +327,14 @@ gleicher Servo (lokal, je etwa 7900 Versuche): Blockiermoment 0,914 statt 0,912 
 Der Job prüft seither, dass Blockiermoment, Steifigkeit und Dämpfung des gefundenen Servos auf ein
 Zehntel die des wahren sind.
 
+**Der Beleg mit `brutal`** (13.12.2026, derselbe Job, 20000 Versuche, 15 Fahrten angepasst, die 5 von
+P 8 zurückgehalten): BAM trifft die Fahrten auf 0,005 mrad, und der gefundene Servo ist der wahre –
+Blockiermoment 0,912 N·m, Steifigkeit 1,031, Dämpfung 0,0796, Reibung 0,0158, Trägheit 0,00178 gegen
+0,912 / 1,031 / 0,0795 / 0,0158 / 0,00178. Kerns Urteil auf den zurückgehaltenen Fahrten: `FITS`,
+7,7 mrad – die Grundabweichung der Prüfung gegen BAMs Simulator, dieselbe wie mit dem eingebauten
+`hd1910` selbst. 20000 Versuche (etwa 50 Minuten auf einem Kern) reichen an diesen störungsfreien
+Fahrten; für echte, verrauschte bleibt BAMs Vorgabe von 100000.
+
 Was das für die beiden vorhandenen Fits heißt: Ob XgoDucks Messfahrten `brutal` enthielten, ist nicht
 bekannt. Ihre Blockiermomente (0,912 und 1,094 N·m) bei fast gleicher Steifigkeit (1,031 und 1,024)
 sind das Bild eines Fits ohne sie. Welches Blockiermoment die eigenen Servos haben, sagt die eigene

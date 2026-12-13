@@ -447,7 +447,13 @@ des Trainings):
 | nach dem Stoß wieder oben, ohne Laufbefehl | 40 von 40 | 40 von 40 |
 | nach dem Stoß wieder oben, Laufbefehl gehalten | 0 von 40 | 0 von 40 |
 
-Die letzte Zeile ist Pollens Regler, nicht das Netz: `control.rs` gibt die Ente dem Stand-Netz nur
+**Das Tempo.** Bei 0,3 m/s Befehl läuft das Lehrer-Netz 0,24 m/s, Pollens `alpha_walking` in Kern
+0,13 m/s. Das ist kein Fehler des Trainings und keiner von Kern: Pollens eigene Auswertung nennt für
+`alpha_walking` in ihrem Simulator „0.4 m/s → 0.17 achieved“ (`microduck_rl/docs/velstand_policy.md`,
+v8 sim eval) – 43 % des Befehls, bei 0,3 also 0,128 m/s, was Kern für dasselbe Netz misst (0,125 bis
+0,133). Das Rezept belohnt das Tempo, erzwingt es nicht; das Lehrer-Netz hält 80 % des Befehls.
+
+Die letzte Zeile der Tabelle ist Pollens Regler, nicht das Netz: `control.rs` gibt die Ente dem Stand-Netz nur
 unter der Befehlsschwelle. Wer die Ente mit gehaltenem Knüppel umwirft, lässt los – dann steht sie auf.
 Das Netz ist `kern/policies/velocity_hd1910.onnx` (Runde 19 500 des Laufs auf mag); Test
 `micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens`. An echter Hardware ungeprüft.

@@ -151,16 +151,18 @@ Prüfung, nicht dem Servo.
 
 ## 8. Trainieren
 
-mag trainiert den Dauerauftrag von selbst (docs/lehrer-mag.md): Laufen nach Pollens Rezept, für die
-HD-1910-Ente. Zu tun ist hier nichts. Alle 500 Runden legt mag das neueste Netz als Zweig
-`netz/velocity-<Lauf>-<Runde>` ab (`n.onnx`) und **prüft es vorher selbst**, auf dem Roboter, für den es
-trainiert ist: Stehen, vorwärts 0,3 m/s, Drehen 0,8 rad/s je 20 s, dann 32 gestreute Episoden von 20 s
-(Gewicht, Akku, Reibung, Verzögerung, Stöße wie im Training). Das Ergebnis liegt als `pruefung.txt`
-daneben, die letzte Zeile ist das Urteil (`verdict: PASS` oder `FAIL` mit dem Grund; docs/lehrer-mag.md,
-„Netz-Prüfung“).
+**Das Laufnetz für die HD-1910-Ente ist fertig:** `kern/policies/velocity_hd1910.onnx` (mags Lauf, Runde
+19 500; geprüft: steht, läuft 0,240 m/s bei 0,3, dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten
+Episoden). mag trainiert zurzeit nicht (docs/lehrer-mag.md, „Der Dauerauftrag“).
 
-**Das Netz für die Ente ist der Zweig `netz/velocity-hd1910-bestanden`**: immer das neueste, das
-bestanden hat. Auf das Ende des Trainings (50 000 Runden, über eine Woche) muss niemand warten.
+Neu trainiert wird nur, wenn Schritt 7 es verlangt: Passt `hd1910` nicht zu den eigenen Servos, kommt das
+passende Servomodell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`) mit dem gewogenen Gewicht als
+neuer Auftrag in `kern/tools/mag-auftrag.json` (docs/lehrer-mag.md). Das Training geht dann vom bisherigen
+Lerner weiter. mag prüft alle 500 Runden das neueste Netz auf dem Roboter, für den es trainiert ist
+(Stehen, vorwärts 0,3 m/s, Drehen 0,8 rad/s je 20 s, dann 32 gestreute Episoden: Gewicht, Akku, Reibung,
+Verzögerung, Stöße wie im Training), und legt es als Zweig `netz/velocity-<Lauf>-<Runde>` ab, mit
+`pruefung.txt` daneben (letzte Zeile: `verdict: PASS` oder `FAIL` mit dem Grund). Das neueste bestandene
+ist der Zweig `netz/velocity-<servo>-bestanden`:
 
 ```
 git fetch origin netz/velocity-hd1910-bestanden
