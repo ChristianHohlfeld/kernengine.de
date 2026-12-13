@@ -7,8 +7,8 @@ if (!globalThis.navigator) globalThis.navigator = {hardwareConcurrency: 8};
 globalThis.localStorage = {getItem:()=>null,setItem:()=>{}};
 const src=fs.readFileSync(new URL("../web/studio/trainer.mjs",import.meta.url),"utf8")
   .replace(/^import \{.*\} from .*;\n/m,'const tr=x=>x, escHtml=x=>x, toBase64=x=>Buffer.from(x).toString("base64");\n');
-const {Trainer,encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord}=await import(
-  "data:text/javascript;base64,"+Buffer.from(src+"\nexport {encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord};").toString("base64"));
+const {Trainer,encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord,trainerOffer,TRAINER_RECIPES}=await import(
+  "data:text/javascript;base64,"+Buffer.from(src+"\nexport {encodeCheckpoint,decodeCheckpoint,frameCheckpoint,unframeCheckpoint,validLocalRecord,trainerOffer,TRAINER_RECIPES};").toString("base64"));
 const p=Trainer.prototype;
 const field=value=>({value:String(value)});
 // The panel teaches one task: the motion as the engine hands it out (trainerTask).
@@ -385,4 +385,138 @@ console.log("Checkpoint archive integrity and section framing passed");
   assert.deepEqual(t.runs,[]);
   assert.ok(t.el.trRunsStatus.textContent.includes("does not list earlier runs"));
   console.log("Earlier runs on MAG passed");
+}
+
+// A training for one's own robot, and Pollen's recipes, on mag: the panel offers what mag's /v1/info
+// names and posts a job the service takes (kern/tools/lehrer_remote.py validate(); the same job is
+// lehrer_remote_test.py's test_a_training_for_ones_own_robot_that_ends_by_its_checks).
+{
+  const info={build:"b".repeat(40),workers:56,gpuRequired:true,tasks:["jump","stand","velocity","standup"],checkedTasks:["velocity","standup"],
+    checkEvery:500,servos:["xl330","hd1910","hd1910-b"],ownServos:["hd1910-chris"],envsMax:73};
+  const offer=trainerOffer("https://mag.test:8443",info);
+  assert.deepEqual(offer,{url:"https://mag.test:8443",tasks:info.tasks,checkedTasks:info.checkedTasks,checkEvery:500,servos:info.servos,ownServos:info.ownServos,workers:56,envsMax:73});
+  // (a mag of before these fields, and one that answers nonsense: nothing is offered beyond the motion)
+  assert.deepEqual(trainerOffer("u",{build:"b".repeat(40),workers:56,gpuRequired:true}),{url:"u",tasks:[],checkedTasks:[],checkEvery:0,servos:[],ownServos:[],workers:56,envsMax:0});
+  assert.deepEqual(trainerOffer("u",{tasks:["velocity","<b>",7],checkedTasks:["velocity","jump"],servos:"hd1910",ownServos:["../x","ok-1"],workers:-1,envsMax:1.5,checkEvery:"500"}),
+    {url:"u",tasks:["velocity"],checkedTasks:["velocity"],checkEvery:0,servos:[],ownServos:["ok-1"],workers:0,envsMax:0});
+  // (the upper bounds are Pollen's: docs/lehrer-mag.md "Stufen", docs/lehrer.md sections 10 and 11)
+  assert.deepEqual(Object.fromEntries(Object.entries(TRAINER_RECIPES).map(([task,r])=>[task,r.iterations])),{velocity:50000,standup:15000});
+  const docs=fs.readFileSync(new URL("../docs/lehrer-mag.md",import.meta.url),"utf8");
+  assert.match(docs,/`max_iterations`: 50 000 beim Laufen, 15 000 beim\s+Aufstehen/);
+
+  const jobs={jobs:[{id:"c".repeat(8)+"-cccc-cccc-cccc-"+"c".repeat(12),taskKind:"velocity",iteration:19500},
+    {id:"d".repeat(8)+"-dddd-dddd-dddd-"+"d".repeat(12),taskKind:"velocity",iteration:0},   // (never learned: nothing to go on from)
+    {id:"e".repeat(8)+"-eeee-eeee-eeee-"+"e".repeat(12),taskKind:"standup",iteration:900},{id:"not a job",taskKind:"velocity",iteration:5}]};
+  function robotTrainer(fields){
+    const t=trainer("mag");
+    t.remoteInfo=offer;
+    t.engine={command:()=>{throw Error("a recipe has no keyframes to ask the engine for")}};
+    Object.assign(t.el,{trWhat:field("velocity"),trServo:field("hd1910"),trMass:field("0,82"),trEndByChecks:{checked:true},trPasses:field(3),trGoOn:{checked:true},
+      trIterations:field(50000),trEnvs:field(73),...fields});
+    t.asked=[];
+    t.remoteRequest=async (_,path)=>{t.asked.push(path);if(path==="/v1/jobs")return jobs;throw Error("unexpected request "+path);};
+    t.spawn=t.runLocal=()=>{throw Error("mag's training must not run here")};
+    return t;
+  }
+  const started=async t=>{let body=null,run=null;t.remotePractice=async r=>{run=r;body=r.remote.body;t.end(r);};await t.start();return {body,run};};
+  // Walking for the HD-1910 duck, weighed, ending by mag's checks, going on from the earlier walking run.
+  {
+    const t=robotTrainer({});
+    const {body,run}=await started(t);
+    assert.deepEqual(t.asked,["/v1/jobs"]);
+    const {id,...job}=body;
+    assert.match(id,/^[a-f0-9-]{36}$/);
+    assert.deepEqual(job,{build:"b".repeat(40),task:"velocity",iterations:50000,envs:73,seed:7,servo:"hd1910",robotMass:0.82,endAfterPasses:3,goOnFrom:[jobs.jobs[0].id]});
+    assert.equal(run.task,"velocity");assert.equal(run.name,"velocity");assert.equal(run.label,"velocity");assert.equal(run.move,null);
+    assert.deepEqual(run.robot,{servo:"hd1910",mass:0.82,passes:3,asked:true});
+  }
+  // Getting up for one's own measured servos, not weighed, to its last iteration, from nothing: only what is set is sent.
+  {
+    const t=robotTrainer({trWhat:field("standup"),trServo:field("hd1910-chris"),trMass:field(""),trEndByChecks:{checked:false},trGoOn:{checked:false},trIterations:field(15000)});
+    const {body}=await started(t);
+    assert.deepEqual(t.asked,[]);
+    const {id,...job}=body;
+    assert.deepEqual(job,{build:"b".repeat(40),task:"standup",iterations:15000,envs:73,seed:7,servo:"hd1910-chris"});
+  }
+  // Pollen's servos are nobody's to name, and more ducks than mag gives a worker are not asked for.
+  {
+    const t=robotTrainer({trServo:field("xl330"),trMass:field(""),trGoOn:{checked:false},trEnvs:field(4096),trPasses:field(500)});
+    const {body}=await started(t);
+    assert.equal("servo" in body,false);assert.equal("robotMass" in body,false);
+    assert.equal(body.envs,73);assert.equal(body.endAfterPasses,100);
+  }
+  // The level's motion on mag is for the robot too - and ends as ever (mag checks no motion).
+  {
+    const t=robotTrainer({trWhat:field("motion")});
+    t.engine={command:c=>{assert.equal(c.cmd,"trainerTask");return {ok:true,task:motionTask,name:"wave"};}};
+    const {body,run}=await started(t);
+    assert.deepEqual(t.asked,[]);
+    assert.equal(body.task,motionTask);assert.equal(body.servo,"hd1910");assert.equal(body.robotMass,0.82);
+    assert.equal("endAfterPasses" in body,false);assert.equal("goOnFrom" in body,false);
+    assert.equal(run.move,"wave");
+  }
+  // Nothing starts that mag would refuse or that is not what the panel says.
+  for(const [fields,change,said] of [
+    [{trMass:field("3")},null,/between 0\.3 and 2 kg/],[{trMass:field("heavy")},null,/between 0\.3 and 2 kg/],
+    [{trServo:field("hd1910-anna")},null,/does not train for these servos/],
+    [{},t=>{t.remoteInfo=trainerOffer("u",{workers:56});},/choose mag under Where/],     // (a mag that names no recipes)
+    [{},t=>{t.el.trCompute.value="local";},/choose mag under Where/],                     // (a recipe is mag's, never this device's)
+    [{},t=>{t.remoteRequest=async()=>{throw Error("MAG did not respond")};},/MAG did not respond/],   // (asked to go on, and mag does not say from what)
+  ]){
+    const t=robotTrainer(fields);
+    change?.(t);
+    const {body}=await started(t);
+    assert.equal(body,null);assert.equal(t.run,null);assert.equal(!!t.localBusy,false);
+    assert.match(t.message,said);
+  }
+  // What mag answers is what the panel says: the training it goes on from, or that there is none.
+  for(const [origin,said] of [[jobs.jobs[0].id,"Goes on from mag's training cccccccc."],[undefined,/it begins from nothing/]]){
+    const t=robotTrainer({});
+    const id="f".repeat(8)+"-ffff-ffff-ffff-"+"f".repeat(12);
+    const run=t.run={task:"velocity",robot:{asked:true},remote:{id:null,body:{id,goOnFrom:[jobs.jobs[0].id]}},history:[],iteration:0,total:50000};
+    t.stats=t.goal=()=>{};
+    t.remoteRequest=async (_,path)=>{
+      assert.equal(path,"/v1/jobs");
+      // (ended by mag's check, not from this Studio: mag-bericht.sh asked the service to stop it)
+      return {id,state:"stopped",message:"Stopped; latest network and checkpoint kept",workers:56,gpus:2,interrupted:false,total:50000,
+        stats:{iteration:21000,collectSeconds:1,learnSeconds:1},network:null,config:{task:"velocity",endAfterPasses:3,...(origin?{goOnFrom:origin}:{})}};
+    };
+    t.restoreRemoteHistory=async()=>{};
+    await p.remotePractice.call(t,run);
+    if(typeof said==="string")assert.equal(t.note,said);else assert.match(t.note,said);
+    assert.match(t.message,/^Stopped on mag, not from this Studio: by its checks \(its last 3 checked networks passed\) or by someone else\./);
+    assert.deepEqual(t.remoteDone,{id,state:"stopped",iteration:21000,total:50000,name:undefined});
+  }
+  // Stopped from here, or interrupted by mag's service, it says what mag says.
+  for(const [stopping,interrupted,message] of [[true,false,"Stopped; latest network and checkpoint kept"],[false,true,"Saved as MAG's service ended; it continues when the service starts again"]]){
+    const t=robotTrainer({});
+    const id="f".repeat(8)+"-ffff-ffff-ffff-"+"f".repeat(12);
+    const run=t.run={task:"velocity",remote:{id,stopping},history:[],iteration:0,total:50000};
+    t.stats=t.goal=()=>{};
+    t.restoreRemoteHistory=async()=>{};
+    t.remoteRequest=async()=>({id,state:"stopped",message,workers:56,interrupted,stats:null,network:null,config:{task:"velocity",endAfterPasses:3}});
+    await p.remotePractice.call(t,run);
+    assert.equal(t.message,message);
+  }
+  // A stand-up training found on mag (the standing order's, or one started elsewhere) is shown with its robot.
+  {
+    const found=trainer("local");
+    const cfg={task:"standup",iterations:15000,envs:73,seed:1,servo:"hd1910",robotMass:0.82,endAfterPasses:3};
+    found.remoteRequest=async (_,path)=>{
+      if(path==="/v1/current")return {...active,taskKind:"standup",envs:73,total:15000,config:cfg};
+      if(path.endsWith("/history"))return {history:[]};
+      throw Error("unexpected request "+path);
+    };
+    let shown=null;
+    found.remotePractice=async run=>{shown={task:run.task,robot:run.robot,total:run.total};found.end(run);};
+    await found.reconnectRemote({automatic:true});
+    assert.deepEqual(shown,{task:"standup",robot:{servo:"hd1910",mass:0.82,passes:3},total:15000});
+    // (its check on the tile: from how many of its five starts the duck is up)
+    const tile={};
+    found.host={querySelector:sel=>sel==='[data-stat="up"] b'?tile:{}};
+    found.text=(node,value)=>{node.textContent=String(value);};
+    found.goal({task:"standup"},{front:{up:true},back:{up:true},sitting:{up:true},standing:{up:true},side:{up:false},up:4});
+    assert.equal(tile.textContent,"4 / 5");
+  }
+  console.log("A training for one's own robot and Pollen's recipes on MAG passed");
 }

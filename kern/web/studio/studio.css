@@ -567,13 +567,18 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tr-range { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
 .tr-out { flex: none; min-width: 4.5em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .tr-more { margin: 4px 0 0; }
+/* A choice of the training (it ends by its checks, it goes on from an earlier one): the box and its sentence, which wraps. */
+.tr-check { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 2px 12px; color: var(--text); line-height: 1.4; cursor: pointer; }
+.tr-check input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.tr-check:has(input:disabled) { opacity: .55; cursor: default; }
+#trWhatNote:empty, #trPlan:empty { display: none; }
 /* (what folds inside a section - More, the MAG connection - folds as a section does: a chevron that turns) */
 #trainer details > summary, #robot details > summary { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 12px; color: var(--dim); cursor: pointer; user-select: none; list-style: none; }
 #trainer details > summary::-webkit-details-marker, #robot details > summary::-webkit-details-marker { display: none; }
 #trainer details > summary::before, #robot details > summary::before { content: ""; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .1s; }
 #trainer details[open] > summary::before, #robot details[open] > summary::before { transform: rotate(45deg); }
 #app.compact #trainer details > summary, #app.compact #robot details > summary { min-height: 40px; font-size: 13px; }
-@media (pointer: coarse) { .tr-range { height: 44px; } .tr-buttons .btn { min-height: 40px; } }
+@media (pointer: coarse) { .tr-range { height: 44px; } .tr-buttons .btn { min-height: 40px; } .tr-check { min-height: 40px; } .tr-check input { width: 20px; height: 20px; } }
 .tr-status { padding: 2px 12px 4px; min-height: 1.6em; color: var(--text); overflow-wrap: anywhere; }
 .tr-status.err { color: var(--err); }
 .tr-status.tr-saved { color: var(--play); }

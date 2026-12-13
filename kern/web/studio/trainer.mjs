@@ -6,6 +6,8 @@
 // in Web Workers, each on its own instance of the headless Lehrer (generated/kern_lehrer.wasm,
 // kern/src/lehrer), so the editor stays responsive while the duck learns. A trained network goes
 // into the level: what the duck is taught is saved, played and exported with it (Level::motions).
+// On mag (kern/tools/lehrer_remote.py, docs/lehrer-mag.md) a training is also for one's own robot -
+// its servos, its weight - and of Pollen's recipes: walking and getting up.
 import {tr, escHtml, toBase64} from "./game.mjs";
 
 /** The Lehrer's module: beside the deployed editor and the single-file build; the module page reads the repository's build. */
@@ -307,27 +309,63 @@ function trainerProposedTime(motion) {
   return trainerNextTime(motion.keys, motion.duration, last);
 }
 
-// The Lehrer teaches one thing: a motion from keyframes (a jump is a motion whose keyframes lift the
-// body). The other tasks of the engine (kern_lehrer --task) are not in this panel; a run of one of
-// them that is found on MAG or in a checkpoint can still be watched, stopped and downloaded.
+// On this device the Lehrer teaches one thing: a motion from keyframes (a jump is a motion whose
+// keyframes lift the body). On mag it also trains Pollen's recipes by their task's name (kern_lehrer
+// --task; TRAINER_RECIPES). The engine's other tasks are not in this panel; a run of one of them
+// that is found on MAG or in a checkpoint can still be watched, stopped and downloaded.
 const TRAINER_STATS = [["it", "Iteration"], ["steps", "Duck steps"], ["sps", "Steps / s"], ["ret", "Mean episode return"], ["len", "Episode length (s)"],
                        ["std", "Action noise (std)"], ["goal", ""], ["fwd", "Forward (asked 0.3 m/s)"], ["turn", "Turning (asked 0.8 rad/s)"],
-                       ["stepping", "Steps / s walking"], ["falls", "Falls in the check"]];
+                       ["stepping", "Steps / s walking"], ["falls", "Falls in the check"], ["up", "Up at the end (of 5 starts)"]];
 const TRAINER_GOAL = {motion: "Pose error (degrees)"};
 // A walking network's check (kern_lehrer evaluate_walking, every saved snapshot): the clean duck holds
 // standing, forward and turning in place, 10 s each. One that only stands has no speed and no steps.
 const TRAINER_WALK = new Set(["fwd", "turn", "stepping", "falls"]);
+// A stand-up network's check (kern_lehrer evaluate_standup, every saved snapshot): from how many of
+// its five starts (front, back, sitting, standing, side) the clean duck is up at the end.
+const TRAINER_UP = "up";
+// Pollen's recipes as mag trains them, by their task's name. `iterations` is the most a recipe may
+// take (Pollen's max_iterations; docs/lehrer-mag.md, "Stufen") - not where it ends: Pollen ships
+// round 3750 of its walking recipe, and a training on mag ends by its checks (endAfterPasses).
+const TRAINER_RECIPES = {
+  velocity: {label: "Walking (Pollen's recipe)", iterations: 50000},
+  standup: {label: "Getting up (Pollen's recipe)", iterations: 15000},
+};
+/** A motion's training as the panel proposes it: its iterations and the ducks of a worker. */
+const TRAINER_MOTION = {iterations: 1500, envs: 8};
+/** How many checked networks in a row must pass before mag ends a training that ends by its checks. */
+const TRAINER_PASSES = 3;
+/** The robot last trained for on mag, kept on this device: {servo, mass}. */
+const TRAINER_ROBOT = "kern-lehrer.robot.v1";
+
+/** A translated sentence with its values in place of {0}, {1}, ... */
+const trainerFill = (text, ...values) => tr(text).replace(/\{(\d)\}/g, (_, i) => values[+i]);
+
+/**
+ * What a mag offers, from its GET /v1/info: the named tasks it trains, which of them it checks and
+ * every how many iterations, the robots (the trainer's servos by name, one's own by their profiles
+ * there) and the ducks a worker may have. A mag of before these fields names none of them.
+ */
+function trainerOffer(url, data) {
+  const names = (list, pattern) => Array.isArray(list) ? list.filter(n => typeof n === "string" && pattern.test(n)) : [];
+  const whole = (n, fallback) => Number.isInteger(n) && n > 0 ? n : fallback;
+  const tasks = names(data?.tasks, /^[a-z_]{1,40}$/);
+  return {url, tasks, checkedTasks: names(data?.checkedTasks, /^[a-z_]{1,40}$/).filter(t => tasks.includes(t)), checkEvery: whole(data?.checkEvery, 0),
+    servos: names(data?.servos, /^[a-z0-9-]{1,32}$/), ownServos: names(data?.ownServos, /^[a-z0-9-]{1,32}$/),
+    workers: whole(data?.workers, 0), envsMax: whole(data?.envsMax, 0)};
+}
 
 export class Trainer {
   /**
    * `engine`: the Studio's engine; `icon(name)`: the Studio's icons; `toast(text, actions, ms)`;
-   * `kernSource()`: the text of kern.mjs on single-file pages (the workers run it), else null.
+   * `kernSource()`: the text of kern.mjs on single-file pages (the workers run it), else null;
+   * `toDuck({name, iteration, onnx})`: a walking network (Base64) on its way to the real duck (robot.mjs).
    */
-  constructor({engine, icon, toast, kernSource}) {
+  constructor({engine, icon, toast, kernSource, toDuck}) {
     this.engine = engine;
     this.icon = icon;
     this.toast = toast;
     this.kernSource = kernSource;
+    this.toDuck = toDuck;
     this.host = document.getElementById("trainer");
     this.bar = document.getElementById("trainerBar");
     this.s = null;            // the engine's side while the workspace is open (state().trainer)
@@ -352,6 +390,8 @@ export class Trainer {
     this.remoteDone = null;   // the MAG training that ended last: {id, state, iteration, total, name}
     this.runs = [];           // the trainings mag keeps (GET /v1/jobs), newest first
     this.viewing = null;      // an earlier run shown in the chart and the tiles: {id, history, report}
+    this.remoteInfo = null;   // what the mag of the address offers (trainerOffer), once it has answered
+    this.remoteAsked = "";    // the address that was asked for it
   }
 
   /** Sets an element's text when it changed (the page's translation rewrites text nodes: no needless writes). */
@@ -387,24 +427,37 @@ export class Trainer {
         `<p class="tr-note">The first keyframe is at 0 s, the last at the motion's end. A keyframe taken with the duck lifted shows where its body should be then: low and crouched, then up in the air, is a jump.</p>`) +
       sec("run", "2 · Train",
         '<p class="tr-note" id="trRecoveredTask" hidden></p>' +
-        field("Where", '<select class="sel" id="trCompute"><option value="local" selected>On this device</option><option value="mag">On mag (server)</option></select>') +
+        field("Where", `<select class="sel" id="trCompute"><option value="local" selected>${tr("On this device")}</option><option value="mag">${tr("On mag (server)")}</option></select>`) +
         `<div id="trRemoteSettings" hidden>` +
         `<details id="trRemoteAddress"><summary>${tr("MAG connection settings")}</summary>` +
         field("MAG URL", '<input class="txt" id="trRemoteUrl" type="url" placeholder="https://mag.…ts.net:8444" spellcheck="false" autocomplete="off">') + `</details>` +
         `<div class="tr-buttons"><button class="btn small" id="trReconnect" type="button">Reconnect to MAG</button></div></div>` +
+        field("What", `<select class="sel" id="trWhat"><option value="motion" selected>${tr("The level's motion (keyframes)")}</option>` +
+          Object.entries(TRAINER_RECIPES).map(([task, recipe]) => `<option value="${task}">${tr(recipe.label)}</option>`).join("") + `</select>`) +
+        `<p class="tr-note" id="trWhatNote"></p>` +
+        `<div id="trRobot" hidden><div class="grp">Robot of the training</div>` +
+        field("Servos", `<select class="sel" id="trServo"></select>`) +
+        field("Weight", num("trMass", "", `placeholder="From the servo's profile"`), "kg") +
+        `<p class="tr-note" id="trRobotNote"></p></div>` +
+        `<div id="trChecks" hidden><label class="tr-check"><input type="checkbox" id="trEndByChecks" checked><span>Ends when its networks pass mag's check</span></label>` +
+        field("Passed in a row", num("trPasses", TRAINER_PASSES)) +
+        `<p class="tr-note" id="trChecksNote" data-i18n-skip></p></div>` +
+        `<div id="trGoOnRow" hidden><label class="tr-check"><input type="checkbox" id="trGoOn" checked><span>Goes on from mag's furthest training of this task and these servos</span></label></div>` +
+        `<p class="tr-note" id="trPlan" data-i18n-skip></p>` +
         `<div class="tr-buttons"><button class="btn go" id="trStart" type="button">Start</button><button class="btn" id="trPause" type="button">Pause</button><button class="btn" id="trStop" type="button">Stop</button></div>` +
         `<div class="tr-buttons" id="trLocalRecovery" hidden><button class="btn small" id="trLocalResume" type="button">Continue saved training</button><button class="btn small" id="trLocalDiscard" type="button">Discard checkpoint</button></div>` +
         `<p class="tr-note" id="trLocalSaved"></p>` +
         `<div class="tr-buttons" id="trRemoteDone" hidden><button class="btn small" id="trRemoteContinue" type="button">Continue this training on mag</button></div>` +
         `<div class="tr-buttons" id="trAdoptRow" hidden><button class="btn small" id="trAdopt" type="button" title="Its keyframes, and its newest network, become this level's motion of that name">Take this training's motion into the level</button></div>` +
         `<div class="tr-status" id="trStatus"></div><div class="tr-bar"><i id="trProgress"></i></div>` +
-        `<div class="tr-buttons"><button class="btn small" id="trTest" type="button">Try the network on the duck</button><button class="btn small" id="trDownload" type="button">Download .onnx</button></div>` +
+        `<div class="tr-buttons"><button class="btn small" id="trTest" type="button">Try the network on the duck</button><button class="btn small" id="trDownload" type="button">Download .onnx</button>` +
+        `<button class="btn small" id="trToDuck" type="button" title="The real duck walks on it: its gait's walking network (Roboter panel)" hidden>To the real duck as its walking network</button></div>` +
         `<details class="tr-more"><summary>${tr("More")}</summary>` +
         `<div class="tr-buttons"><button class="btn small" id="trCheckpointDownload" type="button">Download checkpoint</button><button class="btn small" id="trCheckpointUpload" type="button">Upload checkpoint</button><input id="trCheckpointFile" type="file" accept=".kernckpt" hidden></div>` +
         `<p class="tr-note">ONNX is for playback; a checkpoint contains the complete training state.</p>` +
         `<div class="tr-status tr-saved" id="trNote"></div>` +
         `<div class="grp">Expert settings</div>` +
-        field("Workers", num("trWorkers", Math.min(cores, 8))) + field("Ducks per worker", num("trEnvs", 8)) + field("Iterations", num("trIterations", 1500)) + field("Seed", num("trSeed", 1)) +
+        field("Workers", num("trWorkers", Math.min(cores, 8))) + field("Ducks per worker", num("trEnvs", TRAINER_MOTION.envs)) + field("Iterations", num("trIterations", TRAINER_MOTION.iterations)) + field("Seed", num("trSeed", 1)) +
         field("Initial action noise", num("trInitStd", "", `placeholder="Recipe"`)) + field("Learning rate", num("trLr", "", `placeholder="Recipe"`)) + `</details>`) +
       sec("stats", "Progress", `<div class="tr-stats">${stats}</div><canvas class="tr-chart" id="trChart"></canvas>` +
         `<div class="tr-legend"><span><i style="background:var(--play)"></i>Episode return</span><span><i style="background:var(--accent)"></i>Episode length</span></div>`) +
@@ -417,6 +470,7 @@ export class Trainer {
         `<p class="tr-note">A motion from keyframes is learned in two steps: first the network imitates the poses you set, played through the servos under gravity; then it practices with PPO and all the variations (masses, centers of mass, servos, sensors) until it holds the motion on its own. At run time there is only the network.</p>` +
         `<p class="tr-note">Each worker runs its own ducks in Kern's engine (the same servos, sensors and the same 50 Hz controller as in the viewport) and acts with the current policy. The learner collects their steps and improves the policy with PPO, the recipe Pollen Robotics uses to train the robot's networks. The result is an ONNX file in the format of Pollen's networks; Kern Studio and the robot itself can load it.</p>` +
         `<p class="tr-note">Local training needs the tab open. MAG runs on the server and uses its available CPU threads and HIP GPUs. Local is the default for new training. If a MAG address was saved, the Lehrer checks for an existing job when opened; reloading the page never stops or starts a remote job. CPU determinism is tested; HIP is a separate native build.</p>` +
+        `<p class="tr-note">On mag a training is for the robot you name - its servos, and its weight once it is weighed - and besides the level's motion mag trains Pollen's recipes: walking and getting up. Their iterations are the most they may take; such a training ends when its networks pass mag's check, and a walking network goes to the real duck from here.</p>` +
         `<p class="tr-note">Every 25 iterations the newest network goes into the level: a motion is a move the Blueprint node Robot Move plays by its name. It is saved with the level, and a packaged or exported game has it.</p>`, true);
     this.bar.innerHTML = `<div class="tr-pose"><span class="dim">Keyframe at</span>${num("trTime")}<span class="dim">s</span>` +
       `<button class="btn primary" id="trCapture" type="button">+ Keyframe</button><button class="btn" id="trHome" type="button">Home pose</button></div>` +
@@ -425,13 +479,29 @@ export class Trainer {
     for (const node of [...this.host.querySelectorAll("[id]"), ...this.bar.querySelectorAll("[id]")]) el[node.id] = node;
     try { el.trRemoteUrl.value = localStorage.getItem("kern-lehrer.remote-url") || ""; } catch { /* storage blocked */ }
     el.trRemoteAddress.open = !el.trRemoteUrl.value;
+    // The robot last trained for (its servos once mag has said which it trains for: renderOffer).
+    try {
+      const robot = JSON.parse(localStorage.getItem(TRAINER_ROBOT) || "null");
+      if (typeof robot?.servo === "string") this.wantedServo = robot.servo;
+      if (Number.isFinite(robot?.mass)) el.trMass.value = robot.mass;
+    } catch { /* storage blocked */ }
+    this.renderOffer();
     el.trCompute.onchange = () => {
       clearTimeout(this.remoteProbeTimer);
       this.remoteProbeTimer = null;
       this.sync();
+      void this.askRemote(true);
       if (el.trCompute.value === "mag" && el.trRemoteUrl.value.trim()) void this.reconnectRemote({automatic:true});
     };
-    el.trReconnect.onclick = () => void this.reconnectRemote();
+    el.trReconnect.onclick = () => { void this.reconnectRemote(); void this.askRemote(true); };
+    el.trRemoteUrl.addEventListener("change", () => void this.askRemote(true));
+    el.trWhat.onchange = () => { this.applyDefaults(); this.sync(); };
+    // (what the plan says follows what is set)
+    for (const id of ["trServo", "trMass", "trEndByChecks", "trPasses", "trEnvs", "trIterations"]) el[id].addEventListener("change", () => this.sync());
+    el.trToDuck.onclick = () => {
+      const net = this.onnx;
+      if (net?.task === "velocity") this.toDuck?.({name: net.name, iteration: net.iteration, onnx: toBase64(net.bytes)});
+    };
     el.trLocalResume.onclick = () => void this.resumeLocal();
     el.trRemoteContinue.onclick = () => void this.continueRemote();
     el.trAdopt.onclick = () => this.adoptMotion();
@@ -522,10 +592,87 @@ export class Trainer {
     addEventListener("resize", () => this.draw());
     // Android may suspend polling in the background. On return, discover
     // the server's current job again if no run is attached.
-    addEventListener("online", () => this.discoverRemote());
+    addEventListener("online", () => { this.discoverRemote(); if (!this.remoteInfo) void this.askRemote(true); });
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) this.discoverRemote();
+      if (document.hidden) return;
+      this.discoverRemote();
+      if (!this.remoteInfo) void this.askRemote(true);
     });
+  }
+
+  // ---- what is trained, and for which robot ---------------------------------------------------
+  /** The task the panel is set to: the level's motion, or one of Pollen's recipes (on mag). */
+  chosenTask() {
+    const what = this.el?.trWhat?.value;
+    return TRAINER_RECIPES[what] ? what : "motion";
+  }
+
+  /** The iterations and the ducks of a worker as the chosen training proposes them: a recipe's upper
+   *  bound with mag's ducks (4096 in all, over its workers), a motion's as ever. */
+  applyDefaults() {
+    const el = this.el, recipe = TRAINER_RECIPES[this.chosenTask()], info = this.remoteInfo;
+    el.trIterations.value = recipe ? recipe.iterations : TRAINER_MOTION.iterations;
+    el.trEnvs.value = recipe && info?.envsMax ? info.envsMax : TRAINER_MOTION.envs;
+  }
+
+  /**
+   * The robot a training on mag is for, and how it ends, as the panel is set: {servo, mass, passes}
+   * (`mass` in kg or null: not weighed; `passes` 0: it runs to its last iteration). Throws what is
+   * wrong with it.
+   */
+  chosenRobot(task) {
+    const el = this.el, info = this.remoteInfo;
+    const servo = el.trServo?.value || "xl330";
+    if (servo !== "xl330" && !(info?.servos.includes(servo) || info?.ownServos.includes(servo))) throw Error("mag does not train for these servos.");
+    const text = String(el.trMass?.value ?? "").trim(), mass = text ? trainerNumber(text) : null;
+    if (mass !== null && !(mass >= 0.3 && mass <= 2)) throw Error("The robot's weight is between 0.3 and 2 kg; leave it empty until the robot is weighed.");
+    const ends = !!el.trEndByChecks?.checked && !!info?.checkedTasks.includes(task);
+    return {servo, mass, passes: ends ? Math.max(1, Math.min(100, Math.round(trainerNumber(el.trPasses.value)) || TRAINER_PASSES)) : 0};
+  }
+
+  /**
+   * What the mag of the address offers (GET /v1/info), asked once per address; `again` asks anew
+   * (the address changed, mag was chosen, a reconnect). Until it has answered the panel offers what
+   * every mag takes: the level's motion, for Pollen's servos.
+   */
+  async askRemote(again = false) {
+    const el = this.el;
+    if (!el?.trRemoteUrl || el.trCompute.value !== "mag") return;
+    let url;
+    try { url = new URL(el.trRemoteUrl.value.trim()); } catch { return; }
+    if (url.protocol !== "https:") return;  // (remoteConnection says what an address must be)
+    url = url.origin;
+    if (!again && this.remoteAsked === url) return;
+    this.remoteAsked = url;
+    if (this.remoteInfo?.url !== url) this.remoteInfo = null;
+    try {
+      const data = await this.remoteRequest({remote: {url}}, "/v1/info");
+      if (this.remoteAsked !== url) return;
+      this.remoteInfo = trainerOffer(url, data);
+    } catch {
+      if (this.remoteAsked !== url) return;  // (not reachable now: what was known of this mag stays)
+    }
+    this.renderOffer();
+    this.sync();
+  }
+
+  /** The servos mag trains for, in the panel: the trainer's by name, one's own by their profiles on mag. */
+  renderOffer() {
+    const el = this.el, info = this.remoteInfo;
+    const servos = info?.servos.length ? [...info.servos, ...info.ownServos.filter(n => !info.servos.includes(n))] : ["xl330"];
+    const keep = this.wantedServo || el.trServo.value || "xl330";
+    if (this.run?.robot && !servos.includes(keep)) servos.push(keep);  // (a found run's robot stays what it is)
+    el.trServo.innerHTML = servos.map(name => `<option value="${escHtml(name)}">${escHtml(name)}` +
+      `${name === "xl330" ? " · " + tr("Pollen's (default)") : info?.ownServos.includes(name) ? " · " + tr("own, measured") : ""}</option>`).join("");
+    el.trServo.value = servos.includes(keep) ? keep : servos.includes("xl330") ? "xl330" : servos[0];
+    if (info?.servos.length) this.wantedServo = null;
+  }
+
+  /** The earlier trainings of `task` on mag a new one may go on from (their ids, newest first; the
+   *  service takes the furthest of the same servos: goOnFrom, docs/lehrer-mag.md "Weiter statt von null"). */
+  async earlierRuns(connection, task) {
+    const data = await this.remoteRequest({remote: connection}, "/v1/jobs");
+    return (Array.isArray(data.jobs) ? data.jobs : []).filter(j => /^[a-f0-9-]{36}$/.test(j?.id) && j.taskKind === task && j.iteration > 0).slice(0, 32).map(j => j.id);
   }
 
   /** The engine's state changed (every Studio panel is drawn from it). */
@@ -559,7 +706,11 @@ export class Trainer {
   sync() {
     const el = this.el, s = this.s, run = this.run;
     if (!el) return;
-    const open = !!s, task = run?.task ?? "motion", motion = s?.motion;
+    // What mag offers once it has answered; a recipe it does not offer (or this device) is not chosen.
+    const remoteSelected = el.trCompute.value === "mag", info = remoteSelected ? this.remoteInfo : null;
+    if (remoteSelected) void this.askRemote();
+    if (!run && this.chosenTask() !== "motion" && !info?.tasks.includes(el.trWhat.value)) { el.trWhat.value = "motion"; this.applyDefaults(); }
+    const open = !!s, task = run?.task ?? this.chosenTask(), motion = s?.motion;
     this.host.querySelector('[data-tsec="motion"]').hidden = task !== "motion" || !!run?.recovered;
     if (s?.body) {
       const cm = Math.round(s.body.lift * 1000) / 10, deg = Math.round(s.body.pitch * 180 / Math.PI);
@@ -588,8 +739,26 @@ export class Trainer {
       }
     }
     // The run.
-    const remoteSelected = el.trCompute.value === "mag";
     el.trRemoteSettings.hidden = !remoteSelected;
+    // What is trained, for which robot, and how it ends (the robot and the checks are mag's).
+    const recipe = TRAINER_RECIPES[task], checked = !!info?.checkedTasks.includes(task);
+    for (const option of el.trWhat.options) if (option.value !== "motion") option.disabled = !info?.tasks.includes(option.value);
+    el.trWhat.disabled = !!run || !!this.checkpointBusy;
+    el.trRobot.hidden = !remoteSelected;
+    el.trChecks.hidden = !remoteSelected || !(checked || run?.robot?.passes);
+    el.trGoOnRow.hidden = !remoteSelected || !recipe || !!run;
+    for (const id of ["trServo", "trMass", "trEndByChecks", "trGoOn"]) el[id].disabled = !!run;
+    el.trPasses.disabled = !!run || !el.trEndByChecks.checked;
+    this.text(el.trWhatNote, run ? "" : !remoteSelected ? "Walking and getting up are trained on mag (choose it under Where); this device trains the level's motion."
+      : !info ? "Walking and getting up can be chosen once mag has answered."
+      : !info.tasks.length ? "This mag does not say yet what it trains (it does once it has updated): from here it gets the level's motion."
+      : task === "velocity" ? "Its network walks on the stage while it learns, and it can go to the real duck as its walking network."
+      : task === "standup" ? "Its network is for download: the Studio does not show or send a stand-up network yet." : "");
+    this.text(el.trRobotNote, !info ? "mag says which robots it trains for once it has answered."
+      : !info.servos.length ? "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos."
+      : "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.");
+    this.text(el.trChecksNote, trainerFill("mag checks the training's newest network every {0} iterations, on the robot it is trained for. When that many in a row have passed, mag ends the training; Iterations (under More) is then only the most it may take. Each checked network also goes to a branch of the repository (netz/...).", info?.checkEvery || "?"));
+    this.text(el.trPlan, this.plan(task, info, run));
     el.trCompute.disabled = !!run || !!this.checkpointBusy;
     el.trRemoteUrl.disabled = !!run || !remoteSelected;
     el.trReconnect.disabled = !!run || !remoteSelected;
@@ -615,6 +784,7 @@ export class Trainer {
     el.trStop.disabled = !run || !!run?.localStopping || !!run?.remote?.stopping || !!(run?.remote?.busy && !run.remote.id);
     this.text(el.trPause, run?.paused ? "Resume" : "Pause");
     el.trDownload.disabled = !this.onnx;
+    el.trToDuck.hidden = this.onnx?.task !== "velocity";
     if(el.trCheckpointDownload){
       el.trCheckpointDownload.disabled=!!this.checkpointBusy || (remoteSelected?!(run?.remote?.id||this.lastRemoteResult):!this.localSaved);
       el.trCheckpointUpload.disabled=!!run||!!this.localBusy||!!this.checkpointBusy;
@@ -629,6 +799,7 @@ export class Trainer {
       const id = tile.dataset.stat;
       if (id === "goal") { tile.hidden = !TRAINER_GOAL[shown]; this.text(tile.lastElementChild, TRAINER_GOAL[shown] || ""); }
       if (TRAINER_WALK.has(id)) tile.hidden = (this.viewing?.taskKind ?? shown) !== "velocity";
+      if (id === TRAINER_UP) tile.hidden = (this.viewing?.taskKind ?? shown) !== "standup";
     }
     // What the level's ducks were taught, and what the Lehrer's old page left on this device.
     const motions = this.motions, current = motion?.saved ? motion.name : "";
@@ -656,6 +827,19 @@ export class Trainer {
     const badge = document.getElementById("trainerRun");
     badge.hidden = !run;
     if (run) this.text(badge, `${Math.floor(100 * run.iteration / run.total)}%`);
+  }
+
+  /** In a sentence, what Start would begin on mag when a recipe is chosen: for which robot, how much at most, how it ends. */
+  plan(task, info, run) {
+    const el = this.el, recipe = TRAINER_RECIPES[task];
+    if (run || !recipe || !info) return "";
+    let robot;
+    try { robot = this.chosenRobot(task); } catch (error) { return tr(error.message); }
+    const whole = (id, fallback) => Math.max(1, Math.round(trainerNumber(el[id].value)) || fallback);
+    const envs = Math.min(whole("trEnvs", TRAINER_MOTION.envs), info.envsMax || 256), workers = info.workers || 1;
+    return trainerFill("{0} for {1}: at most {2} iterations with {3} ducks ({4} workers × {5}).", tr(recipe.label),
+        robot.servo + (robot.mass === null ? "" : `, ${robot.mass} kg`), whole("trIterations", recipe.iterations).toLocaleString(), (workers * envs).toLocaleString(), workers, envs) + " " +
+      (robot.passes ? trainerFill("It ends when {0} checked networks in a row have passed.", robot.passes) : tr("It runs to its last iteration unless it is stopped."));
   }
 
   status(text, error = false) {
@@ -714,18 +898,36 @@ export class Trainer {
 
   async start() {
     if (this.run || this.localBusy || this.checkpointBusy) return;
-    const el = this.el, task = "motion";
-    // The motion as the engine has it: `name` is the task the workers run (the keyframes in it),
-    // `move` the level's motion the run's network belongs to.
-    const r = this.engine.command({cmd: "trainerTask"});
-    if (!r.ok) { this.status(r.error, true); return; }
-    const name = r.task, move = r.name, label = r.name;
+    const el = this.el, task = this.chosenTask(), remote = el.trCompute.value === "mag", info = remote ? this.remoteInfo : null;
+    let name = task, move = null, label = task;
+    if (task === "motion") {
+      // The motion as the engine has it: `name` is the task the workers run (the keyframes in it),
+      // `move` the level's motion the run's network belongs to.
+      const r = this.engine.command({cmd: "trainerTask"});
+      if (!r.ok) { this.status(r.error, true); return; }
+      name = r.task; move = label = r.name;
+    } else if (!info?.tasks.includes(task)) { this.status("This training is mag's: choose mag under Where and wait for its answer.", true); return; }
     const whole = (id, lo, hi, fallback) => Math.max(lo, Math.min(hi, Math.round(trainerNumber(el[id].value)) || fallback));
+    // On mag: the robot it is for, how it ends, and the earlier training it goes on from - settled
+    // before the run exists (asking mag for its earlier trainings takes a moment).
+    let robot = null, earlier = [];
+    if (remote) {
+      try {
+        robot = this.chosenRobot(task);
+        if (TRAINER_RECIPES[task] && el.trGoOn?.checked) {
+          const connection = this.remoteConnection();
+          this.localBusy = true;
+          this.status("Asking mag for its earlier trainings ...");
+          try { earlier = await this.earlierRuns(connection, task); } finally { this.localBusy = false; }
+          if (this.run) { this.sync(); return; }
+        }
+      } catch (error) { this.status(error.message, true); return; }
+    }
     this.remoteDone = null;
     const run = this.run = {task, name, move, label, token: `run-${Date.now().toString(36)}`, workers: [], collectors: [], learner: null, workerUrl: null, wake: null, policy: null, steps: 24,
-      count: whole("trWorkers", 1, 64, 1), envs: whole("trEnvs", 1, 256, 8), total: whole("trIterations", 1, 100000, 1), seed: whole("trSeed", 1, 4294967295, 1),
+      count: whole("trWorkers", 1, 64, 1), envs: whole("trEnvs", 1, info?.envsMax || 256, TRAINER_MOTION.envs), total: whole("trIterations", 1, 100000, 1), seed: whole("trSeed", 1, 4294967295, 1),
       iteration: 0, paused: false, history: []};
-    if (el.trCompute.value === "mag") {
+    if (remote) {
       try {
         const connection = this.remoteConnection();
         const build = window.KERN_TRAINER_BUILD;
@@ -735,6 +937,14 @@ export class Trainer {
           const value = trainerNumber(el[id].value);
           if (value > 0) body[field] = value;
         }
+        // The robot (none named: Pollen's servos, the weight of the profile's range), the end by
+        // mag's checks, and the trainings it may go on from.
+        if (robot.servo !== "xl330") body.servo = robot.servo;
+        if (robot.mass !== null) body.robotMass = robot.mass;
+        if (robot.passes) body.endAfterPasses = robot.passes;
+        if (earlier.length) body.goOnFrom = earlier;
+        run.robot = {...robot, asked: earlier.length > 0};
+        try { localStorage.setItem(TRAINER_ROBOT, JSON.stringify({servo: robot.servo, mass: robot.mass})); } catch { /* storage blocked */ }
         run.remote = {...connection, body, id: null, state: "waiting", stopping: false, busy: false, network: null};
         // Save before sending POST: a reload may lose the response, not the job.
         this.rememberRemote(run.remote, body.id);
@@ -1101,12 +1311,24 @@ export class Trainer {
     for(const [id,value] of [["trWorkers",run.count],["trEnvs",run.envs],
       ["trIterations",run.total],["trSeed",run.seed],["trInitStd",cfg.initStd??""],["trLr",cfg.learningRate??""]])
       if(this.el[id] && value!==undefined && value!==null)this.el[id].value=String(value);
+    // What it trains, and on mag the robot it is for and how it ends (the run's facts, as mag has them).
+    const el=this.el, robot=run.robot;
+    if(el.trWhat)el.trWhat.value=TRAINER_RECIPES[run.task]?run.task:"motion";
+    if(robot && el.trServo){
+      if(![...el.trServo.options].some(o=>o.value===robot.servo))el.trServo.add(new Option(robot.servo,robot.servo));
+      el.trServo.value=robot.servo;
+      el.trMass.value=robot.mass===null?"":String(robot.mass);
+      el.trEndByChecks.checked=robot.passes>0;
+      if(robot.passes)el.trPasses.value=String(robot.passes);
+    }
   }
 
   recoveredConfig(run,data,record) {
     const cfg=data.config || record?.config || {};
     run.name=typeof cfg.task==="string"?cfg.task:data.taskKind;
     run.config={initStd:cfg.initStd,learningRate:cfg.learningRate};
+    run.robot={servo:typeof cfg.servo==="string"?cfg.servo:"xl330",mass:Number.isFinite(cfg.robotMass)?cfg.robotMass:null,
+      passes:Number.isInteger(cfg.endAfterPasses)?cfg.endAfterPasses:0};
     run.seed=cfg.seed??"";
     run.label=data.taskKind;
     if(run.name.startsWith("motion:") || run.name.startsWith("scenario:")){
@@ -1156,7 +1378,8 @@ export class Trainer {
     el.trRuns.innerHTML = this.runs.map(j => {
       const ret = Number.isFinite(j.meanReturn) ? " · " + tr("return") + " " + j.meanReturn.toFixed(1) : "";
       const walk = j.taskKind === "velocity" && j.report?.forward && Number.isFinite(j.report.forward.speed)
-        ? " · " + tr("forward") + " " + j.report.forward.speed.toFixed(2) + " m/s" : "";
+        ? " · " + tr("forward") + " " + j.report.forward.speed.toFixed(2) + " m/s"
+        : j.taskKind === "standup" && Number.isInteger(j.report?.up) ? " · " + tr("up") + " " + j.report.up + " / 5" : "";
       return `<div class="tr-learned${this.viewing?.id === j.id ? " on" : ""}" data-run="${escHtml(j.id)}" title="${escHtml(j.id)}">` +
         `<span class="nm" data-i18n-skip>${escHtml(j.name || j.taskKind || "?")}</span><span class="dim">${escHtml(when(j.started))}</span>` +
         `<span class="dim">${tr(state[j.state] || "unknown")}${j.current ? " · " + tr("current") : ""}</span>` +
@@ -1190,6 +1413,7 @@ export class Trainer {
       if (Number.isFinite(job.meanStd)) set("std", job.meanStd.toFixed(3));
       const checked = [...history].reverse().find(p => p.report && typeof p.report === "object")?.report || job.report;
       if (job.taskKind === "velocity") this.walkTiles(checked);
+      if (job.taskKind === "standup" && Number.isInteger(checked?.up)) set(TRAINER_UP, `${checked.up} / 5`);
       if (job.taskKind === "motion" && Number.isFinite(checked?.meanErrorDeg)) set("goal", checked.meanErrorDeg.toFixed(1) + "°");
       this.host.querySelector('[data-tsec="stats"]')?.classList.remove("closed");
     }
@@ -1286,7 +1510,7 @@ export class Trainer {
         return;
       }
       if (this.run !== run) return;
-      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario","velocity"].includes(data.taskKind)) throw Error("Invalid MAG job");
+      if (!/^[a-f0-9-]{36}$/.test(data.id) || !["jump","stand","motion","scenario","velocity","standup"].includes(data.taskKind)) throw Error("Invalid MAG job");
       const terminal = ["done","stopped","error"].includes(data.state);
       if (automatic && terminal && (record?.id !== data.id || this.lastRemoteResult===data.id)) {
         // A terminal result already displayed in this tab must not be
@@ -1374,6 +1598,9 @@ export class Trainer {
           remote.id = data.id;
           this.rememberRemote(remote);
           run.token = "mag-" + data.id;
+          // (which earlier training it goes on from is mag's to say: the furthest of its task and servos)
+          const origin = data.config?.goOnFrom;
+          if (run.robot?.asked) this.note = typeof origin === "string" ? `Goes on from mag's training ${origin.slice(0, 8)}.` : "mag has no earlier training of this task and these servos to go on from: it begins from nothing.";
         } else {
           data = await this.remoteRequest(run, "/v1/jobs/" + remote.id);
         }
@@ -1412,11 +1639,14 @@ export class Trainer {
         }
         if (["done", "stopped", "error"].includes(data.state)) {
           if(data.config)await this.restoreRemoteHistory(run);
+          // A training that ends by its checks is stopped by mag (kern/tools/mag-bericht.sh), not from here.
+          const byChecks=data.state==="stopped" && !remote.stopping && !data.interrupted && data.config?.endAfterPasses>0;
           remote.stopping=false;
           this.remoteDone={id:remote.id,state:data.state,iteration:data.stats?.iteration??run.iteration,total:data.total??run.total,name:run.name};
           this.lastRemoteResult=remote.id;
           this.rememberRemote(remote);
-          this.end(run); this.status(data.message, data.state === "error"); return;
+          this.end(run);
+          this.status(byChecks ? `Stopped on mag, not from this Studio: by its checks (its last ${data.config.endAfterPasses} checked networks passed) or by someone else. Latest network and checkpoint kept.` : data.message, data.state === "error"); return;
         }
         this.status(remote.stopping ? "Stop requested; waiting for MAG to finish." :
           data.message + (data.gpus ? ` · ${data.workers} CPU threads · ${data.gpus} HIP GPU(s)` : ""));
@@ -1553,6 +1783,7 @@ export class Trainer {
     const set = (id, text) => this.text(this.host.querySelector(`[data-stat="${id}"] b`), text);
     if (run.task === "motion") set("goal", Number.isFinite(r.meanErrorDeg) ? r.meanErrorDeg.toFixed(1) + "°" : "-");
     if (run.task === "velocity") this.walkTiles(r);
+    if (run.task === "standup") set(TRAINER_UP, Number.isInteger(r.up) ? `${r.up} / 5` : "-");
   }
 
   /** A walking network's check on the tiles (TRAINER_WALK). */
