@@ -424,7 +424,7 @@ TEST(robot_bam_trajectories_are_bams) {
       {"up_and_down", {0, 0.065786928205989192, 0.40724349213201017, 1.1565541807176727, 1.1635528346628863, 1.4544410433286079, 1.570796326794897, 1.4587022297907672, 1.2799081181291747, 1.2566370614359172, 1.2566370614359172}, {true, true, true, true, true, true, true, true, true, true, true}},
       {"sin_sin", {0, 0.89211231679998027, 0.88580584430479048, 1.6212035495770416, 1.634179325132465, 0.97187668430345253, 0.1308205398826035, -1.0356079346012188, -1.4578767436532978, -0.17382933241233095, 0.5235962955084823}, {true, true, true, true, true, true, true, true, true, true, true}},
       {"nothing", {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {false, false, false, false, false, false, false, false, false, false, false}}};
-  CHECK(bam_trajectories().size() == 5);
+  CHECK(bam_trajectories().size() == 6);
   for (const Want& w : want)
     for (int k = 0; k < 11; ++k) {
       kern::f64 angle = 9;
@@ -435,7 +435,12 @@ TEST(robot_bam_trajectories_are_bams) {
     }
   kern::f64 a = 0;
   bool on = false;
-  CHECK(!bam_trajectory("brutal", 0, a, on));   // (all_record.py names it; bam/trajectory.py does not have it)
+  // BAM's Brutal (bam/trajectory.py at 2ba5ca7; all_record.py names it): pi/2 strictly between 1.5 s and 4 s
+  CHECK(bam_trajectory("brutal", 1.5, a, on) && a == 0.0 && on);
+  CHECK(bam_trajectory("brutal", 1.501, a, on) && std::fabs(a - 1.5707963267948966) < 1e-15 && on);
+  CHECK(bam_trajectory("brutal", 3.999, a, on) && std::fabs(a - 1.5707963267948966) < 1e-15 && on);
+  CHECK(bam_trajectory("brutal", 4.0, a, on) && a == 0.0 && on);
+  CHECK(!bam_trajectory("steps", 0, a, on));   // (not one of the drives)
 }
 
 TEST(robot_bam_drive_writes_bams_log_on_the_virtual_servo) {
@@ -454,7 +459,7 @@ TEST(robot_bam_drive_writes_bams_log_on_the_virtual_servo) {
   std::string why;
   CHECK(bam_record(bus, BamRecording{}, &why).is_null() && why.find("mass") != std::string::npos);
   BamRecording bad = r;
-  bad.trajectory = "brutal";
+  bad.trajectory = "steps";
   CHECK(bam_record(bus, bad, &why).is_null() && why.find("unknown trajectory") != std::string::npos);
   // (a servo left slowed down - by a tool, an aborted run: the drive measures it as the walking
   // controller runs it, ServoOps::release_speed - no acceleration ramp, the running speed free)

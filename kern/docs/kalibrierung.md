@@ -142,7 +142,7 @@ trifft, zeigt nur eine Messung: `kern_robotd --messfahrt` an einem Servo mit Pen
 Protokolle: Jede Fahrt wird mit dem Modell nachgefahren, die mittlere Abweichung des Winkels über alle
 Fahrten ist das Urteil – bis 20 mrad ist es der Servo des Modells (`FITS`), bis 50 mrad grenzwertig,
 darüber ein anderer Servo, der einen eigenen Fit und ein neues Training braucht (docs/roboter.md, „Die
-Messfahrt beurteilen“). Geprüft ist die Prüfung selbst gegen die Referenz: dieselben 16 Fahrten in
+Messfahrt beurteilen“). Geprüft ist die Prüfung selbst gegen die Referenz: dieselben 20 Fahrten in
 MuJoCo mit BAM kommen mit 0,2 mrad heraus, in BAMs eigenem Simulator mit 8 mrad. Die Schwellen sind an
 echten Servos noch nicht geeicht.
 
@@ -310,3 +310,25 @@ lagen BAMs Wert bei 14,8 mrad und Kerns Urteil bei 14,1 mrad (`FITS`) – das Bl
 1,66 statt 1,09 N·m. Mit den wahren Parametern sind es 3,5 mrad. Darum die zurückgehaltenen Fahrten und
 BAMs volle 100000 Versuche als Vorgabe; und darum misst der Job `servo-fit` (Pollen-Referenz, von Hand
 gestartet, er rechnet Stunden) an Fahrten eines bekannten Servos, wie nah der ganze Weg dem wahren Servo kommt.
+
+**Das Blockiermoment braucht die Fahrt `brutal`.** Der erste Lauf dieses Jobs (13.12.2026, 20000
+Versuche, die vier Bahnen von BAMs heutigem `trajectory.py`, Fahrten des `hd1910`) fand Steifigkeit,
+Dämpfung, Reibung und Trägheit genau (1,031 / 0,0796 / 0,0158 / 0,00178 gegen 1,031 / 0,0795 / 0,0158 /
+0,00178), traf alle Fahrten auf 0,25 mrad (BAM) – und nannte ein Blockiermoment von 1,884 statt
+0,912 N·m. Kerns Urteil auf den zurückgehaltenen Fahrten: `FITS`, 8,5 mrad. Der Grund ist das Modell
+selbst: Unterhalb der Spannungsgrenze wirken nur `kt·gain/R` (Steifigkeit) und `kt²/R` (Dämpfung);
+`kt`, `R` und `error_gain_ratio` lassen sich gemeinsam verschieben, ohne dass sich eine Fahrt ändert –
+nur die Grenze `0,97·V·kt/R` wandert. Und die vier Bahnen erreichen sie kaum: größtes Tastverhältnis
+0,5 bei `sin_sin`, `lift_and_drop`, `up_and_down`; `sin_time_square` ist in 1 bis 6 von 100 Lesungen
+an der Grenze. BAM hatte dafür eine fünfte Bahn, `brutal` (eine Vierteldrehung auf einen Schlag;
+eingeführt zusammen mit der PWM-Grenze 0,97 des STS3215, `0639780`), später aus `trajectory.py`
+genommen. Die Messfahrt fährt sie wieder (`--trajektorie alle`: 20 Fahrten). Mit ihr, gleiche Zeit,
+gleicher Servo (lokal, je etwa 7900 Versuche): Blockiermoment 0,914 statt 0,912 N·m; ohne sie 1,224.
+Der Job prüft seither, dass Blockiermoment, Steifigkeit und Dämpfung des gefundenen Servos auf ein
+Zehntel die des wahren sind.
+
+Was das für die beiden vorhandenen Fits heißt: Ob XgoDucks Messfahrten `brutal` enthielten, ist nicht
+bekannt. Ihre Blockiermomente (0,912 und 1,094 N·m) bei fast gleicher Steifigkeit (1,031 und 1,024)
+sind das Bild eines Fits ohne sie. Welches Blockiermoment die eigenen Servos haben, sagt die eigene
+Messfahrt: An den `brutal`-Fahrten liegen die beiden Fits 14 bis 55 mrad auseinander (P 8 bis 4), an
+den übrigen kaum.

@@ -127,7 +127,8 @@ kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --armmasse 0.01 --logs m
 systemctl start kern-robotd
 ```
 
-Das sind 16 Fahrten von je etwa zehn Sekunden. Am Ende steht das **Urteil**: jede Fahrt gegen das
+Das sind 20 Fahrten von je etwa zehn Sekunden (vier davon mit einem harten Viertelkreis-Sprung: Der Arm
+schlägt aus, Platz lassen). Am Ende steht das **Urteil**: jede Fahrt gegen das
 Modell nachgerechnet, die mittlere Abweichung in mrad, ein mitgeschätzter Nullpunkt-Versatz des Arms und
 `FITS` (bis 20 mrad), `BORDERLINE` (bis 50 mrad) oder `DIFFERS` (docs/roboter.md, „Messfahrt“). Für
 schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten` (auf mag:
@@ -144,7 +145,7 @@ schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten` (auf m
   Dauerauftrag einchecken – mag trainiert darauf. Einzelheiten: docs/kalibrierung.md, „Der eigene Fit“.
 
 Die Prüfung selbst hat eine Grundabweichung: Gegen MuJoCo mit BAM (den Simulator, in dem trainiert
-wird) rechnet Kern die 16 Fahrten auf 0,2 mrad gleich, gegen BAMs eigenen Simulator (mit dem der Fit
+wird) rechnet Kern die 20 Fahrten auf 0,2 mrad gleich, gegen BAMs eigenen Simulator (mit dem der Fit
 entstand) auf 8 mrad, fast alles beim frei fallenden Arm. Von den 20 mrad gehören also bis zu 8 der
 Prüfung, nicht dem Servo.
 
