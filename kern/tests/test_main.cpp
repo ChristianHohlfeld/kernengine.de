@@ -15823,6 +15823,81 @@ TEST(servo_hd1910_has_a_second_fit_for_the_same_duck) {
   CHECK(joints == 15);   // (the duck's 15 servos: five a leg, four in neck and head, the beak)
 }
 
+// A fit of one's own servos (docs/kalibrierung.md, "Der eigene Fit"): the file BAM's identification
+// writes becomes a servo of the stack. Given the file the built-in hd1910 was written from
+// (LuwuDynamics/xgoduck_rl a4c78aa, params/1910_m6.json, Apache-2.0), it is that servo digit for
+// digit - motor model, profile, and a training's bits.
+TEST(servo_of_ones_own_fit_is_the_servo_kern_trains_on) {
+  const char* fit = R"FIT({"kt": 0.6237611235393989, "error_gain_ratio": 1.321738701681577, "R": 4.910191564179625, "armature": 0.0017819049974475338, "q_offset": 0.032748109622048015, "command_delay": 0.006005265953265889, "friction_base": 0.015803365327573492, "friction_stribeck": 0.009590058942953754, "load_friction_motor": 0.06851344455161522, "load_friction_external": 0.15822186020023804, "load_friction_motor_stribeck": 0.12202539397513879, "load_friction_external_stribeck": 0.07862542939514451, "load_friction_motor_quad": 0.001967982142115035, "load_friction_external_quad": 0.0008854091803780388, "dtheta_stribeck": 0.946465692532126, "alpha": 1.5220506664931566, "friction_viscous": 0.0003101648214055195, "max_velocity": 100.0, "model": "m6", "actuator": "sts3215"})FIT";
+  game::ServoProfile own;
+  std::string err;
+  CHECK(game::servo_profile_from_bam_fit("hd1910-eigen", "a test", fit, own, &err));
+  const game::ServoProfile built = game::hd1910_profile();
+  const game::ServoMotor* a = game::servo_motor("hd1910-eigen-m6");
+  const game::ServoMotor* b = game::servo_motor("hd1910-m6");
+  CHECK(a && b && own.motor == "hd1910-eigen-m6" && own.name == "hd1910-eigen");
+  CHECK(std::string_view(a->device) == "hd1910");
+  // The motor model: every number as the built-in's.
+  const f32 am[] = {a->kt, a->resistance, a->kp, a->error_gain, a->max_pwm, a->vin, a->vin_min, a->vin_drop, a->friction_base, a->friction_stribeck, a->load_motor,
+                    a->load_external, a->load_motor_stribeck, a->load_external_stribeck, a->load_motor_quad, a->load_external_quad, a->speed_stribeck, a->alpha,
+                    a->friction_viscous, a->friction_rate, a->friction_impedance, a->slew};
+  const f32 bm[] = {b->kt, b->resistance, b->kp, b->error_gain, b->max_pwm, b->vin, b->vin_min, b->vin_drop, b->friction_base, b->friction_stribeck, b->load_motor,
+                    b->load_external, b->load_motor_stribeck, b->load_external_stribeck, b->load_motor_quad, b->load_external_quad, b->speed_stribeck, b->alpha,
+                    b->friction_viscous, b->friction_rate, b->friction_impedance, b->slew};
+  CHECK(std::memcmp(am, bm, sizeof am) == 0);
+  // The profile: every number as the built-in's.
+  const f32 ap[] = {own.stiffness, own.damping, own.friction, own.torque, own.armature, own.delay, own.spread_stiffness, own.spread_damping, own.spread_friction,
+                    own.spread_torque, own.spread_armature, own.delay_min, own.delay_max, own.voltage, own.voltage_drop, own.friction_scale, own.voltage_min,
+                    own.voltage_max, own.voltage_drop_min, own.voltage_drop_max, own.friction_scale_min, own.friction_scale_max, own.play, own.robot_mass,
+                    own.robot_mass_min, own.robot_mass_max};
+  const f32 bp[] = {built.stiffness, built.damping, built.friction, built.torque, built.armature, built.delay, built.spread_stiffness, built.spread_damping,
+                    built.spread_friction, built.spread_torque, built.spread_armature, built.delay_min, built.delay_max, built.voltage, built.voltage_drop,
+                    built.friction_scale, built.voltage_min, built.voltage_max, built.voltage_drop_min, built.voltage_drop_max, built.friction_scale_min,
+                    built.friction_scale_max, built.play, built.robot_mass, built.robot_mass_min, built.robot_mass_max};
+  CHECK(std::memcmp(ap, bp, sizeof ap) == 0);
+  // The file of the profile is the whole servo: it carries the fit, and read again it is the same.
+  const std::string file = game::to_json(own);
+  CHECK(file.find("\"fit\"") != std::string::npos && file.find("\"error_gain_ratio\"") != std::string::npos);
+  game::ServoProfile again;
+  CHECK(game::servo_profile_from_json(file, again, &err));
+  CHECK(again.name == own.name && again.motor == own.motor && again.stiffness == own.stiffness && again.torque == own.torque && again.armature == own.armature &&
+        again.delay_max == own.delay_max && again.robot_mass_max == own.robot_mass_max);
+  CHECK(game::to_json(again) == file);
+  // A built-in servo's file carries no fit (it is in the source).
+  CHECK(game::to_json(built).find("\"fit\"") == std::string::npos);
+  // A training on it computes what a training on the built-in computes: the same randomised episodes, bit for bit.
+  {
+    lehrer::DuckEnv x(lehrer::make_velocity_task(), 77), y(lehrer::make_velocity_task(), 77);
+    x.servo = own;
+    y.servo = built;
+    x.reset();
+    y.reset();
+    f32 action[lehrer::kActions] = {};
+    bool same = true;
+    for (i32 t = 0; t < 40; ++t) {
+      for (i32 j = 0; j < lehrer::kActions; ++j) action[j] = 0.1f * kern::dm::sin(0.3f * static_cast<f32>(t + j));
+      const lehrer::Env::Step sx = x.step(action), sy = y.step(action);
+      same = same && sx.reward == sy.reward && std::memcmp(x.observation(), y.observation(), lehrer::kObs * sizeof(f32)) == 0;
+    }
+    CHECK(same);
+  }
+  // What is refused, and why.
+  game::ServoProfile no;
+  CHECK(!game::servo_profile_from_bam_fit("hd1910", "x", fit, no, &err) && err.find("built in") != std::string::npos);
+  CHECK(!game::servo_profile_from_bam_fit("Mein Servo", "x", fit, no, &err));
+  std::string other = fit;
+  other.replace(other.find("\"kt\": 0.62"), 11, "\"kt\": 0.72");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-eigen", "x", other, no, &err) && err.find("another fit") != std::string::npos);
+  CHECK(game::servo_profile_from_bam_fit("hd1910-eigen", "a test", fit, no, &err));  // (the same fit again: the same servo)
+  std::string m1 = fit;
+  m1.replace(m1.find("\"m6\""), 4, "\"m1\"");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-m1", "x", m1, no, &err) && err.find("m6") != std::string::npos);
+  std::string lacking = fit;
+  lacking.replace(lacking.find("\"alpha\""), 7, "\"alfa\"");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-ohne", "x", lacking, no, &err) && err.find("alpha") != std::string::npos);
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-leer", "x", "{}", no, &err));
+}
+
 TEST(servo_motor_gives_no_more_than_its_stall_torque) {
   // Pollen's simulator never lets a motor give more than its stall torque at the battery, voltage x kt / R
   // (scripts/infer_policy.py on its one battery; bam/mjlab.py at the highest battery training draws).

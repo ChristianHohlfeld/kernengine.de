@@ -425,6 +425,21 @@ ServoProfile hd1910_b_profile() {
                      *servo_motor("hd1910-m6-b"), 0.0016061152351689203f, 0.0015342180751358608f);
 }
 
+bool servo_profile_from_bam_fit(std::string_view name, std::string_view source, std::string_view bam_json, ServoProfile& out, std::string* error) {
+  bool plain = !name.empty() && name.size() <= 32;
+  for (char c : name) plain = plain && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+  ServoProfile known;
+  if (!plain || servo_profile_named(name, known)) {
+    if (error) *error = "a servo's name is 1 to 32 lower-case letters, digits and '-', and not one Kern has built in (xl330, hd1910, hd1910-b)";
+    return false;
+  }
+  const std::string n(name), s(source);
+  ServoFit fit;
+  if (!register_servo_fit(n + "-m6", s, "hd1910", bam_json, fit, error)) return false;
+  out = hd1910_duck(n.c_str(), s.c_str(), *fit.motor, fit.armature, fit.command_delay);
+  return true;
+}
+
 namespace {
 constexpr std::string_view kProfileNames[] = {"xl330", "hd1910", "hd1910-b"};
 ServoProfile (*const kProfileMakers[])() = {xl330_profile, hd1910_profile, hd1910_b_profile};

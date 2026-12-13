@@ -2,6 +2,8 @@
 #include "kern/game/servo.h"
 
 #include <cmath>
+#include <deque>
+#include <mutex>
 
 #include "kern/core/dmath.h"
 #include "kern/core/json.h"
@@ -33,12 +35,114 @@ constexpr Field kFields[] = {
 
 }  // namespace
 
+namespace {
+// Motor models registered from fits (register_servo_fit). Entries are never removed or changed: a
+// pointer to one stays good for the process.
+struct FitEntry {
+  std::string name, source, device, json;
+  ServoMotor motor{};
+  f32 armature = 0, command_delay = 0;
+};
+std::mutex& fits_mutex() { static std::mutex m; return m; }
+std::deque<FitEntry>& fits() { static std::deque<FitEntry> f; return f; }
+const FitEntry* find_fit(std::string_view name) {
+  std::lock_guard<std::mutex> lock(fits_mutex());
+  for (const FitEntry& e : fits()) if (e.name == name) return &e;
+  return nullptr;
+}
+const ServoMotor* builtin_motor(std::string_view name);
+
+}  // namespace
+
+std::string servo_fit_json(std::string_view motor) {
+  const FitEntry* e = find_fit(motor);
+  return e ? e->json : std::string();
+}
+
+bool register_servo_fit(std::string_view name, std::string_view source, std::string_view device, std::string_view bam_json, ServoFit& out, std::string* error) {
+  auto fail = [&](const std::string& why) { if (error) *error = why; return false; };
+  bool plain = !name.empty() && name.size() <= 40;
+  for (char c : name) plain = plain && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+  if (!plain) return fail("a fit's motor name is 1 to 40 lower-case letters, digits and '-'");
+  if (builtin_motor(name)) return fail("the motor model " + std::string(name) + " is built in");
+  json::Value v;
+  std::string parse_error;
+  if (!json::parse(bam_json, v, &parse_error) || !v.is_object()) return fail("not a BAM fit: " + (parse_error.empty() ? std::string("no object") : parse_error));
+  auto text = [&](const char* key) { const json::Value* x = v.find(key); return x && x->is_string() ? x->as_string() : std::string(); };
+  if (text("model") != "m6" || text("actuator") != "sts3215")
+    return fail("a fit of model \"m6\" on actuator \"sts3215\" is read (bam.fit --actuator sts3215 --model m6), this is model \"" + text("model") + "\" on \"" + text("actuator") + "\"");
+  // BAM's keys, in the order the motor model holds them.
+  static const char* const keys[] = {"kt", "R", "error_gain_ratio", "armature", "command_delay", "friction_base", "friction_stribeck", "load_friction_motor",
+                                     "load_friction_external", "load_friction_motor_stribeck", "load_friction_external_stribeck", "load_friction_motor_quad",
+                                     "load_friction_external_quad", "dtheta_stribeck", "alpha", "friction_viscous", "max_velocity"};
+  f32 n[std::size(keys)];
+  json::Value kept = json::Value::object();
+  for (std::size_t i = 0; i < std::size(keys); ++i) {
+    const json::Value* x = v.find(keys[i]);
+    if (!x && std::string_view(keys[i]) == "command_delay") {
+      // Rhoban BAM's own fit does not identify a command delay (the HD-1910 files Kern has built in
+      // carry one, from the bench they were measured on). Without one the servo answers as late as the
+      // built-in hd1910 does on its bench, 6 ms: the same servo on the same bus. Training draws the
+      // delay from the profile's range either way.
+      n[i] = 0.006005265953265889f;
+      continue;
+    }
+    if (!x || !x->is_number() || !std::isfinite(x->as_number()) || x->as_number() < 0) return fail(std::string("the fit has no number \"") + keys[i] + "\" (0 or more)");
+    n[i] = static_cast<f32>(x->as_number());
+    kept.set(keys[i], x->as_number());
+  }
+  if (!(n[0] > 0) || !(n[1] > 0) || !(n[2] > 0)) return fail("the fit's kt, R and error_gain_ratio must be more than 0");
+  kept.set("model", std::string("m6"));
+  kept.set("actuator", std::string("sts3215"));
+  const std::string canonical = json::stringify(kept);
+  std::lock_guard<std::mutex> lock(fits_mutex());
+  for (const FitEntry& e : fits())
+    if (e.name == name) {
+      if (e.json != canonical || e.device != device) return fail("another fit is registered as " + std::string(name) + " already");
+      out = {&e.motor, e.armature, e.command_delay};
+      return true;
+    }
+  FitEntry& e = fits().emplace_back();
+  e.name = std::string(name);
+  e.source = std::string(source);
+  e.device = std::string(device);
+  e.json = canonical;
+  e.armature = n[3];
+  e.command_delay = n[4];
+  // As the built-in hd1910-m6 (servo_motor): the fit's numbers, the firmware gain and battery the robot
+  // runs the servo at (P 5, 7.4 V, no sag of its own), the STS3215's constants (duty 0.166 per rad and
+  // P times the fitted error_gain_ratio, PWM limit 0.97), the Micro Duck's battery floor (6 V), BAM's
+  // stiff friction row, the goal slew at the fit's max_velocity.
+  e.motor = ServoMotor{e.name.c_str(), e.source.c_str(), e.device.c_str(),
+                       n[0], n[1],
+                       5.0f, 0.166f * n[2], 0.97f,
+                       7.4f, 6.0f, 0.0f,
+                       n[5], n[6],
+                       n[7], n[8],
+                       n[9], n[10],
+                       n[11], n[12],
+                       n[13], n[14],
+                       n[15],
+                       200.0f / 0.9999f, 0.99f,
+                       n[16]};
+  out = {&e.motor, e.armature, e.command_delay};
+  return true;
+}
+
 std::string to_json(const ServoProfile& p) {
   json::Value o = json::Value::object();
   o.set("kind", std::string("servo"));
   o.set("name", p.name);
   if (!p.source.empty()) o.set("source", p.source);
   if (!p.motor.empty()) o.set("motor", p.motor);
+  // (a motor model of one's own fit: the file is the whole servo, the fit with it)
+  if (const std::string fit = servo_fit_json(p.motor); !fit.empty()) {
+    json::Value f;
+    if (json::parse(fit, f)) {
+      if (const FitEntry* e = find_fit(p.motor)) o.set("device", e->device);
+      o.set("fit", f);
+    }
+  }
   const ServoProfile defaults;
   for (const Field& f : kFields)
     if (!f.quiet || p.*(f.member) != defaults.*(f.member)) o.set(f.key, static_cast<f64>(p.*(f.member)));
@@ -57,6 +161,12 @@ bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::stri
   if (const json::Value* s = v.find("source"); s && s->is_string()) p.source = s->as_string();
   if (const json::Value* m = v.find("motor"); m && m->is_string()) {
     p.motor = m->as_string();
+    if (const json::Value* fit = v.find("fit"); fit && fit->is_object() && !p.motor.empty()) {
+      // The servo's own fit rides in the file: its motor model is registered from it.
+      const json::Value* device = v.find("device");
+      ServoFit registered;
+      if (!register_servo_fit(p.motor, p.source, device && device->is_string() ? device->as_string() : std::string("hd1910"), json::stringify(*fit), registered, error)) return false;
+    }
     if (!p.motor.empty() && !servo_motor(p.motor)) {
       if (error) *error = "no motor model " + p.motor;
       return false;
@@ -97,7 +207,8 @@ void servo_step(physics::World& world, const physics::Joint& joint, f32 target, 
 }
 
 
-const ServoMotor* servo_motor(std::string_view name) {
+namespace {
+const ServoMotor* builtin_motor(std::string_view name) {
   // Rhoban BAM @ 62bd8ce, bam/params/xl330/m6.json (the plastic XL330-M288), with the firmware gain and
   // the battery as pollen-robotics/microduck_rl @ b02fdea runs it (scripts/infer_policy.py: kp 200,
   // 7.4 V, sag 0.1 V per N*m down to 6 V, no current limit) and the XL330's own constants
@@ -163,6 +274,13 @@ const ServoMotor* servo_motor(std::string_view name) {
   if (name == hd1910.name) return &hd1910;
   if (name == hd1910_b.name) return &hd1910_b;
   return nullptr;
+}
+}  // namespace
+
+const ServoMotor* servo_motor(std::string_view name) {
+  if (const ServoMotor* m = builtin_motor(name)) return m;
+  const FitEntry* e = find_fit(name);
+  return e ? &e->motor : nullptr;
 }
 
 ServoTorque servo_motor_torque(const ServoMotor& m, const ServoMotorState& st, f32 vin, f32 duty, f32 speed) {

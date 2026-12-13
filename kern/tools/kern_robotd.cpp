@@ -787,7 +787,9 @@ class Daemon {
       const std::string servo = net->meta("servo");
       game::ServoProfile trained;
       const game::ServoMotor* motor = game::servo_profile_named(servo, trained) ? game::servo_motor(trained.motor) : nullptr;
-      if (motor && std::string_view(motor->device) == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      // (a network trained on a fit of one's own servos names the device itself: servo_device)
+      const std::string device = motor ? std::string(motor->device) : net->meta("servo_device");
+      if (device == "hd1910") log("policy", "info", net->file + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
       else log("policy", "warn", net->file + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
     } else if (gait != "alpha") {
       log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +
@@ -2197,8 +2199,12 @@ class Daemon {
 static int judge_drives(const std::vector<std::pair<std::string, std::string>>& logs, const std::string& profile) {
   kern::game::ServoProfile servo;
   if (!kern::game::servo_profile_named(profile, servo)) {
-    std::fprintf(stderr, "kern_robotd: no servo model \"%s\" (hd1910, hd1910-b, xl330)\n", profile.c_str());
-    return 1;
+    // (not a servo Kern has built in: a servo profile file, one's own fit among them - kern_lehrer --servo-aus-fit)
+    std::string text, err;
+    if (!read_file(profile, text) || !kern::game::servo_profile_from_json(text, servo, &err)) {
+      std::fprintf(stderr, "kern_robotd: no servo model \"%s\" (hd1910, hd1910-b, xl330, or a servo profile file)%s%s\n", profile.c_str(), err.empty() ? "" : ": ", err.c_str());
+      return 1;
+    }
   }
   std::vector<kern::lehrer::BamDrive> drives;
   for (const auto& [name, text] : logs) {

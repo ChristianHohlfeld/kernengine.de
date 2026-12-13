@@ -86,8 +86,29 @@ struct ServoMotor {
   /// stands when its torque comes on.
   f32 slew = 0;
 };
-/// A motor model by its name ("xl330-m6", "hd1910-m6", "hd1910-m6-b"), nullptr when there is none of that name.
+/// A motor model by its name ("xl330-m6", "hd1910-m6", "hd1910-m6-b", or one registered from a fit:
+/// register_servo_fit), nullptr when there is none of that name.
 const ServoMotor* servo_motor(std::string_view name);
+
+/// A motor model from a measurement of one's own servos: the file Rhoban BAM's identification writes
+/// (bam.fit --actuator sts3215 --model m6: "kt", "R", "error_gain_ratio", "armature", the friction
+/// terms, "max_velocity", "model": "m6", "actuator": "sts3215"; "command_delay" if the fit has one,
+/// else the built-in hd1910's 6 ms) - a Feetech on the
+/// STS3215's firmware law, as the HD-1910 is. Everything the fit does not hold is as for the built-in
+/// "hd1910-m6": the firmware gain 5 and 7.4 V the robot runs the servo at, the STS3215's constants,
+/// the Micro Duck's battery floor, BAM's stiff friction row. Registered under `name` for the process
+/// (servo_motor finds it; a level names it in JointComponent::servo_motor). The same name with the
+/// same numbers again is the same motor; with other numbers, or a built-in's name, it is refused.
+/// `device`: the servo it is a fit of ("hd1910"). Safe to call from several threads.
+struct ServoFit {
+  const ServoMotor* motor = nullptr;
+  f32 armature = 0;       // kg*m^2 on the joint ("armature")
+  f32 command_delay = 0;  // s ("command_delay": what the identification found on its bench)
+};
+bool register_servo_fit(std::string_view name, std::string_view source, std::string_view device, std::string_view bam_json, ServoFit& out,
+                        std::string* error = nullptr);
+/// The fit a registered motor model was made of, as compact JSON (BAM's keys); "" for a built-in.
+std::string servo_fit_json(std::string_view motor);
 
 /// What a motor model remembers of its joint from the last step (real units).
 struct ServoMotorState {
@@ -152,6 +173,12 @@ ServoProfile hd1910_profile();
 /// fit's. Not what anyone trains with - for a servo that was measured and is nearer to this fit, and to
 /// see what a network makes of a servo that is not the one it was trained on.
 ServoProfile hd1910_b_profile();
+/// A robot's servo profile on a fit of one's own (register_servo_fit): the Micro Duck with HD-1910
+/// servos, exactly as hd1910_profile() builds it, on the motor model `name`-m6 of `bam_json` - what
+/// training draws around it, the battery and the weight are the robot's, the same. `name`: lower-case
+/// letters, digits and '-', not a built-in profile's. The profile's JSON (to_json) carries the fit:
+/// a file of it is the whole servo (kern_lehrer --profil file.json; kern/servos/).
+bool servo_profile_from_bam_fit(std::string_view name, std::string_view source, std::string_view bam_json, ServoProfile& out, std::string* error = nullptr);
 /// The names servo_profile_named knows: "xl330", "hd1910", "hd1910-b".
 Span<const std::string_view> servo_profile_names();
 /// A servo profile by its name; false when there is none of that name.

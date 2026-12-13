@@ -64,6 +64,7 @@ struct Options : TrainOptions {
   std::string command;  // --kommando vx,vy,wz: --trace holds this command (velocity)
   std::string referenz, pruefstand;
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
+  std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
   std::string calibrate, holdout, compare, examples, demo_search, demo_check, play_eval;
   i32 play = 0;
   std::string policies;
@@ -309,6 +310,42 @@ int judge_drives(const Options& o) {
 void print_profile(const game::ServoProfile& p) {
   std::printf("  K %.4f N*m/rad  D %.5f N*m*s/rad  F %.5f N*m  T %.4f N*m  armature %.6f kg*m^2  delay %.1f ms\n", p.stiffness, p.damping, p.friction,
               p.torque, p.armature, p.delay * 1000);
+}
+
+// kern_lehrer --servo-aus-fit: BAM's fit of one's own servos becomes a servo profile file - the whole
+// servo, its fit inside (docs/kalibrierung.md, "Der eigene Fit"). Training, the evaluation and the
+// drive check take the file with --profil.
+int servo_from_fit(const Options& o) {
+  if (o.fit_name.empty()) {
+    std::fprintf(stderr, "--servo-aus-fit needs --name (the servo's name: lower-case letters, digits, '-')\n");
+    return 1;
+  }
+  const std::vector<u8> bytes = read_file(o.fit);
+  game::ServoProfile p;
+  std::string err;
+  const std::string source = o.fit_source.empty() ? "BAM m6 fit of one's own HD-1910 (" + o.fit + "), at 7.4 V, P 5" : o.fit_source;
+  if (bytes.empty() || !game::servo_profile_from_bam_fit(o.fit_name, source, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
+    std::fprintf(stderr, "cannot read the fit %s: %s\n", o.fit.c_str(), bytes.empty() ? "no such file, or empty" : err.c_str());
+    return 1;
+  }
+  const std::string out = o.out.empty() || o.out == "jump.onnx" ? o.fit_name + ".json" : o.out;
+  const std::string text = game::to_json(p);
+  if (!write_file(out, std::vector<u8>(text.begin(), text.end()))) {
+    std::fprintf(stderr, "cannot write %s\n", out.c_str());
+    return 1;
+  }
+  // What it is next to the fits Kern has built in: the stall torque and the stiffness say most.
+  std::printf("%s: servo %s (motor model %s)\n", out.c_str(), p.name.c_str(), p.motor.c_str());
+  std::printf("  %-10s stall %.3f N*m, stiffness %.3f N*m/rad, damping %.4f N*m*s/rad, friction %.4f N*m, armature %.5f kg*m^2\n", p.name.c_str(), static_cast<double>(p.torque),
+              static_cast<double>(p.stiffness), static_cast<double>(p.damping), static_cast<double>(p.friction), static_cast<double>(p.armature));
+  for (const std::string_view name : game::servo_profile_names()) {
+    game::ServoProfile k;
+    if (!game::servo_profile_named(name, k) || name == "xl330") continue;
+    std::printf("  %-10.*s stall %.3f N*m, stiffness %.3f N*m/rad, damping %.4f N*m*s/rad, friction %.4f N*m, armature %.5f kg*m^2\n", static_cast<int>(name.size()), name.data(),
+                static_cast<double>(k.torque), static_cast<double>(k.stiffness), static_cast<double>(k.damping), static_cast<double>(k.friction), static_cast<double>(k.armature));
+  }
+  std::printf("train on it: kern_lehrer --task velocity --profil %s; check a network: --eval net.onnx --task velocity --profil %s\n", out.c_str(), out.c_str());
+  return 0;
 }
 
 int calibrate(const Options& o) {
@@ -1179,6 +1216,9 @@ int main(int argc, char** argv) {
     else if (a == "--trace") o.trace = next();
     else if (a == "--kommando") o.command = next();
     else if (a == "--kalibrieren") o.calibrate = next();
+    else if (a == "--servo-aus-fit") o.fit = next();
+    else if (a == "--name") o.fit_name = next();
+    else if (a == "--quelle") o.fit_source = next();
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--profil") o.profile = next();
     else if (a == "--masse") o.robot_mass = static_cast<f32>(std::atof(next()));
@@ -1225,6 +1265,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
                    "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910] [--masse kg]   does a walking network walk (stand, forward, turn), on this robot\n"
+                   "       kern_lehrer --servo-aus-fit bam_fit.json --name hd1910-mine [--quelle text] [--out servo.json]   BAM's fit of one's own servos (bam.fit --actuator sts3215 --model m6) as a servo profile: --profil servo.json trains and checks on it\n"
                    "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
@@ -1285,6 +1326,7 @@ int main(int argc, char** argv) {
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
+  if (!o.fit.empty()) return servo_from_fit(o);
   if (!o.calibrate.empty()) return calibrate(o);
   if (!o.drives.empty()) return judge_drives(o);
   if (!o.compare.empty()) return compare(o);
