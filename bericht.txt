@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-13 21:18:11 UTC
+Bericht von mag, 2026-12-13 21:28:16 UTC
 Checkout: e908cc11ed13fd62257b7c302c67150987324c69
 Trainer gebaut: 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 
@@ -35,9 +35,9 @@ Trainer gebaut: 57d1bc3ab397077582fbb898605a9a6a9b3fd6c7
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 77.0
-GPU[0]		: Temperature (Sensor junction) (C): 86.0
-GPU[0]		: Temperature (Sensor memory) (C): 74.0
+GPU[0]		: Temperature (Sensor edge) (C): 76.0
+GPU[0]		: Temperature (Sensor junction) (C): 84.0
+GPU[0]		: Temperature (Sensor memory) (C): 73.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -49,7 +49,7 @@ GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 26.0
+GPU[2]		: Temperature (Sensor edge) (C): 25.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
 GPU[2]		: Temperature (Sensor memory) (C): 32.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -73,7 +73,7 @@ GPU[1]		: GFX Activity: 0
 GPU[2]		: GPU use (%): 0
 GPU[2]		: GFX Activity: 0
 ================================ Current Memory Use ================================
-GPU[0]		: GPU memory use (%): 2
+GPU[0]		: GPU memory use (%): 4
 == Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)
 2026-12-12 12:23 netz/velocity-7f488f31-17749 verdict: PASS (stands, walks 0.224 m/s at 0.3, turns 0.818 rad/s at 0.8, falls 0 of 32 varied episodes)
 2026-12-12 23:11 netz/velocity-7f488f31-18772 verdict: FAIL (forward 0.113 m/s, under 0.15)
