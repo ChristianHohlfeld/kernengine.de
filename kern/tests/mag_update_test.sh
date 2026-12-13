@@ -11,7 +11,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
 work="$(cd "$work" && pwd)"
-port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18805 servo_port=18806   # (14b uses order_port + 1)
+port=18799 live_port=18800 busy_port=18801 paused_port=18802 order_port=18803 netz_port=18805 servo_port=18806 stage_port=18807   # (14b uses order_port + 1)
 fail() { echo "FAILED: $*" >&2; exit 1; }
 pids=()
 cleanup() {
@@ -48,6 +48,10 @@ sed -i 's/^  echo "Kern Lehrer on mag: \$\*"$/  echo "Kern Lehrer on mag (newer 
 u="$(release "the update itself")"
 printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3}' > "$work/origin/kern/tools/mag-auftrag.json"
 o="$(release "a standing order")"
+# (the order as two stages, O2; W goes on from O's order, one training)
+printf '%s\n' '{"stufen": [{"name": "stage one", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 4}, {"name": "stage two", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 5}]}' > "$work/origin/kern/tools/mag-auftrag.json"
+o2="$(release "the standing order as two stages")"
+printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3}' > "$work/origin/kern/tools/mag-auftrag.json"
 sed -i 's/r.add("upright", 2.5f, upright(p));/r.add("upright", 3.0f, upright(p));/' "$tasks"
 w="$(release "the trainer, another again; the same standing order")"
 sed -i 's/r.add("upright", 3.0f, upright(p));/r.add("upright", 3.5f, upright(p));/' "$tasks"
@@ -62,6 +66,15 @@ sed -i 's/r.add("upright", 3.5f, upright(p));/r.add("upright", 4.0f, upright(p))
 f="$(release "the trainer, another again; the same order on the same servo")"
 printf '%s\n' '{"name": "hd1910-test", "measured": 2}' > "$work/origin/kern/servos/hd1910-test.json"
 g="$(release "the servo measured anew")"
+# (stages: H two of them; I another trainer and the first stage changed; J the second stage changed too)
+stage_two='{"name": "stage two", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 5}'
+printf '%s\n' '{"stufen": [{"name": "stage one", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 4}, '"$stage_two"']}' > "$work/origin/kern/tools/mag-auftrag.json"
+h="$(release "two stages")"
+sed -i 's/r.add("upright", 4.0f, upright(p));/r.add("upright", 4.5f, upright(p));/' "$tasks"
+printf '%s\n' '{"stufen": [{"name": "stage one, renewed", "task": "stand", "iterations": 2, "envsTotal": 2, "seed": 4}, '"$stage_two"', {"name": "stage three", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 6}]}' > "$work/origin/kern/tools/mag-auftrag.json"
+i="$(release "the trainer, another; the first stage renewed, a third behind")"
+printf '%s\n' '{"stufen": [{"name": "stage one, renewed", "task": "stand", "iterations": 2, "envsTotal": 2, "seed": 4}, {"name": "stage two", "task": "stand", "iterations": 3, "envsTotal": 2, "seed": 5}]}' > "$work/origin/kern/tools/mag-auftrag.json"
+j="$(release "the second stage renewed")"
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
 [ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" != "$(mag_of "$s")" ] && [ "$(mag_of "$p")" != "$(mag_of "$r")" ] && [ "$(mag_of "$z")" != "$(mag_of "$p")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files (and the trainer's sources)"
@@ -291,6 +304,21 @@ for _ in $(seq 1 100); do case "$(curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "
 out="$(auto 2>&1)" || fail "order again: exit $?"
 [ -z "$out" ] || fail "order again said: $out"
 [ "$(current)" = "$first" ] || fail "order again: another job"
+echo "13c. the order as stages: the first is given, the second when the first has ended, each once"
+ended() { for _ in $(seq 1 100); do case "$(curl -fsS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$port/v1/current" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')" in done|stopped|error|failed) return 0;; esac; sleep 0.3; done; return 1; }
+live "$o2"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "stages: exit $?"; }
+case "$out" in *"started the standing order: stage one"*) ;; *) echo "$out" | tail -20; fail "stages said: $out";; esac
+case "$out" in *"stage two"*) fail "stages: the second was given with the first: $out";; esac
+case "$(current)" in *" stand 1 4 True") ;; *) fail "stages: the job is not stage one's: $(current)";; esac
+ended || fail "stages: stage one did not end"
+out="$(auto 2>&1)" || fail "stage two: exit $?"
+case "$out" in *"started the standing order: stage two"*) ;; *) echo "$out" | tail -20; fail "stage two said: $out";; esac
+case "$(current)" in *" stand 1 5 True") ;; *) fail "stage two: the job is not stage two's: $(current)";; esac
+ended || fail "stages: stage two did not end"
+out="$(auto 2>&1)" || fail "stages again: exit $?"
+[ -z "$out" ] || fail "stages again said: $out"
+git -C "$co" checkout --quiet --detach "$o"   # (mag's checkout with the one order again, for 14)
 echo "14. a release with another trainer and the same standing order while the standing order's training runs: it waits - nothing checked out, nothing said but that"
 order_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$(git -C "$co" hash-object "$co/kern/tools/mag-auftrag.json")" "$t2")"
 mock "$order_port" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "$order_job"
@@ -330,6 +358,22 @@ live "$g" "$t1"
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$servo_port" timeout 25 "$update" --auto 2>&1)"; set -e
 case "$out" in *"it waits"*) echo "$out" | tail -20; fail "servo measured anew: the release waited";; esac
 [ "$(head_of)" = "$g" ] || { echo "$out" | tail -20; fail "servo measured anew: G was not checked out"; }
+echo "14f. stages: the second is under way - a release with another trainer that renews the first and puts a third behind waits"
+git -C "$co" fetch --quiet origin
+git -C "$co" checkout --quiet --detach "$h"
+stage_note="$(printf '%s' "$stage_two" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True, separators=(",", ":"), ensure_ascii=True))' | git hash-object --stdin)"
+stage_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$stage_note" "$t2")"
+mock "$stage_port" "$t2" "$(service_of "$h")" running "$(service_of "$h")" "$(git hash-object "$co/build-hip/kern_lehrer")" "$stage_job"
+for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$stage_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
+live "$i" "$t1"
+out="$(KERN_LEHRER_URL="http://127.0.0.1:$stage_port" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "stage under way, waits: exit $?"; }
+case "$out" in *"release ${i:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "stage under way, waits said: $out";; esac
+[ "$(head_of)" = "$h" ] || fail "stage under way, waits: something was checked out"
+echo "14g. the stage under way itself renewed: the release does not wait - it is checked out"
+live "$j" "$t1"
+set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$stage_port" timeout 25 "$update" --auto 2>&1)"; set -e
+case "$out" in *"it waits"*) echo "$out" | tail -20; fail "stage renewed: the release waited";; esac
+[ "$(head_of)" = "$j" ] || { echo "$out" | tail -20; fail "stage renewed: J was not checked out"; }
 echo "15. mag reports how it trains: a commit on mag/bericht in the origin after each other (no force), bericht.txt"
 git -C "$work/origin" show mag/bericht:bericht.txt 2>/dev/null | grep -q "^Bericht von mag" || fail "the updater's runs sent no report to mag/bericht"
 before="$(git -C "$work/origin" rev-parse mag/bericht)"
