@@ -41,7 +41,9 @@ curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 ```
 
 Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-arm64`; ohne Netz oder mit
-`--build`: aus dem Repository gebaut), die Netze des Policy-Sets, Kern Studio für den Betrieb ohne Internet,
+`--build`: aus dem Repository gebaut), die Netze des Policy-Sets (Pollens Satz, nach
+`/opt/kern-robot/policies`; Laufen, Stehen und Aufstehen trägt der Daemon selbst in sich, Abschnitt
+„Laufen“), Kern Studio für den Betrieb ohne Internet,
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
 und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
@@ -143,13 +145,30 @@ andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
 
-Gangart velstand oder alpha (alpha_walking + alpha_stand). Ein im Lehrer trainiertes Laufnetz ersetzt per
-Knopf eine Datei des Policy-Sets auf der Ente (`velstand.onnx` …, gespeichert unter `--policies`), der Regler
-läuft sofort darauf. **Der Weg für die HD-1910-Ente ist die Gangart alpha mit dem Lehrer-Netz als
-`alpha_walking.onnx`**: Es läuft, Pollens `alpha_stand.onnx` steht auf (docs/walker.md, „Eigenes
-Laufnetz“, mit den Messwerten). Die Pause beim Hochheben (Feld „Pause beim Hochheben“, Operation
-`pickup`: `auto`, `on`, `off`) ist mit einem Lehrer-Netz auf `auto` aus; der Daemon sagt es beim Start im
-Protokoll.
+**Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart alpha.** Unter einem Laufbefehl hat
+sie das Laufnetz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat, ohne Befehl und nach einem Sturz
+Pollens `alpha_stand.onnx` (docs/walker.md, „Eigenes Laufnetz“, mit den Messwerten). Beide Netze trägt
+`kern_robotd` in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`
+und `third_party/microduck/alpha_stand.onnx`, eine zweite Kopie gibt es nicht. Auch mit leerem
+`--policies` läuft die Ente, steht und steht auf.
+
+| Netz der Gangart alpha | Was unter `--policies` Vorrang hat | sonst |
+|---|---|---|
+| `alpha_walking.onnx` (Laufen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
+| `alpha_stand.onnx` (Stehen, Aufstehen) | jede Datei dieses Namens | Pollens, eingebaut |
+
+Pollens `alpha_walking.onnx` gehört zu Pollens Satz und liegt mit ihm unter `--policies`; es ist für XL330
+trainiert und ersetzt das eingebaute Netz nicht (der Daemon sagt es beim Start im Protokoll, die Operation
+`policy` lehnt es ab). `hello` nennt Gangart und Herkunft: `gait`, dazu `alpha_walking`, `alpha_stand` und
+`velstand` mit `file` oder `builtin`.
+
+Ein neueres Laufnetz kommt als `alpha_walking.onnx` auf die Ente: per Knopf aus dem Lehrer (Operation
+`policy`, gespeichert unter `--policies`; der Regler läuft sofort darauf) oder als Datei
+(docs/eigene-ente.md, Schritt 9). Die Gangart velstand bleibt wählbar (Feld „Gangart“, Operation `gait`); sie
+gilt bis zum Neustart des Daemons, er speichert sie nicht. Ohne ein eigenes `velstand.onnx` ist das Pollens
+Netz für XL330, und der Daemon warnt beim Start des Reglers. Die Pause beim Hochheben (Feld „Pause beim
+Hochheben“, Operation `pickup`: `auto`, `on`, `off`) ist mit einem Lehrer-Netz auf `auto` aus; der Daemon
+sagt es beim Start des Reglers im Protokoll.
 
 Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
 Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie

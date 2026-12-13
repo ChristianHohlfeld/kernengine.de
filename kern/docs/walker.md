@@ -430,11 +430,16 @@ fällt nie.
 ### Eigenes Laufnetz: Lehrer-Netz läuft, Pollens `alpha_stand` steht auf
 
 Ein Laufnetz aus Pollens Laufrezept (`velocity`, docs/lehrer.md) lernt kein Aufstehen: Seine Episoden
-beginnen stehend und enden beim Sturz. Auf die Ente kommt es deshalb als **`alpha_walking.onnx` der
+beginnen stehend und enden beim Sturz. Auf der Ente läuft es deshalb als **`alpha_walking.onnx` der
 Gangart `alpha`**: Unter einem Laufbefehl hat das Lehrer-Netz die Ente, ohne Befehl (Twist ≤ 0,05)
 Pollens `alpha_stand.onnx` – das Netz aus Pollens Aufsteh-Rezept (docs/lehrer.md, Abschnitt 11), das sie
 aus jeder Lage aufrichtet. Die Sturzbehandlung des Daemons (unten) hält den Laufbefehl während Fall,
 Landung und Aufstehen auf null, also bei `alpha_stand`.
+
+Auf der echten Ente ist das die Voreinstellung: `kern_robotd` startet in der Gangart `alpha` und trägt
+beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
+`hello`). Im Spiel und im Studio bleibt die Voreinstellung eines Levels `velstand` (Details › Walking
+network); dort lädt niemand das HD-1910-Netz von selbst.
 
 *[gemessen 13.12.2026]* Pollens Stresstest (40 Würfe aus 0,5 m, beliebige Lage, ein Seed), Regler wie am
 Roboter (`actions: robot`), danach 10 s Laufbefehl 0,3 m/s, dann ein Stoß von 1,5 / 0,8 m/s (fünfmal der
