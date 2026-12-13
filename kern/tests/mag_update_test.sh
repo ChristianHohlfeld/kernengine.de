@@ -399,8 +399,12 @@ class H(BaseHTTPRequestHandler):
         it = int(open(work + "/netz_round").read())
         try: passes = int(open(work + "/netz_passes").read())
         except OSError: passes = 0
+        try: not_before = int(open(work + "/netz_not_before").read())
+        except OSError: not_before = 0
+        config = {"endAfterPasses": passes} if passes else {}
+        if not_before: config["endNotBefore"] = not_before
         body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": "velocity", "state": "running",
-                           "config": {"endAfterPasses": passes} if passes else {}}).encode()
+                           "config": config}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
         open(work + "/netz_stop", "a").write(self.path + "\n")
@@ -451,4 +455,16 @@ done
 [ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks in a row: $(cat "$work/netz_stop" 2>/dev/null)"
 grep -q "netz/velocity-0123abcd-2500 ended: the last 2 networks passed" "$co/build-hip/netz-pruefung.log" || fail "that the run was ended is not in build-hip/netz-pruefung.log"
 [ ! -e "$co/build-hip/.netz-learner.ckpt" ] || fail "the learner's working copy was left behind"
+echo "15d. ... and not before a round (endNotBefore): only the checks from that round on count"
+rm -f "$work/netz_stop"
+echo 3000 > "$work/netz_not_before"
+for round in 3000 3500; do
+  printf 'onnx of round %s' "$round" > "$work/jobs/$job/network.onnx"
+  printf 'learner of round %s' "$round" > "$work/jobs/$job/learner.ckpt"
+  echo "$round" > "$work/netz_round"
+  KERN_NETZ_PRUEFER="$work/pruefer" netz
+  # (rounds 2000 and 2500 passed too: without the round, 3000 would be the third passed in a row)
+  if [ "$round" = 3000 ]; then [ ! -e "$work/netz_stop" ] || fail "the run was asked to end at round 3000 on checks from before round 3000"; fi
+done
+[ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks from round 3000 on: $(cat "$work/netz_stop" 2>/dev/null)"
 echo "mag follows the Studio's release: passed"

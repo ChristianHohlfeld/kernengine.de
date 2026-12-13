@@ -317,7 +317,9 @@ Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Run
 **Eine Stufe endet durch ihre Prüfungen:** Mit `"endAfterPasses": N` bittet mag das Training zu enden,
 sobald die letzten N geprüften Netze des Laufs alle bestanden haben (alle 500 Runden eines, unten
 „Netz-Prüfung“); es wird gesichert wie von Hand beendet, und die nächste Stufe beginnt. `iterations`
-bleibt das Höchste, was die Stufe rechnen darf. Zu jedem bestandenen Netz bleibt auf mag **der Lerner
+bleibt das Höchste, was die Stufe rechnen darf. Mit `"endNotBefore": R` zählen nur die Prüfungen ab Runde
+R: Die Lehrpläne eines Rezepts zählen Runden (Pollens Aufstehrezept bringt seine letzte Stufe in Runde
+4000), und ein Netz, das vorher besteht, hat noch nicht geübt, was sie hinzufügen. Zu jedem bestandenen Netz bleibt auf mag **der Lerner
 derselben Runde**: `build-hip/bestanden/<Aufgabe>-<Servo>/` (`n.onnx`, `learner.ckpt`, `stand.txt`: Lauf,
 Runde, Urteil) – der Stand, von dem ein späteres Training weitergehen kann, von der Prüfung gewählt und
 nicht einfach der letzte.

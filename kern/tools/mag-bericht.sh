@@ -31,7 +31,7 @@ ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/nu
 
 # ---- the network, every KERN_NETZ_EVERY rounds (its own stamp: the report's ten minutes do not hold it)
 send_network() {
-  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass passes label tmp dir verdict ckpt
+  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass passes not_before label tmp dir verdict ckpt
   current() {
     ask /v1/current | python3 -c '
 import json, re, sys
@@ -42,12 +42,13 @@ except Exception:
 job, it, kind = j.get("id") or "", int(j.get("networkIteration") or 0), j.get("taskKind") or ""
 config = j.get("config") or {}
 servo, mass, passes = config.get("servo") or "xl330", config.get("robotMass") or 0, config.get("endAfterPasses") or 0
-if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9-]{1,32}", servo) and isinstance(mass, (int, float)) and type(passes) is int:
-    print(job, it, kind, servo, mass, passes)' 2>/dev/null
+not_before = config.get("endNotBefore") or 0
+if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9-]{1,32}", servo) and isinstance(mass, (int, float)) and type(passes) is int and type(not_before) is int:
+    print(job, it, kind, servo, mass, passes, not_before)' 2>/dev/null
   }
   info="$(current)"
   [ -n "$info" ] || return 0
-  read -r job round kind servo mass passes <<< "$info"
+  read -r job round kind servo mass passes not_before <<< "$info"
   label="$job $((round / every_rounds))"
   [ "$(cat "$stamp_file" 2>/dev/null)" != "$label" ] || return 0
   [ -r "$jobs_dir/$job/network.onnx" ] || return 0
@@ -111,9 +112,11 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
     esac
     # A stage that ends by its checks ("endAfterPasses": N in the standing order): when the last N
     # networks of this run all passed, the training is asked to end - saved, as a person would end
-    # it -, and the next stage begins. Its rounds ("iterations") stay the most it may take.
+    # it -, and the next stage begins. Its rounds ("iterations") stay the most it may take. With
+    # "endNotBefore": R only the checks from round R on count (the recipe's curricula are through then).
     if [ "$passes" -gt 0 ] && [ -n "$verdict" ]; then
-      last="$(grep -a -F " netz/$kind-${job:0:8}-" "$out/netz-pruefung.log" 2>/dev/null | tail -n "$passes")"
+      last="$(grep -a -F " netz/$kind-${job:0:8}-" "$out/netz-pruefung.log" 2>/dev/null | grep -a ' verdict: ' |
+        awk -v from="$not_before" '{ n = split($3, part, "-"); if (part[n] + 0 >= from + 0) print }' | tail -n "$passes")"
       if [ "$(printf '%s\n' "$last" | grep -c ' verdict: PASS')" -ge "$passes" ]; then
         if curl -fsS --max-time 30 -X POST -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data '{}' "$service_url/v1/jobs/$job/stop" >/dev/null 2>&1; then
           echo "Kern Lehrer on mag: the last $passes networks of the run $job passed - its training is ended at round $round (endAfterPasses)"
