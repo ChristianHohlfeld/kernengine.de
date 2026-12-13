@@ -173,7 +173,7 @@ for _ in $(seq 1 50); do [ "$(answers build)" = "$t1" ] && break; sleep 0.2; don
 [ "$(answers build)" = "$t1" ] && [ "$(answers service)" = "$(service_of "$x")" ] || { cat "$work/service.log"; fail "the service does not answer as X"; }
 head_of() { git -C "$co" rev-parse HEAD; }
 auto() { KERN_LEHRER_PID="$(cat "$work/service.pid")" "$update" --auto; }
-trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r"|"$p") echo "$t1";; "$z"|"$u"|"$o") echo "$t2";; esac; }
+trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r"|"$p") echo "$t1";; "$z"|"$u"|"$o"|"$o2") echo "$t2";; esac; }
 live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "${2:-$(trainer_of "$1")}" "$(mag_of "$1")" > "$work/live/build.json"; }
 # What mag is: the commit checked out, the trainer and the service file the service answers with, the trainer built.
 is() { [ "$(head_of)" = "$1" ] && [ "$(answers build)" = "$2" ] && [ "$(answers service)" = "$(service_of "$1")" ] && [ "$(cat "$co/build-hip/BUILD")" = "$2" ]; }
