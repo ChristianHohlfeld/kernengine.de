@@ -1,6 +1,18 @@
 // Test the existing Trainer's transport selection without opening a viewport.
-import assert from "node:assert/strict";
+import strict from "node:assert/strict";
 import fs from "node:fs";
+// The panel catches what a run or a request throws (start(), reconnectRemote() and others end the run
+// and show the error as the panel's status). An assertion that fails inside a stand-in for
+// remotePractice or remoteRequest would so be shown there, not fail this test: every failed assertion
+// is kept as it is thrown, and `passed()` - after the call that ran the stand-in, and at the end of
+// the file - throws the first of them here.
+const failedAssertions=[];
+const kept=fn=>(...args)=>{
+  const keep=error=>{failedAssertions.push(error);throw error;};
+  try{const result=fn(...args);return result instanceof Promise?result.catch(keep):result;}catch(error){keep(error);}
+};
+const assert=Object.assign(kept(strict),Object.fromEntries(Object.entries(strict).map(([name,value])=>[name,typeof value==="function"&&name!=="AssertionError"?kept(value):value])));
+const passed=()=>{if(failedAssertions.length)throw failedAssertions[0];};
 globalThis.location = {pathname: "/editor/", search:""};
 globalThis.window = {KERN_TRAINER_BUILD:"b".repeat(40)};
 if (!globalThis.navigator) globalThis.navigator = {hardwareConcurrency: 8};
@@ -41,6 +53,7 @@ mag.remotePractice=async run=>{
   mag.end(run);
 };
 await mag.start();
+passed();
 assert.equal(mag.run,null);
 // A motion the engine does not hand out (no keyframes yet) starts nothing, here or on MAG.
 for(const backend of ["local","mag"]){
@@ -103,6 +116,7 @@ for (const state of ["running","paused","waiting","checking","stopping"]) {
     recovered.end(run);
   };
   await recovered.reconnectRemote({automatic:true});
+  passed();
   assert.deepEqual(paths,["/v1/current"]);
 }
 // mag's standing order (kern/tools/mag-auftrag.json: Pollen's velocity recipe, 73 ducks per worker)
@@ -113,7 +127,7 @@ for (const state of ["running","paused","waiting","checking","stopping"]) {
   order.remoteRequest=async (_,path)=>{
     if(path==="/v1/current")return {...active,taskKind:"velocity",envs:73,total:50000,config:cfg};
     if(path.endsWith("/history"))return {history:[{it:1,ret:.1,len:22},{it:34,ret:4,len:90}]};
-    throw Error("unexpected request "+path);
+    assert.fail("unexpected request "+path);
   };
   let shown=false;
   order.remotePractice=async run=>{
@@ -125,10 +139,11 @@ for (const state of ["running","paused","waiting","checking","stopping"]) {
     assert.equal(order.el.trEnvs.value,"73");
     order.acceptNetwork(run,new Uint8Array([1,2]),25);
     assert.equal(order.onnx.task,"velocity");
-    assert.equal(order.onnx.preview,null);   // (no keyframe motion to play: the network is to download)
+    assert.deepEqual(order.onnx.preview,{kind:"velocity"});   // (a walking network: it walks on the stage, and is to download)
     order.end(run);
   };
   await order.reconnectRemote({automatic:true});
+  passed();
   assert.ok(shown,"the Studio does not show mag's velocity job");
 }
 // Recover the actual configuration, full graph, and a playable snapshot
@@ -141,7 +156,7 @@ resumed.engine={command:c=>{commands.push(c);return {ok:true};}};
 resumed.remoteRequest=async (_,path)=>{
   if(path==="/v1/current")return {...active,config:cfg};
   if(path.endsWith("/history"))return {history:[{it:1,ret:3,len:1.2},{it:34,ret:14,len:1.2}]};
-  throw Error("unexpected request "+path);
+  assert.fail("unexpected request "+path);
 };
 resumed.remotePractice=async run=>{
   assert.equal(run.task,"motion");
@@ -160,6 +175,7 @@ resumed.remotePractice=async run=>{
   resumed.end(run);
 };
 await resumed.reconnectRemote();
+passed();
 // A walking network (velocity task) is tried on the duck too: it walks on the stage, driven by the keys.
 const walker=trainer("local");
 const walkCommands=[];
@@ -193,6 +209,7 @@ for (const [serverId,state,stopping] of [[id,"running",true],[id,"done",false],[
   recovered.remoteRequest=async (_,path)=>{assert.equal(path,"/v1/current");return {...active,id:serverId,state};};
   recovered.remotePractice=async run=>{assert.equal(run.remote.id,serverId);assert.equal(run.remote.stopping,stopping);recovered.end(run);};
   await recovered.reconnectRemote({automatic:true});
+  passed();
 }
 // A real timeout must not be interpreted as idle; local mode remains usable
 // when there is no known remote job.
@@ -352,7 +369,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     if(path.endsWith("/history"))return {history:[{it:1,ret:5,len:2},{it:25,ret:40,len:9,report:walk},{it:"x",ret:1,len:1}]};
     if(path==="/v1/jobs/"+jobs[0].id)return {network:"123"};
     if(path.includes("/network"))return new Uint8Array([7]);
-    throw Error("unexpected "+path);
+    assert.fail("unexpected "+path);
   };
   await t.loadRuns();
   assert.deepEqual(t.runs.map(j=>j.name),["velocity","nod"]);
@@ -414,7 +431,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     Object.assign(t.el,{trWhat:field("velocity"),trServo:field("hd1910"),trMass:field("0,82"),trEndByChecks:{checked:true},trPasses:field(3),trGoOn:{checked:true},
       trIterations:field(50000),trEnvs:field(73),...fields});
     t.asked=[];
-    t.remoteRequest=async (_,path)=>{t.asked.push(path);if(path==="/v1/jobs")return jobs;throw Error("unexpected request "+path);};
+    t.remoteRequest=async (_,path)=>{t.asked.push(path);if(path==="/v1/jobs")return jobs;assert.fail("unexpected request "+path);};
     t.spawn=t.runLocal=()=>{throw Error("mag's training must not run here")};
     return t;
   }
@@ -505,7 +522,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     found.remoteRequest=async (_,path)=>{
       if(path==="/v1/current")return {...active,taskKind:"standup",envs:73,total:15000,config:cfg};
       if(path.endsWith("/history"))return {history:[]};
-      throw Error("unexpected request "+path);
+      assert.fail("unexpected request "+path);
     };
     let shown=null;
     found.remotePractice=async run=>{shown={task:run.task,robot:run.robot,total:run.total};found.end(run);};
@@ -520,3 +537,5 @@ console.log("Checkpoint archive integrity and section framing passed");
   }
   console.log("A training for one's own robot and Pollen's recipes on MAG passed");
 }
+// (no assertion failed where the panel caught it)
+passed();
