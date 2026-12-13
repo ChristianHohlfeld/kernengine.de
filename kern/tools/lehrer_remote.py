@@ -241,6 +241,18 @@ def atomic_json(path, data):
     try: os.fsync(fd)
     finally: os.close(fd)
 
+# The servos the trainer has by name (kern/src/game/walker.cpp kProfileNames; lehrer_remote_test.py holds
+# the two lists against each other), and where one's own are: the checkout this service runs from.
+SERVOS = ("xl330","hd1910","hd1910-b")
+SERVO_DIR = Path(__file__).resolve().parent.parent/"servos"
+
+def servo_file(name):
+    """The profile file of one's own servo `name` (kern/servos/<name>.json), or None: no such servo."""
+    if not re.fullmatch(r"[a-z0-9-]{1,32}",name) or name in SERVOS:
+        return None
+    path = SERVO_DIR/(name+".json")
+    return path if path.is_file() else None
+
 def validate(data, build, workers):
     if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom"}:
         raise ValueError("invalid job fields")
@@ -268,10 +280,12 @@ def validate(data, build, workers):
             if type(val) not in (int,float) or not math.isfinite(val) or not 0 < val <= 1:
                 raise ValueError("invalid "+key)
             cfg[key] = val
-    # The robot's servos (kern_lehrer --profil, a servo Kern knows by name); none: Pollen's XL330.
+    # The robot's servos (kern_lehrer --profil): a servo Kern knows by name, or one's own - the servo
+    # profile kern/servos/<name>.json of this checkout (kern/tools/servo_fit.sh makes it from the
+    # measurement drives; docs/kalibrierung.md). None: Pollen's XL330.
     servo = data.get("servo")
     if servo is not None:
-        if servo not in ("xl330","hd1910"):
+        if not isinstance(servo,str) or (servo not in SERVOS and servo_file(servo) is None):
             raise ValueError("invalid servo")
         if servo != "xl330":
             cfg["servo"] = servo
@@ -561,6 +575,12 @@ class Job:
                             for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
+                            # One's own servo is its profile file (validate: the name is one of this checkout's).
+                            if "servo" in cfg and cfg["servo"] not in SERVOS:
+                                own = servo_file(cfg["servo"])
+                                if own is None:
+                                    raise RuntimeError("the servo profile kern/servos/%s.json is gone" % cfg["servo"])
+                                cmd[cmd.index("--profil")+1] = str(own)
                             resume = self.dir/"resume.ckpt"
                             # A checkpoint holds its ducks: it only continues with as many workers as
                             # it was saved with (workers.json; all of them when it does not say). With

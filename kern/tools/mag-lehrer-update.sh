@@ -93,12 +93,35 @@ wait_for_service() {
 # (the service picks it, lehrer_remote.py carry_from; kern_lehrer --weiter-von). The order says
 # otherwise with "goOnFrom": false (from nothing - when the model demands it: another observation,
 # action or network; the trainer finds that out by itself too) or a job's id (from that one).
+# What makes the standing order this order (its note): the file - and, when it trains on one's own
+# servo ("servo": a name with a profile kern/servos/<name>.json, made by kern/tools/servo_fit.sh from
+# the measurement drives), that profile with it: the servo measured anew is another order. Of the
+# checkout, or of a commit ($1). Nothing: no standing order there.
+note() {
+  local file=kern/tools/mag-auftrag.json commit="${1:-}" blob="" servo="" profile=""
+  local name='import json, re, sys
+try: servo = json.load(sys.stdin).get("servo")
+except Exception: servo = None
+print(servo if isinstance(servo, str) and re.fullmatch(r"[a-z0-9-]{1,32}", servo) else "")'
+  if [ -n "$commit" ]; then
+    blob="$(git -C "$here" rev-parse --verify --quiet "$commit:$file" 2>/dev/null || true)"
+    [ -n "$blob" ] || return 0
+    servo="$(git -C "$here" cat-file blob "$blob" | python3 -c "$name" || true)"
+    [ -z "$servo" ] || profile="$(git -C "$here" rev-parse --verify --quiet "$commit:kern/servos/$servo.json" 2>/dev/null || true)"
+  else
+    [ -f "$here/$file" ] || return 0
+    blob="$(git -C "$here" hash-object "$here/$file")"
+    servo="$(python3 -c "$name" < "$here/$file" || true)"
+    if [ -n "$servo" ] && [ -f "$here/kern/servos/$servo.json" ]; then profile="$(git -C "$here" hash-object "$here/kern/servos/$servo.json")"; fi
+  fi
+  if [ -n "$profile" ]; then printf '%s %s\n' "$blob" "$profile" | git hash-object --stdin; else printf '%s\n' "$blob"; fi
+}
 order() {
   local file="$here/kern/tools/mag-auftrag.json" build workers key body answer origin
   [ -f "$file" ] || return 0
   build="$(running build)"; workers="$(running workers)"
   [ -n "$build" ] && [ -n "$workers" ] || return 0
-  key="$(git -C "$here" hash-object "$file") $build"
+  key="$(note) $build"
   if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then return 0; fi
   if training; then return 0; fi
   if ! body="$(python3 - "$file" "$key" "$build" "$workers" "$out/.auftrag" <<'PY'
@@ -153,7 +176,7 @@ try: job = json.load(sys.stdin)
 except Exception: sys.exit(1)
 mine = job.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
 under_way = job.get("state") in ("running", "paused", "waiting", "checking", "stopping") or (job.get("state") == "stopped" and job.get("interrupted") is True)
-sys.exit(0 if mine and under_way else 1)' "$(git -C "$here" hash-object "$file")" "$build"
+sys.exit(0 if mine and under_way else 1)' "$(note)" "$build"
 }
 # Does the release ($sha) keep the standing order as the checkout has it? Unsure (no fetch, no such
 # commit): yes - the release waits.
@@ -161,8 +184,8 @@ keeps_order() {
   local file=kern/tools/mag-auftrag.json now new
   git -C "$here" fetch --quiet origin 2>/dev/null || return 0
   git -C "$here" cat-file -e "$sha^{commit}" 2>/dev/null || return 0
-  now="$(git -C "$here" hash-object "$here/$file" 2>/dev/null || true)"
-  new="$(git -C "$here" rev-parse --verify --quiet "$sha:$file" 2>/dev/null || true)"
+  now="$(note)"
+  new="$(note "$sha")"
   [ "$now" = "$new" ]
 }
 self="$(git hash-object "$0")"
