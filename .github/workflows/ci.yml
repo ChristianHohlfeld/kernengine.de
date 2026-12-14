@@ -217,7 +217,7 @@ jobs:
   build:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45   # (no cache: 12-16 min; room for slow runners)
+    timeout-minutes: 75   # (measured 13.12.2026 on a slow runner: 43 min in three steps - mag's update test 22, the trainer's id 7, the Studio 14 - and cut off at 45; a usual run takes 26 to 31)
     env:
       KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
     steps:
