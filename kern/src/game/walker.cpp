@@ -715,7 +715,7 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
         // (a sole and a printed part of the test scene by their MJCF geom, a housing by its mesh)
         const std::size_t cut = c.contact_model.find('/');
         named->push_back({l.body, cut != std::string::npos ? c.contact_model.substr(cut + 1) : pad ? "pad" : h.kind == kDuckHousing ? "xl330" : "", c.category,
-                          c.mask, c.friction, c.priority, c.condim});
+                          c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
       }
       a.colliders.push_back(c);
     }
@@ -744,7 +744,7 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
         c.category = h.walk == kDuckPartWalkOnly ? kDuckHolderBit : kDuckPartBit;
         c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBit | kDuckSoleBit | (h.walk == kDuckPartWalk ? kDuckHolderBit : 0u);
         c.impact_sound = "";
-        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim});
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
         a.colliders.push_back(c);
       }
     // All collisions (Pollen's robot_allcollisions.xml, the velstand recipe's robot): every printed part and
@@ -765,7 +765,7 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
         }
         c.friction = 1;
         const bool housing = std::strcmp(h.mesh, "xl330") == 0;
-        c.condim = housing ? 1 : 3;
+        if (housing) c.condim = 1;
         if (housing) c.category |= kDuckHousingBit;
         soft_contact(c, kDuckLinkInvweight[model][i]);
         if (h.walk == kDuckPartWalkOnly) {
@@ -773,7 +773,7 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
           c.mask = 0;
         }
         c.impact_sound = "";
-        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim});
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
         a.colliders.push_back(c);
       }
     if (soles_only || all)

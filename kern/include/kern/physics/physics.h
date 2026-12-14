@@ -112,8 +112,9 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   /// MuJoCo's geom condim, 1 or 3: a pair of shapes touches without friction where its condim is 1 -
   /// the higher priority's, at equal priority the larger of the two (mj_contactParam). So a shape of
   /// condim 1 grips a shape of condim 3 with the friction the two mix to, and slides on another of
-  /// condim 1. Other values count as 3.
-  i32 condim = 3;
+  /// condim 1. Any other value is MuJoCo's default, 3 (0, a value nobody set, so that a material
+  /// filled in field by field - a Blueprint's - is the same as one built here).
+  i32 condim = 0;
 };
 
 struct KERN_BLUEPRINT_TYPE ShapeSettings {
