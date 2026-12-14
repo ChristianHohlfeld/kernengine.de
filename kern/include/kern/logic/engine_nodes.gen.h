@@ -128,6 +128,7 @@ struct S_game_BlueprintRunning;
 struct S_game_GameWorld_ArtStats;
 struct S_game_GameWorld_DetectorModel;
 struct S_game_GameWorld_SpawnChange;
+struct S_game_GameWorld_WalkerGroundForces;
 struct S_game_GameWorld_WalkerJoint;
 struct S_game_GameWorld_WalkerMotion;
 struct S_game_GameWorld_WalkerProbe;
@@ -878,6 +879,17 @@ struct S_game_GameWorld_SpawnChange {
     explicit Fields(D* kern_d) : template_name(kern_d), id(kern_d), at(kern_d) { (void)kern_d; }
   };
 };
+struct S_game_GameWorld_WalkerGroundForces {
+  template <class B> static void from(EngineObjects& o, const B& b, kern::game::GameWorld::WalkerGroundForces& x) { const auto& [field_0, field_1, field_2] = b; ev::Direct<ev::Vector>::from(o, field_0, x.housings); ev::Direct<ev::Vector>::from(o, field_1, x.head); ev::Direct<ev::Vector>::from(o, field_2, x.trunk); }
+  template <class B> static B make(EngineObjects& o, const kern::game::GameWorld::WalkerGroundForces& x) { B b{ev::made<ev::Vector>(o, x.housings), ev::made<ev::Vector>(o, x.head), ev::made<ev::Vector>(o, x.trunk)}; [[maybe_unused]] const auto& [field_0, field_1, field_2] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Vector>::pass(o, x.housings); ev::Direct<ev::Vector>::pass(o, x.head); ev::Direct<ev::Vector>::pass(o, x.trunk); }
+  template <class D, class C, class B> struct Fields {
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerGroundForces::housings), decltype(B::housings), &kern::game::GameWorld::WalkerGroundForces::housings, &B::housings> housings;
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerGroundForces::head), decltype(B::head), &kern::game::GameWorld::WalkerGroundForces::head, &B::head> head;
+    ev::Field<D, ev::Vector, C, B, decltype(kern::game::GameWorld::WalkerGroundForces::trunk), decltype(B::trunk), &kern::game::GameWorld::WalkerGroundForces::trunk, &B::trunk> trunk;
+    explicit Fields(D* kern_d) : housings(kern_d), head(kern_d), trunk(kern_d) { (void)kern_d; }
+  };
+};
 struct S_game_GameWorld_WalkerJoint {
   template <class B> static void from(EngineObjects& o, const B& b, kern::game::GameWorld::WalkerJoint& x) { const auto& [field_0, field_1, field_2, field_3] = b; ev::Direct<ev::Text>::from(o, field_0, x.name); ev::Direct<ev::Num<::kern::f32>>::from(o, field_1, x.angle); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.lower); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.upper); }
   template <class B> static B make(EngineObjects& o, const kern::game::GameWorld::WalkerJoint& x) { B b{ev::made<ev::Text>(o, x.name), ev::made<ev::Num<::kern::f32>>(o, x.angle), ev::made<ev::Num<::kern::f32>>(o, x.lower), ev::made<ev::Num<::kern::f32>>(o, x.upper)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3] = b; return b; }
@@ -1473,9 +1485,9 @@ struct S_physics_Shape {
   };
 };
 struct S_physics_ShapeMaterial {
-  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::ShapeMaterial& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17] = b; ev::Direct<ev::Num<::kern::f32>>::from(o, field_0, x.density); ev::Direct<ev::Num<::kern::f32>>::from(o, field_1, x.friction); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.restitution); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.rolling_resistance); ev::Direct<ev::Num<::kern::f32>>::from(o, field_4, x.soft_mass); ev::Direct<ev::Num<::kern::f32>>::from(o, field_5, x.soft_stiffness); ev::Direct<ev::Num<::kern::f32>>::from(o, field_6, x.soft_damping); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_7, x.soft_impedance); ev::Direct<ev::Bool>::from(o, field_8, x.sensor); ev::Direct<ev::Num<::kern::u64>>::from(o, field_9, x.category_bits); ev::Direct<ev::Num<::kern::u64>>::from(o, field_10, x.mask_bits); ev::Direct<ev::Num<::kern::i32>>::from(o, field_11, x.group_index); ev::Direct<ev::Bool>::from(o, field_12, x.contact_events); ev::Direct<ev::Bool>::from(o, field_13, x.sensor_events); ev::Direct<ev::Bool>::from(o, field_14, x.hit_events); ev::Direct<ev::Num<::kern::u64>>::from(o, field_15, x.user); ev::Direct<ev::Enum<E_physics_Surface>>::from(o, field_16, x.surface); ev::Direct<ev::Num<::kern::i32>>::from(o, field_17, x.priority); }
-  template <class B> static B make(EngineObjects& o, const kern::physics::ShapeMaterial& x) { B b{ev::made<ev::Num<::kern::f32>>(o, x.density), ev::made<ev::Num<::kern::f32>>(o, x.friction), ev::made<ev::Num<::kern::f32>>(o, x.restitution), ev::made<ev::Num<::kern::f32>>(o, x.rolling_resistance), ev::made<ev::Num<::kern::f32>>(o, x.soft_mass), ev::made<ev::Num<::kern::f32>>(o, x.soft_stiffness), ev::made<ev::Num<::kern::f32>>(o, x.soft_damping), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.soft_impedance), ev::made<ev::Bool>(o, x.sensor), ev::made<ev::Num<::kern::u64>>(o, x.category_bits), ev::made<ev::Num<::kern::u64>>(o, x.mask_bits), ev::made<ev::Num<::kern::i32>>(o, x.group_index), ev::made<ev::Bool>(o, x.contact_events), ev::made<ev::Bool>(o, x.sensor_events), ev::made<ev::Bool>(o, x.hit_events), ev::made<ev::Num<::kern::u64>>(o, x.user), ev::made<ev::Enum<E_physics_Surface>>(o, x.surface), ev::made<ev::Num<::kern::i32>>(o, x.priority)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17] = b; return b; }
-  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::f32>>::pass(o, x.density); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.friction); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.restitution); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.rolling_resistance); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_mass); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_stiffness); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_damping); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.soft_impedance); ev::Direct<ev::Bool>::pass(o, x.sensor); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.category_bits); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.mask_bits); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.group_index); ev::Direct<ev::Bool>::pass(o, x.contact_events); ev::Direct<ev::Bool>::pass(o, x.sensor_events); ev::Direct<ev::Bool>::pass(o, x.hit_events); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.user); ev::Direct<ev::Enum<E_physics_Surface>>::pass(o, x.surface); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.priority); }
+  template <class B> static void from(EngineObjects& o, const B& b, kern::physics::ShapeMaterial& x) { const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18] = b; ev::Direct<ev::Num<::kern::f32>>::from(o, field_0, x.density); ev::Direct<ev::Num<::kern::f32>>::from(o, field_1, x.friction); ev::Direct<ev::Num<::kern::f32>>::from(o, field_2, x.restitution); ev::Direct<ev::Num<::kern::f32>>::from(o, field_3, x.rolling_resistance); ev::Direct<ev::Num<::kern::f32>>::from(o, field_4, x.soft_mass); ev::Direct<ev::Num<::kern::f32>>::from(o, field_5, x.soft_stiffness); ev::Direct<ev::Num<::kern::f32>>::from(o, field_6, x.soft_damping); ev::Direct<ev::List<ev::Num<::kern::f32>>>::from(o, field_7, x.soft_impedance); ev::Direct<ev::Bool>::from(o, field_8, x.sensor); ev::Direct<ev::Num<::kern::u64>>::from(o, field_9, x.category_bits); ev::Direct<ev::Num<::kern::u64>>::from(o, field_10, x.mask_bits); ev::Direct<ev::Num<::kern::i32>>::from(o, field_11, x.group_index); ev::Direct<ev::Bool>::from(o, field_12, x.contact_events); ev::Direct<ev::Bool>::from(o, field_13, x.sensor_events); ev::Direct<ev::Bool>::from(o, field_14, x.hit_events); ev::Direct<ev::Num<::kern::u64>>::from(o, field_15, x.user); ev::Direct<ev::Enum<E_physics_Surface>>::from(o, field_16, x.surface); ev::Direct<ev::Num<::kern::i32>>::from(o, field_17, x.priority); ev::Direct<ev::Num<::kern::i32>>::from(o, field_18, x.condim); }
+  template <class B> static B make(EngineObjects& o, const kern::physics::ShapeMaterial& x) { B b{ev::made<ev::Num<::kern::f32>>(o, x.density), ev::made<ev::Num<::kern::f32>>(o, x.friction), ev::made<ev::Num<::kern::f32>>(o, x.restitution), ev::made<ev::Num<::kern::f32>>(o, x.rolling_resistance), ev::made<ev::Num<::kern::f32>>(o, x.soft_mass), ev::made<ev::Num<::kern::f32>>(o, x.soft_stiffness), ev::made<ev::Num<::kern::f32>>(o, x.soft_damping), ev::made<ev::List<ev::Num<::kern::f32>>>(o, x.soft_impedance), ev::made<ev::Bool>(o, x.sensor), ev::made<ev::Num<::kern::u64>>(o, x.category_bits), ev::made<ev::Num<::kern::u64>>(o, x.mask_bits), ev::made<ev::Num<::kern::i32>>(o, x.group_index), ev::made<ev::Bool>(o, x.contact_events), ev::made<ev::Bool>(o, x.sensor_events), ev::made<ev::Bool>(o, x.hit_events), ev::made<ev::Num<::kern::u64>>(o, x.user), ev::made<ev::Enum<E_physics_Surface>>(o, x.surface), ev::made<ev::Num<::kern::i32>>(o, x.priority), ev::made<ev::Num<::kern::i32>>(o, x.condim)}; [[maybe_unused]] const auto& [field_0, field_1, field_2, field_3, field_4, field_5, field_6, field_7, field_8, field_9, field_10, field_11, field_12, field_13, field_14, field_15, field_16, field_17, field_18] = b; return b; }
+  template <class C> static void pass(EngineObjects& o, const C& x) { ev::Direct<ev::Num<::kern::f32>>::pass(o, x.density); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.friction); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.restitution); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.rolling_resistance); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_mass); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_stiffness); ev::Direct<ev::Num<::kern::f32>>::pass(o, x.soft_damping); ev::Direct<ev::List<ev::Num<::kern::f32>>>::pass(o, x.soft_impedance); ev::Direct<ev::Bool>::pass(o, x.sensor); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.category_bits); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.mask_bits); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.group_index); ev::Direct<ev::Bool>::pass(o, x.contact_events); ev::Direct<ev::Bool>::pass(o, x.sensor_events); ev::Direct<ev::Bool>::pass(o, x.hit_events); ev::Direct<ev::Num<::kern::u64>>::pass(o, x.user); ev::Direct<ev::Enum<E_physics_Surface>>::pass(o, x.surface); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.priority); ev::Direct<ev::Num<::kern::i32>>::pass(o, x.condim); }
   template <class D, class C, class B> struct Fields {
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::ShapeMaterial::density), decltype(B::density), &kern::physics::ShapeMaterial::density, &B::density> density;
     ev::Field<D, ev::Num<::kern::f32>, C, B, decltype(kern::physics::ShapeMaterial::friction), decltype(B::friction), &kern::physics::ShapeMaterial::friction, &B::friction> friction;
@@ -1495,7 +1507,8 @@ struct S_physics_ShapeMaterial {
     ev::Field<D, ev::Num<::kern::u64>, C, B, decltype(kern::physics::ShapeMaterial::user), decltype(B::user), &kern::physics::ShapeMaterial::user, &B::user> user;
     ev::Field<D, ev::Enum<E_physics_Surface>, C, B, decltype(kern::physics::ShapeMaterial::surface), decltype(B::surface), &kern::physics::ShapeMaterial::surface, &B::surface> surface;
     ev::Field<D, ev::Num<::kern::i32>, C, B, decltype(kern::physics::ShapeMaterial::priority), decltype(B::priority), &kern::physics::ShapeMaterial::priority, &B::priority> priority;
-    explicit Fields(D* kern_d) : density(kern_d), friction(kern_d), restitution(kern_d), rolling_resistance(kern_d), soft_mass(kern_d), soft_stiffness(kern_d), soft_damping(kern_d), soft_impedance(kern_d), sensor(kern_d), category_bits(kern_d), mask_bits(kern_d), group_index(kern_d), contact_events(kern_d), sensor_events(kern_d), hit_events(kern_d), user(kern_d), surface(kern_d), priority(kern_d) { (void)kern_d; }
+    ev::Field<D, ev::Num<::kern::i32>, C, B, decltype(kern::physics::ShapeMaterial::condim), decltype(B::condim), &kern::physics::ShapeMaterial::condim, &B::condim> condim;
+    explicit Fields(D* kern_d) : density(kern_d), friction(kern_d), restitution(kern_d), rolling_resistance(kern_d), soft_mass(kern_d), soft_stiffness(kern_d), soft_damping(kern_d), soft_impedance(kern_d), sensor(kern_d), category_bits(kern_d), mask_bits(kern_d), group_index(kern_d), contact_events(kern_d), sensor_events(kern_d), hit_events(kern_d), user(kern_d), surface(kern_d), priority(kern_d), condim(kern_d) { (void)kern_d; }
   };
 };
 struct S_physics_ShapeSettings {
@@ -8736,6 +8749,40 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_motion", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+    kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[1]);
+  }
+  template <class T1> void engine_game_world_walker_ground_forces(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.walker_ground_forces"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::game::GameWorld::WalkerGroundForces&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerGroundForces>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      decltype(auto) kern_r = kern_self->walker_ground_forces(std::move(kern_a0), kern_a1);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerGroundForces>>::pass(*kern_o, kern_a1);
+      return;
+    }
+    this->kern_engine("engine.game_world.walker_ground_forces", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
+  }
+  template <class KernNode, class T1> void engine_game_world_walker_ground_forces(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); ::kern::logic::engine_values::none(kern_n.out); this->kern_engine_failed("engine.game_world.walker_ground_forces"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::game::GameWorld::WalkerGroundForces&>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerGroundForces>>::from(*kern_o, ::kern::logic::engine_values::input_value(out), kern_a1);
+      decltype(auto) kern_r = kern_self->walker_ground_forces(std::move(kern_a0), kern_a1);
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      kern_n.out = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_game_GameWorld_WalkerGroundForces>>::template make<std::remove_cvref_t<decltype(kern_n.out)>>(*kern_o, kern_a1);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.walker_ground_forces", {to_value(game_world), to_value(id), to_value(::kern::logic::engine_values::input_value(out))}, {PinType::boolean, PinType::structure});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
     kern_n.out = from_value<std::remove_cvref_t<decltype(kern_n.out)>>(kern_out[1]);
   }
@@ -16713,6 +16760,22 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
     }
     return from_value<Vector>(this->kern_engine("engine.world.contact_force", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(::kern::logic::engine_values::input_value(ignore))}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
+  }
+  /// The same, from the contacts in which `body`'s own shape carries a category bit of `category` (ShapeMaterial::category_bits): the force on one kind of its shapes (a robot's servo housings).
+  template <class T1, class T2> Vector engine_world_contact_force_of(::kern::logic::Object<::kern::physics::World> world, const T1& body, u64 category, const T2& ignore) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.contact_force_of"); return Vector{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Body>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>::from(*kern_o, ::kern::logic::engine_values::input_value(body), kern_a0);
+      auto kern_a1 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::u64>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u64>>::from(*kern_o, category, kern_a1);
+      decltype(auto) kern_a2 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>, std::vector<kern::physics::Body>>(*kern_o, ::kern::logic::engine_values::input_value(ignore));
+      decltype(auto) kern_r = kern_self->contact_force_of(std::move(kern_a0), std::move(kern_a1), kern::Span<kern::physics::Body const>(kern_a2.data(), kern_a2.size()));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
+    }
+    return from_value<Vector>(this->kern_engine("engine.world.contact_force_of", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(category), to_value(::kern::logic::engine_values::input_value(ignore))}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
   }
   /// Closest hit along origin + translation (non-sensor shapes whose category matches mask_bits; shapes of `ignore` are skipped, e.g. the body the ray starts in).
   using kern_given_engine_world_cast_ray = ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_RayHit>, decltype(std::declval<kern::physics::World&>().cast_ray(std::declval<kern::Vec3>(), std::declval<kern::Vec3>(), std::declval<kern::physics::QueryFilter>(), std::declval<kern::physics::Body>()))>;

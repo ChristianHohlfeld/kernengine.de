@@ -87,7 +87,8 @@ constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLink
 // other tasks' sensor) leaves the parts out (World::touching_of without kDuckPartBits); its part_contact
 // and the walk's self_contacts (the velocity recipe's self_collisions) count them: Pollen's sensor counts
 // the holder and the lower legs too (its subtree's contacts), and Kern has the other parts a leg would hit.
-constexpr u32 kDuckHolderBit = 1u << 28, kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
+// The XL330 housings that touch the floor carry kDuckHousingBit too (walker_ground_forces finds them by it).
+constexpr u32 kDuckHousingBit = 1u << 27, kDuckHolderBit = 1u << 28, kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
 constexpr u32 kDuckPartBits = kDuckPartBit | kDuckHolderBit;
 constexpr i32 kJoints = 14;
 constexpr i32 kMouthLink = kJoints + 1;  // the beak's lower half on the mouth servo (not in any policy)
@@ -285,8 +286,8 @@ void set_walker_world(Level& l) {
   l.world.contact_speed = kContactSpeed * kWalkerSlow;
 }
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play, bool soles_only) {
-  std::vector<Actor> parts = micro_duck_actors(rollers, play, soles_only);
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play, DuckCollisions collisions) {
+  std::vector<Actor> parts = micro_duck_actors(rollers, play, collisions);
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -575,7 +576,8 @@ std::vector<Actor> micro_duck_sock_actors() {
 namespace {
 /// The duck's actors; `named`: each of the links' colliders as it is pushed, with what it is in Pollen's
 /// model (micro_duck_collision_set).
-std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, std::vector<DuckCollider>* named) {
+std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions collisions, std::vector<DuckCollider>* named) {
+  const bool soles_only = collisions == DuckCollisions::walking, all = collisions == DuckCollisions::all;
   // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
   const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
@@ -674,6 +676,9 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, st
       const bool sole = h.kind == kDuckSole;
       if (h.link != i || (blade && sole)) continue;  // the blade has no sole: its wheels touch
       if (soles_only && !sole) continue;
+      // All collisions: the soles and the beak (its pads and the lower half's frame: Pollen's jaw_soft
+      // body, of which Kern's mouth link is a part) from here, every other part from the part hulls below.
+      if (all && !sole && h.kind != kDuckPad && !(h.kind == kDuckShell && i == kMouthLink)) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
@@ -705,11 +710,12 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, st
       // flat ground the points MuJoCo finds on it - mostly one, on which a lying head rocks.
       if (h.kind == kDuckShell && h.contact >= 0) c.contact_model = std::string("micro_duck/") + kDuckShellContacts[h.contact].geom;
       if (sole) c.category |= kDuckSoleBit;  // (the parts below touch the soles, not the floor)
+      if (h.kind == kDuckHousing) c.category |= kDuckHousingBit;
       if (named) {
         // (a sole and a printed part of the test scene by their MJCF geom, a housing by its mesh)
         const std::size_t cut = c.contact_model.find('/');
         named->push_back({l.body, cut != std::string::npos ? c.contact_model.substr(cut + 1) : pad ? "pad" : h.kind == kDuckHousing ? "xl330" : "", c.category,
-                          c.mask, c.friction, c.priority});
+                          c.mask, c.friction, c.priority, c.condim});
       }
       a.colliders.push_back(c);
     }
@@ -738,10 +744,39 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, st
         c.category = h.walk == kDuckPartWalkOnly ? kDuckHolderBit : kDuckPartBit;
         c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBit | kDuckSoleBit | (h.walk == kDuckPartWalk ? kDuckHolderBit : 0u);
         c.impact_sound = "";
-        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority});
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim});
         a.colliders.push_back(c);
       }
-    if (soles_only)
+    // All collisions (Pollen's robot_allcollisions.xml, the velstand recipe's robot): every printed part and
+    // housing as its own hull touches the floor and the robot, with the MJCF's friction (the default 1) and
+    // MuJoCo's contact law; the housings condim 1, as Pollen's name_servo_collision_geoms names them and
+    // FULL_COLLISION sets it - they grip the floor and a printed part (the pair's condim is the larger),
+    // and slide on one another. The battery holder keeps its class self_collision_only (contype 2): no
+    // other geom of that model has the bit, so it meets nothing. On flat ground each part stands on the
+    // points Box3D finds for its hull (the test scene's contact points are for that scene's parts).
+    if (all)
+      for (const DuckPartHull& h : kDuckPartHulls) {
+        if (h.link != i) continue;
+        ColliderComponent c;
+        c.shape = ColliderShape::hull;
+        for (i32 k = 0; k < h.count; ++k) {
+          const f32* p = kDuckPartPoints + 3 * (h.first + k);
+          c.points.push_back({p[0], p[1], p[2]});
+        }
+        c.friction = 1;
+        const bool housing = std::strcmp(h.mesh, "xl330") == 0;
+        c.condim = housing ? 1 : 3;
+        if (housing) c.category |= kDuckHousingBit;
+        soft_contact(c, kDuckLinkInvweight[model][i]);
+        if (h.walk == kDuckPartWalkOnly) {
+          c.category = kDuckHolderBit;
+          c.mask = 0;
+        }
+        c.impact_sound = "";
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim});
+        a.colliders.push_back(c);
+      }
+    if (soles_only || all)
       for (const auto& pair : kDuckPartNever) {
         // the pairs of links that never touch (jointed ones never do: Box3D's own rule)
         if (pair[0] != i || kDuckLinks[pair[1]].parent == i || kDuckLinks[i].parent == pair[1]) continue;
@@ -750,12 +785,24 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, st
         nc.target = static_cast<ActorId>(pair[1] + 1);
         a.joints.push_back(nc);
       }
+    // The beak's lower half is a part of Pollen's jaw_soft body: it never touches what that body never
+    // touches - the neck's bracket it lies in (Pollen's exclude) and the head's yaw link, its parent there.
+    if (all && i == kMouthLink)
+      for (const auto& pair : kDuckPartNever) {
+        if (pair[1] != kDuckLinks[i].parent) continue;
+        JointComponent nc;
+        nc.kind = JointKind::no_collision;
+        nc.target = static_cast<ActorId>(pair[0] + 1);
+        a.joints.push_back(nc);
+      }
     // The trunk's and the head's printed parts (battery, shells, the beak's frame) enclose their
     // neighbours' servos and brackets: those links never touch their own robot but where they are
     // jointed (Pollen's MJCF excludes the beak from the neck's bracket it lies in). The legs' parts
     // touch the robot as any part does - one leg stops the other, as in Pollen's test scene.
+    // (Pollen's all-collisions model has no such rule: there its parts are hulls of their own, and none
+    // overlaps another link's at home - micro_duck_self.inc.)
     const bool encloses = std::strcmp(l.body, "trunk_base") == 0 || std::strcmp(l.body, "jaw_soft") == 0 || i == kMouthLink;
-    if (!soles_only && encloses)
+    if (collisions == DuckCollisions::scene && encloses)
       for (i32 k = 0; k < kLinkCount; ++k) {
         if (k == i || kDuckLinks[k].parent == i || kDuckLinks[i].parent == k) continue;
         JointComponent nc;
@@ -821,11 +868,11 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, st
 }
 }  // namespace
 
-std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) { return build_micro_duck(rollers, play, soles_only, nullptr); }
+std::vector<Actor> micro_duck_actors(bool rollers, bool play, DuckCollisions collisions) { return build_micro_duck(rollers, play, collisions, nullptr); }
 
-DuckCollisionSet micro_duck_collision_set(bool play, bool soles_only) {
+DuckCollisionSet micro_duck_collision_set(bool play, DuckCollisions collisions) {
   DuckCollisionSet set;
-  const std::vector<Actor> parts = build_micro_duck(false, play, soles_only, &set.colliders);
+  const std::vector<Actor> parts = build_micro_duck(false, play, collisions, &set.colliders);
   // Two links with a joint between them never collide: a servo's hinge (Box3D's rule for jointed
   // bodies, MuJoCo's for parent and child) or the joint that says so (JointKind::no_collision).
   for (i32 i = 0; i < kLinkCount; ++i)
@@ -1491,6 +1538,27 @@ MicroDuckJoint micro_duck_joint(i32 joint) {
   if (joint < 0 || joint >= kJoints) return {};
   const DuckLinkDef& l = kDuckLinks[joint + 1];
   return {l.lower, l.upper, l.home};
+}
+
+bool GameWorld::walker_ground_forces(ActorId id, WalkerGroundForces& out) const {
+  const WalkerBrain* w = walker_brain(id);
+  if (!w || !w->trunk.valid()) return false;
+  out = WalkerGroundForces{};
+  std::vector<physics::Body> own;
+  for (const physics::Body& b : w->bodies) if (b.valid()) own.push_back(b);
+  const Span<const physics::Body> ignore(own.data(), own.size());
+  const f32 newton = 1 / (kDuckScale * kDuckScale * kDuckScale);  // a world newton is S^3 real ones
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    const physics::Body b = w->bodies[static_cast<std::size_t>(i)];
+    if (!b.valid()) continue;
+    out.housings = out.housings + physics_.contact_force_of(b, kDuckHousingBit, ignore) * newton;
+    const char* body = kDuckLinks[i].body;
+    const bool head = i == kMouthLink || std::strcmp(body, "neck") == 0 || std::strcmp(body, "neck_pitch") == 0 ||
+                      std::strcmp(body, "yaw_roll_motion") == 0 || std::strcmp(body, "jaw_soft") == 0 || std::strcmp(body, "bearing_roll") == 0;
+    if (head) out.head = out.head + physics_.contact_force(b, ignore) * newton;
+    if (i == 0) out.trunk = physics_.contact_force(b, ignore) * newton;
+  }
+  return true;
 }
 
 bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {

@@ -1276,6 +1276,7 @@ physics::Body GameWorld::create_body(const BodyPlan& plan) {
     }
     physics::parse_surface(sp.source.surface, ss.material.surface);
     ss.material.priority = sp.source.priority;
+    ss.material.condim = sp.source.condim;
     ss.material.sensor = sp.source.sensor;
     ss.material.category_bits = sp.source.category;
     ss.material.mask_bits = sp.source.mask;

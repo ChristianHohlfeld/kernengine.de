@@ -68,8 +68,8 @@ Value S_physics_RayHit::to(EngineObjects& o, const kern::physics::RayHit& x) { r
 void S_physics_RayHit::from(EngineObjects& o, const Value& v, kern::physics::RayHit& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Bool>::from(o, *f, x.hit); if (const Value* f = v.field(1)) ev::Conv<ev::Struct<S_physics_Shape>>::from(o, *f, x.shape); if (const Value* f = v.field(2)) ev::Conv<ev::Struct<S_physics_Body>>::from(o, *f, x.body); if (const Value* f = v.field(3)) ev::Conv<ev::Vector>::from(o, *f, x.point); if (const Value* f = v.field(4)) ev::Conv<ev::Vector>::from(o, *f, x.normal); if (const Value* f = v.field(5)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.fraction); }
 Value S_physics_Shape::to(EngineObjects& o, const kern::physics::Shape& x) { return Value::structure({ev::Conv<ev::Num<::kern::u64>>::to(o, x.id)}); }
 void S_physics_Shape::from(EngineObjects& o, const Value& v, kern::physics::Shape& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.id); }
-Value S_physics_ShapeMaterial::to(EngineObjects& o, const kern::physics::ShapeMaterial& x) { return Value::structure({ev::Conv<ev::Num<::kern::f32>>::to(o, x.density), ev::Conv<ev::Num<::kern::f32>>::to(o, x.friction), ev::Conv<ev::Num<::kern::f32>>::to(o, x.restitution), ev::Conv<ev::Num<::kern::f32>>::to(o, x.rolling_resistance), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_mass), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_stiffness), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_damping), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.soft_impedance), ev::Conv<ev::Bool>::to(o, x.sensor), ev::Conv<ev::Num<::kern::u64>>::to(o, x.category_bits), ev::Conv<ev::Num<::kern::u64>>::to(o, x.mask_bits), ev::Conv<ev::Num<::kern::i32>>::to(o, x.group_index), ev::Conv<ev::Bool>::to(o, x.contact_events), ev::Conv<ev::Bool>::to(o, x.sensor_events), ev::Conv<ev::Bool>::to(o, x.hit_events), ev::Conv<ev::Num<::kern::u64>>::to(o, x.user), ev::Conv<ev::Enum<E_physics_Surface>>::to(o, x.surface), ev::Conv<ev::Num<::kern::i32>>::to(o, x.priority)}); }
-void S_physics_ShapeMaterial::from(EngineObjects& o, const Value& v, kern::physics::ShapeMaterial& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.density); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.friction); if (const Value* f = v.field(2)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.restitution); if (const Value* f = v.field(3)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.rolling_resistance); if (const Value* f = v.field(4)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_mass); if (const Value* f = v.field(5)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_stiffness); if (const Value* f = v.field(6)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_damping); if (const Value* f = v.field(7)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.soft_impedance); if (const Value* f = v.field(8)) ev::Conv<ev::Bool>::from(o, *f, x.sensor); if (const Value* f = v.field(9)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.category_bits); if (const Value* f = v.field(10)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.mask_bits); if (const Value* f = v.field(11)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.group_index); if (const Value* f = v.field(12)) ev::Conv<ev::Bool>::from(o, *f, x.contact_events); if (const Value* f = v.field(13)) ev::Conv<ev::Bool>::from(o, *f, x.sensor_events); if (const Value* f = v.field(14)) ev::Conv<ev::Bool>::from(o, *f, x.hit_events); if (const Value* f = v.field(15)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.user); if (const Value* f = v.field(16)) ev::Conv<ev::Enum<E_physics_Surface>>::from(o, *f, x.surface); if (const Value* f = v.field(17)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.priority); }
+Value S_physics_ShapeMaterial::to(EngineObjects& o, const kern::physics::ShapeMaterial& x) { return Value::structure({ev::Conv<ev::Num<::kern::f32>>::to(o, x.density), ev::Conv<ev::Num<::kern::f32>>::to(o, x.friction), ev::Conv<ev::Num<::kern::f32>>::to(o, x.restitution), ev::Conv<ev::Num<::kern::f32>>::to(o, x.rolling_resistance), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_mass), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_stiffness), ev::Conv<ev::Num<::kern::f32>>::to(o, x.soft_damping), ev::Conv<ev::List<ev::Num<::kern::f32>>>::to(o, x.soft_impedance), ev::Conv<ev::Bool>::to(o, x.sensor), ev::Conv<ev::Num<::kern::u64>>::to(o, x.category_bits), ev::Conv<ev::Num<::kern::u64>>::to(o, x.mask_bits), ev::Conv<ev::Num<::kern::i32>>::to(o, x.group_index), ev::Conv<ev::Bool>::to(o, x.contact_events), ev::Conv<ev::Bool>::to(o, x.sensor_events), ev::Conv<ev::Bool>::to(o, x.hit_events), ev::Conv<ev::Num<::kern::u64>>::to(o, x.user), ev::Conv<ev::Enum<E_physics_Surface>>::to(o, x.surface), ev::Conv<ev::Num<::kern::i32>>::to(o, x.priority), ev::Conv<ev::Num<::kern::i32>>::to(o, x.condim)}); }
+void S_physics_ShapeMaterial::from(EngineObjects& o, const Value& v, kern::physics::ShapeMaterial& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.density); if (const Value* f = v.field(1)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.friction); if (const Value* f = v.field(2)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.restitution); if (const Value* f = v.field(3)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.rolling_resistance); if (const Value* f = v.field(4)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_mass); if (const Value* f = v.field(5)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_stiffness); if (const Value* f = v.field(6)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.soft_damping); if (const Value* f = v.field(7)) ev::Conv<ev::List<ev::Num<::kern::f32>>>::from(o, *f, x.soft_impedance); if (const Value* f = v.field(8)) ev::Conv<ev::Bool>::from(o, *f, x.sensor); if (const Value* f = v.field(9)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.category_bits); if (const Value* f = v.field(10)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.mask_bits); if (const Value* f = v.field(11)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.group_index); if (const Value* f = v.field(12)) ev::Conv<ev::Bool>::from(o, *f, x.contact_events); if (const Value* f = v.field(13)) ev::Conv<ev::Bool>::from(o, *f, x.sensor_events); if (const Value* f = v.field(14)) ev::Conv<ev::Bool>::from(o, *f, x.hit_events); if (const Value* f = v.field(15)) ev::Conv<ev::Num<::kern::u64>>::from(o, *f, x.user); if (const Value* f = v.field(16)) ev::Conv<ev::Enum<E_physics_Surface>>::from(o, *f, x.surface); if (const Value* f = v.field(17)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.priority); if (const Value* f = v.field(18)) ev::Conv<ev::Num<::kern::i32>>::from(o, *f, x.condim); }
 Value S_physics_ShapeSettings::to(EngineObjects& o, const kern::physics::ShapeSettings& x) { return Value::structure({ev::Conv<ev::Enum<E_physics_ShapeKind>>::to(o, x.kind), ev::Conv<ev::Vector>::to(o, x.center), ev::Conv<ev::Struct<S_Quat>>::to(o, x.rotation), ev::Conv<ev::Vector>::to(o, x.size), ev::Conv<ev::Num<::kern::f32>>::to(o, x.radius), ev::Conv<ev::Num<::kern::f32>>::to(o, x.length), ev::Conv<ev::List<ev::Vector>>::to(o, x.points), ev::Conv<ev::List<ev::Num<::kern::u32>>>::to(o, x.indices), ev::Conv<ev::List<ev::Vector>>::to(o, x.contact_points), ev::Conv<ev::List<ev::Num<::kern::i32>>>::to(o, x.contact_edge_start), ev::Conv<ev::List<ev::Num<::kern::i32>>>::to(o, x.contact_edges), ev::Conv<ev::Num<::kern::f32>>::to(o, x.contact_spacing), ev::Conv<ev::Num<::kern::f32>>::to(o, x.contact_band), ev::Conv<ev::Struct<S_physics_ShapeMaterial>>::to(o, x.material)}); }
 void S_physics_ShapeSettings::from(EngineObjects& o, const Value& v, kern::physics::ShapeSettings& x) { if (const Value* f = v.field(0)) ev::Conv<ev::Enum<E_physics_ShapeKind>>::from(o, *f, x.kind); if (const Value* f = v.field(1)) ev::Conv<ev::Vector>::from(o, *f, x.center); if (const Value* f = v.field(2)) ev::Conv<ev::Struct<S_Quat>>::from(o, *f, x.rotation); if (const Value* f = v.field(3)) ev::Conv<ev::Vector>::from(o, *f, x.size); if (const Value* f = v.field(4)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.radius); if (const Value* f = v.field(5)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.length); if (const Value* f = v.field(6)) ev::Conv<ev::List<ev::Vector>>::from(o, *f, x.points); if (const Value* f = v.field(7)) ev::Conv<ev::List<ev::Num<::kern::u32>>>::from(o, *f, x.indices); if (const Value* f = v.field(8)) ev::Conv<ev::List<ev::Vector>>::from(o, *f, x.contact_points); if (const Value* f = v.field(9)) ev::Conv<ev::List<ev::Num<::kern::i32>>>::from(o, *f, x.contact_edge_start); if (const Value* f = v.field(10)) ev::Conv<ev::List<ev::Num<::kern::i32>>>::from(o, *f, x.contact_edges); if (const Value* f = v.field(11)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.contact_spacing); if (const Value* f = v.field(12)) ev::Conv<ev::Num<::kern::f32>>::from(o, *f, x.contact_band); if (const Value* f = v.field(13)) ev::Conv<ev::Struct<S_physics_ShapeMaterial>>::from(o, *f, x.material); }
 Value S_physics_TouchEvent::to(EngineObjects& o, const kern::physics::TouchEvent& x) { return Value::structure({ev::Conv<ev::Struct<S_physics_Shape>>::to(o, x.shape_a), ev::Conv<ev::Struct<S_physics_Shape>>::to(o, x.shape_b), ev::Conv<ev::Struct<S_physics_Body>>::to(o, x.body_a), ev::Conv<ev::Struct<S_physics_Body>>::to(o, x.body_b)}); }
@@ -1026,8 +1026,23 @@ bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
-// engine.world.cast_ray: kern::physics::World::cast_ray
+// engine.world.contact_force_of: kern::physics::World::contact_force_of
 bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<kern::physics::Body>>();
+  ev::take<ev::Struct<S_physics_Body>>(o, in, 1, a0);
+  auto a1 = ev::blank<std::remove_cvref_t<kern::u64>>();
+  ev::take<ev::Num<::kern::u64>>(o, in, 2, a1);
+  std::vector<kern::physics::Body> a2;
+  ev::take<ev::List<ev::Struct<S_physics_Body>>>(o, in, 3, a2);
+  decltype(auto) r = self->contact_force_of(std::move(a0), std::move(a1), kern::Span<kern::physics::Body const>(a2.data(), a2.size()));
+  ev::give<ev::Vector>(o, out, 0, r);
+  return true;
+}
+
+// engine.world.cast_ray: kern::physics::World::cast_ray
+bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1044,7 +1059,7 @@ bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.cast_ray_ignoring: kern::physics::World::cast_ray_ignoring
-bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1061,7 +1076,7 @@ bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.cast_sphere: kern::physics::World::cast_sphere
-bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1080,7 +1095,7 @@ bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.cast_mover: kern::physics::World::cast_mover
-bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1099,7 +1114,7 @@ bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.collide_mover: kern::physics::World::collide_mover
-bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1118,7 +1133,7 @@ bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.explode: kern::physics::World::explode
-bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1136,7 +1151,7 @@ bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.push_body: kern::physics::World::push_body
-bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::physics::Body>>();
@@ -1152,7 +1167,7 @@ bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.contact_begin: kern::physics::World::contact_begin
-bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->contact_begin();
@@ -1161,7 +1176,7 @@ bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.contact_end: kern::physics::World::contact_end
-bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->contact_end();
@@ -1170,7 +1185,7 @@ bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.sensor_begin: kern::physics::World::sensor_begin
-bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->sensor_begin();
@@ -1179,7 +1194,7 @@ bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.sensor_end: kern::physics::World::sensor_end
-bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->sensor_end();
@@ -1188,7 +1203,7 @@ bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.hits: kern::physics::World::hits
-bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->hits();
@@ -1197,7 +1212,7 @@ bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.joint_events: kern::physics::World::joint_events
-bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->joint_events();
@@ -1206,7 +1221,7 @@ bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.body_count: kern::physics::World::body_count
-bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->body_count();
@@ -1215,7 +1230,7 @@ bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.awake_body_count: kern::physics::World::awake_body_count
-bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->awake_body_count();
@@ -1224,7 +1239,7 @@ bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.step_count: kern::physics::World::step_count
-bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->step_count();
@@ -1233,7 +1248,7 @@ bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.world.gravity: kern::physics::World::gravity
-bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::World>(o, in, 0, "world");
   if (!self) return false;
   decltype(auto) r = self->gravity();
@@ -1242,7 +1257,7 @@ bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.mouse_grab.begin: kern::physics::MouseGrab::begin
-bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   kern::physics::World* a0 = ev::object<kern::physics::World>(o, in, 1, "world");
@@ -1261,7 +1276,7 @@ bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.mouse_grab.set_target: kern::physics::MouseGrab::set_target
-bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1271,7 +1286,7 @@ bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.mouse_grab.target: kern::physics::MouseGrab::target
-bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   decltype(auto) r = self->target();
@@ -1280,7 +1295,7 @@ bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.update: kern::physics::MouseGrab::update
-bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -1290,7 +1305,7 @@ bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.end: kern::physics::MouseGrab::end
-bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   self->end();
@@ -1298,7 +1313,7 @@ bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.active: kern::physics::MouseGrab::active
-bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   decltype(auto) r = self->active();
@@ -1307,7 +1322,7 @@ bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.body: kern::physics::MouseGrab::body
-bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   decltype(auto) r = self->body();
@@ -1316,7 +1331,7 @@ bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.anchor: kern::physics::MouseGrab::anchor
-bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   decltype(auto) r = self->anchor();
@@ -1325,7 +1340,7 @@ bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.mouse_grab.max_force: kern::physics::MouseGrab::max_force
-bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::MouseGrab>(o, in, 0, "mouse_grab");
   if (!self) return false;
   decltype(auto) r = self->max_force();
@@ -1334,7 +1349,7 @@ bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.reset: kern::physics::CharacterMover::reset
-bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1344,7 +1359,7 @@ bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.step: kern::physics::CharacterMover::step
-bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   kern::physics::World* a0 = ev::object<kern::physics::World>(o, in, 1, "world");
@@ -1365,7 +1380,7 @@ bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.position: kern::physics::CharacterMover::position
-bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   decltype(auto) r = self->position();
@@ -1374,7 +1389,7 @@ bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.velocity: kern::physics::CharacterMover::velocity
-bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   decltype(auto) r = self->velocity();
@@ -1383,7 +1398,7 @@ bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.set_velocity: kern::physics::CharacterMover::set_velocity
-bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -1393,7 +1408,7 @@ bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.jump: kern::physics::CharacterMover::jump
-bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -1403,7 +1418,7 @@ bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.on_ground: kern::physics::CharacterMover::on_ground
-bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   decltype(auto) r = self->on_ground();
@@ -1412,7 +1427,7 @@ bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.planes: kern::physics::CharacterMover::planes
-bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   decltype(auto) r = self->planes();
@@ -1421,7 +1436,7 @@ bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.capsule: kern::physics::CharacterMover::capsule
-bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   decltype(auto) r = self->capsule();
@@ -1430,7 +1445,7 @@ bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.physics.hull_mesh: kern::physics::hull_mesh
-bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   std::vector<kern::Vec3> a0;
   ev::take<ev::List<ev::Vector>>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::MeshData&>>();
@@ -1444,20 +1459,20 @@ bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.make: kern::physics::CharacterMover::CharacterMover
-bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::physics::CharacterMover>(std::unique_ptr<kern::physics::CharacterMover>(new kern::physics::CharacterMover()))));
   return true;
 }
 
 // engine.character_mover.release: kern::physics::CharacterMover::~CharacterMover
-bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "character_mover", r)) return false;
   return ev::release_of<kern::physics::CharacterMover>(o, r, "character_mover", "CharacterMover");
 }
 
 // engine.character_mover.settings: kern::physics::CharacterMover::settings
-bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   ev::give<ev::Struct<S_physics_CharacterMover_Settings>>(o, out, 0, self->settings);
@@ -1465,7 +1480,7 @@ bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.character_mover.settings@set: what stands at the place kern::physics::CharacterMover::settings gives
-bool c119_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c120_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::physics::CharacterMover>(o, in, 0, "character_mover");
   if (!self) return false;
   ev::take<ev::Struct<S_physics_CharacterMover_Settings>>(o, in, 1, self->settings);
@@ -1473,26 +1488,26 @@ bool c119_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.mouse_grab.make: kern::physics::MouseGrab::MouseGrab
-bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::physics::MouseGrab>(std::unique_ptr<kern::physics::MouseGrab>(new kern::physics::MouseGrab()))));
   return true;
 }
 
 // engine.mouse_grab.release: kern::physics::MouseGrab::~MouseGrab
-bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "mouse_grab", r)) return false;
   return ev::release_of<kern::physics::MouseGrab>(o, r, "mouse_grab", "MouseGrab");
 }
 
 // engine.world.make: kern::physics::World::World
-bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::physics::World>(std::unique_ptr<kern::physics::World>(new kern::physics::World()))));
   return true;
 }
 
 // engine.world.release: kern::physics::World::~World
-bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "world", r)) return false;
   return ev::release_of<kern::physics::World>(o, r, "world", "World");
@@ -1580,51 +1595,52 @@ const EngineCall kCalls[] = {
     {"engine.world.touching", &c78},
     {"engine.world.touching_of", &c79},
     {"engine.world.contact_force", &c80},
-    {"engine.world.cast_ray", &c81},
-    {"engine.world.cast_ray_ignoring", &c82},
-    {"engine.world.cast_sphere", &c83},
-    {"engine.world.cast_mover", &c84},
-    {"engine.world.collide_mover", &c85},
-    {"engine.world.explode", &c86},
-    {"engine.world.push_body", &c87},
-    {"engine.world.contact_begin", &c88},
-    {"engine.world.contact_end", &c89},
-    {"engine.world.sensor_begin", &c90},
-    {"engine.world.sensor_end", &c91},
-    {"engine.world.hits", &c92},
-    {"engine.world.joint_events", &c93},
-    {"engine.world.body_count", &c94},
-    {"engine.world.awake_body_count", &c95},
-    {"engine.world.step_count", &c96},
-    {"engine.world.gravity", &c97},
-    {"engine.mouse_grab.begin", &c98},
-    {"engine.mouse_grab.set_target", &c99},
-    {"engine.mouse_grab.target", &c100},
-    {"engine.mouse_grab.update", &c101},
-    {"engine.mouse_grab.end", &c102},
-    {"engine.mouse_grab.active", &c103},
-    {"engine.mouse_grab.body", &c104},
-    {"engine.mouse_grab.anchor", &c105},
-    {"engine.mouse_grab.max_force", &c106},
-    {"engine.character_mover.reset", &c107},
-    {"engine.character_mover.step", &c108},
-    {"engine.character_mover.position", &c109},
-    {"engine.character_mover.velocity", &c110},
-    {"engine.character_mover.set_velocity", &c111},
-    {"engine.character_mover.jump", &c112},
-    {"engine.character_mover.on_ground", &c113},
-    {"engine.character_mover.planes", &c114},
-    {"engine.character_mover.capsule", &c115},
-    {"engine.physics.hull_mesh", &c116},
-    {"engine.character_mover.make", &c117},
-    {"engine.character_mover.release", &c118},
-    {"engine.character_mover.settings", &c119},
-    {"engine.mouse_grab.make", &c120},
-    {"engine.mouse_grab.release", &c121},
-    {"engine.world.make", &c122},
-    {"engine.world.release", &c123},
-    {"engine.character_mover.settings@get", &c119},
-    {"engine.character_mover.settings@set", &c119_set},
+    {"engine.world.contact_force_of", &c81},
+    {"engine.world.cast_ray", &c82},
+    {"engine.world.cast_ray_ignoring", &c83},
+    {"engine.world.cast_sphere", &c84},
+    {"engine.world.cast_mover", &c85},
+    {"engine.world.collide_mover", &c86},
+    {"engine.world.explode", &c87},
+    {"engine.world.push_body", &c88},
+    {"engine.world.contact_begin", &c89},
+    {"engine.world.contact_end", &c90},
+    {"engine.world.sensor_begin", &c91},
+    {"engine.world.sensor_end", &c92},
+    {"engine.world.hits", &c93},
+    {"engine.world.joint_events", &c94},
+    {"engine.world.body_count", &c95},
+    {"engine.world.awake_body_count", &c96},
+    {"engine.world.step_count", &c97},
+    {"engine.world.gravity", &c98},
+    {"engine.mouse_grab.begin", &c99},
+    {"engine.mouse_grab.set_target", &c100},
+    {"engine.mouse_grab.target", &c101},
+    {"engine.mouse_grab.update", &c102},
+    {"engine.mouse_grab.end", &c103},
+    {"engine.mouse_grab.active", &c104},
+    {"engine.mouse_grab.body", &c105},
+    {"engine.mouse_grab.anchor", &c106},
+    {"engine.mouse_grab.max_force", &c107},
+    {"engine.character_mover.reset", &c108},
+    {"engine.character_mover.step", &c109},
+    {"engine.character_mover.position", &c110},
+    {"engine.character_mover.velocity", &c111},
+    {"engine.character_mover.set_velocity", &c112},
+    {"engine.character_mover.jump", &c113},
+    {"engine.character_mover.on_ground", &c114},
+    {"engine.character_mover.planes", &c115},
+    {"engine.character_mover.capsule", &c116},
+    {"engine.physics.hull_mesh", &c117},
+    {"engine.character_mover.make", &c118},
+    {"engine.character_mover.release", &c119},
+    {"engine.character_mover.settings", &c120},
+    {"engine.mouse_grab.make", &c121},
+    {"engine.mouse_grab.release", &c122},
+    {"engine.world.make", &c123},
+    {"engine.world.release", &c124},
+    {"engine.character_mover.settings@get", &c120},
+    {"engine.character_mover.settings@set", &c120_set},
 };
 const EngineCalls kAll(kCalls, std::size(kCalls));
 

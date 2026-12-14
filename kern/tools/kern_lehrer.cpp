@@ -229,14 +229,15 @@ int trace(const Options& o) {
 /// against the model Pollen's training builds.
 int print_collisions(const Options& o) {
   const std::unique_ptr<Task> task = make_task(o.task);
-  const game::DuckCollisionSet set = game::micro_duck_collision_set(task->gear_play(), task->soles_only());
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(task->gear_play(), task->collisions());
   const game::ColliderComponent floor;  // (the level's ground: a collider as it comes)
-  std::printf("{\"aufgabe\": \"%s\", \"nur_sohlen_am_boden\": %s, \"boden\": {\"category\": %u, \"mask\": %u},\n \"koerper\": [", o.task.c_str(),
-              task->soles_only() ? "true" : "false", floor.category, floor.mask);
+  const game::DuckCollisions model = task->collisions();
+  std::printf("{\"aufgabe\": \"%s\", \"modell\": \"%s\", \"boden\": {\"category\": %u, \"mask\": %u, \"condim\": %d},\n \"koerper\": [", o.task.c_str(),
+              model == game::DuckCollisions::walking ? "walking" : model == game::DuckCollisions::all ? "all" : "scene", floor.category, floor.mask, floor.condim);
   for (std::size_t i = 0; i < set.colliders.size(); ++i) {
     const game::DuckCollider& c = set.colliders[i];
-    std::printf("%s\n  {\"glied\": \"%s\", \"teil\": \"%s\", \"category\": %u, \"mask\": %u, \"reibung\": %.9g, \"prioritaet\": %d}", i ? "," : "", c.body.c_str(),
-                c.part.c_str(), c.category, c.mask, static_cast<double>(c.friction), c.priority);
+    std::printf("%s\n  {\"glied\": \"%s\", \"teil\": \"%s\", \"category\": %u, \"mask\": %u, \"reibung\": %.9g, \"prioritaet\": %d, \"condim\": %d}", i ? "," : "",
+                c.body.c_str(), c.part.c_str(), c.category, c.mask, static_cast<double>(c.friction), c.priority, c.condim);
   }
   std::printf("],\n \"nie\": [");
   for (std::size_t i = 0; i < set.never.size(); ++i) std::printf("%s[\"%s\", \"%s\"]", i ? ", " : "", set.never[i][0].c_str(), set.never[i][1].c_str());

@@ -908,9 +908,10 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   // A box slides on a floor, both with a friction of their own: its deceleration is mu g. Box3D's
   // default mix (b3DefaultFrictionCallback) is the root of the product; a world with mujoco_friction
   // mixes as MuJoCo and MuJoCo Warp do (mj_contactParam, contact_params): equal priority the larger,
-  // else the higher priority's alone.
+  // else the higher priority's alone; and MuJoCo's condim of the pair (the higher priority's, else the
+  // larger): 1 slides without friction.
   using namespace physics;
-  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p) {
+  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p, i32 floor_c = 3, i32 box_c = 3) {
     World w;
     WorldSettings ws;
     ws.mujoco_friction = mujoco;
@@ -923,6 +924,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     floor.center = {0, 0, -0.5f};
     floor.material.friction = floor_f;
     floor.material.priority = floor_p;
+    floor.material.condim = floor_c;
     CHECK(w.create_shape(w.create_body(fs), floor).valid());
     BodySettings bs;
     bs.position = {0, 0, 0.1f};
@@ -932,6 +934,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     box.size = {0.2f, 0.2f, 0.2f};
     box.material.friction = box_f;
     box.material.priority = box_p;
+    box.material.condim = box_c;
     CHECK(w.create_shape(b, box).valid());
     for (int i = 0; i < 6; ++i) w.step(1.0f / 120, 4);  // settled on the floor
     const f32 v0 = w.linear_velocity(b).x;
@@ -942,6 +945,11 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 0) - 0.8f) < 0.02f);   // MuJoCo: the larger
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 1) - 0.2f) < 0.02f);   // MuJoCo: the higher priority's
   CHECK(std::fabs(mu(false, 0.8f, 0.2f, 1, 0) - 0.8f) < 0.02f);  // (priority in either world)
+  // (a friction under the box's tipping point, half its width over half its height: 1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 3, 1) - 0.5f) < 0.02f);  // condim 1 on 3: the larger condim, it grips
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 1, 1)) < 0.01f);         // condim 1 on 1: it slides
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 1, 3, 1)) < 0.01f);         // the higher priority's condim (1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 1, 0, 3, 1) - 0.5f) < 0.02f);  // the higher priority's condim (3)
 }
 
 TEST(physics_world_bodies_and_events) {
@@ -15876,7 +15884,7 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   // Its gear play goes into a duck built with play (+-1.5 degrees instead of the Micro Duck's +-1).
   {
     game::Level l;
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
     game::set_micro_duck_servos(l, duck, hd);
     const game::Actor* knee = l.find(duck + 4);
     bool played = false;
@@ -15940,7 +15948,7 @@ TEST(servo_hd1910_has_a_second_fit_for_the_same_duck) {
   game::ServoProfile back;
   CHECK(game::servo_profile_from_json(game::to_json(b), back) && back.name == b.name && back.motor == b.motor && back.armature == b.armature && back.delay == b.delay);
   game::Level l;
-  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
   game::set_micro_duck_servos(l, duck, b);
   int joints = 0;
   for (int link = 0; link < 16; ++link)
@@ -17057,19 +17065,104 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
     return n;
   };
   int links = 0, ones = 0;
-  const int only = colliders(game::micro_duck_actors(false, false, true), links, ones);
+  const int only = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::walking), links, ones);
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
   CHECK(self_only == 66);  // every printed part and housing but the beak's lower half, and the battery holder
   CHECK(slide == 63 && grip == 3);  // Kern's own slide; Pollen's three have the MJCF's friction
   CHECK(among == 65);  // all but the battery holder, which meets the lower legs alone
-  const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
+  const int full = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::scene), links, ones);
   CHECK(full > 2);
   int with_play = 0;
-  for (const game::Actor& a : game::micro_duck_actors(false, true, true))
+  for (const game::Actor& a : game::micro_duck_actors(false, true, game::DuckCollisions::walking))
     for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
   CHECK(with_play == 14);  // (soles_only leaves the joints as they are)
+}
+
+// The duck as the velstand recipe trains it (DuckCollisions::all, Pollen's robot_allcollisions.xml):
+// every printed part, housing and sole touches the floor and the robot. Counted against what Pollen's
+// model collides (tools/referenz/kollisionen.py computes it from the model; here the numbers): 70 geoms
+// collide there, 69 with the floor - the battery holder with nothing; 15 of them XL330 housings, condim
+// 1; the two soles priority 1; every friction 1. Kern has the beak's one geom of soft pads as two hulls,
+// one on each half of its beak (its mouth opens): 71 colliders, 70 on the floor.
+TEST(micro_duck_with_all_collisions_touches_with_every_part) {
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(true, game::DuckCollisions::all);
+  int floor = 0, housings = 0, soles = 0, nothing = 0, friction_one = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    floor += (c.mask & 1u) != 0;
+    housings += c.condim == 1;
+    soles += c.priority == 1;
+    nothing += c.mask == 0;
+    friction_one += c.friction == 1.0f;
+    if (c.condim == 1) CHECK(c.part == "xl330");
+  }
+  CHECK(set.colliders.size() == 71);
+  CHECK(floor == 70);
+  CHECK(housings == 15);
+  CHECK(soles == 2);
+  CHECK(nothing == 1);  // the battery holder
+  CHECK(friction_one == 71);
+  auto never = [&](const char* a, const char* b) {
+    for (const auto& p : set.never)
+      if ((p[0] == a && p[1] == b) || (p[0] == b && p[1] == a)) return true;
+    return false;
+  };
+  CHECK(never("neck_pitch", "jaw_soft") && never("neck_pitch", "mouth") && never("yaw_roll_motion", "mouth"));  // Pollen's exclude; the beak is jaw_soft
+  CHECK(!never("trunk_base", "upper_leg_left") && !never("jaw_soft", "trunk_base"));  // what encloses in the test scene collides here
+
+  // At home nothing of the robot touches the robot; with its hips pitched far over it comes down on its
+  // parts (measured: the trunk at 0.095 m, one link besides the ankles on the floor) - the walking model's
+  // duck goes through the floor (its trunk at -0.11 m).
+  auto run = [](game::DuckCollisions collisions, f32& trunk_z, int& lying_on) {
+    GameFixture f;
+    game::Level l = game::empty_level();
+    l.world.ground = true;
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, collisions);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    for (const std::string& e : f.world->events()) CHECK(e.find("skipped") == std::string::npos);
+    CHECK(f.world->set_walker_external(duck, true));
+    std::vector<physics::Body> own;
+    for (int k = 0; k < 16; ++k) own.push_back(f.world->actor_body(duck + static_cast<game::ActorId>(k)));
+    auto is_own = [&](physics::Body o) { for (const physics::Body& b : own) if (b == o) return true; return false; };
+    int self = 0;
+    std::vector<std::pair<physics::Body, f32>> touch;
+    f32 action[14] = {};
+    action[2] = -1.2f;  // both hips pitched far over (mirrored joints): it falls
+    action[11] = 1.2f;
+    CHECK(f.world->set_walker_action(duck, action));
+    for (int tick = 0; tick < 150; ++tick) {
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+      if (tick < 2)
+        for (const physics::Body& b : own) {
+          touch.clear();
+          f.world->physics().touching(b, touch);
+          for (const auto& [o, impulse] : touch) self += impulse > 0 && is_own(o);
+        }
+    }
+    CHECK(self == 0);
+    trunk_z = f.world->physics().pose(own[0]).position.z / game::kWalkerScale;
+    lying_on = 0;
+    for (int k = 0; k < 16; ++k) {
+      if (k == 5 || k == 14) continue;  // (not the ankles: the soles)
+      touch.clear();
+      f.world->physics().touching(own[static_cast<std::size_t>(k)], touch);
+      bool ground = false;
+      for (const auto& [o, impulse] : touch) ground = ground || (impulse > 0 && !is_own(o));
+      lying_on += ground;
+    }
+  };
+  f32 z_all = 0, z_walk = 0;
+  int on_all = 0, on_walk = 0;
+  run(game::DuckCollisions::all, z_all, on_all);
+  run(game::DuckCollisions::walking, z_walk, on_walk);
+  std::printf("  hips pitched over: all collisions trunk z %.4f m, %d links on the floor; walking's %.4f m, %d\n", static_cast<double>(z_all), on_all,
+              static_cast<double>(z_walk), on_walk);
+  CHECK(on_all >= 1);   // it lies on its parts
+  CHECK(on_walk == 0);  // (the walking model: only the soles touch the floor)
+  CHECK(z_all > 0.01f);
 }
 
 // Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
@@ -17758,7 +17851,7 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (const std::string& e : f.world->events()) {
@@ -17802,7 +17895,7 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
 // held outside it; without the holder it goes where it is sent.
 TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, true);
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, game::DuckCollisions::walking);
   auto never = [&](const std::string& a, const std::string& b) {
     for (const auto& pair : set.never)
       if ((pair[0] == a && pair[1] == b) || (pair[0] == b && pair[1] == a)) return true;
@@ -17845,7 +17938,7 @@ TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
     int kept = 0;
     for (game::Actor& a : l.actors) {
       // only what Pollen's walking training collides among the robot's own: the parts with the MJCF's

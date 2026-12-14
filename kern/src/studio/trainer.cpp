@@ -49,8 +49,8 @@ std::string seconds_text(f32 t) {
 }
 
 /// The stage's duck: alone, not roaming on its own, nobody's player.
-ActorId stage_duck(game::Level& l, bool soles_only = false) {
-  const ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, false, soles_only);
+ActorId stage_duck(game::Level& l, game::DuckCollisions collisions = game::DuckCollisions::scene) {
+  const ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, false, collisions);
   if (game::Actor* a = l.find(duck); a && a->controller) a->controller->autonomous = false;
   l.world.player = 0;
   l.world.time_of_day = 0.42f;
@@ -80,16 +80,15 @@ game::Level pose_stage(ActorId& duck) {
 
 /// The stage to try a move on: the ground the duck's networks train on (lehrer/duck_env.cpp),
 /// and what the level taught its ducks.
-/// `soles_only`: the duck as the velocity task trains it - only its soles touch the floor, its
-/// parts collide among themselves (game::micro_duck_actors).
-game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, bool soles_only = false) {
+/// `collisions`: which of Pollen's collision models the duck has (game::DuckCollisions).
+game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, game::DuckCollisions collisions = game::DuckCollisions::scene) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
   l.world.time_scale = game::kWalkerSlow;  // the real robot's pace (docs/walker.md section 3)
   l.motions = motions;
-  duck = stage_duck(l, soles_only);
+  duck = stage_duck(l, collisions);
   return l;
 }
 
@@ -111,7 +110,7 @@ json::Value key_json(const MotionKey& k) {
 bool Studio::start_walk_stage() {
   if (!trainer_.walk) return false;
   ActorId duck = 0;
-  game::Level stage = test_stage(duck, {}, true);  // the collision set it trained with
+  game::Level stage = test_stage(duck, {}, game::DuckCollisions::walking);  // the collision set it trained with
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";

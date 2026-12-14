@@ -173,10 +173,38 @@ und 0,0122 rad/s):
   Szene, in der es seine Netze ausprobiert; der Lehrer trainiert mit Spiel, wie Pollen
   (`docs/lehrer.md`). Mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s und der Schnabel
   kommt beim Aufheben 6 mm tiefer.
-- **Nur die Sohlen am Boden:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie
-  Pollens Laufrezept sie trainiert (`robot_walk.xml`): Den Boden berühren nur die beiden Sohlen,
-  Gehäuse und Schalen nicht. Was sie von sich selbst berührt, steht unten („Selbstkollision“). Das
-  Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
+- **Drei Kollisionsmodelle, wie Pollen sie hat** (`micro_duck_actors(rollers, play, collisions)`,
+  `game::DuckCollisions`):
+  - `scene` – Pollens Testszene (`robot_groundcontact.xml`): Sohlen, Servogehäuse und die gedruckten
+    Teile, auf denen eine gestürzte Ente liegt; Rumpf, Kopf und Schnabel berühren ihren eigenen Roboter
+    nie. Die Ente des Studios, des Roboters, des Aufstehrezepts, der Lehrer-Bühne.
+  - `walking` – Pollens Laufrezept (`robot_walk.xml`): Den Boden berühren nur die beiden Sohlen,
+    Gehäuse und Schalen nicht. Was sie von sich selbst berührt, steht unten („Selbstkollision“). Das
+    Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
+  - `all` – Pollens velstand-Rezept (`robot_allcollisions.xml`, das eine Netz, `docs/lehrer.md`
+    Abschnitt 12): Jedes gedruckte Teil, jedes Gehäuse und beide Sohlen berühren den Boden und jedes
+    andere Teil des Roboters, außer an Eltern und Kind (MuJoCos Regel) und dem einen Paar, das Pollens
+    Modell ausschließt (Hals-Halter / Kopf); Reibung 1, die Sohlen mit Priorität 1, die 15 Gehäuse mit
+    `condim` 1 wie bei Pollen (`name_servo_collision_geoms` und `FULL_COLLISION`): Am Boden und an einem
+    gedruckten Teil haften sie (MuJoCo nimmt das größere `condim`, 3), aneinander gleiten sie. Der
+    Akkuhalter (Klasse `self_collision_only`) berührt dort nichts – kein anderes Geom hat sein Bit.
+    `tools/referenz/kollisionen.py --velstand` hält Kerns Satz Teil für Teil gegen Pollens Modell, wie
+    mjlab es baut: dieselben Teile am Boden, dieselben Paare, je mit MuJoCos Reibung und `condim` –
+    nichts mehr, nichts weniger. Kerns Schnabelpolster sind zwei Hüllen auf den zwei Schnabelhälften
+    (Kerns Mund öffnet sich), Pollens eines; ihre Vereinigung liegt in Pollens Hülle.
+- **`condim` 1 (`physics::ShapeMaterial::condim`):** MuJoCos Kontaktdimension eines Geoms; ein Paar
+  berührt reibungsfrei, wenn sein `condim` 1 ist – das der höheren Priorität, bei gleicher das größere.
+  Kern kennt 1 und 3 (Test `physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco`). Pollens
+  Testszene setzt den Gehäusen ebenfalls `condim` 1; Kerns `scene`-Ente hat es (noch) nicht – dort
+  träfen sich zwei Gehäuse mit Reibung statt ohne. Das betrifft nur Gehäuse an Gehäuse (Beine
+  übereinander), am Boden ist es gleich; es wird mit dem nächsten Training des Aufstehrezepts
+  nachgezogen, nicht mitten in einem laufenden.
+- **Was der Boden drückt** (`GameWorld::walker_ground_forces`): die Summe der Kontaktkräfte mit allem,
+  was nicht der Roboter ist, auf die Gehäuse zusammen, auf die Glieder des Kopfes (Pollens
+  `HEAD_BODY_NAMES`: Hals, Hals-Nicken, Kopf-Gieren, Kopf mit unterer Schnabelhälfte – und
+  `bearing_roll`, das in Pollens Modell das Gier-Glied der rechten Hüfte ist; der Name steht so in
+  Pollens Liste und wird so übernommen) und auf den Rumpf: was mjlabs Kontaktsensoren mit `reduce
+  netforce` gegen das Gelände geben. Die Servoschutz-Kosten des velstand-Rezepts lesen es.
 - **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen mit je einer
   Reibungszahl. Box3D (Erin Catto, `github.com/erincatto/box3d`, eingebunden ist der aktuelle Stand
   `c49bcc6`) lässt das die Anwendung entscheiden: `b3WorldDef::frictionCallback` bekommt beide Zahlen

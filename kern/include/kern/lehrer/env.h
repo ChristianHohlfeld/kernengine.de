@@ -138,9 +138,10 @@ class Task {
   /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
   /// backlash model; its velocity recipe on robot_walk.xml, without).
   virtual bool gear_play() const { return true; }
-  /// Whether only the soles collide (Pollen's robot_walk.xml under FULL_COLLISION, the velocity
-  /// recipe's model) - else the soles, the housings and the shells, as the Studio's duck.
-  virtual bool soles_only() const { return false; }
+  /// Which of Pollen's collision models the robot trains with (game::DuckCollisions): the velocity
+  /// recipe's robot_walk.xml, the velstand recipe's robot_allcollisions.xml - else the test scene's,
+  /// as the Studio's duck.
+  virtual game::DuckCollisions collisions() const { return game::DuckCollisions::scene; }
   /// A fixed command for a comparison run (kern_lehrer --trace --kommando): the task holds this twist
   /// (vx, vy m/s, wz rad/s), the head and body commands at 0, and starts level, facing x. False: the
   /// task has no such command.
