@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -31,7 +32,8 @@ def native_checkpoint_iteration(data):
         size=struct.unpack_from("<Q",data,offset)[0];offset+=8
         if size>len(data)-offset or (index in (0,1,3) and not size):
             raise ValueError("invalid native checkpoint section")
-        if index==0 and data[offset:offset+8]!=b"KERNPPO2":raise ValueError("invalid learner checkpoint")
+        # (KERNPPO3: a learner that distils from teachers, its own Adam at the end - lehrer/ppo.cpp)
+        if index==0 and data[offset:offset+8] not in (b"KERNPPO2",b"KERNPPO3"):raise ValueError("invalid learner checkpoint")
         if index==3 and size>32*1024*1024:raise ValueError("invalid ONNX section")
         if index==4 and size>65536:raise ValueError("invalid progress section")
         offset+=size
@@ -253,6 +255,21 @@ def servo_file(name):
     path = SERVO_DIR/(name+".json")
     return path if path.is_file() else None
 
+# The networks that passed mag's check, with the learner of their round (kern/tools/mag-bericht.sh):
+# build-hip/bestanden/<task>-<servo>/ of the checkout this service runs from.
+PASSED_DIR = Path(__file__).resolve().parent.parent.parent/"build-hip"/"bestanden"
+
+def teachers(servo):
+    """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from: the walking
+    and the stand-up network that passed mag's check, and the walk's learner as its start - {"walk",
+    "stand", "start"} paths, or a sentence saying what is missing."""
+    name = servo or "xl330"
+    walk, stand = PASSED_DIR/("velocity-"+name), PASSED_DIR/("standup-"+name)
+    missing = [str(p) for p in (walk/"n.onnx", walk/"learner.ckpt", stand/"n.onnx") if not p.is_file()]
+    if missing:
+        return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check; mag has no %s" % (name, ", ".join(missing))
+    return {"walk": walk/"n.onnx", "stand": stand/"n.onnx", "start": walk/"learner.ckpt"}
+
 def own_servos():
     """One's own servos this checkout has a profile of, by name (GET /v1/info: what a training may name)."""
     with contextlib.suppress(OSError):
@@ -261,11 +278,11 @@ def own_servos():
 
 # The tasks a training may name (kern_lehrer --task), beside a motion's or a scenario's own
 # ("motion:{...}", "scenario:{...}").
-TASKS = ("jump","stand","velocity","standup")
+TASKS = ("jump","stand","velocity","standup","velstand")
 # Of them, the ones whose networks mag checks while it trains, and every how many rounds
 # (kern/tools/mag-bericht.sh: kern_lehrer --eval, KERN_NETZ_EVERY): only a training of one of these
 # ends by its checks (endAfterPasses). lehrer_remote_test.py holds both against the script.
-CHECKED_TASKS = ("velocity","standup")
+CHECKED_TASKS = ("velocity","standup","velstand")
 CHECK_EVERY = 500
 # The ducks a training may have in all, over the service's workers (Pollen's recipes train with 4096).
 DUCKS = 4096
@@ -321,6 +338,9 @@ def validate(data, build, workers):
         if type(not_before) is not int or not 1 <= not_before <= 1000000:
             raise ValueError("invalid endNotBefore")
         cfg["endNotBefore"] = not_before
+    # The one network learns from the passed walking and stand-up networks of its servos: they must be there.
+    if task == "velstand" and isinstance(teachers(cfg.get("servo")), str):
+        raise ValueError(teachers(cfg.get("servo")))
     # The built robot's weight, weighed (kg; kern_lehrer --masse); none: what the servo's profile says
     # the robot may weigh.
     mass = data.get("robotMass")
@@ -627,6 +647,21 @@ class Job:
                                 # (its first start: the other training's learner; later its own checkpoint)
                                 origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
                                 if origin.is_file():cmd += ["--weiter-von",str(origin)]
+                            if cfg["task"] == "velstand":
+                                # Its teachers and its start, copied into the job at its first start: a network
+                                # that passes later does not change a training under way (kern_lehrer
+                                # --lehrer-stand, --lehrer-lauf, --warmstart-von; docs/lehrer.md section 12).
+                                kept = {"stand":self.dir/"lehrer_stand.onnx","walk":self.dir/"lehrer_lauf.onnx","start":self.dir/"warmstart.ckpt"}
+                                if not all(p.is_file() for p in kept.values()):
+                                    found = teachers(cfg.get("servo"))
+                                    if isinstance(found,str):
+                                        raise RuntimeError(found)
+                                    for k,p in kept.items():
+                                        shutil.copyfile(found[k],p.with_suffix(".new"))
+                                        os.replace(p.with_suffix(".new"),p)
+                                cmd += ["--lehrer-stand",str(kept["stand"]),"--lehrer-lauf",str(kept["walk"])]
+                                if not resume.is_file():
+                                    cmd += ["--warmstart-von",str(kept["start"])]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:
                                 with self.lock:
                                     if self.stop.is_set():

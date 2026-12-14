@@ -122,12 +122,18 @@ f32 surface_friction(Surface a, Surface b) {
 namespace {
 // A shape's Box3D material id: its surface in the low byte, its priority (ShapeMaterial::priority) above.
 // Bit 16: the shape's world combines equal priorities as MuJoCo does (WorldSettings::mujoco_friction).
+// Bit 17: the shape's condim is 1 (ShapeMaterial::condim).
 constexpr uint64_t kMujocoFriction = 1ull << 16;
+constexpr uint64_t kCondimOne = 1ull << 17;
 uint64_t material_id(const ShapeMaterial& m, bool mujoco) {
-  return static_cast<uint64_t>(m.surface) | (static_cast<uint64_t>(std::clamp(m.priority, 0, 255)) << 8) | (mujoco ? kMujocoFriction : 0);
+  return static_cast<uint64_t>(m.surface) | (static_cast<uint64_t>(std::clamp(m.priority, 0, 255)) << 8) | (mujoco ? kMujocoFriction : 0) |
+         (m.condim == 1 ? kCondimOne : 0);
 }
 float pair_friction(float fa, uint64_t ida, float fb, uint64_t idb) {
   const uint64_t pa = (ida >> 8) & 0xff, pb = (idb >> 8) & 0xff;
+  // MuJoCo's condim of the pair (mj_contactParam): the higher priority's, else the larger; 1 has no friction
+  const bool one_a = (ida & kCondimOne) != 0, one_b = (idb & kCondimOne) != 0;
+  if (pa != pb ? (pa > pb ? one_a : one_b) : (one_a && one_b)) return 0;
   if (pa != pb) return pa > pb ? fa : fb;  // MuJoCo: the geom with the higher priority sets the friction
   const uint64_t ma = ida & 0xff, mb = idb & 0xff;
   const f32 f = ma && mb && ma <= 3 && mb <= 3 ? surface_friction(static_cast<Surface>(ma), static_cast<Surface>(mb)) : -1.0f;
@@ -1120,7 +1126,9 @@ void World::touching_of(Body body, u64 category, std::vector<std::pair<Body, f32
   }
 }
 
-Vec3 World::contact_force(Body body, Span<const Body> ignore) const {
+Vec3 World::contact_force(Body body, Span<const Body> ignore) const { return contact_force_of(body, ~0ull, ignore); }
+
+Vec3 World::contact_force_of(Body body, u64 category, Span<const Body> ignore) const {
   Vec3 force{};
   if (!body_valid(body) || !(last_substep_dt_ > 0)) return force;
   const b3BodyId id = body_id(body);
@@ -1136,6 +1144,7 @@ Vec3 World::contact_force(Body body, Span<const Body> ignore) const {
     bool skip = false;
     for (const Body& o : ignore) skip = skip || o == other;
     if (skip) continue;
+    if (category != ~0ull && !(b3Shape_GetFilter(a == body ? c.shapeIdA : c.shapeIdB).categoryBits & category)) continue;
     // The solver gives B the impulse (normal from A to B, the central friction), A its opposite.
     b3Vec3 impulse = b3Vec3_zero;
     for (int m = 0; m < c.manifoldCount; ++m) {

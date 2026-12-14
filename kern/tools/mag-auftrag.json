@@ -11,6 +11,18 @@
       "endAfterPasses": 3,
       "endNotBefore": 4000,
       "note": "13.12.2026: Pollens Aufstehrezept (microduck_standup_env_cfg.py), an seinen Belohnungen gegen Pollens Simulator geprüft (docs/referenzvergleich.md). 15000 ist Pollens Obergrenze (max_iterations), ihr ausgeliefertes alpha_stand ist Runde 9750; die letzte Lehrplanstufe beginnt in Runde 4000. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task standup: hoch aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage und in den gestreuten Episoden). Der Lerner des bestandenen Netzes bleibt als Aufsteh-Lehrer für das Kernnetz (build-hip/bestanden/standup-hd1910)."
+    },
+    {
+      "name": "Das eine Netz (velstand) für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; lernt vom bestandenen Läufer und Aufsteher; endet nach 3 bestandenen Netzen in Folge ab Runde 1400, höchstens 6000 Runden)",
+      "task": "velstand",
+      "servo": "hd1910",
+      "robotMass": 0.82,
+      "iterations": 6000,
+      "envsTotal": 4096,
+      "seed": 1,
+      "endAfterPasses": 3,
+      "endNotBefore": 1400,
+      "note": "14.12.2026: Pollens velstand-Rezept (microduck_velstand_env_cfg.py bei b02fdea; docs/lehrer.md Abschnitt 12), an seinen Formeln gegen Pollens Dateien geprüft (tools/referenz/velstand_soll.py) und an seinem Roboter gegen Pollens Modell (kollisionen.py --velstand). Es beginnt als der bestandene Läufer (build-hip/bestanden/velocity-hd1910: Lerner, Zähler 0) und ahmt ihn und den bestandenen Aufsteher (standup-hd1910) nach. 6000 ist Pollens Obergrenze; Pollens ausgeliefertes v7 ist Runde 1250 eines Laufs, die letzte Lehrplanstufe beginnt in Runde 1400. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task velstand: läuft wie ein Laufnetz und steht auf wie ein Aufstehnetz)."
     }
   ]
 }

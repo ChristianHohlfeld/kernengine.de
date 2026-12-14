@@ -97,12 +97,12 @@ if [ "$hip" = 1 ]; then flags+=(-DKERN_LEHRER_HIP); fi
 if [ "$scale" != 4 ]; then flags+=(-DKERN_WALKER_SCALE="$scale"); fi
 newest_header="$({ ls -t $(find "$root/include" "$root/src" "$here" -name '*.h' -o -name '*.inc') || true; } | head -1)"
 # The learner's part of the trainer's id (kern_lehrer --kennung, docs/lehrer-mag.md): Git's hash over
-# the learner's sources - PPO, the network, its export, the recipes, the jump's imitation, the GPU's
+# the learner's sources - PPO, the network, its export, the recipes, the jump's imitation, the distillation from teachers, the GPU's
 # kernels, the training run, the mathematics they compute with - and the line trainer_flags=. Not
 # run but compared: a GPU need not compute the same bits as a CPU. (The robot, the tasks and their
 # rewards and randomisation are the probe's part: run, on the CPU.)
-learner_files=("$root"/src/lehrer/{ppo,nn,backend,onnx_export,recipe,vorbild}.cpp
-  "$root"/include/kern/lehrer/{ppo,nn,backend,onnx_export,recipe,vorbild,checkpoint,hip_dense}.h
+learner_files=("$root"/src/lehrer/{ppo,nn,backend,onnx_export,recipe,vorbild,distill}.cpp
+  "$root"/include/kern/lehrer/{ppo,nn,backend,onnx_export,recipe,vorbild,distill,checkpoint,hip_dense}.h
   "$here"/lehrer_hip.hip "$here"/lehrer_train.cpp "$here"/lehrer_train.h "$root"/include/kern/core/dmath.h
   "$root"/third_party/musl_math/flags.sh "$root"/third_party/musl_math/src/*.[ch] "$root"/src/math/*.c)
 learner="$({ for f in "${learner_files[@]}"; do printf '%s\n' "${f#"$root"/}"; cat "$f"; done; printf 'trainer_flags=%s\n' "$trainer_flags"; } | git hash-object --stdin)"

@@ -83,6 +83,9 @@ class Collector {
 
 struct IterationStats {
   i32 iteration = 0;
+  // Behaviour cloning after the update (Ppo::set_distiller): its mean loss, and the share of the
+  // iteration's rows each teacher labelled (0 without a distiller).
+  f32 bc_loss = 0, bc_expert_share = 0, bc_anchor_share = 0;
   f32 mean_reward = 0;          // per step, over the rollouts
   f32 mean_return = 0;          // of the episodes that ended in them (0 when none did)
   f32 mean_length = 0;          // their length in steps
@@ -90,6 +93,26 @@ struct IterationStats {
   f32 value_loss = 0, surrogate_loss = 0, entropy = 0, learning_rate = 0, mean_std = 0;
   f64 collect_seconds = 0, learn_seconds = 0;
   i64 steps = 0;                // total environment steps so far
+};
+
+/// Behaviour cloning from frozen teachers after every PPO update - Pollen's PpoWithExpertBc
+/// (microduck_rl tasks/distill.py): the learner's own observations of the iteration, each labelled with
+/// a teacher's action and a weight (0: not cloned). The Distiller decides which rows and which teacher;
+/// the Ppo runs the pass.
+class Distiller {
+ public:
+  virtual ~Distiller() = default;
+  /// For `rows` raw observations (rows x obs, the order of the learner's batch): `target` (rows x act)
+  /// and `weight` (rows; 0 = the row is not cloned). `expert_share` and `anchor_share`: the share of rows
+  /// each teacher labelled, for the statistics.
+  virtual void label(const f32* observations, std::size_t rows, std::vector<f32>& target, std::vector<f32>& weight, f32& expert_share,
+                     f32& anchor_share, const ParallelFor& parallel) = 0;
+};
+/// The pass itself (distill.py default_bc_cfg): its own Adam (PPO's adaptive learning rate must not
+/// throttle it), `epochs` x `minibatches` steps, a minibatch never smaller than `min_minibatch` rows.
+struct DistillConfig {
+  f32 learning_rate = 3e-4f;
+  i32 epochs = 5, minibatches = 4, min_minibatch = 512;
 };
 
 class Ppo {
@@ -113,6 +136,11 @@ class Ppo {
   /// by `seed`). An unfrozen actor normaliser first takes in the observations. Returns the last
   /// epoch's mean squared error per action.
   f32 imitate(const std::vector<f32>& observations, const std::vector<f32>& target, i32 epochs, i32 batch, f32 learning_rate, u64 seed);
+  /// Behaviour cloning after every update from now on (nullptr: none). The distiller is not owned.
+  void set_distiller(Distiller* distiller, const DistillConfig& config = {}) { distiller_ = distiller; distill_cfg_ = config; }
+  /// Restarts the count of iterations and steps at 0, the rest of the learner as it is: a warm start
+  /// whose curricula run from their first stage (Pollen's MICRODUCK_WARM_START, tasks/mdp.py Patch 5).
+  void restart_count() { iteration_ = 0; total_steps_ = 0; }
   /// Sets the action noise (std) of every action, e.g. smaller after imitation.
   void set_stddev(f32 std);
   /// A frozen actor: updates train only the critic (and leave the learning rate as it is) - a
@@ -137,7 +165,11 @@ class Ppo {
 
  private:
   void update(IterationStats& stats);
+  void distill(IterationStats& stats);
   ParallelFor parallel_;
+  Distiller* distiller_ = nullptr;
+  DistillConfig distill_cfg_;
+  Adam bc_adam_;
   PpoConfig cfg_;
   i32 obs_ = 0, crit_ = 0, act_ = 0;
   Policy policy_;

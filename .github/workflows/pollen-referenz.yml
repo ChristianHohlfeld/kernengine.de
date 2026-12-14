@@ -244,6 +244,30 @@ jobs:
           { cat referenz/kollisionen.md 2>/dev/null || cat referenz/kollisionen.txt; } >> "$GITHUB_STEP_SUMMARY"
           tail -20 referenz/kollisionen.txt
           exit $status
+      # What the one network (velstand) learns on: Pollen's robot_allcollisions model as the velstand recipe
+      # builds it beside Kern's duck of the task velstand - strict both ways: the same parts on the floor,
+      # the same pairs of the robot's own parts, MuJoCo's friction and condim each.
+      - name: Collisions of the one network (velstand) - Kern as Pollen's model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --velstand --bericht referenz/kollisionen_velstand.md > referenz/kollisionen_velstand.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen_velstand.md 2>/dev/null || cat referenz/kollisionen_velstand.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen_velstand.txt
+          exit $status
+      # The velstand layer's rewards (kern/src/lehrer/velstand.cpp): Pollen's formulas, with the weights and
+      # curricula read from Pollen's files, on Kern's own states tick by tick - Pollen's velstand network on
+      # Kern's velstand task as training varies it, at every stage of the layer's curricula.
+      - name: Velstand rewards - Kern's formulas are Pollen's
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/velstand_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" \
+            --ordner referenz/velstand | tee referenz/velstand.txt
+          status=${PIPESTATUS[0]}
+          { echo '### Die Belohnungen des einen Netzes (velstand)'; echo '```'; cat referenz/velstand.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       # The stand-up recipe's rewards (kern/src/lehrer/standup.cpp): Pollen's formulas, with the weights and
       # curricula read from Pollen's file, on Kern's own states tick by tick; then alpha_stand getting up
       # from each of the recipe's starts in both simulators, the terms' sums side by side.

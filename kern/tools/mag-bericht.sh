@@ -70,7 +70,7 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
     # becomes of it, the network goes out.
     verdict=""
     pruefer="${KERN_NETZ_PRUEFER:-$out/kern_lehrer}"
-    if { [ "$kind" = velocity ] || [ "$kind" = standup ]; } && [ "${KERN_NETZ_PRUEFEN:-1}" = 1 ] && [ -x "$pruefer" ]; then
+    if { [ "$kind" = velocity ] || [ "$kind" = standup ] || [ "$kind" = velstand ]; } && [ "${KERN_NETZ_PRUEFEN:-1}" = 1 ] && [ -x "$pruefer" ]; then
       # (one's own servo is its profile file of the checkout, kern/servos/<name>.json)
       profile="$servo"
       if [ -f "$here/kern/servos/$servo.json" ]; then profile="$here/kern/servos/$servo.json"; fi

@@ -97,6 +97,7 @@ Result run_probe_task(const ProbeTask& pt) {
     // curriculum (Task::curriculum_end) every 500 iterations to its end, so its late stages are drawn too.
     std::vector<i32> iterations = {0, 400, 1000};
     for (i32 it = 1500; it <= env->task().curriculum_end(); it += 500) iterations.push_back(it);
+    if (iterations.back() < env->task().curriculum_end()) iterations.push_back(env->task().curriculum_end());  // (its last stage)
     for (i32 iteration : iterations) {
       prepare_env(*env, recipe, iteration);
       for (Actor actor : {Actor::network, Actor::reference, Actor::noisy, Actor::wild, Actor::cross_in, Actor::cross_out}) {
@@ -136,6 +137,15 @@ Result run_probe_task(const ProbeTask& pt) {
         }
       }
     }
+  }
+  // The starts a training draws at the curricula's end, beyond the few the episodes above begin with:
+  // a start of a rare kind (velstand's at any orientation: one reset in nine) is drawn too. Only the
+  // draws count (the ledger); nothing of them goes into the hash.
+  {
+    std::unique_ptr<DuckEnv> env = make_env(recipe, 13, 1);
+    env->task().randomize = true;
+    prepare_env(*env, recipe, env->task().curriculum_end());
+    for (i32 k = 0; k < 64; ++k) env->reset();
   }
   // An episode saved in the middle and replayed, as continuing a checkpoint does it.
   {

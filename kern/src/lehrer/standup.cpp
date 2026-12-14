@@ -68,7 +68,8 @@ i32 reached(const i32 (&steps)[N], i64 counter) {
 
 class StandupTask final : public Task {
  public:
-  StandupTask(i32 start, bool plain) : held_start_(start), plain_(plain) {
+  StandupTask(i32 start, bool plain, game::DuckCollisions collisions, bool gear_play)
+      : held_start_(start), plain_(plain), collisions_(collisions), gear_play_(gear_play) {
     // microduck_standup_env_cfg.py: observation noise, encoder bias, IMU delay and mounting error as
     // Task::Noise has them (matched to the velocity env); shoves every 3 to 6 s, their strength and
     // the CoM ranges by the curricula (progress).
@@ -88,7 +89,8 @@ class StandupTask final : public Task {
 
   std::string name() const override { return "standup"; }
   f32 episode_seconds() const override { return 6; }  // EPISODE_LENGTH_S
-  bool gear_play() const override { return false; }   // Mjlab-StandUp-Flat-MicroDuck: no backlash model
+  bool gear_play() const override { return gear_play_; }  // Mjlab-StandUp-Flat-MicroDuck: no backlash model
+  game::DuckCollisions collisions() const override { return collisions_; }
   // The critic's extra (mjlab's critic terms the actor lacks; the recipe drops foot_height):
   // base_lin_vel (3), foot_air_time (2), foot_contact (2), foot_contact_forces (2 x 3, sign x log1p|f|).
   i32 privileged() const override { return 13; }
@@ -391,6 +393,8 @@ class StandupTask final : public Task {
 
   i32 held_start_;
   bool plain_;
+  game::DuckCollisions collisions_;
+  bool gear_play_;
   Rng commands_;
   f32 twist_[3] = {}, head_[4] = {}, body_[6] = {};
   bool standing_ = false;
@@ -409,6 +413,8 @@ class StandupTask final : public Task {
 
 }  // namespace
 
-std::unique_ptr<Task> make_standup_task(i32 start, bool plain) { return std::make_unique<StandupTask>(start, plain); }
+std::unique_ptr<Task> make_standup_task(i32 start, bool plain, game::DuckCollisions collisions, bool gear_play) {
+  return std::make_unique<StandupTask>(start, plain, collisions, gear_play);
+}
 
 }  // namespace kern::lehrer

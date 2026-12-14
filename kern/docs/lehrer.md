@@ -464,3 +464,73 @@ des Aufstehrezepts“). Gemessen am 13.12.2026 mit `alpha_stand.onnx`:
 **Wie lange Pollen trainiert:** `max_iterations` 15 000 im Rezept, `save_interval` 250; das ausgelieferte
 `alpha_stand` ist nach Pollens `docs/velstand_policy.md` Checkpoint 9750 des Laufs `69u48n8l`. Der letzte Lehrplan
 endet in Runde 4000.
+
+## 12. Das eine Netz nach Pollens Rezept (`velstand`, `velstand.cpp`)
+
+Pollens Netz für den echten Roboter ist **eines**: `velstand` läuft, steht, fällt schützend und steht
+wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
+`tasks/microduck_velstand_env_cfg.py`, Nachahmen `tasks/distill.py`). Es entsteht nicht von null:
+
+1. **Lauf-Lehrer** – das Laufrezept (Abschnitt 10); Pollens ausgeliefertes `alpha_walking` ist Runde 3750.
+2. **Aufsteh-Lehrer** – das Aufstehrezept (Abschnitt 11); Pollens `alpha_stand` ist Runde 9750.
+3. **velstand** – beginnt als der Lauf-Lehrer (Warmstart: Gewichte, Normalisierer, Optimierer; Zähler
+   und Runde auf 0, damit die eigenen Lehrpläne von vorn laufen; die geerbten Lehrpläne des Laufrezepts
+   stehen auf ihrer letzten Stufe) und lernt mit PPO **und** nach jedem PPO-Schritt durch Nachahmen von
+   zwei eingefrorenen Netzen: Gefallene Bilder (über 35° gekippt) lehrt der Aufsteh-Lehrer, aufrechte
+   (unter 25°) der Lauf-Lehrer als Anker, das Band dazwischen gehört PPO. Pollens Serien-Netz v8 ist
+   über mehrere solche Läufe entstanden (v1 bis v8b), jeder mit dem vorigen Stand als Start.
+
+**Was es zum Laufrezept dazu hat** (Stand b02fdea, alle Schalter an außer `ENABLE_YAW_FIX`):
+
+- Roboter `robot_allcollisions.xml` (in der Serie die Variante mit Getriebespiel): jedes Teil kollidiert
+  mit dem Boden und miteinander; Kraftsensoren zwischen Boden und Servogehäusen, Kopf, Rumpfschale.
+- Belohnungen: Aufrichten und Höhe als Potential (`upright_progress` 5, `height_progress` 30),
+  Steiggeschwindigkeit (2 ab Runde 600), Liegesteuer mit Hysterese (−0,5 ab 600), Prämie für ein
+  vollendetes Aufstehen (+10 ab 600), Servoschutz (Aufprall auf Gehäuse über 2 N, Kopf über 15 N, Rumpf
+  über 20 N; Gelenkbeschleunigung über 300 rad/s²; blockierter Servo über 0,4 N·m bei unter 0,5 rad/s;
+  sanftes Aufsteigen – je ein Viertel, voll ab Runde 1000), Glätte (Aktionsrate, Momentenrate) im Liegen
+  nur zu einem Zehntel, Luftzeit nur aufrecht, feines Gierfolgen (2, std 0,35).
+- Starts: liegend auf Bauch, Rücken, Seite, mit zufälligen Gelenken (50 %), in beliebiger Lage (25 %),
+  gehockt, sitzend – in Stufen ab Runde 150 bis 1400; Umwerf-Stöße alle 4 bis 8 s, ±0,3 bis ±1,2 m/s.
+- Ende: Umfallen beendet nach Runde 100 nicht mehr; liegt sie 8 s, ist die Episode vorbei.
+- Körpersteuerung im Stand: Neigung bis 12°, Hocke −2,5 bis +1 cm, nur bei stehendem Laufbefehl.
+
+**In Kern** (alles aus Pollens Dateien bei b02fdea gelesen, nichts geschätzt):
+
+- **Das Nachahmen** nach jedem PPO-Schritt (`distill.h`, `Ppo::set_distiller`): Zuordnung jedes Bildes wie
+  `distill.py` (gekippt, aufrecht, Körperbefehl, Gelenkmaske ab 75°, Gier-Umrechnung des Ankers), eigener
+  Adam im Checkpoint (`KERNPPO3`), Warmstart mit Zähler auf 0 (`Ppo::restart_count`). Ein Lerner, der nie
+  nachahmt, rechnet und speichert wie bisher.
+- **Der Roboter** `game::DuckCollisions::all` (`docs/walker.md`): jedes Teil am Boden und am Roboter, mit
+  Getriebespiel. `tools/referenz/kollisionen.py --velstand` hält ihn Teil für Teil gegen Pollens Modell,
+  wie mjlab es baut: dieselben Teile am Boden, dieselben 1440 Paare, Reibung und `condim` je – gemessen
+  gleich, in beide Richtungen.
+- **Die Aufgabe** (`velstand.cpp`, auf `velocity_task.h`): das Laufrezept mit jedem seiner Lehrpläne auf
+  der letzten Stufe, darauf Körpersteuerung im Stand, Gier-Eimer (20 %, ab 0,2 rad/s) und `track_yaw_fine`,
+  die Aufsteh-Schicht, der Servoschutz (die Bodenkräfte: `GameWorld::walker_ground_forces`), die Starts
+  liegend / in beliebiger Lage / mit Gelenken irgendwo / gehockt / sitzend, die Umwerf-Stöße
+  (`Task::interval_events`, nach der Belohnung wie mjlabs Intervall-Ereignisse), `fell_over` aus ab Runde
+  100, `fallen_too_long` 8 s.
+  `tools/referenz/velstand_soll.py` liest das Rezept aus Pollens Dateien (Laufrezept, Zusammenlegen der
+  Lehrpläne, velstand-Schicht) und rechnet Pollens Formeln auf Kerns Zuständen nach: Pollens velstand-Netz
+  auf Kerns Aufgabe, wie das Training sie variiert, an jeder Stufe der Lehrpläne (0, 100, 150, 300, 400,
+  600, 700, 800, 1000, 1400; je 10 Läufe, an der letzten 40). Gemessen 14.12.2026: alle 18 Terme (die 14
+  der Schicht und die vier, die sie am Laufrezept ändert) und das Tor von `air_time` stimmen in jedem Tick
+  aller 130 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
+  `walking_threshold` (aus dem Laufrezept: ein Befehl trifft das Band um 0,01 m/s etwa einmal in einer
+  Million Ziehungen), das gelesen, nicht durchlaufen wird.
+- **Prüfen** (`kern_lehrer --eval NETZ --task velstand`): Es muss laufen wie ein Laufnetz (das Urteil des
+  Laufrezepts, auf diesem Roboter, aufrecht gestartet, ohne Umwerf-Stöße; Fallen = über 70° gekippt) und
+  aufstehen wie ein Aufstehnetz (das Urteil des Aufstehrezepts, auf diesem Roboter). Beides: PASS.
+- **Trainieren**: `kern_lehrer --task velstand --warmstart-von LAUF.ckpt|LAUF.onnx --lehrer-stand
+  AUFSTEHEN.onnx --lehrer-lauf LAUF.onnx`. Ein Lerner als Warmstart bringt Gewichte, Normalisierer und
+  Adam mit (Pollens `MICRODUCK_WARM_START`), ein Netz allein Akteur und Normalisierer – Kritiker und Adam
+  beginnen dann frisch. Die Lehrer sind Netze für diesen Roboter: der bestandene Läufer und Aufsteher
+  der HD-1910-Ente (`build-hip/bestanden/` auf mag).
+- **Wie lange**: Pollens Rezept nennt 6000 Runden als Höchstwert; ausgeliefert hat Pollen v7 nach Runde
+  1250 eines Laufs (`docs/velstand_policy.md`). Auf mag endet es nach bestandenen Prüfungen, nicht am
+  Höchstwert (Abschnitt 9, `endAfterPasses`).
+
+**Abweichung, die bleibt:** Pollen trainiert die Serie auf unebenem Boden; Kern kennt nur flachen. Die
+Lehrer sind Netze für die HD-1910-Ente (Kerns Lauf-Lehrer und, sobald mag es trainiert hat, Kerns
+Aufsteh-Lehrer), nicht Pollens für XL330.

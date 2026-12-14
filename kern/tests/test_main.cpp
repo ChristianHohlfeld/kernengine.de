@@ -23,6 +23,7 @@
 #include "kern/game/walker.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
+#include "kern/lehrer/distill.h"
 #include "kern/lehrer/ppo.h"
 #include "kern/lehrer/recipe.h"
 #include "kern/lehrer/onnx_export.h"
@@ -907,9 +908,10 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   // A box slides on a floor, both with a friction of their own: its deceleration is mu g. Box3D's
   // default mix (b3DefaultFrictionCallback) is the root of the product; a world with mujoco_friction
   // mixes as MuJoCo and MuJoCo Warp do (mj_contactParam, contact_params): equal priority the larger,
-  // else the higher priority's alone.
+  // else the higher priority's alone; and MuJoCo's condim of the pair (the higher priority's, else the
+  // larger): 1 slides without friction.
   using namespace physics;
-  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p) {
+  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p, i32 floor_c = 3, i32 box_c = 3) {
     World w;
     WorldSettings ws;
     ws.mujoco_friction = mujoco;
@@ -922,6 +924,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     floor.center = {0, 0, -0.5f};
     floor.material.friction = floor_f;
     floor.material.priority = floor_p;
+    floor.material.condim = floor_c;
     CHECK(w.create_shape(w.create_body(fs), floor).valid());
     BodySettings bs;
     bs.position = {0, 0, 0.1f};
@@ -931,6 +934,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     box.size = {0.2f, 0.2f, 0.2f};
     box.material.friction = box_f;
     box.material.priority = box_p;
+    box.material.condim = box_c;
     CHECK(w.create_shape(b, box).valid());
     for (int i = 0; i < 6; ++i) w.step(1.0f / 120, 4);  // settled on the floor
     const f32 v0 = w.linear_velocity(b).x;
@@ -941,6 +945,11 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 0) - 0.8f) < 0.02f);   // MuJoCo: the larger
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 1) - 0.2f) < 0.02f);   // MuJoCo: the higher priority's
   CHECK(std::fabs(mu(false, 0.8f, 0.2f, 1, 0) - 0.8f) < 0.02f);  // (priority in either world)
+  // (a friction under the box's tipping point, half its width over half its height: 1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 3, 1) - 0.5f) < 0.02f);  // condim 1 on 3: the larger condim, it grips
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 1, 1)) < 0.01f);         // condim 1 on 1: it slides
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 1, 3, 1)) < 0.01f);         // the higher priority's condim (1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 1, 0, 3, 1) - 0.5f) < 0.02f);  // the higher priority's condim (3)
 }
 
 TEST(physics_world_bodies_and_events) {
@@ -14780,6 +14789,74 @@ TEST(lehrer_standup_starts_as_pollens_recipe_does) {
   }
 }
 
+// Pollen's velstand recipe (velstand.cpp): what its episodes are made of. Its robot collides with every
+// part and has gear play; its starts at the end of the prone ramp lie, crouch, sit and stand; it takes
+// a body command only while the twist is a standing env's; falling over ends an episode only in its
+// first 100 iterations, lying for 8 s always; its toppling shoves come every 4 to 8 s; and every term it
+// declares it reports, the fourteen of the layer among them. (The formulas: tools/referenz/velstand_soll.py.)
+TEST(lehrer_velstand_episodes_are_pollens_recipes) {
+  {
+    const std::unique_ptr<lehrer::Task> t = lehrer::make_velstand_task();
+    CHECK(t->name() == "velstand");
+    CHECK(t->collisions() == game::DuckCollisions::all);
+    CHECK(t->gear_play());
+    CHECK(t->reward_terms().size() == 15 + 14);
+  }
+  lehrer::Recipe recipe = lehrer::recipe_for("velstand");
+  CHECK(recipe.distill && recipe.bc.body == 55 && recipe.bc.expert_mask_cols.size() == 42);
+  i32 lying = 0, low = 0, upright = 0, walking_body = 0, standing_body = 0, ticks = 0;
+  for (i32 e = 0; e < 40; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 9, e);
+    lehrer::prepare_env(*env, recipe, 1400);
+    env->reset();
+    const auto& p = env->probe();
+    if (p.gravity.z > -0.5f) ++lying;            // on its front, back, side, or anyhow
+    else if (p.position.z < 0.10f) ++low;         // crouching or sitting
+    else ++upright;
+    const f32 a[lehrer::kActions] = {};
+    for (i32 k = 0; k < 100; ++k, ++ticks) {
+      const f32* o = env->observation();
+      bool body = false;
+      for (i32 i = 55; i < 61; ++i) body = body || o[i] != 0;
+      const bool still = o[48] == 0 && o[49] == 0 && o[50] == 0;
+      walking_body += body && !still;
+      standing_body += body && still;
+      const lehrer::Env::Step s = env->step(a);
+      std::set<std::string> given;
+      for (const auto& [name, v] : env->task().terms) given.insert(name);
+      CHECK(given.size() == env->task().reward_terms().size());
+      if (s.terminal || s.timeout) break;
+    }
+  }
+  std::printf("  velstand starts at iteration 1400: %d lying, %d crouching or sitting, %d standing; body commands while standing in %d of %d ticks\n", lying, low,
+              upright, standing_body, ticks);
+  CHECK(lying > 0 && low > 0 && upright > 0);
+  CHECK(walking_body == 0);
+  CHECK(standing_body > 0);
+  // Tilted over: in iteration 0 the episode ends (fell_over at 70 degrees), from iteration 100 it goes
+  // on - until it has lain for 8 s (fallen_too_long).
+  for (i32 iteration : {0, 100}) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    lehrer::prepare_env(*env, recipe, iteration);
+    env->task().randomize = false;
+    env->reset();
+    CHECK(env->world().walker_push(env->duck(), {2.5f, 0, 0}));  // knocked over
+    f32 a[lehrer::kActions] = {};
+    a[3] = a[12] = 0;
+    i32 n = 0;
+    bool ended = false;
+    for (; n < 1000; ++n) {
+      const lehrer::Env::Step s = env->step(a);
+      if (s.terminal) { ended = true; break; }
+      if (s.timeout) break;
+    }
+    std::printf("  knocked over at iteration %d: the episode ends after %d ticks%s\n", iteration, n + 1, ended ? "" : " (timeout)");
+    CHECK(ended);
+    if (iteration == 0) CHECK(n < 100);                      // fell over
+    else CHECK(n + 1 >= 400 && n + 1 <= 460);                // 8 s down (and the fall before it)
+  }
+}
+
 TEST(lehrer_checks_whether_a_standup_network_gets_up) {
   // Pollen's alpha_stand is the network of this recipe (trained in MuJoCo, on its XL330): in Kern's
   // port of the recipe's starts it gets up from every one of them. Measured 13.12.2026: up after
@@ -15149,6 +15226,134 @@ TEST(lehrer_ppo_learns_to_reach) {
   f32 obs[4] = {-0.5f, 0.2f, 0.6f, -0.4f}, a[2];
   ppo.act(obs, a);
   CHECK(a[0] > 0.3f && a[1] < -0.3f);
+}
+
+TEST(lehrer_distill_routes_each_frame_to_the_teacher_pollens_bc_does) {
+  // distill.py _bc_update on chosen observations: the tilt read from the projected gravity (3..5),
+  // the twist command (48..50), the body command (55..60).
+  lehrer::ExpertBcConfig c;
+  c.body = 55;
+  for (int k = 6; k < 48; ++k) c.expert_mask_cols.push_back(k);
+  auto frame = [&](f32 tilt_deg, const f32 twist[3], const f32 body[6], f32* o) {
+    for (int k = 0; k < lehrer::kObs; ++k) o[k] = 0;
+    const f32 t = tilt_deg * 3.14159265f / 180;
+    o[3] = std::sin(t) * 1.03f;   // (off unit length, as noise leaves it: renormalised)
+    o[5] = -std::cos(t) * 1.03f;
+    for (int k = 0; k < 3; ++k) o[48 + k] = twist[k];
+    for (int k = 0; k < 6; ++k) o[55 + k] = body[k];
+  };
+  const f32 still[3] = {0, 0, 0}, walk[3] = {0.3f, 0, 0}, none[6] = {0, 0, 0, 0, 0, 0};
+  const f32 roll[6] = {0, 0, 0, 0.1f, 0, 0}, crouch[6] = {0, 0, -0.02f, 0.1f, 0, 0};
+  struct Case { f32 tilt; const f32* twist; const f32* body; bool expert, masked, anchor; };
+  const Case cases[] = {
+      {10, walk, none, false, false, true},    // upright walking: the anchor
+      {10, still, none, false, false, true},   // upright standing, no body command: the anchor
+      {30, walk, none, false, false, false},   // between 25 and 35 degrees: PPO alone
+      {40, walk, none, true, false, false},    // fallen: the stand expert
+      {80, still, none, true, true, false},    // beyond 75 degrees: its joints masked
+      {5, still, roll, true, false, false},    // standing with a tilt command: the stand expert, off the anchor
+      {5, still, crouch, false, false, false}, // ... with a z command too: PPO alone
+      {5, walk, roll, false, false, true},     // walking: a body command does not count
+  };
+  const int n = static_cast<int>(sizeof cases / sizeof cases[0]);
+  // (enough fallen rows: the case's own and 64 more)
+  std::vector<f32> obs(static_cast<std::size_t>(n + 64) * lehrer::kObs);
+  for (int i = 0; i < n; ++i) frame(cases[i].tilt, cases[i].twist, cases[i].body, obs.data() + static_cast<std::size_t>(i) * lehrer::kObs);
+  for (int i = 0; i < 64; ++i) frame(50, walk, none, obs.data() + static_cast<std::size_t>(n + i) * lehrer::kObs);
+  bool enough = false;
+  std::vector<lehrer::BcFrame> f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), true, enough);
+  CHECK(enough);
+  for (int i = 0; i < n; ++i) {
+    CHECK(f[static_cast<std::size_t>(i)].expert == cases[i].expert);
+    CHECK(f[static_cast<std::size_t>(i)].masked == cases[i].masked);
+    CHECK(f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+  }
+  // Without the anchor nothing goes to it.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), false, enough);
+  CHECK(!f[0].anchor && !f[1].anchor && f[3].expert);
+  // Fewer than min_samples (64) fallen frames: an anchor-only pass.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n), true, enough);
+  CHECK(!enough);
+  for (int i = 0; i < n; ++i) CHECK(!f[static_cast<std::size_t>(i)].expert && f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+}
+
+TEST(lehrer_distill_remaps_the_anchors_yaw_as_pollens_table) {
+  // microduck_velstand_env_cfg.py ANCHOR_YAW_REMAP, distill.py remap_anchor_yaw.
+  const lehrer::ExpertBcConfig c = lehrer::recipe_for("velstand").bc;
+  CHECK(c.yaw_lin.size() == 5 && c.yaw_targets.size() == 10 && c.yaw_pos.size() == 5 && c.yaw_neg.size() == 5);
+  CHECK(lehrer::remap_anchor_yaw(c, 0.0f, 0.0f) == 0.0f);                      // zero yaw stays zero
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.1f), 0.75f, 1e-6f);           // a knot
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, -0.1f), -0.90f, 1e-6f);         // the negative table, the sign kept
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.4f, 1.0f), 1.72f, 1e-6f);
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.05f), 0.375f, 1e-6f);         // between 0 and the first target
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.05f, 0.15f), (0.82f + 0.825f) / 2, 1e-6f);  // bilinear
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.9f, 2.0f), 1.72f, 1e-6f);           // clamped to the knots
+}
+
+TEST(lehrer_ppo_distils_from_a_teacher_after_its_update) {
+  // A teacher that labels every row: the learner's actor moves toward it, the pass's own Adam is in
+  // the checkpoint (KERNPPO3), and a learner that never distils writes the bytes it always wrote.
+  struct Teacher : lehrer::Distiller {
+    void label(const f32* o, std::size_t rows, std::vector<f32>& target, std::vector<f32>& weight, f32& expert, f32& anchor,
+               const lehrer::ParallelFor&) override {
+      target.resize(rows * 2);
+      weight.assign(rows, 1.0f);
+      for (std::size_t r = 0; r < rows; ++r) {   // (half the rows to (0.4, -0.4) from the target's side, half nowhere)
+        target[r * 2] = 0.5f * (o[r * 4 + 2] - o[r * 4]);
+        target[r * 2 + 1] = 0.5f * (o[r * 4 + 3] - o[r * 4 + 1]);
+        if (r % 2) weight[r] = 0;
+      }
+      expert = 0.5f;
+      anchor = 0;
+    }
+  } teacher;
+  lehrer::PpoConfig cfg;
+  cfg.actor_hidden = cfg.critic_hidden = {32, 32};
+  cfg.init_std = 0.5f;
+  cfg.steps_per_env = 40;
+  cfg.seed = 4;
+  std::vector<std::unique_ptr<ReachEnv>> owned;
+  std::vector<lehrer::Env*> envs;
+  for (int i = 0; i < 8; ++i) {
+    owned.push_back(std::make_unique<ReachEnv>(300 + i));
+    owned.back()->reset();
+    envs.push_back(owned.back().get());
+  }
+  lehrer::Ppo plain(cfg, 4, 4, 2), taught(cfg, 4, 4, 2);
+  const std::vector<u8> before = plain.save();
+  CHECK(before.size() > 8 && std::memcmp(before.data(), "KERNPPO2", 8) == 0);
+  lehrer::DistillConfig pass;
+  pass.min_minibatch = 32;
+  taught.set_distiller(&teacher, pass);
+  const auto pool = lehrer::thread_pool(2);
+  f32 first = 0, last = 0;
+  for (int it = 0; it < 8; ++it) {
+    const lehrer::IterationStats s = taught.iterate(envs, pool);
+    CHECK(std::isfinite(s.bc_loss) && s.bc_loss > 0);
+    CHECK(s.bc_expert_share == 0.5f);
+    if (it == 0) first = s.bc_loss;
+    last = s.bc_loss;
+  }
+  std::printf("  distillation: loss %.5f -> %.5f\n", first, last);
+  CHECK(last < first * 0.5f);
+  f32 obs[4] = {-0.5f, 0.2f, 0.3f, -0.2f}, a[2];
+  taught.act(obs, a);
+  CHECK_NEAR(a[0], 0.4f, 0.1f);
+  CHECK_NEAR(a[1], -0.2f, 0.1f);
+  // The checkpoint carries the pass's Adam, and comes back byte for byte.
+  const std::vector<u8> saved = taught.save();
+  CHECK(std::memcmp(saved.data(), "KERNPPO3", 8) == 0);
+  lehrer::Ppo back(cfg, 4, 4, 2);
+  CHECK(back.load(saved.data(), saved.size()));
+  CHECK(back.save() == saved);
+  // A learner that never distilled: KERNPPO2, as before.
+  CHECK(plain.load(before.data(), before.size()) && plain.save() == before);
+  // A count restart (a warm start's curricula from their first stage) keeps the learner.
+  back.restart_count();
+  CHECK(back.iteration() == 0 && back.total_steps() == 0);
+  f32 b[2];
+  back.act(obs, b);
+  CHECK(a[0] == b[0] && a[1] == b[1]);
 }
 
 TEST(lehrer_ppo_learns_from_collectors_elsewhere) {
@@ -15752,7 +15957,7 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   // Its gear play goes into a duck built with play (+-1.5 degrees instead of the Micro Duck's +-1).
   {
     game::Level l;
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
     game::set_micro_duck_servos(l, duck, hd);
     const game::Actor* knee = l.find(duck + 4);
     bool played = false;
@@ -15816,7 +16021,7 @@ TEST(servo_hd1910_has_a_second_fit_for_the_same_duck) {
   game::ServoProfile back;
   CHECK(game::servo_profile_from_json(game::to_json(b), back) && back.name == b.name && back.motor == b.motor && back.armature == b.armature && back.delay == b.delay);
   game::Level l;
-  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
   game::set_micro_duck_servos(l, duck, b);
   int joints = 0;
   for (int link = 0; link < 16; ++link)
@@ -16933,19 +17138,104 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
     return n;
   };
   int links = 0, ones = 0;
-  const int only = colliders(game::micro_duck_actors(false, false, true), links, ones);
+  const int only = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::walking), links, ones);
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
   CHECK(self_only == 66);  // every printed part and housing but the beak's lower half, and the battery holder
   CHECK(slide == 63 && grip == 3);  // Kern's own slide; Pollen's three have the MJCF's friction
   CHECK(among == 65);  // all but the battery holder, which meets the lower legs alone
-  const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
+  const int full = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::scene), links, ones);
   CHECK(full > 2);
   int with_play = 0;
-  for (const game::Actor& a : game::micro_duck_actors(false, true, true))
+  for (const game::Actor& a : game::micro_duck_actors(false, true, game::DuckCollisions::walking))
     for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
   CHECK(with_play == 14);  // (soles_only leaves the joints as they are)
+}
+
+// The duck as the velstand recipe trains it (DuckCollisions::all, Pollen's robot_allcollisions.xml):
+// every printed part, housing and sole touches the floor and the robot. Counted against what Pollen's
+// model collides (tools/referenz/kollisionen.py computes it from the model; here the numbers): 70 geoms
+// collide there, 69 with the floor - the battery holder with nothing; 15 of them XL330 housings, condim
+// 1; the two soles priority 1; every friction 1. Kern has the beak's one geom of soft pads as two hulls,
+// one on each half of its beak (its mouth opens): 71 colliders, 70 on the floor.
+TEST(micro_duck_with_all_collisions_touches_with_every_part) {
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(true, game::DuckCollisions::all);
+  int floor = 0, housings = 0, soles = 0, nothing = 0, friction_one = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    floor += (c.mask & 1u) != 0;
+    housings += c.condim == 1;
+    soles += c.priority == 1;
+    nothing += c.mask == 0;
+    friction_one += c.friction == 1.0f;
+    if (c.condim == 1) CHECK(c.part == "xl330");
+  }
+  CHECK(set.colliders.size() == 71);
+  CHECK(floor == 70);
+  CHECK(housings == 15);
+  CHECK(soles == 2);
+  CHECK(nothing == 1);  // the battery holder
+  CHECK(friction_one == 71);
+  auto never = [&](const char* a, const char* b) {
+    for (const auto& p : set.never)
+      if ((p[0] == a && p[1] == b) || (p[0] == b && p[1] == a)) return true;
+    return false;
+  };
+  CHECK(never("neck_pitch", "jaw_soft") && never("neck_pitch", "mouth") && never("yaw_roll_motion", "mouth"));  // Pollen's exclude; the beak is jaw_soft
+  CHECK(!never("trunk_base", "upper_leg_left") && !never("jaw_soft", "trunk_base"));  // what encloses in the test scene collides here
+
+  // At home nothing of the robot touches the robot; with its hips pitched far over it comes down on its
+  // parts (measured: the trunk at 0.095 m, one link besides the ankles on the floor) - the walking model's
+  // duck goes through the floor (its trunk at -0.11 m).
+  auto run = [](game::DuckCollisions collisions, f32& trunk_z, int& lying_on) {
+    GameFixture f;
+    game::Level l = game::empty_level();
+    l.world.ground = true;
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, collisions);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    for (const std::string& e : f.world->events()) CHECK(e.find("skipped") == std::string::npos);
+    CHECK(f.world->set_walker_external(duck, true));
+    std::vector<physics::Body> own;
+    for (int k = 0; k < 16; ++k) own.push_back(f.world->actor_body(duck + static_cast<game::ActorId>(k)));
+    auto is_own = [&](physics::Body o) { for (const physics::Body& b : own) if (b == o) return true; return false; };
+    int self = 0;
+    std::vector<std::pair<physics::Body, f32>> touch;
+    f32 action[14] = {};
+    action[2] = -1.2f;  // both hips pitched far over (mirrored joints): it falls
+    action[11] = 1.2f;
+    CHECK(f.world->set_walker_action(duck, action));
+    for (int tick = 0; tick < 150; ++tick) {
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+      if (tick < 2)
+        for (const physics::Body& b : own) {
+          touch.clear();
+          f.world->physics().touching(b, touch);
+          for (const auto& [o, impulse] : touch) self += impulse > 0 && is_own(o);
+        }
+    }
+    CHECK(self == 0);
+    trunk_z = f.world->physics().pose(own[0]).position.z / game::kWalkerScale;
+    lying_on = 0;
+    for (int k = 0; k < 16; ++k) {
+      if (k == 5 || k == 14) continue;  // (not the ankles: the soles)
+      touch.clear();
+      f.world->physics().touching(own[static_cast<std::size_t>(k)], touch);
+      bool ground = false;
+      for (const auto& [o, impulse] : touch) ground = ground || (impulse > 0 && !is_own(o));
+      lying_on += ground;
+    }
+  };
+  f32 z_all = 0, z_walk = 0;
+  int on_all = 0, on_walk = 0;
+  run(game::DuckCollisions::all, z_all, on_all);
+  run(game::DuckCollisions::walking, z_walk, on_walk);
+  std::printf("  hips pitched over: all collisions trunk z %.4f m, %d links on the floor; walking's %.4f m, %d\n", static_cast<double>(z_all), on_all,
+              static_cast<double>(z_walk), on_walk);
+  CHECK(on_all >= 1);   // it lies on its parts
+  CHECK(on_walk == 0);  // (the walking model: only the soles touch the floor)
+  CHECK(z_all > 0.01f);
 }
 
 // Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
@@ -17634,7 +17924,7 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (const std::string& e : f.world->events()) {
@@ -17678,7 +17968,7 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
 // held outside it; without the holder it goes where it is sent.
 TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
-  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, true);
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, game::DuckCollisions::walking);
   auto never = [&](const std::string& a, const std::string& b) {
     for (const auto& pair : set.never)
       if ((pair[0] == a && pair[1] == b) || (pair[0] == b && pair[1] == a)) return true;
@@ -17721,7 +18011,7 @@ TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
     int kept = 0;
     for (game::Actor& a : l.actors) {
       // only what Pollen's walking training collides among the robot's own: the parts with the MJCF's

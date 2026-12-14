@@ -3,6 +3,7 @@
 
     python3 -I tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER [--bericht OUT.md]
                                              [--gang NETZ[:PROFIL[:MASSE]][,...] [--sekunden S] [--pollen]] [--raum N]
+    python3 -I tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER --velstand [--bericht OUT.md]
 
 MICRODUCK_RL   a checkout of github.com/pollen-robotics/microduck_rl at the pinned commit
 MJLAB          a checkout of github.com/mujocolab/mjlab at the version microduck_rl trains with
@@ -38,6 +39,12 @@ MuJoCo 3.10.0's own mj_geomDistance gives a wrong answer for about one pose in t
 meshes (exactly 0, or the wrong sign: measured against this on 1500 poses of lower leg and battery
 holder - 2 wrong signs, about 40 zeros, the others equal to 1e-14 mm).
 
+The velstand model (--velstand). Pollen's one network learns on robot_allcollisions.xml
+(microduck_velstand_env_cfg.py): every printed part, housing and sole collides with the floor and the
+robot, but for MuJoCo's parent/child rule and the model's one exclude. Kern's duck of the task velstand
+(game::DuckCollisions::all) must collide exactly that - the same parts on the floor, the same pairs of
+the robot's own parts, each with the friction and condim MuJoCo mixes - nothing more, nothing less.
+
 The joint space (--raum N). N poses of one leg, drawn evenly from its joints' ranges (hip yaw, roll,
 pitch, knee): in how many the lower leg is inside the battery holder, and in how many of those no
 other pair of Kern's parts overlaps - the poses only the battery holder forbids.
@@ -63,6 +70,7 @@ soll = importlib.util.module_from_spec(spec_)
 spec_.loader.exec_module(soll)
 
 VELOCITY_CFG = "src/mjlab_microduck/tasks/microduck_velocity_env_cfg.py"
+VELSTAND_CFG = "src/mjlab_microduck/tasks/microduck_velstand_env_cfg.py"
 CONSTANTS = "src/mjlab_microduck/robot/microduck_constants.py"
 ALL_PARTS_XML = "robot_allcollisions.xml"   # every printed part a collision mesh (no gear play: the velocity recipe's joints)
 # The commands of the measurement (vx, vy m/s, wz rad/s), inside the recipe's ranges (+-0.4, +-0.3, +-1.0).
@@ -112,9 +120,10 @@ def pollen_constants(repo, mjlab):
     return module
 
 
-def velocity_robot(repo):
-    """The name of the robot config the velocity task trains (cfg.scene.entities = {"robot": ...})."""
-    text = open(os.path.join(repo, VELOCITY_CFG)).read()
+def velocity_robot(repo, cfg_file=VELOCITY_CFG):
+    """The name of the robot config a task trains (cfg.scene.entities = {"robot": ...}): the velocity
+    task's, or the one of `cfg_file`."""
+    text = open(os.path.join(repo, cfg_file)).read()
     found = re.findall(r'cfg\.scene\.entities\s*=\s*\{\s*"robot"\s*:\s*(\w+)\s*\}', text)
     assert len(found) == 1, found
     return found[0]
@@ -162,9 +171,15 @@ def collisions(model, floor):
     assert floor_id >= 0, floor
     geoms = [g for g in range(model.ngeom) if model.geom_contype[g] or model.geom_conaffinity[g]]
 
+    # <contact><exclude>: MuJoCo stores each as body1 << 16 | body2 (mj_collision's filter skips the pair)
+    excluded = {frozenset((int(s) >> 16, int(s) & 0xFFFF)) for s in model.exclude_signature[:model.nexclude]}
+
     def can(g1, g2):
         # mj_collideGeoms' filter (engine_collision_driver.c): the bit masks; one body, or welded to one;
-        # parent and child (unless the parent is the world) while mjDSBL_FILTERPARENT is not set
+        # parent and child (unless the parent is the world) while mjDSBL_FILTERPARENT is not set; the
+        # model's excluded body pairs
+        if frozenset((int(model.geom_bodyid[g1]), int(model.geom_bodyid[g2]))) in excluded:
+            return False
         if not ((model.geom_contype[g1] & model.geom_conaffinity[g2]) or (model.geom_contype[g2] & model.geom_conaffinity[g1])):
             return False
         w1, w2 = model.body_weldid[model.geom_bodyid[g1]], model.body_weldid[model.geom_bodyid[g2]]
@@ -182,7 +197,7 @@ def collisions(model, floor):
             return float(model.geom_friction[g][0]), int(model.geom_condim[g])
         return float(max(model.geom_friction[g1][0], model.geom_friction[g2][0])), int(max(model.geom_condim[g1], model.geom_condim[g2]))
 
-    assert model.nexclude == 0 and model.npair == 0, "the model has contact excludes or pairs: this reads the geoms' bits alone"
+    assert model.npair == 0, "the model has explicit contact pairs: this reads the geoms' bits and excludes alone"
     out = {"geome": [], "boden": [], "eigene": []}
     for g in geoms:
         if g == floor_id:
@@ -220,13 +235,20 @@ def kern_collisions(lehrer, task="velocity"):
             return (a if a["prioritaet"] > b["prioritaet"] else b)["reibung"]
         return max(a["reibung"], b["reibung"])
 
+    def condim(a, b):
+        # physics::ShapeMaterial::condim: MuJoCo's - the higher priority's, else the larger
+        if a["prioritaet"] != b["prioritaet"]:
+            return (a if a["prioritaet"] > b["prioritaet"] else b)["condim"]
+        return max(a["condim"], b["condim"])
+
     out = {"geome": duck["koerper"], "boden": [], "eigene": [], "nie": sorted(sorted(p) for p in never)}
     for c in duck["koerper"]:
         if meet(c, floor):
-            out["boden"].append({"glied": c["glied"], "teil": c["teil"], "reibung": c["reibung"] if c["prioritaet"] > 0 else None})
+            out["boden"].append({"glied": c["glied"], "teil": c["teil"], "reibung": c["reibung"] if c["prioritaet"] > 0 else None,
+                                 "condim": c["condim"] if c["prioritaet"] > 0 else max(c["condim"], floor["condim"])})
     for a, b in itertools.combinations(duck["koerper"], 2):
         if a["glied"] != b["glied"] and frozenset((a["glied"], b["glied"])) not in never and meet(a, b):
-            out["eigene"].append({"a": [a["glied"], a["teil"]], "b": [b["glied"], b["teil"]], "reibung": mix(a, b)})
+            out["eigene"].append({"a": [a["glied"], a["teil"]], "b": [b["glied"], b["teil"]], "reibung": mix(a, b), "condim": condim(a, b)})
     return out
 
 
@@ -273,6 +295,53 @@ def same_scene(repo, pollen):
         if a != b:
             out.append(f"{soll.TRAINING_SCENE} with the soles' priority: its '{what}' differ from the training model's: {sorted(set(a) ^ set(b))}")
     return out
+
+
+def velstand_names(pollen, kern):
+    """Both lists by one naming, for the velstand comparison: Pollen's housings (<body>_<k>_servo_collision,
+    name_servo_collision_geoms) as their mesh, xl330; Kern's beak - its mouth link and its pads, two hulls
+    of Pollen's one jaw_soft geom on the two halves of a beak that opens - as Pollen's jaw_soft body has it."""
+    def p_part(t):
+        return "xl330" if t.endswith("_servo_collision") else t
+
+    def k_body(b):
+        return "jaw_soft" if b == "mouth" else b
+
+    def k_part(t):
+        # (the beak's frame on the mouth link is named by its contact model, "jaw_soft/jaw": its geom)
+        return "jaw_soft" if t == "pad" else t.rsplit("/", 1)[-1]
+
+    p = {"boden": {(x["glied"], p_part(x["teil"])): (x["reibung"], x["condim"]) for x in pollen["boden"]}, "eigene": {}}
+    for x in pollen["eigene"]:
+        p["eigene"].setdefault(frozenset(((x["a"][0], p_part(x["a"][1])), (x["b"][0], p_part(x["b"][1])))), set()).add((x["reibung"], x["condim"]))
+    k = {"boden": {}, "eigene": {}}
+    for x in kern["boden"]:
+        k["boden"].setdefault((k_body(x["glied"]), k_part(x["teil"])), set()).add((1.0 if x["reibung"] is None else x["reibung"], x["condim"]))
+    for x in kern["eigene"]:
+        a, b = (k_body(x["a"][0]), k_part(x["a"][1])), (k_body(x["b"][0]), k_part(x["b"][1]))
+        if a[0] == b[0]:
+            continue   # (the beak's two halves: one body in Pollen's model)
+        k["eigene"].setdefault(frozenset((a, b)), set()).add((x["reibung"], x["condim"]))
+    return p, k
+
+
+def compare_velstand(pollen, kern):
+    """The failures: the floor meets the same parts, and the robot's own parts collide in the same pairs,
+    with MuJoCo's friction and condim - nothing more, nothing less. (Kern's floor has the friction of the
+    level, 1 in the Lehrer's: a part without priority takes the larger, 1, as on mjlab's ground plane.)"""
+    p, k = velstand_names(pollen, kern)
+    failed = []
+    for what, label in (("boden", "on the floor"), ("eigene", "against each other")):
+        only_p, only_k = set(p[what]) - set(k[what]), set(k[what]) - set(p[what])
+        if only_p:
+            failed.append(f"{len(only_p)} collide {label} in Pollen's velstand model and not in Kern's: {sorted(map(str, only_p))[:6]}")
+        if only_k:
+            failed.append(f"{len(only_k)} collide {label} in Kern's and not in Pollen's velstand model: {sorted(map(str, only_k))[:6]}")
+        for key in set(p[what]) & set(k[what]):
+            want = p[what][key] if what == "eigene" else {p[what][key]}
+            if k[what][key] != want:
+                failed.append(f"{key} {label}: friction, condim {sorted(want)} in Pollen's velstand model, {sorted(k[what][key])} in Kern's")
+    return failed, p, k
 
 
 # ---------------------------------------------------------------- the measurement
@@ -501,7 +570,7 @@ def mm(x):
 def main():
     args = sys.argv[1:]
     options = {}
-    for flag, takes in (("--bericht", True), ("--gang", True), ("--sekunden", True), ("--pollen", False), ("--raum", True)):
+    for flag, takes in (("--bericht", True), ("--gang", True), ("--sekunden", True), ("--pollen", False), ("--raum", True), ("--velstand", False)):
         if flag in args:
             i = args.index(flag)
             options[flag] = args[i + 1] if takes else True
@@ -515,6 +584,8 @@ def main():
         print(text)
         lines.append(text)
 
+    if "--velstand" in options:
+        sys.exit(main_velstand(repo, mjlab, lehrer, options, say, lines))
     model, info, robot, home_pose = training_model(repo, mjlab)
     pollen = collisions(model, "terrain")
     kern = kern_collisions(lehrer)
@@ -613,6 +684,36 @@ def main():
         with open(options["--bericht"], "w") as f:
             f.write("\n".join(lines) + "\n")
     sys.exit(1 if failed else 0)
+
+
+def main_velstand(repo, mjlab, lehrer, options, say, lines):
+    """--velstand: the velstand recipe's robot (microduck_velstand_env_cfg.py: cfg.scene.entities) against
+    Kern's duck of the task velstand (DuckCollisions::all). Strict both ways: there every part collides."""
+    model, info, robot, _ = training_model(repo, mjlab, velocity_robot(repo, VELSTAND_CFG))
+    pollen = collisions(model, "terrain")
+    kern = kern_collisions(lehrer, "velstand")
+    failed, p, k = compare_velstand(pollen, kern)
+    version = re.search(r'^version\s*=\s*"([^"]+)"', open(os.path.join(mjlab, "pyproject.toml")).read(), re.M).group(1)
+    say(f"### Was das eine Netz (velstand) beim Lernen kollidieren lässt (mjlab {version}, MuJoCo {mujoco.__version__})")
+    say()
+    condim = sum(1 for c in info["geaendert"] if c["vorher"]["condim"] != c["nachher"]["condim"])
+    priority = sum(1 for c in info["geaendert"] if c["vorher"]["priority"] != c["nachher"]["priority"])
+    say(f"Pollens velstand-Rezept baut `{robot}`: {info['geome']} Geome, {len(pollen['geome'])} davon kollidierend; mjlabs `edit_spec` ändert "
+        f"{len(info['geaendert'])}: bei {condim} condim 3 → 1 (die Servogehäuse), bei {priority} die Priorität (die Sohlen). "
+        f"Pollens Ausnahme: {model.nexclude} Gliederpaar.")
+    say(f"Den Boden berühren in Pollens Modell {len(p['boden'])} Teile, in Kerns {len(k['boden'])} (gleich benannt; Kerns Schnabelpolster sind zwei Hüllen "
+        f"an den zwei Schnabelhälften, Pollens eine). Eigene Teile gegeneinander: {len(p['eigene'])} Paare von Teilen in Pollens Modell, {len(k['eigene'])} in Kerns.")
+    say()
+    if failed:
+        say("**FEHLER:**")
+        for f in failed:
+            say("- " + f)
+    else:
+        say("Kerns Ente für das eine Netz kollidiert, was Pollens velstand-Modell kollidiert, nicht mehr und nicht weniger, mit MuJoCos Reibung und condim.")
+    if "--bericht" in options:
+        with open(options["--bericht"], "w") as f:
+            f.write("\n".join(lines) + "\n")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
