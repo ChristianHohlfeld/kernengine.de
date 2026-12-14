@@ -76,6 +76,34 @@ Recipe recipe_for(const std::string& task) {
     r.ppo.critic_hidden = {512, 256, 128};
     r.push_ramp = false;
   }
+  if (task == "velstand") {
+    // Pollen's MicroduckVelStandRlCfg (microduck_velstand_env_cfg.py at b02fdea): the velocity recipe's
+    // learner (512/256/128 both, PpoConfig's defaults) with PpoWithExpertBc - distill.py's
+    // default_bc_cfg() and the cfg's overrides: coef 1.0 (EXPERT_BC_COEF), the stand expert above 35
+    // degrees (EXPERT_BC_GATE_TILT_DEG), the walk anchor below 25 at coef 1.0, body routing on the
+    // body command's columns 55..60 (ENABLE_BODY_CONTROL), the joint-masked teacher above 75 degrees
+    // on columns 6..47 (ENABLE_JOINT_MASKED_TEACHER), the anchor's yaw remap (ENABLE_ANCHOR_YAW_REMAP);
+    // lr 3e-4, 5 epochs x 4 minibatches of at least 512 rows, at least 64 fallen frames. It starts as
+    // the walk (a warm start from a learner: kern_lehrer --warmstart-von), its count from 0.
+    r.ppo.critic_hidden = {512, 256, 128};
+    r.push_ramp = false;
+    r.distill = true;
+    r.bc.body = 55;
+    for (i32 k = 6; k < 48; ++k) r.bc.expert_mask_cols.push_back(k);
+    r.bc.expert_mask_tilt_deg = 75.0f;
+    r.bc.yaw_lin = {0.0f, 0.1f, 0.2f, 0.3f, 0.4f};
+    r.bc.yaw_targets = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f};
+    r.bc.yaw_pos = {{0.75f, 0.89f, 1.00f, 1.06f, 1.11f, 1.17f, 1.25f, 1.38f, 1.67f, 1.95f},
+                    {0.80f, 0.85f, 0.89f, 0.94f, 0.99f, 1.12f, 1.27f, 1.39f, 1.67f, 1.87f},
+                    {0.28f, 0.45f, 0.55f, 0.68f, 0.86f, 1.06f, 1.26f, 1.44f, 1.55f, 1.85f},
+                    {0.21f, 0.32f, 0.47f, 0.68f, 0.86f, 1.05f, 1.23f, 1.39f, 1.51f, 1.77f},
+                    {0.19f, 0.39f, 0.62f, 0.72f, 0.82f, 0.97f, 1.25f, 1.37f, 1.51f, 1.72f}};
+    r.bc.yaw_neg = {{0.90f, 1.01f, 1.07f, 1.13f, 1.19f, 1.31f, 1.46f, 1.70f, 1.94f, 2.16f},
+                    {0.71f, 0.81f, 0.89f, 0.96f, 1.08f, 1.29f, 1.49f, 1.67f, 1.88f, 2.08f},
+                    {0.25f, 0.49f, 0.67f, 0.80f, 1.04f, 1.17f, 1.41f, 1.58f, 1.81f, 1.90f},
+                    {0.23f, 0.38f, 0.60f, 0.77f, 0.92f, 1.10f, 1.33f, 1.49f, 1.62f, 1.83f},
+                    {0.17f, 0.30f, 0.44f, 0.64f, 0.85f, 1.02f, 1.15f, 1.42f, 1.60f, 1.73f}};
+  }
   if (task.compare(0, 7, "motion:") == 0) {
     r.warm_start = "velstand";
     r.ppo.init_std = 0.12f;
@@ -178,6 +206,28 @@ std::string recipe_text(const Recipe& r) {
     servo += c;
   }
   out += " | servo " + servo;
+  if (r.distill) {
+    // (the distillation's settings, as the learner gets them: Pollen's velstand)
+    const ExpertBcConfig& b = r.bc;
+    std::snprintf(line, sizeof line, " | distill coef %a anchor %a gate %a anchor_gate %a min %d gravity %d twist %d body %d mask_tilt %a lr %a epochs %d mb %d min_mb %d",
+                  b.coef, b.anchor_coef, b.gate_tilt_deg, b.anchor_tilt_deg, b.min_samples, b.gravity, b.twist, b.body, b.expert_mask_tilt_deg,
+                  b.pass.learning_rate, b.pass.epochs, b.pass.minibatches, b.pass.min_minibatch);
+    out += line;
+    auto list = [&](const char* name, const auto& v) {
+      out += std::string(" ") + name;
+      for (auto x : v) {
+        std::snprintf(line, sizeof line, " %a", static_cast<f64>(x));
+        out += line;
+      }
+    };
+    list("active", b.body_active_axes);
+    list("no_teacher", b.body_no_teacher_axes);
+    list("mask", b.expert_mask_cols);
+    list("yaw_lin", b.yaw_lin);
+    list("yaw_targets", b.yaw_targets);
+    for (const auto& row : b.yaw_pos) list("yaw_pos", row);
+    for (const auto& row : b.yaw_neg) list("yaw_neg", row);
+  }
   return out;
 }
 

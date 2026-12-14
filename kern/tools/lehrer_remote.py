@@ -31,7 +31,8 @@ def native_checkpoint_iteration(data):
         size=struct.unpack_from("<Q",data,offset)[0];offset+=8
         if size>len(data)-offset or (index in (0,1,3) and not size):
             raise ValueError("invalid native checkpoint section")
-        if index==0 and data[offset:offset+8]!=b"KERNPPO2":raise ValueError("invalid learner checkpoint")
+        # (KERNPPO3: a learner that distils from teachers, its own Adam at the end - lehrer/ppo.cpp)
+        if index==0 and data[offset:offset+8] not in (b"KERNPPO2",b"KERNPPO3"):raise ValueError("invalid learner checkpoint")
         if index==3 and size>32*1024*1024:raise ValueError("invalid ONNX section")
         if index==4 and size>65536:raise ValueError("invalid progress section")
         offset+=size

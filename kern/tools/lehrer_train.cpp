@@ -212,7 +212,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       loaded=r.scalar(magic)&&magic==0x4b4c4e33&&r.scalar(iteration)&&iteration>=0&&r.vector(p,bytes.size())&&
         r.vector(c,bytes.size())&&r.vector(i,bytes.size())&&r.vector(net,32*1024*1024)&&!net.empty()&&
         r.vector(progress,65536)&&r.end()&&
-        p.size()>=8&&std::memcmp(p.data(),"KERNPPO2",8)==0&&ppo.load(p.data(),p.size())&&
+        p.size()>=8&&(std::memcmp(p.data(),"KERNPPO2",8)==0||std::memcmp(p.data(),"KERNPPO3",8)==0)&&ppo.load(p.data(),p.size())&&
         ppo.iteration()==iteration&&backend.load(c.data(),c.size())&&(imitation?imitation->load(i.data(),i.size()):i.empty());
       if(loaded)checkpoint_progress.assign(progress.begin(),progress.end());
     }else loaded=!bytes.empty()&&ppo.load(bytes.data(),bytes.size());

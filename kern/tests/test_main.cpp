@@ -23,6 +23,7 @@
 #include "kern/game/walker.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
+#include "kern/lehrer/distill.h"
 #include "kern/lehrer/ppo.h"
 #include "kern/lehrer/recipe.h"
 #include "kern/lehrer/onnx_export.h"
@@ -15144,6 +15145,134 @@ TEST(lehrer_ppo_learns_to_reach) {
   f32 obs[4] = {-0.5f, 0.2f, 0.6f, -0.4f}, a[2];
   ppo.act(obs, a);
   CHECK(a[0] > 0.3f && a[1] < -0.3f);
+}
+
+TEST(lehrer_distill_routes_each_frame_to_the_teacher_pollens_bc_does) {
+  // distill.py _bc_update on chosen observations: the tilt read from the projected gravity (3..5),
+  // the twist command (48..50), the body command (55..60).
+  lehrer::ExpertBcConfig c;
+  c.body = 55;
+  for (int k = 6; k < 48; ++k) c.expert_mask_cols.push_back(k);
+  auto frame = [&](f32 tilt_deg, const f32 twist[3], const f32 body[6], f32* o) {
+    for (int k = 0; k < lehrer::kObs; ++k) o[k] = 0;
+    const f32 t = tilt_deg * 3.14159265f / 180;
+    o[3] = std::sin(t) * 1.03f;   // (off unit length, as noise leaves it: renormalised)
+    o[5] = -std::cos(t) * 1.03f;
+    for (int k = 0; k < 3; ++k) o[48 + k] = twist[k];
+    for (int k = 0; k < 6; ++k) o[55 + k] = body[k];
+  };
+  const f32 still[3] = {0, 0, 0}, walk[3] = {0.3f, 0, 0}, none[6] = {0, 0, 0, 0, 0, 0};
+  const f32 roll[6] = {0, 0, 0, 0.1f, 0, 0}, crouch[6] = {0, 0, -0.02f, 0.1f, 0, 0};
+  struct Case { f32 tilt; const f32* twist; const f32* body; bool expert, masked, anchor; };
+  const Case cases[] = {
+      {10, walk, none, false, false, true},    // upright walking: the anchor
+      {10, still, none, false, false, true},   // upright standing, no body command: the anchor
+      {30, walk, none, false, false, false},   // between 25 and 35 degrees: PPO alone
+      {40, walk, none, true, false, false},    // fallen: the stand expert
+      {80, still, none, true, true, false},    // beyond 75 degrees: its joints masked
+      {5, still, roll, true, false, false},    // standing with a tilt command: the stand expert, off the anchor
+      {5, still, crouch, false, false, false}, // ... with a z command too: PPO alone
+      {5, walk, roll, false, false, true},     // walking: a body command does not count
+  };
+  const int n = static_cast<int>(sizeof cases / sizeof cases[0]);
+  // (enough fallen rows: the case's own and 64 more)
+  std::vector<f32> obs(static_cast<std::size_t>(n + 64) * lehrer::kObs);
+  for (int i = 0; i < n; ++i) frame(cases[i].tilt, cases[i].twist, cases[i].body, obs.data() + static_cast<std::size_t>(i) * lehrer::kObs);
+  for (int i = 0; i < 64; ++i) frame(50, walk, none, obs.data() + static_cast<std::size_t>(n + i) * lehrer::kObs);
+  bool enough = false;
+  std::vector<lehrer::BcFrame> f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), true, enough);
+  CHECK(enough);
+  for (int i = 0; i < n; ++i) {
+    CHECK(f[static_cast<std::size_t>(i)].expert == cases[i].expert);
+    CHECK(f[static_cast<std::size_t>(i)].masked == cases[i].masked);
+    CHECK(f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+  }
+  // Without the anchor nothing goes to it.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), false, enough);
+  CHECK(!f[0].anchor && !f[1].anchor && f[3].expert);
+  // Fewer than min_samples (64) fallen frames: an anchor-only pass.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n), true, enough);
+  CHECK(!enough);
+  for (int i = 0; i < n; ++i) CHECK(!f[static_cast<std::size_t>(i)].expert && f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+}
+
+TEST(lehrer_distill_remaps_the_anchors_yaw_as_pollens_table) {
+  // microduck_velstand_env_cfg.py ANCHOR_YAW_REMAP, distill.py remap_anchor_yaw.
+  const lehrer::ExpertBcConfig c = lehrer::recipe_for("velstand").bc;
+  CHECK(c.yaw_lin.size() == 5 && c.yaw_targets.size() == 10 && c.yaw_pos.size() == 5 && c.yaw_neg.size() == 5);
+  CHECK(lehrer::remap_anchor_yaw(c, 0.0f, 0.0f) == 0.0f);                      // zero yaw stays zero
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.1f), 0.75f, 1e-6f);           // a knot
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, -0.1f), -0.90f, 1e-6f);         // the negative table, the sign kept
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.4f, 1.0f), 1.72f, 1e-6f);
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.05f), 0.375f, 1e-6f);         // between 0 and the first target
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.05f, 0.15f), (0.82f + 0.825f) / 2, 1e-6f);  // bilinear
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.9f, 2.0f), 1.72f, 1e-6f);           // clamped to the knots
+}
+
+TEST(lehrer_ppo_distils_from_a_teacher_after_its_update) {
+  // A teacher that labels every row: the learner's actor moves toward it, the pass's own Adam is in
+  // the checkpoint (KERNPPO3), and a learner that never distils writes the bytes it always wrote.
+  struct Teacher : lehrer::Distiller {
+    void label(const f32* o, std::size_t rows, std::vector<f32>& target, std::vector<f32>& weight, f32& expert, f32& anchor,
+               const lehrer::ParallelFor&) override {
+      target.resize(rows * 2);
+      weight.assign(rows, 1.0f);
+      for (std::size_t r = 0; r < rows; ++r) {   // (half the rows to (0.4, -0.4) from the target's side, half nowhere)
+        target[r * 2] = 0.5f * (o[r * 4 + 2] - o[r * 4]);
+        target[r * 2 + 1] = 0.5f * (o[r * 4 + 3] - o[r * 4 + 1]);
+        if (r % 2) weight[r] = 0;
+      }
+      expert = 0.5f;
+      anchor = 0;
+    }
+  } teacher;
+  lehrer::PpoConfig cfg;
+  cfg.actor_hidden = cfg.critic_hidden = {32, 32};
+  cfg.init_std = 0.5f;
+  cfg.steps_per_env = 40;
+  cfg.seed = 4;
+  std::vector<std::unique_ptr<ReachEnv>> owned;
+  std::vector<lehrer::Env*> envs;
+  for (int i = 0; i < 8; ++i) {
+    owned.push_back(std::make_unique<ReachEnv>(300 + i));
+    owned.back()->reset();
+    envs.push_back(owned.back().get());
+  }
+  lehrer::Ppo plain(cfg, 4, 4, 2), taught(cfg, 4, 4, 2);
+  const std::vector<u8> before = plain.save();
+  CHECK(before.size() > 8 && std::memcmp(before.data(), "KERNPPO2", 8) == 0);
+  lehrer::DistillConfig pass;
+  pass.min_minibatch = 32;
+  taught.set_distiller(&teacher, pass);
+  const auto pool = lehrer::thread_pool(2);
+  f32 first = 0, last = 0;
+  for (int it = 0; it < 8; ++it) {
+    const lehrer::IterationStats s = taught.iterate(envs, pool);
+    CHECK(std::isfinite(s.bc_loss) && s.bc_loss > 0);
+    CHECK(s.bc_expert_share == 0.5f);
+    if (it == 0) first = s.bc_loss;
+    last = s.bc_loss;
+  }
+  std::printf("  distillation: loss %.5f -> %.5f\n", first, last);
+  CHECK(last < first * 0.5f);
+  f32 obs[4] = {-0.5f, 0.2f, 0.3f, -0.2f}, a[2];
+  taught.act(obs, a);
+  CHECK_NEAR(a[0], 0.4f, 0.1f);
+  CHECK_NEAR(a[1], -0.2f, 0.1f);
+  // The checkpoint carries the pass's Adam, and comes back byte for byte.
+  const std::vector<u8> saved = taught.save();
+  CHECK(std::memcmp(saved.data(), "KERNPPO3", 8) == 0);
+  lehrer::Ppo back(cfg, 4, 4, 2);
+  CHECK(back.load(saved.data(), saved.size()));
+  CHECK(back.save() == saved);
+  // A learner that never distilled: KERNPPO2, as before.
+  CHECK(plain.load(before.data(), before.size()) && plain.save() == before);
+  // A count restart (a warm start's curricula from their first stage) keeps the learner.
+  back.restart_count();
+  CHECK(back.iteration() == 0 && back.total_steps() == 0);
+  f32 b[2];
+  back.act(obs, b);
+  CHECK(a[0] == b[0] && a[1] == b[1]);
 }
 
 TEST(lehrer_ppo_learns_from_collectors_elsewhere) {

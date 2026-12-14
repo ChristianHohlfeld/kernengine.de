@@ -285,7 +285,7 @@ KERN_EXPORT(kern_lehrer_load_learner) i32 kern_lehrer_load_learner(const u8* dat
   checkpoint::Reader r{data,size};
   u32 version=0;std::vector<u8> ppo,imitation;
   if(!r.scalar(version)||version!=1||!r.vector(ppo,size)||!r.vector(imitation,size)||!r.end()||
-     ppo.size()<8||std::memcmp(ppo.data(),"KERNPPO2",8)!=0||
+     ppo.size()<8||(std::memcmp(ppo.data(),"KERNPPO2",8)!=0&&std::memcmp(ppo.data(),"KERNPPO3",8)!=0)||
      !g->learner->load(ppo.data(),ppo.size()))return 0;
   if(g->imitation)return g->imitation->load(imitation.data(),imitation.size())?1:0;
   return imitation.empty()?1:0;
