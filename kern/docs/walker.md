@@ -175,7 +175,10 @@ und 0,0122 rad/s):
   kommt beim Aufheben 6 mm tiefer.
 - **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
   `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
-  Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
+  Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10); seine
+  Episoden enden bei 70° Neigung, bevor der Körper aufkäme. Sonst nirgends: Die Lehrer-Bühne, das
+  Spiel und der echte Roboter haben die ganze Ente am Boden (bis 14.12.2026 hatte die Bühne den
+  Trainingssatz, und eine umgestoßene Ente fiel durch den Boden).
 - **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen mit je einer
   Reibungszahl. Box3D (Erin Catto, `github.com/erincatto/box3d`, eingebunden ist der aktuelle Stand
   `c49bcc6`) lässt das die Anwendung entscheiden: `b3WorldDef::frictionCallback` bekommt beide Zahlen
@@ -574,7 +577,7 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Auf flachem Boden stehen Sohlen, Reifen und die Teile der Testszene auf den Punkten, die MuJoCo
     findet (`kern/third_party/microduck/mujoco_constants.json`): meist einem, auf dem ein liegender
     Kopf kippeln kann.
-- **Selbstkollision (Training und Lehrer-Bühne, `micro_duck_actors(…, soles_only)`).** In Pollens
+- **Selbstkollision (Training, `micro_duck_actors(…, soles_only)`).** In Pollens
   Laufrezept berühren nur die zwei Sohlen etwas (mjlab `CollisionCfg FULL_COLLISION`,
   `disable_other_geoms`): Dort geht ein Fuß durch die Hüfte oder das andere Bein, der echte Roboter
   kann das nicht. Kern gibt der Ente im Training deshalb ihre gedruckten Teile und Servogehäuse als
