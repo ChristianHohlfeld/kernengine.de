@@ -210,6 +210,14 @@ Projekt baut die Welt neu, sobald die Änderungen 1,5 s ruhen; Play und Simulate
 wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je Stand). Der Zustand: `worldPreview`
 (was die App sagt) in `status`.
 
+Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen (`tools/build_studio.sh`). Ändert man
+einen davon, läuft er – und jeder Blueprint, der ihn benutzt – danach im Interpreter, um ein Vielfaches langsamer
+(SpawnCity nach einer Änderung an `spiel_cpp`: der Editor bei 1 Bild pro Sekunde, 14.12.2026). Die Vorschau startet so
+nicht: Sie sagt, welche Blueprints ihre Klasse verloren haben, und wartet auf die nächste Änderung – ein Undo bringt
+sie zurück, wie gebaut; Play spielt das Spiel trotzdem, im Interpreter. Bibliotheken haben keine Events (sie halten
+nichts und warten auf nichts): Begin Play und andere Events bietet die Palette dort nicht an, und weder Hinzufügen noch
+Einfügen nimmt sie.
+
 Menü Play → **Play Project** spielt das Projekt, wie das Spiel es spielt: die Programm-Laufzeit des Projekts
 (`game::Program`) mit ihrer App – dem einen Programm-Blueprint, der `App` implementiert – auf einer App-Laufzeit
 (`kern::AppRuntime` in einem Host, app.md 1.) mit dem Renderer des Editors; dieselbe App wie bei `kern::run`

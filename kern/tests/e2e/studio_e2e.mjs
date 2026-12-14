@@ -672,6 +672,33 @@ const vpCenter = async (page, i = 0) => {
             "project: ?project= of another page is refused");
       await linked.close();
     }
+    // SpawnCity, whose Blueprints this editor carries as their classes: Begin Play is no node of one of its libraries,
+    // and a change of a program Blueprint - after which it and the Blueprints that use it run in the interpreter, many
+    // times slower (Chris, 14.12.2026: the editor at 1 fps) - pauses the game's world in the viewport instead of
+    // stalling the editor; undo brings it back as it was built (Studio::start_world_preview)
+    {
+      const sc = await ctx.newPage();
+      sc.on("pageerror", e => errors.push("spawncity: " + e.message));
+      await sc.goto(base + "/generated/studio.html?project=/kern/games/spawncity/level/spawncity.kproject");
+      await sc.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
+      const native = async () => (await status(sc)).worldPreview?.logic?.native || 0;
+      check(await until(async () => await native() > 0, 240000), "spawncity: its world in the viewport, its Blueprints as their classes");
+      check((await cmd(sc, {cmd: "logicOpen", program: "spiel_cpp"})).ok, "spawncity: spiel_cpp opens");
+      const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
+      check(!(pal.items || []).some(i => i.type === "event.begin"), "spawncity: a library's palette has no Begin Play");
+      const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
+      check(!begin.ok && /a library keeps nothing/.test(begin.error || ""), "spawncity: Begin Play is not taken into a library");
+      check((await cmd(sc, {cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok, "spawncity: a node added to spiel_cpp");
+      check(await until(async () => (await state(sc)).log.some(e => /runs in the interpreter/.test(e[1])) && !(await status(sc)).worldPreview, 60000),
+            "spawncity: the changed game's world waits and says why");
+      const f0 = await sc.evaluate(() => window.KernStudio.frames());
+      await sc.waitForTimeout(2000);
+      const f1 = await sc.evaluate(() => window.KernStudio.frames());
+      check(f1 - f0 >= 20, `spawncity: the editor stays quick meanwhile (${f1 - f0} frames in 2 s)`);
+      check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
+      check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
+      await sc.close();
+    }
     // Play Project (docs/studio.md): the program Blueprint that implements App plays in the viewport - it starts a
     // level of the project, its widget is drawn over the viewport, Escape stops and the editor is back
     check((await cmd(page, {cmd: "logicOpen", program: "Spiel"})).ok, "play project: the App Blueprint opens");
