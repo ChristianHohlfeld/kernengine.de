@@ -450,7 +450,7 @@ Gelenkgeschwindigkeit 1,2 % (vorher 3,0 %).
 ### Gegenrichtung: ein in Kern trainiertes Netz in Pollens Simulator
 
 Dieselbe Netzdatei läuft in beiden Simulatoren: in Kern mit `kern_lehrer --referenz --laufnetz`, in
-Pollens Simulator mit `pollen_soll.py … --laeufe … [--nur-sohlen]`. Drei Dinge musste dieser
+Pollens Simulator mit `pollen_soll.py … --laeufe … [--wie-training]`. Drei Dinge musste dieser
 Vergleich erst richtigstellen. Jedes ist gemessen.
 
 **1. Der Gelenkanschlag** (oben): ein Fehler in Kern, behoben.
@@ -466,13 +466,17 @@ allen Läufen um das 5- bis 20-Fache. Das betrifft nur den Vergleichsmodus: Im S
 auf dem Roboter liest die Policy Gyro und Lage, wie sie sind.
 
 **3. Was miteinander kollidiert.** Pollens Testszene (`scene.xml`) lässt Rumpf, Hüften, Beine und
-Kiefer des Roboters auch **gegeneinander** stoßen, mit Reibung. Das Training (mjlab,
-`FULL_COLLISION`) kennt nur die Sohlen (Reibung 1) und die Servogehäuse (ohne Reibung), und so baut
-Kern den Roboter. Pollens eigenes Netz berührt sich in den Läufen oben nicht selbst; ein Netz, das
+Kiefer des Roboters auch **gegeneinander** stoßen, mit Reibung. Das Lauftraining (mjlab,
+`robot_walk.xml`) lässt den Boden nur die Sohlen berühren und von den eigenen Teilen nur Akkuhalter
+und Unterschenkel aneinander stoßen (unten, „Was beim Laufen-Lernen kollidiert“). Pollens eigenes Netz
+berührt sich in den Läufen oben nicht selbst; ein Netz, das
 ein Bein weit eindreht, reibt in der Testszene mit dem Bein am Rumpf (im Versuch 3,6 N) und bleibt
 hängen. Das ist ein Unterschied zwischen Pollens Testszene und Pollens Training, kein Unterschied
-der Physik: Mit `--nur-sohlen` stoßen in Pollens Simulator nur die Sohlen, wie im Training, solange
-der Roboter steht.
+der Physik. Die Tabelle unten ist mit einem Schalter gemessen, der in Pollens Simulator alles außer
+den Sohlen abschaltete (`--nur-sohlen`, bis 14.12.2026): Das hielt man für das Trainingsmodell. Es
+ist es nicht ganz – im Training stoßen auch Akkuhalter und Unterschenkel an. Der Schalter heißt jetzt
+`--wie-training` und nimmt Pollens Szene des Laufrezepts (`scene_walk.xml`, die Sohlen mit Priorität
+1); die Zahlen der Tabelle sind nicht neu gemessen (die Versuchsnetze A und B gibt es nicht mehr).
 
 Gemessen mit zwei Versuchsnetzen (Pollens Laufnetz, in Kern weitertrainiert; A auf der alten Physik,
 B nach der Korrektur des Gelenkanschlags auf Vorwärtsgehen mit 0,3 m/s):
@@ -490,14 +494,55 @@ B nach der Korrektur des Gelenkanschlags auf Vorwärtsgehen mit 0,3 m/s):
 beiden Simulatoren dasselbe tut.) Das SOLL nennt jetzt je Lauf, in wie vielen Ticks der Roboter sich
 selbst berührt (`eigenkontakte`), und der Bericht führt es auf.
 
-Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Ein in Kern
-trainiertes Netz erfährt davon so wenig wie eines aus Pollens Training.
+Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Pollens
+Training erfährt davon nur an Akkuhalter und Unterschenkeln; Kerns Training hat dazu die übrigen
+Druckteile und Gehäuse (`docs/walker.md`, „Selbstkollision“).
+
+### Was beim Laufen-Lernen kollidiert
+
+`tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER` baut Pollens Modell, wie das Lauftraining
+es baut, und hält Kerns Ente dagegen; die CI rechnet es in jedem Lauf (`pollen-referenz.yml`, mjlab am
+Stand aus `quelle.json`). Nichts davon ist abgeschrieben: Pollens `microduck_constants.py` läuft selbst
+(der Roboter, den `microduck_velocity_env_cfg.py` nennt, sein `spec_fn`, seine `collisions`), mjlabs
+`CollisionCfg.edit_spec` läuft selbst (mjlabs Paket lässt sich ohne Warp nicht laden; seine zwei Dateien
+`utils/spec_config.py` und `utils/spec.py` laufen unverändert), MuJoCo übersetzt, und aus dem fertigen
+Modell wird gelesen, welche Geome kollidieren können (MuJoCos Filter: `contype`/`conaffinity`, nie
+zwei Geome eines Körpers, nie Eltern und Kind) und mit welcher Reibung (`mj_contactParam`).
+
+Ergebnis (mjlab 1.3.0, MuJoCo 3.10.0, 14.12.2026): `robot_walk.xml` hat 75 Geome, 73 ohne Namen.
+`edit_spec` ändert zwei, die Priorität der Sohlen von 0 auf 1. `spec.geom("")`, das `disable_other_geoms`
+für alle unbenannten Geome aufruft, trifft ein einziges Geom (ein Lager am Rumpf, `contype` 0).
+
+| Kollidierendes Geom | `contype` / `conaffinity` | `condim` | Priorität | Reibung |
+|---|---|---|---|---|
+| `trunk_base` / `power_support` (Akkuhalter) | 2 / 2 | 3 | 0 | 1 |
+| `leg` / `leg` (linker Unterschenkel) | 2 / 2 | 3 | 0 | 1 |
+| `leg_2` / `leg` (rechter Unterschenkel) | 2 / 2 | 3 | 0 | 1 |
+| `ankle_left` / `left_foot_collision` | 1 / 1 | 3 | 1 | 1 |
+| `ankle_right` / `right_foot_collision` | 1 / 1 | 3 | 1 | 1 |
+
+Der Boden (`contype` 1) trifft die beiden Sohlen. Eigene Teile gegeneinander: Akkuhalter × linker
+Unterschenkel, Akkuhalter × rechter Unterschenkel, Unterschenkel × Unterschenkel, Sohle × Sohle, jedes
+mit Reibung 1 und `condim` 3.
+
+Kern (`kern_lehrer --kollisionen --task velocity`: jede Form der Trainingsente mit Glied, Teil,
+Kollisionskanälen, Reibung, Priorität, und die Gliederpaare, die nie kollidieren) muss erfüllen:
+Den Boden berühren dieselben Teile; jedes Paar aus Pollens Training kollidiert auch in Kern, mit
+derselben Reibung. Was Kern darüber hinaus kollidieren lässt, wird gezählt, nicht bemängelt: 1741 Paare
+von Formen zwischen 90 Gliederpaaren (Kerns eigene Druckteile und Gehäuse). Dieselbe Rechnung prüft, dass
+die Szene, die die anderen SOLL-Läufe für „wie im Training“ nehmen (`pollen_soll.py --wie-training`,
+`belohnung_soll.py`: `scene_walk.xml` mit Sohlenpriorität 1), genau das kollidieren lässt, was das mit
+mjlab gebaute Modell kollidieren lässt.
+
+Stand vor dem 14.12.2026, mit derselben Rechnung gemessen: Der Akkuhalter fehlte Kern (beide Paare
+mit ihm gingen hindurch), und Unterschenkel gegen Unterschenkel hatte Reibung 0 statt 1 – die Prüfung
+schlägt auf diesem Stand mit genau diesen drei Zeilen fehl.
 
 ### Die Belohnungen des Laufrezepts in beiden Simulatoren
 
 `tools/referenz/belohnung_soll.py` lässt ein Netz unter denselben Kommandos (stehen, vor 0,2 m/s,
-drehen 0,5 rad/s) in Pollens Simulator (MuJoCo + BAM, nur die Sohlen stoßen an, wie `robot_walk.xml`
-unter `FULL_COLLISION`) und in Kerns Aufgabe `velocity` laufen (`kern_lehrer --trace … --kommando
+drehen 0,5 rad/s) in Pollens Simulator (MuJoCo + BAM, der Roboter kollidiert wie im Lauftraining:
+`scene_walk.xml`, oben „Was beim Laufen-Lernen kollidiert“) und in Kerns Aufgabe `velocity` laufen (`kern_lehrer --trace … --kommando
 vx,vy,wz`). Auf Pollens Seite rechnet es jeden Anteil der Belohnung mit mjlabs Formeln (mjlab 1.3.0,
 `tasks/velocity/mdp/rewards.py`) aus MuJoCos eigenen Größen, mit Pollens Gewichten. Es vergleicht je
 Anteil die Summe über den Lauf; Grenze 15 % der größeren Summe oder 0,5 absolut (zwei Simulationen

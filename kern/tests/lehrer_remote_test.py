@@ -120,6 +120,11 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(remote.validate({**self.body,"endAfterPasses":3},BUILD,4)["endAfterPasses"],3)
         for bad in (0,101,True,"3",2.0):
             self.assertEqual(self.request("/v1/jobs",{**self.body,"endAfterPasses":bad})[0],400)
+        # (... counted from a round on: a round, nothing else)
+        self.assertNotIn("endNotBefore",remote.validate(self.body,BUILD,4))
+        self.assertEqual(remote.validate({**self.body,"endAfterPasses":3,"endNotBefore":4000},BUILD,4)["endNotBefore"],4000)
+        for bad in (0,1000001,True,"4000",4000.0):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"endNotBefore":bad})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"robotMass":"0.8"})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":0})[0],400)
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)

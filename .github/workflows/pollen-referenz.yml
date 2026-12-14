@@ -103,6 +103,7 @@ jobs:
           q = json.load(open("tools/referenz/quelle.json"))
           print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
           print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("mjlab_repo=" + q["mjlab"]["repo"]); print("mjlab_commit=" + q["mjlab"]["commit"])
           print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
           print("python=" + q["python"])
           print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
@@ -117,6 +118,11 @@ jobs:
           repository: ${{ steps.quelle.outputs.xgo_repo }}
           ref: ${{ steps.quelle.outputs.xgo_commit }}
           path: _xgoduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.mjlab_repo }}
+          ref: ${{ steps.quelle.outputs.mjlab_commit }}
+          path: _mjlab
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ steps.quelle.outputs.python }}
@@ -224,6 +230,19 @@ jobs:
           python3 -I tools/referenz/belohnung_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" | tee referenz/belohnung.txt
           status=${PIPESTATUS[0]}
           { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      # What collides while the duck learns to walk: Pollen's training model as mjlab builds it (Pollen's
+      # microduck_constants.py and mjlab's CollisionCfg.edit_spec run as they are) beside Kern's training
+      # duck (kern_lehrer --kollisionen): the floor meets the same parts, every pair Pollen collides Kern
+      # collides with the same friction (docs/referenzvergleich.md, "Was beim Laufen-Lernen kollidiert").
+      - name: Collisions while learning to walk - Kern as Pollen's training model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --bericht referenz/kollisionen.md > referenz/kollisionen.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen.md 2>/dev/null || cat referenz/kollisionen.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen.txt
           exit $status
       # The stand-up recipe's rewards (kern/src/lehrer/standup.cpp): Pollen's formulas, with the weights and
       # curricula read from Pollen's file, on Kern's own states tick by tick; then alpha_stand getting up
