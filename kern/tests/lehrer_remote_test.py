@@ -495,6 +495,32 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
         self.server.job.thread.join(5)
         self.assertEqual(log.read_text().split(),["enter","leave"])
+    def test_the_one_network_learns_from_the_passed_networks_of_its_servos(self):
+        # velstand (docs/lehrer.md section 12): its teachers are the walking and the stand-up network of
+        # its servos that passed mag's check, its start the walk's learner (build-hip/bestanden/...).
+        # Without them mag says what is missing; with them they are copied into the job at its first
+        # start and handed to the trainer - the teachers on every start, the start only on the first.
+        passed=self.root/"bestanden"
+        with patch.object(remote,"PASSED_DIR",passed):
+            code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910"})
+            self.assertEqual(code,400)
+            self.assertIn("standup-hd1910",json.dumps(body))
+            for d,files in (("velocity-hd1910",("n.onnx","learner.ckpt")),("standup-hd1910",("n.onnx",))):
+                (passed/d).mkdir(parents=True)
+                for f in files:(passed/d/f).write_bytes(d.encode()+b"/"+f.encode())
+            argv=self.root/"argv"
+            Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910","iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            line=argv.read_text().splitlines()[-1]
+            job=self.server.job.dir
+            self.assertIn("--lehrer-stand "+str(job/"lehrer_stand.onnx"),line)
+            self.assertIn("--lehrer-lauf "+str(job/"lehrer_lauf.onnx"),line)
+            self.assertIn("--warmstart-von "+str(job/"warmstart.ckpt"),line)
+            self.assertEqual((job/"lehrer_stand.onnx").read_bytes(),b"standup-hd1910/n.onnx")
+            self.assertEqual((job/"warmstart.ckpt").read_bytes(),b"velocity-hd1910/learner.ckpt")
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
     def test_ones_own_servo_is_its_profile_file_of_the_checkout(self):
         # The servos by name are the trainer's own list (kern/src/game/walker.cpp kProfileNames).
         import re
@@ -533,16 +559,21 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(info["ownServos"],["hd1910-chris"])
             for servo in info["servos"]+info["ownServos"]:
                 remote.validate({**self.body,"servo":servo},BUILD,4)
-        self.assertEqual(info["tasks"],["jump","stand","velocity","standup"])
-        for task in info["tasks"]:
-            self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
+        self.assertEqual(info["tasks"],["jump","stand","velocity","standup","velstand"])
+        passed=self.root/"bestanden"
+        for d,files in (("velocity-xl330",("n.onnx","learner.ckpt")),("standup-xl330",("n.onnx",))):
+            (passed/d).mkdir(parents=True)
+            for f in files:(passed/d/f).write_bytes(b"x")
+        with patch.object(remote,"PASSED_DIR",passed):
+            for task in info["tasks"]:
+                self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
         self.assertEqual(info["envsMax"],max(1,4096//len(os.sched_getaffinity(0))))
         self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":info["envsMax"]+1})[0],400)
         with patch.object(remote,"SERVO_DIR",self.root/"none"):
             self.assertEqual(self.request("/v1/info")[2]["ownServos"],[])
         # The tasks it says mag checks are the ones mag-bericht.sh checks (a training of another
         # task never ends by its checks: nothing gives its networks a verdict).
-        self.assertEqual(info["checkedTasks"],["velocity","standup"])
+        self.assertEqual(info["checkedTasks"],["velocity","standup","velstand"])
         self.assertTrue(set(info["checkedTasks"])<=set(info["tasks"]))
         checks=[line for line in (TOOLS/"mag-bericht.sh").read_text().splitlines() if "KERN_NETZ_PRUEFEN:-1" in line]
         self.assertEqual(len(checks),1)

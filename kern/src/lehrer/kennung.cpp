@@ -97,6 +97,7 @@ Result run_probe_task(const ProbeTask& pt) {
     // curriculum (Task::curriculum_end) every 500 iterations to its end, so its late stages are drawn too.
     std::vector<i32> iterations = {0, 400, 1000};
     for (i32 it = 1500; it <= env->task().curriculum_end(); it += 500) iterations.push_back(it);
+    if (iterations.back() < env->task().curriculum_end()) iterations.push_back(env->task().curriculum_end());  // (its last stage)
     for (i32 iteration : iterations) {
       prepare_env(*env, recipe, iteration);
       for (Actor actor : {Actor::network, Actor::reference, Actor::noisy, Actor::wild, Actor::cross_in, Actor::cross_out}) {

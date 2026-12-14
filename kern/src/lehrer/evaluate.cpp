@@ -75,6 +75,17 @@ JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 subs
   return rep;
 }
 
+// The ducks a walk is judged on: the recipe's own, the velstand recipe's starting upright without its
+// toppling shoves. A fall is a fall over (tilted beyond 70 degrees, the velocity recipe's end), whether
+// or not the task ends the episode there (velstand does not).
+static std::unique_ptr<DuckEnv> walk_judge(const Recipe& recipe, u64 seed, i32 index) {
+  if (recipe.task != "velstand") return make_env(recipe, seed, index);
+  auto env = std::make_unique<DuckEnv>(make_velstand_task(true), seed * 1000003ull + static_cast<u64>(index), recipe.substeps);
+  env->servo = recipe.servo;
+  return env;
+}
+static bool fallen_over(const game::GameWorld::WalkerProbe& p) { return p.gravity.z > -kern::dm::cos(70.0f * 0.0174532925f); }
+
 WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds) {
   WalkReport rep;
   WalkTrial* trials[3] = {&rep.stand, &rep.forward, &rep.turn};
@@ -83,7 +94,7 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
   for (i32 k = 0; k < 3; ++k) {
     WalkTrial& t = *trials[k];
     for (i32 i = 0; i < 3; ++i) t.command[i] = commands[k][i];
-    std::unique_ptr<DuckEnv> env = make_env(recipe, 3000, k);
+    std::unique_ptr<DuckEnv> env = walk_judge(recipe, 3000, k);
     if (!env || !env->task().hold_command(commands[k])) return rep;
     env->task().randomize = false;
     env->reset();
@@ -117,7 +128,7 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
       for (i32 f = 0; f < 2; ++f) contact[f] = p.foot_contact[f];
       t.self_contact_ticks += p.self_contact || p.part_contact;
       t.seconds = static_cast<f32>(step) * kControlDt;
-      if (s.terminal) { t.fell = true; break; }
+      if (s.terminal || fallen_over(p)) { t.fell = true; break; }
       if (s.timeout) break;
     }
   }
@@ -130,7 +141,7 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
   i64 samples = 0;
   const i32 ticks = static_cast<i32>(std::lround(seconds / kControlDt)), settle = static_cast<i32>(std::lround(2.0f / kControlDt));
   for (i32 e = 0; e < episodes; ++e) {
-    std::unique_ptr<DuckEnv> env = make_env(recipe, seed, e);
+    std::unique_ptr<DuckEnv> env = walk_judge(recipe, seed, e);
     if (!env) return r;
     prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation and pushes)
     env->task().randomize = true;
@@ -161,7 +172,7 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
         rate_cmd += std::fabs(command[2]);
         ++samples;
       }
-      if (s.terminal) { ++r.falls; fell = true; break; }
+      if (s.terminal || fallen_over(p)) { ++r.falls; fell = true; break; }
       if (s.timeout) break;
     }
     const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
@@ -231,10 +242,17 @@ StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
 }
 }  // namespace
 
+// The robot a recipe's stand-up is judged on: the stand-up recipe's, or the velstand recipe's own (every
+// part collides, gear play).
+static std::unique_ptr<Task> standup_judge(const Recipe& recipe, i32 start) {
+  const bool velstand = recipe.task == "velstand";
+  return make_standup_task(start, true, velstand ? game::DuckCollisions::all : game::DuckCollisions::scene, velstand);
+}
+
 StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe) {
   StandupReport rep;
   for (i32 k = 0; k < kStandupStarts; ++k) {
-    DuckEnv env(make_standup_task(k, true), 3000 * 1000003ull + static_cast<u64>(k), recipe.substeps);
+    DuckEnv env(standup_judge(recipe, k), 3000 * 1000003ull + static_cast<u64>(k), recipe.substeps);
     env.servo = recipe.servo;
     env.task().progress(1 << 20);  // (the commands' and the rewards' final stage)
     env.task().randomize = false;
@@ -247,7 +265,7 @@ StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe) {
 StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed) {
   StandupSweep r;
   for (i32 e = 0; e < episodes; ++e) {
-    auto env = std::make_unique<DuckEnv>(make_standup_task(-1, true), seed * 1000003ull + static_cast<u64>(e), recipe.substeps);
+    auto env = std::make_unique<DuckEnv>(standup_judge(recipe, -1), seed * 1000003ull + static_cast<u64>(e), recipe.substeps);
     env->servo = recipe.servo;
     prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation, pushes, the final mix of starts)
     env->task().randomize = true;

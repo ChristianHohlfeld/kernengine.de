@@ -42,7 +42,10 @@ const std::vector<const char*>& varied_quantities() {
       "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command",
       // the stand-up recipe's starts (standup.cpp: lying on its front, on its back, sitting, standing)
       // and its plain-stand body commands
-      "start_face_down", "start_face_up", "start_sitting", "start_standing", "body_command_zero"};
+      "start_face_down", "start_face_up", "start_sitting", "start_standing", "body_command_zero",
+      // the velstand recipe's (velstand.cpp): lying on a side, in any orientation, crouching, with its
+      // joints anywhere; a body command's axis zeroed; the toppling shoves
+      "start_side", "start_any_orientation", "start_crouch", "start_joints_random", "body_command_axis_zero", "topple_push"};
   return names;
 }
 
@@ -302,6 +305,7 @@ Env::Step DuckEnv::step(const f32* action) {
     next_push_ = step_ + push_interval();
     w.walker_probe(duck_, probe_);
   }
+  if (task_->interval_events(w, duck_)) w.walker_probe(duck_, probe_);
   observe();
   return r;
 }

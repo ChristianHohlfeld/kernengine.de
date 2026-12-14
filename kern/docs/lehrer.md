@@ -465,7 +465,7 @@ des Aufstehrezepts“). Gemessen am 13.12.2026 mit `alpha_stand.onnx`:
 `alpha_stand` ist nach Pollens `docs/velstand_policy.md` Checkpoint 9750 des Laufs `69u48n8l`. Der letzte Lehrplan
 endet in Runde 4000.
 
-## 12. Das eine Netz nach Pollens Rezept (`velstand`, in Arbeit)
+## 12. Das eine Netz nach Pollens Rezept (`velstand`, `velstand.cpp`)
 
 Pollens Netz für den echten Roboter ist **eines**: `velstand` läuft, steht, fällt schützend und steht
 wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
@@ -495,20 +495,41 @@ wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
 - Ende: Umfallen beendet nach Runde 100 nicht mehr; liegt sie 8 s, ist die Episode vorbei.
 - Körpersteuerung im Stand: Neigung bis 12°, Hocke −2,5 bis +1 cm, nur bei stehendem Laufbefehl.
 
-**Stand in Kern** (wird mit jedem Schritt nachgetragen):
+**In Kern** (alles aus Pollens Dateien bei b02fdea gelesen, nichts geschätzt):
 
-- [x] Das Nachahmen nach jedem PPO-Schritt (`distill.h`, `Ppo::set_distiller`): Zuordnung jedes Bildes wie
-  `distill.py` (gekippt, aufrecht, Körperbefehl, Gelenkmaske ab 75°, Gier-Umrechnung des Ankers),
-  eigener Adam im Checkpoint (`KERNPPO3`), Warmstart mit Zähler auf 0 (`Ppo::restart_count`). Getestet
-  an gewählten Beobachtungen und an Pollens Tabelle; ein Lerner, der nie nachahmt, rechnet und speichert
-  wie bisher.
-- [ ] Der Roboter mit allen Teilen am Boden (Pollens `robot_allcollisions`): Kern kennt heute zwei Sätze –
-  nur die Sohlen (Laufrezept) und Sohlen, Gehäuse, Rumpf- und Kopfschalen (Aufstehrezept,
-  `robot_groundcontact`). Die Hüllen aller Teile liegen schon vor (`micro_duck_self.inc`, aus
-  `robot_allcollisions_backlash.xml`).
-- [ ] Kraft zwischen Boden und Servogehäusen, Kopf, Rumpf (für die Aufprallkosten).
-- [ ] Die Aufgabe `velstand` selbst: Belohnungen, Starts, Stöße, Ende, Lehrpläne, Körpersteuerung.
-- [ ] Ihr Abgleich mit Pollens Simulator (wie Abschnitte 10 und 11), ihre Prüfung (`--eval`), mags Auftrag.
+- **Das Nachahmen** nach jedem PPO-Schritt (`distill.h`, `Ppo::set_distiller`): Zuordnung jedes Bildes wie
+  `distill.py` (gekippt, aufrecht, Körperbefehl, Gelenkmaske ab 75°, Gier-Umrechnung des Ankers), eigener
+  Adam im Checkpoint (`KERNPPO3`), Warmstart mit Zähler auf 0 (`Ppo::restart_count`). Ein Lerner, der nie
+  nachahmt, rechnet und speichert wie bisher.
+- **Der Roboter** `game::DuckCollisions::all` (`docs/walker.md`): jedes Teil am Boden und am Roboter, mit
+  Getriebespiel. `tools/referenz/kollisionen.py --velstand` hält ihn Teil für Teil gegen Pollens Modell,
+  wie mjlab es baut: dieselben Teile am Boden, dieselben 1440 Paare, Reibung und `condim` je – gemessen
+  gleich, in beide Richtungen.
+- **Die Aufgabe** (`velstand.cpp`, auf `velocity_task.h`): das Laufrezept mit jedem seiner Lehrpläne auf
+  der letzten Stufe, darauf Körpersteuerung im Stand, Gier-Eimer (20 %, ab 0,2 rad/s) und `track_yaw_fine`,
+  die Aufsteh-Schicht, der Servoschutz (die Bodenkräfte: `GameWorld::walker_ground_forces`), die Starts
+  liegend / in beliebiger Lage / mit Gelenken irgendwo / gehockt / sitzend, die Umwerf-Stöße
+  (`Task::interval_events`, nach der Belohnung wie mjlabs Intervall-Ereignisse), `fell_over` aus ab Runde
+  100, `fallen_too_long` 8 s.
+  `tools/referenz/velstand_soll.py` liest das Rezept aus Pollens Dateien (Laufrezept, Zusammenlegen der
+  Lehrpläne, velstand-Schicht) und rechnet Pollens Formeln auf Kerns Zuständen nach: Pollens velstand-Netz
+  auf Kerns Aufgabe, wie das Training sie variiert, an jeder Stufe der Lehrpläne (0, 100, 150, 300, 400,
+  600, 700, 800, 1000, 1400; je 10 Läufe, an der letzten 40). Gemessen 14.12.2026: alle 18 Terme (die 14
+  der Schicht und die vier, die sie am Laufrezept ändert) und das Tor von `air_time` stimmen in jedem Tick
+  aller 130 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
+  `walking_threshold` (aus dem Laufrezept: ein Befehl trifft das Band um 0,01 m/s etwa einmal in einer
+  Million Ziehungen), das gelesen, nicht durchlaufen wird.
+- **Prüfen** (`kern_lehrer --eval NETZ --task velstand`): Es muss laufen wie ein Laufnetz (das Urteil des
+  Laufrezepts, auf diesem Roboter, aufrecht gestartet, ohne Umwerf-Stöße; Fallen = über 70° gekippt) und
+  aufstehen wie ein Aufstehnetz (das Urteil des Aufstehrezepts, auf diesem Roboter). Beides: PASS.
+- **Trainieren**: `kern_lehrer --task velstand --warmstart-von LAUF.ckpt|LAUF.onnx --lehrer-stand
+  AUFSTEHEN.onnx --lehrer-lauf LAUF.onnx`. Ein Lerner als Warmstart bringt Gewichte, Normalisierer und
+  Adam mit (Pollens `MICRODUCK_WARM_START`), ein Netz allein Akteur und Normalisierer – Kritiker und Adam
+  beginnen dann frisch. Die Lehrer sind Netze für diesen Roboter: der bestandene Läufer und Aufsteher
+  der HD-1910-Ente (`build-hip/bestanden/` auf mag).
+- **Wie lange**: Pollens Rezept nennt 6000 Runden als Höchstwert; ausgeliefert hat Pollen v7 nach Runde
+  1250 eines Laufs (`docs/velstand_policy.md`). Auf mag endet es nach bestandenen Prüfungen, nicht am
+  Höchstwert (Abschnitt 9, `endAfterPasses`).
 
 **Abweichung, die bleibt:** Pollen trainiert die Serie auf unebenem Boden; Kern kennt nur flachen. Die
 Lehrer sind Netze für die HD-1910-Ente (Kerns Lauf-Lehrer und, sobald mag es trainiert hat, Kerns

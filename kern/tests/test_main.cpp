@@ -14784,6 +14784,74 @@ TEST(lehrer_standup_starts_as_pollens_recipe_does) {
   }
 }
 
+// Pollen's velstand recipe (velstand.cpp): what its episodes are made of. Its robot collides with every
+// part and has gear play; its starts at the end of the prone ramp lie, crouch, sit and stand; it takes
+// a body command only while the twist is a standing env's; falling over ends an episode only in its
+// first 100 iterations, lying for 8 s always; its toppling shoves come every 4 to 8 s; and every term it
+// declares it reports, the fourteen of the layer among them. (The formulas: tools/referenz/velstand_soll.py.)
+TEST(lehrer_velstand_episodes_are_pollens_recipes) {
+  {
+    const std::unique_ptr<lehrer::Task> t = lehrer::make_velstand_task();
+    CHECK(t->name() == "velstand");
+    CHECK(t->collisions() == game::DuckCollisions::all);
+    CHECK(t->gear_play());
+    CHECK(t->reward_terms().size() == 15 + 14);
+  }
+  lehrer::Recipe recipe = lehrer::recipe_for("velstand");
+  CHECK(recipe.distill && recipe.bc.body == 55 && recipe.bc.expert_mask_cols.size() == 42);
+  i32 lying = 0, low = 0, upright = 0, walking_body = 0, standing_body = 0, ticks = 0;
+  for (i32 e = 0; e < 40; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 9, e);
+    lehrer::prepare_env(*env, recipe, 1400);
+    env->reset();
+    const auto& p = env->probe();
+    if (p.gravity.z > -0.5f) ++lying;            // on its front, back, side, or anyhow
+    else if (p.position.z < 0.10f) ++low;         // crouching or sitting
+    else ++upright;
+    const f32 a[lehrer::kActions] = {};
+    for (i32 k = 0; k < 100; ++k, ++ticks) {
+      const f32* o = env->observation();
+      bool body = false;
+      for (i32 i = 55; i < 61; ++i) body = body || o[i] != 0;
+      const bool still = o[48] == 0 && o[49] == 0 && o[50] == 0;
+      walking_body += body && !still;
+      standing_body += body && still;
+      const lehrer::Env::Step s = env->step(a);
+      std::set<std::string> given;
+      for (const auto& [name, v] : env->task().terms) given.insert(name);
+      CHECK(given.size() == env->task().reward_terms().size());
+      if (s.terminal || s.timeout) break;
+    }
+  }
+  std::printf("  velstand starts at iteration 1400: %d lying, %d crouching or sitting, %d standing; body commands while standing in %d of %d ticks\n", lying, low,
+              upright, standing_body, ticks);
+  CHECK(lying > 0 && low > 0 && upright > 0);
+  CHECK(walking_body == 0);
+  CHECK(standing_body > 0);
+  // Tilted over: in iteration 0 the episode ends (fell_over at 70 degrees), from iteration 100 it goes
+  // on - until it has lain for 8 s (fallen_too_long).
+  for (i32 iteration : {0, 100}) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    lehrer::prepare_env(*env, recipe, iteration);
+    env->task().randomize = false;
+    env->reset();
+    CHECK(env->world().walker_push(env->duck(), {2.5f, 0, 0}));  // knocked over
+    f32 a[lehrer::kActions] = {};
+    a[3] = a[12] = 0;
+    i32 n = 0;
+    bool ended = false;
+    for (; n < 1000; ++n) {
+      const lehrer::Env::Step s = env->step(a);
+      if (s.terminal) { ended = true; break; }
+      if (s.timeout) break;
+    }
+    std::printf("  knocked over at iteration %d: the episode ends after %d ticks%s\n", iteration, n + 1, ended ? "" : " (timeout)");
+    CHECK(ended);
+    if (iteration == 0) CHECK(n < 100);                      // fell over
+    else CHECK(n + 1 >= 400 && n + 1 <= 460);                // 8 s down (and the fall before it)
+  }
+}
+
 TEST(lehrer_checks_whether_a_standup_network_gets_up) {
   // Pollen's alpha_stand is the network of this recipe (trained in MuJoCo, on its XL330): in Kern's
   // port of the recipe's starts it gets up from every one of them. Measured 13.12.2026: up after

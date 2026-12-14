@@ -24,6 +24,16 @@ struct TrainOptions {
   /// the learning from nothing. A learner of other networks (another observation, action or layers)
   /// does not fit: the training says so and begins from scratch. --resume, when given, wins.
   std::string from;
+  /// --warmstart-von: Pollen's warm start (MICRODUCK_WARM_START): another task's learner - its
+  /// networks, normalisers, action noise and Adam, as --weiter-von takes them - with its count set to
+  /// 0, so that this task's own curricula run from their start (the velstand recipe begins as the
+  /// walking teacher). A network alone (.onnx) gives the actor and its normaliser; the critic and Adam
+  /// begin fresh then.
+  std::string warm_from;
+  /// --lehrer-stand, --lehrer-lauf: the two frozen teachers of a recipe that imitates (distill.h,
+  /// velstand): the stand-up network (Pollen's alpha_stand: the expert on fallen frames) and the
+  /// walking network (alpha_walking: the anchor on upright ones), as .onnx files for this robot.
+  std::string stand_teacher, walk_teacher;
   bool progress_json = false, full_checkpoint = false;
   i32 rounds = 0, round_episodes = 0, keep_every = 0;
   f32 practice_std = 0, imitate_reward = -1;

@@ -152,7 +152,9 @@ int trace(const Options& o) {
   // --zustand: what the task's terms read, tick by tick, in real units - the trunk's place, attitude
   // (w, x, y, z), its origin's velocity and its turning in the world, the joints relative to home, the
   // action, the observation the policy acted on (its slots 48..60 are the commands), each servo's motor
-  // torque, the robot's angular momentum, the pairs of its own links in contact - and every term in full.
+  // torque, the robot's angular momentum, the pairs of its own links in contact, the joints' speeds, the
+  // floor's push on the housings, the head and the trunk (walker_ground_forces), whether the episode
+  // ended there - and every term in full.
   FILE* state = nullptr;
   auto write_pose = [&](const game::GameWorld::WalkerProbe& q) {
     const f32 r[4] = {q.rotation.w, q.rotation.x, q.rotation.y, q.rotation.z};
@@ -194,6 +196,17 @@ int trace(const Options& o) {
       json_numbers(state, q.servo_motor, kActions);
       std::fprintf(state, ",\"drehimpuls\":");
       json_vec(state, m.angular_momentum);
+      std::fprintf(state, ",\"tempo\":");
+      json_numbers(state, q.joint_speed, kActions);
+      game::GameWorld::WalkerGroundForces f;
+      if (!env.world().walker_ground_forces(env.duck(), f)) f = {};
+      std::fprintf(state, ",\"boden\":{\"gehaeuse\":");
+      json_vec(state, f.housings);
+      std::fprintf(state, ",\"kopf\":");
+      json_vec(state, f.head);
+      std::fprintf(state, ",\"rumpf\":");
+      json_vec(state, f.trunk);
+      std::fprintf(state, "},\"ende\":%d", s.terminal ? 1 : 0);
       std::fprintf(state, ",\"selbst\":%d,\"anteile\":{", m.self_contacts);
       bool first = true;
       for (const auto& [name, v] : env.task().terms) {
@@ -245,18 +258,11 @@ int print_collisions(const Options& o) {
   return 0;
 }
 
-int evaluate(const Options& o) {
-  game::WalkerPolicy p;
-  std::string err;
-  const std::vector<u8> bytes = read_file(o.eval);
-  if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p, &err)) {
-    std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
-    return 1;
-  }
-  if (o.task == "velocity") {  // does it walk? (stand, forward, turn on the clean robot; then as training varies it)
+/// Does a walking network walk (stand, forward, turn on the clean robot; then as training varies it)?
+/// Prints what it measured; returns the verdict and, for a pass, what it did, else why not.
+std::pair<bool, std::string> judge_walk(const Options& o, const game::WalkerPolicy& net, const Recipe& recipe) {
+    game::WalkerPolicy p = net;
     const f32 seconds = 20;
-    Recipe recipe = recipe_for("velocity");
-    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
     const WalkReport r = evaluate_walking(act_onnx, &p, recipe, seconds);
     std::printf("%s (clean robot, each command held %.0f s, measured after 2 s)\n", o.eval.c_str(), static_cast<double>(seconds));
     const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
@@ -291,14 +297,16 @@ int evaluate(const Options& o) {
     if (r.forward.speed < 0.5f * r.forward.command[0]) fails("forward %.3f m/s, under %.2f", r.forward.speed, 0.5 * r.forward.command[0]);
     if (r.turn.rate < 0.5f * r.turn.command[2]) fails("turning %.3f rad/s, under %.2f", r.turn.rate, 0.5 * r.turn.command[2]);
     if (w.falls * 16 > w.episodes) fails("falls %.0f of %.0f varied episodes", w.falls, w.episodes);
-    if (why.empty()) std::printf("verdict: PASS (stands, walks %.3f m/s at %.1f, turns %.3f rad/s at %.1f, falls %d of %d varied episodes)\n", static_cast<double>(r.forward.speed),
-                                 static_cast<double>(r.forward.command[0]), static_cast<double>(r.turn.rate), static_cast<double>(r.turn.command[2]), w.falls, w.episodes);
-    else std::printf("verdict: FAIL (%s)\n", why.c_str());
-    return 0;
-  }
-  if (o.task == "standup") {  // does it get up? (from each start on the clean robot; then as training varies it)
-    Recipe recipe = recipe_for("standup");
-    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;
+    if (!why.empty()) return {false, why};
+    std::snprintf(part, sizeof part, "stands, walks %.3f m/s at %.1f, turns %.3f rad/s at %.1f, falls %d of %d varied episodes", static_cast<double>(r.forward.speed),
+                  static_cast<double>(r.forward.command[0]), static_cast<double>(r.turn.rate), static_cast<double>(r.turn.command[2]), w.falls, w.episodes);
+    return {true, part};
+}
+
+/// Does a stand-up network get up (from each start on the clean robot; then as training varies it)?
+/// Prints what it measured; returns the verdict and, for a pass, what it did, else why not.
+std::pair<bool, std::string> judge_standup(const Options& o, const game::WalkerPolicy& net, const Recipe& recipe) {
+    game::WalkerPolicy p = net;
     const StandupReport r = evaluate_standup(act_onnx, &p, recipe);
     std::printf("%s (clean robot, one 6 s episode from each start, every command at zero; up: trunk at %.2f m or higher, tilted %.0f degrees or less, to the end)\n", o.eval.c_str(),
                 static_cast<double>(kUpHeight), static_cast<double>(kUpTilt));
@@ -326,8 +334,35 @@ int evaluate(const Options& o) {
       std::snprintf(part, sizeof part, "%sup in %d of %d varied episodes (under nine in ten)", why.empty() ? "" : "; ", w.up, w.episodes);
       why += part;
     }
-    if (why.empty()) std::printf("verdict: PASS (up from front, back, sitting, standing and side; up in %d of %d varied episodes)\n", w.up, w.episodes);
-    else std::printf("verdict: FAIL (%s)\n", why.c_str());
+    if (!why.empty()) return {false, why};
+    char done[128];
+    std::snprintf(done, sizeof done, "up from front, back, sitting, standing and side; up in %d of %d varied episodes", w.up, w.episodes);
+    return {true, done};
+}
+
+int evaluate(const Options& o) {
+  game::WalkerPolicy p;
+  std::string err;
+  const std::vector<u8> bytes = read_file(o.eval);
+  if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p, &err)) {
+    std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
+    return 1;
+  }
+  // The verdict: the last line of the output, for a script to read (mag-bericht.sh); the exit code stays 0.
+  if (o.task == "velocity" || o.task == "standup" || o.task == "velstand") {
+    Recipe recipe = recipe_for(o.task);
+    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
+    std::pair<bool, std::string> v;
+    if (o.task == "velocity") v = judge_walk(o, p, recipe);
+    else if (o.task == "standup") v = judge_standup(o, p, recipe);
+    else {
+      // The one network (docs/lehrer.md, "velstand"): it walks as a walking network must, on the robot
+      // it trained on, and gets up as a stand-up network must, on the same robot.
+      const auto w = judge_walk(o, p, recipe), u = judge_standup(o, p, recipe);
+      v.first = w.first && u.first;
+      v.second = v.first ? w.second + "; " + u.second : (w.first ? "" : "walking: " + w.second) + (!w.first && !u.first ? "; " : "") + (u.first ? "" : "getting up: " + u.second);
+    }
+    std::printf("verdict: %s (%s)\n", v.first ? "PASS" : "FAIL", v.second.c_str());
     return 0;
   }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
@@ -1318,6 +1353,9 @@ int main(int argc, char** argv) {
     else if (a == "--checkpoint") o.checkpoint = next();
     else if (a == "--resume") o.resume = next();
     else if (a == "--weiter-von") o.from = next();
+    else if (a == "--warmstart-von") o.warm_from = next();
+    else if (a == "--lehrer-stand") o.stand_teacher = next();
+    else if (a == "--lehrer-lauf") o.walk_teacher = next();
     else if (a == "--eval-every") o.eval_every = std::atoi(next());
     else if (a == "--stop-after-jump") o.stop_after_jump = 1;
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
@@ -1370,10 +1408,12 @@ int main(int argc, char** argv) {
     else if (a == "--nachahmungs-lohn") o.imitate_reward = static_cast<f32>(std::atof(next()));
     else {
       std::fprintf(stderr,
-                   "usage: kern_lehrer [--task jump|stand|velocity|standup] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
+                   "usage: kern_lehrer [--task jump|stand|velocity|standup|velstand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--weiter-von other.ckpt]   another training's learner goes on here, on this robot (a changed weight, battery, randomisation)\n"
+                   "                  [--warmstart-von walk.ckpt|walk.onnx]   another task's learner as the start, counted from 0 (velstand begins as the walk)\n"
+                   "                  [--lehrer-stand standup.onnx --lehrer-lauf walking.onnx]   the two teachers velstand imitates (fallen frames, upright frames)\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
                    "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json|xl330|hd1910|hd1910-b] [--masse kg]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"

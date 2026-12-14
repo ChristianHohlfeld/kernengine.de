@@ -151,6 +151,9 @@ class Task {
   /// After every fixed physics step (real 1 / 200 s; a control tick has four): what a task measures
   /// at the physics' rate (mjlab updates its sensors every sub-step: contact and air time).
   virtual void physics_step(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; }
+  /// After each control tick's reward, before the next observation - where mjlab runs its interval
+  /// events (a task's own shoves). True when it changed the world.
+  virtual bool interval_events(game::GameWorld& world, game::ActorId duck) { (void)world; (void)duck; return false; }
   /// The reward terms of the last call, weight x term x dt each (for the report).
   std::vector<std::pair<const char*, f32>> terms;
 };
@@ -171,7 +174,17 @@ std::unique_ptr<Task> make_velocity_task();
 /// episode's start to one family (0 on its front, 1 on its back, 2 sitting, 3 standing, 4 on its
 /// side) for an evaluation; -1: the recipe's mix. `plain`: every command at zero (no twist, the head
 /// at home, the body at its nominal pose) - the runtime's "get up and stand", what an evaluation asks.
-std::unique_ptr<Task> make_standup_task(i32 start = -1, bool plain = false);
+/// `collisions`, `gear_play`: another robot than the recipe's (robot_groundcontact.xml without play) -
+/// the velstand recipe's, for evaluating its network's stand-up on the robot it trained on.
+std::unique_ptr<Task> make_standup_task(i32 start = -1, bool plain = false, game::DuckCollisions collisions = game::DuckCollisions::scene,
+                                        bool gear_play = false);
+/// Pollen's velstand recipe (velstand.cpp; docs/lehrer.md, "velstand"): the one network that walks,
+/// stands, falls protectively and gets up - the velocity recipe at its final stage with body control,
+/// the recovery layer, the servo protection, the starts lying, crouching and sitting, the toppling
+/// shoves, on the robot whose every part collides. Its learner imitates two teachers (distill.h).
+/// `walk_only`: for judging its walk (evaluate_walking) - every episode starts upright and no toppling
+/// shove comes; the rest is the recipe's.
+std::unique_ptr<Task> make_velstand_task(bool walk_only = false);
 /// How many ducks can train at once: every duck has a Box3D world of its own, and Box3D keeps its
 /// worlds in a table of B3_MAX_WORLDS (128 unless the build sets it; kern/tools/lehrer.sh: 8192).
 i32 world_capacity();

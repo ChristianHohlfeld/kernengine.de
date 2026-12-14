@@ -20,6 +20,7 @@ const std::vector<TaskKind>& task_kinds() {
       {"stand", false, [](const std::string&) { return make_stand_task(); }, {"stand"}},
       {"velocity", false, [](const std::string&) { return make_velocity_task(); }, {"velocity"}},
       {"standup", false, [](const std::string&) { return make_standup_task(); }, {"standup"}},
+      {"velstand", false, [](const std::string&) { return make_velstand_task(); }, {"velstand"}},
       // The probe's scenarios: every reward term weighed, two waypoints (the first where the duck
       // starts, the second ahead of it: progress, waypoint, finish), a box and a ball that rolls.
       {"scenario:", true, [](const std::string& spec) { return make_scenario_task(spec); },

@@ -16,6 +16,7 @@
 #include "kern/game/walker.h"
 #include "kern/lehrer/backend.h"
 #include "kern/lehrer/checkpoint.h"
+#include "kern/lehrer/distill.h"
 #include "kern/lehrer/hip_dense.h"
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/ppo.h"
@@ -219,6 +220,58 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     if(!loaded||ppo.iteration()>o.iterations){std::fprintf(stderr,"cannot resume from %s\n",o.resume.c_str());return 1;}
     std::printf("resumed at iteration %d (%lld steps)\n", ppo.iteration(), static_cast<long long>(ppo.total_steps()));
   }
+  // --warmstart-von: another task's learner (or network), its count from 0.
+  if (!o.warm_from.empty() && o.resume.empty() && !carried) {
+    const std::vector<u8> bytes = read_file(o.warm_from);
+    const u8* part = bytes.data();
+    std::size_t part_size = bytes.size();
+    std::vector<u8> p;
+    u32 magic = 0;
+    if (bytes.size() >= 4) std::memcpy(&magic, bytes.data(), 4);
+    if (magic == 0x4b4c4e33) {
+      checkpoint::Reader r{bytes.data(), bytes.size()};
+      i32 iteration = -1;
+      if (r.scalar(magic) && r.scalar(iteration) && r.vector(p, bytes.size())) { part = p.data(); part_size = p.size(); }
+      else part_size = 0;
+    }
+    game::WalkerPolicy net;
+    std::string err;
+    if (part_size >= 8 && std::memcmp(part, "KERNPPO", 7) == 0 && ppo.load(part, part_size)) {
+      std::printf("warm start from %s: its learner (iteration %d), counted from 0 here\n", o.warm_from.c_str(), ppo.iteration());
+    } else if (!bytes.empty() && game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), net, &err) &&
+               ppo.warm_start(net.dims, net.weights, net.biases, net.mean, net.div, {})) {
+      std::printf("warm start from %s: its network and normaliser (the critic and Adam begin fresh)\n", o.warm_from.c_str());
+    } else {
+      std::fprintf(stderr, "--warmstart-von %s: neither a learner nor a network of this task's shape%s%s\n", o.warm_from.c_str(), err.empty() ? "" : ": ",
+                   err.c_str());
+      return 1;
+    }
+    ppo.restart_count();
+  }
+  // The teachers of a recipe that imitates (distill.h): frozen, given again on every start and resume.
+  std::unique_ptr<ExpertDistiller> distiller;
+  if (recipe.distill) {
+    auto teacher = [&](const std::string& path, const char* flag) -> std::shared_ptr<const game::WalkerPolicy> {
+      if (path.empty()) {
+        std::fprintf(stderr, "the %s recipe learns from two teachers: %s FILE.onnx is missing\n", recipe.task.c_str(), flag);
+        return nullptr;
+      }
+      auto net = std::make_shared<game::WalkerPolicy>();
+      std::string err;
+      const std::vector<u8> bytes = read_file(path);
+      if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *net, &err) || net->dims.empty() ||
+          net->dims.front() != kObs || net->dims.back() != kActions) {
+        std::fprintf(stderr, "%s %s: not a network of the duck (61 in, 14 out)%s%s\n", flag, path.c_str(), err.empty() ? "" : ": ", err.c_str());
+        return nullptr;
+      }
+      return net;
+    };
+    auto expert = teacher(o.stand_teacher, "--lehrer-stand"), anchor = teacher(o.walk_teacher, "--lehrer-lauf");
+    if (!expert || !anchor) return 1;
+    distiller = std::make_unique<ExpertDistiller>(recipe.bc, expert, anchor);
+    ppo.set_distiller(distiller.get(), recipe.bc.pass);
+    std::printf("imitating after each update: %s on fallen frames, %s on upright ones\n", o.stand_teacher.c_str(), o.walk_teacher.c_str());
+  }
   if (carried) {
     // (a checkpoint past iteration 0 says where it stands: the service reads it from there)
     json::Value v = json::Value::object();
@@ -261,7 +314,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (log && o.resume.empty())
     std::fprintf(log, "iteration,steps,seconds,mean_reward,mean_return,mean_length,episodes,value_loss,entropy,mean_std,learning_rate,steps_per_second,jumps,height_mm,flight_s,falls\n");
   std::printf("training %s: %d envs on %d threads, %d steps each per iteration, physics %d sub-steps, warm start %s\n", o.task.c_str(), o.envs,
-              threads, recipe.ppo.steps_per_env, recipe.substeps, !o.resume.empty() ? "(resumed)" : carried ? "(another training's learner)" : recipe.warm_start.c_str());
+              threads, recipe.ppo.steps_per_env, recipe.substeps, !o.resume.empty() ? "(resumed)" : carried ? "(another training's learner)" : !o.warm_from.empty() ? o.warm_from.c_str() : recipe.warm_start.empty() ? "none" : recipe.warm_start.c_str());
   const auto start = std::chrono::steady_clock::now();
   bool jumped = false;
   for (i32 it = ppo.iteration() + 1; it <= o.iterations && !stop_requested; ++it) {
@@ -275,6 +328,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     std::printf("it %5d  %8.0f s  return %7.3f  len %5.1f  value %7.4f  std %.3f  lr %.1e  %5.0f steps/s (collect %.2fs, learn %.2fs)", s.iteration, seconds,
                 s.mean_return, s.mean_length, s.value_loss, s.mean_std, s.learning_rate, sps, s.collect_seconds, s.learn_seconds);
     if (evaluated) std::printf("  | jumps %d/5 up %.1f mm rise %.1f mm flight %.2f s tilt %.0f falls %d", rep.jumps, rep.height_mm, rep.rise_mm, rep.flight_s, rep.tilt_deg, rep.falls);
+    if (distiller) std::printf("  | imitation loss %.5f (stand expert %.0f%%, walk anchor %.0f%% of frames)", s.bc_loss, 100.0 * s.bc_expert_share, 100.0 * s.bc_anchor_share);
     std::printf("\n");
     if (evaluated && rep.jumps >= 4 && !jumped) {
       jumped = true;
