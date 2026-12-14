@@ -684,6 +684,10 @@ const vpCenter = async (page, i = 0) => {
       const native = async () => (await status(sc)).worldPreview?.logic?.native || 0;
       check(await until(async () => await native() > 0, 240000), "spawncity: its world in the viewport, its Blueprints as their classes");
       check((await cmd(sc, {cmd: "logicOpen", program: "spiel_cpp"})).ok, "spawncity: spiel_cpp opens");
+      // (how quick this browser draws the editor with the game's world as its classes: the measure below; a runner's
+      // software GL draws few frames anyway)
+      const framesIn2s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(2000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
+      const quick = await framesIn2s();
       const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
       check(!(pal.items || []).some(i => i.type === "event.begin"), "spawncity: a library's palette has no Begin Play");
       const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
@@ -691,10 +695,8 @@ const vpCenter = async (page, i = 0) => {
       check((await cmd(sc, {cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok, "spawncity: a node added to spiel_cpp");
       check(await until(async () => (await state(sc)).log.some(e => /runs in the interpreter/.test(e[1])) && !(await status(sc)).worldPreview, 60000),
             "spawncity: the changed game's world waits and says why");
-      const f0 = await sc.evaluate(() => window.KernStudio.frames());
-      await sc.waitForTimeout(2000);
-      const f1 = await sc.evaluate(() => window.KernStudio.frames());
-      check(f1 - f0 >= 20, `spawncity: the editor stays quick meanwhile (${f1 - f0} frames in 2 s)`);
+      const meanwhile = await framesIn2s();
+      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sc.close();
