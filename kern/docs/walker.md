@@ -180,7 +180,10 @@ und 0,0122 rad/s):
     nie. Die Ente des Studios, des Roboters, des Aufstehrezepts, der Lehrer-Bühne.
   - `walking` – Pollens Laufrezept (`robot_walk.xml`): Den Boden berühren nur die beiden Sohlen,
     Gehäuse und Schalen nicht. Was sie von sich selbst berührt, steht unten („Selbstkollision“). Das
-    Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
+    Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10); seine Episoden enden bei 70°
+    Neigung, bevor der Körper aufkäme. Sonst nirgends: Die Lehrer-Bühne, das Spiel und der echte Roboter
+    haben die ganze Ente am Boden (bis 14.12.2026 hatte die Bühne den Trainingssatz, und eine umgestoßene
+    Ente fiel durch den Boden).
   - `all` – Pollens velstand-Rezept (`robot_allcollisions.xml`, das eine Netz, `docs/lehrer.md`
     Abschnitt 12): Jedes gedruckte Teil, jedes Gehäuse und beide Sohlen berühren den Boden und jedes
     andere Teil des Roboters, außer an Eltern und Kind (MuJoCos Regel) und dem einen Paar, das Pollens
@@ -605,7 +608,7 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Auf flachem Boden stehen Sohlen, Reifen und die Teile der Testszene auf den Punkten, die MuJoCo
     findet (`kern/third_party/microduck/mujoco_constants.json`): meist einem, auf dem ein liegender
     Kopf kippeln kann.
-- **Selbstkollision (Training und Lehrer-Bühne, `micro_duck_actors(…, soles_only)`).** Was Pollens
+- **Selbstkollision (Lauftraining, `micro_duck_actors(…, soles_only)`).** Was Pollens
   Laufrezept kollidieren lässt, gerechnet (`tools/referenz/kollisionen.py`: Pollens
   `microduck_constants.py` und mjlabs `CollisionCfg.edit_spec` laufen selbst, MuJoCo 3.10.0 übersetzt
   das Modell, die CI rechnet es bei jedem Lauf):

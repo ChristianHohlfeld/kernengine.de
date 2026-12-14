@@ -13461,8 +13461,10 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe still;
   CHECK(f.s->world().walker_probe(duck, still));
   CHECK(std::hypot(still.position.x - here.position.x, still.position.y - here.position.y) < 1e-6f);
-  // Knocked over, it lies where it fell, as the real duck would: nothing stands it up again or puts
-  // it back at the start - only "Again" does.
+  // Knocked over, it is where it fell: nothing puts it back at the start - only "Again" does. The stage
+  // is the real world (every part of the duck touches the floor), and Pollen's velstand gets up by
+  // itself there. Until 14.12.2026 the stage had the walking recipe's collision set - only the soles
+  // on the floor -, the duck fell through it and lay there.
   game::GameWorld::WalkerProbe down;
   for (int shove = 0; shove < 5; ++shove) {
     CHECK(f.s->world().walker_push(duck, {0, 3.0f, 0}));
@@ -13475,8 +13477,11 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe later;
   CHECK(f.s->trainer_duck() == duck && f.s->state()["trainer"]["testing"].as_string() == "lehrer_walk");
   CHECK(f.s->world().walker_probe(duck, later));
-  CHECK(-later.gravity.z < 0.5f);  // still lying
-  CHECK(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y) < 0.3f);
+  // Measured: up again (0.999), its trunk at 0.12 m, 0.5 m from where it fell, 2.3 m from the start.
+  if (std::getenv("KERN_DUCK_PRINT")) std::printf("  later: trunk at %.4f m, up %.3f, %.3f m from where it fell, %.3f m from the start\n", static_cast<double>(later.position.z), static_cast<double>(-later.gravity.z), static_cast<double>(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y)), static_cast<double>(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y)));
+  CHECK(later.position.z > 0.02f);      // on the floor, not in it
+  CHECK(-later.gravity.z > 0.9f);       // up again, on its own network
+  CHECK(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y) > 1.0f);  // not put back at the start
 }
 
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
