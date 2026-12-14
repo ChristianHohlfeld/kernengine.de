@@ -306,10 +306,14 @@ hinterlassen hat; der Stoß kommt danach (mjlabs Reihenfolge). Die Lehrpläne z�
 wie mjlab (Iteration × 24); Kern stellt sie zu Beginn jeder Iteration, mjlab bei jedem Reset – die
 Bereichs-Lehrpläne (`>=`) springen dadurch einen Schritt später.
 
-**Der Roboter** ist der von `robot_walk.xml` unter `FULL_COLLISION`: ohne Getriebespiel
-(`Task::gear_play`), und nur die beiden Sohlen stoßen an (`Task::soles_only`). Pollens
-`CollisionCfg` schaltet mit `disable_other_geoms` jede andere Geometrie ab, auch die Servo-Gehäuse und
-die Schalen. Bis 6.12.2026 stießen in Kern auch Gehäuse (reibungsfrei) und Schalen an: Ein Netz lernte,
+**Der Roboter** ist der von `robot_walk.xml`: ohne Getriebespiel (`Task::gear_play`), und den Boden
+berühren nur die beiden Sohlen (`Task::soles_only`). Von den eigenen Teilen lässt Pollens Lauftraining
+den Akkuhalter am Rumpf und die beiden Unterschenkel aneinander stoßen (Reibung 1), dazu die Sohlen
+aneinander; mjlabs `FULL_COLLISION` ändert an dem Modell nur die Priorität der Sohlen
+(`tools/referenz/kollisionen.py` rechnet es mit Pollens und mjlabs eigenem Code nach, die CI hält Kerns
+Ente dagegen). Kerns Ente hat diese Paare genauso und dazu ihre übrigen Druckteile und Gehäuse
+gegeneinander (`docs/walker.md`, „Selbstkollision“). Bis 6.12.2026 berührten in Kern auch Gehäuse
+(reibungsfrei) und Schalen den Boden: Ein Netz lernte,
 auf der Seite bei etwa 65° zu liegen und zu rutschen – in Pollens Simulator sinkt eine liegende Ente
 weiter, kippt über 70° und die Episode endet. Start mit dem
 Rumpfursprung auf 0,12–0,13 m, Gierwinkel beliebig, Sohlenreibung 0,7–1,3. Stöße ±0,3 m/s alle

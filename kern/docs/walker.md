@@ -173,9 +173,10 @@ und 0,0122 rad/s):
   Szene, in der es seine Netze ausprobiert; der Lehrer trainiert mit Spiel, wie Pollen
   (`docs/lehrer.md`). Mit Spiel läuft sie bei 0,4 m/s Kommando 0,18 statt 0,17 m/s und der Schnabel
   kommt beim Aufheben 6 mm tiefer.
-- **Nur die Sohlen:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie Pollens
-  `robot_walk.xml` unter `FULL_COLLISION` sie trainiert: Nur die beiden Sohlen stoßen an, Gehäuse und
-  Schalen nicht. Das Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
+- **Nur die Sohlen am Boden:** `micro_duck_actors(rollers, play, soles_only)` baut die Ente, wie
+  Pollens Laufrezept sie trainiert (`robot_walk.xml`): Den Boden berühren nur die beiden Sohlen,
+  Gehäuse und Schalen nicht. Was sie von sich selbst berührt, steht unten („Selbstkollision“). Das
+  Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10).
 - **Reibung, wenn zwei Flächen sich berühren:** Jeder Kontakt hat zwei Flächen mit je einer
   Reibungszahl. Box3D (Erin Catto, `github.com/erincatto/box3d`, eingebunden ist der aktuelle Stand
   `c49bcc6`) lässt das die Anwendung entscheiden: `b3WorldDef::frictionCallback` bekommt beide Zahlen
@@ -193,7 +194,9 @@ und 0,0122 rad/s):
   - **Servogehäuse auf Boden:** `condim` 1 und MJCF-Standardreibung 1 bei Priorität 0, der Boden
     `condim` 3 und Reibung 1: MuJoCo nimmt `condim` 3 und Reibung 1, ein Gehäuse auf dem Boden haftet.
     Bis 8.12.2026 waren Kerns Gehäuse reibungslos (aus „`condim` 1“ geschlossen, ohne die Mischung).
-    Untereinander gleiten sie (`condim` 1 auf beiden Seiten); Kerns Selbstkollisionen sind reibungslos.
+    Untereinander gleiten sie (`condim` 1 auf beiden Seiten). In Kerns Trainingsente gleiten alle
+    Teile aneinander, die Pollens Lauftraining nicht kollidieren lässt (Kerns eigene, Reibung 0);
+    Akkuhalter und Unterschenkel haben Pollens Reibung 1 (unten, „Selbstkollision“).
   - **Ball:** Pollens Ball (`ball.xml`: 0,5) auf dem Boden (1,0) hat im Kick-Training 1,0; Kern mischt
     für Ball und Boden jetzt ebenso.
   - **Socke, Schnabelpolster:** nicht in Pollens Modell. Für Stoffpaare gelten Kerns gemessene Werte
@@ -574,14 +577,32 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Auf flachem Boden stehen Sohlen, Reifen und die Teile der Testszene auf den Punkten, die MuJoCo
     findet (`kern/third_party/microduck/mujoco_constants.json`): meist einem, auf dem ein liegender
     Kopf kippeln kann.
-- **Selbstkollision (Training und Lehrer-Bühne, `micro_duck_actors(…, soles_only)`).** In Pollens
-  Laufrezept berühren nur die zwei Sohlen etwas (mjlab `CollisionCfg FULL_COLLISION`,
-  `disable_other_geoms`): Dort geht ein Fuß durch die Hüfte oder das andere Bein, der echte Roboter
-  kann das nicht. Kern gibt der Ente im Training deshalb ihre gedruckten Teile und Servogehäuse als
-  Hüllen, die nur einander und die Sohlen berühren, nie den Boden (`src/game/micro_duck_self.inc`,
-  aus Pollens Modell `robot_allcollisions_backlash.xml` mit `tools/micro_duck_self_collision.py`):
-  65 Hüllen auf allen 15 Gliedern, Kopf und Hals eingeschlossen, nur die untere Schnabelhälfte
-  nicht (Pollens Modell gibt ihr keine), reibungsfrei, MuJoCos Kontaktgesetz.
+- **Selbstkollision (Training und Lehrer-Bühne, `micro_duck_actors(…, soles_only)`).** Was Pollens
+  Laufrezept kollidieren lässt, gerechnet (`tools/referenz/kollisionen.py`: Pollens
+  `microduck_constants.py` und mjlabs `CollisionCfg.edit_spec` laufen selbst, MuJoCo 3.10.0 übersetzt
+  das Modell, die CI rechnet es bei jedem Lauf):
+  - Das Rezept nimmt `MICRODUCK_WALK_ROBOT_CFG`, also `robot_walk.xml`: 75 Geome, 73 ohne Namen.
+    Fünf kollidieren: die zwei Sohlen (`contype` 1) und drei Druckteile der Klasse
+    `self_collision_only` (`contype` und `conaffinity` 2) – der Akkuhalter am Rumpf (`power_support`)
+    und die beiden Unterschenkel (`leg`).
+  - mjlabs `FULL_COLLISION` ändert daran nur die Priorität der Sohlen (0 → 1). Sein
+    `disable_other_geoms` soll jedes andere Geom abschalten, aber die anderen haben keinen Namen, und
+    `spec.geom("")` findet genau eines: ein Lager am Rumpf, das ohnehin nicht kollidiert.
+  - Den Boden berühren also die beiden Sohlen und sonst nichts. Von den eigenen Teilen stoßen
+    aneinander: Akkuhalter und linker Unterschenkel, Akkuhalter und rechter Unterschenkel, die beiden
+    Unterschenkel, die beiden Sohlen – jedes Paar mit Reibung 1, `condim` 3. Alles andere geht
+    durcheinander: ein Fuß durch die Hüfte, ein Oberschenkel durch den Rumpf.
+  - Bis 14.12.2026 stand hier, im Laufrezept berührten nur die zwei Sohlen etwas. Das war aus
+    `disable_other_geoms` gelesen, nicht gerechnet.
+
+  Kerns Trainingsente hat diese Paare, wie Pollen sie hat (Reibung 1; der Akkuhalter berührt wie bei
+  Pollen nur die Unterschenkel), und sie hat mehr: ihre übrigen gedruckten Teile und Servogehäuse als
+  Hüllen, die einander und die Sohlen berühren, nie den Boden – der echte Roboter kann einen Fuß nicht
+  durch die Hüfte führen (`src/game/micro_duck_self.inc`, aus Pollens Modell
+  `robot_allcollisions_backlash.xml` und `robot_walk.xml` mit `tools/micro_duck_self_collision.py`):
+  66 Hüllen auf allen 15 Gliedern, Kopf und Hals eingeschlossen, nur die untere Schnabelhälfte nicht
+  (Pollens Modell gibt ihr keine); MuJoCos Kontaktgesetz. Kerns eigene 63 Hüllen sind reibungsfrei;
+  trifft eine davon einen Unterschenkel, gilt dessen Reibung (MuJoCos Mischung, die größere).
   - Box3D nimmt nur Hüllen an, deren jede Fläche mindestens 5 mm (Box3D-Einheiten, Ente ×4) breit
     ist: echte 1,25 mm. Dünnere Teile (Versteifungsplatten, Platinen) werden quer zu ihrer
     dünnsten Richtung in 0,1-mm-Schritten aufgedickt, bis jede Fläche 1,6 mm hat - um höchstens
@@ -589,18 +610,25 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
     `micro_duck_in_training_does_not_go_through_itself` prüft, dass keine Hülle verworfen wird.
   - Nie gegeneinander: Eltern und Kind (MuJoCos Regel), Pollens eigene Ausnahme (Hals / Kiefer), und
     Glieder, deren Teile sich in der Home-Pose bis auf 1 mm nähern - gerechnet: keine.
+  - Der Akkuhalter kam am 14.12.2026 dazu. Bis dahin fehlte er Kern, und die Unterschenkel waren
+    reibungsfrei: Der Import nahm nur Geome der Klasse `collision`. Gemessen, was das ausmachte
+    (`kollisionen.py --raum`, 3000 zufällige Posen eines Beins über seine ganzen Gelenkbereiche): In
+    7,1 % steckt der Unterschenkel in der Hülle des Akkuhalters. In keiner davon war der Weg in Kern
+    frei – dort überlappen schon Rumpfschale oder Akku mit dem Unterschenkel (121 und 38 von 213
+    Posen), und in den Posen, die Kerns übrige Teile zulassen, bleibt der Unterschenkel dem Halter
+    mindestens 0,77 mm fern. Der Halter hält das Bein also dort auf, wo Kerns Schale und Akku es
+    schon aufhielten; neu ist die Reibung zwischen Akkuhalter, Unterschenkeln und was sie berühren.
   - Was der Boden sieht, bleibt Pollens: nur die Sohlen. Die Belohnung `self_collisions` zählt die
     Paare eigener Glieder, die sich berühren, mit allen ihren Hüllen – Sohlen und gedruckte Teile.
-    Pollens Sensor zählt die kollidierenden Teile seines Modells; in seinem Laufmodell sind das nur
-    die Sohlen, er sieht die Teile also nie, und ein Netz wird für sie nie bestraft. Gemessen
+    Pollens Sensor zählt die Kontakte zwischen den kollidierenden Geomen seines Modells (Teilbaum
+    `trunk_base` gegen sich selbst): Akkuhalter, Unterschenkel und Sohlen. Kern zählt dieselben
+    Paare und dazu seine eigenen. Gemessen
     (8.12.2026, `kern_lehrer --eval`, 32 gestreute Episoden): Netz 2076 des Laufs ohne diese Strafe
     berührte sich in 506 Ticks, 429 davon aufrecht beim Gehen (Pollens velstand: 168, 127 aufrecht).
-    Der Term ist dazu da, den Roboter von sich fernzuhalten; hier hat er die Teile, an die er stieße.
-    Die Prüfung gegen Pollens Simulator bleibt gleich: Eine saubere Gangart berührt sich nicht.
   - Die Teile kosten auf mag etwa 6 % Rechenzeit beim Sammeln (9,7 statt 9,1 s je Runde mit
     4096 Enten, 41 Hüllen).
-  - Eine Abweichung von Pollens Rezept mit Absicht: Ein Netz, das nur läuft, weil seine Beine
-    durcheinander gehen, liefe auf dem echten Roboter nicht.
+  - Kerns eigene Hüllen sind eine Abweichung von Pollens Rezept mit Absicht: Ein Netz, das nur
+    läuft, weil seine Beine durch Hüfte oder Rumpf gehen, liefe auf dem echten Roboter nicht.
 - *[gemessen]* Die Sohlen stehen 0,3–0,4 mm im Boden, im Stand wie in Pollens Simulator (mit der
   Kraft gewichtet 0,36 / 0,31 gegen 0,38 / 0,32 mm). Früher waren die Sohlen Quader aus den
   Mesh-Maßen und standen 2,8 mm (echt) zu tief, deshalb schwebte die sichtbare Sohle.

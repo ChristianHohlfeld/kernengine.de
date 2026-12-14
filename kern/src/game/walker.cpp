@@ -81,12 +81,14 @@ struct DuckSiteDef {
 #include "micro_duck_self.inc"
 
 constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLinks[0]);
-// Collision channels (ColliderComponent::category): the soles, and the parts that collide only among the
-// robot's own (micro_duck_self.inc). The probe's self_contact (the other tasks' sensor) leaves the parts
-// out (World::touching_of with ~kDuckPartBit); its part_contact and the walk's self_contacts (the velocity
-// recipe's self_collisions) count them: the term is there to keep the robot off itself, and here it has
-// the parts it would hit.
-constexpr u32 kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
+// Collision channels (ColliderComponent::category): the soles, the parts that collide only among the
+// robot's own (micro_duck_self.inc), and of those the battery holder, which meets the lower legs alone
+// (Pollen's class self_collision_only, its contype 2: kDuckPartWalkOnly). The probe's self_contact (the
+// other tasks' sensor) leaves the parts out (World::touching_of without kDuckPartBits); its part_contact
+// and the walk's self_contacts (the velocity recipe's self_collisions) count them: Pollen's sensor counts
+// the holder and the lower legs too (its subtree's contacts), and Kern has the other parts a leg would hit.
+constexpr u32 kDuckHolderBit = 1u << 28, kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
+constexpr u32 kDuckPartBits = kDuckPartBit | kDuckHolderBit;
 constexpr i32 kJoints = 14;
 constexpr i32 kMouthLink = kJoints + 1;  // the beak's lower half on the mouth servo (not in any policy)
 static_assert(kLinkCount == kJoints + 2, "trunk, the policy's 14 joints, the mouth");
@@ -570,7 +572,10 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
+namespace {
+/// The duck's actors; `named`: each of the links' colliders as it is pushed, with what it is in Pollen's
+/// model (micro_duck_collision_set).
+std::vector<Actor> build_micro_duck(bool rollers, bool play, bool soles_only, std::vector<DuckCollider>* named) {
   // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
   const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
@@ -700,12 +705,23 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
       // flat ground the points MuJoCo finds on it - mostly one, on which a lying head rocks.
       if (h.kind == kDuckShell && h.contact >= 0) c.contact_model = std::string("micro_duck/") + kDuckShellContacts[h.contact].geom;
       if (sole) c.category |= kDuckSoleBit;  // (the parts below touch the soles, not the floor)
+      if (named) {
+        // (a sole and a printed part of the test scene by their MJCF geom, a housing by its mesh)
+        const std::size_t cut = c.contact_model.find('/');
+        named->push_back({l.body, cut != std::string::npos ? c.contact_model.substr(cut + 1) : pad ? "pad" : h.kind == kDuckHousing ? "xl330" : "", c.category,
+                          c.mask, c.friction, c.priority});
+      }
       a.colliders.push_back(c);
     }
-    // Training's collision set (soles_only: only the soles touch the floor, as in Pollen's training)
-    // and the real robot's body: its printed parts and housings collide among themselves, so a foot
-    // cannot go through a hip or the other leg. They touch nothing else - not the floor, not another
-    // thing (micro_duck_self.inc; docs/walker.md, self-collision). Frictionless, MuJoCo's law.
+    // Training's collision set (soles_only: only the soles touch the floor, as in Pollen's walking
+    // training) and the real robot's body. Pollen's walking model collides three of its parts with one
+    // another: the battery holder on the trunk and the two lower legs (robot_walk.xml, class
+    // self_collision_only: contype 2, the MJCF's friction 1 - mjlab's FULL_COLLISION leaves them as they
+    // are; tools/referenz/kollisionen.py). Kern has them as Pollen has them, and gives the robot its other
+    // printed parts and housings too, so a foot cannot go through a hip or an upper leg through the trunk:
+    // those slide on one another (friction 0; against a part of Pollen's it is that part's friction,
+    // MuJoCo's mix). The parts touch nothing else - not the floor, not another thing
+    // (micro_duck_self.inc; docs/walker.md, self-collision). MuJoCo's contact law.
     if (soles_only)
       for (const DuckPartHull& h : kDuckPartHulls) {
         if (h.link != i) continue;
@@ -715,11 +731,14 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
           const f32* p = kDuckPartPoints + 3 * (h.first + k);
           c.points.push_back({p[0], p[1], p[2]});
         }
-        c.friction = 0;
+        c.friction = h.friction;
         soft_contact(c, kDuckLinkInvweight[model][i]);
-        c.category = kDuckPartBit;
-        c.mask = kDuckPartBit | kDuckSoleBit;
+        // The battery holder meets the lower legs alone (Pollen's contype 2: its hull spans the battery
+        // and the hip servos beside it); the lower legs meet it, the other parts and the soles.
+        c.category = h.walk == kDuckPartWalkOnly ? kDuckHolderBit : kDuckPartBit;
+        c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBit | kDuckSoleBit | (h.walk == kDuckPartWalk ? kDuckHolderBit : 0u);
         c.impact_sound = "";
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority});
         a.colliders.push_back(c);
       }
     if (soles_only)
@@ -799,6 +818,20 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
     out[0].name = "Micro Duck (Rollers)";
   }
   return scaled(std::move(out));
+}
+}  // namespace
+
+std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) { return build_micro_duck(rollers, play, soles_only, nullptr); }
+
+DuckCollisionSet micro_duck_collision_set(bool play, bool soles_only) {
+  DuckCollisionSet set;
+  const std::vector<Actor> parts = build_micro_duck(false, play, soles_only, &set.colliders);
+  // Two links with a joint between them never collide: a servo's hinge (Box3D's rule for jointed
+  // bodies, MuJoCo's for parent and child) or the joint that says so (JointKind::no_collision).
+  for (i32 i = 0; i < kLinkCount; ++i)
+    for (const JointComponent& j : parts[static_cast<std::size_t>(i)].joints)
+      if (j.target >= 1 && j.target <= static_cast<ActorId>(kLinkCount)) set.never.push_back({kDuckLinks[i].body, kDuckLinks[j.target - 1].body});
+  return set;
 }
 
 // ---------------------------------------------------------------------------
@@ -1328,11 +1361,11 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
     if (!w->bodies[i].valid()) continue;
     touch.clear();
-    physics_.touching_of(w->bodies[i], static_cast<u64>(kDuckPartBit | kDuckSoleBit), touch);  // (a part or a sole on a part or a sole)
+    physics_.touching_of(w->bodies[i], static_cast<u64>(kDuckPartBits | kDuckSoleBit), touch);  // (a part or a sole on a part or a sole)
     for (const auto& [other, impulse] : touch)
       if (impulse > 0 && own(other)) out.part_contact = true;
     touch.clear();
-    physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBit), touch);  // (the parts touch only the robot itself)
+    physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBits), touch);  // (the parts touch only the robot itself)
     // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
     // no impulse yet) - a thigh 2 mm above the floor in a crouch does not touch it.
     for (const auto& [other, impulse] : touch) {

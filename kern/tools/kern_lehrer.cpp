@@ -67,6 +67,8 @@ struct Options : TrainOptions {
   bool own_commands = false; // --befehle: with --start, the recipe's own head and body commands instead of the plain stand
   i32 round = -1;            // --runde N: the task's curricula as at PPO iteration N
   std::string state;         // --zustand out.json: every tick's state as the task reads it, and its terms in full
+  bool joints = false;  // --gelenke: --trace prints the 14 joints of every tick too
+  bool collisions = false;  // --kollisionen: what the task's duck collides (tools/referenz/kollisionen.py)
   std::string referenz, pruefstand;
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
@@ -130,6 +132,9 @@ int trace(const Options& o) {
   }
   DuckEnv env(std::move(task), 1000 + o.seed, game::kWalkerSubsteps);
   if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
+  if (!o.profile.empty() || o.robot_mass > 0) {  // (--profil, --masse: a network trained for another robot, on that one)
+    if (!load_profile(o.profile, env.servo, o.robot_mass)) return 1;
+  }
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
   if (o.round >= 0) env.task().progress(o.round);
@@ -202,6 +207,12 @@ int trace(const Options& o) {
     for (const auto& [name, v] : env.task().terms)
       if (v != 0) std::printf(" %s %.4g", name, v);
     std::printf("\n");
+    if (o.joints) {
+      // (a line of its own, without the bar the terms' line has: the 14 joints relative to home, rad)
+      std::printf("gelenke");
+      for (i32 j = 0; j < kActions; ++j) std::printf(" %.6f", static_cast<double>(q.joint[j]));
+      std::printf("\n");
+    }
     if (s.terminal || s.timeout) break;
   }
   std::printf("return %.3f\n", env.episode_return());
@@ -209,6 +220,27 @@ int trace(const Options& o) {
     std::fprintf(state, "\n]}\n");
     std::fclose(state);
   }
+  return 0;
+}
+
+/// --kollisionen [--task T]: what the task's duck can collide, as JSON on stdout - every collider of its
+/// links (the MJCF body, the geom's name or mesh, Box3D's category and mask, friction, priority), the
+/// pairs of links that never collide, and the floor's channel. tools/referenz/kollisionen.py holds it
+/// against the model Pollen's training builds.
+int print_collisions(const Options& o) {
+  const std::unique_ptr<Task> task = make_task(o.task);
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(task->gear_play(), task->soles_only());
+  const game::ColliderComponent floor;  // (the level's ground: a collider as it comes)
+  std::printf("{\"aufgabe\": \"%s\", \"nur_sohlen_am_boden\": %s, \"boden\": {\"category\": %u, \"mask\": %u},\n \"koerper\": [", o.task.c_str(),
+              task->soles_only() ? "true" : "false", floor.category, floor.mask);
+  for (std::size_t i = 0; i < set.colliders.size(); ++i) {
+    const game::DuckCollider& c = set.colliders[i];
+    std::printf("%s\n  {\"glied\": \"%s\", \"teil\": \"%s\", \"category\": %u, \"mask\": %u, \"reibung\": %.9g, \"prioritaet\": %d}", i ? "," : "", c.body.c_str(),
+                c.part.c_str(), c.category, c.mask, static_cast<double>(c.friction), c.priority);
+  }
+  std::printf("],\n \"nie\": [");
+  for (std::size_t i = 0; i < set.never.size(); ++i) std::printf("%s[\"%s\", \"%s\"]", i ? ", " : "", set.never[i][0].c_str(), set.never[i][1].c_str());
+  std::printf("]}\n");
   return 0;
 }
 
@@ -1295,6 +1327,8 @@ int main(int argc, char** argv) {
     else if (a == "--befehle") o.own_commands = true;
     else if (a == "--runde") o.round = std::atoi(next());
     else if (a == "--zustand") o.state = next();
+    else if (a == "--gelenke") o.joints = true;
+    else if (a == "--kollisionen") o.collisions = true;
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--servo-aus-fit") o.fit = next();
     else if (a == "--name") o.fit_name = next();
@@ -1347,8 +1381,9 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910] [--masse kg]   does a walking network walk (stand, forward, turn), on this robot\n"
                    "       kern_lehrer --servo-aus-fit bam_fit.json --name hd1910-mine [--quelle text] [--out servo.json]   BAM's fit of one's own servos (bam.fit --actuator sts3215 --model m6) as a servo profile: --profil servo.json trains and checks on it\n"
                    "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
-                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
                    "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
+                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco] [--profil hd1910] [--masse kg] [--gelenke]   one clean episode tick by tick (height, contacts, reward terms; --gelenke: the joints too)\n"
+                   "       kern_lehrer --kollisionen [--task velocity]   what the task's duck can collide (JSON), for tools/referenz/kollisionen.py\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
@@ -1405,6 +1440,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
+  if (o.collisions) return print_collisions(o);
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
   if (!o.fit.empty()) return servo_from_fit(o);

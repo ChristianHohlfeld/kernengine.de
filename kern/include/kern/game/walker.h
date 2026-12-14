@@ -2,6 +2,8 @@
 // and docs/walker.md).
 #pragma once
 
+#include <array>
+#include <string>
 #include <vector>
 
 #include "kern/game/level.h"
@@ -44,10 +46,29 @@ constexpr i32 kWalkerSubsteps = 16;
 /// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
 /// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
 /// skates have none (the simulator's numbers for their model with play are not taken over).
-/// soles_only: only the two soles collide - Pollen's robot_walk.xml under mjlab's FULL_COLLISION, the
-/// model its velocity recipe trains on (CollisionCfg disables every geom it does not name: the soles
-/// are the only named ones; no housing, shell or pad touches anything).
+/// soles_only: the duck as training has it - only its two soles touch the floor, as in Pollen's
+/// robot_walk.xml, the model its velocity recipe trains on. Of the robot's own parts that model collides
+/// the battery holder on the trunk and the two lower legs with one another (and the soles with each
+/// other); mjlab's FULL_COLLISION changes nothing of that (tools/referenz/kollisionen.py). Kern has those
+/// three as Pollen has them and its other printed parts and housings too, colliding among themselves
+/// and with the soles, never with the floor (docs/walker.md, self-collision).
 std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false, bool soles_only = false);
+/// What of that duck can collide, for the comparison with Pollen's model (kern_lehrer --kollisionen,
+/// tools/referenz/kollisionen.py): each collider of its links as micro_duck_actors builds it - the
+/// MJCF body of its link, the geom's name or its mesh, its collision channels, friction and priority -
+/// and the pairs of links that never collide (a joint between them). Two colliders of different links
+/// meet when each one's category is in the other's mask (Box3D's filter); the floor is category 1.
+struct DuckCollider {
+  std::string body, part;
+  u32 category = 1, mask = 0xffffffffu;
+  f32 friction = 0;
+  i32 priority = 0;
+};
+struct DuckCollisionSet {
+  std::vector<DuckCollider> colliders;
+  std::vector<std::array<std::string, 2>> never;
+};
+DuckCollisionSet micro_duck_collision_set(bool play = false, bool soles_only = false);
 /// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
 constexpr i32 kSockLumps = 9;
 /// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
