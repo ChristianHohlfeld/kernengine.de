@@ -1385,6 +1385,8 @@ json::Value Studio::logic_palette(const json::Value& c) const {
     if (variable_step(*d) || enum_node(*d) || struct_node(*d)) continue;                 // per variable, per enum, per struct below
     if (d->type == "flow.reroute" || d->type == "value.reroute") continue;               // from a wire, below
     if (d->type == "func.return" || d->type == "func.call" || d->type == "func.pure" || d->type == "func.call_on" || d->type == "func.callback") continue;  // per function below
+    // (a library keeps nothing and waits for nothing: no events - the compiler's own rule, Graph::library)
+    if (g->library && d->kind == logic::NodeKind::event && d->type != "func.entry") continue;
     Entry e{d->label, d->category, d->help, d->type, {}};
     if (from_pin && from_type.type != logic::PinType::exec) {
       // a generic node comes in the type that fits the wire (Length of a Text List, Select of a Vector)
@@ -2103,6 +2105,11 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     const std::string type = str("type");
     if (!logic::library().find(type)) return fail_result("unknown node type " + type);
     return graph_edit("Add Node", [&](logic::Graph& g, game::Level&) {
+      if (g.library && logic::library().find(type)->kind == logic::NodeKind::event && type != "func.entry") {
+        error = "a library keeps nothing and waits for nothing: it has no events (" + logic::library().find(type)->label +
+                ") - an event goes into a Blueprint that is not a library";
+        return false;
+      }
       logic::Node n;
       n.id = g.next_id++;
       n.type = type;
@@ -2192,6 +2199,14 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     logic::cpp_names(part);  // (copied before names had to be C++ names)
     return graph_edit("Paste Nodes", [&](logic::Graph& g, game::Level&) {
       if (part.nodes.empty() && part.comments.empty()) return false;
+      if (g.library)
+        for (const logic::Node& n : part.nodes) {
+          const logic::NodeDef* d = logic::library().find(n.type);
+          if (d && d->kind == logic::NodeKind::event && n.type != "func.entry") {
+            error = "a library keeps nothing and waits for nothing: it has no events (" + d->label + ") - an event goes into a Blueprint that is not a library";
+            return false;
+          }
+        }
       f32 minx = 1e9f, miny = 1e9f;
       for (const logic::Node& n : part.nodes) { minx = min_of(minx, n.x); miny = min_of(miny, n.y); }
       for (const logic::CommentBox& cb : part.comments) { minx = min_of(minx, cb.x); miny = min_of(miny, cb.y); }

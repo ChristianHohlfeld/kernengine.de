@@ -597,6 +597,10 @@ class Studio {
   std::string preview_level_;        // the level the preview started from (an edit: another text)
   f64 preview_changed_ms_ = -1;      // the last edit while previewing (a new start once they pause)
   std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
+  // The program Blueprints that ran as their classes (built into the editor) in the project's last preview, and the
+  // project they are of: a change that makes one of them run in the interpreter pauses the preview (start_world_preview).
+  std::vector<std::string> preview_native_;
+  std::string preview_native_of_;
   void update_world_preview(f64 now_ms);
   bool start_world_preview();
   void stop_world_preview();

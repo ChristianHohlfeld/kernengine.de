@@ -12870,6 +12870,33 @@ struct StudioFixture {
   }
 };
 
+// Begin Play is no node of a library - it keeps nothing and waits for nothing (Graph::library): the palette does not
+// offer it, the editor does not take it, a paste does not bring it (Chris, 14.12.2026: Begin Play in SpawnCity's
+// spiel_cpp - the error came, and the game's world in the viewport then ran in the interpreter; that part is checked
+// in the browser, where the editor carries SpawnCity's classes: kern/tests/e2e/studio_e2e.mjs).
+TEST(studio_no_begin_play_in_a_library) {
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"projectNew","name":"Spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"projectBlueprint","op":"add","name":"werkzeug","library":true})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicOpen","program":"werkzeug"})")["ok"].as_bool());
+  bool offered = false, functions = false;
+  const json::Value palette = f.cmd(R"({"cmd":"logicPalette","query":""})");
+  for (const json::Value& e : palette["items"].items()) {
+    offered |= e["type"].as_string() == "event.begin" || e["type"].as_string() == "event.tick";
+    functions |= e["type"].as_string() == "func.entry";
+  }
+  CHECK(!offered && functions);  // (a new function it may have)
+  json::Value add = f.cmd(R"({"cmd":"logicAdd","type":"event.begin","x":0,"y":0})");
+  CHECK(!add["ok"].as_bool() && add["error"].as_string().find("a library keeps nothing") != std::string::npos);
+  CHECK(!f.cmd(R"({"cmd":"logicPaste","text":"{\"nodes\":[{\"id\":1,\"type\":\"event.begin\",\"x\":0,\"y\":0}],\"links\":[]}"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicAdd","type":"math.mul","params":{"type":"f64"},"x":0,"y":0})")["ok"].as_bool());
+  CHECK(f.s->state()["logic"]["nodes"].size() == 1);
+  // a Blueprint that is not a library takes it
+  CHECK(f.cmd(R"({"cmd":"projectBlueprint","op":"add","name":"spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicOpen","program":"spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicAdd","type":"event.begin","x":0,"y":0})")["ok"].as_bool());
+}
+
 // The observer camera (world.observer): Play starts watching - a free camera that flies with WASD
 // and looks by dragging - and any body can be taken with the mouse joint, by mouse or by finger.
 TEST(studio_observer_camera_grabs_bodies) {
