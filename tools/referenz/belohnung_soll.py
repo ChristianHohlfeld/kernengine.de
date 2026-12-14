@@ -4,7 +4,7 @@
     python3 -I tools/referenz/belohnung_soll.py MICRODUCK_RL VELSTAND_ONNX KERN_LEHRER [--sekunden S]
 
 For each command of RUNS, the policy walks in Pollen's simulator (pollen_soll.run: MuJoCo, BAM, the
-policy loop of infer_policy.py, the soles colliding as in training) and every reward term of mjlab's
+policy loop of infer_policy.py, the robot colliding as the recipe trains it) and every reward term of mjlab's
 velocity task with Pollen's weights (microduck_velocity_env_cfg.py) is computed from MuJoCo's own
 quantities - mjlab's formulas (mjlab 1.3.0, tasks/velocity/mdp/rewards.py), its sensors read as mjlab
 reads them (the contact sensor every physics step, subtreeangmom, the foot sites). Beside it Kern's
@@ -130,8 +130,9 @@ class Rewards:
         self.add("foot_clearance", -2, clearance * moving)
         self.add("foot_swing_height", -0.25, swing * moving)
         self.add("foot_slip", -0.1, slip * moving)
-        # self_collisions: contacts of the robot with itself (mjlab's self_collision sensor, found):
-        # in this scene only the soles collide, so it is the two soles touching each other.
+        # self_collisions: contacts of the robot with itself (mjlab's self_collision sensor, found: the
+        # contacts between two geoms of trunk_base's subtree). In this scene, the training's, that is the
+        # battery holder and the two lower legs on one another and the two soles on each other.
         self.add("self_collisions", -1, sum(1.0 for c in data.contact[:data.ncon] if self.floor not in (int(c.geom[0]), int(c.geom[1]))))
         self.add("head_pose_tracking", 2, float(np.mean([np.exp(-(joint[j] / 0.5) ** 2) for j in NECK])))
 
@@ -176,7 +177,7 @@ def main():
             def tick(self, model, data, action, policy):
                 holder["r"].tick(model, data, action, policy)
 
-        soll.run(repo, ip, onnx, (label, vx, vy, wz, seconds), soles_only=True, watch=Watch())
+        soll.run(repo, ip, onnx, (label, vx, vy, wz, seconds), training=True, watch=Watch())
         pollen = holder["r"]
         kern, n = kern_sums(lehrer, onnx, (vx, vy, wz), pollen.ticks)
         print(f"{label} (vx {vx}, vy {vy}, wz {wz}): {pollen.ticks} ticks in Pollen's simulator, {n} in Kern")
