@@ -16896,22 +16896,27 @@ TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
   CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
 }
 
-// The duck of Pollen's velocity recipe (robot_walk.xml under FULL_COLLISION): only the two soles
+// The duck of Pollen's velocity recipe (robot_walk.xml as mjlab builds it): only the two soles
 // touch the floor, with the soles' friction 1 - no housing, shell or pad to lie on. The Studio's duck
 // has them. Its printed parts and housings (micro_duck_self.inc) touch only the robot itself: never
-// anything of the floor's channel (category 1), always each other and the soles.
+// anything of the floor's channel (category 1). Kern's own slide on each other and meet each other and
+// the soles; the three parts Pollen's walking training collides - the battery holder and the two lower
+// legs - have the MJCF's friction 1, and the battery holder meets the lower legs alone.
 TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
-  int self_only = 0;
+  int self_only = 0, slide = 0, grip = 0, among = 0;
   auto colliders = [&](const std::vector<game::Actor>& parts, int& soles, int& friction_one) {
     int n = 0;
     soles = friction_one = 0;
-    self_only = 0;
+    self_only = slide = grip = among = 0;
     for (const game::Actor& a : parts) {
       bool floor = false;
       for (const game::ColliderComponent& c : a.colliders) {
         if (!(c.mask & 1u)) {  // a part: the floor (category 1) never meets it
           ++self_only;
-          CHECK(!(c.category & 1u) && c.friction == 0 && (c.mask & c.category));
+          CHECK(!(c.category & 1u) && (c.friction == 0 || c.friction == 1.0f));
+          slide += c.friction == 0;
+          grip += c.friction == 1.0f;
+          among += (c.mask & c.category) != 0;  // (it meets its own kind)
           continue;
         }
         ++n;
@@ -16927,7 +16932,9 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
-  CHECK(self_only == 65);  // every printed part and housing but the beak's lower half
+  CHECK(self_only == 66);  // every printed part and housing but the beak's lower half, and the battery holder
+  CHECK(slide == 63 && grip == 3);  // Kern's own slide; Pollen's three have the MJCF's friction
+  CHECK(among == 65);  // all but the battery holder, which meets the lower legs alone
   const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
   CHECK(full > 2);
   int with_play = 0;
@@ -17595,8 +17602,7 @@ TEST(micro_duck_with_a_servo_in_its_stop_stays_where_it_stands) {
 // The duck as it trains (soles_only) collides with itself as the real robot does: its legs, driven
 // into each other (the hips rolled and turned inward, without gravity: nothing but the servos), meet
 // at their printed parts and housings (micro_duck_self.inc) - they do not go through. Standing in the
-// home pose its parts touch nothing; and what the reward counts as a self-collision stays Pollen's
-// (the soles alone).
+// home pose its parts touch nothing.
 TEST(micro_duck_in_training_does_not_go_through_itself) {
   auto parts_touching = [](game::GameWorld& w, game::ActorId duck) {
     // contacts of the left leg's links with the right leg's, all shapes and without the parts
@@ -17656,6 +17662,101 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     met = max_of(met, seen);
   }
   CHECK(met > 0);  // one way round the legs meet at their parts
+}
+
+// What Pollen's walking training collides (robot_walk.xml as mjlab builds it; tools/referenz/kollisionen.py
+// computes it from Pollen's and mjlab's own code, and the CI holds Kern's duck against it): the floor meets
+// the two soles alone; of the robot's own parts the battery holder on the trunk and the two lower legs
+// collide with one another, with the MJCF's friction 1, and the soles with each other. Kern's training
+// duck has exactly that among what it collides - and the holder stops a leg, it does not only count:
+// with the holder and the lower legs alone left on the duck, a lower leg sent 15 mm into the holder is
+// held outside it; without the holder it goes where it is sent.
+TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, true);
+  auto never = [&](const std::string& a, const std::string& b) {
+    for (const auto& pair : set.never)
+      if ((pair[0] == a && pair[1] == b) || (pair[0] == b && pair[1] == a)) return true;
+    return false;
+  };
+  auto meet = [&](const game::DuckCollider& a, const game::DuckCollider& b) {
+    return a.body != b.body && !never(a.body, b.body) && (a.category & b.mask) && (b.category & a.mask);
+  };
+  auto is = [](const game::DuckCollider& c, const char* body, const char* part) { return c.body == body && c.part == part; };
+  int on_floor = 0, holders = 0, holder_meets = 0, legs_meet = 0, soles_meet = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    if (c.mask & 1u) {  // the floor is category 1 with every bit in its mask
+      ++on_floor;
+      CHECK((is(c, "ankle_left", "left_foot_collision") || is(c, "ankle_right", "right_foot_collision")) && c.friction == 1.0f && c.priority == 1);
+    }
+    if (is(c, "trunk_base", "power_support")) {
+      ++holders;
+      CHECK(c.friction == 1.0f && c.priority == 0);
+      for (const game::DuckCollider& o : set.colliders) {
+        if (!meet(c, o)) continue;
+        ++holder_meets;
+        CHECK((is(o, "leg", "leg") || is(o, "leg_2", "leg")) && o.friction == 1.0f && o.priority == 0);
+      }
+    }
+    if (is(c, "leg", "leg"))
+      for (const game::DuckCollider& o : set.colliders) legs_meet += is(o, "leg_2", "leg") && meet(c, o);
+    if (is(c, "ankle_left", "left_foot_collision"))
+      for (const game::DuckCollider& o : set.colliders) soles_meet += is(o, "ankle_right", "right_foot_collision") && meet(c, o);
+  }
+  CHECK(on_floor == 2);
+  CHECK(holders == 1 && holder_meets == 2);
+  CHECK(legs_meet == 1 && soles_meet == 1);
+
+  // The left hip turned out, rolled in and pitched back (home + this action; in free space the lower
+  // leg ends 14.9 mm inside the battery holder's hull, and enters it at 0.6 of the way).
+  const f32 sent[4] = {-0.39f, 0.42f, 1.83f, 0.0f};
+  f32 short_of[2] = {}, impulse_at[2] = {};
+  for (int with_holder = 0; with_holder < 2; ++with_holder) {
+    GameFixture f;
+    game::Level l = game::empty_level();
+    l.world.ground = true;
+    l.world.gravity = {0, 0, 0};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    int kept = 0;
+    for (game::Actor& a : l.actors) {
+      // only what Pollen's walking training collides among the robot's own: the parts with the MJCF's
+      // friction (the holder meets no part of its own kind) - and, the second time, the holder too
+      std::vector<game::ColliderComponent> keep;
+      for (const game::ColliderComponent& c : a.colliders) {
+        const bool part = !(c.mask & 1u), holder = part && !(c.mask & c.category);
+        if (part && c.friction == 1.0f && (with_holder || !holder)) keep.push_back(c);
+      }
+      kept += static_cast<int>(keep.size());
+      a.colliders = keep;
+    }
+    CHECK(kept == 2 + with_holder);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    CHECK(f.world->set_walker_external(duck, true));
+    f32 action[14] = {};
+    for (int k = 0; k < 4; ++k) action[k] = sent[k];
+    CHECK(f.world->set_walker_action(duck, action));
+    game::GameWorld::WalkerProbe p;
+    const physics::Body trunk = f.world->actor_body(duck), leg = f.world->actor_body(duck + 4);
+    std::vector<std::pair<physics::Body, f32>> touch;
+    for (int tick = 0; tick < 150; ++tick) {  // 3 s: the servos are there after one
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+    }
+    CHECK(f.world->walker_probe(duck, p));
+    for (int k = 0; k < 4; ++k) short_of[with_holder] = max_of(short_of[with_holder], std::fabs(p.joint[k] - sent[k]));
+    touch.clear();
+    f.world->physics().touching(leg, touch);
+    for (const auto& [other, impulse] : touch)
+      if (other == trunk) impulse_at[with_holder] += impulse;
+    if (print)
+      std::printf("  %s the battery holder: joints %.4f %.4f %.4f %.4f of %.2f %.2f %.2f %.2f, furthest short %.4f rad, impulse lower leg on trunk %.5f\n",
+                  with_holder ? "with" : "without", static_cast<double>(p.joint[0]), static_cast<double>(p.joint[1]), static_cast<double>(p.joint[2]),
+                  static_cast<double>(p.joint[3]), static_cast<double>(sent[0]), static_cast<double>(sent[1]), static_cast<double>(sent[2]),
+                  static_cast<double>(sent[3]), static_cast<double>(short_of[with_holder]), static_cast<double>(impulse_at[with_holder]));
+  }
+  CHECK(impulse_at[0] == 0 && short_of[0] < 0.02f);  // without the holder: nothing in the way, the servos arrive
+  CHECK(impulse_at[1] > 0 && short_of[1] > 0.1f);    // with it: the lower leg lies on the holder, a joint stays short
 }
 
 TEST(micro_duck_motion_measures_what_pollens_sensors_measure) {
