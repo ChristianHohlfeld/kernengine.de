@@ -271,7 +271,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -313,6 +313,14 @@ def validate(data, build, workers):
         if type(passes) is not int or not 1 <= passes <= 100:
             raise ValueError("invalid endAfterPasses")
         cfg["endAfterPasses"] = passes
+    # ... and not before this round: a recipe's curricula count rounds (Pollen's stand-up recipe brings in
+    # its last stage at round 4000), and a network that passes before them has not met what they add.
+    # Only the checks from this round on count.
+    not_before = data.get("endNotBefore")
+    if not_before is not None:
+        if type(not_before) is not int or not 1 <= not_before <= 1000000:
+            raise ValueError("invalid endNotBefore")
+        cfg["endNotBefore"] = not_before
     # The built robot's weight, weighed (kg; kern_lehrer --masse); none: what the servo's profile says
     # the robot may weigh.
     mass = data.get("robotMass")

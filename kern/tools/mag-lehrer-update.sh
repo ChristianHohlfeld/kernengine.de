@@ -173,6 +173,8 @@ if "robotMass" in order:
     job["robotMass"] = order["robotMass"]   # the built robot's weight, weighed, kg (kern_lehrer --masse)
 if "endAfterPasses" in order:
     job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
+if "endNotBefore" in order:
+    job["endNotBefore"] = order["endNotBefore"]       # ... counted from this round on (the recipe's curricula are through)
 print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then
