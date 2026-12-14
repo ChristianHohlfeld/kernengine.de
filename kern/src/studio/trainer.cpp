@@ -111,7 +111,11 @@ json::Value key_json(const MotionKey& k) {
 bool Studio::start_walk_stage() {
   if (!trainer_.walk) return false;
   ActorId duck = 0;
-  game::Level stage = test_stage(duck, {}, true);  // the collision set it trained with
+  // The real world, not the training's collision set: the walking recipe lets only the soles touch the
+  // floor (Pollen's robot_walk.xml; its episodes end at 70 degrees of tilt, before the body would land),
+  // so a duck picked up and dropped on the stage fell through the floor. Here everything of the duck
+  // touches the floor as on the real robot; walking upright nothing but the soles does anyway.
+  game::Level stage = test_stage(duck, {});
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";
