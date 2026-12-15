@@ -1086,6 +1086,10 @@ class StudioPage {
       for (const path of names) {
         try { levels[path] = await read(new URL(String(path), url)); } catch { /* not there: the engine names it */ }
       }
+      // (an example project's Blueprints as their C++ classes - compiled when the editor was built
+      // (tools/blueprint_module.sh), loaded into this module before the project opens: each one that is as it was
+      // written runs as its class from its first frame, as in the game)
+      if (/^[\w-]+$/.test(where)) await this.loadExampleClasses(where);
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
       if (r?.ok && this.engine.state().project?.blueprints?.length) {
@@ -1096,6 +1100,30 @@ class StudioPage {
       }
       return r;
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
+  }
+  /** The classes of an example project (<name>.classes.wasm, where the published editor holds the project - projects/<name>/
+   *  - or where a build of the repository puts them - generated/), loaded into this module once. A page without them
+   *  runs the project's Blueprints compiled from their graphs (the JIT) or in the interpreter, and says so. */
+  async loadExampleClasses(name) {
+    this.loadedClasses ??= new Set();
+    if (this.loadedClasses.has(name)) return;
+    const urls = [`projects/${name}/${name}.classes.wasm`, `/generated/${name}.classes.wasm`].map(u => new URL(u, location.href));
+    for (const u of urls) {
+      let bytes;
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        bytes = await r.arrayBuffer();
+      } catch { continue; }
+      const missing = await this.kern.loadClasses(bytes);
+      if (missing.length) {
+        console.error(`[kern] ${u.pathname}: the classes need what this editor does not have: ${missing.slice(0, 8).join(", ")}`);
+        return;
+      }
+      this.loadedClasses.add(name);
+      return;
+    }
+    console.warn(`[kern] ${name}: no classes beside the project - its Blueprints run from their graphs`);
   }
   initProject() {
     $("#fileProject").onchange = async e => {

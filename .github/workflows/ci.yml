@@ -313,6 +313,8 @@ jobs:
           mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
           # SpawnCity's project with its level: the editor opens it from kernengine.de/editor/?project=spawncity (docs/studio.md)
           mkdir -p _site/editor/projects/spawncity && cp kern/games/spawncity/level/spawncity.kproject kern/games/spawncity/level/spawncity.klevel _site/editor/projects/spawncity/
+          # (and its Blueprints as their C++ classes, the module the editor loads when it opens the project - tools/build_studio.sh)
+          cp generated/spawncity.classes.wasm _site/editor/projects/spawncity/ && cp generated/spawncity.classes.wasm _site/generated/
           cp generated/kern_studio.wasm _site/generated/
           # The Lehrer (docs/lehrer.md) is a workspace of the editor; the module its workers train
           # with lies beside the editor (and in generated/ for the module page kern/web/studio/).
