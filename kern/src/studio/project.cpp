@@ -6,9 +6,12 @@
 //   projectOpen {text, levels}        a .kproject with its levels {path: text} - every one it names; its start
 //                                     level opens (errors say where and why; nothing changes then)
 //   projectSave -> {text, file}       the project as text and its file name; projectSaved when it is written
-//   projectClasses -> {text}          the program's Blueprints and the open level's as C++ classes - what tools/blueprint_cpp
-//                                     writes for the build (game::blueprint_classes), as they are now, edits and all: the
-//                                     editor compiles it and loads the classes into itself (KernModule.loadClasses)
+//   projectClasses -> {text, classes, declared, blueprints}   the program's Blueprints and the open level's as C++
+//                                     classes - what tools/blueprint_cpp writes for the build (game::blueprint_classes),
+//                                     as they are now, edits and all, for a module of classes; those the editor has a
+//                                     class of already declared only (`declared` of `classes`): the page compiles the
+//                                     rest and loads them into the editor (KernModule.loadClasses)
+//   projectClassesState {state, of, missing, seconds, error}   the page's compilation of them: compiling, loaded, failed
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
@@ -189,11 +192,16 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     of.level_path = (project_.first_level().empty() ? file_name(level_.name) + ".klevel" : project_.first_level());
     of.project = project_.blueprints.empty() ? nullptr : &project;
     of.jobs = true;
+    // (for a module of classes loaded into the editor: the classes the editor has already only declared - they are
+    // called where they are; what is compiled is a changed Blueprint and those that use it)
+    of.loadable = true;
+    of.declared = [](u64 key) { return logic::native_blueprint_registered(key); };
     const game::BlueprintClasses made = game::blueprint_classes(of);
     if (!made.error.empty()) return fail_result(made.error);
     json::Value r = ok_result();
     r.set("text", made.text);
     r.set("classes", made.classes);
+    r.set("declared", made.declared);
     r.set("blueprints", static_cast<u32>(made.blueprints));
     return r;
   }

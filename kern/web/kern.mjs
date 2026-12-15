@@ -380,19 +380,23 @@ export class KernModule {
     const missing = [];
     const imports = {env: {}, "GOT.mem": {}, "GOT.func": {}};
     const later = [];   // (GOT entries the module itself defines: set once it is there)
+    // (what a module loaded before this one defines: the classes it has, which this one has declared - blueprint_classes)
+    const loaded = (this.loadedSymbols ??= new Map());
     for (const imp of WebAssembly.Module.imports(module)) {
-      const own = e[imp.name];
+      const own = e[imp.name], before = loaded.get(imp.name);
+      const fn = typeof own === "function" ? own : before?.fn;
       if (imp.module === "env") {
-        if (imp.kind === "function") own ? imports.env[imp.name] = own : missing.push(imp.name);
+        if (imp.kind === "function") fn ? imports.env[imp.name] = fn : missing.push(imp.name);
       } else if (imp.module === "GOT.func") {
         const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
         imports["GOT.func"][imp.name] = g;
-        if (typeof own === "function") g.value = this.tableSlot(own);
+        if (fn) g.value = this.tableSlot(fn);
         else later.push({g, name: imp.name, func: true});
       } else if (imp.module === "GOT.mem") {
         const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
         imports["GOT.mem"][imp.name] = g;
         if (own instanceof WebAssembly.Global) g.value = own.value;
+        else if (before?.address !== undefined) g.value = before.address;
         else later.push({g, name: imp.name, func: false});
       }
     }
@@ -415,6 +419,12 @@ export class KernModule {
       else g.value = func ? this.tableSlot(x) : memoryBase + x.value;   // (a module's own data: relative to its base)
     }
     if (missing.length) return missing;
+    // (what it defines, for the modules loaded after it: a function as it is, a variable at its place in the memory)
+    for (const [name, x] of Object.entries(instance.exports)) {
+      if (name.startsWith("__")) continue;
+      if (typeof x === "function") loaded.set(name, {fn: x});
+      else if (x instanceof WebAssembly.Global) loaded.set(name, {address: memoryBase + x.value});
+    }
     instance.exports.__wasm_apply_data_relocs?.();
     instance.exports.__wasm_call_ctors?.();
     this.refresh();
