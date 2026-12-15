@@ -9,6 +9,7 @@
 //   projectClasses -> {text}          the program's Blueprints and the open level's as C++ classes - what tools/blueprint_cpp
 //                                     writes for the build (game::blueprint_classes), as they are now, edits and all: the
 //                                     editor compiles it and loads the classes into itself (KernModule.loadClasses)
+//   projectClassesState {state, of, missing, seconds, error}   the page's compilation of them: compiling, loaded, failed
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
