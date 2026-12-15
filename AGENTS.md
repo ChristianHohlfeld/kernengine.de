@@ -83,7 +83,7 @@ Der ist für XL330-Servos trainiert, nicht für die HD-1910.
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 1). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 2). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -124,8 +124,11 @@ Die Lücke, um die es geht:
   Die App von SpawnCity mit ihren Bibliotheken passt nicht hinein (`CodeLayout::kStackMost`).
 - Weitere offene Punkte: SpawnCity hat zwei Quellen (`src/*.cpp` und das Projekt; der CI-Job `spawncity-wege` erzwingt,
   dass beide gleich fliegen, `kern/games/spawncity/BLUEPRINTS.md`). „Package Game“ packt das Modul des Editors ein, also
-  Interpreter und JIT. Der Projekt-Build war gegen die Quelle 10–13 % langsamer (g++ -O3 ohne LTO; mit clang nicht
-  gemessen). Kein CI-Job misst Tempo.
+  Interpreter und JIT.
+- Die Messlatte (CI-Job `spawncity-tempo`, `kern/games/spawncity/tests/tempo/`, Grenzen in `grenzen.txt`), gemessen
+  am 2026-12-15 mit clang 18, -O3, ein Thread, Testkachel mit 4671 Häusern (`kachel.mjs`, Schritt 160), bis die Drohne
+  gesetzt ist: Projekt als Klassen 124 ms, Quelle 108 ms (1,15-fach), Interpreter 263.871 ms (2128-fach der Klassen,
+  schlechtester Frame 60 s).
 
 ### Woran gearbeitet wird
 
@@ -142,11 +145,14 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
 1. **Erledigt:** die falschen Warnungen im Haupt-Blueprint sind weg (#114); der Test mit der Wanduhr misst Rechenzeit
    (#113). Eine Anzeige „läuft im Interpreter“ ist ausdrücklich keine Lösung (Chris, 2026-12-15: inakzeptabel) – der
    Rückfall selbst muss weg, nicht beschrieben werden.
-2. **Als Nächstes:** die Messlatte. `kern/games/spawncity/tests/tempo/` misst drei Wege – Quelle, Projekt als Klassen,
-   Projekt im Interpreter – und läuft in CI mit einer Grenze, die mit jedem Schritt enger wird. Dazu ein Test im
-   Browser: Blueprint ändern → die Stadt steht, Play geht. (`tempo.cpp` liest heute `text(sc_hud(&n), n)`; die
-   Reihenfolge der Auswertung ist dort nicht festgelegt und mit g++ falsch – gehört in diesen Schritt.)
-3. Typisierter Zwischencode aus dem Graphen, zuerst für die heißen Teile: Variablen, Rechnen, Schleifen, Listen, Structs.
+2. **Erledigt:** die Messlatte. `tests/tempo/run.sh` misst drei Wege – Projekt als Klassen, Quelle, jeder Blueprint im
+   Interpreter (was ein geänderter Blueprint heute im schlimmsten Fall bekommt) – und läuft in CI mit `CHECK=1`: Jedes
+   Verhältnis muss unter seiner Grenze in `grenzen.txt` bleiben (heute 1,25 und 2500). Jeder weitere Schritt senkt die
+   Grenze auf das Erreichte; erhöht wird sie nie. `tempo.cpp` liest das HUD jetzt über die Funktion `sc_hud` der App
+   (so antwortet es in jeder Stufe), die Länge nicht mehr in offener Auswertungsreihenfolge. Der Test im Browser
+   „Blueprint ändern → die Stadt steht, Play geht“ kommt mit Schritt 4 in die CI: Vorher wäre er immer rot und hielte
+   jeden Merge auf, auch den der Ente.
+3. **Als Nächstes:** typisierter Zwischencode aus dem Graphen, zuerst für die heißen Teile: Variablen, Rechnen, Schleifen, Listen, Structs.
 4. WebAssembly aus dem Zwischencode im Browser, angedockt wie oben.
 5. „Package Game“ baut kompiliert.
 
@@ -183,7 +189,7 @@ machen.
 - Ein Spiel nativ aus seinem Projekt: `kern/tools/build_native.sh --project <x.kproject> [--classes] -o <out> <quellen>`.
 - Tests im Browser (Playwright): `kern/tests/e2e/blueprint_e2e.mjs` (Blueprint-Editor),
   `kern/games/spawncity/tests/studio_play.mjs` (SpawnCity im Editor), `kern/games/spawncity/tests/run_tests.sh`.
-- Tempo: `kern/games/spawncity/tests/tempo/run.sh`.
+- Tempo: `kern/games/spawncity/tests/tempo/run.sh` (`CHECK=1`: mit den Grenzen; der Interpreter braucht Minuten).
 - CI (`.github/workflows/`): „CI“ (`ci.yml`: Tests, Build, Browser-Tests, `deploy` nach `gh-pages`), „SpawnCity“
   (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–60 Minuten; der Bau-Job darf 75 Minuten.
 
