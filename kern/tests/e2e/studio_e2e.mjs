@@ -114,14 +114,16 @@ const vpCenter = async (page, i = 0) => {
   // A camera drag locks the pointer, as in Unreal: no screen edge stops the turn, and releasing the
   // button gives the pointer back (Studio::navigation_lock).
   {
-    const yaw0 = (await status(page)).camera.yaw;
     await page.mouse.move(c.x, c.y);
     await page.mouse.down({button: "right"});
     await page.mouse.move(c.x + 20, c.y, {steps: 2});
     check(await until(() => page.evaluate(() => !!document.pointerLockElement), 5000), "a right-drag in the viewport locks the pointer");
-    for (let k = 1; k <= 8; ++k) await page.mouse.move(c.x + 20 + 40 * k, c.y);
-    const yaw1 = (await status(page)).camera.yaw;
-    check(Math.abs(yaw1 - yaw0) > 10, `the locked pointer turns the camera (${(yaw1 - yaw0).toFixed(1)} degrees)`);
+    // (locked, the browser reports movement alone - movementX on mousemove; headless Chrome's own locked moves are
+    // not reliable, murmel_e2e.mjs: so the test sends them as the browser does)
+    const yawLocked = (await status(page)).camera.yaw;
+    await page.evaluate(() => { for (let k = 0; k < 8; ++k) document.dispatchEvent(new MouseEvent("mousemove", {movementX: 40, bubbles: true})); });
+    const turned = await until(async () => Math.abs((await status(page)).camera.yaw - yawLocked) > 10, 5000);
+    check(turned, `the locked pointer turns the camera on, without an edge (${((await status(page)).camera.yaw - yawLocked).toFixed(1)} degrees)`);
     await page.mouse.up({button: "right"});
     check(await until(() => page.evaluate(() => !document.pointerLockElement), 5000), "releasing the right button gives the pointer back");
     check(await page.locator(".menu").count() === 0, "a locked right-drag does not open the context menu");
