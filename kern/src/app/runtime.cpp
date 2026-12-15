@@ -329,4 +329,8 @@ KERN_EXPORT(kern_app_gamepad) void kern_app_gamepad(i32 connected, f32 lx, f32 l
 /// A widget's event from the page (kern/docs/app.md 6.): a button (index 0) or a menu's entry - for the next frame.
 KERN_EXPORT(kern_app_ui_event) void kern_app_ui_event(const char* id, u32 length, i32 index) { app_runtime().engine().ui_event({id, length}, index); }
 KERN_EXPORT(kern_app_focus) void kern_app_focus(i32 focused) { input().set_focus(focused != 0); }
+/// The page has the mouse locked for the app (1) or no longer (0): Input::pointer_locked.
+KERN_EXPORT(kern_app_pointer_locked) void kern_app_pointer_locked(i32 locked) { input().set_pointer_locked(locked != 0); }
+/// Drawing-buffer pixels per CSS pixel (Input::pixel_ratio): at the start and with every resize.
+KERN_EXPORT(kern_app_pixel_ratio) void kern_app_pixel_ratio(f32 ratio) { input().set_pixel_ratio(ratio); }
 KERN_EXPORT(kern_app_stop) void kern_app_stop() { app_runtime().stop(); }

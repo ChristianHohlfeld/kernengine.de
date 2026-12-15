@@ -228,8 +228,12 @@ Die Levels sind die Texte des Projekts, das offene Level so, wie es jetzt ist (a
 - **Bild:** die Kamera der App im aktiven Viewport, die Szene des Editors ist aus (Raster, Gizmos, Icons auch); nach
   dem Ende kommt sie unverändert zurück.
 - **Eingabe:** jede Taste geht an die Eingabe der Engine (`Input::key`, nach `KeyboardEvent.code`: `kern::key_of_code`),
-  die Aktionen des Projekts (`settings.input`) gelten wie im Spiel; **Esc** beendet. Der Zeigerfang der App
-  (`request_pointer_lock`) ist der des Editors über dem aktiven Viewport.
+  die Aktionen des Projekts (`settings.input`) gelten wie im Spiel. Die Maus gehört dem Spiel wie in Unreals Play In
+  Editor: Position und Bewegung im aktiven Viewport (Pixel des Bildes), Tasten und Rad (`Studio::project_pointer`);
+  der Editor fliegt dabei nicht. Ein Klick fängt die Maus (Pointer Lock: versteckt, ohne Bildschirmrand), das Spiel
+  sieht den Klick und `Input::pointer_locked()`; gefangene Bewegung geht als `pointer_delta` an das Spiel. Der
+  Zeigerfang der App (`request_pointer_lock`) ist derselbe. **Esc** beendet Play, auch mit gefangener Maus;
+  **Shift+F1** gibt die Maus frei, ohne Play zu beenden (ein Klick fängt sie wieder); **F11** bleibt beim Editor.
 - **Widgets:** die Widgets der App (app.md 6.) stehen im Status (`status().projectPlay.widgets`, jeden Frame) und über dem Bild; ein Klick
   geht als `projectUi {id, index}` an die Engine zurück.
 - **Ton:** zu hören ist der Mischer der App (`Engine::mixer`), nicht der des Editors.

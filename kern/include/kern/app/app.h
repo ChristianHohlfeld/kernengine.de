@@ -55,6 +55,12 @@ class Input {
   /// Pointer position in drawing-buffer pixels, movement since the last frame (pixels, includes locked movement).
   Vec2 pointer() const { return pointer_; }
   Vec2 pointer_delta() const { return pointer_delta_; }
+  /// Whether the host has the mouse locked for this app (pointer lock: hidden, without edges - after
+  /// Engine::request_pointer_lock(true), until released or taken away, as Escape does).
+  bool pointer_locked() const { return pointer_locked_; }
+  /// Drawing-buffer pixels per CSS pixel of the page (the screen's pixel ratio as the host draws, 1 natively): a
+  /// mouse sensitivity in CSS pixels feels the same on every screen with pointer_delta() / pixel_ratio().
+  f32 pixel_ratio() const { return pixel_ratio_; }
   bool button(u32 b) const { return buttons_ & (1u << b); }
   bool button_pressed(u32 b) const { return pressed_buttons_ & (1u << b); }
   f32 wheel() const { return wheel_; }
@@ -73,6 +79,8 @@ class Input {
   void add_wheel(f32 dy) { wheel_ += dy; }
   void touch(i32 id, i32 phase, Vec2 position);  // phase 0 start, 1 move, 2 end/cancel
   void set_focus(bool focused);
+  void set_pointer_locked(bool locked) { pointer_locked_ = locked; }
+  void set_pixel_ratio(f32 ratio) { pixel_ratio_ = ratio > 0 ? ratio : 1; }
   void set_gamepad(const Gamepad& pad);
   void end_frame();  // clears per-frame edges and deltas
 
@@ -85,6 +93,8 @@ class Input {
   f32 wheel_ = 0;
   Touch touches_[kMaxTouches];
   bool focused_ = true;
+  bool pointer_locked_ = false;
+  f32 pixel_ratio_ = 1;
   Gamepad pad_;
   u32 pad_pressed_ = 0;
 };

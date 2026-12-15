@@ -2591,6 +2591,28 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<Vector2>(this->kern_engine("engine.input.pointer_delta", {to_value(input)}, {PinType::vector2})[0].converted(pin_type_of<Vector2>()));
   }
+  /// Whether the host has the mouse locked for this app (pointer lock: hidden, without edges - after Engine::request_pointer_lock(true), until released or taken away, as Escape does).
+  bool engine_input_pointer_locked(::kern::logic::Object<::kern::Input> input) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.pointer_locked"); return bool{}; }
+      decltype(auto) kern_r = kern_self->pointer_locked();
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<bool>(*kern_o, kern_r);
+    }
+    return from_value<bool>(this->kern_engine("engine.input.pointer_locked", {to_value(input)}, {PinType::boolean})[0].converted(pin_type_of<bool>()));
+  }
+  /// Drawing-buffer pixels per CSS pixel of the page (the screen's pixel ratio as the host draws, 1 natively): a mouse sensitivity in CSS pixels feels the same on every screen with pointer_delta() / pixel_ratio().
+  f32 engine_input_pixel_ratio(::kern::logic::Object<::kern::Input> input) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.pixel_ratio"); return f32{}; }
+      decltype(auto) kern_r = kern_self->pixel_ratio();
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
+    }
+    return from_value<f32>(this->kern_engine("engine.input.pixel_ratio", {to_value(input)}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
   bool engine_input_button(::kern::logic::Object<::kern::Input> input, u32 b) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -2751,6 +2773,30 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     this->kern_engine("engine.input.set_focus", {to_value(input), to_value(focused)}, {});
+  }
+  void engine_input_set_pointer_locked(::kern::logic::Object<::kern::Input> input, bool locked) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.set_pointer_locked"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, locked, kern_a0);
+      kern_self->set_pointer_locked(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.input.set_pointer_locked", {to_value(input), to_value(locked)}, {});
+  }
+  void engine_input_set_pixel_ratio(::kern::logic::Object<::kern::Input> input, f32 ratio) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.set_pixel_ratio"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, ratio, kern_a0);
+      kern_self->set_pixel_ratio(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.input.set_pixel_ratio", {to_value(input), to_value(ratio)}, {});
   }
   template <class T1> void engine_input_set_gamepad(::kern::logic::Object<::kern::Input> input, const T1& pad) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {

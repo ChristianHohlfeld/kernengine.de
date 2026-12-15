@@ -171,6 +171,7 @@ export async function runKernApp({canvas, bytes = null, base64 = null, url = nul
     const rate = sound.create();
     if (!rate || !e.kern_app_audio_init(rate)) { console.warn(rate ? kern.fail("audio") : "kern app: no sound device - the app runs without sound"); sound = null; }
   } else if (audio) console.warn("kern app: this browser has no Web Audio - the app runs without sound");
+  e.kern_app_pixel_ratio?.(ratio());   // (Input::pixel_ratio)
   if (!e.kern_app_start(width, height)) throw kern.fail("app start");
   const pump = sound ? setInterval(() => sound.pump(), 20) : 0;
 
@@ -200,7 +201,7 @@ export async function runKernApp({canvas, bytes = null, base64 = null, url = nul
     onWheel(pixels) { e.kern_app_wheel(pixels); },
     onFocus(focused) { e.kern_app_focus(focused ? 1 : 0); },
     onLook: onLook ? (dx, dy) => onLook(dx, dy) : null,
-    onLock: locked => onLock?.(locked),
+    onLock: locked => { e.kern_app_pointer_locked?.(locked ? 1 : 0); onLock?.(locked); },
     onDevice,
     onFingersGone,
     onVisibility,
@@ -217,6 +218,7 @@ export async function runKernApp({canvas, bytes = null, base64 = null, url = nul
     if (w === width && h === height) return;
     width = w; height = h;
     canvas.width = w; canvas.height = h;
+    e.kern_app_pixel_ratio?.(ratio());
     e.kern_app_resize(w, h);
   }) : null;
   observer?.observe(canvas);

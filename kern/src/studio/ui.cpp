@@ -1696,6 +1696,7 @@ json::Value Studio::run(const json::Value& c) {
     return ok();
   }
   if (name == "releasePointer") { mouse_captured_ = false; touch(); return ok(); }
+  if (name == "pointerLocked") { project_pointer_locked(c["value"].as_bool(false)); return ok(); }   // (the page has the lock, or not)
   if (name == "pointerCaptured") {
     mouse_captured_ = c["value"].as_bool(true);
     // The lock of a camera drag taken away (Escape, another window): the drag ends with it.
