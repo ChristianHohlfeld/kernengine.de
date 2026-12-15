@@ -2456,11 +2456,13 @@ class StudioPage {
       // The browser takes the first Escape to end pointer lock (the page never sees that key).
       // Losing the lock while this tab keeps the focus therefore *is* that Escape: stop playing
       // right away, so one press is enough (switching windows only frees the mouse).
+      // Play Project too: Escape ends the game in the viewport, as in Unreal (Shift+F1 frees the mouse instead).
       onLock: (locked, {focused}) => {
+        this.engine.command({cmd: "pointerLocked", value: locked});   // (a game asks Input::pointer_locked)
         if (this.locked && !locked) {
           this.engine.command({cmd: "pointerCaptured", value: false});
           const play = this.state?.play?.state;
-          if (!this.releasingLock && focused && (play === "playing" || play === "simulating")) this.engine.command({cmd: "stop"});
+          if (!this.releasingLock && focused && (play === "playing" || play === "simulating" || this.status?.projectPlay)) this.engine.command({cmd: "stop"});
         }
         this.releasingLock = false;
         this.locked = locked;

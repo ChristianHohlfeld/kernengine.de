@@ -234,6 +234,7 @@ game::PlayInput Studio::play_input() const {
 }
 
 void Studio::look(f32 dx, f32 dy) {
+  if (project_play_) { project_look(dx, dy); return; }   // (Play Project: the game's locked mouse)
   // The locked pointer of a camera drag in the editor: its movement drives that drag.
   if (nav_lock_view_ >= 0) {
     Viewport& v = views_[static_cast<std::size_t>(nav_lock_view_)];
@@ -655,6 +656,7 @@ bool Studio::touch_pointer(u32 type, i32 id, f32 x, f32 y, f64 time_ms) {
 json::Value Studio::pointer(u32 index, u32 type, f32 x, f32 y, i32 button, i32 buttons, u32 mods, f32 wheel_delta) {
   json::Value result = json::Value::object();
   if (index >= 4) return result;
+  if (project_play_) return project_pointer(index, type, x, y, buttons, wheel_delta);   // (the game's mouse)
   Viewport& v = views_[index];
   const f32 dx = x - v.x, dy = y - v.y;
   modifiers_ = mods;

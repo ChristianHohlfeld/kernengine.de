@@ -60,7 +60,7 @@ SpawnCity::SpawnCity() = default;
 bool SpawnCity::start(kern::Engine& e) {
   engine_ = &e;
   // (a start again begins as the first: the game is one object for the whole process)
-  placed_ = paused_ = touch_mode_ = locked_ = web_audio_ = false;
+  placed_ = paused_ = touch_mode_ = locked_ = engine_locked_ = web_audio_ = false;
   steps_ = 0;
   accumulator_ = 0;
   applied_ = 0;
@@ -273,11 +273,20 @@ void SpawnCity::read_input(kern::Engine& e, f32 dt) {
   const kern::Input& in = e.input();
   const DroneTelemetry& t = drone_.telemetry();
   // the pointer lock (desktop_controls.mjs:48-110): desktop only, in the game - a click with LMB or RMB on the play
-  // surface captures the mouse (the page says when it has it: sc_pointer_lock); the touch layout lets it go
+  // surface captures the mouse (the page says when it has it: sc_pointer_lock); the touch layout lets it go. In
+  // another host than SpawnCity's page - the editor's Play - the engine says it (Input::pointer_locked), and the
+  // locked mouse moves in Input::pointer_delta, in the page's css pixels by Input::pixel_ratio.
+  engine_locked_ = !locked_ && in.pointer_locked();
+  const bool has_mouse = locked_ || engine_locked_;
   if (touch_mode_) {
-    if (locked_) e.request_pointer_lock(false);
-  } else if (!locked_ && (in.button_pressed(0) || in.button_pressed(1))) {
+    if (has_mouse) e.request_pointer_lock(false);
+  } else if (!has_mouse && (in.button_pressed(0) || in.button_pressed(1))) {
     e.request_pointer_lock(true);
+  }
+  if (engine_locked_) {
+    const Vec2 d = in.pointer_delta();
+    mouse_px_.x += d.x / in.pixel_ratio();
+    mouse_px_.y += d.y / in.pixel_ratio();
   }
   // the touch controls of the drone (touch_play.cpp)
   TouchLayout layout;
@@ -563,7 +572,7 @@ std::string SpawnCity::hud_json() {
                 settings_.on(Opt::audio_on) ? "true" : "false", settings_.on(Opt::music_on) ? "true" : "false");
   s += b;
   std::snprintf(b, sizeof b, ",\"ctl\":{\"device\":\"%s\",\"pad\":%s,\"locked\":%s,\"fingers\":%s,\"hint\":\"%s\",\"sticks\":[%.3f,%.3f,%.3f,%.3f],\"view\":{\"eye\":[%.2f,%.2f,%.2f]}}",
-                touch_mode_ ? "touch" : "desktop", pad.connected ? "true" : "false", locked_ ? "true" : "false", touch_.any() ? "true" : "false", json_escape(controls::hint_line("drone", "", false)).c_str(),
+                touch_mode_ ? "touch" : "desktop", pad.connected ? "true" : "false", locked_ || engine_locked_ ? "true" : "false", touch_.any() ? "true" : "false", json_escape(controls::hint_line("drone", "", false)).c_str(),
                 sticks_.roll, sticks_.pitch, sticks_.yaw, sticks_.body_pitch, cam_.eye.x, cam_.eye.y, cam_.eye.z);
   s += b;
   // JSON allows no raw control characters: outside strings none are ever written, so every one becomes a space.

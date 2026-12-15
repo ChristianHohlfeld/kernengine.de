@@ -181,6 +181,7 @@ void Studio::stop_project() {
   project_play_->runtime.stop();   // (App::stop, then the program ends: its worlds with it)
   project_play_.reset();
   keys_.clear();
+  mouse_captured_ = false;
   json::Value a = json::Value::object();
   a.set("action", "releasePointer");
   push_ui(std::move(a));
@@ -192,10 +193,80 @@ void Studio::stop_project() {
   touch();
 }
 
+namespace {
+enum ProjectPointer : u32 { kDown = 0, kMove = 1, kUp = 2, kCancel = 3, kWheel = 4 };
+constexpr u32 kShift = 1;
+}  // namespace
+
+// The mouse while the project plays, as in Unreal's Play In Editor: the game draws into the active viewport and
+// has its mouse - position and movement in the game's drawing-buffer pixels, the buttons, the wheel. A click
+// into the viewport captures the mouse (the page's pointer lock: hidden, without the screen's edge), and the game
+// sees that click too; Escape stops playing, Shift+F1 gives the mouse back while it plays (project_key).
+json::Value Studio::project_pointer(u32 index, u32 type, f32 x, f32 y, i32 buttons, f32 wheel_delta) {
+  json::Value result = json::Value::object();
+  if (index != active_view_) return result;   // (the game plays in the active viewport alone)
+  Viewport& v = views_[index];
+  Input& in = project_play_->runtime.engine().input();
+  const f32 s = v.css_width > 0 ? v.rect.w / v.css_width : v.dpr;   // drawing-buffer pixels per css pixel
+  in.set_pixel_ratio(s);
+  const Vec2 at{x * s, y * s};
+  switch (type) {
+    case kDown:
+      if (!input_.touch() && !mouse_captured_) {
+        mouse_captured_ = true;
+        json::Value a = json::Value::object();
+        a.set("action", "capturePointer");
+        a.set("viewport", index);
+        push_ui(std::move(a));
+      }
+      in.pointer_move(at, {});
+      in.pointer_buttons(static_cast<u32>(buttons));
+      break;
+    case kMove:
+      in.pointer_move(at, {(x - v.x) * s, (y - v.y) * s});
+      in.pointer_buttons(static_cast<u32>(buttons));
+      break;
+    case kUp: in.pointer_buttons(static_cast<u32>(buttons)); break;
+    case kCancel: in.pointer_buttons(0); break;
+    case kWheel: in.add_wheel(wheel_delta); break;
+    default: break;
+  }
+  v.x = x;
+  v.y = y;
+  result.set("capture", true);
+  return result;
+}
+
+// The locked mouse's movement (the page: css pixels) - the game's, in its pixels.
+void Studio::project_look(f32 dx, f32 dy) {
+  Input& in = project_play_->runtime.engine().input();
+  const f32 s = in.pixel_ratio();
+  in.pointer_move(in.pointer(), {dx * s, dy * s});
+}
+
+void Studio::project_pointer_locked(bool locked) {
+  if (project_play_) project_play_->runtime.engine().input().set_pointer_locked(locked);
+}
+
 bool Studio::project_key(std::string_view code, bool down, bool repeat) {
   if (!project_play_) return false;
   if (down && !repeat && code == "Escape") {
     stop_project();
+    return true;
+  }
+  // Shift+F1 (Unreal): the mouse back to the editor while the game plays on; a click into the viewport takes it again.
+  if (down && !repeat && code == "F1" && (modifiers_ & kShift)) {
+    mouse_captured_ = false;
+    json::Value a = json::Value::object();
+    a.set("action", "releasePointer");
+    push_ui(std::move(a));
+    return true;
+  }
+  // F11 is the editor's while the game plays, as in Unreal (fullscreen).
+  if (down && !repeat && code == "F11") {
+    json::Value a = json::Value::object();
+    a.set("action", "fullscreen");
+    push_ui(std::move(a));
     return true;
   }
   Key k = Key::unknown;

@@ -106,7 +106,8 @@ class SpawnCity final : public kern::App {
   bool touch_mode_ = false;    // a finger was last (the touch controls show)
   controls::RateStick mouse_;  // the mouse as the right stick (desktop_controls.mjs: 1500 px/s, 50 ms)
   Vec2 mouse_px_;              // mouse movement since the last frame (CSS px)
-  bool locked_ = false;        // the pointer lock
+  bool locked_ = false;        // the pointer lock, as the page says (sc_pointer_lock)
+  bool engine_locked_ = false; // ... as another host says, which has no such page (Input::pointer_locked: the editor's Play)
   u32 pad_was_ = 0;            // the pad's buttons of the frame before
   f64 lon_ = 0, lat_ = 0;
   bool mobile_ = false, placed_ = false, paused_ = false, landing_ = false, height_held_ = false;
