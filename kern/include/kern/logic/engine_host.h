@@ -54,12 +54,13 @@ inline constexpr WorldId kJobWorld = 0xfffffffeu;
 
 class EngineObjects {
  public:
-  /// The class of an object (no RTTI: the address of a variable of each class).
+  /// The class of an object (no RTTI: the address of a variable of each class - one for the program, KERN_SHARED: an object
+  /// a loaded module of classes asks for is the program's class).
   using Kind = const void*;
-  template <class T> static Kind kind() {
-    static const char tag = 0;
-    return &tag;
-  }
+  template <class T> struct KindTag {
+    KERN_SHARED static inline const char tag = 0;
+  };
+  template <class T> static Kind kind() { return &KindTag<T>::tag; }
   /// The same object as each of the classes it derives from that are objects of the engine too
   /// (a HostTransport is a Transport): its handle names it as either.
   using Kinds = std::vector<std::pair<Kind, void*>>;

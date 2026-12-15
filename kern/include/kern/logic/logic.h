@@ -1321,14 +1321,12 @@ void order_inputs(Function& f);
 /// class already - a step of the class that makes the engine run a handler -: that is the same
 /// visit.
 namespace beside {
-inline u64& visit() {
-  static u64 count = 0;
-  return count;
-}
-inline int& depth() {
-  static int inside = 0;
-  return inside;
-}
+struct State {   // (one for the program: KERN_SHARED)
+  KERN_SHARED static inline u64 visit = 0;
+  KERN_SHARED static inline int depth = 0;
+};
+inline u64& visit() { return State::visit; }
+inline int& depth() { return State::depth; }
 struct Visit {
   Visit() {
     if (depth()++ == 0) ++visit();
