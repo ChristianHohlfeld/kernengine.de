@@ -402,15 +402,15 @@ Lehrpläne. Quelle und Zuordnung stehen im Kopf von `kern/src/lehrer/standup.cpp
 | Stöße | keine → ±0,08 m/s ab Runde 500 → ±0,3 m/s ab 1000 |
 | Lerner | wie `velocity`: von null, 512/256/128, PPO-Voreinstellungen; Pollen trainiert 15 000 Runden |
 
-**Was nicht Pollens ist:** der Roboter. Das Rezept trainiert auf `robot_groundcontact.xml` (Sohlen und acht
-Druckteile kollidieren). Kerns Ente liegt am Boden zusätzlich auf den Servogehäusen, wie Pollens Modell
-`robot_allcollisions.xml` (alle Teile) – das Modell, auf dem Pollens VelStand Stürze und Aufstehen lernt.
-Sich selbst berührt sie wie die des Rezepts: Rumpf, Kopf und Schnabel berühren die eigene Ente nie
-(`docs/walker.md`), nur Hüften und Beine einander. Gemessen (unten): Aus Rücken- und Seitenlage ist sie
-später oben als Pollens Simulator mit dem Roboter des Rezepts (0,62 gegen 0,50 und 0,34 s) und früher als
-mit allen Teilen (0,64 und 0,72 s); `self_collisions` zählt wie beim Rezept (aus dem Sitz zwei Kontakte im
-ersten Tick, sonst keine), während das Modell mit allen Teilen Kiefer am Hals und Hüften am Rumpf zählt.
-Und kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
+**Der Roboter** ist der des Rezepts (`game::DuckCollisions::standup`): `robot_groundcontact.xml`, wie
+mjlabs `FULL_COLLISION` es baut – die Sohlen und acht Druckteile berühren den Boden und einander, die
+Servogehäuse sind nur sichtbar. `tools/referenz/kollisionen.py --standup` prüft das in der CI Teil für Teil
+(`docs/walker.md`). Bis 15.12.2026 trainierte Kern hier auf seiner eigenen Ente (`scene`: zusätzlich
+Gehäuse und Polster am Boden, Rumpf und Kopf ohne Kontakt zu den Beinen) – gemessen 11 Teile am Boden und
+91 Paare anders als Pollens Modell. Das erste Training auf HD-1910 blieb darauf bei 9 von 64 gestreuten
+Episoden stehen (Runde 2000 bis 4500); es wurde abgebrochen und beginnt auf Pollens Roboter von vorn.
+Die Prüfung (`--eval --task standup`) misst auf demselben Roboter, wie Pollen in `scene.xml` prüft.
+Kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
 
 **Der Start in einer Pose** ist neu in der Engine: `game::pose_micro_duck` legt die Ente vor dem Weltstart in
 Gelenkwinkeln aus (Vorwärtskinematik über `kDuckLinks`; jedes Gelenk liest seinen Winkel, jeder Servo hält

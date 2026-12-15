@@ -246,7 +246,7 @@ int print_collisions(const Options& o) {
   const game::ColliderComponent floor;  // (the level's ground: a collider as it comes)
   const game::DuckCollisions model = task->collisions();
   std::printf("{\"aufgabe\": \"%s\", \"modell\": \"%s\", \"boden\": {\"category\": %u, \"mask\": %u, \"condim\": %d},\n \"koerper\": [", o.task.c_str(),
-              model == game::DuckCollisions::walking ? "walking" : model == game::DuckCollisions::all ? "all" : "scene", floor.category, floor.mask, floor.condim == 1 ? 1 : 3);
+              model == game::DuckCollisions::walking ? "walking" : model == game::DuckCollisions::all ? "all" : model == game::DuckCollisions::standup ? "standup" : "scene", floor.category, floor.mask, floor.condim == 1 ? 1 : 3);
   for (std::size_t i = 0; i < set.colliders.size(); ++i) {
     const game::DuckCollider& c = set.colliders[i];
     std::printf("%s\n  {\"glied\": \"%s\", \"teil\": \"%s\", \"category\": %u, \"mask\": %u, \"reibung\": %.9g, \"prioritaet\": %d, \"condim\": %d}", i ? "," : "",

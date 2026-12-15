@@ -4,6 +4,7 @@
     python3 -I tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER [--bericht OUT.md]
                                              [--gang NETZ[:PROFIL[:MASSE]][,...] [--sekunden S] [--pollen]] [--raum N]
     python3 -I tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER --velstand [--bericht OUT.md]
+    python3 -I tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER --standup [--bericht OUT.md]
 
 MICRODUCK_RL   a checkout of github.com/pollen-robotics/microduck_rl at the pinned commit
 MJLAB          a checkout of github.com/mujocolab/mjlab at the version microduck_rl trains with
@@ -45,6 +46,12 @@ robot, but for MuJoCo's parent/child rule and the model's one exclude. Kern's du
 (game::DuckCollisions::all) must collide exactly that - the same parts on the floor, the same pairs of
 the robot's own parts, each with the friction and condim MuJoCo mixes - nothing more, nothing less.
 
+The stand-up model (--standup). Pollen's stand-up recipe learns on robot_groundcontact.xml
+(microduck_standup_env_cfg.py: MICRODUCK_STANDUP_ROBOT_CFG): the soles and eight printed parts collide
+with the floor and the robot (MuJoCo's parent/child rule), the servo housings are visual only. Kern's
+duck of the task standup (game::DuckCollisions::standup) must collide exactly that, by the same strict
+check as velstand.
+
 The joint space (--raum N). N poses of one leg, drawn evenly from its joints' ranges (hip yaw, roll,
 pitch, knee): in how many the lower leg is inside the battery holder, and in how many of those no
 other pair of Kern's parts overlaps - the poses only the battery holder forbids.
@@ -71,6 +78,7 @@ spec_.loader.exec_module(soll)
 
 VELOCITY_CFG = "src/mjlab_microduck/tasks/microduck_velocity_env_cfg.py"
 VELSTAND_CFG = "src/mjlab_microduck/tasks/microduck_velstand_env_cfg.py"
+STANDUP_CFG = "src/mjlab_microduck/tasks/microduck_standup_env_cfg.py"
 CONSTANTS = "src/mjlab_microduck/robot/microduck_constants.py"
 ALL_PARTS_XML = "robot_allcollisions.xml"   # every printed part a collision mesh (no gear play: the velocity recipe's joints)
 # The commands of the measurement (vx, vy m/s, wz rad/s), inside the recipe's ranges (+-0.4, +-0.3, +-1.0).
@@ -325,7 +333,7 @@ def velstand_names(pollen, kern):
     return p, k
 
 
-def compare_velstand(pollen, kern):
+def compare_velstand(pollen, kern, model="velstand"):
     """The failures: the floor meets the same parts, and the robot's own parts collide in the same pairs,
     with MuJoCo's friction and condim - nothing more, nothing less. (Kern's floor has the friction of the
     level, 1 in the Lehrer's: a part without priority takes the larger, 1, as on mjlab's ground plane.)"""
@@ -334,13 +342,13 @@ def compare_velstand(pollen, kern):
     for what, label in (("boden", "on the floor"), ("eigene", "against each other")):
         only_p, only_k = set(p[what]) - set(k[what]), set(k[what]) - set(p[what])
         if only_p:
-            failed.append(f"{len(only_p)} collide {label} in Pollen's velstand model and not in Kern's: {sorted(map(str, only_p))[:6]}")
+            failed.append(f"{len(only_p)} collide {label} in Pollen's {model} model and not in Kern's: {sorted(map(str, only_p))[:6]}")
         if only_k:
-            failed.append(f"{len(only_k)} collide {label} in Kern's and not in Pollen's velstand model: {sorted(map(str, only_k))[:6]}")
+            failed.append(f"{len(only_k)} collide {label} in Kern's and not in Pollen's {model} model: {sorted(map(str, only_k))[:6]}")
         for key in set(p[what]) & set(k[what]):
             want = p[what][key] if what == "eigene" else {p[what][key]}
             if k[what][key] != want:
-                failed.append(f"{key} {label}: friction, condim {sorted(want)} in Pollen's velstand model, {sorted(k[what][key])} in Kern's")
+                failed.append(f"{key} {label}: friction, condim {sorted(want)} in Pollen's {model} model, {sorted(k[what][key])} in Kern's")
     return failed, p, k
 
 
@@ -570,7 +578,7 @@ def mm(x):
 def main():
     args = sys.argv[1:]
     options = {}
-    for flag, takes in (("--bericht", True), ("--gang", True), ("--sekunden", True), ("--pollen", False), ("--raum", True), ("--velstand", False)):
+    for flag, takes in (("--bericht", True), ("--gang", True), ("--sekunden", True), ("--pollen", False), ("--raum", True), ("--velstand", False), ("--standup", False)):
         if flag in args:
             i = args.index(flag)
             options[flag] = args[i + 1] if takes else True
@@ -586,6 +594,8 @@ def main():
 
     if "--velstand" in options:
         sys.exit(main_velstand(repo, mjlab, lehrer, options, say, lines))
+    if "--standup" in options:
+        sys.exit(main_standup(repo, mjlab, lehrer, options, say, lines))
     model, info, robot, home_pose = training_model(repo, mjlab)
     pollen = collisions(model, "terrain")
     kern = kern_collisions(lehrer)
@@ -710,6 +720,35 @@ def main_velstand(repo, mjlab, lehrer, options, say, lines):
             say("- " + f)
     else:
         say("Kerns Ente für das eine Netz kollidiert, was Pollens velstand-Modell kollidiert, nicht mehr und nicht weniger, mit MuJoCos Reibung und condim.")
+    if "--bericht" in options:
+        with open(options["--bericht"], "w") as f:
+            f.write("\n".join(lines) + "\n")
+    return 1 if failed else 0
+
+
+def main_standup(repo, mjlab, lehrer, options, say, lines):
+    """--standup: the stand-up recipe's robot (microduck_standup_env_cfg.py: cfg.scene.entities) against
+    Kern's duck of the task standup (DuckCollisions::standup). Strict both ways, as velstand."""
+    model, info, robot, _ = training_model(repo, mjlab, velocity_robot(repo, STANDUP_CFG))
+    pollen = collisions(model, "terrain")
+    kern = kern_collisions(lehrer, "standup")
+    failed, p, k = compare_velstand(pollen, kern, "standup")
+    version = re.search(r'^version\s*=\s*"([^"]+)"', open(os.path.join(mjlab, "pyproject.toml")).read(), re.M).group(1)
+    say(f"### Was das Aufstehrezept (standup) beim Lernen kollidieren lässt (mjlab {version}, MuJoCo {mujoco.__version__})")
+    say()
+    housings = sum(1 for g in model.geom_dataid if g >= 0 and model.mesh(g).name == "xl330")
+    say(f"Pollens Aufstehrezept baut `{robot}`: {info['geome']} Geome, {len(pollen['geome'])} davon kollidierend; mjlabs `edit_spec` ändert "
+        f"{len(info['geaendert'])} (die Priorität der Sohlen). Die {housings} Servogehäuse sind dort nur sichtbar (contype 0, conaffinity 0). "
+        f"Pollens Ausnahmen: {model.nexclude}.")
+    say(f"Den Boden berühren in Pollens Modell {len(p['boden'])} Teile, in Kerns {len(k['boden'])}. "
+        f"Eigene Teile gegeneinander: {len(p['eigene'])} Paare von Teilen in Pollens Modell, {len(k['eigene'])} in Kerns.")
+    say()
+    if failed:
+        say("**FEHLER:**")
+        for f in failed:
+            say("- " + f)
+    else:
+        say("Kerns Ente für das Aufstehrezept kollidiert, was Pollens Aufstehmodell kollidiert, nicht mehr und nicht weniger, mit MuJoCos Reibung und condim.")
     if "--bericht" in options:
         with open(options["--bericht"], "w") as f:
             f.write("\n".join(lines) + "\n")

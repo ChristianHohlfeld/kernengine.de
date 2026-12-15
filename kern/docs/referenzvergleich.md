@@ -616,45 +616,39 @@ Der Roboter des SOLL ist der, auf dem das Rezept trainiert: `scene.xml`, also `r
 `CollisionCfg.edit_spec` und MuJoCo 3.10.0 bleiben die unbenannten Kollisionsgeometrien, wie die XML sie
 hat – `spec.geom("")` trifft nur die erste unbenannte Geometrie, und die kollidiert ohnehin nicht. Es
 stoßen die Sohlen und acht Druckteile an.) Daneben, zum Lesen und nicht bewertet, Pollens Modell, in dem
-jedes Teil kollidiert (`scene_allcollisions.xml`). Kerns Ente liegt zwischen beiden: Am Boden liegt sie
-auf den Teilen des zweiten (auch den Servogehäusen), sich selbst berührt sie wie die des Rezepts – Rumpf,
-Kopf und Schnabel berühren die eigene Ente nie (`docs/walker.md`).
+jedes Teil kollidiert (`scene_allcollisions.xml`). Kerns Ente ist die des Rezepts
+(`game::DuckCollisions::standup`; `tools/referenz/kollisionen.py --standup` hält sie Teil für Teil gegen
+Pollens Modell: 10 Teile am Boden, 40 Paare).
 
-Gemessen (13.12.2026), schlichter Stand, Summe aller Anteile über die Episode und über die erste
+Gemessen (15.12.2026), schlichter Stand, Summe aller Anteile über die Episode und über die erste
 Sekunde, und wann der Rumpf endgültig oben ist (mindestens 0,10 m, höchstens 15°):
 
 | Start | Episode: Rezept / **Kern** / alle Teile | erste Sekunde: Rezept / **Kern** / alle Teile | oben nach: Rezept / **Kern** / alle Teile |
 |---|---|---|---|
-| Bauch | 64,50 / **64,58** / 64,29 | 8,27 / **8,36** / 8,07 | 0,36 / **0,34** / 0,36 s |
-| Rücken | 61,01 / **59,98** / 59,03 | 4,80 / **3,82** / 2,89 | 0,50 / **0,62** / 0,64 s |
-| sitzend | 65,67 / **65,58** / 65,38 | 9,37 / **9,24** / 9,09 | 0,24 / **0,24** / 0,24 s |
+| Bauch | 64,50 / **64,64** / 64,29 | 8,27 / **8,39** / 8,07 | 0,36 / **0,34** / 0,36 s |
+| Rücken | 61,01 / **61,25** / 59,03 | 4,80 / **5,03** / 2,89 | 0,50 / **0,46** / 0,64 s |
+| sitzend | 65,67 / **65,77** / 65,38 | 9,37 / **9,41** / 9,09 | 0,24 / **0,24** / 0,24 s |
 | stehend | 67,53 / **67,57** / 67,53 | 11,28 / **11,27** / 11,28 | – |
-| Seite | 63,30 / **61,26** / 59,15 | 7,06 / **5,11** / 3,02 | 0,34 / **0,62** / 0,72 s |
+| Seite | 63,30 / **63,23** / 59,15 | 7,06 / **7,04** / 3,02 | 0,34 / **0,34** / 0,72 s |
 
-Mit Befehlen (Kopf bis 1,2 rad, Körper bis 14° und 2,8 cm): Bauch 56,41 / **56,44** / 56,09, Rücken
-53,61 / **52,48** / 51,68, sitzend 53,67 / **53,53** / 53,51, stehend 65,98 / **66,00** / 61,28, Seite
-61,45 / **59,25** / 56,76; wo am Ende ein Körperbefehl anliegt, steht die Neigung in allen dreien gleich
-(9 bis 12°).
+Mit Befehlen (Kopf bis 1,2 rad, Körper bis 14° und 2,8 cm): Bauch 56,41 / **56,42** / 56,09, Rücken
+53,61 / **53,65** / 51,68, sitzend 53,67 / **53,71** / 53,51, stehend 65,98 / **66,00** / 61,28, Seite
+61,45 / **61,63** / 56,76; wo am Ende ein Körperbefehl anliegt, steht die Neigung in allen dreien gleich
+(9 bis 10°).
 
-- **Über die Episode: alle 20 Terme in allen zehn Läufen innerhalb der Grenze** gegen den Roboter des
-  Rezepts; die größte Abweichung ist 0,32 der Grenze (`standing_composite` aus der Seitenlage mit
-  Befehlen, 8,13 gegen 7,73). Die kleinen Terme haben dieselbe Größe, also dieselben Einheiten:
-  `angular_momentum` −2,7 · 10⁻⁶ gegen −2,8 · 10⁻⁶ (Rücken), `joint_torque_rate_l2` −9,7 · 10⁻⁵ gegen
-  −8,9 · 10⁻⁵.
-- **In der ersten Sekunde gehen die Bahnen aus Rücken- und Seitenlage auseinander**, über die Grenze
-  hinaus (nicht bewertet; das Skript nennt die Terme: `upright_linear`, `standing_composite`,
-  `body_pose_tracking`, aus der Seite auch `upright_sharp`, `pose_stand_l1`, `head_pose_tracking`): Kern
-  ist später oben als der Roboter des Rezepts (0,62 gegen 0,50 und 0,34 s) und früher als das Modell
-  mit allen Teilen (0,64 und 0,72 s) – es liegt zwischen den beiden, wie seine Kollisionskörper. Aus
-  Bauchlage, Sitz und Stand sind die Bahnen auch in der ersten Sekunde gleich. Die Episode besteht zu
-  fünf Sechsteln aus Stehen; deshalb sagt die Summe über die Episode wenig über den Aufstieg, und
-  deshalb gibt es Schritt 2.
-- **`self_collisions` unterscheidet die beiden Modelle Pollens, und Kern ist beim Rezept:** Im Modell
-  mit allen Teilen berührt beim Aufstehen der Kiefer den Hals, die Hüften und Oberschenkel den Rumpf
-  (−0,24 bis −1,44 je Episode), und unter einem Kopfbefehl liegt der Kiefer 2,5 s am Hals (stehend mit
-  Befehlen: −4,74). Im Roboter des Rezepts gibt es diese Kontakte nicht (0 bis −0,08), in Kern auch
-  nicht (0 bis −0,04; aus dem Sitz zählen beide im ersten Tick zwei Kontakte, in Pollens Simulator
-  Knöchel an Hüfte).
+- **Über die Episode und in der ersten Sekunde: alle 20 Terme in allen zehn Läufen innerhalb der
+  Grenze** gegen den Roboter des Rezepts. Die kleinen Terme haben dieselbe Größe, also dieselben
+  Einheiten: `angular_momentum` −2,9 · 10⁻⁶ gegen −3,2 · 10⁻⁶ (Seite, mit Befehlen),
+  `joint_torque_rate_l2` −8,4 · 10⁻⁵ gegen −8,8 · 10⁻⁵.
+- **Der Aufstieg ist der des Rezepts.** Bis 14.12.2026 trug Kerns Aufsteh-Ente die eigenen Kollisionen
+  (`scene`: Gehäuse und Polster am Boden, Rumpf und Kopf ohne Kontakt zu den Beinen). Damals gingen die
+  Bahnen aus Rücken- und Seitenlage in der ersten Sekunde über die Grenze hinaus auseinander (oben nach
+  0,62 gegen 0,50 und 0,34 s; erste Sekunde aus der Seite 5,11 gegen 7,06). Auf dem Roboter des Rezepts
+  sind sie gleich: aus der Seite 0,34 gegen 0,34 s, erste Sekunde 7,04 gegen 7,06.
+- **`self_collisions` unterscheidet die beiden Modelle Pollens:** Im Modell mit allen Teilen berührt beim
+  Aufstehen der Kiefer den Hals, die Hüften und Oberschenkel den Rumpf (bis −1,44 je Episode), unter
+  einem Kopfbefehl liegt der Kiefer 2,5 s am Hals (stehend mit Befehlen: −4,74). Im Roboter des Rezepts
+  und in Kern gibt es diese Kontakte nicht.
 
 **Was das nicht deckt.** (a) Die Bahnen sind nur in der letzten Lehrplanstufe verglichen; die früheren
 Stufen prüft Schritt 2 an den Gewichten, nicht an Läufen in Pollens Simulator. (b) Nur die saubere Ente

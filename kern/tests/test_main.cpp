@@ -17180,6 +17180,50 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
   CHECK(with_play == 14);  // (soles_only leaves the joints as they are)
 }
 
+// A Micro Duck with the given collision model on the floor, its hips pitched far over: in the first two
+// ticks nothing of the robot touches the robot (CHECK); where its trunk ends and on how many links
+// besides the ankles it lies.
+static void duck_falls_over(game::DuckCollisions collisions, bool play, f32& trunk_z, int& lying_on) {
+  GameFixture f;
+  game::Level l = game::empty_level();
+  l.world.ground = true;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, play, collisions);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  for (const std::string& e : f.world->events()) CHECK(e.find("skipped") == std::string::npos);
+  CHECK(f.world->set_walker_external(duck, true));
+  std::vector<physics::Body> own;
+  for (int k = 0; k < 16; ++k) own.push_back(f.world->actor_body(duck + static_cast<game::ActorId>(k)));
+  auto is_own = [&](physics::Body o) { for (const physics::Body& b : own) if (b == o) return true; return false; };
+  int self = 0;
+  std::vector<std::pair<physics::Body, f32>> touch;
+  f32 action[14] = {};
+  action[2] = -1.2f;  // both hips pitched far over (mirrored joints): it falls
+  action[11] = 1.2f;
+  CHECK(f.world->set_walker_action(duck, action));
+  for (int tick = 0; tick < 150; ++tick) {
+    int guard = 0;
+    do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+    if (tick < 2)
+      for (const physics::Body& b : own) {
+        touch.clear();
+        f.world->physics().touching(b, touch);
+        for (const auto& [o, impulse] : touch) self += impulse > 0 && is_own(o);
+      }
+  }
+  CHECK(self == 0);
+  trunk_z = f.world->physics().pose(own[0]).position.z / game::kWalkerScale;
+  lying_on = 0;
+  for (int k = 0; k < 16; ++k) {
+    if (k == 5 || k == 14) continue;  // (not the ankles: the soles)
+    touch.clear();
+    f.world->physics().touching(own[static_cast<std::size_t>(k)], touch);
+    bool ground = false;
+    for (const auto& [o, impulse] : touch) ground = ground || (impulse > 0 && !is_own(o));
+    lying_on += ground;
+  }
+}
+
 // The duck as the velstand recipe trains it (DuckCollisions::all, Pollen's robot_allcollisions.xml):
 // every printed part, housing and sole touches the floor and the robot. Counted against what Pollen's
 // model collides (tools/referenz/kollisionen.py computes it from the model; here the numbers): 70 geoms
@@ -17214,55 +17258,42 @@ TEST(micro_duck_with_all_collisions_touches_with_every_part) {
   // At home nothing of the robot touches the robot; with its hips pitched far over it comes down on its
   // parts (measured: the trunk at 0.095 m, one link besides the ankles on the floor) - the walking model's
   // duck goes through the floor (its trunk at -0.11 m).
-  auto run = [](game::DuckCollisions collisions, f32& trunk_z, int& lying_on) {
-    GameFixture f;
-    game::Level l = game::empty_level();
-    l.world.ground = true;
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, collisions);
-    f.world->sync(l);
-    CHECK(f.world->start(l, game::SimMode::simulate));
-    for (const std::string& e : f.world->events()) CHECK(e.find("skipped") == std::string::npos);
-    CHECK(f.world->set_walker_external(duck, true));
-    std::vector<physics::Body> own;
-    for (int k = 0; k < 16; ++k) own.push_back(f.world->actor_body(duck + static_cast<game::ActorId>(k)));
-    auto is_own = [&](physics::Body o) { for (const physics::Body& b : own) if (b == o) return true; return false; };
-    int self = 0;
-    std::vector<std::pair<physics::Body, f32>> touch;
-    f32 action[14] = {};
-    action[2] = -1.2f;  // both hips pitched far over (mirrored joints): it falls
-    action[11] = 1.2f;
-    CHECK(f.world->set_walker_action(duck, action));
-    for (int tick = 0; tick < 150; ++tick) {
-      int guard = 0;
-      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
-      if (tick < 2)
-        for (const physics::Body& b : own) {
-          touch.clear();
-          f.world->physics().touching(b, touch);
-          for (const auto& [o, impulse] : touch) self += impulse > 0 && is_own(o);
-        }
-    }
-    CHECK(self == 0);
-    trunk_z = f.world->physics().pose(own[0]).position.z / game::kWalkerScale;
-    lying_on = 0;
-    for (int k = 0; k < 16; ++k) {
-      if (k == 5 || k == 14) continue;  // (not the ankles: the soles)
-      touch.clear();
-      f.world->physics().touching(own[static_cast<std::size_t>(k)], touch);
-      bool ground = false;
-      for (const auto& [o, impulse] : touch) ground = ground || (impulse > 0 && !is_own(o));
-      lying_on += ground;
-    }
-  };
   f32 z_all = 0, z_walk = 0;
   int on_all = 0, on_walk = 0;
-  run(game::DuckCollisions::all, z_all, on_all);
-  run(game::DuckCollisions::walking, z_walk, on_walk);
+  duck_falls_over(game::DuckCollisions::all, true, z_all, on_all);
+  duck_falls_over(game::DuckCollisions::walking, true, z_walk, on_walk);
   std::printf("  hips pitched over: all collisions trunk z %.4f m, %d links on the floor; walking's %.4f m, %d\n", static_cast<double>(z_all), on_all,
               static_cast<double>(z_walk), on_walk);
   CHECK(on_all >= 1);   // it lies on its parts
   CHECK(on_walk == 0);  // (the walking model: only the soles touch the floor)
   CHECK(z_all > 0.01f);
+}
+
+// The duck as the stand-up recipe trains it (DuckCollisions::standup, Pollen's robot_groundcontact.xml
+// through FULL_COLLISION; tools/referenz/kollisionen.py --standup holds it against that model): the soles
+// and eight printed parts touch the floor and one another but for parent and child, friction 1, condim 3,
+// the soles priority 1; no housing, no pad. At home it does not touch itself; pitched over it lies on its
+// printed parts.
+TEST(micro_duck_as_the_standup_recipe_trains_touches_with_its_printed_parts) {
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, game::DuckCollisions::standup);
+  int floor = 0, soles = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    floor += (c.mask & 1u) != 0;
+    soles += c.priority == 1;
+    CHECK(c.condim == 3);
+    CHECK(c.friction == 1.0f);
+    CHECK(c.part != "xl330" && c.part != "pad");
+  }
+  CHECK(set.colliders.size() == 10);
+  CHECK(floor == 10);
+  CHECK(soles == 2);
+  CHECK(set.never.size() == 15);  // the fifteen joints: parent and child alone
+  f32 z = 0;
+  int on = 0;
+  duck_falls_over(game::DuckCollisions::standup, false, z, on);
+  std::printf("  hips pitched over: the stand-up recipe's duck, trunk z %.4f m, %d links on the floor\n", static_cast<double>(z), on);
+  CHECK(on >= 1);
+  CHECK(z > 0.01f);
 }
 
 // Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as

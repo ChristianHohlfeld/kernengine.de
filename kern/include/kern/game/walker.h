@@ -40,9 +40,10 @@ constexpr i32 kWalkerSubsteps = 16;
 /// What of a Micro Duck collides: one of Pollen's collision models (tools/referenz/kollisionen.py
 /// compares each with Kern's duck; docs/walker.md).
 enum class DuckCollisions : u8 {
-  /// Pollen's test scene (robot_groundcontact.xml): the soles, the XL330 housings and the printed parts
-  /// a fallen duck lies on touch the floor and each other; the trunk, head and beak never touch their
-  /// own robot. The Studio's duck, the robot's, the stand-up recipe's.
+  /// The whole robot as it touches the world: the soles, the XL330 housings, the beak's pads and the
+  /// printed parts a fallen duck lies on touch the floor and each other; the trunk, head and beak never
+  /// touch their own robot. Kern's own (Pollen's robot_groundcontact.xml has the housings visual only):
+  /// the Studio's duck, the robot's, the Lehrer stage's.
   scene,
   /// As the velocity recipe trains (robot_walk.xml): only its two soles touch the floor. Of the robot's
   /// own parts that model collides the battery holder on the trunk and the two lower legs with one
@@ -56,6 +57,12 @@ enum class DuckCollisions : u8 {
   /// (they grip the floor and the printed parts, they slide on each other), the soles priority 1. The
   /// battery holder (class self_collision_only) touches nothing there.
   all,
+  /// As the stand-up recipe trains (MICRODUCK_STANDUP_ROBOT_CFG: robot_groundcontact.xml through mjlab's
+  /// FULL_COLLISION): the two soles and the printed parts of that model - the trunk's frame (np_f970),
+  /// both hips, both lower legs, the head's two shells and the beak's frame - touch the floor and each
+  /// other, but for parent and child (MuJoCo's rule); friction 1, condim 3, the soles priority 1. The
+  /// housings and the beak's pads touch nothing.
+  standup,
 };
 
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors

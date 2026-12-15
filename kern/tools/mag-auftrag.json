@@ -10,7 +10,8 @@
       "seed": 1,
       "endAfterPasses": 3,
       "endNotBefore": 4000,
-      "note": "13.12.2026: Pollens Aufstehrezept (microduck_standup_env_cfg.py), an seinen Belohnungen gegen Pollens Simulator geprüft (docs/referenzvergleich.md). 15000 ist Pollens Obergrenze (max_iterations), ihr ausgeliefertes alpha_stand ist Runde 9750; die letzte Lehrplanstufe beginnt in Runde 4000. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task standup: hoch aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage und in den gestreuten Episoden). Der Lerner des bestandenen Netzes bleibt als Aufsteh-Lehrer für das Kernnetz (build-hip/bestanden/standup-hd1910)."
+      "goOnFrom": false,
+      "note": "15.12.2026: auf Pollens Roboter des Rezepts (robot_groundcontact.xml, game::DuckCollisions::standup; kollisionen.py --standup) von vorn - der Lauf vom 14.12. trainierte auf Kerns eigener Ente (Gehäuse am Boden, Beine durch Rumpf und Kopf) und stand ab Runde 2000 bei 9 von 64. 13.12.2026: Pollens Aufstehrezept (microduck_standup_env_cfg.py), an seinen Belohnungen gegen Pollens Simulator geprüft (docs/referenzvergleich.md). 15000 ist Pollens Obergrenze (max_iterations), ihr ausgeliefertes alpha_stand ist Runde 9750; die letzte Lehrplanstufe beginnt in Runde 4000. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task standup: hoch aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage und in den gestreuten Episoden). Der Lerner des bestandenen Netzes bleibt als Aufsteh-Lehrer für das Kernnetz (build-hip/bestanden/standup-hd1910)."
     },
     {
       "name": "Das eine Netz (velstand) für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; lernt vom bestandenen Läufer und Aufsteher; endet nach 3 bestandenen Netzen in Folge ab Runde 1400, höchstens 6000 Runden)",
