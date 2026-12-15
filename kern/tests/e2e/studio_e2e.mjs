@@ -741,10 +741,18 @@ const vpCenter = async (page, i = 0) => {
 
   KERN_OVERRIDE void update(Object<kern::Engine> engine = Object<kern::Engine>{}, Frame frame = Frame{0.0, 0.0f, 0}) {
     engine_engine_ui_text(engine, "punkte", "Punkte", 0.1f, 0.1f);
+    engine_engine_input(n3, engine);
+    if (engine_input_pointer_locked(n3.result)) {
+      engine_engine_ui_text(engine, "maus", "gefangen", 0.1f, 0.2f);
+    }
+    if (engine_input_button(n3.result, 0)) {
+      engine_engine_ui_text(engine, "taste", "links", 0.1f, 0.3f);
+    }
   }
 
   struct { Object<kern::game::GameWorld> result = Object<kern::game::GameWorld>{}; } n1;
   struct { bool result = false; } n2;
+  struct { Object<kern::Input> result = Object<kern::Input>{}; } n3;
 };
 `});
     check(app.ok, "play project: the App is written as C++" + (app.ok ? "" : ": " + app.error));
@@ -752,6 +760,33 @@ const vpCenter = async (page, i = 0) => {
     const played = await cmd(page, {cmd: "playProject"});
     check(played.ok, "play project: it starts" + (played.ok ? "" : ": " + played.error));
     check(await until(async () => await page.locator('.kern-ui [data-id="punkte"]').count() === 1), "play project: the App's widget is drawn over the viewport");
+    // The mouse is the game's, as in Unreal's Play In Editor: a click captures it (the game sees it locked, and the
+    // button), Shift+F1 gives it back while the game plays on, a click takes it again.
+    {
+      const v = await vpCenter(page);
+      const widget = id => page.locator(`.kern-ui [data-id="${id}"]`).count();
+      const locked = () => page.evaluate(() => !!document.pointerLockElement);
+      await page.mouse.move(v.x, v.y);
+      await page.mouse.down();
+      check(await until(async () => await widget("taste") === 1, 20000), "play project: the game sees the mouse button");
+      await page.mouse.up();
+      check(await until(locked, 5000), "play project: a click captures the mouse");
+      check(await until(async () => await widget("maus") === 1, 20000), "play project: the game knows it has the mouse (Input::pointer_locked)");
+      await page.keyboard.down("Shift");
+      await page.keyboard.press("F1");
+      await page.keyboard.up("Shift");
+      check(await until(async () => !(await locked()), 5000), "play project: Shift+F1 gives the mouse back");
+      check(await until(async () => await widget("maus") === 0, 20000), "play project: the game knows the mouse is free");
+      check(!!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: Shift+F1 does not stop it");
+      await page.mouse.click(v.x, v.y);
+      check(await until(locked, 5000), "play project: a click captures it again");
+      // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
+      await page.evaluate(() => document.exitPointerLock());
+      check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
+            "play project: Escape under the captured mouse stops it");
+      check((await cmd(page, {cmd: "playProject"})).ok, "play project: it starts again");
+      check(await until(async () => await widget("punkte") === 1), "play project: again in the viewport");
+    }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");
     check(await until(async () => await page.locator('.kern-ui [data-id="punkte"]').count() === 0 && (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined),
