@@ -139,7 +139,6 @@ const vpCenter = async (page, i = 0) => {
   check(await until(immersive, 5000), "F11 shows the viewport alone over the whole screen");
   await page.keyboard.press("F11");
   check(await until(async () => !(await immersive()), 5000), "F11 again brings the editor back");
-  console.log("(after the editor's F11: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
 
   // Tools by keyboard and toolbar.
   await page.keyboard.press("KeyE");
@@ -779,13 +778,14 @@ const vpCenter = async (page, i = 0) => {
     {
       const v = await vpCenter(page);
       const widget = id => page.locator(`.kern-ui [data-id="${id}"]`).count();
-      const locked = () => page.evaluate(() => !!document.pointerLockElement);
+      // (captured as the page knows it: the browser's lock and the page's own pointerlockchange - the browser sets the
+      // element before it tells the page, and a lock taken away before the page heard of it is no Escape to the page)
+      const locked = () => page.evaluate(() => { const p = window.KernStudio.pointerLock; return p.element === "canvas" && p.locked; });
       await page.mouse.move(v.x, v.y);
       await page.mouse.down();
       check(await until(async () => await widget("taste") === 1, 20000), "play project: the game sees the mouse button");
       await page.mouse.up();
       check(await until(locked, 5000), "play project: a click captures the mouse");
-      console.log("(captured: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
       check(await until(async () => await widget("maus") === 1, 20000), "play project: the game knows it has the mouse (Input::pointer_locked)");
       await page.keyboard.down("Shift");
       await page.keyboard.press("F1");
@@ -795,9 +795,7 @@ const vpCenter = async (page, i = 0) => {
       check(!!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: Shift+F1 does not stop it");
       await page.mouse.click(v.x, v.y);
       check(await until(locked, 5000), "play project: a click captures it again");
-      console.log("(captured again: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
       // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
-      console.log("(before Escape under the lock: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
       await page.evaluate(() => document.exitPointerLock());
       check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
             "play project: Escape under the captured mouse stops it");
@@ -814,7 +812,6 @@ const vpCenter = async (page, i = 0) => {
       await page.keyboard.press("F11");
       check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
       check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
-      console.log("(after F11: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
     }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");
