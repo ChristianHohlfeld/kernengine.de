@@ -282,6 +282,10 @@ class StudioPage {
       importSoundFile: file => self.importSound(file),
       packageHtml: async title => self.gameHtml(self.engine.command({cmd: "packageText"}).text, title),
       frames: () => self.frameCount,
+      /** Blueprint classes compiled after this module (tools/blueprint_module.sh) loaded into it: the names it could not
+       *  resolve (empty: loaded - its classes run every Blueprint added after this with their keys). */
+      loadClasses: async url => self.kern.loadClasses(await (await fetch(url)).arrayBuffer()),
+      openProjectAt: where => self.openProjectAt(where),
       get net() { const n = self.net; return {kind: n.kind, self: n.self, host: n.host, sent: n.sent, received: n.received}; },
     };
   }
