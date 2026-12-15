@@ -86,7 +86,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-15 (Ziel „schneller als native“, Plan der Teilschritte 3–8). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben: 2026-12-15 (Übersetzungszeit der Klassen: `field_count`). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -164,6 +164,10 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
    den geänderten Blueprint mit allen, die ihn nutzen, als eine Einheit. Bitgenau gegen Interpreter und Klasse mit den
    vorhandenen Fällen (`kern/tests/logic_cases.h`, `game_cases.h`). Danach fällt nichts mehr in den Interpreter; er
    bleibt nur für den Schritt-für-Schritt-Debugger. Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
+   Wie lange ein Compiler für die Klassen braucht, zählt dafür (gemessen 2026-12-15, wasi-sdk clang 19, ein Kern,
+   SpawnCitys Klassen, 3 MB C++, `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in
+   `structs::field_count` (`nodes.h`), das von 96 Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das
+   Objekt Byte für Byte gleich.
 6. Spezialisierung, nur wo gemessen: Konstanten, direkt gebundene Aufrufe, Einbauen über Blueprint-Grenzen.
 7. „Package Game“ baut kompiliert.
 8. SpawnCity auf das Projekt als einzige Quelle umstellen (`src/*.cpp` entfällt).
