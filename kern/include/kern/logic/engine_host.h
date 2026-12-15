@@ -54,13 +54,19 @@ inline constexpr WorldId kJobWorld = 0xfffffffeu;
 
 class EngineObjects {
  public:
-  /// The class of an object (no RTTI: the address of a variable of each class - one for the program, KERN_SHARED: an object
-  /// a loaded module of classes asks for is the program's class).
-  using Kind = const void*;
-  template <class T> struct KindTag {
-    KERN_SHARED static inline const char tag = 0;
-  };
-  template <class T> static Kind kind() { return &KindTag<T>::tag; }
+  /// The class of an object (no RTTI): its C++ name as the compiler spells it - "kern::physics::World", logic::cpp_name_of -
+  /// as a number (FNV-1a), worked out where it is compiled. So every module of the program names a class alike: one
+  /// compiled later and loaded into it (Blueprint classes, KernModule.loadClasses in kern/web/kern.mjs) as the program
+  /// itself, with nothing of the program's to share - an address of a variable of each class would be the module's own
+  /// where its class is hidden to it (wasm's default visibility). No two classes of the engine have one number
+  /// (engine_objects_test).
+  using Kind = u64;
+  static constexpr Kind kind_named(std::string_view cpp) {
+    u64 h = 1469598103934665603ull;
+    for (const char c : cpp) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    return h;
+  }
+  template <class T> static constexpr Kind kind() { return kind_named(cpp_name_of<T>()); }
   /// The same object as each of the classes it derives from that are objects of the engine too
   /// (a HostTransport is a Transport): its handle names it as either.
   using Kinds = std::vector<std::pair<Kind, void*>>;
