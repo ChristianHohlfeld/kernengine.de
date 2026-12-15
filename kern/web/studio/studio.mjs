@@ -283,7 +283,7 @@ class StudioPage {
       packageHtml: async title => self.gameHtml(self.engine.command({cmd: "packageText"}).text, title),
       frames: () => self.frameCount,
       // the page's view of the pointer lock (tests: what it believes when the lock comes and goes)
-      get pointerLock() { return {locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
+      get pointerLock() { const el = document.pointerLockElement; return {element: el ? (el === self.canvas ? "canvas" : el.tagName + (el.id ? "#" + el.id : "")) : null, changes: self.lockChanges || 0, locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
       get net() { const n = self.net; return {kind: n.kind, self: n.self, host: n.host, sent: n.sent, received: n.received}; },
     };
   }
@@ -444,11 +444,13 @@ class StudioPage {
     if (on) {
       this.layoutBeforeImmersive = this.state?.prefs?.layout;
       if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: "single"});
-      if (changes) document.documentElement.requestFullscreen().catch(refused);
+      if (changes) this.enteringFullscreen = document.documentElement.requestFullscreen().catch(refused).finally(() => { this.enteringFullscreen = null; });
     } else {
       if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: this.layoutBeforeImmersive});
       this.layoutBeforeImmersive = null;
       if (changes) document.exitFullscreen?.().catch(refused);
+      // (F11 again before the browser was in fullscreen: out of it once it is)
+      else this.enteringFullscreen?.then(() => { if (!this.immersiveView && document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); });
     }
     this.flushUi();
   }
@@ -2481,6 +2483,7 @@ class StudioPage {
       // right away, so one press is enough (switching windows only frees the mouse).
       // Play Project too: Escape ends the game in the viewport, as in Unreal (Shift+F1 frees the mouse instead).
       onLock: (locked, {focused}) => {
+        this.lockChanges = (this.lockChanges || 0) + 1;
         this.engine.command({cmd: "pointerLocked", value: locked});   // (a game asks Input::pointer_locked)
         if (locked && this.relocked) { this.relocked = false; this.engine.command({cmd: "pointerCaptured", value: true}); }
         if (this.locked && !locked) {
