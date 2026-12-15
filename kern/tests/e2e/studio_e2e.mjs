@@ -797,8 +797,10 @@ const vpCenter = async (page, i = 0) => {
       const whole = () => page.evaluate(() => document.getElementById("app").classList.contains("immersive-view"));
       await page.keyboard.press("F11");
       check(await until(whole, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: F11 shows the game over the whole screen, it plays on");
+      check(await until(locked, 5000), "play project: the game keeps the mouse through F11");
       await page.keyboard.press("F11");
       check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
+      check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
       // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
       await page.evaluate(() => document.exitPointerLock());
       check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),

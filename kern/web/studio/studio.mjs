@@ -433,15 +433,20 @@ class StudioPage {
   toggleImmersive(on = !this.immersiveView) {
     if (on === !!this.immersiveView) return;
     this.immersiveView = on;
+    // The browser lets go of a locked pointer when the page enters or leaves fullscreen; the game keeps the mouse
+    // (Unreal: F11 does not free it) - that loss is no Escape, and the lock is taken again once fullscreen changed.
+    const changes = on ? !document.fullscreenElement && !!document.documentElement.requestFullscreen : !!document.fullscreenElement;
+    if (changes && document.pointerLockElement === this.canvas) { this.relockAfterFullscreen = true; this.releasingLock = true; }
+    const refused = () => { if (this.relockAfterFullscreen) { this.relockAfterFullscreen = false; this.releasingLock = false; } };
     $("#app").classList.toggle("immersive-view", on);
     if (on) {
       this.layoutBeforeImmersive = this.state?.prefs?.layout;
       if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: "single"});
-      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      if (changes) document.documentElement.requestFullscreen().catch(refused);
     } else {
       if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: this.layoutBeforeImmersive});
       this.layoutBeforeImmersive = null;
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      if (changes) document.exitFullscreen?.().catch(refused);
     }
     this.flushUi();
   }
@@ -2475,6 +2480,7 @@ class StudioPage {
       // Play Project too: Escape ends the game in the viewport, as in Unreal (Shift+F1 frees the mouse instead).
       onLock: (locked, {focused}) => {
         this.engine.command({cmd: "pointerLocked", value: locked});   // (a game asks Input::pointer_locked)
+        if (locked && this.relocked) { this.relocked = false; this.engine.command({cmd: "pointerCaptured", value: true}); }
         if (this.locked && !locked) {
           this.engine.command({cmd: "pointerCaptured", value: false});
           const play = this.state?.play?.state;
@@ -2498,7 +2504,16 @@ class StudioPage {
     });
     this.canvas.addEventListener("mousedown", e => { if (document.pointerLockElement === this.canvas) e.preventDefault(); });
     // The browser left fullscreen (its Escape, its own F11): the immersive view ends with it.
-    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && this.immersiveView) this.toggleImmersive(false); });
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && this.immersiveView) this.toggleImmersive(false);
+      // (which comes first - this event or the lock's loss - is the browser's: decided once both have come)
+      if (this.relockAfterFullscreen) setTimeout(() => {
+        if (!this.relockAfterFullscreen) return;
+        this.relockAfterFullscreen = false;
+        if (!document.pointerLockElement) { this.relocked = true; this.input.lock(); }   // (the F11 key's gesture still holds)
+        else this.releasingLock = false;
+      }, 100);
+    });
   }
 
   /**
