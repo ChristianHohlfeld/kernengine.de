@@ -175,7 +175,18 @@ export class BrowserInput {
     if (lockTarget && (on.onLook || on.onLock)) {
       const hold = v => Math.max(-420, Math.min(420, Number(v) || 0));
       listen(document, "mousemove", event => { if (this.locked) on.onLook?.(hold(event.movementX), hold(event.movementY), event); });
-      listen(document, "pointerlockchange", () => on.onLock?.(this.locked, {focused: document.hasFocus()}));
+      // Each pointerlockchange is one change of the lock, told in order. The page may see one late: locked, and given
+      // back right away (exitPointerLock), before the event of the lock comes - pointerLockElement then says "free"
+      // at both events, and reading it would tell no change at all (a Play that Escape should stop plays on). So an
+      // event stands for the state before it, turned over; once the events have come (a task later), what
+      // pointerLockElement says holds, should one have gone missing.
+      let told = this.locked, events = 0;
+      const tell = locked => { told = locked; on.onLock?.(locked, {focused: document.hasFocus()}); };
+      listen(document, "pointerlockchange", () => {
+        const at = ++events;
+        tell(!told);
+        setTimeout(() => { if (at === events && told !== this.locked) tell(this.locked); });
+      });
     }
     if (on.onKey) {
       listen(window, "keydown", event => on.onKey(event, true));

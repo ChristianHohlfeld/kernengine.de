@@ -114,6 +114,11 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs`: LLVMs dynamisches Linken). Unverändert läuft SpawnCity im
   Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
 
+- Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
+  Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
+  Event des Fangens (schnelle Rechner, die CI ab 15.12.2026), sagten beide „frei“, und Escape beendete Play nicht – `main`
+  war davon rot (`input_e2e.mjs` prüft es jetzt direkt).
+
 Die Lücke, um die es geht:
 
 - Eine Klasse gilt für genau den Graphen, aus dem sie gebaut wurde, samt seiner Bibliotheken (`logic::blueprint_key`).
