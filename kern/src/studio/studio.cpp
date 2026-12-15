@@ -967,6 +967,10 @@ bool Studio::play(game::SimMode mode, bool level) {
 }
 
 void Studio::stop() {
+  if (play_after_classes_) {   // (Play Project waits for classes being compiled: it does not start then)
+    play_after_classes_ = false;
+    report("Play Project will not start");
+  }
   if (project_play_) { stop_project(); return; }
   if (play_ == PlayState::editing) return;
   if (trainer_open()) { close_trainer(); return; }  // the stage is the Lehrer's: stopping it leaves the workspace

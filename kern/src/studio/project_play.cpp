@@ -29,6 +29,15 @@ Engine* Studio::project_engine() { return project_play_ ? &project_play_->runtim
 game::Program* Studio::project_program() { return project_play_ ? &project_play_->app.program : nullptr; }
 game::Program* Studio::preview_program() { return project_preview_ ? &project_preview_->app.program : nullptr; }
 
+const std::vector<std::string>& Studio::classes_missing() {
+  const std::string of = classes_state() + " " + std::to_string(logic::native_blueprint_count());
+  if (of != classes_of_) {
+    classes_of_ = of;
+    classes_missing_ = game::blueprints_without_class(&project_, level_);
+  }
+  return classes_missing_;
+}
+
 bool Studio::start_world_preview() {
   // the project as it is now, its start level the open one - as Play Project takes it
   game::Project pr = project_;
@@ -50,33 +59,11 @@ bool Studio::start_world_preview() {
     ok = p->runtime.start(r_->width(), r_->height());
     if (!ok) { why = last_error(); p->runtime.stop(); }
   }
-  // A program Blueprint changed in the editor - or one that uses it - no longer runs as the class the editor was built
-  // with: it runs in the interpreter, many times slower (SpawnCity's frames ten times as long, the editor at 1 fps with
-  // them: Chris, 14.12.2026). The preview waits for this state rather than stall the editor; Play runs the game as it
-  // is, and the next edit (an undo too) tries again.
-  std::vector<std::string> native;
-  if (ok)
-    if (const logic::Runtime* rt = p->app.program.runtime())
-      for (const auto& inst : rt->instances())
-        if (inst->native()) native.push_back(inst->name());
-  if (ok && preview_native_of_ == pr.name) {
-    std::string lost;
-    for (const std::string& n : preview_native_)
-      if (std::find(native.begin(), native.end(), n) == native.end()) lost += (lost.empty() ? "" : ", ") + n;
-    if (!lost.empty()) {
-      p->runtime.stop();
-      ok = false;
-      why = "since the change " + lost + " runs in the interpreter, not as the class the editor was built with - many times slower; "
-            "Play runs the game, an edit (or undo) shows it again";
-    }
-  }
   if (!ok) {
     preview_refused_ = state + "\n" + why;
     report("The game's world could not be shown: " + why, "warn");
     return false;
   }
-  preview_native_ = std::move(native);
-  preview_native_of_ = pr.name;
   world_->set_layers(layer::level_hidden);   // (its world is what the viewport shows - the level's meshes rest)
   preview_level_ = level;
   preview_scene_rev_ = scene_revision_;
@@ -94,6 +81,11 @@ void Studio::stop_world_preview() {
 }
 
 void Studio::update_world_preview(f64 now_ms) {
+  if (play_after_classes_ && play_ == PlayState::editing && !project_play_ && classes_missing().empty()) {
+    play_after_classes_ = false;
+    play_project();
+    return;
+  }
   if (play_ != PlayState::editing || project_play_ || net_ || trainer_open() || !plays_project_game()) {
     stop_world_preview();
     return;
@@ -108,9 +100,10 @@ void Studio::update_world_preview(f64 now_ms) {
       preview_project_rev_ = project_rev_;
       preview_changed_ms_ = now_ms;
     }
-    if (preview_changed_ms_ >= 0 && now_ms - preview_changed_ms_ > 1500) stop_world_preview();
+    // (and once the classes of what changed are in: until then the world stays as it was - classes_missing)
+    if (preview_changed_ms_ >= 0 && now_ms - preview_changed_ms_ > 1500 && classes_missing().empty()) stop_world_preview();
   }
-  if (!project_preview_ && !start_world_preview()) return;
+  if (!project_preview_ && (!classes_missing().empty() || !start_world_preview())) return;
   ProjectPlay& p = *project_preview_;
   const Viewport& v = views_[active_view_];
   p.runtime.set_view({v.rect.x, v.rect.y, v.rect.w, v.rect.h}, layer::scene);
@@ -135,6 +128,15 @@ bool Studio::play_project(std::string* error) {
   if (project_play_) return true;
   if (trainer_open()) return refuse("the Lehrer's stage is open - close it first");
   if (play_ != PlayState::editing) return refuse("Play or Simulate runs - stop it first (Esc)");
+  // (its Blueprints run as their classes, never in the interpreter: those the page still compiles first - it starts then)
+  if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
+    play_after_classes_ = true;
+    std::string names;
+    for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
+    report("Play Project starts once the classes of " + names + " are compiled");
+    return true;
+  }
+  play_after_classes_ = false;
   stop_world_preview();   // (one App of the project at a time: the played one)
   end_gizmo(false);
   for (auto& v : views_) end_drag(v);

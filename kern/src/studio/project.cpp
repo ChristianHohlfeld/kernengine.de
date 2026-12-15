@@ -143,7 +143,7 @@ json::Value Studio::project_json() const {
 
 json::Value Studio::project_command(const std::string& name, const json::Value& c) {
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
-  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses") return fail_result("Stop playing to change the project");
+  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState") return fail_result("Stop playing to change the project");
   if (name == "projectNew") {
     game::Project p;
     if (!str("name").empty()) p.name = str("name");
@@ -196,6 +196,32 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     r.set("classes", made.classes);
     r.set("blueprints", static_cast<u32>(made.blueprints));
     return r;
+  }
+  if (name == "projectClassesState") {
+    // (the page's compilation of the classes the project's Blueprints have not: compileClasses in studio.mjs) - said in the
+    // Output Log and the status bar, outside the viewport; one that failed is not tried again for that state of the project
+    const std::string of = str("of"), state = str("state");
+    std::string names;
+    for (const json::Value& n : c["missing"].items()) names += (names.empty() ? "" : ", ") + (n.is_string() ? n.as_string() : std::string());
+    if (state == "compiling") report("Compiling the classes of " + names + " (their C++, by LLVM in this page)");
+    else if (state == "loaded") {
+      const std::vector<std::string>& still = classes_missing();
+      if (!still.empty() && of == classes_state()) {
+        std::string left;
+        for (const std::string& n : still) left += (left.empty() ? "" : ", ") + n;
+        classes_failed_ = of;
+        report("The classes are compiled, but " + left + " still has none - the editor's key of the Blueprint and its class's differ", "error");
+      } else {
+        char took[32];
+        std::snprintf(took, sizeof took, "%.1f", c["seconds"].as_number());
+        report("Compiled the classes of " + names + " in " + took + " s - they run now");
+      }
+    } else if (state == "failed") {
+      if (of == classes_state()) classes_failed_ = of;
+      play_after_classes_ = false;
+      report("The classes of " + names + " could not be compiled: " + str("error"), "error");
+    } else return fail_result("projectClassesState: state is compiling, loaded or failed");
+    return ok_result();
   }
   if (name == "projectSaved") {
     project_saved_rev_ = project_rev_;

@@ -1889,11 +1889,13 @@ struct AnyField {
 template <class S, std::size_t... I> constexpr bool takes_fields(std::index_sequence<I...>) {
   return requires { S{(static_cast<void>(I), AnyField{})...}; };
 }
-/// How many fields the aggregate S has (a struct of a Blueprint: StructType::kMaxFields at most).
-template <class S, std::size_t N = StructType::kMaxFields> constexpr std::size_t field_count() {
-  if constexpr (N == 0) return 0;
-  else if constexpr (takes_fields<S>(std::make_index_sequence<N>{})) return N;
-  else return field_count<S, N - 1>();
+/// How many fields the aggregate S has (a struct of a Blueprint: StructType::kMaxFields at most): the first N whose
+/// N + 1 initializers it does not take - an aggregate takes as many as it has fields, and fewer. Counted up from none,
+/// a struct of n fields costs n + 1 tries of at most n + 1 initializers. (Counted down from kMaxFields, every struct cost
+/// 96 tries of up to 96 each: a third of the time clang took for SpawnCity's classes, clang -ftime-trace.)
+template <class S, std::size_t N = 0> constexpr std::size_t field_count() {
+  if constexpr (N < StructType::kMaxFields && takes_fields<S>(std::make_index_sequence<N + 1>{})) return field_count<S, N + 1>();
+  else return N;
 }
 /// Calls f(fields...) with the fields of the aggregate `s`, in their order.
 /// (Always compiled where it is called: it is only the fields handed on.)

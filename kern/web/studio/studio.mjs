@@ -135,7 +135,7 @@ async function moduleSources() {
   return (window.KERN_SOURCES = {kern: await get("../kern.mjs"), audio: await get("../audio.mjs"), game: await get("./game.mjs")});
 }
 
-export async function startStudio({url = null, base64 = null, bytes = null} = {}) {
+export async function startStudio({url = null, base64 = null, bytes = null, compiler = null} = {}) {
   if (base64 == null && bytes == null && url) {
     const response = await fetch(url);
     if (!response.ok) throw Error(`${url} - ${response.status} (build it with tools/build_studio.sh)`);
@@ -145,6 +145,7 @@ export async function startStudio({url = null, base64 = null, bytes = null} = {}
   const kern = await loadKern({bytes, base64});
   const engine = new StudioEngine(kern);
   const page = new StudioPage(kern, engine, () => base64 ?? toBase64(bytes));
+  page.compiler = compiler;   // (the folder of the compiler of the project's classes: compile_worker.mjs, tools/build_compiler.sh)
   page.start();
   applyAudioPrefs(engine);  // music / effects switches remembered on this device
   window.KernStudio = page.api();
@@ -366,6 +367,7 @@ class StudioPage {
       if (this.status.net) this.netSeen = true;
       else if (this.netSeen) { this.netSeen = false; if (this.net.active) this.net.close(); }
       this.renderStatus(this.status);
+      this.compileClasses(this.status.classes);
       if (time - this.lastTexturePoll > 200) { this.lastTexturePoll = time; this.engine.pollTextures(MAX_TEXTURE_SIDE); this.engine.pollSounds(this.audio); this.engine.loadPolicies().catch(() => {}); }
       if (time - this.lastSavePoll > 500) { this.lastSavePoll = time; this.autosave(time); this.saveSettings(); this.rememberLast(time); }
     } catch (error) {
@@ -1102,8 +1104,8 @@ class StudioPage {
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
   }
   /** The classes of an example project (<name>.classes.wasm, where the published editor holds the project - projects/<name>/
-   *  - or where a build of the repository puts them - generated/), loaded into this module once. A page without them
-   *  runs the project's Blueprints compiled from their graphs (the JIT) or in the interpreter, and says so. */
+   *  - or where a build of the repository puts them - generated/), loaded into this module once. Without them its
+   *  Blueprints are compiled here, as a changed one is (compileClasses). */
   async loadExampleClasses(name) {
     this.loadedClasses ??= new Set();
     if (this.loadedClasses.has(name)) return;
@@ -1124,6 +1126,44 @@ class StudioPage {
       return;
     }
     console.warn(`[kern] ${name}: no classes beside the project - its Blueprints run from their graphs`);
+  }
+  /** The project's Blueprints that have no class in the editor yet (status.classes, Studio::classes_missing - changed or
+   *  new): their C++, as the build writes it (projectClasses), compiled by LLVM in a worker (compile_worker.mjs, in the
+   *  folder `this.compiler`) and loaded into the editor (KernModule.loadClasses). The game's world in the viewport and
+   *  Play Project wait for them; nothing of the project runs in the interpreter. Each state of the project ("of") is
+   *  compiled once; one that is no longer wanted (an edit, an undo) stops its compilation - the worker ends - and the next
+   *  starts. */
+  compileClasses(wanted) {
+    if (this.classesBusy && this.classesBusy !== wanted?.of) {
+      this.compileWorker?.terminate();
+      this.compileWorker = null;
+      this.compileDone?.({aborted: true});
+      this.classesBusy = null;
+    }
+    if (!wanted || this.classesBusy || this.classesTried === wanted.of) return;
+    const of = wanted.of;
+    this.classesTried = this.classesBusy = of;
+    const say = (state, more = {}) => this.engine.command({cmd: "projectClassesState", state, of, missing: wanted.missing, ...more});
+    (async () => {
+      const text = this.engine.command({cmd: "projectClasses"});
+      if (!text.ok) throw new Error(text.error || "projectClasses failed");
+      if (!this.compiler) throw new Error("this page has no compiler for the project's classes");
+      say("compiling");
+      this.compileWorker ??= new Worker(new URL("compile_worker.mjs", this.compiler), {type: "module"});
+      const worker = this.compileWorker;
+      const result = await new Promise(resolve => {
+        this.compileDone = resolve;
+        worker.onmessage = ({data}) => resolve(data);
+        worker.onerror = e => resolve({ok: false, error: `the compiler did not start: ${e.message || "error"}`});
+        worker.postMessage({id: of, text: text.text});
+      });
+      if (result.aborted) return;
+      if (!result.ok) throw new Error(result.error);
+      const missing = await this.kern.loadClasses(result.bytes);
+      if (missing.length) throw new Error(`the classes need what this editor does not have: ${missing.slice(0, 8).join(", ")}`);
+      say("loaded", {seconds: result.seconds});
+    })().catch(error => say("failed", {error: String(error.message || error)}))
+      .finally(() => { if (this.classesBusy === of) this.classesBusy = null; });
   }
   initProject() {
     $("#fileProject").onchange = async e => {

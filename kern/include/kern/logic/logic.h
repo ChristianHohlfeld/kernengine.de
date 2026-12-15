@@ -1339,6 +1339,11 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
+/// Is a class registered under this key (register_native_blueprint): a Blueprint with that key runs as it.
+bool native_blueprint_registered(u64 key);
+/// How many keys have a class: more once a module of classes is loaded (KernModule.loadClasses) - what was worked out
+/// from which Blueprints have a class is worked out again then.
+std::size_t native_blueprint_count();
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test

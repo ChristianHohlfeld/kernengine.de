@@ -134,7 +134,9 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   const stand = () => page.evaluate(() => document.querySelector('.kern-ui [data-id="stand"]')?.textContent ?? "");
   const coins = () => page.evaluate(() => document.querySelector('.kern-ui [data-id="muenzen"][data-kind="bar"]')?.textContent ?? "");
   const punkte = async () => Number((/Punkte (\d+)/.exec(await stand()) ?? [0, -1])[1]);
-  check(await until(async () => /Level 1\/2/.test(await stand()), 90000), "the App's widget shows level 1 over the viewport (" + (await stand()) + ")");
+  // (its Blueprints are compiled in the page first - the editor has no classes of them: docs/studio.md "Klassen" - and the
+  // game starts when they are in)
+  check(await until(async () => /Level 1\/2/.test(await stand()), 300000), "the App's widget shows level 1 over the viewport (" + (await stand()) + ")");
   check(await punkte() === 0 && /Bestwert/.test(await stand()), "it starts with 0 points and names the best score");
   await page.keyboard.down("ArrowUp");
   check(await until(async () => await punkte() >= 10, 90000), "an arrow key rolls the marble over a coin: the App's points go up (" + (await stand()) + ")");

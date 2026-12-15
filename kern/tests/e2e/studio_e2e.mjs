@@ -712,8 +712,11 @@ const vpCenter = async (page, i = 0) => {
       const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
       check(!begin.ok && /a library keeps nothing/.test(begin.error || ""), "spawncity: Begin Play is not taken into a library");
       check((await cmd(sc, {cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok, "spawncity: a node added to spiel_cpp");
-      check(await until(async () => (await state(sc)).log.some(e => /runs in the interpreter/.test(e[1])) && !(await status(sc)).worldPreview, 60000),
-            "spawncity: the changed game's world waits and says why");
+      // (its class and the App's - which uses it - are compiled in the page now; the world stays as it was meanwhile, nothing
+      // of the game runs in the interpreter: docs/studio.md "Klassen")
+      check(await until(async () => { const s = await status(sc); return s.worldPreview && ["spiel_cpp", "SpawnCity"].every(n => s.classes?.missing?.includes(n)); }, 60000) &&
+            await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
+            "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
       const meanwhile = await framesIn2s();
       check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
@@ -763,7 +766,8 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "logicClose"});
     const played = await cmd(page, {cmd: "playProject"});
     check(played.ok, "play project: it starts" + (played.ok ? "" : ": " + played.error));
-    check(await until(async () => await page.locator('.kern-ui [data-id="punkte"]').count() === 1), "play project: the App's widget is drawn over the viewport");
+    // (the App's class is compiled in the page first - the editor has none of it: docs/studio.md "Klassen" - and it starts then)
+    check(await until(async () => await page.locator('.kern-ui [data-id="punkte"]').count() === 1, 300000), "play project: the App's widget is drawn over the viewport");
     // The mouse is the game's, as in Unreal's Play In Editor: a click captures it (the game sees it locked, and the
     // button), Shift+F1 gives it back while the game plays on, a click takes it again.
     {

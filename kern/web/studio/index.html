@@ -290,7 +290,7 @@
 </script>
 <script type="module">
 import {startStudio} from "./studio.mjs";
-startStudio({url: new URL("../../../generated/kern_studio.wasm", import.meta.url)}).catch(error => {
+startStudio({url: new URL("../../../generated/kern_studio.wasm", import.meta.url), compiler: new URL("../../../generated/compiler/", import.meta.url)}).catch(error => {
   const n = document.getElementById("engineNotice");
   n.style.display = "block";
   n.textContent = "Kern Studio failed to start: " + error.message;

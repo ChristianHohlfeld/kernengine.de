@@ -316,6 +316,9 @@ jobs:
           # (and its Blueprints as their C++ classes, the module the editor loads when it opens the project - tools/build_studio.sh)
           cp generated/spawncity.classes.wasm _site/editor/projects/spawncity/ && cp generated/spawncity.classes.wasm _site/generated/
           cp generated/kern_studio.wasm _site/generated/
+          # The compiler of the classes of a changed Blueprint (tools/build_compiler.sh): the editor finds it at
+          # ../generated/compiler/ - from /editor/ as from /generated/studio.html and the module page
+          cp -r generated/compiler _site/generated/compiler
           # The Lehrer (docs/lehrer.md) is a workspace of the editor; the module its workers train
           # with lies beside the editor (and in generated/ for the module page kern/web/studio/).
           cp generated/kern_lehrer.wasm _site/editor/

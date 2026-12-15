@@ -5,8 +5,9 @@
 // with (compile_kit.tar.gz: tools/compile_kit.sh). Nothing is kept between two compilations but the compiler itself and
 // the kit, as they were fetched: every compilation compiles the whole text.
 //
-//   postMessage({id, text, base})  ->  {id, ok: true, bytes, seconds} | {id, ok: false, error}
-//   base: the folder of the editor's page (where llvm/ and compile_kit.tar.gz lie)
+//   postMessage({id, text})  ->  {id, ok: true, bytes, seconds} | {id, ok: false, error}
+//
+// It lies in the compiler's folder (tools/build_compiler.sh) with llvm/ and compile_kit.tar.gz beside it.
 
 let tools = null;   // {runClang, kit}: fetched with the first compilation
 
@@ -31,8 +32,9 @@ function untar(bytes) {
   return tree;
 }
 
-async function load(base) {
+async function load() {
   if (tools) return tools;
+  const base = new URL("./", import.meta.url);
   const {runClang} = await import(new URL("llvm/bundle.js", base).href);
   const response = await fetch(new URL("compile_kit.tar.gz", base));
   if (!response.ok) throw new Error(`compile_kit.tar.gz: ${response.status}`);
@@ -44,12 +46,12 @@ async function load(base) {
   return tools;
 }
 
-self.onmessage = async ({data: {id, text, base}}) => {
+self.onmessage = async ({data: {id, text}}) => {
   const started = performance.now();
   let log = "";
   const stderr = bytes => { if (bytes) log += new TextDecoder().decode(bytes); };
   try {
-    const {runClang, kit, flags} = await load(base);
+    const {runClang, kit, flags} = await load();
     const files = {...kit, "classes.cpp": new TextEncoder().encode(text)};
     // (the kit lies at the root of the compiler's files; libc++ first, as wasi-sdk's clang finds it beside its C library)
     const compiled = await runClang(["clang++", ...flags, "--sysroot=/sysroot", "-nostdinc++", "-isystem", "/sysroot/include/wasm32-wasip1/c++/v1",
