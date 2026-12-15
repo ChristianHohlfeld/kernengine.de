@@ -30,8 +30,6 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Der Editor trägt die Blueprints seiner Beispielprojekte als C++-Klassen in sich (`tools/build_studio.sh`:
   `kern/build.sh --classes-of`). Unverändert läuft SpawnCity im Editor darum so schnell wie das Spiel: Die Stadt steht
   im Viewport, Play spielt das Spiel.
-- Der Editor sagt, in welcher Stufe ein Blueprint läuft: die C++-Ansicht neben dem Namen, das Output Log, sobald
-  Blueprints eines Spiels ohne ihre Klasse laufen (`Studio::say_tiers`, `kern/docs/studio.md` „Beispielprojekte“).
 
 Die Lücke, um die es geht:
 
@@ -69,8 +67,9 @@ gibt es (`kern/tests/logic_cases.h`, `game_cases.h`, die Tests „compiled as C+
 
 Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach veröffentlicht und dort geprüft:
 
-1. **Erledigt:** Der Editor sagt die Stufe ehrlich (C++-Ansicht, Output Log); die falschen Warnungen im Haupt-Blueprint
-   sind weg; der Test mit der Wanduhr misst Rechenzeit.
+1. **Erledigt:** die falschen Warnungen im Haupt-Blueprint sind weg (#114); der Test mit der Wanduhr misst Rechenzeit
+   (#113). Eine Anzeige „läuft im Interpreter“ ist ausdrücklich keine Lösung (Chris, 2026-12-15: inakzeptabel) – der
+   Rückfall selbst muss weg, nicht beschrieben werden.
 2. **Als Nächstes:** die Messlatte. `kern/games/spawncity/tests/tempo/` misst drei Wege – Quelle, Projekt als Klassen,
    Projekt im Interpreter – und läuft in CI mit einer Grenze, die mit jedem Schritt enger wird. Dazu ein Test im
    Browser: Blueprint ändern → die Stadt steht, Play geht. (`tempo.cpp` liest heute `text(sc_hud(&n), n)`; die
@@ -107,7 +106,7 @@ machen.
 ## Bauen und prüfen
 
 - Native Tests der Engine (ASan, UBSan): `kern/tests/run.sh` – ein Teil des Namens wählt aus:
-  `kern/tests/run.sh studio_says`.
+  `kern/tests/run.sh studio_logic`.
 - Die Engine als WebAssembly: `kern/build.sh` (wasi-sdk 25, `WASI_SDK`); der Editor als eine Seite: `tools/build_studio.sh`.
 - Ein Spiel nativ aus seinem Projekt: `kern/tools/build_native.sh --project <x.kproject> [--classes] -o <out> <quellen>`.
 - Tests im Browser (Playwright): `kern/tests/e2e/blueprint_e2e.mjs` (Blueprint-Editor),
