@@ -114,6 +114,7 @@ const vpCenter = async (page, i = 0) => {
   // A camera drag locks the pointer, as in Unreal: no screen edge stops the turn, and releasing the
   // button gives the pointer back (Studio::navigation_lock).
   {
+    const camera = (await status(page)).camera;   // (put back after: the checks below look where it looked)
     await page.mouse.move(c.x, c.y);
     await page.mouse.down({button: "right"});
     await page.mouse.move(c.x + 20, c.y, {steps: 2});
@@ -127,6 +128,7 @@ const vpCenter = async (page, i = 0) => {
     await page.mouse.up({button: "right"});
     check(await until(() => page.evaluate(() => !document.pointerLockElement), 5000), "releasing the right button gives the pointer back");
     check(await page.locator(".menu").count() === 0, "a locked right-drag does not open the context menu");
+    await cmd(page, {cmd: "viewCamera", viewport: 0, position: camera.position, yaw: camera.yaw, pitch: camera.pitch});
   }
   // F11 as Unreal's immersive mode: the active viewport alone over the whole screen; F11 again brings the editor back.
   const immersive = () => page.evaluate(() => {
