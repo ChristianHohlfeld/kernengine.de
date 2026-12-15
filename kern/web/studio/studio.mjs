@@ -427,6 +427,25 @@ class StudioPage {
   }
 
   /** Edit > Reset Settings to Defaults: the engine reset its settings; the page resets its own (panels, drawer). */
+  // F11, as Unreal's immersive mode: the active viewport alone fills the screen - no menus, panels or toolbars,
+  // the page in fullscreen - in editing as while a game plays in it; F11 again (or the browser leaving
+  // fullscreen) brings the editor back with the layout it had.
+  toggleImmersive(on = !this.immersiveView) {
+    if (on === !!this.immersiveView) return;
+    this.immersiveView = on;
+    $("#app").classList.toggle("immersive-view", on);
+    if (on) {
+      this.layoutBeforeImmersive = this.state?.prefs?.layout;
+      if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: "single"});
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: this.layoutBeforeImmersive});
+      this.layoutBeforeImmersive = null;
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    }
+    this.flushUi();
+  }
+
   resetPageSettings() {
     try { localStorage.removeItem(LAYOUT_KEY); } catch { /* unavailable */ }
     const root = document.documentElement.style;
@@ -483,10 +502,7 @@ class StudioPage {
         break;
       case "toggleDrawer": this.toggleDrawer(); break;
       case "toggleLog": this.toggleDrawer("log"); break;
-      case "fullscreen":
-        if (document.fullscreenElement) document.exitFullscreen();
-        else document.documentElement.requestFullscreen?.().catch(() => {});
-        break;
+      case "fullscreen": this.toggleImmersive(); break;
       case "rename": this.startRename(a.id || this.state?.selection?.at(-1)); break;
       case "netOpen":
         openNetwork(this.engine, this.net, a).then(r => {
@@ -2481,6 +2497,8 @@ class StudioPage {
       if (entries.length) this.openMenu(entries, e.clientX, e.clientY);
     });
     this.canvas.addEventListener("mousedown", e => { if (document.pointerLockElement === this.canvas) e.preventDefault(); });
+    // The browser left fullscreen (its Escape, its own F11): the immersive view ends with it.
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && this.immersiveView) this.toggleImmersive(false); });
   }
 
   /**

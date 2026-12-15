@@ -126,6 +126,15 @@ const vpCenter = async (page, i = 0) => {
     check(await until(() => page.evaluate(() => !document.pointerLockElement), 5000), "releasing the right button gives the pointer back");
     check(await page.locator(".menu").count() === 0, "a locked right-drag does not open the context menu");
   }
+  // F11 as Unreal's immersive mode: the active viewport alone over the whole screen; F11 again brings the editor back.
+  const immersive = () => page.evaluate(() => {
+    const r = document.getElementById("viewArea").getBoundingClientRect();
+    return document.getElementById("app").classList.contains("immersive-view") && r.width >= innerWidth - 1 && r.height >= innerHeight - 1;
+  });
+  await page.keyboard.press("F11");
+  check(await until(immersive, 5000), "F11 shows the viewport alone over the whole screen");
+  await page.keyboard.press("F11");
+  check(await until(async () => !(await immersive()), 5000), "F11 again brings the editor back");
 
   // Tools by keyboard and toolbar.
   await page.keyboard.press("KeyE");
@@ -780,6 +789,12 @@ const vpCenter = async (page, i = 0) => {
       check(!!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: Shift+F1 does not stop it");
       await page.mouse.click(v.x, v.y);
       check(await until(locked, 5000), "play project: a click captures it again");
+      // F11 is the editor's while the game plays (Unreal): the game alone over the whole screen, and back
+      const whole = () => page.evaluate(() => document.getElementById("app").classList.contains("immersive-view"));
+      await page.keyboard.press("F11");
+      check(await until(whole, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: F11 shows the game over the whole screen, it plays on");
+      await page.keyboard.press("F11");
+      check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
       // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
       await page.evaluate(() => document.exitPointerLock());
       check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
