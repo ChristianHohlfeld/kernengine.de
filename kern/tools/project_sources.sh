@@ -13,7 +13,8 @@
 #
 # kern/build.sh --project and kern/tools/build_native.sh --project use it; a game does not list them itself. --classes-only
 # is for a program that opens the project itself - Kern Studio, whose example projects run as their classes as long as
-# their Blueprints are as they were written (kern/build.sh --classes-of; an edited one runs in the JIT or the interpreter).
+# their Blueprints are as they were written (a module of them: tools/blueprint_module.sh; kern/build.sh --classes-of builds
+# them in).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="${1:?usage: kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]}"
