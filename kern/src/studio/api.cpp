@@ -165,6 +165,14 @@ KERN_EXPORT(kern_studio_pending_policies) const char* kern_studio_pending_polici
   if (robot)
     for (const char* file : {"play.onnx"})
       if (!game::walker_policy(file)) list.push(file);
+  // The networks of a robot built with other servos (ControllerComponent::servos: Kern's, kern/policies/).
+  for (const game::Actor& a : g_host->studio->level().actors)
+    if (a.controller && a.controller->mode == game::ControlMode::walker)
+      for (const std::string& file : game::walker_network_files(a.controller->servos)) {
+        bool listed = false;
+        for (const json::Value& f : list.items()) listed = listed || f.as_string() == file;
+        if (!listed && !game::walker_policy(file)) list.push(file);
+      }
   return answer(list);
 }
 

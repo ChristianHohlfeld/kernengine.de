@@ -56,6 +56,16 @@ void register_walker_policy(std::shared_ptr<const WalkerPolicy> policy);
 /// GameWorld::walker_skill runs without the level having taught it.
 bool is_walker_move(std::string_view name);
 std::shared_ptr<const WalkerPolicy> walker_policy(std::string_view file);
+/// The networks of a robot (ControllerComponent::servos), by their role in Pollen's set ("velstand.onnx",
+/// "alpha_walking.onnx", "alpha_stand.onnx"): Pollen's Micro Duck ("xl330") walks on Pollen's set; a robot built with
+/// other servos on what Kern's Lehrer trained for them (kern/policies, kRobotNetworks in walker_policy.cpp). It has
+/// no velstand until one is trained for it - then it walks on its pair (walker_has_network); until a stand-up network
+/// is trained for it, Pollen's alpha_stand stands it (as kern_robotd: tools/kern_robotd_networks.S). Null: not loaded.
+std::shared_ptr<const WalkerPolicy> walker_policy_of(std::string_view servos, std::string_view role);
+/// Whether that robot has a network of that role at all (loaded or not).
+bool walker_has_network(std::string_view servos, std::string_view role);
+/// The files of kern/policies a robot built with `servos` walks on (the page loads them: kern_studio_pending_policies).
+std::vector<std::string> walker_network_files(std::string_view servos);
 std::vector<std::string> walker_policy_files();
 
 /// The Micro Duck's policy set manifest (manifest.json of microduck-policies, built in).

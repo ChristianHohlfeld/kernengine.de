@@ -452,6 +452,37 @@ std::shared_ptr<const WalkerPolicy> walker_policy(std::string_view file) {
   return nullptr;
 }
 
+namespace {
+/// Kern's networks for robots built with other servos than Pollen's, by their role in Pollen's set: each one the
+/// newest that passed its check (kern/policies/README.md).
+struct RobotNetwork { const char* servos; const char* role; const char* file; };
+constexpr RobotNetwork kRobotNetworks[] = {
+    {"hd1910", "alpha_walking.onnx", "velocity_hd1910.onnx"},
+};
+}  // namespace
+
+bool walker_has_network(std::string_view servos, std::string_view role) {
+  if (servos == "xl330") return true;
+  for (const RobotNetwork& n : kRobotNetworks)
+    if (servos == n.servos && role == n.role) return true;
+  return false;
+}
+
+std::shared_ptr<const WalkerPolicy> walker_policy_of(std::string_view servos, std::string_view role) {
+  if (servos == "xl330") return walker_policy(role);
+  for (const RobotNetwork& n : kRobotNetworks)
+    if (servos == n.servos && role == n.role) return walker_policy(n.file);
+  if (role == "alpha_stand.onnx") return walker_policy(role);  // (no stand-up network of its own yet: Pollen's)
+  return nullptr;
+}
+
+std::vector<std::string> walker_network_files(std::string_view servos) {
+  std::vector<std::string> out;
+  for (const RobotNetwork& n : kRobotNetworks)
+    if (servos == n.servos) out.push_back(n.file);
+  return out;
+}
+
 std::vector<std::string> walker_policy_files() {
   walker_policy("velstand.onnx");
   std::vector<std::string> out;

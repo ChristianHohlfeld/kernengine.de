@@ -1198,7 +1198,9 @@ void GameWorld::create_walkers() {
     w->voice_seed = audio::duck_seed_from_id(a.name + "#" + std::to_string(a.id));
     w->voice_rng = w->voice_seed | 1u;
     w->rollers = a.controller->rollers;
-    w->alpha_gait = a.controller->gait == "alpha";
+    w->servos = a.controller->servos;
+    // (a robot without a velstand of its own walks on its pair: walker_has_network)
+    w->alpha_gait = a.controller->gait == "alpha" || !walker_has_network(w->servos, "velstand.onnx");
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
     w->pickup_watch = a.controller->pickup == "on" ? WalkerBrain::PickupWatch::on : a.controller->pickup == "off" ? WalkerBrain::PickupWatch::off : WalkerBrain::PickupWatch::automatic;
@@ -2050,12 +2052,12 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
     walking = true;
-  } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx")) {
-    net = walker_policy("alpha_stand.onnx");
+  } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy_of(w.servos, "alpha_stand.onnx")) {
+    net = walker_policy_of(w.servos, "alpha_stand.onnx");
     scale = kStandingActionScale;
     w.driving = "stand";
   } else {
-    net = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+    net = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
     w.driving = "walk";
     walking = true;
   }
@@ -2400,9 +2402,10 @@ void GameWorld::drive_walkers(f32 h) {
       // Pollen's is (else alpha_stand, with nothing under its feet, throws the legs about).
       bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
       if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
-        const std::shared_ptr<const WalkerPolicy> walks = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+        const std::shared_ptr<const WalkerPolicy> walks = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
         const f32 twist = std::sqrt(w.command[0] * w.command[0] + w.command[1] * w.command[1] + w.command[2] * w.command[2]);
-        const bool stands_on_pollens = w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx");
+        const std::shared_ptr<const WalkerPolicy> stands = walker_policy_of(w.servos, "alpha_stand.onnx");
+        const bool stands_on_pollens = w.alpha_gait && twist <= kStandingThreshold && stands && stands->meta("lehrer").empty();
         enabled = !walks || walks->meta("lehrer").empty() || stands_on_pollens;
       }
       const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
