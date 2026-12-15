@@ -52,7 +52,10 @@ namespace kern {
 /// A variable of a header that is one for the whole program - its identity or its state counts - also where a module of
 /// Blueprint classes compiled later is loaded into the program (KernModule.loadClasses, kern/web/kern.mjs: LLVM's dynamic
 /// linking). Default visibility: the module reaches the program's variable through its GOT, never a copy of its own (the
-/// loader binds it to the program's, or to the module's where the program has none). Functions stay as they are.
+/// loader binds it to the program's, or to the module's where the program has none). Functions stay as they are. Not for
+/// a variable of a template of a type: an instance is no more visible than its arguments, and a module of classes is
+/// compiled with wasm's default, hidden - a copy of its own after all (the class of an engine object is a number for that:
+/// EngineObjects::Kind).
 #if defined(__GNUC__) || defined(__clang__)
 #define KERN_SHARED __attribute__((visibility("default")))
 #else

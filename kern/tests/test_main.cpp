@@ -8846,6 +8846,24 @@ TEST(engine_calls_mixer_is_the_mixer) {
 // a class of the engine and no i64 pin does; what makes an object gives one of its class, what ends one takes one. (The
 // generator stops on a pin of an object that is no Object - tools/engine_api.py, table_text.) Handle of Object is the one
 // way to an Int; no i64 becomes an Object.
+// The class of an engine object is a number made from its C++ name (EngineObjects::Kind): the same in every module of the
+// program - a module of Blueprint classes loaded later names a class as the program does. No two classes have one, and
+// each is its name as the compiler spells it (cpp_name_of).
+TEST(engine_object_kinds_are_one_per_class) {
+  std::unordered_map<logic::EngineObjects::Kind, std::string> seen;
+  int classes = 0;
+  for (const logic::EngineClass& c : logic::engine_classes()) {
+    const auto [at, fresh] = seen.emplace(logic::EngineObjects::kind_named(c.cpp), c.cpp);
+    if (!fresh) std::printf("the engine classes %s and %s have one Kind\n", at->second.c_str(), c.cpp);
+    CHECK(fresh);
+    ++classes;
+  }
+  CHECK(classes > 30);
+  CHECK(logic::EngineObjects::kind<kern::physics::World>() == logic::EngineObjects::kind_named("kern::physics::World"));
+  CHECK(logic::EngineObjects::kind<kern::game::GameWorld>() == logic::EngineObjects::kind_named("kern::game::GameWorld"));
+  CHECK(logic::EngineObjects::kind<kern::Engine>() != logic::EngineObjects::kind<kern::Renderer>());
+}
+
 TEST(engine_objects_are_never_ints) {
   const auto item = [](std::string_view shape) {   // (the form of an entry: [3o], [?h], [o] -> o)
     while (!shape.empty() && (shape[0] == '[' || shape[0] == '?' || (shape[0] >= '0' && shape[0] <= '9'))) shape.remove_prefix(1);
