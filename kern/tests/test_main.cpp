@@ -17605,6 +17605,80 @@ struct LehrersWalkingNetwork {
   LehrersWalkingNetwork& operator=(const LehrersWalkingNetwork&) = delete;
 };
 
+// The robot of a duck (ControllerComponent::servos, Details "Robot"): Chris' Micro Duck with Feetech HD-1910 servos
+// in one choice - its servos at every joint, its weight and the bus's delay (set_micro_duck_servos), saved with the
+// level, and the networks Kern's Lehrer trained for it (walker_policy_of); back to Pollen's leaves nothing of it.
+TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
+  load_duck_policies();
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"new","template":"microDuck"})")["ok"].as_bool());
+  game::ActorId duck = 0;
+  for (const game::Actor& a : f.s->level().actors)
+    if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
+  CHECK(duck != 0);
+  const std::string pollens = game::to_text(f.s->level());
+  json::Value select = json::Value::object();
+  select.set("cmd", "select");
+  json::Value ids = json::Value::array();
+  ids.push(static_cast<f64>(duck));
+  select.set("ids", std::move(ids));
+  f.s->command(select);
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910"})")["ok"].as_bool());
+  const game::Level& l = f.s->level();
+  int hd = 0;
+  for (const game::Actor& a : l.actors)
+    for (const game::JointComponent& j : a.joints) hd += j.servo && j.servo_motor == "hd1910-m6";
+  CHECK(hd == 14 + 1);  // (the beak's servo too)
+  CHECK(l.find(duck)->controller->servos == "hd1910");
+  CHECK(std::fabs(l.find(duck)->controller->servo_delay - game::hd1910_profile().delay) < 1e-7f);
+  game::Level reread;
+  CHECK(game::from_text(game::to_text(l), reread) && reread.find(duck)->controller->servos == "hd1910");
+  game::Level wrong;
+  std::string why;
+  std::string text = game::to_text(l);
+  const std::size_t key = text.find("\"servos\"");
+  CHECK(key != std::string::npos);
+  if (key != std::string::npos) text.replace(text.find("hd1910", key), 6, "hd2000");
+  CHECK(!game::from_text(text, wrong, &why) && why.find("no robot Kern knows") != std::string::npos);
+  // Its networks: the walking one Kern's Lehrer trained for it; no velstand of its own yet - it walks on its pair;
+  // Pollen's alpha_stand stands it until its own stand-up network is trained.
+  CHECK(!game::walker_has_network("hd1910", "velstand.onnx") && game::walker_has_network("xl330", "velstand.onnx"));
+  CHECK(game::walker_network_files("hd1910") == std::vector<std::string>{"velocity_hd1910.onnx"});
+  CHECK(game::walker_policy_of("hd1910", "alpha_stand.onnx") == game::walker_policy("alpha_stand.onnx"));
+  {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/velocity_hd1910.onnx";
+    std::vector<u8> bytes;
+    if (FILE* file = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, file)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(file);
+    }
+    auto ours = std::make_shared<game::WalkerPolicy>();
+    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+    ours->file = "velocity_hd1910.onnx";
+    game::register_walker_policy(ours);
+  }
+  const auto walks = game::walker_policy_of("hd1910", "alpha_walking.onnx");
+  CHECK(walks != nullptr && walks->meta("servo") == "hd1910" && walks != game::walker_policy("alpha_walking.onnx"));
+  CHECK(game::walker_policy_of("xl330", "alpha_walking.onnx") == game::walker_policy("alpha_walking.onnx"));
+  // In the world it stands on its pair (gait velstand chosen, but it has none of its own) - not roaming: no command.
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":false})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
+  f.frames(30);
+  CHECK(f.s->world().walker_driving(duck) == "stand");
+  f.cmd(R"({"cmd":"stop"})");
+  // Back to Pollen's: nothing of the other robot is left.
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"xl330"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":true})")["ok"].as_bool());
+  const std::string back = game::to_text(f.s->level());
+  CHECK(back == pollens);
+  if (back != pollens)
+    for (std::size_t i = 0; i < back.size() && i < pollens.size(); ++i)
+      if (back[i] != pollens[i]) { std::printf("  differs at %zu: %s | %s\n", i, back.substr(i > 80 ? i - 80 : 0, 200).c_str(), pollens.substr(i > 80 ? i - 80 : 0, 200).c_str()); break; }
+}
+
 TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   const LehrersWalkingNetwork ours;
