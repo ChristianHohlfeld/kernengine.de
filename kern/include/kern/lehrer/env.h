@@ -139,8 +139,8 @@ class Task {
   /// backlash model; its velocity recipe on robot_walk.xml, without).
   virtual bool gear_play() const { return true; }
   /// Which of Pollen's collision models the robot trains with (game::DuckCollisions): the velocity
-  /// recipe's robot_walk.xml, the velstand recipe's robot_allcollisions.xml - else the test scene's,
-  /// as the Studio's duck.
+  /// recipe's robot_walk.xml, the velstand recipe's robot_allcollisions.xml, the stand-up recipe's
+  /// robot_groundcontact.xml - else Kern's whole duck, as the Studio's (scene).
   virtual game::DuckCollisions collisions() const { return game::DuckCollisions::scene; }
   /// A fixed command for a comparison run (kern_lehrer --trace --kommando): the task holds this twist
   /// (vx, vy m/s, wz rad/s), the head and body commands at 0, and starts level, facing x. False: the
@@ -174,9 +174,10 @@ std::unique_ptr<Task> make_velocity_task();
 /// episode's start to one family (0 on its front, 1 on its back, 2 sitting, 3 standing, 4 on its
 /// side) for an evaluation; -1: the recipe's mix. `plain`: every command at zero (no twist, the head
 /// at home, the body at its nominal pose) - the runtime's "get up and stand", what an evaluation asks.
-/// `collisions`, `gear_play`: another robot than the recipe's (robot_groundcontact.xml without play) -
-/// the velstand recipe's, for evaluating its network's stand-up on the robot it trained on.
-std::unique_ptr<Task> make_standup_task(i32 start = -1, bool plain = false, game::DuckCollisions collisions = game::DuckCollisions::scene,
+/// `collisions`, `gear_play`: another robot than the recipe's (game::DuckCollisions::standup, Pollen's
+/// robot_groundcontact.xml, without play) - the velstand recipe's, for evaluating its network's stand-up
+/// on the robot it trained on.
+std::unique_ptr<Task> make_standup_task(i32 start = -1, bool plain = false, game::DuckCollisions collisions = game::DuckCollisions::standup,
                                         bool gear_play = false);
 /// Pollen's velstand recipe (velstand.cpp; docs/lehrer.md, "velstand"): the one network that walks,
 /// stands, falls protectively and gets up - the velocity recipe at its final stage with body control,

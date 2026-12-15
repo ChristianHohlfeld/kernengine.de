@@ -242,11 +242,12 @@ StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
 }
 }  // namespace
 
-// The robot a recipe's stand-up is judged on: the stand-up recipe's, or the velstand recipe's own (every
+// The robot a recipe's stand-up is judged on: the one it trained on - the stand-up recipe's (Pollen's
+// robot_groundcontact.xml, on which Pollen's scene.xml tries it too), or the velstand recipe's own (every
 // part collides, gear play).
 static std::unique_ptr<Task> standup_judge(const Recipe& recipe, i32 start) {
   const bool velstand = recipe.task == "velstand";
-  return make_standup_task(start, true, velstand ? game::DuckCollisions::all : game::DuckCollisions::scene, velstand);
+  return make_standup_task(start, true, velstand ? game::DuckCollisions::all : game::DuckCollisions::standup, velstand);
 }
 
 StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe) {

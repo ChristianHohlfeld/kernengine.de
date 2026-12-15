@@ -175,9 +175,18 @@ und 0,0122 rad/s):
   kommt beim Aufheben 6 mm tiefer.
 - **Drei Kollisionsmodelle, wie Pollen sie hat** (`micro_duck_actors(rollers, play, collisions)`,
   `game::DuckCollisions`):
-  - `scene` – Pollens Testszene (`robot_groundcontact.xml`): Sohlen, Servogehäuse und die gedruckten
-    Teile, auf denen eine gestürzte Ente liegt; Rumpf, Kopf und Schnabel berühren ihren eigenen Roboter
-    nie. Die Ente des Studios, des Roboters, des Aufstehrezepts, der Lehrer-Bühne.
+  - `scene` – die ganze Ente, wie sie die Welt berührt: Sohlen, Servogehäuse, Schnabelpolster und die
+    gedruckten Teile, auf denen eine gestürzte Ente liegt; Rumpf, Kopf und Schnabel berühren ihren
+    eigenen Roboter nie. Kerns eigenes Modell (in Pollens `robot_groundcontact.xml` sind die Gehäuse nur
+    sichtbar, contype 0). Die Ente des Studios, des Roboters und der Lehrer-Bühne.
+  - `standup` – Pollens Aufstehrezept (`MICRODUCK_STANDUP_ROBOT_CFG`: `robot_groundcontact.xml`, durch
+    mjlabs `FULL_COLLISION`): Die beiden Sohlen und acht gedruckte Teile – Akku (`np_f970`), beide Hüften,
+    beide Beine, die beiden Kopfschalen und der Kieferrahmen – berühren den Boden und einander, außer an
+    Eltern und Kind (MuJoCos Regel; das Modell schließt nichts aus); Reibung 1, `condim` 3, die Sohlen mit
+    Priorität 1. Gehäuse und Schnabelpolster berühren nichts. `tools/referenz/kollisionen.py --standup`
+    hält Kerns Satz Teil für Teil dagegen (CI, wie bei velstand): 10 Teile am Boden, 40 Paare. Bis
+    15.12.2026 trainierte das Aufstehrezept auf `scene`: 11 Teile mehr am Boden (Gehäuse, Polster), 27
+    von Pollens Paaren gingen durcheinander (die Beine durch Rumpf und Kopf), 64 kollidierten zusätzlich.
   - `walking` – Pollens Laufrezept (`robot_walk.xml`): Den Boden berühren nur die beiden Sohlen,
     Gehäuse und Schalen nicht. Was sie von sich selbst berührt, steht unten („Selbstkollision“). Das
     Laufen nach Pollens Rezept trainiert so (`docs/lehrer.md` Abschnitt 10); seine Episoden enden bei 70°
@@ -197,11 +206,9 @@ und 0,0122 rad/s):
     (Kerns Mund öffnet sich), Pollens eines; ihre Vereinigung liegt in Pollens Hülle.
 - **`condim` 1 (`physics::ShapeMaterial::condim`):** MuJoCos Kontaktdimension eines Geoms; ein Paar
   berührt reibungsfrei, wenn sein `condim` 1 ist – das der höheren Priorität, bei gleicher das größere.
-  Kern kennt 1 und 3 (Test `physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco`). Pollens
-  Testszene setzt den Gehäusen ebenfalls `condim` 1; Kerns `scene`-Ente hat es (noch) nicht – dort
-  träfen sich zwei Gehäuse mit Reibung statt ohne. Das betrifft nur Gehäuse an Gehäuse (Beine
-  übereinander), am Boden ist es gleich; es wird mit dem nächsten Training des Aufstehrezepts
-  nachgezogen, nicht mitten in einem laufenden.
+  Kern kennt 1 und 3 (Test `physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco`). Kerns
+  `scene`-Ente gibt ihren Gehäusen `condim` 3: Zwei Gehäuse träfen sich dort mit Reibung statt ohne
+  (nur Gehäuse an Gehäuse, Beine übereinander; am Boden ist es gleich). Kein Rezept trainiert darauf.
 - **Was der Boden drückt** (`GameWorld::walker_ground_forces`): die Summe der Kontaktkräfte mit allem,
   was nicht der Roboter ist, auf die Gehäuse zusammen, auf die Glieder des Kopfes (Pollens
   `HEAD_BODY_NAMES`: Hals, Hals-Nicken, Kopf-Gieren, Kopf mit unterer Schnabelhälfte – und
@@ -598,8 +605,9 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
   - Was in Pollens Testszene (`scene.xml`, `robot_groundcontact.xml`) außer den Sohlen den Boden
     berührt: Akku (`np_f970`), Hüften, Beine, die beiden Kopfschalen und der Kieferrahmen (auf dem
     Mund-Glied) - jedes Teil seine eigene Hülle, Reibung 1 (MJCF). Darauf liegt eine gestürzte
-    Ente. Rumpf, Kopf und Mund berühren die Ente selbst nie (sie umschließen die Servos ihrer
-    Nachbarn); die Hüften und Beine schon, wie in der Testszene.
+    Ente. In Kerns `scene`-Ente berühren Rumpf, Kopf und Mund die Ente selbst nie (sie umschließen
+    die Servos ihrer Nachbarn), die Hüften und Beine schon; in Pollens Testszene stoßen alle acht
+    einander an (wie Kerns `standup`-Ente, oben).
   - Alle diese Teile berühren nach MuJoCos Kontaktgesetz, jedes Glied mit seiner Punktmasse
     (`body_invweight0`), gegen den Boden und gegeneinander. Gegen ein bewegliches Ding ohne dieses
     Gesetz (Socke, Ball) ist es Box3Ds eigener Kontakt: Kern löst die weichen Zeilen nicht mit dem

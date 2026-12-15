@@ -33,11 +33,10 @@ This checks the port's rewards in three steps, each on its own ground:
    equal. The robot is the one the recipe trains on (scene.xml: robot_groundcontact.xml - mjlab's
    FULL_COLLISION changes nothing of it but the soles' priority, which decides nothing against a floor
    of the same friction and softness). Beside it, to read and not judged: Pollen's model in which
-   every part collides (scene_allcollisions.xml). Kern's duck lies on the floor with that model's
-   parts (the servo housings too) but touches itself as the recipe's does: its trunk, head and beak
-   never touch their own robot (kern/docs/walker.md) - where the two models part, in self_collisions,
-   Kern is with the recipe's. Also printed, to read: the sums over the first second alone (the rise,
-   where the simulations part most - the rest of the episode is standing), and in the plain stand when
+   every part collides (scene_allcollisions.xml). Kern's duck is the recipe's
+   (game::DuckCollisions::standup; kollisionen.py --standup checks it part for part). Also printed,
+   to read: the sums over the first second alone (the rise, where the simulations part most - the
+   rest of the episode is standing), and in the plain stand when
    each robot is up for good (evaluate_standup's measure). A run in which one of them is not up at the
    end fails.
 

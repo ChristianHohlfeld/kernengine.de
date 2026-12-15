@@ -256,6 +256,17 @@ jobs:
           { cat referenz/kollisionen_velstand.md 2>/dev/null || cat referenz/kollisionen_velstand.txt; } >> "$GITHUB_STEP_SUMMARY"
           tail -20 referenz/kollisionen_velstand.txt
           exit $status
+      # What the stand-up recipe learns on: Pollen's robot_groundcontact model as MICRODUCK_STANDUP_ROBOT_CFG
+      # builds it (the housings visual only) beside Kern's duck of the task standup - strict both ways.
+      - name: Collisions of the stand-up recipe (standup) - Kern as Pollen's model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --standup --bericht referenz/kollisionen_standup.md > referenz/kollisionen_standup.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen_standup.md 2>/dev/null || cat referenz/kollisionen_standup.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen_standup.txt
+          exit $status
       # The velstand layer's rewards (kern/src/lehrer/velstand.cpp): Pollen's formulas, with the weights and
       # curricula read from Pollen's files, on Kern's own states tick by tick - Pollen's velstand network on
       # Kern's velstand task as training varies it, at every stage of the layer's curricula.

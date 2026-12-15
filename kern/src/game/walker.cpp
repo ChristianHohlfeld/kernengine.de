@@ -578,6 +578,7 @@ namespace {
 /// model (micro_duck_collision_set).
 std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions collisions, std::vector<DuckCollider>* named) {
   const bool soles_only = collisions == DuckCollisions::walking, all = collisions == DuckCollisions::all;
+  const bool standup = collisions == DuckCollisions::standup;
   // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
   const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
@@ -679,6 +680,8 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
       // All collisions: the soles and the beak (its pads and the lower half's frame: Pollen's jaw_soft
       // body, of which Kern's mouth link is a part) from here, every other part from the part hulls below.
       if (all && !sole && h.kind != kDuckPad && !(h.kind == kDuckShell && i == kMouthLink)) continue;
+      // The stand-up recipe's model: its soles and printed parts; its housings are visual only, it has no pads.
+      if (standup && (h.kind == kDuckHousing || h.kind == kDuckPad)) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
