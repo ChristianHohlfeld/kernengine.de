@@ -83,7 +83,7 @@ Der ist für XL330-Servos trainiert, nicht für die HD-1910.
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 2). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben: 2026-12-15 (Ziel „schneller als native“, Plan der Teilschritte 3–8). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -96,8 +96,8 @@ Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 2). Was hier steht, ist gemesse
   kein zweiter Weg daneben.
 - Spiellogik muss man im Editor sehen und ändern können wie Blueprints in Unreal, und der C++-Text bleibt dabei gültig.
 - Ein aus dem Projekt gebautes Spiel darf nicht langsamer sein als das von Hand geschriebene.
-- Eine geänderte Spiellogik darf im Editor nicht langsamer laufen als das Spiel. **Das ist noch nicht erfüllt** – daran
-  wird gearbeitet (siehe unten).
+- Eine geänderte Spiellogik darf im Editor nicht in den Interpreter fallen; das Projekt soll schneller sein als die
+  Quelle. **Beides ist noch nicht erfüllt** – daran wird gearbeitet (siehe unten).
 
 ### Stand
 
@@ -132,32 +132,38 @@ Die Lücke, um die es geht:
 
 ### Woran gearbeitet wird
 
-Ziel: Ein geänderter Blueprint läuft im Editor so schnell wie seine Klasse.
+Ziel (Chris, 2026-12-15): schneller als native. Ein aus dem Projekt gebautes Spiel ist schneller als die von Hand
+geschriebene Quelle; ein im Editor geänderter Blueprint fällt nie in den Interpreter, sondern läuft kompiliert, nahe an
+seiner Klasse und – wo Wissen zur Laufzeit es trägt – darüber. Dabei gilt unverändert: Blueprint und C++-Text sind
+dasselbe, verlustfrei in beide Richtungen, bitgenau in jeder Stufe; der C++-Text im Editor bleibt lesbar und wird nicht
+schlechter lesbar. Keine Optimierung, die ein Ergebnis ändert (`-ffp-contract=off`, Kerns Mathematik, keine Fast-Math).
 
-Weg: Kerns eigener Compiler für die C++-Teilmenge. Aus dem Graphen entsteht typisierter Zwischencode, daraus im Browser
-WebAssembly. Er dockt an `logic::NativeBlueprint` an (`kern/include/kern/logic/logic.h`: `attach`, `run`, `call`, `get`,
-`set`) – dieselbe Schnittstelle, über die die Runtime die C++-Klassen erreicht (`Runtime::add`). Maßstab: zuerst unter
-dem 10-Fachen der Klassen, dann unter dem 2-Fachen. Die Stufen müssen weiter bitgenau übereinstimmen; die Fälle dafür
-gibt es (`kern/tests/logic_cases.h`, `game_cases.h`, die Tests „compiled as C++ must behave exactly like the interpreter“).
+Ausdrücklich verworfen (Chris: inakzeptabel / Verwässerung): eine Anzeige „läuft im Interpreter“; den Interpreter nur
+schneller machen; „Werte als Daten“ (der Klassen-Text wiche vom gezeigten ab und wäre langsamer).
 
 Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach veröffentlicht und dort geprüft:
 
 1. **Erledigt:** die falschen Warnungen im Haupt-Blueprint sind weg (#114); der Test mit der Wanduhr misst Rechenzeit
-   (#113). Eine Anzeige „läuft im Interpreter“ ist ausdrücklich keine Lösung (Chris, 2026-12-15: inakzeptabel) – der
-   Rückfall selbst muss weg, nicht beschrieben werden.
-2. **Erledigt:** die Messlatte. `tests/tempo/run.sh` misst drei Wege – Projekt als Klassen, Quelle, jeder Blueprint im
-   Interpreter (was ein geänderter Blueprint heute im schlimmsten Fall bekommt) – und läuft in CI mit `CHECK=1`: Jedes
-   Verhältnis muss unter seiner Grenze in `grenzen.txt` bleiben (heute 1,25 und 2500). Jeder weitere Schritt senkt die
-   Grenze auf das Erreichte; erhöht wird sie nie. `tempo.cpp` liest das HUD jetzt über die Funktion `sc_hud` der App
-   (so antwortet es in jeder Stufe), die Länge nicht mehr in offener Auswertungsreihenfolge. Der Test im Browser
-   „Blueprint ändern → die Stadt steht, Play geht“ kommt mit Schritt 4 in die CI: Vorher wäre er immer rot und hielte
-   jeden Merge auf, auch den der Ente.
-3. **Als Nächstes:** typisierter Zwischencode aus dem Graphen, zuerst für die heißen Teile: Variablen, Rechnen, Schleifen, Listen, Structs.
-4. WebAssembly aus dem Zwischencode im Browser, angedockt wie oben.
-5. „Package Game“ baut kompiliert.
-
-Danach: SpawnCity auf das Projekt als einzige Quelle umstellen (`src/*.cpp` entfällt); das Laden im Editor sichtbar
-machen.
+   (#113).
+2. **Erledigt:** die Messlatte (#146). `tests/tempo/run.sh` misst drei Wege – Projekt als Klassen, Quelle, jeder
+   Blueprint im Interpreter – und läuft in CI mit `CHECK=1`: Jedes Verhältnis bleibt unter seiner Grenze in
+   `grenzen.txt` (heute 1,25 und 2500). Jeder Schritt senkt eine Grenze auf das Erreichte; erhöht wird sie nie.
+3. **In Arbeit:** der Projekt-Build schneller als die Quelle (Grenze `projekt-gegen-quelle` unter 1,0). Gemessen mit
+   callgrind (gleiche Kachel, gleiche Arbeit): das Projekt führt rund 30 % mehr Befehle aus. Gefundene Ursachen werden
+   hier mit Beleg eingetragen und im erzeugten C++ bzw. in `blueprint.h` behoben, ohne den Text schlechter lesbar zu
+   machen. Erster Befund: `Terrain_elevation` kostet je Aufruf rund 33 statt 4 Befehle (gleich viele Aufrufe), weil die
+   Zustände der Schleifen (`struct : kern::Node<10> { i64 index = 0; } n10;` – `Node` mit `memory[4]` und Zeiger) am
+   Anfang der Funktion angelegt und genullt werden, auch wo die Funktion sofort zurückkehrt.
+4. Der Test im Browser als Abnahme: einen Wert in einem Blueprint ändern → die Stadt steht, Play geht, im Tempo des
+   Spiels. Er kommt in die CI, sobald er bestehen kann (Schritt 5).
+5. Kerns Laufzeit-Compiler: Graph → typisierter Zwischencode (dieselben Typen und Regeln wie `to_cpp`) → WebAssembly im
+   Browser, angedockt an `logic::NativeBlueprint` (`attach`, `run`, `call`, `get`, `set`; `Runtime::add`). Er übersetzt
+   den geänderten Blueprint mit allen, die ihn nutzen, als eine Einheit. Bitgenau gegen Interpreter und Klasse mit den
+   vorhandenen Fällen (`kern/tests/logic_cases.h`, `game_cases.h`). Danach fällt nichts mehr in den Interpreter; er
+   bleibt nur für den Schritt-für-Schritt-Debugger. Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
+6. Spezialisierung, nur wo gemessen: Konstanten, direkt gebundene Aufrufe, Einbauen über Blueprint-Grenzen.
+7. „Package Game“ baut kompiliert.
+8. SpawnCity auf das Projekt als einzige Quelle umstellen (`src/*.cpp` entfällt).
 
 ### Regeln
 
