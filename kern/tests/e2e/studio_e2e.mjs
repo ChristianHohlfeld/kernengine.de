@@ -793,7 +793,16 @@ const vpCenter = async (page, i = 0) => {
       check(!!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: Shift+F1 does not stop it");
       await page.mouse.click(v.x, v.y);
       check(await until(locked, 5000), "play project: a click captures it again");
-      // F11 is the editor's while the game plays (Unreal): the game alone over the whole screen, and back
+      // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
+      await page.evaluate(() => document.exitPointerLock());
+      check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
+            "play project: Escape under the captured mouse stops it");
+      check((await cmd(page, {cmd: "playProject"})).ok, "play project: it starts again");
+      check(await until(async () => await widget("punkte") === 1), "play project: again in the viewport");
+      // F11 is the editor's while the game plays (Unreal): the game alone over the whole screen, and back. (After it,
+      // headless Chrome reports the page unfocused - so Escape under the lock is checked before.)
+      await page.mouse.click(v.x, v.y);
+      check(await until(locked, 5000), "play project: the mouse captured for F11");
       const whole = () => page.evaluate(() => document.getElementById("app").classList.contains("immersive-view"));
       await page.keyboard.press("F11");
       check(await until(whole, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: F11 shows the game over the whole screen, it plays on");
@@ -801,12 +810,6 @@ const vpCenter = async (page, i = 0) => {
       await page.keyboard.press("F11");
       check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
       check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
-      // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
-      await page.evaluate(() => document.exitPointerLock());
-      check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
-            "play project: Escape under the captured mouse stops it");
-      check((await cmd(page, {cmd: "playProject"})).ok, "play project: it starts again");
-      check(await until(async () => await widget("punkte") === 1), "play project: again in the viewport");
     }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");
