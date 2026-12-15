@@ -435,8 +435,9 @@ class StudioPage {
   toggleImmersive(on = !this.immersiveView) {
     if (on === !!this.immersiveView) return;
     this.immersiveView = on;
-    // The browser lets go of a locked pointer when the page enters or leaves fullscreen; the game keeps the mouse
-    // (Unreal: F11 does not free it) - that loss is no Escape, and the lock is taken again once fullscreen changed.
+    // A browser may let go of a locked pointer when the page enters or leaves fullscreen (headless Chrome in the CI
+    // keeps it); the game keeps the mouse (Unreal: F11 does not free it) - such a loss is no Escape, and the lock is
+    // taken again once fullscreen changed.
     const changes = on ? !document.fullscreenElement && !!document.documentElement.requestFullscreen : !!document.fullscreenElement;
     if (changes && document.pointerLockElement === this.canvas) { this.relockAfterFullscreen = true; this.releasingLock = true; }
     const refused = () => { if (this.relockAfterFullscreen) { this.relockAfterFullscreen = false; this.releasingLock = false; } };
