@@ -91,7 +91,7 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
 
 | Eingabe | Wirkung |
 |---|---|
-| Rechte Maustaste + WASD / QE | Fly Mode; Mausrad währenddessen ändert die Geschwindigkeit (1-8), Shift schneller, Z/C zoomen |
+| Rechte Maustaste + WASD / QE | Fly Mode; Mausrad währenddessen ändert die Geschwindigkeit (1-8), Shift schneller, Z/C zoomen. Wie in Unreal verschwindet der Zeiger, sobald man zieht (Pointer Lock): kein Bildschirmrand hält die Drehung auf, beim Loslassen ist er wieder da. Ebenso beim Schwenken (mittlere Taste), Kreisen und Heranfahren (Alt). Ein Rechtsklick ohne Ziehen öffnet weiter das Kontextmenü |
 | Linksklick | auswählen (Shift ergänzt, Ctrl schaltet um); Klick ins Leere hebt die Auswahl auf |
 | Mit links ziehen (auch über einem Actor) | Rahmenauswahl (Shift ergänzt, Ctrl schaltet um); verschoben wird mit dem Gizmo |
 | Rechte + linke Maustaste | im Fly Mode hoch/runter und seitwärts |
