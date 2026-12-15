@@ -80,6 +80,19 @@ jobs:
       - name: Two ways (the project alone, the source), one flight
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/wege/run.sh
 
+  # The yardstick of AGENTS.md ("Strang Blueprints und SpawnCity"): the time until the city stands on three ways - the
+  # project as its classes, the source, every Blueprint in the interpreter (what an edited Blueprint gets today) - each
+  # against the other within tests/tempo/grenzen.txt. Each step of the subset compiler lowers a limit there.
+  spawncity-tempo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Three ways to a standing city, within their limits
+        run: CHECK=1 CXX=clang++ CC=clang kern/games/spawncity/tests/tempo/run.sh
+
   spawncity:
     runs-on: ubuntu-24.04
     timeout-minutes: 90

@@ -1,0 +1,10 @@
+# The yardstick of tests/tempo (run.sh, CHECK=1): the time until the drone is placed on one way, divided by the time on
+# another, at most the limit. Each step of AGENTS.md ("Strang Blueprints und SpawnCity") lowers a limit to what it
+# reached; a limit is never raised.
+#
+# Measured 2026-12-15 (clang 18, -O3, one thread, kachel.mjs step 160: 4671 houses): the project 124 ms, the source
+# 108 ms (1.15), the interpreter 263 871 ms (2128 times the project).
+#
+# name                     way          against    limit
+projekt-gegen-quelle       projekt      quelle     1.25
+interpreter-gegen-klassen  interpreter  projekt    2500
