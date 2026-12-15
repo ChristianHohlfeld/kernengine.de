@@ -671,6 +671,13 @@ class Studio {
   /// Running: takes the dynamic body under (x, y) with the mouse joint; false when there is none.
   bool grab_at(Viewport& v, u32 index, f32 x, f32 y);
   bool mouse_captured_ = false;
+  /// The viewport whose camera drag holds the mouse locked (-1: none): as in Unreal, flying, panning,
+  /// orbiting and dollying hide the pointer and turn on without end; it comes back where it was
+  /// (navigation_lock, Studio::look).
+  i32 nav_lock_view_ = -1;
+  static bool navigation_drag(Drag d);
+  bool navigation_lock(u32 index);
+  void navigation_unlock();
   std::unordered_set<std::string> keys_;  // KeyboardEvent.code held
   u32 modifiers_ = 0;
   f32 look_dx_ = 0, look_dy_ = 0, play_zoom_ = 0;

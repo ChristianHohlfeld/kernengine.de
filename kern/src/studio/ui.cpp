@@ -342,6 +342,7 @@ void Studio::blur() {
     v.buttons = 0;
     v.fov_boost = 0;
   }
+  navigation_unlock();
   touch();
 }
 
@@ -1695,7 +1696,16 @@ json::Value Studio::run(const json::Value& c) {
     return ok();
   }
   if (name == "releasePointer") { mouse_captured_ = false; touch(); return ok(); }
-  if (name == "pointerCaptured") { mouse_captured_ = c["value"].as_bool(true); touch(); return ok(); }
+  if (name == "pointerCaptured") {
+    mouse_captured_ = c["value"].as_bool(true);
+    // The lock of a camera drag taken away (Escape, another window): the drag ends with it.
+    if (!c["value"].as_bool(true) && nav_lock_view_ >= 0) {
+      end_drag(views_[static_cast<std::size_t>(nav_lock_view_)]);
+      nav_lock_view_ = -1;
+    }
+    touch();
+    return ok();
+  }
 
   // ---- tools, views ----
   if (name == "tool") {

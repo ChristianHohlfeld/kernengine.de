@@ -234,8 +234,40 @@ game::PlayInput Studio::play_input() const {
 }
 
 void Studio::look(f32 dx, f32 dy) {
+  // The locked pointer of a camera drag in the editor: its movement drives that drag.
+  if (nav_lock_view_ >= 0) {
+    Viewport& v = views_[static_cast<std::size_t>(nav_lock_view_)];
+    if (navigation_drag(v.drag)) apply_drag(v, dx, dy, modifiers_);
+    return;
+  }
   look_dx_ += dx;
   look_dy_ += dy;
+}
+
+bool Studio::navigation_drag(Drag d) {
+  return d == Drag::fly || d == Drag::pedestal || d == Drag::pan || d == Drag::orbit || d == Drag::dolly || d == Drag::ortho_pan || d == Drag::look_free;
+}
+
+// A camera drag that moves locks the pointer (the page: pointer lock on the canvas). Only once it moves:
+// a right click that does not move still opens the context menu, without the pointer vanishing.
+// True when it asks for the lock now (the page passes that on within the mouse's own event: a browser
+// grants the lock only to a user gesture).
+bool Studio::navigation_lock(u32 index) {
+  if (nav_lock_view_ >= 0 || input_.touch() || mouse_captured_) return false;
+  nav_lock_view_ = static_cast<i32>(index);
+  json::Value a = json::Value::object();
+  a.set("action", "capturePointer");
+  a.set("viewport", index);
+  push_ui(std::move(a));
+  return true;
+}
+
+void Studio::navigation_unlock() {
+  if (nav_lock_view_ < 0) return;
+  nav_lock_view_ = -1;
+  json::Value a = json::Value::object();
+  a.set("action", "releasePointer");
+  push_ui(std::move(a));
 }
 
 Vec3 Studio::orbit_pivot(Viewport& v) {
@@ -694,6 +726,7 @@ json::Value Studio::pointer(u32 index, u32 type, f32 x, f32 y, i32 button, i32 b
       if (v.drag != Drag::none) {
         // Small jitter before a click does not move the camera.
         if (v.moved || v.drag == Drag::fly || v.drag == Drag::gizmo) apply_drag(v, dx, dy, mods);
+        if (v.moved && navigation_drag(v.drag) && navigation_lock(index)) result.set("lock", true);
       } else {
         const u32 h = gizmo_visible(v) ? gizmo_hit(v, x, y) : 0;
         if (h != gizmo_hover_) { gizmo_hover_ = h; ++scene_revision_; }
@@ -710,11 +743,13 @@ json::Value Studio::pointer(u32 index, u32 type, f32 x, f32 y, i32 button, i32 b
       v.buttons = static_cast<u32>(buttons);
       if (d == Drag::pedestal && type == up) {
         v.drag = (buttons & 2) ? Drag::fly : Drag::none;
+        if (v.drag == Drag::none) navigation_unlock();
         break;
       }
       const bool surface = d == Drag::gizmo && gizmo_.surface;
       if (d == Drag::marquee && v.moved && type == up) marquee_select(v, mods);
       end_drag(v);
+      if (nav_lock_view_ == static_cast<i32>(index)) navigation_unlock();
       if (trainer_open()) break;  // nothing of the stage is selected, and it has no context menu
       if (click_now && button == 0 && (surface || d == Drag::marquee || d == Drag::grab || d == Drag::look_free)) click(v, x, y, mods);
       if (click_now && button == 2 && (d == Drag::fly || d == Drag::ortho_pan) && play_ != PlayState::playing) {

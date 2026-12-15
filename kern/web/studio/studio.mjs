@@ -607,7 +607,9 @@ class StudioPage {
         this.flushUi();
         if (e.type !== "pointerup") e.preventDefault();
       },
-      onMouseMove: (m, e) => { if (!m.locked) mouse(POINTER.move, m, e); },
+      // A camera drag that starts moving asks for the pointer lock (Studio::navigation_lock): asked
+      // within this event, a user gesture, as the browser wants it.
+      onMouseMove: (m, e) => { if (!m.locked && mouse(POINTER.move, m, e)?.lock) this.flushUi(); },
       onMouseCancel: (m, e) => mouse(POINTER.cancel, m, e),
       onWheel: (pixels, m, e) => mouse(POINTER.wheel, m, e, {button: this.state?.play?.state === "playing" ? -1 : e.button, wheel: pixels}),
     });
