@@ -810,6 +810,7 @@ const vpCenter = async (page, i = 0) => {
       await page.keyboard.press("F11");
       check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
       check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
+      console.log("(after F11: the page has the focus: " + (await page.evaluate(() => document.hasFocus())) + ")");
     }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");
