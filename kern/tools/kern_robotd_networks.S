@@ -1,0 +1,29 @@
+// The two networks kern_robotd carries itself (tools/kern_robotd.cpp, load_policies): the files of the
+// repository, byte for byte, read by the assembler when the daemon is built (build_robotd.sh; the paths
+// are under kern/). Nothing else carries them: Kern Studio and the web build load networks as files.
+//
+//   kern_robotd_walking  kern/policies/velocity_hd1910.onnx: the walking network Kern's Lehrer trained
+//                        for the duck with HD-1910 servos - the alpha gait's alpha_walking.onnx
+//   kern_robotd_stand    kern/third_party/microduck/alpha_stand.onnx: Pollen's, which stands and gets
+//                        the duck up after a fall (Apache-2.0, third_party/microduck/README.md)
+//
+// tools/microduck_netze.py --check holds this list against the files and the build script.
+    .section .rodata
+    .balign 16
+    .globl kern_robotd_walking
+kern_robotd_walking:
+    .incbin "policies/velocity_hd1910.onnx"
+kern_robotd_walking_end:
+    .balign 16
+    .globl kern_robotd_stand
+kern_robotd_stand:
+    .incbin "third_party/microduck/alpha_stand.onnx"
+kern_robotd_stand_end:
+    .balign 4
+    .globl kern_robotd_walking_size
+kern_robotd_walking_size:
+    .int kern_robotd_walking_end - kern_robotd_walking
+    .globl kern_robotd_stand_size
+kern_robotd_stand_size:
+    .int kern_robotd_stand_end - kern_robotd_stand
+    .section .note.GNU-stack,"",%progbits

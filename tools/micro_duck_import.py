@@ -148,7 +148,11 @@ def load_robot(xml_path, assets):
         I = [[fi[0], fi[3], fi[4]], [fi[3], fi[1], fi[5]], [fi[4], fi[5], fi[2]]]
         boxes = []
         parts = []  # the printed parts' collision meshes (micro_duck_self_collision.py)
+        self_only = []  # class self_collision_only (contype 2: the battery holder), for the same tool
         for g in body.findall("geom"):
+            if g.get("class") == "self_collision_only":
+                self_only.append({"mesh": g.get("mesh"), "path": meshes[g.get("mesh")], "pos": floats(g.get("pos", "0 0 0"), 3),
+                                  "R": qmat(floats(g.get("quat", "1 0 0 0"), 4))})
             if g.get("class") not in ("collision",):
                 continue
             mesh = g.get("mesh")
@@ -175,7 +179,7 @@ def load_robot(xml_path, assets):
         index = len(links)
         links.append({"name": body.get("name"), "joint": joint, "parent": parent, "origin": origin, "R": R,
                       "mass": mass, "ipos": ipos, "I": I, "boxes": boxes, "sites": sites, "visuals": visuals,
-                      "parts": parts})
+                      "parts": parts, "self_only": self_only})
         for child in body.findall("body"):
             walk(child, index, origin, R)
 

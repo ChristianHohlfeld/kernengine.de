@@ -121,6 +121,7 @@ struct ColliderComponent {
   f32 contact_scale = 1;
   std::string surface;          // "", cloth, tpu, floor: a pair of these has its own friction (physics::Surface)
   i32 priority = 0;             // MuJoCo's geom priority: the higher one's friction is the contact's (physics::ShapeMaterial)
+  i32 condim = 0;               // MuJoCo's geom condim: 1, else its default 3 (physics::ShapeMaterial::condim)
   bool sensor = false;
   u32 category = 1, mask = 0xffffffffu;  // collision channels
   i32 group = 0;
@@ -174,6 +175,10 @@ struct JointComponent {
   /// under load (V per N*m of all servos on its bus; negative: the model's) and a factor on the
   /// gearbox's friction budget. What a robot's battery and gears differ by from unit to unit.
   f32 servo_voltage = 0, servo_voltage_drop = -1, servo_friction_scale = 1;
+  /// The battery the ceiling on its motor's torque is reckoned at (V; 0: its own battery) -
+  /// game::ServoMotorState::voltage_limit: a robot whose battery training drew from a range has the
+  /// range's top here, as Pollen's training does it.
+  f32 servo_voltage_limit = 0;
   /// A hinge with an armature and no servo (a free wheel on its bearing): the bearing's friction,
   /// solved once per step with the robot's joints and contacts as MuJoCo solves its frictionloss
   /// (physics::World::set_joint_friction): at most `friction` N*m; the row takes the joint's speed
@@ -233,6 +238,11 @@ struct ControllerComponent {
   // How network outputs become servo goals: "training" (scale 1, no filter, as the networks were
   // trained) or "robot" (the robot's daemon: scale 0.9, low-pass head 0.5 / legs 0.7).
   std::string actions = "training";
+  // The pause while a hand lifts it (robotd's [pickup] enabled; docs/walker.md, "In der Hand"): "on",
+  // "off", or "auto" - on with Pollen's walking networks, off with one of Kern's Lehrer. The detector
+  // is a network trained on Pollen's robot walking Pollen's gaits: another gait on another servo it
+  // takes for a lift now and then, and a walking duck that is paused falls.
+  std::string pickup = "auto";
   // Kern's own additions on top of Pollen's software, off by default (then only Pollen's runtime
   // and brain run): ball play, sock fetching, the beak opening and biting during a ground pick.
   bool kern_extras = false;

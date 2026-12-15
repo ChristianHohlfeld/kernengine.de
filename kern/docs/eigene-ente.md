@@ -1,0 +1,299 @@
+# Die eigene Ente: bauen, einrichten, trainieren, laufen
+
+Der ganze Weg für eine Micro Duck mit **Feetech HD-1910-C001** (die Replik,
+[fanhao375/microduck-replica](https://github.com/fanhao375/microduck-replica)), von den Teilen bis zum
+Laufen auf einem selbst trainierten Netz. Jeder Schritt nennt, wo die Einzelheiten stehen.
+
+| Schritt | Womit | Fertig, wenn |
+|---|---|---|
+| 1. Teile | Replik-CAD (HD-1910-Version), 15 Servos, Radxa Zero 3W, IMU-Platine, Akku | alles da |
+| 2. Servos nummerieren | Kern Studio → Roboter → „Neue Servos (IDs)“ | 15 IDs vergeben |
+| 3. Zusammenbauen | Anleitung der Replik | steht |
+| 4. Kern auf die Ente | ein Befehl auf der Radxa | Panel verbindet |
+| 5. Einrichten | Panel: Richtung, Nullpunkte, IMU | Start-Checkliste grün |
+| 6. Wiegen | Küchenwaage, `kern/tools/ente-gewicht.sh 812` | Gewicht im Dauerauftrag |
+| 7. Servo nachmessen (empfohlen) | `kern_robotd --messfahrt` | Urteil `FITS` |
+| 8. Trainieren | Kern Studio → Lehrer, auf mag | ein Netz besteht mags Prüfung |
+| 9. Netz auf die Ente | Panel oder Datei | Daemon meldet das Netz |
+| 10. Laufen | Panel, Gamepad: aufgehängt, stehen, gehen | läuft |
+
+## 1. Teile
+
+- Druckteile und Stückliste: [fanhao375/microduck-replica-cad](https://github.com/fanhao375/microduck-replica-cad),
+  **HD-1910-Version** (die Teile am Servohorn sind andere als beim XL330 und nicht mischbar).
+- 15 × Feetech **HD-1910-C001**. „9 kg“ und „12 kg“ sind derselbe Servo bei 4,8 V und 6 V; das
+  Datenblatt nennt 15 kg·cm bei 7,4 V.
+- Elektronik wie beim Original: Radxa Zero 3W, IMU-Platine am Servo-Bus (ID 200), Akku mit zwei Zellen.
+
+## 2. Servos nummerieren – vor dem Einbau
+
+Jeder Servo kommt mit ID 1. Eingebaut lassen sie sich nicht mehr einzeln ansprechen, also vorher:
+
+1. Die Radxa mit Kern (Schritt 4 geht auch ohne zusammengebaute Ente) oder ein Rechner mit
+   USB-Servoadapter: `kern_robotd --port /dev/ttyUSB0 --web kern/web --policies kern/third_party/microduck`.
+2. **Genau einen** Servo an den Bus hängen, 7,4 V an.
+3. Panel → „Neue Servos (IDs)“ → „Servos suchen (0–253)“: Er meldet sich mit ID 1.
+4. Die ID seines Platzes eintragen → „ID setzen“. Den Servo sofort beschriften.
+5. Abstecken, den nächsten anstecken.
+
+| Platz | ID | Platz | ID | Platz | ID |
+|---|---|---|---|---|---|
+| rechts Hüfte Gier (`right_hip_yaw`) | 10 | links Hüfte Gier (`left_hip_yaw`) | 20 | Hals (`neck_pitch`) | 30 |
+| rechts Hüfte Rollen (`right_hip_roll`) | 11 | links Hüfte Rollen (`left_hip_roll`) | 21 | Kopf Nicken (`head_pitch`) | 31 |
+| rechts Hüfte Nicken (`right_hip_pitch`) | 12 | links Hüfte Nicken (`left_hip_pitch`) | 22 | Kopf Drehen (`head_yaw`) | 32 |
+| rechts Knie (`right_knee`) | 13 | links Knie (`left_knee`) | 23 | Kopf Neigen (`head_roll`) | 33 |
+| rechts Knöchel (`right_ankle`) | 14 | links Knöchel (`left_ankle`) | 24 | Schnabel (`mouth`) | 34 |
+
+200 ist die IMU-Platine und wird nie vergeben; eine schon belegte ID lehnt das Panel ab. Am Ende einmal
+alle 15 zusammen an den Bus: „Scannen“ zeigt 15 Servos, keine ID doppelt, keine fehlt.
+
+## 3. Zusammenbauen
+
+Nach der Anleitung der Replik (PDF und Videos im CAD-Repository).
+
+## 4. Kern auf die Ente
+
+Auf der Radxa, als root:
+
+```
+curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
+```
+
+Dann im Browser `https://kernengine.de/editor/` → Roboter → Adresse `<ente>.local` → „Der Ente
+vertrauen“ (docs/roboter.md, „Auf der Ente“).
+
+## 5. Einrichten
+
+Im Panel, in dieser Reihenfolge (docs/roboter.md, „Das Panel“). Die Ente liegt dabei auf dem Tisch oder
+hängt; nichts hier lässt sie laufen.
+
+1. **Scannen**: 15 Servos und die IMU-Platine (ID 200) antworten. Fehlt einer: Stecker, ID (Schritt 2).
+2. **Richtung** je Gelenk: „Alle halten“, dann je Zeile ±20 Schritte. Die Tabelle zeigt Modell-Grad;
+   das Gelenk muss sich so bewegen wie die Puppe im Lehrer („Puppe folgt der Ente“). Läuft eines
+   verkehrt, „Richtung ±“ in seiner Zeile.
+3. **Nullpunkt-Kalibrierung**: „Alle loslassen“, die Ente von Hand gerade hinstellen – Beine gestreckt,
+   Füße flach und parallel, Rumpf aufrecht, Kopf geradeaus, Schnabel zu. Dann „Alle halten“: Sie hält
+   genau diese Stellung, und erst gehalten nimmt die Ente das Kalibrieren an (losgelassen lehnt sie es
+   ab: „alles wurde losgelassen: erst wieder halten (Drehmoment an)“). Alle Gelenke auswählen →
+   Vorschau ansehen (über 30° fragt das Panel nach: dann sitzt meist ein Servohorn einen Zahn versetzt –
+   umstecken statt wegkalibrieren) → „Ausgewählte kalibrieren“. „Letzte rückgängig“ nimmt es zurück.
+   Danach „Alle halten“ und die Pose „Null“ anfahren: Die Ente steht so gerade wie eben von Hand.
+4. **IMU-Einbaulage**: die fünf Schritte (ruhig, vor, zurück, links, rechts kippen), die Rückfragen
+   abhaken. Danach zeigt die Übersicht „2 IMU-Einbaulage: verifiziert“.
+5. **Freigeben**: Im Abschnitt „Kalibrierdatei“ die Zeile `motion_enabled = false` in
+   `motion_enabled = true` ändern → „Speichern“. Das ist die bewusste Unterschrift unter 1–4; ohne sie
+   und ohne `imu_mount_verified = true` nimmt der Regler die Ente nicht („3 Für die Laufzeit
+   freigegeben“).
+6. **Not-Aus ausprobieren**: „Alle halten“, dann „Alle loslassen“ – alle Servos werden sofort weich
+   und bleiben es, bis wieder gehalten wird („5 Not-Aus ausprobiert“). Diesen Knopf ab jetzt blind finden.
+
+## 6. Wiegen
+
+Die fertige Ente **mit Akku** auf die Küchenwaage (Gramm genau). Dann **ein Befehl**, in einem Checkout
+des Repositorys mit eingeloggtem `gh` (auf mag: `~/kernengine-work`):
+
+```
+kern/tools/ente-gewicht.sh 812
+```
+
+(Gramm, oder `0.812` in kg.) Der Befehl trägt `"robotMass": 0.812` in den Dauerauftrag
+(`kern/tools/mag-auftrag.json`) ein, öffnet einen Pull Request, wartet auf dessen Prüfungen (rund 50
+Minuten) und mergt ihn. mag holt das Release von selbst und trainiert für genau dieses Gewicht weiter –
+**vom Stand des laufenden Trainings, nicht von null** (docs/lehrer-mag.md, „Weiter statt von null“).
+Von Hand ist es dieselbe eine Zeile in der Datei, nach `"servo": "hd1910",`:
+
+```
+"robotMass": 0.812,
+```
+
+Ohne sie trainiert mag mit einem Gewicht zwischen 782 g und 820 g, je Roboter gezogen
+(docs/kalibrierung.md, „Das Gewicht“). Liegt das gewogene Gewicht in diesem Bereich, taugt auch ein Netz
+von davor für die ersten Schritte (Schritt 10); das Netz für genau dieses Gewicht kommt nach.
+
+## 7. Servo nachmessen (empfohlen, vor dem ersten Lauf auf dem Boden)
+
+Das Servomodell ist ein Fit aus dem XgoDuck-Projekt. Ob die eigenen Servos dazu passen, zeigt eine
+Messfahrt an **einem** Servo (einem der 15 vor dem Einbau, oder einem sechzehnten) mit Pendelarm und
+bekanntem Gewicht (docs/roboter.md, „Messfahrt“):
+
+- Aufbau: Servo fest eingespannt, Achse waagerecht, ein steifer Arm am Horn, am Ende ein Gewicht.
+  Gewicht (kg) und Abstand Achse–Gewicht (m) messen, den Arm selbst wiegen. Der Arm hängt senkrecht
+  nach unten, wenn der Servo in der Mitte steht (Rohwert 2048), und braucht rundum Platz.
+- Fahren, auf der Radxa (oder am Rechner mit USB-Adapter):
+
+```
+systemctl stop kern-robotd
+kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --armmasse 0.01 --logs messfahrten --trajektorie alle
+systemctl start kern-robotd
+```
+
+Das sind 20 Fahrten von je etwa zehn Sekunden (vier davon mit einem harten Viertelkreis-Sprung: Der Arm
+schlägt aus, Platz lassen). Am Ende steht das **Urteil**: jede Fahrt gegen das
+Modell nachgerechnet, die mittlere Abweichung in mrad, ein mitgeschätzter Nullpunkt-Versatz des Arms und
+`FITS` (bis 20 mrad), `BORDERLINE` (bis 50 mrad) oder `DIFFERS` (docs/roboter.md, „Messfahrt“). Für
+schon gefahrene Protokolle: `kern_robotd --messfahrt-pruefen messfahrten` (auf mag:
+`kern_lehrer --messfahrt-pruefen messfahrten`).
+
+- **`FITS`**: nichts zu tun, das Training gilt für diese Servos.
+- **`BORDERLINE`**: erst Masse, Länge und Akku der Messfahrt prüfen und noch einmal fahren. Bleibt es
+  dabei, die Protokolle aufheben und Claude geben.
+- **`DIFFERS`**: nicht auf dem Boden laufen lassen. Das Urteil nennt, ob der zweite Fit (`hd1910-b`)
+  passt; dann genügt `"servo": "hd1910-b"` im Dauerauftrag. Passt keiner, wird aus denselben Protokollen
+  der eigene Servo: `kern/tools/servo_fit.sh messfahrten hd1910-chris` (auf einem Rechner mit dem
+  Repository; es rechnet Stunden) schreibt `kern/servos/hd1910-chris.json` und sagt selbst, ob das
+  Modell auch die Fahrten trifft, die es nie gesehen hat. Die Datei und `"servo": "hd1910-chris"` im
+  Dauerauftrag einchecken – mag trainiert darauf. Einzelheiten: docs/kalibrierung.md, „Der eigene Fit“.
+
+Die Prüfung selbst hat eine Grundabweichung: Gegen MuJoCo mit BAM (den Simulator, in dem trainiert
+wird) rechnet Kern die 20 Fahrten auf 0,2 mrad gleich, gegen BAMs eigenen Simulator (mit dem der Fit
+entstand) auf 8 mrad, fast alles beim frei fallenden Arm. Von den 20 mrad gehören also bis zu 8 der
+Prüfung, nicht dem Servo.
+
+## 8. Trainieren
+
+**Das Laufnetz für die HD-1910-Ente ist fertig:** `kern/policies/velocity_hd1910.onnx` (mags Lauf, Runde
+19 500; geprüft: steht, läuft 0,240 m/s bei 0,3, dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten
+Episoden). mag trainiert zurzeit nicht (docs/lehrer-mag.md, „Der Dauerauftrag“).
+
+Neu trainiert wird nur, wenn Schritt 7 es verlangt: Passt `hd1910` nicht zu den eigenen Servos, wird für
+das passende Servomodell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`) mit dem gewogenen Gewicht
+trainiert – **im Studio**:
+
+1. Kern Studio → **Lehrer** → „2 · Trainieren“ → **Wo: Auf mag** (mags Adresse einmal eintragen).
+2. **Was: Laufen (Pollens Rezept)**.
+3. **Roboter des Trainings:** die Servos wählen und das Gewicht in kg eintragen. Ein eigener Servo steht
+   zur Wahl, sobald sein Profil eingecheckt und auf mag angekommen ist.
+4. „Endet, wenn seine Netze mags Prüfung bestehen“ (3 in Folge) und „Geht von mags weitestem Training …
+   weiter“ bleiben angehakt: Die 50 000 Iterationen sind nur die Obergrenze, und das Training beginnt nicht
+   von null, wenn mag schon eines derselben Aufgabe und Servos hat.
+5. **Start.** Das Training läuft auf mag weiter, auch wenn das Studio geschlossen wird; beim nächsten Öffnen
+   findet der Lehrer es wieder. Das Laufnetz läuft mit jedem Checkpoint auf der Testbühne vor.
+
+Was das Panel im Einzelnen anbietet: docs/studio.md, „Der Lehrer“; was der Job trägt: docs/lehrer-mag.md,
+„Aus dem Studio“. Der Dauerauftrag (`kern/tools/mag-auftrag.json`) bleibt der Weg für Folgen, die ohne
+Zutun nacheinander laufen sollen (Lauf-Lehrer, dann Aufsteh-Lehrer: docs/lehrer-mag.md, „Stufen“).
+
+mag prüft alle 500 Runden das neueste Netz auf dem Roboter, für den es trainiert ist
+(Stehen, vorwärts 0,3 m/s, Drehen 0,8 rad/s je 20 s, dann 32 gestreute Episoden: Gewicht, Akku, Reibung,
+Verzögerung, Stöße wie im Training), und legt es als Zweig `netz/velocity-<Lauf>-<Runde>` ab, mit
+`pruefung.txt` daneben (letzte Zeile: `verdict: PASS` oder `FAIL` mit dem Grund). Das neueste bestandene
+ist der Zweig `netz/velocity-<servo>-bestanden`:
+
+```
+git fetch origin netz/velocity-hd1910-bestanden
+git show FETCH_HEAD:pruefung.txt            # was die Prüfung gemessen hat
+git show FETCH_HEAD:n.onnx > alpha_walking.onnx  # das Netz
+```
+
+Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--masse 0.812]`.
+
+## 9. Netz auf die Ente
+
+**Zu kopieren ist nichts.** `kern_robotd` trägt das Laufnetz für diese Ente in sich
+(`kern/policies/velocity_hd1910.onnx`, von Kerns Lehrer für HD-1910 trainiert) und läuft ohne Zutun in
+der **Gangart alpha**: Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen, deshalb hat die
+Ente ohne Laufbefehl und nach einem Sturz Pollens `alpha_stand.onnx`, das sie aus jeder Lage aufrichtet
+(docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen). Auch das ist eingebaut. Im Panel
+steht unter „Laufen (Kern-Regler)“ die Gangart **alpha_walking + alpha_stand**; „Pause beim Hochheben“
+bleibt auf „automatisch“: an im Stand, aus, solange das Lehrer-Netz läuft (die Erkennung kennt Pollens
+Netze, nicht dieses).
+
+**Ein neueres Netz** (Schritt 8) kommt als `alpha_walking.onnx` auf die Ente und hat dann Vorrang vor dem
+eingebauten:
+
+- Als Datei:
+
+```
+scp alpha_walking.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.onnx
+ssh root@<ente>.local systemctl restart kern-robotd
+```
+
+- Oder aus dem Studio: im Lehrer nach einem Lauf-Training (oder unter „Frühere Läufe“ → „Testen“) **„Als
+  Laufnetz auf die echte Ente“**; das Roboter-Panel muss mit der Ente verbunden sein und fragt vor dem
+  Ersetzen nach (bei Gangart alpha wird es `alpha_walking.onnx`). Ein Netz des Levels geht im
+  Roboter-Panel unter „Lehrer“ mit „Als Laufnetz“ denselben Weg.
+
+Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
+Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
+`/opt/kern-robot/policies`: Ein Update lässt ein dort abgelegtes Lehrer-Netz stehen. Es hat dann auch
+Vorrang vor dem Netz, das ein neuerer Daemon mitbringt – wer das eingebaute will, löscht die Datei. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
+oder `builtin`) und das Protokoll beim Start des Reglers.
+
+**Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
+Pollens, für XL330 trainiert. In der Simulation tun sie mit den HD-1910 (beide Fits, 0,82 kg, so wie der
+Roboter sie fährt), was sie sollen, und die Ente steht drei Sekunden danach: Sitzen senkt den Rumpf auf
+0,53 seiner Höhe, der Schuss treibt den Ball so weit wie mit Pollens Servos, die Rolle geht über den
+Kopf – auf dem ersten Fit nicht ganz herum (Aufrichtung bis −0,72 statt −1,0), sie endet trotzdem auf den
+Füßen. Das ist je ein Lauf ohne Variation (Test `micro_duck_moves_of_pollens_set_on_the_hd1910`): dass sie
+gehen, nicht wie robust. Ein eigenes Training dieser Netze gibt es noch nicht.
+
+Beim Start des Reglers meldet der Daemon im Protokoll, welches Netz läuft, woher es kommt und für welche
+Servos es trainiert ist („alpha_walking.onnx (built in): trained by Kern for this duck's HD-1910 servos …
+it runs as trained“). Ein Netz von Kerns Lehrer läuft auf der Ente so, wie es trainiert wurde
+(docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser Ente meldet er als Warnung – dann nicht
+laufen lassen. Dasselbe, wenn jemand die Gangart velstand wählt und Pollens eigenes Netz läuft („Pollen's
+network for XL330 servos“): Es ist eingebaut und läuft in dieser Gangart, solange in
+`/opt/kern-robot/policies` kein `velstand.onnx` liegt. (Bis zum 13.12.2026 lief es nach einem Neustart des
+Dienstes auch dann, wenn dort eines lag: Die Datei wurde beim Start übergangen. `hello` nennt die Herkunft,
+`velstand`: `file` oder `builtin`.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
+
+## 10. Laufen: aufgehängt, stehen, gehen
+
+Jede Stufe erst, wenn die davor ruhig war. Eine Hand bleibt am Not-Aus („Alle loslassen“), der Akku
+ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht ist bis Punkt 5 grün.
+
+**A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
+
+1. Panel → „Roboter-Log“ → „Aufnehmen“.
+2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (die Voreinstellung, Schritt 9) →
+   „Laufen“. Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
+   bewegt das Stand-Netz die Beine kurz, dann erkennt der Regler, dass sie gehalten wird (unter den
+   Reglern steht „held“, in der Simulation nach höchstens zwei Sekunden), und die Beine gehen in die
+   Haltepose und stehen still. Erwartet: danach kein Zittern, kein Brummen, kein Servo über 50 °C, die
+   Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung dieses Gelenks prüfen
+   (Schritt 5). Bleibt „held“ aus und die Beine suchen weiter: Regler stoppen – ob eine aufgehängte
+   echte Ente als gehalten gilt, ist nur in der Simulation erprobt.
+3. Vorwärts langsam auf 0,1, dann 0,2 m/s: Die Beine schreiten abwechselnd in der Luft, etwa vier
+   Aufsetzer je Sekunde (unter einem Laufbefehl ruht die Erkennung, „walk“ steht da). Drehen
+   ±0,5 rad/s: Die Schritte drehen in die befohlene Richtung. Regler auf 0: Das Stand-Netz bewegt die
+   Beine noch, bis die Erkennung wieder sicher ist (in der Simulation zehn bis zwölf Sekunden), dann „held“.
+   Wer nicht warten will, stoppt den Regler.
+4. Die Ente von Hand 20° nach vorn, hinten, links, rechts kippen: Die Füße arbeiten **gegen** das
+   Kippen. Arbeiten sie mit dem Kippen, ist die IMU-Einbaulage falsch (Schritt 5.4) – nicht auf den Boden.
+5. „Laufen stoppen“, Log „Stopp“ → „CSV herunterladen“. Die Datei aufheben (`aufgehaengt.csv`).
+
+**B. Stehen** (auf dem Boden, griffiger Untergrund, kein Teppich mit Schlingen; Hände links und
+rechts neben dem Rumpf, ohne zu berühren):
+
+1. Die Ente in der Grundpose hinstellen und festhalten, „Laufen“ bei allen Reglern auf 0, loslassen.
+2. Sie steht 30 Sekunden, ohne zu wandern. Leicht antippen (vorn, hinten, seitlich): Sie fängt sich mit
+   kleinen Schritten. Fällt sie: Der Regler lässt sie weich fallen und parkt; „Alle loslassen“,
+   aufheben, Ursache suchen (Log), nicht einfach wiederholen.
+3. Übersicht: „6 Gestanden“ ist grün.
+
+**C. Gehen**:
+
+1. Vorwärts 0,1 m/s, zwei Meter. Dann 0,2, dann 0,3. Dann Drehen ±0,5 und ±0,8 rad/s auf der Stelle.
+2. Mit dem Gamepad dasselbe (Start-Checkliste „4 Gamepad“).
+3. Dabei wieder das Roboter-Log aufnehmen: 30 s stehen, 30 s vorwärts 0,2, 30 s drehen
+   (`boden.csv`).
+
+**Danach** die beiden CSV-Dateien nach mag kopieren und vergleichen – je Takt 61 Beobachtungen und 14
+Aktionen der echten Ente gegen dieselben Aktionen in der Simulation:
+
+```
+kern_lehrer --abgleich boden.csv --profil hd1910
+```
+
+Die Abweichung je Sensor (Gyro, Schwerkraft, Gelenkwinkel, je Gelenk) zeigt, wo Ente und Zwilling
+auseinanderliegen (docs/kalibrierung.md, „Abgleich“). Große Abweichung an einem Gelenk: dessen Nullpunkt;
+an allen: Servomodell (Schritt 7) oder Gewicht (Schritt 6).
+
+## Was offen ist, solange die Hardware fehlt
+
+- **Gewicht**: bis zum Wiegen ein Bereich (Schritt 6); danach ein Befehl.
+- **Servomodell**: richtig gerechnet (geprüft gegen MuJoCo mit BAM), aber an den eigenen Servos noch
+  nicht gemessen (Schritt 7). Die Schwellen der Messfahrt-Prüfung (20 und 50 mrad) sind gesetzt, nicht
+  an echten Servos geeicht.
+- **Auf echter Hardware** ist dieser Weg noch nicht gegangen worden. Daemon, Bus und Panel sind gegen
+  die aufgezeichneten Bytes der Replik und auf der virtuellen Ente geprüft (docs/roboter.md).

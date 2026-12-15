@@ -23,6 +23,7 @@
 #include "kern/game/walker.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
+#include "kern/lehrer/distill.h"
 #include "kern/lehrer/ppo.h"
 #include "kern/lehrer/recipe.h"
 #include "kern/lehrer/onnx_export.h"
@@ -907,9 +908,10 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   // A box slides on a floor, both with a friction of their own: its deceleration is mu g. Box3D's
   // default mix (b3DefaultFrictionCallback) is the root of the product; a world with mujoco_friction
   // mixes as MuJoCo and MuJoCo Warp do (mj_contactParam, contact_params): equal priority the larger,
-  // else the higher priority's alone.
+  // else the higher priority's alone; and MuJoCo's condim of the pair (the higher priority's, else the
+  // larger): 1 slides without friction.
   using namespace physics;
-  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p) {
+  auto mu = [](bool mujoco, f32 floor_f, f32 box_f, i32 floor_p, i32 box_p, i32 floor_c = 3, i32 box_c = 3) {
     World w;
     WorldSettings ws;
     ws.mujoco_friction = mujoco;
@@ -922,6 +924,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     floor.center = {0, 0, -0.5f};
     floor.material.friction = floor_f;
     floor.material.priority = floor_p;
+    floor.material.condim = floor_c;
     CHECK(w.create_shape(w.create_body(fs), floor).valid());
     BodySettings bs;
     bs.position = {0, 0, 0.1f};
@@ -931,6 +934,7 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
     box.size = {0.2f, 0.2f, 0.2f};
     box.material.friction = box_f;
     box.material.priority = box_p;
+    box.material.condim = box_c;
     CHECK(w.create_shape(b, box).valid());
     for (int i = 0; i < 6; ++i) w.step(1.0f / 120, 4);  // settled on the floor
     const f32 v0 = w.linear_velocity(b).x;
@@ -941,6 +945,11 @@ TEST(physics_friction_of_two_surfaces_mixes_as_box3d_or_as_mujoco) {
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 0) - 0.8f) < 0.02f);   // MuJoCo: the larger
   CHECK(std::fabs(mu(true, 0.8f, 0.2f, 0, 1) - 0.2f) < 0.02f);   // MuJoCo: the higher priority's
   CHECK(std::fabs(mu(false, 0.8f, 0.2f, 1, 0) - 0.8f) < 0.02f);  // (priority in either world)
+  // (a friction under the box's tipping point, half its width over half its height: 1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 3, 1) - 0.5f) < 0.02f);  // condim 1 on 3: the larger condim, it grips
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 0, 1, 1)) < 0.01f);         // condim 1 on 1: it slides
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 0, 1, 3, 1)) < 0.01f);         // the higher priority's condim (1)
+  CHECK(std::fabs(mu(true, 0.5f, 0.5f, 1, 0, 3, 1) - 0.5f) < 0.02f);  // the higher priority's condim (3)
 }
 
 TEST(physics_world_bodies_and_events) {
@@ -12861,6 +12870,33 @@ struct StudioFixture {
   }
 };
 
+// Begin Play is no node of a library - it keeps nothing and waits for nothing (Graph::library): the palette does not
+// offer it, the editor does not take it, a paste does not bring it (Chris, 14.12.2026: Begin Play in SpawnCity's
+// spiel_cpp - the error came, and the game's world in the viewport then ran in the interpreter; that part is checked
+// in the browser, where the editor carries SpawnCity's classes: kern/tests/e2e/studio_e2e.mjs).
+TEST(studio_no_begin_play_in_a_library) {
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"projectNew","name":"Spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"projectBlueprint","op":"add","name":"werkzeug","library":true})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicOpen","program":"werkzeug"})")["ok"].as_bool());
+  bool offered = false, functions = false;
+  const json::Value palette = f.cmd(R"({"cmd":"logicPalette","query":""})");
+  for (const json::Value& e : palette["items"].items()) {
+    offered |= e["type"].as_string() == "event.begin" || e["type"].as_string() == "event.tick";
+    functions |= e["type"].as_string() == "func.entry";
+  }
+  CHECK(!offered && functions);  // (a new function it may have)
+  json::Value add = f.cmd(R"({"cmd":"logicAdd","type":"event.begin","x":0,"y":0})");
+  CHECK(!add["ok"].as_bool() && add["error"].as_string().find("a library keeps nothing") != std::string::npos);
+  CHECK(!f.cmd(R"({"cmd":"logicPaste","text":"{\"nodes\":[{\"id\":1,\"type\":\"event.begin\",\"x\":0,\"y\":0}],\"links\":[]}"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicAdd","type":"math.mul","params":{"type":"f64"},"x":0,"y":0})")["ok"].as_bool());
+  CHECK(f.s->state()["logic"]["nodes"].size() == 1);
+  // a Blueprint that is not a library takes it
+  CHECK(f.cmd(R"({"cmd":"projectBlueprint","op":"add","name":"spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicOpen","program":"spiel"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"logicAdd","type":"event.begin","x":0,"y":0})")["ok"].as_bool());
+}
+
 // The observer camera (world.observer): Play starts watching - a free camera that flies with WASD
 // and looks by dragging - and any body can be taken with the mouse joint, by mouse or by finger.
 TEST(studio_observer_camera_grabs_bodies) {
@@ -13356,6 +13392,46 @@ TEST(studio_lehrer_a_posed_limb_rests_where_the_hand_rests) {
 
 // A trained network belongs to the level: the Lehrer hands it over, the level file carries it, the
 // duck tries it on the Lehrer's test stage and plays it in the level. Play leaves the workspace.
+TEST(studio_lehrer_shows_a_walking_network_by_itself) {
+  // "Try the network on the duck" with nobody at the controls (a phone has no keys): the duck shows by
+  // itself what its network has learned - it stands, walks forward, turns, walks back (Studio::show_walk).
+  // Whoever touches the controls drives; let go, the show goes on.
+  StudioFixture f;
+  std::string file = __FILE__, onnx;
+  file = file.substr(0, file.find_last_of('/')) + "/../third_party/microduck/velstand.onnx";
+  if (FILE* fp = std::fopen(file.c_str(), "rb")) {
+    char buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) onnx.append(buf, n);
+    std::fclose(fp);
+  }
+  CHECK(onnx.size() > 100000);
+  json::Value c = json::Value::object();
+  c.set("cmd", "trainerPreview");
+  c.set("kind", "velocity");
+  c.set("onnx", json::base64_encode(Span<const u8>(reinterpret_cast<const u8*>(onnx.data()), onnx.size())));
+  CHECK(f.s->open_trainer());
+  CHECK(f.s->command(c)["ok"].as_bool());
+  const game::ActorId duck = f.s->trainer_duck();
+  game::GameWorld::WalkerProbe start, walked, turned;
+  CHECK(f.s->world().walker_probe(duck, start));
+  f.frames(8 * 60);  // 2 s standing, 6 s forward at 0.3 m/s
+  CHECK(f.s->world().walker_probe(duck, walked));
+  CHECK(std::hypot(walked.position.x - start.position.x, walked.position.y - start.position.y) > 0.5f);  // no key was pressed
+  CHECK(-walked.gravity.z > 0.8f);
+  CHECK(f.s->world().walker_state(duck) == "Logic");
+  f.frames(4 * 60);  // 4 s turning at 0.8 rad/s: it stays about where it is, facing back
+  CHECK(f.s->world().walker_probe(duck, turned));
+  CHECK(std::hypot(turned.position.x - walked.position.x, turned.position.y - walked.position.y) < 0.5f);
+  CHECK(-turned.gravity.z > 0.8f);
+  f.s->key("s", "KeyS", true, 0, false);  // the player takes over
+  f.frames(30);
+  CHECK(f.s->world().walker_state(duck) == "Driven");
+  f.s->key("s", "KeyS", false, 0, false);
+  f.frames(150);                          // two seconds after the last touch the show goes on
+  CHECK(f.s->world().walker_state(duck) == "Logic");
+}
+
 TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   // A network of the velocity task (here Pollen's velstand, the robot's own walk): "Try the network on
   // the duck" puts it in place of the duck's gait on the Lehrer's stage, and the keys drive it.
@@ -13412,8 +13488,10 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe still;
   CHECK(f.s->world().walker_probe(duck, still));
   CHECK(std::hypot(still.position.x - here.position.x, still.position.y - here.position.y) < 1e-6f);
-  // Knocked over, it lies where it fell, as the real duck would: nothing stands it up again or puts
-  // it back at the start - only "Again" does.
+  // Knocked over, it is where it fell: nothing puts it back at the start - only "Again" does. The stage
+  // is the real world (every part of the duck touches the floor), and Pollen's velstand gets up by
+  // itself there. Until 14.12.2026 the stage had the walking recipe's collision set - only the soles
+  // on the floor -, the duck fell through it and lay there.
   game::GameWorld::WalkerProbe down;
   for (int shove = 0; shove < 5; ++shove) {
     CHECK(f.s->world().walker_push(duck, {0, 3.0f, 0}));
@@ -13426,8 +13504,11 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   game::GameWorld::WalkerProbe later;
   CHECK(f.s->trainer_duck() == duck && f.s->state()["trainer"]["testing"].as_string() == "lehrer_walk");
   CHECK(f.s->world().walker_probe(duck, later));
-  CHECK(-later.gravity.z < 0.5f);  // still lying
-  CHECK(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y) < 0.3f);
+  // Measured: up again (0.999), its trunk at 0.12 m, 0.5 m from where it fell, 2.3 m from the start.
+  if (std::getenv("KERN_DUCK_PRINT")) std::printf("  later: trunk at %.4f m, up %.3f, %.3f m from where it fell, %.3f m from the start\n", static_cast<double>(later.position.z), static_cast<double>(-later.gravity.z), static_cast<double>(std::hypot(later.position.x - down.position.x, later.position.y - down.position.y)), static_cast<double>(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y)));
+  CHECK(later.position.z > 0.02f);      // on the floor, not in it
+  CHECK(-later.gravity.z > 0.9f);       // up again, on its own network
+  CHECK(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y) > 1.0f);  // not put back at the start
 }
 
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
@@ -14642,6 +14723,197 @@ TEST(lehrer_checks_whether_a_walking_network_walks) {
   CHECK(std::isfinite(r.speed_error) && std::isfinite(r.rate_error) && r.speed_error >= 0 && r.rate_error >= 0);
 }
 
+TEST(walker_is_laid_out_in_a_pose_before_the_world_starts) {
+  // pose_micro_duck: what a simulator's reset does by writing joint positions. With no offsets the
+  // level is the one add_micro_duck built; with offsets every joint reads its angle when the world
+  // starts, and the servos hold it there.
+  game::Level home;
+  home.world.ground = true;
+  home.world.step_hz = game::kWalkerStepHz;
+  const game::ActorId duck = game::add_micro_duck(home, {0, 0, 0});
+  home.find(duck)->controller->autonomous = false;
+  home.world.player = 0;
+  {
+    game::Level same = home;
+    const f32 none[14] = {};
+    game::pose_micro_duck(same, duck, none);
+    for (i32 i = 0; i < 16; ++i) {
+      const game::Actor* a = home.find(duck + static_cast<game::ActorId>(i));
+      const game::Actor* b = same.find(duck + static_cast<game::ActorId>(i));
+      CHECK(a && b);
+      CHECK(length(a->transform.position - b->transform.position) < 1e-6f);
+      CHECK(length(a->transform.rotation - b->transform.rotation) < 1e-4f);
+      if (i > 0) CHECK(std::fabs(a->joints[0].reference - b->joints[0].reference) < 1e-4f && std::fabs(a->joints[0].servo_target - b->joints[0].servo_target) < 1e-4f);
+    }
+  }
+  // Pollen's sit keyframe (relative to home): the knees bent 1.35 rad, the ankles and hips flat.
+  f32 sit[14] = {};
+  const f32 angle[14] = {0, 0.0f, -0.4079f, 1.35f, 0.0f, 0, 0, 0, 0, 0, 0.0f, 0.4079f, -1.35f, 0.0f};
+  for (i32 j : {1, 2, 3, 4, 10, 11, 12, 13}) sit[j] = angle[j] - game::micro_duck_joint(j).home;
+  game::Level posed = home;
+  game::pose_micro_duck(posed, duck, sit);
+  GameFixture f;
+  game::GameWorld& world = *f.world;
+  CHECK(world.start(posed, game::SimMode::simulate));
+  world.set_walker_external(duck, true);
+  game::GameWorld::WalkerProbe p;
+  CHECK(world.walker_probe(duck, p));
+  for (i32 j = 0; j < 14; ++j) CHECK(std::fabs(p.joint[j] - sit[j]) < 2e-3f);
+  CHECK(!p.self_contact);  // (laid out, not pressed together)
+  // Held there for a second it sits: low, upright, the joints where they were put.
+  for (i32 i = 0; i < 200; ++i) {
+    world.set_walker_action(duck, sit);
+    world.step_once();
+  }
+  CHECK(world.walker_probe(duck, p));
+  if (std::getenv("KERN_DUCK_PRINT")) std::printf("sitting: z %.4f up %.3f knee %.3f\n", p.position.z, -p.gravity.z, p.joint[3]);
+  CHECK(p.position.z > 0.045f && p.position.z < 0.075f);  // (Pollen's SIT_Z: 0.060 m)
+  CHECK(-p.gravity.z > 0.9f);
+  CHECK(std::fabs(p.joint[3] - sit[3]) < 0.25f && std::fabs(p.joint[12] - sit[12]) < 0.25f);
+}
+
+TEST(lehrer_standup_starts_as_pollens_recipe_does) {
+  // set_random_ground_state's four starts and the side (the far end of the face-up starts), on the
+  // clean robot: where gravity points in the trunk, how high the trunk is, what the joints are.
+  struct Want { f32 gx, gy, gz, z_min, z_max; };
+  const Want want[5] = {{1, 0, 0, 0.05f, 0.09f}, {-1, 0, 0, 0.05f, 0.09f}, {0, 0, -1, 0.05f, 0.09f}, {0, 0, -1, 0.11f, 0.12f}, {0, 1, 0, 0.05f, 0.09f}};
+  for (i32 k = 0; k < lehrer::kStandupStarts; ++k) {
+    lehrer::DuckEnv env(lehrer::make_standup_task(k, true), 11);
+    env.task().randomize = false;
+    env.reset();
+    game::GameWorld::WalkerProbe p;
+    CHECK(env.world().walker_probe(env.duck(), p));
+    CHECK(std::fabs(p.gravity.x - want[k].gx) < 0.02f && std::fabs(p.gravity.y - want[k].gy) < 0.02f && std::fabs(p.gravity.z - want[k].gz) < 0.02f);
+    CHECK(p.position.z >= want[k].z_min - 1e-3f && p.position.z <= want[k].z_max + 1e-3f);
+    const f32 knee = k == 2 ? 1.35f - game::micro_duck_joint(3).home : 0.0f;
+    CHECK(std::fabs(p.joint[3] - knee) < 2e-3f && std::fabs(p.joint[12] + knee) < 2e-3f);
+    // every command at zero (the plain stand)
+    for (i32 i = 48; i < lehrer::kObs; ++i) CHECK(env.observation()[i] == 0);
+  }
+  // The recipe's own mix draws all four kinds, and its episode never ends early: 6 s, whatever happens.
+  lehrer::Recipe recipe = lehrer::recipe_for("standup");
+  i32 kinds[4] = {};
+  for (i32 e = 0; e < 48; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, e);
+    lehrer::prepare_env(*env, recipe, 4000);
+    env->reset();
+    const auto& p = env->probe();
+    ++kinds[p.gravity.z < -0.9f ? (p.position.z > 0.10f ? 3 : 2) : p.gravity.x > 0.7f ? 0 : 1];
+  }
+  CHECK(kinds[0] > 0 && kinds[1] > 0 && kinds[2] > 0 && kinds[3] > 0);
+  {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, 0);
+    env->reset();
+    const f32 a[lehrer::kActions] = {};
+    i32 ticks = 0;
+    for (;;) {
+      const lehrer::Env::Step s = env->step(a);
+      ++ticks;
+      CHECK(!s.terminal);
+      if (s.terminal || s.timeout) break;
+    }
+    CHECK(ticks == 300);
+  }
+}
+
+// Pollen's velstand recipe (velstand.cpp): what its episodes are made of. Its robot collides with every
+// part and has gear play; its starts at the end of the prone ramp lie, crouch, sit and stand; it takes
+// a body command only while the twist is a standing env's; falling over ends an episode only in its
+// first 100 iterations, lying for 8 s always; its toppling shoves come every 4 to 8 s; and every term it
+// declares it reports, the fourteen of the layer among them. (The formulas: tools/referenz/velstand_soll.py.)
+TEST(lehrer_velstand_episodes_are_pollens_recipes) {
+  {
+    const std::unique_ptr<lehrer::Task> t = lehrer::make_velstand_task();
+    CHECK(t->name() == "velstand");
+    CHECK(t->collisions() == game::DuckCollisions::all);
+    CHECK(t->gear_play());
+    CHECK(t->reward_terms().size() == 15 + 14);
+  }
+  lehrer::Recipe recipe = lehrer::recipe_for("velstand");
+  CHECK(recipe.distill && recipe.bc.body == 55 && recipe.bc.expert_mask_cols.size() == 42);
+  i32 lying = 0, low = 0, upright = 0, walking_body = 0, standing_body = 0, ticks = 0;
+  for (i32 e = 0; e < 40; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 9, e);
+    lehrer::prepare_env(*env, recipe, 1400);
+    env->reset();
+    const auto& p = env->probe();
+    if (p.gravity.z > -0.5f) ++lying;            // on its front, back, side, or anyhow
+    else if (p.position.z < 0.10f) ++low;         // crouching or sitting
+    else ++upright;
+    const f32 a[lehrer::kActions] = {};
+    for (i32 k = 0; k < 100; ++k, ++ticks) {
+      const f32* o = env->observation();
+      bool body = false;
+      for (i32 i = 55; i < 61; ++i) body = body || o[i] != 0;
+      const bool still = o[48] == 0 && o[49] == 0 && o[50] == 0;
+      walking_body += body && !still;
+      standing_body += body && still;
+      const lehrer::Env::Step s = env->step(a);
+      std::set<std::string> given;
+      for (const auto& [name, v] : env->task().terms) given.insert(name);
+      CHECK(given.size() == env->task().reward_terms().size());
+      if (s.terminal || s.timeout) break;
+    }
+  }
+  std::printf("  velstand starts at iteration 1400: %d lying, %d crouching or sitting, %d standing; body commands while standing in %d of %d ticks\n", lying, low,
+              upright, standing_body, ticks);
+  CHECK(lying > 0 && low > 0 && upright > 0);
+  CHECK(walking_body == 0);
+  CHECK(standing_body > 0);
+  // Tilted over: in iteration 0 the episode ends (fell_over at 70 degrees), from iteration 100 it goes
+  // on - until it has lain for 8 s (fallen_too_long).
+  for (i32 iteration : {0, 100}) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    lehrer::prepare_env(*env, recipe, iteration);
+    env->task().randomize = false;
+    env->reset();
+    CHECK(env->world().walker_push(env->duck(), {2.5f, 0, 0}));  // knocked over
+    f32 a[lehrer::kActions] = {};
+    a[3] = a[12] = 0;
+    i32 n = 0;
+    bool ended = false;
+    for (; n < 1000; ++n) {
+      const lehrer::Env::Step s = env->step(a);
+      if (s.terminal) { ended = true; break; }
+      if (s.timeout) break;
+    }
+    std::printf("  knocked over at iteration %d: the episode ends after %d ticks%s\n", iteration, n + 1, ended ? "" : " (timeout)");
+    CHECK(ended);
+    if (iteration == 0) CHECK(n < 100);                      // fell over
+    else CHECK(n + 1 >= 400 && n + 1 <= 460);                // 8 s down (and the fall before it)
+  }
+}
+
+TEST(lehrer_checks_whether_a_standup_network_gets_up) {
+  // Pollen's alpha_stand is the network of this recipe (trained in MuJoCo, on its XL330): in Kern's
+  // port of the recipe's starts it gets up from every one of them. Measured 13.12.2026: up after
+  // 0.4 s from its front, 0.7 s from its back, 0.2 s sitting, 0.6 s from its side; with the
+  // randomised robot 128 of 128 (XL330) and 126 of 128 (HD-1910, 0.82 kg).
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../third_party/microduck/alpha_stand.onnx";
+  std::vector<u8> bytes;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    u8 buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+    std::fclose(f);
+  }
+  game::WalkerPolicy stand;
+  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), stand));
+  auto act = [](void* u, const f32* o, f32* a) { static_cast<const game::WalkerPolicy*>(u)->run(o, a); };
+  const lehrer::StandupReport r = lehrer::evaluate_standup(act, &stand, lehrer::recipe_for("standup"));
+  for (i32 k = 0; k < lehrer::kStandupStarts; ++k) {
+    if (std::getenv("KERN_DUCK_PRINT"))
+      std::printf("%s: up %d after %.1f s, trunk %.3f m, tilt %.0f deg\n", lehrer::standup_start_name(k), r.trial[k].up, r.trial[k].seconds, r.trial[k].height, r.trial[k].tilt);
+    CHECK(r.trial[k].up);
+    CHECK(r.trial[k].height > 0.105f && r.trial[k].tilt < 8.0f);
+  }
+  // A network that does nothing is not up from the floor: the measure tells them apart.
+  auto idle = [](void*, const f32*, f32* a) { for (i32 j = 0; j < lehrer::kActions; ++j) a[j] = 0; };
+  const lehrer::StandupReport none = lehrer::evaluate_standup(idle, nullptr, lehrer::recipe_for("standup"));
+  CHECK(!none.trial[0].up && !none.trial[1].up && !none.trial[4].up);
+}
+
 TEST(micro_duck_fallen_on_its_back_lies_on_its_trunk) {
   // On its back (or upside down) the trunk carries the robot - on what Pollen's test scene lets touch
   // the floor (the battery) and the servo housings - on MuJoCo's soft contact, a fraction of a
@@ -14981,6 +15253,134 @@ TEST(lehrer_ppo_learns_to_reach) {
   f32 obs[4] = {-0.5f, 0.2f, 0.6f, -0.4f}, a[2];
   ppo.act(obs, a);
   CHECK(a[0] > 0.3f && a[1] < -0.3f);
+}
+
+TEST(lehrer_distill_routes_each_frame_to_the_teacher_pollens_bc_does) {
+  // distill.py _bc_update on chosen observations: the tilt read from the projected gravity (3..5),
+  // the twist command (48..50), the body command (55..60).
+  lehrer::ExpertBcConfig c;
+  c.body = 55;
+  for (int k = 6; k < 48; ++k) c.expert_mask_cols.push_back(k);
+  auto frame = [&](f32 tilt_deg, const f32 twist[3], const f32 body[6], f32* o) {
+    for (int k = 0; k < lehrer::kObs; ++k) o[k] = 0;
+    const f32 t = tilt_deg * 3.14159265f / 180;
+    o[3] = std::sin(t) * 1.03f;   // (off unit length, as noise leaves it: renormalised)
+    o[5] = -std::cos(t) * 1.03f;
+    for (int k = 0; k < 3; ++k) o[48 + k] = twist[k];
+    for (int k = 0; k < 6; ++k) o[55 + k] = body[k];
+  };
+  const f32 still[3] = {0, 0, 0}, walk[3] = {0.3f, 0, 0}, none[6] = {0, 0, 0, 0, 0, 0};
+  const f32 roll[6] = {0, 0, 0, 0.1f, 0, 0}, crouch[6] = {0, 0, -0.02f, 0.1f, 0, 0};
+  struct Case { f32 tilt; const f32* twist; const f32* body; bool expert, masked, anchor; };
+  const Case cases[] = {
+      {10, walk, none, false, false, true},    // upright walking: the anchor
+      {10, still, none, false, false, true},   // upright standing, no body command: the anchor
+      {30, walk, none, false, false, false},   // between 25 and 35 degrees: PPO alone
+      {40, walk, none, true, false, false},    // fallen: the stand expert
+      {80, still, none, true, true, false},    // beyond 75 degrees: its joints masked
+      {5, still, roll, true, false, false},    // standing with a tilt command: the stand expert, off the anchor
+      {5, still, crouch, false, false, false}, // ... with a z command too: PPO alone
+      {5, walk, roll, false, false, true},     // walking: a body command does not count
+  };
+  const int n = static_cast<int>(sizeof cases / sizeof cases[0]);
+  // (enough fallen rows: the case's own and 64 more)
+  std::vector<f32> obs(static_cast<std::size_t>(n + 64) * lehrer::kObs);
+  for (int i = 0; i < n; ++i) frame(cases[i].tilt, cases[i].twist, cases[i].body, obs.data() + static_cast<std::size_t>(i) * lehrer::kObs);
+  for (int i = 0; i < 64; ++i) frame(50, walk, none, obs.data() + static_cast<std::size_t>(n + i) * lehrer::kObs);
+  bool enough = false;
+  std::vector<lehrer::BcFrame> f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), true, enough);
+  CHECK(enough);
+  for (int i = 0; i < n; ++i) {
+    CHECK(f[static_cast<std::size_t>(i)].expert == cases[i].expert);
+    CHECK(f[static_cast<std::size_t>(i)].masked == cases[i].masked);
+    CHECK(f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+  }
+  // Without the anchor nothing goes to it.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n + 64), false, enough);
+  CHECK(!f[0].anchor && !f[1].anchor && f[3].expert);
+  // Fewer than min_samples (64) fallen frames: an anchor-only pass.
+  f = lehrer::bc_frames(c, obs.data(), static_cast<std::size_t>(n), true, enough);
+  CHECK(!enough);
+  for (int i = 0; i < n; ++i) CHECK(!f[static_cast<std::size_t>(i)].expert && f[static_cast<std::size_t>(i)].anchor == cases[i].anchor);
+}
+
+TEST(lehrer_distill_remaps_the_anchors_yaw_as_pollens_table) {
+  // microduck_velstand_env_cfg.py ANCHOR_YAW_REMAP, distill.py remap_anchor_yaw.
+  const lehrer::ExpertBcConfig c = lehrer::recipe_for("velstand").bc;
+  CHECK(c.yaw_lin.size() == 5 && c.yaw_targets.size() == 10 && c.yaw_pos.size() == 5 && c.yaw_neg.size() == 5);
+  CHECK(lehrer::remap_anchor_yaw(c, 0.0f, 0.0f) == 0.0f);                      // zero yaw stays zero
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.1f), 0.75f, 1e-6f);           // a knot
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, -0.1f), -0.90f, 1e-6f);         // the negative table, the sign kept
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.4f, 1.0f), 1.72f, 1e-6f);
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.0f, 0.05f), 0.375f, 1e-6f);         // between 0 and the first target
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.05f, 0.15f), (0.82f + 0.825f) / 2, 1e-6f);  // bilinear
+  CHECK_NEAR(lehrer::remap_anchor_yaw(c, 0.9f, 2.0f), 1.72f, 1e-6f);           // clamped to the knots
+}
+
+TEST(lehrer_ppo_distils_from_a_teacher_after_its_update) {
+  // A teacher that labels every row: the learner's actor moves toward it, the pass's own Adam is in
+  // the checkpoint (KERNPPO3), and a learner that never distils writes the bytes it always wrote.
+  struct Teacher : lehrer::Distiller {
+    void label(const f32* o, std::size_t rows, std::vector<f32>& target, std::vector<f32>& weight, f32& expert, f32& anchor,
+               const lehrer::ParallelFor&) override {
+      target.resize(rows * 2);
+      weight.assign(rows, 1.0f);
+      for (std::size_t r = 0; r < rows; ++r) {   // (half the rows to (0.4, -0.4) from the target's side, half nowhere)
+        target[r * 2] = 0.5f * (o[r * 4 + 2] - o[r * 4]);
+        target[r * 2 + 1] = 0.5f * (o[r * 4 + 3] - o[r * 4 + 1]);
+        if (r % 2) weight[r] = 0;
+      }
+      expert = 0.5f;
+      anchor = 0;
+    }
+  } teacher;
+  lehrer::PpoConfig cfg;
+  cfg.actor_hidden = cfg.critic_hidden = {32, 32};
+  cfg.init_std = 0.5f;
+  cfg.steps_per_env = 40;
+  cfg.seed = 4;
+  std::vector<std::unique_ptr<ReachEnv>> owned;
+  std::vector<lehrer::Env*> envs;
+  for (int i = 0; i < 8; ++i) {
+    owned.push_back(std::make_unique<ReachEnv>(300 + i));
+    owned.back()->reset();
+    envs.push_back(owned.back().get());
+  }
+  lehrer::Ppo plain(cfg, 4, 4, 2), taught(cfg, 4, 4, 2);
+  const std::vector<u8> before = plain.save();
+  CHECK(before.size() > 8 && std::memcmp(before.data(), "KERNPPO2", 8) == 0);
+  lehrer::DistillConfig pass;
+  pass.min_minibatch = 32;
+  taught.set_distiller(&teacher, pass);
+  const auto pool = lehrer::thread_pool(2);
+  f32 first = 0, last = 0;
+  for (int it = 0; it < 8; ++it) {
+    const lehrer::IterationStats s = taught.iterate(envs, pool);
+    CHECK(std::isfinite(s.bc_loss) && s.bc_loss > 0);
+    CHECK(s.bc_expert_share == 0.5f);
+    if (it == 0) first = s.bc_loss;
+    last = s.bc_loss;
+  }
+  std::printf("  distillation: loss %.5f -> %.5f\n", first, last);
+  CHECK(last < first * 0.5f);
+  f32 obs[4] = {-0.5f, 0.2f, 0.3f, -0.2f}, a[2];
+  taught.act(obs, a);
+  CHECK_NEAR(a[0], 0.4f, 0.1f);
+  CHECK_NEAR(a[1], -0.2f, 0.1f);
+  // The checkpoint carries the pass's Adam, and comes back byte for byte.
+  const std::vector<u8> saved = taught.save();
+  CHECK(std::memcmp(saved.data(), "KERNPPO3", 8) == 0);
+  lehrer::Ppo back(cfg, 4, 4, 2);
+  CHECK(back.load(saved.data(), saved.size()));
+  CHECK(back.save() == saved);
+  // A learner that never distilled: KERNPPO2, as before.
+  CHECK(plain.load(before.data(), before.size()) && plain.save() == before);
+  // A count restart (a warm start's curricula from their first stage) keeps the learner.
+  back.restart_count();
+  CHECK(back.iteration() == 0 && back.total_steps() == 0);
+  f32 b[2];
+  back.act(obs, b);
+  CHECK(a[0] == b[0] && a[1] == b[1]);
 }
 
 TEST(lehrer_ppo_learns_from_collectors_elsewhere) {
@@ -15411,6 +15811,152 @@ TEST(lehrer_calibrates_a_servo_from_bench_logs) {
   CHECK(!game::servo_profile_from_json("{\"kind\":\"servo\",\"stiffness\":-1,\"torque\":1}", q));
 }
 
+namespace {
+// A drive as kern_robotd --messfahrt logs it (BAM's JSON), driven by a model: `truth` on the rig along
+// one of BAM's trajectories at firmware P `kp`, 200 readings a second; `offset`: the arm hangs down
+// where the servo reads -offset.
+std::string model_drive_json(const game::ServoProfile& truth, const char* trajectory, f32 kp, f32 offset = 0) {
+  lehrer::BamDrive d;
+  d.mass = 0.2f;
+  d.length = 0.1f;
+  d.arm_mass = 0.01f;
+  d.kp = kp;
+  for (int i = 0; i < 1200; ++i) {
+    f64 angle = 0;
+    bool on = false;
+    robot::bam_trajectory(trajectory, i * 0.005, angle, on);
+    d.time.push_back(static_cast<f32>(i * 0.005));
+    d.goal.push_back(static_cast<f32>(angle));
+    d.torque.push_back(on ? 1 : 0);
+    d.position.push_back(0);
+    d.volts.push_back(7.4f);
+  }
+  d.position = lehrer::simulate_bam_drive(truth, d, offset);
+  json::Value log = json::Value::object();
+  log.set("mass", static_cast<f64>(d.mass));
+  log.set("length", static_cast<f64>(d.length));
+  log.set("arm_mass", static_cast<f64>(d.arm_mass));
+  log.set("kp", static_cast<f64>(kp));
+  log.set("vin", 7.4);
+  log.set("motor", "hd1910");
+  log.set("trajectory", trajectory);
+  json::Value entries = json::Value::array();
+  for (std::size_t i = 0; i < d.time.size(); ++i) {
+    json::Value e = json::Value::object();
+    e.set("position", static_cast<f64>(d.position[i]));
+    e.set("speed", 0.0);
+    e.set("load", 0.0);
+    e.set("input_volts", 7.4);
+    e.set("temp", 30.0);
+    e.set("timestamp", static_cast<f64>(d.time[i]));
+    e.set("goal_position", static_cast<f64>(d.goal[i]));
+    e.set("torque_enable", d.torque[i] != 0);
+    entries.push(std::move(e));
+  }
+  log.set("entries", std::move(entries));
+  return json::stringify(log);
+}
+std::vector<lehrer::BamDrive> model_drives(const game::ServoProfile& truth, f32 offset = 0) {
+  std::vector<lehrer::BamDrive> drives;
+  const std::pair<const char*, f32> runs[] = {{"sin_sin", 8.0f}, {"lift_and_drop", 16.0f}, {"up_and_down", 32.0f}, {"sin_time_square", 4.0f}};
+  for (const auto& [trajectory, kp] : runs) {
+    lehrer::BamDrive d;
+    std::string error;
+    if (lehrer::parse_bam_drive(model_drive_json(truth, trajectory, kp, offset), d, &error)) drives.push_back(std::move(d));
+  }
+  return drives;
+}
+}  // namespace
+
+TEST(servo_drive_of_the_model_itself_fits_the_model) {
+  // kern_robotd --messfahrt, judged (kalibrierung.h): drives of a servo that is the HD-1910 model - made
+  // on the rig, written as BAM's log, read back - are that model's, to rounding; the arm of
+  // lift_and_drop falls with its torque off.
+  const game::ServoProfile hd = game::hd1910_profile();
+  const std::vector<lehrer::BamDrive> drives = model_drives(hd);
+  CHECK(drives.size() == 4);
+  CHECK(drives[1].trajectory == "lift_and_drop" && drives[1].kp == 16 && drives[1].torque[0] == 1 && drives[1].torque[1199] == 0);
+  // lifted to nearly -90 degrees in two seconds, then released: it swings through the plumb line and comes to rest near it
+  f32 lifted = 0, swung = 0;
+  for (std::size_t i = 0; i < 1200; ++i) {
+    if (i <= 400) lifted = min_of(lifted, drives[1].position[i]);
+    else swung = max_of(swung, drives[1].position[i]);
+  }
+  CHECK(lifted < -1.3f && swung > 0.3f && std::fabs(drives[1].position[1199]) < 0.4f);
+  CHECK(std::fabs(lehrer::bam_drive_voltage(drives[0]) - 7.4f) < 1e-6f);
+  const lehrer::ServoLoad load = lehrer::bam_drive_load(drives[0]);   // bam/testbench.py Pendulum
+  CHECK(std::fabs(load.mass - 0.21f) < 1e-6f && std::fabs(load.mass * load.arm - (0.2f + 0.005f) * 0.1f) < 1e-7f);
+  CHECK(std::fabs(load.inertia + load.mass * load.arm * load.arm - (0.2f + 0.01f / 3) * 0.01f) < 1e-7f);
+  lehrer::BamJudgement j;
+  std::string error;
+  CHECK(lehrer::judge_bam_drives(hd, drives, j, &error));
+  CHECK(j.verdict == lehrer::BamVerdict::fits && j.drives.size() == 4 && j.drives[0].readings == 1200);
+  CHECK(j.mean < 1e-4f && std::fabs(j.offset) < 1e-3f);
+  const std::string text = lehrer::bam_judgement_text(j, hd);
+  CHECK(text.find("verdict: FITS") != std::string::npos && text.find("lift_and_drop") != std::string::npos);
+}
+
+TEST(servo_drive_of_another_servo_does_not_fit) {
+  // Another servo under the same drives: the XL330 (another motor, another firmware law) is not the
+  // HD-1910, and an HD-1910 whose gearbox has three times the friction and twice the rotor is far
+  // from the model too - further than the model from itself by orders.
+  const game::ServoProfile hd = game::hd1910_profile();
+  lehrer::BamJudgement j;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(game::xl330_profile()), j));
+  CHECK(j.verdict == lehrer::BamVerdict::differs && j.mean > lehrer::kBamBorderline);
+  CHECK(lehrer::bam_judgement_text(j, hd).find("verdict: DIFFERS") != std::string::npos);
+  game::ServoProfile worn = hd;
+  worn.friction_scale = 3;
+  worn.armature *= 2;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(worn), j));
+  CHECK(j.mean > 0.010f && j.verdict != lehrer::BamVerdict::fits);
+  // (no motor model: nothing to hold a drive against)
+  std::string error;
+  CHECK(!lehrer::judge_bam_drives(game::ServoProfile{}, model_drives(hd), j, &error) && error.find("no motor model") != std::string::npos);
+  CHECK(!lehrer::judge_bam_drives(hd, {}, j, &error) && error == "no drives");
+}
+
+TEST(servo_drive_finds_the_benchs_zero) {
+  // The arm does not hang down exactly where the servo reads 0 (--null): one offset for all drives is
+  // estimated with the judgement, as BAM fits its q_offset. 0.05 rad built in is found to a milliradian,
+  // and the servo then fits as before.
+  const game::ServoProfile hd = game::hd1910_profile();
+  lehrer::BamJudgement j;
+  CHECK(lehrer::judge_bam_drives(hd, model_drives(hd, 0.05f), j));
+  CHECK(std::fabs(j.offset - 0.05f) < 1e-3f);
+  CHECK(j.verdict == lehrer::BamVerdict::fits && j.mean < 1e-3f && j.mean_without_offset > 5 * j.mean);
+}
+
+TEST(servo_drive_log_is_bams) {
+  // BAM's log: recorded (timestamps) or processed (a dt); what is missing is said.
+  lehrer::BamDrive d;
+  std::string error;
+  CHECK(!lehrer::parse_bam_drive("nothing", d, &error));
+  CHECK(!lehrer::parse_bam_drive("{\"mass\":0.2}", d, &error) && error.find("no entries") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive("{\"length\":0.1,\"kp\":8,\"entries\":[]}", d, &error) && error.find("mass, length and kp") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive("{\"mass\":0,\"length\":0.1,\"kp\":8,\"entries\":[]}", d, &error) && error.find("bad mass") != std::string::npos);
+  const std::string head = "{\"mass\":0.2,\"length\":0.1,\"kp\":8,";
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":0,\"position\":0,\"goal_position\":0}]}", d, &error) && error == "too few entries");
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":0,\"position\":0},{\"timestamp\":1,\"position\":0}]}", d, &error) &&
+        error.find("position and goal_position") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"position\":0,\"goal_position\":0},{\"position\":0,\"goal_position\":0}]}", d, &error) &&
+        error.find("timestamp") != std::string::npos);
+  CHECK(!lehrer::parse_bam_drive(head + "\"entries\":[{\"timestamp\":1,\"position\":0,\"goal_position\":0},{\"timestamp\":0.5,\"position\":0,\"goal_position\":0}]}", d,
+                                 &error) && error == "time goes backwards");
+  // recorded: arm_mass and vin may be missing (bam/logs.py takes 0; 7.4 V), a reading without volts falls back on vin
+  CHECK(lehrer::parse_bam_drive(head + "\"trajectory\":\"sin_sin\",\"entries\":[{\"timestamp\":0,\"position\":0.1,\"goal_position\":0.2,\"torque_enable\":true},"
+                                       "{\"timestamp\":0.004,\"position\":0.11,\"goal_position\":0.2,\"torque_enable\":false,\"input_volts\":7.9}]}", d, &error));
+  CHECK(d.trajectory == "sin_sin" && d.arm_mass == 0 && d.vin == 7.4f && d.kp == 8 && d.time.size() == 2 && d.torque[0] == 1 && d.torque[1] == 0);
+  CHECK(d.position[1] == 0.11f && d.goal[1] == 0.2f && d.volts[0] == 0 && d.volts[1] == 7.9f);
+  CHECK(lehrer::bam_drive_voltage(d) == 7.9f);
+  d.volts[1] = 0;
+  CHECK(lehrer::bam_drive_voltage(d) == 7.4f);
+  // processed (bam/process.py): a raster of dt, no timestamps
+  CHECK(lehrer::parse_bam_drive(head + "\"dt\":0.005,\"vin\":8.0,\"arm_mass\":0.01,\"entries\":[{\"position\":0,\"goal_position\":0,\"torque_enable\":true},"
+                                       "{\"position\":0,\"goal_position\":0,\"torque_enable\":true},{\"position\":0,\"goal_position\":0,\"torque_enable\":true}]}", d, &error));
+  CHECK(d.time.size() == 3 && d.time[2] == 0.01f && d.vin == 8.0f && d.arm_mass == 0.01f);
+}
+
 TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   // The second servo Kern knows: a Feetech HD-1910 (HLS1910) from BAM's fit in LuwuDynamics/xgoduck_rl
   // (params/1910_m6.json) on the STS3215 firmware law. Its numbers are the fit's; the spring law's
@@ -15429,12 +15975,16 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   CHECK(game::servo_profile_from_json(game::to_json(hd), back, &error) && back.motor == hd.motor && back.armature == hd.armature);
   // What training draws around it (xgoduck_rl's ranges) survives the file; the XL330's file is as before
   // (no keys it does not use: its recipe and so the trainer stay the same).
-  CHECK(back.friction_scale_min == 0.9f && back.friction_scale_max == 1.3f && back.play == hd.play && back.voltage_max == 8.0f && back.delay_max == 0.03f);
-  CHECK(game::to_json(game::xl330_profile()).find("play") == std::string::npos && game::to_json(game::xl330_profile()).find("frictionScaleMin") == std::string::npos);
+  CHECK(back.friction_scale_min == 0.9f && back.friction_scale_max == 1.3f && back.play == hd.play && back.delay_max == 0.03f);
+  // (its battery is the robot's own, the Micro Duck's two cells as Pollen trains them, and the motor's floor under load with it)
+  CHECK(back.voltage_min == game::xl330_profile().voltage_min && back.voltage_max == game::xl330_profile().voltage_max && m->vin_min == game::servo_motor("xl330-m6")->vin_min);
+  CHECK(back.robot_mass == 0 && back.robot_mass_min == hd.robot_mass_min && back.robot_mass_max == 0.820f);
+  CHECK(game::to_json(game::xl330_profile()).find("play") == std::string::npos && game::to_json(game::xl330_profile()).find("frictionScaleMin") == std::string::npos &&
+        game::to_json(game::xl330_profile()).find("robotMass") == std::string::npos);
   // Its gear play goes into a duck built with play (+-1.5 degrees instead of the Micro Duck's +-1).
   {
     game::Level l;
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, false);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
     game::set_micro_duck_servos(l, duck, hd);
     const game::Actor* knee = l.find(duck + 4);
     bool played = false;
@@ -15464,6 +16014,342 @@ TEST(servo_hd1910_runs_its_bam_fit_on_feetechs_law) {
   CHECK(std::fabs(hd_end - 1.10652f) < std::fabs(xl_end - 1.07809f) + 0.001f);
 }
 
+TEST(servo_hd1910_has_a_second_fit_for_the_same_duck) {
+  // LuwuDynamics/xgoduck_rl carries a second fit of the HD-1910 (params/roulade/1910_m6.json, which none of
+  // its trainings reads). The profile "hd1910-b" is the same duck on it: everything of the robot as in
+  // "hd1910", the servo's numbers the other fit's (held against the file value by value in
+  // robot_bam_bench_is_bams).
+  CHECK(game::servo_profile_names().size == 3);
+  for (std::string_view name : game::servo_profile_names()) {
+    game::ServoProfile p;
+    CHECK(game::servo_profile_named(name, p) && p.name == name && game::servo_motor(p.motor));
+  }
+  const game::ServoProfile a = game::hd1910_profile(), b = game::hd1910_b_profile();
+  const game::ServoMotor* ma = game::servo_motor(a.motor);
+  const game::ServoMotor* mb = game::servo_motor(b.motor);
+  CHECK(b.name == "hd1910-b" && b.motor == "hd1910-m6-b" && ma != mb);
+  // (both are models of one servo, the XL330's of another: the daemon takes a network for either on this duck)
+  CHECK(std::string_view(ma->device) == "hd1910" && std::string_view(mb->device) == "hd1910" && std::string_view(game::servo_motor("xl330-m6")->device) == "xl330");
+  // The robot is the same: its battery, its weight, what training draws around the servo.
+  CHECK(b.voltage_min == a.voltage_min && b.voltage_max == a.voltage_max && b.voltage_drop_min == a.voltage_drop_min && b.voltage_drop_max == a.voltage_drop_max);
+  CHECK(b.robot_mass_min == a.robot_mass_min && b.robot_mass_max == a.robot_mass_max && b.play == a.play);
+  CHECK(b.friction_scale_min == a.friction_scale_min && b.friction_scale_max == a.friction_scale_max && b.spread_armature == a.spread_armature);
+  CHECK(b.delay_min == a.delay_min && b.delay_max == a.delay_max);
+  // The firmware is the same (P 5 on the Feetech law, its goal slewed, the same friction row), the motor the other fit's.
+  CHECK(mb->kp == ma->kp && mb->max_pwm == ma->max_pwm && mb->slew == ma->slew && mb->vin == ma->vin && mb->vin_min == ma->vin_min && mb->vin_drop == ma->vin_drop);
+  CHECK(mb->friction_rate == ma->friction_rate && mb->friction_impedance == ma->friction_impedance);
+  CHECK(mb->kt == 0.5902751281248466f && mb->resistance == 3.873416730120185f && mb->error_gain == 0.166f * 1.094087993482008f && b.armature == 0.0016061152351689203f);
+  // The two fits agree on how stiff the servo is at P 5 and differ in how strong: 1.03 and 1.02 N*m/rad,
+  // 0.91 and 1.09 N*m at the duty's limit (Feetech's data sheet: 1.47 N*m at stall).
+  std::printf("    HD-1910 at 7.4 V and P 5: fit 1 %.3f N*m/rad, %.3f N*m; fit 2 %.3f N*m/rad, %.3f N*m\n", a.stiffness, a.torque, b.stiffness, b.torque);
+  CHECK(std::fabs(a.stiffness - 1.031f) < 0.001f && std::fabs(b.stiffness - 1.024f) < 0.001f);
+  CHECK(std::fabs(a.torque - 0.912f) < 0.001f && std::fabs(b.torque - 1.094f) < 0.001f);
+  // It survives its file, and a duck built with it runs its joints on the second motor.
+  game::ServoProfile back;
+  CHECK(game::servo_profile_from_json(game::to_json(b), back) && back.name == b.name && back.motor == b.motor && back.armature == b.armature && back.delay == b.delay);
+  game::Level l;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, true, game::DuckCollisions::scene);
+  game::set_micro_duck_servos(l, duck, b);
+  int joints = 0;
+  for (int link = 0; link < 16; ++link)
+    for (const game::JointComponent& j : l.find(duck + static_cast<game::ActorId>(link))->joints)
+      if (j.servo) {
+        ++joints;
+        CHECK(j.servo_motor == "hd1910-m6-b");
+      }
+  CHECK(joints == 15);   // (the duck's 15 servos: five a leg, four in neck and head, the beak)
+}
+
+// A fit of one's own servos (docs/kalibrierung.md, "Der eigene Fit"): the file BAM's identification
+// writes becomes a servo of the stack. Given the file the built-in hd1910 was written from
+// (LuwuDynamics/xgoduck_rl a4c78aa, params/1910_m6.json, Apache-2.0), it is that servo digit for
+// digit - motor model, profile, and a training's bits.
+TEST(servo_of_ones_own_fit_is_the_servo_kern_trains_on) {
+  const char* fit = R"FIT({"kt": 0.6237611235393989, "error_gain_ratio": 1.321738701681577, "R": 4.910191564179625, "armature": 0.0017819049974475338, "q_offset": 0.032748109622048015, "command_delay": 0.006005265953265889, "friction_base": 0.015803365327573492, "friction_stribeck": 0.009590058942953754, "load_friction_motor": 0.06851344455161522, "load_friction_external": 0.15822186020023804, "load_friction_motor_stribeck": 0.12202539397513879, "load_friction_external_stribeck": 0.07862542939514451, "load_friction_motor_quad": 0.001967982142115035, "load_friction_external_quad": 0.0008854091803780388, "dtheta_stribeck": 0.946465692532126, "alpha": 1.5220506664931566, "friction_viscous": 0.0003101648214055195, "max_velocity": 100.0, "model": "m6", "actuator": "sts3215"})FIT";
+  game::ServoProfile own;
+  std::string err;
+  CHECK(game::servo_profile_from_bam_fit("hd1910-eigen", "a test", fit, own, &err));
+  const game::ServoProfile built = game::hd1910_profile();
+  const game::ServoMotor* a = game::servo_motor("hd1910-eigen-m6");
+  const game::ServoMotor* b = game::servo_motor("hd1910-m6");
+  CHECK(a && b && own.motor == "hd1910-eigen-m6" && own.name == "hd1910-eigen");
+  CHECK(std::string_view(a->device) == "hd1910");
+  // The motor model: every number as the built-in's.
+  const f32 am[] = {a->kt, a->resistance, a->kp, a->error_gain, a->max_pwm, a->vin, a->vin_min, a->vin_drop, a->friction_base, a->friction_stribeck, a->load_motor,
+                    a->load_external, a->load_motor_stribeck, a->load_external_stribeck, a->load_motor_quad, a->load_external_quad, a->speed_stribeck, a->alpha,
+                    a->friction_viscous, a->friction_rate, a->friction_impedance, a->slew};
+  const f32 bm[] = {b->kt, b->resistance, b->kp, b->error_gain, b->max_pwm, b->vin, b->vin_min, b->vin_drop, b->friction_base, b->friction_stribeck, b->load_motor,
+                    b->load_external, b->load_motor_stribeck, b->load_external_stribeck, b->load_motor_quad, b->load_external_quad, b->speed_stribeck, b->alpha,
+                    b->friction_viscous, b->friction_rate, b->friction_impedance, b->slew};
+  CHECK(std::memcmp(am, bm, sizeof am) == 0);
+  // The profile: every number as the built-in's.
+  const f32 ap[] = {own.stiffness, own.damping, own.friction, own.torque, own.armature, own.delay, own.spread_stiffness, own.spread_damping, own.spread_friction,
+                    own.spread_torque, own.spread_armature, own.delay_min, own.delay_max, own.voltage, own.voltage_drop, own.friction_scale, own.voltage_min,
+                    own.voltage_max, own.voltage_drop_min, own.voltage_drop_max, own.friction_scale_min, own.friction_scale_max, own.play, own.robot_mass,
+                    own.robot_mass_min, own.robot_mass_max};
+  const f32 bp[] = {built.stiffness, built.damping, built.friction, built.torque, built.armature, built.delay, built.spread_stiffness, built.spread_damping,
+                    built.spread_friction, built.spread_torque, built.spread_armature, built.delay_min, built.delay_max, built.voltage, built.voltage_drop,
+                    built.friction_scale, built.voltage_min, built.voltage_max, built.voltage_drop_min, built.voltage_drop_max, built.friction_scale_min,
+                    built.friction_scale_max, built.play, built.robot_mass, built.robot_mass_min, built.robot_mass_max};
+  CHECK(std::memcmp(ap, bp, sizeof ap) == 0);
+  // The file of the profile is the whole servo: it carries the fit, and read again it is the same.
+  const std::string file = game::to_json(own);
+  CHECK(file.find("\"fit\"") != std::string::npos && file.find("\"error_gain_ratio\"") != std::string::npos);
+  game::ServoProfile again;
+  CHECK(game::servo_profile_from_json(file, again, &err));
+  CHECK(again.name == own.name && again.motor == own.motor && again.stiffness == own.stiffness && again.torque == own.torque && again.armature == own.armature &&
+        again.delay_max == own.delay_max && again.robot_mass_max == own.robot_mass_max);
+  CHECK(game::to_json(again) == file);
+  // A built-in servo's file carries no fit (it is in the source).
+  CHECK(game::to_json(built).find("\"fit\"") == std::string::npos);
+  // A training on it computes what a training on the built-in computes: the same randomised episodes, bit for bit.
+  {
+    lehrer::DuckEnv x(lehrer::make_velocity_task(), 77), y(lehrer::make_velocity_task(), 77);
+    x.servo = own;
+    y.servo = built;
+    x.reset();
+    y.reset();
+    f32 action[lehrer::kActions] = {};
+    bool same = true;
+    for (i32 t = 0; t < 40; ++t) {
+      for (i32 j = 0; j < lehrer::kActions; ++j) action[j] = 0.1f * kern::dm::sin(0.3f * static_cast<f32>(t + j));
+      const lehrer::Env::Step sx = x.step(action), sy = y.step(action);
+      same = same && sx.reward == sy.reward && std::memcmp(x.observation(), y.observation(), lehrer::kObs * sizeof(f32)) == 0;
+    }
+    CHECK(same);
+  }
+  // What is refused, and why.
+  game::ServoProfile no;
+  CHECK(!game::servo_profile_from_bam_fit("hd1910", "x", fit, no, &err) && err.find("built in") != std::string::npos);
+  CHECK(!game::servo_profile_from_bam_fit("Mein Servo", "x", fit, no, &err));
+  std::string other = fit;
+  other.replace(other.find("\"kt\": 0.62"), 11, "\"kt\": 0.72");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-eigen", "x", other, no, &err) && err.find("another fit") != std::string::npos);
+  CHECK(game::servo_profile_from_bam_fit("hd1910-eigen", "a test", fit, no, &err));  // (the same fit again: the same servo)
+  std::string m1 = fit;
+  m1.replace(m1.find("\"m6\""), 4, "\"m1\"");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-m1", "x", m1, no, &err) && err.find("m6") != std::string::npos);
+  std::string lacking = fit;
+  lacking.replace(lacking.find("\"alpha\""), 7, "\"alfa\"");
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-ohne", "x", lacking, no, &err) && err.find("alpha") != std::string::npos);
+  CHECK(!game::servo_profile_from_bam_fit("hd1910-leer", "x", "{}", no, &err));
+}
+
+TEST(servo_motor_gives_no_more_than_its_stall_torque) {
+  // Pollen's simulator never lets a motor give more than its stall torque at the battery, voltage x kt / R
+  // (scripts/infer_policy.py on its one battery; bam/mjlab.py at the highest battery training draws).
+  // A rotor driven against its saturated motor would ask for more: the back-EMF adds to the torque.
+  for (const char* name : {"xl330-m6", "hd1910-m6"}) {
+    const game::ServoMotor& m = *game::servo_motor(name);
+    game::ServoMotorState st;
+    const f32 stall = m.vin * m.kt / m.resistance;
+    // at rest and in its own direction: the law as it is (the duty's limit keeps a Feetech below its stall torque)
+    game::ServoTorque t = game::servo_motor_torque(m, st, m.vin, m.max_pwm, 0.0f);
+    CHECK(t.given == t.asked && std::fabs(t.asked - m.max_pwm * stall) < 1e-6f);
+    t = game::servo_motor_torque(m, st, m.vin, 0.3f, 2.0f);
+    CHECK(t.given == t.asked && std::fabs(t.asked - (0.3f * stall - m.kt * m.kt * 2.0f / m.resistance)) < 1e-6f);
+    // driven against it at 5 rad/s: it asks for more than the stall torque, the joint gets the stall torque - either way round
+    t = game::servo_motor_torque(m, st, m.vin, m.max_pwm, -5.0f);
+    CHECK(t.asked > stall && t.given == stall);
+    t = game::servo_motor_torque(m, st, m.vin, -m.max_pwm, 5.0f);
+    CHECK(t.asked < -stall && t.given == -stall);
+    // this unit on another battery: its own stall torque; a robot whose battery training drew: the range's top
+    st.voltage = 6.5f;
+    t = game::servo_motor_torque(m, st, 6.5f, m.max_pwm, -5.0f);
+    CHECK(std::fabs(t.given - 6.5f * m.kt / m.resistance) < 1e-6f);
+    st.voltage_limit = 8.2f;
+    t = game::servo_motor_torque(m, st, 6.5f, m.max_pwm, -5.0f);
+    CHECK(t.given == min_of(t.asked, 8.2f * m.kt / m.resistance) && t.given > 6.5f * m.kt / m.resistance);
+  }
+  // A duck whose battery was drawn from its profile's range carries the range's top; the Studio's does not.
+  game::Level l;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0});
+  game::ServoProfile p = game::xl330_profile();
+  game::set_micro_duck_servos(l, duck, p);
+  for (const game::JointComponent& j : l.find(duck + 4)->joints) CHECK(!j.servo || j.servo_voltage_limit == 0.0f);
+  p.voltage = 7.0f;
+  game::set_micro_duck_servo(l, duck, 4, p);
+  bool top = false;
+  for (const game::JointComponent& j : l.find(duck + 4)->joints) top = top || (j.servo && j.servo_voltage_limit == p.voltage_max);
+  CHECK(top);
+}
+
+TEST(micro_duck_command_lag_is_set_for_every_physics_step) {
+  // Training draws the bus delay anew in every physics step, as Pollen's (mjlab's delay buffer):
+  // GameWorld::set_walker_lag says how many steps late the command arrives in the next step.
+  // Four ducks whose history holds 6 steps (30 ms): one on that constant delay, one told 6 in every
+  // step, one told 0, and one that is never commanded (what the others are compared with). A step in
+  // the command reaches the first two at the same time, bit for bit, and the third six steps earlier.
+  GameFixture f[4];
+  game::ActorId duck = 0;
+  for (GameFixture& x : f) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->servo_delay = 0.030f;
+    x.world->sync(l);
+    CHECK(x.world->start(l, game::SimMode::play));
+    CHECK(x.world->set_walker_external(duck, true));
+  }
+  CHECK(!f[0].world->set_walker_lag(duck + 1000, 0));  // (no such walker)
+  f32 home[14] = {}, action[14] = {};
+  game::GameWorld::WalkerProbe p[4];
+  auto step = [&] {
+    f[1].world->set_walker_lag(duck, 6);
+    f[2].world->set_walker_lag(duck, 0);
+    for (GameFixture& x : f) x.world->step_once();
+    for (int k = 0; k < 4; ++k) CHECK(f[k].world->walker_probe(duck, p[k]));
+  };
+  // Standing on the home command for a second: the four are the same duck (the command does not change).
+  for (GameFixture& x : f) x.world->set_walker_action(duck, home);
+  for (int i = 0; i < 200; ++i) step();
+  for (int k = 0; k < 3; ++k) CHECK(std::memcmp(&p[k], &p[3], sizeof p[k]) == 0);
+  // The neck is told half a radian down at the next control tick - all but the fourth.
+  int guard = 0;
+  while (!f[0].world->walker_tick_due(duck) && ++guard < 8) step();
+  action[5] = 0.5f;
+  for (int k = 0; k < 3; ++k) f[k].world->set_walker_action(duck, action);
+  int first[3] = {-1, -1, -1};
+  for (int i = 1; i <= 16; ++i) {
+    step();
+    CHECK(std::memcmp(&p[0], &p[1], sizeof p[0]) == 0);  // told 6 = its constant delay of 6, in every bit
+    for (int k = 0; k < 3; ++k)
+      if (first[k] < 0 && p[k].joint[5] != p[3].joint[5]) first[k] = i;
+  }
+  std::printf("    the neck answers a command after %d steps on its delay of 6, %d told 6, %d told 0\n", first[0], first[1], first[2]);
+  CHECK(first[2] == 1 && first[0] == 7 && first[1] == 7);
+  // A lag reaches no further back than the commands sent since the start (mjlab's buffer after a
+  // reset): told 6 from its first step, a fresh duck acts on its first command at once, as one told 0 -
+  // the duck on its constant delay still holds the home pose it started with.
+  GameFixture g[3];
+  for (int k = 0; k < 3; ++k) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->servo_delay = 0.030f;
+    g[k].world->sync(l);
+    CHECK(g[k].world->start(l, game::SimMode::play));
+    CHECK(g[k].world->set_walker_external(duck, true));
+    g[k].world->set_walker_action(duck, action);
+  }
+  game::GameWorld::WalkerProbe q[3];
+  for (int i = 0; i < 3; ++i) {
+    g[1].world->set_walker_lag(duck, 6);
+    g[2].world->set_walker_lag(duck, 0);
+    for (GameFixture& x : g) x.world->step_once();
+  }
+  for (int k = 0; k < 3; ++k) CHECK(g[k].world->walker_probe(duck, q[k]));
+  CHECK(std::memcmp(&q[1], &q[2], sizeof q[1]) == 0);
+  CHECK(q[1].joint[5] != q[0].joint[5]);
+}
+
+TEST(micro_duck_built_with_hd1910_weighs_what_its_profile_says) {
+  // A robot built with another servo than the model's weighs differently where its servos sit
+  // (ServoProfile::robot_mass): the HD-1910's 21 g against the XL330's 18 g, and what the replica's
+  // builders train on. Each link carries its share by the servos it houses, mass and inertia alike.
+  const f32 s3 = game::kWalkerScale * game::kWalkerScale * game::kWalkerScale;
+  auto weigh = [&](const game::Level& l, game::ActorId duck) {
+    f64 m = 0;
+    for (game::ActorId i = 0; i < 16; ++i) m += static_cast<f64>(l.find(duck + i)->body->mass) / s3;
+    return static_cast<f32>(m);
+  };
+  game::Level stock;
+  const game::ActorId duck = game::add_micro_duck(stock, {0, 0, 0});
+  const f32 model = weigh(stock, duck);
+  CHECK(std::fabs(model - 0.73724f) < 1e-4f);  // Pollen's MJCF: 737.2 g
+  // With its own servo nothing changes, in any bit.
+  game::Level same = stock;
+  game::set_micro_duck_servos(same, duck, game::xl330_profile());
+  for (game::ActorId i = 0; i < 16; ++i) {
+    CHECK(same.find(duck + i)->body->mass == stock.find(duck + i)->body->mass);
+    CHECK(std::memcmp(same.find(duck + i)->body->inertia, stock.find(duck + i)->body->inertia, sizeof stock.find(duck + i)->body->inertia) == 0);
+  }
+  // The HD-1910 duck: between 15 x 3 g more than the model and the builders' 820 g; a duck nothing is drawn for has the middle.
+  const game::ServoProfile hd = game::hd1910_profile();
+  CHECK(std::fabs(hd.robot_mass_min - (model + 0.045f)) < 1e-5f && hd.robot_mass_max == 0.820f);
+  game::Level built = stock;
+  game::set_micro_duck_servos(built, duck, hd);
+  CHECK(std::fabs(weigh(built, duck) - 0.5f * (hd.robot_mass_min + hd.robot_mass_max)) < 1e-5f);
+  // Weighed: that weight. The difference sits by the housings: the trunk's two servos carry 2/15 of it,
+  // the feet (no servo) none; a link's inertia grows with its mass.
+  game::ServoProfile weighed = hd;
+  weighed.robot_mass = 0.812f;
+  game::Level w = stock;
+  game::set_micro_duck_servos(w, duck, weighed);
+  CHECK(std::fabs(weigh(w, duck) - 0.812f) < 1e-5f);
+  const f32 more = 0.812f - model;
+  CHECK(std::fabs((w.find(duck)->body->mass - stock.find(duck)->body->mass) / s3 - more * 2 / 15) < 1e-6f);
+  CHECK(w.find(duck + 5)->body->mass == stock.find(duck + 5)->body->mass && w.find(duck + 14)->body->mass == stock.find(duck + 14)->body->mass);
+  const f32 thigh = w.find(duck + 3)->body->mass / stock.find(duck + 3)->body->mass;
+  CHECK(std::fabs(thigh - (1 + more * 2 / 15 / 0.0482067f)) < 1e-5f);
+  CHECK(std::fabs(w.find(duck + 3)->body->inertia[0] / stock.find(duck + 3)->body->inertia[0] - thigh) < 1e-5f);
+  // Setting it again changes nothing (from the model's numbers each time).
+  game::Level again = w;
+  game::set_micro_duck_servos(again, duck, weighed);
+  for (game::ActorId i = 0; i < 16; ++i) CHECK(again.find(duck + i)->body->mass == w.find(duck + i)->body->mass);
+  // In training the weight is drawn per robot until it is weighed: two episodes of one environment
+  // are two robots - their thighs (which no other variation touches) weigh differently, within the
+  // range's shares; a weighed robot's, and the XL330 duck's, weigh the same every time.
+  auto thighs = [&](const game::ServoProfile& servo, f32 out[2]) {
+    lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+    recipe.servo = servo;
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    env->task().randomize = true;
+    for (int k = 0; k < 2; ++k) {
+      env->reset();
+      out[k] = env->world().physics().mass(env->world().actor_body(env->duck() + 3)) / s3;
+    }
+  };
+  f32 drawn[2], pinned[2], xl[2];
+  thighs(hd, drawn);
+  thighs(weighed, pinned);
+  thighs(game::xl330_profile(), xl);
+  std::printf("    thigh in two episodes: HD-1910 %.2f g and %.2f g, weighed at 812 g %.2f g, XL330 %.2f g\n", static_cast<double>(1000 * drawn[0]),
+              static_cast<double>(1000 * drawn[1]), static_cast<double>(1000 * pinned[0]), static_cast<double>(1000 * xl[0]));
+  CHECK(drawn[0] != drawn[1]);
+  for (f32 t : drawn) CHECK(t > 0.0482067f + (hd.robot_mass_min - model) * 2 / 15 - 1e-6f && t < 0.0482067f + (hd.robot_mass_max - model) * 2 / 15 + 1e-6f);
+  CHECK(pinned[0] == pinned[1] && std::fabs(pinned[0] - (0.0482067f + more * 2 / 15)) < 1e-6f);
+  CHECK(xl[0] == xl[1] && std::fabs(xl[0] - 0.0482067f) < 1e-7f);
+}
+
+TEST(micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained) {
+  // The robot's daemon softens Pollen's networks for Pollen's robot (action scale 0.9, a low-pass on
+  // the targets). A walking network Kern's Lehrer trained - its file says "lehrer" - runs on the robot
+  // as it was trained: the same targets as in the simulation it was trained in.
+  auto pollen = game::walker_policy("velstand.onnx");
+  CHECK(pollen != nullptr && pollen->meta("lehrer").empty());
+  auto own = std::make_shared<game::WalkerPolicy>(*pollen);   // the same network, as the Lehrer would have written it
+  for (const auto& kv : lehrer::micro_duck_metadata("velocity", game::hd1910_profile())) own->metadata.push_back(kv);
+  CHECK(!own->meta("lehrer").empty() && own->meta("servo") == "hd1910");
+  struct Case { const char* actions; std::shared_ptr<const game::WalkerPolicy> net; };
+  const Case cases[3] = {{"", own}, {"robot", own}, {"robot", pollen}};
+  GameFixture f[3];
+  game::ActorId duck = 0;
+  for (int k = 0; k < 3; ++k) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->actions = cases[k].actions;
+    f[k].world->sync(l);
+    CHECK(f[k].world->start(l, game::SimMode::play));
+    CHECK(f[k].world->set_walker_gait(duck, cases[k].net));
+    f[k].world->walker_command(duck, 0.2f, 0, 0, 0);
+  }
+  bool same = true, softened = false;
+  for (int tick = 0; tick < 100; ++tick) {
+    for (GameFixture& x : f) {
+      int guard = 0;
+      do { x.world->step_once(); } while (!x.world->walker_tick_due(duck) && ++guard < 64);
+    }
+    game::GameWorld::WalkerOutput o[3];
+    for (int k = 0; k < 3; ++k) CHECK(f[k].world->walker_output(duck, o[k]));
+    same = same && std::memcmp(o[0].target, o[1].target, sizeof o[0].target) == 0;
+    softened = softened || std::memcmp(o[0].target, o[2].target, sizeof o[0].target) != 0;
+  }
+  CHECK(same);      // the Lehrer's network: on the robot what it is in the simulation, in every bit
+  CHECK(softened);  // Pollen's network on the robot: as Pollen's daemon runs it
+}
+
 TEST(lehrer_replays_robot_logs_against_the_simulation) {
   // A whole-robot log (what the policy saw and sent each tick) replayed in the simulation: with the
   // servos it was made with the distance is exactly 0 (bit for bit); with other servos it is not.
@@ -15491,7 +16377,7 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
   std::vector<f32> data(61 * 40);
   for (f32& v : data) v = rng.normal() * 2 + 0.5f;
   norm.update(data.data(), 40);
-  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump"));
+  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump", game::xl330_profile()));
   if (const char* path = std::getenv("KERN_ONNX_OUT")) {
     if (FILE* f = std::fopen(path, "wb")) { std::fwrite(bytes.data(), 1, bytes.size(), f); std::fclose(f); }
   }
@@ -15502,6 +16388,18 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
   CHECK(p.dims == std::vector<i32>({61, 64, 32, 14}));
   CHECK(p.meta("task") == "jump");
   CHECK(p.meta("joint_names").rfind("left_hip_yaw,", 0) == 0);
+  // It says who trained it and for which robot (the robot's daemon reads that): Pollen's servos and
+  // weight here; a network for the HD-1910 duck names that servo and what the robot weighed in training.
+  CHECK(!p.meta("lehrer").empty() && p.meta("servo") == "xl330" && p.meta("robot_mass_kg") == "model");
+  {
+    game::ServoProfile hd = game::hd1910_profile();
+    auto meta = lehrer::micro_duck_metadata("velocity", hd);
+    auto value = [&](const char* key) { for (const auto& [k, v] : meta) if (k == key) return v; return std::string(); };
+    CHECK(value("servo") == "hd1910" && value("robot_mass_kg") == "0.7822..0.8200");
+    hd.robot_mass = 0.812f;
+    meta = lehrer::micro_duck_metadata("velocity", hd);
+    CHECK(value("robot_mass_kg") == "0.8120");
+  }
   // The file computes what the Lehrer's actor computes.
   f32 worst = 0;
   for (int trial = 0; trial < 5; ++trial) {
@@ -15635,7 +16533,7 @@ TEST(micro_duck_jumps_with_a_network_trained_in_kern) {
   actor.init({61, 32, 14}, rng, 0.01f);
   lehrer::Normalizer norm;
   norm.init(61);
-  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump"));
+  const std::vector<u8> bytes = lehrer::export_onnx(actor, norm, lehrer::micro_duck_metadata("jump", game::xl330_profile()));
   auto p = std::make_shared<game::WalkerPolicy>();
   CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *p));
   p->file = "jump.onnx";
@@ -16235,22 +17133,27 @@ TEST(level_keeps_the_simulators_contact_law_and_bearing_friction) {
   CHECK(game::contact_model("micro_duck/passive_LF_wheel") && game::contact_model("micro_duck/left_foot_collision") && !game::contact_model("micro_duck/none"));
 }
 
-// The duck of Pollen's velocity recipe (robot_walk.xml under FULL_COLLISION): only the two soles
+// The duck of Pollen's velocity recipe (robot_walk.xml as mjlab builds it): only the two soles
 // touch the floor, with the soles' friction 1 - no housing, shell or pad to lie on. The Studio's duck
 // has them. Its printed parts and housings (micro_duck_self.inc) touch only the robot itself: never
-// anything of the floor's channel (category 1), always each other and the soles.
+// anything of the floor's channel (category 1). Kern's own slide on each other and meet each other and
+// the soles; the three parts Pollen's walking training collides - the battery holder and the two lower
+// legs - have the MJCF's friction 1, and the battery holder meets the lower legs alone.
 TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
-  int self_only = 0;
+  int self_only = 0, slide = 0, grip = 0, among = 0;
   auto colliders = [&](const std::vector<game::Actor>& parts, int& soles, int& friction_one) {
     int n = 0;
     soles = friction_one = 0;
-    self_only = 0;
+    self_only = slide = grip = among = 0;
     for (const game::Actor& a : parts) {
       bool floor = false;
       for (const game::ColliderComponent& c : a.colliders) {
         if (!(c.mask & 1u)) {  // a part: the floor (category 1) never meets it
           ++self_only;
-          CHECK(!(c.category & 1u) && c.friction == 0 && (c.mask & c.category));
+          CHECK(!(c.category & 1u) && (c.friction == 0 || c.friction == 1.0f));
+          slide += c.friction == 0;
+          grip += c.friction == 1.0f;
+          among += (c.mask & c.category) != 0;  // (it meets its own kind)
           continue;
         }
         ++n;
@@ -16262,17 +17165,135 @@ TEST(micro_duck_soles_only_collides_with_its_soles_alone) {
     return n;
   };
   int links = 0, ones = 0;
-  const int only = colliders(game::micro_duck_actors(false, false, true), links, ones);
+  const int only = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::walking), links, ones);
   CHECK(only == 2);
   CHECK(links == 2);
   CHECK(ones == 2);
-  CHECK(self_only == 65);  // every printed part and housing but the beak's lower half
-  const int full = colliders(game::micro_duck_actors(false, false, false), links, ones);
+  CHECK(self_only == 66);  // every printed part and housing but the beak's lower half, and the battery holder
+  CHECK(slide == 63 && grip == 3);  // Kern's own slide; Pollen's three have the MJCF's friction
+  CHECK(among == 65);  // all but the battery holder, which meets the lower legs alone
+  const int full = colliders(game::micro_duck_actors(false, false, game::DuckCollisions::scene), links, ones);
   CHECK(full > 2);
   int with_play = 0;
-  for (const game::Actor& a : game::micro_duck_actors(false, true, true))
+  for (const game::Actor& a : game::micro_duck_actors(false, true, game::DuckCollisions::walking))
     for (const game::JointComponent& j : a.joints) with_play += j.servo && j.play > 0;
   CHECK(with_play == 14);  // (soles_only leaves the joints as they are)
+}
+
+// A Micro Duck with the given collision model on the floor, its hips pitched far over: in the first two
+// ticks nothing of the robot touches the robot (CHECK); where its trunk ends and on how many links
+// besides the ankles it lies.
+static void duck_falls_over(game::DuckCollisions collisions, bool play, f32& trunk_z, int& lying_on) {
+  GameFixture f;
+  game::Level l = game::empty_level();
+  l.world.ground = true;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, play, collisions);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  for (const std::string& e : f.world->events()) CHECK(e.find("skipped") == std::string::npos);
+  CHECK(f.world->set_walker_external(duck, true));
+  std::vector<physics::Body> own;
+  for (int k = 0; k < 16; ++k) own.push_back(f.world->actor_body(duck + static_cast<game::ActorId>(k)));
+  auto is_own = [&](physics::Body o) { for (const physics::Body& b : own) if (b == o) return true; return false; };
+  int self = 0;
+  std::vector<std::pair<physics::Body, f32>> touch;
+  f32 action[14] = {};
+  action[2] = -1.2f;  // both hips pitched far over (mirrored joints): it falls
+  action[11] = 1.2f;
+  CHECK(f.world->set_walker_action(duck, action));
+  for (int tick = 0; tick < 150; ++tick) {
+    int guard = 0;
+    do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+    if (tick < 2)
+      for (const physics::Body& b : own) {
+        touch.clear();
+        f.world->physics().touching(b, touch);
+        for (const auto& [o, impulse] : touch) self += impulse > 0 && is_own(o);
+      }
+  }
+  CHECK(self == 0);
+  trunk_z = f.world->physics().pose(own[0]).position.z / game::kWalkerScale;
+  lying_on = 0;
+  for (int k = 0; k < 16; ++k) {
+    if (k == 5 || k == 14) continue;  // (not the ankles: the soles)
+    touch.clear();
+    f.world->physics().touching(own[static_cast<std::size_t>(k)], touch);
+    bool ground = false;
+    for (const auto& [o, impulse] : touch) ground = ground || (impulse > 0 && !is_own(o));
+    lying_on += ground;
+  }
+}
+
+// The duck as the velstand recipe trains it (DuckCollisions::all, Pollen's robot_allcollisions.xml):
+// every printed part, housing and sole touches the floor and the robot. Counted against what Pollen's
+// model collides (tools/referenz/kollisionen.py computes it from the model; here the numbers): 70 geoms
+// collide there, 69 with the floor - the battery holder with nothing; 15 of them XL330 housings, condim
+// 1; the two soles priority 1; every friction 1. Kern has the beak's one geom of soft pads as two hulls,
+// one on each half of its beak (its mouth opens): 71 colliders, 70 on the floor.
+TEST(micro_duck_with_all_collisions_touches_with_every_part) {
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(true, game::DuckCollisions::all);
+  int floor = 0, housings = 0, soles = 0, nothing = 0, friction_one = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    floor += (c.mask & 1u) != 0;
+    housings += c.condim == 1;
+    soles += c.priority == 1;
+    nothing += c.mask == 0;
+    friction_one += c.friction == 1.0f;
+    if (c.condim == 1) CHECK(c.part == "xl330");
+  }
+  CHECK(set.colliders.size() == 71);
+  CHECK(floor == 70);
+  CHECK(housings == 15);
+  CHECK(soles == 2);
+  CHECK(nothing == 1);  // the battery holder
+  CHECK(friction_one == 71);
+  auto never = [&](const char* a, const char* b) {
+    for (const auto& p : set.never)
+      if ((p[0] == a && p[1] == b) || (p[0] == b && p[1] == a)) return true;
+    return false;
+  };
+  CHECK(never("neck_pitch", "jaw_soft") && never("neck_pitch", "mouth") && never("yaw_roll_motion", "mouth"));  // Pollen's exclude; the beak is jaw_soft
+  CHECK(!never("trunk_base", "upper_leg_left") && !never("jaw_soft", "trunk_base"));  // what encloses in the test scene collides here
+
+  // At home nothing of the robot touches the robot; with its hips pitched far over it comes down on its
+  // parts (measured: the trunk at 0.095 m, one link besides the ankles on the floor) - the walking model's
+  // duck goes through the floor (its trunk at -0.11 m).
+  f32 z_all = 0, z_walk = 0;
+  int on_all = 0, on_walk = 0;
+  duck_falls_over(game::DuckCollisions::all, true, z_all, on_all);
+  duck_falls_over(game::DuckCollisions::walking, true, z_walk, on_walk);
+  std::printf("  hips pitched over: all collisions trunk z %.4f m, %d links on the floor; walking's %.4f m, %d\n", static_cast<double>(z_all), on_all,
+              static_cast<double>(z_walk), on_walk);
+  CHECK(on_all >= 1);   // it lies on its parts
+  CHECK(on_walk == 0);  // (the walking model: only the soles touch the floor)
+  CHECK(z_all > 0.01f);
+}
+
+// The duck as the stand-up recipe trains it (DuckCollisions::standup, Pollen's robot_groundcontact.xml
+// through FULL_COLLISION; tools/referenz/kollisionen.py --standup holds it against that model): the soles
+// and eight printed parts touch the floor and one another but for parent and child, friction 1, condim 3,
+// the soles priority 1; no housing, no pad. At home it does not touch itself; pitched over it lies on its
+// printed parts.
+TEST(micro_duck_as_the_standup_recipe_trains_touches_with_its_printed_parts) {
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, game::DuckCollisions::standup);
+  int floor = 0, soles = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    floor += (c.mask & 1u) != 0;
+    soles += c.priority == 1;
+    CHECK(c.condim == 3);
+    CHECK(c.friction == 1.0f);
+    CHECK(c.part != "xl330" && c.part != "pad");
+  }
+  CHECK(set.colliders.size() == 10);
+  CHECK(floor == 10);
+  CHECK(soles == 2);
+  CHECK(set.never.size() == 15);  // the fifteen joints: parent and child alone
+  f32 z = 0;
+  int on = 0;
+  duck_falls_over(game::DuckCollisions::standup, false, z, on);
+  std::printf("  hips pitched over: the stand-up recipe's duck, trunk z %.4f m, %d links on the floor\n", static_cast<double>(z), on);
+  CHECK(on >= 1);
+  CHECK(z > 0.01f);
 }
 
 // Gear play at the Micro Duck's servos (micro_duck_actors(rollers, play); JointComponent::play), as
@@ -16544,6 +17565,344 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
   CHECK(posed >= 1);  // (v7's stalls: the watch did it, not luck)
 }
 
+// The HD-1910 duck's two networks under the daemon (docs/walker.md, "Eigenes Laufnetz"): a walking
+// network of Kern's Lehrer in place of alpha_walking.onnx - as kern_robotd puts it on the robot - and
+// Pollen's alpha_stand, which gets the duck up; the robot's action scale and filter, the HD-1910's
+// motor model, 0.82 kg. Thrown down as in Pollen's stress test above, then: it gets up, walks at the
+// commanded 0.3 m/s without the pick-up watch pausing it, is shoved over, and gets up again.
+//
+// Measured 13.12.2026 over all 40 throws (kern/policies/velocity_hd1910.onnx, the watch on "auto"):
+// up after the throw 40 of 40; walking 0.237 .. 0.240 m/s; up again after the shove 40 of 40. With
+// the watch on, the detector - trained on Pollen's robot under Pollen's gaits - takes this gait for
+// a lift in 3 of the 40 walks (throws 14, 17, 31): the walking duck is paused, tips over and lies
+// there under its walking command. Pollen's own networks on the XL330: 0 of 40. Hence "auto".
+// The walking network Kern's Lehrer trained for the HD-1910 (kern/policies/velocity_hd1910.onnx) as the
+// alpha gait's, the way docs/eigene-ente.md puts it on the robot - for as long as this lives: the
+// registry is the process's, Pollen's network is back for the tests after.
+struct LehrersWalkingNetwork {
+  std::shared_ptr<const game::WalkerPolicy> pollens;
+  LehrersWalkingNetwork() {
+    load_duck_policies();
+    pollens = game::walker_policy("alpha_walking.onnx");
+    CHECK(pollens != nullptr);
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/velocity_hd1910.onnx";
+    std::vector<u8> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(f);
+    }
+    auto ours = std::make_shared<game::WalkerPolicy>();
+    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+    CHECK(!ours->meta("lehrer").empty() && ours->meta("servo") == "hd1910");
+    ours->file = "alpha_walking.onnx";
+    game::register_walker_policy(ours);
+  }
+  ~LehrersWalkingNetwork() { game::register_walker_policy(pollens); }
+  LehrersWalkingNetwork(const LehrersWalkingNetwork&) = delete;
+  LehrersWalkingNetwork& operator=(const LehrersWalkingNetwork&) = delete;
+};
+
+TEST(micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  struct Run { bool up = false, walked_upright = false, up_again = false; f32 speed = 0; int held = 0; };
+  auto run = [&](Vec3 euler, const char* pickup) {
+    Run r;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, .5f});
+    game::Actor* trunk = l.find(duck);
+    trunk->controller->autonomous = false;
+    trunk->controller->gait = "alpha";
+    trunk->controller->actions = "robot";
+    trunk->controller->pickup = pickup;
+    trunk->transform.rotation = euler;
+    game::set_micro_duck_servos(l, duck, servo);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto upright_for_two_seconds = [&](int limit) {  // (as the stress test counts: 200 steps upright)
+      int upright = 0;
+      for (int i = 0; i < limit && upright < 200; ++i) {
+        f.world->step(1.0f / 100, {});
+        Mat4 m;
+        f.world->actor_matrix(duck, m);
+        upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      }
+      return upright >= 200;
+    };
+    r.up = upright_for_two_seconds(100 * 40);
+    if (!r.up) return r;
+    // Forward at 0.3 m/s: 2 s to get going, then 8 s measured (real seconds; the world's run twice as long).
+    game::GameWorld::WalkerProbe from, to;
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 2000; ++i) {
+      f.world->step(1.0f / 100, {});
+      r.held += f.world->walker_driving(duck) == "held";
+      if (i == 399) f.world->walker_probe(duck, from);
+    }
+    f.world->walker_probe(duck, to);
+    r.speed = std::sqrt((to.position.x - from.position.x) * (to.position.x - from.position.x) + (to.position.y - from.position.y) * (to.position.y - from.position.y)) / 8.0f;
+    r.walked_upright = -to.gravity.z > 0.9f;
+    // No command, and a shove five times the training's: it goes down, and gets up.
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    f.world->walker_push(duck, {1.5f, 0.8f, 0});
+    for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
+    r.up_again = upright_for_two_seconds(100 * 40);
+    return r;
+  };
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    // (the three the watch pauses when it is on, and three more; KERN_DUCK_ALL: all forty - they pass)
+    if (!std::getenv("KERN_DUCK_ALL") && k != 0 && k != 1 && k != 14 && k != 17 && k != 31 && k != 39) continue;
+    const Run r = run(euler, "auto");
+    if (print) std::printf("%2d auto: up %d, walk %.3f m/s upright %d held %d, up again %d\n", k, r.up, r.speed, r.walked_upright, r.held, r.up_again);
+    CHECK(r.up);
+    CHECK(r.walked_upright && r.speed > 0.2f && r.speed < 0.3f);
+    CHECK(r.held == 0);
+    CHECK(r.up_again);
+    if (k == 14) {
+      // The reason for "auto": with the watch on, this walk is paused and ends on the floor. (If it
+      // no longer is: measure all 40 again and say so in docs/walker.md.)
+      const Run on = run(euler, "on");
+      if (print) std::printf("%2d on:   up %d, walk %.3f m/s upright %d held %d\n", k, on.up, on.speed, on.walked_upright, on.held);
+      CHECK(on.up && on.held > 0 && !on.walked_upright);
+    }
+  }
+}
+
+TEST(micro_duck_stands_quietly_and_changes_between_standing_and_walking) {
+  // What the duck does by itself on the replica (kern_robotd's default: the alpha gait, the Lehrer's
+  // walking network for the HD-1910, Pollen's alpha_stand; robotd's action scale and filter; 0.82 kg):
+  // without a command it stands on alpha_stand - half a minute, upright, in place, its legs calm -,
+  // and the change between the two networks, ten times there and back, never brings it down.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  GameFixture f;
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  const game::ActorId duck = add_duck(l, {0, 0, 0});
+  game::Actor* trunk = l.find(duck);
+  trunk->controller->gait = "alpha";
+  trunk->controller->actions = "robot";
+  game::set_micro_duck_servos(l, duck, servo);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  Mat4 m;
+  // (100 steps are half a real second: the duck's world runs at twice the robot's time)
+  for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});
+  f.world->actor_matrix(duck, m);
+  const Vec3 at = m.translation();
+  f32 min_up = 1, drift = 0, swing = 0;
+  int not_standing = 0;
+  std::vector<f32> lo, hi;
+  for (int i = 0; i < 6000; ++i) {  // 30 s
+    f.world->step(1.0f / 100, {});
+    f.world->actor_matrix(duck, m);
+    min_up = min_of(min_up, m.m[10]);
+    const Vec3 d = m.translation() - at;
+    drift = max_of(drift, std::sqrt(d.x * d.x + d.y * d.y) / 4);   // real metres
+    not_standing += f.world->walker_driving(duck) != "stand";
+    const auto joints = f.world->walker_joints(duck);
+    if (lo.empty()) { lo.assign(joints.size(), 1e9f); hi.assign(joints.size(), -1e9f); }
+    for (std::size_t j = 0; j < joints.size(); ++j) { lo[j] = min_of(lo[j], joints[j].angle); hi[j] = max_of(hi[j], joints[j].angle); }
+  }
+  // (the legs: the head and the beak move while it stands - the idle look-around, as on Pollen's robot)
+  {
+    const auto joints = f.world->walker_joints(duck);
+    for (std::size_t j = 0; j < lo.size(); ++j) {
+      const bool leg = joints[j].name.rfind("left_", 0) == 0 || joints[j].name.rfind("right_", 0) == 0;
+      if (leg) swing = max_of(swing, hi[j] - lo[j]);
+      if (print) std::printf("    %-18s %+.3f .. %+.3f\n", joints[j].name.c_str(), lo[j], hi[j]);
+    }
+  }
+  if (print) std::printf("  stands 30 s: lowest up %.3f, drift %.3f m, widest swing of a leg joint %.3f rad, %d steps not on the stand network\n", min_up, drift, swing, not_standing);
+  // Measured (13.12.2026): up 1.000, 2 mm of drift, no leg joint moves more than 0.019 rad.
+  CHECK(min_up > 0.97f);
+  CHECK(drift < 0.03f);
+  CHECK(swing < 0.05f);
+  CHECK(not_standing == 0);
+  // There and back: 2 s walking at 0.3 m/s, 2 s without a command.
+  f32 min_up_changing = 1;
+  int walked = 0, stood = 0;
+  for (int k = 0; k < 10; ++k) {
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 400; ++i) {
+      f.world->step(1.0f / 100, {});
+      f.world->actor_matrix(duck, m);
+      min_up_changing = min_of(min_up_changing, m.m[10]);
+      walked += f.world->walker_driving(duck) == "walk";
+    }
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    for (int i = 0; i < 400; ++i) {
+      f.world->step(1.0f / 100, {});
+      f.world->actor_matrix(duck, m);
+      min_up_changing = min_of(min_up_changing, m.m[10]);
+      stood += f.world->walker_driving(duck) == "stand";
+    }
+  }
+  if (print) std::printf("  ten changes: lowest up %.3f, %d steps walking, %d standing (of 4000 each)\n", min_up_changing, walked, stood);
+  // Measured: up never below 0.999; 3990 steps on the walking network, 3670 on the standing one (it
+  // takes the duck over a third of a second after the command ends: robotd's hand-over).
+  CHECK(min_up_changing > 0.9f);
+  CHECK(walked > 3600 && stood > 3600);
+  CHECK(f.world->walker_driving(duck) == "stand");
+}
+
+TEST(micro_duck_held_in_the_air_is_held_and_its_legs_are_still) {
+  // The first thing done with the built duck (docs/eigene-ente.md, step 10 A): held by the trunk, the
+  // feet off the table, the controller on with no command - kern_robotd's default, the alpha gait with
+  // the Lehrer's walking network. alpha_stand with nothing under its feet throws the legs about (each
+  // leg joint 0.5 to 1 rad, measured with the watch off); the pick-up watch on "auto" is on while
+  // Pollen's network has the duck, so the duck is held within two seconds and its legs are still.
+  // Under a walking command the watch rests (the Lehrer's network walks): the legs step in the air.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  GameFixture f;
+  game::Level l = game::basic_level();
+  for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+  const game::ActorId duck = add_duck(l, {0, 0, 0.5f});
+  game::Actor* trunk = l.find(duck);
+  trunk->controller->gait = "alpha";
+  trunk->controller->actions = "robot";
+  for (int i = 0; i < 3; ++i) trunk->body->lock_linear[i] = trunk->body->lock_angular[i] = true;   // the hand
+  game::set_micro_duck_servos(l, duck, servo);
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  auto legs_swing_over = [&](int steps) {
+    std::vector<f32> lo, hi;
+    for (int i = 0; i < steps; ++i) {
+      f.world->step(1.0f / 100, {});
+      const auto joints = f.world->walker_joints(duck);
+      if (lo.empty()) { lo.assign(joints.size(), 1e9f); hi.assign(joints.size(), -1e9f); }
+      for (std::size_t j = 0; j < joints.size(); ++j) { lo[j] = min_of(lo[j], joints[j].angle); hi[j] = max_of(hi[j], joints[j].angle); }
+    }
+    f32 legs = 0;
+    const auto joints = f.world->walker_joints(duck);
+    for (std::size_t j = 0; j < joints.size(); ++j)
+      if (joints[j].name.rfind("left_", 0) == 0 || joints[j].name.rfind("right_", 0) == 0) legs = max_of(legs, hi[j] - lo[j]);
+    return legs;
+  };
+  for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});   // 2 s (100 steps are half a real second); held after 1.1 s
+  CHECK(f.world->walker_driving(duck) == "held");
+  const f32 still = legs_swing_over(2000);                        // 10 s with no command
+  if (print) std::printf("  held, no command: widest swing of a leg joint %.3f rad (driving %s)\n", still, f.world->walker_driving(duck).c_str());
+  CHECK(still < 0.15f);   // measured 0.087 (the ramp into the pause pose), 0.978 without the watch
+  CHECK(f.world->walker_driving(duck) == "held");
+  f.world->walker_command(duck, 0.1f, 0, 0, 0);
+  const f32 stepping = legs_swing_over(1000);                     // 5 s of a slow walk in the air
+  if (print) std::printf("  held, 0.1 m/s:    widest swing of a leg joint %.3f rad (driving %s)\n", stepping, f.world->walker_driving(duck).c_str());
+  CHECK(f.world->walker_driving(duck) == "walk");
+  CHECK(stepping > 0.3f);   // (it steps: measured 1.44)
+  f.world->walker_command(duck, 0, 0, 0, 0);
+  // The command ends: alpha_stand has the duck again and moves its legs until the watch, begun anew,
+  // is sure - measured 10.5 s (12.2 s until it stays), against 1.1 s at the start: the legs come out
+  // of a stride.
+  int until = -1;
+  for (int i = 0; i < 4000 && until < 0; ++i) {
+    f.world->step(1.0f / 100, {});
+    if (f.world->walker_driving(duck) == "held") until = i;
+  }
+  if (print) std::printf("  after the walk: held after %.1f s\n", until / 200.0);
+  CHECK(until >= 0 && until < 3000);
+  // (measured: let go once more 0.7 s later for a second, then held for good)
+  for (int i = 0; i < 1000; ++i) f.world->step(1.0f / 100, {});
+  CHECK(f.world->walker_driving(duck) == "held");
+  const f32 again = legs_swing_over(1000);
+  if (print) std::printf("  held again:       widest swing of a leg joint %.3f rad\n", again);
+  CHECK(again < 0.15f);   // measured 0.068
+}
+
+TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {
+  // Pollen's other networks - sit, the pick from the ground, the kicks, the roulade - were trained for
+  // the XL330. Here each runs on the replica's servos as the robot runs it (both fits of the HD-1910,
+  // 0.82 kg, the alpha gait with the Lehrer's walking network, robotd's action scale and filter), and
+  // beside it on the XL330: each does what it is for, and the duck stands three seconds after.
+  // Measured (13.12.2026; xl330 / hd1910 / hd1910-b): sitting lowers the trunk to 0.53 / 0.53 / 0.54 of
+  // its height; the pick bends it to an up of 0.85 / 0.87 / 0.88; the kicks send the ball 6.3 and 6.3 /
+  // 6.9 and 5.8 / 6.4 and 5.8 m; the roulade turns it to an up of -1.00 / -0.72 / -0.98 - on the first
+  // fit it does not go fully over, and still ends on its feet. One run each, nothing varied: that the
+  // moves work on these servos, not how robustly.
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const LehrersWalkingNetwork ours;
+  struct Case { const char* move; f32 seconds; const char* label; };
+  const Case cases[] = {{"sit", 6, "sit"}, {"pick", 6, "ground_pick"}, {"kick_left", 4, "kick_left"}, {"kick_right", 4, "kick_right"}, {"roulade", 8, "roulade"}};
+  for (const char* profile : {"xl330", "hd1910", "hd1910-b"}) {
+    game::ServoProfile servo;
+    CHECK(game::servo_profile_named(profile, servo));
+    if (std::string(profile) != "xl330") servo.robot_mass = 0.82f;
+    for (const Case& c : cases) {
+      GameFixture f;
+      game::Level l = game::basic_level();
+      for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+      if (std::string(c.move).rfind("kick", 0) == 0) {
+        game::Actor ball;   // (as in training, see micro_duck_runs_every_move_of_its_set)
+        ball.name = "Ball";
+        ball.transform.position = {0.09f * 4, (std::string(c.move) == "kick_left" ? 0.042f : -0.042f) * 4, 0.035f * 4};
+        ball.mesh = game::MeshComponent{};
+        ball.mesh->shape = game::Shape::sphere;
+        ball.mesh->radius = 0.14f;
+        ball.body = game::BodyComponent{};
+        ball.body->mass = 0.015f * 64;
+        l.add(ball);
+      }
+      const game::ActorId duck = add_duck(l, {0, 0, 0});
+      game::Actor* trunk = l.find(duck);
+      trunk->controller->gait = "alpha";
+      trunk->controller->actions = "robot";
+      game::set_micro_duck_servos(l, duck, servo);
+      f.world->sync(l);
+      CHECK(f.world->start(l, game::SimMode::simulate));
+      for (int i = 0; i < 100; ++i) f.world->step(1.0f / 100, {});
+      Mat4 m;
+      f.world->actor_matrix(duck, m);
+      const f32 z0 = m.translation().z;
+      Vec3 ball0{};
+      game::ActorId ball_id = 0;
+      for (const game::Actor& a : l.actors)
+        if (a.name == "Ball") { Mat4 bm; f.world->actor_matrix(a.id, bm); ball0 = bm.translation(); ball_id = a.id; }
+      CHECK(f.world->walker_skill(duck, c.move).empty());
+      bool saw = false;
+      f32 min_up = 1, low = 1;
+      for (int i = 0; i < static_cast<int>(c.seconds * 100); ++i) {
+        f.world->step(1.0f / 100, {});
+        saw = saw || f.world->walker_driving(duck) == c.label;
+        f.world->actor_matrix(duck, m);
+        min_up = min_of(min_up, m.m[10]);
+        low = min_of(low, m.translation().z / z0);
+        if (std::string(c.move) == "sit" && i == 500) f.world->walker_skill(duck, "sit");  // stand up again
+      }
+      f32 up_3 = 0;
+      for (int i = 0; i < 1000; ++i) {  // 10 s: time to get up on Pollen's stand-up network, if it fell
+        f.world->step(1.0f / 100, {});
+        if (i == 299) { f.world->actor_matrix(duck, m); up_3 = m.m[10]; }
+      }
+      f.world->actor_matrix(duck, m);
+      f32 ball = 0;   // how far the ball went (real m)
+      if (ball_id) { Mat4 bm; f.world->actor_matrix(ball_id, bm); const Vec3 d = bm.translation() - ball0; ball = std::sqrt(d.x * d.x + d.y * d.y) / 4; }
+      if (print) std::printf("  %-8s %-10s drove %d, lowest up %+.2f, trunk down to %.2f of its height, ball %.2f m, up after 3 s %+.2f, after 10 s %+.2f, driving %s\n", profile, c.move, saw, min_up, low, ball, up_3, m.m[10], f.world->walker_driving(duck).c_str());
+      CHECK(saw);
+      CHECK(up_3 > 0.9f);
+      const std::string move = c.move;
+      if (move == "sit") CHECK(low < 0.65f);
+      if (move == "pick") CHECK(min_up < 0.92f && low < 0.85f);
+      if (move.rfind("kick", 0) == 0) CHECK(ball > 2.0f);
+      if (move == "roulade") CHECK(min_up < -0.5f);
+    }
+  }
+}
+
 // A servo that presses its joint into the stop is held by the stop alone (JointComponent::limit_softness,
 // docs/physics.md "Gelenkanschlag"): the standing duck stays where it stands. Pollen's walking policy
 // drives it from outside, as the Lehrer's learner would, and from the second second on the neck's
@@ -16596,8 +17955,7 @@ TEST(micro_duck_with_a_servo_in_its_stop_stays_where_it_stands) {
 // The duck as it trains (soles_only) collides with itself as the real robot does: its legs, driven
 // into each other (the hips rolled and turned inward, without gravity: nothing but the servos), meet
 // at their printed parts and housings (micro_duck_self.inc) - they do not go through. Standing in the
-// home pose its parts touch nothing; and what the reward counts as a self-collision stays Pollen's
-// (the soles alone).
+// home pose its parts touch nothing.
 TEST(micro_duck_in_training_does_not_go_through_itself) {
   auto parts_touching = [](game::GameWorld& w, game::ActorId duck) {
     // contacts of the left leg's links with the right leg's, all shapes and without the parts
@@ -16624,7 +17982,7 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
-    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, true);
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (const std::string& e : f.world->events()) {
@@ -16657,6 +18015,101 @@ TEST(micro_duck_in_training_does_not_go_through_itself) {
     met = max_of(met, seen);
   }
   CHECK(met > 0);  // one way round the legs meet at their parts
+}
+
+// What Pollen's walking training collides (robot_walk.xml as mjlab builds it; tools/referenz/kollisionen.py
+// computes it from Pollen's and mjlab's own code, and the CI holds Kern's duck against it): the floor meets
+// the two soles alone; of the robot's own parts the battery holder on the trunk and the two lower legs
+// collide with one another, with the MJCF's friction 1, and the soles with each other. Kern's training
+// duck has exactly that among what it collides - and the holder stops a leg, it does not only count:
+// with the holder and the lower legs alone left on the duck, a lower leg sent 15 mm into the holder is
+// held outside it; without the holder it goes where it is sent.
+TEST(micro_duck_in_training_collides_what_pollens_walking_training_collides) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(false, game::DuckCollisions::walking);
+  auto never = [&](const std::string& a, const std::string& b) {
+    for (const auto& pair : set.never)
+      if ((pair[0] == a && pair[1] == b) || (pair[0] == b && pair[1] == a)) return true;
+    return false;
+  };
+  auto meet = [&](const game::DuckCollider& a, const game::DuckCollider& b) {
+    return a.body != b.body && !never(a.body, b.body) && (a.category & b.mask) && (b.category & a.mask);
+  };
+  auto is = [](const game::DuckCollider& c, const char* body, const char* part) { return c.body == body && c.part == part; };
+  int on_floor = 0, holders = 0, holder_meets = 0, legs_meet = 0, soles_meet = 0;
+  for (const game::DuckCollider& c : set.colliders) {
+    if (c.mask & 1u) {  // the floor is category 1 with every bit in its mask
+      ++on_floor;
+      CHECK((is(c, "ankle_left", "left_foot_collision") || is(c, "ankle_right", "right_foot_collision")) && c.friction == 1.0f && c.priority == 1);
+    }
+    if (is(c, "trunk_base", "power_support")) {
+      ++holders;
+      CHECK(c.friction == 1.0f && c.priority == 0);
+      for (const game::DuckCollider& o : set.colliders) {
+        if (!meet(c, o)) continue;
+        ++holder_meets;
+        CHECK((is(o, "leg", "leg") || is(o, "leg_2", "leg")) && o.friction == 1.0f && o.priority == 0);
+      }
+    }
+    if (is(c, "leg", "leg"))
+      for (const game::DuckCollider& o : set.colliders) legs_meet += is(o, "leg_2", "leg") && meet(c, o);
+    if (is(c, "ankle_left", "left_foot_collision"))
+      for (const game::DuckCollider& o : set.colliders) soles_meet += is(o, "ankle_right", "right_foot_collision") && meet(c, o);
+  }
+  CHECK(on_floor == 2);
+  CHECK(holders == 1 && holder_meets == 2);
+  CHECK(legs_meet == 1 && soles_meet == 1);
+
+  // The left hip turned out, rolled in and pitched back (home + this action; in free space the lower
+  // leg ends 14.9 mm inside the battery holder's hull, and enters it at 0.6 of the way).
+  const f32 sent[4] = {-0.39f, 0.42f, 1.83f, 0.0f};
+  f32 short_of[2] = {}, impulse_at[2] = {};
+  for (int with_holder = 0; with_holder < 2; ++with_holder) {
+    GameFixture f;
+    game::Level l = game::empty_level();
+    l.world.ground = true;
+    l.world.gravity = {0, 0, 0};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
+    int kept = 0;
+    for (game::Actor& a : l.actors) {
+      // only what Pollen's walking training collides among the robot's own: the parts with the MJCF's
+      // friction (the holder meets no part of its own kind) - and, the second time, the holder too
+      std::vector<game::ColliderComponent> keep;
+      for (const game::ColliderComponent& c : a.colliders) {
+        const bool part = !(c.mask & 1u), holder = part && !(c.mask & c.category);
+        if (part && c.friction == 1.0f && (with_holder || !holder)) keep.push_back(c);
+      }
+      kept += static_cast<int>(keep.size());
+      a.colliders = keep;
+    }
+    CHECK(kept == 2 + with_holder);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    CHECK(f.world->set_walker_external(duck, true));
+    f32 action[14] = {};
+    for (int k = 0; k < 4; ++k) action[k] = sent[k];
+    CHECK(f.world->set_walker_action(duck, action));
+    game::GameWorld::WalkerProbe p;
+    const physics::Body trunk = f.world->actor_body(duck), leg = f.world->actor_body(duck + 4);
+    std::vector<std::pair<physics::Body, f32>> touch;
+    for (int tick = 0; tick < 150; ++tick) {  // 3 s: the servos are there after one
+      int guard = 0;
+      do { f.world->step_once(); } while (!f.world->walker_tick_due(duck) && ++guard < 64);
+    }
+    CHECK(f.world->walker_probe(duck, p));
+    for (int k = 0; k < 4; ++k) short_of[with_holder] = max_of(short_of[with_holder], std::fabs(p.joint[k] - sent[k]));
+    touch.clear();
+    f.world->physics().touching(leg, touch);
+    for (const auto& [other, impulse] : touch)
+      if (other == trunk) impulse_at[with_holder] += impulse;
+    if (print)
+      std::printf("  %s the battery holder: joints %.4f %.4f %.4f %.4f of %.2f %.2f %.2f %.2f, furthest short %.4f rad, impulse lower leg on trunk %.5f\n",
+                  with_holder ? "with" : "without", static_cast<double>(p.joint[0]), static_cast<double>(p.joint[1]), static_cast<double>(p.joint[2]),
+                  static_cast<double>(p.joint[3]), static_cast<double>(sent[0]), static_cast<double>(sent[1]), static_cast<double>(sent[2]),
+                  static_cast<double>(sent[3]), static_cast<double>(short_of[with_holder]), static_cast<double>(impulse_at[with_holder]));
+  }
+  CHECK(impulse_at[0] == 0 && short_of[0] < 0.02f);  // without the holder: nothing in the way, the servos arrive
+  CHECK(impulse_at[1] > 0 && short_of[1] > 0.1f);    // with it: the lower leg lies on the holder, a joint stays short
 }
 
 TEST(micro_duck_motion_measures_what_pollens_sensors_measure) {
@@ -18714,6 +20167,77 @@ TEST(studio_logic_project_types) {
   // the level plays: the actor asks the Level with a Door it made itself
   CHECK(f.cmd(R"({"cmd":"play"})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+}
+
+TEST(studio_logic_function_under_another_name) {
+  // A function of another Blueprint, declared here under a name of this Blueprint's own (KERN_EXTERN_AS) and with
+  // types each of the two declares in its own words: the editor looks for it under the name it has there, and takes
+  // its types as a call hands them over - an enum's place, a struct's fields in their order (Runtime::call_on). No
+  // hint then. Where nobody has it, or has it with other inputs, the hint names it as it is called there.
+  // (SpawnCity's App declares 40 functions of the level's Controls and Settings so: the editor said of each that
+  // no Blueprint had it - it looked for "Controls_DeviceInput", the name here, not for "DeviceInput".)
+  StudioFixture f;
+  auto cmd = [&](std::initializer_list<std::pair<const char*, json::Value>> fields) {
+    json::Value c = json::Value::object();
+    for (const auto& [k, v] : fields) c.set(k, v);
+    return f.s->command(c);
+  };
+  const auto hints = [&] {
+    std::vector<std::string> r;
+    const json::Value st = f.s->state();
+    for (const json::Value& i : st["logic"]["issues"].items())
+      if (i["text"].as_string().find("no other Blueprint") != std::string::npos) {
+        CHECK(!i["error"].as_bool());
+        r.push_back(i["text"].as_string());
+      }
+    return r;
+  };
+  CHECK(cmd({{"cmd", "projectNew"}, {"name", "Spiel"}})["ok"].as_bool());
+  CHECK(cmd({{"cmd", "spawn"}, {"item", "empty"}})["ok"].as_bool());
+  CHECK(!f.s->level().actors.empty());
+  if (f.s->level().actors.empty()) return;
+  // the Level has the function, with its types
+  CHECK(cmd({{"cmd", "logicOpen"}, {"owner", 0}})["ok"].as_bool());
+  const json::Value level = cmd({{"cmd", "logicCppApply"}, {"text", "struct Level : kern::Blueprint {\n  KERN_ENUM(Mode, Closed, Open);\n  KERN_STRUCT(Pair) {\n    f64 A = 0.0;\n    f64 B = 0.0;\n  };\n\n"
+                                                                    "  struct SumResult { f64 out = 0.0; };\n  SumResult Sum(Pair p = Pair{0.0, 0.0}, Mode m = Mode::Closed) {\n"
+                                                                    "    return {math_add<f64>(struct_break<Pair>(p).A, struct_break<Pair>(p).B)};\n  }\n};\n"}});
+  CHECK(level["ok"].as_bool());
+  if (!level["ok"].as_bool()) std::printf("  the Level: %s\n", level["error"].as_string().c_str());
+  // an actor declares it: another name here, the types in its own words - found
+  const auto declared = [](const char* there, const char* fields, const char* zero) {
+    return std::string("struct Asker : kern::Blueprint {\n  KERN_ENUM(State, shut, open);\n  KERN_STRUCT(Two) {\n") + fields + "  };\n\n  f64 Got = 0.0;\n\n"
+           "  struct Level_SumResult { f64 out = 0.0; };\n  KERN_EXTERN_AS(\"" + there + "\") Level_SumResult Level_Sum(Two p = Two{" + zero + "}, State m = State::shut);\n};\n";
+  };
+  const game::ActorId actor = f.s->level().actors.front().id;
+  CHECK(cmd({{"cmd", "logicOpen"}, {"owner", static_cast<f64>(actor)}})["ok"].as_bool());
+  const json::Value asked = cmd({{"cmd", "logicCppApply"}, {"text", declared("Sum", "    f64 x = 0.0;\n    f64 y = 0.0;\n", "0.0, 0.0")}});
+  CHECK(asked["ok"].as_bool());
+  if (!asked["ok"].as_bool()) std::printf("  the actor: %s\n", asked["error"].as_string().c_str());
+  CHECK(hints().empty());
+  for (const std::string& h : hints()) std::printf("  %s\n", h.c_str());
+  // the function is there, but not with these inputs (a struct with a field more): the hint says so, by the name there
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", declared("Sum", "    f64 x = 0.0;\n    f64 y = 0.0;\n    f64 z = 0.0;\n", "0.0, 0.0, 0.0")}})["ok"].as_bool());
+  std::vector<std::string> said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of this level has the function \"Sum\" (Level_Sum here) with these inputs and outputs: a call of it gives the outputs' defaults");
+  // nobody has a function of that name
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", declared("Total", "    f64 x = 0.0;\n    f64 y = 0.0;\n", "0.0, 0.0")}})["ok"].as_bool());
+  said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of this level has a function \"Total\" (Level_Sum here): a call of it gives the outputs' defaults");
+  // A Blueprint of the program calls the actors of the level the program plays: the open level's Blueprints count for it
+  CHECK(cmd({{"cmd", "projectBlueprint"}, {"op", "add"}, {"name", "Regeln"}})["ok"].as_bool());
+  CHECK(cmd({{"cmd", "logicOpen"}, {"program", "Regeln"}})["ok"].as_bool());
+  const auto rules = [](const char* there) {
+    return std::string("struct Regeln : kern::Blueprint {\n  KERN_ENUM(Zustand, zu, auf);\n  KERN_STRUCT(Paar) {\n    f64 a = 0.0;\n    f64 b = 0.0;\n  };\n\n  f64 Summe = 0.0;\n\n"
+                       "  struct Welt_SumResult { f64 out = 0.0; };\n  KERN_EXTERN_AS(\"") + there + "\") Welt_SumResult Welt_Sum(Paar p = Paar{0.0, 0.0}, Zustand m = Zustand::zu);\n};\n";
+  };
+  const json::Value program = cmd({{"cmd", "logicCppApply"}, {"text", rules("Sum")}});
+  CHECK(program["ok"].as_bool());
+  if (!program["ok"].as_bool()) std::printf("  the program: %s\n", program["error"].as_string().c_str());
+  CHECK(f.s->state()["logic"]["program"].as_bool() && f.s->state()["logic"]["ownerName"].as_string() == "Regeln" && hints().empty());
+  for (const std::string& h : hints()) std::printf("  %s\n", h.c_str());
+  CHECK(cmd({{"cmd", "logicCppApply"}, {"text", rules("Total")}})["ok"].as_bool());
+  said = hints();
+  CHECK(said.size() == 1 && said[0] == "no other Blueprint of the project or the open level has a function \"Total\" (Welt_Sum here): a call of it gives the outputs' defaults");
 }
 
 TEST(studio_logic_cpp_view) {

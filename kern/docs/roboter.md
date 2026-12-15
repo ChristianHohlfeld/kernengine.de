@@ -1,5 +1,7 @@
 # Roboter: die echte Micro Duck in Kern
 
+> Der ganze Weg von den Teilen bis zum Laufen, Schritt für Schritt: [eigene-ente.md](eigene-ente.md).
+
 Die echte Ente (Feetech HD-1910-Servos und die IMU-Platine an einem Halbduplex-Bus, Radxa Zero 3W)
 läuft ohne fremde Werkzeuge: kein FD-Programm, keine Studio-Python-App, kein robotd. Kern hat dafür
 drei Teile:
@@ -39,7 +41,9 @@ curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 ```
 
 Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-arm64`; ohne Netz oder mit
-`--build`: aus dem Repository gebaut), die Netze des Policy-Sets, Kern Studio für den Betrieb ohne Internet,
+`--build`: aus dem Repository gebaut), die Netze des Policy-Sets (Pollens Satz, nach
+`/opt/kern-robot/policies`; Laufen, Stehen und Aufstehen trägt der Daemon selbst in sich, Abschnitt
+„Laufen“), Kern Studio für den Betrieb ohne Internet,
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
 und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
@@ -126,17 +130,51 @@ Geschwindigkeiten) statt der simulierten. Was er kommandiert (`walker_output`: 1
 Firmware-Gain), geht als ein Sync-Write an die Servos; der Gain als P des HD-1910 (Lauf-P des
 Hauptprogramms, die anderen anteilig wie `bus_feetech.rs`: 200 → P, 50 → P/4). Damit gelten auf der Ente:
 das Policy-Set (velstand, alpha, Sitzen/Aufstehen, Aufheben, Kicks, Rolle, Sprung, die Bewegungen des
-Lehrers), robotds Aktionsskala 0,9 und Tiefpass, die Pause beim Hochheben (der CNN-Detektor), die
-Antwort auf einen Sturz (schlaff, Landung, zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und
-Körperbefehle, Pad-Tasten, Autonomie. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
+Lehrers), die Pause beim Hochheben (der CNN-Detektor), die Antwort auf einen Sturz (schlaff, Landung,
+zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und Körperbefehle, Pad-Tasten, Autonomie.
+
+**Aktionsskala und Tiefpass.** Pollens Daemon fährt Pollens Netze auf Pollens Roboter mit Aktionsskala
+0,9 und einem Tiefpass auf den Zielen (Kopf 0,5, Beine 0,7) – so auch hier, für Pollens Netze. Ein
+Laufnetz aus Kerns Lehrer (seine Datei sagt es: Metadatum `lehrer`) läuft auf der Ente, **wie es
+trainiert wurde**: Skala 1, kein Filter. Der Zwilling trainiert, was der Roboter fährt; ein Filter, den
+das Netz nie gesehen hat, verändert den gelernten Gang (die Erbauer der Replik haben es an ihren
+HD-1910-Enten gemessen: bei Skala 0,83 streckt sich das Standbein nicht mehr). Test
+`micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained`. Beim Start des Reglers meldet der
+Daemon, für welche Servos das Netz trainiert ist (`servo`: `hd1910`), und warnt bei einem Netz für
+andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
 
-Gangart velstand oder alpha (alpha_walking + alpha_stand). Ein im Lehrer trainiertes Laufnetz ersetzt per
-Knopf eine Datei des Policy-Sets auf der Ente (`velstand.onnx` …, gespeichert unter `--policies`), der Regler
-läuft sofort darauf.
+**Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart alpha.** Unter einem Laufbefehl hat
+sie das Laufnetz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat, ohne Befehl und nach einem Sturz
+Pollens `alpha_stand.onnx` (docs/walker.md, „Eigenes Laufnetz“, mit den Messwerten). Beide Netze trägt
+`kern_robotd` in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`
+und `third_party/microduck/alpha_stand.onnx`, eine zweite Kopie gibt es nicht. Auch mit leerem
+`--policies` läuft die Ente, steht und steht auf.
 
-Vor dem Regler: Arm wie das Hauptprogramm, eine Sekunde Aufrichten in die Grundpose, IMU bereit.
+| Netz der Gangart alpha | Was unter `--policies` Vorrang hat | sonst |
+|---|---|---|
+| `alpha_walking.onnx` (Laufen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
+| `alpha_stand.onnx` (Stehen, Aufstehen) | jede Datei dieses Namens | Pollens, eingebaut |
+
+Pollens `alpha_walking.onnx` gehört zu Pollens Satz und liegt mit ihm unter `--policies`; es ist für XL330
+trainiert und ersetzt das eingebaute Netz nicht (der Daemon sagt es beim Start im Protokoll, die Operation
+`policy` lehnt es ab). `hello` nennt Gangart und Herkunft: `gait`, dazu `alpha_walking`, `alpha_stand` und
+`velstand` mit `file` oder `builtin`.
+
+Ein neueres Laufnetz kommt als `alpha_walking.onnx` auf die Ente: per Knopf aus dem Lehrer (Operation
+`policy`, gespeichert unter `--policies`; der Regler läuft sofort darauf) oder als Datei
+(docs/eigene-ente.md, Schritt 9). Die Gangart velstand bleibt wählbar (Feld „Gangart“, Operation `gait`); sie
+gilt bis zum Neustart des Daemons, er speichert sie nicht. Ohne ein eigenes `velstand.onnx` ist das Pollens
+Netz für XL330, und der Daemon warnt beim Start des Reglers. Die Pause beim Hochheben (Feld „Pause beim
+Hochheben“, Operation `pickup`: `auto`, `on`, `off`) ist auf `auto` an, solange Pollens Netz die Ente hat
+(im Stand: `alpha_stand`), und aus, solange ein Lehrer-Netz läuft (docs/walker.md, „In der Hand“); der
+Daemon sagt es beim Start des Reglers im Protokoll.
+
+Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
+Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie
+das Hauptprogramm (P 5, D 0, Limit 1000 – das Modell des Servos rechnet mit genau diesem P und ohne D),
+eine Sekunde Aufrichten in die Grundpose, IMU bereit.
 Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
 dieselbe Sperre wie bei der Replik.
 
@@ -157,9 +195,12 @@ kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --tra
   der Rohstellung `--null` (2048 = Mitte). Gefahren wird ±90° und mehr: Der Arm braucht Platz.
 - **Die Bahnen** sind BAMs (`bam/trajectory.py`): `lift_and_drop` (hochheben, Drehmoment aus, fallen
   lassen), `sin_time_square` (immer schneller), `up_and_down` (langsam hoch und zurück), `sin_sin`
-  (viele Frequenzen), `nothing` (ohne Drehmoment). `alle` ist BAMs `all_record.py`: P 4, 8, 16 und 32,
-  je `sin_sin`, `lift_and_drop`, `up_and_down`, `sin_time_square` – 16 Fahrten. (`all_record.py` nennt
-  auch `brutal`, das es in `bam/trajectory.py` bei `62bd8ce` nicht gibt.)
+  (viele Frequenzen), `nothing` (ohne Drehmoment) – und `brutal`: eine Vierteldrehung auf einen Schlag
+  (π/2 zwischen 1,5 s und 4 s), BAMs eigene Bahn aus `0639780`, die `bam/trajectory.py` bei `62bd8ce`
+  nicht mehr hat, `all_record.py` aber weiter nennt. Nur sie hält den Servo an der Grenze seiner
+  Spannung; ohne sie lässt ein Fit das Blockiermoment offen (docs/kalibrierung.md, „Der eigene Fit“).
+  `alle` ist BAMs `all_record.py`: P 4, 8, 16 und 32, je `brutal`, `sin_sin`, `lift_and_drop`,
+  `up_and_down`, `sin_time_square` – 20 Fahrten.
 - **Ablauf je Fahrt** wie `bam/feetech/record.py`: eine Sekunde in der Startpose (Positionsmodus, P wie
   angegeben in den laufenden P, D 0), 6 s Bahn – je geschriebenem Ziel eine Lesung von Stellung,
   Geschwindigkeit, Spannung und Temperatur in einem Lesebefehl (record.py liest dreimal) –, zurück auf 0
@@ -171,6 +212,59 @@ kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --tra
   einen eigenen Fit machen. Ohne Servo: `--virtual` fährt dieselbe Messfahrt gegen den HD-1910-Simulator.
 - Tests: `robot_bam_trajectories_are_bams` (die Bahnen gegen BAMs eigene Werte),
   `robot_bam_drive_writes_bams_log_on_the_virtual_servo`.
+
+### Die Messfahrt beurteilen: ist das der Servo, für den trainiert wird?
+
+Nach der letzten Fahrt hält `kern_robotd --messfahrt` die Protokolle selbst gegen das Servomodell, mit
+dem Kern trainiert (Profil `hd1910`, BAMs Fit), und druckt das Urteil. Für Protokolle, die schon da
+sind:
+
+```
+kern_robotd --messfahrt-pruefen messfahrten          # auf der Ente - gegen jeden Fit des Servos, mit dem nächsten
+kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit kern_lehrer (auch a.json,b.json)
+```
+
+- **Was geschieht:** Jede Fahrt wird auf Kerns Servo-Prüfstand nachgefahren (`lehrer::simulate_bam_drive`:
+  derselbe Prüfstand und dasselbe Motormodell wie im Roboter) – mit dem Pendel des Protokolls (Masse,
+  Länge, Armmasse wie `bam/testbench.py`), dem P der Fahrt, der Spannung, die der Servo selbst gemessen
+  hat (Median; ohne Messwert das `vin` des Protokolls), ohne Bus-Verzögerung, ab der ersten gemessenen
+  Stellung. Wo die Bahn das Drehmoment abschaltet (`lift_and_drop`), gibt der Motor nichts, auch keine
+  Gegen-EMK; die Getriebereibung bleibt. Verglichen wird der simulierte Winkel mit dem gemessenen, zu
+  jeder Lesung.
+- **Versatz:** Der Arm hängt selten genau dort senkrecht, wo der Servo 0 liest (`--null`). Diese eine
+  Zahl wird über alle Fahrten mitgeschätzt (±150 mrad) und ausgewiesen, wie BAM sein `q_offset` anpasst.
+- **Ausgabe:** je Fahrt die mittlere absolute Abweichung (BAMs eigenes Maß), ihr quadratisches Mittel
+  und die größte, in mrad; dann der Versatz, das Mittel über alle Lesungen und das Urteil:
+
+  | Urteil | Mittel über alle Fahrten | Was folgt |
+  |---|---|---|
+  | `FITS` | bis 20 mrad | Der Servo ist der des Modells. Das Netz von mag ist für ihn trainiert. |
+  | `BORDERLINE` | 20 bis 50 mrad | Nah am Modell, nicht dasselbe. Erst Masse, Länge und Akku der Messfahrt prüfen und ansehen, welche Fahrten weit weg sind; ein eigener Fit ist besser. |
+  | `DIFFERS` | über 50 mrad | Ein anderer Servo als der des Modells: eigener Fit aus diesen Protokollen (`bam.fit --actuator sts3215 --model m6`), dann auf diesem Fit neu trainieren, bevor die Ente läuft. |
+
+  `kern_lehrer --messfahrt-pruefen` und `kern_robotd --messfahrt-pruefen` enden mit 0 (`FITS`,
+  `BORDERLINE`), 3 (`DIFFERS`) oder 1 (ein Protokoll ist nicht lesbar). Nach `--messfahrt` selbst bleibt
+  der Code 0, wenn die Fahrt gelang.
+- **Wie genau die Prüfung selbst ist:** Der Workflow Pollen-Referenz lässt die 20 Fahrten von
+  `--trajektorie alle` von der Referenz fahren (`tools/referenz/messfahrt_soll.py`: der Fit in MuJoCo mit
+  BAMs Regler, als BAM-Protokolle) und von Kern beurteilen. Gegen MuJoCo + BAM bleibt im Mittel 0,2 mrad
+  (größte Abweichung einer Lesung 3,3 mrad, bei `lift_and_drop`), der Versatz 0. Gegen BAMs eigenen
+  Simulator (`bam/simulate.py`, mit dem der Fit entstanden ist; er integriert die Reibung anders als
+  MuJoCo) sind es im Mittel 8 mrad, fast alles beim frei schwingenden Arm von `lift_and_drop` (26 bis
+  30 mrad je Fahrt, sonst 0,1 bis 6). Ein Servo, der dem Fit genau entspricht, kommt also mit höchstens
+  etwa 8 mrad heraus – so viel der 20 mrad gehört der Prüfung, nicht dem Servo.
+- **Die Schwellen** (20 und 50 mrad, `kBamFits`, `kBamBorderline` in `kern/lehrer/kalibrierung.h`) sind
+  eine erste Setzung: An einem echten HD-1910 ist noch keine Messfahrt gefahren worden. Die erste echte
+  Messfahrt zeigt, ob sie halten.
+- Passt keiner der Fits, wird aus denselben Protokollen der eigene: `kern/tools/servo_fit.sh messfahrten
+  <name>` (BAM, dann `kern_lehrer --servo-aus-fit`) schreibt das Servoprofil `kern/servos/<name>.json`;
+  `--profil` nimmt bei `kern_lehrer` und `kern_robotd` einen Namen oder eine solche Datei
+  (docs/kalibrierung.md, „Der eigene Fit“).
+- Die Messfahrt stellt den Servo so, wie der Laufregler ihn stellt: Beschleunigung 0, Laufgeschwindigkeit
+  frei (`ServoOps::release_speed`). BAMs `record.py` lässt beides, wie es ist; ein Fit soll aber den
+  Servo beschreiben, wie der Roboter ihn fährt.
+- Tests: `servo_drive_of_the_model_itself_fits_the_model`, `servo_drive_of_another_servo_does_not_fit`,
+  `servo_drive_finds_the_benchs_zero`, `servo_drive_log_is_bams`.
 
 ## Prüfen
 

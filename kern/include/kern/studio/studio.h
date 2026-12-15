@@ -556,6 +556,7 @@ class Studio {
     std::string testing;                    // the learned move running on the test stage
     f32 lift = 0, pitch = 0;                // the posed robot's body: metres above standing, radians nose down (trainerBody)
     std::shared_ptr<const game::WalkerPolicy> walk;  // the walking network on the stage ("lehrer_walk")
+    f32 show_time = 0;                      // where the walking network's show is (show_walk)
     // What the stage took over in the editor; close_trainer puts it back.
     struct Before {
       Layout layout = Layout::single;
@@ -577,6 +578,7 @@ class Studio {
   /// falls lies there, as the real one would, until "Again" stands it up. False when the stage did
   /// not start.
   bool start_walk_stage();
+  void show_walk(f32 dt);
   json::Value trainer_json() const;
   json::Value motions_json() const;
   /// A change of the motion being taught as one undo step; a new motion enters the level with it.
@@ -595,6 +597,10 @@ class Studio {
   std::string preview_level_;        // the level the preview started from (an edit: another text)
   f64 preview_changed_ms_ = -1;      // the last edit while previewing (a new start once they pause)
   std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
+  // The program Blueprints that ran as their classes (built into the editor) in the project's last preview, and the
+  // project they are of: a change that makes one of them run in the interpreter pauses the preview (start_world_preview).
+  std::vector<std::string> preview_native_;
+  std::string preview_native_of_;
   void update_world_preview(f64 now_ms);
   bool start_world_preview();
   void stop_world_preview();

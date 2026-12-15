@@ -81,12 +81,15 @@ struct DuckSiteDef {
 #include "micro_duck_self.inc"
 
 constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLinks[0]);
-// Collision channels (ColliderComponent::category): the soles, and the parts that collide only among the
-// robot's own (micro_duck_self.inc). The probe's self_contact (the other tasks' sensor) leaves the parts
-// out (World::touching_of with ~kDuckPartBit); its part_contact and the walk's self_contacts (the velocity
-// recipe's self_collisions) count them: the term is there to keep the robot off itself, and here it has
-// the parts it would hit.
-constexpr u32 kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
+// Collision channels (ColliderComponent::category): the soles, the parts that collide only among the
+// robot's own (micro_duck_self.inc), and of those the battery holder, which meets the lower legs alone
+// (Pollen's class self_collision_only, its contype 2: kDuckPartWalkOnly). The probe's self_contact (the
+// other tasks' sensor) leaves the parts out (World::touching_of without kDuckPartBits); its part_contact
+// and the walk's self_contacts (the velocity recipe's self_collisions) count them: Pollen's sensor counts
+// the holder and the lower legs too (its subtree's contacts), and Kern has the other parts a leg would hit.
+// The XL330 housings that touch the floor carry kDuckHousingBit too (walker_ground_forces finds them by it).
+constexpr u32 kDuckHousingBit = 1u << 27, kDuckHolderBit = 1u << 28, kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
+constexpr u32 kDuckPartBits = kDuckPartBit | kDuckHolderBit;
 constexpr i32 kJoints = 14;
 constexpr i32 kMouthLink = kJoints + 1;  // the beak's lower half on the mouth servo (not in any policy)
 static_assert(kLinkCount == kJoints + 2, "trunk, the policy's 14 joints, the mouth");
@@ -283,8 +286,8 @@ void set_walker_world(Level& l) {
   l.world.contact_speed = kContactSpeed * kWalkerSlow;
 }
 
-ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play, bool soles_only) {
-  std::vector<Actor> parts = micro_duck_actors(rollers, play, soles_only);
+ActorId add_micro_duck(Level& l, Vec3 at, bool rollers, bool play, DuckCollisions collisions) {
+  std::vector<Actor> parts = micro_duck_actors(rollers, play, collisions);
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
     Actor a = parts[i];
@@ -309,6 +312,36 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
   if (Actor* a = level.find(trunk + 9); a && a->body)  // the head (head_roll)
     a->body->center_of_mass = a->body->center_of_mass + v.head_com * S;
 }
+
+namespace {
+
+// The model's own weight (Pollen's MJCF, built with the XL330), and what a robot built with another
+// servo weighs differently: the difference sits where the servos sit - each link carries it by the
+// servo housings it has (kDuckHulls, the MJCF's xl330 geoms: 15 in all) - as a factor on the link's
+// mass and inertia (its centre of mass stays). 1 for the model's own weight.
+f32 duck_model_mass() {
+  f32 m = 0;
+  for (const DuckLinkDef& l : kDuckLinks) m += l.mass;
+  return m;
+}
+f32 duck_build_factor(i32 link, f32 total) {
+  if (total <= 0) return 1.0f;
+  i32 here = 0, all = 0;
+  for (const DuckHullDef& h : kDuckHulls) {
+    if (h.kind != kDuckHousing) continue;
+    ++all;
+    if (h.link == link) ++here;
+  }
+  if (here == 0 || all == 0) return 1.0f;
+  return 1.0f + (total - duck_model_mass()) * static_cast<f32>(here) / static_cast<f32>(all) / kDuckLinks[link].mass;
+}
+// What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
+f32 duck_build_mass(const ServoProfile& p) {
+  if (p.robot_mass > 0) return p.robot_mass;
+  return p.robot_mass_max > p.robot_mass_min ? 0.5f * (p.robot_mass_min + p.robot_mass_max) : 0.0f;
+}
+
+}  // namespace
 
 ServoProfile xl330_profile() {
   ServoProfile p;
@@ -335,61 +368,136 @@ ServoProfile xl330_profile() {
   return p;
 }
 
-ServoProfile hd1910_profile() {
-  // Everything from the motor model (servo.cpp, "hd1910-m6"), which holds the fit; the spring law's
-  // values are what that motor gives at its battery, as for the XL330 above: stiffness V x kt/R x the
-  // duty per rad, damping back-EMF + viscous, the torque at the PWM limit, the base Coulomb friction.
-  const ServoMotor& m = *servo_motor("hd1910-m6");
+namespace {
+/// The Micro Duck built with HD-1910 servos, on one fit of the servo: `m` (servo.cpp), the fit's rotor
+/// inertia on the joint and the command delay its identification found.
+ServoProfile hd1910_duck(const char* name, const char* source, const ServoMotor& m, f32 armature, f32 delay) {
+  // Everything from the motor model, which holds the fit; the spring law's values are what that motor
+  // gives at its battery, as for the XL330 above: stiffness V x kt/R x the duty per rad, damping
+  // back-EMF + viscous, the torque at the PWM limit, the base Coulomb friction.
   ServoProfile p;
-  p.name = "hd1910";
-  p.source = "LuwuDynamics xgoduck_rl a4c78aa: BAM m6 fit of the HD-1910 (HLS1910, STS3215 firmware) at 7.4 V, P 5";
+  p.name = name;
+  p.source = source;
   p.motor = m.name;
   p.stiffness = m.vin * m.kt / m.resistance * m.kp * m.error_gain;
   p.damping = m.kt * m.kt / m.resistance + m.friction_viscous;
   p.friction = m.friction_base;
   p.torque = m.vin * m.max_pwm * m.kt / m.resistance;
-  p.armature = 0.0017819049974475338f;  // 1910_m6.json "armature", kg*m^2 on the joint
-  p.delay = 0.006005265953265889f;      // 1910_m6.json "command_delay", s
-  // What training draws around it, as xgoduck_rl trains this servo (the robot's own randomisation stays
-  // the Micro Duck's): the battery 7.4-8.0 V with a sag of 0-0.2 V per N*m (robot/xgoduck_constants.py
-  // vin_range, vin_drop_gain_range), the gearbox's friction budget x0.9-1.3 (tasks/xgoduck_physics.py
-  // SERVO_FRICTION_SCALE_RANGE), the rotor inertia +-10 % (ARMATURE_RANDOMIZATION_RANGE), the command
-  // 0-6 physics steps of 5 ms late (delay_min_lag, delay_max_lag), gear play +-1.5 degrees
-  // (robot_walk_backlash.xml, class backlash: range +-0.02618 rad).
-  p.voltage_min = 7.4f;
-  p.voltage_max = 8.0f;
-  p.voltage_drop_min = 0.0f;
-  p.voltage_drop_max = 0.2f;
+  p.armature = armature;
+  p.delay = delay;
+  // What training draws around it. The servo's own, as xgoduck_rl trains this servo: the gearbox's
+  // friction budget x0.9-1.3 (tasks/xgoduck_physics.py SERVO_FRICTION_SCALE_RANGE), the rotor inertia
+  // +-10 % (ARMATURE_RANDOMIZATION_RANGE), gear play +-1.5 degrees (robot_walk_backlash.xml, class
+  // backlash: range +-0.02618 rad), the command 0-6 physics steps of 5 ms late (delay_min_lag,
+  // delay_max_lag; the Micro Duck's own 3-6 lie inside).
   p.friction_scale_min = 0.9f;
   p.friction_scale_max = 1.3f;
   p.spread_armature = 0.1f;
   p.delay_min = 0.0f;
   p.delay_max = 0.030f;
   p.play = 0.026179938779914945f;
+  // The battery is the robot's, not the servo's: the Micro Duck's two cells, 6.5-8.2 V with a sag of
+  // 0-0.2 V per N*m as Pollen trains them (xl330_profile; the daemon's own scale reads 6.6 V empty,
+  // 8.2 V full). The XgoDuck's 7.4-8.0 V would leave a robot on this battery outside what its
+  // network has seen for most of a charge.
+  const ServoProfile duck = xl330_profile();
+  p.voltage_min = duck.voltage_min;
+  p.voltage_max = duck.voltage_max;
+  p.voltage_drop_min = duck.voltage_drop_min;
+  p.voltage_drop_max = duck.voltage_drop_max;
+  // The robot's weight. A HD-1910 weighs 21 g (+-2, Feetech's data sheet HD-1910-C001), the XL330 the
+  // model is built with 18 g: with its 15 servos the robot weighs at least 45 g more than the model.
+  // The replica's builders train on a model of 820 g (kissqy's deployment contract, total_mass_kg 0.82;
+  // fanhao375/microduck-replica docs/HD1910-20261014: mating parts and more), which nobody has put on
+  // scales yet. Between the two until the built robot is weighed (ServoProfile::robot_mass).
+  p.robot_mass_min = duck_model_mass() + 15 * (0.021f - 0.018f);
+  p.robot_mass_max = 0.820f;
   return p;
 }
+}  // namespace
+
+ServoProfile hd1910_profile() {
+  // 1910_m6.json: "armature" (kg*m^2 on the joint) and "command_delay" (s).
+  return hd1910_duck("hd1910", "LuwuDynamics xgoduck_rl a4c78aa: BAM m6 fit of the HD-1910 (HLS1910, STS3215 firmware) at 7.4 V, P 5",
+                     *servo_motor("hd1910-m6"), 0.0017819049974475338f, 0.006005265953265889f);
+}
+
+ServoProfile hd1910_b_profile() {
+  // roulade/1910_m6.json: "armature" and "command_delay".
+  return hd1910_duck("hd1910-b", "LuwuDynamics xgoduck_rl a4c78aa: the second BAM m6 fit of the HD-1910 it carries (params/roulade), at 7.4 V, P 5",
+                     *servo_motor("hd1910-m6-b"), 0.0016061152351689203f, 0.0015342180751358608f);
+}
+
+bool servo_profile_from_bam_fit(std::string_view name, std::string_view source, std::string_view bam_json, ServoProfile& out, std::string* error) {
+  bool plain = !name.empty() && name.size() <= 32;
+  for (char c : name) plain = plain && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+  ServoProfile known;
+  if (!plain || servo_profile_named(name, known)) {
+    if (error) *error = "a servo's name is 1 to 32 lower-case letters, digits and '-', and not one Kern has built in (xl330, hd1910, hd1910-b)";
+    return false;
+  }
+  const std::string n(name), s(source);
+  ServoFit fit;
+  if (!register_servo_fit(n + "-m6", s, "hd1910", bam_json, fit, error)) return false;
+  out = hd1910_duck(n.c_str(), s.c_str(), *fit.motor, fit.armature, fit.command_delay);
+  return true;
+}
+
+namespace {
+constexpr std::string_view kProfileNames[] = {"xl330", "hd1910", "hd1910-b"};
+ServoProfile (*const kProfileMakers[])() = {xl330_profile, hd1910_profile, hd1910_b_profile};
+}  // namespace
+
+Span<const std::string_view> servo_profile_names() { return Span<const std::string_view>(kProfileNames); }
 
 bool servo_profile_named(std::string_view name, ServoProfile& out) {
-  if (name == "xl330") out = xl330_profile();
-  else if (name == "hd1910") out = hd1910_profile();
-  else return false;
-  return true;
+  for (std::size_t i = 0; i < std::size(kProfileNames); ++i)
+    if (name == kProfileNames[i]) {
+      out = kProfileMakers[i]();
+      return true;
+    }
+  return false;
+}
+
+void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]) {
+  // Forward kinematics in the trunk's frame. kDuckLinks holds the home pose in the world's axes: a
+  // link's joint sits at `pos`, turns about `axis`, and its parent comes before it in the table.
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  turn[0] = Quat{};
+  at[0] = kDuckLinks[0].pos;
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const DuckLinkDef& l = kDuckLinks[i];
+    const i32 parent = l.parent < 0 ? 0 : l.parent;
+    const f32 angle = i <= kJoints ? clamp(l.home + joints[i - 1], l.lower, l.upper) : l.home;  // (the mouth stays)
+    turn[i] = turn[parent] * Quat::axis_angle(l.axis, angle - l.home);
+    at[i] = at[parent] + turn[parent].rotate(l.pos - kDuckLinks[parent].pos);
+    Actor* a = level.find(trunk + static_cast<ActorId>(i));
+    if (!a || a->joints.empty()) continue;
+    a->transform.position = (at[i] - at[0]) * kDuckScale;  // (the level is the robot x kDuckScale)
+    a->transform.rotation = quat_to_euler(turn[i]);
+    JointComponent& j = a->joints[0];
+    j.reference = angle / rt::kDegree;  // the joint reads the MJCF angle in the pose it is built in
+    if (i != kMouthLink) j.servo_target = j.reference;
+  }
 }
 
 void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProfile& p) {
   const Actor* t = level.find(trunk);
   Actor* a = level.find(trunk + static_cast<ActorId>(link));
-  if (!t || !t->controller || !a || !a->body || link < 1 || link >= kLinkCount) return;
+  if (!t || !t->controller || !a || !a->body || link < 0 || link >= kLinkCount) return;
   // Exactly as micro_duck_actors and scaled() build it (the nominal profile gives the same bits).
   const f32 s = kDuckScale, s3 = s * s * s, s4 = s3 * s, s5 = s4 * s, rs = std::sqrt(s);
-  (void)s3;
   const f32* base = kDuckLinks[link].inertia;
+  f32 base_mass = kDuckLinks[link].mass;
   if (t->controller->rollers)
     for (const DuckRollerDef& r : kDuckRollers)
-      if (r.kind < 0 && r.ankle == link) base = r.inertia;
-  f32 inertia[6];
-  std::memcpy(inertia, base, sizeof inertia);
-  for (int k = 0; k < 6; ++k) a->body->inertia[k] = inertia[k] * s5;
+      if (r.kind < 0 && r.ankle == link) { base = r.inertia; base_mass = r.mass; }
+  // A robot built with this servo weighs differently where its servos sit (duck_build_factor): from
+  // the model's numbers each time, so that another profile set later leaves nothing of this one.
+  const f32 built = duck_build_factor(link, p.robot_mass);
+  a->body->mass = base_mass * built * s3;
+  for (int k = 0; k < 6; ++k) a->body->inertia[k] = base[k] * built * s5;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;
@@ -402,12 +510,16 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     j.servo_voltage = p.voltage;
     j.servo_voltage_drop = p.voltage_drop;
     j.servo_friction_scale = p.friction_scale;
+    // (a robot whose battery was drawn from the profile's range: the torque's ceiling at the range's top)
+    j.servo_voltage_limit = p.voltage > 0 && p.voltage_max > p.voltage_min ? p.voltage_max : 0.0f;
     if (j.play > 0 && p.play > 0) j.play = p.play / rt::kDegree;  // (a duck built with gear play: this servo's)
   }
 }
 
-void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& p) {
-  for (i32 link = 1; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
+void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& profile) {
+  ServoProfile p = profile;
+  p.robot_mass = duck_build_mass(profile);  // (weighed, else the middle of what it may weigh)
+  for (i32 link = 0; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
   if (Actor* t = level.find(trunk); t && t->controller) t->controller->servo_delay = p.delay;
 }
 
@@ -461,7 +573,12 @@ std::vector<Actor> micro_duck_sock_actors() {
   return out;
 }
 
-std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
+namespace {
+/// The duck's actors; `named`: each of the links' colliders as it is pushed, with what it is in Pollen's
+/// model (micro_duck_collision_set).
+std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions collisions, std::vector<DuckCollider>* named) {
+  const bool soles_only = collisions == DuckCollisions::walking, all = collisions == DuckCollisions::all;
+  const bool standup = collisions == DuckCollisions::standup;
   // Which of the simulator's models the numbers are of (kDuckLinkInvweight, kDuckDofInvweight).
   const int model = rollers ? 1 : play ? 2 : 0;
   std::vector<Actor> out;  // parent / joint target = index + 1 (the catalog's convention)
@@ -560,6 +677,11 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
       const bool sole = h.kind == kDuckSole;
       if (h.link != i || (blade && sole)) continue;  // the blade has no sole: its wheels touch
       if (soles_only && !sole) continue;
+      // All collisions: the soles and the beak (its pads and the lower half's frame: Pollen's jaw_soft
+      // body, of which Kern's mouth link is a part) from here, every other part from the part hulls below.
+      if (all && !sole && h.kind != kDuckPad && !(h.kind == kDuckShell && i == kMouthLink)) continue;
+      // The stand-up recipe's model: its soles and printed parts; its housings are visual only, it has no pads.
+      if (standup && (h.kind == kDuckHousing || h.kind == kDuckPad)) continue;
       ColliderComponent c;
       c.shape = ColliderShape::hull;  // MuJoCo collides a mesh geom as its convex hull
       for (i32 k = 0; k < h.count; ++k) {
@@ -591,12 +713,24 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
       // flat ground the points MuJoCo finds on it - mostly one, on which a lying head rocks.
       if (h.kind == kDuckShell && h.contact >= 0) c.contact_model = std::string("micro_duck/") + kDuckShellContacts[h.contact].geom;
       if (sole) c.category |= kDuckSoleBit;  // (the parts below touch the soles, not the floor)
+      if (h.kind == kDuckHousing) c.category |= kDuckHousingBit;
+      if (named) {
+        // (a sole and a printed part of the test scene by their MJCF geom, a housing by its mesh)
+        const std::size_t cut = c.contact_model.find('/');
+        named->push_back({l.body, cut != std::string::npos ? c.contact_model.substr(cut + 1) : pad ? "pad" : h.kind == kDuckHousing ? "xl330" : "", c.category,
+                          c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
+      }
       a.colliders.push_back(c);
     }
-    // Training's collision set (soles_only: only the soles touch the floor, as in Pollen's training)
-    // and the real robot's body: its printed parts and housings collide among themselves, so a foot
-    // cannot go through a hip or the other leg. They touch nothing else - not the floor, not another
-    // thing (micro_duck_self.inc; docs/walker.md, self-collision). Frictionless, MuJoCo's law.
+    // Training's collision set (soles_only: only the soles touch the floor, as in Pollen's walking
+    // training) and the real robot's body. Pollen's walking model collides three of its parts with one
+    // another: the battery holder on the trunk and the two lower legs (robot_walk.xml, class
+    // self_collision_only: contype 2, the MJCF's friction 1 - mjlab's FULL_COLLISION leaves them as they
+    // are; tools/referenz/kollisionen.py). Kern has them as Pollen has them, and gives the robot its other
+    // printed parts and housings too, so a foot cannot go through a hip or an upper leg through the trunk:
+    // those slide on one another (friction 0; against a part of Pollen's it is that part's friction,
+    // MuJoCo's mix). The parts touch nothing else - not the floor, not another thing
+    // (micro_duck_self.inc; docs/walker.md, self-collision). MuJoCo's contact law.
     if (soles_only)
       for (const DuckPartHull& h : kDuckPartHulls) {
         if (h.link != i) continue;
@@ -606,14 +740,46 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
           const f32* p = kDuckPartPoints + 3 * (h.first + k);
           c.points.push_back({p[0], p[1], p[2]});
         }
-        c.friction = 0;
+        c.friction = h.friction;
         soft_contact(c, kDuckLinkInvweight[model][i]);
-        c.category = kDuckPartBit;
-        c.mask = kDuckPartBit | kDuckSoleBit;
+        // The battery holder meets the lower legs alone (Pollen's contype 2: its hull spans the battery
+        // and the hip servos beside it); the lower legs meet it, the other parts and the soles.
+        c.category = h.walk == kDuckPartWalkOnly ? kDuckHolderBit : kDuckPartBit;
+        c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBit | kDuckSoleBit | (h.walk == kDuckPartWalk ? kDuckHolderBit : 0u);
         c.impact_sound = "";
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
         a.colliders.push_back(c);
       }
-    if (soles_only)
+    // All collisions (Pollen's robot_allcollisions.xml, the velstand recipe's robot): every printed part and
+    // housing as its own hull touches the floor and the robot, with the MJCF's friction (the default 1) and
+    // MuJoCo's contact law; the housings condim 1, as Pollen's name_servo_collision_geoms names them and
+    // FULL_COLLISION sets it - they grip the floor and a printed part (the pair's condim is the larger),
+    // and slide on one another. The battery holder keeps its class self_collision_only (contype 2): no
+    // other geom of that model has the bit, so it meets nothing. On flat ground each part stands on the
+    // points Box3D finds for its hull (the test scene's contact points are for that scene's parts).
+    if (all)
+      for (const DuckPartHull& h : kDuckPartHulls) {
+        if (h.link != i) continue;
+        ColliderComponent c;
+        c.shape = ColliderShape::hull;
+        for (i32 k = 0; k < h.count; ++k) {
+          const f32* p = kDuckPartPoints + 3 * (h.first + k);
+          c.points.push_back({p[0], p[1], p[2]});
+        }
+        c.friction = 1;
+        const bool housing = std::strcmp(h.mesh, "xl330") == 0;
+        if (housing) c.condim = 1;
+        if (housing) c.category |= kDuckHousingBit;
+        soft_contact(c, kDuckLinkInvweight[model][i]);
+        if (h.walk == kDuckPartWalkOnly) {
+          c.category = kDuckHolderBit;
+          c.mask = 0;
+        }
+        c.impact_sound = "";
+        if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
+        a.colliders.push_back(c);
+      }
+    if (soles_only || all)
       for (const auto& pair : kDuckPartNever) {
         // the pairs of links that never touch (jointed ones never do: Box3D's own rule)
         if (pair[0] != i || kDuckLinks[pair[1]].parent == i || kDuckLinks[i].parent == pair[1]) continue;
@@ -622,12 +788,24 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
         nc.target = static_cast<ActorId>(pair[1] + 1);
         a.joints.push_back(nc);
       }
+    // The beak's lower half is a part of Pollen's jaw_soft body: it never touches what that body never
+    // touches - the neck's bracket it lies in (Pollen's exclude) and the head's yaw link, its parent there.
+    if (all && i == kMouthLink)
+      for (const auto& pair : kDuckPartNever) {
+        if (pair[1] != kDuckLinks[i].parent) continue;
+        JointComponent nc;
+        nc.kind = JointKind::no_collision;
+        nc.target = static_cast<ActorId>(pair[0] + 1);
+        a.joints.push_back(nc);
+      }
     // The trunk's and the head's printed parts (battery, shells, the beak's frame) enclose their
     // neighbours' servos and brackets: those links never touch their own robot but where they are
     // jointed (Pollen's MJCF excludes the beak from the neck's bracket it lies in). The legs' parts
     // touch the robot as any part does - one leg stops the other, as in Pollen's test scene.
+    // (Pollen's all-collisions model has no such rule: there its parts are hulls of their own, and none
+    // overlaps another link's at home - micro_duck_self.inc.)
     const bool encloses = std::strcmp(l.body, "trunk_base") == 0 || std::strcmp(l.body, "jaw_soft") == 0 || i == kMouthLink;
-    if (!soles_only && encloses)
+    if (collisions == DuckCollisions::scene && encloses)
       for (i32 k = 0; k < kLinkCount; ++k) {
         if (k == i || kDuckLinks[k].parent == i || kDuckLinks[i].parent == k) continue;
         JointComponent nc;
@@ -691,6 +869,20 @@ std::vector<Actor> micro_duck_actors(bool rollers, bool play, bool soles_only) {
   }
   return scaled(std::move(out));
 }
+}  // namespace
+
+std::vector<Actor> micro_duck_actors(bool rollers, bool play, DuckCollisions collisions) { return build_micro_duck(rollers, play, collisions, nullptr); }
+
+DuckCollisionSet micro_duck_collision_set(bool play, DuckCollisions collisions) {
+  DuckCollisionSet set;
+  const std::vector<Actor> parts = build_micro_duck(false, play, collisions, &set.colliders);
+  // Two links with a joint between them never collide: a servo's hinge (Box3D's rule for jointed
+  // bodies, MuJoCo's for parent and child) or the joint that says so (JointKind::no_collision).
+  for (i32 i = 0; i < kLinkCount; ++i)
+    for (const JointComponent& j : parts[static_cast<std::size_t>(i)].joints)
+      if (j.target >= 1 && j.target <= static_cast<ActorId>(kLinkCount)) set.never.push_back({kDuckLinks[i].body, kDuckLinks[j.target - 1].body});
+  return set;
+}
 
 // ---------------------------------------------------------------------------
 // the policy
@@ -747,7 +939,11 @@ constexpr f32 kActionScaleWalk = 1.0f, kActionScaleRoller = 0.8f;
 constexpr f32 kStandingActionScale = 1.0f;
 constexpr f32 kHeadLowpass = 1.0f, kLegsLowpass = 1.0f;            // 1 = pass-through
 // The robot's daemon (robotd-params: action_scale 0.9 walking, head_lowpass 0.5, legs_lowpass 0.7),
-// selectable per walker (ControllerComponent::actions = "robot").
+// selectable per walker (ControllerComponent::actions = "robot"). That is how Pollen runs Pollen's
+// networks on Pollen's robot. A walking network Kern's Lehrer trained (its metadata says so: "lehrer")
+// runs on the robot as it was trained - scale 1, no filter: the twin trains what the robot runs, and
+// a filter the network never met changes the gait it learned (the replica's builders measured it on
+// their HD-1910 ducks: at scale 0.83 the stance knee no longer straightens; docs/roboter.md).
 constexpr f32 kRobotActionScaleWalk = 0.9f, kRobotHeadLowpass = 0.5f, kRobotLegsLowpass = 0.7f;
 constexpr f32 kStandingThreshold = 0.05f;                          // DEFAULT_STANDING_THRESHOLD (twist)
 constexpr f32 kChainWindow = 0.15f;                                // CHAIN_WINDOW
@@ -1005,12 +1201,21 @@ void GameWorld::create_walkers() {
     w->alpha_gait = a.controller->gait == "alpha";
     w->robot_actions = a.controller->actions == "robot";
     w->kern_extras = a.controller->kern_extras;
+    w->pickup_watch = a.controller->pickup == "on" ? WalkerBrain::PickupWatch::on : a.controller->pickup == "off" ? WalkerBrain::PickupWatch::off : WalkerBrain::PickupWatch::automatic;
     w->decimation = max_of(1, static_cast<i32>(std::lround(kControlPeriod * slow * hz)));
     w->delay = max_of(0, static_cast<i32>(std::lround(a.controller->servo_delay * slow * hz)));
     if (std::fabs(static_cast<f32>(w->decimation) / hz - kControlPeriod * slow) > 1e-4f)
       events_.push_back("Walker \"" + a.name + "\": its policy runs at 50 Hz on a " + std::to_string(static_cast<int>(kWalkerStepHz)) +
                         " Hz physics step - set World Settings > Step Rate to " + std::to_string(static_cast<int>(kWalkerStepHz)));
-    for (i32 j = 0; j < kJoints; ++j) w->target[j] = kDuckLinks[j + 1].home;
+    for (i32 j = 0; j < kJoints; ++j) {
+      // Its servos hold the pose it is built in: home, or what pose_micro_duck laid out.
+      w->target[j] = kDuckLinks[j + 1].home;
+      const Actor* link = level_.find(a.id + static_cast<ActorId>(j + 1));
+      if (link && !link->joints.empty() && link->joints[0].servo) {
+        const f32 built = link->joints[0].reference * rt::kDegree;
+        if (std::fabs(built - kDuckLinks[j + 1].home) > 1e-5f) w->target[j] = built;
+      }
+    }
     w->pending.assign(static_cast<std::size_t>(w->delay + 1), std::vector<f32>(w->target, w->target + kJoints));
     walkers_.push_back(std::move(w));
   }
@@ -1034,6 +1239,13 @@ bool GameWorld::set_walker_external(ActorId id, bool on) {
   WalkerBrain* w = walker_brain(id);
   if (!w) return false;
   w->external = on;
+  return true;
+}
+
+bool GameWorld::set_walker_lag(ActorId id, i32 steps) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  w->lag = steps < 0 ? -1 : min_of(steps, w->delay);
   return true;
 }
 
@@ -1199,11 +1411,11 @@ bool GameWorld::walker_probe(ActorId id, WalkerProbe& out) const {
   for (i32 i = 0; i < WalkerBrain::kBodies; ++i) {
     if (!w->bodies[i].valid()) continue;
     touch.clear();
-    physics_.touching_of(w->bodies[i], static_cast<u64>(kDuckPartBit | kDuckSoleBit), touch);  // (a part or a sole on a part or a sole)
+    physics_.touching_of(w->bodies[i], static_cast<u64>(kDuckPartBits | kDuckSoleBit), touch);  // (a part or a sole on a part or a sole)
     for (const auto& [other, impulse] : touch)
       if (impulse > 0 && own(other)) out.part_contact = true;
     touch.clear();
-    physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBit), touch);  // (the parts touch only the robot itself)
+    physics_.touching_of(w->bodies[i], ~static_cast<u64>(kDuckPartBits), touch);  // (the parts touch only the robot itself)
     // A touch is a force: Box3D also lists pairs that are only near each other (within its margin,
     // no impulse yet) - a thigh 2 mm above the floor in a crouch does not touch it.
     for (const auto& [other, impulse] : touch) {
@@ -1329,6 +1541,27 @@ MicroDuckJoint micro_duck_joint(i32 joint) {
   if (joint < 0 || joint >= kJoints) return {};
   const DuckLinkDef& l = kDuckLinks[joint + 1];
   return {l.lower, l.upper, l.home};
+}
+
+bool GameWorld::walker_ground_forces(ActorId id, WalkerGroundForces& out) const {
+  const WalkerBrain* w = walker_brain(id);
+  if (!w || !w->trunk.valid()) return false;
+  out = WalkerGroundForces{};
+  std::vector<physics::Body> own;
+  for (const physics::Body& b : w->bodies) if (b.valid()) own.push_back(b);
+  const Span<const physics::Body> ignore(own.data(), own.size());
+  const f32 newton = 1 / (kDuckScale * kDuckScale * kDuckScale);  // a world newton is S^3 real ones
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    const physics::Body b = w->bodies[static_cast<std::size_t>(i)];
+    if (!b.valid()) continue;
+    out.housings = out.housings + physics_.contact_force_of(b, kDuckHousingBit, ignore) * newton;
+    const char* body = kDuckLinks[i].body;
+    const bool head = i == kMouthLink || std::strcmp(body, "neck") == 0 || std::strcmp(body, "neck_pitch") == 0 ||
+                      std::strcmp(body, "yaw_roll_motion") == 0 || std::strcmp(body, "jaw_soft") == 0 || std::strcmp(body, "bearing_roll") == 0;
+    if (head) out.head = out.head + physics_.contact_force(b, ignore) * newton;
+    if (i == 0) out.trunk = physics_.contact_force(b, ignore) * newton;
+  }
+  return true;
 }
 
 bool GameWorld::walker_motion(ActorId id, WalkerMotion& out) const {
@@ -1777,6 +2010,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   if (w.sit == Sit::rising && w.sit_remaining <= 0) w.sit = Sit::up;
   // The command each network is trained on, and which network drives.
   std::shared_ptr<const WalkerPolicy> net;
+  bool walking = false;  // the gait's own network drives (not a move, the pick, sitting)
   f32 scale = w.rollers ? kActionScaleRoller : w.robot_actions ? kRobotActionScaleWalk : kActionScaleWalk;
   const f32 twist = std::sqrt(obs[48] * obs[48] + obs[49] * obs[49] + obs[50] * obs[50]);
   if (w.skill >= 0) {
@@ -1815,6 +2049,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (w.gait) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
+    walking = true;
   } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx")) {
     net = walker_policy("alpha_stand.onnx");
     scale = kStandingActionScale;
@@ -1822,7 +2057,11 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else {
     net = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
     w.driving = "walk";
+    walking = true;
   }
+  // (a walking network of Kern's Lehrer on the robot: as trained, see kRobotActionScaleWalk)
+  const bool as_trained = w.robot_actions && walking && net && !net->meta("lehrer").empty();
+  if (as_trained) scale = kActionScaleWalk;
   if (w.external && w.skill < 0 && w.pick_phase < 0 && w.sit == Sit::up) {
     std::memcpy(w.action, w.external_action, sizeof w.action);  // training: the learner drives, as trained
     scale = kActionScaleWalk;
@@ -1846,7 +2085,8 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
     // (JointComponent::limit_softness).
     f32 t = clamp(kDuckLinks[j + 1].home + scale * a, -kActuatorTravel, kActuatorTravel);
     if (w.has_previous) {
-      const f32 alpha = j >= 5 && j < 9 ? (w.robot_actions ? kRobotHeadLowpass : kHeadLowpass) : (w.robot_actions ? kRobotLegsLowpass : kLegsLowpass);
+      const bool filtered = w.robot_actions && !as_trained;
+      const f32 alpha = j >= 5 && j < 9 ? (filtered ? kRobotHeadLowpass : kHeadLowpass) : (filtered ? kRobotLegsLowpass : kLegsLowpass);
       t = alpha * t + (1 - alpha) * w.previous_target[j];
     }
     w.previous_target[j] = w.target[j] = t;
@@ -2153,7 +2393,19 @@ void GameWorld::drive_walkers(f32 h) {
       WalkerBrain::Pickup& pk = w.pickup;
       const PickupDetector* detector = pickup_detector();
       // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
-      const bool watching = detector && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
+      // robotd's [pickup] enabled, and Kern's "auto": the detector knows Pollen's robot under Pollen's
+      // networks - not a walking network of the Lehrer's (measured: docs/walker.md, "In der Hand"). So
+      // with one, it watches while Pollen's network has the duck - the alpha gait's alpha_stand, without
+      // a command - and not while the Lehrer's walks: a duck lifted as it stands is still held, as
+      // Pollen's is (else alpha_stand, with nothing under its feet, throws the legs about).
+      bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
+      if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
+        const std::shared_ptr<const WalkerPolicy> walks = walker_policy(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+        const f32 twist = std::sqrt(w.command[0] * w.command[0] + w.command[1] * w.command[1] + w.command[2] * w.command[2]);
+        const bool stands_on_pollens = w.alpha_gait && twist <= kStandingThreshold && walker_policy("alpha_stand.onnx");
+        enabled = !walks || walks->meta("lehrer").empty() || stands_on_pollens;
+      }
+      const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {
         pk.paused = false;
         pk.run = pk.filled = pk.next = 0;
@@ -2249,19 +2501,26 @@ void GameWorld::drive_walkers(f32 h) {
     // ---- every physics step: the servos get the command sent `delay` steps ago ------------------
     w.pending.erase(w.pending.begin());
     w.pending.emplace_back(w.target, w.target + kJoints);
-    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending.front()[static_cast<std::size_t>(j)];
+    // (a lag set for this step, set_walker_lag: that many steps back from the newest, and no further
+    // than the commands sent since the start)
+    std::size_t sent = 0;  // the oldest: `delay` steps ago
+    if (w.lag >= 0) {
+      w.lag_sent = min_of(w.lag_sent + 1, w.delay + 1);
+      sent = static_cast<std::size_t>(w.delay - min_of(w.lag, w.lag_sent - 1));
+    }
+    for (i32 j = 0; j < kJoints; ++j) w.joint[j]->servo_target = w.pending[sent][static_cast<std::size_t>(j)];
     ++w.step;
   }
 }
 
 void GameWorld::drive_servos(f32 h) {
-  // One battery per robot: what its servos gave in the last step (N*m, real), for each of them.
+  // One battery per robot: what its servos' motors asked for in the last step (N*m, real), for each of them.
   std::unordered_map<const SimJoint*, f32> bus_load;
   for (const auto& w : walkers_) {
     f32 load = 0;
     for (i32 j = 0; j < kJoints; ++j)
-      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.motor);
-    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.motor);
+      if (w->joint[j] && w->joint[j]->motor) load += std::fabs(w->joint[j]->motor_state.asked);
+    if (w->mouth && w->mouth->motor) load += std::fabs(w->mouth->motor_state.asked);
     for (i32 j = 0; j < kJoints; ++j)
       if (w->joint[j]) {
         bus_load[w->joint[j]] = load;
@@ -2309,7 +2568,8 @@ void GameWorld::drive_servos(f32 h) {
       sj->motor_state.voltage = sj->motor_voltage;
       sj->motor_state.voltage_drop = sj->motor_voltage_drop;
       sj->motor_state.friction_scale = sj->motor_friction_scale;
-      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.motor),
+      sj->motor_state.voltage_limit = sj->motor_voltage_limit;
+      const f32 torque = servo_motor_step(physics_, sj->joint, sj->servo_target, *sj->motor, sj->motor_state, bus != bus_load.end() ? bus->second : std::fabs(sj->motor_state.asked),
                                           sj->motor_scale, h, sj->motor_invweight);
       (void)torque;
     } else if (!posing) {

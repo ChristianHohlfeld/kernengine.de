@@ -9,6 +9,7 @@ and its undo, the calibration file, the emergency stop.
 import base64
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -57,7 +58,7 @@ class Ws:
         import hashlib
         want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         check(b"101" in head.split(b"\r\n")[0] and want.encode() in head, "the WebSocket handshake (Sec-WebSocket-Accept)")
-        self.buf, self.seq = b"", 0
+        self.buf, self.seq, self.logs = b"", 0, []
 
     def send(self, obj):
         data = json.dumps(obj).encode()
@@ -88,6 +89,8 @@ class Ws:
         self.send({"seq": self.seq, "op": op, **kw})
         while True:
             m = self.frame()
+            if m.get("t") == "log":
+                self.logs.append(m)   # (what the duck says on the way, for the checks that read it)
             if m.get("seq") == self.seq:
                 return m
 
@@ -145,16 +148,74 @@ def fakes():
         os.chmod(os.path.join(d, name), 0o755)
     return d
 
+def drives(exe):
+    """--messfahrt on the virtual servo writes BAM's logs; --messfahrt-pruefen reads them and judges them
+    (docs/roboter.md "Messfahrt"). The virtual servo stands at its goal - it is the wire's simulator, not
+    the motor's model -, so its drives are not the model's: the judgement says so, with exit code 3."""
+    logs = tempfile.mkdtemp(prefix="robotd-messfahrt-")
+    r = subprocess.run([exe, "--messfahrt", "--virtual", "--id", "1", "--masse", "0.2", "--laenge", "0.1", "--logs", logs, "--trajektorie", "alle"],
+                       capture_output=True, text=True, timeout=300)
+    files = sorted(f for f in os.listdir(logs) if f.endswith(".json"))
+    check(r.returncode == 0 and len(files) == 20, f"--messfahrt --virtual: 20 drives written ({len(files)}, exit {r.returncode})")
+    check("virtual servo: the drives are not held against the servo's model" in r.stdout and "verdict:" not in r.stdout,
+          "--messfahrt --virtual does not judge the wire's simulator")
+    j = subprocess.run([exe, "--messfahrt-pruefen", logs], capture_output=True, text=True, timeout=300)
+    rows = [l for l in j.stdout.splitlines() if ".json" in l]
+    check(len(rows) == 20 and "drives against the servo model hd1910 (hd1910-m6)" in j.stdout and "offset " in j.stdout,
+          "--messfahrt-pruefen reads the 20 logs and holds them against the HD-1910's model")
+    check(j.returncode == 3 and "verdict: DIFFERS" in j.stdout, f"a servo that stands at its goal is not the model's (exit {j.returncode})")
+    check("the fits Kern has of this servo" in j.stdout and "hd1910-b" in j.stdout and "nearest: " in j.stdout,
+          "--messfahrt-pruefen holds the drives against every fit of the servo and names the nearest")
+    b = subprocess.run([exe, "--messfahrt-pruefen", logs, "--profil", "hd1910-b"], capture_output=True, text=True, timeout=300)
+    check(b.returncode in (0, 3) and "nearest: " in b.stdout, "--messfahrt-pruefen --profil hd1910-b judges against the second fit")
+    e = subprocess.run([exe, "--messfahrt-pruefen", os.path.join(logs, "none")], capture_output=True, text=True, timeout=60)
+    check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
+
+
+def allow_motion(ws):
+    """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
+    text = ws.op("calibration")["text"]
+    return ws.op("save_calibration", text=text.replace("motion_enabled = false", "motion_enabled = true").replace("imu_mount_verified = false", "imu_mount_verified = true"))["ok"]
+
+
+def walks_as_trained(ws, where, origin):
+    """The duck nobody chose a gait for (docs/walker.md "Eigenes Laufnetz"): the alpha gait drives it - without
+    a command alpha_stand has it, under one the walking network Kern's Lehrer trained for its HD-1910 servos -
+    and the log says so, with where the network is from, and warns of no network for other servos."""
+    ws.logs.clear()
+    w = ws.op("walk", on=1, twist=[0, 0, 0])
+    check(w["ok"] and w["walking"], f"{where}: the duck walks without a gait chosen ({w})")
+    time.sleep(1.3)   # (the first second it rises into the home pose)
+    standing = ws.op("state").get("driving")
+    ws.op("walk", on=1, twist=[0.1, 0, 0])
+    time.sleep(0.3)
+    walking = ws.op("state").get("driving")
+    ws.op("walk", on=1, twist=[0, 0, 0])
+    check(standing == "stand" and walking == "walk", f"{where}: the alpha gait drives - alpha_stand without a command, alpha_walking under one ({standing}, {walking})")
+    said = [m["text"] for m in ws.logs if m.get("cat") == "policy"]
+    check(any(t.startswith(f"alpha_walking.onnx ({origin}") and "trained by Kern for this duck's HD-1910 servos" in t and "it runs as trained" in t for t in said),
+          f"{where}: the log names the walking network, where it is from, and that it was trained for this duck ({said})")
+    check(not any("this duck has HD-1910" in t for t in said) and not any(m.get("level") == "warn" for m in ws.logs if m.get("cat") == "policy"),
+          f"{where}: no warning of a network for other servos ({said})")
+    check(any(t.startswith("alpha_stand.onnx (") and "gets the duck up after a fall" in t for t in said), f"{where}: the log names the network that stands and gets up ({said})")
+
+
 def main():
     if len(sys.argv) > 1:
         exe = sys.argv[1]
     else:
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
+    drives(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)
-    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", os.path.join(KERN, "third_party", "microduck"), "--ssh-home", ssh_home, "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", state],
+    # The duck's policies folder as the installer fills it: Pollen's set (a copy - the daemon writes there).
+    policies = tempfile.mkdtemp(prefix="robotd-policies-")
+    for f in os.listdir(os.path.join(KERN, "third_party", "microduck")):
+        if f.endswith(".onnx"):
+            shutil.copy(os.path.join(KERN, "third_party", "microduck", f), policies)
+    p = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home, "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", state],
                          stdout=subprocess.PIPE, text=True, env=env)
     try:
         line = p.stdout.readline()
@@ -197,6 +258,34 @@ def main():
         h = ws.op("hello")
         check(h["ok"] and h["virtual"] and h["ids"] == [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14], "hello: the virtual duck, Pollen's 15 ids")
         check(h["gains"] == {"kp": 5, "kd": 0, "limit": 1000}, "the main program's gains: P5 D0 limit 1000")
+        # The walking network: velstand.onnx in --policies is the one the duck walks on (the network copied
+        # or sent to it, as docs/eigene-ente.md has it) - the built-in one only where there is none.
+        check(h.get("velstand") == "file", f"velstand.onnx of --policies walks the duck ({h.get('velstand')})")
+        # The gait nobody chose is alpha, on the two networks the daemon carries itself: the walking network
+        # Kern's Lehrer trained for this duck's HD-1910 servos, and Pollen's alpha_stand (standing, getting up).
+        # Pollen's alpha_walking.onnx lies in --policies with its set and does not take the built-in one's place.
+        check(h.get("gait") == "alpha" and h.get("pickup") == "auto", f"hello: the gait is alpha, the pause when lifted auto ({h.get('gait')}, {h.get('pickup')})")
+        check(h.get("alpha_walking") == "builtin", f"Pollen's alpha_walking.onnx in --policies does not walk this duck: the built-in network does ({h.get('alpha_walking')})")
+        check(h.get("alpha_stand") == "file", f"alpha_stand.onnx of --policies stands ({h.get('alpha_stand')})")
+        check(any(m.get("cat") == "policy" and "alpha_walking.onnx in " in m.get("text", "") and "is not one Kern's Lehrer trained (Pollen's is for XL330 servos)" in m["text"] for m in h.get("log", [])),
+              "... and the log says that Pollen's file is not the one that walks")
+        bare = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--ssh-home", ssh_home,
+                                 "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            line = bare.stdout.readline()
+            check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) == 3, "an empty --policies: the three networks built in (" + line.strip() + ")")
+            bws = Ws(int(bare.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            bh = bws.op("hello")
+            check(bh["ok"] and bh.get("velstand") == "builtin", f"without one the built-in network walks ({bh.get('velstand')})")
+            # ... and a duck without a single file walks, stands and gets up: the alpha gait's two are built in
+            check(bh.get("gait") == "alpha" and bh.get("alpha_walking") == "builtin" and bh.get("alpha_stand") == "builtin",
+                  f"an empty --policies: gait alpha on the two networks built in ({bh.get('gait')}, {bh.get('alpha_walking')}, {bh.get('alpha_stand')})")
+            check(allow_motion(bws), "an empty --policies: calibration with motion allowed")
+            walks_as_trained(bws, "an empty --policies", "built in")
+            bws.op("walk", on=0)
+        finally:
+            bare.terminate()
+            bare.wait()
         f = ws.op("find")
         ids = [r["id"] for r in f["found"]]
         check(ids == [10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 200], f"find 0-253: 15 servos and the IMU board ({ids})")
@@ -259,16 +348,17 @@ def main():
         check(w["ok"] is False and "motion_enabled" in w["error"], "no walking before the calibration allows motion")
         allowed = cal["text"].replace("motion_enabled = false", "motion_enabled = true").replace("imu_mount_verified = false", "imu_mount_verified = true")
         check(ws.op("save_calibration", text=allowed)["ok"], "calibration with motion allowed")
-        w = ws.op("walk", on=1, twist=[0, 0, 0])
-        check(w["ok"] and w["walking"], f"the duck walks on velstand ({w})")
-        time.sleep(2.0)
+        t0 = time.time()
+        walks_as_trained(ws, "Pollen's set in --policies", "built in")
+        time.sleep(max(0.0, 2.0 - (time.time() - t0)))
         st = ws.op("state")
         ticks = st.get("walk_ticks", 0)
         check(st["walking"] and 80 <= ticks <= 110, f"the control loop runs at 50 Hz (ticks in 2 s: {ticks})")
         check(all(r["torque"] == 1 for r in st["rows"]), "every servo armed while walking")
+        # (The pose a network stands in is checked on velstand, below: the virtual servos stand at their goals
+        # at once and the virtual IMU never moves, and on that alpha_stand keeps moving - measured, hip pitch
+        # between -0.73 and 0.02 rad in six seconds - where velstand settles within 0.01 rad.)
         stand = {22: -0.4579, 12: 0.4579, 24: 0.453, 14: -0.453}
-        near = all(abs(next(r for r in st["rows"] if r["id"] == i)["rad"] - v) < 0.35 for i, v in stand.items())
-        check(near, "standing on the network: hips and ankles near the trained default pose")
         check(ws.op("goal", id=22, pos=2000)["ok"] is False, "while walking nothing else drives the servos")
         st = ws.op("state")
         check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
@@ -361,13 +451,64 @@ def main():
         vel = open(os.path.join(KERN, "third_party", "microduck", "velstand.onnx"), "rb").read()
         check(ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(vel).decode())["ok"], "a walking network replaced")
         check(not ws.op("policy", file="evil.onnx", onnx=base64.b64encode(vel).decode())["ok"], "... only files of the policy set")
-        ws.op("gait", gait="alpha")
+        # The other gait, chosen: velstand - here Pollen's network, and the duck says that it is one for other servos.
+        g = ws.op("gait", gait="velstand")
+        check(g["ok"] and g["gait"] == "velstand" and ws.op("hello").get("gait") == "velstand", "the gait velstand chosen")
+        ws.logs.clear()
         ws.op("walk", on=1)
         time.sleep(1.8)
         st = ws.op("state")
-        check(st.get("driving") in ("stand", "walk"), f"the alpha gait drives ({st.get('driving')})")
+        check(st.get("driving") in ("stand", "walk"), f"the velstand gait drives ({st.get('driving')})")
+        check(all(abs(next(r for r in st["rows"] if r["id"] == i)["rad"] - v) < 0.35 for i, v in stand.items()), "standing on velstand: hips and ankles near the trained default pose")
+        said = [m["text"] for m in ws.logs if m.get("cat") == "policy" and m.get("level") == "warn"]
+        check(any("velstand.onnx: Pollen's network for XL330 servos" in t and "this duck has HD-1910" in t for t in said), f"velstand chosen: the warning of a network for other servos stays ({said})")
         ws.op("walk", on=0)
-        ws.op("gait", gait="velstand")
+        check(not ws.op("gait", gait="trot")["ok"], "... velstand or alpha only")
+        check(ws.op("gait", gait="alpha")["gait"] == "alpha", "... and back to alpha")
+        # the pause when lifted (the pick-up detector): auto, on or off, nothing else
+        pk = ws.op("pickup", pickup="off")
+        check(pk["ok"] and pk["pickup"] == "off", "the pick-up pause switched off")
+        check(not ws.op("pickup", pickup="sometimes")["ok"], "... auto, on or off only")
+        check(ws.op("pickup", pickup="auto")["pickup"] == "auto", "... and back to auto")
+        # A newer walking network for this duck comes as alpha_walking.onnx (the policy operation, or the file
+        # copied into --policies): one Kern's Lehrer trained takes the built-in one's place, Pollen's does not.
+        # The duck says that it runs as trained, and what the pause when lifted does with it - whatever that
+        # setting is, it does not call the network one for other servos.
+        own = open(os.path.join(KERN, "policies", "velocity_hd1910.onnx"), "rb").read()
+        pollens = open(os.path.join(KERN, "third_party", "microduck", "alpha_walking.onnx"), "rb").read()
+        no = ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(pollens).decode())
+        check(not no["ok"] and "XL330" in no.get("error", "") and ws.op("hello").get("alpha_walking") == "builtin",
+              f"Pollen's alpha_walking.onnx is not taken as this duck's walking network ({no.get('error')})")
+        check(open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == pollens, "... and nothing was written")
+        check(ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(own).decode())["ok"], "the Lehrer's walking network as alpha_walking.onnx")
+        check(ws.op("hello").get("alpha_walking") == "file" and open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == own,
+              "... it is the file in --policies now, and the hello says so")
+        for setting, says in (("off", None), ("auto", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while alpha_walking.onnx walks"), ("on", "the pause when lifted is on")):
+            ws.op("pickup", pickup=setting)
+            ws.logs.clear()
+            ws.op("walk", on=1)
+            time.sleep(0.3)
+            ws.op("walk", on=0)
+            said = [m["text"] for m in ws.logs if m.get("cat") == "policy"]
+            check(any(t.startswith("alpha_walking.onnx (the file in ") and "trained by Kern for this duck's HD-1910 servos" in t for t in said) and not any("this duck has HD-1910" in t for t in said),
+                  f"pickup {setting}: the Lehrer's network is said to be this duck's ({said})")
+            check(any("pause when lifted" in t for t in said) == (says is not None) and (says is None or any(says in t for t in said)),
+                  f"pickup {setting}: what the pause when lifted does with it is said")
+        ws.op("pickup", pickup="auto")
+        # ... and a daemon started on that folder walks on the file (as after a restart of the service)
+        again = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home,
+                                  "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            again.stdout.readline()
+            aws = Ws(int(again.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            ah = aws.op("hello")
+            check(ah["ok"] and ah.get("gait") == "alpha" and ah.get("alpha_walking") == "file", f"a Lehrer's alpha_walking.onnx in --policies walks the duck from the start ({ah.get('alpha_walking')})")
+            check(allow_motion(aws), "... calibration with motion allowed")
+            walks_as_trained(aws, "the Lehrer's alpha_walking.onnx in --policies", "the file in ")
+            aws.op("walk", on=0)
+        finally:
+            again.terminate()
+            again.wait()
         # the Studio's saved poses, the Lebendigkeit, directions, the register table
         sp = ws.op("save_pose", name="test pose")
         check(sp["ok"] and any(p["name"] == "test pose" for p in sp["poses"]), "a pose saved")

@@ -109,6 +109,12 @@ struct KERN_BLUEPRINT_TYPE ShapeMaterial {
   /// friction alone is the contact's (MuJoCo: mj_contactParam). Equal: the surfaces' own friction, else
   /// the root of the product - or, in a world with WorldSettings::mujoco_friction, the larger.
   i32 priority = 0;
+  /// MuJoCo's geom condim, 1 or 3: a pair of shapes touches without friction where its condim is 1 -
+  /// the higher priority's, at equal priority the larger of the two (mj_contactParam). So a shape of
+  /// condim 1 grips a shape of condim 3 with the friction the two mix to, and slides on another of
+  /// condim 1. Any other value is MuJoCo's default, 3 (0, a value nobody set, so that a material
+  /// filled in field by field - a Blueprint's - is the same as one built here).
+  i32 condim = 0;
 };
 
 struct KERN_BLUEPRINT_TYPE ShapeSettings {
@@ -408,6 +414,9 @@ class World {
   /// friction impulses of the last sub-step over its length - what MuJoCo's contact sensor gives as
   /// a net force ("netforce"). Zero before the first step.
   Vec3 contact_force(Body body, Span<const Body> ignore) const;
+  /// The same, from the contacts in which `body`'s own shape carries a category bit of `category`
+  /// (ShapeMaterial::category_bits): the force on one kind of its shapes (a robot's servo housings).
+  Vec3 contact_force_of(Body body, u64 category, Span<const Body> ignore) const;
 
   /// Closest hit along origin + translation (non-sensor shapes whose category matches
   /// mask_bits; shapes of `ignore` are skipped, e.g. the body the ray starts in).

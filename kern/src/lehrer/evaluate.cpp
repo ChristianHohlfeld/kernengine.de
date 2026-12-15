@@ -75,6 +75,17 @@ JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 subs
   return rep;
 }
 
+// The ducks a walk is judged on: the recipe's own, the velstand recipe's starting upright without its
+// toppling shoves. A fall is a fall over (tilted beyond 70 degrees, the velocity recipe's end), whether
+// or not the task ends the episode there (velstand does not).
+static std::unique_ptr<DuckEnv> walk_judge(const Recipe& recipe, u64 seed, i32 index) {
+  if (recipe.task != "velstand") return make_env(recipe, seed, index);
+  auto env = std::make_unique<DuckEnv>(make_velstand_task(true), seed * 1000003ull + static_cast<u64>(index), recipe.substeps);
+  env->servo = recipe.servo;
+  return env;
+}
+static bool fallen_over(const game::GameWorld::WalkerProbe& p) { return p.gravity.z > -kern::dm::cos(70.0f * 0.0174532925f); }
+
 WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds) {
   WalkReport rep;
   WalkTrial* trials[3] = {&rep.stand, &rep.forward, &rep.turn};
@@ -83,7 +94,7 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
   for (i32 k = 0; k < 3; ++k) {
     WalkTrial& t = *trials[k];
     for (i32 i = 0; i < 3; ++i) t.command[i] = commands[k][i];
-    std::unique_ptr<DuckEnv> env = make_env(recipe, 3000, k);
+    std::unique_ptr<DuckEnv> env = walk_judge(recipe, 3000, k);
     if (!env || !env->task().hold_command(commands[k])) return rep;
     env->task().randomize = false;
     env->reset();
@@ -117,7 +128,7 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
       for (i32 f = 0; f < 2; ++f) contact[f] = p.foot_contact[f];
       t.self_contact_ticks += p.self_contact || p.part_contact;
       t.seconds = static_cast<f32>(step) * kControlDt;
-      if (s.terminal) { t.fell = true; break; }
+      if (s.terminal || fallen_over(p)) { t.fell = true; break; }
       if (s.timeout) break;
     }
   }
@@ -130,7 +141,7 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
   i64 samples = 0;
   const i32 ticks = static_cast<i32>(std::lround(seconds / kControlDt)), settle = static_cast<i32>(std::lround(2.0f / kControlDt));
   for (i32 e = 0; e < episodes; ++e) {
-    std::unique_ptr<DuckEnv> env = make_env(recipe, seed, e);
+    std::unique_ptr<DuckEnv> env = walk_judge(recipe, seed, e);
     if (!env) return r;
     prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation and pushes)
     env->task().randomize = true;
@@ -161,7 +172,7 @@ WalkSweep evaluate_walking_randomised(ActFn act, void* user, const Recipe& recip
         rate_cmd += std::fabs(command[2]);
         ++samples;
       }
-      if (s.terminal) { ++r.falls; fell = true; break; }
+      if (s.terminal || fallen_over(p)) { ++r.falls; fell = true; break; }
       if (s.timeout) break;
     }
     const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
@@ -200,7 +211,100 @@ std::string walk_report_json(const WalkReport& r) {
   return json::stringify(v);
 }
 
+const char* standup_start_name(i32 start) {
+  static const char* names[kStandupStarts] = {"front", "back", "sitting", "standing", "side"};
+  return start >= 0 && start < kStandupStarts ? names[start] : "";
+}
+
+namespace {
+// One stand-up episode to its end: is the duck up at the end, since when, how it got there.
+StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
+  StandupTrial t;
+  i32 since = -1, step = 0;
+  for (;;) {
+    f32 a[kActions];
+    act(user, env.observation(), a);
+    const Env::Step s = env.step(a);
+    ++step;
+    const auto& p = env.probe();
+    t.height = p.position.z;
+    t.tilt = kern::dm::acos(clamp(-p.gravity.z, -1.0f, 1.0f)) * (180.0f / 3.14159265f);
+    t.peak_spin = max_of(t.peak_spin, std::sqrt(p.spin.x * p.spin.x + p.spin.y * p.spin.y + p.spin.z * p.spin.z));
+    const bool up = t.height >= kUpHeight && t.tilt <= kUpTilt;
+    if (!up) since = -1;
+    else if (since < 0) since = step;
+    if (s.terminal || s.timeout) break;
+  }
+  const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
+  t.up = since >= 0 && step - since + 1 >= last_second;
+  t.seconds = t.up ? static_cast<f32>(since) * kControlDt : 0.0f;
+  return t;
+}
+}  // namespace
+
+// The robot a recipe's stand-up is judged on: the one it trained on - the stand-up recipe's (Pollen's
+// robot_groundcontact.xml, on which Pollen's scene.xml tries it too), or the velstand recipe's own (every
+// part collides, gear play).
+static std::unique_ptr<Task> standup_judge(const Recipe& recipe, i32 start) {
+  const bool velstand = recipe.task == "velstand";
+  return make_standup_task(start, true, velstand ? game::DuckCollisions::all : game::DuckCollisions::standup, velstand);
+}
+
+StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe) {
+  StandupReport rep;
+  for (i32 k = 0; k < kStandupStarts; ++k) {
+    DuckEnv env(standup_judge(recipe, k), 3000 * 1000003ull + static_cast<u64>(k), recipe.substeps);
+    env.servo = recipe.servo;
+    env.task().progress(1 << 20);  // (the commands' and the rewards' final stage)
+    env.task().randomize = false;
+    env.reset();
+    rep.trial[k] = standup_episode(env, act, user);
+  }
+  return rep;
+}
+
+StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed) {
+  StandupSweep r;
+  for (i32 e = 0; e < episodes; ++e) {
+    auto env = std::make_unique<DuckEnv>(standup_judge(recipe, -1), seed * 1000003ull + static_cast<u64>(e), recipe.substeps);
+    env->servo = recipe.servo;
+    prepare_env(*env, recipe, 1 << 20);  // (every curriculum at its end: full randomisation, pushes, the final mix of starts)
+    env->task().randomize = true;
+    env->reset();
+    // What it started as, read from the start itself: upright and high (standing), upright and low
+    // (sitting), nose down (front), else on its back.
+    const auto& p = env->probe();
+    const i32 kind = p.gravity.z < -0.9f ? (p.position.z > 0.10f ? 3 : 2) : p.gravity.x > 0.7f ? 0 : 1;
+    const StandupTrial t = standup_episode(*env, act, user);
+    ++r.episodes;
+    ++r.started[kind];
+    r.up += t.up;
+    r.got_up[kind] += t.up;
+  }
+  return r;
+}
+
+std::string standup_report_json(const StandupReport& r) {
+  json::Value v = json::Value::object();
+  for (i32 k = 0; k < kStandupStarts; ++k) {
+    const StandupTrial& t = r.trial[k];
+    json::Value x = json::Value::object();
+    x.set("up", t.up);
+    x.set("seconds", static_cast<f64>(t.seconds));
+    x.set("height", static_cast<f64>(t.height));
+    x.set("tilt", static_cast<f64>(t.tilt));
+    x.set("peakSpin", static_cast<f64>(t.peak_spin));
+    v.set(standup_start_name(k), x);
+  }
+  v.set("up", static_cast<f64>(r.up()));
+  return json::stringify(v);
+}
+
 std::string evaluate_training(const Recipe& recipe, Ppo& learner, i32 episodes) {
+  if (recipe.task == "standup") {
+    (void)episodes;
+    return standup_report_json(evaluate_standup([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, recipe));
+  }
   if (recipe.task == "velocity") {
     (void)episodes;
     return walk_report_json(evaluate_walking([](void* u, const f32* o, f32* a) { static_cast<Ppo*>(u)->act(o, a); }, &learner, recipe));

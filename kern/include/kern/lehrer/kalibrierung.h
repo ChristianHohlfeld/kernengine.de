@@ -46,6 +46,63 @@ std::vector<f32> simulate_servo(const game::ServoProfile& profile, const ServoLo
 /// Root mean square of simulated - measured angle over the log (radians).
 f32 servo_error(const game::ServoProfile& profile, const ServoLog& log);
 
+// ---- an identification drive against the servo's model (docs/roboter.md "Messfahrt") ------------
+//
+// kern_robotd --messfahrt drives one servo on a pendulum along BAM's trajectories and writes BAM's
+// logs. Whether that servo is the one the model describes: each drive's commands are replayed on
+// the rig above with the profile's motor model, and the simulated angle is held against the
+// measured one. No fit is made here - only the distance to the fit Kern trains with.
+
+/// One drive as BAM logs it (bam/feetech/record.py, robot::bam_record): the pendulum, the firmware's
+/// P, the supply, and per reading the time, the commanded and the measured angle (rad, 0 = the arm
+/// hanging down), whether the torque was on, and the voltage the servo measured.
+struct BamDrive {
+  std::string name, trajectory;
+  f32 mass = 0, length = 0, arm_mass = 0;   // kg at the arm's end, m, kg of the arm itself
+  f32 kp = 32, vin = 7.4f;
+  std::vector<f32> time, goal, position, volts;
+  std::vector<u8> torque;
+};
+/// BAM's JSON: a recorded log (entries with "timestamp") or a processed one ("dt", bam/process.py).
+bool parse_bam_drive(std::string_view json, BamDrive& out, std::string* error = nullptr);
+/// The battery a drive is replayed at: the median of what the servo measured (where that is a
+/// battery's, above 4 V), else what the log was told ("vin").
+f32 bam_drive_voltage(const BamDrive& drive);
+/// The pendulum as the rig's load (bam/testbench.py Pendulum: a point mass at the end of a uniform rod).
+ServoLoad bam_drive_load(const BamDrive& drive);
+/// Replays `drive` on the rig with `profile`'s motor model - the firmware's P and the battery of the
+/// drive, no bus delay, from the first measured angle at rest: the simulated angle at each reading.
+/// `offset` (rad): the arm hangs down where the servo reads -offset (the bench's zero is not exactly
+/// the plumb line; BAM fits the same number, q_offset). Empty when the profile has no motor model.
+std::vector<f32> simulate_bam_drive(const game::ServoProfile& profile, const BamDrive& drive, f32 offset = 0);
+
+/// How far one drive is from the model (rad): the mean absolute difference (BAM's own measure,
+/// bam/fit.py), its root mean square and the largest.
+struct BamDriveError {
+  std::string name, trajectory;
+  f32 kp = 0, volts = 0;
+  i32 readings = 0;
+  f32 mean = 0, rms = 0, worst = 0;
+};
+/// The verdict over all drives, by the mean absolute difference of all readings.
+/// These limits are a first setting: no real HD-1910 has been driven yet. A servo within kBamFits of
+/// the model is the servo the network is trained for; one beyond kBamBorderline is another servo.
+constexpr f32 kBamFits = 0.020f, kBamBorderline = 0.050f;
+enum class BamVerdict { fits, borderline, differs };
+struct BamJudgement {
+  std::vector<BamDriveError> drives;
+  f32 offset = 0;                // the bench's zero against the plumb line, estimated over all drives (rad)
+  f32 mean = 0;                  // over all readings of all drives (rad)
+  f32 mean_without_offset = 0;   // the same with offset 0: what the estimate took away
+  BamVerdict verdict = BamVerdict::differs;
+};
+/// Judges `drives` against `profile`: one offset for all drives (searched within +-0.15 rad), then
+/// each drive's distance. False (and `error`) when there is nothing to judge or the profile has no
+/// motor model.
+bool judge_bam_drives(const game::ServoProfile& profile, const std::vector<BamDrive>& drives, BamJudgement& out, std::string* error = nullptr);
+/// The judgement as text: a line per drive, the offset, the verdict and what follows from it.
+std::string bam_judgement_text(const BamJudgement& j, const game::ServoProfile& profile);
+
 struct CalibrationReport {
   game::ServoProfile profile;
   f32 fit_rms = 0, fit_rms_before = 0;          // over the logs it was fitted to (radians)

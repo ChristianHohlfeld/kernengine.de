@@ -26,6 +26,7 @@ exportiert (61 Beobachtungen, 14 Aktionen) und kann wie diese auf den Roboter.
 | 9. Digitaler Zwilling: Gerätemodelle, Kalibrierung, Abgleich (`docs/kalibrierung.md`) | fertig (ohne echte Messdaten) |
 | 10. Spielen: Ball kicken, Socke aufheben, wegtragen, ausspucken – ein gelerntes Netz (Abschnitt 8) | Ball fertig (auf velstand v7); Socke gelernt, jede dritte |
 | 11. Laufen nach Pollens Rezept: Aufgabe `velocity`, Term für Term (Abschnitt 10) | Aufgabe fertig; Training von null steht aus |
+| 12. Aufstehen nach Pollens Rezept: Aufgabe `standup`, Term für Term (Abschnitt 11) | Aufgabe und Prüfung fertig; Pollens Netz steht darin auf; eigenes Training steht aus |
 
 ## 1. Die Umgebung (`src/lehrer`)
 
@@ -55,7 +56,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Was | Kern | Pollens Training |
 |---|---|---|
 | Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
-| Totzeit des Busses | 15–30 ms je Episode | 3–6 Physikschritte zu 5 ms |
+| Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
 | Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
@@ -69,6 +70,13 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Latenz der IMU | 0 oder 1 Takt | (Kern) |
 
 Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
+
+Kein Motor gibt mehr als sein Haltemoment beim höchsten gezogenen Akku (mjlabs `forcerange` aus
+`max(vin_range)`, `bam/mjlab.py`); der Akku sackt um das, was die Motoren verlangen.
+
+**Die HD-1910-Ente** (`--profil hd1910`, auf mag `"servo": "hd1910"`): dasselbe Rezept mit dem Servo,
+dem Getriebespiel, der Getriebereibung und der Bus-Verzögerung des HD-1910 und mit dem Gewicht der
+gebauten Ente – die Tabelle dazu steht in docs/kalibrierung.md („Der zweite Servo“).
 
 ## 2. Netze, PPO, Nachahmung (`nn.cpp`, `ppo.cpp`)
 
@@ -298,10 +306,14 @@ hinterlassen hat; der Stoß kommt danach (mjlabs Reihenfolge). Die Lehrpläne z�
 wie mjlab (Iteration × 24); Kern stellt sie zu Beginn jeder Iteration, mjlab bei jedem Reset – die
 Bereichs-Lehrpläne (`>=`) springen dadurch einen Schritt später.
 
-**Der Roboter** ist der von `robot_walk.xml` unter `FULL_COLLISION`: ohne Getriebespiel
-(`Task::gear_play`), und nur die beiden Sohlen stoßen an (`Task::soles_only`). Pollens
-`CollisionCfg` schaltet mit `disable_other_geoms` jede andere Geometrie ab, auch die Servo-Gehäuse und
-die Schalen. Bis 6.12.2026 stießen in Kern auch Gehäuse (reibungsfrei) und Schalen an: Ein Netz lernte,
+**Der Roboter** ist der von `robot_walk.xml`: ohne Getriebespiel (`Task::gear_play`), und den Boden
+berühren nur die beiden Sohlen (`Task::soles_only`). Von den eigenen Teilen lässt Pollens Lauftraining
+den Akkuhalter am Rumpf und die beiden Unterschenkel aneinander stoßen (Reibung 1), dazu die Sohlen
+aneinander; mjlabs `FULL_COLLISION` ändert an dem Modell nur die Priorität der Sohlen
+(`tools/referenz/kollisionen.py` rechnet es mit Pollens und mjlabs eigenem Code nach, die CI hält Kerns
+Ente dagegen). Kerns Ente hat diese Paare genauso und dazu ihre übrigen Druckteile und Gehäuse
+gegeneinander (`docs/walker.md`, „Selbstkollision“). Bis 6.12.2026 berührten in Kern auch Gehäuse
+(reibungsfrei) und Schalen den Boden: Ein Netz lernte,
 auf der Seite bei etwa 65° zu liegen und zu rutschen – in Pollens Simulator sinkt eine liegende Ente
 weiter, kippt über 70° und die Episode endet. Start mit dem
 Rumpfursprung auf 0,12–0,13 m, Gierwinkel beliebig, Sohlenreibung 0,7–1,3. Stöße ±0,3 m/s alle
@@ -353,6 +365,7 @@ anderen Rezept (`microduck_velstand_env_cfg.py`, Aufgabe `Mjlab-VelStand-*-Micro
 Laufnetz, Starts liegend und in der Hocke, Umstoß-Stöße, Kosten für Aufschläge, alle Kollisionskörper,
 Getriebespiel). Das steht noch aus. Ein hier trainiertes Laufnetz auf der echten Ente steht nach einem
 Sturz nicht auf: Der Daemon legt es dreimal in die Stehpose und parkt dann (`docs/walker.md`, „Sturz“).
+Das Aufstehen selbst ist ein eigenes Netz aus einem eigenen Rezept: Abschnitt 11, Aufgabe `standup`.
 
 ```
 kern_lehrer --task velocity --iterations 3000 --envs 256 --out velocity.onnx
@@ -370,3 +383,154 @@ kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorw�
   wie lange es stand, Selbstkontakt-Ticks und wie gut es den Befehlen folgt: mittlerer Fehler der
   Geschwindigkeit (in seiner Blickrichtung) und der Drehrate, jeweils neben dem mittleren Befehl.
 
+## 11. Aufstehen nach Pollens Rezept (`standup`, `standup.cpp`)
+
+Das Netz, das Pollens Laufzeit `alpha_stand` nennt: aus dem Liegen (Bauch, Rücken, Seite), aus dem Sitzen
+und aus dem Stand in die Stehpose, sanft, und danach hält es den Rumpf, wie der Körperbefehl es verlangt.
+Die Aufgabe ist `make_microduck_standup_env_cfg` (microduck_rl b02fdea, `Mjlab-StandUp-Flat-MicroDuck`,
+mjlab 1.3.0), Term für Term: Formel, Gewicht und Parameter jeder Belohnung, die Starts, die Befehle, die
+Lehrpläne. Quelle und Zuordnung stehen im Kopf von `kern/src/lehrer/standup.cpp`.
+
+| | |
+|---|---|
+| Episode | 6 s, **kein vorzeitiges Ende** (das Rezept streicht `fell_over`) |
+| Starts (`set_random_ground_state`) | auf dem Bauch (Rumpf 5–9 cm hoch, +90° geneigt), auf dem Rücken (−90°, bis 90° zur Seite gerollt), sitzend (Sitz-Keyframe, je Gelenk ±0,12 rad Streuung, bis 10° gekippt), stehend (11–12 cm) |
+| Mischung der Starts | erst stehend/sitzend 40/40 % und Bauch 20 %; Rücken ab Runde 600; ab 2500: Bauch 30, Rücken 35, sitzend 20, stehend 15 % |
+| Aufgaben-Belohnungen | Beinpose (Gauß und L1), Rumpfhöhe 0,115 m (weit, scharf, L1), Aufwärtsgeschwindigkeit, aufrecht (linear und scharf), `standing_composite` (Höhe × aufrecht × Pose) |
+| Sanftheit | `gentle_rise` (Vertikalbeschleunigung), `action_rate_l2` (−0,1 → −1,0 bis Runde 1500), ab Runde 3000: `arrival_damping`, `joint_torque_rate_l2`, `head_pose_bias` |
+| Befehle | Kopf wie beim Laufen; Körper (z, Rollen, Nicken) ab Runde 2500 bis ±15° und −4/+3 cm, 30 % der Befehle sind null; Twist winzig (20 % der Envs bekommen mjlabs „vorwärts 0,3 m/s“ – keine Belohnung liest ihn) |
+| Stöße | keine → ±0,08 m/s ab Runde 500 → ±0,3 m/s ab 1000 |
+| Lerner | wie `velocity`: von null, 512/256/128, PPO-Voreinstellungen; Pollen trainiert 15 000 Runden |
+
+**Der Roboter** ist der des Rezepts (`game::DuckCollisions::standup`): `robot_groundcontact.xml`, wie
+mjlabs `FULL_COLLISION` es baut – die Sohlen und acht Druckteile berühren den Boden und einander, die
+Servogehäuse sind nur sichtbar. `tools/referenz/kollisionen.py --standup` prüft das in der CI Teil für Teil
+(`docs/walker.md`). Bis 15.12.2026 trainierte Kern hier auf seiner eigenen Ente (`scene`: zusätzlich
+Gehäuse und Polster am Boden, Rumpf und Kopf ohne Kontakt zu den Beinen) – gemessen 11 Teile am Boden und
+91 Paare anders als Pollens Modell. Das erste Training auf HD-1910 blieb darauf bei 9 von 64 gestreuten
+Episoden stehen (Runde 2000 bis 4500); es wurde abgebrochen und beginnt auf Pollens Roboter von vorn.
+Die Prüfung (`--eval --task standup`) misst auf demselben Roboter, wie Pollen in `scene.xml` prüft.
+Kein Getriebespiel (`Flat`, nicht `Flat-Backlash`): für den HD-1910 ist keines gemessen.
+
+**Der Start in einer Pose** ist neu in der Engine: `game::pose_micro_duck` legt die Ente vor dem Weltstart in
+Gelenkwinkeln aus (Vorwärtskinematik über `kDuckLinks`; jedes Gelenk liest seinen Winkel, jeder Servo hält
+ihn) – das, was ein Simulator beim Reset mit `qpos` tut. `Task::Start::posed` trägt Rumpflage und Gelenke.
+
+**Prüfung** (`kern_lehrer --eval netz.onnx --task standup [--profil hd1910] [--masse kg]`): die saubere
+Ente aus jedem der fünf Starts (Bauch, Rücken, sitzend, stehend, Seite), eine Episode, alle Befehle null;
+dann die variierte Ente aus der Mischung des Rezepts. **Oben** ist sie, wenn der Rumpf ab einem Zeitpunkt
+bis zum Episodenende mindestens 0,10 m hoch und höchstens 15° geneigt ist, mindestens die letzte Sekunde.
+Die Schwellen sind hier gesetzt (das Rezept hat keine Bestehensgrenze). Urteil `PASS`: aus allen fünf
+Starts oben und in neun von zehn variierten Episoden.
+
+Gemessen am 13.12.2026 mit **Pollens eigenem `alpha_stand.onnx`** (in MuJoCo auf dem XL330 trainiert):
+
+| Ente | sauber | variiert (128 Episoden) | Zeit bis oben (Bauch / Rücken / sitzend / Seite) |
+|---|---|---|---|
+| XL330 | 5 von 5 | 128 von 128 | 0,4 / 0,7 / 0,2 / 0,6 s |
+| HD-1910 (`hd1910`, 0,82 kg) | 5 von 5 | 126 von 128 | 0,4 / 0,7 / 0,2 / 0,6 s |
+| HD-1910, zweiter Fit (`hd1910-b`, 0,82 kg) | 4 von 5 (Rücken nicht) | 128 von 128 | 0,4 / – / 0,2 / 0,6 s |
+
+Das sagt zweierlei. Der Nachbau trägt: Pollens Netz tut in Kerns Starts, wofür es trainiert ist. Und es
+steht in der Simulation auch mit den HD-1910 auf – ein Aufsteh-Netz für die eigene Ente gibt es damit
+schon vor einem eigenen Training (an echter Hardware ungeprüft; der Aufstieg ist schnell: der Rumpf dreht
+mit bis zu 10 rad/s). Ein eigenes Training für den HD-1910 läuft mit
+`kern_lehrer --task standup --profil hd1910 --masse 0.82`; auf mag nimmt der Dienst die Aufgabe an.
+Tests: `walker_is_laid_out_in_a_pose_before_the_world_starts`,
+`lehrer_standup_starts_as_pollens_recipe_does`, `lehrer_checks_whether_a_standup_network_gets_up`.
+
+**Die Belohnungen sind gegen Pollens Simulator geprüft** (`tools/referenz/aufstehen_soll.py`, in jedem
+Lauf des Workflows `Pollen-Referenz`; Zahlen und Grenzen in `docs/referenzvergleich.md`, „Die Belohnungen
+des Aufstehrezepts“). Gemessen am 13.12.2026 mit `alpha_stand.onnx`:
+
+- **Formeln, Gewichte, Tore, gestufte Gewichte:** Das Skript liest das Rezept aus Pollens Datei und rechnet
+  Pollens Formeln auf den Zuständen nach, die Kerns Aufgabe selbst liest (`kern_lehrer --trace … --start S
+  [--befehle] --runde N --zustand F`). Alle 20 Terme stimmen Tick für Tick auf Rundung, in 18 Läufen: aus
+  allen fünf Starts ab Runde 4000, schlicht und mit den Befehlen des Rezepts, und in jeder Runde, in der
+  ein Gewicht wechselt. Von den 62 Zahlen des Rezepts, an denen eine Belohnung hängt, merkt die Prüfung
+  bei 61 eine Änderung um 5 %; nicht bei `max_height` von `com_upward_velocity` (der Rumpf kommt beim
+  Aufsteigen nie über 0,125 m). **Kein Fehler in `standup.cpp` gefunden; an der Aufgabe ist nichts
+  geändert** (die Kennung des Trainers ist dieselbe).
+- **Beide Simulatoren, letzte Lehrplanstufe:** Aus demselben Start unter denselben Befehlen liegt die
+  Summe jedes Terms über die Episode innerhalb von 15 % oder 0,5 (größte Abweichung: 0,32 der Grenze).
+  Summe aller Terme, Pollens Simulator mit dem Roboter des Rezepts gegen Kern: Bauch 64,50 / 64,58, Rücken
+  61,01 / 59,98, sitzend 65,67 / 65,58, stehend 67,53 / 67,57, Seite 63,30 / 61,26.
+- **Nicht gedeckt:** frühere Lehrplanstufen als Läufe in Pollens Simulator (dort sind nur die Gewichte
+  geprüft), die variierte Ente und gezogene Starts, die Lehrpläne der Starts, Stöße, Schwerpunkte und
+  Befehlsbereiche (gegen Pollens Datei gelesen: gleich), die Verteilung der Befehle, die Beobachtungen
+  des Kritikers, MuJoCo Warp. In der ersten Sekunde aus Rücken- und Seitenlage gehen die Bahnen über die
+  Grenze auseinander (Kern zwischen Pollens beiden Robotermodellen); dort trägt die Prüfung der Formeln.
+
+**Wie lange Pollen trainiert:** `max_iterations` 15 000 im Rezept, `save_interval` 250; das ausgelieferte
+`alpha_stand` ist nach Pollens `docs/velstand_policy.md` Checkpoint 9750 des Laufs `69u48n8l`. Der letzte Lehrplan
+endet in Runde 4000.
+
+## 12. Das eine Netz nach Pollens Rezept (`velstand`, `velstand.cpp`)
+
+Pollens Netz für den echten Roboter ist **eines**: `velstand` läuft, steht, fällt schützend und steht
+wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
+`tasks/microduck_velstand_env_cfg.py`, Nachahmen `tasks/distill.py`). Es entsteht nicht von null:
+
+1. **Lauf-Lehrer** – das Laufrezept (Abschnitt 10); Pollens ausgeliefertes `alpha_walking` ist Runde 3750.
+2. **Aufsteh-Lehrer** – das Aufstehrezept (Abschnitt 11); Pollens `alpha_stand` ist Runde 9750.
+3. **velstand** – beginnt als der Lauf-Lehrer (Warmstart: Gewichte, Normalisierer, Optimierer; Zähler
+   und Runde auf 0, damit die eigenen Lehrpläne von vorn laufen; die geerbten Lehrpläne des Laufrezepts
+   stehen auf ihrer letzten Stufe) und lernt mit PPO **und** nach jedem PPO-Schritt durch Nachahmen von
+   zwei eingefrorenen Netzen: Gefallene Bilder (über 35° gekippt) lehrt der Aufsteh-Lehrer, aufrechte
+   (unter 25°) der Lauf-Lehrer als Anker, das Band dazwischen gehört PPO. Pollens Serien-Netz v8 ist
+   über mehrere solche Läufe entstanden (v1 bis v8b), jeder mit dem vorigen Stand als Start.
+
+**Was es zum Laufrezept dazu hat** (Stand b02fdea, alle Schalter an außer `ENABLE_YAW_FIX`):
+
+- Roboter `robot_allcollisions.xml` (in der Serie die Variante mit Getriebespiel): jedes Teil kollidiert
+  mit dem Boden und miteinander; Kraftsensoren zwischen Boden und Servogehäusen, Kopf, Rumpfschale.
+- Belohnungen: Aufrichten und Höhe als Potential (`upright_progress` 5, `height_progress` 30),
+  Steiggeschwindigkeit (2 ab Runde 600), Liegesteuer mit Hysterese (−0,5 ab 600), Prämie für ein
+  vollendetes Aufstehen (+10 ab 600), Servoschutz (Aufprall auf Gehäuse über 2 N, Kopf über 15 N, Rumpf
+  über 20 N; Gelenkbeschleunigung über 300 rad/s²; blockierter Servo über 0,4 N·m bei unter 0,5 rad/s;
+  sanftes Aufsteigen – je ein Viertel, voll ab Runde 1000), Glätte (Aktionsrate, Momentenrate) im Liegen
+  nur zu einem Zehntel, Luftzeit nur aufrecht, feines Gierfolgen (2, std 0,35).
+- Starts: liegend auf Bauch, Rücken, Seite, mit zufälligen Gelenken (50 %), in beliebiger Lage (25 %),
+  gehockt, sitzend – in Stufen ab Runde 150 bis 1400; Umwerf-Stöße alle 4 bis 8 s, ±0,3 bis ±1,2 m/s.
+- Ende: Umfallen beendet nach Runde 100 nicht mehr; liegt sie 8 s, ist die Episode vorbei.
+- Körpersteuerung im Stand: Neigung bis 12°, Hocke −2,5 bis +1 cm, nur bei stehendem Laufbefehl.
+
+**In Kern** (alles aus Pollens Dateien bei b02fdea gelesen, nichts geschätzt):
+
+- **Das Nachahmen** nach jedem PPO-Schritt (`distill.h`, `Ppo::set_distiller`): Zuordnung jedes Bildes wie
+  `distill.py` (gekippt, aufrecht, Körperbefehl, Gelenkmaske ab 75°, Gier-Umrechnung des Ankers), eigener
+  Adam im Checkpoint (`KERNPPO3`), Warmstart mit Zähler auf 0 (`Ppo::restart_count`). Ein Lerner, der nie
+  nachahmt, rechnet und speichert wie bisher.
+- **Der Roboter** `game::DuckCollisions::all` (`docs/walker.md`): jedes Teil am Boden und am Roboter, mit
+  Getriebespiel. `tools/referenz/kollisionen.py --velstand` hält ihn Teil für Teil gegen Pollens Modell,
+  wie mjlab es baut: dieselben Teile am Boden, dieselben 1440 Paare, Reibung und `condim` je – gemessen
+  gleich, in beide Richtungen.
+- **Die Aufgabe** (`velstand.cpp`, auf `velocity_task.h`): das Laufrezept mit jedem seiner Lehrpläne auf
+  der letzten Stufe, darauf Körpersteuerung im Stand, Gier-Eimer (20 %, ab 0,2 rad/s) und `track_yaw_fine`,
+  die Aufsteh-Schicht, der Servoschutz (die Bodenkräfte: `GameWorld::walker_ground_forces`), die Starts
+  liegend / in beliebiger Lage / mit Gelenken irgendwo / gehockt / sitzend, die Umwerf-Stöße
+  (`Task::interval_events`, nach der Belohnung wie mjlabs Intervall-Ereignisse), `fell_over` aus ab Runde
+  100, `fallen_too_long` 8 s.
+  `tools/referenz/velstand_soll.py` liest das Rezept aus Pollens Dateien (Laufrezept, Zusammenlegen der
+  Lehrpläne, velstand-Schicht) und rechnet Pollens Formeln auf Kerns Zuständen nach: Pollens velstand-Netz
+  auf Kerns Aufgabe, wie das Training sie variiert, an jeder Stufe der Lehrpläne (0, 100, 150, 300, 400,
+  600, 700, 800, 1000, 1400; je 10 Läufe, an der letzten 40). Gemessen 14.12.2026: alle 18 Terme (die 14
+  der Schicht und die vier, die sie am Laufrezept ändert) und das Tor von `air_time` stimmen in jedem Tick
+  aller 130 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
+  `walking_threshold` (aus dem Laufrezept: ein Befehl trifft das Band um 0,01 m/s etwa einmal in einer
+  Million Ziehungen), das gelesen, nicht durchlaufen wird.
+- **Prüfen** (`kern_lehrer --eval NETZ --task velstand`): Es muss laufen wie ein Laufnetz (das Urteil des
+  Laufrezepts, auf diesem Roboter, aufrecht gestartet, ohne Umwerf-Stöße; Fallen = über 70° gekippt) und
+  aufstehen wie ein Aufstehnetz (das Urteil des Aufstehrezepts, auf diesem Roboter). Beides: PASS.
+- **Trainieren**: `kern_lehrer --task velstand --warmstart-von LAUF.ckpt|LAUF.onnx --lehrer-stand
+  AUFSTEHEN.onnx --lehrer-lauf LAUF.onnx`. Ein Lerner als Warmstart bringt Gewichte, Normalisierer und
+  Adam mit (Pollens `MICRODUCK_WARM_START`), ein Netz allein Akteur und Normalisierer – Kritiker und Adam
+  beginnen dann frisch. Die Lehrer sind Netze für diesen Roboter: der bestandene Läufer und Aufsteher
+  der HD-1910-Ente (`build-hip/bestanden/` auf mag).
+- **Wie lange**: Pollens Rezept nennt 6000 Runden als Höchstwert; ausgeliefert hat Pollen v7 nach Runde
+  1250 eines Laufs (`docs/velstand_policy.md`). Auf mag endet es nach bestandenen Prüfungen, nicht am
+  Höchstwert (Abschnitt 9, `endAfterPasses`).
+
+**Abweichung, die bleibt:** Pollen trainiert die Serie auf unebenem Boden; Kern kennt nur flachen. Die
+Lehrer sind Netze für die HD-1910-Ente (Kerns Lauf-Lehrer und, sobald mag es trainiert hat, Kerns
+Aufsteh-Lehrer), nicht Pollens für XL330.

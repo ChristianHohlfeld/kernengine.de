@@ -52,14 +52,23 @@ missing=""
 for pkg in alsa-utils espeak-ng ffmpeg curl network-manager; do dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"; done
 if [ -n "$missing" ]; then apt-get update -q && apt-get install -y -q $missing || echo "could not install:$missing (the pages that need them say so)"; fi
 
-# 2. the policy set and Kern Studio (the duck serves it itself: no internet needed in the field)
+# 2. the policy set and Kern Studio (the duck serves it itself: no internet needed in the field).
+# Pollen's set goes whole to the Studio's folder; the daemon's folder gets all of it but
+# alpha_walking.onnx. This duck's walking network is the one kern_robotd carries (trained for its
+# HD-1910 servos) or one Kern's Lehrer trained that was put there - an update does not take that away,
+# and Pollen's (for XL330 servos) is never the duck's: one left there by an earlier install goes.
+studio=/opt/kern-robot/web/editor/microduck
 manifest="$(curl -fsSL --retry 3 "$site/editor/microduck/manifest.json" 2>/dev/null || true)"
 for f in $(printf '%s' "$manifest" | grep -o '"[a-z_0-9]*\.onnx"' | tr -d '"' | sort -u) velstand.onnx alpha_walking.onnx alpha_stand.onnx alpha_sitstand.onnx alpha_ground_pick.onnx ball_kick_left.onnx ball_kick_right.onnx; do
-  curl -fsSL --retry 3 -o "/opt/kern-robot/policies/$f" "$site/editor/microduck/$f" 2>/dev/null || true
+  curl -fsSL --retry 3 -o "$studio/$f" "$site/editor/microduck/$f" 2>/dev/null || true
 done
-if [ -n "$here" ] && [ -d "$here/../third_party/microduck" ]; then cp "$here"/../third_party/microduck/*.onnx /opt/kern-robot/policies/ 2>/dev/null || true; fi
+if [ -n "$here" ] && [ -d "$here/../third_party/microduck" ]; then cp "$here"/../third_party/microduck/*.onnx "$studio/" 2>/dev/null || true; fi
+for f in "$studio"/*.onnx; do
+  [ -f "$f" ] || continue
+  if [ "$(basename "$f")" != alpha_walking.onnx ]; then cp "$f" /opt/kern-robot/policies/ 2>/dev/null || true; fi
+done
+if cmp -s "$studio/alpha_walking.onnx" /opt/kern-robot/policies/alpha_walking.onnx 2>/dev/null; then rm -f /opt/kern-robot/policies/alpha_walking.onnx; fi
 for f in index.html build.json kern_lehrer.wasm; do curl -fsSL --retry 3 -o "/opt/kern-robot/web/editor/$f" "$site/editor/$f" || true; done
-cp /opt/kern-robot/policies/*.onnx /opt/kern-robot/web/editor/microduck/ 2>/dev/null || true
 curl -fsSL --retry 3 -o /opt/kern-robot/web/editor/microduck/manifest.json "$site/editor/microduck/manifest.json" 2>/dev/null || true
 
 # 3. the settings

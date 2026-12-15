@@ -515,6 +515,7 @@ json::Value actor_to_json(const Actor& a) {
       if (!k.contact_model.empty()) { x.set("contactModel", k.contact_model); x.set("contactScale", num(k.contact_scale)); }
       if (!k.surface.empty()) x.set("surface", k.surface);
       if (k.priority != 0) x.set("priority", num(static_cast<f32>(k.priority)));
+      if (k.condim == 1) x.set("condim", num(1.0f));
       x.set("sensor", k.sensor);
       x.set("category", k.category);
       x.set("mask", k.mask);
@@ -561,6 +562,7 @@ json::Value actor_to_json(const Actor& a) {
         if (j.servo_voltage > 0) x.set("servoVoltage", sig(j.servo_voltage));
         if (j.servo_voltage_drop >= 0) x.set("servoVoltageDrop", sig(j.servo_voltage_drop));
         if (j.servo_friction_scale != 1) x.set("servoFrictionScale", sig(j.servo_friction_scale));
+        if (j.servo_voltage_limit > 0) x.set("servoVoltageLimit", sig(j.servo_voltage_limit));
       }
       if (j.friction > 0) {
         x.set("friction", sig(j.friction));   // (seven digits: small numbers at a large similarity scale)
@@ -598,6 +600,7 @@ json::Value actor_to_json(const Actor& a) {
       x.set("autonomous", k.autonomous);
       x.set("gait", k.gait);
       x.set("actions", k.actions);
+      if (k.pickup != "auto") x.set("pickup", k.pickup);
       if (k.kern_extras) x.set("kernExtras", true);
       if (k.rollers) x.set("rollers", true);
       if (k.servo_delay != 0.02f) x.set("servoDelay", num(k.servo_delay));
@@ -830,6 +833,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         kr.number("contactScale", k.contact_scale, 1e-3f, 1e3f);
         kr.string("surface", k.surface);
         kr.integer("priority", k.priority, 0, 255);
+        kr.integer("condim", k.condim, 0, 3);
         kr.boolean("sensor", k.sensor);
         kr.uinteger("category", k.category);
         kr.uinteger("mask", k.mask);
@@ -871,6 +875,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
         jr.number("servoVoltage", j.servo_voltage, 0, 100);
         jr.number("servoVoltageDrop", j.servo_voltage_drop, -1, 100);
         jr.number("servoFrictionScale", j.servo_friction_scale, 0, 100);
+        jr.number("servoVoltageLimit", j.servo_voltage_limit, 0, 100);
         jr.number("friction", j.friction, 0, 1e9);
         jr.number("frictionRate", j.friction_rate, 0, 1e9);
         jr.number("frictionSoftness", j.friction_softness, 0, 1e12);
@@ -900,6 +905,8 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       kr.string("gait", k.gait);
       kr.string("actions", k.actions);
       if (k.actions != "robot") k.actions = "training";
+      kr.string("pickup", k.pickup);
+      if (k.pickup != "on" && k.pickup != "off") k.pickup = "auto";
       kr.boolean("kernExtras", k.kern_extras);
       if (k.gait != "velstand" && k.gait != "alpha") k.gait = "velstand";
       kr.boolean("rollers", k.rollers);

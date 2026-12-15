@@ -2,6 +2,8 @@
 // and docs/walker.md).
 #pragma once
 
+#include <array>
+#include <string>
 #include <vector>
 
 #include "kern/game/level.h"
@@ -35,6 +37,34 @@ constexpr f32 kWalkerStepHz = 200 / kWalkerSlow;
 /// same, with 4 a check fails. (64 it was while the rotor rows still converged over the sub-steps.)
 constexpr i32 kWalkerSubsteps = 16;
 
+/// What of a Micro Duck collides: one of Pollen's collision models (tools/referenz/kollisionen.py
+/// compares each with Kern's duck; docs/walker.md).
+enum class DuckCollisions : u8 {
+  /// The whole robot as it touches the world: the soles, the XL330 housings, the beak's pads and the
+  /// printed parts a fallen duck lies on touch the floor and each other; the trunk, head and beak never
+  /// touch their own robot. Kern's own (Pollen's robot_groundcontact.xml has the housings visual only):
+  /// the Studio's duck, the robot's, the Lehrer stage's.
+  scene,
+  /// As the velocity recipe trains (robot_walk.xml): only its two soles touch the floor. Of the robot's
+  /// own parts that model collides the battery holder on the trunk and the two lower legs with one
+  /// another (and the soles with each other); mjlab's FULL_COLLISION changes nothing of that. Kern has
+  /// those three as Pollen has them and its other printed parts and housings too, colliding among
+  /// themselves and with the soles, never with the floor (docs/walker.md, self-collision).
+  walking,
+  /// As the velstand recipe trains (robot_allcollisions.xml): every printed part, housing and sole
+  /// touches the floor and every part of the robot but its own link's, its parent's and children's,
+  /// and the one pair Pollen excludes (neck_pitch / jaw_soft) - friction 1, the housings condim 1
+  /// (they grip the floor and the printed parts, they slide on each other), the soles priority 1. The
+  /// battery holder (class self_collision_only) touches nothing there.
+  all,
+  /// As the stand-up recipe trains (MICRODUCK_STANDUP_ROBOT_CFG: robot_groundcontact.xml through mjlab's
+  /// FULL_COLLISION): the two soles and the printed parts of that model - the trunk's frame (np_f970),
+  /// both hips, both lower legs, the head's two shells and the beak's frame - touch the floor and each
+  /// other, but for parent and child (MuJoCo's rule); friction 1, condim 3, the soles priority 1. The
+  /// housings and the beak's pads touch nothing.
+  standup,
+};
+
 /// Micro Duck (Pollen Robotics' biped, from the MJCF its walking policy was trained on) as actors
 /// in the catalog's convention: [0] is the trunk (a walker controller); `parent` and joint targets
 /// are list index + 1; positions are relative to the parent.
@@ -44,10 +74,25 @@ constexpr i32 kWalkerSubsteps = 16;
 /// docs/lehrer.md). Without, the default: Pollen's scene for its CPU simulator, where it tries its
 /// policies - the Studio's duck. The reference comparison runs both (docs/referenzvergleich.md). The
 /// skates have none (the simulator's numbers for their model with play are not taken over).
-/// soles_only: only the two soles collide - Pollen's robot_walk.xml under mjlab's FULL_COLLISION, the
-/// model its velocity recipe trains on (CollisionCfg disables every geom it does not name: the soles
-/// are the only named ones; no housing, shell or pad touches anything).
-std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false, bool soles_only = false);
+/// collisions: which of Pollen's collision models it has (DuckCollisions).
+std::vector<Actor> micro_duck_actors(bool rollers = false, bool play = false, DuckCollisions collisions = DuckCollisions::scene);
+/// What of that duck can collide, for the comparison with Pollen's model (kern_lehrer --kollisionen,
+/// tools/referenz/kollisionen.py): each collider of its links as micro_duck_actors builds it - the
+/// MJCF body of its link, the geom's name or its mesh, its collision channels, friction and priority -
+/// and the pairs of links that never collide (a joint between them). Two colliders of different links
+/// meet when each one's category is in the other's mask (Box3D's filter); the floor is category 1.
+struct DuckCollider {
+  std::string body, part;
+  u32 category = 1, mask = 0xffffffffu;
+  f32 friction = 0;
+  i32 priority = 0;
+  i32 condim = 3;
+};
+struct DuckCollisionSet {
+  std::vector<DuckCollider> colliders;
+  std::vector<std::array<std::string, 2>> never;
+};
+DuckCollisionSet micro_duck_collision_set(bool play = false, DuckCollisions collisions = DuckCollisions::scene);
 /// The folds a sock is made of (micro_duck_sock_actors: that many actors, the first the parent).
 constexpr i32 kSockLumps = 9;
 /// Where in the ground pick's phase (0..1 over its 4 s) the beak is open: it opens on the way down
@@ -82,7 +127,7 @@ const ContactModel* contact_model(const std::string& name);
 void set_walker_world(Level& level);
 /// Adds a Micro Duck to `level` standing at `at` (its trunk on the floor plane at z = 0 when at.z is
 /// 0) and sets the level's world up for it (set_walker_world); returns the trunk's id.
-ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false, bool soles_only = false);
+ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = false, DuckCollisions collisions = DuckCollisions::scene);
 /// Kern's jump (trained in Kern, docs/lehrer.md): one jump in kJumpSeconds. Its network sees the
 /// move's phase t / kJumpSeconds as cos and sin in observation slots kJumpPhaseSlot and the next (the
 /// body command's x and y, which Pollen's networks never use); the rest of the command is 0.
@@ -98,6 +143,12 @@ struct DuckVariation {
 };
 /// Applies `v` to the duck whose trunk is `trunk` in `level` (as add_micro_duck laid it out).
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v);
+/// Lays the duck whose trunk is `trunk` in `level` out in another pose than home, before the world
+/// starts: its 14 servo joints at `joints` (radians, relative to home, kept within each joint's range)
+/// - every link where its parents' joints carry it, every joint reading its angle, every servo's first
+/// target that angle. What a simulator does by writing the joint positions at a reset (MuJoCo's qpos):
+/// a duck that begins sitting, or lying with its legs anywhere (the Lehrer's stand-up starts).
+void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]);
 /// A crumpled sock for the duck to pick up (seven lumps of fabric on soft springs, tagged "sock"),
 /// in the same convention.
 std::vector<Actor> micro_duck_sock_actors();

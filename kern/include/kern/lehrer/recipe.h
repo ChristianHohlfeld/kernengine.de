@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 
+#include "kern/lehrer/distill.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/ppo.h"
 #include "kern/lehrer/vorbild.h"
@@ -34,6 +35,11 @@ struct Recipe {
   /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
   bool push_ramp = true;
   f32 push_scale(i32 iteration) const;
+  /// Behaviour cloning from frozen teachers after every PPO update (distill.h; Pollen's velstand): its
+  /// settings. The teachers themselves are networks the training is given (kern_lehrer --lehrer-stand,
+  /// --lehrer-lauf), not part of the recipe.
+  bool distill = false;
+  ExpertBcConfig bc;
 };
 
 /// Every kind of task a training can run: its name ("jump", "stand") or the prefix of a task that

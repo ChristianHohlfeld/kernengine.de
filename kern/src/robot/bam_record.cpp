@@ -48,13 +48,19 @@ i32 to_raw(const BamRecording& r, f64 angle) {
 }  // namespace
 
 const std::vector<std::string>& bam_trajectories() {
-  static const std::vector<std::string> names = {"lift_and_drop", "sin_time_square", "up_and_down", "sin_sin", "nothing"};
+  static const std::vector<std::string> names = {"brutal", "lift_and_drop", "sin_time_square", "up_and_down", "sin_sin", "nothing"};
   return names;
 }
 
 bool bam_trajectory(std::string_view name, f64 t, f64& angle, bool& torque) {
   torque = true;
-  if (name == "lift_and_drop") {   // a cubic to -pi/2 in 2 s, then the torque off: the arm drops
+  if (name == "brutal") {   // a quarter turn at once, held, and back at once: the servo at its voltage's limit
+    // BAM's Brutal (bam/trajectory.py from 0639780 "adding brutal trajectory, setting max pwm to 0.97 for
+    // the sts3215" until it was taken out; all_record.py went on naming it): pi/2 between a quarter and
+    // two thirds of the six seconds. The other four hardly reach the limit (duty at most 0.5; sin(t^2) in
+    // 1 to 6 of 100 readings), so a fit of them alone leaves the stall torque open - docs/kalibrierung.md.
+    angle = (t > 6.0 / 4 && t < 6.0 / 1.5) ? kPi / 2 : 0.0;
+  } else if (name == "lift_and_drop") {   // a cubic to -pi/2 in 2 s, then the torque off: the arm drops
     static const std::array<f64, 3> keys[] = {{0.0, 0.0, 0.0}, {2.0, -kPi / 2, 0.0}};
     angle = cubic_interpolate(Span<const std::array<f64, 3>>(keys, 2), t);
     torque = t < 2.0;
@@ -89,6 +95,12 @@ json::Value bam_record(Bus& bus, const BamRecording& r, std::string* why) {
   Reply ph = bus.read(r.id, kRegPhase, 1);
   if (!ph.ok()) return fail("servo " + std::to_string(r.id) + " does not answer");
   const f64 speed_unit = (ph.params[0] & 0x04) ? 1.0 : 50.0;
+  // The servo as the walking controller has it (ServoOps::release_speed): no acceleration ramp, the
+  // running speed at "no limit" (phase bit 3: 0 is fastest, else 3000 steps/s). BAM's record.py leaves
+  // both as it finds them; the fit is of the servo as the robot runs it, so the drive sets them first -
+  // what the firmware still does to a goal then is what the fit's max_velocity measures.
+  bus.write_u8(r.id, kRegAcc, 0);
+  bus.write_u16(r.id, kRegSpeed, static_cast<u16>((ph.params[0] & 0x08) ? 0 : static_cast<i32>(3000 / speed_unit)));
   // Position mode (record.py: set_mode 0). The mode is in the EEPROM: written only where it is another.
   Reply mode = bus.read(r.id, kRegMode, 1);
   if (mode.ok() && mode.params[0] != 0) {
@@ -175,11 +187,12 @@ json::Value bam_record(Bus& bus, const BamRecording& r, std::string* why) {
 }
 
 std::vector<json::Value> bam_record_all(Bus& bus, BamRecording r, std::string* why) {
-  // all_record.py: P 4, 8, 16, 32; per P its trajectories in its order ("brutal", which it also names,
-  // is not in bam/trajectory.py at 62bd8ce: record.py refuses it), a 3 s pause after sin_time_square.
+  // all_record.py: P 4, 8, 16, 32; per P its trajectories in its order - "brutal" first, as it names
+  // it (bam/trajectory.py at 62bd8ce no longer has it; here it is BAM's own, see bam_trajectory) -, a
+  // 3 s pause after sin_time_square.
   std::vector<json::Value> logs;
   for (i32 kp : {4, 8, 16, 32}) {
-    for (const char* t : {"sin_sin", "lift_and_drop", "up_and_down", "sin_time_square"}) {
+    for (const char* t : {"brutal", "sin_sin", "lift_and_drop", "up_and_down", "sin_time_square"}) {
       r.kp = kp;
       r.trajectory = t;
       json::Value one = bam_record(bus, r, why);

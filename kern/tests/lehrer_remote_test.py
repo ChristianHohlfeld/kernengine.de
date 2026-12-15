@@ -41,6 +41,9 @@ total=int(args[args.index("--iterations")+1])
 first=1
 if "--resume" in args:
     first=struct.unpack_from("<Ii",Path(args[args.index("--resume")+1]).read_bytes())[1]+1
+elif "--weiter-von" in args:   # (another training's learner goes on: from its iteration)
+    first=struct.unpack_from("<Ii",Path(args[args.index("--weiter-von")+1]).read_bytes())[1]+1
+    print("going on from "+args[args.index("--weiter-von")+1],flush=True)
 for it in range(first,total+1):
     time.sleep(.04)
     tmp=out.with_suffix(".tmp");tmp.write_bytes(b"onnx");os.replace(tmp,out)
@@ -101,13 +104,28 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/jobs",{**self.body,"build":"0"*40})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"--out /tmp/evil"})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"walk"})[0],400)
-        # (the trainer's named tasks, Pollen's velocity recipe among them)
-        for task in ("jump","stand","velocity"):
+        # (the trainer's named tasks, Pollen's velocity and stand-up recipes among them)
+        for task in ("jump","stand","velocity","standup"):
             self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
         # (the robot's servos: Pollen's XL330 by default, the HD-1910 by name, nothing else)
         self.assertNotIn("servo",remote.validate({**self.body,"servo":"xl330"},BUILD,4))
         self.assertEqual(remote.validate({**self.body,"servo":"hd1910"},BUILD,4)["servo"],"hd1910")
         self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"--out /tmp/evil"})[0],400)
+        # (the built robot's weight, weighed: kilograms, nothing else)
+        self.assertNotIn("robotMass",remote.validate(self.body,BUILD,4))
+        self.assertEqual(remote.validate({**self.body,"servo":"hd1910","robotMass":0.812},BUILD,4)["robotMass"],0.812)
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"robotMass":812})[0],400)
+        # (a training that ends after so many passed networks in a row: a count, nothing else)
+        self.assertNotIn("endAfterPasses",remote.validate(self.body,BUILD,4))
+        self.assertEqual(remote.validate({**self.body,"endAfterPasses":3},BUILD,4)["endAfterPasses"],3)
+        for bad in (0,101,True,"3",2.0):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"endAfterPasses":bad})[0],400)
+        # (... counted from a round on: a round, nothing else)
+        self.assertNotIn("endNotBefore",remote.validate(self.body,BUILD,4))
+        self.assertEqual(remote.validate({**self.body,"endAfterPasses":3,"endNotBefore":4000},BUILD,4)["endNotBefore"],4000)
+        for bad in (0,1000001,True,"4000",4000.0):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"endNotBefore":bad})[0],400)
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"robotMass":"0.8"})[0],400)
         self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":0})[0],400)
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
         self.assertEqual(self.request("/v1/jobs",self.body)[2]["id"],self.id)
@@ -187,6 +205,42 @@ class RemoteTest(unittest.TestCase):
         jobs=self.request("/v1/jobs")[2]["jobs"]
         self.assertEqual([j["id"] for j in jobs],[self.id,first])
         self.assertIsInstance(jobs[1]["started"],float)
+
+    def test_a_training_goes_on_from_the_furthest_earlier_one(self):
+        # Three earlier trainings: stand to 3, velocity (the HD-1910) to 2 and to 5, velocity on other
+        # servos to 6. A new velocity training for the HD-1910 that may go on from any of them takes the
+        # one of its task and servos that got furthest - not from nothing.
+        earlier=[]
+        for task,servo,rounds in (("stand","hd1910",3),("velocity","hd1910",2),("velocity","hd1910",5),("velocity",None,6)):
+            self.id=str(uuid.uuid4());earlier.append(self.id)
+            body={**self.body,"id":self.id,"task":task,"iterations":rounds}
+            if servo:body["servo"]=servo
+            self.assertEqual(self.request("/v1/jobs",body)[0],200)
+            self.wait(lambda d:d["state"]=="done")
+        self.id=str(uuid.uuid4())
+        body={**self.body,"id":self.id,"task":"velocity","servo":"hd1910","robotMass":0.8,"iterations":9,"goOnFrom":earlier+[str(uuid.uuid4())]}
+        code,_,job=self.request("/v1/jobs",body)
+        self.assertEqual(code,200)
+        self.assertEqual(job["config"]["goOnFrom"],earlier[2])
+        # (asked again - the updater's next run -: the same job, whatever the candidates are by then)
+        self.assertEqual(self.request("/v1/jobs",{**body,"goOnFrom":earlier[:1]})[2]["id"],self.id)
+        self.assertEqual(self.request("/v1/jobs",{**body,"iterations":10})[0],409)
+        done=self.wait(lambda d:d["state"]=="done")
+        self.assertEqual(done["stats"]["iteration"],9)
+        log=(self.root/"jobs"/self.id/"training.log").read_text()
+        self.assertIn("going on from "+str(self.root/"jobs"/earlier[2]/"learner.ckpt"),log)
+        self.assertEqual([p["it"] for p in self.request("/v1/jobs/"+self.id+"/history")[2]["history"]],[6,7,8,9])
+        # None that fits (another task; one that already reached this one's end): from nothing, and it says nothing of it.
+        self.id=str(uuid.uuid4())
+        code,_,job=self.request("/v1/jobs",{**self.body,"id":self.id,"task":"jump","iterations":2,"goOnFrom":earlier})
+        self.assertEqual(code,200);self.assertNotIn("goOnFrom",job["config"])
+        self.wait(lambda d:d["state"]=="done")
+        self.id=str(uuid.uuid4())
+        code,_,job=self.request("/v1/jobs",{**self.body,"id":self.id,"task":"stand","servo":"hd1910","iterations":3,"goOnFrom":earlier[0]})
+        self.assertEqual(code,200);self.assertNotIn("goOnFrom",job["config"])
+        self.wait(lambda d:d["state"]=="done")
+        for bad in ("x",["x"],7,[earlier[0]]*33,{"id":earlier[0]}):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"id":str(uuid.uuid4()),"goOnFrom":bad})[0],400)
 
     def test_checkpoint_roundtrip(self):
         self.assertEqual(self.request("/v1/jobs",self.body)[0],200)
@@ -420,6 +474,198 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(log.read_text().split(),["enter","leave","enter","leave"])
         self.server.retry()   # (a finished one is not started again)
         self.assertEqual(self.job()["state"],"done")
+    def test_a_training_waits_until_mag_is_well(self):
+        # 12.12.2026 on mag: two minutes after a boot the full training started again by itself. The
+        # gate (mag-gesund.sh) is asked first; while it says no, nothing of MAG's is paused or taken.
+        log=self.root/"hook.log"
+        hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")
+        self.server.hook=[sys.executable,str(hook),str(log)]
+        well=self.root/"well"
+        gate=self.root/"gate";gate.write_text("#!/bin/sh\n[ \"$1\" = start ] || exit 2\n[ -e '"+str(well)+"' ] || { echo 'mag booted 120 s ago'; exit 1; }\n");gate.chmod(0o700)
+        self.server.gate=[str(gate)]
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":2})[0],200)
+        data=self.wait(lambda d:d["state"] in remote.TERMINAL)
+        self.server.job.thread.join(5)
+        self.assertEqual(data["state"],"stopped")
+        self.assertTrue(data["interrupted"])
+        self.assertIn("mag booted 120 s ago",data["message"])
+        self.assertFalse(log.exists())
+        well.touch()
+        self.server.retry()
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"done")
+        self.server.job.thread.join(5)
+        self.assertEqual(log.read_text().split(),["enter","leave"])
+    def test_the_one_network_learns_from_the_passed_networks_of_its_servos(self):
+        # velstand (docs/lehrer.md section 12): its teachers are the walking and the stand-up network of
+        # its servos that passed mag's check, its start the walk's learner (build-hip/bestanden/...).
+        # Without them mag says what is missing; with them they are copied into the job at its first
+        # start and handed to the trainer - the teachers on every start, the start only on the first.
+        passed=self.root/"bestanden"
+        with patch.object(remote,"PASSED_DIR",passed):
+            code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910"})
+            self.assertEqual(code,400)
+            self.assertIn("standup-hd1910",json.dumps(body))
+            for d,files in (("velocity-hd1910",("n.onnx","learner.ckpt")),("standup-hd1910",("n.onnx",))):
+                (passed/d).mkdir(parents=True)
+                for f in files:(passed/d/f).write_bytes(d.encode()+b"/"+f.encode())
+            argv=self.root/"argv"
+            Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910","iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            line=argv.read_text().splitlines()[-1]
+            job=self.server.job.dir
+            self.assertIn("--lehrer-stand "+str(job/"lehrer_stand.onnx"),line)
+            self.assertIn("--lehrer-lauf "+str(job/"lehrer_lauf.onnx"),line)
+            self.assertIn("--warmstart-von "+str(job/"warmstart.ckpt"),line)
+            self.assertEqual((job/"lehrer_stand.onnx").read_bytes(),b"standup-hd1910/n.onnx")
+            self.assertEqual((job/"warmstart.ckpt").read_bytes(),b"velocity-hd1910/learner.ckpt")
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
+    def test_ones_own_servo_is_its_profile_file_of_the_checkout(self):
+        # The servos by name are the trainer's own list (kern/src/game/walker.cpp kProfileNames).
+        import re
+        source=(Path(__file__).resolve().parent.parent/"src/game/walker.cpp").read_text()
+        names=re.search(r"kProfileNames\[\] = \{([^}]*)\}",source).group(1)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"',names)),remote.SERVOS)
+        self.assertEqual(remote.validate({**self.body,"servo":"hd1910-b"},BUILD,4)["servo"],"hd1910-b")
+        # One's own: kern/servos/<name>.json (servo_fit.sh). A name without its file is no servo; a
+        # file under a built-in's name does not stand in for it; a name is letters, digits and '-'.
+        servos=self.root/"servos";servos.mkdir()
+        (servos/"hd1910-chris.json").write_text("{}");(servos/"hd1910.json").write_text("{}")
+        argv=self.root/"argv"
+        Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        with patch.object(remote,"SERVO_DIR",servos):
+            self.assertIsNone(remote.servo_file("hd1910"))
+            self.assertIsNone(remote.servo_file("../servos/hd1910-chris"))
+            self.assertEqual(remote.servo_file("hd1910-chris"),servos/"hd1910-chris.json")
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-anna"})[0],400)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"../servos/hd1910-chris"})[0],400)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-chris","iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            self.assertEqual(self.job()["config"]["servo"],"hd1910-chris")
+            self.assertIn("--profil "+str(servos/"hd1910-chris.json"),argv.read_text().splitlines()[-1])
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
+    def test_info_says_what_this_mag_trains(self):
+        # The Studio offers exactly what /v1/info names: the named tasks and which of them mag checks,
+        # how often, the robots (the trainer's servos by name, one's own by the profiles of this
+        # checkout) and the ducks a worker may have. Whatever it names, a job may carry.
+        import re
+        servos=self.root/"servos";servos.mkdir()
+        for name in ("hd1910-chris.json","hd1910.json","Not A Servo.json","README.md"):(servos/name).write_text("{}")
+        with patch.object(remote,"SERVO_DIR",servos):
+            info=self.request("/v1/info")[2]
+            self.assertEqual(info["servos"],list(remote.SERVOS))
+            self.assertEqual(info["ownServos"],["hd1910-chris"])
+            for servo in info["servos"]+info["ownServos"]:
+                remote.validate({**self.body,"servo":servo},BUILD,4)
+        self.assertEqual(info["tasks"],["jump","stand","velocity","standup","velstand"])
+        passed=self.root/"bestanden"
+        for d,files in (("velocity-xl330",("n.onnx","learner.ckpt")),("standup-xl330",("n.onnx",))):
+            (passed/d).mkdir(parents=True)
+            for f in files:(passed/d/f).write_bytes(b"x")
+        with patch.object(remote,"PASSED_DIR",passed):
+            for task in info["tasks"]:
+                self.assertEqual(remote.validate({**self.body,"task":task},BUILD,4)["task"],task)
+        self.assertEqual(info["envsMax"],max(1,4096//len(os.sched_getaffinity(0))))
+        self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":info["envsMax"]+1})[0],400)
+        with patch.object(remote,"SERVO_DIR",self.root/"none"):
+            self.assertEqual(self.request("/v1/info")[2]["ownServos"],[])
+        # The tasks it says mag checks are the ones mag-bericht.sh checks (a training of another
+        # task never ends by its checks: nothing gives its networks a verdict).
+        self.assertEqual(info["checkedTasks"],["velocity","standup","velstand"])
+        self.assertTrue(set(info["checkedTasks"])<=set(info["tasks"]))
+        checks=[line for line in (TOOLS/"mag-bericht.sh").read_text().splitlines() if "KERN_NETZ_PRUEFEN:-1" in line]
+        self.assertEqual(len(checks),1)
+        self.assertEqual(set(re.findall(r'\[ "\$kind" = ([a-z_]+) \]',checks[0])),set(remote.CHECKED_TASKS))
+        self.assertEqual(info["checkEvery"],500)
+        self.assertEqual(re.findall(r'\$\{KERN_NETZ_EVERY:-(\d+)\}',(TOOLS/"mag-bericht.sh").read_text()),[str(remote.CHECK_EVERY)])
+
+    def test_a_training_for_ones_own_robot_that_ends_by_its_checks(self):
+        # What the Studio's Lehrer posts for the built duck: Pollen's walking recipe, the duck's servos,
+        # its weight, and the end by mag's checks - the trainer gets the robot, the job keeps the
+        # passes for mag-bericht.sh (which reads them from /v1/current and asks the training to end).
+        argv=self.root/"argv"
+        Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        body={**self.body,"task":"velocity","servo":"hd1910","robotMass":0.82,"endAfterPasses":3}
+        code,_,job=self.request("/v1/jobs",body)
+        self.assertEqual(code,200)
+        self.assertEqual(job["taskKind"],"velocity")
+        self.assertEqual({k:job["config"].get(k) for k in ("task","servo","robotMass","endAfterPasses")},
+                         {"task":"velocity","servo":"hd1910","robotMass":0.82,"endAfterPasses":3})
+        self.assertEqual(self.request("/v1/jobs",body)[2]["id"],self.id)   # (posted twice: the same job)
+        self.wait(lambda d:d["state"]=="running" and argv.exists())
+        line=argv.read_text().splitlines()[-1]
+        for said in ("--task velocity","--profil hd1910","--masse 0.82"):
+            self.assertIn(said,line)
+        self.assertNotIn("endAfterPasses",line)   # (the trainer does not end itself: mag's check asks)
+        self.assertEqual(self.request("/v1/current")[2]["config"]["endAfterPasses"],3)
+        # (ended as mag-bericht.sh ends it: stopped, its network and checkpoint kept, listed with its task)
+        self.assertEqual(self.request("/v1/jobs/"+self.id+"/stop",{})[0],200)
+        self.assertEqual(self.wait(lambda d:d["state"] in remote.TERMINAL)["state"],"stopped")
+        self.server.job.thread.join(10)
+        listed=self.request("/v1/jobs")[2]["jobs"][0]
+        self.assertEqual((listed["id"],listed["taskKind"],listed["name"],listed["network"]),(self.id,"velocity","velocity",True))
+
+    def test_a_training_starts_with_the_workers_that_fit(self):
+        # A checkpoint holds its ducks: with another number of workers than it was saved with, its
+        # learner goes on with fresh ducks (--weiter-von), it is not resumed.
+        self.server.fit=True
+        argv=self.root/"argv"
+        binary=Path(self.server.binary)
+        binary.write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        last=lambda:argv.read_text().splitlines()[-1]
+        starts=[0]
+        def ended_by_the_service():
+            starts[0]+=1   # (its next start has said how it was called, and learns)
+            self.wait(lambda d:d["state"]=="running" and argv.exists() and len(argv.read_text().splitlines())==starts[0])
+            time.sleep(.2)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            self.assertTrue(self.job()["interrupted"])
+        with patch.object(self.server,"workers",4):
+            with patch.object(remote,"fit",return_value=(2,"RAM (9.0 GiB free for it)")):
+                self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300,"envs":5})[0],200)
+                ended_by_the_service()
+                self.assertIn("--threads 2 --envs 10 ",last())
+                self.assertEqual(json.loads((self.server.job.dir/"workers.json").read_text()),{"workers":2})
+                self.server.retry();ended_by_the_service()      # as many workers as it was saved with: resumed
+                self.assertIn("--threads 2 --envs 10 ",last());self.assertIn("--resume",last())
+            with patch.object(remote,"fit",return_value=(4,"")):
+                self.server.retry();ended_by_the_service()      # all four now: its learner goes on, with fresh ducks
+                self.assertIn("--threads 4 --envs 20 ",last());self.assertIn("--weiter-von",last());self.assertNotIn("--resume",last())
+                self.server.retry();ended_by_the_service()
+                self.assertIn("--threads 4 --envs 20 ",last());self.assertIn("--resume",last())
+            with patch.object(remote,"fit",return_value=(0,"RAM (1.0 GiB free for it)")):
+                self.server.retry()                             # no room at all: it waits, and says why
+                data=self.wait(lambda d:d["state"] in remote.TERMINAL and "no room" in d["message"])
+                self.server.job.thread.join(5)
+                self.assertTrue(data["interrupted"]);self.assertIn("RAM (1.0 GiB",data["message"])
+    def test_fit_shrinks_with_what_is_free(self):
+        # A made-up machine: /proc/meminfo, /proc/stat, the service's cgroup, two GPUs.
+        def machine(available_gib,cap="max",used=0,vram_used=(0,0),busy=0.0,cpus=8):
+            root=Path(tempfile.mkdtemp(dir=self.root));proc=root/"proc";sys_=root/"sys"
+            (proc/"self").mkdir(parents=True)
+            (proc/"meminfo").write_text("MemTotal: 1 kB\nMemAvailable: %d kB\n" % (available_gib*1024*1024))
+            (proc/"self/cgroup").write_text("0::/mag.slice/mag-lehrer.service\n")
+            idle=int(1000*(1-busy))
+            (proc/"stat").write_text("cpu  %d 0 0 %d 0 0 0 0 0 0\n" % (1000-idle,idle))
+            group=sys_/"fs/cgroup/mag.slice/mag-lehrer.service";group.mkdir(parents=True)
+            for g,c in ((group,"max"),(group.parent,cap)):
+                (g/"memory.current").write_text(str(used+50*remote.GIB));(g/"memory.stat").write_text("anon %d\nfile %d\n" % (used,50*remote.GIB))   # (50 GiB of file cache do not count)
+                (g/"memory.high").write_text(c+"\n");(g/"memory.max").write_text("max\n")
+            for i,u in enumerate(vram_used):
+                card=sys_/"class/drm"/("card%d" % i)/"device";card.mkdir(parents=True)
+                (card/"mem_info_vram_total").write_text(str(32*remote.GIB));(card/"mem_info_vram_used").write_text(str(u))
+            return dict(proc=str(proc),sys_=str(sys_),sample=0)
+        with patch.object(remote.time,"sleep"), patch.object(remote.os,"cpu_count",return_value=8):
+            # (the two reads of /proc/stat are the same file here: the busy share comes from one read)
+            self.assertEqual(remote.fit(8,73,"0,1",**machine(400)),(8,""))
+            fits,why=remote.fit(8,73,"0,1",**machine(20));self.assertEqual(fits,3);self.assertIn("RAM",why)   # 20-16-2 GiB, 648 MiB a worker
+            fits,why=remote.fit(8,73,"0,1",**machine(400,cap=str(4*remote.GIB),used=remote.GIB));self.assertEqual(fits,1);self.assertIn("RAM",why)
+            self.assertEqual(remote.fit(8,73,"0,1",**machine(10))[0],0)
+            fits,why=remote.fit(8,73,"0,1",**machine(400,vram_used=(0,32*remote.GIB-remote.GIB//2)));self.assertEqual(fits,4);self.assertIn("VRAM",why)
+            self.assertEqual(remote.fit(8,73,"0",**machine(400,vram_used=(0,32*remote.GIB)))[0],8)   # (a GPU that is not the training's)
+            self.assertEqual(remote.fit(8,73,"",proc=str(self.root/"none"),sys_=str(self.root/"none"),sample=0),(8,""))
     def test_a_free_gpu_is_not_taken(self):
         log=self.root/"hook.log"
         hook=self.root/"hook";hook.write_text("import sys\nopen(sys.argv[1],'a').write(sys.argv[2]+'\\n')\n")

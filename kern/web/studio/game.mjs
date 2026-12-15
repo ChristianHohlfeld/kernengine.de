@@ -392,7 +392,8 @@ const I18N_DE = {
   "Open the Lehrer and its posing stage first": "Erst den Lehrer und seine Posier-Bühne öffnen", "Open the Lehrer first": "Erst den Lehrer öffnen",
   "everything was released: hold again (torque on) first": "alles wurde losgelassen: erst wieder halten (Drehmoment an)",
   "Walk (Kern's network)": "Laufen (Kern-Netz)",
-  "Gait": "Gangart",
+  "Gait": "Gangart", "Pause when lifted": "Pause beim Hochheben", "auto (on with Pollen's walking networks)": "automatisch (an mit Pollens Laufnetzen)",
+  "Pause when lifted (pick-up detector)": "Pause beim Hochheben (Erkennung „in der Hand“)",
   "velstand (walks and stands)": "velstand (läuft und steht)",
   "Gamepad on the duck": "Gamepad an der Ente",
   "A Bluetooth pad paired with the duck drives it without a phone (A sit/stand, B pick up, LB / RB kicks, Y roulade, X beak, LT chirp, RT wheee, Back jump).": "Ein mit der Ente gekoppeltes Bluetooth-Pad steuert sie ohne Handy (A sitzen/stehen, B aufheben, LB / RB Kicks, Y Rolle, X Schnabel, LT Piepsen, RT Wheee, Back Sprung).",
@@ -402,8 +403,8 @@ const I18N_DE = {
   "No pad on the duck": "Kein Pad an der Ente",
   "Paired: the pad drives the duck when it is on its controller": "Gekoppelt: das Pad steuert die Ente, sobald sie am Regler läuft",
   "As walking network": "Als Laufnetz",
-  "As the duck's walking network (velstand.onnx)": "Als Laufnetz der Ente (velstand.onnx)",
-  "replace the duck's walking network (velstand.onnx) with it?": "das Laufnetz der Ente (velstand.onnx) damit ersetzen?",
+  "As the walking network of the duck's gait (alpha_walking.onnx or velstand.onnx)": "Als Laufnetz der Gangart der Ente (alpha_walking.onnx oder velstand.onnx)",
+  "replace the duck's walking network with it?": "das Laufnetz der Ente damit ersetzen?",
   "the duck walks on it": "die Ente läuft darauf",
   "System": "System",
   "Refresh": "Aktualisieren",
@@ -571,7 +572,7 @@ const I18N_DE = {
     "Zieh ein Körperteil der Ente im Viewport und lass los: sie hält die Pose. Füg sie als Keyframe zu ihrem Zeitpunkt hinzu. Der erste Keyframe ist die Grundpose bei 0 s, der letzte liegt am Ende der Bewegung.",
   "Keyframe at": "Keyframe bei", "Home pose": "Grundpose", "Again": "Nochmal", "Back to posing": "Zurück zum Posieren",
   "Episode length": "Episodenlänge", "Progress": "Fortschritt",
-  "Training": "Training", "Try the network on the duck": "Netz an der Ente testen", "Walking network: W A S D, the pad or the stick": "Laufnetz: W A S D, Gamepad oder Stick", "iteration": "Runde", "Download .onnx": ".onnx herunterladen", "Expert settings": "Experteneinstellungen",
+  "Training": "Training", "Try the network on the duck": "Netz an der Ente testen", "Walking network: it shows itself; W A S D, the pad or the stick take over": "Laufnetz: läuft von selbst vor; W A S D, Gamepad oder Stick übernehmen", "iteration": "Runde", "Download .onnx": ".onnx herunterladen", "Expert settings": "Experteneinstellungen",
   "Workers": "Worker", "Ducks per worker": "Enten je Worker", "Iterations": "Iterationen", "Initial action noise": "Aktionsrauschen am Anfang", "Learning rate": "Lernrate",
   "Recipe": "Rezept", "Duck steps": "Entenschritte", "Steps / s": "Schritte / s", "Mean episode return": "Mittlere Episoden-Rückgabe",
   "Action noise (std)": "Aktionsrauschen (std)", "Pose error (degrees)": "Posenfehler (Grad)",
@@ -612,6 +613,43 @@ const I18N_DE = {
     "Das Training läuft weiter, während du bearbeitest, spielst oder diesen Arbeitsbereich verlässt; lass den Tab offen und ein Handy am Ladekabel. Mehr Worker nutzen mehr Kerne. Gleicher Seed und gleich viele Enten ergeben Bit für Bit dasselbe Netz, auf jedem Gerät.",
   "Every 25 iterations the newest network goes into the level: a motion is a move the Blueprint node Robot Move plays by its name. It is saved with the level, and a packaged or exported game has it.":
     "Alle 25 Iterationen kommt das neueste Netz ins Level: Eine Bewegung spielt der Blueprint-Knoten Robot Move unter ihrem Namen. Sie wird mit dem Level gespeichert, und ein verpacktes oder exportiertes Spiel hat sie dabei.",
+  // (what mag trains, for which robot, and how such a training ends)
+  "What": "Was", "The level's motion (keyframes)": "Die Bewegung des Levels (Keyframes)", "Walking (Pollen's recipe)": "Laufen (Pollens Rezept)",
+  "Getting up (Pollen's recipe)": "Aufstehen (Pollens Rezept)", "Robot of the training": "Roboter des Trainings", "Weight": "Gewicht",
+  "From the servo's profile": "Aus dem Servoprofil", "Pollen's (default)": "Pollens (Voreinstellung)", "own, measured": "eigener, vermessen",
+  "Ends when its networks pass mag's check": "Endet, wenn seine Netze mags Prüfung bestehen", "Passed in a row": "Bestanden in Folge",
+  "Goes on from mag's furthest training of this task and these servos": "Geht von mags weitestem Training dieser Aufgabe und dieser Servos weiter",
+  "To the real duck as its walking network": "Als Laufnetz auf die echte Ente",
+  "The real duck walks on it: its gait's walking network (Roboter panel)": "Die echte Ente läuft darauf: das Laufnetz ihrer Gangart (Roboter-Panel)",
+  "Connect to the duck first (Roboter panel), then send the network again.": "Erst mit der Ente verbinden (Roboter-Panel), dann das Netz noch einmal senden.",
+  "Up at the end (of 5 starts)": "Am Ende oben (von 5 Startlagen)", "up": "oben",
+  "Walking and getting up are trained on mag (choose it under Where); this device trains the level's motion.":
+    "Laufen und Aufstehen werden auf mag trainiert (unter „Wo“ wählen); dieses Gerät trainiert die Bewegung des Levels.",
+  "Walking and getting up can be chosen once mag has answered.": "Laufen und Aufstehen sind wählbar, sobald mag geantwortet hat.",
+  "This mag does not say yet what it trains (it does once it has updated): from here it gets the level's motion.":
+    "Dieses mag sagt noch nicht, was es trainiert (das tut es nach seinem Update): Von hier bekommt es die Bewegung des Levels.",
+  "Its network walks on the stage while it learns, and it can go to the real duck as its walking network.":
+    "Sein Netz läuft auf der Bühne, während es lernt, und kann als Laufnetz auf die echte Ente.",
+  "Its network is for download: the Studio does not show or send a stand-up network yet.":
+    "Sein Netz ist zum Herunterladen: Das Studio zeigt und sendet ein Aufsteh-Netz noch nicht.",
+  "mag says which robots it trains for once it has answered.": "Für welche Roboter mag trainiert, sagt es, sobald es geantwortet hat.",
+  "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos.":
+    "Dieses mag sagt noch nicht, für welche Roboter es trainiert (das tut es nach seinem Update): Ein Training von hier ist für Pollens Servos.",
+  "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.":
+    "Für Trainings auf mag; auf diesem Gerät trainiert der Lehrer für Pollens Servos. Ohne Gewicht zieht das Training es aus dem Bereich, den das Servoprofil nennt.",
+  "mag checks the training's newest network every {0} iterations, on the robot it is trained for. When that many in a row have passed, mag ends the training; Iterations (under More) is then only the most it may take. Each checked network also goes to a branch of the repository (netz/...).":
+    "mag prüft alle {0} Iterationen das neueste Netz des Trainings, auf dem Roboter, für den es trainiert wird. Haben so viele in Folge bestanden, beendet mag das Training; „Iterationen“ (unter „Mehr“) ist dann nur das Höchste, was es rechnen darf. Jedes geprüfte Netz kommt außerdem auf einen Zweig des Repositorys (netz/...).",
+  "{0} for {1}: at most {2} iterations with {3} ducks ({4} workers × {5}).": "{0} für {1}: höchstens {2} Iterationen mit {3} Enten ({4} Worker × {5}).",
+  "It ends when {0} checked networks in a row have passed.": "Es endet, wenn {0} geprüfte Netze in Folge bestanden haben.",
+  "It runs to its last iteration unless it is stopped.": "Es läuft bis zu seiner letzten Iteration, wenn es nicht gestoppt wird.",
+  "mag does not train for these servos.": "Für diese Servos trainiert mag nicht.",
+  "The robot's weight is between 0.3 and 2 kg; leave it empty until the robot is weighed.": "Das Gewicht des Roboters liegt zwischen 0,3 und 2 kg; leer lassen, bis er gewogen ist.",
+  "This training is mag's: choose mag under Where and wait for its answer.": "Dieses Training gehört mag: unter „Wo“ mag wählen und auf seine Antwort warten.",
+  "Asking mag for its earlier trainings ...": "Frage mag nach seinen früheren Trainings ...",
+  "mag has no earlier training of this task and these servos to go on from: it begins from nothing.":
+    "mag hat kein früheres Training dieser Aufgabe und dieser Servos, von dem es weitergehen könnte: Es beginnt von null.",
+  "On mag a training is for the robot you name - its servos, and its weight once it is weighed - and besides the level's motion mag trains Pollen's recipes: walking and getting up. Their iterations are the most they may take; such a training ends when its networks pass mag's check, and a walking network goes to the real duck from here.":
+    "Auf mag ist ein Training für den Roboter, den du nennst – seine Servos und, sobald er gewogen ist, sein Gewicht –, und neben der Bewegung des Levels trainiert mag Pollens Rezepte: Laufen und Aufstehen. Ihre Iterationen sind das Höchste, was sie rechnen dürfen; ein solches Training endet, wenn seine Netze mags Prüfung bestehen, und ein Laufnetz geht von hier auf die echte Ente.",
   "Continue this training on mag": "Dieses Training auf mag fortsetzen", "Take this training's motion into the level": "Die Bewegung dieses Trainings ins Level holen",
   "Its keyframes, and its newest network, become this level's motion of that name": "Seine Keyframes und sein neuestes Netz werden die Bewegung dieses Namens in diesem Level",
   "Fetching the checkpoint from MAG ...": "Hole den Checkpoint von MAG ...", "Continuing on MAG ...": "Setze auf MAG fort ...",
@@ -657,6 +695,9 @@ const I18N_PATTERNS = [
   [/^From the Lehrer's old page, on this device: (.+)$/, "Von der alten Lehrer-Seite, auf diesem Gerät: $1"], [/^Imported into the level: (.+)$/, "Ins Level importiert: $1"],
   [/^The duck learned on the Lehrer's old page on this device: (.+)\. Import into this level\?$/, "Auf der alten Lehrer-Seite hat die Ente auf diesem Gerät gelernt: $1. In dieses Level importieren?"],
   [/^The network is ready to download \(iteration (\d+)\)\.$/, "Das Netz ist zum Herunterladen bereit (Iteration $1)."],
+  [/^Goes on from mag's training ([a-f0-9]{8})\.$/, "Geht von mags Training %1 weiter."],
+  [/^Stopped on mag, not from this Studio: by its checks \(its last (\d+) checked networks passed\) or by someone else\. Latest network and checkpoint kept\.$/,
+   "Auf mag gestoppt, nicht von diesem Studio: durch seine Prüfungen (seine letzten $1 geprüften Netze haben bestanden) oder von jemand anderem. Letztes Netz und Checkpoint bleiben."],
   [/^There is a keyframe at (\S+) s already$/, "Bei $1 s gibt es schon einen Keyframe"],
   [/^The last keyframe must be at the motion's end \((\S+) s\)$/, "Der letzte Keyframe muss am Ende der Bewegung liegen ($1 s)"],
   // Specific forms first; the general "Saved …", "Deleted …" below would take them otherwise.

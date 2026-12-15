@@ -72,7 +72,10 @@ daraus 40 Hex-Ziffern (Gits Hash über den Text). Der Text hat zwei Teile:
   und mit eingedrehten Beinen. Jeder Tick geht Bit für Bit in einen Hash: Zustand, beide
   Beobachtungen, Belohnung, jeder Belohnungsanteil. Dazu eine Episode, die mitten im Lauf gesichert
   und wieder eingespielt wird, wie es das Fortsetzen eines Checkpoints tut; sie muss Bit für Bit
-  gleich weitergehen. Der Probelauf rechnet nur die CPU-Seite und dauert etwa 20 Sekunden.
+  gleich weitergehen. Dazu das Laufen einmal auf jedem anderen Servo, den ein Training nennen kann
+  (`--profil hd1910`, im Dauerauftrag `servo`): Was ein Training für die HD-1910-Ente rechnet, gehört
+  zur Kennung – ändert sich deren Modell, ist es ein anderer Trainer. Der Probelauf rechnet nur die
+  CPU-Seite und dauert etwa eine Minute.
 - **Wie gelernt wird, verglichen**: je Art Aufgabe die Lern-Einstellungen (PPO, Netzform, Lernrate,
   Warmstart, Nachahmen, das Servo-Profil) und Gits Hash über die Quellen des Lerners (PPO, das Netz,
   sein Export, die Rezepte, das Nachahmen des Sprungs, die GPU-Kernel `lehrer_hip.hip`, der
@@ -110,7 +113,12 @@ dem Grund.
 
 Jedes Release veröffentlicht in `editor/build.json` drei Werte: `sha` (der Commit), `trainer` (die
 Kennung des Trainers) und `mag` (dieselbe Art Hash über die Dateien, die auf mag neben dem Trainer
-laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). mag hält sich danach selbst aktuell:
+laufen: Dienst, Update, Units, `trainer_id.sh`, `lehrer.sh`). Veröffentlicht ist ein Release erst, wenn
+kernengine.de es ausliefert: Die Seite baut GitHub aus dem Zweig `gh-pages` (`pages-build-deployment`),
+und dieser Bau kann bei GitHub scheitern („Deployment failed, try again later“, 11.12.2026 – mag blieb
+auf dem Release davor, ohne etwas zu sagen, denn für mag gab es kein neues). Der Job `deploy` der CI
+wartet deshalb, bis `editor/build.json` auf der Seite den Commit nennt, stößt den Bau sonst bis zu
+dreimal neu an und scheitert danach sichtbar. mag hält sich danach selbst aktuell:
 
 - Der Timer `mag-lehrer-update.timer` startet alle fünf Minuten `mag-lehrer-update.sh --auto`
   (als `chris`, ohne sudo, 14 Compiler bei niedriger Priorität).
@@ -172,8 +180,8 @@ etwa direkt nach dem Booten) oder eine GPU besteht die Prüfung nicht –, ist d
 des Trainings: Es steht auf „stopped“ mit dem Grund, den systemd nennt, und der Dienst versucht es jede
 Minute wieder (`RETRY_AFTER`). Am 6.12.2026 endete ein Lauf so mit einem Fehler, für immer.
 Ein Training, das der Benutzer gestoppt oder pausiert hat, bleibt so. Mit einem anderen Trainer
-(anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag beginnt
-dann neu.
+(anderer Physik, anderen Aufgaben, anderem Lerner) setzt er nichts fort: Der Dauerauftrag bekommt
+dann einen neuen Lauf, der vom Stand des alten weitergeht („Weiter statt von null“).
 
 **Ein angehaltenes oder unterbrochenes Training fortsetzen.** Der Dienst hebt von jedem Auftrag das
 letzte Netz und den vollständigen Checkpoint auf (alle 25 Iterationen und beim Stoppen). Im Studio
@@ -215,24 +223,166 @@ tailscale serve status
 Nur ausdrücklich berechtigte Geräte dürfen über Tailscale-ACLs/Grants auf den Lehrer-Port zugreifen. Kein Funnel und keine weitere Weiterleitung des Loopback-Ports. Jeder berechtigte Client kann Trainingsaufträge steuern; der feste X-Kern-Lehrer-Header ist kein Geheimnis, sondern verhindert einfache browserbasierte Cross-Origin-Schreibanfragen zusammen mit der Origin-Prüfung. Der Dienst muss ausdrücklich mit --tailnet-only gestartet werden. Im Editor die HTTPS-Adresse aus der Ausgabe (inkl. Port) einmalig in den Verbindungseinstellungen eintragen. Im Browser ggf. den lokalen Netzwerkzugriff erlauben. Die private Adresse bleibt auf dem Gerät und wird nicht in die öffentliche Website eingebaut. HTTP-Status und Methode (ohne Nutzdaten, Header oder Job-IDs) erscheinen im Journal.
 
 
+## Aus dem Studio: der eigene Roboter, Pollens Rezepte
+
+Ein Training für die eigene Ente braucht keinen Dauerauftrag mehr: Im Lehrer („2 · Trainieren“, Wo: Auf
+mag) wählt man, **was** trainiert wird (die Bewegung des Levels, Laufen `velocity`, Aufstehen `standup`),
+den **Roboter** (Servos, optional das gewogene Gewicht) und ob das Training **durch seine Prüfungen
+endet** ([studio.md](studio.md), „Der Lehrer“). Der Dauerauftrag bleibt der Weg für Folgen, die ohne
+Zutun nacheinander laufen sollen (unten, „Stufen“).
+
+Was das Studio anbietet, sagt ihm der Dienst – nichts davon steht ein zweites Mal im Studio:
+
+| `GET /v1/info` | Bedeutung |
+|---|---|
+| `build`, `service`, `program`, `workers`, `gpuRequired` | wie bisher: Kennung des Trainers, Dienstdatei, Trainer-Binary, Worker |
+| `tasks` | die benannten Aufgaben, die ein Job nennen darf (`TASKS`: `jump`, `stand`, `velocity`, `standup`); dazu jede `motion:{…}` und `scenario:{…}` |
+| `checkedTasks`, `checkEvery` | die Aufgaben, deren Netze mag prüft (`velocity`, `standup`), und alle wie viele Runden (500). Die Liste führt `lehrer_remote.py` (`CHECKED_TASKS`, `CHECK_EVERY`); geprüft wird in `mag-bericht.sh`, und `lehrer_remote_test.py` hält beide gegeneinander |
+| `servos`, `ownServos` | die Servos des Trainers mit Namen (`SERVOS`) und die eigenen, deren Profil `kern/servos/<name>.json` in mags Checkout liegt |
+| `envsMax` | Enten je Worker, höchstens: 4096 in allen, durch die Worker geteilt und abgerundet |
+
+Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`validate`):
+
+| Feld | Bedeutung |
+|---|---|
+| `id`, `build` | UUID des Jobs; die Kennung des Trainers, die die des Dienstes sein muss |
+| `task`, `iterations`, `envs`, `seed` | Aufgabe, Runden (1 bis 100 000), Enten je Worker (1 bis `envsMax`), Seed |
+| `initStd`, `learningRate` | optional, die beiden PPO-Einstellungen (0 bis 1) |
+| `servo` | optional, ein Name aus `servos` oder `ownServos`; ohne: Pollens `xl330` |
+| `robotMass` | optional, das Gewicht der gebauten Ente in kg (0,3 bis 2); ohne: aus dem Bereich des Servoprofils |
+| `endAfterPasses` | optional, 1 bis 100: Das Training endet, sobald so viele geprüfte Netze in Folge bestanden haben („Stufen“, unten); `iterations` ist dann die Obergrenze. Wirkt nur bei Aufgaben aus `checkedTasks` – das Studio bietet es nur dort an |
+| `goOnFrom` | optional, bis zu 32 Job-IDs: der Dienst nimmt den weitesten Lauf derselben Aufgabe und Servos („Weiter statt von null“); das Studio nennt die früheren Läufe der Aufgabe aus `GET /v1/jobs` |
+
+Das Ende durch die Prüfungen kommt von `mag-bericht.sh`, das mit dem Timer läuft (alle fünf Minuten): Es
+liest `endAfterPasses` aus `/v1/current` und stoppt den Job wie eine Person. Der Lauf steht danach auf
+„stopped“; das Studio meldet, dass nicht es selbst gestoppt hat, und bietet das Fortsetzen an. Auch die
+Netze eines Trainings aus dem Studio gehen alle 500 Runden als Zweig `netz/<Aufgabe>-<Lauf>-<Runde>` ins
+(öffentliche) Repository, ein bestandenes zusätzlich nach `netz/<Aufgabe>-<Servo>-bestanden` (unten,
+„Netz-Prüfung“).
+
+Ein eigener Servo steht dem Studio erst zur Wahl, wenn sein Profil eingecheckt und auf mag angekommen
+ist. Nicht geprüft ist das Ganze gegen einen echten mag: Die Tests fahren den Dienst mit einem
+nachgestellten Trainer und das Studio gegen nachgestellte Antworten (unten, „Prüfungen“).
+
 ## Der Dauerauftrag: was mag von selbst trainiert
 
 `kern/tools/mag-auftrag.json` nennt ein Training: Aufgabe, Iterationen, Enten in allen
 (`envsTotal`, je Worker abgerundet), Seed und, wenn nicht Pollens XL330, die Servos des Roboters
-(`servo`: `hd1910`, im Job `servo`, für `kern_lehrer --profil`). Jeder Lauf der Aktualisierung, der den Dienst als den
+(`servo`, im Job `servo`, für `kern_lehrer --profil`: ein Name des Trainers – `hd1910`, `hd1910-b` – oder
+der eines eigenen, vermessenen Servos, dessen Profil `kern/servos/<name>.json` dann zum Auftrag gehört;
+docs/kalibrierung.md, „Der eigene Fit“). Ist die gebaute Ente gewogen, steht ihr
+Gewicht in kg dabei (`robotMass`, für `kern_lehrer --masse`); sonst zieht das Training es aus dem
+Bereich, den das Servo-Profil nennt. Jeder Lauf der Aktualisierung, der den Dienst als den
 des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Trainer (der Schlüssel steht in
 `build-hip/.auftrag`), und nur, wenn kein Training läuft, pausiert oder wartet. Ein Training aus dem
 Studio hat also Vorrang; danach beginnt der Auftrag. Ein beendetes oder gestopptes Training des
 Auftrags startet nicht noch einmal; ein neuer Trainer (ein Release, das ändert, was Training rechnet)
-startet ihn neu, von null. Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
+oder ein geänderter Auftrag startet ihn neu – als neuen Lauf, der vom Stand des alten weitergeht (unten,
+„Weiter statt von null“). Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
 antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`trainer_id.sh --mag`):
-Ein Release, das ihn ändert, holt mag. Der erste Auftrag: Pollens Laufrezept, 4096 Enten, 50 000
-Iterationen (`docs/lehrer.md` Abschnitt 10). Im Studio ist er wie jedes Training zu sehen und zu
-stoppen.
+Ein Release, das ihn ändert oder herausnimmt, holt mag. Im Studio ist er wie jedes Training zu sehen
+und zu stoppen.
+
+**Stand 13.12.2026: mag trainiert das Aufstehen** (`standup` für die HD-1910-Ente, 0,82 kg, 4096 Enten):
+eine Stufe, die endet, wenn ab Runde 4000 drei geprüfte Netze in Folge bestehen, höchstens 15 000 Runden
+(Pollens Obergrenze; ihr ausgeliefertes `alpha_stand` ist Runde 9750). Das Rezept ist vorher an seinen
+Belohnungen gegen Pollens Simulator geprüft worden (docs/referenzvergleich.md). Der erste Auftrag war Pollens Laufrezept für
+die HD-1910-Ente, 4096 Enten, 50 000 Iterationen (`docs/lehrer.md` Abschnitt 10). Er ist bei Runde
+22 751 beendet worden, nicht ausgelaufen: Bestandene Netze gab es seit Runde 14 800, das Netz für die
+Ente ist das von Runde 19 500 (`kern/policies/velocity_hd1910.onnx`; steht, läuft 0,240 m/s bei 0,3,
+dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten Episoden), und die Netze danach wurden nicht
+besser (Runde 20 500 fiel durch, 21 000 bestand mit 0,163 m/s). Die 50 000 waren die Obergrenze aus
+Pollens Rezept (`max_iterations`), nicht der Punkt, an dem Pollen aufhört: Ihr ausgeliefertes Laufnetz
+ist Runde 3750 desselben Rezepts (`microduck_rl/docs/velstand_policy.md`). Der Lerner des Laufs bleibt
+auf mag in seinem Job; ein späterer Auftrag derselben Aufgabe und Servos geht von ihm weiter.
+
+Für jeden Auftrag gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
+Endpunkt kommt aus dem, was die Quelle ausliefert, nicht aus der Obergrenze ihrer Konfiguration.
+
+### Stufen: mehrere Trainings nacheinander
+
+Der Auftrag ist ein Training – oder eine Folge: `{"stufen": [ {…}, {…} ]}`, jede Stufe mit denselben
+Feldern wie ein einzelner Auftrag. mag trainiert sie **in ihrer Reihenfolge, eine nach der anderen**:
+Die erste Stufe, die noch nicht gegeben wurde, beginnt, sobald kein Training läuft, pausiert oder wartet.
+Jede Stufe hat ihren eigenen Schlüssel (der Hash dieser Stufe allein, bei einem eigenen Servo mit dessen
+Profil; ein einzelner Auftrag behält den Hash der Datei, den er immer hatte): Eine Stufe dahinter
+anhängen oder eine daneben ändern lässt die übrigen, was sie waren. Ein Release mit anderem Trainer
+wartet, solange die **laufende** Stufe in ihm unverändert steht; ändert es sie oder nimmt es sie heraus,
+ersetzt es ihr Training sofort, mit Absicht.
+
+So entsteht, was die Ente braucht, wie bei Pollen (`microduck_rl/docs/velstand_policy.md`): erst der
+Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Pollen fährt keinen
+dieser Läufe bis zur Obergrenze seines Rezepts (`max_iterations`: 50 000 beim Laufen, 15 000 beim
+Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Runde 3750, Aufstehen: 9750).
+
+**Eine Stufe endet durch ihre Prüfungen:** Mit `"endAfterPasses": N` bittet mag das Training zu enden,
+sobald die letzten N geprüften Netze des Laufs alle bestanden haben (alle 500 Runden eines, unten
+„Netz-Prüfung“); es wird gesichert wie von Hand beendet, und die nächste Stufe beginnt. `iterations`
+bleibt das Höchste, was die Stufe rechnen darf. Mit `"endNotBefore": R` zählen nur die Prüfungen ab Runde
+R: Die Lehrpläne eines Rezepts zählen Runden (Pollens Aufstehrezept bringt seine letzte Stufe in Runde
+4000), und ein Netz, das vorher besteht, hat noch nicht geübt, was sie hinzufügen. Zu jedem bestandenen Netz bleibt auf mag **der Lerner
+derselben Runde**: `build-hip/bestanden/<Aufgabe>-<Servo>/` (`n.onnx`, `learner.ckpt`, `stand.txt`: Lauf,
+Runde, Urteil) – der Stand, von dem ein späteres Training weitergehen kann, von der Prüfung gewählt und
+nicht einfach der letzte.
+
+### Weiter statt von null
+
+Ein neu gegebener Auftrag – das Gewicht der Ente ist gewogen, der Akku oder die Streuung des Trainings
+hat sich geändert, die Physik des Zwillings ist berichtigt – beginnt nicht von vorn. Sein Lauf **geht
+vom weitesten früheren Lauf des Auftrags weiter**: Der Lerner dieses Laufs (Netze, Normalisierer,
+Aktionsrauschen, Adam, Lernrate und die erreichte Runde) wird geladen, die Enten sind neu, auf dem
+Roboter des neuen Auftrags (`kern_lehrer --weiter-von <learner.ckpt des alten Laufs>`). Die Rundenzahl
+läuft weiter: Ein Lauf, der bei Runde 14 800 übernimmt, trainiert bis zu den `iterations` des Auftrags,
+nicht noch einmal so viele.
+
+- **Welcher Lauf:** Das Update nennt dem Dienst die Läufe der früheren Aufträge (ihre Job-IDs folgen aus
+  `build-hip/.auftrag`, die neuesten 32). Der Dienst nimmt von ihnen den mit derselben Aufgabe und
+  denselben Servos, dessen Checkpoint am weitesten ist und das Ende des neuen Auftrags noch nicht
+  erreicht hat (`carry_from` in `lehrer_remote.py`); der Job trägt ihn als `goOnFrom`, und das Update
+  sagt es in seinem Protokoll („it goes on from the training …“ oder „it begins from nothing“).
+- **Wann doch von null:** wenn das Modell es verlangt. Ein Lerner mit anderen Netzen (andere
+  Beobachtung, andere Aktionen, andere Schichten) passt nicht; der Trainer merkt das beim Laden, sagt
+  es im Trainings-Log („cannot go on from …: training from scratch“) und beginnt von vorn. Wer es
+  erzwingen will (ein anderes Belohnungsrezept etwa, das ein altes Netz nicht mehr verlässt), schreibt
+  `"goOnFrom": false` in den Auftrag; `"goOnFrom": "<Job-ID>"` nennt einen bestimmten Lauf.
+- **Was es nicht ist:** kein bitgenaues Fortsetzen. Das gibt es nur im selben Lauf mit demselben Trainer
+  (`--resume`, oben); ein Lauf, der weitergeht, ist ein neuer Lauf mit eigener Kennung, eigenen
+  Netz-Zweigen und einer Kurve, die bei der übernommenen Runde beginnt.
+- **Warum:** Am 11.12.2026 stand der Auftrag nach drei Tagen bei Runde 14 800, als der berichtigte
+  Zwilling kam. Dessen Netz bestand auf dem berichtigten Zwilling die Prüfung fast unverändert (steht,
+  0,23 m/s bei 0,3, dreht, kein Sturz in 32 gestreuten Episoden) – von null wären diese drei Tage noch
+  einmal fällig gewesen, und mit dem gewogenen Gewicht ein drittes Mal.
+- Tests: `kern/tests/lehrer_native_checkpoint_test.py` (der Trainer: geht weiter, auf einem anderen
+  Roboter, mit dem eigenen Checkpoint danach bitgenau fortsetzbar; fremde Netze: von vorn),
+  `kern/tests/lehrer_remote_test.py` (der Dienst wählt den weitesten passenden Lauf).
+
+### Netz-Prüfung: wann ein Netz auf die Ente darf
+
+Ein Lauf von 50 000 Runden dauert auf mag neun bis zehn Tage (rund 215 Runden je Stunde: je Runde
+etwa 10 s Physik auf allen 56 Kernen und 5 s Lernen auf den GPUs). Auf sein Ende muss niemand warten:
+`mag-bericht.sh` prüft alle 500 Runden das neueste Laufnetz, bevor es als Zweig hinausgeht – auf dem
+Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity --profil hd1910
+[--masse …]`): Stehen, vorwärts 0,3 m/s und Drehen 0,8 rad/s je 20 s auf dem sauberen Roboter, dann
+32 Episoden von 20 s, gestreut wie das Training an seinem Ende. Die letzte Zeile ist das Urteil:
+
+- `verdict: PASS`, wenn es steht (Drift unter 0,05 m/s), mindestens halb so schnell läuft und dreht wie
+  befohlen (ein junges Netz schlurft: 0,07 m/s bei 0,3), in keinem der drei Versuche fällt und gestreut
+  in höchstens einer von 16 Episoden.
+- Ein Aufsteh-Netz (`standup`) wird genauso geprüft (`kern_lehrer --eval n.onnx --task standup --profil …`):
+  `PASS`, wenn es aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage hochkommt und in den gestreuten Episoden
+  besteht (docs/lehrer.md Abschnitt 11). Andere Aufgaben gehen ungeprüft hinaus.
+- Was die Prüfung sagt, liegt als `pruefung.txt` neben `n.onnx` im Zweig des Netzes; das Urteil steht
+  in `build-hip/netz-pruefung.log` und im Bericht („Netz-Prüfungen“).
+- **`netz/velocity-hd1910-bestanden`** ist immer das neueste Netz, das bestanden hat: das Netz für die
+  Ente (`git fetch origin netz/velocity-hd1910-bestanden && git show FETCH_HEAD:n.onnx > velstand.onnx`).
+  Das Training läuft danach weiter und wird besser; gestoppt wird es von Hand (im Studio) – oder von
+  der Prüfung, wenn der Job `endAfterPasses` trägt.
+- Die Prüfung läuft auf einem Kern mit niedrigster Priorität, drei bis fünf Minuten;
+  `KERN_NETZ_PRUEFEN=0` schaltet sie ab.
 
 **Während der Auftrag trainiert, wartet ein Release, das anders rechnet** (ein anderer Trainer): Es
-finge den Lauf von null an – am 6.12.2026 kostete eine Änderung aus anderer Arbeit an main so 571
-Iterationen. Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
+gäbe dem Auftrag einen neuen Lauf (am 6.12.2026, als das noch „von null“ hieß, kostete eine Änderung
+aus anderer Arbeit an main so 571 Iterationen). Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
 Minuten, dass es wartet. Ein Release mit demselben Trainer (etwa schneller, Bit für Bit gleich) kommt
 sofort, und ein anderes Training (aus dem Studio) hält kein Release auf. Ebenso ein Release, das den
 Dauerauftrag selbst ändert oder entfernt (`keeps_order`: der Auftrag des Release gegen den des
@@ -260,6 +410,7 @@ ersten Zweig gibt es mit dem ersten Bericht nach dem Update, für die Runde, bei
 Das Skript gehört zu mags Dateien (`trainer_id.sh --mag`): ändert ein Release nur den Bericht, holt mag
 es trotzdem, ohne dass der Lauf unterbrochen wird.
 
+- Ein Laufnetz wird vorher geprüft; `pruefung.txt` liegt neben `n.onnx` (oben, „Netz-Prüfung“).
 - Drin: der Checkout und der gebaute Trainer, `/v1/info` des Dienstes, der aktuelle Lauf (`/v1/current`
   ohne das Netz selbst), die GPUs (`rocm-smi`: Last, Speicher, Temperatur, Leistung; findet er es weder
   beim ROCm des Builds noch im PATH noch unter `/opt/rocm`, dieselben Werte aus sysfs), die letzten Sätze
@@ -273,9 +424,11 @@ es trotzdem, ohne dass der Lauf unterbrochen wird.
 
 ## Lauf und Ressourcen
 
-Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen und die beiden
-bestehenden PPO-Einstellungen. Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
-keine CPU-Quote. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
+Der Dienst akzeptiert eine Aufgabe, Seed, Enten pro Worker (bis 4096 in allen), Iterationen, die beiden
+bestehenden PPO-Einstellungen und, was oben unter „Aus dem Studio“ steht (Roboter, Ende durch die
+Prüfungen, Weitergehen). Alle CPUs im Affinitätsbereich des Dienstes werden verwendet,
+keine CPU-Quote – auf einem mag, der frei ist; was ein Training von mag nehmen darf und wann es
+beginnt, steht unter „Schutz“. Die GPU-Prioritätssperre wird exklusiv gehalten. Eine bereits laufende
 Idol-GPU-Aufgabe darf fertig werden (nicht mitten in GPU-Arbeit einfrieren); danach pausiert
 der Root-Hook die bekannten MAG-Rechendienste. Bereits vorher inaktive oder eingefrorene
 Dienste werden nicht gestartet/aufgetaut. h3d wird nach Erwerb des GPU-Locks regulär gestoppt,
@@ -305,12 +458,73 @@ automatisch wiedergefunden. Ein Reload sendet weder einen Start- noch einen Stop
 Eine zuvor ausdrücklich angeforderte Beendigung wird ausschließlich für dieselbe Job-ID
 erneut zugestellt, falls nötig. Ein wiederverbundener Lauf übernimmt Fortschritt und Steuerung;
 der Download ist verfügbar, aber kein automatischer Import in ein möglicherweise anderes Level.
+Antwortet mag nicht (keine Verbindung, keine Antwort in der Zeit, ein HTTP-Fehler), meldet das Panel die
+unterbrochene Verbindung und fragt von selbst wieder; ein Fehler des Studios selbst ist kein
+Verbindungsproblem: Er steht mit seiner Meldung als „Studio-Fehler: …“ im Status und in der Konsole,
+und nichts fragt von selbst weiter (`trainerRemoteFailure`, `studioFault` in `trainer.mjs`).
 "Mit MAG wiederverbinden" bleibt für eine manuelle Abfrage verfügbar. Ohne laufenden Job bleibt
 Lokal die Voreinstellung. Die Kurve eines Laufs (`GET /v1/jobs/<id>/history`) liest der Dienst aus dessen
 `training.log`: je Iteration Rückgabe und Episodenlänge, bei jedem gesicherten Netz auch dessen Prüfung.
 Ein Neustart des Dienstes setzt einen laufenden Job mit demselben Trainer vom letzten Checkpoint
 fort (siehe oben). Ein Checkpoint enthält den Lernzustand, nicht jeden laufenden Physikzustand;
 keine bitgleiche Fortsetzung nach Prozessneustart versprechen.
+
+## Schutz: mag bleibt erreichbar
+
+Am 11.12.2026 (23:21:51) und am 12.12.2026 (13:23:04) war mag von außen nicht mehr zu erreichen, bis
+Chris ihn am Gerät zurücksetzte. Die Ursache war beide Male dieselbe, und sie war nicht das Training:
+
+- mags WLAN-Stick läuft als Access Point mit dem Hersteller-Treiber `aic8800_fdrv`. Dessen
+  „wireless extensions“ (`aicwf_get_name`, `aicwf_get_wireless_stats`) lesen `rwnx_vif->sta.ap`, ein
+  Feld, das nur an einer Station ein Zeiger ist. Am Access Point stirbt der Kernel darin
+  (`BUG: kernel NULL pointer dereference … RIP: aicwf_get_name` bzw. `aicwf_get_wireless_stats`) –
+  während er die Netzwerk-Sperre (rtnl) hält. Der tote Prozess gibt sie nie zurück.
+- Auslösen kann das jedes Programm: am 11.12. ein Chromium beim Start (ioctl `SIOCGIWNAME`), am 12.12.
+  ein Lesen von `/proc/net/wireless`.
+- Danach hängt alles, was den Kernel nach seinen Netzwerk-Geräten fragt: `systemd-networkd`
+  (`Watchdog timeout`, nicht mehr zu beenden), DNS, jede neue ssh-Anmeldung vor der Authentifizierung.
+  Die hängenden Anmeldungen füllten sshds zehn Plätze (`MaxStartups 10:30:100`), sshd wies jede neue
+  Verbindung ab (`drop connection … past MaxStartups`). Bestehende Verbindungen und das Training
+  liefen weiter: am 11.12. bis zum Reset 13,8 Stunden lang (Runde 14 807 bis 17 747), bei 18 % belegtem
+  RAM, ohne OOM-Kill, ohne GPU-Fehler.
+
+Was seither davor schützt, kommt mit jedem Release auf mag (`mag-root-install.sh`,
+`kern/tools/mag-schutz`):
+
+| Schutz | Was er tut |
+| --- | --- |
+| `mag_wext_guard` (Kernel-Modul, DKMS, `wext-guard/`) | Nimmt dem Treiber seine wext-Handler von jedem Netzwerk-Gerät (`wireless_handlers = NULL`), beim Laden und bei jedem neuen Gerät. Der Kernel beantwortet wext dann selbst über cfg80211, das Access Point und Station unterscheidet. Geladen bei jedem Boot (`/etc/modules-load.d`) und vor dem Treiber (`softdep`). hostapd und nl80211 bleiben unberührt. |
+| `mag-gesund.sh` (die Schranke) | Vor jedem Start eines Trainings (`lehrer_remote.py --gate`) und vor jedem Update des Timers (`ExecCondition`): mag ist seit zehn Minuten oben, der Kernel ist in keinem Treiber gestorben (`tainted`, Bit D), er antwortet in 5 s auf eine Frage nach seinen Netzwerk-Geräten, der Treiber ist nur mit seinem Wächter geladen, sshd grüßt in 5 s, 32 GiB RAM sind verfügbar, der Speicher steht nicht unter Druck; für ein Training zusätzlich: die Last liegt unter der Hälfte der CPUs. Sonst startet nichts; das Training fragt nach einer Minute wieder, der Timer nach fünf. |
+| `--fit` | Ein Training beginnt mit so vielen Workern (und damit Enten), wie mag in dem Moment frei hat: RAM (verfügbar minus 16 GiB, und was die Slice noch erlaubt; 2 GiB + 8 MiB je Ente), VRAM seiner GPUs (1 GiB frei je GPU), CPUs (was gerade nicht arbeitet; bis zu vier belegte Kerne zählen nicht). Auf einem freien mag sind das alle 56 Worker und 4088 Enten. Ein Checkpoint enthält seine Enten: Er wird nur mit der Worker-Zahl fortgesetzt, mit der er gesichert wurde (`workers.json` im Job); mit einer anderen geht sein Lerner mit frischen Enten weiter (`--weiter-von`). |
+| `lehrer.slice` | Dienst mit Training und Update mit Build laufen darin: `MemoryHigh=64G`, `MemoryMax=96G` (ein Training mit 4088 Enten hält 12 GiB), kein Swap, `CPUWeight=30` (bei Andrang kommt der Rest von mag zuerst), `TasksMax=4096`. Beide tragen `OOMScoreAdjust=500`: Geht der Speicher aus, trifft es sie zuerst. |
+| OOM-Schutz des Zugangs | `tailscaled`, die S23-API (Port 8700) und das bambu-Gateway (Port 4844) erhalten `OOMScoreAdjust=-900` – je ein Drop-in, sonst wird an ihnen nichts angefasst. Das Gateway ist eine Unit des Benutzers, dessen Dienstverwalter den Wert nicht unter seinen eigenen (100) senken kann; `mag-oom-schutz.timer` setzt ihn deshalb jede Minute als root an den laufenden Prozessen. sshd schützt sich selbst (−1000) und erhält bewusst kein Drop-in: Seine Anmeldungen würden den Wert erben. |
+| earlyoom | Beendet den Prozess mit dem höchsten `oom_score`, bevor mag im Speichermangel steht: SIGTERM unter 2 % verfügbarem RAM, SIGKILL unter 1 %; zuerst `kern_lehrer` und Compiler, nie sshd, tailscaled, systemd, die VMs. |
+| sshd | `MaxStartups 100:30:300`, `PerSourceMaxStartups 30`, `LoginGraceTime 30` (`/etc/ssh/sshd_config.d/10-mag-schutz.conf`): mehr Plätze für noch nicht angemeldete Verbindungen, keiner davon nur für einen Client, und eine hängende Anmeldung gibt ihren nach 30 s zurück. |
+| `mag-rtnl-wacht.timer` (Watchdog) | Fragt den Kernel jede Minute nach seinen Netzwerk-Geräten. Antwortet er zweimal hintereinander nicht in 5 s, hängt die Sperre: Das wird einmal mit höchster Priorität gesagt (Journal, jedes offene Terminal, Konsole) und in `/var/lib/mag-schutz/rtnl-haengt` festgehalten; ebenso, wenn der Kernel in einem Treiber gestorben ist. Die Schranke lässt dann nichts mehr starten. Neu starten tut er mag nur mit `KERN_WACHT_AKTION=neustart` in `/etc/default/mag-rtnl-wacht` – auf mag nicht gesetzt, ein Neustart ist Chris' Entscheidung. |
+| Timer | `mag-lehrer-update.timer` feuert zehn Minuten nach dem Boot statt zwei, und das Update läuft nur, wenn die Schranke ja sagt. |
+
+Das WLAN bleibt, wie es ist: Der Wächter entfernt, sperrt oder entlädt den Treiber nicht, er nimmt
+ihm nur die Antwort auf die alten wext-Abfragen ab. Der Access Point `MAG-BAMBU` (192.168.237.1,
+hostapd über nl80211) läuft mit geladenem Wächter weiter (geprüft 12.12.2026: Station verbunden,
+Ping beantwortet, `iw dev … station dump` zeigt sie).
+
+Gegen die Ursache selbst hilft nur der Wächter: Hält ein toter Prozess die Netzwerk-Sperre, kommt
+auch ein sshd mit mehr Plätzen nicht mehr durch die Anmeldung. Die übrigen Maßnahmen sorgen dafür,
+dass ein Training mag nicht belasten kann, solange er nicht gesund ist, und dass Speichermangel den
+Zugang als Letztes trifft.
+
+Nachsehen auf mag:
+
+~~~bash
+cat /sys/module/mag_wext_guard/parameters/entschaerft   # 1: dem WLAN-Gerät sind die Handler genommen
+/usr/local/lib/kern-lehrer/mag-gesund.sh start          # sagt, ob und warum (nicht) trainiert würde
+systemctl status lehrer.slice earlyoom mag-oom-schutz.timer
+cat /proc/$(pgrep -x tailscaled)/oom_score_adj          # -900
+sudo sshd -T | grep -i maxstartups
+~~~
+
+Stirbt der Kernel trotzdem in einem Treiber (`journalctl -k | grep Oops`), startet danach kein
+Training mehr, bis mag neu gestartet ist; die Schranke sagt es im Zustand des Laufs.
 
 ## Frühere Läufe
 
@@ -322,6 +536,13 @@ ein Klick auf einen Lauf zeigt seine Kurve und seine letzten Kennzahlen unter �
 Klick: zurück zum aktuellen Lauf). Sein letztes Netz lässt sich an der Ente testen und herunterladen,
 sein Checkpoint auch (zum Fortsetzen: „Checkpoint hochladen“). Nur lesen: Steuern lässt sich nur der
 aktuelle Lauf.
+
+**Ein Laufnetz zeigt sich selbst.** „Netz an der Ente testen“ stellt die Micro Duck mit dem Netz auf die
+Testbühne, und dort läuft sie von allein vor, was die Prüfung von ihr verlangt (`Studio::show_walk`):
+2 s stehen, 6 s vorwärts mit 0,3 m/s, 4 s drehen mit 0,8 rad/s, zurück, andersherum drehen – immer
+wieder, mit jedem neuen Checkpoint des Laufs weiter. Es braucht keine Taste (ein Handy hat keine). Wer
+W A S D, Gamepad oder Stick anfasst, fährt selbst; zwei Sekunden nach dem Loslassen geht die Vorführung
+weiter. Fällt sie, bleibt sie liegen, bis „Nochmal“ sie neu hinstellt.
 
 | Anfrage | Antwort |
 |---|---|
@@ -346,10 +567,20 @@ weiter).
 ~~~bash
 python3 kern/tests/lehrer_remote_test.py
 node kern/tests/lehrer_remote_test.mjs
+kern/tests/mag_schutz_test.sh
 ~~~
 
 Die Tests verwenden einen simulierten Trainer und prüfen HTTP, Origin- und Header-Prüfung, Versionskonflikt,
-Ressourcensperren, Pause, Resume, Stopp, Ergebnisübertragung und Wiederherstellung.
+Ressourcensperren, Pause, Resume, Stopp, Ergebnisübertragung und Wiederherstellung, dazu die Schranke
+(ein Training wartet, bis mag gesund ist) und den Start mit den Workern, die passen.
+Für das Training aus dem Studio: was `/v1/info` nennt und dass ein Job es tragen darf, die Liste der
+geprüften Aufgaben gegen `mag-bericht.sh`, ein Lauf-Job mit Servos, Gewicht und `endAfterPasses` bis zum
+Trainer (`lehrer_remote_test.py`); was das Panel daraus anbietet und sendet (`lehrer_remote_test.mjs`);
+das Panel im Browser gegen nachgestellte Antworten von mag, auch am Telefon (`e2e/studio_e2e.mjs`,
+„Lehrer and mag“).
+`mag_schutz_test.sh` stellt der Schranke die Zustände vom 11. und 12.12.2026 nach (zwei Minuten nach
+dem Boot, Kernel im Treiber gestorben, Treiber ohne Wächter, Netzwerk-Sperre gehalten, sshd grüßt
+nicht, wenig RAM, Last) und prüft den OOM-Schutz an einem nachgebauten cgroup-Baum.
 Auf MAG zusätzlich: je ein kurzer Stand- und Keyframe-Lauf mit CPU/GPU-Lastmessung,
 ONNX-Import im Studio und Nachweis der wiederhergestellten MAG-Dienste. Kein Live-Release
 der HIP-Integration ohne diesen Hardwaretest.

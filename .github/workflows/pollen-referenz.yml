@@ -11,10 +11,86 @@ on:
         description: "A branch with a velocity network n.onnx (e.g. a training result): its rewards in both simulators"
         required: false
         default: ""
+      servo_fit:
+        description: "The proof of the own servo fit instead (kern/tools/servo_fit.sh): BAM's tries, e.g. 100000 (hours)"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
+  # The proof of the own fit (kern/docs/kalibrierung.md "Der eigene Fit"), on demand - it takes hours:
+  # the 20 drives of a servo that is known (the HD-1910's fit, run by BAM's own simulator, the one
+  # bam.fit fits with) go through kern/tools/servo_fit.sh as one's own drives would. What must come
+  # out: a servo that holds on the drives the fit never saw (the script's verdict) - and, to read, how
+  # close it is to the servo the drives were made with (the table of --servo-aus-fit: hd1910).
+  servo-fit:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.servo_fit != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      KERN_RUN_DIR: ${{ github.workspace }}/_lauf
+      TRIES: ${{ inputs.servo_fit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.xgo_repo }}
+          ref: ${{ steps.quelle.outputs.xgo_commit }}
+          path: _xgoduck_rl
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo and BAM (the drives' simulator)
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - name: The drives of the known servo (BAM's own simulator, as kern_robotd --messfahrt writes them)
+        run: python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl "$RUNNER_TEMP/fahrten" --simulator bam
+      - name: From the drives to the servo (kern/tools/servo_fit.sh)
+        run: |
+          set +e
+          mkdir -p beleg
+          CXX=clang++ CC=clang kern/tools/servo_fit.sh "$RUNNER_TEMP/fahrten" hd1910-beleg --trials "$TRIES" --out beleg/hd1910-beleg.json 2>&1 | tee beleg/servo_fit.txt
+          status=${PIPESTATUS[0]}
+          cp "$KERN_RUN_DIR"/servo-fit/fit.json "$KERN_RUN_DIR"/servo-fit/verdict-*.txt beleg/ 2>/dev/null
+          tail -c 20000 "$KERN_RUN_DIR/servo-fit/fit.log" > beleg/fit-log-ende.txt 2>/dev/null
+          # (the floor: the same drives against the servo they were made with)
+          "$KERN_RUN_DIR/servo-fit/lehrer/kern_lehrer" --messfahrt-pruefen "$KERN_RUN_DIR/servo-fit/held" --profil hd1910 > beleg/verdict-held-hd1910.txt 2>&1
+          { echo "### Der eigene Fit: $TRIES Versuche"; echo '```'; cat beleg/servo_fit.txt; echo '```';
+            echo '### Dieselben zurückgehaltenen Fahrten gegen den Servo, mit dem sie gefahren wurden (hd1910)'; echo '```'; tail -3 beleg/verdict-held-hd1910.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" = 0 ] || exit "$status"
+          # The servo found is the servo the drives were made with: what the robot's training depends on,
+          # each within a tenth - the stall torque above all (without the drive "brutal" a fit of the same
+          # drives had it at twice the true value and still reproduced them: docs/kalibrierung.md).
+          python3 -I - beleg/servo_fit.txt <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import re, sys
+          rows = {}
+          for line in open(sys.argv[1]):
+              m = re.match(r"\s+(\S+)\s+stall ([0-9.]+) N\*m, stiffness ([0-9.]+) N\*m/rad, damping ([0-9.]+) N\*m\*s/rad", line)
+              if m: rows[m.group(1)] = [float(x) for x in m.groups()[1:]]
+          found, true = rows["hd1910-beleg"], rows["hd1910"]
+          bad = [f"{name} {a} against {b}" for name, a, b in zip(("stall torque", "stiffness", "damping"), found, true) if abs(a / b - 1) > 0.10]
+          print("found against true (stall torque, stiffness, damping):", found, true)
+          if bad: sys.exit("the fit is not the servo: " + "; ".join(bad))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: servo-fit
+          path: beleg/
+          if-no-files-found: warn
+          retention-days: 30
   referenz:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -27,6 +103,7 @@ jobs:
           q = json.load(open("tools/referenz/quelle.json"))
           print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
           print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("mjlab_repo=" + q["mjlab"]["repo"]); print("mjlab_commit=" + q["mjlab"]["commit"])
           print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
           print("python=" + q["python"])
           print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
@@ -41,6 +118,11 @@ jobs:
           repository: ${{ steps.quelle.outputs.xgo_repo }}
           ref: ${{ steps.quelle.outputs.xgo_commit }}
           path: _xgoduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.mjlab_repo }}
+          ref: ${{ steps.quelle.outputs.mjlab_commit }}
+          path: _mjlab
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ steps.quelle.outputs.python }}
@@ -72,6 +154,43 @@ jobs:
           status=$?
           cat referenz/bericht.md >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # The check of an identification drive (kern/docs/roboter.md "Messfahrt"): the drives of
+      # `kern_robotd --messfahrt --trajektorie alle`, run by the reference on the servo's fit and written as
+      # BAM's logs, must come out of `kern_lehrer --messfahrt-pruefen` as the servo the model describes -
+      # against MuJoCo + BAM (the simulator Kern's servo is checked against) to a milliradian, with no
+      # offset; against BAM's own simulator (the one the fit was made with, another integrator) as fitting.
+      - name: Messfahrt - the HD-1910's drives in MuJoCo + BAM, judged by Kern
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl referenz/messfahrt || exit 1
+          python3 -I tools/referenz/messfahrt_soll.py _xgoduck_rl referenz/messfahrt_bam --simulator bam || exit 1
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --messfahrt-pruefen referenz/messfahrt > referenz/messfahrt.txt
+          a=$?
+          "$RUNNER_TEMP/lehrer/kern_lehrer" --messfahrt-pruefen referenz/messfahrt_bam > referenz/messfahrt_bam.txt
+          b=$?
+          { echo '### Messfahrt: MuJoCo + BAM'; echo '```'; cat referenz/messfahrt.txt; echo '```';
+            echo '### Messfahrt: BAMs eigener Simulator'; echo '```'; cat referenz/messfahrt_bam.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$a" = 0 ] && [ "$b" = 0 ] || exit 1
+          python3 -I - referenz/messfahrt.txt referenz/messfahrt_bam.txt <<'PY'
+          import re, sys
+          def read(path):
+              text = open(path).read()
+              rows = [l.split() for l in text.splitlines() if l.startswith("  ") and ".json" in l]
+              return (float(re.search(r"all drives: mean ([0-9.]+) mrad", text).group(1)), float(re.search(r"offset ([-+0-9.]+) mrad", text).group(1)),
+                      max(float(r[-1]) for r in rows), len(rows), "verdict: FITS" in text)
+          mean, offset, worst, n, fits = read(sys.argv[1])
+          bad = []
+          if n != 20: bad.append(f"{n} drives, not 20")
+          if not fits or mean > 1.0: bad.append(f"MuJoCo + BAM: mean {mean} mrad (at most 1)")
+          if worst > 5.0: bad.append(f"MuJoCo + BAM: worst {worst} mrad (at most 5)")
+          if abs(offset) > 0.5: bad.append(f"MuJoCo + BAM: offset {offset} mrad (at most 0.5)")
+          mean_b, offset_b, worst_b, n_b, fits_b = read(sys.argv[2])
+          if not fits_b or n_b != 20: bad.append(f"BAM's simulator: mean {mean_b} mrad does not fit")
+          if abs(offset_b) > 2.0: bad.append(f"BAM's simulator: offset {offset_b} mrad (at most 2)")
+          for b in bad: print("::error::Messfahrt: " + b)
+          sys.exit(1 if bad else 0)
+          PY
       # Where a run goes apart (kern/docs/referenzvergleich.md): Kern replays the SOLL's actions open
       # loop - no network, the same servo goals - so a difference is the physics alone.
       - name: Open loop - Pollen's actions in Kern
@@ -111,6 +230,66 @@ jobs:
           python3 -I tools/referenz/belohnung_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" | tee referenz/belohnung.txt
           status=${PIPESTATUS[0]}
           { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      # What collides while the duck learns to walk: Pollen's training model as mjlab builds it (Pollen's
+      # microduck_constants.py and mjlab's CollisionCfg.edit_spec run as they are) beside Kern's training
+      # duck (kern_lehrer --kollisionen): the floor meets the same parts, every pair Pollen collides Kern
+      # collides with the same friction (docs/referenzvergleich.md, "Was beim Laufen-Lernen kollidiert").
+      - name: Collisions while learning to walk - Kern as Pollen's training model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --bericht referenz/kollisionen.md > referenz/kollisionen.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen.md 2>/dev/null || cat referenz/kollisionen.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen.txt
+          exit $status
+      # What the one network (velstand) learns on: Pollen's robot_allcollisions model as the velstand recipe
+      # builds it beside Kern's duck of the task velstand - strict both ways: the same parts on the floor,
+      # the same pairs of the robot's own parts, MuJoCo's friction and condim each.
+      - name: Collisions of the one network (velstand) - Kern as Pollen's model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --velstand --bericht referenz/kollisionen_velstand.md > referenz/kollisionen_velstand.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen_velstand.md 2>/dev/null || cat referenz/kollisionen_velstand.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen_velstand.txt
+          exit $status
+      # What the stand-up recipe learns on: Pollen's robot_groundcontact model as MICRODUCK_STANDUP_ROBOT_CFG
+      # builds it (the housings visual only) beside Kern's duck of the task standup - strict both ways.
+      - name: Collisions of the stand-up recipe (standup) - Kern as Pollen's model
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/kollisionen.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --standup --bericht referenz/kollisionen_standup.md > referenz/kollisionen_standup.txt 2>&1
+          status=$?
+          { cat referenz/kollisionen_standup.md 2>/dev/null || cat referenz/kollisionen_standup.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/kollisionen_standup.txt
+          exit $status
+      # The velstand layer's rewards (kern/src/lehrer/velstand.cpp): Pollen's formulas, with the weights and
+      # curricula read from Pollen's files, on Kern's own states tick by tick - Pollen's velstand network on
+      # Kern's velstand task as training varies it, at every stage of the layer's curricula.
+      - name: Velstand rewards - Kern's formulas are Pollen's
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/velstand_soll.py _microduck_rl kern/third_party/microduck/velstand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" \
+            --ordner referenz/velstand | tee referenz/velstand.txt
+          status=${PIPESTATUS[0]}
+          { echo '### Die Belohnungen des einen Netzes (velstand)'; echo '```'; cat referenz/velstand.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      # The stand-up recipe's rewards (kern/src/lehrer/standup.cpp): Pollen's formulas, with the weights and
+      # curricula read from Pollen's file, on Kern's own states tick by tick; then alpha_stand getting up
+      # from each of the recipe's starts in both simulators, the terms' sums side by side.
+      - name: Stand-up rewards - Kern's formulas are Pollen's, Kern as Pollen's simulator
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/aufstehen_soll.py _microduck_rl kern/third_party/microduck/alpha_stand.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" \
+            --ordner referenz/aufstehen | tee referenz/aufstehen.txt
+          status=${PIPESTATUS[0]}
+          { echo '### Die Belohnungen des Aufstehrezepts'; echo '```'; cat referenz/aufstehen.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
       - uses: actions/checkout@v4
         if: always() && inputs.netz != ''

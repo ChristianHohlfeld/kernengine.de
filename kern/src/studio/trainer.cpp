@@ -49,8 +49,8 @@ std::string seconds_text(f32 t) {
 }
 
 /// The stage's duck: alone, not roaming on its own, nobody's player.
-ActorId stage_duck(game::Level& l, bool soles_only = false) {
-  const ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, false, soles_only);
+ActorId stage_duck(game::Level& l, game::DuckCollisions collisions = game::DuckCollisions::scene) {
+  const ActorId duck = game::add_micro_duck(l, {0, 0, 0}, false, false, collisions);
   if (game::Actor* a = l.find(duck); a && a->controller) a->controller->autonomous = false;
   l.world.player = 0;
   l.world.time_of_day = 0.42f;
@@ -80,16 +80,15 @@ game::Level pose_stage(ActorId& duck) {
 
 /// The stage to try a move on: the ground the duck's networks train on (lehrer/duck_env.cpp),
 /// and what the level taught its ducks.
-/// `soles_only`: the duck as the velocity task trains it - only its soles touch the floor, its
-/// parts collide among themselves (game::micro_duck_actors).
-game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, bool soles_only = false) {
+/// `collisions`: which of Pollen's collision models the duck has (game::DuckCollisions).
+game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, game::DuckCollisions collisions = game::DuckCollisions::scene) {
   game::Level l = game::empty_level();
   l.name = "Lehrer";
   l.world.ground = true;
   l.world.ground_friction = 1.0f;
   l.world.time_scale = game::kWalkerSlow;  // the real robot's pace (docs/walker.md section 3)
   l.motions = motions;
-  duck = stage_duck(l, soles_only);
+  duck = stage_duck(l, collisions);
   return l;
 }
 
@@ -111,12 +110,36 @@ json::Value key_json(const MotionKey& k) {
 bool Studio::start_walk_stage() {
   if (!trainer_.walk) return false;
   ActorId duck = 0;
-  game::Level stage = test_stage(duck, {}, true);  // the collision set it trained with
+  // The real world, not the training's collision set: the walking recipe lets only the soles touch the
+  // floor (Pollen's robot_walk.xml; its episodes end at 70 degrees of tilt, before the body would land),
+  // so a duck picked up and dropped on the stage fell through the floor. Here everything of the duck
+  // touches the floor as on the real robot; walking upright nothing but the soles does anyway.
+  game::Level stage = test_stage(duck, {});
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";
+  trainer_.show_time = 0;
   touch();
   return true;
+}
+
+/// The walking network's show: with nobody at the controls the duck on the stage walks by itself what
+/// the Lehrer's check asks of it (evaluate_walking: stand, forward at 0.3 m/s, turn at 0.8 rad/s), there
+/// and back again - what the training has learned so far is seen without a key, a pad or a stick (a
+/// phone has no keys). Whoever touches the controls drives; two seconds after, the show goes on.
+void Studio::show_walk(f32 dt) {
+  static constexpr struct { f32 seconds, forward, turn; } kShow[] = {{2, 0, 0}, {6, 0.3f, 0}, {4, 0, 0.8f}, {6, 0.3f, 0}, {4, 0, -0.8f}};
+  if (world_->walker_state(trainer_.duck) == "Driven") return;  // (the player's command comes first in the walker anyway)
+  game::GameWorld::WalkerProbe probe;
+  if (world_->walker_probe(trainer_.duck, probe) && -probe.gravity.z < 0.34f) return;  // fallen (past 70 degrees): it lies where it fell
+  f32 whole = 0;
+  for (const auto& s : kShow) whole += s.seconds;
+  trainer_.show_time = std::fmod(trainer_.show_time + max_of(dt, 0.0f), whole);
+  f32 t = trainer_.show_time;
+  for (const auto& s : kShow) {
+    if (t < s.seconds) { world_->walker_command(trainer_.duck, s.forward, 0, s.turn, 0.5f); return; }
+    t -= s.seconds;
+  }
 }
 
 bool Studio::start_stage(TrainerStage stage, const game::Level& level, ActorId duck, game::SimMode mode) {

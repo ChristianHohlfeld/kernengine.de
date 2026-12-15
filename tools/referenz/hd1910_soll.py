@@ -15,8 +15,10 @@ SOLL.json   the SOLL that tools/referenz/pollen_soll.py wrote: the HD-1910's ben
 
 The same five runs, loads and commands as the XL330's bench (pollen_soll.py PRUEFSTAND), at the
 nominal 7.4 V without sag, the motor alone (no bus delay). The spec as bam/mjlab.py BamActuator.edit_spec
-builds it for training: a torque motor limited to the highest battery's stall torque, joint damping and
-frictionloss left to BAM, BAM's stiff friction row; the armature is set by BAM's controller.
+builds it for training - a torque motor, joint damping and frictionloss left to BAM, BAM's stiff
+friction row; the armature is set by BAM's controller - with the torque's ceiling as a run on one
+battery has it (Pollen's scripts/infer_policy.py load_mujoco_with_bam: vin x kt / R; mjlab's training
+takes the highest battery it draws).
 """
 import json
 import os
@@ -30,8 +32,7 @@ import pollen_soll  # noqa: E402  (the bench: PRUEFSTAND, signal, BENCH_XML, STE
 
 FIT = "src/mjlab_microduck/robot/xgoduck/params/1910_m6.json"
 KP_FW = 5.0          # xgoduck_constants.py: kp_fw
-VIN = 7.4            # BAM's STS3215 default, the low end of the trained 7.4-8.0 V
-VIN_MAX = 8.0        # bam/mjlab.py: forcerange from max(vin_range)
+VIN = 7.4            # BAM's STS3215 default
 # bam/mjlab.py BamActuator._STIFF_SOLREF_FRICTION / _STIFF_SOLIMP_FRICTION (stiff_frictionloss, on by default)
 SOLREF_FRICTION = (-5.0e4, -2.0e2)
 SOLIMP_FRICTION = (0.99, 0.9999, 0.001, 0.5, 2.0)
@@ -48,7 +49,7 @@ def bench(fit, folder, spec):
     # bam/feetech/actuator.py creates its rate-limited goal in load_log, which a controller never calls;
     # xgoduck_rl (actuator/friction_dr_bam.py) seeds it with 0 so, and so does BAM's bench (zeros).
     model_bam.actuator.q_target_smooth = 0.0
-    force_limit = VIN_MAX * model_bam.kt.value / model_bam.R.value
+    force_limit = VIN * model_bam.kt.value / model_bam.R.value
 
     xml = os.path.join(folder, f"pruefstand_hd1910_{label}.xml")
     with open(xml, "w") as f:

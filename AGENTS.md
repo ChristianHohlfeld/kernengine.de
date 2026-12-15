@@ -4,7 +4,7 @@ Diese Datei sagt, wo das Projekt steht, woran gerade gearbeitet wird und nach we
 Teilschritt im selben Pull Request fortgeschrieben: Wer einen Schritt abschließt, trägt ihn unter „Stand“ ein und rückt
 „Woran gearbeitet wird“ nach. Was hier steht, ist gemessen oder im Code nachgesehen – Vermutungen gehören nicht hinein.
 
-Zuletzt fortgeschrieben: 2026-12-09 (Teilschritt 1).
+Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 1, auf den Stand von `main` gebracht).
 
 ## Was Kern ist und was gilt
 
@@ -49,6 +49,13 @@ Die Lücke, um die es geht:
   dass beide gleich fliegen, `kern/games/spawncity/BLUEPRINTS.md`). „Package Game“ packt das Modul des Editors ein, also
   Interpreter und JIT. Der Projekt-Build war gegen die Quelle 10–13 % langsamer (g++ -O3 ohne LTO; mit clang nicht
   gemessen). Kein CI-Job misst Tempo.
+
+## Andere Arbeitsstränge auf `main`
+
+Neben dem Blueprint-Strang arbeiten andere Sitzungen an der Ente: Lehrer-Training nach Pollens Rezepten (Laufen,
+Aufstehen, das eine Netz „velstand“), der Servo HD-1910 (Messfahrten, Fits), `kern_robotd` auf dem Roboter und der
+Server „mag“ (`kern/docs/lehrer-mag.md`). Diese Datei beschreibt den Blueprint-Strang; wer an der Ente arbeitet, folgt
+den Pull Requests #115–#143 und den Dokumenten dort. Beide Stränge teilen `main`, die CI und die Regeln unten.
 
 ## Woran gearbeitet wird
 
@@ -107,7 +114,7 @@ machen.
   `kern/games/spawncity/tests/studio_play.mjs` (SpawnCity im Editor), `kern/games/spawncity/tests/run_tests.sh`.
 - Tempo: `kern/games/spawncity/tests/tempo/run.sh`.
 - CI (`.github/workflows/`): „CI“ (`ci.yml`: Tests, Build, Browser-Tests, `deploy` nach `gh-pages`), „SpawnCity“
-  (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–50 Minuten.
+  (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–60 Minuten; der Bau-Job darf 75 Minuten.
 
 ## Wo was steht
 

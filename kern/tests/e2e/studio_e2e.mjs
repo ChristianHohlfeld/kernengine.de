@@ -672,6 +672,35 @@ const vpCenter = async (page, i = 0) => {
             "project: ?project= of another page is refused");
       await linked.close();
     }
+    // SpawnCity, whose Blueprints this editor carries as their classes: Begin Play is no node of one of its libraries,
+    // and a change of a program Blueprint - after which it and the Blueprints that use it run in the interpreter, many
+    // times slower (Chris, 14.12.2026: the editor at 1 fps) - pauses the game's world in the viewport instead of
+    // stalling the editor; undo brings it back as it was built (Studio::start_world_preview)
+    {
+      const sc = await ctx.newPage();
+      sc.on("pageerror", e => errors.push("spawncity: " + e.message));
+      await sc.goto(base + "/generated/studio.html?project=/kern/games/spawncity/level/spawncity.kproject");
+      await sc.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
+      const native = async () => (await status(sc)).worldPreview?.logic?.native || 0;
+      check(await until(async () => await native() > 0, 240000), "spawncity: its world in the viewport, its Blueprints as their classes");
+      check((await cmd(sc, {cmd: "logicOpen", program: "spiel_cpp"})).ok, "spawncity: spiel_cpp opens");
+      // (how quick this browser draws the editor with the game's world as its classes: the measure below; a runner's
+      // software GL draws few frames anyway)
+      const framesIn2s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(2000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
+      const quick = await framesIn2s();
+      const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
+      check(!(pal.items || []).some(i => i.type === "event.begin"), "spawncity: a library's palette has no Begin Play");
+      const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
+      check(!begin.ok && /a library keeps nothing/.test(begin.error || ""), "spawncity: Begin Play is not taken into a library");
+      check((await cmd(sc, {cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok, "spawncity: a node added to spiel_cpp");
+      check(await until(async () => (await state(sc)).log.some(e => /runs in the interpreter/.test(e[1])) && !(await status(sc)).worldPreview, 60000),
+            "spawncity: the changed game's world waits and says why");
+      const meanwhile = await framesIn2s();
+      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})`);
+      check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
+      check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
+      await sc.close();
+    }
     // Play Project (docs/studio.md): the program Blueprint that implements App plays in the viewport - it starts a
     // level of the project, its widget is drawn over the viewport, Escape stops and the editor is back
     check((await cmd(page, {cmd: "logicOpen", program: "Spiel"})).ok, "play project: the App Blueprint opens");
@@ -912,7 +941,21 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await page.tap('#menubar .mb[data-menu="window"]');
   await until(() => page.locator(".menu").isVisible());
   await page.locator(".menu .mi", {hasText: "Content Drawer"}).tap();
-  await expect(["#playBtn", "#simBtn"], "Play and Simulate with the content drawer open");
+  await expect(["#playBtn", "#simBtn", "#drawerClose"], "Play, Simulate and the drawer's close button with the content drawer open");
+  // One sheet at a time, each closed the same way: the drawer put the panels away; the panels put the drawer away.
+  check(await until(async () => !(await page.locator("#side").isVisible())), `${tag}: the drawer puts the panels sheet away`);
+  await page.tap("#logBtn");
+  check(await until(async () => await page.locator("#logPane").isVisible() && !(await page.locator("#placePane").isVisible())), `${tag}: Output Log shows the log in the open drawer`);
+  await page.tap("#logBtn");
+  check(await until(() => page.locator("#drawer").isHidden()), `${tag}: Output Log again puts the drawer away`);
+  await page.tap("#drawerBtn");
+  check(await until(async () => await page.locator("#placePane").isVisible()), `${tag}: Content Drawer shows the content again`);
+  await page.tap("#panelsBtn");
+  check(await until(async () => await page.locator("#side").isVisible() && await page.locator("#drawer").isHidden()), `${tag}: the panels sheet puts the drawer away`);
+  {
+    const [view, side] = await page.evaluate(() => ["#viewArea", "#side"].map(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+    check(viewport.width > viewport.height ? view[2] <= side[0] + 1 : view[3] <= side[1] + 1, `${tag}: the sheet is docked beside the viewport, not over it`);
+  }
   await page.tap("#sideClose");
   await cmd(page, {cmd: "logicOpen", owner: 0});
   await expect(["#playBtn", "#simBtn", "#panelsBtn"], "Play and Simulate with the Logic editor open");
@@ -1235,9 +1278,17 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(apart(await pose(), home) > 0.05, "Lehrer on a phone: the finger poses real joints");
   await page.tap("#trCapture");
   check(await until(async () => (await state(page)).trainer.motion.keys.length === 2), "Lehrer on a phone: a tap on + Keyframe takes the pose");
-  // The panel is the sheet over the stage, as the editor's panels are.
+  // The panel is a sheet docked below the stage: folded to its head while one poses, unfolded by the head's
+  // fold button or the panels button - and the stage's bar stays under the fingers either way.
+  check(await reachable("#trainerFold") && await reachable("#trainerClose") && !(await page.locator("#trainer").isVisible()), "Lehrer on a phone: the sheet is folded to its head, with its fold and close buttons");
+  await page.tap("#trainerFold");
+  check(await until(() => page.locator("#trainer").isVisible()) && await until(() => reachable("#trCapture")), "Lehrer on a phone: the fold button unfolds the sheet; + Keyframe stays reachable above it");
+  await page.tap("#logBtn");
+  check(await until(async () => await page.locator("#logPane").isVisible() && !(await page.locator("#trainer").isVisible())) && await reachable("#drawerClose"), "Lehrer on a phone: the Output Log folds the Lehrer's sheet; its close button is at hand");
+  await page.tap("#drawerClose");
+  check(await until(() => page.locator("#drawer").isHidden()) && await reachable("#trainerFold"), "Lehrer on a phone: closing the log leaves the folded sheet");
   await page.tap("#panelsBtn");
-  check(await until(() => page.locator("#trainerPanel").isVisible()), "Lehrer on a phone: the panels button opens the Lehrer's panel as a sheet");
+  check(await until(() => page.locator("#trainer").isVisible()), "Lehrer on a phone: the panels button opens the Lehrer's panel as a sheet");
   await page.locator("#trStart").scrollIntoViewIfNeeded();
   check(await until(() => reachable("#trStart")), "Lehrer on a phone: Start is touch-sized in the sheet");
   check(await page.locator("#trKeys .tr-key").count() === 2 && !(await page.locator("#sideTabs").isVisible()), "Lehrer on a phone: the sheet shows the Lehrer, not the editor's tabs");
@@ -1246,6 +1297,239 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Lehrer on a phone: no horizontal page scroll");
   check(errors.length === 0, "Lehrer on a phone: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await ctx.close();
+}
+
+// ---- The Lehrer and mag: a training for one's own robot (its servos, its weight), Pollen's recipes
+// (walking, getting up), ending by mag's checks. mag itself is not here: its service
+// (kern/tools/lehrer_remote.py, held to the same job by kern/tests/lehrer_remote_test.py) is stood in
+// for by answers to the page's requests - what the panel offers, what it posts, what it shows. -------
+{
+  const MAG = "https://mag.test:8443";
+  const walking = fs.readFileSync(new URL("../../policies/velocity_hd1910.onnx", import.meta.url));
+  const earlier = "11111111-2222-4333-8444-555555555555";
+  /** A mag as the page meets it: 56 workers, the trainer's servos and one of one's own, one earlier walking run. */
+  async function fakeMag(ctx, page) {
+    const mag = {requests: [], posted: null, job: null, refused: []};
+    const build = () => page.evaluate(() => window.KERN_TRAINER_BUILD);
+    await ctx.route(MAG + "/**", async route => {
+      const request = route.request(), path = new URL(request.url()).pathname;
+      const reply = (status, data) => route.fulfill({status, headers: {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+        contentType: Buffer.isBuffer(data) ? "application/octet-stream" : "application/json", body: Buffer.isBuffer(data) ? data : JSON.stringify(data)});
+      if (mag.down) return route.abort("connectionrefused");   // (mag is away: no answer at all)
+      if (request.headers()["x-kern-lehrer"] !== "1") return reply(403, {error: "forbidden"});
+      mag.requests.push(request.method() + " " + path);
+      if (path === "/v1/info") return reply(200, {build: await build(), workers: 56, gpuRequired: true, tasks: ["jump", "stand", "velocity", "standup"],
+        checkedTasks: ["velocity", "standup"], checkEvery: 500, servos: ["xl330", "hd1910", "hd1910-b"], ownServos: ["hd1910-chris"], envsMax: 73});
+      if (path === "/v1/current") return mag.job ? reply(200, mag.job) : reply(404, {error: "no MAG training job"});
+      if (path === "/v1/jobs" && request.method() === "GET") return reply(200, {jobs: [
+        {id: earlier, state: "stopped", taskKind: "velocity", name: "velocity", total: 50000, iteration: 19500, network: true, current: false, started: 1765000000},
+        {id: "99999999-2222-4333-8444-555555555555", state: "done", taskKind: "motion", name: "nod", total: 1500, iteration: 1500, network: true, current: false, started: 1764000000}]});
+      if (path === "/v1/jobs" && request.method() === "POST") {
+        // What the service's validate() takes of a job (lehrer_remote.py), as far as the panel sets it.
+        const body = request.postDataJSON(), bad = [];
+        if (Object.keys(body).some(k => !["id", "build", "task", "iterations", "envs", "seed", "initStd", "learningRate", "servo", "robotMass", "goOnFrom", "endAfterPasses"].includes(k))) bad.push("fields");
+        if (body.build !== await build()) bad.push("build");
+        if (!["jump", "stand", "velocity", "standup"].includes(body.task) && !/^(motion|scenario):\{/.test(body.task)) bad.push("task");
+        if (!Number.isInteger(body.envs) || body.envs < 1 || body.envs > 73) bad.push("envs");
+        if (!Number.isInteger(body.iterations) || body.iterations < 1 || body.iterations > 100000) bad.push("iterations");
+        if (body.servo !== undefined && !["xl330", "hd1910", "hd1910-b", "hd1910-chris"].includes(body.servo)) bad.push("servo");
+        if (body.robotMass !== undefined && !(typeof body.robotMass === "number" && body.robotMass >= 0.3 && body.robotMass <= 2)) bad.push("robotMass");
+        if (body.endAfterPasses !== undefined && !(Number.isInteger(body.endAfterPasses) && body.endAfterPasses >= 1 && body.endAfterPasses <= 100)) bad.push("endAfterPasses");
+        if (body.goOnFrom !== undefined && !(Array.isArray(body.goOnFrom) && body.goOnFrom.length <= 32 && body.goOnFrom.every(j => /^[a-f0-9-]{36}$/.test(j)))) bad.push("goOnFrom");
+        if (bad.length) { mag.refused.push(bad.join(",")); return reply(400, {error: "invalid " + bad[0]}); }
+        mag.posted = body;
+        const {id, build: _, goOnFrom, ...config} = body;
+        if (goOnFrom?.includes(earlier)) config.goOnFrom = earlier;   // (the furthest of its task and servos)
+        mag.job = {id, state: "running", message: "Learning on MAG", stats: null, report: null, network: null, networkIteration: 0, workers: 56, gpus: 2,
+          total: body.iterations, envs: body.envs, taskKind: body.task.split(":", 1)[0], config, build: body.build, interrupted: false};
+        return reply(200, mag.job);
+      }
+      const job = mag.job;
+      if (job && path === "/v1/jobs/" + job.id) return reply(200, job);
+      if (job && path === "/v1/jobs/" + job.id + "/history") return reply(200, {history: [{it: 19501, ret: 3.1, len: 18}, {it: 20000, ret: 3.4, len: 19, report: job.report}]});
+      if (job && path === "/v1/jobs/" + job.id + "/network/" + job.network) return reply(200, walking);
+      if (job && path === "/v1/jobs/" + job.id + "/stop") { job.state = "stopped"; job.message = "Stopped; latest network and checkpoint kept"; return reply(200, job); }
+      return reply(404, {error: "not found"});
+    });
+    return mag;
+  }
+  /** mag chosen under Where, its address entered: the panel asks it what it trains. */
+  const chooseMag = async page => {
+    await page.selectOption("#trCompute", "mag");
+    await page.fill("#trRemoteUrl", MAG);
+    await page.locator("#trRemoteUrl").blur();
+  };
+  const options = (page, select) => page.locator(select + " option").evaluateAll(list => list.map(o => (o.disabled ? "-" : "") + o.value));
+
+  const {ctx, page, errors} = await openStudio(base + "/generated/studio.html?train=1", {width: 1280, height: 800});
+  const mag = await fakeMag(ctx, page);
+  await until(() => page.locator("#trWhat").isVisible());
+  check(JSON.stringify(await options(page, "#trWhat")) === '["motion","-velocity","-standup"]' && !(await page.locator("#trRobot").isVisible()) && !(await page.locator("#trChecks").isVisible()),
+        "Lehrer and mag: on this device the Lehrer offers the level's motion; no robot, no checks");
+  check(/trained on mag/.test(await page.locator("#trWhatNote").textContent()), "Lehrer and mag: the panel says walking and getting up are mag's");
+  await chooseMag(page);
+  check(await until(async () => JSON.stringify(await options(page, "#trWhat")) === '["motion","velocity","standup"]'), "Lehrer and mag: once mag has answered, its recipes can be chosen");
+  check(JSON.stringify(await options(page, "#trServo")) === '["xl330","hd1910","hd1910-b","hd1910-chris"]' && await page.inputValue("#trServo") === "xl330" && await page.locator("#trRobot").isVisible(),
+        "Lehrer and mag: the robots are the ones mag names (/v1/info), Pollen's servos first");
+  check(!(await page.locator("#trChecks").isVisible()) && await page.inputValue("#trIterations") === "1500" && await page.locator('[data-tsec="motion"]').isVisible(),
+        "Lehrer and mag: the level's motion stays what it was (1500 iterations, no end by checks)");
+  await page.selectOption("#trWhat", "velocity");
+  check(await page.inputValue("#trIterations") === "50000" && await page.inputValue("#trEnvs") === "73", "Lehrer and mag: walking proposes Pollen's upper bound and mag's ducks (4096 over its 56 workers: 73 each)");
+  check(await page.locator("#trChecks").isVisible() && await page.isChecked("#trEndByChecks") && await page.inputValue("#trPasses") === "3" && await page.locator("#trGoOnRow").isVisible() && await page.isChecked("#trGoOn"),
+        "Lehrer and mag: a recipe ends by mag's checks (3 passed in a row) and goes on from an earlier training, unless unticked");
+  check(!(await page.locator('[data-tsec="motion"]').isVisible()) && !(await page.locator("#trainerBar").isVisible()), "Lehrer and mag: a recipe has no keyframes - the posing step and its bar are put away");
+  check(/every 500 iterations/.test(await page.locator("#trChecksNote").textContent()), "Lehrer and mag: the panel says how often mag checks (mag's own number)");
+  await page.selectOption("#trServo", "hd1910");
+  await page.fill("#trMass", "3");
+  await page.locator("#trMass").blur();
+  check(await until(async () => /between 0\.3 and 2 kg/.test(await page.locator("#trPlan").textContent())), "Lehrer and mag: a weight no duck has is said before Start");
+  await page.click("#trStart");
+  check(await until(async () => /between 0\.3 and 2 kg/.test(await page.locator("#trStatus").textContent())) && !mag.posted && !(await page.evaluate(() => window.KernStudio.training)), "Lehrer and mag: Start does not send it");
+  await page.fill("#trMass", "0,82");
+  await page.locator("#trMass").blur();
+  const plan = await until(async () => { const t = await page.locator("#trPlan").textContent(); return /hd1910, 0\.82 kg/.test(t) && t; });
+  check(/^Walking \(Pollen's recipe\) for hd1910, 0\.82 kg: at most 50.000 iterations with 4.088 ducks \(56 workers × 73\)\. It ends when 3 checked networks in a row have passed\.$/.test(plan || ""),
+        "Lehrer and mag: the plan says in a sentence what Start begins - the iterations are the most it may take" + (plan ? "" : ": " + await page.locator("#trPlan").textContent()));
+  await page.click("#trStart");
+  check(await until(() => !!mag.posted), "Lehrer and mag: Start posts the training to mag" + (mag.refused.length ? " (refused: " + mag.refused.join(" | ") + ")" : ""));
+  const posted = mag.posted || {};
+  check(posted.task === "velocity" && posted.servo === "hd1910" && posted.robotMass === 0.82 && posted.endAfterPasses === 3 && posted.iterations === 50000 && posted.envs === 73 && posted.seed === 1,
+        "Lehrer and mag: the job carries the recipe, the servos, the weight, the end by checks and the upper bound: " + JSON.stringify({...posted, id: undefined, build: undefined}));
+  check(JSON.stringify(posted.goOnFrom) === JSON.stringify([earlier]) && mag.requests.indexOf("GET /v1/jobs") < mag.requests.indexOf("POST /v1/jobs"),
+        "Lehrer and mag: it may go on from mag's earlier trainings of the same task (the walking run, not the motion)");
+  check(await until(async () => (await page.locator("#trNote").textContent()) === "Goes on from mag's training 11111111."), "Lehrer and mag: the panel says which training it goes on from");
+  check(await page.locator("#trWhat").isDisabled() && await page.locator("#trServo").isDisabled() && await page.locator("#trMass").isDisabled() && await page.locator("#trEndByChecks").isDisabled(),
+        "Lehrer and mag: what runs is not changed while it runs");
+  // mag trains: progress, the check on the tiles, the network on the stage and at hand.
+  const report = {stand: {speed: 0.01, rate: 0, touchdowns: 0}, forward: {speed: 0.24, rate: 0.01, touchdowns: 3.4}, turn: {speed: 0.02, rate: 0.79, touchdowns: 3.1}, falls: 0};
+  Object.assign(mag.job, {stats: {iteration: 20000, steps: 5e8, episodes: 100, meanReturn: 3.4, meanLength: 950, meanStd: 0.4, collectSeconds: 10, learnSeconds: 5, sps: 6500}, report, network: "7", networkIteration: 20000});
+  check(await until(async () => (await page.locator('[data-stat="fwd"] b').textContent()) === "0.24 m/s" && (await page.locator('[data-stat="it"] b').textContent()) === "20000", 20000),
+        "Lehrer and mag: the run's progress and its walking check are on the tiles");
+  check(await until(() => page.evaluate(() => window.KernStudio.trainer.onnx?.task === "velocity" && window.KernStudio.trainer.onnx.iteration === 20000), 20000) &&
+        await until(async () => (await state(page)).trainer?.testing === "lehrer_walk", 30000), "Lehrer and mag: the run's walking network walks on the stage");
+  check(await page.locator("#trDownload").isEnabled() && await page.locator("#trToDuck").isVisible(), "Lehrer and mag: the network can be downloaded, and sent to the real duck");
+  const [net] = await Promise.all([page.waitForEvent("download"), page.click("#trDownload")]);
+  check(net.suggestedFilename() === "velocity_kern.onnx" && fs.statSync(await net.path()).size === walking.length, "Lehrer and mag: the download is mag's network");
+  // mag's check ends it (kern/tools/mag-bericht.sh asks the service to stop the job).
+  Object.assign(mag.job, {state: "stopped", message: "Stopped; latest network and checkpoint kept"});
+  check(await until(() => page.evaluate(() => !window.KernStudio.training), 20000) && /by its checks \(its last 3 checked networks passed\)/.test(await page.locator("#trStatus").textContent()),
+        "Lehrer and mag: ended on mag, the panel says by what: " + await page.locator("#trStatus").textContent());
+  check(await page.locator("#trRemoteContinue").isVisible() && await page.inputValue("#trWhat") === "velocity" && await page.inputValue("#trServo") === "hd1910",
+        "Lehrer and mag: it can be continued, and the panel stays set to the robot");
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem("kern-lehrer.robot.v1"))?.servo) === "hd1910", "Lehrer and mag: the robot is remembered on this device");
+  check(errors.length === 0, "Lehrer and mag: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+  // The walking network to the real duck: handed to the Roboter panel (no duck is here to take it).
+  const pageErrors = [];
+  page.on("pageerror", e => pageErrors.push(e.message));
+  await page.click("#trToDuck");
+  check(await until(() => page.locator("#robotPanel").isVisible()) && await until(async () => /Connect to the duck first/.test(await page.locator("#toast").textContent())),
+        "Lehrer and mag: To the real duck opens the Roboter panel, which asks for the duck first");
+  check(pageErrors.length === 0, "Lehrer and mag: no page errors handing over" + (pageErrors.length ? ": " + pageErrors.join(" | ") : ""));
+  await shot(page, "lehrer-mag.png");
+  await ctx.close();
+
+  // A mag of before these fields (its /v1/info names no tasks, no robots): the panel offers what such
+  // a mag takes - the level's motion for Pollen's servos - and says why.
+  {
+    const old = await openStudio(base + "/generated/studio.html?train=1", {width: 1280, height: 800});
+    await old.ctx.route(MAG + "/**", route => new URL(route.request().url()).pathname === "/v1/info"
+      ? route.fulfill({status: 200, headers: {"Access-Control-Allow-Origin": "*"}, contentType: "application/json", body: JSON.stringify({build: "0".repeat(40), workers: 56, gpuRequired: true})})
+      : route.fulfill({status: 404, headers: {"Access-Control-Allow-Origin": "*"}, contentType: "application/json", body: JSON.stringify({error: "no MAG training job"})}));
+    await chooseMag(old.page);
+    check(await until(async () => /does not say yet what it trains/.test(await old.page.locator("#trWhatNote").textContent())) && JSON.stringify(await options(old.page, "#trWhat")) === '["motion","-velocity","-standup"]' &&
+          JSON.stringify(await options(old.page, "#trServo")) === '["xl330"]' && /does not say yet which robots/.test(await old.page.locator("#trRobotNote").textContent()),
+          "Lehrer and mag: a mag that does not say what it trains gets the level's motion for Pollen's servos, and the panel says so");
+    await old.ctx.close();
+  }
+
+  // A run on mag is followed: mag going away is a lost connection (said, and asked again until it is
+  // back); a fault of the Studio's own is said as one, goes to the console, and is not tried again as
+  // if mag were away.
+  {
+    const lost = await openStudio(base + "/generated/studio.html?train=1", {width: 1280, height: 800});
+    const lmag = await fakeMag(lost.ctx, lost.page);
+    const id = "22222222-2222-4333-8444-555555555555";
+    const stats = iteration => ({iteration, steps: iteration * 1e4, episodes: 100, meanReturn: 3.4, meanLength: 950, meanStd: 0.4, collectSeconds: 10, learnSeconds: 5, sps: 6500});
+    lmag.job = {id, state: "running", message: "Learning on MAG", stats: stats(100), report: null, network: null, networkIteration: 0, workers: 56, gpus: 2, total: 50000, envs: 73,
+      taskKind: "velocity", config: {task: "velocity", iterations: 50000, envs: 73, seed: 1, servo: "hd1910"}, build: "0".repeat(40), interrupted: false};
+    const text = () => lost.page.locator("#trStatus").textContent();
+    const polls = () => lmag.requests.filter(r => r === "GET /v1/jobs/" + id).length;
+    await chooseMag(lost.page);
+    await lost.page.click("#trReconnect");
+    check(await until(async () => await lost.page.evaluate(() => window.KernStudio.training) && (await lost.page.locator('[data-stat="it"] b').textContent()) === "100", 20000) && await lost.page.inputValue("#trServo") === "hd1910",
+          "Lehrer and mag: a training found on mag is followed, with the robot it is for");
+    const clean = lost.errors.length;
+    lmag.down = true;
+    check(await until(async () => /^MAG connection interrupted: .* Reconnecting \.\.\.$/.test(await text()), 20000) && await lost.page.evaluate(() => window.KernStudio.training),
+          "Lehrer and mag: mag going away is a lost connection - the run stays attached: " + await text());
+    lmag.down = false;
+    lmag.job.stats = stats(125);
+    check(await until(async () => (await lost.page.locator('[data-stat="it"] b').textContent()) === "125" && /^Learning/.test(await text()), 20000), "Lehrer and mag: when mag is back, the run goes on being followed");
+    check(clean === 0, "Lehrer and mag: no page errors before mag went away" + (clean ? ": " + lost.errors.join(" | ") : ""));
+    // (a fault of the Studio's own, put into the page: showing the next progress throws)
+    const seen = lost.errors.length;
+    await lost.page.evaluate(() => { window.KernStudio.trainer.stats = () => { throw new TypeError("e2e: a fault of the Studio"); }; });
+    lmag.job.stats = stats(150);
+    check(await until(async () => (await text()) === "Studio error: e2e: a fault of the Studio" && !(await lost.page.evaluate(() => window.KernStudio.training)), 20000) &&
+          await lost.page.locator("#trStatus.err").count() === 1, "Lehrer and mag: a fault of the Studio is the panel's status, with its message: " + await text());
+    check(lost.errors.slice(seen).some(e => /e2e: a fault of the Studio/.test(e)), "Lehrer and mag: the fault is in the console");
+    const before = lmag.requests.length;
+    await lost.page.waitForTimeout(7000);
+    check(lmag.requests.length === before && polls() > 2 && (await text()) === "Studio error: e2e: a fault of the Studio", "Lehrer and mag: after the fault mag is not asked again by itself (7 s: " + (lmag.requests.length - before) + " requests)");
+    await lost.ctx.close();
+  }
+
+  // On a phone, in German: the same choices in the sheet, touch-sized, inside the screen.
+  {
+    const pctx = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
+    const phone = await pctx.newPage();
+    const perrors = [];
+    phone.on("pageerror", e => perrors.push(e.message));
+    await phone.goto(base + "/generated/studio.html?train=1&lang=de");
+    await phone.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 3 && window.KernStudio.state.trainer, null, {timeout: 120000});
+    const pmag = await fakeMag(pctx, phone);
+    await phone.tap("#panelsBtn");
+    await until(() => phone.locator("#trainer").isVisible());
+    await chooseMag(phone);
+    check(await until(async () => JSON.stringify(await options(phone, "#trWhat")) === '["motion","velocity","standup"]'), "Lehrer and mag on a phone: mag's recipes can be chosen in the sheet");
+    await phone.selectOption("#trWhat", "velocity");
+    await phone.selectOption("#trServo", "hd1910-chris");
+    await phone.fill("#trMass", "0,82");
+    await phone.locator("#trMass").blur();
+    /** Is the control inside the screen's width, tall enough for a finger, and not covered (once scrolled to)? */
+    const usable = async (sel, height) => {
+      await phone.locator(sel).scrollIntoViewIfNeeded();
+      return phone.evaluate(([sel, height]) => {
+        const el = document.querySelector(sel), r = el?.getBoundingClientRect();
+        if (!r || r.width < 36 || r.height < height || r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight + 0.5) return false;
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!at && (el.contains(at) || at.contains(el));
+      }, [sel, height]);
+    };
+    const sized = [];
+    for (const [sel, height] of [["#trWhat", 30], ["#trServo", 30], ["#trMass", 30], ["#trPasses", 30], ["label.tr-check:has(#trEndByChecks)", 36], ["label.tr-check:has(#trGoOn)", 36], ["#trStart", 36]])
+      if (!(await usable(sel, height))) sized.push(sel);
+    check(sized.length === 0, "Lehrer and mag on a phone: what, robot, weight, the end by checks and Start are inside the screen and touch-sized" + (sized.length ? ": not " + sized.join(", ") : ""));
+    const said = await phone.evaluate(() => ({what: document.querySelector("#trWhat").selectedOptions[0].textContent, servo: document.querySelector("#trServo").selectedOptions[0].textContent,
+      ends: document.querySelector("label.tr-check:has(#trEndByChecks)").textContent.trim(), plan: document.querySelector("#trPlan").textContent, note: document.querySelector("#trChecksNote").textContent,
+      group: document.querySelector("#trRobot .grp").textContent, robot: document.querySelector("#trRobotNote").textContent}));
+    check(said.what === "Laufen (Pollens Rezept)" && said.servo === "hd1910-chris · eigener, vermessen" && said.ends === "Endet, wenn seine Netze mags Prüfung bestehen" && said.group === "Roboter des Trainings" &&
+          /^Laufen \(Pollens Rezept\) für hd1910-chris, 0\.82 kg: höchstens 50.000 Iterationen mit 4.088 Enten \(56 Worker × 73\)\. Es endet, wenn 3 geprüfte Netze in Folge bestanden haben\.$/.test(said.plan) &&
+          /^mag prüft alle 500 Iterationen/.test(said.note) && /^Für Trainings auf mag/.test(said.robot),
+          "Lehrer and mag on a phone: German like the rest of the Studio" + JSON.stringify(said));
+    await phone.tap("label.tr-check:has(#trEndByChecks)");
+    check(await until(async () => !(await phone.isChecked("#trEndByChecks")) && await phone.locator("#trPasses").isDisabled() && /Es läuft bis zu seiner letzten Iteration/.test(await phone.locator("#trPlan").textContent())),
+          "Lehrer and mag on a phone: a tap on the sentence unticks the end by checks; the plan says it then runs to its last iteration");
+    await phone.tap("label.tr-check:has(#trEndByChecks)");
+    await phone.locator("#trStart").scrollIntoViewIfNeeded();
+    await phone.tap("#trStart");
+    check(await until(() => !!pmag.posted) && pmag.posted.servo === "hd1910-chris" && pmag.posted.robotMass === 0.82 && pmag.posted.endAfterPasses === 3 && pmag.posted.task === "velocity",
+          "Lehrer and mag on a phone: Start posts the training for one's own measured servos" + (pmag.refused.length ? " (refused: " + pmag.refused.join(" | ") + ")" : ""));
+    check(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Lehrer and mag on a phone: no horizontal page scroll");
+    await shot(phone, "lehrer-mag-phone.png");
+    check(perrors.length === 0, "Lehrer and mag on a phone: no page errors" + (perrors.length ? ": " + perrors.join(" | ") : ""));
+    await pctx.close();
+  }
 }
 
 // ---- The Lehrer's old addresses (/lehrer/, /train/) lead into the workspace of the deployed editor -

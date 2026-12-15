@@ -450,7 +450,7 @@ Gelenkgeschwindigkeit 1,2 % (vorher 3,0 %).
 ### Gegenrichtung: ein in Kern trainiertes Netz in Pollens Simulator
 
 Dieselbe Netzdatei läuft in beiden Simulatoren: in Kern mit `kern_lehrer --referenz --laufnetz`, in
-Pollens Simulator mit `pollen_soll.py … --laeufe … [--nur-sohlen]`. Drei Dinge musste dieser
+Pollens Simulator mit `pollen_soll.py … --laeufe … [--wie-training]`. Drei Dinge musste dieser
 Vergleich erst richtigstellen. Jedes ist gemessen.
 
 **1. Der Gelenkanschlag** (oben): ein Fehler in Kern, behoben.
@@ -466,13 +466,17 @@ allen Läufen um das 5- bis 20-Fache. Das betrifft nur den Vergleichsmodus: Im S
 auf dem Roboter liest die Policy Gyro und Lage, wie sie sind.
 
 **3. Was miteinander kollidiert.** Pollens Testszene (`scene.xml`) lässt Rumpf, Hüften, Beine und
-Kiefer des Roboters auch **gegeneinander** stoßen, mit Reibung. Das Training (mjlab,
-`FULL_COLLISION`) kennt nur die Sohlen (Reibung 1) und die Servogehäuse (ohne Reibung), und so baut
-Kern den Roboter. Pollens eigenes Netz berührt sich in den Läufen oben nicht selbst; ein Netz, das
+Kiefer des Roboters auch **gegeneinander** stoßen, mit Reibung. Das Lauftraining (mjlab,
+`robot_walk.xml`) lässt den Boden nur die Sohlen berühren und von den eigenen Teilen nur Akkuhalter
+und Unterschenkel aneinander stoßen (unten, „Was beim Laufen-Lernen kollidiert“). Pollens eigenes Netz
+berührt sich in den Läufen oben nicht selbst; ein Netz, das
 ein Bein weit eindreht, reibt in der Testszene mit dem Bein am Rumpf (im Versuch 3,6 N) und bleibt
 hängen. Das ist ein Unterschied zwischen Pollens Testszene und Pollens Training, kein Unterschied
-der Physik: Mit `--nur-sohlen` stoßen in Pollens Simulator nur die Sohlen, wie im Training, solange
-der Roboter steht.
+der Physik. Die Tabelle unten ist mit einem Schalter gemessen, der in Pollens Simulator alles außer
+den Sohlen abschaltete (`--nur-sohlen`, bis 14.12.2026): Das hielt man für das Trainingsmodell. Es
+ist es nicht ganz – im Training stoßen auch Akkuhalter und Unterschenkel an. Der Schalter heißt jetzt
+`--wie-training` und nimmt Pollens Szene des Laufrezepts (`scene_walk.xml`, die Sohlen mit Priorität
+1); die Zahlen der Tabelle sind nicht neu gemessen (die Versuchsnetze A und B gibt es nicht mehr).
 
 Gemessen mit zwei Versuchsnetzen (Pollens Laufnetz, in Kern weitertrainiert; A auf der alten Physik,
 B nach der Korrektur des Gelenkanschlags auf Vorwärtsgehen mit 0,3 m/s):
@@ -490,14 +494,55 @@ B nach der Korrektur des Gelenkanschlags auf Vorwärtsgehen mit 0,3 m/s):
 beiden Simulatoren dasselbe tut.) Das SOLL nennt jetzt je Lauf, in wie vielen Ticks der Roboter sich
 selbst berührt (`eigenkontakte`), und der Bericht führt es auf.
 
-Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Ein in Kern
-trainiertes Netz erfährt davon so wenig wie eines aus Pollens Training.
+Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Pollens
+Training erfährt davon nur an Akkuhalter und Unterschenkeln; Kerns Training hat dazu die übrigen
+Druckteile und Gehäuse (`docs/walker.md`, „Selbstkollision“).
+
+### Was beim Laufen-Lernen kollidiert
+
+`tools/referenz/kollisionen.py MICRODUCK_RL MJLAB KERN_LEHRER` baut Pollens Modell, wie das Lauftraining
+es baut, und hält Kerns Ente dagegen; die CI rechnet es in jedem Lauf (`pollen-referenz.yml`, mjlab am
+Stand aus `quelle.json`). Nichts davon ist abgeschrieben: Pollens `microduck_constants.py` läuft selbst
+(der Roboter, den `microduck_velocity_env_cfg.py` nennt, sein `spec_fn`, seine `collisions`), mjlabs
+`CollisionCfg.edit_spec` läuft selbst (mjlabs Paket lässt sich ohne Warp nicht laden; seine zwei Dateien
+`utils/spec_config.py` und `utils/spec.py` laufen unverändert), MuJoCo übersetzt, und aus dem fertigen
+Modell wird gelesen, welche Geome kollidieren können (MuJoCos Filter: `contype`/`conaffinity`, nie
+zwei Geome eines Körpers, nie Eltern und Kind) und mit welcher Reibung (`mj_contactParam`).
+
+Ergebnis (mjlab 1.3.0, MuJoCo 3.10.0, 14.12.2026): `robot_walk.xml` hat 75 Geome, 73 ohne Namen.
+`edit_spec` ändert zwei, die Priorität der Sohlen von 0 auf 1. `spec.geom("")`, das `disable_other_geoms`
+für alle unbenannten Geome aufruft, trifft ein einziges Geom (ein Lager am Rumpf, `contype` 0).
+
+| Kollidierendes Geom | `contype` / `conaffinity` | `condim` | Priorität | Reibung |
+|---|---|---|---|---|
+| `trunk_base` / `power_support` (Akkuhalter) | 2 / 2 | 3 | 0 | 1 |
+| `leg` / `leg` (linker Unterschenkel) | 2 / 2 | 3 | 0 | 1 |
+| `leg_2` / `leg` (rechter Unterschenkel) | 2 / 2 | 3 | 0 | 1 |
+| `ankle_left` / `left_foot_collision` | 1 / 1 | 3 | 1 | 1 |
+| `ankle_right` / `right_foot_collision` | 1 / 1 | 3 | 1 | 1 |
+
+Der Boden (`contype` 1) trifft die beiden Sohlen. Eigene Teile gegeneinander: Akkuhalter × linker
+Unterschenkel, Akkuhalter × rechter Unterschenkel, Unterschenkel × Unterschenkel, Sohle × Sohle, jedes
+mit Reibung 1 und `condim` 3.
+
+Kern (`kern_lehrer --kollisionen --task velocity`: jede Form der Trainingsente mit Glied, Teil,
+Kollisionskanälen, Reibung, Priorität, und die Gliederpaare, die nie kollidieren) muss erfüllen:
+Den Boden berühren dieselben Teile; jedes Paar aus Pollens Training kollidiert auch in Kern, mit
+derselben Reibung. Was Kern darüber hinaus kollidieren lässt, wird gezählt, nicht bemängelt: 1741 Paare
+von Formen zwischen 90 Gliederpaaren (Kerns eigene Druckteile und Gehäuse). Dieselbe Rechnung prüft, dass
+die Szene, die die anderen SOLL-Läufe für „wie im Training“ nehmen (`pollen_soll.py --wie-training`,
+`belohnung_soll.py`: `scene_walk.xml` mit Sohlenpriorität 1), genau das kollidieren lässt, was das mit
+mjlab gebaute Modell kollidieren lässt.
+
+Stand vor dem 14.12.2026, mit derselben Rechnung gemessen: Der Akkuhalter fehlte Kern (beide Paare
+mit ihm gingen hindurch), und Unterschenkel gegen Unterschenkel hatte Reibung 0 statt 1 – die Prüfung
+schlägt auf diesem Stand mit genau diesen drei Zeilen fehl.
 
 ### Die Belohnungen des Laufrezepts in beiden Simulatoren
 
 `tools/referenz/belohnung_soll.py` lässt ein Netz unter denselben Kommandos (stehen, vor 0,2 m/s,
-drehen 0,5 rad/s) in Pollens Simulator (MuJoCo + BAM, nur die Sohlen stoßen an, wie `robot_walk.xml`
-unter `FULL_COLLISION`) und in Kerns Aufgabe `velocity` laufen (`kern_lehrer --trace … --kommando
+drehen 0,5 rad/s) in Pollens Simulator (MuJoCo + BAM, der Roboter kollidiert wie im Lauftraining:
+`scene_walk.xml`, oben „Was beim Laufen-Lernen kollidiert“) und in Kerns Aufgabe `velocity` laufen (`kern_lehrer --trace … --kommando
 vx,vy,wz`). Auf Pollens Seite rechnet es jeden Anteil der Belohnung mit mjlabs Formeln (mjlab 1.3.0,
 `tasks/velocity/mdp/rewards.py`) aus MuJoCos eigenen Größen, mit Pollens Gewichten. Es vergleicht je
 Anteil die Summe über den Lauf; Grenze 15 % der größeren Summe oder 0,5 absolut (zwei Simulationen
@@ -511,6 +556,116 @@ Zweig mit `n.onnx`, etwa ein Trainingsergebnis `versuch/training-ergebnis-…`).
 Netz, das Kern noch mit Gehäusen und Schalen trainiert hatte: Es lag auf der Seite und rutschte, in
 Kern aufrecht 0,52 und Luftzeit 28, bei Pollen aufrecht 4,8 und Luftzeit 0,1. Seitdem stoßen auch in
 Kern beim Laufen nur die Sohlen an (`docs/lehrer.md` Abschnitt 10).
+
+### Die Belohnungen des Aufstehrezepts in beiden Simulatoren
+
+Das Aufstehrezept (`kern/src/lehrer/standup.cpp`, `docs/lehrer.md` Abschnitt 11) prüft
+`tools/referenz/aufstehen_soll.py` in drei Schritten; die CI rechnet sie in jedem Lauf mit Pollens
+`alpha_stand.onnx` (Schritt „Stand-up rewards“, Ausgabe `referenz/aufstehen.txt`, Kerns Läufe in
+`referenz/aufstehen/`).
+
+**1. Das Rezept kommt aus Pollens Datei.** Das Skript liest `microduck_standup_env_cfg.py` selbst: jeden
+Belohnungsterm mit Funktion, Gewicht und Parametern, jeden Lehrplan mit seinen Stufen, die Parameter von
+`set_random_ground_state`. Nichts davon ist abgeschrieben. Abgeschrieben sind nur die vier Terme, die das
+Rezept aus mjlabs Laufaufgabe behält (`body_ang_vel`, `angular_momentum`, `dof_pos_limits` −1,
+`action_rate_l2`; mjlab ist in der CI nicht ausgecheckt), und die Formeln selbst: Pollens `mdp.py` und
+mjlabs `rewards.py` in numpy, jede unter dem Namen ihrer Funktion. Das ergibt 20 Terme – dieselben 20,
+die Kern nennt.
+
+**2. Die Formeln auf denselben Zuständen.** Kern lässt `alpha_stand` aus einem gehaltenen Start laufen
+(`kern_lehrer --trace … --task standup --start S [--befehle] --runde N --zustand F`) und schreibt je Tick,
+was seine Aufgabe liest (Rumpfhöhe, Lage, Geschwindigkeit, Gelenke, Aktion, Befehle, Servomomente,
+Drehimpuls, Selbstkontakte), und jeden Anteil. Pollens Formeln auf **genau diesen Zuständen** müssen
+Kerns Anteile ergeben, Tick für Tick: Zwischen beiden steht kein Simulator, also zählt keine
+Abweichung der Bahnen. Grenze: 0,1 % des Anteils plus ein Millionstel seines größten Werts im Lauf
+(Kern rechnet mit 32 Bit; gemessen weicht ein Anteil höchstens 0,011 % ab, dort, wo er durch null
+geht). 18 Läufe zu 300 Ticks: aus allen fünf Starts in der letzten Lehrplanstufe (ab Runde 4000), je einmal im schlichten
+Stand und einmal mit den Kopf- und Körperbefehlen des Rezepts, wie Kern sie zieht (sie müssen in den
+Bereichen dieser Stufe liegen); dazu stehend mit Befehlen in jeder Runde, in der ein Lehrplan ein
+Gewicht ändert (0, 500, 750, 1000, 1250, 1500, 2500, 3000).
+
+Gemessen (13.12.2026): **alle 20 Terme in allen 18 Läufen gleich**; die größte Abweichung ist 0,08 der
+Grenze (`height_stand_l1`). Jeder Term gab in mindestens einem Lauf etwas.
+
+Was diese Läufe beweisen, misst das Skript selbst: Es ändert der Reihe nach jede der 62 Zahlen des
+Rezepts, von denen eine Belohnung abhängt (Gewichte, jede Stufe eines gestuften Gewichts, Breiten, Tore),
+um 5 % und verlangt, dass die Prüfung es merkt. **61 von 62 merkt sie.** Nicht: `max_height` von
+`com_upward_velocity` (0,125 m) – der Rumpf von `alpha_stand` ist beim Aufsteigen nie darüber; Kern hat
+die Zahl wie das Rezept (gelesen, nicht gerechnet). Ändert sich diese Liste, scheitert der Lauf.
+**In `standup.cpp` ist damit kein Fehler in Formel, Gewicht, Vorzeichen, Tor, Einheit oder gestuftem
+Gewicht gefunden.** (Mit einer festen Grenze von 2 · 10⁻⁶ je Tick, dem ersten Ansatz, blieben die
+Gewichte der beiden kleinsten Terme unbemerkt, `angular_momentum` und `joint_torque_rate_l2`: Ihre
+Anteile sind je Tick kleiner als diese Grenze. Deshalb hängt die Grenze jetzt am Term.) Auch die Starts
+stimmen: Kerns gehaltene Starts sind die
+von `set_random_ground_state` ohne Würfel (Gier 0, keine Neigung, kein Gelenkrauschen, Rückenlage 0 oder
+90° gerollt). Bauch- und Rückenlage kommen 0,02° verdreht an (1,7 · 10⁻⁴ im Quaternion): Kern legt den
+Rumpf über Eulerwinkel aus, und ±90° Nicken ist deren singuläre Lage. Und eine Kleinigkeit am Rand:
+Kerns Home-Pose ist der Keyframe `STAND` aus Pollens Szene, Pollens Training und Skript zählen die
+Gelenke von derselben Pose mit vier Nachkommastellen (`HOME_FRAME`, `DEFAULT_POSE`) – bis 4 · 10⁻⁵ rad
+daneben.
+
+**3. Die beiden Simulatoren.** Aus dem Zustand, in dem Kern startete, und unter Kerns Befehlen Tick für
+Tick steht `alpha_stand` in Pollens Simulator auf (MuJoCo + BAM, `pollen_soll.run` mit Start und
+Szene). Jeder Term wird aus MuJoCos eigenen Größen gerechnet, so wie mjlab sie liest: abgeleitete Größen
+(Lage, Geschwindigkeit, Sensoren) einen Physikschritt alt, Gelenkwinkel aktuell (`ManagerBasedRlEnv.step`;
+gemessen macht das 0,04 von 61 in der Summe einer Episode aus). Verglichen wird je Term die Summe über
+die Episode (6 s), Grenze wie beim Laufrezept: 15 % der größeren Summe oder 0,5 absolut.
+
+Der Roboter des SOLL ist der, auf dem das Rezept trainiert: `scene.xml`, also `robot_groundcontact.xml`.
+(mjlabs `FULL_COLLISION` ändert daran nur die Priorität der Sohlen: Nachgerechnet mit mjlabs
+`CollisionCfg.edit_spec` und MuJoCo 3.10.0 bleiben die unbenannten Kollisionsgeometrien, wie die XML sie
+hat – `spec.geom("")` trifft nur die erste unbenannte Geometrie, und die kollidiert ohnehin nicht. Es
+stoßen die Sohlen und acht Druckteile an.) Daneben, zum Lesen und nicht bewertet, Pollens Modell, in dem
+jedes Teil kollidiert (`scene_allcollisions.xml`). Kerns Ente ist die des Rezepts
+(`game::DuckCollisions::standup`; `tools/referenz/kollisionen.py --standup` hält sie Teil für Teil gegen
+Pollens Modell: 10 Teile am Boden, 40 Paare).
+
+Gemessen (15.12.2026), schlichter Stand, Summe aller Anteile über die Episode und über die erste
+Sekunde, und wann der Rumpf endgültig oben ist (mindestens 0,10 m, höchstens 15°):
+
+| Start | Episode: Rezept / **Kern** / alle Teile | erste Sekunde: Rezept / **Kern** / alle Teile | oben nach: Rezept / **Kern** / alle Teile |
+|---|---|---|---|
+| Bauch | 64,50 / **64,64** / 64,29 | 8,27 / **8,39** / 8,07 | 0,36 / **0,34** / 0,36 s |
+| Rücken | 61,01 / **61,25** / 59,03 | 4,80 / **5,03** / 2,89 | 0,50 / **0,46** / 0,64 s |
+| sitzend | 65,67 / **65,77** / 65,38 | 9,37 / **9,41** / 9,09 | 0,24 / **0,24** / 0,24 s |
+| stehend | 67,53 / **67,57** / 67,53 | 11,28 / **11,27** / 11,28 | – |
+| Seite | 63,30 / **63,23** / 59,15 | 7,06 / **7,04** / 3,02 | 0,34 / **0,34** / 0,72 s |
+
+Mit Befehlen (Kopf bis 1,2 rad, Körper bis 14° und 2,8 cm): Bauch 56,41 / **56,42** / 56,09, Rücken
+53,61 / **53,65** / 51,68, sitzend 53,67 / **53,71** / 53,51, stehend 65,98 / **66,00** / 61,28, Seite
+61,45 / **61,63** / 56,76; wo am Ende ein Körperbefehl anliegt, steht die Neigung in allen dreien gleich
+(9 bis 10°).
+
+- **Über die Episode und in der ersten Sekunde: alle 20 Terme in allen zehn Läufen innerhalb der
+  Grenze** gegen den Roboter des Rezepts. Die kleinen Terme haben dieselbe Größe, also dieselben
+  Einheiten: `angular_momentum` −2,9 · 10⁻⁶ gegen −3,2 · 10⁻⁶ (Seite, mit Befehlen),
+  `joint_torque_rate_l2` −8,4 · 10⁻⁵ gegen −8,8 · 10⁻⁵.
+- **Der Aufstieg ist der des Rezepts.** Bis 14.12.2026 trug Kerns Aufsteh-Ente die eigenen Kollisionen
+  (`scene`: Gehäuse und Polster am Boden, Rumpf und Kopf ohne Kontakt zu den Beinen). Damals gingen die
+  Bahnen aus Rücken- und Seitenlage in der ersten Sekunde über die Grenze hinaus auseinander (oben nach
+  0,62 gegen 0,50 und 0,34 s; erste Sekunde aus der Seite 5,11 gegen 7,06). Auf dem Roboter des Rezepts
+  sind sie gleich: aus der Seite 0,34 gegen 0,34 s, erste Sekunde 7,04 gegen 7,06.
+- **`self_collisions` unterscheidet die beiden Modelle Pollens:** Im Modell mit allen Teilen berührt beim
+  Aufstehen der Kiefer den Hals, die Hüften und Oberschenkel den Rumpf (bis −1,44 je Episode), unter
+  einem Kopfbefehl liegt der Kiefer 2,5 s am Hals (stehend mit Befehlen: −4,74). Im Roboter des Rezepts
+  und in Kern gibt es diese Kontakte nicht.
+
+**Was das nicht deckt.** (a) Die Bahnen sind nur in der letzten Lehrplanstufe verglichen; die früheren
+Stufen prüft Schritt 2 an den Gewichten, nicht an Läufen in Pollens Simulator. (b) Nur die saubere Ente
+aus gehaltenen Starts: nichts von der Variation (Massen, Servos, Rauschen, Stöße, Reibung der Sohlen),
+keine gezogenen Starts (Gier, Neigung, Gelenkrauschen im Sitz, Rollwinkel dazwischen). (c) Die Lehrpläne,
+die keine Gewichte sind – Mischung der Starts, Stoßstärke, Schwerpunktbereiche, Bereiche der Befehle –,
+sind gegen Pollens Datei gelesen (gleich), nicht gerechnet; von den Befehlen prüft das Skript nur, dass
+sie im Bereich ihrer Stufe liegen, nicht ihre Verteilung (30 % Null, Dauer 2 bis 5 s). (d) Die
+Beobachtungen des Kritikers und was über Episodengrenzen bleibt (`joint_torque_rate_l2` und `gentle_rise`
+tragen ihren letzten Wert in die nächste Episode, wie bei Pollen): gelesen, nicht gerechnet – jeder Lauf
+hier ist eine Episode. (e) mjlab ruft einen Term mit Gewicht 0 nicht auf; Kern rechnet ihn und wiegt ihn
+mit 0. In der einen Runde, in der `joint_torque_rate_l2` und `head_pose_bias` einsetzen (3000), beginnt
+Pollens Gedächtnis dieser Terme deshalb bei null und Kerns nicht: ein Tick. (f) Das SOLL ist Pollens
+CPU-Simulator; trainiert wird in MuJoCo Warp. (g) `alpha_stand` ist ein fertiges Netz, das in weniger
+als einer Sekunde steht: Zustände, wie ein lernendes Netz sie durchläuft (langes Liegen, halbe
+Aufstiege), kommen in Schritt 3 kaum vor; in Schritt 2 sind es die Ticks vor dem Stand. Die eine Zahl,
+die es nie erreicht, nennt das Skript (`max_height`, oben).
 
 ### Offen
 
@@ -552,6 +707,6 @@ Schnabels stehen am tiefsten Punkt senkrecht, 30 bis 33 mm über dem Boden. Der 
 kam nicht zwischen sie; die Socke ist jetzt ein Knäuel von 5,9 cm aus würfelförmigen Falten, und der
 Biss hält an 53 von 176 Orten des Bissfensters (seit der Kieferrahmen kollidiert; vorher 33).
 
-**Noch nicht verglichen:** die übrigen acht Netze (Aufstehen, Hinsetzen, Schießen, Rolle, Ducken auf
-Rollen ...). Wo sie den Boden mit mehr als den Sohlen berühren, sind die Formen im Training und in
-Pollens Testszene verschieden.
+**Noch nicht verglichen:** die übrigen sieben Netze (Hinsetzen, Schießen, Rolle, Ducken auf Rollen
+...). Das Aufstehen (`alpha_stand`) ist an seinen Belohnungen verglichen (oben), nicht in den Größen
+des Berichts (`vergleich.py`).

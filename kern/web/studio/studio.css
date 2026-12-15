@@ -396,10 +396,29 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #app.compact #main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); position: relative; }
 #app.compact #sideSplit, #app.compact #panelSplit { display: none; }
 #app.compact #panelsBtn { display: inline-flex; }
-#app.compact #side { display: none; position: absolute; z-index: 30; grid-template-rows: 44px minmax(0, 1fr); background: var(--bg2); box-shadow: 0 0 40px rgba(0, 0, 0, .65); }
+/* The sheet is docked, not laid over the viewport: below it in portrait, beside it in landscape - what one
+   edits stays in view. One sheet at a time: the panels (Outliner / Details / World, the Lehrer, the Roboter)
+   or the drawer (Blueprints ... Output Log); opening one puts the other away (setPanels, toggleDrawer). Every
+   sheet has the same head: 44px high, its tabs or its name, and its close button at the right edge. */
+#app.compact #side { display: none; grid-template-rows: 44px minmax(0, 1fr); background: var(--bg2); }
 #app.compact #main.panels-open #side { display: grid; }
-#app.compact.landscape #side { top: 0; bottom: 0; right: 0; width: min(440px, 60vw); border-left: 1px solid var(--line2); }
-#app.compact:not(.landscape) #side { left: 0; right: 0; bottom: 0; height: 64%; border-radius: 14px 14px 0 0; border-top: 1px solid var(--line2); overflow: hidden; }
+#app.compact.landscape #main.panels-open:not(.logic-open) { grid-template-columns: minmax(0, 1fr) min(440px, 56vw); }
+#app.compact.landscape #side { border-left: 1px solid var(--line2); }
+#app.compact:not(.landscape) #main.panels-open:not(.logic-open) { grid-template-rows: minmax(0, 42fr) minmax(0, 58fr); }
+#app.compact:not(.landscape) #side { border-top: 1px solid var(--line2); }
+/* The Lehrer and the Roboter keep their sheet while they are open: folded to its head (the stage has the
+   room), unfolded by the head, its fold button or the panels button. Their close button leaves them. */
+.sheet-fold { display: none; }
+#app.compact .sheet-fold { display: grid; width: 40px; height: 36px; }
+#app.compact .sheet-fold svg { transform: rotate(-90deg); transition: transform .12s; }
+#app.compact #main.panels-open .sheet-fold svg { transform: rotate(90deg); }
+#app.compact #main:is(.trainer-open, .robot-open):not(.panels-open, .logic-open) #side { display: grid; grid-template-rows: none; grid-auto-rows: 44px; }
+#app.compact #main:is(.trainer-open, .robot-open):not(.panels-open) #side .props { display: none; }
+#app.compact:not(.landscape) #main:is(.trainer-open, .robot-open):not(.panels-open, .logic-open) { grid-template-rows: minmax(0, 1fr) auto; }
+#app.compact.landscape #main:is(.trainer-open, .robot-open):not(.panels-open) #side { position: absolute; z-index: 30; right: 8px; bottom: 8px; width: 220px;
+  border: 1px solid var(--line2); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+#app.compact #trainerPanel > .panel-head, #app.compact #robotPanel > .panel-head { height: 44px; font-size: 13px; cursor: pointer; }
+#app.compact #robotClose { width: 40px; height: 36px; }
 #app.compact #sideTabs { display: flex; align-items: center; gap: 2px; padding: 0 4px 0 6px; background: var(--bg1); border-bottom: 1px solid var(--line); }
 #app.compact #sideTabs .tab { height: 44px; padding: 0 14px; font-size: 13px; }
 #app.compact #sideClose { width: 40px; height: 36px; }
@@ -408,11 +427,24 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #app.compact #detailsPanel, #app.compact #outlinerPanel { min-height: 0; }
 #app.compact #main.logic-open #side { display: none; }
 #app.compact #drawer { height: min(var(--drawer, 230px), 48vh); }
+#app.compact:not(.landscape) #drawer { height: 46vh; height: 46dvh; }
+#app.compact .drawer-head { height: 44px; padding: 0 0 0 4px; }
+#app.compact .drawer-head .tab { height: 44px; padding: 0 14px; font-size: 13px; }
+#app.compact .drawer-head .search { flex: none; }
+#app.compact #drawerClose { position: sticky; right: 0; z-index: 2; flex: none; width: 48px; height: 44px; border-radius: 0; background: var(--bg1); box-shadow: -12px 0 10px -6px var(--bg1), -1px 0 0 var(--line2); }
+/* The status bar's buttons open and close the drawer: touch-sized on phones. */
+#app.compact #statusbar { gap: 2px; }
+#app.compact .sb { height: 32px; padding: 0 10px; font-size: 12px; }
+#app.compact .sb [data-icon] svg { width: 16px; height: 16px; }
+/* Sections fold the same way everywhere: a head with a chevron, as high as a finger on phones. */
+#app.compact .sec-head { height: 40px; padding: 0 10px; font-size: 13px; }
+#app.compact .sec-head .tw svg { width: 12px; height: 12px; }
+#app.compact .vp-hint { white-space: normal; width: max-content; max-width: calc(100% - 16px); text-align: center; border-radius: 10px; }
 /* Phones: Play / Simulate (Pause / Stop / Eject while running) and the panels button sit in a dock
    pinned to the toolbar's right edge (initCompact moves them there); the rest of the toolbar scrolls
    beneath it. Buttons that do nothing in the current state are left out, the rest are touch-sized. */
 #toolDock { display: none; }
-#app.compact { grid-template-rows: 30px 44px 1fr auto 24px; }
+#app.compact { grid-template-rows: 30px 44px 1fr auto 36px; }
 #app.compact #toolbar { padding-right: 0; }
 #app.compact #toolbar .spacer { display: none; }
 #app.compact #toolDock { display: flex; align-items: center; gap: 4px; flex: none; position: sticky; right: 0; z-index: 3; margin-left: auto;
@@ -535,8 +567,18 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tr-range { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); touch-action: pan-y; }
 .tr-out { flex: none; min-width: 4.5em; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .tr-more { margin: 4px 0 0; }
-.tr-more > summary { padding: 6px 12px; color: var(--dim); cursor: pointer; }
-@media (pointer: coarse) { .tr-range { height: 44px; } .tr-buttons .btn { min-height: 40px; } }
+/* A choice of the training (it ends by its checks, it goes on from an earlier one): the box and its sentence, which wraps. */
+.tr-check { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 2px 12px; color: var(--text); line-height: 1.4; cursor: pointer; }
+.tr-check input { flex: none; width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+.tr-check:has(input:disabled) { opacity: .55; cursor: default; }
+#trWhatNote:empty, #trPlan:empty { display: none; }
+/* (what folds inside a section - More, the MAG connection - folds as a section does: a chevron that turns) */
+#trainer details > summary, #robot details > summary { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 12px; color: var(--dim); cursor: pointer; user-select: none; list-style: none; }
+#trainer details > summary::-webkit-details-marker, #robot details > summary::-webkit-details-marker { display: none; }
+#trainer details > summary::before, #robot details > summary::before { content: ""; flex: none; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .1s; }
+#trainer details[open] > summary::before, #robot details[open] > summary::before { transform: rotate(45deg); }
+#app.compact #trainer details > summary, #app.compact #robot details > summary { min-height: 40px; font-size: 13px; }
+@media (pointer: coarse) { .tr-range { height: 44px; } .tr-buttons .btn { min-height: 40px; } .tr-check { min-height: 40px; } .tr-check input { width: 20px; height: 20px; } }
 .tr-status { padding: 2px 12px 4px; min-height: 1.6em; color: var(--text); overflow-wrap: anywhere; }
 .tr-status.err { color: var(--err); }
 .tr-status.tr-saved { color: var(--play); }
@@ -571,7 +613,10 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
   #trainer .ph { width: 36px; height: 36px; }
   .tr-key { grid-template-columns: 76px auto 1fr auto; }
 }
-#app.compact #trainerPanel > .panel-head { height: 44px; font-size: 13px; }
+/* On phones the bar is one row at the stage's lower edge; the sheet is docked below the stage and never covers it. */
+#app.compact #trainerBar { bottom: 10px; width: max-content; }
+#app.compact #main.trainer-open .vp-hint { display: none; }   /* (the bar and the sheet say it; the stage keeps its room) */
+#app.compact #trainerBar .tr-pose > .dim:first-child { display: none; }
 #app.compact #trainerClose { width: 40px; height: 36px; }
 
 /* the project (kern/docs/project.md): above the outliner's actors */

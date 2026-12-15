@@ -6,6 +6,8 @@
 //               [--calibration /etc/robot/feetech-ft5/hd1910-calibration.toml]
 //   kern_robotd --messfahrt --id N --masse KG --laenge M --logs DIR [--trajektorie NAME | alle] ...
 //               BAM's identification drive of one servo on a pendulum (see messfahrt below)
+//   kern_robotd --messfahrt-pruefen DIR [--profil hd1910]
+//               the drives in DIR against the servo's model: is this servo the one Kern trains for?
 //
 // What it does on the bus is kern::robot's (src/robot): the replica Studio's servo page, packet for packet
 // (ServoOps), the runtime's tick (one sync read of the IMU board and the servos). --virtual puts the
@@ -21,6 +23,7 @@
 #include <openssl/evp.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -62,6 +65,12 @@
 using namespace kern;
 using namespace kern::robot;
 using json::Value;
+
+// The two networks the daemon carries itself (kern_robotd_networks.S: the repository's files, byte for byte).
+extern "C" {
+extern const u8 kern_robotd_walking[], kern_robotd_stand[];
+extern const u32 kern_robotd_walking_size, kern_robotd_stand_size;
+}
 
 namespace {
 
@@ -371,7 +380,10 @@ class Daemon {
   f64 js_retry = 0;
   f32 js_axis[8] = {};
   u32 js_buttons = 0;
-  std::string gait = "velstand";
+  // The gait this duck walks on unless another is chosen: alpha - Kern's network for its HD-1910 servos
+  // walks, Pollen's alpha_stand stands and gets it up after a fall (load_policies, docs/walker.md).
+  std::string gait = "alpha";
+  std::string pickup = "auto";   // the pause while a hand lifts it: ControllerComponent::pickup (auto, on, off)
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
@@ -511,23 +523,58 @@ class Daemon {
   struct Move { bool on = false, stream = false; Goals goals, start; f64 t0 = 0, seconds = 0; };
   Move move;
 
-  /// The robot's policy set (micro_duck_manifest: velstand built in, the others from --policies: Pollen's
-  /// microduck-policies files and Kern's, as kern/third_party/microduck holds them).
+  /// The robot's policy set (micro_duck_manifest). Three of its networks the daemon carries itself, so a
+  /// duck without a single file walks, stands and gets up: velstand (the engine's), and the alpha gait's
+  /// pair (tools/kern_robotd_networks.S) - alpha_walking as Kern's Lehrer trained it for the HD-1910 duck
+  /// (kern/policies/velocity_hd1910.onnx) and Pollen's alpha_stand. The others come from --policies:
+  /// Pollen's microduck-policies files and Kern's, as kern/third_party/microduck holds them.
   std::string policies_dir = "/opt/kern-robot/policies";
+  /// Where the walking network velstand.onnx is from: "file" (--policies: the one put there, a network the
+  /// Lehrer trained for this duck) or "builtin" (Pollen's, trained for XL330 servos) - the hello says so.
+  std::string velstand_from = "builtin";
+  /// ... and the alpha gait's two: "file" (--policies) or "builtin".
+  std::string alpha_walking_from = "builtin", alpha_stand_from = "builtin";
+  /// Whether `pol` is the alpha gait's walking network on this duck: one Kern's Lehrer trained (its
+  /// metadata says so). Pollen's alpha_walking.onnx belongs to Pollen's set and lies in --policies with
+  /// it, but it was trained for XL330 servos - it does not take the place of the network built in.
+  static bool walks_alpha(const game::WalkerPolicy& pol) { return !pol.meta("lehrer").empty(); }
+  static bool register_builtin(const char* file, const u8* bytes, u32 size) {
+    auto pol = std::make_shared<game::WalkerPolicy>();
+    if (!game::parse_onnx_policy(Span<const u8>(bytes, size), *pol)) return false;
+    pol->file = file;
+    game::register_walker_policy(pol);
+    return true;
+  }
   i32 load_policies() {
     Value m;
     if (!json::parse(game::micro_duck_manifest(), m)) return 0;
+    if (!register_builtin("alpha_walking.onnx", kern_robotd_walking, kern_robotd_walking_size) || !register_builtin("alpha_stand.onnx", kern_robotd_stand, kern_robotd_stand_size))
+      std::fprintf(stderr, "kern_robotd: a network built in does not parse (kern_robotd_networks.S)\n");
     i32 n = 0;
     for (const Value& p : m["policies"].items()) {
       const std::string file = p["file"].as_string();
-      if (game::walker_policy(file)) { ++n; continue; }
+      // The file in --policies comes first: velstand.onnx there is the network this duck walks on (the
+      // one copied or sent to it), and only without it the built-in one walks. So with the alpha gait's
+      // two - alpha_walking.onnx there when the Lehrer trained it (walks_alpha).
       std::string bytes, why;
-      if (!read_file(policies_dir + "/" + file, bytes)) continue;
-      auto pol = std::make_shared<game::WalkerPolicy>();
-      if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) { log("policy", "warn", file + ": " + why); continue; }
-      pol->file = file;
-      game::register_walker_policy(pol);
-      ++n;
+      if (read_file(policies_dir + "/" + file, bytes)) {
+        auto pol = std::make_shared<game::WalkerPolicy>();
+        if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) {
+          log("policy", "warn", file + ": " + why);
+          std::fprintf(stderr, "kern_robotd: %s/%s is not a network the duck runs: %s\n", policies_dir.c_str(), file.c_str(), why.c_str());
+        } else if (file == "alpha_walking.onnx" && !walks_alpha(*pol)) {
+          log("policy", "info", "alpha_walking.onnx in " + policies_dir + " is not one Kern's Lehrer trained (Pollen's is for XL330 servos): the duck walks on the network built in for its HD-1910 servos");
+        } else {
+          pol->file = file;
+          game::register_walker_policy(pol);
+          if (file == "velstand.onnx") velstand_from = "file";
+          if (file == "alpha_walking.onnx") alpha_walking_from = "file";
+          if (file == "alpha_stand.onnx") alpha_stand_from = "file";
+          ++n;
+          continue;
+        }
+      }
+      if (game::walker_policy(file)) ++n;
     }
     return n;
   }
@@ -754,6 +801,7 @@ class Daemon {
     a->controller->autonomous = brain.autonomous;
     a->controller->actions = "robot";
     a->controller->gait = gait;   // robotd's action scale and low-pass (walker.cpp kRobotActionScaleWalk ...)
+    a->controller->pickup = pickup;
     l.motions = brain.motions;
     l.world.player = 0;
     if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
@@ -761,8 +809,33 @@ class Daemon {
       brain.start[j] = static_cast<f32>(s.positions[model_joint(j)]);
       brain.home[j] = game::micro_duck_joint(j).home;
     }
+    // The servos as the motor model has them: no ramp of the firmware's own on the way to a goal. A pose
+    // move that was cut short (stop_move above) leaves its acceleration and running speed in the servos,
+    // and the controller writes goals only - the legs would follow the network at that speed.
+    ops->release_speed(Span<const u8>(present));
     std::vector<u8> bad = robot->arm(Span<const u8>(present), Gains{ops->gains.kp, ops->gains.kd, ops->gains.limit});
     if (!bad.empty()) { robot->torque_off(Span<const u8>(present)); return "could not arm servo " + std::to_string(bad[0]); }
+    // Which network walks, and for which robot it was trained. One of Kern's Lehrer says so in its file
+    // and runs as it was trained (walker.cpp); this duck has HD-1910 servos (docs/roboter.md).
+    if (const auto net = game::walker_policy(gait == "alpha" ? "alpha_walking.onnx" : "velstand.onnx"); net && !net->meta("lehrer").empty()) {
+      const std::string servo = net->meta("servo");
+      game::ServoProfile trained;
+      const game::ServoMotor* motor = game::servo_profile_named(servo, trained) ? game::servo_motor(trained.motor) : nullptr;
+      // (a network trained on a fit of one's own servos names the device itself: servo_device)
+      const std::string device = motor ? std::string(motor->device) : net->meta("servo_device");
+      const std::string from = gait != "alpha" ? std::string() : alpha_walking_from == "file" ? " (the file in " + policies_dir + ")" : std::string(" (built in)");
+      if (device == "hd1910") log("policy", "info", net->file + from + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
+      else log("policy", "warn", net->file + from + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
+      // (the alpha gait's other network: it has the duck without a command, and after a fall)
+      if (gait == "alpha") log("policy", "info", std::string("alpha_stand.onnx (") + (alpha_stand_from == "file" ? "the file in " + policies_dir : std::string("built in, Pollen's")) + "): it stands and gets the duck up after a fall");
+      // The pick-up pause with a network the detector was not trained on (docs/walker.md, "In der Hand").
+      if (pickup == "auto" && gait == "alpha") log("policy", "info", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while " + net->file + " walks - the pick-up detector knows Pollen's networks, not this one (pickup: on or off sets it for both)");
+      else if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
+      else if (pickup == "on") log("policy", "warn", "the pause when lifted is on with " + net->file + ": the detector was trained on Pollen's gaits and may pause the walking duck (it falls then)");
+    } else if (gait != "alpha") {
+      log("policy", "warn", std::string("velstand.onnx: Pollen's network for XL330 servos (") + (velstand_from == "file" ? "the file in " + policies_dir : std::string("built in: no velstand.onnx in ") + policies_dir) +
+          "), this duck has HD-1910 - put a network trained with --profil hd1910 there");
+    }
     ops->halted = false;
     brain.on = true;
     brain.ticks = 0;
@@ -1082,6 +1155,11 @@ class Daemon {
     const i32 acc = static_cast<i32>(m["acc"].as_number(30));
     if (op == "hello") {
       r.set("virtual", is_virtual);
+      r.set("velstand", velstand_from);  // "file": the walking network in --policies; "builtin": Pollen's, for XL330 servos
+      r.set("alpha_walking", alpha_walking_from);  // "file": one of the Lehrer's in --policies; "builtin": Kern's, for HD-1910 servos
+      r.set("alpha_stand", alpha_stand_from);      // "file": the one in --policies; "builtin": Pollen's
+      r.set("gait", gait);
+      r.set("pickup", pickup);
       r.set("port", port_name);
       r.set("calibration", cal_note);
       r.set("ids", ids_value(std::vector<u8>(std::begin(kJointIds), std::end(kJointIds))));
@@ -1239,7 +1317,7 @@ class Daemon {
     if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
-        op != "pad_state" && op != "policy" && op != "gait") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
+        op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {
@@ -1661,10 +1739,15 @@ class Daemon {
       if (!base64_decode(m["onnx"].as_string(), bytes) || bytes.empty()) return refuse("onnx: the network's bytes, base64");
       auto pol = std::make_shared<game::WalkerPolicy>();
       if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) return refuse("not a network the duck runs: " + why);
+      // (what a start would not take from --policies is not put there: load_policies)
+      if (file == "alpha_walking.onnx" && !walks_alpha(*pol)) return refuse("alpha_walking.onnx: not a network Kern's Lehrer trained (Pollen's is for XL330 servos; this duck has HD-1910)");
       pol->file = file;
       mkdirs(policies_dir);
       if (!write_file_atomic(policies_dir + "/" + file, bytes)) return refuse("cannot write " + policies_dir);
       game::register_walker_policy(pol);
+      if (file == "velstand.onnx") velstand_from = "file";
+      if (file == "alpha_walking.onnx") alpha_walking_from = "file";
+      if (file == "alpha_stand.onnx") alpha_stand_from = "file";
       log("policy", "info", file + " replaced (" + std::to_string(bytes.size()) + " bytes)");
       if (brain.on) { end_brain("restarting with the new network", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       return r;
@@ -1675,6 +1758,14 @@ class Daemon {
       gait = g;
       if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       r.set("gait", gait);
+      return r;
+    }
+    if (op == "pickup") {
+      const std::string p = m["pickup"].as_string();
+      if (p != "auto" && p != "on" && p != "off") return refuse("pickup: auto, on or off");
+      pickup = p;
+      if (brain.on) { end_brain("restarting with the other pick-up setting", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
+      r.set("pickup", pickup);
       return r;
     }
     if (op == "poses") { r.set("poses", list_poses()); return r; }
@@ -2160,9 +2251,107 @@ class Daemon {
 
 }  // namespace
 
+// The drives (BAM's logs, as text, with their names) against the servo's model (kern/lehrer/kalibrierung.h):
+// prints the judgement. 0: the servo fits the model or is borderline, 3: it differs, 1: a log cannot be read.
+static int judge_drives(const std::vector<std::pair<std::string, std::string>>& logs, const std::string& profile) {
+  kern::game::ServoProfile servo;
+  if (!kern::game::servo_profile_named(profile, servo)) {
+    // (not a servo Kern has built in: a servo profile file, one's own fit among them - kern_lehrer --servo-aus-fit)
+    std::string text, err;
+    if (!read_file(profile, text) || !kern::game::servo_profile_from_json(text, servo, &err)) {
+      std::fprintf(stderr, "kern_robotd: no servo model \"%s\" (hd1910, hd1910-b, xl330, or a servo profile file)%s%s\n", profile.c_str(), err.empty() ? "" : ": ", err.c_str());
+      return 1;
+    }
+  }
+  std::vector<kern::lehrer::BamDrive> drives;
+  for (const auto& [name, text] : logs) {
+    kern::lehrer::BamDrive d;
+    std::string err;
+    if (!kern::lehrer::parse_bam_drive(text, d, &err)) {
+      std::fprintf(stderr, "kern_robotd: cannot read the drive %s: %s\n", name.c_str(), err.c_str());
+      return 1;
+    }
+    const std::size_t slash = name.find_last_of('/');
+    d.name = slash == std::string::npos ? name : name.substr(slash + 1);
+    drives.push_back(std::move(d));
+  }
+  kern::lehrer::BamJudgement j;
+  std::string err;
+  if (!kern::lehrer::judge_bam_drives(servo, drives, j, &err)) {
+    std::fprintf(stderr, "kern_robotd: %s\n", err.c_str());
+    return 1;
+  }
+  std::fputs(kern::lehrer::bam_judgement_text(j, servo).c_str(), stdout);
+  // The same servo has more than one fit (docs/kalibrierung.md: hd1910, hd1910-b - two measurements of the
+  // HD-1910, neither on this robot's own servos): the drives against each of them, and which is nearest.
+  const kern::game::ServoMotor* motor = kern::game::servo_motor(servo.motor);
+  std::string nearest = profile;
+  kern::f32 nearest_mean = j.mean;
+  bool nearest_differs = j.verdict == kern::lehrer::BamVerdict::differs;
+  std::string lines;
+  for (const std::string_view name : kern::game::servo_profile_names()) {
+    kern::game::ServoProfile other;
+    if (!kern::game::servo_profile_named(name, other)) continue;
+    const kern::game::ServoMotor* m = kern::game::servo_motor(other.motor);
+    if (!motor || !m || std::string_view(m->device) != motor->device) continue;
+    kern::lehrer::BamJudgement k = j;
+    if (name != profile && !kern::lehrer::judge_bam_drives(other, drives, k, nullptr)) continue;
+    char line[160];
+    std::snprintf(line, sizeof line, "  %-10.*s %6.2f deg from the drives (zero %+.2f deg)\n", static_cast<int>(name.size()), name.data(),
+                  static_cast<double>(k.mean) * 57.29577951308232, static_cast<double>(k.offset) * 57.29577951308232);
+    lines += line;
+    if (k.mean < nearest_mean) { nearest_mean = k.mean; nearest = std::string(name); nearest_differs = k.verdict == kern::lehrer::BamVerdict::differs; }
+  }
+  if (lines.find('\n') != lines.rfind('\n')) {   // (more than one fit of this servo)
+    std::printf("the fits Kern has of this servo:\n%snearest: %s", lines.c_str(), nearest.c_str());
+    if (nearest_differs) std::printf(" - and it differs too: none of them is this servo\n");
+    else std::printf(" - to train on it: \"servo\": \"%s\" in the standing order\n", nearest.c_str());
+  }
+  return j.verdict == kern::lehrer::BamVerdict::differs ? 3 : 0;
+}
+
+// --messfahrt-pruefen DIR: the logs of earlier drives (DIR/*.json), judged - on the duck's own board,
+// without any other tool.
+static int messfahrt_pruefen(int argc, char** argv) {
+  std::string dir, profile = "hd1910";
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--messfahrt-pruefen" && i + 1 < argc) dir = argv[++i];
+    else if (a == "--profil" && i + 1 < argc) profile = argv[++i];
+    else {
+      std::fprintf(stderr, "usage: kern_robotd --messfahrt-pruefen DIR [--profil hd1910|hd1910-b]\n");
+      return 2;
+    }
+  }
+  std::vector<std::string> names;
+  if (DIR* d = opendir(dir.c_str())) {
+    while (const dirent* e = readdir(d)) {
+      const std::string name = e->d_name;
+      if (name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0) names.push_back(dir + "/" + name);
+    }
+    closedir(d);
+  }
+  std::sort(names.begin(), names.end());
+  if (names.empty()) {
+    std::fprintf(stderr, "kern_robotd --messfahrt-pruefen: no logs (*.json) in %s\n", dir.c_str());
+    return 1;
+  }
+  std::vector<std::pair<std::string, std::string>> logs;
+  for (const std::string& name : names) {
+    std::string text;
+    if (!read_file(name, text)) {
+      std::fprintf(stderr, "kern_robotd --messfahrt-pruefen: cannot read %s\n", name.c_str());
+      return 1;
+    }
+    logs.push_back({name, std::move(text)});
+  }
+  return judge_drives(logs, profile);
+}
+
 // --messfahrt: BAM's identification drive (docs/roboter.md "Messfahrt"): one servo on a pendulum, the
 // trajectories of bam/trajectory.py, one log per drive in BAM's format into --logs (named as record.py
-// names it: the time). Then bam.fit makes the servo's model from them.
+// names it: the time). Then bam.fit makes the servo's model from them - and, right here, the drives are
+// held against the model Kern trains with (judge_drives): is this the servo the network is for?
 static int messfahrt(int argc, char** argv) {
   BamRecording r;
   std::string port = "/dev/ttyUSB0", logs, trajectory = "lift_and_drop";
@@ -2221,6 +2410,7 @@ static int messfahrt(int argc, char** argv) {
     Value one = bam_record(bus, r, &why);
     if (!one.is_null()) runs.push_back(std::move(one));
   }
+  std::vector<std::pair<std::string, std::string>> written;
   for (std::size_t k = 0; k < runs.size(); ++k) {
     // record.py: <logdir>/<YYYY-MM-DD_HHhMMmSS>.json (a second per drive and more: no two alike; the
     // virtual bus has no wall time, so its drives are numbered)
@@ -2228,7 +2418,9 @@ static int messfahrt(int argc, char** argv) {
     const std::time_t now = std::time(nullptr);
     std::strftime(name, sizeof name, "%Y-%m-%d_%Hh%Mm%S", std::localtime(&now));
     std::string file = logs + "/" + name + (runs.size() > 1 || is_virtual ? "_" + std::to_string(k + 1) : std::string()) + ".json";
-    std::ofstream(file) << json::stringify(runs[k]);
+    std::string text = json::stringify(runs[k]);
+    std::ofstream(file) << text;
+    written.push_back({file, std::move(text)});
     std::printf("%s: kp %d, %s, %d readings\n", file.c_str(), static_cast<int>(runs[k]["kp"].as_number()), runs[k]["trajectory"].as_string().c_str(),
                 static_cast<int>(runs[k]["entries"].size()));
   }
@@ -2236,12 +2428,25 @@ static int messfahrt(int argc, char** argv) {
     std::fprintf(stderr, "kern_robotd --messfahrt: %s\n", why.c_str());
     return 1;
   }
+  if (is_virtual) {
+    // (the virtual servo answers on the wire as an HD-1910 does; it is not the motor's model - it
+    // stands at its goal - so there is nothing to judge)
+    std::printf("virtual servo: the drives are not held against the servo's model (kern_robotd --messfahrt-pruefen %s does it for real ones)\n", logs.c_str());
+    return 0;
+  }
+  if (r.motor != "hd1910") return 0;   // (another servo: Kern has no model of it to hold the drives against)
+  // The drive itself went well: its exit code stays 0 whatever the judgement says (--messfahrt-pruefen gives it).
+  std::printf("holding the drives against the servo's model (a minute or two on the duck's board) ...\n");
+  std::fflush(stdout);
+  judge_drives(written, "hd1910");
   return 0;
 }
 
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--messfahrt") return messfahrt(argc, argv);
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--messfahrt-pruefen") return messfahrt_pruefen(argc, argv);
   Daemon d;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {

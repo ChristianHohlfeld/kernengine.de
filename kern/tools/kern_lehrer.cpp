@@ -33,6 +33,8 @@
 #include "kern/lehrer/checkpoint.h"
 #include "kern/lehrer/hip_dense.h"
 #include "kern/lehrer/env.h"
+#include <dirent.h>
+
 #include "kern/lehrer/kalibrierung.h"
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/ppo.h"
@@ -60,7 +62,16 @@ void request_stop(int) { stop_requested.store(true, std::memory_order_relaxed); 
 struct Options : TrainOptions {
   std::string scenario, eval, trace;
   std::string command;  // --kommando vx,vy,wz: --trace holds this command (velocity)
+  // --trace of the standup task for a comparison (tools/referenz/aufstehen_soll.py):
+  std::string start;         // --start front|back|sitting|standing|side: the episode's start, held, on the clean robot
+  bool own_commands = false; // --befehle: with --start, the recipe's own head and body commands instead of the plain stand
+  i32 round = -1;            // --runde N: the task's curricula as at PPO iteration N
+  std::string state;         // --zustand out.json: every tick's state as the task reads it, and its terms in full
+  bool joints = false;  // --gelenke: --trace prints the 14 joints of every tick too
+  bool collisions = false;  // --kollisionen: what the task's duck collides (tools/referenz/kollisionen.py)
   std::string referenz, pruefstand;
+  std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
+  std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
   std::string calibrate, holdout, compare, examples, demo_search, demo_check, play_eval;
   i32 play = 0;
   std::string policies;
@@ -78,6 +89,8 @@ void act_onnx(void* user, const f32* o, f32* a) { static_cast<const game::Walker
 
 /// One clean episode of `policy`, tick by tick: the trunk's height, contacts and every reward term.
 std::vector<std::string> split(const std::string& list);
+void json_numbers(FILE* f, const f32* v, int n);
+void json_vec(FILE* f, Vec3 v);
 
 // --kontakte mujoco|warp: which simulator's contact points the soles take (docs/referenzvergleich.md).
 // --referenz takes Pollen's CPU MuJoCo's (the SOLL: scripts/infer_policy.py) unless "warp"; --trace
@@ -100,10 +113,31 @@ int trace(const Options& o) {
       return 1;
     }
   }
-  DuckEnv env(make_task(o.task), 1000 + o.seed, game::kWalkerSubsteps);
+  std::unique_ptr<Task> task;
+  if (!o.start.empty()) {
+    // A stand-up from one of the recipe's starts, held (evaluate_standup's): the plain stand, or with
+    // --befehle the recipe's own commands as it draws them.
+    i32 start = -1;
+    for (i32 k = 0; k < kStandupStarts; ++k) if (o.start == standup_start_name(k)) start = k;
+    if (o.task != "standup" || start < 0) {
+      std::fprintf(stderr, "--start front|back|sitting|standing|side: a start of the standup task (--task standup)\n");
+      return 1;
+    }
+    task = make_standup_task(start, !o.own_commands);
+  } else if (o.own_commands) {
+    std::fprintf(stderr, "--befehle: with --start (without it the task draws its own commands anyway)\n");
+    return 1;
+  } else {
+    task = make_task(o.task);
+  }
+  DuckEnv env(std::move(task), 1000 + o.seed, game::kWalkerSubsteps);
   if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
+  if (!o.profile.empty() || o.robot_mass > 0) {  // (--profil, --masse: a network trained for another robot, on that one)
+    if (!load_profile(o.profile, env.servo, o.robot_mass)) return 1;
+  }
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
+  if (o.round >= 0) env.task().progress(o.round);
   if (!o.command.empty()) {
     const std::vector<std::string> c = split(o.command);
     const f32 twist[3] = {c.size() > 0 ? std::strtof(c[0].c_str(), nullptr) : 0.0f, c.size() > 1 ? std::strtof(c[1].c_str(), nullptr) : 0.0f,
@@ -115,35 +149,120 @@ int trace(const Options& o) {
   }
   env.reset();
   const f32 z0 = env.probe().position.z;
+  // --zustand: what the task's terms read, tick by tick, in real units - the trunk's place, attitude
+  // (w, x, y, z), its origin's velocity and its turning in the world, the joints relative to home, the
+  // action, the observation the policy acted on (its slots 48..60 are the commands), each servo's motor
+  // torque, the robot's angular momentum, the pairs of its own links in contact, the joints' speeds, the
+  // floor's push on the housings, the head and the trunk (walker_ground_forces), whether the episode
+  // ended there - and every term in full.
+  FILE* state = nullptr;
+  auto write_pose = [&](const game::GameWorld::WalkerProbe& q) {
+    const f32 r[4] = {q.rotation.w, q.rotation.x, q.rotation.y, q.rotation.z};
+    std::fprintf(state, "\"p\":");
+    json_vec(state, q.position);
+    std::fprintf(state, ",\"q\":");
+    json_numbers(state, r, 4);
+    std::fprintf(state, ",\"gelenk\":");
+    json_numbers(state, q.joint, kActions);
+  };
+  if (!o.state.empty()) {
+    state = std::fopen(o.state.c_str(), "w");
+    if (!state) { std::fprintf(stderr, "cannot write %s\n", o.state.c_str()); return 1; }
+    std::fprintf(state, "{\"task\":\"%s\",\"start\":{\"name\":\"%s\",", env.task().name().c_str(), o.start.c_str());
+    write_pose(env.probe());
+    std::fprintf(state, "},\"ticks\":[");
+  }
   for (;;) {
-    f32 a[kActions];
+    f32 a[kActions], seen[kObs];
+    std::memcpy(seen, env.observation(), sizeof seen);
     if (teacher) teacher->act(env.observation(), env.probe(), env.steps(), a);
     else p.run(env.observation(), a);
     const Env::Step s = env.step(a);
     const auto& q = env.probe();
+    if (state) {
+      game::GameWorld::WalkerMotion m;
+      env.world().walker_motion(env.duck(), m);
+      std::fprintf(state, "%s\n{", env.steps() > 1 ? "," : "");
+      write_pose(q);
+      std::fprintf(state, ",\"v\":");
+      json_vec(state, q.rotation.rotate(m.root_velocity));
+      std::fprintf(state, ",\"w\":");
+      json_vec(state, q.spin);
+      std::fprintf(state, ",\"aktion\":");
+      json_numbers(state, a, kActions);
+      std::fprintf(state, ",\"obs\":");
+      json_numbers(state, seen, kObs);
+      std::fprintf(state, ",\"moment\":");
+      json_numbers(state, q.servo_motor, kActions);
+      std::fprintf(state, ",\"drehimpuls\":");
+      json_vec(state, m.angular_momentum);
+      std::fprintf(state, ",\"tempo\":");
+      json_numbers(state, q.joint_speed, kActions);
+      game::GameWorld::WalkerGroundForces f;
+      if (!env.world().walker_ground_forces(env.duck(), f)) f = {};
+      std::fprintf(state, ",\"boden\":{\"gehaeuse\":");
+      json_vec(state, f.housings);
+      std::fprintf(state, ",\"kopf\":");
+      json_vec(state, f.head);
+      std::fprintf(state, ",\"rumpf\":");
+      json_vec(state, f.trunk);
+      std::fprintf(state, "},\"ende\":%d", s.terminal ? 1 : 0);
+      std::fprintf(state, ",\"selbst\":%d,\"anteile\":{", m.self_contacts);
+      bool first = true;
+      for (const auto& [name, v] : env.task().terms) {
+        std::fprintf(state, "%s\"%s\":%.9g", first ? "" : ",", name, static_cast<double>(v));
+        first = false;
+      }
+      std::fprintf(state, "}}");
+    }
     std::printf("%4d  z %+6.1f mm  feet %d%d body %d  up %.2f  tilt x %+.2f y %+.2f |", env.steps(), (q.position.z - z0) * 1000, q.foot_contact[0], q.foot_contact[1],
                 q.body_contact, -q.gravity.z, q.gravity.x, q.gravity.y);
     for (const auto& [name, v] : env.task().terms)
       if (v != 0) std::printf(" %s %.4g", name, v);
     std::printf("\n");
+    if (o.joints) {
+      // (a line of its own, without the bar the terms' line has: the 14 joints relative to home, rad)
+      std::printf("gelenke");
+      for (i32 j = 0; j < kActions; ++j) std::printf(" %.6f", static_cast<double>(q.joint[j]));
+      std::printf("\n");
+    }
     if (s.terminal || s.timeout) break;
   }
   std::printf("return %.3f\n", env.episode_return());
+  if (state) {
+    std::fprintf(state, "\n]}\n");
+    std::fclose(state);
+  }
   return 0;
 }
 
-int evaluate(const Options& o) {
-  game::WalkerPolicy p;
-  std::string err;
-  const std::vector<u8> bytes = read_file(o.eval);
-  if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p, &err)) {
-    std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
-    return 1;
+/// --kollisionen [--task T]: what the task's duck can collide, as JSON on stdout - every collider of its
+/// links (the MJCF body, the geom's name or mesh, Box3D's category and mask, friction, priority), the
+/// pairs of links that never collide, and the floor's channel. tools/referenz/kollisionen.py holds it
+/// against the model Pollen's training builds.
+int print_collisions(const Options& o) {
+  const std::unique_ptr<Task> task = make_task(o.task);
+  const game::DuckCollisionSet set = game::micro_duck_collision_set(task->gear_play(), task->collisions());
+  const game::ColliderComponent floor;  // (the level's ground: a collider as it comes)
+  const game::DuckCollisions model = task->collisions();
+  std::printf("{\"aufgabe\": \"%s\", \"modell\": \"%s\", \"boden\": {\"category\": %u, \"mask\": %u, \"condim\": %d},\n \"koerper\": [", o.task.c_str(),
+              model == game::DuckCollisions::walking ? "walking" : model == game::DuckCollisions::all ? "all" : model == game::DuckCollisions::standup ? "standup" : "scene", floor.category, floor.mask, floor.condim == 1 ? 1 : 3);
+  for (std::size_t i = 0; i < set.colliders.size(); ++i) {
+    const game::DuckCollider& c = set.colliders[i];
+    std::printf("%s\n  {\"glied\": \"%s\", \"teil\": \"%s\", \"category\": %u, \"mask\": %u, \"reibung\": %.9g, \"prioritaet\": %d, \"condim\": %d}", i ? "," : "",
+                c.body.c_str(), c.part.c_str(), c.category, c.mask, static_cast<double>(c.friction), c.priority, c.condim);
   }
-  if (o.task == "velocity") {  // does it walk? (stand, forward, turn on the clean robot; then as training varies it)
+  std::printf("],\n \"nie\": [");
+  for (std::size_t i = 0; i < set.never.size(); ++i) std::printf("%s[\"%s\", \"%s\"]", i ? ", " : "", set.never[i][0].c_str(), set.never[i][1].c_str());
+  std::printf("]}\n");
+  return 0;
+}
+
+/// Does a walking network walk (stand, forward, turn on the clean robot; then as training varies it)?
+/// Prints what it measured; returns the verdict and, for a pass, what it did, else why not.
+std::pair<bool, std::string> judge_walk(const Options& o, const game::WalkerPolicy& net, const Recipe& recipe) {
+    game::WalkerPolicy p = net;
     const f32 seconds = 20;
-    Recipe recipe = recipe_for("velocity");
-    if (!load_profile(o.profile, recipe.servo)) return 1;  // (--profil: a network trained for other servos, on those)
     const WalkReport r = evaluate_walking(act_onnx, &p, recipe, seconds);
     std::printf("%s (clean robot, each command held %.0f s, measured after 2 s)\n", o.eval.c_str(), static_cast<double>(seconds));
     const WalkTrial* trials[3] = {&r.stand, &r.forward, &r.turn};
@@ -162,6 +281,88 @@ int evaluate(const Options& o) {
                 static_cast<double>(w.seconds), static_cast<double>(seconds) * w.episodes, w.self_contact_ticks, w.self_contact_upright, w.self_contact_falling);
     std::printf("  tracking: speed error %.3f m/s (commanded %.3f), yaw rate error %.3f rad/s (commanded %.3f)\n", static_cast<double>(w.speed_error),
                 static_cast<double>(w.speed_commanded), static_cast<double>(w.rate_error), static_cast<double>(w.rate_commanded));
+    // The verdict (docs/eigene-ente.md, "Trainieren"): is this a network to put on the duck? On the
+    // clean robot it stands still, walks at half the commanded speed or more (a network of a young
+    // training shuffles: 0.07 m/s at 0.3), turns at half the commanded rate or more, and does not
+    // fall in any of the three; as training varies the robot it falls in no more than one episode of
+    // sixteen. The last line of the output, for a script to read (mag-bericht.sh); the exit code stays 0.
+    std::string why;
+    char part[160];
+    auto fails = [&](const char* format, double a, double b) {
+      std::snprintf(part, sizeof part, format, a, b);
+      why += (why.empty() ? "" : "; ") + std::string(part);
+    };
+    if (r.stand.fell || r.forward.fell || r.turn.fell) fails("fell on the clean robot (%.0f of 3 trials)%.0s", r.falls(), 0);
+    if (std::fabs(r.stand.speed) > 0.05f) fails("standing it drifts at %.3f m/s (over %.2f)", std::fabs(r.stand.speed), 0.05);
+    if (r.forward.speed < 0.5f * r.forward.command[0]) fails("forward %.3f m/s, under %.2f", r.forward.speed, 0.5 * r.forward.command[0]);
+    if (r.turn.rate < 0.5f * r.turn.command[2]) fails("turning %.3f rad/s, under %.2f", r.turn.rate, 0.5 * r.turn.command[2]);
+    if (w.falls * 16 > w.episodes) fails("falls %.0f of %.0f varied episodes", w.falls, w.episodes);
+    if (!why.empty()) return {false, why};
+    std::snprintf(part, sizeof part, "stands, walks %.3f m/s at %.1f, turns %.3f rad/s at %.1f, falls %d of %d varied episodes", static_cast<double>(r.forward.speed),
+                  static_cast<double>(r.forward.command[0]), static_cast<double>(r.turn.rate), static_cast<double>(r.turn.command[2]), w.falls, w.episodes);
+    return {true, part};
+}
+
+/// Does a stand-up network get up (from each start on the clean robot; then as training varies it)?
+/// Prints what it measured; returns the verdict and, for a pass, what it did, else why not.
+std::pair<bool, std::string> judge_standup(const Options& o, const game::WalkerPolicy& net, const Recipe& recipe) {
+    game::WalkerPolicy p = net;
+    const StandupReport r = evaluate_standup(act_onnx, &p, recipe);
+    std::printf("%s (clean robot, one 6 s episode from each start, every command at zero; up: trunk at %.2f m or higher, tilted %.0f degrees or less, to the end)\n", o.eval.c_str(),
+                static_cast<double>(kUpHeight), static_cast<double>(kUpTilt));
+    for (i32 k = 0; k < kStandupStarts; ++k) {
+      const StandupTrial& t = r.trial[k];
+      if (t.up) std::printf("  %-8s up after %.1f s  (trunk %.3f m, tilt %.0f deg at the end; fastest turn %.1f rad/s)\n", standup_start_name(k), static_cast<double>(t.seconds),
+                            static_cast<double>(t.height), static_cast<double>(t.tilt), static_cast<double>(t.peak_spin));
+      else std::printf("  %-8s NOT UP  (trunk %.3f m, tilt %.0f deg at the end; fastest turn %.1f rad/s)\n", standup_start_name(k), static_cast<double>(t.height),
+                       static_cast<double>(t.tilt), static_cast<double>(t.peak_spin));
+    }
+    const i32 n = std::max(o.episodes, 64);
+    const StandupSweep w = evaluate_standup_randomised(act_onnx, &p, recipe, n, 5000);
+    std::printf("%s (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; %d episodes of 6 s; servos %s)\n", o.eval.c_str(), w.episodes,
+                recipe.servo.name.c_str());
+    std::printf("  up %d of %d:", w.up, w.episodes);
+    for (i32 k = 0; k < 4; ++k) std::printf(" %s %d of %d%s", standup_start_name(k), w.got_up[k], w.started[k], k < 3 ? "," : "\n");
+    // The verdict (docs/lehrer.md, "standup"): a network to put on the duck gets up from every start
+    // on the clean robot and, as training varies the robot, in nine episodes of ten. The last line of
+    // the output, for a script to read; the exit code stays 0.
+    std::string why;
+    for (i32 k = 0; k < kStandupStarts; ++k)
+      if (!r.trial[k].up) why += (why.empty() ? "not up from " : ", ") + std::string(standup_start_name(k));
+    if (w.up * 10 < w.episodes * 9) {
+      char part[96];
+      std::snprintf(part, sizeof part, "%sup in %d of %d varied episodes (under nine in ten)", why.empty() ? "" : "; ", w.up, w.episodes);
+      why += part;
+    }
+    if (!why.empty()) return {false, why};
+    char done[128];
+    std::snprintf(done, sizeof done, "up from front, back, sitting, standing and side; up in %d of %d varied episodes", w.up, w.episodes);
+    return {true, done};
+}
+
+int evaluate(const Options& o) {
+  game::WalkerPolicy p;
+  std::string err;
+  const std::vector<u8> bytes = read_file(o.eval);
+  if (bytes.empty() || !game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), p, &err)) {
+    std::fprintf(stderr, "cannot read %s: %s\n", o.eval.c_str(), err.c_str());
+    return 1;
+  }
+  // The verdict: the last line of the output, for a script to read (mag-bericht.sh); the exit code stays 0.
+  if (o.task == "velocity" || o.task == "standup" || o.task == "velstand") {
+    Recipe recipe = recipe_for(o.task);
+    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
+    std::pair<bool, std::string> v;
+    if (o.task == "velocity") v = judge_walk(o, p, recipe);
+    else if (o.task == "standup") v = judge_standup(o, p, recipe);
+    else {
+      // The one network (docs/lehrer.md, "velstand"): it walks as a walking network must, on the robot
+      // it trained on, and gets up as a stand-up network must, on the same robot.
+      const auto w = judge_walk(o, p, recipe), u = judge_standup(o, p, recipe);
+      v.first = w.first && u.first;
+      v.second = v.first ? w.second + "; " + u.second : (w.first ? "" : "walking: " + w.second) + (!w.first && !u.first ? "; " : "") + (u.first ? "" : "getting up: " + u.second);
+    }
+    std::printf("verdict: %s (%s)\n", v.first ? "PASS" : "FAIL", v.second.c_str());
     return 0;
   }
   print_report((o.eval + " (clean robot)").c_str(), evaluate_jump(act_onnx, &p, o.episodes, 1000, game::kWalkerSubsteps));
@@ -207,9 +408,88 @@ bool load_bench(const std::string& list, std::vector<ServoLog>& out) {
   return true;
 }
 
+// --messfahrt-pruefen: is the servo that was driven the one the model describes (kalibrierung.h,
+// docs/roboter.md "Messfahrt")? 0: it fits or is borderline, 3: it differs, 1: the logs cannot be read.
+int judge_drives(const Options& o) {
+  game::ServoProfile servo;
+  if (!load_profile(o.profile.empty() ? "hd1910" : o.profile, servo)) return 1;
+  std::vector<std::string> files;
+  for (const std::string& item : split(o.drives)) {
+    if (DIR* dir = opendir(item.c_str())) {   // a folder: its *.json, by name (record.py names a log by its time)
+      std::vector<std::string> inside;
+      while (const dirent* e = readdir(dir)) {
+        const std::string name = e->d_name;
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".json") == 0) inside.push_back(item + "/" + name);
+      }
+      closedir(dir);
+      std::sort(inside.begin(), inside.end());
+      files.insert(files.end(), inside.begin(), inside.end());
+    } else {
+      files.push_back(item);
+    }
+  }
+  std::vector<BamDrive> drives;
+  for (const std::string& f : files) {
+    const std::vector<u8> bytes = read_file(f);
+    BamDrive d;
+    std::string err;
+    if (bytes.empty() || !parse_bam_drive(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), d, &err)) {
+      std::fprintf(stderr, "cannot read the drive %s: %s\n", f.c_str(), bytes.empty() ? "no such file, or empty" : err.c_str());
+      return 1;
+    }
+    const std::size_t slash = f.find_last_of('/');
+    d.name = slash == std::string::npos ? f : f.substr(slash + 1);
+    drives.push_back(std::move(d));
+  }
+  BamJudgement j;
+  std::string err;
+  if (!judge_bam_drives(servo, drives, j, &err)) {
+    std::fprintf(stderr, "--messfahrt-pruefen %s: %s\n", o.drives.c_str(), err.c_str());
+    return 1;
+  }
+  std::fputs(bam_judgement_text(j, servo).c_str(), stdout);
+  return j.verdict == BamVerdict::differs ? 3 : 0;
+}
+
 void print_profile(const game::ServoProfile& p) {
   std::printf("  K %.4f N*m/rad  D %.5f N*m*s/rad  F %.5f N*m  T %.4f N*m  armature %.6f kg*m^2  delay %.1f ms\n", p.stiffness, p.damping, p.friction,
               p.torque, p.armature, p.delay * 1000);
+}
+
+// kern_lehrer --servo-aus-fit: BAM's fit of one's own servos becomes a servo profile file - the whole
+// servo, its fit inside (docs/kalibrierung.md, "Der eigene Fit"). Training, the evaluation and the
+// drive check take the file with --profil.
+int servo_from_fit(const Options& o) {
+  if (o.fit_name.empty()) {
+    std::fprintf(stderr, "--servo-aus-fit needs --name (the servo's name: lower-case letters, digits, '-')\n");
+    return 1;
+  }
+  const std::vector<u8> bytes = read_file(o.fit);
+  game::ServoProfile p;
+  std::string err;
+  const std::string source = o.fit_source.empty() ? "BAM m6 fit of one's own HD-1910 (" + o.fit + "), at 7.4 V, P 5" : o.fit_source;
+  if (bytes.empty() || !game::servo_profile_from_bam_fit(o.fit_name, source, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), p, &err)) {
+    std::fprintf(stderr, "cannot read the fit %s: %s\n", o.fit.c_str(), bytes.empty() ? "no such file, or empty" : err.c_str());
+    return 1;
+  }
+  const std::string out = o.out.empty() || o.out == "jump.onnx" ? o.fit_name + ".json" : o.out;
+  const std::string text = game::to_json(p);
+  if (!write_file(out, std::vector<u8>(text.begin(), text.end()))) {
+    std::fprintf(stderr, "cannot write %s\n", out.c_str());
+    return 1;
+  }
+  // What it is next to the fits Kern has built in: the stall torque and the stiffness say most.
+  std::printf("%s: servo %s (motor model %s)\n", out.c_str(), p.name.c_str(), p.motor.c_str());
+  std::printf("  %-10s stall %.3f N*m, stiffness %.3f N*m/rad, damping %.4f N*m*s/rad, friction %.4f N*m, armature %.5f kg*m^2\n", p.name.c_str(), static_cast<double>(p.torque),
+              static_cast<double>(p.stiffness), static_cast<double>(p.damping), static_cast<double>(p.friction), static_cast<double>(p.armature));
+  for (const std::string_view name : game::servo_profile_names()) {
+    game::ServoProfile k;
+    if (!game::servo_profile_named(name, k) || name == "xl330") continue;
+    std::printf("  %-10.*s stall %.3f N*m, stiffness %.3f N*m/rad, damping %.4f N*m*s/rad, friction %.4f N*m, armature %.5f kg*m^2\n", static_cast<int>(name.size()), name.data(),
+                static_cast<double>(k.torque), static_cast<double>(k.stiffness), static_cast<double>(k.damping), static_cast<double>(k.friction), static_cast<double>(k.armature));
+  }
+  std::printf("train on it: kern_lehrer --task velocity --profil %s; check a network: --eval net.onnx --task velocity --profil %s\n", out.c_str(), out.c_str());
+  return 0;
 }
 
 int calibrate(const Options& o) {
@@ -1072,15 +1352,29 @@ int main(int argc, char** argv) {
     else if (a == "--warm-start") o.warm = next();
     else if (a == "--checkpoint") o.checkpoint = next();
     else if (a == "--resume") o.resume = next();
+    else if (a == "--weiter-von") o.from = next();
+    else if (a == "--warmstart-von") o.warm_from = next();
+    else if (a == "--lehrer-stand") o.stand_teacher = next();
+    else if (a == "--lehrer-lauf") o.walk_teacher = next();
     else if (a == "--eval-every") o.eval_every = std::atoi(next());
     else if (a == "--stop-after-jump") o.stop_after_jump = 1;
     else if (a == "--fingerprint") o.fingerprint = std::atoi(next());
     else if (a == "--kennung") o.kennung = true;
     else if (a == "--trace") o.trace = next();
     else if (a == "--kommando") o.command = next();
+    else if (a == "--start") o.start = next();
+    else if (a == "--befehle") o.own_commands = true;
+    else if (a == "--runde") o.round = std::atoi(next());
+    else if (a == "--zustand") o.state = next();
+    else if (a == "--gelenke") o.joints = true;
+    else if (a == "--kollisionen") o.collisions = true;
     else if (a == "--kalibrieren") o.calibrate = next();
+    else if (a == "--servo-aus-fit") o.fit = next();
+    else if (a == "--name") o.fit_name = next();
+    else if (a == "--quelle") o.fit_source = next();
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--profil") o.profile = next();
+    else if (a == "--masse") o.robot_mass = static_cast<f32>(std::atof(next()));
     else if (a == "--abgleich") o.compare = next();
     else if (a == "--referenz") o.referenz = next();
     else if (a == "--kontakte") {
@@ -1089,6 +1383,7 @@ int main(int argc, char** argv) {
       kontakte = k;
     }
     else if (a == "--pruefstand") o.pruefstand = next();
+    else if (a == "--messfahrt-pruefen") o.drives = next();
     else if (a == "--beispiele") o.examples = next();
     else if (a == "--vorbild") o.demo = next();
     else if (a == "--vorbild-suchen") o.demo_search = next();
@@ -1113,21 +1408,30 @@ int main(int argc, char** argv) {
     else if (a == "--nachahmungs-lohn") o.imitate_reward = static_cast<f32>(std::atof(next()));
     else {
       std::fprintf(stderr,
-                   "usage: kern_lehrer [--task jump|stand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
+                   "usage: kern_lehrer [--task jump|stand|velocity|standup|velstand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
                    "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
+                   "                  [--weiter-von other.ckpt]   another training's learner goes on here, on this robot (a changed weight, battery, randomisation)\n"
+                   "                  [--warmstart-von walk.ckpt|walk.onnx]   another task's learner as the start, counted from 0 (velstand begins as the walk)\n"
+                   "                  [--lehrer-stand standup.onnx --lehrer-lauf walking.onnx]   the two teachers velstand imitates (fallen frames, upright frames)\n"
                    "                  [--critic 256,128] [--actor 512,256,128] [--epochs 5] [--minibatches 4] [--adaptive-lr 1] [--kl 0.01]\n"
-                   "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json|xl330|hd1910]\n"
+                   "                  [--substeps 16] [--eval-every 10] [--stop-after-jump] [--profil servo.json|xl330|hd1910|hd1910-b] [--masse kg]\n"
                    "       kern_lehrer --fingerprint 400       one state hash per control tick (determinism)\n"
                    "       kern_lehrer --kennung [--threads N]  the text the trainer's id is made of (kern/tools/trainer_id.sh)\n"
                    "       kern_lehrer --eval policy.onnx [--episodes 10]                 how a jump policy jumps\n"
-                   "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910]   does a walking network walk (stand, forward, turn), on these servos\n"
-                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco]   one clean episode tick by tick (height, contacts, reward terms)\n"
+                   "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910] [--masse kg]   does a walking network walk (stand, forward, turn), on this robot\n"
+                   "       kern_lehrer --servo-aus-fit bam_fit.json --name hd1910-mine [--quelle text] [--out servo.json]   BAM's fit of one's own servos (bam.fit --actuator sts3215 --model m6) as a servo profile: --profil servo.json trains and checks on it\n"
+                   "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
+                   "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
+                   "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco] [--profil hd1910] [--masse kg] [--gelenke]   one clean episode tick by tick (height, contacts, reward terms; --gelenke: the joints too)\n"
+                   "       kern_lehrer --kollisionen [--task velocity]   what the task's duck can collide (JSON), for tools/referenz/kollisionen.py\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
+                   "       kern_lehrer --messfahrt-pruefen DIR|a.json,b.json [--profil hd1910]   drives of kern_robotd --messfahrt (BAM's logs) against the servo's model: is this servo the one Kern trains for?\n"
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
-                   "       training with --profil servo.json (or a servo Kern knows: xl330, hd1910) builds the ducks with that servo profile\n"
+                   "       training with --profil servo.json (or a servo Kern knows: xl330, hd1910, hd1910-b) builds the ducks with that servo profile;\n"
+                   "       --masse 0.812: the built robot's weight, weighed (kg) - until then training draws it from what the profile says it may weigh\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
                    "       kern_lehrer --vorbild-pruefen builtin|demo.json             how the demonstration jumps\n"
                    "       training with --vorbild builtin|demo.json [--nachahmen 5] [--episoden 64] [--uebungs-std 0.2]: imitate first, then practise\n"
@@ -1177,9 +1481,12 @@ int main(int argc, char** argv) {
     return 0;
   }
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
+  if (o.collisions) return print_collisions(o);
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
+  if (!o.fit.empty()) return servo_from_fit(o);
   if (!o.calibrate.empty()) return calibrate(o);
+  if (!o.drives.empty()) return judge_drives(o);
   if (!o.compare.empty()) return compare(o);
   if (!o.referenz.empty()) return referenz(o);
   if (!o.examples.empty()) return examples(o);

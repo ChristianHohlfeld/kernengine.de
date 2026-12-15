@@ -55,7 +55,21 @@ root_files() {
     kern/tools/mag-root-install.sh "$lib_dir/mag-root-install.sh" \
     kern/tools/mag-lehrer.service "$unit_dir/mag-lehrer.service" \
     kern/tools/mag-lehrer-update.service "$unit_dir/mag-lehrer-update.service" \
-    kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer"
+    kern/tools/mag-lehrer-update.timer "$unit_dir/mag-lehrer-update.timer" \
+    kern/tools/mag-gesund.sh "$lib_dir/mag-gesund.sh" \
+    kern/tools/mag-schutz/lehrer.slice "$unit_dir/lehrer.slice" \
+    kern/tools/mag-schutz/mag-oom-schutz.service "$unit_dir/mag-oom-schutz.service" \
+    kern/tools/mag-schutz/mag-oom-schutz.timer "$unit_dir/mag-oom-schutz.timer" \
+    kern/tools/mag-schutz/mag-oom-schutz.sh "$lib_dir/schutz/mag-oom-schutz.sh" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.service "$unit_dir/mag-rtnl-wacht.service" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.timer "$unit_dir/mag-rtnl-wacht.timer" \
+    kern/tools/mag-schutz/mag-rtnl-wacht.sh "$lib_dir/schutz/mag-rtnl-wacht.sh" \
+    kern/tools/mag-schutz/oom-schutz.conf "$lib_dir/schutz/oom-schutz.conf" \
+    kern/tools/mag-schutz/sshd-mag-schutz.conf "$lib_dir/schutz/sshd-mag-schutz.conf" \
+    kern/tools/mag-schutz/earlyoom.default "$lib_dir/schutz/earlyoom.default" \
+    kern/tools/mag-schutz/wext-guard/mag_wext_guard.c "$lib_dir/schutz/wext-guard/mag_wext_guard.c" \
+    kern/tools/mag-schutz/wext-guard/Makefile "$lib_dir/schutz/wext-guard/Makefile" \
+    kern/tools/mag-schutz/wext-guard/dkms.conf "$lib_dir/schutz/wext-guard/dkms.conf"
 }
 # Waits until the service answers as what is checked out here: this trainer, this service file - as
 # long as systemd gives a service to end (TimeoutStopSec=360: it saves a training first), and its start.
@@ -73,60 +87,143 @@ wait_for_service() {
 # The standing order: once for each order and trainer (the key in build-hip/.auftrag), given to the
 # service when it has no training that runs or waits. Its job id is the key's (uuid5): asked twice,
 # the service answers with the same job.
+# An order given anew - its robot's numbers changed (the weight, weighed), or the trainer computes
+# otherwise - does not begin from nothing: its training goes on from the earlier orders' trainings
+# (their jobs: the keys in build-hip/.auftrag), the one of its task and servos that got furthest
+# (the service picks it, lehrer_remote.py carry_from; kern_lehrer --weiter-von). The order says
+# otherwise with "goOnFrom": false (from nothing - when the model demands it: another observation,
+# action or network; the trainer finds that out by itself too) or a job's id (from that one).
+# What makes a stage of the standing order this stage (its note), one line for each stage, in order.
+# The order is one training (the file is the stage, its note the file's hash, as ever) or a sequence
+# of them ("stufen": [...]; the note of each is the hash of that stage alone, so a stage put behind
+# it or changed beside it leaves it the stage it was). A stage that trains on one's own servo
+# ("servo": a name with a profile kern/servos/<name>.json, made by kern/tools/servo_fit.sh from the
+# measurement drives) has that profile in its note: the servo measured anew is another stage. Of the
+# checkout, or of a commit ($1). Nothing: no standing order there.
+stages() {
+  local file=kern/tools/mag-auftrag.json commit="${1:-}" blob="" text="" servo json profile
+  local lines='import json, re, sys
+try: order = json.load(sys.stdin)
+except Exception: sys.exit(0)
+if not isinstance(order, dict): sys.exit(0)
+many = isinstance(order.get("stufen"), list)
+for stage in (order["stufen"] if many else [order]):
+    if not isinstance(stage, dict): continue
+    servo = stage.get("servo")
+    servo = servo if isinstance(servo, str) and re.fullmatch(r"[a-z0-9-]{1,32}", servo) else ""
+    print(servo + "|" + (json.dumps(stage, sort_keys=True, separators=(",", ":"), ensure_ascii=True) if many else "-"))'
+  if [ -n "$commit" ]; then
+    blob="$(git -C "$here" rev-parse --verify --quiet "$commit:$file" 2>/dev/null || true)"
+    [ -n "$blob" ] || return 0
+    text="$(git -C "$here" cat-file blob "$blob" 2>/dev/null)" || return 0
+  else
+    [ -f "$here/$file" ] || return 0
+    blob="$(git -C "$here" hash-object "$here/$file")"
+    text="$(cat "$here/$file")"
+  fi
+  printf '%s' "$text" | python3 -c "$lines" 2>/dev/null | while IFS='|' read -r servo json; do
+    profile=""
+    if [ -n "$servo" ]; then
+      if [ -n "$commit" ]; then profile="$(git -C "$here" rev-parse --verify --quiet "$commit:kern/servos/$servo.json" 2>/dev/null || true)"
+      elif [ -f "$here/kern/servos/$servo.json" ]; then profile="$(git -C "$here" hash-object "$here/kern/servos/$servo.json")"; fi
+    fi
+    # (one training: the file's own hash - the key it always had)
+    if [ "$json" = "-" ]; then json="$blob"; else json="$(printf '%s\n' "$json" | git hash-object --stdin)"; fi
+    if [ -n "$profile" ]; then printf '%s %s\n' "$json" "$profile" | git hash-object --stdin; else printf '%s\n' "$json"; fi
+  done
+}
+# The stages are trained one after the other, each once for its note and the trainer (the key in
+# build-hip/.auftrag): the first that has not been given yet is given when no training runs or waits.
 order() {
-  local file="$here/kern/tools/mag-auftrag.json" build workers key body
+  local file="$here/kern/tools/mag-auftrag.json" build workers key="" body answer origin note n=0 next=""
   [ -f "$file" ] || return 0
   build="$(running build)"; workers="$(running workers)"
   [ -n "$build" ] && [ -n "$workers" ] || return 0
-  key="$(git -C "$here" hash-object "$file") $build"
-  if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then return 0; fi
+  while IFS= read -r note; do
+    key="$note $build"
+    if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then n=$((n + 1)); continue; fi
+    next=1
+    break
+  done < <(stages)
+  [ -n "$next" ] || return 0
   if training; then return 0; fi
-  if ! body="$(python3 - "$file" "$key" "$build" "$workers" <<'PY'
+  if ! body="$(python3 - "$file" "$key" "$build" "$workers" "$out/.auftrag" "$n" <<'PY'
 import json, sys, uuid
 order = json.load(open(sys.argv[1]))
+if isinstance(order.get("stufen"), list):
+    order = [stage for stage in order["stufen"] if isinstance(stage, dict)][int(sys.argv[6])]
 workers = int(sys.argv[4])
-job = {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[2])), "build": sys.argv[3],
+job_of = lambda key: str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
+job = {"id": job_of(sys.argv[2]), "build": sys.argv[3],
        "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
        "seed": order["seed"]}
+# What its training goes on from: the earlier orders' jobs (the newest 32), unless the order says.
+origin = order.get("goOnFrom")
+if origin is None:
+    try:
+        keys = [line.strip() for line in open(sys.argv[5]) if line.strip()]
+    except OSError:
+        keys = []
+    origin = [job_of(key) for key in keys[-32:] if key != sys.argv[2]]
+if origin:
+    job["goOnFrom"] = origin
 if "servo" in order:
     job["servo"] = order["servo"]   # the robot's servos (kern_lehrer --profil)
-print(json.dumps(job))
+if "robotMass" in order:
+    job["robotMass"] = order["robotMass"]   # the built robot's weight, weighed, kg (kern_lehrer --masse)
+if "endAfterPasses" in order:
+    job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
+if "endNotBefore" in order:
+    job["endNotBefore"] = order["endNotBefore"]       # ... counted from this round on (the recipe's curricula are through)
+print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then
     say "the standing order kern/tools/mag-auftrag.json cannot be read" >&2; return 0
   fi
-  if curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" >/dev/null 2>&1; then
+  local name
+  name="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])' 2>/dev/null || true)"
+  body="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["job"]))' 2>/dev/null || true)"
+  if answer="$(curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" 2>/dev/null)"; then
     printf '%s\n' "$key" >> "$out/.auftrag"
-    say "started the standing order: $(python3 -c 'import json,sys; o=json.load(open(sys.argv[1])); print(o["name"])' "$file") ($body)"
+    # (said without the candidates: what it goes on from is one job, or nothing)
+    body="$(printf '%s' "$body" | python3 -c 'import json,sys; j=json.load(sys.stdin); j.pop("goOnFrom", None); print(json.dumps(j))' 2>/dev/null || printf '%s' "$body")"
+    origin="$(printf '%s' "$answer" | python3 -c 'import json,sys; print(json.load(sys.stdin)["config"].get("goOnFrom") or "")' 2>/dev/null || true)"
+    say "started the standing order: $name ($body)"
+    if [ -n "$origin" ]; then say "it goes on from the training $origin (its learner, on the order's robot)"; else say "it begins from nothing (no earlier training of its task and servos to go on from)"; fi
   else
     say "the service did not take the standing order ($body)" >&2
   fi
 }
-# Is the standing order's training under way (running, paused, waiting, checking, ending - or
-# ended by the service, to go on)? Its job is the order's for the trainer that runs.
-ordering() {
-  local file="$here/kern/tools/mag-auftrag.json" build
-  [ -f "$file" ] || return 1
+# The note of the checkout's stage whose training is under way (running, paused, waiting, checking,
+# ending - or ended by the service, to go on): its job is the stage's for the trainer that runs.
+# Nothing: none of the standing order's trainings is under way.
+under_way() {
+  local build
   build="$(running build)"
-  [ -n "$build" ] || return 1
-  ask /v1/current | python3 -c '
+  [ -n "$build" ] || return 0
+  stages | python3 -c '
 import json, sys, uuid
-key = sys.argv[1] + " " + sys.argv[2]
-try: job = json.load(sys.stdin)
-except Exception: sys.exit(1)
-mine = job.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
-under_way = job.get("state") in ("running", "paused", "waiting", "checking", "stopping") or (job.get("state") == "stopped" and job.get("interrupted") is True)
-sys.exit(0 if mine and under_way else 1)' "$(git -C "$here" hash-object "$file")" "$build"
+try: job = json.loads(sys.argv[2])
+except Exception: sys.exit(0)
+if not (job.get("state") in ("running", "paused", "waiting", "checking", "stopping") or (job.get("state") == "stopped" and job.get("interrupted") is True)): sys.exit(0)
+for note in sys.stdin.read().split("\n"):
+    if note and job.get("id") == str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + note + " " + sys.argv[1])):
+        print(note)
+        break' "$build" "$(ask /v1/current)" 2>/dev/null || true
 }
-# Does the release ($sha) keep the standing order as the checkout has it? Unsure (no fetch, no such
-# commit): yes - the release waits.
+ordering() { [ -n "$(under_way)" ]; }
+# Does the release ($sha) keep the stage that is under way - is it, with its note, one of the
+# release's stages still? Unsure (no fetch, no such commit, nothing under way after all): yes - the
+# release waits.
 keeps_order() {
-  local file=kern/tools/mag-auftrag.json now new
+  local now
   git -C "$here" fetch --quiet origin 2>/dev/null || return 0
   git -C "$here" cat-file -e "$sha^{commit}" 2>/dev/null || return 0
-  now="$(git -C "$here" hash-object "$here/$file" 2>/dev/null || true)"
-  new="$(git -C "$here" rev-parse --verify --quiet "$sha:$file" 2>/dev/null || true)"
-  [ "$now" = "$new" ]
+  local theirs
+  now="$(under_way)"
+  [ -n "$now" ] || return 0
+  theirs="$(stages "$sha")"
+  grep -qxF "$now" <<< "$theirs"
 }
 self="$(git hash-object "$0")"
 args=("$@")

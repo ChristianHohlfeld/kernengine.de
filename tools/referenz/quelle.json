@@ -2,6 +2,8 @@
  "_": "Die Referenz (SOLL), festgenagelt. Der Workflow pollen-referenz.yml holt genau diese Stände.",
  "microduck_rl": {"repo": "pollen-robotics/microduck_rl", "commit": "b02fdea4902c2b93b7d34a83a6f05da4ececb7d3"},
  "bam": {"repo": "Rhoban/bam", "commit": "62bd8ce12154340be97e06f7f41a0ca8f116d967"},
+ "mjlab": {"repo": "mujocolab/mjlab", "commit": "19d6c06c17572dafcb31ad5110a902006b58d944", "version": "1.3.0",
+   "wofuer": "Die Version, mit der microduck_rl trainiert (pyproject.toml, uv.lock: mjlab==1.3.0). tools/referenz/kollisionen.py führt daraus utils/spec_config.py (CollisionCfg.edit_spec) und utils/spec.py aus: was Pollens Lauftraining kollidieren lässt."},
  "xgoduck_rl": {"repo": "LuwuDynamics/xgoduck_rl", "commit": "a4c78aacd5eaa724cf246fe12d24bfe1e837fa50",
    "wofuer": "Der zweite Servo, der Feetech HD-1910 (HLS1910): BAMs Fit src/mjlab_microduck/robot/xgoduck/params/1910_m6.json und wie das XgoDuck-Training ihn betreibt (robot/xgoduck_constants.py). tools/referenz/hd1910_soll.py stellt ihn auf den Servo-Prüfstand; Kerns Motormodell hd1910-m6 (kern/src/game/servo.cpp) trägt dieselben Zahlen."},
  "microduck": {"repo": "pollen-robotics/microduck", "commit": "600d1236da80cde78352cdf07cb6efb3da3f2020",
@@ -9,5 +11,7 @@
    "dateien": ["robotd/src/main.rs", "robotd/src/control.rs", "duck-control/src/fall.rs", "duck-control/src/safety.rs", "robotd-params/src/lib.rs", "deploy/robotd.toml", "autod/src/getup.rs", "autod/src/main.rs"]},
  "python": "3.12",
  "pakete": {"mujoco": "3.10.0", "onnxruntime": "1.24.4", "numpy": "2.4.1", "warp-lang": "1.12.0", "mujoco-warp": "3.8.1"},
+ "pakete_fit": {"colorama": "0.4.6", "optuna": "5.1.0", "cmaes": "0.13.1", "wandb": "0.31.3"},
+ "pakete_fit_wofuer": "Was BAMs Fit (bam/fit.py) über numpy hinaus lädt: kern/tools/servo_fit.sh macht damit aus den Messfahrten des eigenen Servos sein Modell (kern/docs/kalibrierung.md, 'Der eigene Fit').",
  "pakete_wofuer": "mujoco, warp-lang und mujoco-warp wie in microduck_rl/uv.lock (dem Stand, mit dem Pollen trainiert): MuJoCo Warp rechnet den Sohlen-Prüfstand so, wie das Training rechnet."
 }

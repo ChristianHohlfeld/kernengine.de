@@ -17,9 +17,27 @@ namespace kern::lehrer {
 /// What a training is told from the command line (0, -1 or empty: the recipe's, recipe.h).
 struct TrainOptions {
   std::string task = "jump", out, log, checkpoint, resume, warm, profile, demo;
+  /// --weiter-von: another training's checkpoint (--checkpoint's file, with or without
+  /// --full-checkpoint). Its learner - networks, normalisers, action noise, Adam, learning rate and
+  /// the iteration it had reached - goes on here, on this training's robot and with fresh ducks: a
+  /// change of the robot's numbers (its weight, its battery, what training varies) does not start
+  /// the learning from nothing. A learner of other networks (another observation, action or layers)
+  /// does not fit: the training says so and begins from scratch. --resume, when given, wins.
+  std::string from;
+  /// --warmstart-von: Pollen's warm start (MICRODUCK_WARM_START): another task's learner - its
+  /// networks, normalisers, action noise and Adam, as --weiter-von takes them - with its count set to
+  /// 0, so that this task's own curricula run from their start (the velstand recipe begins as the
+  /// walking teacher). A network alone (.onnx) gives the actor and its normaliser; the critic and Adam
+  /// begin fresh then.
+  std::string warm_from;
+  /// --lehrer-stand, --lehrer-lauf: the two frozen teachers of a recipe that imitates (distill.h,
+  /// velstand): the stand-up network (Pollen's alpha_stand: the expert on fallen frames) and the
+  /// walking network (alpha_walking: the anchor on upright ones), as .onnx files for this robot.
+  std::string stand_teacher, walk_teacher;
   bool progress_json = false, full_checkpoint = false;
   i32 rounds = 0, round_episodes = 0, keep_every = 0;
   f32 practice_std = 0, imitate_reward = -1;
+  f32 robot_mass = 0;   // --masse: the built robot's weight, weighed (kg; 0: what the profile says it may weigh)
   i32 envs = 0, threads = 0, iterations = 600, steps = 0, save_every = 25;
   i32 substeps = 0, eval_every = 10, stop_after_jump = 0;
   f32 init_std = 0, learning_rate = 0, entropy = -1;
@@ -36,8 +54,9 @@ int train(TrainOptions o, const std::atomic<bool>& stop);
 bool write_file(const std::string& path, const std::vector<u8>& bytes);
 std::vector<u8> read_file(const std::string& path);
 void act_ppo(void* user, const f32* o, f32* a);
-/// The servo profile in `path` (empty: the XL330's).
-bool load_profile(const std::string& path, game::ServoProfile& p);
+/// The servo profile in `path` (empty: the XL330's; "xl330", "hd1910": one Kern knows by name).
+/// `robot_mass` > 0: the built robot's weight, weighed (kg; --masse) - nothing is drawn for it then.
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass = 0);
 /// "builtin" or a demonstration file.
 bool load_demo(const std::string& name, JumpDemo& d);
 void print_report(const char* what, const JumpReport& r);

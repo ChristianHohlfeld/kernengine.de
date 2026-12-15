@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -31,7 +32,8 @@ def native_checkpoint_iteration(data):
         size=struct.unpack_from("<Q",data,offset)[0];offset+=8
         if size>len(data)-offset or (index in (0,1,3) and not size):
             raise ValueError("invalid native checkpoint section")
-        if index==0 and data[offset:offset+8]!=b"KERNPPO2":raise ValueError("invalid learner checkpoint")
+        # (KERNPPO3: a learner that distils from teachers, its own Adam at the end - lehrer/ppo.cpp)
+        if index==0 and data[offset:offset+8] not in (b"KERNPPO2",b"KERNPPO3"):raise ValueError("invalid learner checkpoint")
         if index==3 and size>32*1024*1024:raise ValueError("invalid ONNX section")
         if index==4 and size>65536:raise ValueError("invalid progress section")
         offset+=size
@@ -174,6 +176,60 @@ RETRY_AFTER = 60  # seconds until a training MAG did not hand the GPU to tries a
 class HandOver(Exception):
     """MAG did not hand its GPU to the training (the hook's take or enter, the GPU check): MAG's
     state, not the training's - the job tries again (Server.retry), it does not fail."""
+GIB = 1 << 30
+def fit(workers, envs_each, visible="", proc="/proc", sys_="/sys", sample=0.5):
+    """How many of the service's workers a training may start with on the machine as it is right
+    now (docs/lehrer-mag.md, "Schutz"): all of them on a mag that is free - and fewer when its RAM,
+    the VRAM of the training's GPUs or its CPUs are taken by something else. Each worker has its
+    own ducks (envs_each), so fewer workers are fewer ducks too. Returns (workers, why): why is
+    "" when all of them fit; 0 workers when nothing fits (the training waits and tries again).
+      RAM   what is available (MemAvailable) less 16 GiB that stay the system's, and what the
+            service's own cgroup still allows (memory.high/memory.max of its slice); a training
+            needs 2 GiB and 8 MiB a duck (measured on mag: 2.8 MiB a duck at 4088).
+      VRAM  1 GiB free on each of its GPUs (measured: 0.33 GiB); less, and it shrinks with it.
+      CPU   the cores that idle right now; up to four busy ones do not count (noise).
+    A machine it cannot read (no /proc, no such GPU file) does not shrink a training."""
+    limits = []
+    try:
+        mem = dict(line.split(":",1) for line in Path(proc,"meminfo").read_text().splitlines())
+        free = int(mem["MemAvailable"].split()[0])*1024 - 16*GIB
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            group = Path(sys_,"fs/cgroup",Path(proc,"self/cgroup").read_text().split("::",1)[1].strip().lstrip("/"))
+            root = Path(sys_,"fs/cgroup")
+            while group != root and root in group.parents:
+                with contextlib.suppress(OSError, ValueError):
+                    # (what it holds and cannot give back: its processes' memory, not the file cache)
+                    used = int((group/"memory.current").read_text())
+                    with contextlib.suppress(OSError, ValueError, StopIteration):
+                        used = next(int(line.split()[1]) for line in (group/"memory.stat").read_text().splitlines() if line.startswith("anon "))
+                    for name in ("memory.high","memory.max"):
+                        cap = (group/name).read_text().strip()
+                        if cap != "max": free = min(free, int(cap) - used)
+                group = group.parent
+        limits.append((int((free - 2*GIB) // (envs_each*8*(1<<20) + 64*(1<<20))), "RAM (%.1f GiB free for it)" % (free/GIB)))
+    except (OSError, KeyError, ValueError, IndexError):
+        pass
+    try:
+        cards = sorted((p.resolve().name, p) for p in Path(sys_,"class/drm").glob("card*/device") if (p/"mem_info_vram_total").is_file())
+        wanted = [int(i) for i in visible.split(",") if i.strip().isdigit()] or list(range(len(cards)))
+        free = min(int((cards[i][1]/"mem_info_vram_total").read_text()) - int((cards[i][1]/"mem_info_vram_used").read_text())
+                   for i in wanted if i < len(cards))
+        if free < GIB: limits.append((int(workers*free//GIB), "VRAM (%.2f GiB free on its fullest GPU)" % (free/GIB)))
+    except (OSError, ValueError):
+        pass
+    try:
+        def ticks():
+            v = [int(x) for x in Path(proc,"stat").read_text().splitlines()[0].split()[1:9]]
+            return sum(v), v[3]+v[4]
+        t0,i0 = ticks(); time.sleep(sample); t1,i1 = ticks()
+        cpus = os.cpu_count() or workers
+        busy = cpus*(1 - (i1-i0)/(t1-t0)) if t1 > t0 else 0
+        if busy > 4: limits.append((int(cpus - busy), "CPU (%.0f of %d cores busy)" % (busy,cpus)))
+    except (OSError, ValueError, IndexError):
+        pass
+    fits, why = min(limits, default=(workers,""))
+    if fits >= workers: return workers, ""
+    return max(0,fits), why
 JOB_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 def atomic_json(path, data):
@@ -187,8 +243,52 @@ def atomic_json(path, data):
     try: os.fsync(fd)
     finally: os.close(fd)
 
+# The servos the trainer has by name (kern/src/game/walker.cpp kProfileNames; lehrer_remote_test.py holds
+# the two lists against each other), and where one's own are: the checkout this service runs from.
+SERVOS = ("xl330","hd1910","hd1910-b")
+SERVO_DIR = Path(__file__).resolve().parent.parent/"servos"
+
+def servo_file(name):
+    """The profile file of one's own servo `name` (kern/servos/<name>.json), or None: no such servo."""
+    if not re.fullmatch(r"[a-z0-9-]{1,32}",name) or name in SERVOS:
+        return None
+    path = SERVO_DIR/(name+".json")
+    return path if path.is_file() else None
+
+# The networks that passed mag's check, with the learner of their round (kern/tools/mag-bericht.sh):
+# build-hip/bestanden/<task>-<servo>/ of the checkout this service runs from.
+PASSED_DIR = Path(__file__).resolve().parent.parent.parent/"build-hip"/"bestanden"
+
+def teachers(servo):
+    """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from: the walking
+    and the stand-up network that passed mag's check, and the walk's learner as its start - {"walk",
+    "stand", "start"} paths, or a sentence saying what is missing."""
+    name = servo or "xl330"
+    walk, stand = PASSED_DIR/("velocity-"+name), PASSED_DIR/("standup-"+name)
+    missing = [str(p) for p in (walk/"n.onnx", walk/"learner.ckpt", stand/"n.onnx") if not p.is_file()]
+    if missing:
+        return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check; mag has no %s" % (name, ", ".join(missing))
+    return {"walk": walk/"n.onnx", "stand": stand/"n.onnx", "start": walk/"learner.ckpt"}
+
+def own_servos():
+    """One's own servos this checkout has a profile of, by name (GET /v1/info: what a training may name)."""
+    with contextlib.suppress(OSError):
+        return sorted(p.stem for p in SERVO_DIR.glob("*.json") if servo_file(p.stem))
+    return []
+
+# The tasks a training may name (kern_lehrer --task), beside a motion's or a scenario's own
+# ("motion:{...}", "scenario:{...}").
+TASKS = ("jump","stand","velocity","standup","velstand")
+# Of them, the ones whose networks mag checks while it trains, and every how many rounds
+# (kern/tools/mag-bericht.sh: kern_lehrer --eval, KERN_NETZ_EVERY): only a training of one of these
+# ends by its checks (endAfterPasses). lehrer_remote_test.py holds both against the script.
+CHECKED_TASKS = ("velocity","standup","velstand")
+CHECK_EVERY = 500
+# The ducks a training may have in all, over the service's workers (Pollen's recipes train with 4096).
+DUCKS = 4096
+
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -197,7 +297,7 @@ def validate(data, build, workers):
     task = data.get("task")
     if not isinstance(task,str) or len(task.encode()) > 16384:
         raise ValueError("invalid task")
-    if task not in ("jump","stand","velocity"):
+    if task not in TASKS:
         kind,sep,spec = task.partition(":")
         if not sep or kind not in ("motion","scenario") or not isinstance(json.loads(spec),dict):
             raise ValueError("invalid task")
@@ -207,21 +307,76 @@ def validate(data, build, workers):
             raise ValueError("invalid "+key)
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
-           "envs":integer("envs",1,max(1,4096//workers)),"seed":integer("seed",1,4294967295)}
+           "envs":integer("envs",1,max(1,DUCKS//workers)),"seed":integer("seed",1,4294967295)}
     for key in ("initStd","learningRate"):
         val = data.get(key)
         if val is not None:
             if type(val) not in (int,float) or not math.isfinite(val) or not 0 < val <= 1:
                 raise ValueError("invalid "+key)
             cfg[key] = val
-    # The robot's servos (kern_lehrer --profil, a servo Kern knows by name); none: Pollen's XL330.
+    # The robot's servos (kern_lehrer --profil): a servo Kern knows by name, or one's own - the servo
+    # profile kern/servos/<name>.json of this checkout (kern/tools/servo_fit.sh makes it from the
+    # measurement drives; docs/kalibrierung.md). None: Pollen's XL330.
     servo = data.get("servo")
     if servo is not None:
-        if servo not in ("xl330","hd1910"):
+        if not isinstance(servo,str) or (servo not in SERVOS and servo_file(servo) is None):
             raise ValueError("invalid servo")
         if servo != "xl330":
             cfg["servo"] = servo
+    # A training that ends by its checks: after this many networks in a row that passed mag's check
+    # (kern/tools/mag-bericht.sh asks it to end then); its iterations stay the most it may take.
+    passes = data.get("endAfterPasses")
+    if passes is not None:
+        if type(passes) is not int or not 1 <= passes <= 100:
+            raise ValueError("invalid endAfterPasses")
+        cfg["endAfterPasses"] = passes
+    # ... and not before this round: a recipe's curricula count rounds (Pollen's stand-up recipe brings in
+    # its last stage at round 4000), and a network that passes before them has not met what they add.
+    # Only the checks from this round on count.
+    not_before = data.get("endNotBefore")
+    if not_before is not None:
+        if type(not_before) is not int or not 1 <= not_before <= 1000000:
+            raise ValueError("invalid endNotBefore")
+        cfg["endNotBefore"] = not_before
+    # The one network learns from the passed walking and stand-up networks of its servos: they must be there.
+    if task == "velstand" and isinstance(teachers(cfg.get("servo")), str):
+        raise ValueError(teachers(cfg.get("servo")))
+    # The built robot's weight, weighed (kg; kern_lehrer --masse); none: what the servo's profile says
+    # the robot may weigh.
+    mass = data.get("robotMass")
+    if mass is not None:
+        if type(mass) not in (int,float) or not math.isfinite(mass) or not 0.3 <= mass <= 2:
+            raise ValueError("invalid robotMass")
+        cfg["robotMass"] = mass
+    # Another training whose learner goes on in this one (kern_lehrer --weiter-von): the job it is
+    # (as a job that goes on from one keeps it), or the jobs it may be (as it is asked for:
+    # POST /v1/jobs picks among them, carry_from).
+    origin = data.get("goOnFrom")
+    if origin is not None:
+        many = origin if isinstance(origin,list) else [origin]
+        if not isinstance(origin,(str,list)) or len(many) > 32 or not all(isinstance(j,str) and JOB_ID.fullmatch(j) for j in many):
+            raise ValueError("invalid goOnFrom")
+        cfg["goOnFrom"] = origin
     return cfg
+
+def carry_from(server, candidates, cfg):
+    """The job whose learner the training `cfg` goes on from: of `candidates` (job ids) the one of
+    the same task and the same servos that has got furthest (its checkpoint's iteration) and has not
+    yet reached this training's end; None when there is none. A training on a robot whose numbers
+    changed - its weight, its battery, what training varies - so does not begin from nothing
+    (docs/lehrer-mag.md, "Weiter statt von null"). Whether the learner fits this trainer's networks
+    is the trainer's to say (it trains from scratch when it does not)."""
+    best = None
+    for jid in candidates:
+        job = stored_job(server, jid)
+        if job is None or job.config.get("task") != cfg["task"] or job.config.get("servo") != cfg.get("servo"):continue
+        try:
+            with open(job.dir/"learner.ckpt","rb") as f:
+                magic,it = struct.unpack("<Ii",f.read(8))
+        except (OSError,struct.error):continue
+        if magic != 0x4b4c4e33 or not 0 < it < cfg["iterations"]:continue
+        if best is None or it > best[0]:best = (it,jid)
+    return best[1] if best else None
 
 class Job:
     def __init__(self, server, job_id, config, recovered=None):
@@ -385,6 +540,15 @@ class Job:
         entered = False
         state,message = "error","Training failed"
         try:
+            # Only on a mag that is well (the gate, mag-gesund.sh: some minutes after its boot, the
+            # kernel unhurt, its network answering, ssh reachable, RAM free, no other load) - asked
+            # before anything of MAG's is paused or taken. Not well: it tries again (HandOver).
+            if server.gate and not self.stop.is_set():
+                try:
+                    subprocess.run(server.gate+["start"],check=True,timeout=120,capture_output=True,text=True)
+                except (subprocess.CalledProcessError,subprocess.TimeoutExpired,OSError) as exc:
+                    said = getattr(exc,"stdout","") or ""
+                    raise HandOver("mag is not well enough to train: "+((said if isinstance(said,str) else "").strip() or repr(exc))[-300:]) from exc
             with contextlib.ExitStack() as stack:
                 # The existing MAG GPU guard yields when .idol is locked; active
                 # Idol work holds it shared. A training comes first: when the
@@ -449,21 +613,61 @@ class Job:
                             state,message = "stopped","Stopped before training"
                         else:
                             cfg = self.config
+                            # With as many workers as fit mag right now (fit, above).
+                            threads,why = fit(server.workers,cfg["envs"],os.environ.get("ROCR_VISIBLE_DEVICES","")) if server.fit else (server.workers,"")
+                            if threads < 1:
+                                raise HandOver("mag has no room for a training: "+why)
+                            if why:
+                                print("MAG has room for %d of %d workers (%d ducks): %s" % (threads,server.workers,threads*cfg["envs"],why),flush=True)
                             cmd = [server.binary,"--progress-json","--full-checkpoint","--task",cfg["task"],
-                                   "--threads",str(server.workers),"--envs",str(server.workers*cfg["envs"]),
+                                   "--threads",str(threads),"--envs",str(threads*cfg["envs"]),
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
+                            # One's own servo is its profile file (validate: the name is one of this checkout's).
+                            if "servo" in cfg and cfg["servo"] not in SERVOS:
+                                own = servo_file(cfg["servo"])
+                                if own is None:
+                                    raise RuntimeError("the servo profile kern/servos/%s.json is gone" % cfg["servo"])
+                                cmd[cmd.index("--profil")+1] = str(own)
                             resume = self.dir/"resume.ckpt"
-                            if resume.is_file():cmd += ["--resume",str(resume)]
+                            # A checkpoint holds its ducks: it only continues with as many workers as
+                            # it was saved with (workers.json; all of them when it does not say). With
+                            # another number its learner goes on, with fresh ducks (--weiter-von).
+                            shape = self.dir/"workers.json"
+                            saved = server.workers
+                            with contextlib.suppress(OSError,ValueError,TypeError):
+                                saved = int(json.loads(shape.read_text())["workers"])
+                            if resume.is_file() and saved == threads:cmd += ["--resume",str(resume)]
+                            elif resume.is_file():cmd += ["--weiter-von",str(resume)]
+                            elif isinstance(cfg.get("goOnFrom"),str):
+                                # (its first start: the other training's learner; later its own checkpoint)
+                                origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
+                                if origin.is_file():cmd += ["--weiter-von",str(origin)]
+                            if cfg["task"] == "velstand":
+                                # Its teachers and its start, copied into the job at its first start: a network
+                                # that passes later does not change a training under way (kern_lehrer
+                                # --lehrer-stand, --lehrer-lauf, --warmstart-von; docs/lehrer.md section 12).
+                                kept = {"stand":self.dir/"lehrer_stand.onnx","walk":self.dir/"lehrer_lauf.onnx","start":self.dir/"warmstart.ckpt"}
+                                if not all(p.is_file() for p in kept.values()):
+                                    found = teachers(cfg.get("servo"))
+                                    if isinstance(found,str):
+                                        raise RuntimeError(found)
+                                    for k,p in kept.items():
+                                        shutil.copyfile(found[k],p.with_suffix(".new"))
+                                        os.replace(p.with_suffix(".new"),p)
+                                cmd += ["--lehrer-stand",str(kept["stand"]),"--lehrer-lauf",str(kept["walk"])]
+                                if not resume.is_file():
+                                    cmd += ["--warmstart-von",str(kept["start"])]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:
                                 with self.lock:
                                     if self.stop.is_set():
                                         state,message = "stopped","Stopped before training"
                                     else:
+                                        atomic_json(shape,{"workers":threads})
                                         self.proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                                             text=True,bufsize=1,start_new_session=True,pass_fds=lease_fds)
                                         self.change("running","Learning on MAG")
@@ -562,6 +766,10 @@ class Server(ThreadingHTTPServer):
         self.workers = len(os.sched_getaffinity(0))
         self.gpu_lock = args.gpu_lock
         self.hook = ["/usr/bin/sudo","-n",args.hook] if args.hook else []
+        # mag's protection (docs/lehrer-mag.md, "Schutz"): a training starts only when the gate says
+        # mag is well, and with as many workers as fit the machine at that moment.
+        self.gate = [getattr(args,"gate","")] if getattr(args,"gate","") else []
+        self.fit = bool(getattr(args,"fit",False))
         self.job,self.job_lock = None,threading.RLock()
         self.closing = False
         self.current_file = self.root/"current.json"
@@ -652,7 +860,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():return
         server=self.server
         if self.path=="/v1/info":
-            self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True));return
+            # What this mag trains, for the Studio to offer exactly that: the named tasks, which of
+            # them it checks and how often, the robots (the servos by name, one's own by their profiles here), and
+            # the ducks a worker may have.
+            self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True,
+                                tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
+                                envsMax=max(1,DUCKS//server.workers)));return
         with server.job_lock:
             job=server.job
         if self.path=="/v1/current":
@@ -789,12 +1002,17 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(length) or b"{}")
             if self.path=="/v1/jobs":
                 cfg=validate(data,server.build,server.workers)
+                # (which training it goes on from is settled once, as the job is made)
+                origin=cfg.pop("goOnFrom",None)
+                origin=carry_from(server,origin if isinstance(origin,list) else [origin] if origin else [],cfg)
+                asked=dict(cfg)
+                if origin:cfg["goOnFrom"]=origin
                 with server.job_lock:
                     if server.closing:
                         self.reply(503,{"error":"MAG service is shutting down"});return
                     job=server.job
                     if job and (job.id==data["id"] or job.state not in TERMINAL):
-                        if job.id!=data["id"] or job.config!=cfg:
+                        if job.id!=data["id"] or {k:v for k,v in job.config.items() if k!="goOnFrom"}!=asked:
                             self.reply(409,{"error":"MAG already has a different training job"});return
                     else:
                         job=Job(server,data["id"],cfg)
@@ -825,6 +1043,8 @@ def main():
     p.add_argument("--origin",action="append",default=["https://kernengine.de","https://www.kernengine.de"])
     p.add_argument("--gpu-lock",default="/var/lib/mag-idol/gpu.lock")
     p.add_argument("--hook",default="")
+    p.add_argument("--gate",default="",help="A program asked (with \"start\") before a training starts: only when it exits 0")
+    p.add_argument("--fit",action="store_true",help="Start a training with as many workers as the machine's free RAM, VRAM and CPUs allow")
     p.add_argument("--tailnet-only",action="store_true",help="Trust the private Tailscale access policy; no application token")
     args=p.parse_args()
     if bool(args.build)==bool(args.build_file):p.error("exactly one of --build and --build-file")

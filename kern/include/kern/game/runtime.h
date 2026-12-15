@@ -568,6 +568,12 @@ class GameWorld {
   /// Where set_walker_pose_body (or a hand on the trunk: begin_grab while posing) takes walker `id`.
   bool walker_pose_body(ActorId id, f32& lift, f32& pitch) const;
   bool set_walker_action(ActorId id, const f32 action[14]);
+  /// Training: how many physics steps late the command reaches walker `id`'s servos in the next step
+  /// (0 .. its servo_delay in steps, which is how long its history is). Pollen's training draws the bus
+  /// delay anew in every physics step (mjlab's DelayBuffer with its update period 0: "each step, a lag
+  /// is sampled uniformly"), and a lag reaches no further back than the commands sent since the start,
+  /// as that buffer has it. Negative: the walker's own constant servo_delay again.
+  bool set_walker_lag(ActorId id, i32 steps);
   /// The observation walker `id`'s controller builds at its next control tick (robotd's 61, the
   /// command slots 48..60 as last smoothed); no side effects. Exact between ticks: the world is at a
   /// tick when walker_tick_due says so.
@@ -636,6 +642,14 @@ class GameWorld {
     i32 self_contacts = 0;          // pairs of its own parts that touch (the self_collision sensor's found)
   };
   bool walker_motion(ActorId id, WalkerMotion& out) const;
+  /// What the floor pushes on walker `id`'s parts, as the velstand recipe's contact sensors read it
+  /// (mjlab ContactSensor, reduce "netforce", secondary the terrain): the summed force of the contacts
+  /// with anything not the robot, real newtons, world frame - on its XL330 housings together
+  /// (servo_ground_contact), on its head's links (head_ground_contact: Pollen's HEAD_BODY_NAMES - neck,
+  /// neck_pitch, yaw_roll_motion, jaw_soft with the beak's lower half, and bearing_roll, the right hip's
+  /// yaw link of that name), on its trunk (trunk_ground_contact).
+  struct KERN_BLUEPRINT_TYPE WalkerGroundForces { Vec3 housings, head, trunk; };
+  bool walker_ground_forces(ActorId id, WalkerGroundForces& out) const;
   /// A shove: adds `velocity` (real m/s, world frame) to every part of walker `id` (training's
   /// push_by_setting_velocity on the whole robot).
   bool walker_push(ActorId id, Vec3 velocity);

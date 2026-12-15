@@ -385,6 +385,7 @@ IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
     for (f32& a : adv_buf_) a = static_cast<f32>((a - m) / sd);
   }
   update(stats);
+  if (distiller_) distill(stats);
   stats.learn_seconds = seconds_since(t1);
   stats.learning_rate = lr_;
   f32 s = 0;
@@ -592,6 +593,86 @@ f32 Ppo::imitate(const std::vector<f32>& observations, const std::vector<f32>& t
   return static_cast<f32>(epoch_loss / static_cast<f64>(n * static_cast<std::size_t>(act_)));
 }
 
+void Ppo::distill(IterationStats& stats) {
+  // distill.py PpoWithExpertBc._bc_update: label the iteration's own observations, keep the rows a
+  // teacher labelled, and step the actor's mean toward the labels - weighted mean squared error,
+  // its own Adam, the gradient clipped to max_grad_norm. The normaliser is not updated here (the
+  // observations already went into it as they were collected).
+  const std::size_t rows = obs_buf_.size() / static_cast<std::size_t>(obs_);
+  if (!rows) return;
+  const ParallelFor run = parallel_ ? parallel_ : thread_pool(1);
+  std::vector<f32> target, weight;
+  distiller_->label(obs_buf_.data(), rows, target, weight, stats.bc_expert_share, stats.bc_anchor_share, run);
+  if (target.size() != rows * static_cast<std::size_t>(act_) || weight.size() != rows) return;
+  std::vector<std::size_t> idx;
+  for (std::size_t r = 0; r < rows; ++r)
+    if (weight[r] > 0) idx.push_back(r);
+  const std::size_t n = idx.size();
+  if (!n) return;
+  std::vector<f32> x(n * static_cast<std::size_t>(obs_));
+  for (std::size_t k = 0; k < n; ++k)
+    std::memcpy(x.data() + k * static_cast<std::size_t>(obs_), obs_buf_.data() + idx[k] * static_cast<std::size_t>(obs_), sizeof(f32) * static_cast<std::size_t>(obs_));
+  policy_.normalizer.apply(x.data(), static_cast<i32>(n), x.data());
+  const DistillConfig& c = distill_cfg_;
+  const std::size_t mb = max_of<std::size_t>(static_cast<std::size_t>(max_of(1, c.min_minibatch)), n / static_cast<std::size_t>(max_of(1, c.minibatches)));
+  bc_adam_.lr = c.learning_rate;
+  bc_adam_.max_norm = cfg_.max_grad_norm;
+  Mlp& actor = policy_.actor;
+  // A minibatch in kLearnChunks fixed parts, as the PPO update: the gradient's sum does not depend on
+  // the number of threads.
+  struct Part { std::vector<f32> xb, out, dout, grad; Mlp::Cache cache; f64 loss = 0; std::size_t lo = 0, n = 0; };
+  constexpr i32 kParts = static_cast<i32>(kLearnChunks);
+  std::vector<Part> part(kLearnChunks);
+  std::vector<f32> grad(actor.params().size());
+  std::vector<std::size_t> order(n);
+  f64 total = 0;
+  i32 steps = 0;
+  for (i32 e = 0; e < c.epochs; ++e) {
+    for (std::size_t i = 0; i < n; ++i) order[i] = i;   // (torch.randperm: a fresh permutation every epoch)
+    for (std::size_t i = n; i > 1; --i) std::swap(order[i - 1], order[static_cast<std::size_t>(rng_.next() % i)]);
+    for (std::size_t lo = 0; lo < n; lo += mb) {
+      const std::size_t m = std::min(mb, n - lo);
+      for (i32 k = 0; k < kParts; ++k) {
+        part[static_cast<std::size_t>(k)].lo = lo + m * static_cast<std::size_t>(k) / kLearnChunks;
+        part[static_cast<std::size_t>(k)].n = lo + m * static_cast<std::size_t>(k + 1) / kLearnChunks - part[static_cast<std::size_t>(k)].lo;
+      }
+      run(kParts, [&](i32 k) {
+        Part& p = part[static_cast<std::size_t>(k)];
+        p.loss = 0;
+        p.grad.assign(actor.params().size(), 0.0f);
+        if (!p.n) return;
+        p.xb.resize(p.n * static_cast<std::size_t>(obs_));
+        p.out.resize(p.n * static_cast<std::size_t>(act_));
+        p.dout.resize(p.out.size());
+        for (std::size_t r = 0; r < p.n; ++r)
+          std::memcpy(p.xb.data() + r * static_cast<std::size_t>(obs_), x.data() + order[p.lo + r] * static_cast<std::size_t>(obs_), sizeof(f32) * static_cast<std::size_t>(obs_));
+        actor.forward(p.xb.data(), static_cast<i32>(p.n), p.out.data(), &p.cache);
+        // loss = mean over the minibatch of weight x mean over the actions of (pred - target)^2
+        for (std::size_t r = 0; r < p.n; ++r) {
+          const std::size_t row = idx[order[p.lo + r]];
+          const f32 w = weight[row];
+          for (i32 j = 0; j < act_; ++j) {
+            const f32 d = p.out[r * static_cast<std::size_t>(act_) + static_cast<std::size_t>(j)] - target[row * static_cast<std::size_t>(act_) + static_cast<std::size_t>(j)];
+            p.loss += static_cast<f64>(w) * d * d / act_;
+            p.dout[r * static_cast<std::size_t>(act_) + static_cast<std::size_t>(j)] = w * 2 * d / static_cast<f32>(m * static_cast<std::size_t>(act_));
+          }
+        }
+        actor.backward(p.cache, p.dout.data(), p.grad.data());
+      });
+      std::fill(grad.begin(), grad.end(), 0.0f);
+      f64 loss = 0;
+      for (const Part& p : part) {
+        loss += p.loss;
+        for (std::size_t k = 0; k < grad.size(); ++k) grad[k] += p.grad[k];
+      }
+      bc_adam_.step(actor.params(), grad);
+      total += loss / static_cast<f64>(m);
+      ++steps;
+    }
+  }
+  stats.bc_loss = static_cast<f32>(total / max_of(1, steps));
+}
+
 void Ppo::set_stddev(f32 std) { std::fill(policy_.stddev.begin(), policy_.stddev.end(), std); }
 
 bool Ppo::warm_start(const std::vector<i32>& dims, const std::vector<std::vector<f32>>& weights, const std::vector<std::vector<f32>>& biases,
@@ -647,7 +728,10 @@ bool get_all(const u8* d, std::size_t size, std::size_t& at, std::vector<T>& v, 
 
 std::vector<u8> Ppo::save() const {
   std::vector<u8> out;
-  const char magic[8] = {'K', 'E', 'R', 'N', 'P', 'P', 'O', '2'};
+  // KERNPPO2; KERNPPO3 when the learner has distilled (Ppo::set_distiller): then the distillation's
+  // Adam follows at the end. A learner that never distilled writes the bytes it always wrote.
+  const bool with_bc = !const_cast<Adam&>(bc_adam_).m().empty() || const_cast<Adam&>(bc_adam_).t() != 0;
+  const char magic[8] = {'K', 'E', 'R', 'N', 'P', 'P', 'O', with_bc ? '3' : '2'};
   out.insert(out.end(), magic, magic + 8);
   put_all(out, std::vector<f64>{static_cast<f64>(iteration_), static_cast<f64>(total_steps_), lr_, cfg_.freeze_actor_normalizer ? 1.0 : 0.0});
   put_all(out, policy_.serialize());
@@ -663,12 +747,18 @@ std::vector<u8> Ppo::save() const {
   }
   put_all(out, std::vector<u64>{rng_.state, actor_frozen_ ? 1ull : 0ull});
   put_all(out, std::vector<f64>{policy_.normalizer.count()});
+  if (with_bc) {
+    put_all(out, self.bc_adam_.m());
+    put_all(out, self.bc_adam_.v());
+    put_all(out, std::vector<f64>{static_cast<f64>(self.bc_adam_.t())});
+  }
   return out;
 }
 
 bool Ppo::load(const u8* d, std::size_t size) {
   if (size < 8) return false;
-  const bool exact = std::memcmp(d,"KERNPPO2",8)==0;
+  const bool with_bc = std::memcmp(d,"KERNPPO3",8)==0;
+  const bool exact = with_bc || std::memcmp(d,"KERNPPO2",8)==0;
   if(!exact && std::memcmp(d,"KERNPPO1",8)!=0)return false;
   std::size_t at = 8;
   std::vector<f64> head, count;
@@ -708,6 +798,15 @@ bool Ppo::load(const u8* d, std::size_t size) {
     rng_.state=state[0];actor_frozen_=state[1]!=0;
     p.normalizer.set(p.normalizer.mean(),p.normalizer.variance(),actor_count[0]);
   }
+  Adam bc;
+  if(with_bc){
+    std::vector<f64> t;
+    if(!get_all(d,size,at,bc.m())||!get_all(d,size,at,bc.v())||!get_all(d,size,at,t)||t.size()!=1)return false;
+    if(bc.m().size()!=bc.v().size()||(!bc.m().empty()&&bc.m().size()!=policy_.actor.params().size())||
+       !finite(bc.m())||!finite(bc.v())||!finite(t)||t[0]<0||t[0]>9007199254740991.0||std::floor(t[0])!=t[0])return false;
+    for(f32 v:bc.v())if(v<0)return false;
+    bc.t()=static_cast<i64>(t[0]);
+  }
   if(at!=size)return false;
   policy_ = std::move(p);
   critic_.params() = std::move(cp);
@@ -717,6 +816,7 @@ bool Ppo::load(const u8* d, std::size_t size) {
   lr_ = static_cast<f32>(head[2]);
   cfg_.freeze_actor_normalizer = head[3] != 0;
   actor_adam_.lr = critic_adam_.lr = lr_;
+  bc_adam_ = std::move(bc);
   return true;
 }
 

@@ -76,11 +76,33 @@ bool Studio::start_world_preview() {
     ok = p->runtime.start(r_->width(), r_->height());
     if (!ok) { why = last_error(); p->runtime.stop(); }
   }
+  // A program Blueprint changed in the editor - or one that uses it - no longer runs as the class the editor was built
+  // with: it runs in the interpreter, many times slower (SpawnCity's frames ten times as long, the editor at 1 fps with
+  // them: Chris, 14.12.2026). The preview waits for this state rather than stall the editor; Play runs the game as it
+  // is, and the next edit (an undo too) tries again.
+  std::vector<std::string> native;
+  if (ok)
+    if (const logic::Runtime* rt = p->app.program.runtime())
+      for (const auto& inst : rt->instances())
+        if (inst->native()) native.push_back(inst->name());
+  if (ok && preview_native_of_ == pr.name) {
+    std::string lost;
+    for (const std::string& n : preview_native_)
+      if (std::find(native.begin(), native.end(), n) == native.end()) lost += (lost.empty() ? "" : ", ") + n;
+    if (!lost.empty()) {
+      p->runtime.stop();
+      ok = false;
+      why = "since the change " + lost + " runs in the interpreter, not as the class the editor was built with - many times slower; "
+            "Play runs the game, an edit (or undo) shows it again";
+    }
+  }
   if (!ok) {
     preview_refused_ = state + "\n" + why;
     report("The game's world could not be shown: " + why, "warn");
     return false;
   }
+  preview_native_ = std::move(native);
+  preview_native_of_ = pr.name;
   world_->set_layers(layer::level_hidden);   // (its world is what the viewport shows - the level's meshes rest)
   say_tiers(p->app.program);
   preview_level_ = level;

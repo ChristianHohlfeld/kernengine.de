@@ -76,8 +76,18 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
 **Handy und kleine Fenster** (bis 900 px Breite, oder Touch mit bis 600 px Höhe):
 - Der Viewport bekommt die ganze Fläche.
 - Outliner, Details und World Settings öffnen sich über den Panels-Knopf rechts in der Toolbar als
-  ein Blatt mit großen Tabs. Im Querformat erscheint es neben dem Viewport, im Hochformat von unten.
+  ein Blatt mit großen Tabs. Das Blatt ist angedockt, es liegt nicht über dem Viewport: im Querformat
+  daneben, im Hochformat darunter – was man bearbeitet, bleibt im Bild.
 - Der Content Drawer belegt höchstens die halbe Höhe.
+- **Ein Blatt zur Zeit, alle gleich zu schließen**: Die Panels und der Drawer (Blueprints … Output Log)
+  haben denselben Kopf (44 px, Tabs oder Name, Schließen-Knopf fest am rechten Rand). Öffnet man das
+  eine, geht das andere zu. In der Statusleiste zeigt **Content Drawer** den Inhalt, **Output Log** das
+  Protokoll; ein zweiter Tipp auf denselben Knopf schließt den Drawer (so auch Ctrl+Space am Rechner).
+- **Lehrer und Roboter** behalten ihr Blatt, solange sie offen sind: eingeklappt auf den Kopf (die Bühne
+  hat den Platz), ausgeklappt per Tipp auf den Kopf, den Klapp-Knopf darin oder den Panels-Knopf. Die
+  Leiste „+ Keyframe / Grundpose" bleibt in beiden Fällen über dem Blatt erreichbar. Der
+  Schließen-Knopf verlässt den Lehrer. Abschnitte im Blatt („1 · Pose", „Mehr", die MAG-Verbindung)
+  klappen alle über einen Kopf mit Pfeil, fingerhoch.
 - **Play und Simulate sind immer mit einem Tipp erreichbar**, nie nur im Menü: Sie liegen zusammen mit
   dem Panels-Knopf in einem Dock am rechten Rand der Toolbar. Der Rest der Toolbar scrollt darunter
   durch, das Dock bleibt stehen – auch bei offenem Outliner/Details/World-Blatt, Content Drawer oder
@@ -210,6 +220,14 @@ Projekt baut die Welt neu, sobald die Änderungen 1,5 s ruhen; Play und Simulate
 wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je Stand). Der Zustand: `worldPreview`
 (was die App sagt) in `status`.
 
+Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen (`tools/build_studio.sh`). Ändert man
+einen davon, läuft er – und jeder Blueprint, der ihn benutzt – danach im Interpreter, um ein Vielfaches langsamer
+(SpawnCity nach einer Änderung an `spiel_cpp`: der Editor bei 1 Bild pro Sekunde, 14.12.2026). Die Vorschau startet so
+nicht: Sie sagt, welche Blueprints ihre Klasse verloren haben, und wartet auf die nächste Änderung – ein Undo bringt
+sie zurück, wie gebaut; Play spielt das Spiel trotzdem, im Interpreter. Bibliotheken haben keine Events (sie halten
+nichts und warten auf nichts): Begin Play und andere Events bietet die Palette dort nicht an, und weder Hinzufügen noch
+Einfügen nimmt sie.
+
 Menü Play → **Play Project** spielt das Projekt, wie das Spiel es spielt: die Programm-Laufzeit des Projekts
 (`game::Program`) mit ihrer App – dem einen Programm-Blueprint, der `App` implementiert – auf einer App-Laufzeit
 (`kern::AppRuntime` in einem Host, app.md 1.) mit dem Renderer des Editors; dieselbe App wie bei `kern::run`
@@ -278,7 +296,33 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
   über der Bühne): drei Schritte – „1 · Posieren“ (Name, Länge, Höhe und Neigung des Rumpfs, Keyframes),
   „2 · Trainieren“ (auf diesem Gerät oder auf mag; Start / Pause / Stopp; Checkpoints und
   Experteneinstellungen unter „Mehr“), Fortschritt mit Kurve, „3 · Bewegungen dieses Levels“.
-  Das Panel lehrt eine Aufgabe: eine Bewegung aus Keyframes (`docs/keyframe-lehrer.md`).
+  Auf diesem Gerät lehrt das Panel eine Aufgabe: eine Bewegung aus Keyframes (`docs/keyframe-lehrer.md`).
+- **Auf mag: der eigene Roboter und Pollens Rezepte.** Mit „Wo: Auf mag“ fragt das Panel mag, was es
+  trainiert (`GET /v1/info`, [lehrer-mag.md](lehrer-mag.md)), und bietet genau das an:
+  - **Was:** die Bewegung des Levels (wie bisher) oder eines von Pollens Rezepten – **Laufen** (`velocity`)
+    und **Aufstehen** (`standup`). Ein Rezept hat keine Keyframes; Schritt „1 · Posieren“ ist dann weggeräumt.
+    Vorgeschlagen werden Pollens Obergrenze der Iterationen (50 000 beim Laufen, 15 000 beim Aufstehen) und
+    4096 Enten über mags Worker (bei 56 Workern 73 je Worker).
+  - **Roboter des Trainings:** die Servos (die Namen des Trainers – `xl330`, Pollens, voreingestellt; `hd1910`,
+    `hd1910-b` – und eigene, vermessene, deren Profil `kern/servos/<name>.json` in mags Checkout liegt) und
+    optional das gewogene Gewicht in kg (0,3 bis 2; leer: aus dem Bereich des Servoprofils). Beides gilt für
+    jedes Training auf mag, auch für die Bewegung des Levels; das lokale Training rechnet immer mit Pollens
+    Servos. Die letzte Wahl merkt sich das Gerät.
+  - **„Endet, wenn seine Netze mags Prüfung bestehen“** (nur bei Aufgaben, die mag prüft: Laufen und
+    Aufstehen; voreingestellt, 3 in Folge): Die Iterationen sind dann nur die Obergrenze. mag beendet das
+    Training selbst; das Panel meldet „auf mag gestoppt, nicht von diesem Studio“, und es lässt sich
+    fortsetzen. Ohne Haken läuft es bis zur letzten Iteration oder bis jemand stoppt.
+  - **„Geht von mags weitestem Training … weiter“** (bei den Rezepten, voreingestellt): Das Panel nennt mag
+    dessen frühere Läufe derselben Aufgabe (`goOnFrom`), mag nimmt den weitesten mit denselben Servos, und
+    das Panel sagt, von welchem es weitergeht – oder dass es von null beginnt.
+  - Unter den Wahlen steht in einem Satz, was „Start“ beginnt (Aufgabe, Roboter, Obergrenze, Enten, Ende).
+  - **Ergebnis:** Fortschritt, Kurve und frühere Läufe wie bei jedem Lauf auf mag; beim Laufen die Prüfung
+    auf den Kacheln, beim Aufstehen „Am Ende oben (von 5 Startlagen)“. Ein Laufnetz läuft mit jedem
+    Checkpoint auf der Testbühne vor und geht mit **„Als Laufnetz auf die echte Ente“** an das Roboter-Panel
+    (bei Gangart alpha als `alpha_walking.onnx`; die Ente muss dort verbunden sein). Ein Aufsteh-Netz lässt
+    sich herunterladen; zeigen oder senden kann das Studio es noch nicht.
+  - Ein mag mit älterem Dienst nennt weder Aufgaben noch Roboter: Das Panel bietet dann nur die Bewegung
+    des Levels für Pollens Servos an und sagt das.
 - **Training:** standardmäßig lokal in Web Workern der Seite, je Worker ein `kern_lehrer.wasm` (Sammler und ein Lerner).
   Unter „2 · Trainieren“ → Wo ist optional MAG als privater nativer Trainingsserver wählbar ([Installation und Grenzen](lehrer-mag.md)).
   Es läuft weiter, während man bearbeitet, spielt oder den Arbeitsbereich verlässt; der Knopf in der

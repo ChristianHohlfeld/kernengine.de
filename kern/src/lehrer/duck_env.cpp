@@ -27,9 +27,9 @@ Ledger*& ledger() {
 const std::vector<const char*>& varied_quantities() {
   static const std::vector<const char*> names = {
       // the start (Task::reset) and a task's own scene
-      "start_yaw", "start_roll", "start_pitch", "start_height", "sole_friction", "scene",
-      // the build (game::vary_micro_duck)
-      "trunk_mass", "trunk_com", "head_com",
+      "start_yaw", "start_roll", "start_pitch", "start_height", "start_pose", "sole_friction", "scene",
+      // the build (game::vary_micro_duck; what a robot built with another servo weighs)
+      "trunk_mass", "trunk_com", "head_com", "robot_mass",
       // each servo, the gears, the battery, the bus (ServoProfile's spreads and ranges)
       "servo_stiffness", "servo_damping", "servo_friction", "servo_torque", "servo_armature",
       "gear_friction", "battery_voltage", "battery_sag", "bus_delay",
@@ -39,7 +39,13 @@ const std::vector<const char*>& varied_quantities() {
       "push", "push_interval",
       // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
       // turn-in-place envs, the head's and the body's pose
-      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command"};
+      "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command",
+      // the stand-up recipe's starts (standup.cpp: lying on its front, on its back, sitting, standing)
+      // and its plain-stand body commands
+      "start_face_down", "start_face_up", "start_sitting", "start_standing", "body_command_zero",
+      // the velstand recipe's (velstand.cpp): lying on a side, in any orientation, crouching, with its
+      // joints anywhere; a body command's axis zeroed; the toppling shoves
+      "start_side", "start_any_orientation", "start_crouch", "start_joints_random", "body_command_axis_zero", "topple_push"};
   return names;
 }
 
@@ -65,7 +71,7 @@ DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std
     l.world.step_hz = game::kWalkerStepHz;
     l.world.ground = true;
     l.world.ground_friction = 1.0f;  // as the example level's floor
-    duck_ = game::add_micro_duck(l, {0, 0, 0}, false, play == 1, task_->soles_only());
+    duck_ = game::add_micro_duck(l, {0, 0, 0}, false, play == 1, task_->collisions());
     if (substeps > 0) l.world.substeps = substeps;
     l.find(duck_)->controller->autonomous = false;
     l.world.player = 0;
@@ -113,12 +119,29 @@ void DuckEnv::reset() {
   }
   game::Actor* trunk = l.find(duck_);
   trunk->transform.rotation = {s.roll, s.pitch, s.yaw};
+  if (s.posed) {
+    note_varied("start_pose");
+    trunk->transform.rotation = game::quat_to_euler(s.rotation);
+    game::pose_micro_duck(l, duck_, s.joints);
+  }
   trunk->transform.position.z += s.dz * game::kWalkerScale;
   for (game::Actor& a : l.actors)
     for (game::ColliderComponent& c : a.colliders)
       if (c.impact_sound == "builtin:plastic_step") c.friction *= s.foot_friction;  // the soles
   const Task::Noise& n = task_->noise;
   if (task_->randomize) {
+    // What this robot weighs, built with its servos: weighed, or drawn from what it may weigh
+    // (ServoProfile::robot_mass). The trunk's share first: the variation below scales the built trunk.
+    f32 robot_mass = servo.robot_mass;
+    if (robot_mass <= 0 && servo.robot_mass_max > servo.robot_mass_min) {
+      note_varied("robot_mass");
+      robot_mass = rng_.uniform(servo.robot_mass_min, servo.robot_mass_max);
+    }
+    {
+      game::ServoProfile p = servo;
+      p.robot_mass = robot_mass;
+      game::set_micro_duck_servo(l, duck_, 0, p);
+    }
     game::DuckVariation v;
     if (n.mass_max > n.mass_min) note_varied("trunk_mass");
     if (n.com > 0) note_varied("trunk_com");
@@ -152,11 +175,22 @@ void DuckEnv::reset() {
       p.friction_scale = friction_scale;
       p.voltage = voltage;
       p.voltage_drop = voltage_drop;
+      p.robot_mass = robot_mass;
       game::set_micro_duck_servo(l, duck_, link, p);
     }
-    if (servo.delay_max > servo.delay_min) note_varied("bus_delay");
-    l.find(duck_)->controller->servo_delay = servo.delay_max > servo.delay_min ? rng_.uniform(servo.delay_min, servo.delay_max) : servo.delay;
+    // The bus delay: a lag in whole physics steps, drawn anew in every step from the profile's range
+    // (DuckEnv::step) - Pollen's training (mjlab's actuator delay, delay_min_lag .. delay_max_lag with
+    // its update period 0). The duck's history of commands is as long as the longest lag.
+    lag_min_ = lag_max_ = -1;
+    if (servo.delay_max > servo.delay_min) {
+      note_varied("bus_delay");
+      const f32 hz = game::kWalkerSlow * l.world.step_hz;  // physics steps per real second
+      lag_min_ = max_of(0, static_cast<i32>(std::lround(servo.delay_min * hz)));
+      lag_max_ = max_of(lag_min_, static_cast<i32>(std::lround(servo.delay_max * hz)));
+    }
+    l.find(duck_)->controller->servo_delay = lag_max_ >= 0 ? servo.delay_max : servo.delay;
   } else {
+    lag_min_ = lag_max_ = -1;
     game::set_micro_duck_servos(l, duck_, servo);
   }
   game::GameWorld& w = *impl_->world;
@@ -243,6 +277,8 @@ Env::Step DuckEnv::step(const f32* action) {
   // One control tick: the fixed steps until the next one is due (4 at the walker rate).
   i32 guard = 0;
   do {
+    if (lag_max_ >= 0)  // (uniform over lag_min_ .. lag_max_, both ends included)
+      w.set_walker_lag(duck_, lag_min_ + min_of(static_cast<i32>(rng_.uniform() * static_cast<f32>(lag_max_ - lag_min_ + 1)), lag_max_ - lag_min_));
     w.step_once();
     task_->physics_step(w, duck_);
   } while (!w.walker_tick_due(duck_) && ++guard < 64);
@@ -269,6 +305,7 @@ Env::Step DuckEnv::step(const f32* action) {
     next_push_ = step_ + push_interval();
     w.walker_probe(duck_, probe_);
   }
+  if (task_->interval_events(w, duck_)) w.walker_probe(duck_, probe_);
   observe();
   return r;
 }

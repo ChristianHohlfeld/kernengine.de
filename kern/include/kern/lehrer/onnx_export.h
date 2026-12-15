@@ -3,6 +3,7 @@
 // Kern (parse_onnx_policy), the Studio and the robot's own runtime all load it.
 #pragma once
 
+#include "kern/game/servo.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +18,9 @@ std::vector<u8> export_onnx(const Mlp& actor, const Normalizer& normalizer,
 
 /// The Micro Duck's metadata as Pollen's networks carry it (joint names, home pose, observation
 /// layout, action scale), plus who trained it and on what.
-std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::string& task);
+/// `servo`: the robot it was trained for (its servos' profile: "servo" names it, "robot_mass_kg" what
+/// the robot weighed in training - weighed, or the range it was drawn from). The robot's daemon reads
+/// "lehrer" and "servo" (kern_robotd; walker.cpp runs a Lehrer's walking network as it was trained).
+std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::string& task, const game::ServoProfile& servo);
 
 }  // namespace kern::lehrer

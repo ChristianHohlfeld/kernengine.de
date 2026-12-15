@@ -33,6 +33,13 @@ for c in "$root"/third_party/musl_math/src/*.c "$root"/src/math/*.c; do
   o="$obj/math/$(basename "$c" .c).o"; objects+=("$o")
   if stale "$o" "$c"; then run "$cc" -std=c17 -O2 -ffp-contract=off -fno-math-errno -w -c "$c" -o "$o"; fi
 done
+# the two networks the daemon carries itself (tools/kern_robotd_networks.S: the repository's files, byte for byte)
+nets="$root/tools/kern_robotd_networks.S"
+o="$obj/networks.o"; objects+=("$o")
+fresh=1
+[ -f "$o" ] && [ ! "$nets" -nt "$o" ] || fresh=0
+while IFS= read -r n; do [ ! "$root/$n" -nt "$o" ] || fresh=0; done < <(sed -n 's/^ *\.incbin "\(.*\)"$/\1/p' "$nets")
+if [ "$fresh" = 0 ]; then run "$cc" -I"$root" -c "$nets" -o "$o"; fi
 # the engine without its editor and its app shell (as kern_lehrer), the GL stub of a headless build
 sources=()
 while IFS= read -r f; do sources+=("$f"); done < <(find "$root/src" -name '*.cpp' -not -path "*/studio/*" -not -path "*/app/*" | sort)
