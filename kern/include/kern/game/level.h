@@ -234,6 +234,10 @@ struct ControllerComponent {
   // walker
   bool autonomous = true;       // roams on its own (camera, ToF) whenever nobody drives it
   std::string gait = "velstand";  // walking network: "velstand" (walks and stands) or "alpha" (alpha_walking + alpha_stand)
+  // The robot: the servos it is built with (game::servo_profile_named) - "xl330", Pollen's Micro Duck; "hd1910", one
+  // built with Feetech HD-1910 servos. Its joints and weight are that robot's (set_micro_duck_servos: the editor sets
+  // them with this), and it walks on the networks trained for it (walker_policy_of; docs/walker.md, "Der Roboter").
+  std::string servos = "xl330";
   bool rollers = false;         // wears the roller skates (roller.onnx and the crouch drive it)
   // How network outputs become servo goals: "training" (scale 1, no filter, as the networks were
   // trained) or "robot" (the robot's daemon: scale 0.9, low-pass head 0.5 / legs 0.7).

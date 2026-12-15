@@ -2,7 +2,7 @@
 
 Diese Datei liest jeder Agent zuerst, der an diesem Repository arbeitet. Wer einen Schritt fertig
 macht, schreibt sie im selben Pull Request fort: was jetzt steht, was läuft, was als Nächstes kommt.
-Stand: 15.12.2026.
+Stand: 15.12.2026 (nachmittags).
 
 Auf `main` laufen zwei Arbeitsstränge, die sich `main`, die CI und die Regeln teilen:
 
@@ -67,14 +67,17 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 | velstand, HD-1910 | **wartet**: zweite Stufe des Dauerauftrags. Sie startet, sobald der Aufsteher bestanden hat, als der bestandene Läufer, und ahmt Läufer und Aufsteher nach. Bestehen frühestens ab Runde 2500, höchstens 6000 Runden. |
 
 `kern_robotd` fährt die Gangart `alpha`: Kerns HD-1910-Läufer und zum Aufstehen Pollens `alpha_stand`.
-Der ist für XL330-Servos trainiert, nicht für die HD-1910.
+Der ist für XL330-Servos trainiert, nicht für die HD-1910. Im Studio und im Spiel wählt Details › Robot
+(`components.controller.servos`: `xl330` Pollens Ente, `hd1910` Chris' Nachbau) Servos, Gewicht und die Netze dieses
+Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern/src/game/walker_policy.cpp`).
 
 ## Als Nächstes
 
 1. Sobald `netz/standup-hd1910-bestanden` existiert: das Netz als `kern/policies/standup_hd1910.onnx`
    in `kern_robotd` als `alpha_stand.onnx` der Gangart `alpha` einbauen, an Pollens Stelle
    (`kern/tools/kern_robotd_networks.S`, `tools/microduck_netze.py --check`, `kern/policies/README.md`,
-   `kern/docs/roboter.md`).
+   `kern/docs/roboter.md`), und in `kRobotNetworks` (Rolle `alpha_stand.onnx` für `hd1910`) samt
+   `KERN_POLICIES` in `kern/web/studio/game.mjs`, damit Studio und Spiel denselben nehmen.
 2. velstand auf mag beobachten. Bleiben die Prüfungen ab Runde 1500 hängen: Ursache messen, nicht bis
    6000 laufen lassen.
 3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.

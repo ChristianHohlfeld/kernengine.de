@@ -8,6 +8,7 @@
 
 #include "internal.h"
 #include "kern/game/geometry.h"
+#include "kern/game/servo.h"
 #include "kern/studio/studio.h"
 
 namespace kern::studio {
@@ -34,6 +35,7 @@ constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slide
                                    "wheel", "Wheel (suspension)", "motor", "Motor", "parallel", "Parallel", "noCollision", "No collision (filter)", nullptr};
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
 constexpr const char* kPickupWatch[] = {"auto", "auto (on with Pollen's walking networks)", "on", "on", "off", "off", nullptr};
+constexpr const char* kRobots[] = {"xl330", "Pollen's Micro Duck (XL330 servos)", "hd1910", "Micro Duck with Feetech HD-1910 servos", nullptr};
 constexpr const char* kGaits[] = {"velstand", "velstand (walks and stands, v7)", "alpha", "alpha_walking + alpha_stand (older pair)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};
 constexpr const char* kWeaponKinds[] = {"rifle", "Rifle", "pistol", "Pistol", "shotgun", "Shotgun", "sniper", "Sniper rifle", nullptr};
@@ -142,6 +144,7 @@ constexpr FieldDef kController[] = {
     {"lookSensitivity", "Look sensitivity", F::number, 0.05, 10, 0.05},
     {"headBob", "Head bob", F::boolean},
     {"autonomous", "Autonomous (camera, ToF)", F::boolean, 0, 0, 0, "", nullptr, "Walker"},
+    {"servos", "Robot (servos, weight, its networks)", F::choice, 0, 0, 0, "", kRobots},
     {"gait", "Walking network", F::choice, 0, 0, 0, "", kGaits},
     {"actions", "Actions to servo goals", F::choice, 0, 0, 0, "", kActionProfiles},
     {"pickup", "Pause when lifted (pick-up detector)", F::choice, 0, 0, 0, "", kPickupWatch},
@@ -654,8 +657,12 @@ bool Studio::set_property(const std::string& path, const json::Value& value, con
         doc.set("tags", std::move(tags));
       } else {
         json::Value* target = at_path_mut(doc, path);
-        // Optional root keys (folder, hidden, locked) are left out of the JSON when unset.
+        // Optional keys (folder, hidden, locked; a component's own - controller.servos, pickup ...) are left out of the
+        // JSON at their default: set in their object when it is there (actor_from_json still refuses a key it does not know).
         if (!target && path.find('.') == std::string::npos) target = &doc.set(path, json::Value());
+        if (!target && path.find('.') != std::string::npos)
+          if (json::Value* parent = at_path_mut(doc, path.substr(0, path.find_last_of('.'))); parent && parent->is_object())
+            target = &parent->set(path.substr(path.find_last_of('.') + 1), json::Value());
         if (!target) continue;  // this actor lacks the component
         json::Value v = value;
         // Numbers typed into text boxes arrive as strings.
@@ -682,6 +689,12 @@ bool Studio::set_property(const std::string& path, const json::Value& value, con
         updated.weapon = w;
       }
       *a = std::move(updated);
+      // Another robot (Unreal: a preset): its servos at every joint and its weight - set_micro_duck_servos from the
+      // robot model's numbers, so that switching back leaves nothing of the other.
+      if (path == "components.controller.servos" && a->controller && a->controller->mode == game::ControlMode::walker) {
+        game::ServoProfile p;
+        if (game::servo_profile_named(a->controller->servos, p)) game::set_micro_duck_servos(l, a->id, p);
+      }
       ++changed_actors;
     }
     return changed_actors > 0;

@@ -491,8 +491,27 @@ Landung und Aufstehen auf null, also bei `alpha_stand`.
 
 Auf der echten Ente ist das die Voreinstellung: `kern_robotd` startet in der Gangart `alpha` und trägt
 beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
-`hello`). Im Spiel und im Studio bleibt die Voreinstellung eines Levels `velstand` (Details › Walking
-network); dort lädt niemand das HD-1910-Netz von selbst.
+`hello`).
+
+### Der Roboter: Pollens Ente oder eine mit HD-1910 (`ControllerComponent::servos`)
+
+Welche Ente ein Level hat, legt **ein** Feld fest: Details › Player Controller › **Robot** (`components.controller.servos`
+im Level). `xl330` ist Pollens Micro Duck (Voreinstellung, das Beispiel-Level „Micro Duck“), `hd1910` eine mit
+Feetech-HD-1910-Servos wie Chris' Nachbau. Die Wahl setzt alles, was zu diesem Roboter gehört, auf einmal
+(`set_micro_duck_servos`, wie das Training): das Servomodell an jedem Gelenk (`hd1910-m6`), Gewicht und
+Trägheit dort, wo die Servos sitzen (0,82 kg, solange die Ente nicht gewogen ist), die Verzögerung des
+Busses. Zurück auf `xl330` bleibt nichts davon übrig. Der Roboter läuft auf den Netzen, die für ihn
+trainiert sind (`walker_policy_of`, `kRobotNetworks` in `walker_policy.cpp`; das Studio lädt sie aus
+`kern/policies`):
+
+| Rolle | `xl330` | `hd1910` |
+|---|---|---|
+| ein Netz (`velstand`) | Pollens `velstand.onnx` | noch keines: Er läuft auf seinem Paar |
+| Laufen (`alpha_walking`) | Pollens | Kerns `velocity_hd1910.onnx` |
+| Aufstehen und Stehen (`alpha_stand`) | Pollens | Pollens, bis Kerns eigenes bestanden hat |
+
+Ein neues bestandenes Netz für einen Roboter kommt in `kern/policies` und in diese Tabelle; Studio, Spiel und
+`kern_robotd` nehmen dann dasselbe. Test `studio_a_duck_becomes_the_robot_with_its_servos_and_networks`.
 
 *[gemessen 13.12.2026]* Pollens Stresstest (40 Würfe aus 0,5 m, beliebige Lage, ein Seed), Regler wie am
 Roboter (`actions: robot`), danach 10 s Laufbefehl 0,3 m/s, dann ein Stoß von 1,5 / 0,8 m/s (fünfmal der

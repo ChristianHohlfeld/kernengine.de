@@ -1,5 +1,6 @@
 #include "kern/game/level.h"
 #include "kern/game/project.h"
+#include "kern/game/servo.h"
 #include "kern/core/dmath.h"
 
 #include "kern/audio/synth.h"
@@ -599,6 +600,7 @@ json::Value actor_to_json(const Actor& a) {
     if (k.mode == ControlMode::walker) {
       x.set("autonomous", k.autonomous);
       x.set("gait", k.gait);
+      if (k.servos != "xl330") x.set("servos", k.servos);
       x.set("actions", k.actions);
       if (k.pickup != "auto") x.set("pickup", k.pickup);
       if (k.kern_extras) x.set("kernExtras", true);
@@ -909,6 +911,8 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       if (k.pickup != "on" && k.pickup != "off") k.pickup = "auto";
       kr.boolean("kernExtras", k.kern_extras);
       if (k.gait != "velstand" && k.gait != "alpha") k.gait = "velstand";
+      kr.string("servos", k.servos);
+      if (ServoProfile known; !servo_profile_named(k.servos, known)) kr.fail("servos: \"" + k.servos + "\" is no robot Kern knows (xl330, hd1910, hd1910-b)");
       kr.boolean("rollers", k.rollers);
       kr.number("servoDelay", k.servo_delay, 0, 1);
       kr.number("maxSpeed", k.max_speed, 0, 1000);
