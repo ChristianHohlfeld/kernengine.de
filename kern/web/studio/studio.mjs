@@ -282,6 +282,8 @@ class StudioPage {
       importSoundFile: file => self.importSound(file),
       packageHtml: async title => self.gameHtml(self.engine.command({cmd: "packageText"}).text, title),
       frames: () => self.frameCount,
+      // the page's view of the pointer lock (tests: what it believes when the lock comes and goes)
+      get pointerLock() { return {locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
       get net() { const n = self.net; return {kind: n.kind, self: n.self, host: n.host, sent: n.sent, received: n.received}; },
     };
   }

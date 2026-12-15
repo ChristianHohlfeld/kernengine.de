@@ -139,6 +139,7 @@ const vpCenter = async (page, i = 0) => {
   check(await until(immersive, 5000), "F11 shows the viewport alone over the whole screen");
   await page.keyboard.press("F11");
   check(await until(async () => !(await immersive()), 5000), "F11 again brings the editor back");
+  console.log("(after the editor's F11: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
 
   // Tools by keyboard and toolbar.
   await page.keyboard.press("KeyE");
@@ -794,6 +795,7 @@ const vpCenter = async (page, i = 0) => {
       await page.mouse.click(v.x, v.y);
       check(await until(locked, 5000), "play project: a click captures it again");
       // Escape under the lock: the browser takes that key to end the lock (the page never sees it) - and that ends Play
+      console.log("(before Escape under the lock: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
       await page.evaluate(() => document.exitPointerLock());
       check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined, 20000),
             "play project: Escape under the captured mouse stops it");
@@ -810,7 +812,7 @@ const vpCenter = async (page, i = 0) => {
       await page.keyboard.press("F11");
       check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
       check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
-      console.log("(after F11: the page has the focus: " + (await page.evaluate(() => document.hasFocus())) + ")");
+      console.log("(after F11: " + JSON.stringify(await page.evaluate(() => window.KernStudio.pointerLock)) + ")");
     }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");
