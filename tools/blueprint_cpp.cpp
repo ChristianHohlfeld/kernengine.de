@@ -1,10 +1,12 @@
 // Host tool: the Blueprints of a Kern level as C++ classes a game links.
 //
-//   tools/blueprint_cpp.sh [--project <name.kproject>] [--jobs] <level.klevel> <out.cpp> [<out.h> [<name> ...]]
+//   tools/blueprint_cpp.sh [--loadable] [--project <name.kproject>] [--jobs] <level.klevel> <out.cpp> [<out.h> [<name> ...]]
 //                                                        (builds this file once, then runs it; with --project the
 //                                                        project's Blueprints - the program's - too, a folder of theirs
 //                                                        as an actor's; --jobs: the project is the program - the
-//                                                        jobs of its Blueprints (KERN_JOB_AS) are registered)
+//                                                        jobs of its Blueprints (KERN_JOB_AS) are registered;
+//                                                        --loadable: for a module of classes loaded into a running
+//                                                        program - BlueprintClassesOf::loadable)
 //   tools/blueprint_cpp.sh --apply <level.klevel | name.kproject> [--with <name.kproject>] [--folder <name>] [--level-graph <text.cpp>] [<name> <text.cpp> ...]
 //                                                        (the other way: Blueprints from their C++ texts, into a level -
 //                                                        its libraries found there, then in the project --with names -
@@ -288,6 +290,9 @@ int main(int argc, char** argv) {
     else std::printf("%s %s\n", std::string(logic::num::kind_name(f.result())).c_str(), logic::number_as_text(v).c_str());
     return 0;
   }
+  // --loadable: the classes go into a module of classes (kern/game/blueprint_classes.h BlueprintClassesOf::loadable)
+  bool loadable = false;
+  if (argc >= 4 && std::string(argv[1]) == "--loadable") loadable = true, argv += 1, argc -= 1;
   // --shell <out.kproject>: the project as the program carries it (see the head of this file)
   const char* shell_path = nullptr;
   if (argc >= 4 && std::string(argv[1]) == "--shell") shell_path = argv[2], argv += 2, argc -= 2;
@@ -337,6 +342,7 @@ int main(int argc, char** argv) {
   of.jobs = jobs;
   of.classes_only = classes_only;
   of.only = only;
+  of.loadable = loadable;
   if (header_path) {
     of.header_path = header_path;
     of.glue_path = argv[2];

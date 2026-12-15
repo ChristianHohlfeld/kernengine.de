@@ -8,6 +8,7 @@
 // into it - KernModule.loadClasses). The same documents give the same text.
 #pragma once
 
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
@@ -34,6 +35,15 @@ struct BlueprintClassesOf {
   /// The project as a program built with these classes carries it (each of its Blueprints as its class_shell with the
   /// key of its class), and with `cook` its Blueprints cooked (kern/game/project.h cook_blueprints).
   bool shell = false, cook = false;
+  /// The classes go into a module of classes loaded into a running program (KernModule.loadClasses: the editor's example
+  /// projects, tools/blueprint_module.sh, and what the editor compiles itself): each class of default visibility, and
+  /// every member function of it kept, out of line - a module compiled after this one calls it here (`declared`).
+  bool loadable = false;
+  /// Is a class of this key in the program already (logic::native_blueprint_registered; null: none is)? A Blueprint that
+  /// has one is written declared, not defined (logic::to_cpp_declared), and without glue but how its structs are held:
+  /// those that use it call it where it is. What the editor compiles are the classes it has not - a changed Blueprint
+  /// and those that use it -, not those it has.
+  std::function<bool(u64 key)> declared;
 };
 
 /// What it wrote.
@@ -45,7 +55,8 @@ struct BlueprintClasses {
   std::string pieces_dir, glue_stem;                         // where those stand (a run of the build removes old ones)
   std::string shell, cooked;   // with `shell` / `cook`
   std::string shell_note;      // why the project stays whole (a Blueprint runs in the interpreter), or nothing
-  int classes = 0;             // Blueprints written as classes
+  int classes = 0;             // Blueprints written as classes (`declared` ones too)
+  int declared = 0;            // of them, declared only (BlueprintClassesOf::declared)
   std::size_t blueprints = 0;  // Blueprints the documents have
   std::size_t called = 0;      // classes the program calls through the header
 };

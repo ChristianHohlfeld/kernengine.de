@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What Kern Studio compiles a changed Blueprint's classes with, in the browser (kern/web/studio/compile_worker.mjs):
 # the engine's headers, Box3D's, the C and C++ library headers of the wasi-sdk the editor itself is built with (the
-# classes lay out what they share with it as it does), and the compiler's flags of tools/blueprint_module.sh - one tar,
+# classes lay out what they share with it as it does), and the compiler's and linker's flags of tools/blueprint_module.sh
+# (flags.txt, link.txt) - one tar,
 # gzipped. The compiler is LLVM's own, as WebAssembly (@yowasp/clang, beside it: tools/build_studio.sh).
 #
 #   tools/compile_kit.sh <out.tar.gz>
@@ -18,6 +19,7 @@ cp -r "$sysroot/include/wasm32-wasip1" "$kit/sysroot/include/"
 cp -r "$root/kern/include" "$kit/kern/include"
 cp -r "$root/kern/third_party/box3d/include" "$kit/box3d/include"
 "$root/tools/blueprint_module.sh" --flags > "$kit/flags.txt"
+"$root/tools/blueprint_module.sh" --link > "$kit/link.txt"
 mkdir -p "$(dirname "$out")"
 # (sorted, without owners or times: the same headers give the same kit)
 (cd "$kit" && find . -type f | LC_ALL=C sort | tar --owner=0 --group=0 --numeric-owner --mtime=@0 -cf - -T -) | gzip -n -9 > "$out"

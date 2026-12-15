@@ -272,8 +272,26 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
       continue;
     }
     std::string code, glue;
-    if (!logic::to_cpp(g, cls, code, &error) || !logic::native_glue(g, cls, glue, &error, logic::library(), space, all, classes_only, jobs)) {
+    // (a class the program has already - in a module of classes loaded before: declared, how its structs are held its
+    // only glue; the module this text becomes calls it there)
+    const bool declared = of.declared && !to_header && of.declared(logic::blueprint_key(g, all));
+    std::vector<std::string> defined;
+    std::string declared_text;   // (to_cpp_declared's text of a class written whole: only its functions are wanted)
+    if (declared) {
+      if (!logic::to_cpp_declared(g, cls, code, nullptr, &error) || !logic::native_glue(g, cls, glue, &error, logic::library(), space, all, true)) {
+        return fail(formatted("%s: the Blueprint of %s: %s\n", of.level_path.c_str(), owner.c_str(), error.c_str()));
+      }
+      ++r.declared;
+    } else if (!logic::to_cpp(g, cls, code, &error) || !logic::native_glue(g, cls, glue, &error, logic::library(), space, all, classes_only, jobs) ||
+               (of.loadable && !logic::to_cpp_declared(g, cls, declared_text, &defined, &error))) {
       return fail(formatted("%s: the Blueprint of %s: %s\n", of.level_path.c_str(), owner.c_str(), error.c_str()));
+    }
+    // (in a module of classes: every member function of the class kept - out of line, and visible with the class, below)
+    if (!defined.empty()) {
+      glue += "\n// (each function of the class kept out of line: a module of classes compiled after this one calls it here)\nnamespace {\n";
+      for (std::size_t k = 0; k < defined.size(); ++k)
+        glue += "[[gnu::used]] constexpr auto kern_keep_" + std::to_string(k) + " = &" + cls + "::" + defined[k] + ";\n";
+      glue += "}  // namespace\n";
     }
     if (to_header) {  // (the class in the header, its glue here)
       // How its structs are held as values (kern::logic::detail::Held) goes with the class into the header: every file of
@@ -313,7 +331,10 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
     } else {
       for (const std::string& used : g.uses)
         if (piece_of.count(used)) out_includes.insert(piece_of[used]);
-      out += std::string("\nnamespace ") + space + " {\n\n" + uses + (uses.empty() ? "" : "\n") + code + "\n" + glue + "\n}  // namespace " + space + "\n";
+      // (in a module of classes, the class is visible - default visibility, not wasm's hidden: its functions are kept for
+      // a module compiled later, and one of those has it declared and calls them here)
+      out += std::string(of.loadable ? "\n#pragma GCC visibility push(default)" : "") + "\nnamespace " + space + " {\n\n" + uses + (uses.empty() ? "" : "\n") + code + "\n" +
+             glue + "\n}  // namespace " + space + "\n" + (of.loadable ? "#pragma GCC visibility pop\n" : "");
     }
     ++classes;
   }

@@ -3081,6 +3081,8 @@ std::unordered_map<u64, NativeBlueprintFactory>& blueprint_registry() {
 }
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make) { blueprint_registry()[hash] = make; }
 bool native_blueprint_registered(u64 key) { return key && blueprint_registry().count(key) != 0; }
+u64 beside::State::visit = 0;
+int beside::State::depth = 0;
 std::size_t native_blueprint_count() { return blueprint_registry().size(); }
 
 u64 graph_hash(const Graph& g) {

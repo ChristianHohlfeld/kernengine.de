@@ -40,9 +40,11 @@ async function load() {
   if (!response.ok) throw new Error(`compile_kit.tar.gz: ${response.status}`);
   const tar = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
   const kit = untar(tar);
-  const flags = new TextDecoder().decode(kit["flags.txt"]).split("\n").filter(Boolean);
+  const lines = name => new TextDecoder().decode(kit[name]).split("\n").filter(Boolean);
+  const flags = lines("flags.txt"), link = lines("link.txt");
   delete kit["flags.txt"];
-  tools = {runClang, kit, flags};
+  delete kit["link.txt"];
+  tools = {runClang, kit, flags, link};
   return tools;
 }
 
@@ -51,16 +53,14 @@ self.onmessage = async ({data: {id, text}}) => {
   let log = "";
   const stderr = bytes => { if (bytes) log += new TextDecoder().decode(bytes); };
   try {
-    const {runClang, kit, flags} = await load();
+    const {runClang, kit, flags, link} = await load();
     const files = {...kit, "classes.cpp": new TextEncoder().encode(text)};
     // (the kit lies at the root of the compiler's files; libc++ first, as wasi-sdk's clang finds it beside its C library)
     const compiled = await runClang(["clang++", ...flags, "--sysroot=/sysroot", "-nostdinc++", "-isystem", "/sysroot/include/wasm32-wasip1/c++/v1",
                                      "-I/kern/include", "-I/box3d/include", "-c", "classes.cpp", "-o", "classes.o"],
                                     files, {stderr});
-    // (as tools/blueprint_module.sh links: memory, table and stack are the editor's; what the classes call stays an import)
-    const linked = await runClang(["clang++", "--target=wasm32-wasip1", "-nostdlib", "-shared", "-fPIC", "classes.o", "-o", "classes.wasm",
-                                   "-Wl,--allow-undefined", "-Wl,--no-entry", "-Wl,--export=__wasm_call_ctors", "-Wl,--export-dynamic"],
-                                  {"classes.o": compiled["classes.o"]}, {stderr});
+    // (as tools/blueprint_module.sh links - link.txt)
+    const linked = await runClang(["clang++", ...link, "classes.o", "-o", "classes.wasm"], {"classes.o": compiled["classes.o"]}, {stderr});
     const bytes = linked["classes.wasm"];
     self.postMessage({id, ok: true, bytes, seconds: (performance.now() - started) / 1000}, [bytes.buffer]);
   } catch (error) {

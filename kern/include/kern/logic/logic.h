@@ -1163,6 +1163,12 @@ bool link(const Graph& g, const Blueprints& all, Graph& out, std::string* error 
 /// `layout` false: the code alone, without the KERN_LAYOUT block that says where the nodes are in
 /// the graph view (what Studio shows; apply_cpp reads it back).
 bool to_cpp(const Graph& g, const std::string& name, std::string& out, std::string* error = nullptr, const Library& lib = library(), bool layout = true);
+/// The class to_cpp writes with each of its member functions declared, not defined, and no layout: the same class - its
+/// members, its types, the same layout of an object of it - for a module of classes compiled after one that has it, which
+/// calls it there (game::blueprint_classes, BlueprintClassesOf::declared). `defined`: the member functions to_cpp defines
+/// in the class, by name - a module that has the class keeps each of them, out of line and visible (its glue).
+bool to_cpp_declared(const Graph& g, const std::string& name, std::string& out, std::vector<std::string>* defined = nullptr,
+                     std::string* error = nullptr, const Library& lib = library());
 /// The Blueprint a C++ text is. False: `error` says what is not a Blueprint, with line and column.
 bool from_cpp(std::string_view text, Graph& out, std::string* name = nullptr, std::string* error = nullptr, const Library& lib = library(), const Blueprints& all = {});
 /// The Blueprint a C++ text is, as a change to `before`. A text without its KERN_LAYOUT block
@@ -1321,9 +1327,9 @@ void order_inputs(Function& f);
 /// class already - a step of the class that makes the engine run a handler -: that is the same
 /// visit.
 namespace beside {
-struct State {   // (one for the program: KERN_SHARED)
-  KERN_SHARED static inline u64 visit = 0;
-  KERN_SHARED static inline int depth = 0;
+struct State {   // (one for the program, defined by the engine - logic.cpp -, never by a module of classes: KERN_SHARED)
+  KERN_SHARED static u64 visit;
+  KERN_SHARED static int depth;
 };
 inline u64& visit() { return State::visit; }
 inline int& depth() { return State::depth; }
