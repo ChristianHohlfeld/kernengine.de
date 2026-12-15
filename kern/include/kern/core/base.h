@@ -49,6 +49,16 @@
 
 namespace kern {
 
+/// A variable of a header that is one for the whole program - its identity or its state counts - also where a module of
+/// Blueprint classes compiled later is loaded into the program (KernModule.loadClasses, kern/web/kern.mjs: LLVM's dynamic
+/// linking). Default visibility: the module reaches the program's variable through its GOT, never a copy of its own (the
+/// loader binds it to the program's, or to the module's where the program has none). Functions stay as they are.
+#if defined(__GNUC__) || defined(__clang__)
+#define KERN_SHARED __attribute__((visibility("default")))
+#else
+#define KERN_SHARED
+#endif
+
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
 using u32 = std::uint32_t;

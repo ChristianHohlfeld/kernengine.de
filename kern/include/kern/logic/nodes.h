@@ -255,11 +255,13 @@ template <class T> const T Zero<T>::value{};
 /// a Blueprint's class (beside::Visit, logic.h) and are gone the next time it goes in. (One
 /// store for every Blueprint of the program: Blueprints run on one thread.)
 namespace beside {
+template <class T> struct Entries {   // (one store of each type for the program: KERN_SHARED)
+  KERN_SHARED static inline std::deque<T> entries;  // (a deque: an entry stays where it is when more come)
+  KERN_SHARED static inline u64 of = 0;
+};
 template <class T> T& entry() {
-  static std::deque<T> entries;  // (a deque: an entry stays where it is when more come)
-  static u64 of = 0;
-  if (of != visit()) entries.clear(), of = visit();
-  return entries.emplace_back();
+  if (Entries<T>::of != visit()) Entries<T>::entries.clear(), Entries<T>::of = visit();
+  return Entries<T>::entries.emplace_back();
 }
 }  // namespace beside
 

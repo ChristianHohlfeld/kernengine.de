@@ -183,19 +183,39 @@ mkdir -p "$(dirname "$out")"
 # calls it before kern_app_start; a module without it - the Studio - cannot start an app, and the page says so)
 entry=()
 [ "$with_app" = 1 ] && entry=(-Wl,--export-if-defined=kern_main)
-# (loadable classes: everything of the engine they may call, its stack pointer, and of the C library what the module has -
-# libc is compiled hidden, so each of its functions is named; --export-if-defined: those the module does not link stay out)
+link() {
+  "$CXX" "${target[@]}" "${opt[@]}" "${features[@]}" "${lto[@]}" \
+    "${cpp_objects[@]}" "${objects[@]}" \
+    -mexec-model=reactor "${entry[@]}" "$@" \
+    -Wl,--gc-sections -Wl,--strip-debug -Wl,-z,stack-size=1048576 -Wl,--export-table -Wl,--growable-table \
+    -Wl,--initial-memory="${KERN_INITIAL_MEMORY:-33554432}" -Wl,--max-memory=2147483648 \
+    ${lto[@]:+-Wl,--thinlto-jobs=$jobs -Wl,--thinlto-cache-dir=$cache_root/thinlto}
+}
 if [ "$loadable" = 1 ]; then
-  libc_exports="$cache_root/libc-exports.rsp"
-  "$WASI_SDK/bin/llvm-nm" -g --defined-only --format=just-symbols "$WASI_SDK/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" 2>/dev/null |
-    grep -v '^__imported_\|^_start$\|^__main_\|^main$' | sort -u | sed 's/^/--export-if-defined=/' > "$libc_exports"
-  entry+=(-Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,@"$libc_exports")
+  # Loadable classes call what the module has: the engine (default visibility, --export-dynamic), its stack pointer, and
+  # of the C library the functions the module links - one heap, one C library. The C library is compiled hidden, so those
+  # are named, each - found by a first link (--trace: the members of libc.a it takes; naming one it does not take would
+  # draw that member in, beside the engine's own mathematics). The second link reuses the first's ThinLTO work (this
+  # run's folder).
+  libc="$WASI_SDK/share/wasi-sysroot/lib/wasm32-wasip1"
+  link -Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,--trace -o "$cache_root/first-link.wasm" > "$cache_root/first-link.txt"
+  python3 -I - "$cache_root/first-link.txt" "$WASI_SDK/bin/llvm-nm" "$libc" > "$cache_root/libc-exports.rsp" <<'PY'
+import re, subprocess, sys
+trace, nm, libc = sys.argv[1:4]
+members = {}   # archive -> members the first link took
+for line in open(trace):
+    m = re.search(r"([^\s()]+\.a)\(([^)]+)\)", line)
+    if m and m.group(1).startswith(libc): members.setdefault(m.group(1), set()).add(m.group(2))
+names = set()
+for archive, taken in members.items():
+    member = None
+    for line in subprocess.run([nm, "-g", "--defined-only", archive], capture_output=True, text=True).stdout.splitlines():
+        if line.endswith(":") and not line.startswith(" "): member = line[:-1]; continue
+        parts = line.split()
+        if member in taken and len(parts) >= 2 and parts[-2] in "TDBRWV": names.add(parts[-1])
+for n in sorted(names): print(f"--export-if-defined={n}")
+PY
+  entry+=(-Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,@"$cache_root/libc-exports.rsp")
 fi
-"$CXX" "${target[@]}" "${opt[@]}" "${features[@]}" "${lto[@]}" \
-  "${cpp_objects[@]}" "${objects[@]}" \
-  -mexec-model=reactor "${entry[@]}" \
-  -Wl,--gc-sections -Wl,--strip-debug -Wl,-z,stack-size=1048576 -Wl,--export-table -Wl,--growable-table \
-  -Wl,--initial-memory="${KERN_INITIAL_MEMORY:-33554432}" -Wl,--max-memory=2147483648 \
-  ${lto[@]:+-Wl,--thinlto-jobs=$jobs -Wl,--thinlto-cache-dir=$cache_root/thinlto} \
-  -o "$out"
+link -o "$out"
 echo "built $out ($(wc -c < "$out") bytes)"
