@@ -331,10 +331,7 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
     } else {
       for (const std::string& used : g.uses)
         if (piece_of.count(used)) out_includes.insert(piece_of[used]);
-      // (in a module of classes, the class is visible - default visibility, not wasm's hidden: its functions are kept for
-      // a module compiled later, and one of those has it declared and calls them here)
-      out += std::string(of.loadable ? "\n#pragma GCC visibility push(default)" : "") + "\nnamespace " + space + " {\n\n" + uses + (uses.empty() ? "" : "\n") + code + "\n" +
-             glue + "\n}  // namespace " + space + "\n" + (of.loadable ? "#pragma GCC visibility pop\n" : "");
+      out += std::string("\nnamespace ") + space + " {\n\n" + uses + (uses.empty() ? "" : "\n") + code + "\n" + glue + "\n}  // namespace " + space + "\n";
     }
     ++classes;
   }

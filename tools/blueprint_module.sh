@@ -22,12 +22,11 @@ if [ "$mode" = debug ]; then opt=(-O1 -g); else opt=(-O3 -DNDEBUG); fi
 read -r -a mathflags <<< "$(kern_math_flags clang)"
 common=(--target=wasm32-wasip1 -std=c++20 "${opt[@]}" -fPIC -mcpu=mvp -msign-ext -mbulk-memory -mnontrapping-fptoint -mmutable-globals
         -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -ffp-contract=off "${mathflags[@]}" -w)
-# (-shared: memory, table and stack are the module's; what the classes call stays an import the loader finds there - in
-# the module or in one loaded before. -Bsymbolic: what the module defines it calls itself, though it is visible - its
-# classes are, BlueprintClassesOf::loadable; what is one for the program is the program's, KERN_SHARED, never defined in
-# a module)
-link=(--target=wasm32-wasip1 -nostdlib -shared -fPIC -Wl,-Bsymbolic -Wl,--allow-undefined -Wl,--no-entry -Wl,--export=__wasm_call_ctors
-      -Wl,--export-dynamic)
+# (-shared: memory, table and stack are the program's; what the classes call stays an import the loader finds there - in
+# the program or in a module loaded before. --export-all: what the module defines it calls itself (wasm's hidden: never
+# an import of its own) and gives every module after it - the functions of its classes, kept (BlueprintClassesOf::loadable),
+# for one that has them declared. What is one for the program is the program's, KERN_SHARED, never defined in a module)
+link=(--target=wasm32-wasip1 -nostdlib -shared -fPIC -Wl,--allow-undefined -Wl,--no-entry -Wl,--export-all)
 if [ "${1:-}" = --flags ]; then printf '%s\n' "${common[@]}"; exit 0; fi
 if [ "${1:-}" = --link ]; then printf '%s\n' "${link[@]}"; exit 0; fi
 project="${1:?usage: tools/blueprint_module.sh <game.kproject> <out.wasm>}"

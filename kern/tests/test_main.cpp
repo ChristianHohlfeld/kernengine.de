@@ -5411,6 +5411,52 @@ TEST(logic_notation_tier_cases) {
   }
 }
 
+/// The class as to_cpp writes it, each body of a member function taken out - the line that opens it ends in ";", what
+/// follows down to its closing brace is gone: what to_cpp_declared must write (the same members, types and layout).
+static std::string bodies_out(const std::string& text) {
+  std::string out;
+  std::size_t at = 0;
+  bool in_class = false;
+  while (at < text.size()) {
+    const std::size_t end = text.find('\n', at);
+    const std::string line = text.substr(at, (end == std::string::npos ? text.size() : end) - at);
+    at = end == std::string::npos ? text.size() : end + 1;
+    if (line.starts_with("struct ") && line.ends_with(" {")) in_class = true;
+    else if (line == "};") in_class = false;
+    // (a member function at the class's indent opening its body - not a struct of it, KERN_STRUCT(...) {)
+    const bool opens = in_class && line.starts_with("  ") && line[2] != ' ' && line.ends_with(") {") && !line.starts_with("  KERN_STRUCT(") &&
+                       !line.starts_with("  KERN_PROJECT_STRUCT(");
+    if (!opens) { out += line + "\n"; continue; }
+    out += line.substr(0, line.size() - 2) + ";\n";
+    while (at < text.size()) {
+      const std::size_t e = text.find('\n', at);
+      const std::string body = text.substr(at, (e == std::string::npos ? text.size() : e) - at);
+      at = e == std::string::npos ? text.size() : e + 1;
+      if (body == "  }") break;
+    }
+  }
+  return out;
+}
+
+TEST(logic_notation_declared_is_the_class_without_bodies) {
+  // A class a module of classes has already is given to one compiled after it declared (game::blueprint_classes): the
+  // same class, its functions without their bodies - and those are the functions it names as the ones it defines.
+  int classes = 0;
+  for (const logic_cases::Case& c : logic_cases::cases()) {
+    const logic::Graph g = logic_cases::parse(c);
+    std::string full, declared, error;
+    std::vector<std::string> defined;
+    if (!logic::to_cpp(g, c.name, full, &error, logic::library(), false)) continue;
+    CHECK(logic::to_cpp_declared(g, c.name, declared, &defined, &error));
+    const std::string want = bodies_out(full);
+    if (declared != want) std::printf("%s: declared differs from the class without its bodies:\n%s----\n%s", c.name, declared.c_str(), want.c_str());
+    CHECK(declared == want);
+    for (const std::string& f : defined) CHECK(declared.find(" " + f + "(") != std::string::npos);
+    ++classes;
+  }
+  CHECK(classes > 50);
+}
+
 /// A graph that uses every node type of the library: each step entered from an event of its own,
 /// every input given a value that is not its default, and (wired) every exec output going on to
 /// a step and every data output read.

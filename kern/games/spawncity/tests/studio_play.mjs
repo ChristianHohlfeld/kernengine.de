@@ -115,6 +115,39 @@ await untilHere(async () => (seen = await cityShare()) > 0.03, 120000);
 await page.screenshot({path: path.join(os.tmpdir(), "spawncity-studio-preview.png")}).catch(() => {});
 check(seen > 0.03, `... and the viewport shows it: walls, roofs and streets are ${(seen * 100).toFixed(1)} % of the picture (the ground alone: about 0.5 %)`);
 await page.evaluate(() => window.KernStudio.command({cmd: "gameView", viewport: 0}));
+// A value changed in one of the game's Blueprints - settings, a library the App uses: Settings_on compares a setting with
+// 0.5, now with 0.75 (a switch is 0 or 1: the game plays as before) -: that Blueprint and the App - which uses it -
+// have no class in the editor now. The page compiles them (LLVM in a worker: docs/studio.md "Klassen"), only those - the
+// editor's other classes declared, called where they are -, and loads them; meanwhile the world stays as it was, nothing
+// runs in the interpreter. Then the world is built again from the changed game, every Blueprint as its class.
+const cmd = c => page.evaluate(c => window.KernStudio.command(c), c);
+check((await cmd({cmd: "logicOpen", program: "settings"})).ok, "editing: the library settings opens");
+await cmd({cmd: "logicSheet", function: "Settings_on"});
+const picked = await until(() => {
+  const l = window.KernStudio.state.logic;
+  if (!l?.open || l.ownerName !== "settings") return null;
+  for (const n of l.nodes || [])
+    for (const p of n.inputs || [])
+      if (!p.linked && p.type === "f32" && p.value === 0.5) return {node: n.id, pin: p.id, value: p.value};
+  return null;
+}, 30000);
+const changed = picked && await cmd({cmd: "logicValue", node: picked.node, pin: picked.pin, value: 0.75});
+check(!!changed?.ok, `editing: a value in it changed (Settings_on, node ${picked?.node}, ${picked?.pin}: 0.5 -> 0.75)`);
+await cmd({cmd: "logicClose"});
+const wanted = await until(() => { const c = window.KernStudio.status?.classes; return c?.missing?.includes("settings") && c.missing.includes("SpawnCity") ? c.missing : null; }, 60000);
+check(!!wanted, `... the classes of what changed are wanted: ${JSON.stringify(wanted)}`);
+const declared = await page.evaluate(() => window.KernStudio.command({cmd: "projectClasses"}));
+check(declared.ok && declared.declared > 0 && declared.classes - declared.declared === wanted?.length,
+      `... and only those are compiled - the others declared (${declared.classes} classes, ${declared.declared} declared, ${wanted?.length} wanted)`);
+check(await until(() => !!window.KernStudio.status?.worldPreview && (window.KernStudio.state.log || []).some(e => /^Compiling the classes of/.test(e[1])), 60000),
+      "... compiled in the page while the world stays");
+const compiled = await until(() => (window.KernStudio.state.log || []).map(e => e[1]).find(t => /^Compiled the classes of|could not be compiled|still has none/.test(t)), 1800000);
+console.log(`  ${compiled}`);
+check(/^Compiled the classes of/.test(compiled || ""), "... compiled and loaded into the editor");
+const again = await until(() => { const l = window.KernStudio.status?.worldPreview?.logic; return l?.graphs > 30 && l.native === l.graphs && !window.KernStudio.status?.classes ? l : null; }, 300000);
+check(!!again, `... the changed game's world anew, every Blueprint as its class (${JSON.stringify(again)})`);
+const rebuilt = await until(() => { const w = window.KernStudio.status?.worldPreview?.widgets; return w && !w.find(x => x.id === "status"); }, 300000);
+check(!!rebuilt, "... and it stands: the drone placed in the city again");
 // The editor's Play (the toolbar's ▶, as a person presses it) plays the game, as Unreal's Play runs the game
 check(/Play the game SpawnCity/.test(await page.getAttribute("#playBtn", "title") || ""), "the Play button names the game");
 await page.click("#playBtn");

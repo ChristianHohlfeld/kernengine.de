@@ -36,8 +36,8 @@ struct BlueprintClassesOf {
   /// key of its class), and with `cook` its Blueprints cooked (kern/game/project.h cook_blueprints).
   bool shell = false, cook = false;
   /// The classes go into a module of classes loaded into a running program (KernModule.loadClasses: the editor's example
-  /// projects, tools/blueprint_module.sh, and what the editor compiles itself): each class of default visibility, and
-  /// every member function of it kept, out of line - a module compiled after this one calls it here (`declared`).
+  /// projects, tools/blueprint_module.sh, and what the editor compiles itself): every member function of a class kept,
+  /// out of line - the module exports all it has (wasm-ld --export-all), and one compiled after it calls it (`declared`).
   bool loadable = false;
   /// Is a class of this key in the program already (logic::native_blueprint_registered; null: none is)? A Blueprint that
   /// has one is written declared, not defined (logic::to_cpp_declared), and without glue but how its structs are held:
