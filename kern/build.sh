@@ -187,8 +187,12 @@ entry=()
 # libc is compiled hidden, so each of its functions is named; --export-if-defined: those the module does not link stay out)
 if [ "$loadable" = 1 ]; then
   libc_exports="$cache_root/libc-exports.rsp"
+  # (not those the engine defines itself - its deterministic mathematics, kern/core/dmath.h: named, the library's would
+  # be drawn in beside them)
+  own="$cache_root/own-symbols.txt"
+  "$WASI_SDK/bin/llvm-nm" -g --defined-only --format=just-symbols "${objects[@]}" 2>/dev/null | sort -u > "$own"
   "$WASI_SDK/bin/llvm-nm" -g --defined-only --format=just-symbols "$WASI_SDK/share/wasi-sysroot/lib/wasm32-wasip1/libc.a" 2>/dev/null |
-    grep -v '^__imported_\|^_start$\|^__main_\|^main$' | sort -u | sed 's/^/--export-if-defined=/' > "$libc_exports"
+    grep -v '^__imported_\|^_start$\|^__main_\|^main$' | sort -u | comm -23 - "$own" | sed 's/^/--export-if-defined=/' > "$libc_exports"
   entry+=(-Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,@"$libc_exports")
 fi
 "$CXX" "${target[@]}" "${opt[@]}" "${features[@]}" "${lto[@]}" \
