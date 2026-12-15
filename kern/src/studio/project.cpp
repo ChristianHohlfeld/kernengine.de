@@ -6,6 +6,9 @@
 //   projectOpen {text, levels}        a .kproject with its levels {path: text} - every one it names; its start
 //                                     level opens (errors say where and why; nothing changes then)
 //   projectSave -> {text, file}       the project as text and its file name; projectSaved when it is written
+//   projectClasses -> {text}          the program's Blueprints and the open level's as C++ classes - what tools/blueprint_cpp
+//                                     writes for the build (game::blueprint_classes), as they are now, edits and all: the
+//                                     editor compiles it and loads the classes into itself (KernModule.loadClasses)
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
@@ -18,6 +21,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "kern/game/blueprint_classes.h"
 #include "kern/game/demos.h"
 #include "kern/studio/studio.h"
 
@@ -139,7 +143,7 @@ json::Value Studio::project_json() const {
 
 json::Value Studio::project_command(const std::string& name, const json::Value& c) {
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
-  if (!editable() && name != "projectSave" && name != "projectSaved") return fail_result("Stop playing to change the project");
+  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses") return fail_result("Stop playing to change the project");
   if (name == "projectNew") {
     game::Project p;
     if (!str("name").empty()) p.name = str("name");
@@ -174,6 +178,23 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     json::Value r = ok_result();
     r.set("text", project_text());
     r.set("file", file_name(project_.name) + ".kproject");
+    return r;
+  }
+  if (name == "projectClasses") {
+    // (as the build writes them for the program - kern/tools/project_sources.sh: the project's Blueprints with its level's,
+    // the jobs of its Blueprints registered - from what the editor holds)
+    const json::Value level = game::to_json(level_), project = game::to_json(project_);
+    game::BlueprintClassesOf of;
+    of.level = &level;
+    of.level_path = (project_.first_level().empty() ? file_name(level_.name) + ".klevel" : project_.first_level());
+    of.project = project_.blueprints.empty() ? nullptr : &project;
+    of.jobs = true;
+    const game::BlueprintClasses made = game::blueprint_classes(of);
+    if (!made.error.empty()) return fail_result(made.error);
+    json::Value r = ok_result();
+    r.set("text", made.text);
+    r.set("classes", made.classes);
+    r.set("blueprints", static_cast<u32>(made.blueprints));
     return r;
   }
   if (name == "projectSaved") {

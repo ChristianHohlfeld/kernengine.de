@@ -1335,7 +1335,7 @@ json::Value Studio::run(const json::Value& c) {
   auto view_index = [&]() { return c["viewport"].is_number() ? clamp(static_cast<u32>(num("viewport")), 0u, 3u) : active_view_; };
   if (name.rfind("logic", 0) == 0) return logic_command(name, c);
   if (name.rfind("trainer", 0) == 0) return trainer_command(name, c);
-  if (name == "projectNew" || name == "projectOpen" || name == "projectSave" || name == "projectSaved" || name == "projectSet" ||
+  if (name == "projectNew" || name == "projectOpen" || name == "projectSave" || name == "projectSaved" || name == "projectClasses" || name == "projectSet" ||
       name == "projectBlueprint" || name == "projectFolder")
     return project_command(name, c);
 
