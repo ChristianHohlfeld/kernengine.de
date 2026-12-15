@@ -70,7 +70,8 @@ if [ $# -eq 0 ]; then
   shapes="$out/obj/$(echo "$root/src/game/logic_node_shapes.cpp" | sed "s|/|_|g").o"
   rules="$out/obj/$(echo "$root/src/game/world_export.cpp" | sed "s|/|_|g").o"
   cooked="$out/obj/$(echo "$root/src/game/project_blueprints.cpp" | sed "s|/|_|g").o"   # (--cook: the project's Blueprints cooked)
-  "$cxx" "${flags[@]}" -w "$root/../tools/blueprint_cpp.cpp" "$shapes" "$rules" "$cooked" "${core[@]}" "$out"/musl_math/*.o -lm -o "$out/blueprint_cpp"
+  classes="$out/obj/$(echo "$root/src/game/blueprint_classes.cpp" | sed "s|/|_|g").o"   # (what the tool writes: kern/game/blueprint_classes.h)
+  "$cxx" "${flags[@]}" -w "$root/../tools/blueprint_cpp.cpp" "$shapes" "$rules" "$cooked" "$classes" "${core[@]}" "$out"/musl_math/*.o -lm -o "$out/blueprint_cpp"
   for level in "$gam"/*.klevel; do "$out/blueprint_cpp" "$level" "${level%.klevel}_blueprints.cpp"; done
   "$cxx" "${flags[@]}" "$here/game_native_test.cpp" "$gam"/*_blueprints.cpp "${engine[@]}" "${objects[@]}" -lm -o "$out/game_native_test"
   "$out/game_native_test" "$gam"
