@@ -201,6 +201,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
      (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
      des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
+   - **Erledigt:** Der Compiler holt LLVM (104 MB) still. Vorher schrieb YoWASP jedes Stück in die Konsole (live über
+     1000 Zeilen): Der erste Schritt von `runClang` (der Treiber, `-###`) holt ohne die Optionen des Aufrufers. Der Worker
+     holt darum vorher selbst (`runClang(null, {}, {fetchProgress})`); `studio_play.mjs` prüft es (alt: 68 Zeilen, neu: 0).
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
