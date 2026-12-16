@@ -86,7 +86,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-15 (Schritt 5: Klassen als Modul neben dem Editor, nachgeladen).
+Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: Klassen als Modul neben dem Editor, nachgeladen). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -158,11 +158,16 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
    Blueprint im Interpreter – und läuft in CI mit `CHECK=1`: Jedes Verhältnis bleibt unter seiner Grenze in
    `grenzen.txt` (heute 1,25 und 2500). Jeder Schritt senkt eine Grenze auf das Erreichte; erhöht wird sie nie.
 3. **In Arbeit:** der Projekt-Build schneller als die Quelle (Grenze `projekt-gegen-quelle` unter 1,0). Gemessen mit
-   callgrind (gleiche Kachel, gleiche Arbeit): das Projekt führt rund 30 % mehr Befehle aus. Gefundene Ursachen werden
-   hier mit Beleg eingetragen und im erzeugten C++ bzw. in `blueprint.h` behoben, ohne den Text schlechter lesbar zu
-   machen. Erster Befund: `Terrain_elevation` kostet je Aufruf rund 33 statt 4 Befehle (gleich viele Aufrufe), weil die
-   Zustände der Schleifen (`struct : kern::Node<10> { i64 index = 0; } n10;` – `Node` mit `memory[4]` und Zeiger) am
-   Anfang der Funktion angelegt und genullt werden, auch wo die Funktion sofort zurückkehrt.
+   callgrind (gleiche Kachel, gleiche Arbeit; Bauen mit -g, `tests/tempo/tempo.cpp` unter `valgrind --tool=callgrind
+   --dump-instr=yes`). Jede Ursache wird mit Beleg behoben – in `blueprint.h` bzw. im erzeugten C++, der Text im Editor
+   wird dabei nicht schlechter lesbar – und hier eingetragen:
+   - **Behoben:** `ForLoop::next` rief für den f64-Weg (jenseits 2^53) eine Funktion außerhalb der Schleife; der Compiler
+     musste annehmen, sie ändere jeden Speicher, und las jede Kette wie `self.corridors_[at].items[0].grid[it]` in jedem
+     Durchlauf neu (nachgestellt mit clang -O3: 2 Multiplikationen je Durchlauf mit dem Aufruf, 0 ohne). Beide Wege stehen
+     jetzt in `next()`. SpawnCity: 1,584 → 1,544 Mrd. Befehle (Quelle 1,215); `Terrain_elevation` 11,6 → 2,3 Mio.
+   - Offen, gemessen: Längenprüfung der Listenzugriffe (`List::operator[] const` 42 Mio. + `size()` 51 Mio.; Quelle 12),
+     am meisten in `clip_pass` (zwei `List&`-Eingänge – der Compiler kann nicht ausschließen, dass `b` in `a` liegt),
+     `read_geometry`, `extract`; die Schleifen-Grenze je Durchlauf (`kern_pass`: `count` null? 14 Mio.).
 4. Der Test im Browser als Abnahme: einen Wert in einem Blueprint ändern → die Stadt steht, Play geht, im Tempo des
    Spiels. Er kommt in die CI, sobald er bestehen kann (Schritt 5).
 5. Ein geänderter Blueprint wird im Browser kompiliert: genau der C++-Text, den der Bau schreibt
@@ -179,6 +184,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      aus ihrem C++-Namen (`EngineObjects::Kind`), keine Adresse: Im Modul (wasm-Standard `hidden`) wäre das Template
      `KindTag<T>` eine eigene Kopie gewesen, und jedes Objekt „no object of that class“. Geprüft mit
      `kern/games/spawncity/tests/studio_play.mjs` (alle 35 Blueprints als Klasse, Stadt steht, Play).
+   - **Erledigt (#152):** die Übersetzungszeit der Klassen (wasi-sdk clang 19, ein Kern, SpawnCitys Klassen, 3 MB C++,
+     `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in `structs::field_count` (`nodes.h`), das von 96
+     Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das Objekt Byte für Byte gleich.
    - **Als Nächstes:** der Editor kompiliert, was ihm fehlt (Branch `feat/klassen-im-browser`): `projectClasses` gibt
      den Text, `compile_worker.mjs` übersetzt, die Vorschau und Play warten darauf. Gemessen (Chromium, ein Kern):
      Compiler holen und ein leerer Text 14 s; SpawnCitys ganze Klassen (3 MB) dauern Minuten – darum danach nur die
