@@ -207,6 +207,11 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
      (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
      des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
+   - **Erledigt:** Der Faden des Editors hielt beim Start jeder Übersetzung an (in der CI 0 Bilder in 2 s; die
+     Prüfung nannte eine lange Aufgabe von 905 ms): `projectClassesInput` schreibt das Projekt als JSON (SpawnCity
+     5 MB), und `json::append_number` suchte für jede Zahl die kürzeste Form mit bis zu 17 `snprintf`/`strtod`, auch für
+     ganze Zahlen. Ganze Zahlen unter 2^53 schreibt es jetzt direkt, Byte für Byte derselbe Text (eine Million Zahlen und
+     SpawnCitys Projekt verglichen): nativ 190–300 → 35 ms für die 5 MB.
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
