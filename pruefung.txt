@@ -1,0 +1,12 @@
+Netz standup, Runde 500 (Lauf c921d396-0507-558d-9000-c25e6f2194a1), geprüft auf mag 2026-12-16 14:00 UTC
+Trainer d3b983a9e0d55bf3e8d56ed3c5c4cf0f316516e2: kern_lehrer --eval n.onnx --task standup --profil hd1910 --masse 0.82
+
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    up after 0.3 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 8.2 rad/s)
+  back     up after 0.6 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 14.9 rad/s)
+  sitting  up after 0.2 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 2.7 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 0.1 rad/s)
+  side     up after 0.5 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 10.8 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910)
+  up 64 of 64: front 16 of 16, back 28 of 28, sitting 12 of 12, standing 8 of 8
+verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
