@@ -210,7 +210,16 @@ const vpCenter = async (page, i = 0) => {
     await page.mouse.move(vr.left + vr.width - 8, vr.top + vr.height - 8, {steps: 6});
     await page.mouse.up();
     await page.keyboard.up("Shift");
-    check(await until(async () => (await state(page)).selection.length > 1), "a marquee selects everything inside");
+    {
+      const ok = await until(async () => (await state(page)).selection.length > 1);
+      // (when it does not: what lay at the corners of the drag, and what the editor said - the reason, in the log)
+      const why = ok ? "" : ": " + JSON.stringify(await page.evaluate(([a, b]) => ({
+        at: [a, b].map(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.tagName + "#" + e.id + "." + e.className : null; }),
+        toast: document.querySelector("#toast")?.hidden === false ? document.querySelector("#toast").textContent : null,
+        selection: window.KernStudio.state.selection, log: (window.KernStudio.state.log || []).slice(-3).map(e => e[1]),
+      }), [[vr.left + 8, vr.top + 30], [vr.left + vr.width - 8, vr.top + vr.height - 8]]));
+      check(ok, "a marquee selects everything inside" + why);
+    }
     await cmd(page, {cmd: "select", ids: prevSelection});
     await cmd(page, {cmd: "tool", tool: "translate"});
   }
