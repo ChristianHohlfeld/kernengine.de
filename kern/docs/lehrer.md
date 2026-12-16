@@ -465,6 +465,48 @@ des Aufstehrezepts“). Gemessen am 13.12.2026 mit `alpha_stand.onnx`:
 `alpha_stand` ist nach Pollens `docs/velstand_policy.md` Checkpoint 9750 des Laufs `69u48n8l`. Der letzte Lehrplan
 endet in Runde 4000.
 
+### Aufstehen: von null und vom Vorbild
+
+**Von null findet das Rezept in Kern den Weg aus dem Liegen nicht.** Der Lauf `d19e217c` (HD-1910, 0,82 kg,
+Pollens Roboter des Rezepts, 4088 Enten) kam ab Runde 1500 nie über 8 von 64 gestreuten Episoden hinaus –
+die 8, die schon stehend beginnen – und wurde bei Runde 4674 beendet. Gemessen, was das Netz tut und wie
+es dahin kam (16.12.2026):
+
+- **Was es tut** (`kern_lehrer --trace` des Netzes von Runde 4500, Bauchlage, `--gelenke`): Nach 0,3 s steht
+  es auf beiden Füßen und **stützt sich auf den Kopf** – `neck_pitch` −1,93 rad, an seiner Grenze
+  (`dof_pos_limits` zahlt), die Beine nahe der Stehpose, der Rumpf 34° vorgeneigt. So bleibt es bis zum
+  Ende der Episode, aus Bauch-, Sitz- und Seitenlage gleich (Rumpf 0,114 m, 33–34°). Aus der Rückenlage
+  dreht es sich nicht um (Rumpf 63° geneigt, liegend). Auf dem XL330 hält es dieselbe Stütze (0,84 statt
+  0,83 aufrecht): Es liegt nicht am Servo.
+- **Der Weg existiert in Kerns Simulation:** Pollens `alpha_stand` stützt sich aus der Bauchlage ebenfalls
+  auf den Kopf (`neck_pitch` bis −1,59 rad, `head_pitch` bis +1,15), verlagert dann das Gewicht nach hinten,
+  hebt den Kopf und steht nach 0,4 s aufrecht. Die Summe der Belohnung über die Episode: 63,0 gegen 46,6
+  des gelernten Netzes – die Stütze ist ein lokales Optimum, nicht das, was die Belohnung will.
+- **Wie es dahin kam:** Die Streuung der Aktionen (`meanStd` in mags Bericht) fiel von 1,0 auf 0,54 bis
+  Runde 49, 0,21 bis Runde 132, **0,11 bis Runde 299** und blieb danach bei 0,12–0,16. Die Rückenlage
+  kommt erst ab Runde 600 in die Mischung der Starts, mit Gewicht ab 1500. Der Lauf davor (`402baa6f`)
+  fiel genauso (0,10 bis Runde 351). Kerns Läufe des Laufrezepts hielten zum Vergleich 0,42–0,48 bis
+  Runde 400. Pollen schreibt selbst, warum das zählt (`microduck_velstand_env_cfg.py`, Lehre aus
+  Lauf 2): Ein Netz mit Streuung um 0,2 findet aus dem Liegen keinen Ansatz zum Aufstehen; die Läufe
+  von null fanden ihn mit Streuung 1,0.
+- **Nicht gemessen:** wie schnell die Streuung in Pollens eigenem Aufsteh-Training fällt (Pollen
+  veröffentlicht die Kurve nicht; mjlab läuft hier nicht ohne GPU). Ob Kern dort von Pollen abweicht
+  oder dieselbe Kurve hat, ist offen. Kerns PPO folgt rsl_rl 5.0.1 (der Version aus Pollens `uv.lock`) in
+  Streuung als Parameter, Entropie, KL-Anpassung, Normierung der Vorteile und getrenntem Gradientenschnitt
+  von Akteur und Kritiker.
+
+**Darum beginnt das Aufsteh-Training für den HD-1910 als `alpha_stand`** – so, wie Pollen Aufstehen dort
+holt, wo es fehlt: velstand ahmt `alpha_stand` nach. `kern_lehrer --task standup --warmstart-von
+alpha_stand.onnx --init-std 0.2` lädt Pollens Netz und seinen Normierer (der bleibt fest), der Kritiker
+beginnt neu, und **der Akteur wartet 30 Runden auf ihn** (`Recipe::critic_warmup`, wie nach der
+Nachahmung; auch nach einem Fortsetzen, dem der Dienst das Netz wieder gibt). Die Streuung 0,2 ist die
+der warm gestarteten Netze in Pollens Notiz. Die Runden zählen von 0: Das Rezept läuft mit allen
+Lehrplänen wie von null, nur der Anfang ist Pollens Netz. Gemessen auf zwei Kernen (64 Enten, 36 Runden):
+die Streuung bleibt 30 Runden bei 0,200, das Netz danach besteht die Prüfung auf der HD-1910-Ente
+(5 von 5, 64 von 64). Auf mag ist es die erste Stufe des Dauerauftrags (`"startFrom": "alpha_stand"`,
+`docs/lehrer-mag.md`), gezählt ab Runde 4000. Test: `kern/tests/lehrer_native_checkpoint_test.py`
+(das Netz bleibt, solange der Kritiker lernt; fortgesetzt ist der Lauf derselbe).
+
 ## 12. Das eine Netz nach Pollens Rezept (`velstand`, `velstand.cpp`)
 
 Pollens Netz für den echten Roboter ist **eines**: `velstand` läuft, steht, fällt schützend und steht

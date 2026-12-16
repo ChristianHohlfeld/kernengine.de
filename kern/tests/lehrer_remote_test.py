@@ -530,6 +530,37 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual((job/"warmstart.ckpt").read_bytes(),b"velocity-hd1910/learner.ckpt")
             self.server.job.control("stop");self.server.job.thread.join(10)
 
+    def test_a_stand_up_training_may_begin_as_pollens_alpha_stand(self):
+        # startFrom (docs/lehrer.md, "Aufstehen: von null und vom Vorbild"): Pollen's network, copied into
+        # the job at its first start and given to the trainer on every start - kern_lehrer begins from it
+        # once, and after a resume still lets the actor wait for the fresh critic. Only alpha_stand, only
+        # for the stand-up recipe, and not beside goOnFrom.
+        for bad in ({"startFrom":"velocity"},{"startFrom":"alpha_stand","task":"velocity"},{"startFrom":"alpha_stand","task":"standup","goOnFrom":str(uuid.uuid4())},
+                    {"startFrom":True,"task":"standup"}):
+            with self.assertRaises(ValueError):remote.validate({**self.body,**bad},BUILD,4)
+        self.assertEqual(remote.validate({**self.body,"task":"standup","startFrom":"alpha_stand"},BUILD,4)["startFrom"],"alpha_stand")
+        pollens=self.root/"alpha_stand.onnx";pollens.write_bytes(b"pollens alpha_stand")
+        argv=self.root/"argv"
+        Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        last=lambda:argv.read_text().splitlines()[-1]
+        with patch.object(remote,"POLLENS_STAND",pollens):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"standup","servo":"hd1910","startFrom":"alpha_stand","initStd":0.2,"iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            job=self.server.job.dir
+            self.assertIn("--warmstart-von "+str(job/"warmstart.onnx"),last())
+            self.assertIn("--init-std 0.2",last())
+            self.assertNotIn("--resume",last())
+            self.assertEqual((job/"warmstart.onnx").read_bytes(),b"pollens alpha_stand")
+            time.sleep(.2)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            pollens.write_bytes(b"another alpha_stand")   # (what the job began from stays its own)
+            self.server.retry()
+            self.wait(lambda d:d["state"]=="running" and len(argv.read_text().splitlines())==2)
+            self.assertIn("--resume",last())
+            self.assertIn("--warmstart-von "+str(job/"warmstart.onnx"),last())
+            self.assertEqual((job/"warmstart.onnx").read_bytes(),b"pollens alpha_stand")
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
     def test_ones_own_servo_is_its_profile_file_of_the_checkout(self):
         # The servos by name are the trainer's own list (kern/src/game/walker.cpp kProfileNames).
         import re
