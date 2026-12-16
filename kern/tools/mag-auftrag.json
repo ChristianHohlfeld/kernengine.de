@@ -1,19 +1,17 @@
 {
   "stufen": [
     {
-      "name": "Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; beginnt als Pollens alpha_stand und lernt nach Pollens Aufsteh-Rezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden)",
+      "name": "Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; geht vom Lauf c921d396 weiter, der als Pollens alpha_stand begann, jetzt mit versetzten Episoden; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden)",
       "task": "standup",
       "servo": "hd1910",
       "robotMass": 0.82,
       "iterations": 15000,
       "envsTotal": 4096,
       "seed": 1,
-      "goOnFrom": false,
-      "startFrom": "alpha_stand",
-      "initStd": 0.2,
+      "goOnFrom": "c921d396-0507-558d-9000-c25e6f2194a1",
       "endAfterPasses": 3,
       "endNotBefore": 4000,
-      "note": "16.12.2026 (2): neu begonnen mit versetzten Episoden (Env::stagger: rsl_rls init_at_random_ep_len, wie mjlabs train.py jedes Rezept startet) - der Lauf c921d396 hatte alle 4088 Enten im Gleichtakt, jede Episode endete in derselben Runde (docs/lehrer.md Abschnitt 3). Er hielt bis Runde 361 die Belohnung von alpha_stand (62-66 je Episode) und bestand die Prüfung bei Runde 25. 16.12.2026: Von null fand das Rezept den Weg aus dem Liegen nicht (Lauf d19e217c, gemessen; docs/lehrer.md, 'Aufstehen: von null und vom Vorbild'): die Streuung der Aktionen fiel bis Runde 300 von 1,0 auf 0,11, bevor die Starts aus dem Liegen kommen (ab 600), und das Netz stützte sich danach auf den Kopf (Rumpf 34 Grad geneigt) oder blieb auf dem Rücken liegen. Pollens eigene Abhilfe, wo Aufstehen fehlt, ist das Vorbild (velstand ahmt alpha_stand nach). Diese Stufe beginnt darum als alpha_stand (Netz und Normierer; der Kritiker neu, auf den der Akteur 30 Runden wartet; Streuung 0,2: Pollens warm gestartete Netze, microduck_velstand_env_cfg.py) und lernt mit Pollens Rezept und seinen Lehrplänen von Runde 0 an auf der HD-1910-Ente weiter. alpha_stand besteht die Prüfung auf ihr schon; gezählt wird erst ab Runde 4000, wenn die Lehrpläne durch sind. 15000 ist Pollens max_iterations."
+      "note": "16.12.2026 (2): geht vom Lerner des Laufs c921d396 weiter (goOnFrom: sein Rundenzähler und seine Lehrpläne laufen weiter, die Enten beginnen neu) - jetzt mit versetzten Episoden (Env::stagger: rsl_rls init_at_random_ep_len, wie mjlabs train.py jedes Rezept startet; docs/lehrer.md Abschnitt 3). c921d396 begann als alpha_stand (startFrom, Streuung 0,2), hatte alle 4088 Enten im Gleichtakt und bestand die Prüfungen bei Runde 25, 500, 1000, 1500 und 2000 (je 64 von 64). Der Bericht muss 'going on from' sagen: Ohne den Lerner begänne das Rezept von null, und von null findet es den Weg aus dem Liegen nicht - dann den Lauf anhalten. 16.12.2026: Von null fand das Rezept den Weg aus dem Liegen nicht (Lauf d19e217c, gemessen; docs/lehrer.md, 'Aufstehen: von null und vom Vorbild'): die Streuung der Aktionen fiel bis Runde 300 von 1,0 auf 0,11, bevor die Starts aus dem Liegen kommen (ab 600), und das Netz stützte sich danach auf den Kopf (Rumpf 34 Grad geneigt) oder blieb auf dem Rücken liegen. Pollens eigene Abhilfe, wo Aufstehen fehlt, ist das Vorbild (velstand ahmt alpha_stand nach). Diese Stufe beginnt darum als alpha_stand (Netz und Normierer; der Kritiker neu, auf den der Akteur 30 Runden wartet; Streuung 0,2: Pollens warm gestartete Netze, microduck_velstand_env_cfg.py) und lernt mit Pollens Rezept und seinen Lehrplänen von Runde 0 an auf der HD-1910-Ente weiter. alpha_stand besteht die Prüfung auf ihr schon; gezählt wird erst ab Runde 4000, wenn die Lehrpläne durch sind. 15000 ist Pollens max_iterations."
     },
     {
       "name": "Das eine Netz (velstand) für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; lernt vom bestandenen Läufer und vom bestandenen HD-1910-Aufsteher der Stufe davor; endet nach 3 bestandenen Netzen in Folge ab Runde 1400, höchstens 6000 Runden)",
