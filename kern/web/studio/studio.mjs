@@ -324,6 +324,9 @@ class StudioPage {
     if (!r?.ok) { try { localStorage.removeItem(LAST_KEY); } catch { /* storage unavailable */ } return; }
     this.lastStored = last.text;
     this.reopened = last.name || "level";
+    // (the level was a project's - one of this page, opened from its address: the project opens again, read anew from
+    // there, once the viewport has its size (frame). Without it the level stood alone: no Blueprint in the Content Drawer)
+    if (typeof last.project === "string" && last.project) this.reopenProject = this.lastStoredProject = last.project;
   }
 
   rememberLast(time) {
@@ -333,9 +336,13 @@ class StudioPage {
     this.lastRemembered = time;
     this.lastRememberedRevision = this.revision;
     const r = this.engine.command({cmd: "save"});
-    if (!r?.ok || r.text === this.lastStored) return;
+    // (the project the level belongs to, where it was opened from an address of this page - openProjectAt: its address,
+    // not its text - it is read anew from there, as a link to it does)
+    const project = this.projectFrom && st.project?.name === this.projectFrom.name ? this.projectFrom.where : "";
+    if (!r?.ok || (r.text === this.lastStored && project === (this.lastStoredProject || ""))) return;
     this.lastStored = r.text;
-    try { localStorage.setItem(LAST_KEY, JSON.stringify({name: st.level.name || "level", text: r.text, time: Date.now()})); } catch { /* full or unavailable */ }
+    this.lastStoredProject = project;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({name: st.level.name || "level", text: r.text, time: Date.now(), ...(project ? {project} : {})})); } catch { /* full or unavailable */ }
   }
 
   dropAutosave() {
@@ -353,6 +360,8 @@ class StudioPage {
       if (this.frameCount === 1 && new URLSearchParams(location.search).has("train")) this.runCommand({cmd: "trainer", open: true});
       // ?project=spawncity opens a project of the page with its levels (openProjectAt) - one link, no files to choose
       if (this.frameCount === 1 && new URLSearchParams(location.search).get("project")) this.openProjectAt(new URLSearchParams(location.search).get("project"));
+      // (no link to a project: the one of the last session, with the level that was reopened - reopenLast)
+      else if (this.frameCount === 1 && this.reopenProject) this.openProjectAt(this.reopenProject);
       (this.gamepad ||= new GamepadInput(this.engine)).poll();
       this.engine.frame(time);
       this.audio?.pump();
@@ -1067,6 +1076,8 @@ class StudioPage {
 
   // ---- project (kern/docs/project.md): name, levels and start level, settings, program Blueprints -----------------
   projectCommand(c) {
+    // (another project: where it comes from is said by who opens it - openProjectAt)
+    if (c.cmd === "projectOpen" || c.cmd === "projectNew") this.projectFrom = null;
     const r = this.engine.command(c);
     if (r && r.ok === false && r.error) this.toast(r.error);
     return r;
@@ -1121,6 +1132,8 @@ class StudioPage {
       // - by its name or by its address: ?project=spawncity as ?project=/kern/games/spawncity/level/spawncity.kproject)
       await this.loadExampleClasses(url.pathname.split("/").pop().replace(/\.kproject$/, ""), url);
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
+      // (where it lies: the next start of the editor opens it again from there - rememberLast, reopenLast)
+      if (r?.ok) { this.projectFrom = {where: url.pathname, name: this.engine.state().project?.name}; this.lastRememberedRevision = null; }
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
       if (r?.ok && this.engine.state().project?.blueprints?.length) {
         this.bpFolder = null;

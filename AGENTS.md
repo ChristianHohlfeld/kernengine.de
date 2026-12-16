@@ -110,6 +110,9 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
+- Der Editor, ohne Link neu geöffnet, bringt mit dem Level der letzten Sitzung auch dessen Projekt zurück (seine
+  Adresse auf der Seite steht in `kern-studio.last.v1`, gelesen wird neu von dort: `rememberLast`, `reopenLast`,
+  `kern/web/studio/studio.mjs`). Vorher kam das Level allein: 0 Blueprints im Content Drawer (Chris, 16.12.2026).
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
