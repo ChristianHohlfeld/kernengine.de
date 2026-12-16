@@ -1161,14 +1161,15 @@ json::Value Studio::status() {
   }
   // (the project's Blueprints that have no class in the editor yet: the page compiles them - classes_missing; "of" names
   // this state of the project, so the page compiles each once)
-  if (play_ == PlayState::editing && !project_play_ && !project_.blueprints.empty() && classes_failed_ != classes_state()) {
+  // (a level's alone - no Blueprints in the project - once Play or Simulate asks for them: they are not needed before)
+  if (play_ == PlayState::editing && !project_play_ && (!project_.blueprints.empty() || play_after_classes_) && classes_failed_ != classes_state()) {
     if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
       json::Value c = json::Value::object();
       json::Value names = json::Value::array();
       for (const std::string& n : missing) names.push(n);
       c.set("missing", std::move(names));
       c.set("of", classes_state());
-      c.set("play", play_after_classes_);
+      c.set("play", play_after_classes_.has_value());
       s.set("classes", std::move(c));
     }
   }
