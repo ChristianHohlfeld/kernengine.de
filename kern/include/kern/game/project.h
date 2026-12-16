@@ -86,6 +86,12 @@ logic::Blueprints program_blueprints(const Project& project);
 /// The Blueprints a world's Blueprint finds as libraries: its level's (by the name of the actor that has it), then
 /// the project's (null: the level's alone).
 logic::Blueprints world_blueprints(const Level& level, const Project* project);
+/// The Blueprints of a project's program and of one of its levels (project null: the level alone) that have no class in
+/// this program yet (logic::native_blueprint_registered), by name - each worked out with the libraries a program
+/// (program_blueprints) and a world (world_blueprints, the engine's with them) give it, as kern/game/program.cpp and
+/// LogicWorld add them: what runs in the interpreter if they started now. A program Blueprint the program carries as its
+/// class (ProgramBlueprint::key) has it.
+std::vector<std::string> blueprints_without_class(const Project* project, const Level& level);
 /// Why a Blueprint of a world may not have the functions it has: one of them is an export (Function::exported) -
 /// exports belong to the program (kern/docs/project.md 4.): "" when none is. A level that holds one is refused when
 /// it is read (with the place), and validate says so.

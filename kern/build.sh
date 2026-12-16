@@ -22,6 +22,10 @@
 #              opens it runs each Blueprint as its class while it is as it was written (Kern Studio's example projects).
 #   --lehrer   the headless Lehrer (kern/src/lehrer: environments, PPO, ONNX
 #              export) and its C ABI for the browser's Web Workers; implies --game.
+#   --classes-loadable  Blueprint classes compiled later can be loaded into the running module (KernModule.loadClasses,
+#              kern/web/kern.mjs; tools/blueprint_module.sh): the engine is compiled with default visibility and linked
+#              with --export-dynamic, and the module exports its stack pointer and the C library's functions - what such
+#              classes call is the module's own. --studio implies it (a Blueprint changed in the editor runs compiled).
 #
 # Toolchain: wasi-sdk (clang + wasm-ld + wasi-libc + libc++). Set WASI_SDK to
 # its install directory; the CI workflow downloads release 25 from GitHub.
@@ -36,13 +40,14 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-with_app=0 with_physics=0 with_game=0 with_studio=0 with_lehrer=0 commercial=0 project="" classes="" classes_of=()
+with_app=0 with_physics=0 with_game=0 with_studio=0 with_lehrer=0 commercial=0 loadable=0 project="" classes="" classes_of=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --app) with_app=1 ;;
     --physics) with_physics=1 ;;
     --game) with_game=1; with_physics=1 ;;
-    --studio) with_studio=1; with_app=1; with_game=1; with_physics=1 ;;   # (Play Project: the app runtime in the editor)
+    --studio) with_studio=1; with_app=1; with_game=1; with_physics=1; loadable=1 ;;   # (Play Project: the app runtime in the editor)
+    --classes-loadable) loadable=1 ;;
     --lehrer) with_lehrer=1; with_game=1; with_physics=1 ;;
     --commercial) commercial=1 ;;
     --project) project="${2:?--project needs a project file}"; shift ;;
@@ -104,7 +109,10 @@ if [ "$with_physics" = 1 ]; then
   for p in "${pids[@]}"; do wait "$p"; done
 fi
 # Deterministic libm (kern/core/dmath.h): musl's sin, exp, atan2 ... compiled the same way everywhere.
-mflags=("${target[@]}" -std=c17 "${opt[@]}" "${features[@]}" -fvisibility=hidden -ffunction-sections -fdata-sections -ffp-contract=off -fno-math-errno -w)
+# (loadable classes call the engine's mathematics: then it is visible - default visibility, exported with the rest)
+visibility=(-fvisibility=hidden)
+[ "$loadable" = 1 ] && visibility=(-fvisibility=default)
+mflags=("${target[@]}" -std=c17 "${opt[@]}" "${features[@]}" "${visibility[@]}" -ffunction-sections -fdata-sections -ffp-contract=off -fno-math-errno -w)
 mkey="$(printf '%s ' "${mflags[@]}" "$({ "$CC" --version || true; } | head -1)" | sha256sum | cut -c1-16)"
 mcache="$cache_root/musl-math-$mkey"
 mkdir -p "$mcache"
@@ -144,7 +152,7 @@ for a in "$@"; do
   esac
 done
 cxxflags=("${target[@]}" -std=c++20 "${opt[@]}" "${features[@]}"
-          -fno-exceptions -fno-rtti -fvisibility=hidden -ffunction-sections -fdata-sections -ffp-contract=off "${mathflags[@]}"
+          -fno-exceptions -fno-rtti "${visibility[@]}" -ffunction-sections -fdata-sections -ffp-contract=off "${mathflags[@]}"
           -Wall -Wextra -Wno-unused-parameter -Werror=return-type
           "${includes[@]}" "${extra_flags[@]}")
 flags_key="$(printf '%s ' "${cxxflags[@]}" "$({ "$CXX" --version || true; } | head -1)" | sha256sum | cut -c1-16)"
@@ -175,11 +183,39 @@ mkdir -p "$(dirname "$out")"
 # calls it before kern_app_start; a module without it - the Studio - cannot start an app, and the page says so)
 entry=()
 [ "$with_app" = 1 ] && entry=(-Wl,--export-if-defined=kern_main)
-"$CXX" "${target[@]}" "${opt[@]}" "${features[@]}" "${lto[@]}" \
-  "${cpp_objects[@]}" "${objects[@]}" \
-  -mexec-model=reactor "${entry[@]}" \
-  -Wl,--gc-sections -Wl,--strip-debug -Wl,-z,stack-size=1048576 -Wl,--export-table -Wl,--growable-table \
-  -Wl,--initial-memory="${KERN_INITIAL_MEMORY:-33554432}" -Wl,--max-memory=2147483648 \
-  ${lto[@]:+-Wl,--thinlto-jobs=$jobs -Wl,--thinlto-cache-dir=$cache_root/thinlto} \
-  -o "$out"
+link() {
+  "$CXX" "${target[@]}" "${opt[@]}" "${features[@]}" "${lto[@]}" \
+    "${cpp_objects[@]}" "${objects[@]}" \
+    -mexec-model=reactor "${entry[@]}" "$@" \
+    -Wl,--gc-sections -Wl,--strip-debug -Wl,-z,stack-size=1048576 -Wl,--export-table -Wl,--growable-table \
+    -Wl,--initial-memory="${KERN_INITIAL_MEMORY:-33554432}" -Wl,--max-memory=2147483648 \
+    ${lto[@]:+-Wl,--thinlto-jobs=$jobs -Wl,--thinlto-cache-dir=$cache_root/thinlto}
+}
+if [ "$loadable" = 1 ]; then
+  # Loadable classes call what the module has: the engine (default visibility, --export-dynamic), its stack pointer, and
+  # of the C library the functions the module links - one heap, one C library. The C library is compiled hidden, so those
+  # are named, each - found by a first link (--trace: the members of libc.a it takes; naming one it does not take would
+  # draw that member in, beside the engine's own mathematics). The second link reuses the first's ThinLTO work (this
+  # run's folder).
+  libc="$WASI_SDK/share/wasi-sysroot/lib/wasm32-wasip1"
+  link -Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,--trace -o "$cache_root/first-link.wasm" > "$cache_root/first-link.txt"
+  python3 -I - "$cache_root/first-link.txt" "$WASI_SDK/bin/llvm-nm" "$libc" > "$cache_root/libc-exports.rsp" <<'PY'
+import re, subprocess, sys
+trace, nm, libc = sys.argv[1:4]
+members = {}   # archive -> members the first link took
+for line in open(trace):
+    m = re.search(r"([^\s()]+\.a)\(([^)]+)\)", line)
+    if m and m.group(1).startswith(libc): members.setdefault(m.group(1), set()).add(m.group(2))
+names = set()
+for archive, taken in members.items():
+    member = None
+    for line in subprocess.run([nm, "-g", "--defined-only", archive], capture_output=True, text=True).stdout.splitlines():
+        if line.endswith(":") and not line.startswith(" "): member = line[:-1]; continue
+        parts = line.split()
+        if member in taken and len(parts) >= 2 and parts[-2] in "TDBRWV": names.add(parts[-1])
+for n in sorted(names): print(f"--export-if-defined={n}")
+PY
+  entry+=(-Wl,--export-dynamic -Wl,--export=__stack_pointer -Wl,@"$cache_root/libc-exports.rsp")
+fi
+link -o "$out"
 echo "built $out ($(wc -c < "$out") bytes)"

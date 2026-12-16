@@ -50,13 +50,18 @@ Ein Beispielprojekt ist ein Projekt der Seite, geöffnet mit seinem Namen wie `?
 veröffentlichte Editor hält es in `projects/<name>/`, das Repository (so wie es ausgeliefert wird, die Seite des
 Editors in Entwicklung und in den Tests) in `kern/games/<name>/level/`.
 
-Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen in sich (tools/build_studio.sh:
-`kern/build.sh --classes-of <projekt>`), so wie das Spiel selbst gebaut ist. Geöffnet läuft ein Beispielprojekt
-darum so schnell wie sein Spiel: die Welt im Viewport, Play. Jeder Blueprint läuft als seine Klasse, solange er
-ist, wie er geschrieben wurde (der Schlüssel seines Graphen und seiner Bibliotheken, `logic::blueprint_key`). Ein
-geänderter Blueprint - und jeder, der ihn als Bibliothek nutzt - läuft von da an im JIT oder im Interpreter, genau
-wie geändert. Welche Stufe läuft, zeigt der Viewport unter Anzeigen › Stats ("Blueprints: N als C++ …"), der
-Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`).
+Die Blueprints jedes Beispielprojekts liegen als ihre C++-Klassen neben dem Editor, als ein Modul für sich
+(`tools/build_studio.sh` mit `tools/blueprint_module.sh`: `generated/<name>.classes.wasm`, veröffentlicht unter
+`projects/<name>/<name>.classes.wasm`), aus demselben C++ und mit denselben Schaltern wie das Spiel. Der Editor selbst
+ist dafür offen gebaut (`kern/build.sh --classes-loadable`, mit `--studio` immer): Öffnet er ein Beispielprojekt, lädt
+er dessen Modul zuerst in sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs` – die Regeln des dynamischen
+Linkens von LLVM, WebAssembly tool-conventions „DynamicLinking“: gemeinsamer Speicher, gemeinsame Funktionstabelle,
+was die Klassen aufrufen, ist das des Editors). Jede Klasse meldet sich dabei an (`logic::register_native_blueprint`).
+Geöffnet läuft ein Beispielprojekt darum so schnell wie sein Spiel: die Welt im Viewport, Play. Jeder Blueprint läuft als
+seine Klasse, solange er ist, wie er geschrieben wurde (der Schlüssel seines Graphen und seiner Bibliotheken,
+`logic::blueprint_key`). Welche Stufe läuft, zeigt der Viewport unter Anzeigen › Stats ("Blueprints: N als C++ …"), der
+Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`). Ein geänderter Blueprint
+wird auf demselben Weg übersetzt und geladen (unten, „Klassen“).
 
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
@@ -211,11 +216,24 @@ Projekt baut die Welt neu, sobald die Änderungen 1,5 s ruhen; Play und Simulate
 wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je Stand). Der Zustand: `worldPreview`
 (was die App sagt) in `status`.
 
-Der Editor trägt die Blueprints seiner Beispielprojekte als ihre C++-Klassen (`tools/build_studio.sh`). Ändert man
-einen davon, läuft er – und jeder Blueprint, der ihn benutzt – danach im Interpreter, um ein Vielfaches langsamer
-(SpawnCity nach einer Änderung an `spiel_cpp`: der Editor bei 1 Bild pro Sekunde, 14.12.2026). Die Vorschau startet so
-nicht: Sie sagt, welche Blueprints ihre Klasse verloren haben, und wartet auf die nächste Änderung – ein Undo bringt
-sie zurück, wie gebaut; Play spielt das Spiel trotzdem, im Interpreter. Bibliotheken haben keine Events (sie halten
+**Klassen.** Die Blueprints eines Projekts laufen im Editor als ihre C++-Klassen, wie im Spiel – nie im Interpreter.
+Eine Klasse gilt für genau den Graphen, aus dem sie gebaut ist, mit seinen Bibliotheken (`logic::blueprint_key`). Hat
+ein Blueprint des Programms oder des Start-Levels keine im Editor – geändert oder neu –, übersetzt die Seite sie
+(`Studio::classes_missing`, im Status `classes`: `missing`, `of`): das C++, das auch der Bau schreibt
+(`game::blueprint_classes`; Befehl `projectClasses`), von LLVM im Browser – clang und wasm-ld als WebAssembly in einem
+Web Worker (`kern/web/studio/compile_worker.mjs`), mit den Headern und Schaltern, mit denen der Editor gebaut ist – zu
+einem Modul von Klassen, das der Editor in sich lädt wie das eines Beispielprojekts. Auch den Text schreibt der Worker
+(`classes.wasm`: die Quellen von `tools/blueprint_cpp` für WebAssembly, `tools/blueprint_classes_wasm.cpp`) aus den
+Dokumenten des Editors (Befehl `projectClassesInput`): Auf dem Faden des Editors liegt davon nichts, er bleibt flüssig. Der Compiler liegt neben dem
+Editor (`tools/build_compiler.sh`: `generated/compiler/`, veröffentlicht unter `/generated/compiler/`; das Paket
+`@yowasp/clang` in genau einer Version, die Header als `compile_kit.tar.gz`: `tools/compile_kit.sh`). Bis die Klassen
+geladen sind, bleibt die Welt im Viewport, wie sie war, und Play Project wartet und startet dann; Esc bricht das
+Warten ab. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
+(`logic::to_cpp_declared`, dieselbe Klasse ohne Rümpfe) und wird im Modul gerufen, das sie hat – jedes Modul von Klassen
+hält dafür alle Funktionen seiner Klassen und exportiert sie (`BlueprintClassesOf::loadable`, `wasm-ld --export-all`).
+SpawnCity, ein Wert in `settings` geändert: `settings`, `settings_cpp` und die App, rund 100 s im Browser. Was gerade übersetzt wird, was es gekostet hat und warum es scheiterte, steht im Ausgabeprotokoll und in der
+Statuszeile (Befehl `projectClassesState`); ein Stand, dessen Übersetzung scheiterte, wird bis zur nächsten Änderung
+nicht noch einmal übersetzt. Bibliotheken haben keine Events (sie halten
 nichts und warten auf nichts): Begin Play und andere Events bietet die Palette dort nicht an, und weder Hinzufügen noch
 Einfügen nimmt sie.
 

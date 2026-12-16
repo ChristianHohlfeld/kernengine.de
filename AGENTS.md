@@ -86,7 +86,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 2). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -99,8 +99,8 @@ Zuletzt fortgeschrieben: 2026-12-15 (Teilschritt 2). Was hier steht, ist gemesse
   kein zweiter Weg daneben.
 - Spiellogik muss man im Editor sehen und ändern können wie Blueprints in Unreal, und der C++-Text bleibt dabei gültig.
 - Ein aus dem Projekt gebautes Spiel darf nicht langsamer sein als das von Hand geschriebene.
-- Eine geänderte Spiellogik darf im Editor nicht langsamer laufen als das Spiel. **Das ist noch nicht erfüllt** – daran
-  wird gearbeitet (siehe unten).
+- Eine geänderte Spiellogik darf im Editor nicht in den Interpreter fallen; das Projekt soll schneller sein als die
+  Quelle. **Beides ist noch nicht erfüllt** – daran wird gearbeitet (siehe unten).
 
 ### Stand
 
@@ -109,15 +109,23 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
-- Der Editor trägt die Blueprints seiner Beispielprojekte als C++-Klassen in sich (`tools/build_studio.sh`:
-  `kern/build.sh --classes-of`). Unverändert läuft SpawnCity im Editor darum so schnell wie das Spiel: Die Stadt steht
-  im Viewport, Play spielt das Spiel.
+- Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
+  (`tools/blueprint_module.sh`: `generated/spawncity.classes.wasm`, 4 MB); öffnet der Editor das Projekt, lädt er es in
+  sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs`: LLVMs dynamisches Linken). Unverändert läuft SpawnCity im
+  Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
+
+- Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
+  Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
+  Event des Fangens (schnelle Rechner, die CI ab 15.12.2026), sagten beide „frei“, und Escape beendete Play nicht – `main`
+  war davon rot (`input_e2e.mjs` prüft es jetzt direkt).
 
 Die Lücke, um die es geht:
 
 - Eine Klasse gilt für genau den Graphen, aus dem sie gebaut wurde, samt seiner Bibliotheken (`logic::blueprint_key`).
-  Ein geänderter Blueprint und jeder, der ihn nutzt, läuft danach im JIT oder im Interpreter. In SpawnCity nutzt die App
-  (Blueprint „SpawnCity“) alle 34 Bibliotheken: Jede Änderung schickt mindestens die App in den Interpreter.
+  Ein geänderter Blueprint und jeder, der ihn nutzt, braucht eine neue Klasse; in SpawnCity nutzt die App alle 34
+  Bibliotheken, jede Änderung braucht also mindestens die App neu. Der Editor kompiliert sie im Browser (Schritt 5): Die
+  Welt des Spiels im Viewport und Play Project laufen nie im Interpreter. Offen: Play eines Levels ohne Projekt-App
+  (`LogicWorld` im Editor) nimmt noch JIT oder Interpreter, wo eine Klasse fehlt.
 - Gemessen am 2026-12-09 (nativ, g++ -O2, ein Thread, Testkachel mit 1192 Häusern, `tests/tempo/kachel.mjs … 320`):
   als Klassen Start 14–21 ms, Drohne gesetzt nach 135–179 ms, Stadt gebaut nach 0,48 s; im Interpreter Start 2,1–2,3 s,
   gesetzt nach 112–122 s, danach 87 ms je Frame. Faktor rund 800, etwa 1,6 µs je Knoten.
@@ -135,32 +143,69 @@ Die Lücke, um die es geht:
 
 ### Woran gearbeitet wird
 
-Ziel: Ein geänderter Blueprint läuft im Editor so schnell wie seine Klasse.
+Ziel (Chris, 2026-12-15): schneller als native. Ein aus dem Projekt gebautes Spiel ist schneller als die von Hand
+geschriebene Quelle; ein im Editor geänderter Blueprint fällt nie in den Interpreter, sondern läuft kompiliert, nahe an
+seiner Klasse und – wo Wissen zur Laufzeit es trägt – darüber. Dabei gilt unverändert: Blueprint und C++-Text sind
+dasselbe, verlustfrei in beide Richtungen, bitgenau in jeder Stufe; der C++-Text im Editor bleibt lesbar und wird nicht
+schlechter lesbar. Keine Optimierung, die ein Ergebnis ändert (`-ffp-contract=off`, Kerns Mathematik, keine Fast-Math).
 
-Weg: Kerns eigener Compiler für die C++-Teilmenge. Aus dem Graphen entsteht typisierter Zwischencode, daraus im Browser
-WebAssembly. Er dockt an `logic::NativeBlueprint` an (`kern/include/kern/logic/logic.h`: `attach`, `run`, `call`, `get`,
-`set`) – dieselbe Schnittstelle, über die die Runtime die C++-Klassen erreicht (`Runtime::add`). Maßstab: zuerst unter
-dem 10-Fachen der Klassen, dann unter dem 2-Fachen. Die Stufen müssen weiter bitgenau übereinstimmen; die Fälle dafür
-gibt es (`kern/tests/logic_cases.h`, `game_cases.h`, die Tests „compiled as C++ must behave exactly like the interpreter“).
+Ausdrücklich verworfen (Chris: inakzeptabel / Verwässerung): eine Anzeige „läuft im Interpreter“; den Interpreter nur
+schneller machen; „Werte als Daten“ (der Klassen-Text wiche vom gezeigten ab und wäre langsamer).
 
 Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach veröffentlicht und dort geprüft:
 
 1. **Erledigt:** die falschen Warnungen im Haupt-Blueprint sind weg (#114); der Test mit der Wanduhr misst Rechenzeit
-   (#113). Eine Anzeige „läuft im Interpreter“ ist ausdrücklich keine Lösung (Chris, 2026-12-15: inakzeptabel) – der
-   Rückfall selbst muss weg, nicht beschrieben werden.
-2. **Erledigt:** die Messlatte. `tests/tempo/run.sh` misst drei Wege – Projekt als Klassen, Quelle, jeder Blueprint im
-   Interpreter (was ein geänderter Blueprint heute im schlimmsten Fall bekommt) – und läuft in CI mit `CHECK=1`: Jedes
-   Verhältnis muss unter seiner Grenze in `grenzen.txt` bleiben (heute 1,25 und 2500). Jeder weitere Schritt senkt die
-   Grenze auf das Erreichte; erhöht wird sie nie. `tempo.cpp` liest das HUD jetzt über die Funktion `sc_hud` der App
-   (so antwortet es in jeder Stufe), die Länge nicht mehr in offener Auswertungsreihenfolge. Der Test im Browser
-   „Blueprint ändern → die Stadt steht, Play geht“ kommt mit Schritt 4 in die CI: Vorher wäre er immer rot und hielte
-   jeden Merge auf, auch den der Ente.
-3. **Als Nächstes:** typisierter Zwischencode aus dem Graphen, zuerst für die heißen Teile: Variablen, Rechnen, Schleifen, Listen, Structs.
-4. WebAssembly aus dem Zwischencode im Browser, angedockt wie oben.
-5. „Package Game“ baut kompiliert.
-
-Danach: SpawnCity auf das Projekt als einzige Quelle umstellen (`src/*.cpp` entfällt); das Laden im Editor sichtbar
-machen.
+   (#113).
+2. **Erledigt:** die Messlatte (#146). `tests/tempo/run.sh` misst drei Wege – Projekt als Klassen, Quelle, jeder
+   Blueprint im Interpreter – und läuft in CI mit `CHECK=1`: Jedes Verhältnis bleibt unter seiner Grenze in
+   `grenzen.txt` (heute 1,25 und 2500). Jeder Schritt senkt eine Grenze auf das Erreichte; erhöht wird sie nie.
+3. **In Arbeit:** der Projekt-Build schneller als die Quelle (Grenze `projekt-gegen-quelle` unter 1,0). Gemessen mit
+   callgrind (gleiche Kachel, gleiche Arbeit; Bauen mit -g, `tests/tempo/tempo.cpp` unter `valgrind --tool=callgrind
+   --dump-instr=yes`). Jede Ursache wird mit Beleg behoben – in `blueprint.h` bzw. im erzeugten C++, der Text im Editor
+   wird dabei nicht schlechter lesbar – und hier eingetragen:
+   - **Behoben:** `ForLoop::next` rief für den f64-Weg (jenseits 2^53) eine Funktion außerhalb der Schleife; der Compiler
+     musste annehmen, sie ändere jeden Speicher, und las jede Kette wie `self.corridors_[at].items[0].grid[it]` in jedem
+     Durchlauf neu (nachgestellt mit clang -O3: 2 Multiplikationen je Durchlauf mit dem Aufruf, 0 ohne). Beide Wege stehen
+     jetzt in `next()`. SpawnCity: 1,584 → 1,544 Mrd. Befehle (Quelle 1,215); `Terrain_elevation` 11,6 → 2,3 Mio.
+   - Offen, gemessen: Längenprüfung der Listenzugriffe (`List::operator[] const` 42 Mio. + `size()` 51 Mio.; Quelle 12),
+     am meisten in `clip_pass` (zwei `List&`-Eingänge – der Compiler kann nicht ausschließen, dass `b` in `a` liegt),
+     `read_geometry`, `extract`; die Schleifen-Grenze je Durchlauf (`kern_pass`: `count` null? 14 Mio.).
+4. Der Test im Browser als Abnahme: einen Wert in einem Blueprint ändern → die Stadt steht, Play geht, im Tempo des
+   Spiels. Er kommt in die CI, sobald er bestehen kann (Schritt 5).
+5. Ein geänderter Blueprint wird im Browser kompiliert: genau der C++-Text, den der Bau schreibt
+   (`game::blueprint_classes`), von LLVM selbst – clang und wasm-ld als WebAssembly (`@yowasp/clang`, 104 MB) in einem
+   Web Worker –, als Modul von Klassen (`wasm-ld -shared`) in den laufenden Editor geladen. Bitgenau, weil es dieselbe
+   Klasse ist; kein eigener Compiler daneben (verworfen: zu lang bis zur Reife, und ein zweiter Weg). Während kompiliert
+   wird, läuft die alte Klasse weiter, nie der Interpreter. Teilschritte:
+   - **Erledigt (#153):** der Editor ist offen gebaut (`kern/build.sh --classes-loadable`, mit `--studio` immer):
+     `-fvisibility=default`, `--export-dynamic`, die gelinkten Teile der C-Bibliothek exportiert (ein erstes Linken mit
+     `--trace` sagt welche). Die Beispielprojekte kommen als Modul daneben, nicht mehr eingebaut; `KernModule.loadClasses`
+     verlinkt es (dylink.0, GOT.mem/GOT.func, Speicher über `kern_alloc`, Tabelle über `table.grow`). Die Klasse eines
+     Engine-Objekts ist eine Zahl aus ihrem C++-Namen (`EngineObjects::Kind`), keine Adresse: Im Modul (wasm-Standard
+     `hidden`) wäre `KindTag<T>` eine eigene Kopie gewesen.
+   - **Erledigt (dieser Stand):** der Editor kompiliert, was ihm fehlt. `Studio::classes_missing`
+     (`game::blueprints_without_class`) sagt, welche Blueprints des Programms und des Start-Levels keine Klasse haben;
+     die Seite gibt dem Worker die Dokumente und die Schlüssel, deren Klassen der Editor hat (`projectClassesInput`);
+     der Worker schreibt den Text selbst (`classes.wasm`: die Quellen von `tools/blueprint_cpp` für WebAssembly – Byte für
+     Byte derselbe Text wie `projectClasses` –, im Editor kostete das 2–7 s auf seinem Faden) und übersetzt ihn
+     (`compile_worker.mjs`, Compiler unter `generated/compiler/`: `tools/build_compiler.sh`); die Seite lädt das Modul. Die Welt im Viewport bleibt solange, Play
+     wartet und startet dann. Übersetzt werden nur die Klassen, die fehlen; die übrigen stehen deklariert im Text
+     (`logic::to_cpp_declared`: dieselbe Klasse ohne Rümpfe) und werden im Modul gerufen, das sie hat. Dafür hält jedes
+     Modul alle Funktionen seiner Klassen (`[[gnu::used]]`-Tabelle in ihrem Kleber, `BlueprintClassesOf::loadable`) und
+     exportiert alles (`wasm-ld --export-all`; was es selbst definiert, ruft es direkt, nie über einen eigenen Import),
+     und der Lader findet, was frühere Module definieren. Variablen, die eins fürs Programm sind (`beside::State`), sind
+     `KERN_SHARED` und nur in der Engine definiert. Gemessen (`studio_play.mjs`, Chromium headless, SwiftShader, zwei
+     Kerne): ein Wert in `settings` geändert → `settings`, `settings_cpp` und die App übersetzt, 47 Klassen deklariert,
+     in 100 s geladen, die Stadt steht wieder, alle 35 als Klasse; ganz übersetzt (3 MB) waren es 998 s.
+   - **Erledigt (#152):** die Übersetzungszeit der Klassen (wasi-sdk clang 19, ein Kern, SpawnCitys Klassen, 3 MB C++,
+     `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in `structs::field_count` (`nodes.h`), das von 96
+     Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das Objekt Byte für Byte gleich.
+   - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
+     „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
+   Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
+6. Spezialisierung, nur wo gemessen: Konstanten, direkt gebundene Aufrufe, Einbauen über Blueprint-Grenzen.
+7. „Package Game“ baut kompiliert.
+8. SpawnCity auf das Projekt als einzige Quelle umstellen (`src/*.cpp` entfällt).
 
 ### Regeln
 

@@ -6,6 +6,16 @@
 //   projectOpen {text, levels}        a .kproject with its levels {path: text} - every one it names; its start
 //                                     level opens (errors say where and why; nothing changes then)
 //   projectSave -> {text, file}       the project as text and its file name; projectSaved when it is written
+//   projectClasses -> {text, classes, declared, blueprints}   the program's Blueprints and the open level's as C++
+//                                     classes - what tools/blueprint_cpp writes for the build (game::blueprint_classes),
+//                                     as they are now, edits and all, for a module of classes; those the editor has a
+//                                     class of already declared only (`declared` of `classes`): the page compiles the
+//                                     rest and loads them into the editor (KernModule.loadClasses)
+//   projectClassesInput -> {input}    what the page's compiler writes them from, off this thread (compile_worker.mjs): the
+//                                     documents and the keys the editor has classes of, one JSON text
+//   projectClassesState {state, of, missing, seconds, error}   the page's compilation of them: compiling, loaded, failed
+//   classesCompiler {on}              the page compiles them (it has a compiler): the game's world in the viewport and
+//                                     Play Project wait for the classes the editor has not (Studio::classes_missing)
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
@@ -18,6 +28,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "kern/game/blueprint_classes.h"
 #include "kern/game/demos.h"
 #include "kern/studio/studio.h"
 
@@ -139,7 +150,7 @@ json::Value Studio::project_json() const {
 
 json::Value Studio::project_command(const std::string& name, const json::Value& c) {
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
-  if (!editable() && name != "projectSave" && name != "projectSaved") return fail_result("Stop playing to change the project");
+  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState" && name != "classesCompiler" && name != "projectClassesInput") return fail_result("Stop playing to change the project");
   if (name == "projectNew") {
     game::Project p;
     if (!str("name").empty()) p.name = str("name");
@@ -175,6 +186,76 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     r.set("text", project_text());
     r.set("file", file_name(project_.name) + ".kproject");
     return r;
+  }
+  if (name == "projectClasses") {
+    // (as the build writes them for the program - kern/tools/project_sources.sh: the project's Blueprints with its level's,
+    // the jobs of its Blueprints registered - from what the editor holds)
+    const json::Value level = game::to_json(level_), project = game::to_json(project_);
+    game::BlueprintClassesOf of;
+    of.level = &level;
+    of.level_path = (project_.first_level().empty() ? file_name(level_.name) + ".klevel" : project_.first_level());
+    of.project = project_.blueprints.empty() ? nullptr : &project;
+    of.jobs = true;
+    // (for a module of classes loaded into the editor: the classes the editor has already only declared - they are
+    // called where they are; what is compiled is a changed Blueprint and those that use it)
+    of.loadable = true;
+    of.declared = [](u64 key) { return logic::native_blueprint_registered(key); };
+    const game::BlueprintClasses made = game::blueprint_classes(of);
+    if (!made.error.empty()) return fail_result(made.error);
+    json::Value r = ok_result();
+    r.set("text", made.text);
+    r.set("classes", made.classes);
+    r.set("declared", made.declared);
+    r.set("blueprints", static_cast<u32>(made.blueprints));
+    return r;
+  }
+  if (name == "projectClassesInput") {
+    // (what the page's compiler writes the classes from, off this thread - compile_worker.mjs, classes.wasm: the documents
+    // as projectClasses reads them and the keys this editor has classes of; one JSON text, handed on as it is)
+    json::Value in = json::Value::object();
+    in.set("level", json::stringify(game::to_json(level_)));
+    if (!project_.blueprints.empty()) in.set("project", json::stringify(game::to_json(project_)));
+    in.set("levelPath", project_.first_level().empty() ? file_name(level_.name) + ".klevel" : project_.first_level());
+    json::Value keys = json::Value::array();
+    char hex[24];
+    for (const u64 k : logic::native_blueprint_keys()) {
+      std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(k));
+      keys.push(std::string(hex));
+    }
+    in.set("declared", std::move(keys));
+    json::Value r = ok_result();
+    r.set("input", json::stringify(in));
+    return r;
+  }
+  if (name == "classesCompiler") {   // (the page compiles the classes the editor has not: compileClasses in studio.mjs)
+    compiles_classes_ = c["on"].is_bool() ? c["on"].as_bool() : true;
+    return ok_result();
+  }
+  if (name == "projectClassesState") {
+    // (the page's compilation of the classes the project's Blueprints have not: compileClasses in studio.mjs) - said in the
+    // Output Log and the status bar, outside the viewport; one that failed is not tried again for that state of the project
+    const std::string of = str("of"), state = str("state");
+    std::string names;
+    for (const json::Value& n : c["missing"].items()) names += (names.empty() ? "" : ", ") + (n.is_string() ? n.as_string() : std::string());
+    if (state == "compiling") report("Compiling the classes of " + names + " (their C++, by LLVM in this page)");
+    else if (state == "loaded") {
+      const std::vector<std::string>& still = classes_missing();
+      if (!still.empty() && of == classes_state()) {
+        std::string left;
+        for (const std::string& n : still) left += (left.empty() ? "" : ", ") + n;
+        classes_failed_ = of;
+        report("The classes are compiled, but " + left + " still has none - the editor's key of the Blueprint and its class's differ", "error");
+      } else {
+        char took[32];
+        std::snprintf(took, sizeof took, "%.1f", c["seconds"].as_number());
+        report("Compiled the classes of " + names + " in " + took + " s - they run now");
+      }
+    } else if (state == "failed") {
+      if (of == classes_state()) classes_failed_ = of;
+      play_after_classes_ = false;
+      report("The classes of " + names + " could not be compiled: " + str("error"), "error");
+    } else return fail_result("projectClassesState: state is compiling, loaded or failed");
+    return ok_result();
   }
   if (name == "projectSaved") {
     project_saved_rev_ = project_rev_;

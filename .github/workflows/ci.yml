@@ -313,7 +313,12 @@ jobs:
           mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
           # SpawnCity's project with its level: the editor opens it from kernengine.de/editor/?project=spawncity (docs/studio.md)
           mkdir -p _site/editor/projects/spawncity && cp kern/games/spawncity/level/spawncity.kproject kern/games/spawncity/level/spawncity.klevel _site/editor/projects/spawncity/
+          # (and its Blueprints as their C++ classes, the module the editor loads when it opens the project - tools/build_studio.sh)
+          cp generated/spawncity.classes.wasm _site/editor/projects/spawncity/ && cp generated/spawncity.classes.wasm _site/generated/
           cp generated/kern_studio.wasm _site/generated/
+          # The compiler of the classes of a changed Blueprint (tools/build_compiler.sh): the editor finds it at
+          # ../generated/compiler/ - from /editor/ as from /generated/studio.html and the module page
+          cp -r generated/compiler _site/generated/compiler
           # The Lehrer (docs/lehrer.md) is a workspace of the editor; the module its workers train
           # with lies beside the editor (and in generated/ for the module page kern/web/studio/).
           cp generated/kern_lehrer.wasm _site/editor/
@@ -483,6 +488,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p generated && cp _site/editor/index.html generated/studio.html && cp _site/generated/kern_studio.wasm generated/
+          # (the example project's classes beside it, as the build puts them: the editor loads them when SpawnCity opens)
+          cp _site/generated/spawncity.classes.wasm generated/
+          # (and the compiler of the classes the editor has not: a changed Blueprint's, Play Project's - tools/build_compiler.sh)
+          cp -r _site/generated/compiler generated/
           # the app files next to the page, as deployed (manifest, icons, service worker, the Lehrer's module)
           cp -r _site/editor/manifest.webmanifest _site/editor/sw.js _site/editor/build.json _site/editor/icons _site/editor/microduck _site/editor/kern_lehrer.wasm generated/
           [ -d /tmp/e2e/node_modules/playwright ] || npm install --prefix /tmp/e2e --no-audit --no-fund playwright@1.56.0

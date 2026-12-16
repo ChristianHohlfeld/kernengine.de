@@ -49,6 +49,17 @@
 
 namespace kern {
 
+/// A variable of a header that is one for the whole program - its identity or its state counts - also where a module of
+/// Blueprint classes compiled later is loaded into the program (KernModule.loadClasses, kern/web/kern.mjs: LLVM's dynamic
+/// linking). Declared with it in a header and defined once, in the engine (not inline): a module of classes has it as an
+/// import of its GOT, bound to the program's - it never defines one of its own. Not for a variable of a template of a
+/// type: there is no one definition of it (the class of an engine object is a number for that: EngineObjects::Kind).
+#if defined(__GNUC__) || defined(__clang__)
+#define KERN_SHARED __attribute__((visibility("default")))
+#else
+#define KERN_SHARED
+#endif
+
 using u8 = std::uint8_t;
 using u16 = std::uint16_t;
 using u32 = std::uint32_t;

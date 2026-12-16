@@ -135,7 +135,7 @@ async function moduleSources() {
   return (window.KERN_SOURCES = {kern: await get("../kern.mjs"), audio: await get("../audio.mjs"), game: await get("./game.mjs")});
 }
 
-export async function startStudio({url = null, base64 = null, bytes = null} = {}) {
+export async function startStudio({url = null, base64 = null, bytes = null, compiler = null} = {}) {
   if (base64 == null && bytes == null && url) {
     const response = await fetch(url);
     if (!response.ok) throw Error(`${url} - ${response.status} (build it with tools/build_studio.sh)`);
@@ -145,7 +145,9 @@ export async function startStudio({url = null, base64 = null, bytes = null} = {}
   const kern = await loadKern({bytes, base64});
   const engine = new StudioEngine(kern);
   const page = new StudioPage(kern, engine, () => base64 ?? toBase64(bytes));
+  page.compiler = compiler;   // (the folder of the compiler of the project's classes: compile_worker.mjs, tools/build_compiler.sh)
   page.start();
+  if (compiler) engine.command({cmd: "classesCompiler", on: true});   // (the editor is there once the page started it)
   applyAudioPrefs(engine);  // music / effects switches remembered on this device
   window.KernStudio = page.api();
   engine.loadPolicies().catch(() => {});
@@ -284,6 +286,10 @@ class StudioPage {
       frames: () => self.frameCount,
       // the page's view of the pointer lock (tests: what it believes when the lock comes and goes)
       get pointerLock() { const el = document.pointerLockElement; return {element: el ? (el === self.canvas ? "canvas" : el.tagName + (el.id ? "#" + el.id : "")) : null, changes: self.lockChanges || 0, locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
+      /** Blueprint classes compiled after this module (tools/blueprint_module.sh) loaded into it: the names it could not
+       *  resolve (empty: loaded - its classes run every Blueprint added after this with their keys). */
+      loadClasses: async url => self.kern.loadClasses(await (await fetch(url)).arrayBuffer()),
+      openProjectAt: where => self.openProjectAt(where),
       get net() { const n = self.net; return {kind: n.kind, self: n.self, host: n.host, sent: n.sent, received: n.received}; },
     };
   }
@@ -364,6 +370,7 @@ class StudioPage {
       if (this.status.net) this.netSeen = true;
       else if (this.netSeen) { this.netSeen = false; if (this.net.active) this.net.close(); }
       this.renderStatus(this.status);
+      this.compileClasses(this.status.classes);
       if (time - this.lastTexturePoll > 200) { this.lastTexturePoll = time; this.engine.pollTextures(MAX_TEXTURE_SIDE); this.engine.pollSounds(this.audio); this.engine.loadPolicies().catch(() => {}); }
       if (time - this.lastSavePoll > 500) { this.lastSavePoll = time; this.autosave(time); this.saveSettings(); this.rememberLast(time); }
     } catch (error) {
@@ -1108,6 +1115,11 @@ class StudioPage {
       for (const path of names) {
         try { levels[path] = await read(new URL(String(path), url)); } catch { /* not there: the engine names it */ }
       }
+      // (an example project's Blueprints as their C++ classes - compiled when the editor was built
+      // (tools/blueprint_module.sh), loaded into this module before the project opens: each one that is as it was
+      // written runs as its class from its first frame, as in the game)
+      // - by its name or by its address: ?project=spawncity as ?project=/kern/games/spawncity/level/spawncity.kproject)
+      await this.loadExampleClasses(url.pathname.split("/").pop().replace(/\.kproject$/, ""), url);
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
       if (r?.ok && this.engine.state().project?.blueprints?.length) {
@@ -1118,6 +1130,72 @@ class StudioPage {
       }
       return r;
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
+  }
+  /** The classes of an example project (<name>.classes.wasm: beside the project file, where the published editor holds the
+   *  project - projects/<name>/ - or where a build of the repository puts them - generated/), loaded into this module once.
+   *  Without them its Blueprints are compiled here, as a changed one is (compileClasses). */
+  async loadExampleClasses(name, project = null) {
+    this.loadedClasses ??= new Set();
+    if (!/^[\w-]+$/.test(name) || this.loadedClasses.has(name)) return;
+    const urls = [`projects/${name}/${name}.classes.wasm`, `/generated/${name}.classes.wasm`].map(u => new URL(u, location.href));
+    if (project) urls.unshift(new URL(`${name}.classes.wasm`, project));   // (first beside the project file)
+    for (const u of urls) {
+      let bytes;
+      try {
+        const r = await fetch(u);
+        if (!r.ok) continue;
+        bytes = await r.arrayBuffer();
+      } catch { continue; }
+      const missing = await this.kern.loadClasses(bytes);
+      if (missing.length) {
+        console.error(`[kern] ${u.pathname}: the classes need what this editor does not have: ${missing.slice(0, 8).join(", ")}`);
+        return;
+      }
+      this.loadedClasses.add(name);
+      return;
+    }
+    console.warn(`[kern] ${name}: no classes beside the project - its Blueprints run from their graphs`);
+  }
+  /** The project's Blueprints that have no class in the editor yet (status.classes, Studio::classes_missing - changed or
+   *  new): their C++, as the build writes it (written and compiled in a worker - compile_worker.mjs - from the
+   *  editor's documents, projectClassesInput: nothing of it on this thread), compiled by LLVM there (in the
+   *  folder `this.compiler`) and loaded into the editor (KernModule.loadClasses). The game's world in the viewport and
+   *  Play Project wait for them; nothing of the project runs in the interpreter. Each state of the project ("of") is
+   *  compiled once; one that is no longer wanted (an edit, an undo) stops its compilation - the worker ends - and the next
+   *  starts. */
+  compileClasses(wanted) {
+    if (this.classesBusy && this.classesBusy !== wanted?.of) {
+      this.compileWorker?.terminate();
+      this.compileWorker = null;
+      this.compileDone?.({aborted: true});
+      this.classesBusy = null;
+    }
+    if (!wanted || this.classesBusy || this.classesTried === wanted.of) return;
+    const of = wanted.of;
+    this.classesTried = this.classesBusy = of;
+    const say = (state, more = {}) => this.engine.command({cmd: "projectClassesState", state, of, missing: wanted.missing, ...more});
+    (async () => {
+      // (the documents and the keys the editor has classes of: the worker writes the classes' text from them - all of the
+      // work off this thread, the editor stays as quick)
+      const given = this.engine.command({cmd: "projectClassesInput"});
+      if (!given.ok) throw new Error(given.error || "projectClassesInput failed");
+      if (!this.compiler) throw new Error("this page has no compiler for the project's classes");
+      say("compiling");
+      this.compileWorker ??= new Worker(new URL("compile_worker.mjs", this.compiler), {type: "module"});
+      const worker = this.compileWorker;
+      const result = await new Promise(resolve => {
+        this.compileDone = resolve;
+        worker.onmessage = ({data}) => resolve(data);
+        worker.onerror = e => resolve({ok: false, error: `the compiler did not start: ${e.message || "error"}`});
+        worker.postMessage({id: of, input: given.input});
+      });
+      if (result.aborted) return;
+      if (!result.ok) throw new Error(result.error);
+      const missing = await this.kern.loadClasses(result.bytes);
+      if (missing.length) throw new Error(`the classes need what this editor does not have: ${missing.slice(0, 8).join(", ")}`);
+      say("loaded", {seconds: result.seconds});
+    })().catch(error => say("failed", {error: String(error.message || error)}))
+      .finally(() => { if (this.classesBusy === of) this.classesBusy = null; });
   }
   initProject() {
     $("#fileProject").onchange = async e => {

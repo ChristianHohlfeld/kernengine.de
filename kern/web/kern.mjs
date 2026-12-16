@@ -175,7 +175,18 @@ export class BrowserInput {
     if (lockTarget && (on.onLook || on.onLock)) {
       const hold = v => Math.max(-420, Math.min(420, Number(v) || 0));
       listen(document, "mousemove", event => { if (this.locked) on.onLook?.(hold(event.movementX), hold(event.movementY), event); });
-      listen(document, "pointerlockchange", () => on.onLock?.(this.locked, {focused: document.hasFocus()}));
+      // Each pointerlockchange is one change of the lock, told in order. The page may see one late: locked, and given
+      // back right away (exitPointerLock), before the event of the lock comes - pointerLockElement then says "free"
+      // at both events, and reading it would tell no change at all (a Play that Escape should stop plays on). So an
+      // event stands for the state before it, turned over; once the events have come (a task later), what
+      // pointerLockElement says holds, should one have gone missing.
+      let told = this.locked, events = 0;
+      const tell = locked => { told = locked; on.onLock?.(locked, {focused: document.hasFocus()}); };
+      listen(document, "pointerlockchange", () => {
+        const at = ++events;
+        tell(!told);
+        setTimeout(() => { if (at === events && told !== this.locked) tell(this.locked); });
+      });
     }
     if (on.onKey) {
       listen(window, "keydown", event => on.onKey(event, true));
@@ -350,6 +361,92 @@ export class KernModule {
     this.memory = instance.exports.memory;
     this.refresh();
     this.exports._initialize?.();
+  }
+
+  /**
+   * Blueprint classes compiled after the module was built (wasm-ld -shared, -fPIC - tools/blueprint_module.sh, or the
+   * Studio's compiler) into this running module: LLVM's convention of dynamic linking (WebAssembly tool-conventions,
+   * DynamicLinking.md). The classes share the module's memory, function table and stack; their data lies at
+   * __memory_base (kern_alloc'ed here), their functions at __table_base (the table grown). What they call - the engine,
+   * libc, libc++ - is the module's own: one heap, one engine (the module is linked with --export-dynamic, kern/build.sh
+   * --classes-loadable). Their constructors register each class (logic::register_native_blueprint): a Blueprint added
+   * after that with its key runs as that class. Returns the names it could not resolve (empty: loaded) - nothing of a
+   * module with any is run.
+   */
+  async loadClasses(bytes) {
+    const e = this.exports;
+    const table = e.__indirect_function_table;
+    const module = await WebAssembly.compile(bytes);
+    const section = WebAssembly.Module.customSections(module, "dylink.0")[0];
+    if (!section) throw Error("loadClasses: not a module of classes (no dylink.0 section: wasm-ld -shared)");
+    const d = new Uint8Array(section);
+    let p = 0;
+    const leb = () => { let r = 0, s = 0, b; do { b = d[p++]; r += (b & 0x7f) * 2 ** s; s += 7; } while (b & 0x80); return r; };
+    let memorySize = 0, memoryAlign = 0, tableSize = 0;
+    while (p < d.length) {
+      const type = leb(), size = leb(), end = p + size;
+      if (type === 1) { memorySize = leb(); memoryAlign = leb(); tableSize = leb(); leb(); }   // WASM_DYLINK_MEM_INFO
+      p = end;
+    }
+    const missing = [];
+    const imports = {env: {}, "GOT.mem": {}, "GOT.func": {}};
+    const later = [];   // (GOT entries the module itself defines: set once it is there)
+    // (what a module loaded before this one defines: the classes it has, which this one has declared - blueprint_classes)
+    const loaded = (this.loadedSymbols ??= new Map());
+    for (const imp of WebAssembly.Module.imports(module)) {
+      const own = e[imp.name], before = loaded.get(imp.name);
+      const fn = typeof own === "function" ? own : before?.fn;
+      if (imp.module === "env") {
+        if (imp.kind === "function") fn ? imports.env[imp.name] = fn : missing.push(imp.name);
+      } else if (imp.module === "GOT.func") {
+        const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
+        imports["GOT.func"][imp.name] = g;
+        if (fn) g.value = this.tableSlot(fn);
+        else later.push({g, name: imp.name, func: true});
+      } else if (imp.module === "GOT.mem") {
+        const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
+        imports["GOT.mem"][imp.name] = g;
+        if (own instanceof WebAssembly.Global) g.value = own.value;
+        else if (before?.address !== undefined) g.value = before.address;
+        else later.push({g, name: imp.name, func: false});
+      }
+    }
+    if (missing.length) return missing;
+    const align = 2 ** memoryAlign;
+    const raw = memorySize ? e.kern_alloc(memorySize + align) : 0;
+    const memoryBase = raw ? (raw + align - 1) & -align : 0;
+    if (memorySize) this.u8.fill(0, memoryBase, memoryBase + memorySize);
+    const tableBase = table.length;
+    if (tableSize) table.grow(tableSize);
+    Object.assign(imports.env, {
+      memory: this.memory, __indirect_function_table: table, __stack_pointer: e.__stack_pointer,
+      __memory_base: new WebAssembly.Global({value: "i32", mutable: false}, memoryBase),
+      __table_base: new WebAssembly.Global({value: "i32", mutable: false}, tableBase),
+    });
+    const instance = await WebAssembly.instantiate(module, imports);
+    for (const {g, name, func} of later) {
+      const x = instance.exports[name];
+      if (func ? typeof x !== "function" : !(x instanceof WebAssembly.Global)) missing.push(name);
+      else g.value = func ? this.tableSlot(x) : memoryBase + x.value;   // (a module's own data: relative to its base)
+    }
+    if (missing.length) return missing;
+    // (what it defines, for the modules loaded after it: a function as it is, a variable at its place in the memory)
+    for (const [name, x] of Object.entries(instance.exports)) {
+      if (name.startsWith("__")) continue;
+      if (typeof x === "function") loaded.set(name, {fn: x});
+      else if (x instanceof WebAssembly.Global) loaded.set(name, {address: memoryBase + x.value});
+    }
+    instance.exports.__wasm_apply_data_relocs?.();
+    instance.exports.__wasm_call_ctors?.();
+    this.refresh();
+    return [];
+  }
+  /** A slot of the function table that holds `fn` (one more slot for it). */
+  tableSlot(fn) {
+    const table = this.exports.__indirect_function_table;
+    const slot = table.grow(1);
+    table.set(slot, fn);
+    return slot;
   }
 
   /** The localStorage key of an app's save slot: the page's folder keeps two games of one site apart. */

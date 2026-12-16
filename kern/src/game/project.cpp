@@ -135,6 +135,33 @@ logic::Blueprints program_blueprints(const Project& project) {
   };
 }
 
+std::vector<std::string> blueprints_without_class(const Project* project, const Level& level) {
+  std::vector<std::string> without;
+  if (project) {
+    logic::BlueprintKeys keys;
+    for (const ProgramBlueprint& b : project->blueprints)
+      if (b.key) keys[b.name] = b.key;
+    const logic::Blueprints program = program_blueprints(*project);
+    for (const ProgramBlueprint& b : project->blueprints) {
+      if (b.logic.empty()) continue;
+      const u64 key = b.key ? b.key : logic::blueprint_key(b.logic, program, &keys);
+      if (!logic::native_blueprint_registered(key)) without.push_back(b.name);
+    }
+  }
+  logic::BlueprintKeys keys;
+  if (project)
+    for (const ProgramBlueprint& b : project->blueprints) {
+      bool level_has = false;
+      for (const Actor& a : level.actors) level_has = level_has || a.name == b.name;
+      if (b.key && !level_has) keys[b.name] = b.key;
+    }
+  const logic::Blueprints world = logic::with_engine(world_blueprints(level, project));
+  if (!level.logic.empty() && !logic::native_blueprint_registered(logic::blueprint_key(level.logic, world, &keys))) without.push_back("Level");
+  for (const Actor& a : level.actors)
+    if (a.logic && !a.logic->empty() && !logic::native_blueprint_registered(logic::blueprint_key(*a.logic, world, &keys))) without.push_back(a.name);
+  return without;
+}
+
 logic::Blueprints world_blueprints(const Level& level, const Project* project) {
   return [&level, project](std::string_view name) -> const logic::Graph* {
     for (const Actor& a : level.actors)

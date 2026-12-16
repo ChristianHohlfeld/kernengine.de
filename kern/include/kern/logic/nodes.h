@@ -255,11 +255,14 @@ template <class T> const T Zero<T>::value{};
 /// a Blueprint's class (beside::Visit, logic.h) and are gone the next time it goes in. (One
 /// store for every Blueprint of the program: Blueprints run on one thread.)
 namespace beside {
+template <class T> struct Entries {   // (a store of each type; a module of classes loaded later has its own - each is emptied
+                                      // when the engine goes in anew, by the visit all share: logic.h beside::State)
+  static inline std::deque<T> entries;  // (a deque: an entry stays where it is when more come)
+  static inline u64 of = 0;
+};
 template <class T> T& entry() {
-  static std::deque<T> entries;  // (a deque: an entry stays where it is when more come)
-  static u64 of = 0;
-  if (of != visit()) entries.clear(), of = visit();
-  return entries.emplace_back();
+  if (Entries<T>::of != visit()) Entries<T>::entries.clear(), Entries<T>::of = visit();
+  return Entries<T>::entries.emplace_back();
 }
 }  // namespace beside
 
@@ -1887,11 +1890,13 @@ struct AnyField {
 template <class S, std::size_t... I> constexpr bool takes_fields(std::index_sequence<I...>) {
   return requires { S{(static_cast<void>(I), AnyField{})...}; };
 }
-/// How many fields the aggregate S has (a struct of a Blueprint: StructType::kMaxFields at most).
-template <class S, std::size_t N = StructType::kMaxFields> constexpr std::size_t field_count() {
-  if constexpr (N == 0) return 0;
-  else if constexpr (takes_fields<S>(std::make_index_sequence<N>{})) return N;
-  else return field_count<S, N - 1>();
+/// How many fields the aggregate S has (a struct of a Blueprint: StructType::kMaxFields at most): the first N whose
+/// N + 1 initializers it does not take - an aggregate takes as many as it has fields, and fewer. Counted up from none,
+/// a struct of n fields costs n + 1 tries of at most n + 1 initializers. (Counted down from kMaxFields, every struct cost
+/// 96 tries of up to 96 each: a third of the time clang took for SpawnCity's classes, clang -ftime-trace.)
+template <class S, std::size_t N = 0> constexpr std::size_t field_count() {
+  if constexpr (N < StructType::kMaxFields && takes_fields<S>(std::make_index_sequence<N + 1>{})) return field_count<S, N + 1>();
+  else return N;
 }
 /// Calls f(fields...) with the fields of the aggregate `s`, in their order.
 /// (Always compiled where it is called: it is only the fields handed on.)

@@ -4,11 +4,11 @@
 #   tools/build_studio.sh [--skip-wasm] [out.html]     (default: generated/studio.html)
 #
 # Steps:
-#   1. kern/build.sh --studio generated/kern_studio.wasm   (C++ engine, Box3D, game runtime, studio) - with the
-#      Blueprints of the example projects (File > Example Projects, kExampleProjects in kern/src/studio/ui.cpp) as their
-#      C++ classes (--classes-of): opened in the editor, such a project runs as its game does, compiled - its world
-#      in the viewport, Play - while its Blueprints are as they were written; one that is edited runs in the JIT or
-#      the interpreter from then on (the tier of each: kern/docs/studio.md, "Beispielprojekte")
+#   1. kern/build.sh --studio generated/kern_studio.wasm   (C++ engine, Box3D, game runtime, studio; classes can be
+#      loaded into it - --classes-loadable), and beside it the Blueprints of each example project (File > Example
+#      Projects, kExampleProjects in kern/src/studio/ui.cpp) as their C++ classes, a module of its own
+#      (tools/blueprint_module.sh: generated/<name>.classes.wasm). Opened in the editor, such a project loads it first
+#      and runs as its game does, compiled - its world in the viewport, Play (kern/docs/studio.md, "Beispielprojekte")
 #   2. inline kern/web/studio/studio.css, the module sources kern/web/kern.mjs, kern/web/audio.mjs,
 #      kern/web/app.mjs (the widgets of an App: Play Project draws them, mountUi),
 #      kern/web/studio/game.mjs, logic.mjs, trainer.mjs, robot.mjs and studio.mjs and the
@@ -32,8 +32,16 @@ if [ "${1:-}" = "--skip-wasm" ]; then skip_wasm=1; shift; fi
 out="${1:-$root/generated/studio.html}"
 wasm="$root/generated/kern_studio.wasm"
 mkdir -p "$(dirname "$out")" "$root/generated"
-examples=(--classes-of "$root/kern/games/spawncity/level/spawncity.kproject")
-if [ "$skip_wasm" = 0 ]; then "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "${examples[@]}" "$wasm"; fi
+# (the example projects' Blueprints as their C++ classes: a module beside the editor, loaded into it when the project
+# opens - KernModule.loadClasses; the editor itself carries none, and a Blueprint changed in it is compiled the same way)
+examples=("$root/kern/games/spawncity/level/spawncity.kproject")
+if [ "$skip_wasm" = 0 ]; then
+  "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "$wasm"
+  for p in "${examples[@]}"; do "$root/tools/blueprint_module.sh" "$p" "$root/generated/$(basename "$p" .kproject).classes.wasm"; done
+  # (and the compiler of the classes the editor has not: a changed Blueprint's - generated/compiler, tools/build_compiler.sh;
+  # the page finds it at ../generated/compiler/ - kernengine.de/editor/ as generated/studio.html)
+  "$root/tools/build_compiler.sh" "$root/generated/compiler"
+fi
 trainer="${KERN_TRAINER_ID:-}"
 if [ -z "$trainer" ]; then
   "$root/kern/tools/lehrer.sh" "$root/kern/build" >/dev/null
@@ -83,7 +91,7 @@ boot = """<script type="module">
 {
   const text = id => document.getElementById(id).textContent;
   window.KERN_SOURCES = {kern: text("kern-src-kern"), audio: text("kern-src-audio"), game: text("kern-src-game")};
-  startStudio({base64: text("kern-wasm").trim()}).catch(error => {
+  startStudio({base64: text("kern-wasm").trim(), compiler: new URL("../generated/compiler/", document.baseURI)}).catch(error => {
     const n = document.getElementById("engineNotice");
     n.style.display = "block";
     n.textContent = "Kern Studio failed to start: " + error.message;

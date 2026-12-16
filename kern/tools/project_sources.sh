@@ -8,18 +8,23 @@
 #
 #   kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]     prints the sources, one a line
 #   kern/tools/project_sources.sh <game.kproject> <out-dir> --classes-only   the classes alone: the project not embedded
+#   kern/tools/project_sources.sh <game.kproject> <out-dir> --classes-loadable   ... for a module of classes loaded into a
+#                                                                               running program (tools/blueprint_module.sh)
 #
 # kern/build.sh --project and kern/tools/build_native.sh --project use it; a game does not list them itself. --classes-only
 # is for a program that opens the project itself - Kern Studio, whose example projects run as their classes as long as
-# their Blueprints are as they were written (kern/build.sh --classes-of; an edited one runs in the JIT or the interpreter).
+# their Blueprints are as they were written (a module of them: tools/blueprint_module.sh; kern/build.sh --classes-of builds
+# them in).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="${1:?usage: kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]}"
 out="${2:?usage: kern/tools/project_sources.sh <game.kproject> <out-dir> [--classes]}"
 classes="${3:-}"
 [ -f "$project" ] || { echo "project_sources.sh: $project: no such project file" >&2; exit 1; }
-[ -z "$classes" ] || [ "$classes" = --classes ] || [ "$classes" = --classes-only ] || { echo "project_sources.sh: $classes: unknown option (--classes, --classes-only)" >&2; exit 1; }
-only=0
+[ -z "$classes" ] || [ "$classes" = --classes ] || [ "$classes" = --classes-only ] || [ "$classes" = --classes-loadable ] ||
+  { echo "project_sources.sh: $classes: unknown option (--classes, --classes-only, --classes-loadable)" >&2; exit 1; }
+only=0 loadable=()
+if [ "$classes" = --classes-loadable ]; then loadable=(--loadable) classes=--classes-only; fi
 if [ "$classes" = --classes-only ]; then only=1 classes=--classes; fi
 mkdir -p "$out"
 name="$(basename "$project" .kproject)"
@@ -46,7 +51,7 @@ if [ "$classes" = --classes ]; then
     [ -n "$level" ] || continue
     c="$out/$(basename "$level" .klevel)_blueprints.cpp"
     # (--jobs: the project is the program here - the jobs of its Blueprints are the program's, kern/core/jobs.h)
-    "$here/../../tools/blueprint_cpp.sh" "${own[@]}" --jobs "$dir/$level" "$c" >&2
+    "$here/../../tools/blueprint_cpp.sh" "${loadable[@]}" "${own[@]}" --jobs "$dir/$level" "$c" >&2
     own=()
     echo "$c"
   done < <(python3 -c 'import json,sys; [print(l) for l in json.load(open(sys.argv[1])).get("levels", [])]' "$project")
