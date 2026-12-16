@@ -64,6 +64,7 @@ struct Tick {
   const f32* action;           // the action just taken
   const f32* previous_action;  // the one before it (action rate)
   i32 step;                    // control ticks since the episode began (1 after the first action)
+  i32 length;                  // mjlab's episode_length_buf: `step`, plus what a staggered first episode began at (Env::stagger)
 };
 
 /// What the robot learns. Rewards follow mjlab's convention: the sum of weight x term x dt.
@@ -211,6 +212,11 @@ class Env {
   virtual i32 critic_size() const = 0;
   virtual i32 action_size() const = 0;
   virtual void reset() = 0;
+  /// A training's start (rsl_rl's init_at_random_ep_len, as mjlab's train.py runs every recipe): the episode
+  /// just begun counts as if a random part of it had passed (uniform over its length) and times out that
+  /// much earlier, so the robots of a training are not all at the same moment of their episodes - a recipe
+  /// without an early end would keep them in step forever. Once, after the first reset(); not for a check.
+  virtual void stagger() {}
   virtual const f32* observation() const = 0;
   virtual const f32* critic() const = 0;
   struct Step { f32 reward = 0; bool terminal = false, timeout = false; };
@@ -237,6 +243,7 @@ class DuckEnv : public Env {
   i32 critic_size() const override { return kObs + task_->privileged(); }
   i32 action_size() const override { return kActions; }
   void reset() override;
+  void stagger() override;
   /// The actor's observation (61) and the critic's (61 + privileged), at the coming tick.
   const f32* observation() const override { return obs_.data(); }
   const f32* critic() const override { return critic_.data(); }
@@ -270,6 +277,8 @@ class DuckEnv : public Env {
   Rng rng_;
   game::ActorId duck_ = 0;
   i32 step_ = 0, max_steps_ = 0;
+  i32 length_start_ = 0;       // what the episode's length count began at (stagger(); 0 otherwise)
+  bool staggered_ = false;     // this episode is one stagger() shortened (saved with it, redone when it is replayed)
   f32 return_ = 0;
   f32 previous_action_[kActions] = {}, last_action_[kActions] = {};
   f32 bias_[kActions] = {};

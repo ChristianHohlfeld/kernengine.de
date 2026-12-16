@@ -276,7 +276,7 @@ class StandupTask final : public Task {
     };
     const auto& p = t.probe;
     const game::GameWorld::WalkerMotion& m = motion_;
-    const bool fresh = t.step <= 1;  // episode_length_buf <= 1: the episode's first step
+    const bool fresh = t.length <= 1;  // episode_length_buf <= 1: the episode's first step
     // What the terms read of the trunk (root_link_*_w): its height over the floor, how far it is from
     // upright (1 - cos(tilt) x 2 = 2 (qx^2 + qy^2), as the recipe takes it from the quaternion), its
     // origin's vertical speed in the world.

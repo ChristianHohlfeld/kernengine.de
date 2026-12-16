@@ -269,7 +269,7 @@ class VelstandTask final : public detail::VelocityTask {
     begin_terms();
     const auto& p = t.probe;
     const game::GameWorld::WalkerMotion& m = motion_;
-    const bool fresh = t.step <= 1;  // episode_length_buf <= 1
+    const bool fresh = t.length <= 1;  // episode_length_buf <= 1
     // What the gates read of the trunk: its height, cos(tilt) = 1 - 2 (qx^2 + qy^2), its tilt.
     const f32 z = p.position.z;
     const f32 cos_tilt = 1.0f - 2.0f * (p.rotation.x * p.rotation.x + p.rotation.y * p.rotation.y);

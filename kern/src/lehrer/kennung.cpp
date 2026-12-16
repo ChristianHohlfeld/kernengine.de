@@ -159,6 +159,7 @@ Result run_probe_task(const ProbeTask& pt) {
     bool ended = false;
     for (i32 episode = 0; episode < 2; ++episode) {
       a->reset();
+      if (episode == 1) a->stagger();   // (a training's first episode is one: its shortened length is saved and replayed too)
       ended = false;
       for (i32 t = 0; t < 25 && !ended; ++t) {
         stand(a->observation(), act);
