@@ -499,19 +499,49 @@ class RemoteTest(unittest.TestCase):
         # velstand (docs/lehrer.md section 12): its teachers are the walking and the stand-up network of
         # its servos that passed mag's check, its start the walk's learner (build-hip/bestanden/...).
         # Without them mag says what is missing; with them they are copied into the job at its first
-        # start and handed to the trainer - the teachers on every start, the start only on the first.
+        # start and handed to the trainer - the teachers and the start on every start (kern_lehrer begins from the start once).
         passed=self.root/"bestanden"
         pollens=self.root/"alpha_stand.onnx";pollens.write_bytes(b"pollens alpha_stand")
-        with patch.object(remote,"PASSED_DIR",passed),patch.object(remote,"POLLENS_STAND",pollens):
+        robot=self.root/"policies";robot.mkdir()
+        with patch.object(remote,"PASSED_DIR",passed),patch.object(remote,"POLLENS_STAND",pollens),patch.object(remote,"ROBOT_WALKERS",robot):
             code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910"})
             self.assertEqual(code,400)
-            self.assertIn("velocity-hd1910",json.dumps(body))
+            self.assertIn("velocity_hd1910.onnx",json.dumps(body))
+            # Without a passed walking network and its learner on mag, it begins as the one the robot runs
+            # (kern/policies), its critic fresh: the network is its start too.
+            (robot/"velocity_hd1910.onnx").write_bytes(b"the robot's walker")
+            self.assertEqual(remote.teachers("hd1910"),{"walk":robot/"velocity_hd1910.onnx","stand":pollens,"start":robot/"velocity_hd1910.onnx"})
+            (passed/"velocity-hd1910").mkdir(parents=True)
+            (passed/"velocity-hd1910"/"n.onnx").write_bytes(b"velocity-hd1910/n.onnx")   # (without its learner: not a start)
+            self.assertEqual(remote.teachers("hd1910")["start"],robot/"velocity_hd1910.onnx")
+            argv=self.root/"argv"
+            Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+            self.id=str(uuid.uuid4())   # (a job of its own; the one below is self.body's)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"id":self.id,"task":"velstand","servo":"hd1910","iterations":300})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            job=self.server.job.dir
+            self.assertIn("--warmstart-von "+str(job/"warmstart.onnx"),argv.read_text().splitlines()[-1])
+            self.assertEqual((job/"warmstart.onnx").read_bytes(),b"the robot's walker")
+            self.assertEqual((job/"lehrer_lauf.onnx").read_bytes(),b"the robot's walker")
+            time.sleep(.2)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            self.server.retry()   # (resumed: the network given again, for its critic's wait)
+            self.wait(lambda d:d["state"]=="running" and len(argv.read_text().splitlines())==2)
+            self.assertIn("--resume",argv.read_text().splitlines()[-1])
+            self.assertIn("--warmstart-von "+str(job/"warmstart.onnx"),argv.read_text().splitlines()[-1])
+            self.server.job.control("stop");self.server.job.thread.join(10)
+            argv.unlink()
+            (robot/"velocity_hd1910.onnx").unlink()
+            (passed/"velocity-hd1910"/"n.onnx").unlink()
+            self.id=self.body["id"]
+            code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910"})
+            self.assertEqual(code,400)
             # A servo on which Pollen's alpha_stand does not pass the check needs its own stand-up network.
             code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910-b"})
             self.assertEqual(code,400)
             self.assertIn("standup-hd1910-b",json.dumps(body))
             # Without a stand-up network of its own, a servo on which alpha_stand passes learns from Pollen's.
-            (passed/"velocity-hd1910").mkdir(parents=True)
+            (passed/"velocity-hd1910").mkdir(parents=True,exist_ok=True)
             for f in ("n.onnx","learner.ckpt"):(passed/"velocity-hd1910"/f).write_bytes(b"velocity-hd1910/"+f.encode())
             self.assertEqual(remote.teachers("hd1910")["stand"],pollens)
             # One that passed for it comes first.

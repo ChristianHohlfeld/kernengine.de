@@ -567,14 +567,19 @@ wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
 - **Trainieren**: `kern_lehrer --task velstand --warmstart-von LAUF.ckpt|LAUF.onnx --lehrer-stand
   AUFSTEHEN.onnx --lehrer-lauf LAUF.onnx`. Ein Lerner als Warmstart bringt Gewichte, Normalisierer und
   Adam mit (Pollens `MICRODUCK_WARM_START`), ein Netz allein Akteur und Normalisierer – Kritiker und Adam
-  beginnen dann frisch. Die Lehrer sind Netze für diesen Roboter: der bestandene Läufer der HD-1910-Ente
-  (`build-hip/bestanden/` auf mag) und als Aufsteh-Lehrer der bestandene Aufsteher dieses Servos – oder,
+  beginnen dann frisch, und der Akteur wartet 30 Runden auf den Kritiker (`Recipe::critic_warmup`; die
+  Nachahmung der Lehrer läuft von der ersten Runde an). Die Lehrer sind Netze für diesen Roboter: der
+  bestandene Läufer dieses Servos mit dem Lerner seiner Runde (`build-hip/bestanden/` auf mag) – oder, wo mag
+  keinen solchen hält, der Läufer, den der Roboter fährt (`kern/policies/velocity_<servo>.onnx`, bestanden;
+  für den HD-1910 Runde 19 500), der dann auch der Start ist; mag hielt bis 13.12.2026 21:26 keine bestandenen
+  Netze als Datei, der bestandene HD-1910-Läufer liegt nur als Zweig vor. Als Aufsteh-Lehrer der bestandene
+  Aufsteher dieses Servos – oder,
   solange keiner bestanden hat, Pollens `alpha_stand`, wo der mags Aufsteh-Prüfung besteht
   (`POLLENS_STAND_PASSES` in `tools/lehrer_remote.py`: `xl330`, `hd1910`; die CI hält es in
   `pollen-referenz.yml`). Gemessen 16.12.2026: `alpha_stand` auf der HD-1910-Ente mit 0,82 kg steht aus
   Bauch-, Rücken-, Sitz-, Stand- und Seitenlage auf (0,4 / 0,8 / 0,2 / 0,0 / 0,5 s) und in 64 von 64
   gestreuten Episoden. Kerns Aufsteh-Training von null auf Pollens Roboter (Lauf `d19e217c`) blieb von
-  Runde 1500 bis 4500 bei 8 von 64, aus dem Liegen nie; die Stufe ist aus dem Dauerauftrag genommen.
+  Runde 1500 bis 4500 bei 8 von 64, aus dem Liegen nie (Abschnitt 11, „Aufstehen: von null und vom Vorbild“).
 - **Fortsetzen**: Was eine Aufgabe über das Ende einer Episode trägt (`Task::carried`: die Momente davor
   für `joint_torque_rate_l2`, wie Pollens Term), speichert jede Episode in ihrem Checkpoint und setzt es
   vor dem Nachspielen wieder; ohne das spielte eine zweite Episode anders nach, und ein Checkpoint ging
