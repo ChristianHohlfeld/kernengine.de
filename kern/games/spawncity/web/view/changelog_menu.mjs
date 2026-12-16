@@ -7,6 +7,9 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-16",time:"00:58",title:"Die Maus wird zuverlässig gefangen und freigegeben",items:[
+    "Wird die Maus gefangen und gleich wieder freigegeben, merkt das Spiel jetzt beides, in der richtigen Reihenfolge.",
+  ]},
   {date:"2026-12-07",time:"22:17",title:"Die Karte holt das Spiel jetzt selbst",items:[
     "Karten-, Höhen- und Luftbildkacheln lädt das Spiel jetzt selbst über die Engine statt über die Webseite.",
     "Dadurch baut sich die Stadt auch im Kern-Editor auf: kernengine.de/editor/?project=spawncity öffnet das Projekt, „Spielen → Projekt spielen“ startet es mit echter Karte.",
