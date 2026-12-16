@@ -187,7 +187,11 @@ PY
   local name
   name="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])' 2>/dev/null || true)"
   body="$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["job"]))' 2>/dev/null || true)"
-  if answer="$(curl -fsS --max-time 30 -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" 2>/dev/null)"; then
+  # (its answer either way: the job, or why it was refused - {"error": ...}, said in the log below)
+  local code=""
+  answer="$(curl -sS --max-time 30 -w '\n%{http_code}' -H 'X-Kern-Lehrer: 1' -H 'Content-Type: application/json' --data "$body" "$service_url/v1/jobs" 2>/dev/null)" || answer=""
+  code="${answer##*$'\n'}"; answer="${answer%$'\n'*}"
+  if [ "$code" = 200 ]; then
     printf '%s\n' "$key" >> "$out/.auftrag"
     # (said without the candidates: what it goes on from is one job, or nothing)
     body="$(printf '%s' "$body" | python3 -c 'import json,sys; j=json.load(sys.stdin); j.pop("goOnFrom", None); print(json.dumps(j))' 2>/dev/null || printf '%s' "$body")"
@@ -195,7 +199,9 @@ PY
     say "started the standing order: $name ($body)"
     if [ -n "$origin" ]; then say "it goes on from the training $origin (its learner, on the order's robot)"; else say "it begins from nothing (no earlier training of its task and servos to go on from)"; fi
   else
-    say "the service did not take the standing order ($body)" >&2
+    local why
+    why="$(printf '%s' "$answer" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["error"])[:500])' 2>/dev/null || true)"
+    say "the service did not take the standing order: ${why:-no answer${code:+ (HTTP $code)}} ($body)" >&2
   fi
 }
 # The note of the checkout's stage whose training is under way (running, paused, waiting, checking,
