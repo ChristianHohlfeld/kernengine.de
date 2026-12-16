@@ -605,6 +605,9 @@ class Studio {
   std::vector<std::string> classes_missing_;
   bool play_after_classes_ = false;   // Play Project was asked for while they were compiled: it starts when they are in
   std::string classes_failed_;        // the state of the project (classes_state) whose classes could not be compiled
+  // Does the host compile the classes the editor has not (the page with its compiler: classesCompiler)? A host that does
+  // not - a test of the editor's C++ - runs the project's Blueprints as the runtime finds them.
+  bool compiles_classes_ = false;
   const std::vector<std::string>& classes_missing();
   /// The state of the project the classes are compiled for: its revision and the scene's (an edit: another).
   std::string classes_state() const { return std::to_string(project_rev_) + " " + std::to_string(scene_revision_); }

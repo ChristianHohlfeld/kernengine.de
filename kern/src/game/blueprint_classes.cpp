@@ -226,7 +226,9 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
     logic::Graph whole;
     const bool to_header = h.owner != "the level" && in_header.count(h.name);
     if (!logic::native_ready(g, &why) || !logic::link(g, all, whole, &why) || !logic::native_ready(whole, &why)) {
-      if (classes_only || to_header) {  // (asked for as a class, or the program calls it as its class: there must be one)
+      // (asked for as a class, or the program calls it as its class, or the classes go into the editor - whose game's
+      // Blueprints never run in the interpreter: docs/studio.md "Klassen" -: there must be one)
+      if (classes_only || to_header || of.loadable) {
         return fail(formatted("%s: the Blueprint of %s %s: %s\n", of.level_path.c_str(), owner.c_str(), to_header ? "is called by the program as its class, but it has none" : "has no class", why.c_str()));
       }
       out += ": runs in the interpreter -\n// " + why + "\n";
@@ -249,8 +251,8 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
       else uses += "using " + used + " = " + classes_of[used] + ";\n";
     }
     if (std::any_of(g.uses.begin(), g.uses.end(), [&](const std::string& used) { return !classes_of.count(used); })) {
-      if (to_header) {
-        return fail(formatted("%s: the Blueprint of %s is called by the program as its class, but %s\n", of.level_path.c_str(), owner.c_str(), why.c_str()));
+      if (to_header || of.loadable) {
+        return fail(formatted("%s: the Blueprint of %s %s, but %s\n", of.level_path.c_str(), owner.c_str(), to_header ? "is called by the program as its class" : "has no class", why.c_str()));
       }
       out += ": runs in the interpreter -\n// " + why + "\n";
       every_class = false;

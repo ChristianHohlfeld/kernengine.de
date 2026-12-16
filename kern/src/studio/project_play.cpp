@@ -30,6 +30,11 @@ game::Program* Studio::project_program() { return project_play_ ? &project_play_
 game::Program* Studio::preview_program() { return project_preview_ ? &project_preview_->app.program : nullptr; }
 
 const std::vector<std::string>& Studio::classes_missing() {
+  if (!compiles_classes_) {
+    classes_missing_.clear();
+    classes_of_.clear();
+    return classes_missing_;
+  }
   const std::string of = classes_state() + " " + std::to_string(logic::native_blueprint_count());
   if (of != classes_of_) {
     classes_of_ = of;

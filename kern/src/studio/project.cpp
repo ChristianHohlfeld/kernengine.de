@@ -12,6 +12,8 @@
 //                                     class of already declared only (`declared` of `classes`): the page compiles the
 //                                     rest and loads them into the editor (KernModule.loadClasses)
 //   projectClassesState {state, of, missing, seconds, error}   the page's compilation of them: compiling, loaded, failed
+//   classesCompiler {on}              the page compiles them (it has a compiler): the game's world in the viewport and
+//                                     Play Project wait for the classes the editor has not (Studio::classes_missing)
 //   projectSet {name, levels, startLevel, settings}   any of them (read like the file: the same checks; null: not named)
 //   projectBlueprint {op: add|remove|rename|duplicate|move, name, to, library, folder}   a program Blueprint: added (in
 //                                     a folder), removed, renamed, copied (to: the copy's name) or moved to a folder
@@ -146,7 +148,7 @@ json::Value Studio::project_json() const {
 
 json::Value Studio::project_command(const std::string& name, const json::Value& c) {
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
-  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState") return fail_result("Stop playing to change the project");
+  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState" && name != "classesCompiler") return fail_result("Stop playing to change the project");
   if (name == "projectNew") {
     game::Project p;
     if (!str("name").empty()) p.name = str("name");
@@ -204,6 +206,10 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     r.set("declared", made.declared);
     r.set("blueprints", static_cast<u32>(made.blueprints));
     return r;
+  }
+  if (name == "classesCompiler") {   // (the page compiles the classes the editor has not: compileClasses in studio.mjs)
+    compiles_classes_ = c["on"].is_bool() ? c["on"].as_bool() : true;
+    return ok_result();
   }
   if (name == "projectClassesState") {
     // (the page's compilation of the classes the project's Blueprints have not: compileClasses in studio.mjs) - said in the
