@@ -925,7 +925,7 @@ bool Studio::play(game::SimMode mode, bool level) {
       report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " cannot start: the classes of " + names + " could not be compiled", "error");
       return false;
     }
-    play_after_classes_ = AfterClasses{false, mode, level};
+    play_after_classes_ = AfterClasses{false, mode, level, {}};
     report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " starts once the classes of " + names + " are compiled");
     return true;
   }
