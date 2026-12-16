@@ -89,6 +89,7 @@ check(await until(async () => (await step("Emergency stop tried")).done, 15000),
 // "Written for the runtime": the calibration file allows motion (the virtual duck's IMU mount is taken as verified here).
 check(!(await step("Written for the runtime")).done, "motion is not allowed yet");
 await page.evaluate(() => window.KernStudio.robot.go("file"));
+await page.fill("#rbFile", "");   // (so what is edited below is what this Load brings, not an earlier one's answer arriving late)
 await page.click("#rbLoad");
 check(await until(async () => /motion_enabled/.test(await page.inputValue("#rbFile"))), "the calibration file is read");
 await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/motion_enabled\s*=\s*false/, "motion_enabled = true").replace(/imu_mount_verified\s*=\s*false/, "imu_mount_verified = true"));
