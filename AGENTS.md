@@ -84,8 +84,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
 4. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
-5. An der Hardware (Chris): die Ente wiegen (eingestellt 0,82 kg) und die Messfahrt mit einem Servo
-   (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+5. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
+   installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
+   Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+6. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
+   ersten Starts, nur mit genau einem Servo am Bus.
 
 ## Strang Blueprints und SpawnCity
 
