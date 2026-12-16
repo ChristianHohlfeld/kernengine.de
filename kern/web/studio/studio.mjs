@@ -1092,7 +1092,8 @@ class StudioPage {
       // (an example project's Blueprints as their C++ classes - compiled when the editor was built
       // (tools/blueprint_module.sh), loaded into this module before the project opens: each one that is as it was
       // written runs as its class from its first frame, as in the game)
-      if (/^[\w-]+$/.test(where)) await this.loadExampleClasses(where);
+      // - by its name or by its address: ?project=spawncity as ?project=/kern/games/spawncity/level/spawncity.kproject)
+      await this.loadExampleClasses(url.pathname.split("/").pop().replace(/\.kproject$/, ""), url);
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
       if (r?.ok && this.engine.state().project?.blueprints?.length) {
@@ -1104,13 +1105,14 @@ class StudioPage {
       return r;
     } catch (e) { return this.toast(`Open Project: ${e.message}`); }
   }
-  /** The classes of an example project (<name>.classes.wasm, where the published editor holds the project - projects/<name>/
-   *  - or where a build of the repository puts them - generated/), loaded into this module once. Without them its
-   *  Blueprints are compiled here, as a changed one is (compileClasses). */
-  async loadExampleClasses(name) {
+  /** The classes of an example project (<name>.classes.wasm: beside the project file, where the published editor holds the
+   *  project - projects/<name>/ - or where a build of the repository puts them - generated/), loaded into this module once.
+   *  Without them its Blueprints are compiled here, as a changed one is (compileClasses). */
+  async loadExampleClasses(name, project = null) {
     this.loadedClasses ??= new Set();
-    if (this.loadedClasses.has(name)) return;
+    if (!/^[\w-]+$/.test(name) || this.loadedClasses.has(name)) return;
     const urls = [`projects/${name}/${name}.classes.wasm`, `/generated/${name}.classes.wasm`].map(u => new URL(u, location.href));
+    if (project) urls.unshift(new URL(`${name}.classes.wasm`, project));   // (first beside the project file)
     for (const u of urls) {
       let bytes;
       try {
