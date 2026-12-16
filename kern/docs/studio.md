@@ -532,6 +532,9 @@ Im Graphen:
   - Ctrl+Ziehen nimmt die Drähte eines Pins auf und hängt sie um.
   - Alt+Klick trennt.
   - Doppelklick auf einen Draht setzt einen Reroute-Knoten.
+  - Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion, wie in Unreal: ihr Blatt, oder – bei einer
+    Funktion einer Bibliothek – den Blueprint der Bibliothek auf diesem Blatt. Der Aufruf ist ein Knoten, der Rumpf steht
+    eine Ebene tiefer; nichts davon ist nur Text.
 - **Rechtsklick (Touch: langer Druck):**
   - Leere Fläche: „All Actions for this Blueprint“ mit aufklappbaren Kategorien und Suche.
   - Knoten: Ausschneiden/Kopieren/Duplizieren, Links trennen, Kommentar, Ausrichten/Verteilen, Breakpoint.

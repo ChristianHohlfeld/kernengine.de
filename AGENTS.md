@@ -110,6 +110,11 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
+- Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
+  Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
+  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte. Offen, klein:
+  `logicReveal` zeigt für einen Knoten, der in dieser Sitzung auf ein Funktionsblatt gesetzt wurde und noch an nichts
+  hängt, das Blatt der Events statt des Blatts, auf dem er steht.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
