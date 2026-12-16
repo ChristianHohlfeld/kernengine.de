@@ -1301,9 +1301,13 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await row.locator("[data-level]").click();
   // (Simulate waits while the page compiles the classes of the level's Blueprints, as playLevel above: the motion
   // asked for is played when it starts - asked again then, the duck is already at it)
-  check(await until(async () => { const t = await state(page); return !t.trainer && t.play.state === "simulating"; }, 300000), "Lehrer: In the level - the level is simulated");
-  const busy = await cmd(page, {cmd: "trainerPlay", move: "nod"});
-  check(busy.error === "a scripted move is already running", "Lehrer: the level's Micro Duck plays the motion" + (busy.ok ? " (it was not playing it)" : busy.error ? ` (${busy.error})` : ""));
+  // (asked in the page's own turn that first sees the simulation: the motion lasts 1.2 s)
+  const busy = await until(() => page.evaluate(() => {
+    const t = window.KernStudio.state;
+    return !t.trainer && t.play.state === "simulating" ? window.KernStudio.command({cmd: "trainerPlay", move: "nod"}) : null;
+  }), 300000);
+  check(!!busy, "Lehrer: In the level - the level is simulated");
+  check(busy?.error === "a scripted move is already running", "Lehrer: the level's Micro Duck plays the motion" + (busy?.ok ? " (it was not playing it)" : busy?.error ? ` (${busy.error})` : ""));
   await cmd(page, {cmd: "stop"});
   check(errors.length === 0, "Lehrer: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await ctx.close();
