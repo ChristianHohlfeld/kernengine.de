@@ -23,6 +23,8 @@ const page = await browser.newPage({viewport: {width: 1280, height: 720}});
 const errors = [];
 page.on("pageerror", e => errors.push(`uncaught: ${e.message}`));
 page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+let fetchLines = 0;   // the compiler's first fetch (104 MB) must not log each chunk to the console
+page.on("console", m => { if (/: fetched \d+% \(/.test(m.text())) fetchLines++; });
 let tileJson = 0, tiles = 0;
 await page.route("https://tiles.openfreemap.org/planet", r => { tileJson++; return r.fulfill({contentType: "application/json", body: JSON.stringify({tiles: ["https://tiles.test/t/{z}/{x}/{y}.pbf"]})}); });
 await page.route("https://tiles.test/t/**", r => { tiles++; return r.fulfill({body: tile, headers: {"content-type": "application/x-protobuf"}}); });
@@ -173,6 +175,7 @@ let played = 0;
 if (placed) await untilHere(async () => (played = await cityShare()) > 0.03, 120000);
 await page.screenshot({path: path.join(os.tmpdir(), "spawncity-studio-play.png")}).catch(() => {});
 check(!!placed && played > 0.03, `the game stands in the editor and is seen: the city is ${(played * 100).toFixed(1)} % of the picture`);
+check(fetchLines === 0, `the compiler fetches quietly (${fetchLines} progress lines in the console)`);
 check(errors.length === 0, `no error in the console${errors.length ? ": " + errors.slice(0, 5).join(" | ") : ""}`);
 await browser.close();
 console.log(failures ? `${failures} failing` : "SpawnCity plays in the editor with its map");

@@ -62,6 +62,9 @@ async function load() {
   if (tools) return tools;
   const base = new URL("./", import.meta.url);
   const {runClang} = await import(new URL("llvm/bundle.js", base).href);
+  // LLVM itself (104 MB), fetched here, before the first run: runClang's own first step (the driver, -###) would fetch it
+  // without the caller's options and log each chunk to the console - over a thousand lines; the page says it compiles
+  await runClang(null, {}, {fetchProgress: () => {}});
   const response = await fetch(new URL("compile_kit.tar.gz", base));
   if (!response.ok) throw new Error(`compile_kit.tar.gz: ${response.status}`);
   const tar = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
