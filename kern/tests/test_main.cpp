@@ -19698,6 +19698,51 @@ TEST(studio_play_project_waits_for_its_classes) {
   CHECK(!f.s->playing_project());
 }
 
+// A level's Blueprints alone - no project's - run as their classes too (docs/studio.md "Klassen"): Play and Simulate wait
+// for the page to compile them, say so, and start when they are in; the page is asked for them only then (not needed
+// before). Esc ends the waiting; classes that could not be compiled leave nothing to wait for - Play says why.
+TEST(studio_play_waits_for_the_levels_classes) {
+  StudioFixture f;
+  game::Level l = game::basic_level();   // (no player: Play simulates - "Nothing to control yet")
+  l.logic = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message","values":{"text":"Welcome"}}],
+    "links":[[1,"then",2,"exec"]]})");
+  CHECK(f.s->load_level(l));
+  auto logged = [&](std::string_view what) {   // (how often the log says it)
+    int said = 0;
+    const json::Value state = f.s->state();
+    for (const json::Value& e : state["log"].items()) said += e[1].as_string() == what;
+    return said;
+  };
+  CHECK(f.cmd(R"({"cmd":"classesCompiler","on":true})")["ok"].as_bool());
+  CHECK(!f.s->status()["classes"].is_object());   // (nothing plays: nothing asked for)
+  // Play waits: nothing runs, the log says why, the page is told what to compile and that Play waits
+  CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool());
+  f.frames(3);
+  json::Value classes = f.s->status()["classes"];
+  CHECK(f.s->play_state() == studio::PlayState::editing && classes.is_object() && classes["missing"].size() == 1 &&
+        classes["missing"][0].as_string() == "Level" && classes["play"].as_bool());
+  CHECK(logged("Simulate starts once the classes of Level are compiled") == 1);
+  // Esc: it does not start
+  CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
+  f.frames(3);
+  CHECK(logged("Simulate will not start") && !f.s->status()["classes"].is_object() && f.s->play_state() == studio::PlayState::editing);
+  // Simulate asked for itself the same; the page says the classes could not be compiled: nothing to wait for, Simulate does not start
+  CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
+  CHECK(logged("Simulate starts once the classes of Level are compiled") == 2 && f.s->status()["classes"]["play"].as_bool());
+  classes = f.s->status()["classes"];
+  json::Value failed = json::Value::object();
+  failed.set("cmd", "projectClassesState");
+  failed.set("state", "failed");
+  failed.set("of", classes["of"]);
+  failed.set("missing", classes["missing"]);
+  failed.set("error", "test");
+  CHECK(f.s->command(failed)["ok"].as_bool());
+  f.frames(3);
+  CHECK(f.s->play_state() == studio::PlayState::editing && !f.s->status()["classes"].is_object());
+  CHECK(!f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool());
+  CHECK(logged("Simulate cannot start: the classes of Level could not be compiled") && f.s->play_state() == studio::PlayState::editing);
+}
+
 TEST(studio_play_project) {
   StudioFixture f;
   game::Level a = game::basic_level(), b = game::basic_level();

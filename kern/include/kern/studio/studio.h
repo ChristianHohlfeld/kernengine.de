@@ -600,11 +600,18 @@ class Studio {
   std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
   // The project's Blueprints - its program's and its start level's - that have no class in the editor yet (changed, or
   // new): the page compiles their C++ (projectClasses) and loads the classes into the editor (kern/docs/studio.md
-  // "Klassen"). Until then the game's world in the viewport stays as it was and Play Project waits; nothing of the game
-  // runs in the interpreter. Worked out again when the project, the scene or the classes the editor has change.
+  // "Klassen"). Until then the game's world in the viewport stays as it was, and Play Project, Play and Simulate wait;
+  // no Blueprint runs in the interpreter or the JIT. Worked out again when the project, the scene or the classes the
+  // editor has change.
   std::string classes_of_;
   std::vector<std::string> classes_missing_;
-  bool play_after_classes_ = false;   // Play Project was asked for while they were compiled: it starts when they are in
+  // What was asked for while they were compiled - Play Project, or Play / Simulate of the level -: it starts when they are in
+  struct AfterClasses {
+    bool project = false;
+    game::SimMode mode = game::SimMode::play;
+    bool level = false;
+  };
+  std::optional<AfterClasses> play_after_classes_;
   std::string classes_failed_;        // the state of the project (classes_state) whose classes could not be compiled
   // Does the host compile the classes the editor has not (the page with its compiler: classesCompiler)? A host that does
   // not - a test of the editor's C++ - runs the project's Blueprints as the runtime finds them.

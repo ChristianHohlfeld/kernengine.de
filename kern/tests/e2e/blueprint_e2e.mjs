@@ -40,6 +40,13 @@ const cmd = c => page.evaluate(c => window.KernStudio.command(c), c);
 const until = async (fn, ms = 30000) => { for (const end = Date.now() + ms;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return v; await page.waitForTimeout(100); } };
 const logic = async () => (await state()).logic;
 const errorsOf = l => (l?.issues || []).filter(i => i.error).map(i => i.text);
+// Play: the level's Blueprints run as their C++ classes, never in the interpreter - Play waits while the page compiles
+// those the editor has not (docs/studio.md "Klassen"), then starts
+const play = async () => {
+  await cmd({cmd: "play"});
+  const started = await until(async () => ["playing", "simulating"].includes((await state()).play?.state), 300000);
+  check(started, `Play starts once the level's classes are compiled${started ? "" : ` (${JSON.stringify((await status()).classes ?? null)})`}`);
+};
 
 // ---- 1. a function, made by hand ---------------------------------------------------------------
 await cmd({cmd: "new", template: "basic"});
@@ -136,9 +143,9 @@ check(await until(async () => (await logic()).nodes.find(n => n.id === formula)?
 await page.click(".lg-cppclose");
 check(await page.locator(".lg-cppview").isHidden() && errorsOf(await logic()).length === 0, "Graph closes the view; the Blueprint compiles");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "40.5", 60000), `Play calls the function: 20 * 2 + 0.5 on the screen (${(await status()).hud?.message})`);
-check(await until(async () => (await status()).logic?.compiled >= 1, 30000), "as machine code (JIT)");
+check(await until(async () => (await status()).logic?.native >= 1, 30000), "as its C++ class (compiled in the page)");
 await cmd({cmd: "stop"});
 
 // ---- 1c. a list: its items in Details, nodes in its type, a loop over it, played -------------------
@@ -217,7 +224,7 @@ await cppText.press("Control+Enter");
 check(await until(async () => await scores() === "[1.5,40,0.25]"), "a list changed in the text is the Blueprint's list");
 await page.click(".lg-cppclose");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "42.25 of [1.5, 40, 0.25, 0.5]", 60000), `Play adds to the list and loops over it (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -300,7 +307,7 @@ check(await until(async () => await enumValues() === "Closed,Ajar,Open"), "an en
 await page.click(".lg-cppclose");
 check(await until(async () => await page.locator(`.lg-node[data-id="${sw.id}"]`).count() === 0 || (await logic()).nodes.some(n => n.type === "flow.switch_enum" && n.outputs[1].label === "Ajar")), "the Switch shows the new name");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "is Ajar", 60000), `Play switches on the enum and says the value's name (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -444,7 +451,7 @@ check(await settle(async () => await fieldsOf("Weapon") === "Power:f32,Title:tex
 await page.click(".lg-cppclose");
 check(await settle(async () => (await logic()).nodes.some(n => n.type === "struct.break" && n.outputs[1].id === "Title")), "Break shows the new name");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await settle(async () => (await status()).hud?.message === "Fist: 12.5", 60000), `Play sets the field and reads the struct's fields (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -480,7 +487,7 @@ check(await tableRows(3) && (await shop())[2]?.Price === 1, "+ Row adds a row wi
 await page.click('.lg-dbody .lg-table tr[data-row="0"] [data-vx]');
 check(await tableRows(2) && (await shop())[0].Key === "pear", "x takes a row out");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "pear costs 6.5", 60000), `Play looks the row up by its key (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -535,7 +542,7 @@ await cmd({cmd: "logicFunction", name: "SumTo", op: "pinRemove", side: "local", 
 check(await until(async () => (await sumTo())?.locals?.length === 1) && errorsOf(await logic()).length === 0, "a local variable can be removed again");
 check((await cmd({cmd: "logicCpp"})).text.includes("  SumToResult SumTo(i64 n = 3) {\n    f32 Total = 0.5f;\n"), "as C++ it is a local of the function's body");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "6.5/3.5", 60000), `every call starts with the local variable's default (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -581,7 +588,7 @@ check((await cmd({cmd: "logicCppApply", text: `struct Asker : kern::Blueprint {
 `})).ok, "the call written as C++ is the same Blueprint");
 check(errorsOf(await logic()).length === 0 && !(await logic()).issues.some(i => i.text.includes("no other Blueprint")), "it compiles, and the level has that function" + (errorsOf(await logic()).length ? ": " + errorsOf(await logic()).join(" | ") : ""));
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "42", 60000), `Play: the actor's Blueprint calls the Level's function (${(await status()).hud?.message})`);
 await cmd({cmd: "stop"});
 
@@ -725,9 +732,9 @@ const numbersCode = (await cmd({cmd: "logicCpp"})).text;
 check(numbersCode.includes("f32 Pace = 2.5f;") && numbersCode.includes("i64 Hits = 3;") && numbersCode.includes("math_add<i64>(Hits, num_cast<i64, f32>(Pace))") && numbersCode.includes("game_message(num_text<i64>("),
       "as C++: the types themselves, the Cast a num_cast, the To Text a num_text");
 await cmd({cmd: "logicClose"});
-await cmd({cmd: "play"});
+await play();
 check(await until(async () => (await status()).hud?.message === "5", 60000), `Play: 3 + (i64) 2.5 = 5 (${(await status()).hud?.message})`);
-check(await until(async () => (await status()).logic?.compiled >= 1, 30000), "as machine code (JIT)");
+check(await until(async () => (await status()).logic?.native >= 1, 30000), "as its C++ class (compiled in the page)");
 await cmd({cmd: "stop"});
 
 if (gameLevel) {
@@ -796,8 +803,8 @@ if (gameLevel) {
       check(slowest[1] < 20000, `none takes longer than 20 s to open (${slowest[0]}: ${slowest[1]} ms)`);
     }
   }
-  await cmd({cmd: "play"});
-  check(await until(async () => (await status()).logic?.compiled >= withBlueprint.length, 60000), `Play runs them as machine code (${(await status()).logic?.compiled} compiled)`);
+  await play();
+  check(await until(async () => (await status()).logic?.native >= withBlueprint.length, 60000), `Play runs them as their C++ classes (${(await status()).logic?.native} of them)`);
   await cmd({cmd: "stop"});
 }
 check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));

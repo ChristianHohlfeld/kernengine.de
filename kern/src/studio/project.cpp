@@ -252,7 +252,7 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
       }
     } else if (state == "failed") {
       if (of == classes_state()) classes_failed_ = of;
-      play_after_classes_ = false;
+      play_after_classes_.reset();
       report("The classes of " + names + " could not be compiled: " + str("error"), "error");
     } else return fail_result("projectClassesState: state is compiling, loaded or failed");
     return ok_result();
