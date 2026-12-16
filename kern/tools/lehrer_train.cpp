@@ -220,7 +220,15 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     if(!loaded||ppo.iteration()>o.iterations){std::fprintf(stderr,"cannot resume from %s\n",o.resume.c_str());return 1;}
     std::printf("resumed at iteration %d (%lld steps)\n", ppo.iteration(), static_cast<long long>(ppo.total_steps()));
   }
-  // --warmstart-von: another task's learner (or network), its count from 0.
+  // --warmstart-von: another task's learner (or network), its count from 0. A network brings no critic:
+  // the actor waits for the fresh one (Recipe::critic_warmup) - also when the training resumes, so it is
+  // given again then (lehrer_remote.py does).
+  bool fresh_critic = false;
+  if (!o.warm_from.empty()) {
+    const std::vector<u8> bytes = read_file(o.warm_from);
+    game::WalkerPolicy net;
+    fresh_critic = !bytes.empty() && game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), net, nullptr);
+  }
   if (!o.warm_from.empty() && o.resume.empty() && !carried) {
     const std::vector<u8> bytes = read_file(o.warm_from);
     const u8* part = bytes.data();
@@ -240,7 +248,8 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       std::printf("warm start from %s: its learner (iteration %d), counted from 0 here\n", o.warm_from.c_str(), ppo.iteration());
     } else if (!bytes.empty() && game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), net, &err) &&
                ppo.warm_start(net.dims, net.weights, net.biases, net.mean, net.div, {})) {
-      std::printf("warm start from %s: its network and normaliser (the critic and Adam begin fresh)\n", o.warm_from.c_str());
+      std::printf("warm start from %s: its network and normaliser (the critic and Adam begin fresh; the actor waits %d iterations for the critic)\n",
+                  o.warm_from.c_str(), recipe.critic_warmup);
     } else {
       std::fprintf(stderr, "--warmstart-von %s: neither a learner nor a network of this task's shape%s%s\n", o.warm_from.c_str(), err.empty() ? "" : ": ",
                    err.c_str());
@@ -318,7 +327,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   const auto start = std::chrono::steady_clock::now();
   bool jumped = false;
   for (i32 it = ppo.iteration() + 1; it <= o.iterations && !stop_requested; ++it) {
-    before_learning(ppo, recipe);
+    before_learning(ppo, recipe, fresh_critic);
     const IterationStats s = train_iteration(ppo, backend);
     const f64 seconds = std::chrono::duration<f64>(std::chrono::steady_clock::now() - start).count();
     const f64 sps = static_cast<f64>(o.envs) * recipe.ppo.steps_per_env / (s.collect_seconds + s.learn_seconds);
