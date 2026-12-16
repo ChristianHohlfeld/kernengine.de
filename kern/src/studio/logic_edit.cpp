@@ -709,6 +709,14 @@ std::string compact_symbol(const logic::Node& n) {
 // view
 
 
+std::string Studio::sheet_of(u32 owner, const logic::Graph& g, const std::unordered_map<u32, std::string>& bodies, u32 node) const {
+  if (const auto it = bodies.find(node); it != bodies.end()) return it->second;
+  // (a node no function has by its wires: on the sheet it was put on in this session, else with the events)
+  if (const auto loose = logic_loose_.find(owner); loose != logic_loose_.end())
+    if (const auto put = loose->second.find(node); put != loose->second.end() && g.function(put->second)) return put->second;
+  return {};
+}
+
 namespace {
 /// Where the libraries a Blueprint of `level` uses are found (kern/docs/project.md 5.): in the level, by the name
 /// of the actor that has them, then in the project (null: the level alone - the program's Blueprints, seen as a level).
@@ -863,15 +871,7 @@ json::Value Studio::logic_json() const {
   const auto open = logic_sheets_.find(logic_owner_);
   std::string sheet = open == logic_sheets_.end() ? std::string() : open->second;
   if (!sheet.empty() && !g->function(sheet)) sheet.clear();   // (renamed or removed: the events)
-  const auto loose_of = logic_loose_.find(logic_owner_);
-  auto shown = [&](u32 id) {
-    const auto it = body_names.find(id);
-    if (it != body_names.end()) return it->second == sheet;
-    // (a node no function has by its wires: on the sheet it was put on in this session, else with the events)
-    if (loose_of != logic_loose_.end())
-      if (const auto put = loose_of->second.find(id); put != loose_of->second.end() && g->function(put->second)) return put->second == sheet;
-    return sheet.empty();
-  };
+  auto shown = [&](u32 id) { return sheet_of(logic_owner_, *g, body_names, id) == sheet; };
   // (lists of choices that are the same for every node of the Blueprint - its functions, variables, machines,
   // the level's events and sounds, the types a parameter takes: said once, in "choices"; a parameter names its list)
   json::Value shared = json::Value::object();
@@ -1304,9 +1304,7 @@ void Studio::check_logic_breakpoints() {
       const logic::Graph* g = owner ? (a && a->logic ? &*a->logic : nullptr) : &level_.logic;
       const logic::Node* n = g ? g->find(node) : nullptr;
       if (n) {   // (the sheet the node stands on)
-        const auto bodies = g->bodies(logic::library());
-        const auto at = bodies.find(node);
-        logic_sheets_[owner] = at == bodies.end() ? std::string() : at->second;
+        logic_sheets_[owner] = sheet_of(owner, *g, g->bodies(logic::library()), node);
       }
       report("Breakpoint: " + (n ? logic::library().title(*n) : std::string("node")) + " ran - the game is paused (Resume continues)", "warn");
       json::Value ui = json::Value::object();
@@ -1812,10 +1810,8 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
     const logic::Graph* g = graph_of(logic_level(), logic_owner_);
     const u32 node = static_cast<u32>(num("node"));
     if (!g || !g->find(node)) return fail_result("no such node");
-    const auto bodies = g->bodies(logic::library());
-    const auto it = bodies.find(node);
     logic_view_ = "graph";
-    logic_sheets_[logic_owner_] = it == bodies.end() ? std::string() : it->second;
+    logic_sheets_[logic_owner_] = sheet_of(logic_owner_, *g, g->bodies(logic::library()), node);
     touch();
     return ok_result();
   }
@@ -1847,7 +1843,7 @@ json::Value Studio::logic_command(const std::string& name, const json::Value& c)
         h.set("node", n.id);
         h.set("title", title);
         if (d) { h.set("category", d->category); h.set("kind", kind_name(d->kind)); }
-        if (const auto it = bodies.find(n.id); it != bodies.end()) h.set("sheet", it->second);
+        if (const std::string on = sheet_of(logic_owner_, *g, bodies, n.id); !on.empty()) h.set("sheet", on);
         hits.push(std::move(h));
       }
     }
