@@ -70,6 +70,13 @@ async function ink(page, id = "gl") {
 const state = page => page.evaluate(() => window.KernStudio.state);
 const status = page => page.evaluate(() => window.KernStudio.status);
 const cmd = (page, c) => page.evaluate(c => window.KernStudio.command(c), c);
+// Play of a level: its Blueprints run as their C++ classes, never in the interpreter - Play waits while the page compiles
+// those the editor has not (docs/studio.md "Klassen"), then starts (at once when there are none)
+const playLevel = async page => {
+  await cmd(page, {cmd: "play", mode: "play"});
+  const started = await until(async () => (await state(page)).play?.state !== "editing", 300000);
+  check(started, `Play starts once the level's classes are compiled${started ? "" : ` (${JSON.stringify((await status(page)).classes ?? null)})`}`);
+};
 const vpCenter = async (page, i = 0) => {
   const r = await page.evaluate(i => window.KernStudio.viewportRect(i), i);
   return {x: r.left + r.width / 2, y: r.top + r.height / 2, r};
@@ -227,7 +234,12 @@ const vpCenter = async (page, i = 0) => {
         toast: document.querySelector("#toast")?.hidden === false ? document.querySelector("#toast").textContent : null,
         selection: window.KernStudio.state.selection, log: (window.KernStudio.state.log || []).slice(-3).map(e => e[1]),
       }), [[vr.left + 8, vr.top + 30], [vr.left + vr.width - 8, vr.top + vr.height - 8]]));
-      check(ok, "a marquee selects everything inside" + why);
+      // (and where the editor sees each actor on the screen, with its camera: inside the drag or not)
+      const seen = ok ? "" : " actors " + JSON.stringify(await page.evaluate(() => {
+        const k = window.KernStudio, rows = (k.state.outliner?.rows || []).filter(r => r.id).slice(0, 12);
+        return {camera: k.status.camera, play: k.state.play?.state, at: rows.map(r => { const p = k.command({cmd: "project", id: r.id}); return [r.id, r.name, p.visible, Math.round(p.x), Math.round(p.y)]; })};
+      })) + " viewport " + JSON.stringify([Math.round(vr.left), Math.round(vr.top), Math.round(vr.width), Math.round(vr.height)]);
+      check(ok, "a marquee selects everything inside" + why + seen);
     }
     await cmd(page, {cmd: "select", ids: prevSelection});
     await cmd(page, {cmd: "tool", tool: "translate"});
@@ -373,7 +385,7 @@ const vpCenter = async (page, i = 0) => {
 
   // Soldier (first-person shooter): the Shooting Range template, mouse fires, HUD shows ammo and crosshair.
   await cmd(page, {cmd: "new", template: "shootingRange"});
-  await cmd(page, {cmd: "play", mode: "play"});
+  await playLevel(page);
   check(await until(async () => (await status(page)).hud?.soldier?.ammo === 30, 30000), "Shooting Range plays a Soldier with a full magazine");
   check(await until(async () => (await page.locator(".vp .k-xh, .vp .k-xh-dot").count()) > 0, 20000), "the soldier HUD draws a crosshair");
   {
@@ -426,9 +438,9 @@ const vpCenter = async (page, i = 0) => {
     check(await until(async () => (await state(page)).logic?.issues?.filter(i => i.error).length === 0, 20000), "the graph compiles");
     await page.click(".lg-back");
     await cmd(page, {cmd: "spawn", item: "rolling_ball"});
-    await cmd(page, {cmd: "play", mode: "play"});
+    await playLevel(page);
     check(await until(async () => (await status(page)).hud?.message === "Hello from Logic", 60000), "Play runs the graph");
-    check(await until(async () => (await status(page)).logic?.compiled >= 1, 30000), "the graph is compiled to machine code (JIT)");
+    check(await until(async () => (await status(page)).logic?.native >= 1, 30000), "the graph runs as its C++ class (compiled in the page)");
     await cmd(page, {cmd: "stop"});
   }
 
@@ -436,7 +448,7 @@ const vpCenter = async (page, i = 0) => {
   {
     await cmd(page, {cmd: "new", template: "basic"});
     await cmd(page, {cmd: "spawn", item: "micro_duck", at: [4, -3, 0]});
-    await cmd(page, {cmd: "play", mode: "play"});
+    await playLevel(page);
     {
       const shown = await until(async () => (await status(page)).robot?.zones?.length === 64, 60000);
       // (when it does not: what plays, who the player is, which viewport is active and shows the robot camera, the frames)
@@ -470,7 +482,7 @@ const vpCenter = async (page, i = 0) => {
   // Multiplayer in the editor: a listen server and a local client in the next viewport.
   await cmd(page, {cmd: "new", template: "orbRun"});
   await cmd(page, {cmd: "netPlayers", players: 2});
-  await cmd(page, {cmd: "play", mode: "play"});
+  await playLevel(page);
   check(await until(async () => (await status(page)).net?.clients?.[0]?.hud?.status === "playing", 45000), "2 players: the local client joins the listen server");
   check((await status(page)).net?.players === 2, "the server counts both players");
   await page.waitForTimeout(500);
@@ -988,7 +1000,7 @@ const vpCenter = async (page, i = 0) => {
   await page.locator(".menu .mi", {hasText: "Micro Duck"}).tap();
   check(await until(async () => (await state(page)).level.name === "Micro Duck"), "phone: File > Example Levels > Micro Duck opens");
   // Play watches (observer camera); a finger takes the ball with the mouse joint and lifts it.
-  await cmd(page, {cmd: "play", mode: "play"});
+  await playLevel(page);
   check(await until(async () => (await state(page)).play?.observing), "phone: Micro Duck plays with the observer camera (free, watching)");
   const ballId = (await state(page)).outliner.rows.find(r => r.name === "Ball")?.id;
   const at = async () => cmd(page, {cmd: "project", id: ballId});
