@@ -1,5 +1,6 @@
 #include "kern/core/json.h"
 
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -344,6 +345,14 @@ bool parse(std::string_view text, Value& out, std::string* error, const ParseOpt
 void append_number(std::string& out, f64 x) {
   if (!std::isfinite(x)) { out += "null"; return; }
   if (x == 0) { out += '0'; return; }  // also -0, as JavaScript
+  // An integer below 2^53 - ids, counts, most coordinates: its shortest digits that round-trip are its digits, written
+  // as below (no exponent up to 10^21) - the same text, without the search below (a snprintf and a strtod per digit)
+  if (std::fabs(x) < 9007199254740992.0 && x == std::trunc(x)) {
+    char buf[24];
+    const auto [end, ec] = std::to_chars(buf, buf + sizeof buf, static_cast<long long>(x));
+    out.append(buf, end);
+    return;
+  }
   // Shortest digits that round-trip.
   char buf[40];
   int precision = 1;
