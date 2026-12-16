@@ -218,10 +218,12 @@ wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je S
 **Klassen.** Die Blueprints eines Projekts laufen im Editor als ihre C++-Klassen, wie im Spiel – nie im Interpreter.
 Eine Klasse gilt für genau den Graphen, aus dem sie gebaut ist, mit seinen Bibliotheken (`logic::blueprint_key`). Hat
 ein Blueprint des Programms oder des Start-Levels keine im Editor – geändert oder neu –, übersetzt die Seite sie
-(`Studio::classes_missing`, im Status `classes`: `missing`, `of`): das C++, das auch der Bau schreibt (Befehl
-`projectClasses`, `game::blueprint_classes`), von LLVM im Browser – clang und wasm-ld als WebAssembly in einem Web
-Worker (`kern/web/studio/compile_worker.mjs`), mit den Headern und Schaltern, mit denen der Editor gebaut ist – zu
-einem Modul von Klassen, das der Editor in sich lädt wie das eines Beispielprojekts. Der Compiler liegt neben dem
+(`Studio::classes_missing`, im Status `classes`: `missing`, `of`): das C++, das auch der Bau schreibt
+(`game::blueprint_classes`; Befehl `projectClasses`), von LLVM im Browser – clang und wasm-ld als WebAssembly in einem
+Web Worker (`kern/web/studio/compile_worker.mjs`), mit den Headern und Schaltern, mit denen der Editor gebaut ist – zu
+einem Modul von Klassen, das der Editor in sich lädt wie das eines Beispielprojekts. Auch den Text schreibt der Worker
+(`classes.wasm`: die Quellen von `tools/blueprint_cpp` für WebAssembly, `tools/blueprint_classes_wasm.cpp`) aus den
+Dokumenten des Editors (Befehl `projectClassesInput`): Auf dem Faden des Editors liegt davon nichts, er bleibt flüssig. Der Compiler liegt neben dem
 Editor (`tools/build_compiler.sh`: `generated/compiler/`, veröffentlicht unter `/generated/compiler/`; das Paket
 `@yowasp/clang` in genau einer Version, die Header als `compile_kit.tar.gz`: `tools/compile_kit.sh`). Bis die Klassen
 geladen sind, bleibt die Welt im Viewport, wie sie war, und Play Project wartet und startet dann; Esc bricht das

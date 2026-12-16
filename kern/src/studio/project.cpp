@@ -11,6 +11,8 @@
 //                                     as they are now, edits and all, for a module of classes; those the editor has a
 //                                     class of already declared only (`declared` of `classes`): the page compiles the
 //                                     rest and loads them into the editor (KernModule.loadClasses)
+//   projectClassesInput -> {input}    what the page's compiler writes them from, off this thread (compile_worker.mjs): the
+//                                     documents and the keys the editor has classes of, one JSON text
 //   projectClassesState {state, of, missing, seconds, error}   the page's compilation of them: compiling, loaded, failed
 //   classesCompiler {on}              the page compiles them (it has a compiler): the game's world in the viewport and
 //                                     Play Project wait for the classes the editor has not (Studio::classes_missing)
@@ -148,7 +150,7 @@ json::Value Studio::project_json() const {
 
 json::Value Studio::project_command(const std::string& name, const json::Value& c) {
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
-  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState" && name != "classesCompiler") return fail_result("Stop playing to change the project");
+  if (!editable() && name != "projectSave" && name != "projectSaved" && name != "projectClasses" && name != "projectClassesState" && name != "classesCompiler" && name != "projectClassesInput") return fail_result("Stop playing to change the project");
   if (name == "projectNew") {
     game::Project p;
     if (!str("name").empty()) p.name = str("name");
@@ -205,6 +207,24 @@ json::Value Studio::project_command(const std::string& name, const json::Value& 
     r.set("classes", made.classes);
     r.set("declared", made.declared);
     r.set("blueprints", static_cast<u32>(made.blueprints));
+    return r;
+  }
+  if (name == "projectClassesInput") {
+    // (what the page's compiler writes the classes from, off this thread - compile_worker.mjs, classes.wasm: the documents
+    // as projectClasses reads them and the keys this editor has classes of; one JSON text, handed on as it is)
+    json::Value in = json::Value::object();
+    in.set("level", json::stringify(game::to_json(level_)));
+    if (!project_.blueprints.empty()) in.set("project", json::stringify(game::to_json(project_)));
+    in.set("levelPath", project_.first_level().empty() ? file_name(level_.name) + ".klevel" : project_.first_level());
+    json::Value keys = json::Value::array();
+    char hex[24];
+    for (const u64 k : logic::native_blueprint_keys()) {
+      std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(k));
+      keys.push(std::string(hex));
+    }
+    in.set("declared", std::move(keys));
+    json::Value r = ok_result();
+    r.set("input", json::stringify(in));
     return r;
   }
   if (name == "classesCompiler") {   // (the page compiles the classes the editor has not: compileClasses in studio.mjs)

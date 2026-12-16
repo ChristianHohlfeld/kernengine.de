@@ -29,10 +29,10 @@ await page.route("https://tiles.test/t/**", r => { tiles++; return r.fulfill({bo
 await page.route("https://s3.amazonaws.com/**", r => r.fulfill({status: 404, body: ""}));
 await page.route("https://services.arcgisonline.com/**", r => r.fulfill({status: 404, body: ""}));
 await page.goto(`${base}/kern/web/studio/index.html`);
-const until = async (fn, ms) => {
+const until = async (fn, ms, arg) => {
   const end = Date.now() + ms;
   for (;;) {
-    const v = await page.evaluate(fn).catch(() => null);
+    const v = await page.evaluate(fn, arg).catch(() => null);
     if (v) return v;
     if (Date.now() > end) return null;
     await page.waitForTimeout(500);
@@ -121,6 +121,7 @@ await page.evaluate(() => window.KernStudio.command({cmd: "gameView", viewport: 
 // editor's other classes declared, called where they are -, and loads them; meanwhile the world stays as it was, nothing
 // runs in the interpreter. Then the world is built again from the changed game, every Blueprint as its class.
 const cmd = c => page.evaluate(c => window.KernStudio.command(c), c);
+const since = await page.evaluate(() => window.KernStudio.status?.worldPreview?.since);
 check((await cmd({cmd: "logicOpen", program: "settings"})).ok, "editing: the library settings opens");
 await cmd({cmd: "logicSheet", function: "Settings_on"});
 const picked = await until(() => {
@@ -144,7 +145,7 @@ check(await until(() => !!window.KernStudio.status?.worldPreview && (window.Kern
 const compiled = await until(() => (window.KernStudio.state.log || []).map(e => e[1]).find(t => /^Compiled the classes of|could not be compiled|still has none/.test(t)), 1800000);
 console.log(`  ${compiled}`);
 check(/^Compiled the classes of/.test(compiled || ""), "... compiled and loaded into the editor");
-const again = await until(() => { const l = window.KernStudio.status?.worldPreview?.logic; return l?.graphs > 30 && l.native === l.graphs && !window.KernStudio.status?.classes ? l : null; }, 300000);
+const again = await until(since => { const w = window.KernStudio.status?.worldPreview, l = w?.logic; return w?.since !== since && l?.graphs > 30 && l.native === l.graphs && !window.KernStudio.status?.classes ? l : null; }, 300000, since);
 check(!!again, `... the changed game's world anew, every Blueprint as its class (${JSON.stringify(again)})`);
 const rebuilt = await until(() => { const w = window.KernStudio.status?.worldPreview?.widgets; return w && !w.find(x => x.id === "status"); }, 300000);
 check(!!rebuilt, "... and it stands: the drone placed in the city again");

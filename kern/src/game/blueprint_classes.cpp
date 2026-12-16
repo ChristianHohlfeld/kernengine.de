@@ -225,7 +225,13 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
     // (with its libraries it is one graph: what runs, and what the rules that follow calls judge)
     logic::Graph whole;
     const bool to_header = h.owner != "the level" && in_header.count(h.name);
-    if (!logic::native_ready(g, &why) || !logic::link(g, all, whole, &why) || !logic::native_ready(whole, &why)) {
+    // (a class the program has already - in a module of classes loaded before - was judged when it was written: it is
+    // declared below, and only its graph with its libraries is needed, for the name of its namespace)
+    const bool declared = of.declared && !to_header && of.declared(logic::blueprint_key(g, all));
+    if (declared && !logic::link(g, all, whole, &why)) {
+      return fail(formatted("%s: the Blueprint of %s: %s\n", of.level_path.c_str(), owner.c_str(), why.c_str()));
+    }
+    if (!declared && (!logic::native_ready(g, &why) || !logic::link(g, all, whole, &why) || !logic::native_ready(whole, &why))) {
       // (asked for as a class, or the program calls it as its class, or the classes go into the editor - whose game's
       // Blueprints never run in the interpreter: docs/studio.md "Klassen" -: there must be one)
       if (classes_only || to_header || of.loadable) {
@@ -237,7 +243,7 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
     }
     // (a class is the Blueprint as the engine's rules have it: the runtime trusts the class of the same graph and does not
     // check it again when it runs it - logic::Runtime::add -, so a graph the rules refuse gets none; it is refused here)
-    {
+    if (!declared) {
       std::string refused;
       for (const logic::Issue& i : logic::check(whole))
         if (i.error) refused += (refused.empty() ? "" : "; ") + i.text + (i.node ? " (node " + std::to_string(i.node) + ")" : "");
@@ -274,9 +280,8 @@ BlueprintClasses blueprint_classes(const BlueprintClassesOf& of) {
       continue;
     }
     std::string code, glue;
-    // (a class the program has already - in a module of classes loaded before: declared, how its structs are held its
-    // only glue; the module this text becomes calls it there)
-    const bool declared = of.declared && !to_header && of.declared(logic::blueprint_key(g, all));
+    // (a class the program has already: declared, how its structs are held its only glue; the module this text becomes
+    // calls it where it is)
     std::vector<std::string> defined;
     std::string declared_text;   // (to_cpp_declared's text of a class written whole: only its functions are wanted)
     if (declared) {

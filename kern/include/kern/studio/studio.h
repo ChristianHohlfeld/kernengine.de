@@ -596,6 +596,7 @@ class Studio {
   u64 preview_scene_rev_ = 0, preview_project_rev_ = 0;
   std::string preview_level_;        // the level the preview started from (an edit: another text)
   f64 preview_changed_ms_ = -1;      // the last edit while previewing (a new start once they pause)
+  f64 preview_started_ms_ = 0;       // when the world shown now started (status worldPreview.since)
   std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
   // The project's Blueprints - its program's and its start level's - that have no class in the editor yet (changed, or
   // new): the page compiles their C++ (projectClasses) and loads the classes into the editor (kern/docs/studio.md

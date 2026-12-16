@@ -1131,7 +1131,8 @@ class StudioPage {
     console.warn(`[kern] ${name}: no classes beside the project - its Blueprints run from their graphs`);
   }
   /** The project's Blueprints that have no class in the editor yet (status.classes, Studio::classes_missing - changed or
-   *  new): their C++, as the build writes it (projectClasses), compiled by LLVM in a worker (compile_worker.mjs, in the
+   *  new): their C++, as the build writes it (written and compiled in a worker - compile_worker.mjs - from the
+   *  editor's documents, projectClassesInput: nothing of it on this thread), compiled by LLVM there (in the
    *  folder `this.compiler`) and loaded into the editor (KernModule.loadClasses). The game's world in the viewport and
    *  Play Project wait for them; nothing of the project runs in the interpreter. Each state of the project ("of") is
    *  compiled once; one that is no longer wanted (an edit, an undo) stops its compilation - the worker ends - and the next
@@ -1148,8 +1149,10 @@ class StudioPage {
     this.classesTried = this.classesBusy = of;
     const say = (state, more = {}) => this.engine.command({cmd: "projectClassesState", state, of, missing: wanted.missing, ...more});
     (async () => {
-      const text = this.engine.command({cmd: "projectClasses"});
-      if (!text.ok) throw new Error(text.error || "projectClasses failed");
+      // (the documents and the keys the editor has classes of: the worker writes the classes' text from them - all of the
+      // work off this thread, the editor stays as quick)
+      const given = this.engine.command({cmd: "projectClassesInput"});
+      if (!given.ok) throw new Error(given.error || "projectClassesInput failed");
       if (!this.compiler) throw new Error("this page has no compiler for the project's classes");
       say("compiling");
       this.compileWorker ??= new Worker(new URL("compile_worker.mjs", this.compiler), {type: "module"});
@@ -1158,7 +1161,7 @@ class StudioPage {
         this.compileDone = resolve;
         worker.onmessage = ({data}) => resolve(data);
         worker.onerror = e => resolve({ok: false, error: `the compiler did not start: ${e.message || "error"}`});
-        worker.postMessage({id: of, text: text.text});
+        worker.postMessage({id: of, input: given.input});
       });
       if (result.aborted) return;
       if (!result.ok) throw new Error(result.error);

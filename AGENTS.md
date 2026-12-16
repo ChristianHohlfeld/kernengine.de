@@ -185,8 +185,10 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      `hidden`) wäre `KindTag<T>` eine eigene Kopie gewesen.
    - **Erledigt (dieser Stand):** der Editor kompiliert, was ihm fehlt. `Studio::classes_missing`
      (`game::blueprints_without_class`) sagt, welche Blueprints des Programms und des Start-Levels keine Klasse haben;
-     die Seite holt den Text (`projectClasses`), übersetzt ihn im Worker (`compile_worker.mjs`, Compiler unter
-     `generated/compiler/`: `tools/build_compiler.sh`) und lädt das Modul. Die Welt im Viewport bleibt solange, Play
+     die Seite gibt dem Worker die Dokumente und die Schlüssel, deren Klassen der Editor hat (`projectClassesInput`);
+     der Worker schreibt den Text selbst (`classes.wasm`: die Quellen von `tools/blueprint_cpp` für WebAssembly – Byte für
+     Byte derselbe Text wie `projectClasses` –, im Editor kostete das 2–7 s auf seinem Faden) und übersetzt ihn
+     (`compile_worker.mjs`, Compiler unter `generated/compiler/`: `tools/build_compiler.sh`); die Seite lädt das Modul. Die Welt im Viewport bleibt solange, Play
      wartet und startet dann. Übersetzt werden nur die Klassen, die fehlen; die übrigen stehen deklariert im Text
      (`logic::to_cpp_declared`: dieselbe Klasse ohne Rümpfe) und werden im Modul gerufen, das sie hat. Dafür hält jedes
      Modul alle Funktionen seiner Klassen (`[[gnu::used]]`-Tabelle in ihrem Kleber, `BlueprintClassesOf::loadable`) und

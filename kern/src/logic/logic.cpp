@@ -3084,6 +3084,11 @@ bool native_blueprint_registered(u64 key) { return key && blueprint_registry().c
 u64 beside::State::visit = 0;
 int beside::State::depth = 0;
 std::size_t native_blueprint_count() { return blueprint_registry().size(); }
+std::vector<u64> native_blueprint_keys() {
+  std::vector<u64> keys;
+  for (const auto& [key, make] : blueprint_registry()) keys.push_back(key);
+  return keys;
+}
 
 u64 graph_hash(const Graph& g) {
   // FNV-1a of the graph's JSON without positions and comments (moving a node keeps the code valid) - of the bytes that

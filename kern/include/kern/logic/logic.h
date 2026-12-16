@@ -1350,6 +1350,8 @@ bool native_blueprint_registered(u64 key);
 /// How many keys have a class: more once a module of classes is loaded (KernModule.loadClasses) - what was worked out
 /// from which Blueprints have a class is worked out again then.
 std::size_t native_blueprint_count();
+/// The keys that have a class (register_native_blueprint), in no order.
+std::vector<u64> native_blueprint_keys();
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test

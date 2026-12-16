@@ -2,6 +2,7 @@
 # The Blueprints of a Kern level as C++ classes a game links (tools/blueprint_cpp.cpp).
 #
 #   tools/blueprint_cpp.sh [--project <name.kproject>] <level.klevel> <out.cpp> [<out.h> [<name> ...]]
+#   tools/blueprint_cpp.sh --sources      the sources of the tool, one a line
 #
 # With <out.h>: the classes of the project's Blueprints - the program's, those the program's own C++ calls
 # directly - and of the libraries they use go into <out.h> (see blueprint_cpp.cpp); the Blueprints named after
@@ -17,6 +18,8 @@ cxx="${HOST_CXX:-c++}" cc="${HOST_CC:-cc}"
 # (the gameplay nodes as the library knows them - names, pins, settings - need nothing of the game)
 sources=("$root/tools/blueprint_cpp.cpp" "$root/kern/src/game/blueprint_classes.cpp" "$root/kern/src/game/logic_node_shapes.cpp" "$root/kern/src/game/world_export.cpp" "$root/kern/src/game/project_blueprints.cpp")
 while IFS= read -r f; do sources+=("$f"); done < <(find "$root/kern/src/logic" "$root/kern/src/core" -name '*.cpp' | sort)
+# (--sources: what it is built from, one a line - tools/build_compiler.sh builds the same for the editor's compiler)
+if [ "${1:-}" = --sources ]; then printf '%s\n' "${sources[@]}"; exit 0; fi
 key="$({ cat "${sources[@]}"; find "$root/kern/include" -name '*.h' | sort | xargs cat; cat "$root"/kern/third_party/musl_math/src/*.c "$root"/kern/src/math/*.c; echo "$cxx $cc"; } | sha256sum | cut -c1-16)"
 . "$root/kern/tools/run_dir.sh"
 dir="$KERN_RUN_DIR/kern-blueprint-cpp/$key"

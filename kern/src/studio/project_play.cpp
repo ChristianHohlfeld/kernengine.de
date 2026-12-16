@@ -74,6 +74,7 @@ bool Studio::start_world_preview() {
   preview_scene_rev_ = scene_revision_;
   preview_project_rev_ = project_rev_;
   preview_changed_ms_ = -1;
+  preview_started_ms_ = now_;
   project_preview_ = std::move(p);
   return true;
 }
