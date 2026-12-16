@@ -52,8 +52,8 @@ o="$(release "a standing order")"
 # (the order as two stages, O2; W goes on from O's order, one training)
 printf '%s\n' '{"stufen": [{"name": "stage one", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 4}, {"name": "stage two", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 5}]}' > "$work/origin/kern/tools/mag-auftrag.json"
 o2="$(release "the standing order as two stages")"
-# (K: an order the service refuses - the one network without the networks it learns from)
-printf '%s\n' '{"name": "a refused order", "task": "velstand", "servo": "hd1910", "iterations": 1, "envsTotal": 2, "seed": 7}' > "$work/origin/kern/tools/mag-auftrag.json"
+# (K: an order the service refuses - the one network of servos without a walking network that passed mag's check)
+printf '%s\n' '{"name": "a refused order", "task": "velstand", "servo": "xl330", "iterations": 1, "envsTotal": 2, "seed": 7}' > "$work/origin/kern/tools/mag-auftrag.json"
 k="$(release "a standing order the service refuses")"
 # (K2: a stage that begins as Pollen's alpha_stand)
 printf '%s\n' '{"name": "a stand-up order from a network", "task": "standup", "iterations": 1, "envsTotal": 2, "seed": 8, "goOnFrom": false, "startFrom": "alpha_stand", "initStd": 0.2}' > "$work/origin/kern/tools/mag-auftrag.json"
@@ -328,7 +328,7 @@ out="$(auto 2>&1)" || fail "stages again: exit $?"
 echo "13d. an order the service refuses: the log says why, and it is asked again on the next run"
 live "$k"
 out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "refused: exit $?"; }
-case "$out" in *"the service did not take the standing order: the one network learns from the walking and the stand-up network of servo hd1910"*) ;; *) echo "$out" | tail -20; fail "refused said: $out";; esac
+case "$out" in *"the service did not take the standing order: the one network learns from the walking and the stand-up network of servo xl330"*) ;; *) echo "$out" | tail -20; fail "refused said: $out";; esac
 out="$(auto 2>&1)" || fail "refused again: exit $?"
 case "$out" in *"the service did not take the standing order: the one network learns from"*) ;; *) echo "$out" | tail -20; fail "refused again said: $out";; esac
 echo "13e. a stage that begins as a network (startFrom): given with it, and the log says so"
