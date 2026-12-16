@@ -172,6 +172,8 @@ export class BrowserInput {
       }, {passive: false});
       listen(surface, "contextmenu", event => event.preventDefault());
     }
+    // (a request of the lock is answered - taken or refused: lock() may ask again)
+    if (lockTarget) for (const type of ["pointerlockchange", "pointerlockerror"]) listen(document, type, () => { this.lockAsked = false; });
     if (lockTarget && (on.onLook || on.onLock)) {
       const hold = v => Math.max(-420, Math.min(420, Number(v) || 0));
       listen(document, "mousemove", event => { if (this.locked) on.onLook?.(hold(event.movementX), hold(event.movementY), event); });
@@ -215,8 +217,15 @@ export class BrowserInput {
   lock() {
     try {
       if (globalThis.__kernNoPointerLock || !this.lockTarget || this.locked) return;  // (a VR headset's browser has no pointer lock)
-      this.lockTarget.requestPointerLock?.()?.catch?.(() => {});
-    } catch { /* needs a user gesture */ }
+      // One request at a time: Chromium answers each with a pointerlockchange, so a second one before the first is
+      // answered (Play asked, stopped and asked again at once) brings a second "locked" event - and each event is told
+      // as a change of the lock (above): a lock given back, which stops the Play that asked.
+      if (this.lockAsked) return;
+      this.lockAsked = true;
+      const asked = this.lockTarget.requestPointerLock?.();
+      if (asked?.then) asked.then(() => {}, () => { this.lockAsked = false; });
+      else if (!asked && !this.lockTarget.requestPointerLock) this.lockAsked = false;
+    } catch { this.lockAsked = false; /* needs a user gesture */ }
   }
 
   /** Gives the pointer lock back. */

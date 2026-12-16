@@ -486,10 +486,13 @@ class StudioPage {
   uiAction(a) {
     switch (a.action) {
       case "capturePointer":
+        this.releaseWhenLocked = false;
         this.input.lock();
         break;
       case "releasePointer":
         if (document.pointerLockElement) { this.releasingLock = true; document.exitPointerLock(); }
+        // (asked for and not yet given - Play stopped at once: given back when it comes, not kept while editing)
+        else if (this.input.lockAsked) this.releaseWhenLocked = true;
         break;
       case "clipboard":
         navigator.clipboard?.writeText(a.text).catch(() => {});
@@ -2572,6 +2575,11 @@ class StudioPage {
         }
         this.releasingLock = false;
         this.locked = locked;
+        if (locked && this.releaseWhenLocked) {   // (a lock asked for by a Play that has stopped since: given back)
+          this.releaseWhenLocked = false;
+          this.releasingLock = true;
+          document.exitPointerLock();
+        }
       },
     });
     addEventListener("pointerdown", e => {
@@ -2594,7 +2602,7 @@ class StudioPage {
       if (this.relockAfterFullscreen) setTimeout(() => {
         if (!this.relockAfterFullscreen) return;
         this.relockAfterFullscreen = false;
-        if (!document.pointerLockElement) { this.relocked = true; this.input.lock(); }   // (the F11 key's gesture still holds)
+        if (!document.pointerLockElement) { this.relocked = true; this.releaseWhenLocked = false; this.input.lock(); }   // (the F11 key's gesture still holds)
         else this.releasingLock = false;
       }, 100);
     });
