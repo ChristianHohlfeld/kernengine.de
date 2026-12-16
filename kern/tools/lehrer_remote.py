@@ -296,7 +296,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","goOnFrom","startFrom","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -365,6 +365,15 @@ def validate(data, build, workers):
         if not isinstance(origin,(str,list)) or len(many) > 32 or not all(isinstance(j,str) and JOB_ID.fullmatch(j) for j in many):
             raise ValueError("invalid goOnFrom")
         cfg["goOnFrom"] = origin
+    # A stand-up training that begins as Pollen's alpha_stand (kern_lehrer --warmstart-von: its network and
+    # normaliser, a fresh critic the actor waits for, its count from 0) and goes on under the recipe on this
+    # robot: the training from nothing does not find getting up from lying (docs/lehrer.md, "Aufstehen:
+    # von null und vom Vorbild"). Not with goOnFrom: it begins from the one network or goes on from a learner.
+    start = data.get("startFrom")
+    if start is not None:
+        if start != "alpha_stand" or task != "standup" or origin is not None:
+            raise ValueError("invalid startFrom")
+        cfg["startFrom"] = start
     return cfg
 
 def carry_from(server, candidates, cfg):
@@ -655,6 +664,16 @@ class Job:
                                 # (its first start: the other training's learner; later its own checkpoint)
                                 origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
                                 if origin.is_file():cmd += ["--weiter-von",str(origin)]
+                            if cfg.get("startFrom") == "alpha_stand":
+                                # (copied into the job at its first start, given on every start: kern_lehrer
+                                # begins from it once and lets the actor wait for the critic, also after a resume)
+                                kept = self.dir/"warmstart.onnx"
+                                if not kept.is_file():
+                                    if not POLLENS_STAND.is_file():
+                                        raise RuntimeError("Pollen's alpha_stand is missing: "+str(POLLENS_STAND))
+                                    shutil.copyfile(POLLENS_STAND,kept.with_suffix(".new"))
+                                    os.replace(kept.with_suffix(".new"),kept)
+                                cmd += ["--warmstart-von",str(kept)]
                             if cfg["task"] == "velstand":
                                 # Its teachers and its start, copied into the job at its first start: a network
                                 # that passes later does not change a training under way (kern_lehrer

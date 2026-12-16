@@ -252,6 +252,7 @@ Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`val
 | `robotMass` | optional, das Gewicht der gebauten Ente in kg (0,3 bis 2); ohne: aus dem Bereich des Servoprofils |
 | `endAfterPasses` | optional, 1 bis 100: Das Training endet, sobald so viele geprüfte Netze in Folge bestanden haben („Stufen“, unten); `iterations` ist dann die Obergrenze. Wirkt nur bei Aufgaben aus `checkedTasks` – das Studio bietet es nur dort an |
 | `goOnFrom` | optional, bis zu 32 Job-IDs: der Dienst nimmt den weitesten Lauf derselben Aufgabe und Servos („Weiter statt von null“); das Studio nennt die früheren Läufe der Aufgabe aus `GET /v1/jobs` |
+| `startFrom` | optional, nur `"alpha_stand"` und nur bei `standup`, nicht neben `goOnFrom`: Das Training beginnt als Pollens `alpha_stand` (in den Job kopiert, `kern_lehrer --warmstart-von`; docs/lehrer.md, „Aufstehen: von null und vom Vorbild“) |
 
 Das Ende durch die Prüfungen kommt von `mag-bericht.sh`, das mit dem Timer läuft (alle fünf Minuten): Es
 liest `endAfterPasses` aus `/v1/current` und stoppt den Job wie eine Person. Der Lauf steht danach auf
@@ -311,9 +312,11 @@ wartet, solange die **laufende** Stufe in ihm unverändert steht; ändert es sie
 ersetzt es ihr Training sofort, mit Absicht.
 
 So entsteht, was die Ente braucht, wie bei Pollen (`microduck_rl/docs/velstand_policy.md`): erst der
-Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Für die HD-1910-Ente ist
-der Aufsteh-Lehrer Pollens `alpha_stand` – er besteht mags Aufsteh-Prüfung auf ihr (docs/lehrer.md
-Abschnitt 12); der Dauerauftrag hat seit 16.12.2026 nur die Stufe velstand. Pollen fährt keinen
+Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Für die HD-1910-Ente
+beginnt der Aufsteh-Lehrer als Pollens `alpha_stand` und lernt nach Pollens Rezept auf ihr weiter
+(`"startFrom": "alpha_stand"`; von null fand das Rezept den Weg aus dem Liegen nicht, docs/lehrer.md,
+„Aufstehen: von null und vom Vorbild“); danach velstand. Bis er besteht, ist `alpha_stand` selbst
+velstands Aufsteh-Lehrer – er besteht mags Aufsteh-Prüfung auf ihr (docs/lehrer.md Abschnitt 12). Pollen fährt keinen
 dieser Läufe bis zur Obergrenze seines Rezepts (`max_iterations`: 50 000 beim Laufen, 15 000 beim
 Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Runde 3750, Aufstehen: 9750).
 
