@@ -29,7 +29,8 @@ struct Recipe {
   f32 practice_std = 0.2f;
   /// While practising, the weight of the reward for acting as the demonstration would (0: none).
   f32 imitate_reward = 0;
-  /// After imitation, iterations in which only the critic learns (the actor waits for it).
+  /// After imitation, or after a warm start from a network (its critic begins fresh), iterations in
+  /// which only the critic learns (the actor waits for it).
   i32 critic_warmup = 30;
   /// The shoves' strength over the training (Pollen's kick: in once the move has formed; without
   /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
@@ -67,8 +68,10 @@ void prepare_env(DuckEnv& env, const Recipe& recipe, i32 iteration);
 std::unique_ptr<Ppo> make_learner(const Recipe& recipe, u64 seed);
 /// After imitation: the practice's action noise, the actor waits for the critic (critic_warmup).
 void begin_practice(Ppo& learner, const Recipe& recipe);
-/// Before each PPO iteration: the actor joins in once the critic has warmed up.
-void before_learning(Ppo& learner, const Recipe& recipe);
+/// Before each PPO iteration: the actor joins in once the critic has warmed up - after imitation, or
+/// (`fresh_critic`) when the learner began as a network without its critic (kern_lehrer --warmstart-von
+/// with an .onnx).
+void before_learning(Ppo& learner, const Recipe& recipe, bool fresh_critic = false);
 
 /// The recipe's learning settings as text (the trainer's id counts them, kennung.h): PPO, the
 /// network's shape, the learning rate, the warm start, imitation and practice, the servo profile.
