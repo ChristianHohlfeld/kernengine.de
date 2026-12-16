@@ -311,7 +311,9 @@ wartet, solange die **laufende** Stufe in ihm unverändert steht; ändert es sie
 ersetzt es ihr Training sofort, mit Absicht.
 
 So entsteht, was die Ente braucht, wie bei Pollen (`microduck_rl/docs/velstand_policy.md`): erst der
-Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Pollen fährt keinen
+Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Für die HD-1910-Ente ist
+der Aufsteh-Lehrer Pollens `alpha_stand` – er besteht mags Aufsteh-Prüfung auf ihr (docs/lehrer.md
+Abschnitt 12); der Dauerauftrag hat seit 16.12.2026 nur die Stufe velstand. Pollen fährt keinen
 dieser Läufe bis zur Obergrenze seines Rezepts (`max_iterations`: 50 000 beim Laufen, 15 000 beim
 Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Runde 3750, Aufstehen: 9750).
 

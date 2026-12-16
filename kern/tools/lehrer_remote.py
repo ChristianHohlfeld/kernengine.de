@@ -259,16 +259,24 @@ def servo_file(name):
 # build-hip/bestanden/<task>-<servo>/ of the checkout this service runs from.
 PASSED_DIR = Path(__file__).resolve().parent.parent.parent/"build-hip"/"bestanden"
 
+# Pollen's stand-up network (alpha_stand, from which Pollen's own velstand learns to get up) and the servos on which it
+# passes mag's stand-up check (kern_lehrer --eval --task standup; the CI holds it: pollen-referenz.yml). On these it is
+# the one network's stand-up teacher until a stand-up network trained for them passed (docs/lehrer.md section 12).
+POLLENS_STAND = Path(__file__).resolve().parent.parent/"third_party"/"microduck"/"alpha_stand.onnx"
+POLLENS_STAND_PASSES = ("xl330","hd1910")
+
 def teachers(servo):
     """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from: the walking
-    and the stand-up network that passed mag's check, and the walk's learner as its start - {"walk",
-    "stand", "start"} paths, or a sentence saying what is missing."""
+    network that passed mag's check and its learner as the start; the stand-up network that passed it, else
+    Pollen's alpha_stand where that passes it (POLLENS_STAND_PASSES) - {"walk", "stand", "start"} paths, or a
+    sentence saying what is missing."""
     name = servo or "xl330"
     walk, stand = PASSED_DIR/("velocity-"+name), PASSED_DIR/("standup-"+name)
-    missing = [str(p) for p in (walk/"n.onnx", walk/"learner.ckpt", stand/"n.onnx") if not p.is_file()]
+    standing = stand/"n.onnx" if (stand/"n.onnx").is_file() or name not in POLLENS_STAND_PASSES else POLLENS_STAND
+    missing = [str(p) for p in (walk/"n.onnx", walk/"learner.ckpt", standing) if not p.is_file()]
     if missing:
         return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check; mag has no %s" % (name, ", ".join(missing))
-    return {"walk": walk/"n.onnx", "stand": stand/"n.onnx", "start": walk/"learner.ckpt"}
+    return {"walk": walk/"n.onnx", "stand": standing, "start": walk/"learner.ckpt"}
 
 def own_servos():
     """One's own servos this checkout has a profile of, by name (GET /v1/info: what a training may name)."""

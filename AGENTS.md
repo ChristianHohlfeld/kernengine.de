@@ -2,7 +2,7 @@
 
 Diese Datei liest jeder Agent zuerst, der an diesem Repository arbeitet. Wer einen Schritt fertig
 macht, schreibt sie im selben Pull Request fort: was jetzt steht, was läuft, was als Nächstes kommt.
-Stand: 15.12.2026 (nachmittags).
+Stand: 16.12.2026.
 
 Auf `main` laufen zwei Arbeitsstränge, die sich `main`, die CI und die Regeln teilen:
 
@@ -63,8 +63,8 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 | Netz | Stand |
 |---|---|
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
-| Aufstehen, HD-1910 | **trainiert auf mag** (Lauf `d19e217c`, seit 15.12.2026 auf Pollens Roboter des Rezepts, von null). Bestehen frühestens ab Runde 4000. Der Lauf davor (`402baa6f`) trainierte auf Kerns eigener Ente statt Pollens Modell und saß bei 9 von 64 fest; behoben in PR #143. |
-| velstand, HD-1910 | **wartet**: zweite Stufe des Dauerauftrags. Sie startet, sobald der Aufsteher bestanden hat, als der bestandene Läufer, und ahmt Läufer und Aufsteher nach. Bestehen frühestens ab Runde 2500, höchstens 6000 Runden. |
+| Aufstehen, HD-1910 | **Pollens `alpha_stand` besteht** mags Aufsteh-Prüfung auf der HD-1910-Ente (alle Lagen, 64 von 64; die CI hält es). Er ist velstands Aufsteh-Lehrer und steht in `kern_robotd`. Kerns Training von null (Lauf `d19e217c`) blieb von Runde 1500 bis 4500 bei 8 von 64 und ist aus dem Dauerauftrag genommen – warum es den Weg aus dem Liegen nicht findet, ist offen. |
+| velstand, HD-1910 | **einzige Stufe des Dauerauftrags**: beginnt als der bestandene Läufer und ahmt ihn und Pollens `alpha_stand` nach. Bestehen frühestens ab Runde 2500, höchstens 6000 Runden. Fortsetzen nach einem Neustart von mag geht erst mit `Task::carried` (16.12.2026). |
 
 `kern_robotd` fährt die Gangart `alpha`: Kerns HD-1910-Läufer und zum Aufstehen Pollens `alpha_stand`.
 Der ist für XL330-Servos trainiert, nicht für die HD-1910. Im Studio und im Spiel wählt Details › Robot
@@ -73,11 +73,8 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Als Nächstes
 
-1. Sobald `netz/standup-hd1910-bestanden` existiert: das Netz als `kern/policies/standup_hd1910.onnx`
-   in `kern_robotd` als `alpha_stand.onnx` der Gangart `alpha` einbauen, an Pollens Stelle
-   (`kern/tools/kern_robotd_networks.S`, `tools/microduck_netze.py --check`, `kern/policies/README.md`,
-   `kern/docs/roboter.md`), und in `kRobotNetworks` (Rolle `alpha_stand.onnx` für `hd1910`) samt
-   `KERN_POLICIES` in `kern/web/studio/game.mjs`, damit Studio und Spiel denselben nehmen.
+1. Offen: Warum Kerns Aufsteh-Training von null den Weg aus dem Liegen nicht findet (Pollens Netz zeigt, dass es
+   ihn gibt). Messen, nicht raten; bis dahin bleibt `alpha_stand` der Aufsteher.
 2. velstand auf mag beobachten. Bleiben die Prüfungen ab Runde 1500 hängen: Ursache messen, nicht bis
    6000 laufen lassen.
 3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
