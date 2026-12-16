@@ -610,8 +610,11 @@ class Studio {
     bool project = false;
     game::SimMode mode = game::SimMode::play;
     bool level = false;
+    std::string move;   // the motion the level's Micro Duck plays once the simulation runs (the Lehrer's "In the level")
   };
   std::optional<AfterClasses> play_after_classes_;
+  /// The level's first Micro Duck plays the motion (the simulation runs): "" or why not.
+  std::string level_duck_plays(const std::string& move);
   std::string classes_failed_;        // the state of the project (classes_state) whose classes could not be compiled
   // Does the host compile the classes the editor has not (the page with its compiler: classesCompiler)? A host that does
   // not - a test of the editor's C++ - runs the project's Blueprints as the runtime finds them.
