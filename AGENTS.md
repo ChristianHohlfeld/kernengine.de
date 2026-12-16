@@ -252,6 +252,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
 - Ein Spiel nativ aus seinem Projekt: `kern/tools/build_native.sh --project <x.kproject> [--classes] -o <out> <quellen>`.
 - Tests im Browser (Playwright): `kern/tests/e2e/blueprint_e2e.mjs` (Blueprint-Editor),
   `kern/games/spawncity/tests/studio_play.mjs` (SpawnCity im Editor), `kern/games/spawncity/tests/run_tests.sh`.
+- `studio_e2e`, „the editor stays as quick meanwhile“: gezählt werden die Bilder in 10 s vor und während der Übersetzung
+  (dieselbe Grenze: mindestens halb so viele). In 2 s waren es auf dem Runner (Software-GL, etwa ein Bild je Sekunde)
+  zufällig 0, 1 oder 2 – die Prüfung fiel aus, ohne dass der Faden der Seite in diesen 2 s hing (keine lange Aufgabe).
 - Tempo: `kern/games/spawncity/tests/tempo/run.sh` (`CHECK=1`: mit den Grenzen; der Interpreter braucht Minuten).
 - CI (`.github/workflows/`): „CI“ (`ci.yml`: Tests, Build, Browser-Tests, `deploy` nach `gh-pages`), „SpawnCity“
   (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–60 Minuten; der Bau-Job darf 75 Minuten.
