@@ -21,6 +21,7 @@
 //   mjlab/envs/mdp/events.py (push_by_setting_velocity), mjlab/sensor/contact_sensor.py
 // The one thing that is not Pollen's: the ground. Pollen trains the series on rough terrain
 // (Rough-Backlash); Kern has the flat floor (docs/lehrer.md, section 12).
+#include "kern/lehrer/checkpoint.h"
 #include "velocity_task.h"
 
 namespace kern::lehrer {
@@ -114,6 +115,23 @@ class VelstandTask final : public detail::VelocityTask {
 
   // The last stage of its own curricula (the prone ramp's) begins at 1400.
   i32 curriculum_end() const override { return 1400; }
+
+  // (joint_torque_rate_l2's torques before: kept across a reset, as the recipe's)
+  std::vector<u8> carried() const override {
+    checkpoint::Writer w;
+    w.vector(std::vector<f32>(torque_prev_, torque_prev_ + kActions));
+    w.scalar(u8{have_torque_});
+    return std::move(w.bytes);
+  }
+  bool carry(const u8* data, std::size_t size) override {
+    checkpoint::Reader r{data, size};
+    std::vector<f32> torque;
+    u8 tq = 0;
+    if (!r.vector(torque, kActions) || torque.size() != kActions || !r.scalar(tq) || !r.end()) return false;
+    std::memcpy(torque_prev_, torque.data(), sizeof torque_prev_);
+    have_torque_ = tq != 0;
+    return true;
+  }
 
   void progress(i32 iteration) override {
     const i64 counter = static_cast<i64>(iteration) * kStepsPerEnv + 1;

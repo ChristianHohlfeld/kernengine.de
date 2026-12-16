@@ -133,6 +133,12 @@ class Task {
   virtual std::vector<std::string> reward_terms() const = 0;
   /// The training's progress (PPO iterations so far): curricula ramp weights and ranges with it.
   virtual void progress(i32 iteration) { (void)iteration; }
+  /// What the task carries from one episode into the next: a term's memory the recipe keeps across a reset
+  /// (StandupTask, VelstandTask: the servos' torque before, for joint_torque_rate_l2). A saved episode holds it as
+  /// the episode began (DuckEnv::save_episode), and it is set again before the episode is replayed (load_episode):
+  /// without it a replayed episode is not the one trained, and a checkpoint does not continue.
+  virtual std::vector<u8> carried() const { return {}; }
+  virtual bool carry(const u8* data, std::size_t size) { (void)data; return size == 0; }
   /// The iteration from which progress() changes nothing more (the probe runs the task there too).
   virtual i32 curriculum_end() const { return 1000; }
   /// Whether the robot has gear play at its servos while randomised (Pollen trains most skills on the
@@ -280,6 +286,7 @@ class DuckEnv : public Env {
   u64 reset_rng_ = 0;
   std::vector<i32> replay_progress_;
   std::vector<f32> replay_push_, replay_actions_;
+  std::vector<u8> reset_carry_;   // Task::carried as the episode began
 };
 
 }  // namespace kern::lehrer

@@ -147,18 +147,24 @@ Result run_probe_task(const ProbeTask& pt) {
     prepare_env(*env, recipe, env->task().curriculum_end());
     for (i32 k = 0; k < 64; ++k) env->reset();
   }
-  // An episode saved in the middle and replayed, as continuing a checkpoint does it.
+  // An episode saved in the middle and replayed, as continuing a checkpoint does it: the second of its duck, so that
+  // what a task carries over a reset is in it (Task::carried), at the curricula's end, where every term has its weight
+  // (mag, 16.12.2026: joint_torque_rate_l2 carries the torques before; from iteration 3000 a stand-up checkpoint did
+  // not continue).
   {
     std::unique_ptr<DuckEnv> a = make_env(recipe, 11, 0), b = make_env(recipe, 11, 0);
-    prepare_env(*a, recipe, 400);
+    prepare_env(*a, recipe, std::max<i32>(400, a->task().curriculum_end()));
     a->enable_checkpoint();
-    a->reset();
     f32 act[kActions];
     bool ended = false;
-    for (i32 t = 0; t < 25 && !ended; ++t) {
-      stand(a->observation(), act);
-      const Env::Step r = a->step(act);
-      ended = r.terminal || r.timeout;
+    for (i32 episode = 0; episode < 2; ++episode) {
+      a->reset();
+      ended = false;
+      for (i32 t = 0; t < 25 && !ended; ++t) {
+        stand(a->observation(), act);
+        const Env::Step r = a->step(act);
+        ended = r.terminal || r.timeout;
+      }
     }
     const std::vector<u8> saved = a->save_episode();
     // (an episode that has ended is never saved: training resets it first)
