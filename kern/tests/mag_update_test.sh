@@ -55,6 +55,9 @@ o2="$(release "the standing order as two stages")"
 # (K: an order the service refuses - the one network without the networks it learns from)
 printf '%s\n' '{"name": "a refused order", "task": "velstand", "servo": "hd1910", "iterations": 1, "envsTotal": 2, "seed": 7}' > "$work/origin/kern/tools/mag-auftrag.json"
 k="$(release "a standing order the service refuses")"
+# (K2: a stage that begins as Pollen's alpha_stand)
+printf '%s\n' '{"name": "a stand-up order from a network", "task": "standup", "iterations": 1, "envsTotal": 2, "seed": 8, "goOnFrom": false, "startFrom": "alpha_stand", "initStd": 0.2}' > "$work/origin/kern/tools/mag-auftrag.json"
+k2="$(release "a standing order that begins as a network")"
 printf '%s\n' '{"name": "a test order", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 3}' > "$work/origin/kern/tools/mag-auftrag.json"
 sed -i 's/r.add("upright", 2.5f, upright(p));/r.add("upright", 3.0f, upright(p));/' "$tasks"
 w="$(release "the trainer, another again; the same standing order")"
@@ -177,7 +180,7 @@ for _ in $(seq 1 50); do [ "$(answers build)" = "$t1" ] && break; sleep 0.2; don
 [ "$(answers build)" = "$t1" ] && [ "$(answers service)" = "$(service_of "$x")" ] || { cat "$work/service.log"; fail "the service does not answer as X"; }
 head_of() { git -C "$co" rev-parse HEAD; }
 auto() { KERN_LEHRER_PID="$(cat "$work/service.pid")" "$update" --auto; }
-trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r"|"$p") echo "$t1";; "$z"|"$u"|"$o"|"$o2"|"$k") echo "$t2";; esac; }
+trainer_of() { case "$1" in "$x"|"$d"|"$s"|"$r"|"$p") echo "$t1";; "$z"|"$u"|"$o"|"$o2"|"$k"|"$k2") echo "$t2";; esac; }
 live() { printf '{"sha":"%s","trainer":"%s","mag":"%s"}' "$1" "${2:-$(trainer_of "$1")}" "$(mag_of "$1")" > "$work/live/build.json"; }
 # What mag is: the commit checked out, the trainer and the service file the service answers with, the trainer built.
 is() { [ "$(head_of)" = "$1" ] && [ "$(answers build)" = "$2" ] && [ "$(answers service)" = "$(service_of "$1")" ] && [ "$(cat "$co/build-hip/BUILD")" = "$2" ]; }
@@ -328,6 +331,11 @@ out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "refused: exit $?"; }
 case "$out" in *"the service did not take the standing order: the one network learns from the walking and the stand-up network of servo hd1910"*) ;; *) echo "$out" | tail -20; fail "refused said: $out";; esac
 out="$(auto 2>&1)" || fail "refused again: exit $?"
 case "$out" in *"the service did not take the standing order: the one network learns from"*) ;; *) echo "$out" | tail -20; fail "refused again said: $out";; esac
+echo "13e. a stage that begins as a network (startFrom): given with it, and the log says so"
+live "$k2"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "from a network: exit $?"; }
+case "$out" in *"started the standing order: a stand-up order from a network"*'"initStd": 0.2, "startFrom": "alpha_stand"'*"it begins as the network alpha_stand (startFrom)"*) ;; *) echo "$out" | tail -20; fail "from a network said: $out";; esac
+ended || fail "from a network: its training did not end"
 git -C "$co" checkout --quiet --detach "$o"   # (mag's checkout with the one order again, for 14)
 echo "14. a release with another trainer and the same standing order while the standing order's training runs: it waits - nothing checked out, nothing said but that"
 order_job="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "$(git -C "$co" hash-object "$co/kern/tools/mag-auftrag.json")" "$t2")"
