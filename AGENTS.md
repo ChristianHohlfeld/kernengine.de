@@ -197,6 +197,10 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
    - **Erledigt (#152):** die Übersetzungszeit der Klassen (wasi-sdk clang 19, ein Kern, SpawnCitys Klassen, 3 MB C++,
      `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in `structs::field_count` (`nodes.h`), das von 96
      Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das Objekt Byte für Byte gleich.
+   - Offen, beobachtet: In der CI stand die Seite einmal 2 s still, kurz nachdem die Übersetzung begann
+     (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
+     (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
+     des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.

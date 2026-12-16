@@ -725,6 +725,8 @@ const vpCenter = async (page, i = 0) => {
       // software GL draws few frames anyway)
       const framesIn2s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(2000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
       const quick = await framesIn2s();
+      // (what holds the page's thread up, when it is not as quick: its long tasks, as the browser counts them)
+      await sc.evaluate(() => { window.__longTasks = []; new PerformanceObserver(l => window.__longTasks.push(...l.getEntries().map(e => `${Math.round(e.startTime)}+${Math.round(e.duration)}`))).observe({type: "longtask"}); });
       const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
       check(!(pal.items || []).some(i => i.type === "event.begin"), "spawncity: a library's palette has no Begin Play");
       const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
@@ -736,7 +738,8 @@ const vpCenter = async (page, i = 0) => {
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
       const meanwhile = await framesIn2s();
-      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})`);
+      const held = meanwhile * 2 >= quick ? "" : `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}`;
+      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sc.close();
