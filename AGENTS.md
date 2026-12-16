@@ -128,7 +128,8 @@ Die Lücke, um die es geht:
   Ein geänderter Blueprint und jeder, der ihn nutzt, braucht eine neue Klasse; in SpawnCity nutzt die App alle 34
   Bibliotheken, jede Änderung braucht also mindestens die App neu. Der Editor kompiliert sie im Browser (Schritt 5): Die
   Welt des Spiels im Viewport und Play Project laufen nie im Interpreter. Play und Simulate eines Levels
-  (`LogicWorld` im Editor) warten ebenso auf die Klassen seiner Blueprints (`Studio::play`, `AfterClasses`); hat das
+  (`LogicWorld` im Editor) warten ebenso auf die Klassen seiner Blueprints (`Studio::play`, `AfterClasses`) – auch
+  „In the level“ des Lehrers (`trainerPlay`): Die Ente spielt die Bewegung, sobald die Simulation startet; hat das
   Projekt keine Blueprints, übersetzt die Seite sie erst, wenn Play oder Simulate sie braucht.
 - Gemessen am 2026-12-09 (nativ, g++ -O2, ein Thread, Testkachel mit 1192 Häusern, `tests/tempo/kachel.mjs … 320`):
   als Klassen Start 14–21 ms, Drohne gesetzt nach 135–179 ms, Stadt gebaut nach 0,48 s; im Interpreter Start 2,1–2,3 s,

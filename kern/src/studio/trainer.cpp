@@ -302,6 +302,11 @@ json::Value Studio::motions_json() const {
   return list;
 }
 
+std::string Studio::level_duck_plays(const std::string& move) {
+  for (ActorId duck : world_->walkers()) return world_->walker_skill(duck, move);
+  return "This level has no Micro Duck";
+}
+
 json::Value Studio::trainer_command(const std::string& name, const json::Value& c) {
   auto num = [&](const char* k, f64 fallback = 0) { return c[k].is_number() ? c[k].as_number() : fallback; };
   auto str = [&](const char* k) -> std::string { return c[k].is_string() ? c[k].as_string() : std::string(); };
@@ -319,11 +324,13 @@ json::Value Studio::trainer_command(const std::string& name, const json::Value& 
     // In the level: its first Micro Duck plays the move.
     close_trainer();
     if (play_ == PlayState::editing && !play(game::SimMode::simulate)) return error("Could not start the simulation");
-    for (ActorId duck : world_->walkers()) {
-      const std::string why = world_->walker_skill(duck, str("move"));
-      return why.empty() ? ok() : error(why);
+    if (play_ == PlayState::editing && play_after_classes_) {
+      // (Simulate waits for the classes of the level's Blueprints: the duck plays the motion when it starts)
+      play_after_classes_->move = str("move");
+      return ok();
     }
-    return error("This level has no Micro Duck");
+    const std::string why = level_duck_plays(str("move"));
+    return why.empty() ? ok() : error(why);
   }
 
   // ---- the level's motions ----
