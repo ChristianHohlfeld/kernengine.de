@@ -84,8 +84,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
 4. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
-5. An der Hardware (Chris): die Ente wiegen (eingestellt 0,82 kg) und die Messfahrt mit einem Servo
-   (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+5. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
+   installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
+   Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+6. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
+   ersten Starts, nur mit genau einem Servo am Bus.
 
 ## Strang Blueprints und SpawnCity
 
@@ -110,6 +113,9 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
+- Die Startseite kernengine.de (`site/index.html`) zeigt ein Buch, das blaue („Kern – Das Buch“), zweisprachig – so will
+  Chris sie (16.12.2026: „wieder nur ein Buch, wie früher: das blaue. simple.“). Die Fassungen Grün und Gelb liegen
+  weiter unter `kern/docs/buch-gruen`, `buch-gelb`; auf die Startseite kommen sie nicht zurück.
 - Der Editor, ohne Link neu geöffnet, bringt mit dem Level der letzten Sitzung auch dessen Projekt zurück (seine
   Adresse auf der Seite steht in `kern-studio.last.v1`, gelesen wird neu von dort: `rememberLast`, `reopenLast`,
   `kern/web/studio/studio.mjs`). Vorher kam das Level allein: 0 Blueprints im Content Drawer (Chris, 16.12.2026).
