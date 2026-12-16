@@ -1299,7 +1299,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await page.click("#trainerBtn");
   check(await until(async () => !!(await state(page)).trainer && await row.locator("[data-level]").isEnabled()), "Lehrer: the workspace lists the motion of the Micro Duck level");
   await row.locator("[data-level]").click();
-  check(await until(async () => { const t = await state(page); return !t.trainer && t.play.state === "simulating"; }), "Lehrer: In the level - the level is simulated");
+  // (the level's Blueprint runs as its class: Simulate waits while the page compiles it - docs/studio.md "Klassen")
+  check(await until(async () => { const t = await state(page); return !t.trainer && t.play.state === "simulating"; }, 300000), "Lehrer: In the level - the level is simulated");
   const busy = await cmd(page, {cmd: "trainerPlay", move: "nod"});
   check(busy.ok || busy.error === "a scripted move is already running", "Lehrer: the level's Micro Duck plays the motion" + (busy.ok ? "" : ` (${busy.error})`));
   await cmd(page, {cmd: "stop"});
