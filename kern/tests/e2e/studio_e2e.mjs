@@ -745,8 +745,11 @@ const vpCenter = async (page, i = 0) => {
       check((await cmd(sc, {cmd: "logicOpen", program: "spiel_cpp"})).ok, "spawncity: spiel_cpp opens");
       // (how quick this browser draws the editor with the game's world as its classes: the measure below; a runner's
       // software GL draws few frames anyway)
-      const framesIn2s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(2000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
-      const quick = await framesIn2s();
+      // (counted over 10 s: a runner's software GL draws the city at about one frame a second - in 2 s that is 0, 1 or
+      // 2 frames by chance, with or without anything holding the editor up; CI 16.12.2026: 0 against 1, no long task
+      // of the page's thread in those 2 s)
+      const framesIn10s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(10000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
+      const quick = await framesIn10s();
       // (what holds the page's thread up, when it is not as quick: its long tasks, as the browser counts them)
       await sc.evaluate(() => { window.__longTasks = []; new PerformanceObserver(l => window.__longTasks.push(...l.getEntries().map(e => `${Math.round(e.startTime)}+${Math.round(e.duration)}`))).observe({type: "longtask"}); });
       const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
@@ -759,9 +762,9 @@ const vpCenter = async (page, i = 0) => {
       check(await until(async () => { const s = await status(sc); return s.worldPreview && ["spiel_cpp", "SpawnCity"].every(n => s.classes?.missing?.includes(n)); }, 60000) &&
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
-      const meanwhile = await framesIn2s();
+      const meanwhile = await framesIn10s();
       const held = meanwhile * 2 >= quick ? "" : `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}`;
-      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 2 s, with the world as classes ${quick})${held}`);
+      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sc.close();
