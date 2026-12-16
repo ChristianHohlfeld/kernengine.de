@@ -100,6 +100,7 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
 | Linksklick | auswählen (Shift ergänzt, Ctrl schaltet um); Klick ins Leere hebt die Auswahl auf |
 | Mit links ziehen (auch über einem Actor) | Rahmenauswahl (Shift ergänzt, Ctrl schaltet um); verschoben wird mit dem Gizmo |
 | Rechte + linke Maustaste | im Fly Mode hoch/runter und seitwärts |
+| F11 | wie Unreals Immersive Mode: der aktive Viewport allein über den ganzen Bildschirm (Seite im Vollbild, ohne Menüs, Panels und Leisten), im Editor wie während Play; F11 noch einmal (oder das Ende des Vollbilds) bringt den Editor mit seinem Layout zurück |
 | Mittlere Maustaste ziehen | schwenken |
 | Alt + links / rechts / Mitte | um die Auswahl kreisen / Dolly / schwenken |
 | Mausrad | vor/zurück (orthografisch: Zoom zum Cursor) |
@@ -251,7 +252,8 @@ Die Levels sind die Texte des Projekts, das offene Level so, wie es jetzt ist (a
   der Editor fliegt dabei nicht. Ein Klick fängt die Maus (Pointer Lock: versteckt, ohne Bildschirmrand), das Spiel
   sieht den Klick und `Input::pointer_locked()`; gefangene Bewegung geht als `pointer_delta` an das Spiel. Der
   Zeigerfang der App (`request_pointer_lock`) ist derselbe. **Esc** beendet Play, auch mit gefangener Maus;
-  **Shift+F1** gibt die Maus frei, ohne Play zu beenden (ein Klick fängt sie wieder); **F11** bleibt beim Editor.
+  **Shift+F1** gibt die Maus frei, ohne Play zu beenden (ein Klick fängt sie wieder); **F11** bleibt beim Editor
+  (das Spiel allein über den ganzen Bildschirm).
 - **Widgets:** die Widgets der App (app.md 6.) stehen im Status (`status().projectPlay.widgets`, jeden Frame) und über dem Bild; ein Klick
   geht als `projectUi {id, index}` an die Engine zurück.
 - **Ton:** zu hören ist der Mischer der App (`Engine::mixer`), nicht der des Editors.

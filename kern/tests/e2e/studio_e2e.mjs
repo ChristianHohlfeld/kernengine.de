@@ -130,6 +130,15 @@ const vpCenter = async (page, i = 0) => {
     check(await page.locator(".menu").count() === 0, "a locked right-drag does not open the context menu");
     await cmd(page, {cmd: "viewCamera", viewport: 0, position: camera.position, yaw: camera.yaw, pitch: camera.pitch});
   }
+  // F11 as Unreal's immersive mode: the active viewport alone over the whole screen; F11 again brings the editor back.
+  const immersive = () => page.evaluate(() => {
+    const r = document.getElementById("viewArea").getBoundingClientRect();
+    return document.getElementById("app").classList.contains("immersive-view") && r.width >= innerWidth - 1 && r.height >= innerHeight - 1;
+  });
+  await page.keyboard.press("F11");
+  check(await until(immersive, 5000), "F11 shows the viewport alone over the whole screen");
+  await page.keyboard.press("F11");
+  check(await until(async () => !(await immersive()), 5000), "F11 again brings the editor back");
 
   // Tools by keyboard and toolbar.
   await page.keyboard.press("KeyE");
@@ -782,7 +791,9 @@ const vpCenter = async (page, i = 0) => {
     {
       const v = await vpCenter(page);
       const widget = id => page.locator(`.kern-ui [data-id="${id}"]`).count();
-      const locked = () => page.evaluate(() => !!document.pointerLockElement);
+      // (captured as the page knows it: the browser's lock and the page's own pointerlockchange - the browser sets the
+      // element before it tells the page, and a lock taken away before the page heard of it is no Escape to the page)
+      const locked = () => page.evaluate(() => { const p = window.KernStudio.pointerLock; return p.element === "canvas" && p.locked; });
       await page.mouse.move(v.x, v.y);
       await page.mouse.down();
       check(await until(async () => await widget("taste") === 1, 20000), "play project: the game sees the mouse button");
@@ -803,6 +814,17 @@ const vpCenter = async (page, i = 0) => {
             "play project: Escape under the captured mouse stops it");
       check((await cmd(page, {cmd: "playProject"})).ok, "play project: it starts again");
       check(await until(async () => await widget("punkte") === 1), "play project: again in the viewport");
+      // F11 is the editor's while the game plays (Unreal): the game alone over the whole screen, and back. (After it,
+      // headless Chrome reports the page unfocused - so Escape under the lock is checked before.)
+      await page.mouse.click(v.x, v.y);
+      check(await until(locked, 5000), "play project: the mouse captured for F11");
+      const whole = () => page.evaluate(() => document.getElementById("app").classList.contains("immersive-view"));
+      await page.keyboard.press("F11");
+      check(await until(whole, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: F11 shows the game over the whole screen, it plays on");
+      check(await until(locked, 5000), "play project: the game keeps the mouse through F11");
+      await page.keyboard.press("F11");
+      check(await until(async () => !(await whole()), 5000), "play project: F11 again brings the editor back");
+      check(await until(locked, 5000) && !!(await page.evaluate(() => window.KernStudio.status.projectPlay)), "play project: ... and still has the mouse, still plays");
     }
     await page.mouse.move(400, 300);
     await page.keyboard.press("Escape");

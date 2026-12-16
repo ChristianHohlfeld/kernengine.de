@@ -284,6 +284,8 @@ class StudioPage {
       importSoundFile: file => self.importSound(file),
       packageHtml: async title => self.gameHtml(self.engine.command({cmd: "packageText"}).text, title),
       frames: () => self.frameCount,
+      // the page's view of the pointer lock (tests: what it believes when the lock comes and goes)
+      get pointerLock() { const el = document.pointerLockElement; return {element: el ? (el === self.canvas ? "canvas" : el.tagName + (el.id ? "#" + el.id : "")) : null, changes: self.lockChanges || 0, locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
       /** Blueprint classes compiled after this module (tools/blueprint_module.sh) loaded into it: the names it could not
        *  resolve (empty: loaded - its classes run every Blueprint added after this with their keys). */
       loadClasses: async url => self.kern.loadClasses(await (await fetch(url)).arrayBuffer()),
@@ -434,6 +436,33 @@ class StudioPage {
   }
 
   /** Edit > Reset Settings to Defaults: the engine reset its settings; the page resets its own (panels, drawer). */
+  // F11, as Unreal's immersive mode: the active viewport alone fills the screen - no menus, panels or toolbars,
+  // the page in fullscreen - in editing as while a game plays in it; F11 again (or the browser leaving
+  // fullscreen) brings the editor back with the layout it had.
+  toggleImmersive(on = !this.immersiveView) {
+    if (on === !!this.immersiveView) return;
+    this.immersiveView = on;
+    // A browser may let go of a locked pointer when the page enters or leaves fullscreen (headless Chrome in the CI
+    // keeps it); the game keeps the mouse (Unreal: F11 does not free it) - such a loss is no Escape, and the lock is
+    // taken again once fullscreen changed.
+    const changes = on ? !document.fullscreenElement && !!document.documentElement.requestFullscreen : !!document.fullscreenElement;
+    if (changes && document.pointerLockElement === this.canvas) { this.relockAfterFullscreen = true; this.releasingLock = true; }
+    const refused = () => { if (this.relockAfterFullscreen) { this.relockAfterFullscreen = false; this.releasingLock = false; } };
+    $("#app").classList.toggle("immersive-view", on);
+    if (on) {
+      this.layoutBeforeImmersive = this.state?.prefs?.layout;
+      if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: "single"});
+      if (changes) this.enteringFullscreen = document.documentElement.requestFullscreen().catch(refused).finally(() => { this.enteringFullscreen = null; });
+    } else {
+      if (this.layoutBeforeImmersive && this.layoutBeforeImmersive !== "single") this.engine.command({cmd: "layout", layout: this.layoutBeforeImmersive});
+      this.layoutBeforeImmersive = null;
+      if (changes) document.exitFullscreen?.().catch(refused);
+      // (F11 again before the browser was in fullscreen: out of it once it is)
+      else this.enteringFullscreen?.then(() => { if (!this.immersiveView && document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); });
+    }
+    this.flushUi();
+  }
+
   resetPageSettings() {
     try { localStorage.removeItem(LAYOUT_KEY); } catch { /* unavailable */ }
     const root = document.documentElement.style;
@@ -490,10 +519,7 @@ class StudioPage {
         break;
       case "toggleDrawer": this.toggleDrawer(); break;
       case "toggleLog": this.toggleDrawer("log"); break;
-      case "fullscreen":
-        if (document.fullscreenElement) document.exitFullscreen();
-        else document.documentElement.requestFullscreen?.().catch(() => {});
-        break;
+      case "fullscreen": this.toggleImmersive(); break;
       case "rename": this.startRename(a.id || this.state?.selection?.at(-1)); break;
       case "netOpen":
         openNetwork(this.engine, this.net, a).then(r => {
@@ -2536,7 +2562,9 @@ class StudioPage {
       // right away, so one press is enough (switching windows only frees the mouse).
       // Play Project too: Escape ends the game in the viewport, as in Unreal (Shift+F1 frees the mouse instead).
       onLock: (locked, {focused}) => {
+        this.lockChanges = (this.lockChanges || 0) + 1;
         this.engine.command({cmd: "pointerLocked", value: locked});   // (a game asks Input::pointer_locked)
+        if (locked && this.relocked) { this.relocked = false; this.engine.command({cmd: "pointerCaptured", value: true}); }
         if (this.locked && !locked) {
           this.engine.command({cmd: "pointerCaptured", value: false});
           const play = this.state?.play?.state;
@@ -2559,6 +2587,17 @@ class StudioPage {
       if (entries.length) this.openMenu(entries, e.clientX, e.clientY);
     });
     this.canvas.addEventListener("mousedown", e => { if (document.pointerLockElement === this.canvas) e.preventDefault(); });
+    // The browser left fullscreen (its Escape, its own F11): the immersive view ends with it.
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && this.immersiveView) this.toggleImmersive(false);
+      // (which comes first - this event or the lock's loss - is the browser's: decided once both have come)
+      if (this.relockAfterFullscreen) setTimeout(() => {
+        if (!this.relockAfterFullscreen) return;
+        this.relockAfterFullscreen = false;
+        if (!document.pointerLockElement) { this.relocked = true; this.input.lock(); }   // (the F11 key's gesture still holds)
+        else this.releasingLock = false;
+      }, 100);
+    });
   }
 
   /**
