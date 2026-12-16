@@ -2265,6 +2265,15 @@ Schleifendurchläufe eines Schritts für alle Stufen an einer Stelle (`Runtime::
 der Blueprint gestoppt und es wird gemeldet. Das ist für Graph und Text dasselbe – der Text kann
 eine Kette nicht mittendrin abbrechen, also tut es auch der Interpreter nicht mehr.
 
+**Was eine Schleife in der Klasse kostet.** `it.next()` ruft nichts auf außer auf dem Weg hinaus:
+Zählen in ganzen Zahlen (bis 2^53) und der seltene Weg des f64 darüber stehen beide in `next()`
+selbst, die Grenze ruft die Laufzeit erst, wenn sie die Schleife beendet. So sieht der Compiler,
+dass ein Durchlauf keinen Speicher außer dem der Schleife ändert: Er legt die beiden Wege als zwei
+Schleifen an und liest, was der Körper in jedem Durchlauf gleich liest
+(`self.corridors_[at].items[0].grid[it]`), einmal vor der Schleife. Gemessen (callgrind,
+`tests/tempo`, Kachel mit 4671 Häusern): Ein Aufruf für den f64-Weg mitten in `next()` kostete
+SpawnCity 40 Mio. Befehle (2,6 %), `Terrain_elevation` 33 statt 4 Befehle je Aufruf.
+
 ## Der Beweis (Tests)
 
 `kern/tests/run.sh logic_notation` – für jeden Graphen `g`:

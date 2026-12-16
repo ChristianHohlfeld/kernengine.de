@@ -393,33 +393,28 @@ struct BlueprintCore : logic::PureNodes {
   /// The loop counts as the interpreter's does - in an f64 (logic::flow::for_step). Where first and last lie within 2^53
   /// (last below it) every step of that f64 is a whole number, exactly: there the same steps are counted in an i64 - the
   /// same indices, as many, without a conversion each time round. Beyond, the f64 counts as in every tier.
+  /// Both ways stand in next() itself and call nothing (the guard calls only on its way out of the loop): the compiler sees
+  /// that a pass changes no memory but the loop's own, takes the two ways apart (one loop each) and reads what the body
+  /// reads the same in every pass - Cars[i].Wheels - once, before the loop. (A call for the f64's way - nothing it may
+  /// not change - kept it from that: measured with callgrind, kern/docs/blueprint_cpp.md.)
   template <class N> struct ForLoop {
     BlueprintCore& self;
     N& n;
-    i64 at = 0, last = -1;     // (counted in whole numbers: the index before the next one, the last one - beyond: none)
+    i64 at = 0, last = -1;     // (counted in whole numbers: the index before the next one, the last one)
     i32* count = nullptr;      // (the guard's counters)
-    bool whole = false;
+    bool whole = false;        // (false: the f64 counts, in n.memory - logic::flow::for_start)
     bool first = true;
     bool next() {
-      // (a pass of the whole numbers: one comparison, then the guard - the way beyond 2^53 is taken where they have none)
-      if (++at <= last) [[likely]] {
-        if (!self.kern_pass(count)) return false;
-        n.index = at;
-        return true;
+      if (whole) [[likely]] {
+        if (++at > last) return false;
+      } else {
+        if (!first) logic::flow::for_step(n.memory);
+        first = false;
+        if (!logic::flow::for_runs(n.memory)) return false;
+        at = logic::flow::for_index(n.memory);
       }
-      if (whole) return false;
-      bool was_first = first;   // (its own copy goes to the f64's way: nothing of the loop leaves it)
-      const bool runs = next_in_f64(self, n, was_first);
-      first = was_first;
-      return runs;
-    }
-    // (the f64's way - beyond 2^53 - apart, so that the loop itself stays small and is compiled into its body; given what
-    // it needs, not the loop: the loop's own numbers stay in registers)
-    [[gnu::noinline]] static bool next_in_f64(BlueprintCore& self, N& n, bool& first) {
-      if (!first) logic::flow::for_step(n.memory);
-      first = false;
-      if (!logic::flow::for_runs(n.memory) || !self.kern_pass()) return false;
-      n.index = logic::flow::for_index(n.memory);
+      if (!self.kern_pass(count)) return false;
+      n.index = at;
       return true;
     }
   };
