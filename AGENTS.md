@@ -201,6 +201,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
      (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
      des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
+   - Ebenso selten in der CI, lokal nie (ganzer `studio_e2e` und je acht Wiederholungen): „a marquee selects
+     everything inside“ und „the Micro Duck shows its head camera and ToF while playing“. Beide Prüfungen nennen beim
+     Fehlschlag jetzt den Zustand (Ecken der Auswahl, Toast, Log; Spiel, Spieler, Viewports, Robotkamera, Bilder).
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.

@@ -437,7 +437,17 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "new", template: "basic"});
     await cmd(page, {cmd: "spawn", item: "micro_duck", at: [4, -3, 0]});
     await cmd(page, {cmd: "play", mode: "play"});
-    check(await until(async () => (await status(page)).robot?.zones?.length === 64, 60000), "the Micro Duck shows its head camera and ToF while playing");
+    {
+      const shown = await until(async () => (await status(page)).robot?.zones?.length === 64, 60000);
+      // (when it does not: what plays, who the player is, which viewport is active and shows the robot camera, the frames)
+      const why = shown ? "" : ": " + JSON.stringify(await page.evaluate(() => {
+        const K = window.KernStudio, st = K.state, su = K.status;
+        return {play: st.play, frames: K.frames(), active: (st.viewports || []).map(v => ({i: v.index, active: v.active, visible: v.visible, robotCamera: v.flags?.robotCamera})),
+                hud: su.hud && {player: su.hud.player, walker: su.hud.walker}, robot: su.robot ?? null, layout: st.layout, logic: st.logic?.open ?? null,
+                log: (st.log || []).slice(-4).map(e => e[1])};
+      }));
+      check(shown, "the Micro Duck shows its head camera and ToF while playing" + why);
+    }
     // Its whole policy set reached the engine: nothing the level needs is still pending.
     const pending = () => page.evaluate(() => { const e = window.KernStudio.engine; return e.result(e.e.kern_studio_pending_policies()) || []; });
     check(await until(async () => (await pending()).length === 0, 60000), "every network of the Micro Duck's set is loaded (pending: " + JSON.stringify(await pending()) + ")");
