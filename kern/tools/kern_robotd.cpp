@@ -953,7 +953,36 @@ class Daemon {
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
     row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
     row("walked", "6 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
+    char kg[32] = "";
+    if (rec["weight_kg"].is_number()) std::snprintf(kg, sizeof kg, "%.3f kg", rec["weight_kg"].as_number());
+    row("weight", "7 Weighed", kg[0] != 0, kg[0] ? kg : "not yet");
     return a;
+  }
+  /// The duck's weight (the Roboter panel's first start): what its owner weighed, kept with the checklist,
+  /// beside what the walking network was trained for (its file says: robot_mass_kg, one weight or a range)
+  /// and what a duck with these servos may weigh (the HD-1910 profile: the model with the heavier servos up
+  /// to the build Kern trains for). Nothing is judged here: a weight outside is checked with the Lehrer
+  /// (kern_lehrer --eval --masse, docs/roboter.md).
+  Value weight_view(const Value* set = nullptr) {
+    Value rec;
+    if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
+    if (set) {
+      rec.set("weight_kg", set->as_number());
+      mkdirs(state_dir);
+      write_file_atomic(state_dir + "/onboarding.json", json::stringify(rec, 1));
+    }
+    Value v = Value::object();
+    if (rec["weight_kg"].is_number()) v.set("kg", rec["weight_kg"].as_number());
+    if (const auto net = game::walker_policy("alpha_walking.onnx"); net && !net->meta("robot_mass_kg").empty()) {
+      v.set("network", net->file);
+      v.set("trained", net->meta("robot_mass_kg"));
+    }
+    game::ServoProfile hd;
+    if (game::servo_profile_named("hd1910", hd) && hd.robot_mass_max > hd.robot_mass_min) {
+      v.set("min", std::round(static_cast<f64>(hd.robot_mass_min) * 1000) / 1000);
+      v.set("max", std::round(static_cast<f64>(hd.robot_mass_max) * 1000) / 1000);
+    }
+    return v;
   }
   static std::string wav_bytes(const std::vector<f32>& pcm, u32 rate) {
     std::string w = "RIFF....WAVEfmt ";
@@ -1215,6 +1244,17 @@ class Daemon {
       return r;
     }
     if (op == "unlatch") { ops->halted = false; return r; }
+    if (op == "weight") {
+      // {kg}: the duck as weighed (a Micro Duck is 0.5 to 1.5 kg whatever its servos: anything else is a slip of the key)
+      if (m.has("kg")) {
+        if (!m["kg"].is_number() || !(m["kg"].as_number() >= 0.5 && m["kg"].as_number() <= 1.5)) return refuse("the duck's weight in kg, between 0.5 and 1.5");
+        r.set("weight", weight_view(&m["kg"]));
+        log("system", "info", "the duck's weight is noted");
+        return r;
+      }
+      r.set("weight", weight_view());
+      return r;
+    }
     if (op == "walk") {
       // on: the controller takes the duck (rising first); twist [forward m/s, strafe m/s, turn rad/s] while it walks
       if (m["on"].truthy()) {
@@ -1491,6 +1531,7 @@ class Daemon {
       if (json::parse(slurp(web + "/editor/build.json"), build)) r.set("build", build);
       r.set("battery", battery.view(mono_ms() / 1000));
       r.set("checklist", checklist());
+      r.set("weight", weight_view());
       r.set("virtual", is_virtual);
       return r;
     }

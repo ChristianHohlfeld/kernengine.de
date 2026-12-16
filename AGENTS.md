@@ -84,8 +84,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
 4. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
-5. An der Hardware (Chris): die Ente wiegen (eingestellt 0,82 kg) und die Messfahrt mit einem Servo
-   (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+5. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
+   installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
+   Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+6. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
+   ersten Starts, nur mit genau einem Servo am Bus.
 
 ## Strang Blueprints und SpawnCity
 
@@ -110,17 +113,20 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
-- Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
-  Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
-  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte. Offen, klein:
-  `logicReveal` zeigt für einen Knoten, der in dieser Sitzung auf ein Funktionsblatt gesetzt wurde und noch an nichts
-  hängt, das Blatt der Events statt des Blatts, auf dem er steht.
+- Die Startseite kernengine.de (`site/index.html`) zeigt ein Buch, das blaue („Kern – Das Buch“), zweisprachig – so will
+  Chris sie (16.12.2026: „wieder nur ein Buch, wie früher: das blaue. simple.“). Die Fassungen Grün und Gelb liegen
+  weiter unter `kern/docs/buch-gruen`, `buch-gelb`; auf die Startseite kommen sie nicht zurück.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
   (`tools/blueprint_module.sh`: `generated/spawncity.classes.wasm`, 4 MB); öffnet der Editor das Projekt, lädt er es in
   sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs`: LLVMs dynamisches Linken). Unverändert läuft SpawnCity im
   Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
+- Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
+  Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
+  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte. Offen, klein:
+  `logicReveal` zeigt für einen Knoten, der in dieser Sitzung auf ein Funktionsblatt gesetzt wurde und noch an nichts
+  hängt, das Blatt der Events statt des Blatts, auf dem er steht.
 
 - Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
