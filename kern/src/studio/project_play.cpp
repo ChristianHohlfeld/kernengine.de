@@ -88,8 +88,10 @@ void Studio::stop_world_preview() {
 
 void Studio::update_world_preview(f64 now_ms) {
   if (play_after_classes_ && play_ == PlayState::editing && !project_play_ && classes_missing().empty()) {
-    play_after_classes_ = false;
-    play_project();
+    const AfterClasses asked = *play_after_classes_;
+    play_after_classes_.reset();
+    if (asked.project) play_project();
+    else play(asked.mode, asked.level);
     return;
   }
   if (play_ != PlayState::editing || project_play_ || net_ || trainer_open() || !plays_project_game()) {
@@ -136,13 +138,14 @@ bool Studio::play_project(std::string* error) {
   if (play_ != PlayState::editing) return refuse("Play or Simulate runs - stop it first (Esc)");
   // (its Blueprints run as their classes, never in the interpreter: those the page still compiles first - it starts then)
   if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
-    play_after_classes_ = true;
     std::string names;
     for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
+    if (classes_failed_ == classes_state()) return refuse("the classes of " + names + " could not be compiled");
+    play_after_classes_ = AfterClasses{true};
     report("Play Project starts once the classes of " + names + " are compiled");
     return true;
   }
-  play_after_classes_ = false;
+  play_after_classes_.reset();
   stop_world_preview();   // (one App of the project at a time: the played one)
   end_gizmo(false);
   for (auto& v : views_) end_drag(v);
