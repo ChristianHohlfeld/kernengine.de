@@ -64,7 +64,6 @@ struct Tick {
   const f32* action;           // the action just taken
   const f32* previous_action;  // the one before it (action rate)
   i32 step;                    // control ticks since the episode began (1 after the first action)
-  i32 length;                  // mjlab's episode_length_buf: `step`, plus what a staggered first episode began at (Env::stagger)
 };
 
 /// What the robot learns. Rewards follow mjlab's convention: the sum of weight x term x dt.
@@ -216,6 +215,9 @@ class Env {
   /// just begun counts as if a random part of it had passed (uniform over its length) and times out that
   /// much earlier, so the robots of a training are not all at the same moment of their episodes - a recipe
   /// without an early end would keep them in step forever. Once, after the first reset(); not for a check.
+  /// Only the time-out reads it. A term that mjlab gates on episode_length_buf <= 1 (an episode's first
+  /// step) still goes by Tick::step: the one step where the two differ is a training's first, and there
+  /// mjlab's term begins from its own fresh state, which is what the gate gives.
   virtual void stagger() {}
   virtual const f32* observation() const = 0;
   virtual const f32* critic() const = 0;

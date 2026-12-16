@@ -288,7 +288,7 @@ Env::Step DuckEnv::step(const f32* action) {
   ++step_;
   w.walker_probe(duck_, probe_);
   Step r;
-  r.reward = task_->reward(Tick{probe_, last_action_, previous_action_, step_, step_ + length_start_}, r.terminal);
+  r.reward = task_->reward(Tick{probe_, last_action_, previous_action_, step_}, r.terminal);
   if (Ledger* led = ledger()) {
     for (const auto& term : task_->terms) {
       const std::string key = led->task + "/" + term.first;

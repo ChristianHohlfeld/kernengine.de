@@ -157,15 +157,18 @@ Result run_probe_task(const ProbeTask& pt) {
     a->enable_checkpoint();
     f32 act[kActions];
     bool ended = false;
-    for (i32 episode = 0; episode < 2; ++episode) {
+    // The second is staggered, as a training's first episode is (Env::stagger): its shortened length is saved and
+    // replayed too. One that the draw ends within these ticks is begun again (an ended episode is never saved).
+    for (i32 episode = 0, tries = 0; episode < 2; ++episode) {
       a->reset();
-      if (episode == 1) a->stagger();   // (a training's first episode is one: its shortened length is saved and replayed too)
+      if (episode == 1) a->stagger();
       ended = false;
       for (i32 t = 0; t < 25 && !ended; ++t) {
         stand(a->observation(), act);
         const Env::Step r = a->step(act);
         ended = r.terminal || r.timeout;
       }
+      if (episode == 1 && ended && ++tries < 16) --episode;
     }
     const std::vector<u8> saved = a->save_episode();
     // (an episode that has ended is never saved: training resets it first)
