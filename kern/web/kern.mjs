@@ -363,6 +363,82 @@ export class KernModule {
     this.exports._initialize?.();
   }
 
+  /**
+   * Blueprint classes compiled after the module was built (wasm-ld -shared, -fPIC - tools/blueprint_module.sh, or the
+   * Studio's compiler) into this running module: LLVM's convention of dynamic linking (WebAssembly tool-conventions,
+   * DynamicLinking.md). The classes share the module's memory, function table and stack; their data lies at
+   * __memory_base (kern_alloc'ed here), their functions at __table_base (the table grown). What they call - the engine,
+   * libc, libc++ - is the module's own: one heap, one engine (the module is linked with --export-dynamic, kern/build.sh
+   * --classes-loadable). Their constructors register each class (logic::register_native_blueprint): a Blueprint added
+   * after that with its key runs as that class. Returns the names it could not resolve (empty: loaded) - nothing of a
+   * module with any is run.
+   */
+  async loadClasses(bytes) {
+    const e = this.exports;
+    const table = e.__indirect_function_table;
+    const module = await WebAssembly.compile(bytes);
+    const section = WebAssembly.Module.customSections(module, "dylink.0")[0];
+    if (!section) throw Error("loadClasses: not a module of classes (no dylink.0 section: wasm-ld -shared)");
+    const d = new Uint8Array(section);
+    let p = 0;
+    const leb = () => { let r = 0, s = 0, b; do { b = d[p++]; r += (b & 0x7f) * 2 ** s; s += 7; } while (b & 0x80); return r; };
+    let memorySize = 0, memoryAlign = 0, tableSize = 0;
+    while (p < d.length) {
+      const type = leb(), size = leb(), end = p + size;
+      if (type === 1) { memorySize = leb(); memoryAlign = leb(); tableSize = leb(); leb(); }   // WASM_DYLINK_MEM_INFO
+      p = end;
+    }
+    const missing = [];
+    const imports = {env: {}, "GOT.mem": {}, "GOT.func": {}};
+    const later = [];   // (GOT entries the module itself defines: set once it is there)
+    for (const imp of WebAssembly.Module.imports(module)) {
+      const own = e[imp.name];
+      if (imp.module === "env") {
+        if (imp.kind === "function") own ? imports.env[imp.name] = own : missing.push(imp.name);
+      } else if (imp.module === "GOT.func") {
+        const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
+        imports["GOT.func"][imp.name] = g;
+        if (typeof own === "function") g.value = this.tableSlot(own);
+        else later.push({g, name: imp.name, func: true});
+      } else if (imp.module === "GOT.mem") {
+        const g = new WebAssembly.Global({value: "i32", mutable: true}, 0);
+        imports["GOT.mem"][imp.name] = g;
+        if (own instanceof WebAssembly.Global) g.value = own.value;
+        else later.push({g, name: imp.name, func: false});
+      }
+    }
+    if (missing.length) return missing;
+    const align = 2 ** memoryAlign;
+    const raw = memorySize ? e.kern_alloc(memorySize + align) : 0;
+    const memoryBase = raw ? (raw + align - 1) & -align : 0;
+    if (memorySize) this.u8.fill(0, memoryBase, memoryBase + memorySize);
+    const tableBase = table.length;
+    if (tableSize) table.grow(tableSize);
+    Object.assign(imports.env, {
+      memory: this.memory, __indirect_function_table: table, __stack_pointer: e.__stack_pointer,
+      __memory_base: new WebAssembly.Global({value: "i32", mutable: false}, memoryBase),
+      __table_base: new WebAssembly.Global({value: "i32", mutable: false}, tableBase),
+    });
+    const instance = await WebAssembly.instantiate(module, imports);
+    for (const {g, name, func} of later) {
+      const x = instance.exports[name];
+      if (func ? typeof x !== "function" : !(x instanceof WebAssembly.Global)) missing.push(name);
+      else g.value = func ? this.tableSlot(x) : memoryBase + x.value;   // (a module's own data: relative to its base)
+    }
+    if (missing.length) return missing;
+    instance.exports.__wasm_apply_data_relocs?.();
+    instance.exports.__wasm_call_ctors?.();
+    this.refresh();
+    return [];
+  }
+  /** A slot of the function table that holds `fn` (one more slot for it). */
+  tableSlot(fn) {
+    const table = this.exports.__indirect_function_table;
+    const slot = table.grow(1);
+    table.set(slot, fn);
+    return slot;
+  }
+
   /** The localStorage key of an app's save slot: the page's folder keeps two games of one site apart. */
   storageKey(slot) {
     const path = String(globalThis.location?.pathname ?? "/").replace(/[^/]*$/, "");

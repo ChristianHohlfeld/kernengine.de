@@ -98,7 +98,7 @@ const cityShare = () => page.evaluate(() => new Promise(resolve => requestAnimat
 })));
 // Editing, before any Play: the viewport shows the game's world - its App runs (update only), the editor's camera
 // looks at the city it builds from the map, as Unreal shows a level's world in the editor. Its Blueprints run as their C++
-// classes, compiled into the editor (tools/build_studio.sh --classes-of): as fast as the game itself
+// classes, the module beside the editor loaded into it (tools/build_studio.sh, KernModule.loadClasses): as fast as the game itself
 const tier = await until(() => { const l = window.KernStudio.status?.worldPreview?.logic; return l?.graphs > 30 ? l : null; }, 120000);
 check(!!tier && tier.native === tier.graphs, `editing, the game's Blueprints run in the editor as their C++ classes, as in the game (${JSON.stringify(tier)})`);
 const previewed = await until(() => {
