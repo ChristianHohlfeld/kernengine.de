@@ -176,6 +176,16 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      musste annehmen, sie ändere jeden Speicher, und las jede Kette wie `self.corridors_[at].items[0].grid[it]` in jedem
      Durchlauf neu (nachgestellt mit clang -O3: 2 Multiplikationen je Durchlauf mit dem Aufruf, 0 ohne). Beide Wege stehen
      jetzt in `next()`. SpawnCity: 1,584 → 1,544 Mrd. Befehle (Quelle 1,215); `Terrain_elevation` 11,6 → 2,3 Mio.
+   - Gemessen am 2026-12-16 (clang 18, -O3, Kachel Schritt 160; callgrind): Projekt 119 ms, Quelle 104 ms (1,14);
+     1,558 gegen 1,230 Mrd. Befehle. Die 328 Mio. liegen fast ganz im Job einer Kachel (`run_tile` 876 gegen 671 Mio.):
+     `extract` +171 Mio. (586 gegen 414), `furnish` +62 Mio. (271 gegen 209), das Lesen der Kachel +28 Mio.
+     (`read_feature` 189 gegen `Decoder::step` 161). In `extract` ist es das Beschneiden: `clip_to_tile` 170 Mio., davon
+     `clip_pass` 98 Mio. selbst und `add_grown<Vec2>` 37 Mio. Im Maschinencode der Schleife von `clip_pass` stehen je
+     Durchlauf über die Quelle hinaus: der Schleifenwächter (`kern_pass`: Zähler lesen, vergleichen, erhöhen,
+     schreiben), die Länge der Liste neu gelesen, zwei Längenprüfungen (`cmov` auf `Zero<Vec2>`), die Prüfung auf den
+     f64-Weg (Länge über 2^53); dazu ist `clip_pass` in der Quelle in `extract` eingebaut, im Projekt ein Aufruf, und das
+     Wachsen der Liste (`add_grown`) ein Aufruf für sich. Der Wächter und die Längenprüfung sind Verhalten des
+     Blueprints (bitgenau in jeder Stufe): Sie fallen nur weg, wo der Erzeuger des C++ beweist, dass sie nichts ändern.
    - Offen, gemessen: Längenprüfung der Listenzugriffe (`List::operator[] const` 42 Mio. + `size()` 51 Mio.; Quelle 12),
      am meisten in `clip_pass` (zwei `List&`-Eingänge – der Compiler kann nicht ausschließen, dass `b` in `a` liegt),
      `read_geometry`, `extract`; die Schleifen-Grenze je Durchlauf (`kern_pass`: `count` null? 14 Mio.).
@@ -213,6 +223,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
      (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
      des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
+   - **Erledigt:** Der Compiler holt LLVM (104 MB) still. Vorher schrieb YoWASP jedes Stück in die Konsole (live über
+     1000 Zeilen): Der erste Schritt von `runClang` (der Treiber, `-###`) holt ohne die Optionen des Aufrufers. Der Worker
+     holt darum vorher selbst (`runClang(null, {}, {fetchProgress})`); `studio_play.mjs` prüft es (alt: 68 Zeilen, neu: 0).
    - **Erledigt:** Der Faden des Editors hielt beim Start jeder Übersetzung an (in der CI 0 Bilder in 2 s; die
      Prüfung nannte eine lange Aufgabe von 905 ms): `projectClassesInput` schreibt das Projekt als JSON (SpawnCity
      5 MB), und `json::append_number` suchte für jede Zahl die kürzeste Form mit bis zu 17 `snprintf`/`strtod`, auch für
