@@ -124,9 +124,7 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
 - Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
   Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
-  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte. Offen, klein:
-  `logicReveal` zeigt für einen Knoten, der in dieser Sitzung auf ein Funktionsblatt gesetzt wurde und noch an nichts
-  hängt, das Blatt der Events statt des Blatts, auf dem er steht.
+  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte.
 
 - Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
