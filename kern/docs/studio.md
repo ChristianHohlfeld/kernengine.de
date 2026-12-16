@@ -216,7 +216,8 @@ Projekt baut die Welt neu, sobald die Änderungen 1,5 s ruhen; Play und Simulate
 wieder. Startet das Programm nicht, sagt das Ausgabeprotokoll warum (einmal je Stand). Der Zustand: `worldPreview`
 (was die App sagt) in `status`.
 
-**Klassen.** Die Blueprints eines Projekts laufen im Editor als ihre C++-Klassen, wie im Spiel – nie im Interpreter.
+**Klassen.** Die Blueprints eines Projekts und eines Levels laufen im Editor als ihre C++-Klassen, wie im Spiel – nie im
+Interpreter und nie im JIT.
 Eine Klasse gilt für genau den Graphen, aus dem sie gebaut ist, mit seinen Bibliotheken (`logic::blueprint_key`). Hat
 ein Blueprint des Programms oder des Start-Levels keine im Editor – geändert oder neu –, übersetzt die Seite sie
 (`Studio::classes_missing`, im Status `classes`: `missing`, `of`): das C++, das auch der Bau schreibt
@@ -228,7 +229,9 @@ Dokumenten des Editors (Befehl `projectClassesInput`): Auf dem Faden des Editors
 Editor (`tools/build_compiler.sh`: `generated/compiler/`, veröffentlicht unter `/generated/compiler/`; das Paket
 `@yowasp/clang` in genau einer Version, die Header als `compile_kit.tar.gz`: `tools/compile_kit.sh`). Bis die Klassen
 geladen sind, bleibt die Welt im Viewport, wie sie war, und Play Project wartet und startet dann; Esc bricht das
-Warten ab. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
+Warten ab. Ebenso Play und Simulate eines Levels: Die Klassen seiner Blueprints (des Levels und seiner Actors) werden
+übersetzt, sobald Play oder Simulate sie braucht – hat das Projekt keine Blueprints, erst dann, vorher läuft nichts davon.
+Scheiterte die Übersetzung für diesen Stand, startet Play nicht und sagt warum. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
 (`logic::to_cpp_declared`, dieselbe Klasse ohne Rümpfe) und wird im Modul gerufen, das sie hat – jedes Modul von Klassen
 hält dafür alle Funktionen seiner Klassen und exportiert sie (`BlueprintClassesOf::loadable`, `wasm-ld --export-all`).
 SpawnCity, ein Wert in `settings` geändert: `settings`, `settings_cpp` und die App, rund 100 s im Browser. Was gerade übersetzt wird, was es gekostet hat und warum es scheiterte, steht im Ausgabeprotokoll und in der

@@ -916,6 +916,20 @@ bool Studio::play(game::SimMode mode, bool level) {
     for (const game::Actor& a : level_.actors) player |= a.controller.has_value();
     if (!player) { report("Nothing to control yet: drop a player from Content > Players (Soldier, Hover Car...) - simulating instead", "warn"); mode = game::SimMode::simulate; }
   }
+  // (the level's Blueprints run as their classes, never in the interpreter or the JIT: those the page still compiles
+  // first - Play or Simulate starts then, as Play Project does)
+  if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
+    std::string names;
+    for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
+    if (classes_failed_ == classes_state()) {   // (compiled and failed for this state: nothing to wait for - the log says why)
+      report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " cannot start: the classes of " + names + " could not be compiled", "error");
+      return false;
+    }
+    play_after_classes_ = AfterClasses{false, mode, level};
+    report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " starts once the classes of " + names + " are compiled");
+    return true;
+  }
+  play_after_classes_.reset();
   const bool networked = mode == game::SimMode::play && (net_remote_ || net_play_.players > 1);
   if (networked) {
     // Listen server: this world hosts; local players join through the in-process network.
@@ -967,9 +981,9 @@ bool Studio::play(game::SimMode mode, bool level) {
 }
 
 void Studio::stop() {
-  if (play_after_classes_) {   // (Play Project waits for classes being compiled: it does not start then)
-    play_after_classes_ = false;
-    report("Play Project will not start");
+  if (play_after_classes_) {   // (Play Project, Play or Simulate waits for classes being compiled: it does not start then)
+    report(play_after_classes_->project ? "Play Project will not start" : play_after_classes_->mode == game::SimMode::play ? "Play will not start" : "Simulate will not start");
+    play_after_classes_.reset();
   }
   if (project_play_) { stop_project(); return; }
   if (play_ == PlayState::editing) return;

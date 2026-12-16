@@ -91,6 +91,9 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   // would roll the marble past the coin. So the test sends no mouse event in Play.
   // (Play plays the project's game - Murmel has one; this checks the level in the editor: Play > Play Level)
   await cmd({cmd: "play", mode: "play", level: true});
+  // (the level's Blueprints run as their C++ classes: Play waits while the page compiles those the editor has not)
+  const started = await until(async () => (await state()).play?.state !== "editing", 300000);
+  check(started, "Play Level starts once the level's classes are compiled" + (started ? "" : " (" + JSON.stringify((await status()).classes ?? null) + ")"));
   check(await until(async () => /Level 1/.test((await status()).hud?.message ?? "")), "Play runs the level's Blueprint (its message: " + ((await status()).hud?.message ?? "-") + ")");
   // (every mouse movement the page sees from here on, and whether the pointer was locked: printed with the state below)
   await page.evaluate(() => { window.__moves = []; document.addEventListener("mousemove", e => window.__moves.push([e.movementX, e.movementY, !!document.pointerLockElement])); });
