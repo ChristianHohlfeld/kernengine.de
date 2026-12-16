@@ -101,6 +101,18 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   await page.evaluate(() => window.input.unlock());
   await told("lock", false);
   check(same(only(await take(), "lock").map(e => e[1]), [false]) && !(await page.evaluate(() => window.input.locked)), "giving the lock back is told");
+  // taken and given back at once - before the page hears of the lock, the browser says "free" at both events -: still
+  // told as it happened, taken, then given back (Play Project: Escape under the captured mouse stops it, studio_e2e.mjs)
+  await page.evaluate(() => {
+    const surface = document.getElementById("surface");
+    const back = () => { if (document.pointerLockElement === surface) document.exitPointerLock(); else setTimeout(back, 0); };
+    surface.addEventListener("pointerdown", back, {once: true});
+  });
+  await page.mouse.click(140, 130);
+  await told("lock", false);
+  await page.waitForTimeout(200);
+  const quick = only(await take(), "lock").map(e => e[1]);
+  check(same(quick, [true, false]) && !(await page.evaluate(() => window.input.locked)), `taken and given back at once: told both, in order (${JSON.stringify(quick)})`);
 
   // the device in use, seen anywhere in the window (the surface or not); a locked mouse says nothing
   const taken = () => page.evaluate(() => window.seen.splice(0));

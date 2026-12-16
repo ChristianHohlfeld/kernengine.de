@@ -86,7 +86,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser).
+Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -113,6 +113,11 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   (`tools/blueprint_module.sh`: `generated/spawncity.classes.wasm`, 4 MB); öffnet der Editor das Projekt, lädt er es in
   sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs`: LLVMs dynamisches Linken). Unverändert läuft SpawnCity im
   Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
+
+- Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
+  Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
+  Event des Fangens (schnelle Rechner, die CI ab 15.12.2026), sagten beide „frei“, und Escape beendete Play nicht – `main`
+  war davon rot (`input_e2e.mjs` prüft es jetzt direkt).
 
 Die Lücke, um die es geht:
 
@@ -185,6 +190,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      `KERN_SHARED` und nur in der Engine definiert. Gemessen (`studio_play.mjs`, Chromium headless, SwiftShader, zwei
      Kerne): ein Wert in `settings` geändert → `settings`, `settings_cpp` und die App übersetzt, 47 Klassen deklariert,
      in 100 s geladen, die Stadt steht wieder, alle 35 als Klasse; ganz übersetzt (3 MB) waren es 998 s.
+   - **Erledigt (#152):** die Übersetzungszeit der Klassen (wasi-sdk clang 19, ein Kern, SpawnCitys Klassen, 3 MB C++,
+     `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in `structs::field_count` (`nodes.h`), das von 96
+     Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das Objekt Byte für Byte gleich.
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
