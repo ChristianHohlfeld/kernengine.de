@@ -1295,6 +1295,9 @@ struct Writer {
   Shape& s;
   std::string out;
   std::vector<int> order;  // the nodes in the order the text names them
+  // (to_cpp_declared: each member function declared, not defined - and its name noted in `defined`)
+  bool declare = false;
+  std::vector<std::string> defined;  // the member functions the class defines, by name (to_cpp_declared)
 
   explicit Writer(Shape& shape) : s(shape) {}
 
@@ -2096,7 +2099,9 @@ struct Writer {
         }
         line(1, (f.exported.empty() ? std::string() : "KERN_EXPORT_AS(" + text_literal(f.exported) + ", " + text_literal(f.wire) + ") ") +
                     (f.job < 0 ? std::string() : "KERN_JOB_AS(" + std::to_string(f.job) + ") ") + std::string(f.overrides ? "KERN_OVERRIDE " : "") + std::string(f.pure ? "KERN_PURE " : "") +
-                    (f.outputs.empty() ? std::string("void") : f.name + "Result") + " " + f.name + "(" + args + ") {");
+                    (f.outputs.empty() ? std::string("void") : f.name + "Result") + " " + f.name + "(" + args + (declare ? ");" : ") {"));
+        defined.push_back(f.name);
+        if (declare) continue;
         // (its local variables: every call starts with them as they stand here)
         for (const FunctionPin& l : f.locals) line(2, cpp_type(declared(l)) + " " + l.name + " = " + literal(Value::from_json(l.value, declared(l), g), declared(l), g) + ";");
         // (a path that ends without a Return gives the outputs' defaults)
@@ -2113,7 +2118,9 @@ struct Writer {
       line(1, "KERN_EVENT(on" + id(i) + ", " + callee(i) + ")");
       std::string args;
       for (int k : at(i).data_out) args += (args.empty() ? "" : ", ") + cpp_type(TypeRef{at(i).out[static_cast<std::size_t>(k)].type, at(i).out[static_cast<std::size_t>(k)].of}) + " " + at(i).out[static_cast<std::size_t>(k)].id;
-      line(1, "void on" + id(i) + "(" + args + ") {");
+      line(1, "void on" + id(i) + "(" + args + (declare ? ");" : ") {"));
+      defined.push_back("on" + id(i));
+      if (declare) continue;
       body(i, 2);
       line(1, "}");
     }
@@ -2124,7 +2131,9 @@ struct Writer {
       else out += "\n";
       steps = true;
       const int c = at(i).place;
-      line(1, "void go" + id(i) + (at(i).exec_in.size() >= 2 ? "(Text entry) {" : "() {"));
+      line(1, "void go" + id(i) + (at(i).exec_in.size() >= 2 ? "(Text entry)" : "()") + (declare ? ";" : " {"));
+      defined.push_back("go" + id(i));
+      if (declare) continue;
       named_values(c, 2);
       bool returns = false;
       const int next = statement(i, at(i).exec_in.empty() ? 0 : at(i).exec_in.front(), c, 2, true, returns);
@@ -2136,7 +2145,10 @@ struct Writer {
     for (int i : s.by_id) loose = loose || (at(i).pure && at(i).readers.empty());
     if (loose) {
       section("values nothing reads");
-      line(1, "void detached() {");
+      line(1, declare ? "void detached();" : "void detached() {");
+      defined.push_back("detached");
+    }
+    if (loose && !declare) {
       named_values(s.detached, 2);
       for (int i : s.by_id)
         if (at(i).pure && at(i).readers.empty()) {
@@ -5805,6 +5817,21 @@ bool to_cpp(const Graph& g, const std::string& name, std::string& out, std::stri
     return false;
   }
   out = std::move(w.out);
+  return true;
+}
+
+bool to_cpp_declared(const Graph& g, const std::string& name, std::string& out, std::vector<std::string>* defined, std::string* error,
+                     const Library& lib) {
+  Shape shape(g, lib);
+  if (!shape.build()) {
+    if (error) *error = shape.error;
+    return false;
+  }
+  Writer w(shape);
+  w.declare = true;
+  w.write(name, false);
+  out = std::move(w.out);
+  if (defined) *defined = std::move(w.defined);
   return true;
 }
 

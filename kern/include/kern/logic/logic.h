@@ -1163,6 +1163,12 @@ bool link(const Graph& g, const Blueprints& all, Graph& out, std::string* error 
 /// `layout` false: the code alone, without the KERN_LAYOUT block that says where the nodes are in
 /// the graph view (what Studio shows; apply_cpp reads it back).
 bool to_cpp(const Graph& g, const std::string& name, std::string& out, std::string* error = nullptr, const Library& lib = library(), bool layout = true);
+/// The class to_cpp writes with each of its member functions declared, not defined, and no layout: the same class - its
+/// members, its types, the same layout of an object of it - for a module of classes compiled after one that has it, which
+/// calls it there (game::blueprint_classes, BlueprintClassesOf::declared). `defined`: the member functions to_cpp defines
+/// in the class, by name - a module that has the class keeps each of them, out of line and visible (its glue).
+bool to_cpp_declared(const Graph& g, const std::string& name, std::string& out, std::vector<std::string>* defined = nullptr,
+                     std::string* error = nullptr, const Library& lib = library());
 /// The Blueprint a C++ text is. False: `error` says what is not a Blueprint, with line and column.
 bool from_cpp(std::string_view text, Graph& out, std::string* name = nullptr, std::string* error = nullptr, const Library& lib = library(), const Blueprints& all = {});
 /// The Blueprint a C++ text is, as a change to `before`. A text without its KERN_LAYOUT block
@@ -1321,9 +1327,9 @@ void order_inputs(Function& f);
 /// class already - a step of the class that makes the engine run a handler -: that is the same
 /// visit.
 namespace beside {
-struct State {   // (one for the program: KERN_SHARED)
-  KERN_SHARED static inline u64 visit = 0;
-  KERN_SHARED static inline int depth = 0;
+struct State {   // (one for the program, defined by the engine - logic.cpp -, never by a module of classes: KERN_SHARED)
+  KERN_SHARED static u64 visit;
+  KERN_SHARED static int depth;
 };
 inline u64& visit() { return State::visit; }
 inline int& depth() { return State::depth; }
@@ -1339,6 +1345,13 @@ struct Visit {
 /// Code compiled into the binary: the class of the Blueprint with this content hash. A graph with
 /// that hash then runs as this class (Runtime::native), not in the interpreter or the JIT.
 void register_native_blueprint(u64 hash, NativeBlueprintFactory make);
+/// Is a class registered under this key (register_native_blueprint): a Blueprint with that key runs as it.
+bool native_blueprint_registered(u64 key);
+/// How many keys have a class: more once a module of classes is loaded (KernModule.loadClasses) - what was worked out
+/// from which Blueprints have a class is worked out again then.
+std::size_t native_blueprint_count();
+/// The keys that have a class (register_native_blueprint), in no order.
+std::vector<u64> native_blueprint_keys();
 /// Where the engine calls a function of a compiled Blueprint class by name, the class's glue says
 /// when the function itself begins (true) and when it has returned (false): what converts the
 /// arguments and the results is outside. For a host that measures the class's own work - a test

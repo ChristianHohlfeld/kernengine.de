@@ -38,6 +38,9 @@ examples=("$root/kern/games/spawncity/level/spawncity.kproject")
 if [ "$skip_wasm" = 0 ]; then
   "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "$wasm"
   for p in "${examples[@]}"; do "$root/tools/blueprint_module.sh" "$p" "$root/generated/$(basename "$p" .kproject).classes.wasm"; done
+  # (and the compiler of the classes the editor has not: a changed Blueprint's - generated/compiler, tools/build_compiler.sh;
+  # the page finds it at ../generated/compiler/ - kernengine.de/editor/ as generated/studio.html)
+  "$root/tools/build_compiler.sh" "$root/generated/compiler"
 fi
 trainer="${KERN_TRAINER_ID:-}"
 if [ -z "$trainer" ]; then
@@ -88,7 +91,7 @@ boot = """<script type="module">
 {
   const text = id => document.getElementById(id).textContent;
   window.KERN_SOURCES = {kern: text("kern-src-kern"), audio: text("kern-src-audio"), game: text("kern-src-game")};
-  startStudio({base64: text("kern-wasm").trim()}).catch(error => {
+  startStudio({base64: text("kern-wasm").trim(), compiler: new URL("../generated/compiler/", document.baseURI)}).catch(error => {
     const n = document.getElementById("engineNotice");
     n.style.display = "block";
     n.textContent = "Kern Studio failed to start: " + error.message;

@@ -5411,6 +5411,52 @@ TEST(logic_notation_tier_cases) {
   }
 }
 
+/// The class as to_cpp writes it, each body of a member function taken out - the line that opens it ends in ";", what
+/// follows down to its closing brace is gone: what to_cpp_declared must write (the same members, types and layout).
+static std::string bodies_out(const std::string& text) {
+  std::string out;
+  std::size_t at = 0;
+  bool in_class = false;
+  while (at < text.size()) {
+    const std::size_t end = text.find('\n', at);
+    const std::string line = text.substr(at, (end == std::string::npos ? text.size() : end) - at);
+    at = end == std::string::npos ? text.size() : end + 1;
+    if (line.starts_with("struct ") && line.ends_with(" {")) in_class = true;
+    else if (line == "};") in_class = false;
+    // (a member function at the class's indent opening its body - not a struct of it, KERN_STRUCT(...) {)
+    const bool opens = in_class && line.starts_with("  ") && line[2] != ' ' && line.ends_with(") {") && !line.starts_with("  KERN_STRUCT(") &&
+                       !line.starts_with("  KERN_PROJECT_STRUCT(");
+    if (!opens) { out += line + "\n"; continue; }
+    out += line.substr(0, line.size() - 2) + ";\n";
+    while (at < text.size()) {
+      const std::size_t e = text.find('\n', at);
+      const std::string body = text.substr(at, (e == std::string::npos ? text.size() : e) - at);
+      at = e == std::string::npos ? text.size() : e + 1;
+      if (body == "  }") break;
+    }
+  }
+  return out;
+}
+
+TEST(logic_notation_declared_is_the_class_without_bodies) {
+  // A class a module of classes has already is given to one compiled after it declared (game::blueprint_classes): the
+  // same class, its functions without their bodies - and those are the functions it names as the ones it defines.
+  int classes = 0;
+  for (const logic_cases::Case& c : logic_cases::cases()) {
+    const logic::Graph g = logic_cases::parse(c);
+    std::string full, declared, error;
+    std::vector<std::string> defined;
+    if (!logic::to_cpp(g, c.name, full, &error, logic::library(), false)) continue;
+    CHECK(logic::to_cpp_declared(g, c.name, declared, &defined, &error));
+    const std::string want = bodies_out(full);
+    if (declared != want) std::printf("%s: declared differs from the class without its bodies:\n%s----\n%s", c.name, declared.c_str(), want.c_str());
+    CHECK(declared == want);
+    for (const std::string& f : defined) CHECK(declared.find(" " + f + "(") != std::string::npos);
+    ++classes;
+  }
+  CHECK(classes > 50);
+}
+
 /// A graph that uses every node type of the library: each step entered from an event of its own,
 /// every input given a value that is not its default, and (wired) every exec output going on to
 /// a step and every data output read.
@@ -19533,6 +19579,76 @@ TEST(studio_logic_implements) {
 // the project, changes the level on an action (a key the editor hands the Engine's Input), keeps its value over both,
 // shows widgets (in the state; a click comes back as projectUi), is heard (the editor's audio is the App's mixer), and
 // Escape stops it - the editor's level and scene come back unchanged.
+// The editor's page compiles the classes its project's Blueprints have not (classesCompiler, docs/studio.md "Klassen"):
+// Play Project waits for them - the App's class here, which no module has - says so, and starts when they are in; the
+// status names them for the page, once for each state of the project; Esc ends the waiting. Nothing runs meanwhile.
+TEST(studio_play_project_waits_for_its_classes) {
+  StudioFixture f;
+  game::Level a = game::basic_level();
+  a.name = "Erstes";
+  logic::Graph spiel;
+  std::string error;
+  CHECK(logic::from_cpp("struct Spiel : virtual kern::Blueprint, virtual engine_game_runtime, kern::Implements<kern::App> {\n"
+                        "  // ---- types ----\n"
+                        "  KERN_STRUCT(Frame) {\n"
+                        "    f64 time = 0.0;\n"
+                        "    f32 dt = 0.0f;\n"
+                        "    u64 index = 0;\n"
+                        "  };\n"
+                        "\n"
+                        "  // ---- functions ----\n"
+                        "  struct startResult { bool result = false; };\n"
+                        "  KERN_OVERRIDE startResult start(Object<kern::Engine> engine = Object<kern::Engine>{}) {\n"
+                        "    return {true};\n"
+                        "  }\n"
+                        "\n"
+                        "  KERN_OVERRIDE void update(Object<kern::Engine> engine = Object<kern::Engine>{}, Frame frame = Frame{0.0, 0.0f, 0}) {\n"
+                        "  }\n"
+                        "};\n", spiel, nullptr, &error));
+  if (!error.empty()) std::printf("  studio_play_project_waits_for_its_classes: %s\n", error.c_str());
+  game::Project pr;
+  pr.name = "Wartet";
+  pr.levels = {"a.klevel"};
+  pr.start_level = "a.klevel";
+  pr.blueprints.push_back({"Spiel", spiel, ""});
+  CHECK(f.s->load_project_text(game::to_text(pr), {{"a.klevel", game::to_text(a)}}, &error));
+  auto run = [&](const char* cmd) {
+    json::Value c = json::Value::object();
+    c.set("cmd", cmd);
+    return f.s->command(c);
+  };
+  // (a host that compiles nothing: no classes asked for)
+  CHECK(!f.s->status()["classes"].is_object());
+  json::Value on = json::Value::object();
+  on.set("cmd", "classesCompiler");
+  on.set("on", true);
+  CHECK(f.s->command(on)["ok"].as_bool());
+  const json::Value classes = f.s->status()["classes"];
+  CHECK(classes.is_object() && classes["missing"].size() == 1 && classes["missing"][0].as_string() == "Spiel" && !classes["play"].as_bool());
+  // Play Project waits: nothing plays, the log says why, the page is told Play waits
+  CHECK(run("playProject")["ok"].as_bool());
+  f.frames(3);
+  CHECK(!f.s->playing_project() && f.s->status()["classes"]["play"].as_bool());
+  bool said = false;
+  const json::Value state = f.s->state();
+  for (const json::Value& e : state["log"].items()) said = said || e[1].as_string().starts_with("Play Project starts once the classes of Spiel are compiled");
+  CHECK(said);
+  // the text of the classes the page compiles: the App's
+  const json::Value text = run("projectClasses");
+  const bool whole = text["text"].as_string().find("struct Spiel") != std::string::npos && text["text"].as_string().find("KERN_OVERRIDE startResult start(") != std::string::npos;
+  if (!whole) {
+    const std::string t = text["text"].as_string();
+    const std::size_t at = t.find("Blueprint \"Spiel\"");
+    std::printf("  projectClasses: %s %s\n", text["error"].as_string().c_str(), t.substr(at == std::string::npos ? 0 : at, 600).c_str());
+  }
+  CHECK(text["ok"].as_bool() && whole);
+  // Esc: Play Project does not start when they are in
+  run("stop");
+  CHECK(!f.s->status()["classes"]["play"].as_bool());
+  f.frames(3);
+  CHECK(!f.s->playing_project());
+}
+
 TEST(studio_play_project) {
   StudioFixture f;
   game::Level a = game::basic_level(), b = game::basic_level();

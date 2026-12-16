@@ -86,7 +86,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: Klassen als Modul neben dem Editor, nachgeladen). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -122,8 +122,10 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 Die Lücke, um die es geht:
 
 - Eine Klasse gilt für genau den Graphen, aus dem sie gebaut wurde, samt seiner Bibliotheken (`logic::blueprint_key`).
-  Ein geänderter Blueprint und jeder, der ihn nutzt, läuft danach im JIT oder im Interpreter. In SpawnCity nutzt die App
-  (Blueprint „SpawnCity“) alle 34 Bibliotheken: Jede Änderung schickt mindestens die App in den Interpreter.
+  Ein geänderter Blueprint und jeder, der ihn nutzt, braucht eine neue Klasse; in SpawnCity nutzt die App alle 34
+  Bibliotheken, jede Änderung braucht also mindestens die App neu. Der Editor kompiliert sie im Browser (Schritt 5): Die
+  Welt des Spiels im Viewport und Play Project laufen nie im Interpreter. Offen: Play eines Levels ohne Projekt-App
+  (`LogicWorld` im Editor) nimmt noch JIT oder Interpreter, wo eine Klasse fehlt.
 - Gemessen am 2026-12-09 (nativ, g++ -O2, ein Thread, Testkachel mit 1192 Häusern, `tests/tempo/kachel.mjs … 320`):
   als Klassen Start 14–21 ms, Drohne gesetzt nach 135–179 ms, Stadt gebaut nach 0,48 s; im Interpreter Start 2,1–2,3 s,
   gesetzt nach 112–122 s, danach 87 ms je Frame. Faktor rund 800, etwa 1,6 µs je Knoten.
@@ -175,22 +177,31 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
    Web Worker –, als Modul von Klassen (`wasm-ld -shared`) in den laufenden Editor geladen. Bitgenau, weil es dieselbe
    Klasse ist; kein eigener Compiler daneben (verworfen: zu lang bis zur Reife, und ein zweiter Weg). Während kompiliert
    wird, läuft die alte Klasse weiter, nie der Interpreter. Teilschritte:
-   - **Erledigt (dieser Stand):** der Editor ist offen gebaut (`kern/build.sh --classes-loadable`, mit `--studio`
-     immer): `-fvisibility=default`, `--export-dynamic`, die gelinkten Teile der C-Bibliothek exportiert (ein erstes
-     Linken mit `--trace` sagt welche). Die Beispielprojekte kommen als Modul daneben, nicht mehr eingebaut;
-     `KernModule.loadClasses` verlinkt es (dylink.0, GOT.mem/GOT.func, Speicher über `kern_alloc`, Tabelle über
-     `table.grow`). Was dabei gilt: Eine Variable, deren Identität zählt, ist entweder `KERN_SHARED` und nicht in einem
-     Template über Typen (`beside::State`), oder es gibt sie nicht – die Klasse eines Engine-Objekts ist darum eine Zahl
-     aus ihrem C++-Namen (`EngineObjects::Kind`), keine Adresse: Im Modul (wasm-Standard `hidden`) wäre das Template
-     `KindTag<T>` eine eigene Kopie gewesen, und jedes Objekt „no object of that class“. Geprüft mit
-     `kern/games/spawncity/tests/studio_play.mjs` (alle 35 Blueprints als Klasse, Stadt steht, Play).
+   - **Erledigt (#153):** der Editor ist offen gebaut (`kern/build.sh --classes-loadable`, mit `--studio` immer):
+     `-fvisibility=default`, `--export-dynamic`, die gelinkten Teile der C-Bibliothek exportiert (ein erstes Linken mit
+     `--trace` sagt welche). Die Beispielprojekte kommen als Modul daneben, nicht mehr eingebaut; `KernModule.loadClasses`
+     verlinkt es (dylink.0, GOT.mem/GOT.func, Speicher über `kern_alloc`, Tabelle über `table.grow`). Die Klasse eines
+     Engine-Objekts ist eine Zahl aus ihrem C++-Namen (`EngineObjects::Kind`), keine Adresse: Im Modul (wasm-Standard
+     `hidden`) wäre `KindTag<T>` eine eigene Kopie gewesen.
+   - **Erledigt (dieser Stand):** der Editor kompiliert, was ihm fehlt. `Studio::classes_missing`
+     (`game::blueprints_without_class`) sagt, welche Blueprints des Programms und des Start-Levels keine Klasse haben;
+     die Seite gibt dem Worker die Dokumente und die Schlüssel, deren Klassen der Editor hat (`projectClassesInput`);
+     der Worker schreibt den Text selbst (`classes.wasm`: die Quellen von `tools/blueprint_cpp` für WebAssembly – Byte für
+     Byte derselbe Text wie `projectClasses` –, im Editor kostete das 2–7 s auf seinem Faden) und übersetzt ihn
+     (`compile_worker.mjs`, Compiler unter `generated/compiler/`: `tools/build_compiler.sh`); die Seite lädt das Modul. Die Welt im Viewport bleibt solange, Play
+     wartet und startet dann. Übersetzt werden nur die Klassen, die fehlen; die übrigen stehen deklariert im Text
+     (`logic::to_cpp_declared`: dieselbe Klasse ohne Rümpfe) und werden im Modul gerufen, das sie hat. Dafür hält jedes
+     Modul alle Funktionen seiner Klassen (`[[gnu::used]]`-Tabelle in ihrem Kleber, `BlueprintClassesOf::loadable`) und
+     exportiert alles (`wasm-ld --export-all`; was es selbst definiert, ruft es direkt, nie über einen eigenen Import),
+     und der Lader findet, was frühere Module definieren. Variablen, die eins fürs Programm sind (`beside::State`), sind
+     `KERN_SHARED` und nur in der Engine definiert. Gemessen (`studio_play.mjs`, Chromium headless, SwiftShader, zwei
+     Kerne): ein Wert in `settings` geändert → `settings`, `settings_cpp` und die App übersetzt, 47 Klassen deklariert,
+     in 100 s geladen, die Stadt steht wieder, alle 35 als Klasse; ganz übersetzt (3 MB) waren es 998 s.
    - **Erledigt (#152):** die Übersetzungszeit der Klassen (wasi-sdk clang 19, ein Kern, SpawnCitys Klassen, 3 MB C++,
      `-O0`): 82 s, davon 70 s im Frontend, und davon der größte Teil in `structs::field_count` (`nodes.h`), das von 96
      Feldern abwärts zählte. Aufwärts gezählt: 53 s (Frontend 45 s), das Objekt Byte für Byte gleich.
-   - **Als Nächstes:** der Editor kompiliert, was ihm fehlt (Branch `feat/klassen-im-browser`): `projectClasses` gibt
-     den Text, `compile_worker.mjs` übersetzt, die Vorschau und Play warten darauf. Gemessen (Chromium, ein Kern):
-     Compiler holen und ein leerer Text 14 s; SpawnCitys ganze Klassen (3 MB) dauern Minuten – darum danach nur die
-     geänderten Klassen samt denen, die sie nutzen, die übrigen nur deklariert und aus dem geladenen Modul gerufen.
+   - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
+     „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.
 6. Spezialisierung, nur wo gemessen: Konstanten, direkt gebundene Aufrufe, Einbauen über Blueprint-Grenzen.
 7. „Package Game“ baut kompiliert.

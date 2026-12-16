@@ -1159,12 +1159,26 @@ json::Value Studio::status() {
     pp.set("logic", program_logic(project_program()));
     s.set("projectPlay", std::move(pp));
   }
+  // (the project's Blueprints that have no class in the editor yet: the page compiles them - classes_missing; "of" names
+  // this state of the project, so the page compiles each once)
+  if (play_ == PlayState::editing && !project_play_ && !project_.blueprints.empty() && classes_failed_ != classes_state()) {
+    if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
+      json::Value c = json::Value::object();
+      json::Value names = json::Value::array();
+      for (const std::string& n : missing) names.push(n);
+      c.set("missing", std::move(names));
+      c.set("of", classes_state());
+      c.set("play", play_after_classes_);
+      s.set("classes", std::move(c));
+    }
+  }
   if (project_preview_) {   // (the game's world in the viewport while editing: what its App says, not drawn by the page)
     json::Value wp = json::Value::object();
     json::Value widgets;
     if (!json::parse(project_preview_->host.widgets_json(), widgets)) widgets = json::Value::array();
     wp.set("widgets", std::move(widgets));
     wp.set("logic", program_logic(preview_program()));
+    wp.set("since", preview_started_ms_);
     s.set("worldPreview", std::move(wp));
   }
   {   // (what the last frame drew: the viewport's Stats, and how a test sees that a world is drawn, not only loaded)
@@ -1335,7 +1349,7 @@ json::Value Studio::run(const json::Value& c) {
   auto view_index = [&]() { return c["viewport"].is_number() ? clamp(static_cast<u32>(num("viewport")), 0u, 3u) : active_view_; };
   if (name.rfind("logic", 0) == 0) return logic_command(name, c);
   if (name.rfind("trainer", 0) == 0) return trainer_command(name, c);
-  if (name == "projectNew" || name == "projectOpen" || name == "projectSave" || name == "projectSaved" || name == "projectSet" ||
+  if (name == "projectNew" || name == "projectOpen" || name == "projectSave" || name == "projectSaved" || name == "projectClasses" || name == "projectClassesState" || name == "classesCompiler" || name == "projectClassesInput" || name == "projectSet" ||
       name == "projectBlueprint" || name == "projectFolder")
     return project_command(name, c);
 

@@ -596,11 +596,22 @@ class Studio {
   u64 preview_scene_rev_ = 0, preview_project_rev_ = 0;
   std::string preview_level_;        // the level the preview started from (an edit: another text)
   f64 preview_changed_ms_ = -1;      // the last edit while previewing (a new start once they pause)
+  f64 preview_started_ms_ = 0;       // when the world shown now started (status worldPreview.since)
   std::string preview_refused_;      // the state a preview failed for, and why (not tried again for it)
-  // The program Blueprints that ran as their classes (built into the editor) in the project's last preview, and the
-  // project they are of: a change that makes one of them run in the interpreter pauses the preview (start_world_preview).
-  std::vector<std::string> preview_native_;
-  std::string preview_native_of_;
+  // The project's Blueprints - its program's and its start level's - that have no class in the editor yet (changed, or
+  // new): the page compiles their C++ (projectClasses) and loads the classes into the editor (kern/docs/studio.md
+  // "Klassen"). Until then the game's world in the viewport stays as it was and Play Project waits; nothing of the game
+  // runs in the interpreter. Worked out again when the project, the scene or the classes the editor has change.
+  std::string classes_of_;
+  std::vector<std::string> classes_missing_;
+  bool play_after_classes_ = false;   // Play Project was asked for while they were compiled: it starts when they are in
+  std::string classes_failed_;        // the state of the project (classes_state) whose classes could not be compiled
+  // Does the host compile the classes the editor has not (the page with its compiler: classesCompiler)? A host that does
+  // not - a test of the editor's C++ - runs the project's Blueprints as the runtime finds them.
+  bool compiles_classes_ = false;
+  const std::vector<std::string>& classes_missing();
+  /// The state of the project the classes are compiled for: its revision and the scene's (an edit: another).
+  std::string classes_state() const { return std::to_string(project_rev_) + " " + std::to_string(scene_revision_); }
   void update_world_preview(f64 now_ms);
   bool start_world_preview();
   void stop_world_preview();
