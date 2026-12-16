@@ -64,7 +64,7 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 |---|---|
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
 | Aufstehen, HD-1910 | **erste Stufe des Dauerauftrags**: beginnt als Pollens `alpha_stand` (`startFrom`, `--warmstart-von`; der Kritiker neu, der Akteur wartet 30 Runden; Streuung 0,2) und lernt nach Pollens Rezept auf der HD-1910-Ente weiter, gezählt ab Runde 4000, Ende nach 3 bestandenen Prüfungen in Folge. Von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen, und das Netz stützt sich auf den Kopf (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Bis dahin steht `alpha_stand` in `kern_robotd`; er besteht die Prüfung auf der HD-1910-Ente (64 von 64, die CI hält es). |
-| velstand, HD-1910 | **zweite Stufe des Dauerauftrags**: beginnt als der bestandene Läufer und ahmt ihn und den bestandenen HD-1910-Aufsteher nach (ohne ihn `alpha_stand`). Bestehen frühestens ab Runde 1400, höchstens 6000 Runden. |
+| velstand, HD-1910 | **zweite Stufe des Dauerauftrags**: beginnt als der HD-1910-Läufer, den `kern_robotd` fährt (`kern/policies/velocity_hd1910.onnx`; mag hält keinen bestandenen Läufer mit Lerner, `teachers` in `lehrer_remote.py`), Kritiker neu, Streuung 0,2, und ahmt ihn und den bestandenen HD-1910-Aufsteher nach (ohne ihn `alpha_stand`). Bestehen frühestens ab Runde 1400, höchstens 6000 Runden. |
 
 `kern_robotd` fährt die Gangart `alpha`: Kerns HD-1910-Läufer und zum Aufstehen Pollens `alpha_stand`.
 Der ist für XL330-Servos trainiert, nicht für die HD-1910. Im Studio und im Spiel wählt Details › Robot
@@ -212,6 +212,11 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
      (`studio_e2e`: „the editor stays as quick meanwhile“, 0 Bilder in 2 s; im zweiten Lauf 6). Lokal nie nachgestellt
      (zwei Kerne: 8–11 Bilder je Sekunde während der ganzen Übersetzung). Die Prüfung nennt jetzt die langen Aufgaben
      des Fadens der Seite (`longtask`), damit der nächste Fehlschlag die Ursache zeigt.
+   - **Erledigt:** Der Faden des Editors hielt beim Start jeder Übersetzung an (in der CI 0 Bilder in 2 s; die
+     Prüfung nannte eine lange Aufgabe von 905 ms): `projectClassesInput` schreibt das Projekt als JSON (SpawnCity
+     5 MB), und `json::append_number` suchte für jede Zahl die kürzeste Form mit bis zu 17 `snprintf`/`strtod`, auch für
+     ganze Zahlen. Ganze Zahlen unter 2^53 schreibt es jetzt direkt, Byte für Byte derselbe Text (eine Million Zahlen und
+     SpawnCitys Projekt verglichen): nativ 190–300 → 35 ms für die 5 MB.
    - **Als Nächstes:** die Übersetzung schneller (die App allein ist 356 KB C++; vorgefertigte Header) und die Grenze
      „geänderter Blueprint gegen Klassen“ messen – über Blueprint-Grenzen wird im neuen Modul nicht eingebaut.
    Grenze „geänderter Blueprint gegen Klassen“: zuerst 10, dann enger.

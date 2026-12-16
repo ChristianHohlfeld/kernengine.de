@@ -264,19 +264,28 @@ PASSED_DIR = Path(__file__).resolve().parent.parent.parent/"build-hip"/"bestande
 # the one network's stand-up teacher until a stand-up network trained for them passed (docs/lehrer.md section 12).
 POLLENS_STAND = Path(__file__).resolve().parent.parent/"third_party"/"microduck"/"alpha_stand.onnx"
 POLLENS_STAND_PASSES = ("xl330","hd1910")
+# The walking networks the robot runs (kern_robotd, game::walker_policy_of: kern/policies/velocity_<servo>.onnx), each one
+# that passed mag's check. Where mag keeps no passed walking network of the servos with its learner, the one network
+# begins as this one and learns from it (docs/lehrer.md section 12).
+ROBOT_WALKERS = Path(__file__).resolve().parent.parent/"policies"
 
 def teachers(servo):
-    """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from: the walking
-    network that passed mag's check and its learner as the start; the stand-up network that passed it, else
-    Pollen's alpha_stand where that passes it (POLLENS_STAND_PASSES) - {"walk", "stand", "start"} paths, or a
-    sentence saying what is missing."""
+    """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from and begins as: the walking
+    network that passed mag's check and its learner as the start - or, where mag keeps none with its learner, the walking
+    network the robot runs (ROBOT_WALKERS), which is then the start too (its critic begins fresh: kern_lehrer --warmstart-von
+    with a network); the stand-up network that passed it, else Pollen's alpha_stand where that passes it
+    (POLLENS_STAND_PASSES) - {"walk", "stand", "start"} paths, or a sentence saying what is missing."""
     name = servo or "xl330"
     walk, stand = PASSED_DIR/("velocity-"+name), PASSED_DIR/("standup-"+name)
     standing = stand/"n.onnx" if (stand/"n.onnx").is_file() or name not in POLLENS_STAND_PASSES else POLLENS_STAND
-    missing = [str(p) for p in (walk/"n.onnx", walk/"learner.ckpt", standing) if not p.is_file()]
+    if (walk/"n.onnx").is_file() and (walk/"learner.ckpt").is_file():
+        walking, start = walk/"n.onnx", walk/"learner.ckpt"
+    else:
+        walking = start = ROBOT_WALKERS/("velocity_"+name+".onnx")
+    missing = [str(p) for p in dict.fromkeys((walking, standing)) if not p.is_file()]
     if missing:
         return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check; mag has no %s" % (name, ", ".join(missing))
-    return {"walk": walk/"n.onnx", "stand": standing, "start": walk/"learner.ckpt"}
+    return {"walk": walking, "stand": standing, "start": start}
 
 def own_servos():
     """One's own servos this checkout has a profile of, by name (GET /v1/info: what a training may name)."""
@@ -678,17 +687,22 @@ class Job:
                                 # Its teachers and its start, copied into the job at its first start: a network
                                 # that passes later does not change a training under way (kern_lehrer
                                 # --lehrer-stand, --lehrer-lauf, --warmstart-von; docs/lehrer.md section 12).
-                                kept = {"stand":self.dir/"lehrer_stand.onnx","walk":self.dir/"lehrer_lauf.onnx","start":self.dir/"warmstart.ckpt"}
-                                if not all(p.is_file() for p in kept.values()):
+                                # The start is a learner (warmstart.ckpt) or a network (warmstart.onnx); it is given on
+                                # every start too: kern_lehrer begins from it once, and a network's fresh critic is
+                                # waited for also after a resume.
+                                kept = {"stand":self.dir/"lehrer_stand.onnx","walk":self.dir/"lehrer_lauf.onnx"}
+                                starts = [p for p in (self.dir/"warmstart.ckpt",self.dir/"warmstart.onnx") if p.is_file()]
+                                if not all(p.is_file() for p in kept.values()) or not starts:
                                     found = teachers(cfg.get("servo"))
                                     if isinstance(found,str):
                                         raise RuntimeError(found)
+                                    kept["start"] = self.dir/("warmstart.onnx" if found["start"].suffix == ".onnx" else "warmstart.ckpt")
                                     for k,p in kept.items():
                                         shutil.copyfile(found[k],p.with_suffix(".new"))
                                         os.replace(p.with_suffix(".new"),p)
-                                cmd += ["--lehrer-stand",str(kept["stand"]),"--lehrer-lauf",str(kept["walk"])]
-                                if not resume.is_file():
-                                    cmd += ["--warmstart-von",str(kept["start"])]
+                                else:
+                                    kept["start"] = starts[0]
+                                cmd += ["--lehrer-stand",str(kept["stand"]),"--lehrer-lauf",str(kept["walk"]),"--warmstart-von",str(kept["start"])]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:
                                 with self.lock:
                                     if self.stop.is_set():

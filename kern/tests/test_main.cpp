@@ -1722,6 +1722,20 @@ TEST(json_numbers_match_javascript) {
   CHECK(num(4294967295.0) == "4294967295");
   CHECK(num(1.7976931348623157e308) == "1.7976931348623157e+308");
   CHECK(num(NAN) == "null");
+  // integers below 2^53 are written without the search (json.cpp): the same text as the search writes - their digits
+  CHECK(num(-1) == "-1" && num(7) == "7" && num(1000) == "1000" && num(-250000) == "-250000");
+  CHECK(num(9007199254740991.0) == "9007199254740991" && num(-9007199254740991.0) == "-9007199254740991");
+  CHECK(num(9007199254740992.0) == "9007199254740992");   // (2^53: written by the search)
+  CHECK(num(1e15) == "1000000000000000" && num(123456789012345.0) == "123456789012345");
+  // ... for many: the text read back is the number, and it is the shortest (the search's - its digits, no trailing ".0")
+  u64 seed = 0x9e3779b97f4a7c15ull;
+  bool same = true;
+  for (int i = 0; i < 20000 && same; ++i) {
+    seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+    const i64 n = static_cast<i64>(seed >> (11 + (seed & 31))) * ((seed >> 7) & 1 ? -1 : 1);
+    same = num(static_cast<f64>(n)) == std::to_string(n);
+  }
+  CHECK(same);
 }
 
 TEST(json_base64_carries_binary_data) {
