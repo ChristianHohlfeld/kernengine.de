@@ -146,8 +146,8 @@ export async function startStudio({url = null, base64 = null, bytes = null, comp
   const engine = new StudioEngine(kern);
   const page = new StudioPage(kern, engine, () => base64 ?? toBase64(bytes));
   page.compiler = compiler;   // (the folder of the compiler of the project's classes: compile_worker.mjs, tools/build_compiler.sh)
-  if (compiler) engine.command({cmd: "classesCompiler", on: true});
   page.start();
+  if (compiler) engine.command({cmd: "classesCompiler", on: true});   // (the editor is there once the page started it)
   applyAudioPrefs(engine);  // music / effects switches remembered on this device
   window.KernStudio = page.api();
   engine.loadPolicies().catch(() => {});
