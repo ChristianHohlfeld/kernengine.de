@@ -57,6 +57,27 @@ Kern Studio, von der Ente selbst ausgeliefert.
 Ohne Ente: `kern_robotd --virtual --web kern/web --policies kern/third_party/microduck` – derselbe Daemon
 auf dem HD-1910-Simulator mit virtueller IMU-Platine.
 
+## Der erste Start
+
+Das Panel beginnt mit **Erster Start**: die Schritte vom nackten Board bis zur laufenden Ente, in der
+Reihenfolge, in der man sie tut. Was erledigt ist, hat seinen Haken – von selbst, aus dem, was die Ente erlebt
+hat (`onboarding.json`, Kalibrierdatei); der nächste offene Schritt ist hervorgehoben, sagt in einem Satz, was
+zu tun ist, und *Öffnen* bringt zum Abschnitt des Panels, der es tut.
+
+1. **Kern auf der Ente installieren** – der Befehl von oben zum Kopieren (solange keine Ente verbunden ist).
+2. **Mit der Ente verbinden** – Abschnitt Verbindung.
+3. **Servo-Nullpunkte**, 4. **IMU-Einbaulage**, 5. **Für die Laufzeit freigegeben** (`motion_enabled`),
+   6. **Gamepad** (optional: hält die anderen nie auf), 7. **Not-Aus ausprobiert** (*Alle loslassen*),
+   8. **Gestanden** (3 s auf Kerns Regler), 9. **Ein paar Schritte gelaufen** (5 s) – die Checkliste des Daemons.
+10. **Gewogen** – die Anzeige der Waage (kg, 0,5 bis 1,5; `weight`). Daneben steht, wofür das Laufnetz
+    trainiert ist (`robot_mass_kg` aus seiner Datei: 0,82 kg), was eine Ente mit HD-1910-Servos wiegt
+    (das Profil: 0,782 bis 0,82 kg) und der Unterschied in Gramm und Prozent. Beurteilt wird hier nichts:
+    Ob ein Netz ein anderes Gewicht trägt, prüft der Lehrer (`kern_lehrer --eval NETZ --profil hd1910 --masse KG`).
+11. **Einen Servo vermessen** (optional, am Prüfstand) – die Messfahrt unten, noch von der Kommandozeile.
+
+Test: `kern/tests/e2e/robot_panel_e2e.mjs` geht den ersten Start im Browser gegen `kern_robotd --virtual`
+durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemon.
+
 ## Das Panel
 
 - **Verbindung**: Adresse, Vertrauen (https), Akku (Mittel der Servospannungen, 6,6 V leer – 8,2 V voll wie

@@ -506,6 +506,10 @@ jobs:
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771
           # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8771
+          # the Roboter panel's first start against the duck's own daemon on the virtual duck (docs/roboter.md)
+          sudo apt-get install -y -q libssl-dev || true
+          KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
+          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd"
           # the native export: a game whose Blueprints run as their compiled C++ classes
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/export_e2e.mjs http://127.0.0.1:8771/generated/native_export.html
       - name: Keep the screenshots
