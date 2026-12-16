@@ -501,13 +501,22 @@ class RemoteTest(unittest.TestCase):
         # Without them mag says what is missing; with them they are copied into the job at its first
         # start and handed to the trainer - the teachers on every start, the start only on the first.
         passed=self.root/"bestanden"
-        with patch.object(remote,"PASSED_DIR",passed):
+        pollens=self.root/"alpha_stand.onnx";pollens.write_bytes(b"pollens alpha_stand")
+        with patch.object(remote,"PASSED_DIR",passed),patch.object(remote,"POLLENS_STAND",pollens):
             code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910"})
             self.assertEqual(code,400)
-            self.assertIn("standup-hd1910",json.dumps(body))
-            for d,files in (("velocity-hd1910",("n.onnx","learner.ckpt")),("standup-hd1910",("n.onnx",))):
-                (passed/d).mkdir(parents=True)
-                for f in files:(passed/d/f).write_bytes(d.encode()+b"/"+f.encode())
+            self.assertIn("velocity-hd1910",json.dumps(body))
+            # A servo on which Pollen's alpha_stand does not pass the check needs its own stand-up network.
+            code,_,body=self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910-b"})
+            self.assertEqual(code,400)
+            self.assertIn("standup-hd1910-b",json.dumps(body))
+            # Without a stand-up network of its own, a servo on which alpha_stand passes learns from Pollen's.
+            (passed/"velocity-hd1910").mkdir(parents=True)
+            for f in ("n.onnx","learner.ckpt"):(passed/"velocity-hd1910"/f).write_bytes(b"velocity-hd1910/"+f.encode())
+            self.assertEqual(remote.teachers("hd1910")["stand"],pollens)
+            # One that passed for it comes first.
+            (passed/"standup-hd1910").mkdir(parents=True)
+            (passed/"standup-hd1910"/"n.onnx").write_bytes(b"standup-hd1910/n.onnx")
             argv=self.root/"argv"
             Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
             self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910","iterations":300})[0],200)

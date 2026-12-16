@@ -14885,6 +14885,41 @@ TEST(lehrer_standup_starts_as_pollens_recipe_does) {
 // a body command only while the twist is a standing env's; falling over ends an episode only in its
 // first 100 iterations, lying for 8 s always; its toppling shoves come every 4 to 8 s; and every term it
 // declares it reports, the fourteen of the layer among them. (The formulas: tools/referenz/velstand_soll.py.)
+// A checkpoint continues after its ducks' episodes have ended and begun again: what a task carries over a reset
+// (Task::carried - joint_torque_rate_l2's torques before) goes with the saved episode, and the replay is bit for bit
+// (mag, 16.12.2026: from iteration 3000, where that term has its weight, a stand-up training did not continue).
+// Without the carried torques the replay of the second episode gives another return: load_episode refuses.
+TEST(lehrer_a_checkpoint_continues_with_what_the_task_carries_over_a_reset) {
+  for (const char* task : {"standup", "velstand"}) {
+    const lehrer::Recipe recipe = lehrer::recipe_for(task);
+    std::unique_ptr<lehrer::DuckEnv> a = lehrer::make_env(recipe, 5, 1), b = lehrer::make_env(recipe, 5, 1);
+    lehrer::prepare_env(*a, recipe, a->task().curriculum_end());
+    a->enable_checkpoint();
+    f32 act[lehrer::kActions];
+    u64 noise = 99;
+    auto action = [&]() {  // (a twitching duck: its servos' torques change from tick to tick)
+      for (f32& x : act) { noise = noise * 6364136223846793005ull + 1442695040888963407ull; x = static_cast<f32>((noise >> 40) & 0xffff) / 65535.0f - 0.5f; }
+    };
+    for (i32 episode = 0; episode < 2; ++episode) {
+      a->reset();
+      for (i32 t = 0; t < 12; ++t) {
+        action();
+        const lehrer::Env::Step r = a->step(act);
+        CHECK(!r.terminal && !r.timeout);
+      }
+    }
+    CHECK(!a->task().carried().empty());
+    const std::vector<u8> saved = a->save_episode();
+    CHECK(b->load_episode(saved.data(), saved.size()));
+    for (i32 t = 0; t < 10; ++t) {
+      action();
+      const lehrer::Env::Step ra = a->step(act), rb = b->step(act);
+      CHECK(std::memcmp(&ra.reward, &rb.reward, sizeof ra.reward) == 0);
+      CHECK(std::memcmp(a->observation(), b->observation(), sizeof(f32) * lehrer::kObs) == 0);
+    }
+  }
+}
+
 TEST(lehrer_velstand_episodes_are_pollens_recipes) {
   {
     const std::unique_ptr<lehrer::Task> t = lehrer::make_velstand_task();

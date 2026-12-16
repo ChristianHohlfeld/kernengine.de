@@ -25,6 +25,7 @@
 
 #include "kern/core/dmath.h"
 #include "kern/game/walker.h"
+#include "kern/lehrer/checkpoint.h"
 #include "kern/lehrer/env.h"
 
 namespace kern::lehrer {
@@ -104,6 +105,25 @@ class StandupTask final : public Task {
 
   // The last stages (the body command's full range, the refinements' final weights) begin at 4000.
   i32 curriculum_end() const override { return 4000; }
+
+  // (gentle_rise's trunk speed and joint_torque_rate_l2's torques before: kept across a reset, as the recipe's)
+  std::vector<u8> carried() const override {
+    checkpoint::Writer w;
+    w.scalar(previous_vz_);
+    w.vector(std::vector<f32>(previous_torque_, previous_torque_ + kActions));
+    w.scalar(u8{have_vz_}); w.scalar(u8{have_torque_});
+    return std::move(w.bytes);
+  }
+  bool carry(const u8* data, std::size_t size) override {
+    checkpoint::Reader r{data, size};
+    std::vector<f32> torque;
+    u8 vz = 0, tq = 0;
+    if (!r.scalar(previous_vz_) || !r.vector(torque, kActions) || torque.size() != kActions || !r.scalar(vz) || !r.scalar(tq) || !r.end()) return false;
+    std::memcpy(previous_torque_, torque.data(), sizeof previous_torque_);
+    have_vz_ = vz != 0;
+    have_torque_ = tq != 0;
+    return true;
+  }
 
   void progress(i32 iteration) override {
     // mjlab runs the curricula at resets with common_step_counter (env steps): this iteration's

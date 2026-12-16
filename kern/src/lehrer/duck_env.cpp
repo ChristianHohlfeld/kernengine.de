@@ -101,6 +101,7 @@ void DuckEnv::reset() {
     reset_rng_ = rng_.state;
     reset_progress_ = training_progress_;
     reset_push_scale_ = push_scale;
+    reset_carry_ = task_->carried();
     replay_progress_.clear(); replay_push_.clear(); replay_actions_.clear();
   }
   const Task::Start s = task_->reset(rng_);
@@ -316,7 +317,7 @@ Env::Step DuckEnv::step(const f32* action) {
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_) return {};
   checkpoint::Writer w;
-  w.scalar(u32{1}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_);
+  w.scalar(u32{2}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_); w.vector(reset_carry_);
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -330,9 +331,10 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   f32 initial_push=0, current_push=0, expected_return=0;
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
+  std::vector<u8> carry;   // (version 1 has none: what the task carried was not saved)
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || version!=1 || !r.scalar(seed) || !r.scalar(initial) ||
-      !r.scalar(initial_push) || !r.scalar(current) || !r.scalar(current_push) ||
+  if (!r.scalar(version) || (version!=1 && version!=2) || !r.scalar(seed) || !r.scalar(initial) ||
+      !r.scalar(initial_push) || (version==2 && !r.vector(carry,4096)) || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||
       !r.vector(obs,kObs) || !r.vector(critic,critic_.size()) || !r.end() ||
@@ -352,6 +354,7 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   checkpoint_enabled_=true;
   rng_.state=seed;
   apply(initial,initial_push);
+  if(!task_->carry(carry.data(),carry.size()))return false;
   reset();
   for(std::size_t i=0;i<progress.size();++i){
     apply(progress[i],pushes[i]);
