@@ -241,7 +241,7 @@ Was das Studio anbietet, sagt ihm der Dienst – nichts davon steht ein zweites 
 | `servos`, `ownServos` | die Servos des Trainers mit Namen (`SERVOS`) und die eigenen, deren Profil `kern/servos/<name>.json` in mags Checkout liegt |
 | `envsMax` | Enten je Worker, höchstens: 4096 in allen, durch die Worker geteilt und abgerundet |
 
-Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`validate`):
+Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`validate`, HTTP 400 mit `{"error": …}`; nimmt er eine Stufe des Dauerauftrags nicht, schreibt das Update seinen Grund ins Protokoll und damit in mags Bericht: „the service did not take the standing order: <Grund> (…)“):
 
 | Feld | Bedeutung |
 |---|---|
