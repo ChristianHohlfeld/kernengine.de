@@ -110,6 +110,11 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
+- `studio_e2e`, „a marquee selects everything inside“ (in der CI ab und zu rot): Die Ursache lag in der Prüfung davor.
+  Beim Fliegen mit der rechten Maustaste ist die Maus gefangen, und headless Chrome meldet dann eigene Bewegungen in Paaren
+  von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
+  der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
+  jetzt wieder her.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
