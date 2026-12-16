@@ -175,6 +175,10 @@ if "endAfterPasses" in order:
     job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
 if "endNotBefore" in order:
     job["endNotBefore"] = order["endNotBefore"]       # ... counted from this round on (the recipe's curricula are through)
+if "initStd" in order:
+    job["initStd"] = order["initStd"]                 # the action noise it begins with (kern_lehrer --init-std)
+if "startFrom" in order:
+    job["startFrom"] = order["startFrom"]             # the network it begins as (lehrer_remote.py: Pollen's alpha_stand)
 print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then

@@ -237,8 +237,8 @@ void begin_practice(Ppo& learner, const Recipe& recipe) {
   learner.set_actor_frozen(learner.iteration() < recipe.critic_warmup);
 }
 
-void before_learning(Ppo& learner, const Recipe& recipe) {
-  learner.set_actor_frozen(recipe.imitate && learner.iteration() < recipe.critic_warmup);
+void before_learning(Ppo& learner, const Recipe& recipe, bool fresh_critic) {
+  learner.set_actor_frozen((recipe.imitate || fresh_critic) && learner.iteration() < recipe.critic_warmup);
 }
 
 }  // namespace kern::lehrer
