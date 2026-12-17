@@ -103,6 +103,7 @@ const vpCenter = async (page, i = 0) => {
   // Fly mode: hold the right mouse button and W.
   const c = await vpCenter(page);
   const before = (await status(page)).camera.position;
+  const looked = (await status(page)).camera;   // (where it looked: put back below)
   await page.mouse.move(c.x, c.y);
   await page.mouse.down({button: "right"});
   await page.keyboard.down("KeyW");
@@ -116,6 +117,12 @@ const vpCenter = async (page, i = 0) => {
   const after = (await status(page)).camera.position;
   const flown = Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]);
   check(flown > 1, `right mouse + W flies the camera (${flown.toFixed(1)} m)`);
+  // (the checks below look where the camera looked before: the right button locks the pointer, and headless Chrome's own
+  // moves under the lock come in pairs of some 350 px there and back - measured: [370,341],[-370,-341] - which the
+  // camera's pitch, held at its limits, does not take back to where it was. In the CI it once ended looking up 70
+  // degrees: the marquee further down then held nothing but the sky. What a locked pointer turns is checked next, with
+  // moves as the browser reports them.)
+  await cmd(page, {cmd: "viewCamera", viewport: 0, position: after, yaw: looked.yaw, pitch: looked.pitch});
   check((await state(page)).tool === "translate", "W while flying does not switch tools");
   check(await page.locator(".menu").count() === 0, "a right-drag does not open the context menu");
   // A camera drag locks the pointer, as in Unreal: no screen edge stops the turn, and releasing the
@@ -1317,9 +1324,15 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await page.click("#trainerBtn");
   check(await until(async () => !!(await state(page)).trainer && await row.locator("[data-level]").isEnabled()), "Lehrer: the workspace lists the motion of the Micro Duck level");
   await row.locator("[data-level]").click();
-  check(await until(async () => { const t = await state(page); return !t.trainer && t.play.state === "simulating"; }), "Lehrer: In the level - the level is simulated");
-  const busy = await cmd(page, {cmd: "trainerPlay", move: "nod"});
-  check(busy.ok || busy.error === "a scripted move is already running", "Lehrer: the level's Micro Duck plays the motion" + (busy.ok ? "" : ` (${busy.error})`));
+  // (Simulate waits while the page compiles the classes of the level's Blueprints, as playLevel above: the motion
+  // asked for is played when it starts - asked again then, the duck is already at it)
+  // (asked in the page's own turn that first sees the simulation: the motion lasts 1.2 s)
+  const busy = await until(() => page.evaluate(() => {
+    const t = window.KernStudio.state;
+    return !t.trainer && t.play.state === "simulating" ? window.KernStudio.command({cmd: "trainerPlay", move: "nod"}) : null;
+  }), 300000);
+  check(!!busy, "Lehrer: In the level - the level is simulated");
+  check(busy?.error === "a scripted move is already running", "Lehrer: the level's Micro Duck plays the motion" + (busy?.ok ? " (it was not playing it)" : busy?.error ? ` (${busy.error})` : ""));
   await cmd(page, {cmd: "stop"});
   check(errors.length === 0, "Lehrer: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
   await ctx.close();
