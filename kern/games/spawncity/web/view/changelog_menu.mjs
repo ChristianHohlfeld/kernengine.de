@@ -7,6 +7,9 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-17",time:"21:31",title:"Im Kern-Editor mit dem Finger steuern",items:[
+    "Auf Handy und Tablet zeigt „Projekt spielen“ im Kern-Editor jetzt die Steuerung des Spiels: Sticks und Knöpfe wie auf spawncity.de.",
+  ]},
   {date:"2026-12-16",time:"00:58",title:"Die Maus wird zuverlässig gefangen und freigegeben",items:[
     "Wird die Maus gefangen und gleich wieder freigegeben, merkt das Spiel jetzt beides, in der richtigen Reihenfolge.",
   ]},

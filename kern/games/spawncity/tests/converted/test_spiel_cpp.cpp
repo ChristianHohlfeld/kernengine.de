@@ -141,6 +141,9 @@ struct Input : converted::EngineObject {
   using converted::EngineObject::EngineObject;
   bool down(const Key& k) const;
 };
+struct AppHost : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+};
 struct Engine : converted::EngineObject {
   using converted::EngineObject::EngineObject;
   bool has_arg(const char* key) const;
