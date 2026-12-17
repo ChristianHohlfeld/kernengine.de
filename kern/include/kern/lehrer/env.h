@@ -211,6 +211,14 @@ class Env {
   virtual i32 critic_size() const = 0;
   virtual i32 action_size() const = 0;
   virtual void reset() = 0;
+  /// A training's start (rsl_rl's init_at_random_ep_len, as mjlab's train.py runs every recipe): the episode
+  /// just begun counts as if a random part of it had passed (uniform over its length) and times out that
+  /// much earlier, so the robots of a training are not all at the same moment of their episodes - a recipe
+  /// without an early end would keep them in step forever. Once, after the first reset(); not for a check.
+  /// Only the time-out reads it. A term that mjlab gates on episode_length_buf <= 1 (an episode's first
+  /// step) still goes by Tick::step: the one step where the two differ is a training's first, and there
+  /// mjlab's term begins from its own fresh state, which is what the gate gives.
+  virtual void stagger() {}
   virtual const f32* observation() const = 0;
   virtual const f32* critic() const = 0;
   struct Step { f32 reward = 0; bool terminal = false, timeout = false; };
@@ -237,6 +245,7 @@ class DuckEnv : public Env {
   i32 critic_size() const override { return kObs + task_->privileged(); }
   i32 action_size() const override { return kActions; }
   void reset() override;
+  void stagger() override;
   /// The actor's observation (61) and the critic's (61 + privileged), at the coming tick.
   const f32* observation() const override { return obs_.data(); }
   const f32* critic() const override { return critic_.data(); }
@@ -270,6 +279,8 @@ class DuckEnv : public Env {
   Rng rng_;
   game::ActorId duck_ = 0;
   i32 step_ = 0, max_steps_ = 0;
+  i32 length_start_ = 0;       // what the episode's length count began at (stagger(); 0 otherwise)
+  bool staggered_ = false;     // this episode is one stagger() shortened (saved with it, redone when it is replayed)
   f32 return_ = 0;
   f32 previous_action_[kActions] = {}, last_action_[kActions] = {};
   f32 bias_[kActions] = {};

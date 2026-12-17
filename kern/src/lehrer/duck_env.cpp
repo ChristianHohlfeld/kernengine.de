@@ -204,6 +204,8 @@ void DuckEnv::reset() {
   w.set_walker_external(duck_, true);
   task_->started(w, duck_);
   step_ = 0;
+  length_start_ = 0;
+  staggered_ = false;
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
   std::memset(last_action_, 0, sizeof last_action_);
@@ -295,7 +297,7 @@ Env::Step DuckEnv::step(const f32* action) {
     }
   }
   if (!std::isfinite(r.reward)) { r.reward = 0; r.terminal = true; }
-  r.timeout = !r.terminal && step_ >= max_steps_;
+  r.timeout = !r.terminal && step_ + length_start_ >= max_steps_;
   return_ += r.reward;
   // A shove after the reward, before the next observation (mjlab's step: rewards, then the interval
   // events): the reward scores what the action did, the policy sees the shove.
@@ -314,10 +316,17 @@ Env::Step DuckEnv::step(const f32* action) {
 // Rebuild the live solver/controller/task state by replaying the current
 // episode from its exact pre-reset seed and curriculum. No physics state is
 // approximated and no previous completed episode needs replaying.
+void DuckEnv::stagger() {
+  // torch.randint_like(episode_length_buf, high=max_episode_length): 0 .. max - 1, each as likely.
+  length_start_ = min_of(static_cast<i32>(rng_.uniform() * static_cast<f32>(max_steps_)), max_steps_ - 1);
+  staggered_ = true;
+}
+
 std::vector<u8> DuckEnv::save_episode() const {
   if (!checkpoint_enabled_) return {};
   checkpoint::Writer w;
-  w.scalar(u32{2}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_); w.vector(reset_carry_);
+  w.scalar(u32{3}); w.scalar(reset_rng_); w.scalar(reset_progress_); w.scalar(reset_push_scale_); w.vector(reset_carry_);
+  w.scalar(staggered_ ? length_start_ : i32{-1});
   w.scalar(training_progress_); w.scalar(push_scale); w.scalar(rng_.state); w.scalar(return_);
   w.vector(replay_progress_); w.vector(replay_push_); w.vector(replay_actions_);
   w.vector(obs_); w.vector(critic_);
@@ -332,9 +341,11 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   std::vector<i32> progress;
   std::vector<f32> pushes, actions, obs, critic;
   std::vector<u8> carry;   // (version 1 has none: what the task carried was not saved)
+  i32 length_start=-1;     // (version 3: what a staggered episode's length began at, -1 for any other)
   const auto max=static_cast<std::size_t>(max_steps_);
-  if (!r.scalar(version) || (version!=1 && version!=2) || !r.scalar(seed) || !r.scalar(initial) ||
-      !r.scalar(initial_push) || (version==2 && !r.vector(carry,4096)) || !r.scalar(current) || !r.scalar(current_push) ||
+  if (!r.scalar(version) || version<1 || version>3 || !r.scalar(seed) || !r.scalar(initial) ||
+      !r.scalar(initial_push) || (version>=2 && !r.vector(carry,4096)) || (version>=3 && !r.scalar(length_start)) ||
+      length_start < -1 || length_start >= max_steps_ || !r.scalar(current) || !r.scalar(current_push) ||
       !r.scalar(expected_rng) || !r.scalar(expected_return) ||
       !r.vector(progress,max) || !r.vector(pushes,max) || !r.vector(actions,max*kActions) ||
       !r.vector(obs,kObs) || !r.vector(critic,critic_.size()) || !r.end() ||
@@ -356,6 +367,10 @@ bool DuckEnv::load_episode(const u8* data, std::size_t size) {
   apply(initial,initial_push);
   if(!task_->carry(carry.data(),carry.size()))return false;
   reset();
+  if(length_start>=0){
+    stagger();   // (the same draw again)
+    if(length_start_!=length_start)return false;
+  }
   for(std::size_t i=0;i<progress.size();++i){
     apply(progress[i],pushes[i]);
     const Step result=step(actions.data()+i*kActions);

@@ -14958,6 +14958,65 @@ TEST(lehrer_a_checkpoint_continues_with_what_the_task_carries_over_a_reset) {
   }
 }
 
+// A training's start staggers its episodes (rsl_rl's init_at_random_ep_len, as mjlab's train.py runs every
+// recipe): each robot's first episode counts as begun at a random moment and times out that much earlier, the
+// second is whole again. Without it the robots of a recipe with no early end (stand-up) end their episodes in the
+// same tick for ever (mag, 16.12.2026: every episode of 4088 ducks in one iteration of twelve). A check's episode
+// is never staggered, and a staggered episode saved in the middle replays bit for bit, to the same end.
+TEST(lehrer_a_training_starts_its_robots_at_random_moments_of_their_episodes) {
+  const lehrer::Recipe recipe = lehrer::recipe_for("standup");
+  const f32 act[lehrer::kActions] = {};
+  auto length = [&](lehrer::DuckEnv& env) {   // (ticks until its episode times out; a still duck does not end early)
+    for (i32 t = 1; t <= 400; ++t) {
+      const lehrer::Env::Step r = env.step(act);
+      CHECK(!r.terminal);
+      if (r.timeout) return t;
+    }
+    return 0;
+  };
+  i32 whole = 0;
+  {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, 0);
+    env->reset();
+    whole = length(*env);
+    CHECK(whole == 300);   // (Pollen's 6 s at 50 Hz)
+  }
+  std::set<i32> firsts;
+  i32 least = whole, most = 0;
+  for (i32 e = 0; e < 24; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 5, e);
+    env->reset();
+    env->stagger();
+    const i32 first = length(*env);
+    CHECK(first >= 1 && first <= whole);
+    firsts.insert(first); least = min_of(least, first); most = max_of(most, first);
+    if (e < 3) {
+      env->reset();
+      CHECK(length(*env) == whole);   // (only the first)
+    }
+  }
+  CHECK(firsts.size() >= 20);                       // (not in step)
+  CHECK(least < whole / 4 && most > whole * 3 / 4);  // (over the whole episode)
+  // Saved in the middle and replayed: the same shortened episode.
+  for (i32 e = 0; e < 24; ++e) {
+    std::unique_ptr<lehrer::DuckEnv> a = lehrer::make_env(recipe, 5, e), b = lehrer::make_env(recipe, 5, e);
+    a->enable_checkpoint();
+    a->reset();
+    a->stagger();
+    bool ended = false;
+    for (i32 t = 0; t < 10 && !ended; ++t) { const lehrer::Env::Step r = a->step(act); ended = r.terminal || r.timeout; }
+    if (ended) continue;   // (an ended episode is never saved: training resets it first)
+    const std::vector<u8> saved = a->save_episode();
+    CHECK(b->load_episode(saved.data(), saved.size()));
+    for (i32 t = 0; t < 400; ++t) {
+      const lehrer::Env::Step ra = a->step(act), rb = b->step(act);
+      CHECK(ra.timeout == rb.timeout && std::memcmp(&ra.reward, &rb.reward, sizeof ra.reward) == 0);
+      if (ra.timeout || rb.timeout) break;
+    }
+    if (e >= 3) break;
+  }
+}
+
 TEST(lehrer_velstand_episodes_are_pollens_recipes) {
   {
     const std::unique_ptr<lehrer::Task> t = lehrer::make_velstand_task();

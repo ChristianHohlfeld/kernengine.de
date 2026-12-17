@@ -64,6 +64,7 @@ KERN_EXPORT(kern_lehrer_create) i32 kern_lehrer_create(const char* task, u32 tas
     g->envs.push_back(make_env(g->recipe, seed, first + i));
     g->envs.back()->enable_checkpoint();
     g->envs.back()->reset();
+    g->envs.back()->stagger();
     g->env_ptrs.push_back(g->envs.back().get());
   }
   return 1;
