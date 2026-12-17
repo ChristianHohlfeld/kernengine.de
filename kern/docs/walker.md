@@ -452,9 +452,10 @@ Ausrichtung wie eine Hand, statt ihn am Punkt pendeln zu lassen.
 
 **Einstellung** (robotds `[pickup] enabled`): Details › Controller › „Pause when lifted“, im Level
 `"pickup"`: `"auto"` (Voreinstellung), `"on"`, `"off"`; am Roboter das Feld „Pause beim Hochheben“ im
-Panel (Operation `pickup`). `auto` heißt: an, solange ein Netz von Pollen die Ente hat, **aus, solange
-ein Laufnetz von Kerns Lehrer läuft**. In der Gangart alpha mit einem Lehrer-Netz also: an im Stand (ohne
-Laufbefehl hat Pollens `alpha_stand` die Ente), aus unter einem Laufbefehl. Grund: Der Klassifikator ist
+Panel (Operation `pickup`). `auto` heißt: an, solange ein Netz von Pollen oder das Stand-Netz der Gangart
+alpha die Ente hat, **aus, solange ein Laufnetz von Kerns Lehrer läuft**. In der Gangart alpha mit einem
+Lehrer-Netz also: an im Stand (ohne Laufbefehl hat das Stand-Netz die Ente – Pollens `alpha_stand` oder
+Kerns `standup_hd1910.onnx`, für beide gemessen), aus unter einem Laufbefehl. Grund: Der Klassifikator ist
 auf Pollens Roboter unter Pollens Netzen trainiert. Eine andere Gangart auf einem anderen Servo hält er
 gelegentlich für ein Hochheben – und eine laufende Ente, die pausiert wird, fällt um. *[gemessen
 13.12.2026]* 40 Läufe von 10 s mit 0,3 m/s nach Pollens Würfen (unten, „Eigenes Laufnetz“): Lehrer-Netz
@@ -467,7 +468,9 @@ gehalten, ohne Laufbefehl, wirft `alpha_stand` ohne sie die Beine umher (jedes B
 die Hüftdrehung bis an den Anschlag) – ein Netz, das Boden sucht. Mit ihr gilt die Ente nach 1,1 s als
 gehalten, und die Beine stehen (unter 0,09 rad). Nach einem Laufbefehl in der Luft beginnt die Erkennung
 neu und braucht länger, gemessen 10,5 s (dauerhaft nach 12,2 s): So lange bewegt `alpha_stand` die Beine
-noch. Am Boden pausiert sie den Stand nicht
+noch. Mit Kerns Aufsteh-Netz für den HD-1910 an Pollens Stelle *[gemessen 17.12.2026]*: ohne Erkennung
+1,24 rad, mit ihr nach 1,1 s gehalten und still (0,088 rad), nach einem Laufbefehl in der Luft nach 1,1 s
+wieder gehalten. Am Boden pausiert sie den Stand nicht
 fälschlich: 30 s Stehen und zehn Wechsel zwischen Stehen und Laufen ohne eine Pause, und alle 40 Würfe
 kommen mit ihr hoch (Tests `micro_duck_held_in_the_air_is_held_and_its_legs_are_still`,
 `micro_duck_stands_quietly_and_changes_between_standing_and_walking`).
@@ -480,14 +483,15 @@ läuft sie weiter und fällt nicht.
 (echte Größe) mit einer Kiste erkundet die Ente in 45 s die Fläche. Sie wendet vor den Wänden und
 fällt nie.
 
-### Eigenes Laufnetz: Lehrer-Netz läuft, Pollens `alpha_stand` steht auf
+### Eigenes Laufnetz: Lehrer-Netz läuft, das Aufsteh-Netz steht auf
 
 Ein Laufnetz aus Pollens Laufrezept (`velocity`, docs/lehrer.md) lernt kein Aufstehen: Seine Episoden
 beginnen stehend und enden beim Sturz. Auf der Ente läuft es deshalb als **`alpha_walking.onnx` der
 Gangart `alpha`**: Unter einem Laufbefehl hat das Lehrer-Netz die Ente, ohne Befehl (Twist ≤ 0,05)
-Pollens `alpha_stand.onnx` – das Netz aus Pollens Aufsteh-Rezept (docs/lehrer.md, Abschnitt 11), das sie
-aus jeder Lage aufrichtet. Die Sturzbehandlung des Daemons (unten) hält den Laufbefehl während Fall,
-Landung und Aufstehen auf null, also bei `alpha_stand`.
+`alpha_stand.onnx` – das Netz aus Pollens Aufsteh-Rezept (docs/lehrer.md, Abschnitt 11), das sie
+aus jeder Lage aufrichtet: auf Pollens Ente Pollens eigenes, auf der HD-1910-Ente seit 17.12.2026 das vom
+Lehrer ab Pollens Netz für sie weitertrainierte (`kern/policies/standup_hd1910.onnx`). Die Sturzbehandlung
+des Daemons (unten) hält den Laufbefehl während Fall, Landung und Aufstehen auf null, also bei `alpha_stand`.
 
 Auf der echten Ente ist das die Voreinstellung: `kern_robotd` startet in der Gangart `alpha` und trägt
 beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
@@ -508,7 +512,7 @@ trainiert sind (`walker_policy_of`, `kRobotNetworks` in `walker_policy.cpp`; das
 |---|---|---|
 | ein Netz (`velstand`) | Pollens `velstand.onnx` | noch keines: Er läuft auf seinem Paar |
 | Laufen (`alpha_walking`) | Pollens | Kerns `velocity_hd1910.onnx` |
-| Aufstehen und Stehen (`alpha_stand`) | Pollens | Pollens, bis Kerns eigenes bestanden hat |
+| Aufstehen und Stehen (`alpha_stand`) | Pollens | Kerns `standup_hd1910.onnx` (solange seine Datei nicht geladen ist: Pollens) |
 
 Ein neues bestandenes Netz für einen Roboter kommt in `kern/policies` und in diese Tabelle; Studio, Spiel und
 `kern_robotd` nehmen dann dasselbe. Test `studio_a_duck_becomes_the_robot_with_its_servos_and_networks`.
@@ -524,6 +528,18 @@ des Trainings):
 | nach dem Stoß wieder oben, ohne Laufbefehl | 40 von 40 | 40 von 40 |
 | nach dem Stoß wieder oben, Laufbefehl gehalten | 0 von 40 | 0 von 40 |
 
+*[gemessen 17.12.2026]* Derselbe Test mit Kerns Aufsteh-Netz an Pollens Stelle (`standup_hd1910.onnx`, so
+trägt es `kern_robotd`): oben nach dem Wurf 40 von 40, läuft 8 s aufrecht 40 von 40 mit 0,238–0,241 m/s
+(`auto`), nach dem Stoß wieder oben 40 von 40. Mit der Erkennung „in der Hand“ fest an pausiert sie die
+laufende Ente in 8 der 40 Läufe (Würfe 6, 7, 8, 9, 10, 18, 20, 28; mit Pollens `alpha_stand` waren es 3) –
+`auto` bleibt die Voreinstellung. In der Hand gehalten, ohne Befehl: nach 1,1 s gehalten, die Beine still
+(weiteste Bewegung eines Beingelenks 0,088 rad; ohne Erkennung 1,24 rad) – die Erkennung beobachtet auf
+`auto` weiter, solange das Stand-Netz die Ente hat, auch Kerns eigenes (`walker.cpp`; Test
+`micro_duck_held_in_the_air_is_held_and_its_legs_are_still`). Nach einem Laufbefehl in der Luft ist sie nach
+1,1 s wieder gehalten (mit Pollens `alpha_stand`: 10,5 s). Pollens Bewegungen danach (Sitzen, Aufheben,
+Schüsse, Rolle) enden alle stehend (`micro_duck_moves_of_pollens_set_on_the_hd1910`). Die Zeile „Laufbefehl
+gehalten“ ist mit dem neuen Netz nicht neu gemessen.
+
 **Das Tempo.** Bei 0,3 m/s Befehl läuft das Lehrer-Netz 0,24 m/s, Pollens `alpha_walking` in Kern
 0,13 m/s. Das ist kein Fehler des Trainings und keiner von Kern: Pollens eigene Auswertung nennt für
 `alpha_walking` in ihrem Simulator „0.4 m/s → 0.17 achieved“ (`microduck_rl/docs/velstand_policy.md`,
@@ -532,8 +548,9 @@ v8 sim eval) – 43 % des Befehls, bei 0,3 also 0,128 m/s, was Kern für dasselb
 
 Die letzte Zeile der Tabelle ist Pollens Regler, nicht das Netz: `control.rs` gibt die Ente dem Stand-Netz nur
 unter der Befehlsschwelle. Wer die Ente mit gehaltenem Knüppel umwirft, lässt los – dann steht sie auf.
-Das Netz ist `kern/policies/velocity_hd1910.onnx` (Runde 19 500 des Laufs auf mag); Test
-`micro_duck_walks_on_the_lehrers_network_and_gets_up_on_pollens`. An echter Hardware ungeprüft.
+Die Netze sind `kern/policies/velocity_hd1910.onnx` (Runde 19 500 des Laufs auf mag) und
+`standup_hd1910.onnx` (Runde 5000 des Laufs `c921d396`); Test
+`micro_duck_walks_and_gets_up_on_the_lehrers_networks`. An echter Hardware ungeprüft.
 
 ### Sturz (robotd: `limp_fall` und der Aufsteh-Wächter)
 

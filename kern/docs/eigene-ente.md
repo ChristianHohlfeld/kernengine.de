@@ -192,7 +192,8 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 **Zu kopieren ist nichts.** `kern_robotd` trägt das Laufnetz für diese Ente in sich
 (`kern/policies/velocity_hd1910.onnx`, von Kerns Lehrer für HD-1910 trainiert) und läuft ohne Zutun in
 der **Gangart alpha**: Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen, deshalb hat die
-Ente ohne Laufbefehl und nach einem Sturz Pollens `alpha_stand.onnx`, das sie aus jeder Lage aufrichtet
+Ente ohne Laufbefehl und nach einem Sturz ihr Aufsteh-Netz (`kern/policies/standup_hd1910.onnx`, vom
+Lehrer ab Pollens `alpha_stand` für HD-1910 weitertrainiert), das sie aus jeder Lage aufrichtet
 (docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen). Auch das ist eingebaut. Im Panel
 steht unter „Laufen (Kern-Regler)“ die Gangart **alpha_walking + alpha_stand**; „Pause beim Hochheben“
 bleibt auf „automatisch“: an im Stand, aus, solange das Lehrer-Netz läuft (die Erkennung kennt Pollens

@@ -2397,16 +2397,16 @@ void GameWorld::drive_walkers(f32 h) {
       // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
       // robotd's [pickup] enabled, and Kern's "auto": the detector knows Pollen's robot under Pollen's
       // networks - not a walking network of the Lehrer's (measured: docs/walker.md, "In der Hand"). So
-      // with one, it watches while Pollen's network has the duck - the alpha gait's alpha_stand, without
-      // a command - and not while the Lehrer's walks: a duck lifted as it stands is still held, as
-      // Pollen's is (else alpha_stand, with nothing under its feet, throws the legs about).
+      // with one, it watches while the alpha gait's stand network has the duck - without a command - and
+      // not while the Lehrer's walks: a duck lifted as it stands is still held (else the stand network,
+      // with nothing under its feet, throws the legs about). That holds for Pollen's alpha_stand and for
+      // the stand-up network the Lehrer trained on from it for the HD-1910 (measured for both, same place).
       bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
       if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
         const std::shared_ptr<const WalkerPolicy> walks = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
         const f32 twist = std::sqrt(w.command[0] * w.command[0] + w.command[1] * w.command[1] + w.command[2] * w.command[2]);
-        const std::shared_ptr<const WalkerPolicy> stands = walker_policy_of(w.servos, "alpha_stand.onnx");
-        const bool stands_on_pollens = w.alpha_gait && twist <= kStandingThreshold && stands && stands->meta("lehrer").empty();
-        enabled = !walks || walks->meta("lehrer").empty() || stands_on_pollens;
+        const bool stand_network_has_it = w.alpha_gait && twist <= kStandingThreshold && walker_policy_of(w.servos, "alpha_stand.onnx");
+        enabled = !walks || walks->meta("lehrer").empty() || stand_network_has_it;
       }
       const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {

@@ -262,11 +262,13 @@ def main():
         # or sent to it, as docs/eigene-ente.md has it) - the built-in one only where there is none.
         check(h.get("velstand") == "file", f"velstand.onnx of --policies walks the duck ({h.get('velstand')})")
         # The gait nobody chose is alpha, on the two networks the daemon carries itself: the walking network
-        # Kern's Lehrer trained for this duck's HD-1910 servos, and Pollen's alpha_stand (standing, getting up).
-        # Pollen's alpha_walking.onnx lies in --policies with its set and does not take the built-in one's place.
+        # and the stand-up network Kern's Lehrer trained for this duck's HD-1910 servos. Pollen's alpha_walking.onnx
+        # and alpha_stand.onnx lie in --policies with its set and do not take the built-in ones' place.
         check(h.get("gait") == "alpha" and h.get("pickup") == "auto", f"hello: the gait is alpha, the pause when lifted auto ({h.get('gait')}, {h.get('pickup')})")
         check(h.get("alpha_walking") == "builtin", f"Pollen's alpha_walking.onnx in --policies does not walk this duck: the built-in network does ({h.get('alpha_walking')})")
-        check(h.get("alpha_stand") == "file", f"alpha_stand.onnx of --policies stands ({h.get('alpha_stand')})")
+        check(h.get("alpha_stand") == "builtin", f"Pollen's alpha_stand.onnx in --policies does not stand this duck: the built-in network does ({h.get('alpha_stand')})")
+        check(any(m.get("cat") == "policy" and "alpha_stand.onnx in " in m.get("text", "") and "is not one Kern's Lehrer trained (Pollen's is for XL330 servos)" in m["text"] for m in h.get("log", [])),
+              "... and the log says that Pollen's file is not the one that stands it")
         check(any(m.get("cat") == "policy" and "alpha_walking.onnx in " in m.get("text", "") and "is not one Kern's Lehrer trained (Pollen's is for XL330 servos)" in m["text"] for m in h.get("log", [])),
               "... and the log says that Pollen's file is not the one that walks")
         bare = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--ssh-home", ssh_home,
@@ -496,7 +498,15 @@ def main():
         check(ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(own).decode())["ok"], "the Lehrer's walking network as alpha_walking.onnx")
         check(ws.op("hello").get("alpha_walking") == "file" and open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == own,
               "... it is the file in --policies now, and the hello says so")
-        for setting, says in (("off", None), ("auto", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while alpha_walking.onnx walks"), ("on", "the pause when lifted is on")):
+        # The same for the stand-up network: Pollen's is not taken, the Lehrer's is.
+        stand_own = open(os.path.join(KERN, "policies", "standup_hd1910.onnx"), "rb").read()
+        stand_pollens = open(os.path.join(KERN, "third_party", "microduck", "alpha_stand.onnx"), "rb").read()
+        no = ws.op("policy", file="alpha_stand.onnx", onnx=base64.b64encode(stand_pollens).decode())
+        check(not no["ok"] and "XL330" in no.get("error", "") and ws.op("hello").get("alpha_stand") == "builtin",
+              f"Pollen's alpha_stand.onnx is not taken as this duck's stand-up network ({no.get('error')})")
+        check(ws.op("policy", file="alpha_stand.onnx", onnx=base64.b64encode(stand_own).decode())["ok"] and ws.op("hello").get("alpha_stand") == "file",
+              "the Lehrer's stand-up network as alpha_stand.onnx is the file in --policies now")
+        for setting, says in (("off", None), ("auto", "the pause when lifted: on while the duck stands (alpha_stand), off while alpha_walking.onnx walks"), ("on", "the pause when lifted is on")):
             ws.op("pickup", pickup=setting)
             ws.logs.clear()
             ws.op("walk", on=1)

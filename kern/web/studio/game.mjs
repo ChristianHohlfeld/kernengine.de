@@ -912,7 +912,7 @@ function defaultAmbientOcclusion() {
 
 
 /** The networks Kern trained itself (kern/policies/, docs/lehrer.md); all others are Pollen's. */
-const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
+const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
 
 export class StudioEngine {
   constructor(kern) {
