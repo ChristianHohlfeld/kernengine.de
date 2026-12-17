@@ -277,6 +277,7 @@ void AppRuntime::stop() {
 void AppRuntime::set_view(const Viewport& view, u32 layers) {
   has_view_ = true;
   view_ = view;
+  engine_.set_view_size({static_cast<f32>(view.width), static_cast<f32>(view.height)});
   layers_ = layers;
 }
 

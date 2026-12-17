@@ -2097,6 +2097,7 @@ template <class B> class ClassImplements_AppHost final : public kern::AppHost {
   explicit ClassImplements_AppHost(B& b) : b_(b) {}
   template <class X> static constexpr bool kern_has_pointer_lock = requires { requires std::is_same_v<typename MemberOf<decltype(&X::pointer_lock)>::type, X>; };
   template <class X> static constexpr bool kern_has_widgets = requires { requires std::is_same_v<typename MemberOf<decltype(&X::widgets)>::type, X>; };
+  template <class X> static constexpr bool kern_has_touch_controls = requires { requires std::is_same_v<typename MemberOf<decltype(&X::touch_controls)>::type, X>; };
   decltype(std::declval<kern::AppHost&>().pointer_lock(std::declval<bool>())) pointer_lock(bool kern_p0) override {
     static_assert(kern_has_pointer_lock<B>, "a Blueprint that implements AppHost has its function pointer_lock");
     {
@@ -2109,6 +2110,14 @@ template <class B> class ClassImplements_AppHost final : public kern::AppHost {
     {
       ::kern::logic::EngineObjects& kern_o = kern_objects();
       b_.widgets(::kern::logic::engine_values::Given<::kern::logic::engine_values::Text, std::basic_string_view<char, std::char_traits<char> > const&>(kern_o, kern_p0));
+    }
+  }
+  decltype(std::declval<kern::AppHost&>().touch_controls(std::declval<std::basic_string_view<char, std::char_traits<char> >>())) touch_controls(std::basic_string_view<char, std::char_traits<char> > kern_p0) override {
+    if constexpr (!kern_has_touch_controls<B>) {
+      return kern::AppHost::touch_controls(kern_p0);
+    } else {
+      ::kern::logic::EngineObjects& kern_o = kern_objects();
+      b_.touch_controls(::kern::logic::engine_values::Given<::kern::logic::engine_values::Text, std::basic_string_view<char, std::char_traits<char> > const&>(kern_o, kern_p0));
     }
   }
 
@@ -2669,6 +2678,34 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<u32>(this->kern_engine("engine.input.touch_count", {to_value(input)}, {PinType::u32})[0].converted(pin_type_of<u32>()));
   }
+  /// The finger in slot `slot` of kMaxTouches (its id below 0: none there; past the last slot: none). Positions are drawing-buffer pixels, as pointer().
+  using kern_given_engine_input_touch_at = ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_Touch>, decltype(std::declval<kern::Input&>().touch_at(std::declval<unsigned int>()))>;
+  kern_given_engine_input_touch_at engine_input_touch_at(::kern::logic::Object<::kern::Input> input, u32 slot) const {
+    using kern_G = kern_given_engine_input_touch_at;
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.touch_at"); return kern_G(*kern_o); }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, slot, kern_a0);
+      decltype(auto) kern_r = kern_self->touch_at(std::move(kern_a0));
+      return kern_G(*kern_o, std::forward<decltype(kern_r)>(kern_r));
+    }
+    return kern_G(this->kern_engine("engine.input.touch_at", {to_value(input), to_value(slot)}, {PinType::structure})[0]);
+  }
+  /// The safe area of the screen the app draws on, as insets of its edges in CSS pixels (x left, y top, z right, w bottom: a notch, rounded corners, the home bar - 0 where the host has none): controls for thumbs stay inside.
+  using kern_given_engine_input_safe_area = ::kern::logic::engine_values::Given<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_Vec4>, decltype(std::declval<kern::Input&>().safe_area())>;
+  kern_given_engine_input_safe_area engine_input_safe_area(::kern::logic::Object<::kern::Input> input) const {
+    using kern_G = kern_given_engine_input_safe_area;
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.safe_area"); return kern_G(*kern_o); }
+      decltype(auto) kern_r = kern_self->safe_area();
+      return kern_G(*kern_o, std::forward<decltype(kern_r)>(kern_r));
+    }
+    return kern_G(this->kern_engine("engine.input.safe_area", {to_value(input)}, {PinType::structure})[0]);
+  }
   bool engine_input_focused(::kern::logic::Object<::kern::Input> input) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -2798,6 +2835,18 @@ template <class Core> struct EngineNodesOf : Core {
     }
     this->kern_engine("engine.input.set_pixel_ratio", {to_value(input), to_value(ratio)}, {});
   }
+  template <class T1> void engine_input_set_safe_area(::kern::logic::Object<::kern::Input> input, const T1& insets) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Input>(*kern_o, input.ref, "input");
+      if (!kern_self) { this->kern_engine_failed("engine.input.set_safe_area"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec4>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_Vec4>>::from(*kern_o, ::kern::logic::engine_values::input_value(insets), kern_a0);
+      kern_self->set_safe_area(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.input.set_safe_area", {to_value(input), to_value(::kern::logic::engine_values::input_value(insets))}, {});
+  }
   template <class T1> void engine_input_set_gamepad(::kern::logic::Object<::kern::Input> input, const T1& pad) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -2844,6 +2893,18 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     this->kern_engine("engine.app_host.widgets", {to_value(app_host), to_value(json)}, {});
+  }
+  /// The app's controls for fingers as it lays them out (Engine::show_touch_controls: JSON, kern/docs/app.md 4.), for the host to draw over the picture; "null": none. A host that draws none keeps this.
+  void engine_app_host_touch_controls(::kern::logic::Object<::kern::AppHost> app_host, const Text& json) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::AppHost>(*kern_o, app_host.ref, "app_host");
+      if (!kern_self) { this->kern_engine_failed("engine.app_host.touch_controls"); return; }
+      const std::string_view kern_a0 = json.view();
+      kern_self->touch_controls(kern_a0);
+      return;
+    }
+    this->kern_engine("engine.app_host.touch_controls", {to_value(app_host), to_value(json)}, {});
   }
   /// The platform's: the page (kern_env pointer_lock and ui); natively nothing - a test reads Engine::ui_json.
   ::kern::logic::Object<::kern::AppHost> engine_platform_app_host() const {
@@ -3495,6 +3556,30 @@ template <class Core> struct EngineNodesOf : Core {
     }
     this->kern_engine("engine.engine.ui_end", {to_value(engine)}, {});
   }
+  /// The size of the picture the app draws into, in drawing-buffer pixels: the renderer's - or, in a host that gives the app a part of it (the editor's viewport: AppRuntime::set_view), that part's. The pointer and the fingers (Input) are positions in it.
+  Vector2 engine_engine_view_size(::kern::logic::Object<::kern::Engine> engine) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Engine>(*kern_o, engine.ref, "engine");
+      if (!kern_self) { this->kern_engine_failed("engine.engine.view_size"); return Vector2{}; }
+      decltype(auto) kern_r = kern_self->view_size();
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::template make<Vector2>(*kern_o, kern_r);
+    }
+    return from_value<Vector2>(this->kern_engine("engine.engine.view_size", {to_value(engine)}, {PinType::vector2})[0].converted(pin_type_of<Vector2>()));
+  }
+  /// Host side (AppRuntime::set_view): the part of the renderer's picture the app has.
+  void engine_engine_set_view_size(::kern::logic::Object<::kern::Engine> engine, Vector2 size) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Engine>(*kern_o, engine.ref, "engine");
+      if (!kern_self) { this->kern_engine_failed("engine.engine.set_view_size"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::Vec2>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector2>::from(*kern_o, size, kern_a0);
+      kern_self->set_view_size(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.engine.set_view_size", {to_value(engine), to_value(size)}, {});
+  }
   /// Asks the host to capture (or release) the mouse for mouse-look controls.
   void engine_engine_request_pointer_lock(::kern::logic::Object<::kern::Engine> engine, bool lock) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
@@ -3507,6 +3592,18 @@ template <class Core> struct EngineNodesOf : Core {
       return;
     }
     this->kern_engine("engine.engine.request_pointer_lock", {to_value(engine), to_value(lock)}, {});
+  }
+  /// The app's controls for fingers, for the host to draw over the picture (kern/docs/app.md 4.): the JSON of kern::game::TouchView as the editor's own controls are told - {"move":{...},"look":{...},"buttons":[...]}, in CSS pixels of the picture - or "null" for none. The app reads the fingers itself (Input::touch_at); the host only draws. Told to the host when it changed.
+  void engine_engine_show_touch_controls(::kern::logic::Object<::kern::Engine> engine, const Text& json) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::Engine>(*kern_o, engine.ref, "engine");
+      if (!kern_self) { this->kern_engine_failed("engine.engine.show_touch_controls"); return; }
+      const std::string_view kern_a0 = json.view();
+      kern_self->show_touch_controls(kern_a0);
+      return;
+    }
+    this->kern_engine("engine.engine.show_touch_controls", {to_value(engine), to_value(json)}, {});
   }
   /// Launch parameter `key` from the host (the page's query string by default), or `fallback`.
   Text engine_engine_arg(::kern::logic::Object<::kern::Engine> engine, const Text& key, const Text& fallback) const {

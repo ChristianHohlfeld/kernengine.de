@@ -66,6 +66,12 @@ class Input {
   f32 wheel() const { return wheel_; }
   const Touch* touches() const { return touches_; }
   u32 touch_count() const;
+  /// The finger in slot `slot` of kMaxTouches (its id below 0: none there; past the last slot: none). Positions are
+  /// drawing-buffer pixels, as pointer().
+  Touch touch_at(u32 slot) const { return slot < kMaxTouches ? touches_[slot] : Touch{}; }
+  /// The safe area of the screen the app draws on, as insets of its edges in CSS pixels (x left, y top, z right,
+  /// w bottom: a notch, rounded corners, the home bar - 0 where the host has none): controls for thumbs stay inside.
+  Vec4 safe_area() const { return safe_area_; }
   bool focused() const { return focused_; }
   /// The gamepad (the first connected one, standard mapping) and the buttons pressed down this frame (bits).
   const Gamepad& gamepad() const { return pad_; }
@@ -81,6 +87,7 @@ class Input {
   void set_focus(bool focused);
   void set_pointer_locked(bool locked) { pointer_locked_ = locked; }
   void set_pixel_ratio(f32 ratio) { pixel_ratio_ = ratio > 0 ? ratio : 1; }
+  void set_safe_area(Vec4 insets) { safe_area_ = insets; }
   void set_gamepad(const Gamepad& pad);
   void end_frame();  // clears per-frame edges and deltas
 
@@ -95,6 +102,7 @@ class Input {
   bool focused_ = true;
   bool pointer_locked_ = false;
   f32 pixel_ratio_ = 1;
+  Vec4 safe_area_;
   Gamepad pad_;
   u32 pad_pressed_ = 0;
 };
@@ -116,6 +124,9 @@ class AppHost {
   virtual void pointer_lock(bool lock) = 0;
   /// The frame's widgets, after each frame in which they changed (JSON, kern/docs/app.md 6.).
   virtual void widgets(std::string_view json) = 0;
+  /// The app's controls for fingers as it lays them out (Engine::show_touch_controls: JSON, kern/docs/app.md 4.), for
+  /// the host to draw over the picture; "null": none. A host that draws none keeps this.
+  virtual void touch_controls(std::string_view json) { (void)json; }
 };
 /// The platform's: the page (kern_env pointer_lock and ui); natively nothing - a test reads Engine::ui_json.
 AppHost& platform_app_host();
@@ -198,8 +209,19 @@ class Engine {
   void ui_begin();
   /// The frame's widgets to the page, when they changed.
   void ui_end();
+  /// The size of the picture the app draws into, in drawing-buffer pixels: the renderer's - or, in a host that gives
+  /// the app a part of it (the editor's viewport: AppRuntime::set_view), that part's. The pointer and the fingers
+  /// (Input) are positions in it.
+  Vec2 view_size() const;
+  /// Host side (AppRuntime::set_view): the part of the renderer's picture the app has.
+  void set_view_size(Vec2 size) { view_size_ = size; }
   /// Asks the host to capture (or release) the mouse for mouse-look controls.
   void request_pointer_lock(bool lock);
+  /// The app's controls for fingers, for the host to draw over the picture (kern/docs/app.md 4.): the JSON of
+  /// kern::game::TouchView as the editor's own controls are told - {"move":{...},"look":{...},"buttons":[...]}, in CSS
+  /// pixels of the picture - or "null" for none. The app reads the fingers itself (Input::touch_at); the host only
+  /// draws. Told to the host when it changed.
+  void show_touch_controls(std::string_view json);
   /// Launch parameter `key` from the host (the page's query string by default), or `fallback`.
   const char* arg(const char* key, const char* fallback = nullptr) const;
   /// Whether the host gave the launch parameter `key` (also when it is empty).
@@ -292,6 +314,8 @@ class Engine {
   bool ui_add(Widget w);
   i32 ui_event_of(const std::string& id) const;
   AppHost* host_;
+  std::string touch_controls_ = "null";
+  Vec2 view_size_;
   StorageHost* storage_ = nullptr;
   net::Fetches fetches_;
   std::vector<Slot> slots_;

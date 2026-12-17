@@ -297,6 +297,7 @@ export class KernModule {
     this.heightSampler = null;  // (x, y) => ground height, used by the geometry builders
     this.uiSink = null;         // (json) => void, the app's widgets after a frame they changed in (kern/docs/app.md 6.)
     this.pointerLockSink = null;  // (lock) => void, kern::Engine::request_pointer_lock
+    this.touchControlsSink = null;  // (json) => void, kern::Engine::show_touch_controls: the app's controls for fingers, to draw
   }
 
   // ---- linear memory views (refreshed after memory growth) ----
@@ -474,6 +475,7 @@ export class KernModule {
       terrain_height: (x, y) => (self.heightSampler ? Number(self.heightSampler(x, y)) : 0),
       ui: (ptr, length) => self.uiSink?.(self.string(ptr, length)),
       pointer_lock: lock => self.pointerLockSink?.(lock !== 0),
+      touch_controls: (ptr, length) => self.touchControlsSink?.(self.string(ptr, length)),
       // the app's save slots (kern/docs/app.md 5., kern/app/storage.h): the page's localStorage under
       // "kern-save:<the page's folder>:<slot>" - two games on one site keep apart by their path
       storage_get: (ptr, length) => {

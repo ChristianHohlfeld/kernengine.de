@@ -60,7 +60,8 @@ SpawnCity::SpawnCity() = default;
 bool SpawnCity::start(kern::Engine& e) {
   engine_ = &e;
   // (a start again begins as the first: the game is one object for the whole process)
-  placed_ = paused_ = touch_mode_ = locked_ = engine_locked_ = web_audio_ = false;
+  placed_ = paused_ = touch_mode_ = page_touch_ = locked_ = engine_locked_ = web_audio_ = false;
+  for (u32 i = 0; i < kern::kMaxTouches; ++i) finger_id_[i] = -1;
   steps_ = 0;
   accumulator_ = 0;
   applied_ = 0;
@@ -288,6 +289,8 @@ void SpawnCity::read_input(kern::Engine& e, f32 dt) {
     mouse_px_.x += d.x / in.pixel_ratio();
     mouse_px_.y += d.y / in.pixel_ratio();
   }
+  // the fingers, where the page does not hand them over (the editor's Play): the engine's
+  if (!page_touch_) engine_fingers(e);
   // the touch controls of the drone (touch_play.cpp)
   TouchLayout layout;
   if (touch_mode_) layout.mode = TouchMode::drone;
@@ -434,7 +437,36 @@ void SpawnCity::update_camera(kern::Engine&, f32 dt) {
 // ---------------------------------------------------------------------------------------------
 // touch
 
-void SpawnCity::set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32) { touch_.set_frame(w, h, sl, st, sr, sb); }
+void SpawnCity::set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32) {
+  page_touch_ = true;
+  touch_.set_frame(w, h, sl, st, sr, sb);
+}
+
+// The fingers as the engine has them (Input::touch_at: drawing-buffer pixels; the controls are laid out in CSS pixels,
+// by Input::pixel_ratio, inside Input::safe_area), told to the touch controls as SpawnCity's page tells them (touch):
+// one that is new in its slot lands, one that is still there moves, one that is gone lifts where it was. What the
+// controls show goes to the host to draw (Engine::show_touch_controls), which SpawnCity's page does itself.
+void SpawnCity::engine_fingers(kern::Engine& e) {
+  const kern::Input& in = e.input();
+  const f32 ratio = in.pixel_ratio();
+  const kern::Vec4 safe = in.safe_area();
+  const Vec2 size = e.view_size();
+  touch_.set_frame(size.x / ratio, size.y / ratio, safe.x, safe.y, safe.z, safe.w);
+  // (a click of the mouse: the desktop's controls again - what SpawnCity's page says with "device mouse")
+  if (in.button_pressed(0) || in.button_pressed(1)) touch_mode_ = false;
+  for (u32 i = 0; i < kern::kMaxTouches; ++i) {
+    const kern::Touch t = in.touch_at(i);
+    const i32 was = finger_id_[i];
+    if (was >= 0 && was != t.id) touch(2, was, finger_at_[i].x, finger_at_[i].y);
+    if (t.id >= 0) {
+      const Vec2 at{t.position.x / ratio, t.position.y / ratio};
+      touch(was == t.id ? 1 : 0, t.id, at.x, at.y);
+      finger_at_[i] = at;
+    }
+    finger_id_[i] = t.id;
+  }
+  e.show_touch_controls(touch_view_json());
+}
 
 bool SpawnCity::touch(u32 type, i32 id, f32 x, f32 y) {
   if (type == 0) touch_mode_ = true;

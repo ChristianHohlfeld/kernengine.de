@@ -250,6 +250,27 @@ json::Value Studio::project_pointer(u32 index, u32 type, f32 x, f32 y, i32 butto
   return result;
 }
 
+// A finger on the active viewport while the project's game plays (the page: css pixels of the viewport) - the game's,
+// in its Input (Input::touch_at, drawing-buffer pixels as its pointer), with the screen's safe area. The game lays its
+// controls out and reads them itself; what it shows of them comes back through the host (StudioAppHost::touch_controls).
+bool Studio::project_touch(u32 type, i32 id, f32 x, f32 y) {
+  const Viewport& v = views_[active_view_];
+  Input& in = project_play_->runtime.engine().input();
+  const f32 s = v.css_width > 0 ? v.rect.w / v.css_width : v.dpr;
+  in.set_pixel_ratio(s);
+  in.set_safe_area({safe_[0], safe_[1], safe_[2], safe_[3]});
+  in.touch(id, type >= 2 ? 2 : static_cast<i32>(type), {x * s, y * s});
+  return true;
+}
+
+// No finger is left on the glass, or the page is hidden: each one the game still holds is lifted where it was.
+void Studio::project_touch_release() {
+  if (!project_play_) return;
+  Input& in = project_play_->runtime.engine().input();
+  for (u32 i = 0; i < kMaxTouches; ++i)
+    if (const Touch t = in.touch_at(i); t.id >= 0) in.touch(t.id, 2, t.position);
+}
+
 // The locked mouse's movement (the page: css pixels) - the game's, in its pixels.
 void Studio::project_look(f32 dx, f32 dy) {
   Input& in = project_play_->runtime.engine().input();

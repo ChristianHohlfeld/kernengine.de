@@ -104,6 +104,12 @@ class SpawnCity final : public kern::App {
   u32 applied_ = 0;            // the version of the settings applied
   TouchPlay touch_;
   bool touch_mode_ = false;    // a finger was last (the touch controls show)
+  bool page_touch_ = false;    // the page hands the fingers over itself (sc_touch_frame, sc_touch): SpawnCity's own
+  // ... else the engine has them (Input::touch_at - another host, the editor's Play): the finger each slot held the
+  // frame before (-1: none) and where it was, to tell TouchPlay when it lands, moves and lifts
+  std::array<i32, kern::kMaxTouches> finger_id_{};
+  std::array<Vec2, kern::kMaxTouches> finger_at_{};
+  void engine_fingers(kern::Engine& e);
   controls::RateStick mouse_;  // the mouse as the right stick (desktop_controls.mjs: 1500 px/s, 50 ms)
   Vec2 mouse_px_;              // mouse movement since the last frame (CSS px)
   bool locked_ = false;        // the pointer lock, as the page says (sc_pointer_lock)

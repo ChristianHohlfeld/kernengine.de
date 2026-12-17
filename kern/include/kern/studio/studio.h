@@ -637,6 +637,8 @@ class Studio {
   json::Value project_pointer(u32 index, u32 type, f32 x, f32 y, i32 buttons, f32 wheel_delta);
   void project_look(f32 dx, f32 dy);
   void project_pointer_locked(bool locked);
+  bool project_touch(u32 type, i32 id, f32 x, f32 y);
+  void project_touch_release();
   Renderer* r_ = nullptr;
   game::NightWindows* windows_ = nullptr;
   std::unique_ptr<game::GameWorld> world_;
