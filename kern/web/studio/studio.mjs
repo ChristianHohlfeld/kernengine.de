@@ -214,6 +214,14 @@ class StudioPage {
     }
     $("#touchExit").addEventListener("click", () => { this.engine.command({cmd: "stop"}); this.flushUi(); });
     $("#touchPause").addEventListener("click", () => { this.engine.command({cmd: "pause"}); this.flushUi(); });
+    // Playing on a touch device: FULL puts the page in the browser's fullscreen and takes it out again (no F11 there)
+    const fullText = () => { const t = document.fullscreenElement ? "⛶ WINDOW" : "⛶ FULL"; if ($("#touchFull").textContent !== t) $("#touchFull").textContent = t; };
+    $("#app").classList.toggle("can-fullscreen", !!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false);
+    $("#touchFull").addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      else document.documentElement.requestFullscreen?.({navigationUI: "hide"}).catch(() => {});
+    });
+    document.addEventListener("fullscreenchange", fullText);
     addEventListener("pagehide", () => this.saveSettings());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.saveSettings(); });
     fillIcons();
@@ -773,10 +781,13 @@ class StudioPage {
       if (active || v.audio) { const a = (v.audio ||= mountAudioSwitches(v.el, this.engine)), hide = !(active && showHud); if (a.hidden !== hide) a.hidden = hide; }
       // Playing on a touch device: the game takes the whole screen (EXIT stops), like SpawnCity.
       if (v.index === 0) {
-        const immersive = st.play === "playing" && !s.play.ejected && st.input?.device === "touch";
-        if (immersive !== this.immersive) {
+        // (a project's game - Play Project - as a level's: it has the screen, EXIT stops it)
+        const immersive = (st.play === "playing" && !s.play.ejected || !!st.projectPlay) && st.input?.device === "touch";
+        if (immersive !== this.immersive || !!st.projectPlay !== this.immersiveProject) {
           this.immersive = immersive;
+          this.immersiveProject = !!st.projectPlay;
           $("#app").classList.toggle("touch-play", immersive);
+          $("#app").classList.toggle("project-play", immersive && !!st.projectPlay);
           if (immersive) this.engine.command({cmd: "layout", layout: "single"});
         }
       }

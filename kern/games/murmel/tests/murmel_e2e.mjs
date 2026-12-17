@@ -148,6 +148,32 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   await page.keyboard.press("Escape");
   check(await until(async () => (await page.locator('.kern-ui [data-id="stand"]').count()) === 0 && (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined),
         "Escape stops it, the widgets are gone");
+  // On a touch device a project's game has the screen as a level's has: EXIT stops it (there is no Escape), FULL puts
+  // the page in the browser's fullscreen and takes it out again; no PAUSE - an App runs or is stopped
+  {
+    await cmd({cmd: "device", platform: {fine: false, coarse: true, touchPoints: 5}});
+    await page.evaluate(() => { const e = window.KernStudio.engine, t = performance.now(); e.touch(0, 7, 200, 200, t); e.touch(2, 7, 200, 200, t + 30); });
+    check(await until(() => page.evaluate(() => window.KernStudio.status.input?.device === "touch")), "a finger: the editor is on touch");
+    check((await cmd({cmd: "playProject"}))?.ok && await until(async () => /Level 1\/2/.test(await stand()), 300000), "Play Project starts Murmel on the touch device");
+    const shown = () => page.evaluate(() => {
+      const seen = id => { const el = document.getElementById(id), r = el.getBoundingClientRect(); return getComputedStyle(el).display !== "none" && r.width > 0; };
+      return {app: document.getElementById("app").className, exit: seen("touchExit"), pause: seen("touchPause"), full: seen("touchFull"),
+              fullscreen: !!document.fullscreenElement, label: document.getElementById("touchFull").textContent};
+    });
+    const first = await until(async () => { const x = await shown(); return x.exit && x; });
+    check(first && /touch-play/.test(first.app) && /project-play/.test(first.app) && !first.pause && first.full && !first.fullscreen,
+          "the game has the screen: EXIT and FULL, no PAUSE (" + JSON.stringify(first || await shown()) + ")");
+    await page.click("#touchFull");
+    const full = await until(async () => { const x = await shown(); return x.fullscreen && /WINDOW/.test(x.label) && x; });
+    check(!!full, "FULL: the page is in fullscreen (" + JSON.stringify(full || await shown()) + ")");
+    await page.click("#touchFull");
+    check(await until(async () => { const x = await shown(); return !x.fullscreen && /FULL/.test(x.label); }), "again: out of fullscreen (" + JSON.stringify(await shown()) + ")");
+    check(/Level 1\/2/.test(await stand()), "the game played on through both");
+    await page.click("#touchExit");
+    check(await until(async () => (await page.evaluate(() => window.KernStudio.status.projectPlay)) === undefined && !/touch-play/.test((await shown()).app)),
+          "EXIT stops the project's game, the editor is back (" + JSON.stringify(await shown()) + ")");
+    await cmd({cmd: "device", platform: {fine: true, coarse: false, touchPoints: 0}});
+  }
   check(errors.length === 0, "no page errors in Play Project" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   await page.close();
 }
