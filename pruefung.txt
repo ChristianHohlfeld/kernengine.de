@@ -1,0 +1,19 @@
+Netz velstand, Runde 1500 (Lauf 56b2f8ad-68d8-5b42-ba82-728defd6e778), geprüft auf mag 2026-12-17 20:36 UTC
+Trainer daf72744f6edf1ec5abb26512c962d31592e6f00: kern_lehrer --eval n.onnx --task velstand --profil hd1910 --masse 0.82
+
+n.onnx (clean robot, each command held 20 s, measured after 2 s)
+  stand    command +0.00 m/s +0.00 rad/s:  speed +0.000 m/s  yaw rate -0.001 rad/s  touchdowns 0.00 /s  upright after 20.0 s  self-contact ticks 0
+  forward  command +0.30 m/s +0.00 rad/s:  speed +0.085 m/s  yaw rate -0.104 rad/s  touchdowns 4.44 /s  upright after 20.0 s  self-contact ticks 0
+  turn     command +0.00 m/s +0.80 rad/s:  speed -0.000 m/s  yaw rate +1.442 rad/s  touchdowns 4.28 /s  upright after 20.0 s  self-contact ticks 0
+n.onnx (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; 32 episodes of up to 20 s; servos hd1910)
+  falls 0 of 32, stood 640.0 of 640 s, self-contact ticks 472 (upright 472, in a fall's last second 0, else tilted)
+  tracking: speed error 0.171 m/s (commanded 0.182), yaw rate error 0.411 rad/s (commanded 0.391)
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    up after 0.4 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 6.9 rad/s)
+  back     NOT UP  (trunk 0.054 m, tilt 95 deg at the end; fastest turn 7.2 rad/s)
+  sitting  NOT UP  (trunk 0.054 m, tilt 96 deg at the end; fastest turn 12.1 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 0.2 rad/s)
+  side     up after 0.5 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 7.0 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910)
+  up 37 of 64: front 16 of 16, back 10 of 28, sitting 3 of 12, standing 8 of 8
+verdict: FAIL (walking: forward 0.085 m/s, under 0.15; getting up: not up from back, sitting; up in 37 of 64 varied episodes (under nine in ten))
