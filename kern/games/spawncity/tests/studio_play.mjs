@@ -175,6 +175,37 @@ let played = 0;
 if (placed) await untilHere(async () => (played = await cityShare()) > 0.03, 120000);
 await page.screenshot({path: path.join(os.tmpdir(), "spawncity-studio-play.png")}).catch(() => {});
 check(!!placed && played > 0.03, `the game stands in the editor and is seen: the city is ${(played * 100).toFixed(1)} % of the picture`);
+// On a phone the game is steered with fingers, in the editor's Play as on its own page: the game lays its sticks and
+// buttons out (the drone's), the editor draws them and hands every finger on (Chris, 17.12.2026: not steerable).
+{
+  await cmd({cmd: "device", platform: {fine: false, coarse: true, touchPoints: 5}});
+  const size = await page.evaluate(() => { const r = document.querySelector(".vp.active, .vp").getBoundingClientRect(); return {w: r.width, h: r.height}; });
+  const finger = (type, id, x, y) => page.evaluate(([type, id, x, y]) => window.KernStudio.engine.touch(type, id, x, y, performance.now()), [type, id, x, y]);
+  await finger(0, 3, size.w * 0.5, size.h * 0.5);   // (a finger on free ground: the touch layout comes)
+  await finger(2, 3, size.w * 0.5, size.h * 0.5);
+  const controls = await until(() => { const t = window.KernStudio.status?.projectPlay?.touch; return t?.move?.size > 0 && t.buttons?.length > 0 && t; }, 30000);
+  check(!!controls && (controls.buttons || []).some(b => b.id === "arm"),
+        `on a touch device the game shows its controls in the editor: two sticks, ${controls ? controls.buttons.map(b => b.id).join(" ") : "-"}`);
+  const drawn = await until(() => document.querySelectorAll(".vp .k-touch .ts").length === 2 && document.querySelectorAll(".vp .k-touch .tb").length > 0, 10000);
+  check(!!drawn, "... drawn over the viewport");
+  if (controls) {
+    // a finger on the left stick, pushed up: the stick is live and deflected
+    const cx = controls.move.x + controls.move.size / 2, cy = controls.move.y + controls.move.size / 2;
+    await finger(0, 4, cx, cy);
+    await finger(1, 4, cx, cy - controls.move.size * 0.3);
+    const pushed = await until(() => { const m = window.KernStudio.status?.projectPlay?.touch?.move; return m?.live && m.ky < -0.3 && m; }, 10000);
+    check(!!pushed, `a finger on the left stick moves it (${JSON.stringify(pushed || await page.evaluate(() => window.KernStudio.status?.projectPlay?.touch?.move))})`);
+    await finger(2, 4, cx, cy - controls.move.size * 0.3);
+    check(await until(() => window.KernStudio.status?.projectPlay?.touch?.move?.live === false, 10000), "lifted: the stick is let go");
+    // ARM, tapped: the drone's motors are armed (the button says so)
+    const arm = controls.buttons.find(b => b.id === "arm");
+    await finger(0, 5, arm.x + arm.w / 2, arm.y + arm.h / 2);
+    await finger(2, 5, arm.x + arm.w / 2, arm.y + arm.h / 2);
+    const armed = await until(label => { const b = (window.KernStudio.status?.projectPlay?.touch?.buttons || []).find(b => b.id === "arm"); return b && (b.on || b.label !== label) && b; }, 10000, arm.label);
+    check(!!armed, `a tap on ARM arms the drone (${JSON.stringify(armed || arm)})`);
+  }
+  await cmd({cmd: "device", platform: {fine: true, coarse: false, touchPoints: 0}});
+}
 check(fetchLines === 0, `the compiler fetches quietly (${fetchLines} progress lines in the console)`);
 check(errors.length === 0, `no error in the console${errors.length ? ": " + errors.slice(0, 5).join(" | ") : ""}`);
 await browser.close();

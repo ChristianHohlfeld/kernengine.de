@@ -19968,7 +19968,11 @@ TEST(studio_play_project) {
   {
     Engine& engine = *f.s->project_engine();
     const Vec2 view = engine.view_size();
-    CHECK(view.x > 0 && view.y > 0 && (view.x < static_cast<f32>(engine.renderer().width()) || view.y < static_cast<f32>(engine.renderer().height())));
+    CHECK(view.x > 0 && view.y > 0 && view.x <= static_cast<f32>(engine.renderer().width()) && view.y <= static_cast<f32>(engine.renderer().height()));
+    engine.set_view_size({320, 200});   // (what AppRuntime::set_view says each frame: the part the host gives)
+    CHECK(engine.view_size().x == 320 && engine.view_size().y == 200);
+    f.frames(1);
+    CHECK(engine.view_size().x == view.x && engine.view_size().y == view.y);
     CHECK(engine.input().touch_count() == 0 && f.s->status()["projectPlay"]["touch"].is_null());
     CHECK(f.s->touch_pointer(0, 7, 40, 30, 0));
     const f32 ratio = engine.input().pixel_ratio();

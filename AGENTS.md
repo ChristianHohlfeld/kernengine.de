@@ -147,12 +147,13 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
   jetzt wieder her.
 - Play am Telefon (Chris, 17.12.2026): Das Spiel eines Projekts hat dort den Bildschirm wie ein Level (EXIT), und
-  FULL schaltet das Vollbild des Browsers (`#touchFull`, `kern/web/studio/studio.mjs`). **Offen, als Nächstes:** Die
-  Finger erreichen das Spiel eines Projekts noch nicht – SpawnCity ist im Editor am Telefon nicht steuerbar. Seine
-  Finger-Steuerung läuft über seine eigene Seite (`sc_touch_frame`, `sc_touch`, `sc_touch_view`,
-  `kern/games/spawncity/web/host.mjs`), nicht über die Engine. Der Weg, wie bei der Maus (`Input::pointer_locked`):
-  der Editor füllt `Input::touch` des Spiels (`Studio::touch_pointer` bei `project_play_`), das Spiel liest die Finger
-  der Engine, wo seine Seite fehlt, und gibt seine Knöpfe über den Host (`AppHost`) zum Zeichnen (`TouchOverlay`).
+  FULL schaltet das Vollbild des Browsers (`#touchFull`, `kern/web/studio/studio.mjs`). Die Finger erreichen das Spiel eines Projekts: Der
+  Editor gibt sie seinem `Input` (`Studio::project_touch`), das Spiel liest sie je Platz (`Input::touch_at`), kennt sein
+  Bild (`Engine::view_size`, `Input::safe_area`) und gibt seine Steuerung dem Host zum Zeichnen
+  (`Engine::show_touch_controls` → `StudioAppHost::touch_controls` → `status.projectPlay.touch` → `TouchOverlay`).
+  SpawnCity tut das, wo seine eigene Seite die Finger nicht selbst reicht (`SpawnCity::engine_fingers`,
+  `page_touch_`); `studio_play.mjs` prüft es (Sticks, ARM). `kern/web/app.mjs` zeichnet die Steuerung eines Spiels auf
+  dessen eigener Seite noch nicht (`touchControlsSink`).
 
 Die Lücke, um die es geht:
 
