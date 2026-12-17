@@ -91,7 +91,9 @@ void Studio::update_world_preview(f64 now_ms) {
     const AfterClasses asked = *play_after_classes_;
     play_after_classes_.reset();
     if (asked.project) play_project();
-    else play(asked.mode, asked.level);
+    else if (play(asked.mode, asked.level) && !asked.move.empty() && play_ != PlayState::editing) {
+      if (const std::string why = level_duck_plays(asked.move); !why.empty()) report(why, "error");
+    }
     return;
   }
   if (play_ != PlayState::editing || project_play_ || net_ || trainer_open() || !plays_project_game()) {
@@ -141,7 +143,7 @@ bool Studio::play_project(std::string* error) {
     std::string names;
     for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
     if (classes_failed_ == classes_state()) return refuse("the classes of " + names + " could not be compiled");
-    play_after_classes_ = AfterClasses{true};
+    play_after_classes_ = AfterClasses{true, game::SimMode::play, false, {}};
     report("Play Project starts once the classes of " + names + " are compiled");
     return true;
   }

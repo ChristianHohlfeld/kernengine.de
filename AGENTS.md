@@ -130,6 +130,11 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
   Event des Fangens (schnelle Rechner, die CI ab 15.12.2026), sagten beide „frei“, und Escape beendete Play nicht – `main`
   war davon rot (`input_e2e.mjs` prüft es jetzt direkt).
+- `studio_e2e`, „a marquee selects everything inside“ (in der CI ab und zu rot): Die Ursache lag in der Prüfung davor.
+  Beim Fliegen mit der rechten Maustaste ist die Maus gefangen, und headless Chrome meldet dann eigene Bewegungen in Paaren
+  von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
+  der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
+  jetzt wieder her.
 
 Die Lücke, um die es geht:
 
@@ -137,7 +142,8 @@ Die Lücke, um die es geht:
   Ein geänderter Blueprint und jeder, der ihn nutzt, braucht eine neue Klasse; in SpawnCity nutzt die App alle 34
   Bibliotheken, jede Änderung braucht also mindestens die App neu. Der Editor kompiliert sie im Browser (Schritt 5): Die
   Welt des Spiels im Viewport und Play Project laufen nie im Interpreter. Play und Simulate eines Levels
-  (`LogicWorld` im Editor) warten ebenso auf die Klassen seiner Blueprints (`Studio::play`, `AfterClasses`); hat das
+  (`LogicWorld` im Editor) warten ebenso auf die Klassen seiner Blueprints (`Studio::play`, `AfterClasses`) – auch
+  „In the level“ des Lehrers (`trainerPlay`): Die Ente spielt die Bewegung, sobald die Simulation startet; hat das
   Projekt keine Blueprints, übersetzt die Seite sie erst, wenn Play oder Simulate sie braucht.
 - Gemessen am 2026-12-09 (nativ, g++ -O2, ein Thread, Testkachel mit 1192 Häusern, `tests/tempo/kachel.mjs … 320`):
   als Klassen Start 14–21 ms, Drohne gesetzt nach 135–179 ms, Stadt gebaut nach 0,48 s; im Interpreter Start 2,1–2,3 s,
@@ -285,7 +291,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
   `kern/src/logic/logic.cpp` (Interpreter, Schlüssel, `Runtime::add`), `codegen.cpp` (JIT), `notation.cpp` (C++-Text
   schreiben und lesen, der Kleber der Klassen: `native_glue`), `kern/include/kern/logic/blueprint.h` (womit der C++-Text
   kompiliert).
-- Editor: `kern/src/studio/` (`logic_edit.cpp`: Blueprint-Editor, `project_play.cpp`: das Spiel im Editor),
+- Editor: `kern/src/studio/` (`logic_edit.cpp`: Blueprint-Editor – auf welchem Blatt ein Knoten steht, sagt allein
+  `Studio::sheet_of`: für die Ansicht, für Find, Reveal und Breakpoints (vorher drei Stellen: Reveal öffnete
+  für einen frisch gesetzten, noch unverdrahteten Knoten das falsche Blatt); `project_play.cpp`: das Spiel im Editor),
   `kern/web/studio/` (`studio.mjs`, `logic.mjs`, `game.mjs` mit den deutschen Texten), `kern/docs/studio.md`.
 - Programm und Projekt: `kern/src/game/program.cpp`, `project.cpp`, `kern/docs/project.md`, `kern/docs/app.md`.
 - SpawnCity (`kern/games/spawncity/`): `src/` (von Hand), `tools/cpp_to_blueprint.py` im Wurzelordner (macht daraus das
