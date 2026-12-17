@@ -13677,6 +13677,30 @@ TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   CHECK(f.s->play_state() == studio::PlayState::simulating && !f.s->trainer_open());
   f.frames(8);
   CHECK(f.s->world().walker_driving(f.s->world().walkers()[0]) == "wave");
+  // A level whose Blueprints the page still compiles: Simulate waits for their classes (docs/studio.md "Klassen"),
+  // and "In the level" with it - no "This level has no Micro Duck" meanwhile; the duck plays the motion when the
+  // simulation starts. (The classes are there here once the page no longer compiles: the level runs as it is.)
+  f.cmd(R"({"cmd":"stop"})");
+  l.logic = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message","values":{"text":"Welcome"}}],
+    "links":[[1,"then",2,"exec"]]})");
+  CHECK(f.s->load_level(l));
+  CHECK(f.cmd(R"({"cmd":"classesCompiler","on":true})")["ok"].as_bool());
+  const json::Value waits = f.cmd(R"({"cmd":"trainerPlay","move":"wave"})");
+  CHECK(waits["ok"].as_bool() && !waits.has("error"));
+  f.frames(3);
+  CHECK(f.s->play_state() == studio::PlayState::editing && f.s->status()["classes"]["play"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"classesCompiler","on":false})")["ok"].as_bool());
+  f.frames(8);
+  CHECK(f.s->play_state() == studio::PlayState::simulating);
+  CHECK(f.s->world().walker_driving(f.s->world().walkers()[0]) == "wave");
+  // Stopped while it waits: neither starts.
+  f.cmd(R"({"cmd":"stop"})");
+  CHECK(f.cmd(R"({"cmd":"classesCompiler","on":true})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"trainerPlay","move":"wave"})")["ok"].as_bool());
+  f.cmd(R"({"cmd":"stop"})");
+  CHECK(f.cmd(R"({"cmd":"classesCompiler","on":false})")["ok"].as_bool());
+  f.frames(8);
+  CHECK(f.s->play_state() == studio::PlayState::editing);
 }
 
 TEST(studio_simulate_drags_bodies_without_ctrl) {
@@ -19113,6 +19137,29 @@ TEST(studio_blueprint_sheets) {
   CHECK(f.cmd(R"({"cmd":"logicReveal","node":1})")["ok"].as_bool());
   CHECK(f.s->state()["logic"]["sheet"].as_string().empty());
   CHECK(!f.cmd(R"({"cmd":"logicReveal","node":999999})")["ok"].as_bool());
+  // a node put on a function's sheet that hangs on nothing yet stands there: Find says that sheet, Reveal opens it (one
+  // answer, Studio::sheet_of - Reveal opened the events' sheet, where the node is not shown)
+  {
+    CHECK(f.cmd(R"({"cmd":"logicSheet","function":"F7"})")["ok"].as_bool());
+    const json::Value added = f.cmd(R"({"cmd":"logicAdd","type":"game.message","x":0,"y":0})");
+    CHECK(added["ok"].as_bool());
+    const u32 id = static_cast<u32>(added["id"].as_number());
+    bool on_sheet = false;
+    const json::Value shown = f.s->state();
+    for (const json::Value& n : shown["logic"]["nodes"].items()) on_sheet = on_sheet || n["id"].as_number() == id;
+    CHECK(on_sheet);
+    bool told = false;
+    const json::Value hits = f.cmd(R"({"cmd":"logicFind","query":"show message"})");
+    for (const json::Value& h : hits["hits"].items())
+      if (h["node"].as_number() == id) told = h["sheet"].as_string() == "F7";
+    CHECK(told);
+    CHECK(f.cmd(R"({"cmd":"logicSheet","function":""})")["ok"].as_bool() && f.s->state()["logic"]["sheet"].as_string().empty());
+    json::Value reveal = json::Value::object();
+    reveal.set("cmd", "logicReveal");
+    reveal.set("node", id);
+    CHECK(f.s->command(reveal)["ok"].as_bool() && f.s->state()["logic"]["sheet"].as_string() == "F7");
+    CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  }
   // the open sheet is the owner's: the other Blueprint opens on its own (the events), not on its F7; back at the
   // level, F7 is open again
   CHECK(f.cmd(R"({"cmd":"logicSheet","function":"F7"})")["ok"].as_bool());

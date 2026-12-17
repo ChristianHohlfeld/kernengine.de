@@ -22,6 +22,19 @@ const ROBOT_OFFICIAL = [["zero", "Zero"], ["stand", "Stand"], ["sit", "Sit"], ["
 const ROBOT_SKILLS = [["sit", "Sit / stand"], ["pick", "Pick up"], ["kick_left", "Kick left"], ["kick_right", "Kick right"], ["roulade", "Roulade"], ["jump", "Jump"]];
 const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Tilt forward (head down), hold 1 s"], ["back", "Tilt back, hold 1 s"],
   ["left", "Tilt to its left, hold 1 s"], ["right", "Tilt to its right, hold 1 s"]];
+/** The first start, step by step (docs/roboter.md "Der erste Start"): the daemon's checklist in the order to do it, each
+ *  with the section of this panel that does it and what to do there. */
+const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
+const ROBOT_START = {
+  zero: ["zero", "Put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
+  imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
+  motion: ["file", "With zeros and IMU done: read the calibration file, set motion_enabled = true and save."],
+  pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
+  estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
+  stood: ["walk", "Hold the duck up or put it on a stand, press Walk without a command: it rises and stands for 3 seconds."],
+  walked: ["walk", "On the floor with room around it: push Forward a little and let it walk 5 seconds. Stop is next to it."],
+  weight: ["start", "Put the whole duck with its battery on a kitchen scale and enter what it shows."],
+};
 const ROBOT_STATUS_BITS = {0: "voltage", 1: "encoder", 2: "temperature", 3: "current", 5: "load"};
 const ROBOT_DEG = 180 / Math.PI;
 const robotStore = {
@@ -51,6 +64,8 @@ export class RobotPanel {
     document.getElementById("robotBtn").onclick = () => this.toggle();
     document.getElementById("robotClose").onclick = () => this.toggle(false);
     // the duck's trust page (https://<duck>:8443/robot/trust) says when the browser trusts it
+    // the first start's ticks follow what the duck has done since (stood, walked, the emergency stop)
+    setInterval(() => { if (this.open && this.info && !this.host.querySelector('[data-rsec="start"]')?.classList.contains("closed")) this.system(); }, 4000);
     addEventListener("message", e => { if (e.data === "kern-robot-trusted" && this.address && !this.info) this.connect(this.address); });
   }
 
@@ -87,7 +102,7 @@ export class RobotPanel {
   // ---- the connection ----
   connect(address) {
     address = (address || "").trim().replace(/^wss?:\/\//, "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    this.el.rbAddress.value = address;
+    if (document.activeElement !== this.el.rbAddress) this.el.rbAddress.value = address;   // (a retry never writes over an address being typed)
     clearTimeout(this.retry);
     if (this.ws) { this.ws.onclose = null; this.ws.close(); this.ws = null; }
     this.info = null;
@@ -120,6 +135,7 @@ export class RobotPanel {
       this.call("poses").then(r => r.ok && this.renderPoses(r.poses));
       this.call("info").then(r => { if (r.ok) { this.registers = r; this.renderRegisterTable(); } });
       this.sync();
+      this.system();   // (the first start's checklist)
     };
     ws.onmessage = e => {
       let m;
@@ -133,6 +149,7 @@ export class RobotPanel {
       if (this.ws !== ws) return;
       this.ws = null;
       this.info = null;
+      this.overview = null;
       for (const w of this.waiting.values()) w({ok: false, error: "The connection closed"});
       this.waiting.clear();
       if (!opened && where.trust) {
@@ -233,6 +250,9 @@ export class RobotPanel {
     const field = (label, editor) => `<div class="f"><label>${label}</label><div class="v">${editor}</div><span></span></div>`;
     const range = (id, min, max, step) => `<input type="range" class="tr-range" id="${id}" min="${min}" max="${max}" step="${step}" value="0"><output class="tr-out" id="${id}Out">0</output>`;
     this.host.innerHTML =
+      sec("start", "First start",
+        `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
+        `<div id="rbStart" data-i18n-skip></div>`) +
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
@@ -673,6 +693,8 @@ export class RobotPanel {
   async system() {
     const r = await this.call("system");
     if (!r.ok) return;
+    this.overview = r;
+    this.renderStart();
     const up = r.uptime_s != null ? `${Math.floor(r.uptime_s / 3600)} h ${Math.floor(r.uptime_s % 3600 / 60)} min` : "-";
     const b = r.battery || {};
     this.el.rbSys.innerHTML = [
@@ -749,7 +771,7 @@ export class RobotPanel {
     if (!this.el) return;
     const on = !!this.info;
     for (const b of this.host.querySelectorAll("button")) {
-      if (b.id === "rbConnect" || b.id === "rbTrust" || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
+      if (b.id === "rbConnect" || b.id === "rbTrust" || b.dataset.go || b.dataset.copy != null || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
       b.disabled = !on;
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
@@ -757,6 +779,67 @@ export class RobotPanel {
     if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); } });
     this.renderMotions();
     this.renderRows(true);
+    this.renderStart();
+  }
+
+  // ---- the first start ----
+  /** Opens a section of this panel and brings it into view. */
+  go(section) {
+    const sec = this.host.querySelector(`[data-rsec="${section}"]`);
+    if (!sec) return;
+    sec.classList.remove("closed");
+    sec.scrollIntoView({block: "start", behavior: "smooth"});
+  }
+
+  renderStart() {
+    if (!this.el || this.el.rbStart.contains(document.activeElement) && document.activeElement.id === "rbWeight") return;   // (not under a number being typed)
+    const on = !!this.info, list = on && this.overview?.checklist || [];
+    const known = !!robotStore.get(ROBOT_ADDRESS);   // this device has reached a duck before: it is installed
+    const row = (done, what, note, body = "", next = false) =>
+      `<div class="rb-step${done ? " done" : ""}${next ? " next" : ""}"><div class="rb-found"><b>${done ? "✓" : "○"}</b><span>${escHtml(what)}</span><span class="dim">${escHtml(note)}</span></div>${body}</div>`;
+    const open = (section, label = "Open") => `<button class="btn small" data-go="${section}" type="button">${escHtml(tr(label))}</button>`;
+    let html = row(on, tr("Install Kern on the duck"), on ? tr("running") : "", on ? "" :
+      `<p class="tr-note">${escHtml(tr("Once, on the duck's board (Radxa), as root. It installs the duck's program and starts it."))}</p>` +
+      `<pre class="rb-cmd">${escHtml(ROBOT_INSTALL)}</pre><div class="tr-buttons"><button class="btn small" data-copy type="button">${escHtml(tr("Copy"))}</button></div>`, !on && !known);
+    html += row(on, tr("Connect to the duck"), on ? this.address || "" : "", on ? "" :
+      `<p class="tr-note">${escHtml(tr("Enter its name (duck.local) or address under Connection. From kernengine.de, trust the duck's certificate once."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
+    let next = on;   // the first step not done yet is the next one
+    for (const c of list) {
+      const [section, hint] = ROBOT_START[c.key] || [];
+      if (!section) continue;
+      const mine = next && !c.done && c.key !== "pad";   // (the gamepad is optional: it never holds the others up)
+      if (mine) next = false;
+      let body = "";
+      if (c.key === "weight") body = this.weightHtml(mine || !c.done);
+      else if (mine) body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons">${open(section)}</div>`;
+      html += row(c.done, tr(c.what).replace(/^\d+ /, ""), tr(c.note), body, mine);
+    }
+    if (on) html += row(false, tr("Measure one servo (bench)"), tr("optional"),
+      `<p class="tr-note">${escHtml(tr("Shows whether Kern's HD-1910 model is your servo: one spare servo with a pendulum arm, driven by kern_robotd --messfahrt (docs/roboter.md)."))}</p>`);
+    if (html === this.startHtml) return;   // (nothing changed: the buttons stay the ones under the finger)
+    this.el.rbStart.innerHTML = this.startHtml = html;
+    for (const b of this.el.rbStart.querySelectorAll("[data-go]")) b.onclick = () => this.go(b.dataset.go);
+    const copy = this.el.rbStart.querySelector("[data-copy]");
+    if (copy) copy.onclick = () => { navigator.clipboard?.writeText(ROBOT_INSTALL).then(() => this.toast(tr("Copied")), () => {}); };
+    const save = this.el.rbStart.querySelector("#rbWeightSave"), input = this.el.rbStart.querySelector("#rbWeight");
+    if (save) save.onclick = () => this.act("weight", {kg: Number(String(input.value).replace(",", "."))}, () => this.system());
+  }
+
+  /** The weight step: the scale's reading, beside what the walking network was trained for. */
+  weightHtml(hint) {
+    const w = this.overview?.weight || {};
+    const kg = x => `${Number(x).toFixed(3).replace(/0$/, "")} kg`;
+    let text = "";
+    if (w.trained) text += `${tr("The walking network was trained for")} ${String(w.trained).includes("..") ? w.trained.split("..").map(kg).join(" – ") : kg(w.trained)}. `;
+    if (w.min != null && w.max != null) text += `${tr("A duck with HD-1910 servos weighs")} ${kg(w.min)} – ${kg(w.max)}. `;
+    if (w.kg != null && w.trained && !String(w.trained).includes("..")) {
+      const d = w.kg - Number(w.trained);
+      text += `${tr("Yours")}: ${d >= 0 ? "+" : "−"}${Math.abs(Math.round(d * 1000))} g (${(Math.abs(d) / Number(w.trained) * 100).toFixed(1)} %). ` +
+        tr("A network is checked for another weight with the Lehrer (kern_lehrer --eval --masse).");
+    }
+    return (hint ? `<p class="tr-note">${escHtml(tr(ROBOT_START.weight[1]))}</p>` : "") +
+      `<div class="tr-buttons"><input class="num" id="rbWeight" inputmode="decimal" placeholder="kg" value="${w.kg != null ? w.kg : ""}"><button class="btn small" id="rbWeightSave" type="button">${escHtml(tr("Save"))}</button></div>` +
+      (text ? `<p class="tr-note dim">${escHtml(text)}</p>` : "");
   }
 
   // ---- the servo table: built once, its cells updated in place (a click never meets a new button) ----
