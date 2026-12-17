@@ -320,3 +320,6 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
 - Programm und Projekt: `kern/src/game/program.cpp`, `project.cpp`, `kern/docs/project.md`, `kern/docs/app.md`.
 - SpawnCity (`kern/games/spawncity/`): `src/` (von Hand), `tools/cpp_to_blueprint.py` im Wurzelordner (macht daraus das
   Projekt), `level/spawncity.kproject`, `BLUEPRINTS.md`, `tests/`.
+  Der Konverter schreibt einen Namen der 64-Bit-Zahlen (`using VoiceId = u64;`, `EngineObjects::Kind`) nur dort als
+  u64, wo der Typ laut Compiler auch einer ist – nie nach dem letzten Namen allein: ein `Kind` eines Enums des Spiels
+  (`TouchPlay::Finger::Kind`) ist nicht das `Kind` der Engine.
