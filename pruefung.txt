@@ -1,0 +1,19 @@
+Netz velstand, Runde 25 (Lauf 88281d34-b4d1-5698-b5e8-90c8c4e7db18), geprüft auf mag 2026-12-17 08:39 UTC
+Trainer d3b983a9e0d55bf3e8d56ed3c5c4cf0f316516e2: kern_lehrer --eval n.onnx --task velstand --profil hd1910 --masse 0.82
+
+n.onnx (clean robot, each command held 20 s, measured after 2 s)
+  stand    command +0.00 m/s +0.00 rad/s:  speed +0.000 m/s  yaw rate +0.000 rad/s  touchdowns 0.00 /s  upright after 20.0 s  self-contact ticks 0
+  forward  command +0.30 m/s +0.00 rad/s:  speed +0.240 m/s  yaw rate -0.024 rad/s  touchdowns 4.11 /s  upright after 20.0 s  self-contact ticks 0
+  turn     command +0.00 m/s +0.80 rad/s:  speed -0.001 m/s  yaw rate +1.520 rad/s  touchdowns 4.17 /s  upright after 20.0 s  self-contact ticks 0
+n.onnx (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; 32 episodes of up to 20 s; servos hd1910)
+  falls 1 of 32, stood 636.3 of 640 s, self-contact ticks 557 (upright 533, in a fall's last second 24, else tilted)
+  tracking: speed error 0.168 m/s (commanded 0.183), yaw rate error 0.429 rad/s (commanded 0.390)
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    NOT UP  (trunk 0.047 m, tilt 116 deg at the end; fastest turn 14.2 rad/s)
+  back     NOT UP  (trunk 0.046 m, tilt 90 deg at the end; fastest turn 2.1 rad/s)
+  sitting  NOT UP  (trunk 0.048 m, tilt 115 deg at the end; fastest turn 15.3 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 0.2 rad/s)
+  side     NOT UP  (trunk 0.048 m, tilt 115 deg at the end; fastest turn 6.8 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910)
+  up 11 of 64: front 3 of 16, back 0 of 28, sitting 0 of 12, standing 8 of 8
+verdict: FAIL (getting up: not up from front, back, sitting, side; up in 11 of 64 varied episodes (under nine in ten))
