@@ -13,6 +13,7 @@ ThreadBackend::ThreadBackend(i32 workers, i32 envs_per_worker, u64 seed, const E
     g.envs = make(first, envs_per_worker, seed);
     for (auto& e : g.envs) {
       e->reset();
+      e->stagger();   // (a training's start; a resumed one replays its episodes over this, load_episode)
       g.ptrs.push_back(e.get());
     }
     g.collector = Collector(seed, first);

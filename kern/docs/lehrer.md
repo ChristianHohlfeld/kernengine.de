@@ -88,6 +88,13 @@ gebauten Ente – die Tabelle dazu steht in docs/kalibrierung.md („Der zweite 
   (γ 0,99, λ 0,95), geclippter Surrogate und Wertverlust, Entropie, adaptive Lernrate über die KL.
   Vor dem Update wird die alte Policy mit den aktuellen Normalisierern neu bewertet (bei einigen
   Dutzend Umgebungen wandern die Normalisierer sonst merklich).
+- **Versetzter Beginn (`Env::stagger`):** Ein Training beginnt jede Ente an einer zufälligen Stelle ihrer
+  ersten Episode (gleichverteilt über die Länge; sie läuft entsprechend früher ab), wie rsl_rls
+  `init_at_random_ep_len`, mit dem mjlabs `train.py` (1.3.0, Pollens `uv.lock`) jedes Rezept startet. Ohne
+  das enden in einem Rezept ohne vorzeitiges Ende (Aufstehen) alle Episoden für immer im selben Tick, und
+  jede Lernrunde sieht nur einen Ausschnitt der Episode. Die Episode wird mit ihrem Versatz gespeichert und
+  nachgespielt; Prüfungen (`--eval`) versetzen nicht. Test:
+  `lehrer_a_training_starts_its_robots_at_random_moments_of_their_episodes`.
 - **Nachahmung (`Ppo::imitate`):** Verhaltensklonen des Actors (mittlerer quadratischer Fehler,
   Adam, Minibatches in fester Reihenfolge).
 - **Kritiker zuerst (`set_actor_frozen`):** Nach der Nachahmung lernt in den ersten 30 Iterationen
@@ -494,6 +501,10 @@ es dahin kam (16.12.2026):
   oder dieselbe Kurve hat, ist offen. Kerns PPO folgt rsl_rl 5.0.1 (der Version aus Pollens `uv.lock`) in
   Streuung als Parameter, Entropie, KL-Anpassung, Normierung der Vorteile und getrenntem Gradientenschnitt
   von Akteur und Kritiker.
+- **Eine Abweichung, die beide Läufe von null hatten** (gefunden 16.12.2026 am Lauf ab `alpha_stand`: Episoden
+  endeten nur in jeder zwölften bis dreizehnten Runde, dann alle 4088 zugleich): Kern begann alle Enten im
+  Gleichtakt, Pollens Training versetzt sie (`init_at_random_ep_len`, Abschnitt 3). Behoben (`Env::stagger`).
+  Ob der Gleichtakt die Streuung so schnell fallen ließ, ist nicht gemessen.
 
 **Darum beginnt das Aufsteh-Training für den HD-1910 als `alpha_stand`** – so, wie Pollen Aufstehen dort
 holt, wo es fehlt: velstand ahmt `alpha_stand` nach. `kern_lehrer --task standup --warmstart-von
