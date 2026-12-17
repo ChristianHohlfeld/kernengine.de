@@ -89,8 +89,10 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
   Logic-Editor. Während Simulate/Play stehen dort Pause, Stop und Eject (bzw. Play zum Übernehmen des
   Spielers); Knöpfe, die im aktuellen Zustand nichts tun, sind ausgeblendet, die übrigen haben
   Touch-Größe (mind. 38 px).
-- Play auf Touch-Geräten füllt den ganzen Bildschirm; oben links stehen **EXIT** (Stop) und
-  **PAUSE**/**RESUME**.
+- Play auf Touch-Geräten füllt den ganzen Bildschirm; oben links stehen **EXIT** (Stop),
+  **PAUSE**/**RESUME** und **FULL**/**WINDOW**: das Vollbild des Browsers ein und aus (F11 gibt es dort nicht; wo der
+  Browser kein Vollbild kennt – Safari auf dem iPhone –, fehlt der Knopf). Das Spiel eines Projekts (Play Project) hat
+  den Bildschirm ebenso, mit EXIT und FULL; PAUSE hat es nicht – eine App läuft oder ist gestoppt.
 
 ## Steuerung
 
