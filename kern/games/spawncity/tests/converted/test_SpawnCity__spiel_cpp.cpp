@@ -983,12 +983,6 @@ namespace logic { struct Callable {
   /// takes it back as it was. Null: one of the interpreter or the JIT.
   
 }; }
-namespace logic { struct State {
-  u32 id = 0;
-  std::string name;
-  f32 x = 0, y = 0;
-  bool initial = false;
-}; }
 namespace logic { namespace Graph { using Root = :: kern :: logic :: Graph :: Root; } }
 struct Formula : converted::EngineObject {
   using converted::EngineObject::EngineObject;
@@ -1008,6 +1002,10 @@ struct Results : converted::EngineObject {
 struct NativeBlueprint : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
+namespace logic { namespace beside { struct State {   // (one for the program, defined by the engine - logic.cpp -, never by a module of classes: KERN_SHARED)
+  KERN_SHARED static u64 visit;
+  KERN_SHARED static int depth;
+}; } }
 struct Instance : converted::EngineObject {
   using converted::EngineObject::EngineObject;
 };
@@ -2584,16 +2582,23 @@ struct DroneArt {
 using Key = :: kern :: Key;
 enum class PadButton : u8 { a, b, x, y, lb, rb, lt, rt, back, start, ls, rs, up, down, left, right, home, count };
 enum class PadAxis : u8 { none, left_x, left_y, right_x, right_y, triggers, count };
+constexpr u32 kMaxTouches = 10;
+using Touch = ::kern::Touch;
 struct Input : converted::EngineObject {
   using converted::EngineObject::EngineObject;
   bool pointer_locked() const;
   bool button_pressed(const unsigned int& b) const;
   Vec2 pointer_delta() const;
   float pixel_ratio() const;
+  Vec4 safe_area() const;
+  Touch touch_at(const unsigned int& slot) const;
   bool down(const Key& k) const;
   bool pressed(const Key& k) const;
 };
 using Frame = ::kern::Frame;
+struct AppHost : converted::EngineObject {
+  using converted::EngineObject::EngineObject;
+};
 struct Engine : converted::EngineObject {
   using converted::EngineObject::EngineObject;
   double arg_number(const char* key, const double& fallback) const;
@@ -2604,6 +2609,8 @@ struct Engine : converted::EngineObject {
   bool has_arg(const char* key) const;
   Input& input() const;
   void request_pointer_lock(const bool& lock) const;
+  Vec2 view_size() const;
+  void show_touch_controls(const std::string_view& json) const;
 };
 struct App : converted::EngineObject {
   using converted::EngineObject::EngineObject;
@@ -2924,6 +2931,12 @@ struct SpawnCity final {
   u32 applied_ = 0;            // the version of the settings applied
   TouchPlay touch_;
   bool touch_mode_ = false;    // a finger was last (the touch controls show)
+  bool page_touch_ = false;    // the page hands the fingers over itself (sc_touch_frame, sc_touch): SpawnCity's own
+  // ... else the engine has them (Input::touch_at - another host, the editor's Play): the finger each slot held the
+  // frame before (-1: none) and where it was, to tell TouchPlay when it lands, moves and lifts
+  std::array<i32, kMaxTouches> finger_id_{};
+  std::array<Vec2, kMaxTouches> finger_at_{};
+  void engine_fingers(Engine& e);
   controls::RateStick mouse_;  // the mouse as the right stick (desktop_controls.mjs: 1500 px/s, 50 ms)
   Vec2 mouse_px_;              // mouse movement since the last frame (CSS px)
   bool locked_ = false;        // the pointer lock, as the page says (sc_pointer_lock)
@@ -3483,245 +3496,6 @@ using audio::SynthPatch; using audio::Wave; bool SoundFx::init(Mixer& mixer) {
     siren_.clip = mixer.adopt_clip(sound_fx_cpp_local::loop_of({wail, grit}, rate, 4.0f), 1, "spawncity:siren", true);
   }
   return rotor_.clip && engine_.clip && turbine_.clip && roar_.clip && wind_.clip;
-}
-namespace touch_play_cpp_local { std::string esc(const std::string& s) {
-  std::string o;
-  for (char c : s) {
-    if (static_cast<unsigned char>(c) < 0x20) { o += ' '; continue; }
-    if (c == '"' || c == '\\') o += '\\';
-    o += c;
-  }
-  return o;
-} }
-bool TouchPlay::sprint() const {
-  const f32 m = std::min(1.0f, std::hypot(move_.x, move_.y));
-  return m >= 0.90f && move_.y < -0.35f;
-}
-std::string TouchPlay::view_json() const {
-  if (lay_.mode == TouchMode::off) return "null";
-  char buf[320];
-  const f32 Ly = h_ - sb_ - kStick;
-  const char* ml = lay_.mode == TouchMode::car ? "LENKEN / GAS" : lay_.mode == TouchMode::jet ? "STEIGEN / SCHUB" : "";
-  const char* rl = lay_.mode == TouchMode::car ? "UMSCHAUEN" : lay_.mode == TouchMode::jet ? "KNÜPPEL" : "";
-  // The overlay draws the knob at 50 + 31 k %; the drone's knob travels 42 % (control_semantics.mjs).
-  const f32 kk = lay_.mode == TouchMode::drone ? 42.0f / 31.0f : 1.0f;
-  const bool aiming = no_sticks();
-  auto stick = [&](f32 x, Vec2 k, bool live, bool accent, const char* label) {
-    std::snprintf(buf, sizeof buf, "{\"x\":%.1f,\"y\":%.1f,\"size\":%.1f,\"kx\":%.3f,\"ky\":%.3f,\"live\":%s,\"accent\":%s,\"label\":\"%s\"}", static_cast<double>(aiming ? -9999.0f : x), static_cast<double>(Ly), static_cast<double>(kStick),
-                  static_cast<double>(k.x * kk), static_cast<double>(k.y * kk), live ? "true" : "false", accent ? "true" : "false", label);
-    return std::string(buf);
-  };
-  std::string s = "{\"move\":" + stick(sl_, move_, move_id_ >= 0, sprint() && lay_.mode == TouchMode::foot, ml);
-  s += ",\"look\":" + stick(w_ - sr_ - right_inset() - kStick, look_, look_id_ >= 0, false, rl);
-  s += ",\"buttons\":[";
-  bool first = true;
-  for (const TouchBtn& b : buttons_) {
-    s += first ? "" : ",";
-    first = false;
-    s += "{\"id\":\"" + touch_play_cpp_local::esc(b.id) + "\",\"label\":\"" + touch_play_cpp_local::esc(b.label) + "\"";
-    std::snprintf(buf, sizeof buf, ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"round\":%s,\"pressed\":%s,\"on\":%s,\"color\":\"#%06x\"}", static_cast<double>(b.x), static_cast<double>(b.y), static_cast<double>(b.w), static_cast<double>(b.h), b.round ? "true" : "false",
-                  b.pressed ? "true" : "false", b.on ? "true" : "false", b.color & 0xffffff);
-    s += buf;
-  }
-  s += "]";
-  if (!fires_.empty()) {
-    std::snprintf(buf, sizeof buf, ",\"fire\":true,\"fireX\":%.1f,\"fireY\":%.1f", static_cast<double>(converted::back(fires_).x), static_cast<double>(converted::back(fires_).y));
-    s += buf;
-  }
-  std::snprintf(buf, sizeof buf, ",\"mode\":%d,\"clearance\":%.3f", static_cast<int>(lay_.mode), static_cast<double>(clearance_));
-  s += buf;
-  return s + "}";
-}
-namespace controls { f32 clearance_pad_axis(f32 centre_y, f32 y, f32 height) { return static_cast<f32>(controls::controls_cpp_local::g_rules.number("ClearancePadAxis", rules::decimal(static_cast<f32>(centre_y)), rules::decimal(static_cast<f32>(y)), rules::decimal(static_cast<f32>(height)))); } }
-namespace controls { void touch_look_delta(f32 dx, f32 dy, f32 speed_px_s, f32& yaw, f32& pitch) {
-  f64 rx = 0, ry = 0;
-  controls::controls_cpp_local::g_rules.call("TouchLookDelta", std::tie(rx, ry), rules::decimal(dx), rules::decimal(dy), rules::decimal(speed_px_s));
-  const Vec2 r{static_cast<f32>(rx), static_cast<f32>(ry)};
-  yaw = r.x;
-  pitch = r.y;
-} }
-bool TouchPlay::in_circle(f32 cx, f32 cy, f32 r, f32 x, f32 y) const { return std::hypot(x - cx, y - cy) <= r; }
-i32 TouchPlay::button_at(f32 x, f32 y) const {
-  // EMP first (foot_touch_controller.mjs hit-tests it before anything else).
-  for (std::size_t i = 0; i < buttons_.size(); converted::pre_inc(i)) {
-    const TouchBtn& b = converted::at(buttons_, i);
-    if (b.id == "emp" && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return static_cast<i32>(i);
-  }
-  for (std::size_t i = 0; i < buttons_.size(); converted::pre_inc(i)) {
-    const TouchBtn& b = converted::at(buttons_, i);
-    if (b.round ? in_circle(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, x, y) : (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)) return static_cast<i32>(i);
-  }
-  return -1;
-}
-bool TouchPlay::pointer(u32 type, i32 id, f32 x, f32 y, f64 t_ms) {
-  if (lay_.mode == TouchMode::off) return false;
-  auto it = std::find_if(fingers_.begin(), fingers_.end(), [&](const Finger& f) { return f.id == id; });
-  const f32 t = static_cast<f32>(t_ms / 1000.0);
-  if (type == 0) {
-    if (it != fingers_.end()) converted::erase(fingers_, it);
-    Finger f;
-    f.id = id;
-    f.x0 = f.x = f.last_x = x;
-    f.y0 = f.y = f.last_y = y;
-    f.t0 = f.last_t = t_ms;
-    const f32 r = kStick / 2;
-    const f32 Lcx = sl_ + r, Lcy = h_ - sb_ - r, Rcx = w_ - sr_ - right_inset() - r, Rcy = h_ - sb_ - r;
-    if (const i32 at = button_at(x, y); at >= 0) {
-      TouchBtn& b = converted::at(buttons_, static_cast<std::size_t>(at));
-      f.kind = Finger::press;
-      f.button = b.id;
-      b.pressed = true;
-      if (b.on_down) pressed_.push_back(b.id);
-      if (b.id == "clearance") { f.kind = Finger::clearance; clearance_ = controls::clearance_pad_axis(pad_y_ + pad_h_ / 2, y, pad_h_); }
-      if (b.id == "nade") nade_up_ = 0;
-    } else if (lay_.aiming) {
-      f.kind = Finger::strike;
-    } else if (lay_.alive && !no_sticks() && in_circle(Lcx, Lcy, r, x, y)) {
-      // The newest finger takes the stick over; deflection counts from where it lands.
-      converted::erase(fingers_, std::remove_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::move; }), fingers_.end());
-      f.kind = Finger::move;
-      f.base = {};
-      move_id_ = id;
-      move_ = {};
-    } else if (lay_.alive && !no_sticks() && in_circle(Rcx, Rcy, r, x, y)) {
-      converted::erase(fingers_, std::remove_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::look; }), fingers_.end());
-      f.kind = Finger::look;
-      look_id_ = id;
-      look_ = look_edge_ = {};
-    } else if (lay_.alive && (lay_.mode == TouchMode::foot || lay_.mode == TouchMode::drone || lay_.mode == TouchMode::jet)) {
-      // The screen fires at the finger (foot / drone / jet); dragging moves the aim point.
-      f.kind = Finger::fire;
-      TouchFire fire;
-      fire.id = id;
-      fire.x = x;
-      fire.y = y;
-      fire.down_t = t;
-      fire.hand = x < w_ / 2 ? 1 : 0;
-      fires_.push_back(fire);
-      if (lay_.mode == TouchMode::jet && std::count_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::fire; }) > 0) {
-        converted::pop_back(fires_);  // jet_mode.mjs: one tap finger at a time
-        f.kind = Finger::none;
-      }
-    } else if (lay_.mode == TouchMode::car) {
-      f.kind = Finger::pinch;
-      // the other finger of the pinch: its place in fingers_ (the last one), fingers_.size() if none
-      std::size_t other = fingers_.size();
-      for (std::size_t i = 0; i < fingers_.size(); converted::pre_inc(i))
-        if (converted::at(fingers_, i).kind == Finger::pinch) other = i;
-      if (other < fingers_.size()) pinch_d_ = std::hypot(converted::at(fingers_, other).x - x, converted::at(fingers_, other).y - y);
-    } else {
-      f.kind = Finger::none;
-    }
-    fingers_.push_back(f);
-    return !(f.kind == Finger::pinch || f.kind == Finger::none || (f.kind == Finger::fire && lay_.mode == TouchMode::drone));
-  }
-  if (it == fingers_.end()) return false;
-  Finger& f = *it;
-  if (type == 1) {
-    const f32 dx = x - f.last_x, dy = y - f.last_y;
-    const f64 dt_ms = std::max(1.0, t_ms - f.last_t);
-    f.x = x;
-    f.y = y;
-    const f32 radius = std::max(1.0f, kStick * kRadiusK);
-    switch (f.kind) {
-      case Finger::move: {
-        f32 vx = f.base.x + (x - f.x0) / radius, vy = f.base.y + (y - f.y0) / radius;
-        const f32 m = std::hypot(vx, vy);
-        if (m > 1) { vx /= m; vy /= m; }
-        move_ = {vx, vy};
-        break;
-      }
-      case Finger::look: {
-        if (lay_.mode == TouchMode::foot) {
-          // (a) 1:1 drag with the flick gain, (b) the edge turn past the ring (the origin follows).
-          if (dx != 0 || dy != 0) {
-            f32 yaw, pitch;
-            controls::touch_look_delta(dx, dy, static_cast<f32>(std::hypot(dx, dy) / dt_ms * 1000.0), yaw, pitch);
-            drag_.x += yaw;
-            drag_.y += pitch;
-          }
-          const f32 cap = radius * kEdgeStart + kEdgeRampPx;
-          f32 ox = x - f.x0, oy = y - f.y0, dist = std::hypot(ox, oy);
-          if (dist > cap) {
-            const f32 pull = (dist - cap) / dist;
-            f.x0 += ox * pull;
-            f.y0 += oy * pull;
-            ox *= 1 - pull;
-            oy *= 1 - pull;
-            dist = cap;
-          }
-          const f32 edge = clampf((dist - kEdgeStart * radius) / kEdgeRampPx, 0, 1);
-          const f32 m = dist / radius;
-          look_ = {std::min(1.0f, m) * (dist > 0 ? ox / dist : 0), std::min(1.0f, m) * (dist > 0 ? oy / dist : 0)};
-          look_edge_ = edge > 0 && m > 0 ? Vec2{ox / radius / m * edge, oy / radius / m * edge} : Vec2{};
-        } else {
-          f32 vx = (x - f.x0) / radius, vy = (y - f.y0) / radius;
-          const f32 m = std::hypot(vx, vy);
-          if (m > 1) { vx /= m; vy /= m; }
-          look_ = {vx, vy};
-        }
-        break;
-      }
-      case Finger::fire:
-        for (TouchFire& fi : fires_)
-          if (fi.id == id) { fi.x = x; fi.y = y; }
-        break;
-      case Finger::clearance: clearance_ = controls::clearance_pad_axis(pad_y_ + pad_h_ / 2, y, pad_h_); break;
-      case Finger::press:
-        if (f.button == "nade") nade_up_ = f.y0 - y;  // drag "up" = stronger throw
-        break;
-      case Finger::pinch: {
-        std::size_t other = fingers_.size();
-        for (std::size_t i = 0; i < fingers_.size(); converted::pre_inc(i))
-          if (converted::at(fingers_, i).kind == Finger::pinch && converted::at(fingers_, i).id != id) other = i;
-        if (other < fingers_.size()) {
-          const f32 d = std::hypot(converted::at(fingers_, other).x - x, converted::at(fingers_, other).y - y);
-          if (pinch_d_ > 10 && d > 10) zoom_ *= pinch_d_ / d;
-          pinch_d_ = d;
-        }
-        break;
-      }
-      default: break;
-    }
-    f.last_x = x;
-    f.last_y = y;
-    f.last_t = t_ms;
-    return true;
-  }
-  // up / cancel
-  switch (f.kind) {
-    case Finger::move: move_ = {}; move_id_ = -1; break;
-    case Finger::look: look_ = look_edge_ = {}; look_id_ = -1; break;
-    case Finger::fire:
-      // a tap that came and went inside one frame still fires once (pointerdown fires in the
-      // original: knifeAt / punchAt / fireAt): kept, marked lifted, dropped after the frame read it
-      for (TouchFire& fi : fires_)
-        if (fi.id == id && fi.fresh) fi.lifted = true;
-      converted::erase(fires_, std::remove_if(fires_.begin(), fires_.end(), [&](const TouchFire& fi) { return fi.id == id && !fi.lifted; }), fires_.end());
-      break;
-    case Finger::clearance: clearance_ = 0; break;
-    case Finger::strike:
-      if (type == 2) { strike_tap_ = true; strike_x_ = x; strike_y_ = y; }
-      break;
-    case Finger::press: {
-      bool still = false;
-      for (const Finger& g : fingers_)
-        if (g.id != id && g.kind == Finger::press && g.button == f.button) still = true;
-      for (TouchBtn& b : buttons_)
-        if (b.id == f.button) {
-          if (!still) b.pressed = false;
-          const bool inside = x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4;
-          if (!b.on_down && type == 2 && inside) {
-            pressed_.push_back(b.id);  // jet EJECT too: a tap fires the seat
-          }
-        }
-      released_.push_back(f.button);
-      break;
-    }
-    default: break;
-  }
-  converted::erase(fingers_, it);
-  return true;
 }
 void TouchPlay::set_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb) {
   w_ = w; h_ = h; sl_ = sl; st_ = st; sr_ = sr; sb_ = sb;
@@ -6475,6 +6249,245 @@ f32 clearance_lead(f32 v) {
   const f32 e = converted::open_minmax(std::fmax(converted::mm(s / k), converted::mm((s * s + 2 * a * tau * s) / (2 * a))));
   return up ? e : -e;
 }
+namespace touch_play_cpp_local { std::string esc(const std::string& s) {
+  std::string o;
+  for (char c : s) {
+    if (static_cast<unsigned char>(c) < 0x20) { o += ' '; continue; }
+    if (c == '"' || c == '\\') o += '\\';
+    o += c;
+  }
+  return o;
+} }
+bool TouchPlay::sprint() const {
+  const f32 m = std::min(1.0f, std::hypot(move_.x, move_.y));
+  return m >= 0.90f && move_.y < -0.35f;
+}
+std::string TouchPlay::view_json() const {
+  if (lay_.mode == TouchMode::off) return "null";
+  char buf[320];
+  const f32 Ly = h_ - sb_ - kStick;
+  const char* ml = lay_.mode == TouchMode::car ? "LENKEN / GAS" : lay_.mode == TouchMode::jet ? "STEIGEN / SCHUB" : "";
+  const char* rl = lay_.mode == TouchMode::car ? "UMSCHAUEN" : lay_.mode == TouchMode::jet ? "KNÜPPEL" : "";
+  // The overlay draws the knob at 50 + 31 k %; the drone's knob travels 42 % (control_semantics.mjs).
+  const f32 kk = lay_.mode == TouchMode::drone ? 42.0f / 31.0f : 1.0f;
+  const bool aiming = no_sticks();
+  auto stick = [&](f32 x, Vec2 k, bool live, bool accent, const char* label) {
+    std::snprintf(buf, sizeof buf, "{\"x\":%.1f,\"y\":%.1f,\"size\":%.1f,\"kx\":%.3f,\"ky\":%.3f,\"live\":%s,\"accent\":%s,\"label\":\"%s\"}", static_cast<double>(aiming ? -9999.0f : x), static_cast<double>(Ly), static_cast<double>(kStick),
+                  static_cast<double>(k.x * kk), static_cast<double>(k.y * kk), live ? "true" : "false", accent ? "true" : "false", label);
+    return std::string(buf);
+  };
+  std::string s = "{\"move\":" + stick(sl_, move_, move_id_ >= 0, sprint() && lay_.mode == TouchMode::foot, ml);
+  s += ",\"look\":" + stick(w_ - sr_ - right_inset() - kStick, look_, look_id_ >= 0, false, rl);
+  s += ",\"buttons\":[";
+  bool first = true;
+  for (const TouchBtn& b : buttons_) {
+    s += first ? "" : ",";
+    first = false;
+    s += "{\"id\":\"" + touch_play_cpp_local::esc(b.id) + "\",\"label\":\"" + touch_play_cpp_local::esc(b.label) + "\"";
+    std::snprintf(buf, sizeof buf, ",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"round\":%s,\"pressed\":%s,\"on\":%s,\"color\":\"#%06x\"}", static_cast<double>(b.x), static_cast<double>(b.y), static_cast<double>(b.w), static_cast<double>(b.h), b.round ? "true" : "false",
+                  b.pressed ? "true" : "false", b.on ? "true" : "false", b.color & 0xffffff);
+    s += buf;
+  }
+  s += "]";
+  if (!fires_.empty()) {
+    std::snprintf(buf, sizeof buf, ",\"fire\":true,\"fireX\":%.1f,\"fireY\":%.1f", static_cast<double>(converted::back(fires_).x), static_cast<double>(converted::back(fires_).y));
+    s += buf;
+  }
+  std::snprintf(buf, sizeof buf, ",\"mode\":%d,\"clearance\":%.3f", static_cast<int>(lay_.mode), static_cast<double>(clearance_));
+  s += buf;
+  return s + "}";
+}
+namespace controls { f32 clearance_pad_axis(f32 centre_y, f32 y, f32 height) { return static_cast<f32>(controls::controls_cpp_local::g_rules.number("ClearancePadAxis", rules::decimal(static_cast<f32>(centre_y)), rules::decimal(static_cast<f32>(y)), rules::decimal(static_cast<f32>(height)))); } }
+namespace controls { void touch_look_delta(f32 dx, f32 dy, f32 speed_px_s, f32& yaw, f32& pitch) {
+  f64 rx = 0, ry = 0;
+  controls::controls_cpp_local::g_rules.call("TouchLookDelta", std::tie(rx, ry), rules::decimal(dx), rules::decimal(dy), rules::decimal(speed_px_s));
+  const Vec2 r{static_cast<f32>(rx), static_cast<f32>(ry)};
+  yaw = r.x;
+  pitch = r.y;
+} }
+bool TouchPlay::in_circle(f32 cx, f32 cy, f32 r, f32 x, f32 y) const { return std::hypot(x - cx, y - cy) <= r; }
+i32 TouchPlay::button_at(f32 x, f32 y) const {
+  // EMP first (foot_touch_controller.mjs hit-tests it before anything else).
+  for (std::size_t i = 0; i < buttons_.size(); converted::pre_inc(i)) {
+    const TouchBtn& b = converted::at(buttons_, i);
+    if (b.id == "emp" && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return static_cast<i32>(i);
+  }
+  for (std::size_t i = 0; i < buttons_.size(); converted::pre_inc(i)) {
+    const TouchBtn& b = converted::at(buttons_, i);
+    if (b.round ? in_circle(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, x, y) : (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)) return static_cast<i32>(i);
+  }
+  return -1;
+}
+bool TouchPlay::pointer(u32 type, i32 id, f32 x, f32 y, f64 t_ms) {
+  if (lay_.mode == TouchMode::off) return false;
+  auto it = std::find_if(fingers_.begin(), fingers_.end(), [&](const Finger& f) { return f.id == id; });
+  const f32 t = static_cast<f32>(t_ms / 1000.0);
+  if (type == 0) {
+    if (it != fingers_.end()) converted::erase(fingers_, it);
+    Finger f;
+    f.id = id;
+    f.x0 = f.x = f.last_x = x;
+    f.y0 = f.y = f.last_y = y;
+    f.t0 = f.last_t = t_ms;
+    const f32 r = kStick / 2;
+    const f32 Lcx = sl_ + r, Lcy = h_ - sb_ - r, Rcx = w_ - sr_ - right_inset() - r, Rcy = h_ - sb_ - r;
+    if (const i32 at = button_at(x, y); at >= 0) {
+      TouchBtn& b = converted::at(buttons_, static_cast<std::size_t>(at));
+      f.kind = Finger::press;
+      f.button = b.id;
+      b.pressed = true;
+      if (b.on_down) pressed_.push_back(b.id);
+      if (b.id == "clearance") { f.kind = Finger::clearance; clearance_ = controls::clearance_pad_axis(pad_y_ + pad_h_ / 2, y, pad_h_); }
+      if (b.id == "nade") nade_up_ = 0;
+    } else if (lay_.aiming) {
+      f.kind = Finger::strike;
+    } else if (lay_.alive && !no_sticks() && in_circle(Lcx, Lcy, r, x, y)) {
+      // The newest finger takes the stick over; deflection counts from where it lands.
+      converted::erase(fingers_, std::remove_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::move; }), fingers_.end());
+      f.kind = Finger::move;
+      f.base = {};
+      move_id_ = id;
+      move_ = {};
+    } else if (lay_.alive && !no_sticks() && in_circle(Rcx, Rcy, r, x, y)) {
+      converted::erase(fingers_, std::remove_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::look; }), fingers_.end());
+      f.kind = Finger::look;
+      look_id_ = id;
+      look_ = look_edge_ = {};
+    } else if (lay_.alive && (lay_.mode == TouchMode::foot || lay_.mode == TouchMode::drone || lay_.mode == TouchMode::jet)) {
+      // The screen fires at the finger (foot / drone / jet); dragging moves the aim point.
+      f.kind = Finger::fire;
+      TouchFire fire;
+      fire.id = id;
+      fire.x = x;
+      fire.y = y;
+      fire.down_t = t;
+      fire.hand = x < w_ / 2 ? 1 : 0;
+      fires_.push_back(fire);
+      if (lay_.mode == TouchMode::jet && std::count_if(fingers_.begin(), fingers_.end(), [](const Finger& g) { return g.kind == Finger::fire; }) > 0) {
+        converted::pop_back(fires_);  // jet_mode.mjs: one tap finger at a time
+        f.kind = Finger::none;
+      }
+    } else if (lay_.mode == TouchMode::car) {
+      f.kind = Finger::pinch;
+      // the other finger of the pinch: its place in fingers_ (the last one), fingers_.size() if none
+      std::size_t other = fingers_.size();
+      for (std::size_t i = 0; i < fingers_.size(); converted::pre_inc(i))
+        if (converted::at(fingers_, i).kind == Finger::pinch) other = i;
+      if (other < fingers_.size()) pinch_d_ = std::hypot(converted::at(fingers_, other).x - x, converted::at(fingers_, other).y - y);
+    } else {
+      f.kind = Finger::none;
+    }
+    fingers_.push_back(f);
+    return !(f.kind == Finger::pinch || f.kind == Finger::none || (f.kind == Finger::fire && lay_.mode == TouchMode::drone));
+  }
+  if (it == fingers_.end()) return false;
+  Finger& f = *it;
+  if (type == 1) {
+    const f32 dx = x - f.last_x, dy = y - f.last_y;
+    const f64 dt_ms = std::max(1.0, t_ms - f.last_t);
+    f.x = x;
+    f.y = y;
+    const f32 radius = std::max(1.0f, kStick * kRadiusK);
+    switch (f.kind) {
+      case Finger::move: {
+        f32 vx = f.base.x + (x - f.x0) / radius, vy = f.base.y + (y - f.y0) / radius;
+        const f32 m = std::hypot(vx, vy);
+        if (m > 1) { vx /= m; vy /= m; }
+        move_ = {vx, vy};
+        break;
+      }
+      case Finger::look: {
+        if (lay_.mode == TouchMode::foot) {
+          // (a) 1:1 drag with the flick gain, (b) the edge turn past the ring (the origin follows).
+          if (dx != 0 || dy != 0) {
+            f32 yaw, pitch;
+            controls::touch_look_delta(dx, dy, static_cast<f32>(std::hypot(dx, dy) / dt_ms * 1000.0), yaw, pitch);
+            drag_.x += yaw;
+            drag_.y += pitch;
+          }
+          const f32 cap = radius * kEdgeStart + kEdgeRampPx;
+          f32 ox = x - f.x0, oy = y - f.y0, dist = std::hypot(ox, oy);
+          if (dist > cap) {
+            const f32 pull = (dist - cap) / dist;
+            f.x0 += ox * pull;
+            f.y0 += oy * pull;
+            ox *= 1 - pull;
+            oy *= 1 - pull;
+            dist = cap;
+          }
+          const f32 edge = clampf((dist - kEdgeStart * radius) / kEdgeRampPx, 0, 1);
+          const f32 m = dist / radius;
+          look_ = {std::min(1.0f, m) * (dist > 0 ? ox / dist : 0), std::min(1.0f, m) * (dist > 0 ? oy / dist : 0)};
+          look_edge_ = edge > 0 && m > 0 ? Vec2{ox / radius / m * edge, oy / radius / m * edge} : Vec2{};
+        } else {
+          f32 vx = (x - f.x0) / radius, vy = (y - f.y0) / radius;
+          const f32 m = std::hypot(vx, vy);
+          if (m > 1) { vx /= m; vy /= m; }
+          look_ = {vx, vy};
+        }
+        break;
+      }
+      case Finger::fire:
+        for (TouchFire& fi : fires_)
+          if (fi.id == id) { fi.x = x; fi.y = y; }
+        break;
+      case Finger::clearance: clearance_ = controls::clearance_pad_axis(pad_y_ + pad_h_ / 2, y, pad_h_); break;
+      case Finger::press:
+        if (f.button == "nade") nade_up_ = f.y0 - y;  // drag "up" = stronger throw
+        break;
+      case Finger::pinch: {
+        std::size_t other = fingers_.size();
+        for (std::size_t i = 0; i < fingers_.size(); converted::pre_inc(i))
+          if (converted::at(fingers_, i).kind == Finger::pinch && converted::at(fingers_, i).id != id) other = i;
+        if (other < fingers_.size()) {
+          const f32 d = std::hypot(converted::at(fingers_, other).x - x, converted::at(fingers_, other).y - y);
+          if (pinch_d_ > 10 && d > 10) zoom_ *= pinch_d_ / d;
+          pinch_d_ = d;
+        }
+        break;
+      }
+      default: break;
+    }
+    f.last_x = x;
+    f.last_y = y;
+    f.last_t = t_ms;
+    return true;
+  }
+  // up / cancel
+  switch (f.kind) {
+    case Finger::move: move_ = {}; move_id_ = -1; break;
+    case Finger::look: look_ = look_edge_ = {}; look_id_ = -1; break;
+    case Finger::fire:
+      // a tap that came and went inside one frame still fires once (pointerdown fires in the
+      // original: knifeAt / punchAt / fireAt): kept, marked lifted, dropped after the frame read it
+      for (TouchFire& fi : fires_)
+        if (fi.id == id && fi.fresh) fi.lifted = true;
+      converted::erase(fires_, std::remove_if(fires_.begin(), fires_.end(), [&](const TouchFire& fi) { return fi.id == id && !fi.lifted; }), fires_.end());
+      break;
+    case Finger::clearance: clearance_ = 0; break;
+    case Finger::strike:
+      if (type == 2) { strike_tap_ = true; strike_x_ = x; strike_y_ = y; }
+      break;
+    case Finger::press: {
+      bool still = false;
+      for (const Finger& g : fingers_)
+        if (g.id != id && g.kind == Finger::press && g.button == f.button) still = true;
+      for (TouchBtn& b : buttons_)
+        if (b.id == f.button) {
+          if (!still) b.pressed = false;
+          const bool inside = x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4;
+          if (!b.on_down && type == 2 && inside) {
+            pressed_.push_back(b.id);  // jet EJECT too: a tap fires the seat
+          }
+        }
+      released_.push_back(f.button);
+      break;
+    }
+    default: break;
+  }
+  converted::erase(fingers_, it);
+  return true;
+}
 void CityStream::clear() {
   for (auto& [k, t] : tiles_) remove(*converted::present(t));
   tiles_.clear();
@@ -6674,7 +6687,8 @@ SpawnCity::SpawnCity() = default;
 bool SpawnCity::start(Engine& e) {
   engine_ = &e;
   // (a start again begins as the first: the game is one object for the whole process)
-  placed_ = paused_ = touch_mode_ = locked_ = engine_locked_ = web_audio_ = false;
+  placed_ = paused_ = touch_mode_ = page_touch_ = locked_ = engine_locked_ = web_audio_ = false;
+  for (u32 i = 0; i < kMaxTouches; ++i) converted::at(finger_id_, i) = -1;
   steps_ = 0;
   accumulator_ = 0;
   applied_ = 0;
@@ -6883,6 +6897,8 @@ void SpawnCity::read_input(Engine& e, f32 dt) {
     mouse_px_.x += d.x / in.pixel_ratio();
     mouse_px_.y += d.y / in.pixel_ratio();
   }
+  // the fingers, where the page does not hand them over (the editor's Play): the engine's
+  if (!page_touch_) engine_fingers(e);
   // the touch controls of the drone (touch_play.cpp)
   TouchLayout layout;
   if (touch_mode_) layout.mode = TouchMode::drone;
@@ -7022,7 +7038,31 @@ void SpawnCity::update_camera(Engine&, f32 dt) {
   c.near = 0.06f;
   cam_ = c;
 }
-void SpawnCity::set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32) { touch_.set_frame(w, h, sl, st, sr, sb); }
+void SpawnCity::set_touch_frame(f32 w, f32 h, f32 sl, f32 st, f32 sr, f32 sb, f32) {
+  page_touch_ = true;
+  touch_.set_frame(w, h, sl, st, sr, sb);
+}
+void SpawnCity::engine_fingers(Engine& e) {
+  const Input& in = e.input();
+  const f32 ratio = in.pixel_ratio();
+  const Vec4 safe = in.safe_area();
+  const Vec2 size = e.view_size();
+  touch_.set_frame(size.x / ratio, size.y / ratio, safe.x, safe.y, safe.z, safe.w);
+  // (a click of the mouse: the desktop's controls again - what SpawnCity's page says with "device mouse")
+  if (in.button_pressed(0) || in.button_pressed(1)) touch_mode_ = false;
+  for (u32 i = 0; i < kMaxTouches; ++i) {
+    const Touch t = in.touch_at(i);
+    const i32 was = converted::at(finger_id_, i);
+    if (was >= 0 && was != t.id) touch(2, was, converted::at(finger_at_, i).x, converted::at(finger_at_, i).y);
+    if (t.id >= 0) {
+      const Vec2 at{t.position.x / ratio, t.position.y / ratio};
+      touch(was == t.id ? 1 : 0, t.id, at.x, at.y);
+      converted::at(finger_at_, i) = at;
+    }
+    converted::at(finger_id_, i) = t.id;
+  }
+  e.show_touch_controls(touch_view_json());
+}
 bool SpawnCity::touch(u32 type, i32 id, f32 x, f32 y) {
   if (type == 0) touch_mode_ = true;
   return touch_.pointer(type, id, x, y, 0);
@@ -8600,6 +8640,9 @@ namespace controls { using converted::arg; using converted::same; using converte
   s->applied_ = static_cast<unsigned int>(draw.below(40));
   s->touch_ = draw_TouchPlay(draw);
   s->touch_mode_ = draw.flag();
+  s->page_touch_ = draw.flag();
+  s->finger_id_ = converted::draw_array<std::array<int, 10>>([&]() -> int { return static_cast<int>(draw.whole()); });
+  s->finger_at_ = converted::draw_array<std::array<Vec2, 10>>([&]() -> Vec2 { return draw.vector2(); });
   s->mouse_ = draw_controls__RateStick(draw);
   s->mouse_px_ = draw.vector2();
   s->locked_ = draw.flag();
@@ -8640,11 +8683,11 @@ namespace controls { using converted::arg; using converted::same; using converte
   converted::bind_source_world(settings_cpp_local::g_rules);
   return s;
 }
-[[maybe_unused]] static converted::Variables variables_SpawnCity(const SpawnCity& s) { return {{"pad", arg(s.pad)}, {"engine_", arg(s.engine_)}, {"world_", arg(s.world_)}, {"drone_actor_", arg(s.drone_actor_)}, {"city_", arg(s.city_)}, {"feed_", arg(s.feed_)}, {"drone_", arg(s.drone_)}, {"sticks_", arg(s.sticks_)}, {"art_", arg(s.art_)}, {"settings_table_", arg(s.settings_table_)}, {"settings_", arg(s.settings_)}, {"applied_", arg(s.applied_)}, {"touch_", arg(s.touch_)}, {"touch_mode_", arg(s.touch_mode_)}, {"mouse_", arg(s.mouse_)}, {"mouse_px_", arg(s.mouse_px_)}, {"locked_", arg(s.locked_)}, {"engine_locked_", arg(s.engine_locked_)}, {"pad_was_", arg(s.pad_was_)}, {"lon_", arg(s.lon_)}, {"lat_", arg(s.lat_)}, {"mobile_", arg(s.mobile_)}, {"placed_", arg(s.placed_)}, {"paused_", arg(s.paused_)}, {"landing_", arg(s.landing_)}, {"height_held_", arg(s.height_held_)}, {"landing_still_", arg(s.landing_still_)}, {"accumulator_", arg(s.accumulator_)}, {"steps_", arg(s.steps_)}, {"cam_mode_", arg(s.cam_mode_)}, {"cam_", arg(s.cam_)}, {"cam_anchor_", arg(s.cam_anchor_)}, {"cam_vel_", arg(s.cam_vel_)}, {"cam_heading_", arg(s.cam_heading_)}, {"rig_init_", arg(s.rig_init_)}, {"focus_prev_", arg(s.focus_prev_)}, {"focus_prev_valid_", arg(s.focus_prev_valid_)}, {"fps_", arg(s.fps_)}, {"time_", arg(s.time_)}, {"toast_", arg(s.toast_)}, {"toast_age_", arg(s.toast_age_)}, {"resets_", arg(s.resets_)}, {"moves_", arg(s.moves_)}, {"ground_changes_", arg(s.ground_changes_)}, {"mixer_", arg(s.mixer_)}, {"bank_", arg(s.bank_)}, {"game_audio_", arg(s.game_audio_)}, {"fx_", arg(s.fx_)}, {"audio_out_", arg(s.audio_out_)}, {"web_audio_", arg(s.web_audio_)}, {"controls_g_rules", converted::arg(controls::controls_cpp_local::g_rules)}, {"settings_g_rules", converted::arg(settings_cpp_local::g_rules)}}; }
+[[maybe_unused]] static converted::Variables variables_SpawnCity(const SpawnCity& s) { return {{"pad", arg(s.pad)}, {"engine_", arg(s.engine_)}, {"world_", arg(s.world_)}, {"drone_actor_", arg(s.drone_actor_)}, {"city_", arg(s.city_)}, {"feed_", arg(s.feed_)}, {"drone_", arg(s.drone_)}, {"sticks_", arg(s.sticks_)}, {"art_", arg(s.art_)}, {"settings_table_", arg(s.settings_table_)}, {"settings_", arg(s.settings_)}, {"applied_", arg(s.applied_)}, {"touch_", arg(s.touch_)}, {"touch_mode_", arg(s.touch_mode_)}, {"page_touch_", arg(s.page_touch_)}, {"finger_id_", arg(s.finger_id_)}, {"finger_at_", arg(s.finger_at_)}, {"mouse_", arg(s.mouse_)}, {"mouse_px_", arg(s.mouse_px_)}, {"locked_", arg(s.locked_)}, {"engine_locked_", arg(s.engine_locked_)}, {"pad_was_", arg(s.pad_was_)}, {"lon_", arg(s.lon_)}, {"lat_", arg(s.lat_)}, {"mobile_", arg(s.mobile_)}, {"placed_", arg(s.placed_)}, {"paused_", arg(s.paused_)}, {"landing_", arg(s.landing_)}, {"height_held_", arg(s.height_held_)}, {"landing_still_", arg(s.landing_still_)}, {"accumulator_", arg(s.accumulator_)}, {"steps_", arg(s.steps_)}, {"cam_mode_", arg(s.cam_mode_)}, {"cam_", arg(s.cam_)}, {"cam_anchor_", arg(s.cam_anchor_)}, {"cam_vel_", arg(s.cam_vel_)}, {"cam_heading_", arg(s.cam_heading_)}, {"rig_init_", arg(s.rig_init_)}, {"focus_prev_", arg(s.focus_prev_)}, {"focus_prev_valid_", arg(s.focus_prev_valid_)}, {"fps_", arg(s.fps_)}, {"time_", arg(s.time_)}, {"toast_", arg(s.toast_)}, {"toast_age_", arg(s.toast_age_)}, {"resets_", arg(s.resets_)}, {"moves_", arg(s.moves_)}, {"ground_changes_", arg(s.ground_changes_)}, {"mixer_", arg(s.mixer_)}, {"bank_", arg(s.bank_)}, {"game_audio_", arg(s.game_audio_)}, {"fx_", arg(s.fx_)}, {"audio_out_", arg(s.audio_out_)}, {"web_audio_", arg(s.web_audio_)}, {"controls_g_rules", converted::arg(controls::controls_cpp_local::g_rules)}, {"settings_g_rules", converted::arg(settings_cpp_local::g_rules)}}; }
 struct State_SpawnCity { const SpawnCity* s; };
-[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 52) && converted::at_place(same(w.s->pad, (*got.rows)[0]), ".pad") && converted::at_place(same(w.s->engine_, (*got.rows)[1]), ".engine_") && converted::at_place(same(w.s->world_, (*got.rows)[2]), ".world_") && converted::at_place(same(w.s->drone_actor_, (*got.rows)[3]), ".drone_actor_") && converted::at_place(same(w.s->city_, (*got.rows)[4]), ".city_") && converted::at_place(same(w.s->feed_, (*got.rows)[5]), ".feed_") && converted::at_place(same(w.s->drone_, (*got.rows)[6]), ".drone_") && converted::at_place(same(w.s->sticks_, (*got.rows)[7]), ".sticks_") && converted::at_place(same(w.s->art_, (*got.rows)[8]), ".art_") && converted::at_place(same(w.s->settings_table_, (*got.rows)[9]), ".settings_table_") && converted::at_place(same(w.s->settings_, (*got.rows)[10]), ".settings_") && converted::at_place(same(w.s->applied_, (*got.rows)[11]), ".applied_") && converted::at_place(same(w.s->touch_, (*got.rows)[12]), ".touch_") && converted::at_place(same(w.s->touch_mode_, (*got.rows)[13]), ".touch_mode_") && converted::at_place(same(w.s->mouse_, (*got.rows)[14]), ".mouse_") && converted::at_place(same(w.s->mouse_px_, (*got.rows)[15]), ".mouse_px_") && converted::at_place(same(w.s->locked_, (*got.rows)[16]), ".locked_") && converted::at_place(same(w.s->engine_locked_, (*got.rows)[17]), ".engine_locked_") && converted::at_place(same(w.s->pad_was_, (*got.rows)[18]), ".pad_was_") && converted::at_place(same(w.s->lon_, (*got.rows)[19]), ".lon_") && converted::at_place(same(w.s->lat_, (*got.rows)[20]), ".lat_") && converted::at_place(same(w.s->mobile_, (*got.rows)[21]), ".mobile_") && converted::at_place(same(w.s->placed_, (*got.rows)[22]), ".placed_") && converted::at_place(same(w.s->paused_, (*got.rows)[23]), ".paused_") && converted::at_place(same(w.s->landing_, (*got.rows)[24]), ".landing_") && converted::at_place(same(w.s->height_held_, (*got.rows)[25]), ".height_held_") && converted::at_place(same(w.s->landing_still_, (*got.rows)[26]), ".landing_still_") && converted::at_place(same(w.s->accumulator_, (*got.rows)[27]), ".accumulator_") && converted::at_place(same(w.s->steps_, (*got.rows)[28]), ".steps_") && converted::at_place(same(w.s->cam_mode_, (*got.rows)[29]), ".cam_mode_") && converted::at_place(same(w.s->cam_, (*got.rows)[30]), ".cam_") && converted::at_place(same(w.s->cam_anchor_, (*got.rows)[31]), ".cam_anchor_") && converted::at_place(same(w.s->cam_vel_, (*got.rows)[32]), ".cam_vel_") && converted::at_place(same(w.s->cam_heading_, (*got.rows)[33]), ".cam_heading_") && converted::at_place(same(w.s->rig_init_, (*got.rows)[34]), ".rig_init_") && converted::at_place(same(w.s->focus_prev_, (*got.rows)[35]), ".focus_prev_") && converted::at_place(same(w.s->focus_prev_valid_, (*got.rows)[36]), ".focus_prev_valid_") && converted::at_place(same(w.s->fps_, (*got.rows)[37]), ".fps_") && converted::at_place(same(w.s->time_, (*got.rows)[38]), ".time_") && converted::at_place(same(w.s->toast_, (*got.rows)[39]), ".toast_") && converted::at_place(same(w.s->toast_age_, (*got.rows)[40]), ".toast_age_") && converted::at_place(same(w.s->resets_, (*got.rows)[41]), ".resets_") && converted::at_place(same(w.s->moves_, (*got.rows)[42]), ".moves_") && converted::at_place(same(w.s->ground_changes_, (*got.rows)[43]), ".ground_changes_") && converted::at_place(same(w.s->mixer_, (*got.rows)[44]), ".mixer_") && converted::at_place(same(w.s->bank_, (*got.rows)[45]), ".bank_") && converted::at_place(same(w.s->game_audio_, (*got.rows)[46]), ".game_audio_") && converted::at_place(same(w.s->fx_, (*got.rows)[47]), ".fx_") && converted::at_place(same(w.s->audio_out_, (*got.rows)[48]), ".audio_out_") && converted::at_place(same(w.s->web_audio_, (*got.rows)[49]), ".web_audio_") && converted::at_place(converted::same(controls::controls_cpp_local::g_rules, (*got.rows)[50]), ".controls_g_rules") && converted::at_place(converted::same(settings_cpp_local::g_rules, (*got.rows)[51]), ".settings_g_rules"); }
-[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return defined(w.s->pad) && defined(w.s->engine_) && defined(w.s->world_) && defined(w.s->drone_actor_) && defined(w.s->city_) && defined(w.s->feed_) && defined(w.s->drone_) && defined(w.s->sticks_) && defined(w.s->art_) && defined(w.s->settings_table_) && defined(w.s->settings_) && defined(w.s->applied_) && defined(w.s->touch_) && defined(w.s->touch_mode_) && defined(w.s->mouse_) && defined(w.s->mouse_px_) && defined(w.s->locked_) && defined(w.s->engine_locked_) && defined(w.s->pad_was_) && defined(w.s->lon_) && defined(w.s->lat_) && defined(w.s->mobile_) && defined(w.s->placed_) && defined(w.s->paused_) && defined(w.s->landing_) && defined(w.s->height_held_) && defined(w.s->landing_still_) && defined(w.s->accumulator_) && defined(w.s->steps_) && defined(w.s->cam_mode_) && defined(w.s->cam_) && defined(w.s->cam_anchor_) && defined(w.s->cam_vel_) && defined(w.s->cam_heading_) && defined(w.s->rig_init_) && defined(w.s->focus_prev_) && defined(w.s->focus_prev_valid_) && defined(w.s->fps_) && defined(w.s->time_) && defined(w.s->toast_) && defined(w.s->toast_age_) && defined(w.s->resets_) && defined(w.s->moves_) && defined(w.s->ground_changes_) && defined(w.s->mixer_) && defined(w.s->bank_) && defined(w.s->game_audio_) && defined(w.s->fx_) && defined(w.s->audio_out_) && defined(w.s->web_audio_) && true && true; }
-[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "pad = " + text(w.s->pad) + ", " + "engine_ = " + text(w.s->engine_) + ", " + "world_ = " + text(w.s->world_) + ", " + "drone_actor_ = " + text(w.s->drone_actor_) + ", " + "city_ = " + text(w.s->city_) + ", " + "feed_ = " + text(w.s->feed_) + ", " + "drone_ = " + text(w.s->drone_) + ", " + "sticks_ = " + text(w.s->sticks_) + ", " + "art_ = " + text(w.s->art_) + ", " + "settings_table_ = " + text(w.s->settings_table_) + ", " + "settings_ = " + text(w.s->settings_) + ", " + "applied_ = " + text(w.s->applied_) + ", " + "touch_ = " + text(w.s->touch_) + ", " + "touch_mode_ = " + text(w.s->touch_mode_) + ", " + "mouse_ = " + text(w.s->mouse_) + ", " + "mouse_px_ = " + text(w.s->mouse_px_) + ", " + "locked_ = " + text(w.s->locked_) + ", " + "engine_locked_ = " + text(w.s->engine_locked_) + ", " + "pad_was_ = " + text(w.s->pad_was_) + ", " + "lon_ = " + text(w.s->lon_) + ", " + "lat_ = " + text(w.s->lat_) + ", " + "mobile_ = " + text(w.s->mobile_) + ", " + "placed_ = " + text(w.s->placed_) + ", " + "paused_ = " + text(w.s->paused_) + ", " + "landing_ = " + text(w.s->landing_) + ", " + "height_held_ = " + text(w.s->height_held_) + ", " + "landing_still_ = " + text(w.s->landing_still_) + ", " + "accumulator_ = " + text(w.s->accumulator_) + ", " + "steps_ = " + text(w.s->steps_) + ", " + "cam_mode_ = " + text(w.s->cam_mode_) + ", " + "cam_ = " + text(w.s->cam_) + ", " + "cam_anchor_ = " + text(w.s->cam_anchor_) + ", " + "cam_vel_ = " + text(w.s->cam_vel_) + ", " + "cam_heading_ = " + text(w.s->cam_heading_) + ", " + "rig_init_ = " + text(w.s->rig_init_) + ", " + "focus_prev_ = " + text(w.s->focus_prev_) + ", " + "focus_prev_valid_ = " + text(w.s->focus_prev_valid_) + ", " + "fps_ = " + text(w.s->fps_) + ", " + "time_ = " + text(w.s->time_) + ", " + "toast_ = " + text(w.s->toast_) + ", " + "toast_age_ = " + text(w.s->toast_age_) + ", " + "resets_ = " + text(w.s->resets_) + ", " + "moves_ = " + text(w.s->moves_) + ", " + "ground_changes_ = " + text(w.s->ground_changes_) + ", " + "mixer_ = " + text(w.s->mixer_) + ", " + "bank_ = " + text(w.s->bank_) + ", " + "game_audio_ = " + text(w.s->game_audio_) + ", " + "fx_ = " + text(w.s->fx_) + ", " + "audio_out_ = " + text(w.s->audio_out_) + ", " + "web_audio_ = " + text(w.s->web_audio_) + ", " + "controls_g_rules = " + converted::text(controls::controls_cpp_local::g_rules) + ", " + "settings_g_rules = " + converted::text(settings_cpp_local::g_rules) + "}"; }
+[[maybe_unused]] static bool same(const State_SpawnCity& w, const converted::Value& got) { return converted::rows_of(got, 55) && converted::at_place(same(w.s->pad, (*got.rows)[0]), ".pad") && converted::at_place(same(w.s->engine_, (*got.rows)[1]), ".engine_") && converted::at_place(same(w.s->world_, (*got.rows)[2]), ".world_") && converted::at_place(same(w.s->drone_actor_, (*got.rows)[3]), ".drone_actor_") && converted::at_place(same(w.s->city_, (*got.rows)[4]), ".city_") && converted::at_place(same(w.s->feed_, (*got.rows)[5]), ".feed_") && converted::at_place(same(w.s->drone_, (*got.rows)[6]), ".drone_") && converted::at_place(same(w.s->sticks_, (*got.rows)[7]), ".sticks_") && converted::at_place(same(w.s->art_, (*got.rows)[8]), ".art_") && converted::at_place(same(w.s->settings_table_, (*got.rows)[9]), ".settings_table_") && converted::at_place(same(w.s->settings_, (*got.rows)[10]), ".settings_") && converted::at_place(same(w.s->applied_, (*got.rows)[11]), ".applied_") && converted::at_place(same(w.s->touch_, (*got.rows)[12]), ".touch_") && converted::at_place(same(w.s->touch_mode_, (*got.rows)[13]), ".touch_mode_") && converted::at_place(same(w.s->page_touch_, (*got.rows)[14]), ".page_touch_") && converted::at_place(same(w.s->finger_id_, (*got.rows)[15]), ".finger_id_") && converted::at_place(same(w.s->finger_at_, (*got.rows)[16]), ".finger_at_") && converted::at_place(same(w.s->mouse_, (*got.rows)[17]), ".mouse_") && converted::at_place(same(w.s->mouse_px_, (*got.rows)[18]), ".mouse_px_") && converted::at_place(same(w.s->locked_, (*got.rows)[19]), ".locked_") && converted::at_place(same(w.s->engine_locked_, (*got.rows)[20]), ".engine_locked_") && converted::at_place(same(w.s->pad_was_, (*got.rows)[21]), ".pad_was_") && converted::at_place(same(w.s->lon_, (*got.rows)[22]), ".lon_") && converted::at_place(same(w.s->lat_, (*got.rows)[23]), ".lat_") && converted::at_place(same(w.s->mobile_, (*got.rows)[24]), ".mobile_") && converted::at_place(same(w.s->placed_, (*got.rows)[25]), ".placed_") && converted::at_place(same(w.s->paused_, (*got.rows)[26]), ".paused_") && converted::at_place(same(w.s->landing_, (*got.rows)[27]), ".landing_") && converted::at_place(same(w.s->height_held_, (*got.rows)[28]), ".height_held_") && converted::at_place(same(w.s->landing_still_, (*got.rows)[29]), ".landing_still_") && converted::at_place(same(w.s->accumulator_, (*got.rows)[30]), ".accumulator_") && converted::at_place(same(w.s->steps_, (*got.rows)[31]), ".steps_") && converted::at_place(same(w.s->cam_mode_, (*got.rows)[32]), ".cam_mode_") && converted::at_place(same(w.s->cam_, (*got.rows)[33]), ".cam_") && converted::at_place(same(w.s->cam_anchor_, (*got.rows)[34]), ".cam_anchor_") && converted::at_place(same(w.s->cam_vel_, (*got.rows)[35]), ".cam_vel_") && converted::at_place(same(w.s->cam_heading_, (*got.rows)[36]), ".cam_heading_") && converted::at_place(same(w.s->rig_init_, (*got.rows)[37]), ".rig_init_") && converted::at_place(same(w.s->focus_prev_, (*got.rows)[38]), ".focus_prev_") && converted::at_place(same(w.s->focus_prev_valid_, (*got.rows)[39]), ".focus_prev_valid_") && converted::at_place(same(w.s->fps_, (*got.rows)[40]), ".fps_") && converted::at_place(same(w.s->time_, (*got.rows)[41]), ".time_") && converted::at_place(same(w.s->toast_, (*got.rows)[42]), ".toast_") && converted::at_place(same(w.s->toast_age_, (*got.rows)[43]), ".toast_age_") && converted::at_place(same(w.s->resets_, (*got.rows)[44]), ".resets_") && converted::at_place(same(w.s->moves_, (*got.rows)[45]), ".moves_") && converted::at_place(same(w.s->ground_changes_, (*got.rows)[46]), ".ground_changes_") && converted::at_place(same(w.s->mixer_, (*got.rows)[47]), ".mixer_") && converted::at_place(same(w.s->bank_, (*got.rows)[48]), ".bank_") && converted::at_place(same(w.s->game_audio_, (*got.rows)[49]), ".game_audio_") && converted::at_place(same(w.s->fx_, (*got.rows)[50]), ".fx_") && converted::at_place(same(w.s->audio_out_, (*got.rows)[51]), ".audio_out_") && converted::at_place(same(w.s->web_audio_, (*got.rows)[52]), ".web_audio_") && converted::at_place(converted::same(controls::controls_cpp_local::g_rules, (*got.rows)[53]), ".controls_g_rules") && converted::at_place(converted::same(settings_cpp_local::g_rules, (*got.rows)[54]), ".settings_g_rules"); }
+[[maybe_unused]] static bool defined(const State_SpawnCity& w) { return defined(w.s->pad) && defined(w.s->engine_) && defined(w.s->world_) && defined(w.s->drone_actor_) && defined(w.s->city_) && defined(w.s->feed_) && defined(w.s->drone_) && defined(w.s->sticks_) && defined(w.s->art_) && defined(w.s->settings_table_) && defined(w.s->settings_) && defined(w.s->applied_) && defined(w.s->touch_) && defined(w.s->touch_mode_) && defined(w.s->page_touch_) && defined(w.s->finger_id_) && defined(w.s->finger_at_) && defined(w.s->mouse_) && defined(w.s->mouse_px_) && defined(w.s->locked_) && defined(w.s->engine_locked_) && defined(w.s->pad_was_) && defined(w.s->lon_) && defined(w.s->lat_) && defined(w.s->mobile_) && defined(w.s->placed_) && defined(w.s->paused_) && defined(w.s->landing_) && defined(w.s->height_held_) && defined(w.s->landing_still_) && defined(w.s->accumulator_) && defined(w.s->steps_) && defined(w.s->cam_mode_) && defined(w.s->cam_) && defined(w.s->cam_anchor_) && defined(w.s->cam_vel_) && defined(w.s->cam_heading_) && defined(w.s->rig_init_) && defined(w.s->focus_prev_) && defined(w.s->focus_prev_valid_) && defined(w.s->fps_) && defined(w.s->time_) && defined(w.s->toast_) && defined(w.s->toast_age_) && defined(w.s->resets_) && defined(w.s->moves_) && defined(w.s->ground_changes_) && defined(w.s->mixer_) && defined(w.s->bank_) && defined(w.s->game_audio_) && defined(w.s->fx_) && defined(w.s->audio_out_) && defined(w.s->web_audio_) && true && true; }
+[[maybe_unused]] static std::string text(const State_SpawnCity& w) { return std::string("{") + "pad = " + text(w.s->pad) + ", " + "engine_ = " + text(w.s->engine_) + ", " + "world_ = " + text(w.s->world_) + ", " + "drone_actor_ = " + text(w.s->drone_actor_) + ", " + "city_ = " + text(w.s->city_) + ", " + "feed_ = " + text(w.s->feed_) + ", " + "drone_ = " + text(w.s->drone_) + ", " + "sticks_ = " + text(w.s->sticks_) + ", " + "art_ = " + text(w.s->art_) + ", " + "settings_table_ = " + text(w.s->settings_table_) + ", " + "settings_ = " + text(w.s->settings_) + ", " + "applied_ = " + text(w.s->applied_) + ", " + "touch_ = " + text(w.s->touch_) + ", " + "touch_mode_ = " + text(w.s->touch_mode_) + ", " + "page_touch_ = " + text(w.s->page_touch_) + ", " + "finger_id_ = " + text(w.s->finger_id_) + ", " + "finger_at_ = " + text(w.s->finger_at_) + ", " + "mouse_ = " + text(w.s->mouse_) + ", " + "mouse_px_ = " + text(w.s->mouse_px_) + ", " + "locked_ = " + text(w.s->locked_) + ", " + "engine_locked_ = " + text(w.s->engine_locked_) + ", " + "pad_was_ = " + text(w.s->pad_was_) + ", " + "lon_ = " + text(w.s->lon_) + ", " + "lat_ = " + text(w.s->lat_) + ", " + "mobile_ = " + text(w.s->mobile_) + ", " + "placed_ = " + text(w.s->placed_) + ", " + "paused_ = " + text(w.s->paused_) + ", " + "landing_ = " + text(w.s->landing_) + ", " + "height_held_ = " + text(w.s->height_held_) + ", " + "landing_still_ = " + text(w.s->landing_still_) + ", " + "accumulator_ = " + text(w.s->accumulator_) + ", " + "steps_ = " + text(w.s->steps_) + ", " + "cam_mode_ = " + text(w.s->cam_mode_) + ", " + "cam_ = " + text(w.s->cam_) + ", " + "cam_anchor_ = " + text(w.s->cam_anchor_) + ", " + "cam_vel_ = " + text(w.s->cam_vel_) + ", " + "cam_heading_ = " + text(w.s->cam_heading_) + ", " + "rig_init_ = " + text(w.s->rig_init_) + ", " + "focus_prev_ = " + text(w.s->focus_prev_) + ", " + "focus_prev_valid_ = " + text(w.s->focus_prev_valid_) + ", " + "fps_ = " + text(w.s->fps_) + ", " + "time_ = " + text(w.s->time_) + ", " + "toast_ = " + text(w.s->toast_) + ", " + "toast_age_ = " + text(w.s->toast_age_) + ", " + "resets_ = " + text(w.s->resets_) + ", " + "moves_ = " + text(w.s->moves_) + ", " + "ground_changes_ = " + text(w.s->ground_changes_) + ", " + "mixer_ = " + text(w.s->mixer_) + ", " + "bank_ = " + text(w.s->bank_) + ", " + "game_audio_ = " + text(w.s->game_audio_) + ", " + "fx_ = " + text(w.s->fx_) + ", " + "audio_out_ = " + text(w.s->audio_out_) + ", " + "web_audio_ = " + text(w.s->web_audio_) + ", " + "controls_g_rules = " + converted::text(controls::controls_cpp_local::g_rules) + ", " + "settings_g_rules = " + converted::text(settings_cpp_local::g_rules) + "}"; }
 [[maybe_unused]] static Frame draw_kern__Frame(converted::Draw& draw) {
   Frame s{};
   s.time = draw.number();
@@ -8691,6 +8734,22 @@ struct State_SpawnCity { const SpawnCity* s; };
 [[maybe_unused]] static bool defined(const Quat& s) { return defined(s.x) && defined(s.y) && defined(s.z) && defined(s.w); }
 [[maybe_unused]] static std::string text(const Quat& s) { return std::string("{") + text(s.x) + ", " + text(s.y) + ", " + text(s.z) + ", " + text(s.w) + "}"; }
 [[maybe_unused]] static void take(Quat& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 4) return; converted::take_as<float>(s.x, (*v.rows)[0]); converted::take_as<float>(s.y, (*v.rows)[1]); converted::take_as<float>(s.z, (*v.rows)[2]); converted::take_as<float>(s.w, (*v.rows)[3]); }
+} namespace converted_SpawnCity__spiel_cpp {
+[[maybe_unused]] static Touch draw_kern__Touch(converted::Draw& draw) {
+  Touch s{};
+  s.id = static_cast<int>(draw.whole());
+  s.start = draw.vector2();
+  s.position = draw.vector2();
+  s.previous = draw.vector2();
+  s.began = draw.flag();
+  return s;
+}
+} namespace kern { using ::kern::converted::arg; using ::kern::converted::same; using ::kern::converted::defined; using ::kern::converted::text; using ::kern::converted::take;
+[[maybe_unused]] static converted::Value arg(const Touch& s) { return converted::Value::structure({arg(s.id), arg(s.start), arg(s.position), arg(s.previous), arg(s.began)}); }
+[[maybe_unused]] static bool same(const Touch& want, const converted::Value& got) { return converted::rows_of(got, 5) && converted::at_place(same(want.id, (*got.rows)[0]), ".id") && converted::at_place(same(want.start, (*got.rows)[1]), ".start") && converted::at_place(same(want.position, (*got.rows)[2]), ".position") && converted::at_place(same(want.previous, (*got.rows)[3]), ".previous") && converted::at_place(same(want.began, (*got.rows)[4]), ".began"); }
+[[maybe_unused]] static bool defined(const Touch& s) { return defined(s.id) && defined(s.start) && defined(s.position) && defined(s.previous) && defined(s.began); }
+[[maybe_unused]] static std::string text(const Touch& s) { return std::string("{") + text(s.id) + ", " + text(s.start) + ", " + text(s.position) + ", " + text(s.previous) + ", " + text(s.began) + "}"; }
+[[maybe_unused]] static void take(Touch& s, const converted::Value& v) { if (!v.rows || v.rows->size() != 5) return; converted::take_as<int>(s.id, (*v.rows)[0]); converted::take_as<Vec2>(s.start, (*v.rows)[1]); converted::take_as<Vec2>(s.position, (*v.rows)[2]); converted::take_as<Vec2>(s.previous, (*v.rows)[3]); converted::take_as<bool>(s.began, (*v.rows)[4]); }
 } namespace converted_SpawnCity__spiel_cpp {
 [[maybe_unused]] static GeoChunk draw_kern__GeoChunk(converted::Draw& draw) {
   GeoChunk s{};
@@ -9090,6 +9149,8 @@ inline void Engine::set_status(const char* text) const { const std::vector<conve
 inline bool Engine::has_arg(const char* key) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.has_arg", {converted::value_of(*this), converted::value_of(key)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Input& Engine::input() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.input", {converted::value_of(*this)}); Input& kern_result = *converted::engine_object<Input>(kern_out[0].as_object()); return kern_result; }
 inline void Engine::request_pointer_lock(const bool& lock) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.request_pointer_lock", {converted::value_of(*this), converted::value_of(lock)}); }
+inline Vec2 Engine::view_size() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.view_size", {converted::value_of(*this)}); Vec2 kern_result = converted::quiet<Vec2>(); converted::take_as<Vec2>(kern_result, kern_out[0]); return kern_result; }
+inline void Engine::show_touch_controls(const std::string_view& json) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.engine.show_touch_controls", {converted::value_of(*this), converted::value_of(json)}); }
 inline std::vector<double> FootprintStream::values() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.values", {converted::value_of(*this)}); std::vector<double> kern_result = converted::quiet<std::vector<double>>(); converted::take_as<std::vector<double>>(kern_result, kern_out[0]); return kern_result; }
 inline FootprintStream::FootprintStream() { if (converted::g_keeping) return; const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.make", {}); converted::take_made(*this, kern_out[0]); }
 inline void FootprintStream::begin(const unsigned int& seed_hash, const double& base, const double& top, const double& center_x, const double& center_y) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.footprint_stream.begin_2", {converted::value_of(*this), converted::value_of(seed_hash), converted::value_of(base), converted::value_of(top), converted::value_of(center_x), converted::value_of(center_y)}); }
@@ -9100,6 +9161,8 @@ inline bool Input::pointer_locked() const { const std::vector<converted::Value> 
 inline bool Input::button_pressed(const unsigned int& b) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.button_pressed", {converted::value_of(*this), converted::value_of(b)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline Vec2 Input::pointer_delta() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.pointer_delta", {converted::value_of(*this)}); Vec2 kern_result = converted::quiet<Vec2>(); converted::take_as<Vec2>(kern_result, kern_out[0]); return kern_result; }
 inline float Input::pixel_ratio() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.pixel_ratio", {converted::value_of(*this)}); float kern_result = converted::quiet<float>(); converted::take_as<float>(kern_result, kern_out[0]); return kern_result; }
+inline Vec4 Input::safe_area() const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.safe_area", {converted::value_of(*this)}); Vec4 kern_result = converted::quiet<Vec4>(); converted::take_as<Vec4>(kern_result, kern_out[0]); return kern_result; }
+inline Touch Input::touch_at(const unsigned int& slot) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.touch_at", {converted::value_of(*this), converted::value_of(slot)}); Touch kern_result = converted::quiet<Touch>(); converted::take_as<Touch>(kern_result, kern_out[0]); return kern_result; }
 inline bool Input::down(const Key& k) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.down", {converted::value_of(*this), converted::value_of(k)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline bool Input::pressed(const Key& k) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.input.pressed", {converted::value_of(*this), converted::value_of(k)}); bool kern_result = converted::quiet<bool>(); converted::take_as<bool>(kern_result, kern_out[0]); return kern_result; }
 inline void Renderer::set_camera(const Camera& camera) const { const std::vector<converted::Value> kern_out = converted::engine_call("engine.renderer.set_camera", {converted::value_of(*this), converted::value_of(camera)}); }
@@ -9472,6 +9535,83 @@ KERN_TEST(converted_SpawnCity__spiel_cpp) {
       tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, true);
     }
   }
+  {  // SpawnCity::touch
+    converted::Tally tally("touch");
+    converted::Draw draw;   // (every function its own arguments, the same in every run)
+    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] unsigned int& a0, [[maybe_unused]] int& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3) { auto r = converted::counted([&] { return s->touch(std::move(a0), std::move(a1), std::move(a2), std::move(a3)); }); return Out_touch{State_SpawnCity{s.get()}, std::move(r)}; };
+    for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      unsigned int a0 = static_cast<unsigned int>(draw.below(40));
+      int a1 = static_cast<int>(draw.whole());
+      float a2 = static_cast<float>(draw.number());
+      float a3 = static_cast<float>(draw.number());
+      const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
+      const converted::Watch watch;
+      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
+      converted::g_can_bail = true;
+      converted::may_bail(true);
+      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
+      converted::zero_stack();
+      const converted::Zeroed<decltype(run(a0, a1, a2, a3))> held([&] { return run(a0, a1, a2, a3); });
+      const auto& made = held.get();
+      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
+      const auto& want = made;
+      converted::g_can_bail = false;
+      converted::may_bail(false);
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, true);
+    }
+  }
+  {  // SpawnCity::touch_view_json
+    converted::Tally tally("touch_view_json");
+    converted::Draw draw;   // (every function its own arguments, the same in every run)
+    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]() { auto r = converted::counted([&] { return s->touch_view_json(); }); return Out_touch_view_json{State_SpawnCity{s.get()}, std::move(r)}; };
+    for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      const std::vector<converted::Value> given = {};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
+      const converted::Watch watch;
+      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
+      converted::g_can_bail = true;
+      converted::may_bail(true);
+      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
+      converted::zero_stack();
+      const converted::Zeroed<decltype(run())> held([&] { return run(); });
+      const auto& made = held.get();
+      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
+      const auto& want = made;
+      converted::g_can_bail = false;
+      converted::may_bail(false);
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, true);
+    }
+  }
+  {  // SpawnCity::engine_fingers
+    converted::Tally tally("engine_fingers");
+    converted::Draw draw;   // (every function its own arguments, the same in every run)
+    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
+    const auto run = [&]([[maybe_unused]] Engine& a0) { converted::counted([&] { return s->engine_fingers(a0); }); return State_SpawnCity{s.get()}; };
+    for (int i = 0; tally.more(i); ++i) {
+      s = draw_state_SpawnCity(draw);
+      Engine& a0 = *converted::engine_object<Engine>(1 + draw.below(6));
+      const std::vector<converted::Value> given = {arg(a0)};   // (what the Blueprint is given: before the call)
+      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
+      const converted::Watch watch;
+      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
+      converted::g_can_bail = true;
+      converted::may_bail(true);
+      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
+      converted::zero_stack();
+      const converted::Zeroed<decltype(run(a0))> held([&] { return run(a0); });
+      const auto& made = held.get();
+      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
+      const auto& want = made;
+      converted::g_can_bail = false;
+      converted::may_bail(false);
+      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, true);
+    }
+  }
   {  // SpawnCity::read_input
     converted::Tally tally("read_input");
     converted::Draw draw;   // (every function its own arguments, the same in every run)
@@ -9688,58 +9828,6 @@ KERN_TEST(converted_SpawnCity__spiel_cpp) {
       converted::g_can_bail = false;
       converted::may_bail(false);
       tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {}, &vars, true);
-    }
-  }
-  {  // SpawnCity::touch
-    converted::Tally tally("touch");
-    converted::Draw draw;   // (every function its own arguments, the same in every run)
-    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
-    const auto run = [&]([[maybe_unused]] unsigned int& a0, [[maybe_unused]] int& a1, [[maybe_unused]] float& a2, [[maybe_unused]] float& a3) { auto r = converted::counted([&] { return s->touch(std::move(a0), std::move(a1), std::move(a2), std::move(a3)); }); return Out_touch{State_SpawnCity{s.get()}, std::move(r)}; };
-    for (int i = 0; tally.more(i); ++i) {
-      s = draw_state_SpawnCity(draw);
-      unsigned int a0 = static_cast<unsigned int>(draw.below(40));
-      int a1 = static_cast<int>(draw.whole());
-      float a2 = static_cast<float>(draw.number());
-      float a3 = static_cast<float>(draw.number());
-      const std::vector<converted::Value> given = {arg(a0), arg(a1), arg(a2), arg(a3)};   // (what the Blueprint is given: before the call)
-      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
-      const converted::Watch watch;
-      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
-      converted::g_can_bail = true;
-      converted::may_bail(true);
-      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
-      converted::zero_stack();
-      const converted::Zeroed<decltype(run(a0, a1, a2, a3))> held([&] { return run(a0, a1, a2, a3); });
-      const auto& made = held.get();
-      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
-      const auto& want = made;
-      converted::g_can_bail = false;
-      converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, true);
-    }
-  }
-  {  // SpawnCity::touch_view_json
-    converted::Tally tally("touch_view_json");
-    converted::Draw draw;   // (every function its own arguments, the same in every run)
-    std::unique_ptr<SpawnCity> s;   // (the object of the state: drawn for every call)
-    const auto run = [&]() { auto r = converted::counted([&] { return s->touch_view_json(); }); return Out_touch_view_json{State_SpawnCity{s.get()}, std::move(r)}; };
-    for (int i = 0; tally.more(i); ++i) {
-      s = draw_state_SpawnCity(draw);
-      const std::vector<converted::Value> given = {};   // (what the Blueprint is given: before the call)
-      const converted::Variables vars = variables_SpawnCity(*s);   // (and the variables of its state)
-      const converted::Watch watch;
-      if (setjmp(converted::g_bail) != 0) { converted::may_bail(false); tally.given_up(); continue; }   // (given up: see converted::open_read)
-      converted::g_can_bail = true;
-      converted::may_bail(true);
-      bp.before_source();   // (the Blueprints of the actors it calls, as they started)
-      converted::zero_stack();
-      const converted::Zeroed<decltype(run())> held([&] { return run(); });
-      const auto& made = held.get();
-      converted::places_close();   // (the places of the engine it held: set back where the Blueprint has set them)
-      const auto& want = made;
-      converted::g_can_bail = false;
-      converted::may_bail(false);
-      tally.take(bp, given, want, watch.left(), [&] { return converted::shown_all(given); }, {1, 0}, &vars, true);
     }
   }
   {  // SpawnCity::audio_init
