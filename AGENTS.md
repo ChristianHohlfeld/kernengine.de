@@ -288,7 +288,9 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
   `kern/src/logic/logic.cpp` (Interpreter, Schlüssel, `Runtime::add`), `codegen.cpp` (JIT), `notation.cpp` (C++-Text
   schreiben und lesen, der Kleber der Klassen: `native_glue`), `kern/include/kern/logic/blueprint.h` (womit der C++-Text
   kompiliert).
-- Editor: `kern/src/studio/` (`logic_edit.cpp`: Blueprint-Editor, `project_play.cpp`: das Spiel im Editor),
+- Editor: `kern/src/studio/` (`logic_edit.cpp`: Blueprint-Editor – auf welchem Blatt ein Knoten steht, sagt allein
+  `Studio::sheet_of`: für die Ansicht, für Find, Reveal und Breakpoints (vorher drei Stellen: Reveal öffnete
+  für einen frisch gesetzten, noch unverdrahteten Knoten das falsche Blatt); `project_play.cpp`: das Spiel im Editor),
   `kern/web/studio/` (`studio.mjs`, `logic.mjs`, `game.mjs` mit den deutschen Texten), `kern/docs/studio.md`.
 - Programm und Projekt: `kern/src/game/program.cpp`, `project.cpp`, `kern/docs/project.md`, `kern/docs/app.md`.
 - SpawnCity (`kern/games/spawncity/`): `src/` (von Hand), `tools/cpp_to_blueprint.py` im Wurzelordner (macht daraus das

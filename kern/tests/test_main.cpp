@@ -19137,6 +19137,29 @@ TEST(studio_blueprint_sheets) {
   CHECK(f.cmd(R"({"cmd":"logicReveal","node":1})")["ok"].as_bool());
   CHECK(f.s->state()["logic"]["sheet"].as_string().empty());
   CHECK(!f.cmd(R"({"cmd":"logicReveal","node":999999})")["ok"].as_bool());
+  // a node put on a function's sheet that hangs on nothing yet stands there: Find says that sheet, Reveal opens it (one
+  // answer, Studio::sheet_of - Reveal opened the events' sheet, where the node is not shown)
+  {
+    CHECK(f.cmd(R"({"cmd":"logicSheet","function":"F7"})")["ok"].as_bool());
+    const json::Value added = f.cmd(R"({"cmd":"logicAdd","type":"game.message","x":0,"y":0})");
+    CHECK(added["ok"].as_bool());
+    const u32 id = static_cast<u32>(added["id"].as_number());
+    bool on_sheet = false;
+    const json::Value shown = f.s->state();
+    for (const json::Value& n : shown["logic"]["nodes"].items()) on_sheet = on_sheet || n["id"].as_number() == id;
+    CHECK(on_sheet);
+    bool told = false;
+    const json::Value hits = f.cmd(R"({"cmd":"logicFind","query":"show message"})");
+    for (const json::Value& h : hits["hits"].items())
+      if (h["node"].as_number() == id) told = h["sheet"].as_string() == "F7";
+    CHECK(told);
+    CHECK(f.cmd(R"({"cmd":"logicSheet","function":""})")["ok"].as_bool() && f.s->state()["logic"]["sheet"].as_string().empty());
+    json::Value reveal = json::Value::object();
+    reveal.set("cmd", "logicReveal");
+    reveal.set("node", id);
+    CHECK(f.s->command(reveal)["ok"].as_bool() && f.s->state()["logic"]["sheet"].as_string() == "F7");
+    CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  }
   // the open sheet is the owner's: the other Blueprint opens on its own (the events), not on its F7; back at the
   // level, F7 is open again
   CHECK(f.cmd(R"({"cmd":"logicSheet","function":"F7"})")["ok"].as_bool());

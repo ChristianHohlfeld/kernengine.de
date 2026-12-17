@@ -531,6 +531,10 @@ class Studio {
   /// The nodes put on a function's sheet that no function has by its wires (yet): owner -> node -> that sheet - they
   /// stay where they were put while the editor runs (logic_json).
   std::map<u32, std::map<u32, std::string>> logic_loose_;
+  /// The sheet a node of `owner`'s graph stands on: its function's by its wires (`bodies`: Graph::bodies), else the one
+  /// it was put on in this session (logic_loose_), else the events' (""). One answer for what the view shows, what Find
+  /// tells and what Reveal and a breakpoint open.
+  std::string sheet_of(u32 owner, const logic::Graph& g, const std::unordered_map<u32, std::string>& bodies, u32 node) const;
   // Blueprint debugging: breakpoints (owner, node) pause the game after the step in which the node ran.
   std::vector<std::pair<u32, u32>> logic_breakpoints_;
   std::pair<u32, u32> logic_break_hit_{0, 0};
