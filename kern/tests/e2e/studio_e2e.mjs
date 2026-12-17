@@ -103,6 +103,7 @@ const vpCenter = async (page, i = 0) => {
   // Fly mode: hold the right mouse button and W.
   const c = await vpCenter(page);
   const before = (await status(page)).camera.position;
+  const looked = (await status(page)).camera;   // (where it looked: put back below)
   await page.mouse.move(c.x, c.y);
   await page.mouse.down({button: "right"});
   await page.keyboard.down("KeyW");
@@ -116,6 +117,12 @@ const vpCenter = async (page, i = 0) => {
   const after = (await status(page)).camera.position;
   const flown = Math.hypot(after[0] - before[0], after[1] - before[1], after[2] - before[2]);
   check(flown > 1, `right mouse + W flies the camera (${flown.toFixed(1)} m)`);
+  // (the checks below look where the camera looked before: the right button locks the pointer, and headless Chrome's own
+  // moves under the lock come in pairs of some 350 px there and back - measured: [370,341],[-370,-341] - which the
+  // camera's pitch, held at its limits, does not take back to where it was. In the CI it once ended looking up 70
+  // degrees: the marquee further down then held nothing but the sky. What a locked pointer turns is checked next, with
+  // moves as the browser reports them.)
+  await cmd(page, {cmd: "viewCamera", viewport: 0, position: after, yaw: looked.yaw, pitch: looked.pitch});
   check((await state(page)).tool === "translate", "W while flying does not switch tools");
   check(await page.locator(".menu").count() === 0, "a right-drag does not open the context menu");
   // A camera drag locks the pointer, as in Unreal: no screen edge stops the turn, and releasing the
