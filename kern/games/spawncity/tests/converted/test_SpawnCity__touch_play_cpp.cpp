@@ -128,7 +128,8 @@ struct TouchPlay {
  private:
   struct Finger {
     i32 id = 0;
-    enum Kind : u8 { move, look, fire, press, clearance, pinch, strike, none } kind = none;
+    enum Kind : u8 { move, look, fire, press, clearance, pinch, strike, none };
+    Kind kind = none;
     std::string button;
     f32 x0 = 0, y0 = 0, x = 0, y = 0, last_x = 0, last_y = 0;
     f64 t0 = 0, last_t = 0;

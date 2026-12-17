@@ -1,0 +1,2 @@
+1133:what the others wait for: functions (lines)
+1134-    10 (    17)   its test cannot compare it yet (its source does not compile: unknown type name 'SpawnCity'; did you mean 'sc::SpawnCity'? - that went with TouchPlay: use of undeclared identifier 'draw_TouchPlay__Finger'; did you mean 'draw_TouchPlay__DomRect'?)
