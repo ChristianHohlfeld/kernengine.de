@@ -113,6 +113,22 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   await page.waitForTimeout(200);
   const quick = only(await take(), "lock").map(e => e[1]);
   check(same(quick, [true, false]) && !(await page.evaluate(() => window.input.locked)), `taken and given back at once: told both, in order (${JSON.stringify(quick)})`);
+  // asked for twice before the browser answers (Play asks, Play stopped and asked again at once): Chromium answers each
+  // request with an event, both "locked" - one taking, told once, never as a lock given back (that would stop the Play
+  // that asked: studio_e2e.mjs, the Micro Duck after the Logic graph's Play)
+  await take();
+  await page.evaluate(() => {
+    const surface = document.getElementById("surface");
+    surface.addEventListener("pointerdown", () => window.input.lock(), {once: true});
+  });
+  await page.mouse.click(140, 130);
+  await told("lock", true);
+  await page.waitForTimeout(300);
+  const twice = only(await take(), "lock").map(e => e[1]);
+  check(same(twice, [true]) && await page.evaluate(() => window.input.locked), `asked for twice at once: taken, told once (${JSON.stringify(twice)})`);
+  await page.evaluate(() => window.input.unlock());
+  await told("lock", false);
+  await take();
 
   // the device in use, seen anywhere in the window (the surface or not); a locked mouse says nothing
   const taken = () => page.evaluate(() => window.seen.splice(0));
