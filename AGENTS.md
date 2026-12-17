@@ -118,6 +118,9 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Die Startseite kernengine.de (`site/index.html`) zeigt ein Buch, das blaue („Kern – Das Buch“), zweisprachig – so will
   Chris sie (16.12.2026: „wieder nur ein Buch, wie früher: das blaue. simple.“). Die Fassungen Grün und Gelb liegen
   weiter unter `kern/docs/buch-gruen`, `buch-gelb`; auf die Startseite kommen sie nicht zurück.
+- Der Editor, ohne Link neu geöffnet, bringt mit dem Level der letzten Sitzung auch dessen Projekt zurück (seine
+  Adresse auf der Seite steht in `kern-studio.last.v1`, gelesen wird neu von dort: `rememberLast`, `reopenLast`,
+  `kern/web/studio/studio.mjs`). Vorher kam das Level allein: 0 Blueprints im Content Drawer (Chris, 16.12.2026).
   Die deutsche Ausgabe ist bei Amazon erschienen (Chris, 17.12.2026): Die Knöpfe bestellen, sie merken nicht mehr vor.
   Der Link sucht bei Amazon nach der ISBN (`AMAZON.de` in `site/index.html`); der Produktlink (…/dp/…) ist nicht
   bekannt – Amazon lässt sich aus der Arbeitsumgebung nicht lesen – und kann dort eingetragen werden. Die englische

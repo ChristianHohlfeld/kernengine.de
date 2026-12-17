@@ -164,6 +164,9 @@ Ein Projekt, das auf der Seite liegt, öffnet ein Link ohne Dateiauswahl: `?proj
 `?project=/kern/games/murmel/murmel.kproject`) oder ein Name - `kernengine.de/editor/?project=spawncity` öffnet SpawnCity
 (`editor/projects/spawncity/`, mit jedem Deploy aktuell). Die Levels liest der Editor neben der Projektdatei; die Adresse
 einer anderen Seite lehnt er ab.
+Der Editor merkt sich, woher so ein Projekt kam (seine Adresse auf der Seite, nicht seinen Text): Beim nächsten Start
+ohne Link öffnet er mit dem Level der letzten Sitzung auch dieses Projekt wieder, neu gelesen von dort. Ein Projekt aus
+gewählten Dateien kann er nicht wieder lesen; dort kommt das Level allein zurück.
 
 - **Levels**: ein Pfad je Level (relativ zur Projekt-Datei); der angehakte ist das Start-Level. Ein Pfad steht einmal.
 - **Program Blueprints**: hinzufügen (Name, optional als Bibliothek), umbenennen, entfernen; ein Klick öffnet ihn im
