@@ -34,6 +34,24 @@ await sc.addInitScript(() => {
 });
 sc.on("pageerror", e => console.log("pageerror", e.message));
 const status = () => sc.evaluate(() => window.KernStudio.status);
+// (the compositor's layers: how often each was painted, and what DOM it is - LayerTree)
+const cdp = await ctx.newCDPSession(sc);
+let layers = [];
+cdp.on("LayerTree.layerTreeDidChange", e => { if (e.layers) layers = e.layers; });
+await cdp.send("DOM.enable"); await cdp.send("LayerTree.enable");
+let paintsBefore = {};
+const layerReport = async label => {
+  const out = [];
+  for (const l of layers) {
+    const d = (l.paintCount || 0) - (paintsBefore[l.layerId] || 0);
+    if (d <= 0) continue;
+    let what = "";
+    if (l.backendNodeId) { try { const n = (await cdp.send("DOM.describeNode", {backendNodeId: l.backendNodeId})).node; what = n.localName + (n.attributes ? "[" + n.attributes.filter((_, i) => i % 2 === 0).map((k, i) => k + "=" + String(n.attributes[i * 2 + 1]).slice(0, 30)).filter(x => /^(id|class)=/.test(x)).join(" ") + "]" : ""); } catch {} }
+    out.push(`${l.layerId} ${Math.round(l.width)}x${Math.round(l.height)} painted ${d}x ${what}${l.drawsContent ? "" : " (no content)"}`);
+  }
+  paintsBefore = Object.fromEntries(layers.map(l => [l.layerId, l.paintCount || 0]));
+  console.log(`  layers painted in ${label}: ${out.length ? out.slice(0, 12).join(" | ") : "none"} (layers ${layers.length})`);
+};
 const state = () => sc.evaluate(() => window.KernStudio.state);
 const cmd = c => sc.evaluate(c => window.KernStudio.command(c), c);
 const t0 = Date.now();
@@ -82,6 +100,7 @@ const window10 = async label => {
   const gl = await sc.evaluate(() => { const g = window.__gl; window.__gl = window.__glFresh(); return g; });
   const st = await sc.evaluate(() => ({render: window.KernStudio.status.render, cam: window.KernStudio.state?.camera ?? window.KernStudio.status.camera ?? null}));
   const pf = k => ((gl[k] || 0) / Math.max(1, b - a)).toFixed(0);
+  await layerReport(label);
   console.log(`   per frame: draws ${pf("draws")}, indices ${pf("indices")}, instances ${pf("instanced")}, buffers ${pf("buffers")} (${pf("bufferBytes")} bytes), textures ${pf("textures")}; draws by framebuffer/program ${Object.entries(gl.by).sort((x, y) => y[1] - x[1]).slice(0, 10).map(([k, v]) => k + " " + (v / Math.max(1, b - a)).toFixed(0)).join(", ")}; render ${JSON.stringify(st.render)}; camera ${JSON.stringify(st.cam)?.slice(0, 160)}`);
   const by = Object.entries(tb).map(([k, v]) => [k, v - (ta[k] || 0)]).filter(([, d]) => d > 20).sort((x, y) => y[1] - x[1]).slice(0, 14);
   console.log(at(), label, "frames", b - a, "cores", os.cpus().length, "load", os.loadavg()[0].toFixed(2));
