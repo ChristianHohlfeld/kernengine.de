@@ -77,15 +77,20 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 ## Als Nächstes
 
 1. Erledigt (17.12.2026): Kerns Aufsteher für die HD-1910 ist in `kern_robotd`, Studio und Spiel eingebaut.
-2. velstand auf mag beobachten. Bleiben die Prüfungen ab Runde 1500 hängen: Ursache messen, nicht bis
+2. mags Updater (17.12.2026): Eine durch ihre Prüfungen beendete Stufe ist erledigt, auch für einen neuen
+   Trainer (`passed` in `kern/tools/mag-lehrer-update.sh`); `netz/<Aufgabe>-<Servo>-bestanden` wechselt bei
+   einem Lauf mit `endAfterPasses` erst ab `endNotBefore`. Vorher gab ein Release mit neuem Trainer die beendete
+   Aufsteh-Stufe neu, brach velstand ab und überschrieb das bestandene Netz mit Runde 25 (von Hand behoben:
+   velstand-Lauf `56b2f8ad`, das bestandene Netz ist wieder `c921d396` Runde 5000).
+3. velstand auf mag beobachten. Bleiben die Prüfungen ab Runde 1500 hängen: Ursache messen, nicht bis
    6000 laufen lassen.
-3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
-4. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
+4. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
+5. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
-5. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
+6. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
    installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
    Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
-6. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
+7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
 ## Strang Blueprints und SpawnCity
@@ -114,22 +119,44 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Die Startseite kernengine.de (`site/index.html`) zeigt ein Buch, das blaue („Kern – Das Buch“), zweisprachig – so will
   Chris sie (16.12.2026: „wieder nur ein Buch, wie früher: das blaue. simple.“). Die Fassungen Grün und Gelb liegen
   weiter unter `kern/docs/buch-gruen`, `buch-gelb`; auf die Startseite kommen sie nicht zurück.
+- Der Editor, ohne Link neu geöffnet, bringt mit dem Level der letzten Sitzung auch dessen Projekt zurück (seine
+  Adresse auf der Seite steht in `kern-studio.last.v1`, gelesen wird neu von dort: `rememberLast`, `reopenLast`,
+  `kern/web/studio/studio.mjs`). Vorher kam das Level allein: 0 Blueprints im Content Drawer (Chris, 16.12.2026).
+  Die deutsche Ausgabe ist bei Amazon erschienen (Chris, 17.12.2026): Die Knöpfe bestellen, sie merken nicht mehr vor.
+  Der Link sucht bei Amazon nach der ISBN (`AMAZON.de` in `site/index.html`); der Produktlink (…/dp/…) ist nicht
+  bekannt – Amazon lässt sich aus der Arbeitsumgebung nicht lesen – und kann dort eingetragen werden. Die englische
+  Ausgabe wird weiter per E-Mail vorgemerkt, bis `AMAZON.en` gesetzt ist.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
   (`tools/blueprint_module.sh`: `generated/spawncity.classes.wasm`, 4 MB); öffnet der Editor das Projekt, lädt er es in
   sich hinein (`KernModule.loadClasses`, `kern/web/kern.mjs`: LLVMs dynamisches Linken). Unverändert läuft SpawnCity im
   Editor darum so schnell wie das Spiel: Die Stadt steht im Viewport, Play spielt das Spiel.
+- Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
+  Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
+  wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte.
 
 - Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem
   Event des Fangens (schnelle Rechner, die CI ab 15.12.2026), sagten beide „frei“, und Escape beendete Play nicht – `main`
   war davon rot (`input_e2e.mjs` prüft es jetzt direkt).
+- Ebenso die Maus: Chromium beantwortet jede Anfrage des Fangens mit einem `pointerlockchange`. Zwei Anfragen, bevor die
+  erste beantwortet ist (Play, sofort gestoppt, wieder Play), brachten zwei Events „gefangen“; das zweite galt als
+  Freigabe und beendete Play (gemessen: `[true, false, true]`; in der CI „the Micro Duck shows its head camera“, der Befund
+  der neuen Prüfung: „Playing …“, dann „Stopped“). `BrowserInput.lock` fragt jetzt einmal, bis die Antwort da ist; ein
+  Fangen, das erst nach dem Stopp kommt, gibt die Seite gleich zurück (`releaseWhenLocked`). `input_e2e.mjs` prüft es.
 - `studio_e2e`, „a marquee selects everything inside“ (in der CI ab und zu rot): Die Ursache lag in der Prüfung davor.
   Beim Fliegen mit der rechten Maustaste ist die Maus gefangen, und headless Chrome meldet dann eigene Bewegungen in Paaren
   von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
   der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
   jetzt wieder her.
+- Play am Telefon (Chris, 17.12.2026): Das Spiel eines Projekts hat dort den Bildschirm wie ein Level (EXIT), und
+  FULL schaltet das Vollbild des Browsers (`#touchFull`, `kern/web/studio/studio.mjs`). **Offen, als Nächstes:** Die
+  Finger erreichen das Spiel eines Projekts noch nicht – SpawnCity ist im Editor am Telefon nicht steuerbar. Seine
+  Finger-Steuerung läuft über seine eigene Seite (`sc_touch_frame`, `sc_touch`, `sc_touch_view`,
+  `kern/games/spawncity/web/host.mjs`), nicht über die Engine. Der Weg, wie bei der Maus (`Input::pointer_locked`):
+  der Editor füllt `Input::touch` des Spiels (`Studio::touch_pointer` bei `project_play_`), das Spiel liest die Finger
+  der Engine, wo seine Seite fehlt, und gibt seine Knöpfe über den Host (`AppHost`) zum Zeichnen (`TouchOverlay`).
 
 Die Lücke, um die es geht:
 

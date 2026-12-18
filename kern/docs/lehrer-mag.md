@@ -279,7 +279,12 @@ des Checkouts zurücklässt, gibt ihn dem Dienst – einmal je Auftrag und Train
 Studio hat also Vorrang; danach beginnt der Auftrag. Ein beendetes oder gestopptes Training des
 Auftrags startet nicht noch einmal; ein neuer Trainer (ein Release, das ändert, was Training rechnet)
 oder ein geänderter Auftrag startet ihn neu – als neuen Lauf, der vom Stand des alten weitergeht (unten,
-„Weiter statt von null“). Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
+„Weiter statt von null“). **Ausnahme: eine Stufe, deren Training durch seine Prüfungen beendet wurde**
+(`endAfterPasses`; die Zeile „ended: the last N networks passed“ in `build-hip/netz-pruefung.log`), ist
+erledigt, auch für jeden späteren Trainer – ein bestandenes Netz wird nicht noch einmal trainiert, die
+nächste Stufe ist dran. Wer sie doch neu trainieren will, ändert die Stufe (dann ist sie eine neue). Am
+17.12.2026 hatte ein Release mit neuem Trainer die beendete Aufsteh-Stufe neu gegeben und dafür velstand
+abgebrochen; seitdem gilt diese Regel (`passed` in `mag-lehrer-update.sh`). Die Job-ID ist eine uuid5 aus Auftrag und Trainer: Zweimal gegeben,
 antwortet der Dienst mit demselben Job. Der Auftrag gehört zu mags Dateien (`trainer_id.sh --mag`):
 Ein Release, das ihn ändert oder herausnimmt, holt mag. Im Studio ist er wie jedes Training zu sehen
 und zu stoppen.
@@ -326,7 +331,10 @@ sobald die letzten N geprüften Netze des Laufs alle bestanden haben (alle 500 R
 „Netz-Prüfung“); es wird gesichert wie von Hand beendet, und die nächste Stufe beginnt. `iterations`
 bleibt das Höchste, was die Stufe rechnen darf. Mit `"endNotBefore": R` zählen nur die Prüfungen ab Runde
 R: Die Lehrpläne eines Rezepts zählen Runden (Pollens Aufstehrezept bringt seine letzte Stufe in Runde
-4000), und ein Netz, das vorher besteht, hat noch nicht geübt, was sie hinzufügen. Zu jedem bestandenen Netz bleibt auf mag **der Lerner
+4000), und ein Netz, das vorher besteht, hat noch nicht geübt, was sie hinzufügen. Ein solches Netz geht
+als das seines Laufs hinaus (`netz/<Aufgabe>-<Lauf>-<Runde>`), wird aber nicht „das bestandene“: Zweig
+`netz/<Aufgabe>-<Servo>-bestanden` und `build-hip/bestanden/` wechseln bei einem Lauf mit `endAfterPasses`
+erst mit einer Prüfung, die zählt. Zu jedem solchen bestandenen Netz bleibt auf mag **der Lerner
 derselben Runde**: `build-hip/bestanden/<Aufgabe>-<Servo>/` (`n.onnx`, `learner.ckpt`, `stand.txt`: Lauf,
 Runde, Urteil) – der Stand, von dem ein späteres Training weitergehen kann, von der Prüfung gewählt und
 nicht einfach der letzte.

@@ -325,6 +325,28 @@ case "$(current)" in *" stand 1 5 True") ;; *) fail "stage two: the job is not s
 ended || fail "stages: stage two did not end"
 out="$(auto 2>&1)" || fail "stages again: exit $?"
 [ -z "$out" ] || fail "stages again said: $out"
+echo "13c2. another trainer: a stage that ended by its checks is not trained again, one that did not is"
+# (the two stages as given under an earlier trainer: their keys name it, and their jobs are that trainer's)
+auftrag="$co/build-hip/.auftrag"
+cp "$auftrag" "$work/auftrag.kept"
+one="$(tail -n 2 "$auftrag" | head -n 1)"; two="$(tail -n 1 "$auftrag")"
+earlier=0000000000000000000000000000000000000000
+head -n -2 "$work/auftrag.kept" > "$auftrag"
+printf '%s %s\n%s %s\n' "${one% *}" "$earlier" "${two% *}" "$earlier" >> "$auftrag"
+job_one="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1] + " " + sys.argv[2]))' "${one% *}" "$earlier")"
+cp "$co/build-hip/netz-pruefung.log" "$work/pruefung.kept" 2>/dev/null || : > "$work/pruefung.kept"
+printf '2026-12-17 08:23 netz/stand-%s-5000 ended: the last 3 networks passed\n' "${job_one:0:8}" >> "$co/build-hip/netz-pruefung.log"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "passed stage: exit $?"; }
+case "$out" in *"stage one"*) echo "$out" | tail -20; fail "a stage that ended by its checks was trained again under another trainer: $out";; esac
+case "$out" in *"started the standing order: stage two"*) ;; *) echo "$out" | tail -20; fail "passed stage said: $out";; esac
+ended || fail "passed stage: stage two did not end"
+# (without that end in the log, the stage is the new trainer's to train - as ever)
+cp "$work/pruefung.kept" "$co/build-hip/netz-pruefung.log"
+out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "stage of another trainer: exit $?"; }
+# (here the service knows that job already - this trainer trained it in 13c - and says so: it was asked)
+job_now="$(python3 -c 'import sys, uuid; print(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + sys.argv[1]))' "$one")"
+case "$out" in *"$job_now"*) ;; *) echo "$out" | tail -20; fail "a stage of another trainer that did not end by its checks was not given to this one: $out";; esac
+cp "$work/auftrag.kept" "$auftrag"
 echo "13d. an order the service refuses: the log says why, and it is asked again on the next run"
 live "$k"
 out="$(auto 2>&1)" || { echo "$out" | tail -20; fail "refused: exit $?"; }
@@ -484,4 +506,16 @@ for round in 3000 3500; do
   if [ "$round" = 3000 ]; then [ ! -e "$work/netz_stop" ] || fail "the run was asked to end at round 3000 on checks from before round 3000"; fi
 done
 [ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks from round 3000 on: $(cat "$work/netz_stop" 2>/dev/null)"
+echo "15e. a network that passes before the checks count does not take the passed network's place"
+echo 5000 > "$work/netz_not_before"
+rm -f "$work/netz_stop"
+printf 'onnx of round 4000' > "$work/jobs/$job/network.onnx"
+printf 'learner of round 4000' > "$work/jobs/$job/learner.ckpt"
+echo 4000 > "$work/netz_round"
+KERN_NETZ_PRUEFER="$work/pruefer" netz
+[ "$(git -C "$work/origin" show netz/velocity-0123abcd-4000:n.onnx 2>/dev/null)" = "onnx of round 4000" ] || fail "the network of round 4000 did not go out as its run's"
+grep -q "netz/velocity-0123abcd-4000 verdict: PASS" "$co/build-hip/netz-pruefung.log" || fail "the check of round 4000 is not in the log"
+[ "$(git -C "$work/origin" show netz/velocity-xl330-bestanden:n.onnx 2>/dev/null)" = "onnx of round 3500" ] || fail "a network from before the checks count became netz/velocity-xl330-bestanden"
+[ "$(cat "$kept/n.onnx" 2>/dev/null)" = "onnx of round 3500" ] && grep -q "^$job 3500 " "$kept/stand.txt" || fail "a network from before the checks count replaced the kept one on mag"
+[ ! -e "$work/netz_stop" ] || fail "the run was asked to end on a check that does not count"
 echo "mag follows the Studio's release: passed"
