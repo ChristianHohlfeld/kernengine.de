@@ -168,18 +168,19 @@ Abweichung 0).
 
 **Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart alpha.** Unter einem Laufbefehl hat
 sie das Laufnetz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat, ohne Befehl und nach einem Sturz
-Pollens `alpha_stand.onnx` (docs/walker.md, „Eigenes Laufnetz“, mit den Messwerten). Beide Netze trägt
-`kern_robotd` in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`
-und `third_party/microduck/alpha_stand.onnx`, eine zweite Kopie gibt es nicht. Auch mit leerem
+das Aufsteh-Netz, das der Lehrer für sie trainiert hat (ab Pollens `alpha_stand` weiter, seit 17.12.2026;
+docs/walker.md, „Eigenes Laufnetz“, mit den Messwerten). Beide Netze trägt `kern_robotd` in sich:
+`tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx` und
+`kern/policies/standup_hd1910.onnx`, eine zweite Kopie gibt es nicht. Auch mit leerem
 `--policies` läuft die Ente, steht und steht auf.
 
 | Netz der Gangart alpha | Was unter `--policies` Vorrang hat | sonst |
 |---|---|---|
 | `alpha_walking.onnx` (Laufen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
-| `alpha_stand.onnx` (Stehen, Aufstehen) | jede Datei dieses Namens | Pollens, eingebaut |
+| `alpha_stand.onnx` (Stehen, Aufstehen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
 
-Pollens `alpha_walking.onnx` gehört zu Pollens Satz und liegt mit ihm unter `--policies`; es ist für XL330
-trainiert und ersetzt das eingebaute Netz nicht (der Daemon sagt es beim Start im Protokoll, die Operation
+Pollens `alpha_walking.onnx` und `alpha_stand.onnx` gehören zu Pollens Satz und liegen mit ihm unter `--policies`; sie sind für XL330
+trainiert und ersetzen die eingebauten Netze nicht (der Daemon sagt es beim Start im Protokoll, die Operation
 `policy` lehnt es ab). `hello` nennt Gangart und Herkunft: `gait`, dazu `alpha_walking`, `alpha_stand` und
 `velstand` mit `file` oder `builtin`.
 

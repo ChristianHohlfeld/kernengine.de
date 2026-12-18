@@ -458,6 +458,7 @@ namespace {
 struct RobotNetwork { const char* servos; const char* role; const char* file; };
 constexpr RobotNetwork kRobotNetworks[] = {
     {"hd1910", "alpha_walking.onnx", "velocity_hd1910.onnx"},
+    {"hd1910", "alpha_stand.onnx", "standup_hd1910.onnx"},
 };
 }  // namespace
 
@@ -471,8 +472,11 @@ bool walker_has_network(std::string_view servos, std::string_view role) {
 std::shared_ptr<const WalkerPolicy> walker_policy_of(std::string_view servos, std::string_view role) {
   if (servos == "xl330") return walker_policy(role);
   for (const RobotNetwork& n : kRobotNetworks)
-    if (servos == n.servos && role == n.role) return walker_policy(n.file);
-  if (role == "alpha_stand.onnx") return walker_policy(role);  // (no stand-up network of its own yet: Pollen's)
+    if (servos == n.servos && role == n.role) {
+      if (const std::shared_ptr<const WalkerPolicy> own = walker_policy(n.file)) return own;
+      break;
+    }
+  if (role == "alpha_stand.onnx") return walker_policy(role);  // (none of its own, or its file not loaded: Pollen's, which stands it too)
   return nullptr;
 }
 

@@ -4,8 +4,9 @@
 //
 //   kern_robotd_walking  kern/policies/velocity_hd1910.onnx: the walking network Kern's Lehrer trained
 //                        for the duck with HD-1910 servos - the alpha gait's alpha_walking.onnx
-//   kern_robotd_stand    kern/third_party/microduck/alpha_stand.onnx: Pollen's, which stands and gets
-//                        the duck up after a fall (Apache-2.0, third_party/microduck/README.md)
+//   kern_robotd_stand    kern/policies/standup_hd1910.onnx: the stand-up network Kern's Lehrer trained
+//                        for the same duck, on from Pollen's alpha_stand - the alpha gait's
+//                        alpha_stand.onnx: it stands and gets the duck up after a fall
 //
 // tools/microduck_netze.py --check holds this list against the files and the build script.
     .section .rodata
@@ -17,7 +18,7 @@ kern_robotd_walking_end:
     .balign 16
     .globl kern_robotd_stand
 kern_robotd_stand:
-    .incbin "third_party/microduck/alpha_stand.onnx"
+    .incbin "policies/standup_hd1910.onnx"
 kern_robotd_stand_end:
     .balign 4
     .globl kern_robotd_walking_size
