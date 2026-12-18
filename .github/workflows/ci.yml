@@ -503,7 +503,7 @@ jobs:
           python3 -m http.server 8771 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
           sleep 1
           mkdir -p artifacts/e2e
-          for i in 1 2 3; do NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/flott_messung.mjs http://127.0.0.1:8771 || true; done
+          for i in 1 2; do NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/flott_messung.mjs http://127.0.0.1:8771 || true; done
           nproc; lscpu | grep -i "model name\|^CPU(s)"
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771
           # functions and formulas in the Blueprint editor (the engine's cases: no game's level)

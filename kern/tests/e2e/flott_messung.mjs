@@ -68,10 +68,34 @@ await window10("quick");
 if (process.env.WARM) {
   console.log(at(), "warm", await sc.evaluate(() => window.KernStudio.command({cmd: "noop"}) && true));
 }
+// (a trace of the window after the edit: what the processes draw and run, by event)
+const tracePath = process.env.TRACE || "/tmp/flott_trace.json";
+await browser.startTracing(sc, {path: tracePath, categories: ["toplevel", "gpu", "cc", "viz", "blink", "devtools.timeline", "disabled-by-default-gpu.service", "disabled-by-default-devtools.timeline", "v8.execute", "benchmark"]});
 console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok);
 await until(async () => (await state()).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000);
 console.log(at(), "compiling");
 await window10("meanwhile");
+await browser.stopTracing();
+{
+  const tr = JSON.parse(fs.readFileSync(tracePath, "utf8"));
+  const ev = tr.traceEvents || tr;
+  const names = {};
+  for (const e of ev) if (e.ph === "M" && e.name === "thread_name") names[`${e.pid}/${e.tid}`] = e.args.name;
+  for (const e of ev) if (e.ph === "M" && e.name === "process_name") names[`${e.pid}`] = e.args.name;
+  const sum = {}, cnt = {};
+  const open = {};
+  for (const e of ev) {
+    const k = `${names[e.pid] || e.pid} | ${names[`${e.pid}/${e.tid}`] || e.tid} | ${e.name}`;
+    if (e.ph === "X") { sum[k] = (sum[k] || 0) + (e.dur || 0); cnt[k] = (cnt[k] || 0) + 1; }
+    else if (e.ph === "B") (open[`${e.pid}/${e.tid}`] ??= []).push(e);
+    else if (e.ph === "E") { const b = open[`${e.pid}/${e.tid}`]?.pop(); if (b) { const kb = `${names[b.pid] || b.pid} | ${names[`${b.pid}/${b.tid}`] || b.tid} | ${b.name}`; sum[kb] = (sum[kb] || 0) + (e.ts - b.ts); cnt[kb] = (cnt[kb] || 0) + 1; } }
+  }
+  console.log("trace: events by time (ms, count)");
+  for (const [k, v] of Object.entries(sum).sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log("   ", (v / 1000).toFixed(0).padStart(7), String(cnt[k]).padStart(6), k);
+  // the frames: when each BeginFrame / draw happened in the window
+  const draws = ev.filter(e => /DrawFrame|SubmitCompositorFrame|Graphics.Pipeline|Display::DrawAndSwap|SwapBuffers/.test(e.name) && e.ph !== "M").map(e => `${e.name}@${Math.round(e.ts / 1000)}+${Math.round((e.dur || 0) / 1000)}`);
+  console.log("draws", draws.length, draws.slice(0, 40).join(" "));
+}
 await window10("meanwhile+10");
 await window10("meanwhile+20");
 console.log(at(), "classes", JSON.stringify((await status()).classes ?? null));
