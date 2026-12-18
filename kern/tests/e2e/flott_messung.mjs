@@ -12,6 +12,20 @@ const browser = await chromium.launch({...(process.env.CHROME ? {executablePath:
 const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise(r => setTimeout(r, 250)); } return false; };
 const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const sc = await ctx.newPage();
+await sc.addInitScript(() => {
+  // what each frame asks of WebGL: draws, the indices and instances they draw, and memory it hands over
+  window.__gl = {draws: 0, indices: 0, instanced: 0, buffers: 0, bufferBytes: 0, textures: 0, frames: 0};
+  const add = (k, n) => { window.__gl[k] += n; };
+  for (const C of [WebGL2RenderingContext, WebGLRenderingContext]) {
+    const P = C.prototype, w = (name, f) => { const o = P[name]; if (o) P[name] = function (...a) { f(a); return o.apply(this, a); }; };
+    w("drawElements", a => { add("draws", 1); add("indices", a[1]); });
+    w("drawElementsInstanced", a => { add("draws", 1); add("indices", a[1] * a[4]); add("instanced", a[4]); });
+    w("drawArrays", a => { add("draws", 1); add("indices", a[2]); });
+    w("drawArraysInstanced", a => { add("draws", 1); add("indices", a[2] * a[3]); add("instanced", a[3]); });
+    w("bufferData", a => { add("buffers", 1); add("bufferBytes", typeof a[1] === "number" ? a[1] : (a[4] ?? a[1]?.byteLength ?? 0)); });
+    w("texImage2D", () => add("textures", 1)); w("texStorage2D", () => add("textures", 1)); w("texSubImage2D", () => add("textures", 1));
+  }
+});
 sc.on("pageerror", e => console.log("pageerror", e.message));
 const status = () => sc.evaluate(() => window.KernStudio.status);
 const state = () => sc.evaluate(() => window.KernStudio.state);
@@ -59,6 +73,10 @@ const window10 = async label => {
   const a = await sc.evaluate(() => window.KernStudio.frames()); const ta = ticks();
   await sc.waitForTimeout(10000);
   const b = await sc.evaluate(() => window.KernStudio.frames()); const tb = ticks(); const ty = types();
+  const gl = await sc.evaluate(() => { const g = window.__gl; window.__gl = {draws: 0, indices: 0, instanced: 0, buffers: 0, bufferBytes: 0, textures: 0}; return g; });
+  const st = await sc.evaluate(() => ({render: window.KernStudio.status.render, cam: window.KernStudio.state?.camera ?? window.KernStudio.status.camera ?? null}));
+  const pf = k => ((gl[k] || 0) / Math.max(1, b - a)).toFixed(0);
+  console.log(`   per frame: draws ${pf("draws")}, indices ${pf("indices")}, instances ${pf("instanced")}, buffers ${pf("buffers")} (${pf("bufferBytes")} bytes), textures ${pf("textures")}; render ${JSON.stringify(st.render)}; camera ${JSON.stringify(st.cam)?.slice(0, 160)}`);
   const by = Object.entries(tb).map(([k, v]) => [k, v - (ta[k] || 0)]).filter(([, d]) => d > 20).sort((x, y) => y[1] - x[1]).slice(0, 14);
   console.log(at(), label, "frames", b - a, "cores", os.cpus().length, "load", os.loadavg()[0].toFixed(2));
   for (const [k, d] of by) console.log("   ", (d / 100).toFixed(1) + " s", ty[k.split(" ")[0]], k);
