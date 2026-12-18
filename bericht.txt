@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-18 13:17:00 UTC
+Bericht von mag, 2026-12-18 13:27:05 UTC
 Checkout: 447afc730b7e4573eae0915212baf867b269ae0d
 Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
@@ -7,21 +7,21 @@ Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
- "state": "stopping",
- "message": "Saving the last training iteration",
+ "state": "stopped",
+ "message": "Stopped; latest network and checkpoint kept",
  "stats": {
-  "iteration": 3525,
-  "steps": 345844800,
-  "episodes": 85,
-  "meanReturn": 23.691946029663086,
+  "iteration": 3526,
+  "steps": 345942912,
+  "episodes": 102,
+  "meanReturn": 28.694433212280273,
   "meanLength": 1000,
-  "meanStd": 0.3110010623931885,
-  "collectSeconds": 12.228434673,
-  "learnSeconds": 6.464470141,
-  "sps": 5248.622457357151,
+  "meanStd": 0.31113240122795105,
+  "collectSeconds": 11.843522171,
+  "learnSeconds": 6.411175992,
+  "sps": 5374.616393212176,
   "snapshot": true
  },
- "networkIteration": 3525,
+ "networkIteration": 3526,
  "workers": 56,
  "gpus": 2,
  "total": 6000,
@@ -35,22 +35,22 @@ Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 33.0
-GPU[0]		: Temperature (Sensor junction) (C): 37.0
-GPU[0]		: Temperature (Sensor memory) (C): 33.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
+GPU[0]		: Temperature (Sensor junction) (C): 28.0
+GPU[0]		: Temperature (Sensor memory) (C): 28.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 36.0
-GPU[1]		: Temperature (Sensor junction) (C): 40.0
-GPU[1]		: Temperature (Sensor memory) (C): 40.0
+GPU[1]		: Temperature (Sensor edge) (C): 28.0
+GPU[1]		: Temperature (Sensor junction) (C): 29.0
+GPU[1]		: Temperature (Sensor memory) (C): 33.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 27.0
-GPU[2]		: Temperature (Sensor junction) (C): 28.0
+GPU[2]		: Temperature (Sensor edge) (C): 26.0
+GPU[2]		: Temperature (Sensor junction) (C): 27.0
 GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
@@ -112,10 +112,6 @@ going on from /var/lib/kern-lehrer/jobs/56b2f8ad-68d8-5b42-ba82-728defd6e778/lea
 imitating after each update: /var/lib/kern-lehrer/jobs/d8e78f8d-c38c-56d9-aa3b-42cbee087f21/lehrer_stand.onnx on fallen frames, /var/lib/kern-lehrer/jobs/d8e78f8d-c38c-56d9-aa3b-42cbee087f21/lehrer_lauf.onnx on upright ones
 it  2928        19 s  return   0.717  len  12.2  value  0.1365  std 0.304  lr 3.8e-04   5210 steps/s (collect 11.47s, learn 7.37s)  | imitation loss 0.01425 (stand expert 10%, walk anchor 83% of frames)
 ...
-it  3506     10989 s  return  26.854  len 1000.0  value  0.6877  std 0.310  lr 3.8e-04   5583 steps/s (collect 11.09s, learn 6.49s)  | imitation loss 0.01185 (stand expert 22%, walk anchor 70% of frames)
-KERN_PROGRESS {"iteration":3506,"steps":343980672,"episodes":95,"meanReturn":26.854034423828125,"meanLength":1000,"meanStd":0.30951574444770813,"collectSeconds":11.08550489,"learnSeconds":6.487999378,"sps":5582.950247359282,"snapshot":false}
-it  3507     11008 s  return  24.880  len 1000.0  value  0.7247  std 0.310  lr 2.6e-04   5575 steps/s (collect 11.09s, learn 6.51s)  | imitation loss 0.01505 (stand expert 22%, walk anchor 70% of frames)
-KERN_PROGRESS {"iteration":3507,"steps":344078784,"episodes":93,"meanReturn":24.880023956298828,"meanLength":1000,"meanStd":0.3099961578845978,"collectSeconds":11.092658948,"learnSeconds":6.506679291,"sps":5574.75506565267,"snapshot":false}
 it  3508     11027 s  return  25.819  len 1000.0  value  0.7742  std 0.310  lr 3.8e-04   5567 steps/s (collect 11.24s, learn 6.38s)  | imitation loss 0.01238 (stand expert 21%, walk anchor 71% of frames)
 KERN_PROGRESS {"iteration":3508,"steps":344176896,"episodes":97,"meanReturn":25.819459915161133,"meanLength":1000,"meanStd":0.3096733093261719,"collectSeconds":11.239578433,"learnSeconds":6.383399576,"sps":5567.276991998429,"snapshot":false}
 it  3509     11046 s  return  27.609  len 1000.0  value  0.7575  std 0.310  lr 2.6e-04   5583 steps/s (collect 11.12s, learn 6.45s)  | imitation loss 0.01276 (stand expert 22%, walk anchor 70% of frames)
@@ -152,3 +148,7 @@ it  3524     11345 s  return  23.281  len 1000.0  value  0.7185  std 0.311  lr 3
 KERN_PROGRESS {"iteration":3524,"steps":345746688,"episodes":91,"meanReturn":23.280994415283203,"meanLength":1000,"meanStd":0.3105994164943695,"collectSeconds":11.557382268,"learnSeconds":6.410205421,"sps":5460.49930008498,"snapshot":false}
 it  3525     11366 s  return  23.692  len 1000.0  value  0.7217  std 0.311  lr 3.8e-04   5249 steps/s (collect 12.23s, learn 6.46s)  | imitation loss 0.01180 (stand expert 23%, walk anchor 69% of frames)
 KERN_PROGRESS {"iteration":3525,"steps":345844800,"episodes":85,"meanReturn":23.691946029663086,"meanLength":1000,"meanStd":0.3110010623931885,"collectSeconds":12.228434673,"learnSeconds":6.464470141,"sps":5248.622457357151,"snapshot":true}
+it  3526     11386 s  return  28.694  len 1000.0  value  0.6680  std 0.311  lr 3.8e-04   5375 steps/s (collect 11.84s, learn 6.41s)  | imitation loss 0.01280 (stand expert 24%, walk anchor 67% of frames)
+KERN_PROGRESS {"iteration":3526,"steps":345942912,"episodes":102,"meanReturn":28.694433212280273,"meanLength":1000,"meanStd":0.31113240122795105,"collectSeconds":11.843522171,"learnSeconds":6.411175992,"sps":5374.616393212176,"snapshot":true}
+stopped at iteration 3526
+wrote /var/lib/kern-lehrer/jobs/d8e78f8d-c38c-56d9-aa3b-42cbee087f21/network.onnx
