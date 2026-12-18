@@ -142,6 +142,20 @@ await page.click(".lg-cppapply");
 check(await until(async () => (await logic()).nodes.find(n => n.id === formula)?.inputs.find(p => p.id === "bonus")?.value === 0.5), "the Apply button does the same");
 await page.click(".lg-cppclose");
 check(await page.locator(".lg-cppview").isHidden() && errorsOf(await logic()).length === 0, "Graph closes the view; the Blueprint compiles");
+// A double click on a call opens the graph of the function it calls (its sheet), as in Unreal: the call is not all one sees
+{
+  // (a call on the sheet of the events: the one above stands where it was put in this session, on the function's sheet)
+  await cmd({cmd: "logicSheet", function: ""});
+  const added = (await cmd({cmd: "logicAdd", type: "func.call", params: {function: "Twice"}, x: 0, y: 0})).id;
+  const head = page.locator(`.lg-node[data-id="${added}"] .lg-nh`);
+  check(await until(async () => (await logic()).sheet === "" && await head.count() === 1), "a call of the function on the sheet of the events");
+  const box = await head.boundingBox();
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+  const opened = await until(async () => { const x = await logic(); return x.sheet === "Twice" && x.nodes.some(n => n.type === "func.entry") && x; });
+  check(!!opened, `a double click on a call opens the function's graph (${(await logic()).sheet})`);
+  await cmd({cmd: "logicDelete", ids: [added]});
+  check(await until(async () => !(await cmd({cmd: "logicFind", query: "Twice"})).hits.some(h => h.node === added)) && errorsOf(await logic()).length === 0, "the call is removed again");
+}
 await cmd({cmd: "logicClose"});
 await play();
 check(await until(async () => (await status()).hud?.message === "40.5", 60000), `Play calls the function: 20 * 2 + 0.5 on the screen (${(await status()).hud?.message})`);
@@ -346,6 +360,25 @@ await settle(async () => await fieldsOf("Weapon") === "Damage:f32,Label:text");
 await fieldRow("Label").locator('[data-sf="value"]').fill("Fist");
 await fieldRow("Label").locator('[data-sf="value"]').press("Enter");
 check(await settle(async () => (await structs())[0].fields[1]?.value === "Fist") && await fieldsOf("Weapon") === "Damage:f32,Label:text", `+ Field adds a field; its name, type and default are set in its row (${await fieldsOf("Weapon")})`);
+// My Blueprint: a row keeps its size under the pointer (its buttons lie over its hint) - a struct with fields enough for
+// a hint of several lines: taken out on hover, the row got lower, the list moved, the next row took the hover (Chris,
+// 16.12.2026: the list shakes)
+{
+  const row = page.locator('.lg-st[data-struct="Weapon"]');
+  await page.mouse.move(5, 5);
+  const sizes = () => page.evaluate(() => {
+    const row = document.querySelector('.lg-st[data-struct="Weapon"]'), hint = row.querySelector(".lg-vt");
+    const narrow = hint && !hint.dataset.wide ? (hint.dataset.wide = "1", hint.textContent += ", " + Array.from({length: 24}, (_, k) => "field_" + k).join(", ")) : 0;
+    return {row: row.getBoundingClientRect().height, list: row.parentElement.scrollHeight, acts: getComputedStyle(row.querySelector(".lg-acts")).display};
+  });
+  const before = await sizes();
+  const box = await row.boundingBox();
+  await page.mouse.move(box.x + 12, box.y + box.height / 2);
+  const over = await sizes();
+  check(before.row > 30 && before.acts === "none" && over.acts === "flex" && over.row === before.row && over.list === before.list,
+        `a row of My Blueprint keeps its size under the pointer (${JSON.stringify(before)} -> ${JSON.stringify(over)})`);
+  await page.mouse.move(5, 5);
+}
 await renameField("Label", "Damage");
 check(await settle(async () => await fieldRow("Label").locator('[data-sf="name"]').inputValue() === "Label") && await fieldsOf("Weapon") === "Damage:f32,Label:text", "a name another field has is refused");
 // a field of an enum and one of another struct: the types a field can have, a struct inside a struct

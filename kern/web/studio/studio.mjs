@@ -214,6 +214,14 @@ class StudioPage {
     }
     $("#touchExit").addEventListener("click", () => { this.engine.command({cmd: "stop"}); this.flushUi(); });
     $("#touchPause").addEventListener("click", () => { this.engine.command({cmd: "pause"}); this.flushUi(); });
+    // Playing on a touch device: FULL puts the page in the browser's fullscreen and takes it out again (no F11 there)
+    const fullText = () => { const t = document.fullscreenElement ? "⛶ WINDOW" : "⛶ FULL"; if ($("#touchFull").textContent !== t) $("#touchFull").textContent = t; };
+    $("#app").classList.toggle("can-fullscreen", !!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false);
+    $("#touchFull").addEventListener("click", () => {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      else document.documentElement.requestFullscreen?.({navigationUI: "hide"}).catch(() => {});
+    });
+    document.addEventListener("fullscreenchange", fullText);
     addEventListener("pagehide", () => this.saveSettings());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.saveSettings(); });
     fillIcons();
@@ -324,6 +332,9 @@ class StudioPage {
     if (!r?.ok) { try { localStorage.removeItem(LAST_KEY); } catch { /* storage unavailable */ } return; }
     this.lastStored = last.text;
     this.reopened = last.name || "level";
+    // (the level was a project's - one of this page, opened from its address: the project opens again, read anew from
+    // there, once the viewport has its size (frame). Without it the level stood alone: no Blueprint in the Content Drawer)
+    if (typeof last.project === "string" && last.project) this.reopenProject = this.lastStoredProject = last.project;
   }
 
   rememberLast(time) {
@@ -333,9 +344,13 @@ class StudioPage {
     this.lastRemembered = time;
     this.lastRememberedRevision = this.revision;
     const r = this.engine.command({cmd: "save"});
-    if (!r?.ok || r.text === this.lastStored) return;
+    // (the project the level belongs to, where it was opened from an address of this page - openProjectAt: its address,
+    // not its text - it is read anew from there, as a link to it does)
+    const project = this.projectFrom && st.project?.name === this.projectFrom.name ? this.projectFrom.where : "";
+    if (!r?.ok || (r.text === this.lastStored && project === (this.lastStoredProject || ""))) return;
     this.lastStored = r.text;
-    try { localStorage.setItem(LAST_KEY, JSON.stringify({name: st.level.name || "level", text: r.text, time: Date.now()})); } catch { /* full or unavailable */ }
+    this.lastStoredProject = project;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify({name: st.level.name || "level", text: r.text, time: Date.now(), ...(project ? {project} : {})})); } catch { /* full or unavailable */ }
   }
 
   dropAutosave() {
@@ -353,6 +368,8 @@ class StudioPage {
       if (this.frameCount === 1 && new URLSearchParams(location.search).has("train")) this.runCommand({cmd: "trainer", open: true});
       // ?project=spawncity opens a project of the page with its levels (openProjectAt) - one link, no files to choose
       if (this.frameCount === 1 && new URLSearchParams(location.search).get("project")) this.openProjectAt(new URLSearchParams(location.search).get("project"));
+      // (no link to a project: the one of the last session, with the level that was reopened - reopenLast)
+      else if (this.frameCount === 1 && this.reopenProject) this.openProjectAt(this.reopenProject);
       (this.gamepad ||= new GamepadInput(this.engine)).poll();
       this.engine.frame(time);
       this.audio?.pump();
@@ -486,10 +503,13 @@ class StudioPage {
   uiAction(a) {
     switch (a.action) {
       case "capturePointer":
+        this.releaseWhenLocked = false;
         this.input.lock();
         break;
       case "releasePointer":
         if (document.pointerLockElement) { this.releasingLock = true; document.exitPointerLock(); }
+        // (asked for and not yet given - Play stopped at once: given back when it comes, not kept while editing)
+        else if (this.input.lockAsked) this.releaseWhenLocked = true;
         break;
       case "clipboard":
         navigator.clipboard?.writeText(a.text).catch(() => {});
@@ -770,10 +790,13 @@ class StudioPage {
       if (active || v.audio) { const a = (v.audio ||= mountAudioSwitches(v.el, this.engine)), hide = !(active && showHud); if (a.hidden !== hide) a.hidden = hide; }
       // Playing on a touch device: the game takes the whole screen (EXIT stops), like SpawnCity.
       if (v.index === 0) {
-        const immersive = st.play === "playing" && !s.play.ejected && st.input?.device === "touch";
-        if (immersive !== this.immersive) {
+        // (a project's game - Play Project - as a level's: it has the screen, EXIT stops it)
+        const immersive = (st.play === "playing" && !s.play.ejected || !!st.projectPlay) && st.input?.device === "touch";
+        if (immersive !== this.immersive || !!st.projectPlay !== this.immersiveProject) {
           this.immersive = immersive;
+          this.immersiveProject = !!st.projectPlay;
           $("#app").classList.toggle("touch-play", immersive);
+          $("#app").classList.toggle("project-play", immersive && !!st.projectPlay);
           if (immersive) this.engine.command({cmd: "layout", layout: "single"});
         }
       }
@@ -1067,6 +1090,8 @@ class StudioPage {
 
   // ---- project (kern/docs/project.md): name, levels and start level, settings, program Blueprints -----------------
   projectCommand(c) {
+    // (another project: where it comes from is said by who opens it - openProjectAt)
+    if (c.cmd === "projectOpen" || c.cmd === "projectNew") this.projectFrom = null;
     const r = this.engine.command(c);
     if (r && r.ok === false && r.error) this.toast(r.error);
     return r;
@@ -1121,6 +1146,8 @@ class StudioPage {
       // - by its name or by its address: ?project=spawncity as ?project=/kern/games/spawncity/level/spawncity.kproject)
       await this.loadExampleClasses(url.pathname.split("/").pop().replace(/\.kproject$/, ""), url);
       const r = this.projectCommand({cmd: "projectOpen", text, levels});
+      // (where it lies: the next start of the editor opens it again from there - rememberLast, reopenLast)
+      if (r?.ok) { this.projectFrom = {where: url.pathname, name: this.engine.state().project?.name}; this.lastRememberedRevision = null; }
       // (its logic is what one looks for first: the Content Drawer shows its Blueprints - as Unreal's Content Browser)
       if (r?.ok && this.engine.state().project?.blueprints?.length) {
         this.bpFolder = null;
@@ -2572,6 +2599,11 @@ class StudioPage {
         }
         this.releasingLock = false;
         this.locked = locked;
+        if (locked && this.releaseWhenLocked) {   // (a lock asked for by a Play that has stopped since: given back)
+          this.releaseWhenLocked = false;
+          this.releasingLock = true;
+          document.exitPointerLock();
+        }
       },
     });
     addEventListener("pointerdown", e => {
@@ -2594,7 +2626,7 @@ class StudioPage {
       if (this.relockAfterFullscreen) setTimeout(() => {
         if (!this.relockAfterFullscreen) return;
         this.relockAfterFullscreen = false;
-        if (!document.pointerLockElement) { this.relocked = true; this.input.lock(); }   // (the F11 key's gesture still holds)
+        if (!document.pointerLockElement) { this.relocked = true; this.releaseWhenLocked = false; this.input.lock(); }   // (the F11 key's gesture still holds)
         else this.releasingLock = false;
       }, 100);
     });
