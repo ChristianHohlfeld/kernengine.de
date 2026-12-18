@@ -67,6 +67,10 @@ struct Options : TrainOptions {
   bool own_commands = false; // --befehle: with --start, the recipe's own head and body commands instead of the plain stand
   i32 round = -1;            // --runde N: the task's curricula as at PPO iteration N
   std::string state;         // --zustand out.json: every tick's state as the task reads it, and its terms in full
+  // --als-lehrer (with --eval --task velstand): a stand-up network as velstand's stand teacher sees
+  // the duck - twist zeroed, and past the mask's tilt the joints too (distill.h expert_input) -
+  // driving it closed loop: does the teacher get up from what it is shown?
+  bool as_teacher = false;
   bool joints = false;  // --gelenke: --trace prints the 14 joints of every tick too
   bool collisions = false;  // --kollisionen: what the task's duck collides (tools/referenz/kollisionen.py)
   std::string referenz, pruefstand;
@@ -305,9 +309,27 @@ std::pair<bool, std::string> judge_walk(const Options& o, const game::WalkerPoli
 
 /// Does a stand-up network get up (from each start on the clean robot; then as training varies it)?
 /// Prints what it measured; returns the verdict and, for a pass, what it did, else why not.
+/// A network driven as velstand's stand teacher sees the duck (--als-lehrer): its input is the
+/// distillation's (expert_input), masked on the frames the distillation masks.
+struct AsTeacher {
+  const game::WalkerPolicy* net;
+  const ExpertBcConfig* bc;
+};
+void act_as_teacher(void* user, const f32* o, f32* a) {
+  const AsTeacher& t = *static_cast<const AsTeacher*>(user);
+  f32 in[kObs];
+  expert_input(*t.bc, o, expert_masked(*t.bc, o), in);
+  t.net->run(in, a);
+}
+
 std::pair<bool, std::string> judge_standup(const Options& o, const game::WalkerPolicy& net, const Recipe& recipe) {
     game::WalkerPolicy p = net;
-    const StandupReport r = evaluate_standup(act_onnx, &p, recipe);
+    AsTeacher teacher{&p, &recipe.bc};
+    const ActFn act = o.as_teacher ? act_as_teacher : act_onnx;
+    void* user = o.as_teacher ? static_cast<void*>(&teacher) : static_cast<void*>(&p);
+    if (o.as_teacher)
+      std::printf("as velstand's stand teacher sees the duck: the twist zeroed, tilted past %.0f degrees the joint columns too\n", static_cast<double>(recipe.bc.expert_mask_tilt_deg));
+    const StandupReport r = evaluate_standup(act, user, recipe);
     std::printf("%s (clean robot, one 6 s episode from each start, every command at zero; up: trunk at %.2f m or higher, tilted %.0f degrees or less, to the end)\n", o.eval.c_str(),
                 static_cast<double>(kUpHeight), static_cast<double>(kUpTilt));
     for (i32 k = 0; k < kStandupStarts; ++k) {
@@ -318,7 +340,7 @@ std::pair<bool, std::string> judge_standup(const Options& o, const game::WalkerP
                        static_cast<double>(t.tilt), static_cast<double>(t.peak_spin));
     }
     const i32 n = std::max(o.episodes, 64);
-    const StandupSweep w = evaluate_standup_randomised(act_onnx, &p, recipe, n, 5000);
+    const StandupSweep w = evaluate_standup_randomised(act, user, recipe, n, 5000);
     std::printf("%s (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; %d episodes of 6 s; servos %s)\n", o.eval.c_str(), w.episodes,
                 recipe.servo.name.c_str());
     std::printf("  up %d of %d:", w.up, w.episodes);
@@ -353,8 +375,12 @@ int evaluate(const Options& o) {
     Recipe recipe = recipe_for(o.task);
     if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
     std::pair<bool, std::string> v;
+    if (o.as_teacher && o.task != "velstand") {
+      std::fprintf(stderr, "--als-lehrer: with --task velstand (its stand teacher)\n");
+      return 1;
+    }
     if (o.task == "velocity") v = judge_walk(o, p, recipe);
-    else if (o.task == "standup") v = judge_standup(o, p, recipe);
+    else if (o.task == "standup" || o.as_teacher) v = judge_standup(o, p, recipe);
     else {
       // The one network (docs/lehrer.md, "velstand"): it walks as a walking network must, on the robot
       // it trained on, and gets up as a stand-up network must, on the same robot.
@@ -1336,6 +1362,7 @@ int main(int argc, char** argv) {
     else if (a == "--seed") o.seed = static_cast<u64>(std::atoll(next()));
     else if (a == "--out") o.out = next();
     else if (a == "--eval") o.eval = next();
+    else if (a == "--als-lehrer") o.as_teacher = true;
     else if (a == "--episodes") o.episodes = std::atoi(next());
     else if (a == "--log") o.log = next();
     else if (a == "--save-every") o.save_every = std::atoi(next());
@@ -1422,6 +1449,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --eval policy.onnx --task velocity [--profil hd1910] [--masse kg]   does a walking network walk (stand, forward, turn), on this robot\n"
                    "       kern_lehrer --servo-aus-fit bam_fit.json --name hd1910-mine [--quelle text] [--out servo.json]   BAM's fit of one's own servos (bam.fit --actuator sts3215 --model m6) as a servo profile: --profil servo.json trains and checks on it\n"
                    "       kern_lehrer --eval policy.onnx --task standup [--profil hd1910] [--masse kg]   does a stand-up network get up (from its front, its back, sitting, standing, its side)\n"
+                   "       kern_lehrer --eval standup.onnx --task velstand --als-lehrer [--profil hd1910]   does it get up as velstand's stand teacher, seeing what the distillation shows it\n"
                    "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco] [--profil hd1910] [--masse kg] [--gelenke]   one clean episode tick by tick (height, contacts, reward terms; --gelenke: the joints too)\n"
                    "       kern_lehrer --kollisionen [--task velocity]   what the task's duck can collide (JSON), for tools/referenz/kollisionen.py\n"

@@ -544,9 +544,16 @@ class RemoteTest(unittest.TestCase):
             (passed/"velocity-hd1910").mkdir(parents=True,exist_ok=True)
             for f in ("n.onnx","learner.ckpt"):(passed/"velocity-hd1910"/f).write_bytes(b"velocity-hd1910/"+f.encode())
             self.assertEqual(remote.teachers("hd1910")["stand"],pollens)
-            # One that passed for it comes first.
+            # One that passed for it comes first - if it also gets up as velstand's teacher, seeing what velstand
+            # shows it (kern_lehrer --als-lehrer; its verdict beside it, mag-bericht.sh). Measured 18.12.2026: the
+            # HD-1910's passed one did not (10 of 28 from its back), and velstand learnt that.
             (passed/"standup-hd1910").mkdir(parents=True)
             (passed/"standup-hd1910"/"n.onnx").write_bytes(b"standup-hd1910/n.onnx")
+            self.assertEqual(remote.teachers("hd1910")["stand"],pollens)
+            (passed/"standup-hd1910"/"als-lehrer.txt").write_text("c921d396-0000-0000-0000-000000000000 5000 verdict: FAIL (not up from back)\n")
+            self.assertEqual(remote.teachers("hd1910")["stand"],pollens)
+            (passed/"standup-hd1910"/"als-lehrer.txt").write_text("c921d396-0000-0000-0000-000000000000 5500 verdict: PASS (up from front, back)\n")
+            self.assertEqual(remote.teachers("hd1910")["stand"],passed/"standup-hd1910"/"n.onnx")
             argv=self.root/"argv"
             Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
             self.assertEqual(self.request("/v1/jobs",{**self.body,"task":"velstand","servo":"hd1910","iterations":300})[0],200)

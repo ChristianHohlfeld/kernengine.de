@@ -61,6 +61,11 @@ struct BcFrame {
 };
 /// The frames of `rows` observations; `enough_fallen` false: fewer than min_samples went to the
 /// expert, and none do (an anchor-only pass).
+/// What the stand expert sees of one observation row o (distill.py expert_input): the twist command
+/// zeroed (it never saw one) and, on a masked frame, the joint columns too. in has kObs values.
+void expert_input(const ExpertBcConfig& c, const f32* o, bool masked, f32* in);
+/// Is this one row a frame the expert labels masked (fallen past the gate and tilted past the mask)?
+bool expert_masked(const ExpertBcConfig& c, const f32* o);
 std::vector<BcFrame> bc_frames(const ExpertBcConfig& c, const f32* observations, std::size_t rows, bool anchor, bool& enough_fallen);
 
 class ExpertDistiller : public Distiller {

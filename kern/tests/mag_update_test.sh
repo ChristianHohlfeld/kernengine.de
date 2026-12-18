@@ -440,9 +440,11 @@ class H(BaseHTTPRequestHandler):
         except OSError: passes = 0
         try: not_before = int(open(work + "/netz_not_before").read())
         except OSError: not_before = 0
+        try: kind = open(work + "/netz_kind").read().strip()
+        except OSError: kind = "velocity"
         config = {"endAfterPasses": passes} if passes else {}
         if not_before: config["endNotBefore"] = not_before
-        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": "velocity", "state": "running",
+        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": kind, "state": "running",
                            "config": config}).encode()
         self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
     def do_POST(self):
@@ -518,4 +520,19 @@ grep -q "netz/velocity-0123abcd-4000 verdict: PASS" "$co/build-hip/netz-pruefung
 [ "$(git -C "$work/origin" show netz/velocity-xl330-bestanden:n.onnx 2>/dev/null)" = "onnx of round 3500" ] || fail "a network from before the checks count became netz/velocity-xl330-bestanden"
 [ "$(cat "$kept/n.onnx" 2>/dev/null)" = "onnx of round 3500" ] && grep -q "^$job 3500 " "$kept/stand.txt" || fail "a network from before the checks count replaced the kept one on mag"
 [ ! -e "$work/netz_stop" ] || fail "the run was asked to end on a check that does not count"
+echo "15f. a stand-up network that passes is checked as velstand's stand teacher too; its verdict is kept beside it, not counted as a check"
+echo standup > "$work/netz_kind"
+rm -f "$work/netz_stop" "$work/netz_passes" "$work/netz_not_before"
+printf '#!/bin/sh\ncase " $* " in *" --als-lehrer "*) echo "verdict: FAIL (not up from back)";; *) echo "verdict: PASS (a test)";; esac\necho "$*" >> %s/pruefer_args\n' "$work" > "$work/pruefer"
+printf 'standup onnx of round 4500' > "$work/jobs/$job/network.onnx"
+printf 'standup learner of round 4500' > "$work/jobs/$job/learner.ckpt"
+echo 4500 > "$work/netz_round"   # (the next 500 rounds: round 4000 went out in 15e)
+KERN_NETZ_PRUEFER="$work/pruefer" netz
+stood="$co/build-hip/bestanden/standup-xl330"
+[ "$(cat "$stood/n.onnx" 2>/dev/null)" = "standup onnx of round 4500" ] || fail "the passed stand-up network was not kept"
+grep -q -- "--eval n.onnx --task velstand --als-lehrer --profil xl330" "$work/pruefer_args" || fail "the stand-up network was not checked as velstand's teacher: $(cat "$work/pruefer_args")"
+grep -q "^$job 4500 verdict: FAIL (not up from back)" "$stood/als-lehrer.txt" || fail "its verdict as the teacher is not beside it: $(cat "$stood/als-lehrer.txt" 2>/dev/null)"
+grep -q "netz/standup-0123abcd-4500 as velstand's stand teacher: FAIL (not up from back)" "$co/build-hip/netz-pruefung.log" || fail "its verdict as the teacher is not in the log"
+[ "$(grep -c "netz/standup-0123abcd-4500.* verdict: " "$co/build-hip/netz-pruefung.log")" = 1 ] || fail "the check as the teacher counts as a check of the run"
+rm -f "$work/netz_kind"
 echo "mag follows the Studio's release: passed"

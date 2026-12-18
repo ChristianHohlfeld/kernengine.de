@@ -64,7 +64,7 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 |---|---|
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
 | Aufstehen, HD-1910 | **bestanden** (Lauf `c921d396`, beendet 17.12.2026 nach 3 bestandenen Prüfungen in Folge ab Runde 4000; jede Prüfung von Runde 25 bis 5000 bestanden). Runde 5000 ist eingebaut (`kern/policies/standup_hd1910.onnx`): oben aus dem Bauch nach 0,3 s, Rücken 0,5 s, Sitz 0,2 s, Seite 0,4 s, 64 von 64 gestreuten Episoden; 40 Würfe unter dem Regler des Daemons 40 von 40. Der Lauf begann als Pollens `alpha_stand` (`startFrom`); von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Die Stufe steht unverändert im Dauerauftrag (beendet; sie zu ändern würde sie neu starten). |
-| velstand, HD-1910 | **zweite Stufe des Dauerauftrags**: beginnt als der HD-1910-Läufer, den `kern_robotd` fährt (`kern/policies/velocity_hd1910.onnx`; mag hält keinen bestandenen Läufer mit Lerner, `teachers` in `lehrer_remote.py`), Kritiker neu, Streuung 0,2, und ahmt ihn und den bestandenen HD-1910-Aufsteher nach (ohne ihn `alpha_stand`), seit 17.12.2026 mit versetzt beginnenden Episoden (`Env::stagger`). Bestehen frühestens ab Runde 1400, höchstens 6000 Runden. |
+| velstand, HD-1910 | **neu ab 18.12.2026**: beginnt als der HD-1910-Läufer (`kern/policies/velocity_hd1910.onnx`), Aufsteh-Lehrer ist Pollens `alpha_stand`. Der Lauf `56b2f8ad` (17.12.) hatte den bestandenen HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke, Pollens Maske): aus der Rückenlage 10 von 28 (gemessen mit `kern_lehrer --eval … --task velstand --als-lehrer`); velstand lernte genau das (Rückenlage nie, Laufen 0,215 → 0,069 m/s) und wurde bei Runde 2866 gestoppt. Ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`, `teachers` in `lehrer_remote.py`). Bestehen frühestens ab Runde 2500, höchstens 6000 Runden. |
 
 `kern_robotd` fährt die Gangart `alpha` mit Kerns beiden HD-1910-Netzen: Läufer und Aufsteher (als
 `alpha_stand.onnx`). Pollens `alpha_walking.onnx` und `alpha_stand.onnx` (für XL330) unter `--policies` ersetzen
@@ -80,10 +80,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 2. mags Updater (17.12.2026): Eine durch ihre Prüfungen beendete Stufe ist erledigt, auch für einen neuen
    Trainer (`passed` in `kern/tools/mag-lehrer-update.sh`); `netz/<Aufgabe>-<Servo>-bestanden` wechselt bei
    einem Lauf mit `endAfterPasses` erst ab `endNotBefore`. Vorher gab ein Release mit neuem Trainer die beendete
-   Aufsteh-Stufe neu, brach velstand ab und überschrieb das bestandene Netz mit Runde 25 (von Hand behoben:
-   velstand-Lauf `56b2f8ad`, das bestandene Netz ist wieder `c921d396` Runde 5000).
-3. velstand auf mag beobachten. Bleiben die Prüfungen ab Runde 1500 hängen: Ursache messen, nicht bis
-   6000 laufen lassen.
+   Aufsteh-Stufe neu, brach velstand ab und überschrieb das bestandene Netz mit Runde 25 (von Hand behoben; das
+   bestandene Netz ist wieder `c921d396` Runde 5000).
+3. velstand auf mag beobachten. Die Prüfung bei Runde 500 zeigt, ob es aus der Rückenlage hochkommt (es kann:
+   sein Lehrer schafft so 27 von 28). Bleiben die Prüfungen hängen: sofort stoppen lassen und die Ursache
+   messen, nicht bis 6000 laufen lassen.
 4. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
 5. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.

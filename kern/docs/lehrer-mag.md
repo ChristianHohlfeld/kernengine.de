@@ -321,8 +321,11 @@ Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. 
 beginnt der Aufsteh-Lehrer als Pollens `alpha_stand` und lernt nach Pollens Rezept auf ihr weiter
 (`"startFrom": "alpha_stand"`; von null fand das Rezept den Weg aus dem Liegen nicht, docs/lehrer.md,
 „Aufstehen: von null und vom Vorbild“); danach velstand. Er hat am 17.12.2026 bestanden (Lauf `c921d396`,
-Runde 5000, eingebaut als `kern/policies/standup_hd1910.onnx`) und ist velstands Aufsteh-Lehrer; ohne ihn wäre es
-`alpha_stand` selbst, der mags Aufsteh-Prüfung auf ihr auch besteht (docs/lehrer.md Abschnitt 12). Pollen fährt keinen
+Runde 5000, eingebaut als `kern/policies/standup_hd1910.onnx`). Aufsteh-Lehrer von velstand wird ein solches Netz
+erst, wenn es auch aufsteht, wie velstand es die Ente sehen lässt (ab 75° ohne Gelenke: `--als-lehrer`; mag prüft
+das bei jedem bestandenen Aufsteher und legt das Urteil als `als-lehrer.txt` daneben). Bis dahin ist `alpha_stand`
+selbst velstands Aufsteh-Lehrer – er besteht beide Prüfungen auf ihr (docs/lehrer.md Abschnitt 12). Der
+HD-1910-Aufsteher `c921d396` besteht die zweite nicht (aus der Rückenlage 10 von 28, gemessen 18.12.2026). Pollen fährt keinen
 dieser Läufe bis zur Obergrenze seines Rezepts (`max_iterations`: 50 000 beim Laufen, 15 000 beim
 Aufstehen), sondern nimmt den Checkpoint, den die Auswertung wählt (Laufen: Runde 3750, Aufstehen: 9750).
 

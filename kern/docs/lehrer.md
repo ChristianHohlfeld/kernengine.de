@@ -583,11 +583,21 @@ wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
   bestandene Läufer dieses Servos mit dem Lerner seiner Runde (`build-hip/bestanden/` auf mag) – oder, wo mag
   keinen solchen hält, der Läufer, den der Roboter fährt (`kern/policies/velocity_<servo>.onnx`, bestanden;
   für den HD-1910 Runde 19 500), der dann auch der Start ist; mag hielt bis 13.12.2026 21:26 keine bestandenen
-  Netze als Datei, der bestandene HD-1910-Läufer liegt nur als Zweig vor. Als Aufsteh-Lehrer der bestandene
-  Aufsteher dieses Servos – oder,
-  solange keiner bestanden hat, Pollens `alpha_stand`, wo der mags Aufsteh-Prüfung besteht
-  (`POLLENS_STAND_PASSES` in `tools/lehrer_remote.py`: `xl330`, `hd1910`; die CI hält es in
-  `pollen-referenz.yml`). Gemessen 16.12.2026: `alpha_stand` auf der HD-1910-Ente mit 0,82 kg steht aus
+  Netze als Datei, der bestandene HD-1910-Läufer liegt nur als Zweig vor. Als Aufsteh-Lehrer ein Netz, das
+  aufsteht, **wie velstand es ihm zeigt**: Ab 75° Neigung sieht der Lehrer keine Gelenke (Pollens
+  `ENABLE_JOINT_MASKED_TEACHER`, `ExpertBcConfig::expert_mask_cols`), er muss sich aus der Lage allein
+  aufrichten. Geprüft mit `kern_lehrer --eval <netz> --task velstand --als-lehrer [--profil <servo>]` (gleiche
+  Starts und Urteil wie die Aufsteh-Prüfung, die Eingabe aus `expert_input` wie in der Nachahmung). Lehrer
+  ist der bestandene Aufsteher dieses Servos, wenn er auch diese Prüfung bestanden hat (mag prüft jeden
+  bestandenen Aufsteher so, das Urteil liegt als `als-lehrer.txt` daneben), sonst Pollens `alpha_stand`, wo der
+  beide Prüfungen besteht (`POLLENS_STAND_PASSES` in `tools/lehrer_remote.py`: `xl330`, `hd1910`; die CI hält
+  beides in `pollen-referenz.yml`). *[gemessen 18.12.2026]* So geprüft: `alpha_stand` auf der HD-1910-Ente
+  63 von 64, aus der Rückenlage 27 von 28 (PASS), auf XL330 59 von 64 (PASS); der bestandene HD-1910-Aufsteher
+  (`c921d396`, Runde 5000), der ohne Maske 64 von 64 schafft, aus der Rückenlage nur 10 von 28 (FAIL). Der
+  velstand-Lauf `56b2f8ad` hatte ihn als Lehrer und lernte genau das: von Runde 500 bis 2500 nie aus der
+  Rückenlage, 36 bis 42 von 64 gestreuten Episoden, und das Laufen ging von 0,215 auf 0,069 m/s zurück
+  (gestoppt bei Runde 2866). Pollen beschreibt dieselbe Falle für v7 (`velstand_policy.md`, „Stage v8a“:
+  der Schüler übernimmt das „Liegenbleiben“ seines Lehrers). Gemessen 16.12.2026: `alpha_stand` auf der HD-1910-Ente mit 0,82 kg steht aus
   Bauch-, Rücken-, Sitz-, Stand- und Seitenlage auf (0,4 / 0,8 / 0,2 / 0,0 / 0,5 s) und in 64 von 64
   gestreuten Episoden. Kerns Aufsteh-Training von null auf Pollens Roboter (Lauf `d19e217c`) blieb von
   Runde 1500 bis 4500 bei 8 von 64, aus dem Liegen nie (Abschnitt 11, „Aufstehen: von null und vom Vorbild“).

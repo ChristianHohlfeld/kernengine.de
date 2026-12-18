@@ -281,7 +281,7 @@ jobs:
           exit $status
       # Pollen's alpha_stand passes mag's stand-up check on the servos the one network may take it from as its stand-up
       # teacher (kern/tools/lehrer_remote.py POLLENS_STAND_PASSES; docs/lehrer.md section 12) - every start, 64 varied.
-      - name: Pollen's alpha_stand passes the stand-up check on xl330 and hd1910
+      - name: Pollen's alpha_stand passes the stand-up check on xl330 and hd1910, also as velstand's teacher
         if: always()
         run: |
           set -e
@@ -290,6 +290,9 @@ jobs:
             mass=""; [ "$servo" = hd1910 ] && mass="--masse 0.82"
             "$RUNNER_TEMP/lehrer/kern_lehrer" --eval kern/third_party/microduck/alpha_stand.onnx --task standup --profil "$servo" $mass | tee "referenz/alpha_stand_$servo.txt"
             tail -1 "referenz/alpha_stand_$servo.txt" | grep -q '^verdict: PASS' || { echo "alpha_stand does not pass on $servo"; exit 1; }
+            # ... and as velstand's stand teacher: it gets up seeing what velstand shows it (past 75 degrees no joints)
+            "$RUNNER_TEMP/lehrer/kern_lehrer" --eval kern/third_party/microduck/alpha_stand.onnx --task velstand --als-lehrer --profil "$servo" $mass | tee "referenz/alpha_stand_lehrer_$servo.txt"
+            tail -1 "referenz/alpha_stand_lehrer_$servo.txt" | grep -q '^verdict: PASS' || { echo "alpha_stand does not get up as velstand's teacher on $servo"; exit 1; }
           done
           { echo '### alpha_stand auf xl330 und hd1910'; echo '```'; tail -n 3 referenz/alpha_stand_*.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # The stand-up recipe's rewards (kern/src/lehrer/standup.cpp): Pollen's formulas, with the weights and
