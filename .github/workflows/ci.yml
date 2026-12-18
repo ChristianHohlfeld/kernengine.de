@@ -503,7 +503,11 @@ jobs:
           python3 -m http.server 8771 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
           sleep 1
           mkdir -p artifacts/e2e
-          for i in 1 2; do NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/flott_messung.mjs http://127.0.0.1:8771 || true; done
+          # (SwiftShader's thread count: a SwiftShader.ini beside its library and where the browser runs - does Chrome's SwiftShader read it?)
+          for d in $(dirname $(find ~/.cache/ms-playwright -name 'libvk_swiftshader.so' | head -3)) "$PWD" "$HOME"; do printf '[Processor]\nThreadCount=3\n' > "$d/SwiftShader.ini"; echo "SwiftShader.ini in $d"; done
+          find ~/.cache/ms-playwright -name 'libvk_swiftshader.so' -o -name 'vk_swiftshader_icd.json' | head
+          strings $(find ~/.cache/ms-playwright -name 'libvk_swiftshader.so' | head -1) | grep -i -m5 "swiftshader.ini\|ThreadCount\|SWIFTSHADER_" || true
+          for i in 1; do NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/flott_messung.mjs http://127.0.0.1:8771 || true; done
           nproc; lscpu | grep -i "model name\|^CPU(s)"
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771
           # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
