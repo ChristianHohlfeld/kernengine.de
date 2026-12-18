@@ -132,19 +132,17 @@ const traced = async (label, act) => {
   return frames;
 };
 await traced("quick");
-// (the compiler at work in a worker of its own, on the editor's real input - the work of a compilation without an edit)
-await traced("compiling without edit", () => sc.evaluate(() => {
-  const given = window.KernStudio.command({cmd: "projectClassesInput"});
-  const w = new Worker(new URL("../generated/compiler/compile_worker.mjs", location.href), {type: "module"});
-  window.__soloWorker = w; w.onmessage = e => { window.__soloDone = e.data.ok ? "ok" : String(e.data.error).slice(0, 200); };
-  const input = JSON.parse(given.input); input.declared = []; w.postMessage({id: "solo", input: JSON.stringify(input)});
-}));
-await traced("compiling without edit+10");
-console.log(at(), "solo compile:", await sc.evaluate(() => window.__soloDone ?? "still compiling"));
-await sc.evaluate(() => window.__soloWorker.terminate());
-await window10("after solo");
 // (an edit undone at once: the editor's reaction to a change of the project, nothing left to compile)
-await traced("edit and undo", async () => { await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0}); await cmd({cmd: "undo"}); });
+const editUndo = async () => { await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0}); await cmd({cmd: "undo"}); };
+await traced("edit and undo", editUndo);
+await traced("edit and undo 2", editUndo);
+await traced("edit and undo 3", editUndo);
+// (the same with the Blueprint editor's panel not drawn: is it the page's drawing of the graph?)
+await sc.evaluate(() => { document.querySelector("#logicEditor").style.visibility = "hidden"; });
+await window10("graph hidden, no edit");
+await traced("edit and undo, graph hidden", editUndo);
+await traced("edit and undo, graph hidden 2", editUndo);
+await sc.evaluate(() => { document.querySelector("#logicEditor").style.visibility = ""; });
 console.log(at(), "classes after undo", JSON.stringify((await status()).classes ?? null));
 await traced("meanwhile", async () => { console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok); });
 await traced("meanwhile+10");
