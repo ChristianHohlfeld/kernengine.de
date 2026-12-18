@@ -1,0 +1,19 @@
+Netz velstand, Runde 3500 (Lauf d8e78f8d-c38c-56d9-aa3b-42cbee087f21), geprüft auf mag 2026-12-18 13:11 UTC
+Trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8: kern_lehrer --eval n.onnx --task velstand --profil hd1910 --masse 0.82
+
+n.onnx (clean robot, each command held 20 s, measured after 2 s)
+  stand    command +0.00 m/s +0.00 rad/s:  speed +0.000 m/s  yaw rate -0.000 rad/s  touchdowns 0.00 /s  upright after 20.0 s  self-contact ticks 0
+  forward  command +0.30 m/s +0.00 rad/s:  speed +0.219 m/s  yaw rate -0.003 rad/s  touchdowns 4.39 /s  upright after 20.0 s  self-contact ticks 0
+  turn     command +0.00 m/s +0.80 rad/s:  speed -0.000 m/s  yaw rate +1.426 rad/s  touchdowns 4.22 /s  upright after 20.0 s  self-contact ticks 0
+n.onnx (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; 32 episodes of up to 20 s; servos hd1910)
+  falls 0 of 32, stood 640.0 of 640 s, self-contact ticks 350 (upright 350, in a fall's last second 0, else tilted)
+  tracking: speed error 0.172 m/s (commanded 0.182), yaw rate error 0.426 rad/s (commanded 0.391)
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    up after 0.4 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 6.2 rad/s)
+  back     up after 1.1 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 7.4 rad/s)
+  sitting  up after 1.2 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 9.9 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 0.2 rad/s)
+  side     up after 0.8 s  (trunk 0.117 m, tilt 0 deg at the end; fastest turn 6.2 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910)
+  up 64 of 64: front 16 of 16, back 28 of 28, sitting 12 of 12, standing 8 of 8
+verdict: PASS (stands, walks 0.219 m/s at 0.3, turns 1.426 rad/s at 0.8, falls 0 of 32 varied episodes; up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
