@@ -98,7 +98,12 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
     # A network that passes: the newest of them under one name (moved along, the only forced push here) -
     # and here on mag with the learner of its round, build-hip/bestanden/<task>-<servo>/ (n.onnx,
     # learner.ckpt, stand.txt: the run, the round, the verdict).
-    case "$verdict" in "verdict: PASS"*)
+    # Of a run that ends by its checks, only a network of a check that counts ("endNotBefore") is that:
+    # an earlier one - round 25 of a run begun as another network - does not take the place of the
+    # network an ended run left there.
+    counts=1
+    if [ "$passes" -gt 0 ] && [ "$round" -lt "$not_before" ]; then counts=0; fi
+    case "$counts $verdict" in "1 verdict: PASS"*)
       timeout 120 git push --quiet --force origin "$commit:refs/heads/netz/$kind-$servo-bestanden" 2>/dev/null ||
         echo "Kern Lehrer on mag: the passed network of round $round could not be sent to netz/$kind-$servo-bestanden" >&2
       if [ -s "$ckpt" ]; then

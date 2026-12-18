@@ -81,16 +81,21 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    an Pollens Stelle (`kern/tools/kern_robotd_networks.S`, `tools/microduck_netze.py --check`,
    `kern/policies/README.md`, `kern/docs/roboter.md`), und in `kRobotNetworks` (Rolle `alpha_stand.onnx` für
    `hd1910`) samt `KERN_POLICIES` in `kern/web/studio/game.mjs`.
-2. velstand auf mag beobachten. Die Prüfung bei Runde 500 zeigt, ob es aus der Rückenlage hochkommt (es kann:
+2. mags Updater (17.12.2026): Eine durch ihre Prüfungen beendete Stufe ist erledigt, auch für einen neuen
+   Trainer (`passed` in `kern/tools/mag-lehrer-update.sh`); `netz/<Aufgabe>-<Servo>-bestanden` wechselt bei
+   einem Lauf mit `endAfterPasses` erst ab `endNotBefore`. Vorher gab ein Release mit neuem Trainer die beendete
+   Aufsteh-Stufe neu, brach velstand ab und überschrieb das bestandene Netz mit Runde 25 (von Hand behoben; das
+   bestandene Netz ist wieder `c921d396` Runde 5000).
+3. velstand auf mag beobachten. Die Prüfung bei Runde 500 zeigt, ob es aus der Rückenlage hochkommt (es kann:
    sein Lehrer schafft so 27 von 28). Bleiben die Prüfungen hängen: sofort stoppen lassen und die Ursache
    messen, nicht bis 6000 laufen lassen.
-3. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
-4. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
+4. Hat velstand bestanden: als Gangart `velstand` und Voreinstellung in `kern_robotd`.
+5. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
-5. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
+6. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
    installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
    Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
-6. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
+7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
 ## Strang Blueprints und SpawnCity

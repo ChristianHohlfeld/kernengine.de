@@ -132,8 +132,31 @@ for stage in (order["stufen"] if many else [order]):
     if [ -n "$profile" ]; then printf '%s %s\n' "$json" "$profile" | git hash-object --stdin; else printf '%s\n' "$json"; fi
   done
 }
+# Has a training of this stage ($1: its note) ended by its checks - under any trainer it was given
+# with (the keys in build-hip/.auftrag; mag-bericht.sh writes "... ended: the last N networks passed"
+# into build-hip/netz-pruefung.log when it ends one)? Its network passed and is kept
+# (build-hip/bestanden/, netz/<task>-<servo>-bestanden): the stage is done.
+passed() {
+  python3 - "$1" "$out/.auftrag" "$out/netz-pruefung.log" <<'PY' 2>/dev/null
+import re, sys, uuid
+note = sys.argv[1]
+try:
+    keys = [line.strip() for line in open(sys.argv[2]) if line.strip()]
+    log = open(sys.argv[3], errors="replace").read()
+except OSError:
+    sys.exit(1)
+for key in keys:
+    if not key.startswith(note + " "): continue
+    job = str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
+    if re.search(r" netz/[a-z_]+-" + re.escape(job[:8]) + r"-\d+ ended: ", log): sys.exit(0)
+sys.exit(1)
+PY
+}
 # The stages are trained one after the other, each once for its note and the trainer (the key in
 # build-hip/.auftrag): the first that has not been given yet is given when no training runs or waits.
+# A stage whose training ended by its checks is done for every later trainer too: a release that
+# computes otherwise does not train a passed network again (17.12.2026: it did, and stopped the stage
+# after it). To train it again, change the stage - that gives it a new note.
 order() {
   local file="$here/kern/tools/mag-auftrag.json" build workers key="" body answer origin note n=0 next=""
   [ -f "$file" ] || return 0
@@ -141,7 +164,7 @@ order() {
   [ -n "$build" ] && [ -n "$workers" ] || return 0
   while IFS= read -r note; do
     key="$note $build"
-    if grep -qxF "$key" "$out/.auftrag" 2>/dev/null; then n=$((n + 1)); continue; fi
+    if grep -qxF "$key" "$out/.auftrag" 2>/dev/null || passed "$note"; then n=$((n + 1)); continue; fi
     next=1
     break
   done < <(stages)
