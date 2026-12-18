@@ -110,7 +110,7 @@ const window10 = async label => {
 
 const traced = async (label, act) => {
   const path = `/tmp/flott_${label.replace(/\W+/g, "_")}.json`;
-  await browser.startTracing(sc, {path, categories: ["toplevel", "gpu", "cc", "viz", "blink", "devtools.timeline", "disabled-by-default-gpu.service", "v8.execute"]});
+  await browser.startTracing(sc, {path, categories: ["toplevel", "gpu", "gpu.angle", "cc", "viz", "blink", "devtools.timeline", "disabled-by-default-gpu.service", "v8.execute", "skia", "shaders"]});
   if (act) await act();
   const frames = await window10(label);
   await browser.stopTracing();
@@ -118,9 +118,9 @@ const traced = async (label, act) => {
   const names = {};
   for (const e of ev) if (e.ph === "M" && e.name === "thread_name") names[`${e.pid}/${e.tid}`] = e.args.name;
   const sum = {}, cnt = {};
-  for (const e of ev) if (e.ph === "X") { const t = names[`${e.pid}/${e.tid}`] || e.tid; if (!/CrGpuMain|CrRendererMain|VizCompositor/.test(t)) continue; const k = `${t} | ${e.name}`; sum[k] = (sum[k] || 0) + (e.dur || 0); cnt[k] = (cnt[k] || 0) + 1; }
-  const want = /^(CrGpuMain \| (WebGL|RasterDecoderImpl::DoEndRasterCHROMIUM|GLContextEGL::MakeCurrent|GPUTask|RenderWorker|CommandBufferStub::PerformWork|SharedImage.*|.*Swap.*)|CrRendererMain \| (FireAnimationFrame|GLES2.*|ImplementationBase::WaitForCmd|Paint|Layout|UpdateLayoutTree|Commit|V8.GC.*|MajorGC|MinorGC|FunctionCall)|VizCompositorThread \| (DirectRenderer::DrawFrame|Display::DrawAndSwap))$/;
-  console.log(`  trace ${label}:`, Object.entries(sum).filter(([k]) => want.test(k)).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.split(" | ")[1]} ${(v / 1000).toFixed(0)}ms/${cnt[k]}`).join(", "));
+  for (const e of ev) if (e.ph === "X") { const t = names[`${e.pid}/${e.tid}`] || e.tid; if (!/CrGpuMain|CrRendererMain|VizCompositor|Thread</.test(t)) continue; const k = `${t} | ${e.name}`; sum[k] = (sum[k] || 0) + (e.dur || 0); cnt[k] = (cnt[k] || 0) + 1; }
+  const want = /(Pipeline|Program|Shader|Compile|Link|SkSL|Spirv|SPIRV)|^(CrGpuMain \| (WebGL|RasterDecoderImpl::DoEndRasterCHROMIUM|GLContextEGL::MakeCurrent|GPUTask|RenderWorker|CommandBufferStub::PerformWork|SharedImage.*|.*Swap.*)|CrRendererMain \| (FireAnimationFrame|GLES2.*|ImplementationBase::WaitForCmd|Paint|Layout|UpdateLayoutTree|Commit|V8.GC.*|MajorGC|MinorGC|FunctionCall)|VizCompositorThread \| (DirectRenderer::DrawFrame|Display::DrawAndSwap))$/;
+  console.log(`  trace ${label}:`, Object.entries(sum).filter(([k]) => want.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => `${k.split(" | ")[0]}:${k.split(" | ")[1]} ${(v / 1000).toFixed(0)}ms/${cnt[k]}`).join(", "));
   fs.unlinkSync(path);
   return frames;
 };
