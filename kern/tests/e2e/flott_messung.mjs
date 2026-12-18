@@ -1,6 +1,7 @@
 // Measures how many frames the editor draws while the classes of a changed Blueprint compile,
 // and what the processes and threads of Chrome spend the CPU on meanwhile.
-import {chromium} from "playwright";
+import {createRequire} from "node:module";
+const {chromium} = await import("playwright").catch(() => createRequire(import.meta.url)("playwright"));
 import {execSync} from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
