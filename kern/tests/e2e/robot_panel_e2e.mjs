@@ -96,6 +96,9 @@ await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/motion_en
 await page.click("#rbSave");
 check(await until(async () => (await step("Written for the runtime")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
 await page.evaluate(() => window.KernStudio.robot.go("walk"));
+// (The virtual duck's IMU never moves while its legs do - to the pause when lifted it is a duck held in the air,
+// and under velstand, kern_robotd's default, that pause is on: here it is switched off, as for a duck on a stand.)
+await page.selectOption("#rbPickup", "off");
 await page.click("#rbHoldAll");
 await page.click("#rbWalk");
 check(await until(async () => (await step("Stood")).done, 30000), "standing on Kern's controller gets its tick (" + await page.locator("#rbWalkState").textContent() + " | " + await page.locator("#toast").textContent() + ")");

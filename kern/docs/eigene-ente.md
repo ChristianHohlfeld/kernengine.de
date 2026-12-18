@@ -189,18 +189,19 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 
 ## 9. Netz auf die Ente
 
-**Zu kopieren ist nichts.** `kern_robotd` trägt das Laufnetz für diese Ente in sich
-(`kern/policies/velocity_hd1910.onnx`, von Kerns Lehrer für HD-1910 trainiert) und läuft ohne Zutun in
-der **Gangart alpha**: Das Laufnetz lernt Stehen, Gehen und Drehen, aber kein Aufstehen, deshalb hat die
-Ente ohne Laufbefehl und nach einem Sturz ihr Aufsteh-Netz (`kern/policies/standup_hd1910.onnx`, vom
-Lehrer ab Pollens `alpha_stand` für HD-1910 weitertrainiert), das sie aus jeder Lage aufrichtet
-(docs/walker.md, „Eigenes Laufnetz“: in der Simulation 40 von 40 Würfen). Auch das ist eingebaut. Im Panel
-steht unter „Laufen (Kern-Regler)“ die Gangart **alpha_walking + alpha_stand**; „Pause beim Hochheben“
-bleibt auf „automatisch“: an im Stand, aus, solange das Lehrer-Netz läuft (die Erkennung kennt Pollens
-Netze, nicht dieses).
+**Zu kopieren ist nichts.** `kern_robotd` trägt die Netze für diese Ente in sich und läuft ohne Zutun
+in der **Gangart velstand** (seit 18.12.2026): ein Netz, das Kerns Lehrer für HD-1910 trainiert hat
+(`kern/policies/velstand_hd1910.onnx`). Es läuft, steht, fällt geschützt und steht aus jeder Lage auf
+(docs/walker.md, „velstand für die HD-1910“: in der Simulation 40 von 40 Würfen, läuft 0,22 m/s bei 0,3).
+Im Panel steht unter „Laufen (Kern-Regler)“ die Gangart **velstand**; „Pause beim Hochheben“ bleibt auf
+„automatisch“, das heißt unter velstand: an.
 
-**Ein neueres Netz** (Schritt 8) kommt als `alpha_walking.onnx` auf die Ente und hat dann Vorrang vor dem
-eingebauten:
+Die andere Gangart, **alpha_walking + alpha_stand**, ist ebenso eingebaut: das Laufnetz
+(`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910.onnx`), beide vom Lehrer für HD-1910
+trainiert. Dort bleibt die Pause beim Hochheben im Stand an und ist aus, solange das Laufnetz läuft.
+
+**Ein neueres Netz** (Schritt 8) kommt unter dem Namen seiner Rolle auf die Ente (`velstand.onnx`,
+`alpha_walking.onnx` oder `alpha_stand.onnx`) und hat dann Vorrang vor dem eingebauten, zum Beispiel:
 
 - Als Datei:
 
@@ -211,14 +212,14 @@ ssh root@<ente>.local systemctl restart kern-robotd
 
 - Oder aus dem Studio: im Lehrer nach einem Lauf-Training (oder unter „Frühere Läufe“ → „Testen“) **„Als
   Laufnetz auf die echte Ente“**; das Roboter-Panel muss mit der Ente verbunden sein und fragt vor dem
-  Ersetzen nach (bei Gangart alpha wird es `alpha_walking.onnx`). Ein Netz des Levels geht im
+  Ersetzen nach (bei Gangart alpha wird es `alpha_walking.onnx`, bei velstand `velstand.onnx`). Ein Netz des Levels geht im
   Roboter-Panel unter „Lehrer“ mit „Als Laufnetz“ denselben Weg.
 
-Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `alpha_walking.onnx` (für XL330,
-Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
+Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `velstand.onnx`, `alpha_walking.onnx`
+und `alpha_stand.onnx` (für XL330, Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in
 `/opt/kern-robot/policies`: Ein Update lässt ein dort abgelegtes Lehrer-Netz stehen. Es hat dann auch
 Vorrang vor dem Netz, das ein neuerer Daemon mitbringt – wer das eingebaute will, löscht die Datei. Welches Netz läuft, sagt `hello` (`alpha_walking`: `file`
-oder `builtin`) und das Protokoll beim Start des Reglers.
+oder `builtin`, ebenso `velstand` und `alpha_stand`) und das Protokoll beim Start des Reglers.
 
 **Die übrigen Netze** des Satzes – Hinsetzen, Aufheben vom Boden, Schuss links und rechts, Rolle – sind
 Pollens, für XL330 trainiert. In der Simulation tun sie mit den HD-1910 (beide Fits, 0,82 kg, so wie der
@@ -229,14 +230,11 @@ Füßen. Das ist je ein Lauf ohne Variation (Test `micro_duck_moves_of_pollens_s
 gehen, nicht wie robust. Ein eigenes Training dieser Netze gibt es noch nicht.
 
 Beim Start des Reglers meldet der Daemon im Protokoll, welches Netz läuft, woher es kommt und für welche
-Servos es trainiert ist („alpha_walking.onnx (built in): trained by Kern for this duck's HD-1910 servos …
+Servos es trainiert ist („velstand.onnx (built in): trained by Kern for this duck's HD-1910 servos …
 it runs as trained“). Ein Netz von Kerns Lehrer läuft auf der Ente so, wie es trainiert wurde
 (docs/roboter.md, „Laufen“). Ein Netz für XL330-Servos auf dieser Ente meldet er als Warnung – dann nicht
-laufen lassen. Dasselbe, wenn jemand die Gangart velstand wählt und Pollens eigenes Netz läuft („Pollen's
-network for XL330 servos“): Es ist eingebaut und läuft in dieser Gangart, solange in
-`/opt/kern-robot/policies` kein `velstand.onnx` liegt. (Bis zum 13.12.2026 lief es nach einem Neustart des
-Dienstes auch dann, wenn dort eines lag: Die Datei wurde beim Start übergangen. `hello` nennt die Herkunft,
-`velstand`: `file` oder `builtin`.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
+laufen lassen. (Bis zum 18.12.2026 trug der Daemon als `velstand.onnx` Pollens Netz für XL330 und warnte,
+wer die Gangart velstand wählte; seitdem trägt er das des Lehrers für diese Ente.) Die Meldung steht im Panel unter „Protokoll“, nicht im Journal.
 
 ## 10. Laufen: aufgehängt, stehen, gehen
 
@@ -246,10 +244,10 @@ ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht is
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
-2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart alpha (die Voreinstellung, Schritt 9) →
+2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart velstand (die Voreinstellung, Schritt 9) →
    „Laufen“. Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
-   bewegt das Stand-Netz die Beine kurz, dann erkennt der Regler, dass sie gehalten wird (unter den
-   Reglern steht „held“, in der Simulation nach höchstens zwei Sekunden), und die Beine gehen in die
+   bewegt das Netz die Beine, dann erkennt der Regler, dass sie gehalten wird (unter den Reglern steht
+   „held“, in der Simulation nach 4,4 s; unter alpha nach 1,1 s), und die Beine gehen in die
    Haltepose und stehen still. Erwartet: danach kein Zittern, kein Brummen, kein Servo über 50 °C, die
    Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung dieses Gelenks prüfen
    (Schritt 5). Bleibt „held“ aus und die Beine suchen weiter: Regler stoppen – ob eine aufgehängte

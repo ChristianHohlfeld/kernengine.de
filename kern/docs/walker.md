@@ -455,7 +455,9 @@ Ausrichtung wie eine Hand, statt ihn am Punkt pendeln zu lassen.
 Panel (Operation `pickup`). `auto` heißt: an, solange ein Netz von Pollen oder das Stand-Netz der Gangart
 alpha die Ente hat, **aus, solange ein Laufnetz von Kerns Lehrer läuft**. In der Gangart alpha mit einem
 Lehrer-Netz also: an im Stand (ohne Laufbefehl hat das Stand-Netz die Ente – Pollens `alpha_stand` oder
-Kerns `standup_hd1910.onnx`, für beide gemessen), aus unter einem Laufbefehl. Grund: Der Klassifikator ist
+Kerns `standup_hd1910.onnx`, für beide gemessen), aus unter einem Laufbefehl. Unter der Gangart velstand
+mit dem Lehrer-Netz für die HD-1910 ist sie auf `auto` **immer an**: Sie hielt dort keinen von 40 Läufen an,
+und ohne sie schwingen die Beine der hochgehobenen Ente 1,37 rad (Abschnitt „velstand für die HD-1910“). Grund: Der Klassifikator ist
 auf Pollens Roboter unter Pollens Netzen trainiert. Eine andere Gangart auf einem anderen Servo hält er
 gelegentlich für ein Hochheben – und eine laufende Ente, die pausiert wird, fällt um. *[gemessen
 13.12.2026]* 40 Läufe von 10 s mit 0,3 m/s nach Pollens Würfen (unten, „Eigenes Laufnetz“): Lehrer-Netz
@@ -496,6 +498,36 @@ des Daemons (unten) hält den Laufbefehl während Fall, Landung und Aufstehen au
 Auf der echten Ente ist das die Voreinstellung: `kern_robotd` startet in der Gangart `alpha` und trägt
 beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
 `hello`).
+
+### velstand für die HD-1910: ein Netz läuft, steht und steht auf
+
+*[gemessen 18.12.2026]* Seit 18.12.2026 hat die HD-1910-Ente ein velstand des Lehrers
+(`kern/policies/velstand_hd1910.onnx`): Lauf `d8e78f8d`, Runde 3500, nach Pollens velstand-Rezept, vom
+Läufer der Ente aus und mit Pollens `alpha_stand` als Aufsteh-Lehrer (docs/lehrer.md, Abschnitt 12). Es ist
+die Voreinstellung von `kern_robotd` (Gangart `velstand`) und im Studio und im Spiel das Netz des Roboters
+`hd1910` (`kRobotNetworks`, `KERN_POLICIES`). mags Prüfung (`kern_lehrer --eval … --task velstand --profil
+hd1910 --masse 0,82`, hier nachgerechnet, Zahl für Zahl gleich): steht still, 0,219 m/s bei 0,3, 1,43 rad/s
+bei 0,8, 0 Stürze in 32 gestreuten Episoden; aus Bauch-, Rücken-, Sitz-, Stand- und Seitenlage auf
+(Rücken nach 1,1 s), 64 von 64 gestreuten Episoden.
+
+Unter dem Regler des Daemons (Aktionsskala und Filter des Roboters, Motormodell HD-1910, 0,82 kg; Tests
+`micro_duck_walks_stands_and_gets_up_on_the_lehrers_velstand` und
+`micro_duck_on_the_lehrers_velstand_stands_quietly_and_is_held_in_the_air`):
+
+| | gemessen |
+|---|---|
+| 40 Würfe wie Pollens Stresstest: oben | 40 von 40 (meist binnen 1,1 s, höchstens 4,1 s) |
+| danach 0,3 m/s Befehl, 8 s | 40 von 40 aufrecht, 0,217–0,219 m/s |
+| Pause beim Hochheben unter dem Laufen | 0 von 40 Läufen angehalten (mit `auto` wie mit `on`) |
+| nach einem Stoß (fünfmal das Training) wieder oben | 40 von 40 (höchstens 4,8 s) |
+| 30 s Stehen ohne Befehl | aufrecht (1,000), 2 mm Drift, Beine höchstens 0,035 rad |
+| zehnmal Stehen ↔ 0,3 m/s | aufrecht nie unter 0,996 |
+| in der Hand, ohne Befehl, Pause an | gehalten nach 4,4 s, Beine 0,113 rad; unter 0,1 m/s Befehl gehalten (0,033) |
+| in der Hand, Pause aus | Beine 1,37 rad |
+
+Darum ist die Pause beim Hochheben auf `auto` unter velstand an (unter alpha nur im Stand, siehe „In der
+Hand“). Pollens velstand auf derselben HD-1910-Ente lief unter diesem Regler 0,118–0,133 m/s. An echter
+Hardware ist das alles ungeprüft.
 
 ### Der Roboter: Pollens Ente oder eine mit HD-1910 (`ControllerComponent::servos`)
 

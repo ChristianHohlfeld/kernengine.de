@@ -17855,12 +17855,14 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   CHECK(key != std::string::npos);
   if (key != std::string::npos) text.replace(text.find("hd1910", key), 6, "hd2000");
   CHECK(!game::from_text(text, wrong, &why) && why.find("no robot Kern knows") != std::string::npos);
-  // Its networks: the walking and the stand-up network Kern's Lehrer trained for it; no velstand of its own yet -
-  // it walks on its pair. Until its stand-up network's file is loaded, Pollen's alpha_stand stands it.
-  CHECK(!game::walker_has_network("hd1910", "velstand.onnx") && game::walker_has_network("xl330", "velstand.onnx"));
-  CHECK((game::walker_network_files("hd1910") == std::vector<std::string>{"velocity_hd1910.onnx", "standup_hd1910.onnx"}));
+  // Its networks: the three Kern's Lehrer trained for it - velstand, and the alpha gait's walking and stand-up
+  // network. Until its stand-up network's file is loaded, Pollen's alpha_stand stands it; until its velstand's
+  // is, none walks it (no other network stands in: the page fetches the robot's files).
+  CHECK(game::walker_has_network("hd1910", "velstand.onnx") && game::walker_has_network("xl330", "velstand.onnx"));
+  CHECK((game::walker_network_files("hd1910") == std::vector<std::string>{"velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"}));
   CHECK(game::walker_policy_of("hd1910", "alpha_stand.onnx") == game::walker_policy("alpha_stand.onnx"));
-  for (const char* own : {"velocity_hd1910.onnx", "standup_hd1910.onnx"}) {
+  CHECK(game::walker_policy_of("hd1910", "velstand.onnx") == nullptr || game::walker_policy_of("hd1910", "velstand.onnx")->file == "velstand_hd1910.onnx");
+  for (const char* own : {"velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"}) {
     std::string path = __FILE__;
     path = path.substr(0, path.find_last_of('/')) + "/../policies/" + own;
     std::vector<u8> bytes;
@@ -17881,11 +17883,15 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   const auto walks = game::walker_policy_of("hd1910", "alpha_walking.onnx");
   CHECK(walks != nullptr && walks->meta("servo") == "hd1910" && walks != game::walker_policy("alpha_walking.onnx"));
   CHECK(game::walker_policy_of("xl330", "alpha_walking.onnx") == game::walker_policy("alpha_walking.onnx"));
-  // In the world it stands on its pair (gait velstand chosen, but it has none of its own) - not roaming: no command.
+  const auto one = game::walker_policy_of("hd1910", "velstand.onnx");
+  CHECK(one != nullptr && one->meta("servo") == "hd1910" && one->meta("task") == "velstand" && one != game::walker_policy("velstand.onnx"));
+  CHECK(game::walker_policy_of("xl330", "velstand.onnx") == game::walker_policy("velstand.onnx"));
+  // In the world it stands on its velstand (the gait chosen) - not roaming: no command. (velstand walks and
+  // stands as one network: the brain says "walk" for it either way.)
   CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":false})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
   f.frames(30);
-  CHECK(f.s->world().walker_driving(duck) == "stand");
+  CHECK(f.s->world().walker_driving(duck) == "walk");
   f.cmd(R"({"cmd":"stop"})");
   // Back to Pollen's: nothing of the other robot is left.
   CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"xl330"})")["ok"].as_bool());
@@ -17975,7 +17981,7 @@ TEST(micro_duck_walks_and_gets_up_on_the_lehrers_networks) {
 }
 
 TEST(micro_duck_stands_quietly_and_changes_between_standing_and_walking) {
-  // What the duck does by itself on the replica (kern_robotd's default: the alpha gait, the Lehrer's
+  // What the duck does by itself on the replica on the alpha gait (kern_robotd's other gait: the Lehrer's
   // walking network for the HD-1910, Pollen's alpha_stand; robotd's action scale and filter; 0.82 kg):
   // without a command it stands on alpha_stand - half a minute, upright, in place, its legs calm -,
   // and the change between the two networks, ten times there and back, never brings it down.
@@ -18054,9 +18060,212 @@ TEST(micro_duck_stands_quietly_and_changes_between_standing_and_walking) {
   CHECK(f.world->walker_driving(duck) == "stand");
 }
 
+
+// The velstand network Kern's Lehrer trained for the HD-1910 duck (kern/policies/velstand_hd1910.onnx; run
+// d8e78f8d, round 3500), registered as the page and the Studio load it: under its own file name, found
+// through the robot's table (game::walker_policy_of, kRobotNetworks) - so the duck's servos say hd1910.
+void register_velstand_hd1910() {
+  load_duck_policies();
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../policies/velstand_hd1910.onnx";
+  std::vector<u8> bytes;
+  if (FILE* f = std::fopen(path.c_str(), "rb")) {
+    u8 buf[65536];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+    std::fclose(f);
+  }
+  auto ours = std::make_shared<game::WalkerPolicy>();
+  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+  CHECK(!ours->meta("lehrer").empty() && ours->meta("servo") == "hd1910" && ours->meta("task") == "velstand");
+  ours->file = "velstand_hd1910.onnx";
+  game::register_walker_policy(ours);
+  CHECK(game::walker_policy_of("hd1910", "velstand.onnx") == ours);
+}
+
+// The HD-1910 duck on its one network (kern_robotd's default since 18.12.2026: the gait velstand), the
+// robot's action scale and filter, the HD-1910's motor model, 0.82 kg, the pause when lifted on "auto".
+// Thrown down as in Pollen's stress test, then: it gets up, walks at the commanded 0.3 m/s without the
+// pick-up watch pausing it, is shoved over, and gets up again.
+//
+// Measured 18.12.2026 over all 40 throws: up after the throw 40 of 40 (within 4.1 s; most within 1.1 s);
+// walking 0.217 .. 0.219 m/s, upright, 40 of 40; never paused; up again after the shove 40 of 40 (within
+// 4.8 s). The watch, on throughout under velstand, paused none of the 40 walks - unlike the alpha gait's
+// walking network (8 of 40), see micro_duck_walks_and_gets_up_on_the_lehrers_networks.
+TEST(micro_duck_walks_stands_and_gets_up_on_the_lehrers_velstand) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  register_velstand_hd1910();
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  struct Run { bool up = false, walked_upright = false, up_again = false; f32 speed = 0; int held = 0; };
+  auto run = [&](Vec3 euler) {
+    Run r;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, .5f});
+    game::Actor* trunk = l.find(duck);
+    trunk->controller->autonomous = false;
+    trunk->controller->gait = "velstand";
+    trunk->controller->servos = "hd1910";
+    trunk->controller->actions = "robot";
+    trunk->controller->pickup = "auto";
+    trunk->transform.rotation = euler;
+    game::set_micro_duck_servos(l, duck, servo);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto upright_for_two_seconds = [&](int limit) {  // (as the stress test counts: 200 steps upright)
+      int upright = 0;
+      for (int i = 0; i < limit && upright < 200; ++i) {
+        f.world->step(1.0f / 100, {});
+        Mat4 m;
+        f.world->actor_matrix(duck, m);
+        upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      }
+      return upright >= 200;
+    };
+    r.up = upright_for_two_seconds(100 * 40);
+    if (!r.up) return r;
+    // Forward at 0.3 m/s: 2 s to get going, then 8 s measured (real seconds; the world's run twice as long).
+    game::GameWorld::WalkerProbe from, to;
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 2000; ++i) {
+      f.world->step(1.0f / 100, {});
+      r.held += f.world->walker_driving(duck) == "held";
+      if (i == 399) f.world->walker_probe(duck, from);
+    }
+    f.world->walker_probe(duck, to);
+    r.speed = std::sqrt((to.position.x - from.position.x) * (to.position.x - from.position.x) + (to.position.y - from.position.y) * (to.position.y - from.position.y)) / 8.0f;
+    r.walked_upright = -to.gravity.z > 0.9f;
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    f.world->walker_push(duck, {1.5f, 0.8f, 0});
+    for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
+    r.up_again = upright_for_two_seconds(100 * 40);
+    return r;
+  };
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    // (the slowest to get up and the slowest up again, and two more; KERN_DUCK_ALL: all forty - they pass)
+    if (!std::getenv("KERN_DUCK_ALL") && k != 0 && k != 14 && k != 19 && k != 39) continue;
+    const Run r = run(euler);
+    if (print) std::printf("%2d: up %d, walk %.3f m/s upright %d held %d, up again %d\n", k, r.up, r.speed, r.walked_upright, r.held, r.up_again);
+    CHECK(r.up);
+    CHECK(r.walked_upright && r.speed > 0.2f && r.speed < 0.3f);
+    CHECK(r.held == 0);
+    CHECK(r.up_again);
+  }
+}
+
+TEST(micro_duck_on_the_lehrers_velstand_stands_quietly_and_is_held_in_the_air) {
+  // The first things done with the built duck (docs/eigene-ente.md), on kern_robotd's default gait:
+  // it stands half a minute without a command, changes ten times between standing and walking, and,
+  // held by the trunk with its feet off the table, is held by the pause when lifted ("auto": on under
+  // the Lehrer's velstand) with its legs still. Measured 18.12.2026: up 1.000, 2 mm of drift, the widest
+  // swing of a leg joint 0.035 rad; changing, up never below 0.996; held after 4.4 s, legs 0.113 rad
+  // (without the watch 1.373); under a 0.1 m/s command still held (0.033 rad).
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  register_velstand_hd1910();
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  auto make = [&](GameFixture& f, f32 height, const char* pickup, bool hand) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = add_duck(l, {0, 0, height});
+    game::Actor* trunk = l.find(duck);
+    trunk->controller->gait = "velstand";
+    trunk->controller->servos = "hd1910";
+    trunk->controller->actions = "robot";
+    trunk->controller->pickup = pickup;
+    if (hand)
+      for (int i = 0; i < 3; ++i) trunk->body->lock_linear[i] = trunk->body->lock_angular[i] = true;
+    game::set_micro_duck_servos(l, duck, servo);
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    return duck;
+  };
+  auto legs_swing_over = [](GameFixture& f, game::ActorId duck, int steps) {
+    std::vector<f32> lo, hi;
+    for (int i = 0; i < steps; ++i) {
+      f.world->step(1.0f / 100, {});
+      const auto joints = f.world->walker_joints(duck);
+      if (lo.empty()) { lo.assign(joints.size(), 1e9f); hi.assign(joints.size(), -1e9f); }
+      for (std::size_t j = 0; j < joints.size(); ++j) { lo[j] = min_of(lo[j], joints[j].angle); hi[j] = max_of(hi[j], joints[j].angle); }
+    }
+    f32 legs = 0;
+    const auto joints = f.world->walker_joints(duck);
+    for (std::size_t j = 0; j < joints.size(); ++j)
+      if (joints[j].name.rfind("left_", 0) == 0 || joints[j].name.rfind("right_", 0) == 0) legs = max_of(legs, hi[j] - lo[j]);
+    return legs;
+  };
+  {
+    GameFixture f;
+    const game::ActorId duck = make(f, 0, "auto", false);
+    Mat4 m;
+    for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});
+    f.world->actor_matrix(duck, m);
+    const Vec3 at = m.translation();
+    f32 min_up = 1, drift = 0;
+    std::vector<f32> lo, hi;
+    for (int i = 0; i < 6000; ++i) {  // 30 s (100 steps are half a real second)
+      f.world->step(1.0f / 100, {});
+      f.world->actor_matrix(duck, m);
+      min_up = min_of(min_up, m.m[10]);
+      const Vec3 d = m.translation() - at;
+      drift = max_of(drift, std::sqrt(d.x * d.x + d.y * d.y) / 4);   // real metres
+    }
+    const f32 swing = legs_swing_over(f, duck, 2000);
+    if (print) std::printf("  stands: lowest up %.3f, drift %.3f m, widest swing of a leg joint %.3f rad\n", min_up, drift, swing);
+    CHECK(min_up > 0.97f);
+    CHECK(drift < 0.03f);
+    CHECK(swing < 0.06f);
+    f32 min_up_changing = 1;
+    for (int k = 0; k < 10; ++k)
+      for (const f32 v : {0.3f, 0.0f}) {
+        f.world->walker_command(duck, v, 0, 0, 0);
+        for (int i = 0; i < 400; ++i) {
+          f.world->step(1.0f / 100, {});
+          f.world->actor_matrix(duck, m);
+          min_up_changing = min_of(min_up_changing, m.m[10]);
+          CHECK(f.world->walker_driving(duck) == "walk");   // (one network: never paused, never on another)
+        }
+      }
+    if (print) std::printf("  ten changes: lowest up %.3f\n", min_up_changing);
+    CHECK(min_up_changing > 0.9f);
+  }
+  {
+    GameFixture f;
+    const game::ActorId duck = make(f, 0.5f, "auto", true);
+    int held_at = -1;
+    for (int i = 0; i < 1600 && held_at < 0; ++i) {   // up to 8 s; measured 4.4 s
+      f.world->step(1.0f / 100, {});
+      if (f.world->walker_driving(duck) == "held") held_at = i;
+    }
+    CHECK(held_at >= 0);
+    for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});
+    const f32 still = legs_swing_over(f, duck, 2000);
+    if (print) std::printf("  held after %.1f s, no command: widest swing of a leg joint %.3f rad\n", held_at / 200.0, still);
+    CHECK(still < 0.2f);
+    CHECK(f.world->walker_driving(duck) == "held");
+    f.world->walker_command(duck, 0.1f, 0, 0, 0);
+    const f32 commanded = legs_swing_over(f, duck, 1000);
+    if (print) std::printf("  held, 0.1 m/s: %.3f rad (driving %s)\n", commanded, f.world->walker_driving(duck).c_str());
+    CHECK(f.world->walker_driving(duck) == "held" && commanded < 0.2f);
+  }
+  {
+    GameFixture f;   // (the reason for "auto" being on here: without the watch the legs fly about)
+    const game::ActorId duck = make(f, 0.5f, "off", true);
+    for (int i = 0; i < 400; ++i) f.world->step(1.0f / 100, {});
+    const f32 free = legs_swing_over(f, duck, 2000);
+    if (print) std::printf("  watch off: widest swing of a leg joint %.3f rad\n", free);
+    CHECK(free > 0.8f);
+  }
+}
+
 TEST(micro_duck_held_in_the_air_is_held_and_its_legs_are_still) {
   // The first thing done with the built duck (docs/eigene-ente.md, step 10 A): held by the trunk, the
-  // feet off the table, the controller on with no command - kern_robotd's default, the alpha gait with
+  // feet off the table, the controller on with no command - kern_robotd's other gait, alpha, with
   // the Lehrer's two networks. The stand network with nothing under its feet throws the legs about (a
   // leg joint 1.24 rad, measured with the watch off; Pollen's alpha_stand 0.98); the pick-up watch on
   // "auto" is on while the stand network has the duck, so it is held within two seconds and its legs are still.
