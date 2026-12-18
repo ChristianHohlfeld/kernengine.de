@@ -1,9 +1,9 @@
-Bericht von mag, 2026-12-18 19:50:52 UTC
-Checkout: 447afc730b7e4573eae0915212baf867b269ae0d
+Bericht von mag, 2026-12-18 20:03:04 UTC
+Checkout: cfd7b4597becb3ac18d91b7290dcd23c0752dcde
 Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Dienst (/v1/info)
-{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "dbcf7fb0b46578a8d4161ed2afe77966da3b665b", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
+{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "174e79544a7dd4043faf1112585beab14c46b6cd", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
@@ -49,9 +49,9 @@ GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 26.0
+GPU[2]		: Temperature (Sensor edge) (C): 27.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
-GPU[2]		: Temperature (Sensor memory) (C): 32.0
+GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -89,9 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-17 10:27 the training on mag is saved as the service starts again; the new trainer computes differently: it does not go on
-2026-12-17 10:28 running 6d1db94, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
-2026-12-17 10:28 started the standing order: Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; beginnt als Pollens alpha_stand und lernt nach Pollens Aufsteh-Rezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden) ({"id": "e4b58222-f6a1-51c9-9075-49fa590d2744", "build": "daf72744f6edf1ec5abb26512c962d31592e6f00", "task": "standup", "iterations": 15000, "envs": 73, "seed": 1, "servo": "hd1910", "robotMass": 0.82, "endAfterPasses": 3, "endNotBefore": 4000, "initStd": 0.2, "startFrom": "alpha_stand"})
 2026-12-17 10:28 it begins as the network alpha_stand (startFrom)
 2026-12-18 08:42 building 519fb12 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-18 08:43 built trainer daf72744f6edf1ec5abb26512c962d31592e6f00
@@ -104,6 +101,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 10:06 running 447afc7, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 2026-12-18 10:06 started the standing order: Das eine Netz (velstand) für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; lernt vom Läufer der Ente und, beim Aufstehen, von Pollens alpha_stand; endet nach 3 bestandenen Netzen in Folge ab Runde 1400, höchstens 6000 Runden) ({"id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21", "build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "task": "velstand", "iterations": 6000, "envs": 73, "seed": 1, "servo": "hd1910", "robotMass": 0.82, "endAfterPasses": 3, "endNotBefore": 1400, "initStd": 0.2})
 2026-12-18 10:06 it goes on from the training 56b2f8ad-68d8-5b42-ba82-728defd6e778 (its learner, on the order's robot)
+2026-12-18 19:56 building cfd7b45 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-18 19:57 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-18 19:58 running cfd7b45, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
