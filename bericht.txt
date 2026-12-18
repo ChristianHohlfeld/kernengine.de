@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-18 07:21:05 UTC
+Bericht von mag, 2026-12-18 07:31:11 UTC
 Checkout: 6d1db9447ba661f535cf215066a3133088fa6eb5
 Trainer gebaut: daf72744f6edf1ec5abb26512c962d31592e6f00
 
@@ -37,7 +37,7 @@ Trainer gebaut: daf72744f6edf1ec5abb26512c962d31592e6f00
 =================================== Temperature ====================================
 GPU[0]		: Temperature (Sensor edge) (C): 24.0
 GPU[0]		: Temperature (Sensor junction) (C): 27.0
-GPU[0]		: Temperature (Sensor memory) (C): 27.0
+GPU[0]		: Temperature (Sensor memory) (C): 26.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -51,7 +51,7 @@ GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 26.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
-GPU[2]		: Temperature (Sensor memory) (C): 33.0
+GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
