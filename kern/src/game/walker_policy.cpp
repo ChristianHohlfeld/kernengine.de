@@ -459,6 +459,7 @@ struct RobotNetwork { const char* servos; const char* role; const char* file; };
 constexpr RobotNetwork kRobotNetworks[] = {
     {"hd1910", "alpha_walking.onnx", "velocity_hd1910.onnx"},
     {"hd1910", "alpha_stand.onnx", "standup_hd1910.onnx"},
+    {"hd1910", "velstand.onnx", "velstand_hd1910.onnx"},
 };
 }  // namespace
 

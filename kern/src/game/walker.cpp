@@ -2071,7 +2071,7 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (!net) {
     // Its network is not loaded (the page fetches the set, and fetches again after a failure): no
     // other network stands in for it - the servos hold the home pose, and the duck says why once.
-    const std::string file = w.rollers ? "roller.onnx" : "alpha_walking.onnx";
+    const std::string file = w.rollers ? "roller.onnx" : w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx";
     if (w.driving != "waiting") say("Micro Duck: " + file + " is not loaded yet, it stands until it is");
     std::fill(std::begin(w.action), std::end(w.action), 0.0f);
     w.driving = "waiting";
@@ -2396,17 +2396,18 @@ void GameWorld::drive_walkers(f32 h) {
       const PickupDetector* detector = pickup_detector();
       // (robotd: the limp-fall and the park own the robot outright, like a move or a sit.)
       // robotd's [pickup] enabled, and Kern's "auto": the detector knows Pollen's robot under Pollen's
-      // networks - not a walking network of the Lehrer's (measured: docs/walker.md, "In der Hand"). So
-      // with one, it watches while the alpha gait's stand network has the duck - without a command - and
-      // not while the Lehrer's walks: a duck lifted as it stands is still held (else the stand network,
-      // with nothing under its feet, throws the legs about). That holds for Pollen's alpha_stand and for
-      // the stand-up network the Lehrer trained on from it for the HD-1910 (measured for both, same place).
+      // networks. Under the alpha gait's walking network of the Lehrer's it pauses the walking duck now and
+      // then (measured: docs/walker.md, "In der Hand"), so there it watches only while the gait's stand
+      // network has the duck - without a command: a duck lifted as it stands is still held (else the stand
+      // network, with nothing under its feet, throws the legs about; measured for Pollen's alpha_stand and
+      // for the Lehrer's HD-1910 one). Under the Lehrer's velstand for the HD-1910 it watches throughout:
+      // it paused none of 40 walks, and without it the lifted duck's legs swing 1.37 rad (measured 18.12.2026).
       bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
       if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
         const std::shared_ptr<const WalkerPolicy> walks = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
         const f32 twist = std::sqrt(w.command[0] * w.command[0] + w.command[1] * w.command[1] + w.command[2] * w.command[2]);
         const bool stand_network_has_it = w.alpha_gait && twist <= kStandingThreshold && walker_policy_of(w.servos, "alpha_stand.onnx");
-        enabled = !walks || walks->meta("lehrer").empty() || stand_network_has_it;
+        enabled = !walks || walks->meta("lehrer").empty() || !w.alpha_gait || stand_network_has_it;
       }
       const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;
       if (!watching) {

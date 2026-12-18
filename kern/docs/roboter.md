@@ -166,32 +166,33 @@ andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
 
-**Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart alpha.** Unter einem Laufbefehl hat
-sie das Laufnetz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat, ohne Befehl und nach einem Sturz
-das Aufsteh-Netz, das der Lehrer für sie trainiert hat (ab Pollens `alpha_stand` weiter, seit 17.12.2026;
-docs/walker.md, „Eigenes Laufnetz“, mit den Messwerten). Beide Netze trägt `kern_robotd` in sich:
-`tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx` und
-`kern/policies/standup_hd1910.onnx`, eine zweite Kopie gibt es nicht. Auch mit leerem
-`--policies` läuft die Ente, steht und steht auf.
+**Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart velstand** (seit 18.12.2026). Sie hat
+das eine Netz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat: Es läuft, steht, fällt geschützt und
+steht auf (`kern/policies/velstand_hd1910.onnx`, Lauf `d8e78f8d`, Runde 3500; docs/walker.md, „velstand für
+die HD-1910“, mit den Messwerten). Die andere Gangart, alpha, hat das Laufnetz und das Aufsteh-Netz, die der
+Lehrer für sie trainiert hat. Alle drei trägt `kern_robotd` in sich: `tools/kern_robotd_networks.S` liest
+beim Bauen `kern/policies/velocity_hd1910.onnx`, `standup_hd1910.onnx` und `velstand_hd1910.onnx`, eine
+zweite Kopie gibt es nicht. Auch mit leerem `--policies` läuft die Ente, steht und steht auf.
 
-| Netz der Gangart alpha | Was unter `--policies` Vorrang hat | sonst |
-|---|---|---|
-| `alpha_walking.onnx` (Laufen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
-| `alpha_stand.onnx` (Stehen, Aufstehen) | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
+| Netz | Gangart | Was unter `--policies` Vorrang hat | sonst |
+|---|---|---|---|
+| `velstand.onnx` (Laufen, Stehen, Aufstehen) | velstand | eine Datei, die Kerns Lehrer trainiert hat (Metadatum `lehrer`) | das eingebaute HD-1910-Netz |
+| `alpha_walking.onnx` (Laufen) | alpha | eine Datei, die Kerns Lehrer trainiert hat | das eingebaute HD-1910-Netz |
+| `alpha_stand.onnx` (Stehen, Aufstehen) | alpha | eine Datei, die Kerns Lehrer trainiert hat | das eingebaute HD-1910-Netz |
 
-Pollens `alpha_walking.onnx` und `alpha_stand.onnx` gehören zu Pollens Satz und liegen mit ihm unter `--policies`; sie sind für XL330
-trainiert und ersetzen die eingebauten Netze nicht (der Daemon sagt es beim Start im Protokoll, die Operation
-`policy` lehnt es ab). `hello` nennt Gangart und Herkunft: `gait`, dazu `alpha_walking`, `alpha_stand` und
-`velstand` mit `file` oder `builtin`.
+Pollens `velstand.onnx`, `alpha_walking.onnx` und `alpha_stand.onnx` gehören zu Pollens Satz und liegen mit
+ihm unter `--policies`; sie sind für XL330 trainiert und ersetzen die eingebauten Netze nicht (der Daemon
+sagt es beim Start im Protokoll, die Operation `policy` lehnt es ab). `hello` nennt Gangart und Herkunft:
+`gait`, dazu `velstand`, `alpha_walking` und `alpha_stand` mit `file` oder `builtin`.
 
-Ein neueres Laufnetz kommt als `alpha_walking.onnx` auf die Ente: per Knopf aus dem Lehrer (Operation
-`policy`, gespeichert unter `--policies`; der Regler läuft sofort darauf) oder als Datei
-(docs/eigene-ente.md, Schritt 9). Die Gangart velstand bleibt wählbar (Feld „Gangart“, Operation `gait`); sie
-gilt bis zum Neustart des Daemons, er speichert sie nicht. Ohne ein eigenes `velstand.onnx` ist das Pollens
-Netz für XL330, und der Daemon warnt beim Start des Reglers. Die Pause beim Hochheben (Feld „Pause beim
-Hochheben“, Operation `pickup`: `auto`, `on`, `off`) ist auf `auto` an, solange Pollens Netz die Ente hat
-(im Stand: `alpha_stand`), und aus, solange ein Lehrer-Netz läuft (docs/walker.md, „In der Hand“); der
-Daemon sagt es beim Start des Reglers im Protokoll.
+Ein neueres Netz kommt unter seinem Namen auf die Ente: per Knopf aus dem Lehrer (Operation `policy`,
+gespeichert unter `--policies`; der Regler läuft sofort darauf) oder als Datei (docs/eigene-ente.md,
+Schritt 9). Die Gangart wählt das Feld „Gangart“ (Operation `gait`); sie gilt bis zum Neustart des
+Daemons, er speichert sie nicht. Die Pause beim Hochheben (Feld „Pause beim Hochheben“, Operation
+`pickup`: `auto`, `on`, `off`) ist auf `auto` unter velstand immer an – gemessen: sie hielt keinen von 40
+Läufen an, und ohne sie schwingen die Beine der hochgehobenen Ente 1,37 rad. Unter alpha ist sie an, solange
+das Aufsteh-Netz die Ente hat, und aus, solange das Laufnetz des Lehrers läuft (das hielt sie in 8 von 40
+Läufen an; docs/walker.md, „In der Hand“). Der Daemon sagt es beim Start des Reglers im Protokoll.
 
 Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
 Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie

@@ -392,7 +392,7 @@ const I18N_DE = {
   "Open the Lehrer and its posing stage first": "Erst den Lehrer und seine Posier-Bühne öffnen", "Open the Lehrer first": "Erst den Lehrer öffnen",
   "everything was released: hold again (torque on) first": "alles wurde losgelassen: erst wieder halten (Drehmoment an)",
   "Walk (Kern's network)": "Laufen (Kern-Netz)",
-  "Gait": "Gangart", "Pause when lifted": "Pause beim Hochheben", "auto (on with Pollen's walking networks)": "automatisch (an mit Pollens Laufnetzen)",
+  "Gait": "Gangart", "Pause when lifted": "Pause beim Hochheben", "auto (on; with alpha only while it stands)": "automatisch (an; bei alpha nur im Stand)",
   "Pause when lifted (pick-up detector)": "Pause beim Hochheben (Erkennung „in der Hand“)",
   "velstand (walks and stands)": "velstand (läuft und steht)",
   "Gamepad on the duck": "Gamepad an der Ente",
@@ -912,7 +912,7 @@ function defaultAmbientOcclusion() {
 
 
 /** The networks Kern trained itself (kern/policies/, docs/lehrer.md); all others are Pollen's. */
-const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
+const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
 
 export class StudioEngine {
   constructor(kern) {

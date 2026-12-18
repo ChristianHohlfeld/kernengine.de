@@ -122,7 +122,7 @@ export class RobotPanel {
       this.info = info;
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.el.rbCal.textContent = info.calibration;
-      // the gait and the pause when lifted as the duck has them (kern_robotd's own: alpha, auto)
+      // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
       if (info.gait) this.el.rbGait.value = info.gait;
       if (info.pickup) this.el.rbPickup.value = info.pickup;
       this.logLines = [];
@@ -291,8 +291,8 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="alpha">alpha_walking + alpha_stand</option><option value="velstand">velstand (walks and stands)</option></select>`) +
-        field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on with Pollen's walking networks)</option><option value="on">on</option><option value="off">off</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on; with alpha only while it stands)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
         `<label class="rb-check"><input type="checkbox" id="rbAuto"> Autonomous</label><label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
