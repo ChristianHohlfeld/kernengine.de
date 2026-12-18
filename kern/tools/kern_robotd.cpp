@@ -380,8 +380,8 @@ class Daemon {
   f64 js_retry = 0;
   f32 js_axis[8] = {};
   u32 js_buttons = 0;
-  // The gait this duck walks on unless another is chosen: alpha - Kern's network for its HD-1910 servos
-  // walks, Pollen's alpha_stand stands and gets it up after a fall (load_policies, docs/walker.md).
+  // The gait this duck walks on unless another is chosen: alpha - Kern's networks for its HD-1910 servos:
+  // one walks, the other stands and gets it up after a fall (load_policies, docs/walker.md).
   std::string gait = "alpha";
   std::string pickup = "auto";   // the pause while a hand lifts it: ControllerComponent::pickup (auto, on, off)
   u32 virtual_counter = 1;
@@ -525,8 +525,8 @@ class Daemon {
 
   /// The robot's policy set (micro_duck_manifest). Three of its networks the daemon carries itself, so a
   /// duck without a single file walks, stands and gets up: velstand (the engine's), and the alpha gait's
-  /// pair (tools/kern_robotd_networks.S) - alpha_walking as Kern's Lehrer trained it for the HD-1910 duck
-  /// (kern/policies/velocity_hd1910.onnx) and Pollen's alpha_stand. The others come from --policies:
+  /// pair (tools/kern_robotd_networks.S) as Kern's Lehrer trained them for the HD-1910 duck - alpha_walking
+  /// (kern/policies/velocity_hd1910.onnx) and alpha_stand (standup_hd1910.onnx). The others come from --policies:
   /// Pollen's microduck-policies files and Kern's, as kern/third_party/microduck holds them.
   std::string policies_dir = "/opt/kern-robot/policies";
   /// Where the walking network velstand.onnx is from: "file" (--policies: the one put there, a network the
@@ -534,9 +534,9 @@ class Daemon {
   std::string velstand_from = "builtin";
   /// ... and the alpha gait's two: "file" (--policies) or "builtin".
   std::string alpha_walking_from = "builtin", alpha_stand_from = "builtin";
-  /// Whether `pol` is the alpha gait's walking network on this duck: one Kern's Lehrer trained (its
-  /// metadata says so). Pollen's alpha_walking.onnx belongs to Pollen's set and lies in --policies with
-  /// it, but it was trained for XL330 servos - it does not take the place of the network built in.
+  /// Whether `pol` is one of the alpha gait's two on this duck: one Kern's Lehrer trained (its metadata
+  /// says so). Pollen's alpha_walking.onnx and alpha_stand.onnx belong to Pollen's set and lie in --policies
+  /// with it, but they were trained for XL330 servos - they do not take the place of the networks built in.
   static bool walks_alpha(const game::WalkerPolicy& pol) { return !pol.meta("lehrer").empty(); }
   static bool register_builtin(const char* file, const u8* bytes, u32 size) {
     auto pol = std::make_shared<game::WalkerPolicy>();
@@ -564,6 +564,8 @@ class Daemon {
           std::fprintf(stderr, "kern_robotd: %s/%s is not a network the duck runs: %s\n", policies_dir.c_str(), file.c_str(), why.c_str());
         } else if (file == "alpha_walking.onnx" && !walks_alpha(*pol)) {
           log("policy", "info", "alpha_walking.onnx in " + policies_dir + " is not one Kern's Lehrer trained (Pollen's is for XL330 servos): the duck walks on the network built in for its HD-1910 servos");
+        } else if (file == "alpha_stand.onnx" && !walks_alpha(*pol)) {
+          log("policy", "info", "alpha_stand.onnx in " + policies_dir + " is not one Kern's Lehrer trained (Pollen's is for XL330 servos): the duck stands and gets up on the network built in for its HD-1910 servos");
         } else {
           pol->file = file;
           game::register_walker_policy(pol);
@@ -827,9 +829,9 @@ class Daemon {
       if (device == "hd1910") log("policy", "info", net->file + from + ": trained by Kern for this duck's HD-1910 servos (" + servo + ", robot " + net->meta("robot_mass_kg") + " kg); it runs as trained");
       else log("policy", "warn", net->file + from + ": trained by Kern for " + (servo.empty() ? std::string("XL330") : servo) + " servos, this duck has HD-1910 - train it with --profil hd1910");
       // (the alpha gait's other network: it has the duck without a command, and after a fall)
-      if (gait == "alpha") log("policy", "info", std::string("alpha_stand.onnx (") + (alpha_stand_from == "file" ? "the file in " + policies_dir : std::string("built in, Pollen's")) + "): it stands and gets the duck up after a fall");
+      if (gait == "alpha") log("policy", "info", std::string("alpha_stand.onnx (") + (alpha_stand_from == "file" ? "the file in " + policies_dir : std::string("built in")) + "): trained by Kern for this duck's HD-1910 servos; it stands and gets the duck up after a fall");
       // The pick-up pause with a network the detector was not trained on (docs/walker.md, "In der Hand").
-      if (pickup == "auto" && gait == "alpha") log("policy", "info", "the pause when lifted: on while the duck stands (Pollen's alpha_stand), off while " + net->file + " walks - the pick-up detector knows Pollen's networks, not this one (pickup: on or off sets it for both)");
+      if (pickup == "auto" && gait == "alpha") log("policy", "info", "the pause when lifted: on while the duck stands (alpha_stand), off while " + net->file + " walks - the pick-up detector knows Pollen's walking networks, not this one (pickup: on or off sets it for both)");
       else if (pickup == "auto") log("policy", "info", "the pause when lifted is off: the pick-up detector knows Pollen's gaits, not " + net->file + " (pickup: on switches it on)");
       else if (pickup == "on") log("policy", "warn", "the pause when lifted is on with " + net->file + ": the detector was trained on Pollen's gaits and may pause the walking duck (it falls then)");
     } else if (gait != "alpha") {
@@ -1186,7 +1188,7 @@ class Daemon {
       r.set("virtual", is_virtual);
       r.set("velstand", velstand_from);  // "file": the walking network in --policies; "builtin": Pollen's, for XL330 servos
       r.set("alpha_walking", alpha_walking_from);  // "file": one of the Lehrer's in --policies; "builtin": Kern's, for HD-1910 servos
-      r.set("alpha_stand", alpha_stand_from);      // "file": the one in --policies; "builtin": Pollen's
+      r.set("alpha_stand", alpha_stand_from);      // "file": one of the Lehrer's in --policies; "builtin": the one built in for the HD-1910
       r.set("gait", gait);
       r.set("pickup", pickup);
       r.set("port", port_name);
@@ -1781,7 +1783,7 @@ class Daemon {
       auto pol = std::make_shared<game::WalkerPolicy>();
       if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) return refuse("not a network the duck runs: " + why);
       // (what a start would not take from --policies is not put there: load_policies)
-      if (file == "alpha_walking.onnx" && !walks_alpha(*pol)) return refuse("alpha_walking.onnx: not a network Kern's Lehrer trained (Pollen's is for XL330 servos; this duck has HD-1910)");
+      if ((file == "alpha_walking.onnx" || file == "alpha_stand.onnx") && !walks_alpha(*pol)) return refuse(file + ": not a network Kern's Lehrer trained (Pollen's is for XL330 servos; this duck has HD-1910)");
       pol->file = file;
       mkdirs(policies_dir);
       if (!write_file_atomic(policies_dir + "/" + file, bytes)) return refuse("cannot write " + policies_dir);
