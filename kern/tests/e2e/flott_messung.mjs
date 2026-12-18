@@ -64,20 +64,33 @@ const window10 = async label => {
   for (const [k, d] of by) console.log("   ", (d / 100).toFixed(1) + " s", ty[k.split(" ")[0]], k);
   return b - a;
 };
-await window10("quick");
+
+const traced = async (label, act) => {
+  const path = `/tmp/flott_${label.replace(/\W+/g, "_")}.json`;
+  await browser.startTracing(sc, {path, categories: ["toplevel", "gpu", "cc", "viz", "blink", "devtools.timeline", "disabled-by-default-gpu.service", "v8.execute"]});
+  if (act) await act();
+  const frames = await window10(label);
+  await browser.stopTracing();
+  const ev = JSON.parse(fs.readFileSync(path, "utf8")).traceEvents;
+  const names = {};
+  for (const e of ev) if (e.ph === "M" && e.name === "thread_name") names[`${e.pid}/${e.tid}`] = e.args.name;
+  const sum = {}, cnt = {};
+  for (const e of ev) if (e.ph === "X") { const t = names[`${e.pid}/${e.tid}`] || e.tid; if (!/CrGpuMain|CrRendererMain|VizCompositor/.test(t)) continue; const k = `${t} | ${e.name}`; sum[k] = (sum[k] || 0) + (e.dur || 0); cnt[k] = (cnt[k] || 0) + 1; }
+  const want = /^(CrGpuMain \| (WebGL|RasterDecoderImpl::DoEndRasterCHROMIUM|GLContextEGL::MakeCurrent|GPUTask|RenderWorker|CommandBufferStub::PerformWork|SharedImage.*|.*Swap.*)|CrRendererMain \| (FireAnimationFrame|GLES2.*|ImplementationBase::WaitForCmd|Paint|Layout|UpdateLayoutTree|Commit|V8.GC.*|MajorGC|MinorGC|FunctionCall)|VizCompositorThread \| (DirectRenderer::DrawFrame|Display::DrawAndSwap))$/;
+  console.log(`  trace ${label}:`, Object.entries(sum).filter(([k]) => want.test(k)).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k.split(" | ")[1]} ${(v / 1000).toFixed(0)}ms/${cnt[k]}`).join(", "));
+  fs.unlinkSync(path);
+  return frames;
+};
+await traced("quick");
+// (the viewport one pixel narrower and back: every target of the renderer anew - bloom, ambient occlusion)
+await traced("resized", async () => { await sc.setViewportSize({width: 1279, height: 800}); await sc.waitForTimeout(300); await sc.setViewportSize({width: 1280, height: 800}); });
+// (the editor's input for the compiler, on its thread, as at the start of a compilation - nothing compiled)
+await traced("classes input", () => sc.evaluate(() => { for (let k = 0; k < 3; k++) window.KernStudio.command({cmd: "projectClassesInput"}); }));
 if (process.env.WARM) {
   console.log(at(), "warm", await sc.evaluate(() => window.KernStudio.command({cmd: "noop"}) && true));
 }
-// (the compiler alone, in a worker of its own beside the editor: LLVM fetched and compiled, then a text that is no project)
-await sc.evaluate(() => { const w = new Worker(new URL("../generated/compiler/compile_worker.mjs", location.href), {type: "module"}); w.onmessage = e => { window.__clangLoaded = performance.now(); }; w.postMessage({id: "x", input: "{}"}); window.__clangStarted = performance.now(); });
-await window10("clang loading alone");
-console.log(at(), "clang loaded after", await sc.evaluate(() => window.__clangLoaded ? Math.round(window.__clangLoaded - window.__clangStarted) + " ms" : "not yet"));
-await window10("clang loading alone+10");
-console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok);
-await until(async () => (await state()).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000);
-console.log(at(), "compiling");
-await window10("meanwhile");
-await window10("meanwhile+10");
+await traced("meanwhile", async () => { console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok); });
+await traced("meanwhile+10");
 await window10("meanwhile+20");
 console.log(at(), "classes", JSON.stringify((await status()).classes ?? null));
 console.log(JSON.stringify((await state()).log.filter(e => /class|compil/i.test(e[1])).slice(-4)));
