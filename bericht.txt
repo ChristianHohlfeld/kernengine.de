@@ -1,9 +1,9 @@
-Bericht von mag, 2026-12-18 08:31:45 UTC
-Checkout: 6d1db9447ba661f535cf215066a3133088fa6eb5
+Bericht von mag, 2026-12-18 08:43:58 UTC
+Checkout: 519fb123a8cbcc47ff70fc07ef611e674b803b65
 Trainer gebaut: daf72744f6edf1ec5abb26512c962d31592e6f00
 
 == Dienst (/v1/info)
-{"build": "daf72744f6edf1ec5abb26512c962d31592e6f00", "service": "14ed4a5234de2ed7c38d4983e2307da4ad3a72fe", "program": "048aaa0d860946f62916a8bd830b2447374e99a4", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
+{"build": "daf72744f6edf1ec5abb26512c962d31592e6f00", "service": "14ed4a5234de2ed7c38d4983e2307da4ad3a72fe", "program": "03bd2bab950e836983a80968a9961bc1a9c6fac9", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "56b2f8ad-68d8-5b42-ba82-728defd6e778",
@@ -35,7 +35,7 @@ Trainer gebaut: daf72744f6edf1ec5abb26512c962d31592e6f00
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 24.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
 GPU[0]		: Temperature (Sensor junction) (C): 27.0
 GPU[0]		: Temperature (Sensor memory) (C): 26.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -44,12 +44,12 @@ GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[1]		: Temperature (Sensor edge) (C): 26.0
 GPU[1]		: Temperature (Sensor junction) (C): 27.0
-GPU[1]		: Temperature (Sensor memory) (C): 32.0
+GPU[1]		: Temperature (Sensor memory) (C): 31.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 26.0
+GPU[2]		: Temperature (Sensor edge) (C): 27.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
 GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -89,9 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 02:06 netz/velstand-56b2f8ad-2500 verdict: FAIL (getting up: not up from back, sitting; up in 36 of 64 varied episodes (under nine in ten))
 
 == Updater (zuletzt)
-2026-12-16 17:27 release f111602 is checked out; the service runs as it is
-2026-12-17 01:21 building 266debe with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-17 01:26 built trainer d3b983a9e0d55bf3e8d56ed3c5c4cf0f316516e2
 2026-12-17 01:26 release 266debe is checked out; the service runs as it is
 2026-12-17 08:29 started the standing order: Das eine Netz (velstand) für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; lernt vom bestandenen Läufer und vom bestandenen HD-1910-Aufsteher der Stufe davor; endet nach 3 bestandenen Netzen in Folge ab Runde 1400, höchstens 6000 Runden) ({"id": "88281d34-b4d1-5698-b5e8-90c8c4e7db18", "build": "d3b983a9e0d55bf3e8d56ed3c5c4cf0f316516e2", "task": "velstand", "iterations": 6000, "envs": 73, "seed": 1, "servo": "hd1910", "robotMass": 0.82, "endAfterPasses": 3, "endNotBefore": 1400, "initStd": 0.2})
 2026-12-17 08:29 it begins from nothing (no earlier training of its task and servos to go on from)
@@ -104,6 +101,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-17 10:28 running 6d1db94, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 2026-12-17 10:28 started the standing order: Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; beginnt als Pollens alpha_stand und lernt nach Pollens Aufsteh-Rezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden) ({"id": "e4b58222-f6a1-51c9-9075-49fa590d2744", "build": "daf72744f6edf1ec5abb26512c962d31592e6f00", "task": "standup", "iterations": 15000, "envs": 73, "seed": 1, "servo": "hd1910", "robotMass": 0.82, "endAfterPasses": 3, "endNotBefore": 4000, "initStd": 0.2, "startFrom": "alpha_stand"})
 2026-12-17 10:28 it begins as the network alpha_stand (startFrom)
+2026-12-18 08:42 building 519fb12 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-18 08:43 built trainer daf72744f6edf1ec5abb26512c962d31592e6f00
+2026-12-18 08:43 running 519fb12, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 
 == Training: 56b2f8ad-68d8-5b42-ba82-728defd6e778, begonnen 2026-12-17 12:50:35.000866831 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
