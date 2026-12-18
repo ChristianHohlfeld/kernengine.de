@@ -90,6 +90,15 @@ Gamepads, Maustasten und Finger das sind, steht als Daten im Projekt.
 | Editor | Projekt-Einstellungen, Abschnitt „Input“: jede Aktion und Achse mit ihren Bindungen, hinzufügen, ändern, entfernen (Befehl `projectSet` mit `settings.input`, dieselben Prüfungen wie beim Lesen). |
 | bewusst nicht | Umbelegen durch den Spieler zur Laufzeit (die Daten sind das Projekt; ein späterer Schritt mit dem Speicher, 5.), gezeichnete Touch-Knöpfe (das ist UI, 6.), Kurven je Spielart. |
 
+**Eigene Finger-Steuerung.** Ein Spiel, das seine Sticks und Knöpfe selbst auslegt (SpawnCity), liest die Finger je
+Platz (`Input::touch_at(slot)`, `kMaxTouches` Plätze, Positionen in Pixeln des Bildes wie `pointer()`), kennt die
+Größe seines Bildes (`Engine::view_size()` – im Editor das Viewport, sonst der Renderer) und den sicheren Bereich des
+Bildschirms (`Input::safe_area()`, CSS-Pixel), und gibt, was es zeigt, dem Host zum Zeichnen:
+`Engine::show_touch_controls(json)` – das JSON von `kern::game::TouchView` (`move`, `look`, `buttons`; CSS-Pixel des
+Bildes) oder `"null"`. Der Editor zeichnet es beim Play Project über dem Viewport wie seine eigene Steuerung
+(`status.projectPlay.touch`); die Seite eines Spiels bekommt es über `KernModule.touchControlsSink` (`kern/web/kern.mjs`)
+– `kern/web/app.mjs` zeichnet es noch nicht, SpawnCitys Seite zeichnet ihre Steuerung selbst.
+
 Geprüft: `input_actions_of_the_project` (Lesen/Schreiben, Fehler, Tasten, Pad, Touch, Maus). Murmel: `steuerung()` liest
 nur noch `moveX`, `moveY`, `jump` aus seinem Projekt.
 

@@ -167,8 +167,28 @@ bool c11(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
-// engine.input.focused: kern::Input::focused
+// engine.input.touch_at: kern::Input::touch_at
 bool c12(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Input>(o, in, 0, "input");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
+  ev::take<ev::Num<::kern::u32>>(o, in, 1, a0);
+  decltype(auto) r = self->touch_at(std::move(a0));
+  ev::give<ev::Struct<S_Touch>>(o, out, 0, r);
+  return true;
+}
+
+// engine.input.safe_area: kern::Input::safe_area
+bool c13(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Input>(o, in, 0, "input");
+  if (!self) return false;
+  decltype(auto) r = self->safe_area();
+  ev::give<ev::Struct<S_Vec4>>(o, out, 0, r);
+  return true;
+}
+
+// engine.input.focused: kern::Input::focused
+bool c14(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   decltype(auto) r = self->focused();
@@ -177,7 +197,7 @@ bool c12(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.gamepad: kern::Input::gamepad
-bool c13(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c15(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   decltype(auto) r = self->gamepad();
@@ -186,7 +206,7 @@ bool c13(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.key: kern::Input::key
-bool c14(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c16(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Key>>();
@@ -198,7 +218,7 @@ bool c14(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.pointer_move: kern::Input::pointer_move
-bool c15(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c17(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
@@ -210,7 +230,7 @@ bool c15(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.pointer_buttons: kern::Input::pointer_buttons
-bool c16(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c18(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -220,7 +240,7 @@ bool c16(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.add_wheel: kern::Input::add_wheel
-bool c17(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c19(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -230,7 +250,7 @@ bool c17(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.touch: kern::Input::touch
-bool c18(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c20(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -244,7 +264,7 @@ bool c18(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.set_focus: kern::Input::set_focus
-bool c19(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c21(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -254,7 +274,7 @@ bool c19(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.set_pointer_locked: kern::Input::set_pointer_locked
-bool c20(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c22(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -264,7 +284,7 @@ bool c20(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.set_pixel_ratio: kern::Input::set_pixel_ratio
-bool c21(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c23(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -273,8 +293,18 @@ bool c21(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
+// engine.input.set_safe_area: kern::Input::set_safe_area
+bool c24(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Input>(o, in, 0, "input");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<kern::Vec4>>();
+  ev::take<ev::Struct<S_Vec4>>(o, in, 1, a0);
+  self->set_safe_area(std::move(a0));
+  return true;
+}
+
 // engine.input.set_gamepad: kern::Input::set_gamepad
-bool c22(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c25(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Gamepad const&>>();
@@ -284,7 +314,7 @@ bool c22(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.input.end_frame: kern::Input::end_frame
-bool c23(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c26(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Input>(o, in, 0, "input");
   if (!self) return false;
   self->end_frame();
@@ -292,7 +322,7 @@ bool c23(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.app_host.pointer_lock: kern::AppHost::pointer_lock
-bool c24(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c27(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::AppHost>(o, in, 0, "app_host");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -302,7 +332,7 @@ bool c24(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.app_host.widgets: kern::AppHost::widgets
-bool c25(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c28(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::AppHost>(o, in, 0, "app_host");
   if (!self) return false;
   std::string a0;
@@ -311,15 +341,25 @@ bool c25(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
+// engine.app_host.touch_controls: kern::AppHost::touch_controls
+bool c29(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::AppHost>(o, in, 0, "app_host");
+  if (!self) return false;
+  std::string a0;
+  ev::take<ev::Text>(o, in, 1, a0);
+  self->touch_controls(a0);
+  return true;
+}
+
 // engine.platform_app_host: kern::platform_app_host
-bool c26(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c30(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   decltype(auto) r = kern::platform_app_host();
   out[0] = Value::object(o.ref(ev::handle_of<kern::AppHost>(o, std::forward<decltype(r)>(r))));
   return true;
 }
 
 // engine.engine.host: kern::Engine::host
-bool c27(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c31(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->host();
@@ -328,7 +368,7 @@ bool c27(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.renderer: kern::Engine::renderer
-bool c28(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c32(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->renderer();
@@ -337,7 +377,7 @@ bool c28(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.input: kern::Engine::input
-bool c29(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c33(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->input();
@@ -346,7 +386,7 @@ bool c29(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.input_2: kern::Engine::input
-bool c30(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c34(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->input();
@@ -355,7 +395,7 @@ bool c30(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.profile: kern::Engine::profile
-bool c31(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c35(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->profile();
@@ -364,7 +404,7 @@ bool c31(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_profile: kern::Engine::set_profile
-bool c32(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c36(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<std::basic_string<char, std::char_traits<char>, std::allocator<char> >>>();
@@ -374,7 +414,7 @@ bool c32(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.mixer: kern::Engine::mixer
-bool c33(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c37(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->mixer();
@@ -383,7 +423,7 @@ bool c33(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.fetches: kern::Engine::fetches
-bool c34(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c38(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->fetches();
@@ -392,7 +432,7 @@ bool c34(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.action: kern::Engine::action
-bool c35(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c39(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -403,7 +443,7 @@ bool c35(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.action_pressed: kern::Engine::action_pressed
-bool c36(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c40(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -414,7 +454,7 @@ bool c36(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.axis: kern::Engine::axis
-bool c37(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c41(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -425,7 +465,7 @@ bool c37(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.save_int: kern::Engine::save_int
-bool c38(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c42(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -440,7 +480,7 @@ bool c38(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.save_float: kern::Engine::save_float
-bool c39(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c43(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -455,7 +495,7 @@ bool c39(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.save_bool: kern::Engine::save_bool
-bool c40(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -470,7 +510,7 @@ bool c40(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.save_text: kern::Engine::save_text
-bool c41(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -485,7 +525,7 @@ bool c41(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.load_int: kern::Engine::load_int
-bool c42(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -500,7 +540,7 @@ bool c42(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.load_float: kern::Engine::load_float
-bool c43(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -515,7 +555,7 @@ bool c43(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.load_bool: kern::Engine::load_bool
-bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -530,7 +570,7 @@ bool c44(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.load_text: kern::Engine::load_text
-bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -545,7 +585,7 @@ bool c45(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.saved: kern::Engine::saved
-bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -558,7 +598,7 @@ bool c46(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.erase_saved: kern::Engine::erase_saved
-bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -569,7 +609,7 @@ bool c47(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_storage: kern::Engine::set_storage
-bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   kern::StorageHost* a0 = ev::object<kern::StorageHost>(o, in, 1, "host");
@@ -579,7 +619,7 @@ bool c48(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_status: kern::Engine::set_status
-bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -589,7 +629,7 @@ bool c49(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_text: kern::Engine::ui_text
-bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -605,7 +645,7 @@ bool c50(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_bar: kern::Engine::ui_bar
-bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -625,7 +665,7 @@ bool c51(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_button: kern::Engine::ui_button
-bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -642,7 +682,7 @@ bool c52(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_menu: kern::Engine::ui_menu
-bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -659,7 +699,7 @@ bool c53(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_json: kern::Engine::ui_json
-bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->ui_json();
@@ -668,7 +708,7 @@ bool c54(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_event: kern::Engine::ui_event
-bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -680,7 +720,7 @@ bool c55(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_begin: kern::Engine::ui_begin
-bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   self->ui_begin();
@@ -688,15 +728,34 @@ bool c56(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.ui_end: kern::Engine::ui_end
-bool c57(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   self->ui_end();
   return true;
 }
 
+// engine.engine.view_size: kern::Engine::view_size
+bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
+  if (!self) return false;
+  decltype(auto) r = self->view_size();
+  ev::give<ev::Vector2>(o, out, 0, r);
+  return true;
+}
+
+// engine.engine.set_view_size: kern::Engine::set_view_size
+bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
+  if (!self) return false;
+  auto a0 = ev::blank<std::remove_cvref_t<kern::Vec2>>();
+  ev::take<ev::Vector2>(o, in, 1, a0);
+  self->set_view_size(std::move(a0));
+  return true;
+}
+
 // engine.engine.request_pointer_lock: kern::Engine::request_pointer_lock
-bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -705,8 +764,18 @@ bool c58(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
   return true;
 }
 
+// engine.engine.show_touch_controls: kern::Engine::show_touch_controls
+bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+  auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
+  if (!self) return false;
+  std::string a0;
+  ev::take<ev::Text>(o, in, 1, a0);
+  self->show_touch_controls(a0);
+  return true;
+}
+
 // engine.engine.arg: kern::Engine::arg
-bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -719,7 +788,7 @@ bool c59(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.has_arg: kern::Engine::has_arg
-bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -730,7 +799,7 @@ bool c60(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.arg_number: kern::Engine::arg_number
-bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -743,7 +812,7 @@ bool c61(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_args: kern::Engine::set_args
-bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   std::string a0;
@@ -755,7 +824,7 @@ bool c62(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.width: kern::Engine::width
-bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->width();
@@ -764,7 +833,7 @@ bool c63(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.height: kern::Engine::height
-bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->height();
@@ -773,7 +842,7 @@ bool c64(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.aspect: kern::Engine::aspect
-bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->aspect();
@@ -782,7 +851,7 @@ bool c65(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.stats: kern::Engine::stats
-bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->stats();
@@ -791,7 +860,7 @@ bool c66(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.clear_color: kern::Engine::clear_color
-bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->clear_color();
@@ -800,7 +869,7 @@ bool c67(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_clear_color: kern::Engine::set_clear_color
-bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec4>>();
@@ -810,7 +879,7 @@ bool c68(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr: kern::Engine::xr
-bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr();
@@ -819,7 +888,7 @@ bool c69(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr: kern::Engine::set_xr
-bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -829,7 +898,7 @@ bool c70(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_eye: kern::Engine::xr_eye
-bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_eye();
@@ -838,7 +907,7 @@ bool c71(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_eye: kern::Engine::set_xr_eye
-bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -848,7 +917,7 @@ bool c72(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_forward: kern::Engine::xr_forward
-bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_forward();
@@ -857,7 +926,7 @@ bool c73(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_forward: kern::Engine::set_xr_forward
-bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -867,7 +936,7 @@ bool c74(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_room_forward: kern::Engine::xr_room_forward
-bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_room_forward();
@@ -876,7 +945,7 @@ bool c75(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_room_forward: kern::Engine::set_xr_room_forward
-bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -886,7 +955,7 @@ bool c76(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_head_yaw: kern::Engine::xr_head_yaw
-bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_head_yaw();
@@ -895,7 +964,7 @@ bool c77(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_head_yaw: kern::Engine::set_xr_head_yaw
-bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -905,7 +974,7 @@ bool c78(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_follow_head: kern::Engine::xr_follow_head
-bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_follow_head();
@@ -914,7 +983,7 @@ bool c79(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_follow_head: kern::Engine::set_xr_follow_head
-bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -924,7 +993,7 @@ bool c80(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_hold_room: kern::Engine::xr_hold_room
-bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_hold_room();
@@ -933,7 +1002,7 @@ bool c81(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_hold_room: kern::Engine::set_xr_hold_room
-bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -943,7 +1012,7 @@ bool c82(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_full_room: kern::Engine::xr_full_room
-bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_full_room();
@@ -952,7 +1021,7 @@ bool c83(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_full_room: kern::Engine::set_xr_full_room
-bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -962,7 +1031,7 @@ bool c84(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_room_up: kern::Engine::xr_room_up
-bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_room_up();
@@ -971,7 +1040,7 @@ bool c85(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_room_up: kern::Engine::set_xr_room_up
-bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Vec3>>();
@@ -981,7 +1050,7 @@ bool c86(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_vignette: kern::Engine::xr_vignette
-bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_vignette();
@@ -990,7 +1059,7 @@ bool c87(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_vignette: kern::Engine::set_xr_vignette
-bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -1000,7 +1069,7 @@ bool c88(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_vignette_mesh: kern::Engine::xr_vignette_mesh
-bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_vignette_mesh();
@@ -1009,7 +1078,7 @@ bool c89(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_vignette_mesh: kern::Engine::set_xr_vignette_mesh
-bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1019,7 +1088,7 @@ bool c90(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_scope: kern::Engine::xr_scope
-bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_scope();
@@ -1028,7 +1097,7 @@ bool c91(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_scope: kern::Engine::set_xr_scope
-bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -1038,7 +1107,7 @@ bool c92(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_scope_camera: kern::Engine::xr_scope_camera
-bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_scope_camera();
@@ -1047,7 +1116,7 @@ bool c93(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_scope_camera: kern::Engine::set_xr_scope_camera
-bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<kern::Camera const&>>();
@@ -1057,7 +1126,7 @@ bool c94(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_scope_fbo: kern::Engine::xr_scope_fbo
-bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_scope_fbo();
@@ -1066,7 +1135,7 @@ bool c95(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_scope_fbo: kern::Engine::set_xr_scope_fbo
-bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<unsigned int>>();
@@ -1076,7 +1145,7 @@ bool c96(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.xr_scope_size: kern::Engine::xr_scope_size
-bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->xr_scope_size();
@@ -1085,7 +1154,7 @@ bool c97(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_xr_scope_size: kern::Engine::set_xr_scope_size
-bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<int>>();
@@ -1095,7 +1164,7 @@ bool c98(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.stereo: kern::Engine::stereo
-bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->stereo();
@@ -1104,7 +1173,7 @@ bool c99(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out
 }
 
 // engine.engine.set_stereo: kern::Engine::set_stereo
-bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -1114,7 +1183,7 @@ bool c100(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.stereo_ipd: kern::Engine::stereo_ipd
-bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->stereo_ipd();
@@ -1123,7 +1192,7 @@ bool c101(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.set_stereo_ipd: kern::Engine::set_stereo_ipd
-bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
@@ -1133,7 +1202,7 @@ bool c102(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.stereo_cross: kern::Engine::stereo_cross
-bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   decltype(auto) r = self->stereo_cross();
@@ -1142,7 +1211,7 @@ bool c103(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.set_stereo_cross: kern::Engine::set_stereo_cross
-bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::Engine>(o, in, 0, "engine");
   if (!self) return false;
   auto a0 = ev::blank<std::remove_cvref_t<bool>>();
@@ -1152,7 +1221,7 @@ bool c104(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.app.extensions: kern::App::extensions
-bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::App>(o, in, 0, "app");
   if (!self) return false;
   decltype(auto) r = self->extensions();
@@ -1161,7 +1230,7 @@ bool c105(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.app.start: kern::App::start
-bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::App>(o, in, 0, "app");
   if (!self) return false;
   kern::Engine* a0 = ev::object<kern::Engine>(o, in, 1, "engine");
@@ -1172,7 +1241,7 @@ bool c106(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.app.update: kern::App::update
-bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::App>(o, in, 0, "app");
   if (!self) return false;
   kern::Engine* a0 = ev::object<kern::Engine>(o, in, 1, "engine");
@@ -1184,7 +1253,7 @@ bool c107(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.app.resized: kern::App::resized
-bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::App>(o, in, 0, "app");
   if (!self) return false;
   kern::Engine* a0 = ev::object<kern::Engine>(o, in, 1, "engine");
@@ -1194,7 +1263,7 @@ bool c108(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.app.stop: kern::App::stop
-bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::App>(o, in, 0, "app");
   if (!self) return false;
   kern::Engine* a0 = ev::object<kern::Engine>(o, in, 1, "engine");
@@ -1204,7 +1273,7 @@ bool c109(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.num: kern::project_json::num
-bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<float>>();
   ev::take<ev::Num<::kern::f32>>(o, in, 0, a0);
   decltype(auto) r = kern::project_json::num(std::move(a0));
@@ -1213,7 +1282,7 @@ bool c110(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.quality_name: kern::project_json::quality_name
-bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::AoQuality>>();
   ev::take<ev::Enum<E_AoQuality>>(o, in, 0, a0);
   decltype(auto) r = kern::project_json::quality_name(std::move(a0));
@@ -1222,7 +1291,7 @@ bool c111(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.quality_of: kern::project_json::quality_of
-bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<std::basic_string<char, std::char_traits<char>, std::allocator<char> > const&>>();
   ev::take<ev::Text>(o, in, 0, a0);
   auto a1 = ev::blank<std::remove_cvref_t<kern::AoQuality>>();
@@ -1233,7 +1302,7 @@ bool c112(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.shadow_to: kern::project_json::shadow_to
-bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::ShadowOptions const&>>();
   ev::take<ev::Struct<S_ShadowOptions>>(o, in, 0, a0);
   decltype(auto) r = kern::project_json::shadow_to(a0);
@@ -1242,7 +1311,7 @@ bool c113(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.shadow_from: kern::project_json::shadow_from
-bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::json::Value* a0 = ev::object<kern::json::Value>(o, in, 0, "v");
   if (!a0) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::ShadowOptions&>>();
@@ -1256,7 +1325,7 @@ bool c114(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.ao_to: kern::project_json::ao_to
-bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::AoOptions const&>>();
   ev::take<ev::Struct<S_AoOptions>>(o, in, 0, a0);
   decltype(auto) r = kern::project_json::ao_to(a0);
@@ -1265,7 +1334,7 @@ bool c115(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.ao_from: kern::project_json::ao_from
-bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::json::Value* a0 = ev::object<kern::json::Value>(o, in, 0, "v");
   if (!a0) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::AoOptions&>>();
@@ -1279,7 +1348,7 @@ bool c116(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.renderer_to: kern::project_json::renderer_to
-bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<kern::RendererOptions const&>>();
   ev::take<ev::Struct<S_RendererOptions>>(o, in, 0, a0);
   decltype(auto) r = kern::project_json::renderer_to(a0);
@@ -1288,7 +1357,7 @@ bool c117(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.project_json.renderer_from: kern::project_json::renderer_from
-bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c125(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::json::Value* a0 = ev::object<kern::json::Value>(o, in, 0, "r");
   if (!a0) return false;
   auto a1 = ev::blank<std::remove_cvref_t<kern::RendererOptions&>>();
@@ -1302,7 +1371,7 @@ bool c118(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.storage_host.read: kern::StorageHost::read
-bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c126(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::StorageHost>(o, in, 0, "storage_host");
   if (!self) return false;
   std::string a0;
@@ -1322,7 +1391,7 @@ bool c119(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.storage_host.write: kern::StorageHost::write
-bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::StorageHost>(o, in, 0, "storage_host");
   if (!self) return false;
   std::string a0;
@@ -1338,7 +1407,7 @@ bool c120(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.storage_host.remove: kern::StorageHost::remove
-bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c128(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::StorageHost>(o, in, 0, "storage_host");
   if (!self) return false;
   std::string a0;
@@ -1352,7 +1421,7 @@ bool c121(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.platform_storage: kern::platform_storage
-bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto a0 = ev::blank<std::remove_cvref_t<std::basic_string<char, std::char_traits<char>, std::allocator<char> >>>();
   ev::take<ev::Text>(o, in, 0, a0);
   decltype(auto) r = kern::platform_storage(std::move(a0));
@@ -1361,7 +1430,7 @@ bool c122(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.storage_name_ok: kern::storage_name_ok
-bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c130(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   std::string a0;
   ev::take<ev::Text>(o, in, 0, a0);
   decltype(auto) r = kern::storage_name_ok(a0);
@@ -1370,20 +1439,20 @@ bool c123(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.device_profile.make: kern::DeviceProfile::DeviceProfile
-bool c124(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c131(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::DeviceProfile>(std::unique_ptr<kern::DeviceProfile>(new kern::DeviceProfile()))));
   return true;
 }
 
 // engine.device_profile.release: kern::DeviceProfile::~DeviceProfile
-bool c125(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c132(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "device_profile", r)) return false;
   return ev::release_of<kern::DeviceProfile>(o, r, "device_profile", "DeviceProfile");
 }
 
 // engine.device_profile.name: kern::DeviceProfile::name
-bool c126(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c133(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::DeviceProfile>(o, in, 0, "device_profile");
   if (!self) return false;
   ev::give<ev::Text>(o, out, 0, self->name);
@@ -1391,7 +1460,7 @@ bool c126(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.device_profile.name@set: what stands at the place kern::DeviceProfile::name gives
-bool c126_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c133_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::DeviceProfile>(o, in, 0, "device_profile");
   if (!self) return false;
   ev::take<ev::Text>(o, in, 1, self->name);
@@ -1399,7 +1468,7 @@ bool c126_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.device_profile.renderer: kern::DeviceProfile::renderer
-bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c134(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   auto* self = ev::object<kern::DeviceProfile>(o, in, 0, "device_profile");
   if (!self) return false;
   ev::give<ev::Struct<S_RendererOptions>>(o, out, 0, self->renderer);
@@ -1407,7 +1476,7 @@ bool c127(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.device_profile.renderer@set: what stands at the place kern::DeviceProfile::renderer gives
-bool c127_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
+bool c134_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>&) {
   auto* self = ev::object<kern::DeviceProfile>(o, in, 0, "device_profile");
   if (!self) return false;
   ev::take<ev::Struct<S_RendererOptions>>(o, in, 1, self->renderer);
@@ -1415,7 +1484,7 @@ bool c127_set(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>
 }
 
 // engine.engine.make: kern::Engine::Engine
-bool c128(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c135(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::Renderer* a0 = ev::object<kern::Renderer>(o, in, 0, "renderer");
   if (!a0) return false;
   out[0] = Value::object(o.ref(o.own<kern::Engine>(std::unique_ptr<kern::Engine>(new kern::Engine(*a0)))));
@@ -1423,7 +1492,7 @@ bool c128(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.make_2: kern::Engine::Engine
-bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c136(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   kern::Renderer* a0 = ev::object<kern::Renderer>(o, in, 0, "renderer");
   if (!a0) return false;
   kern::AppHost* a1 = ev::object<kern::AppHost>(o, in, 1, "host");
@@ -1433,20 +1502,20 @@ bool c129(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& ou
 }
 
 // engine.engine.release: kern::Engine::~Engine
-bool c130(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c137(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "engine", r)) return false;
   return ev::release_of<kern::Engine>(o, r, "engine", "Engine");
 }
 
 // engine.input.make: kern::Input::Input
-bool c131(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c138(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   out[0] = Value::object(o.ref(o.own<kern::Input>(std::unique_ptr<kern::Input>(new kern::Input()))));
   return true;
 }
 
 // engine.input.release: kern::Input::~Input
-bool c132(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
+bool c139(EngineObjects& o, const std::vector<Value>& in, std::vector<Value>& out) {
   ObjectRef r;
   if (!ev::object_ref(o, in, 0, "input", r)) return false;
   return ev::release_of<kern::Input>(o, r, "input", "Input");
@@ -1465,6 +1534,12 @@ class Implements_AppHost final : public kern::AppHost {
     const std::vector<Value> kern_in{ev::Conv<ev::Text>::to(o_, kern_p0)};
     std::vector<Value> kern_out;
     by_->call("widgets", kern_in, kern_out);
+  }
+  decltype(std::declval<kern::AppHost&>().touch_controls(std::declval<std::basic_string_view<char, std::char_traits<char> >>())) touch_controls(std::basic_string_view<char, std::char_traits<char> > kern_p0) override {
+    if (!by_->has("touch_controls")) return kern::AppHost::touch_controls(kern_p0);
+    const std::vector<Value> kern_in{ev::Conv<ev::Text>::to(o_, kern_p0)};
+    std::vector<Value> kern_out;
+    by_->call("touch_controls", kern_in, kern_out);
   }
 
  private:
@@ -1578,131 +1653,138 @@ const EngineCall kCalls[] = {
     {"engine.input.wheel", &c9},
     {"engine.input.touches", &c10},
     {"engine.input.touch_count", &c11},
-    {"engine.input.focused", &c12},
-    {"engine.input.gamepad", &c13},
-    {"engine.input.key", &c14},
-    {"engine.input.pointer_move", &c15},
-    {"engine.input.pointer_buttons", &c16},
-    {"engine.input.add_wheel", &c17},
-    {"engine.input.touch", &c18},
-    {"engine.input.set_focus", &c19},
-    {"engine.input.set_pointer_locked", &c20},
-    {"engine.input.set_pixel_ratio", &c21},
-    {"engine.input.set_gamepad", &c22},
-    {"engine.input.end_frame", &c23},
-    {"engine.app_host.pointer_lock", &c24},
-    {"engine.app_host.widgets", &c25},
-    {"engine.platform_app_host", &c26},
-    {"engine.engine.host", &c27},
-    {"engine.engine.renderer", &c28},
-    {"engine.engine.input", &c29},
-    {"engine.engine.input_2", &c30},
-    {"engine.engine.profile", &c31},
-    {"engine.engine.set_profile", &c32},
-    {"engine.engine.mixer", &c33},
-    {"engine.engine.fetches", &c34},
-    {"engine.engine.action", &c35},
-    {"engine.engine.action_pressed", &c36},
-    {"engine.engine.axis", &c37},
-    {"engine.engine.save_int", &c38},
-    {"engine.engine.save_float", &c39},
-    {"engine.engine.save_bool", &c40},
-    {"engine.engine.save_text", &c41},
-    {"engine.engine.load_int", &c42},
-    {"engine.engine.load_float", &c43},
-    {"engine.engine.load_bool", &c44},
-    {"engine.engine.load_text", &c45},
-    {"engine.engine.saved", &c46},
-    {"engine.engine.erase_saved", &c47},
-    {"engine.engine.set_storage", &c48},
-    {"engine.engine.set_status", &c49},
-    {"engine.engine.ui_text", &c50},
-    {"engine.engine.ui_bar", &c51},
-    {"engine.engine.ui_button", &c52},
-    {"engine.engine.ui_menu", &c53},
-    {"engine.engine.ui_json", &c54},
-    {"engine.engine.ui_event", &c55},
-    {"engine.engine.ui_begin", &c56},
-    {"engine.engine.ui_end", &c57},
-    {"engine.engine.request_pointer_lock", &c58},
-    {"engine.engine.arg", &c59},
-    {"engine.engine.has_arg", &c60},
-    {"engine.engine.arg_number", &c61},
-    {"engine.engine.set_args", &c62},
-    {"engine.engine.width", &c63},
-    {"engine.engine.height", &c64},
-    {"engine.engine.aspect", &c65},
-    {"engine.engine.stats", &c66},
-    {"engine.engine.clear_color", &c67},
-    {"engine.engine.set_clear_color", &c68},
-    {"engine.engine.xr", &c69},
-    {"engine.engine.set_xr", &c70},
-    {"engine.engine.xr_eye", &c71},
-    {"engine.engine.set_xr_eye", &c72},
-    {"engine.engine.xr_forward", &c73},
-    {"engine.engine.set_xr_forward", &c74},
-    {"engine.engine.xr_room_forward", &c75},
-    {"engine.engine.set_xr_room_forward", &c76},
-    {"engine.engine.xr_head_yaw", &c77},
-    {"engine.engine.set_xr_head_yaw", &c78},
-    {"engine.engine.xr_follow_head", &c79},
-    {"engine.engine.set_xr_follow_head", &c80},
-    {"engine.engine.xr_hold_room", &c81},
-    {"engine.engine.set_xr_hold_room", &c82},
-    {"engine.engine.xr_full_room", &c83},
-    {"engine.engine.set_xr_full_room", &c84},
-    {"engine.engine.xr_room_up", &c85},
-    {"engine.engine.set_xr_room_up", &c86},
-    {"engine.engine.xr_vignette", &c87},
-    {"engine.engine.set_xr_vignette", &c88},
-    {"engine.engine.xr_vignette_mesh", &c89},
-    {"engine.engine.set_xr_vignette_mesh", &c90},
-    {"engine.engine.xr_scope", &c91},
-    {"engine.engine.set_xr_scope", &c92},
-    {"engine.engine.xr_scope_camera", &c93},
-    {"engine.engine.set_xr_scope_camera", &c94},
-    {"engine.engine.xr_scope_fbo", &c95},
-    {"engine.engine.set_xr_scope_fbo", &c96},
-    {"engine.engine.xr_scope_size", &c97},
-    {"engine.engine.set_xr_scope_size", &c98},
-    {"engine.engine.stereo", &c99},
-    {"engine.engine.set_stereo", &c100},
-    {"engine.engine.stereo_ipd", &c101},
-    {"engine.engine.set_stereo_ipd", &c102},
-    {"engine.engine.stereo_cross", &c103},
-    {"engine.engine.set_stereo_cross", &c104},
-    {"engine.app.extensions", &c105},
-    {"engine.app.start", &c106},
-    {"engine.app.update", &c107},
-    {"engine.app.resized", &c108},
-    {"engine.app.stop", &c109},
-    {"engine.project_json.num", &c110},
-    {"engine.project_json.quality_name", &c111},
-    {"engine.project_json.quality_of", &c112},
-    {"engine.project_json.shadow_to", &c113},
-    {"engine.project_json.shadow_from", &c114},
-    {"engine.project_json.ao_to", &c115},
-    {"engine.project_json.ao_from", &c116},
-    {"engine.project_json.renderer_to", &c117},
-    {"engine.project_json.renderer_from", &c118},
-    {"engine.storage_host.read", &c119},
-    {"engine.storage_host.write", &c120},
-    {"engine.storage_host.remove", &c121},
-    {"engine.platform_storage", &c122},
-    {"engine.storage_name_ok", &c123},
-    {"engine.device_profile.make", &c124},
-    {"engine.device_profile.release", &c125},
-    {"engine.device_profile.name", &c126},
-    {"engine.device_profile.renderer", &c127},
-    {"engine.engine.make", &c128},
-    {"engine.engine.make_2", &c129},
-    {"engine.engine.release", &c130},
-    {"engine.input.make", &c131},
-    {"engine.input.release", &c132},
-    {"engine.device_profile.name@get", &c126},
-    {"engine.device_profile.name@set", &c126_set},
-    {"engine.device_profile.renderer@get", &c127},
-    {"engine.device_profile.renderer@set", &c127_set},
+    {"engine.input.touch_at", &c12},
+    {"engine.input.safe_area", &c13},
+    {"engine.input.focused", &c14},
+    {"engine.input.gamepad", &c15},
+    {"engine.input.key", &c16},
+    {"engine.input.pointer_move", &c17},
+    {"engine.input.pointer_buttons", &c18},
+    {"engine.input.add_wheel", &c19},
+    {"engine.input.touch", &c20},
+    {"engine.input.set_focus", &c21},
+    {"engine.input.set_pointer_locked", &c22},
+    {"engine.input.set_pixel_ratio", &c23},
+    {"engine.input.set_safe_area", &c24},
+    {"engine.input.set_gamepad", &c25},
+    {"engine.input.end_frame", &c26},
+    {"engine.app_host.pointer_lock", &c27},
+    {"engine.app_host.widgets", &c28},
+    {"engine.app_host.touch_controls", &c29},
+    {"engine.platform_app_host", &c30},
+    {"engine.engine.host", &c31},
+    {"engine.engine.renderer", &c32},
+    {"engine.engine.input", &c33},
+    {"engine.engine.input_2", &c34},
+    {"engine.engine.profile", &c35},
+    {"engine.engine.set_profile", &c36},
+    {"engine.engine.mixer", &c37},
+    {"engine.engine.fetches", &c38},
+    {"engine.engine.action", &c39},
+    {"engine.engine.action_pressed", &c40},
+    {"engine.engine.axis", &c41},
+    {"engine.engine.save_int", &c42},
+    {"engine.engine.save_float", &c43},
+    {"engine.engine.save_bool", &c44},
+    {"engine.engine.save_text", &c45},
+    {"engine.engine.load_int", &c46},
+    {"engine.engine.load_float", &c47},
+    {"engine.engine.load_bool", &c48},
+    {"engine.engine.load_text", &c49},
+    {"engine.engine.saved", &c50},
+    {"engine.engine.erase_saved", &c51},
+    {"engine.engine.set_storage", &c52},
+    {"engine.engine.set_status", &c53},
+    {"engine.engine.ui_text", &c54},
+    {"engine.engine.ui_bar", &c55},
+    {"engine.engine.ui_button", &c56},
+    {"engine.engine.ui_menu", &c57},
+    {"engine.engine.ui_json", &c58},
+    {"engine.engine.ui_event", &c59},
+    {"engine.engine.ui_begin", &c60},
+    {"engine.engine.ui_end", &c61},
+    {"engine.engine.view_size", &c62},
+    {"engine.engine.set_view_size", &c63},
+    {"engine.engine.request_pointer_lock", &c64},
+    {"engine.engine.show_touch_controls", &c65},
+    {"engine.engine.arg", &c66},
+    {"engine.engine.has_arg", &c67},
+    {"engine.engine.arg_number", &c68},
+    {"engine.engine.set_args", &c69},
+    {"engine.engine.width", &c70},
+    {"engine.engine.height", &c71},
+    {"engine.engine.aspect", &c72},
+    {"engine.engine.stats", &c73},
+    {"engine.engine.clear_color", &c74},
+    {"engine.engine.set_clear_color", &c75},
+    {"engine.engine.xr", &c76},
+    {"engine.engine.set_xr", &c77},
+    {"engine.engine.xr_eye", &c78},
+    {"engine.engine.set_xr_eye", &c79},
+    {"engine.engine.xr_forward", &c80},
+    {"engine.engine.set_xr_forward", &c81},
+    {"engine.engine.xr_room_forward", &c82},
+    {"engine.engine.set_xr_room_forward", &c83},
+    {"engine.engine.xr_head_yaw", &c84},
+    {"engine.engine.set_xr_head_yaw", &c85},
+    {"engine.engine.xr_follow_head", &c86},
+    {"engine.engine.set_xr_follow_head", &c87},
+    {"engine.engine.xr_hold_room", &c88},
+    {"engine.engine.set_xr_hold_room", &c89},
+    {"engine.engine.xr_full_room", &c90},
+    {"engine.engine.set_xr_full_room", &c91},
+    {"engine.engine.xr_room_up", &c92},
+    {"engine.engine.set_xr_room_up", &c93},
+    {"engine.engine.xr_vignette", &c94},
+    {"engine.engine.set_xr_vignette", &c95},
+    {"engine.engine.xr_vignette_mesh", &c96},
+    {"engine.engine.set_xr_vignette_mesh", &c97},
+    {"engine.engine.xr_scope", &c98},
+    {"engine.engine.set_xr_scope", &c99},
+    {"engine.engine.xr_scope_camera", &c100},
+    {"engine.engine.set_xr_scope_camera", &c101},
+    {"engine.engine.xr_scope_fbo", &c102},
+    {"engine.engine.set_xr_scope_fbo", &c103},
+    {"engine.engine.xr_scope_size", &c104},
+    {"engine.engine.set_xr_scope_size", &c105},
+    {"engine.engine.stereo", &c106},
+    {"engine.engine.set_stereo", &c107},
+    {"engine.engine.stereo_ipd", &c108},
+    {"engine.engine.set_stereo_ipd", &c109},
+    {"engine.engine.stereo_cross", &c110},
+    {"engine.engine.set_stereo_cross", &c111},
+    {"engine.app.extensions", &c112},
+    {"engine.app.start", &c113},
+    {"engine.app.update", &c114},
+    {"engine.app.resized", &c115},
+    {"engine.app.stop", &c116},
+    {"engine.project_json.num", &c117},
+    {"engine.project_json.quality_name", &c118},
+    {"engine.project_json.quality_of", &c119},
+    {"engine.project_json.shadow_to", &c120},
+    {"engine.project_json.shadow_from", &c121},
+    {"engine.project_json.ao_to", &c122},
+    {"engine.project_json.ao_from", &c123},
+    {"engine.project_json.renderer_to", &c124},
+    {"engine.project_json.renderer_from", &c125},
+    {"engine.storage_host.read", &c126},
+    {"engine.storage_host.write", &c127},
+    {"engine.storage_host.remove", &c128},
+    {"engine.platform_storage", &c129},
+    {"engine.storage_name_ok", &c130},
+    {"engine.device_profile.make", &c131},
+    {"engine.device_profile.release", &c132},
+    {"engine.device_profile.name", &c133},
+    {"engine.device_profile.renderer", &c134},
+    {"engine.engine.make", &c135},
+    {"engine.engine.make_2", &c136},
+    {"engine.engine.release", &c137},
+    {"engine.input.make", &c138},
+    {"engine.input.release", &c139},
+    {"engine.device_profile.name@get", &c133},
+    {"engine.device_profile.name@set", &c133_set},
+    {"engine.device_profile.renderer@get", &c134},
+    {"engine.device_profile.renderer@set", &c134_set},
 };
 const EngineCalls kAll(kCalls, std::size(kCalls));
 

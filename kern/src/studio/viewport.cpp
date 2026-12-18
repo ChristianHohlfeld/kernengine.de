@@ -649,6 +649,7 @@ bool Studio::touch_pointer(u32 type, i32 id, f32 x, f32 y, f64 time_ms) {
       touch();
     }
   }
+  if (project_play_) return project_touch(type, id, x, y);   // (Play Project: the game's fingers)
   if (play_ != PlayState::playing || ejected_) return free_touch_pointer(type, id, x, y, time_ms);
   return touch_ctl_.pointer(type, id, x, y, time_ms);
 }

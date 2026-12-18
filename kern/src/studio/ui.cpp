@@ -1156,6 +1156,9 @@ json::Value Studio::status() {
     json::Value widgets;
     if (!json::parse(project_play_->host.widgets_json(), widgets)) widgets = json::Value::array();
     pp.set("widgets", std::move(widgets));
+    // (the game's controls for fingers, as it laid them out: drawn like the editor's own - status.touch)
+    if (json::Value controls; input_.touch() && json::parse(project_play_->host.touch_controls_json(), controls) && controls.is_object())
+      pp.set("touch", std::move(controls));
     pp.set("logic", program_logic(project_program()));
     s.set("projectPlay", std::move(pp));
   }
@@ -1688,7 +1691,7 @@ json::Value Studio::run(const json::Value& c) {
     pad_start_ = c["start"].as_bool();
     return ok();
   }
-  if (name == "touchRelease") { touch_ctl_.release_all(); return ok(); }
+  if (name == "touchRelease") { touch_ctl_.release_all(); project_touch_release(); return ok(); }
   if (name == "device") {
     // What the page knows about the device and which one was used last (SpawnCity's rules:
     // touch switches to touch, a mouse only on a fine-pointer device, any key to desktop).

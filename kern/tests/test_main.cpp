@@ -19987,6 +19987,34 @@ TEST(studio_play_project) {
   CHECK(f.cmd(R"({"cmd":"projectUi","id":"ende","index":0})")["ok"].as_bool());
   f.frames(1);
   CHECK(var("Ende").as_bool());
+  // fingers on the viewport are the game's (Input::touch_at, in its pixels), not the editor's own controls; the picture
+  // the game has is the viewport (Engine::view_size); what it shows of its controls (Engine::show_touch_controls) is in
+  // the status for the page to draw; no finger left on the glass lifts each
+  {
+    Engine& engine = *f.s->project_engine();
+    const Vec2 view = engine.view_size();
+    CHECK(view.x > 0 && view.y > 0 && view.x <= static_cast<f32>(engine.renderer().width()) && view.y <= static_cast<f32>(engine.renderer().height()));
+    engine.set_view_size({320, 200});   // (what AppRuntime::set_view says each frame: the part the host gives)
+    CHECK(engine.view_size().x == 320 && engine.view_size().y == 200);
+    f.frames(1);
+    CHECK(engine.view_size().x == view.x && engine.view_size().y == view.y);
+    CHECK(engine.input().touch_count() == 0 && f.s->status()["projectPlay"]["touch"].is_null());
+    CHECK(f.s->touch_pointer(0, 7, 40, 30, 0));
+    const f32 ratio = engine.input().pixel_ratio();
+    kern::Touch t = engine.input().touch_at(0);
+    CHECK(engine.input().touch_count() == 1 && t.id == 7 && t.began && std::fabs(t.position.x - 40 * ratio) < 1e-3f && std::fabs(t.position.y - 30 * ratio) < 1e-3f);
+    CHECK(f.s->touch_pointer(1, 7, 60, 30, 16));
+    t = engine.input().touch_at(0);
+    CHECK(t.id == 7 && std::fabs(t.position.x - 60 * ratio) < 1e-3f && engine.input().touch_at(kern::kMaxTouches).id < 0);
+    engine.show_touch_controls(R"({"move":{"x":10,"y":20,"size":96,"kx":0,"ky":0,"live":true,"label":"","accent":false},"look":{"x":200,"y":20,"size":96,"kx":0,"ky":0,"live":false,"label":"","accent":false},"buttons":[]})");
+    json::Value shown = f.s->status();
+    CHECK(shown["input"]["device"].as_string() == "touch" && shown["projectPlay"]["touch"]["move"]["size"].as_number() == 96 && shown["touch"].is_null());
+    engine.show_touch_controls("null");
+    shown = f.s->status();
+    CHECK(shown["projectPlay"]["touch"].is_null());
+    CHECK(f.cmd(R"({"cmd":"touchRelease"})")["ok"].as_bool() && engine.input().touch_count() == 0);
+    CHECK(f.s->touch_pointer(0, 8, 5, 5, 32) && f.s->touch_pointer(2, 8, 5, 5, 48) && engine.input().touch_count() == 0);
+  }
   // a key the editor would take (Ctrl+Z is undo, KeyF focuses) is the game's while it plays
   CHECK(f.s->key("f", "KeyF", true, 0, false)["handled"].as_bool());
   f.s->key("f", "KeyF", false, 0, false);

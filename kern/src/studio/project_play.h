@@ -20,11 +20,16 @@ class StudioAppHost final : public AppHost {
   bool preview = false;   // the editor's preview of the game's world: no pointer lock (its widgets: kept, not shown)
   void pointer_lock(bool lock) override;
   void widgets(std::string_view json) override;
+  void touch_controls(std::string_view json) override { touch_controls_ = std::string(json); }
   const std::string& widgets_json() const { return widgets_; }
+  /// The game's controls for fingers as it laid them out (Engine::show_touch_controls; "null": none) - Studio::status,
+  /// the page draws them over the viewport as it draws the editor's own.
+  const std::string& touch_controls_json() const { return touch_controls_; }
 
  private:
   Studio& studio_;
   std::string widgets_ = "[]";
+  std::string touch_controls_ = "null";
 };
 
 /// The project's program on an app runtime of the editor's renderer (AppRuntime in a host: the renderer runs already)

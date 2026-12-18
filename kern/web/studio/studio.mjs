@@ -801,7 +801,9 @@ class StudioPage {
         }
       }
       // Engine touch controls (only on the active viewport while playing on a touch device).
-      if (active && st.touch) { (this.touchOverlay ||= new TouchOverlay(v.el)).attach(v.el); this.touchOverlay.update(st.touch); }
+      // (the editor's own controls of a level's player, or those a project's game lays out: Engine::show_touch_controls)
+      const fingers = st.touch || st.projectPlay?.touch;
+      if (active && fingers) { (this.touchOverlay ||= new TouchOverlay(v.el)).attach(v.el); this.touchOverlay.update(fingers); }
       else if (active) this.touchOverlay?.update(null);
       // Info line.
       let info = "";

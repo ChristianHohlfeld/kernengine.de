@@ -1013,10 +1013,14 @@ def qtype(n):
     spelled = t.get("qualType", "")
     if spelled and WHOLE64.search(spelled) and not UNSPELLED.search(spelled):
         return spelled
-    wide = wide_spelled(spelled) if spelled and not UNSPELLED.search(spelled) else None
+    desugared = t.get("desugaredQualType")
+    # (a name of the program's 64-bit numbers only where the type is one of them: a name is sugar - the compiler gives
+    # what it stands for -, and that holds a 64-bit whole number. Not by its last name alone: `Kind` of an enum in a
+    # class of the game is not the engine's EngineObjects::Kind, a u64)
+    wide = wide_spelled(spelled) if spelled and not UNSPELLED.search(spelled) and desugared and re.search(r"\blong\b|int64_t", desugared) else None
     if wide is not None:
         return wide
-    return t.get("desugaredQualType") or spelled
+    return desugared or spelled
 
 
 SKIP = ("ParenExpr", "ExprWithCleanups", "MaterializeTemporaryExpr", "CXXBindTemporaryExpr", "ConstantExpr", "SubstNonTypeTemplateParmExpr", "FullExpr")
