@@ -89,10 +89,8 @@ Lange Menüs scrollen, und auf Touch sind die Zeilen 40 px hoch.
   Logic-Editor. Während Simulate/Play stehen dort Pause, Stop und Eject (bzw. Play zum Übernehmen des
   Spielers); Knöpfe, die im aktuellen Zustand nichts tun, sind ausgeblendet, die übrigen haben
   Touch-Größe (mind. 38 px).
-- Play auf Touch-Geräten füllt den ganzen Bildschirm; oben links stehen **EXIT** (Stop),
-  **PAUSE**/**RESUME** und **FULL**/**WINDOW**: das Vollbild des Browsers ein und aus (F11 gibt es dort nicht; wo der
-  Browser kein Vollbild kennt – Safari auf dem iPhone –, fehlt der Knopf). Das Spiel eines Projekts (Play Project) hat
-  den Bildschirm ebenso, mit EXIT und FULL; PAUSE hat es nicht – eine App läuft oder ist gestoppt.
+- Play auf Touch-Geräten füllt den ganzen Bildschirm; oben links stehen **EXIT** (Stop) und
+  **PAUSE**/**RESUME**.
 
 ## Steuerung
 
@@ -164,9 +162,6 @@ Ein Projekt, das auf der Seite liegt, öffnet ein Link ohne Dateiauswahl: `?proj
 `?project=/kern/games/murmel/murmel.kproject`) oder ein Name - `kernengine.de/editor/?project=spawncity` öffnet SpawnCity
 (`editor/projects/spawncity/`, mit jedem Deploy aktuell). Die Levels liest der Editor neben der Projektdatei; die Adresse
 einer anderen Seite lehnt er ab.
-Der Editor merkt sich, woher so ein Projekt kam (seine Adresse auf der Seite, nicht seinen Text): Beim nächsten Start
-ohne Link öffnet er mit dem Level der letzten Sitzung auch dieses Projekt wieder, neu gelesen von dort. Ein Projekt aus
-gewählten Dateien kann er nicht wieder lesen; dort kommt das Level allein zurück.
 
 - **Levels**: ein Pfad je Level (relativ zur Projekt-Datei); der angehakte ist das Start-Level. Ein Pfad steht einmal.
 - **Program Blueprints**: hinzufügen (Name, optional als Bibliothek), umbenennen, entfernen; ein Klick öffnet ihn im
@@ -537,9 +532,6 @@ Im Graphen:
   - Ctrl+Ziehen nimmt die Drähte eines Pins auf und hängt sie um.
   - Alt+Klick trennt.
   - Doppelklick auf einen Draht setzt einen Reroute-Knoten.
-  - Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion, wie in Unreal: ihr Blatt, oder – bei einer
-    Funktion einer Bibliothek – den Blueprint der Bibliothek auf diesem Blatt. Der Aufruf ist ein Knoten, der Rumpf steht
-    eine Ebene tiefer; nichts davon ist nur Text.
 - **Rechtsklick (Touch: langer Druck):**
   - Leere Fläche: „All Actions for this Blueprint“ mit aufklappbaren Kategorien und Suche.
   - Knoten: Ausschneiden/Kopieren/Duplizieren, Links trennen, Kommentar, Ausrichten/Verteilen, Breakpoint.

@@ -38,7 +38,7 @@ const LANG = i18nPickLanguage();
 document.documentElement.lang = LANG;
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"Book","name":"Kern – Das Buch","alternateName":"Kern: Die Engine, Kern Studio, ein Laufroboter und der Lehrer","author":{"@type":"Person","name":"Christian Heinrich Hohlfeld","url":"https://christianhohlfeld.com"},"inLanguage":"de","bookFormat":"https://schema.org/Hardcover","isbn":"9798164877255","offers":{"@type":"Offer","price":"59.90","priceCurrency":"EUR","availability":"https://schema.org/InStock","url":"https://www.amazon.de/s?k=9798164877255"},"image":"https://kernengine.de/img/buch-cover.jpg","url":"https://kernengine.de/","workExample":[{"@type":"Book","inLanguage":"en","name":"Kern – The Book","bookFormat":"https://schema.org/Hardcover"}]}
+{"@context":"https://schema.org","@type":"Book","name":"Kern – Das Buch","alternateName":"Kern: Die Engine, Kern Studio, ein Laufroboter und der Lehrer","author":{"@type":"Person","name":"Christian Heinrich Hohlfeld","url":"https://christianhohlfeld.com"},"inLanguage":"de","bookFormat":"https://schema.org/Hardcover","isbn":"9798164877255","image":"https://kernengine.de/img/buch-cover.jpg","url":"https://kernengine.de/","workExample":[{"@type":"Book","inLanguage":"en","name":"Kern – The Book","bookFormat":"https://schema.org/Hardcover"}]}
 </script>
 <style>
 /* No third-party fonts, no trackers, no cookies: system fonts only. */
@@ -230,9 +230,10 @@ footer a { color: var(--muted); }
         <h1 data-en="Build your own 3D engine – and teach a <em>robot to walk</em>.">Bau deine eigene 3D-Engine – und bring einem <em>Roboter das Laufen</em> bei.</h1>
         <p class="lede" data-en="Kern is a game engine in pure C++ that runs in the browser: graphics, physics, sound, a complete editor and a walking robot that walks, jumps and kicks a ball with neural networks. This book explains every line of it – and you can try the engine right now.">Kern ist eine Game-Engine in reinem C++, die im Browser läuft: Grafik, Physik, Sound, ein kompletter Editor und ein Laufroboter, der mit neuronalen Netzen geht, springt und einen Ball kickt. Dieses Buch erklärt jede Zeile davon – und die Engine kannst du jetzt gleich ausprobieren.</p>
         <div class="cta">
-          <a class="btn primary" data-buy="de" data-buy-follow href="https://www.amazon.de/s?k=9798164877255" rel="noopener" data-en="Reserve the book">Bei Amazon bestellen – 59,90 €</a>
+          <a class="btn primary" data-buy="de" data-buy-follow href="#ausgaben" data-en="Reserve the book">Buch vormerken</a>
           <a class="btn ghost" href="./editor/" data-en="Open the editor in your browser">Editor im Browser öffnen</a>
         </div>
+        <p class="buy-note" data-note="de" data-note-follow data-en="Coming as a hardcover on Amazon. Reserving means you get a message as soon as the book can be ordered. It costs nothing and commits you to nothing.">Erscheint als Hardcover bei Amazon. Vormerken heißt: Du bekommst eine Nachricht, sobald das Buch bestellbar ist. Kostet nichts und verpflichtet zu nichts.</p>
         <div class="facts">
           <span data-en="<b>17 chapters</b> + 4 appendices"><b>17 Kapitel</b> + 4 Anhänge</span>
           <span data-en="<b>Hardcover</b> 7 × 10 in"><b>Hardcover</b> 17,8 × 25,4 cm</span>
@@ -287,7 +288,7 @@ footer a { color: var(--muted); }
       <li><a href="./kern/examples/hello/"><b>hello</b><span data-en="The smallest Kern game: 64 boxes, shadows, click selection, about 90 lines of C++.">Das kleinste Kern-Spiel: 64 Boxen, Schatten, Klick-Auswahl, rund 90 Zeilen C++.</span></a></li>
       <li><a href="./kern/examples/orbrun/"><b>Orb Run in C++</b><span data-en="City, driving physics, traffic and day-night as a pure C++ program.">Stadt, Fahrphysik, Verkehr und Tag-Nacht als reines C++-Programm.</span></a></li>
     </ul>
-    <div class="cta"><a class="btn primary" data-buy="de" data-buy-follow href="https://www.amazon.de/s?k=9798164877255" rel="noopener" data-en="Reserve the book">Bei Amazon bestellen – 59,90 €</a><a class="btn line" href="./editor/" data-en="Open the editor">Editor öffnen</a></div>
+    <div class="cta"><a class="btn primary" data-buy="de" data-buy-follow href="#ausgaben" data-en="Reserve the book">Buch vormerken</a><a class="btn line" href="./editor/" data-en="Open the editor">Editor öffnen</a></div>
   </div>
 </section>
 
@@ -371,7 +372,8 @@ footer a { color: var(--muted); }
         <h3 lang="de">Kern – Das Buch</h3>
         <div class="price" data-en="€59.90">59,90 €</div>
         <div class="meta" data-en="Hardcover · 17.8 × 25.4 cm · ISBN 979-8-1648-7725-5<br>Fixed retail price in Germany">Hardcover · 17,8 × 25,4 cm · ISBN 979-8-1648-7725-5<br>Gebundener Ladenpreis in Deutschland</div>
-        <a class="btn primary" data-buy="de" href="https://www.amazon.de/s?k=9798164877255" rel="noopener" data-en="Order the German edition on Amazon">Bei Amazon bestellen – 59,90 €</a>
+        <a class="btn primary" data-buy="de" href="#ausgaben" data-en="Reserve the German edition">Buch vormerken</a>
+        <p class="meta" data-note="de" style="margin:0" data-en="Coming to Amazon. We’ll tell you the day it can be ordered.">Erscheint bei Amazon. Du bekommst eine Nachricht, sobald es bestellbar ist.</p>
       </div>
       <div class="ed" lang="en" data-ed="en">
         <div class="eyebrow">English edition</div>
@@ -390,8 +392,8 @@ footer a { color: var(--muted); }
     <div class="eyebrow" data-en="Questions">Fragen</div>
     <h2 id="faq-h" data-en="Frequently asked questions">Häufige Fragen</h2>
     <details><summary data-en="The software is free – why should I buy the book?">Die Software ist kostenlos – warum sollte ich das Buch kaufen?</summary><p data-en="The code shows what the engine does. The book explains why: which decisions are behind the renderer, the physics and the training, which alternatives were rejected and how the parts work together. On top of that come three foundations appendices that explain rendering, physics and neural networks from scratch.">Der Code zeigt, was die Engine tut. Das Buch erklärt, warum: welche Entscheidungen hinter Renderer, Physik und Training stehen, welche Alternativen verworfen wurden und wie die Teile zusammenspielen. Dazu kommen drei Grundlagen-Anhänge, die Rendering, Physik und neuronale Netze von Null an erklären.</p></details>
-    <details><summary data-en="Where do I get the book?">Wo bekomme ich das Buch?</summary><p data-en="The German edition is available as a hardcover on Amazon, under the author’s name Christian Heinrich Hohlfeld or the ISBN 979-8-1648-7725-5. The English edition follows: when you reserve it, you send a short email and get a reply as soon as it can be ordered. Your address is used only for that and deleted afterwards.">Als Hardcover bei Amazon, unter dem Autorennamen Christian Heinrich Hohlfeld oder der ISBN 979-8-1648-7725-5. Die englische Ausgabe folgt: Wer sie vormerkt, schickt eine kurze E-Mail und bekommt eine Antwort, sobald sie bestellbar ist. Die Adresse wird nur dafür verwendet und danach gelöscht.</p></details>
-    <details><summary data-en="Is the book also available as an e-book?">Gibt es das Buch auch als E-Book?</summary><p data-en="For now it is a hardcover. If you would like an e-book, write to <a href=&quot;mailto:chris.hohlfeld@gmail.com?subject=Kern%20e-book&quot;>chris.hohlfeld@gmail.com</a> – enough demand decides.">Bisher gibt es das Hardcover. Wenn du ein E-Book möchtest, schreib an <a href="mailto:chris.hohlfeld@gmail.com?subject=Kern%20E-Book">chris.hohlfeld@gmail.com</a> – genug Nachfrage entscheidet.</p></details>
+    <details><summary data-en="What does “reserve” mean?">Was heißt „vormerken“?</summary><p data-en="Amazon does not offer pre-orders for printed books. When you reserve the book, you send a short email and get a reply as soon as it can be ordered. Your address is used only for that and deleted afterwards.">Amazon bietet für gedruckte Bücher keine Vorbestellung an. Wenn du das Buch vormerkst, schickst du eine kurze E-Mail und bekommst eine Antwort, sobald es bestellbar ist. Deine Adresse wird nur dafür verwendet und danach gelöscht.</p></details>
+    <details><summary data-en="Is the book also available as an e-book?">Gibt es das Buch auch als E-Book?</summary><p data-en="At launch it comes out as a hardcover. If you would like an e-book, say so when you reserve – enough demand decides.">Zum Start erscheint es als Hardcover. Wenn du ein E-Book möchtest, schreib es beim Vormerken dazu – genug Nachfrage entscheidet.</p></details>
     <details><summary data-en="Do I need a powerful computer?">Brauche ich einen starken Rechner?</summary><p data-en="No. Kern runs in any up-to-date browser with WebGL2, on desktop, tablet and phone. An ordinary laptop is enough to build it from source.">Nein. Kern läuft in jedem aktuellen Browser mit WebGL2, auf Desktop, Tablet und Handy. Für das Bauen aus dem Quellcode reicht ein normaler Laptop.</p></details>
     <details><summary data-en="May I use Kern for commercial projects?">Darf ich Kern für kommerzielle Projekte nutzen?</summary><p data-en="<b>Yes.</b> Kern is open source under the Apache License 2.0. You may use, modify and sell the engine free of charge in your own games, apps and products – without license fees and without revenue sharing."><b>Ja.</b> Kern ist Open Source unter der Apache License 2.0. Du darfst die Engine kostenlos für eigene Spiele, Apps und Produkte verwenden, verändern und verkaufen – ohne Lizenzgebühren und ohne Umsatzbeteiligung.</p><p data-en="Two things are excepted: the 3D model of the little robot (Micro Duck) belongs to Pollen Robotics and may only be used non-commercially – so for commercial projects there is a build without this model, a single switch when building. And you may not use the name “Kern” or the logo for your own product.">Zwei Dinge sind ausgenommen: Das 3D-Modell des kleinen Roboters (Micro Duck) gehört Pollen Robotics und darf nur nicht kommerziell genutzt werden – für kommerzielle Projekte gibt es deshalb eine Version ohne dieses Modell, ein Schalter beim Bauen. Und den Namen „Kern“ und das Logo darfst du nicht für dein eigenes Produkt verwenden.</p><p data-en="Courses and integration support for schools and companies are available on request.">Für Schulen und Unternehmen gibt es Kurse und Unterstützung bei der Integration auf Anfrage.</p></details>
     <details><summary data-en="Is this a Pollen Robotics or Hugging Face product?">Ist das ein Produkt von Pollen Robotics oder Hugging Face?</summary><p data-en="No. Kern is an independent project. The Micro Duck is a robot by Pollen Robotics; Kern uses its openly published models and networks under their licenses.">Nein. Kern ist ein unabhängiges Projekt. Die Micro Duck ist ein Roboter von Pollen Robotics; Kern nutzt dessen offen veröffentlichte Modelle und Netze unter ihren Lizenzen.</p></details>
@@ -401,7 +403,8 @@ footer a { color: var(--muted); }
 <section class="final" aria-labelledby="final-h">
   <div class="wrap">
     <h2 id="final-h" data-en="The engine already runs. The book explains how.">Die Engine läuft schon. Das Buch erklärt, wie.</h2>
-    <div class="cta"><a class="btn primary" data-buy="de" data-buy-follow href="https://www.amazon.de/s?k=9798164877255" rel="noopener" data-en="Reserve the book">Bei Amazon bestellen – 59,90 €</a><a class="btn ghost" href="./editor/" data-en="Open the editor">Editor öffnen</a></div>
+    <div class="cta"><a class="btn primary" data-buy="de" data-buy-follow href="#ausgaben" data-en="Reserve the book">Buch vormerken</a><a class="btn ghost" href="./editor/" data-en="Open the editor">Editor öffnen</a></div>
+    <p class="buy-note" data-note="de" data-note-follow data-en="You get a message as soon as the hardcover can be ordered on Amazon.">Du bekommst eine Nachricht, sobald das Hardcover bei Amazon bestellbar ist.</p>
   </div>
 </section>
 </main>
@@ -421,12 +424,12 @@ footer a { color: var(--muted); }
   </div>
 </footer>
 
-<div class="bar" aria-label="Schnellzugriff" data-en-aria-label="Quick access"><a class="btn primary" data-buy="de" data-buy-follow href="https://www.amazon.de/s?k=9798164877255" rel="noopener" data-en="Reserve the book">Bei Amazon bestellen – 59,90 €</a><a class="btn ghost" href="./editor/">Editor</a></div>
+<div class="bar" aria-label="Schnellzugriff" data-en-aria-label="Quick access"><a class="btn primary" data-buy="de" data-buy-follow href="#ausgaben" data-en="Reserve the book">Buch vormerken</a><a class="btn ghost" href="./editor/">Editor</a></div>
 
 <script>
-// English: the texts and attributes from data-en / data-en-<attr>. The general buttons and notes
-// (data-buy-follow, data-note-follow) are then the English edition's - reserved until it is on Amazon -,
-// which comes first and is highlighted; the German edition is ordered in its own card.
+// English: the texts and attributes from data-en / data-en-<attr>. The general "Reserve the book"
+// buttons and notes (data-buy-follow, data-note-follow) then reserve the English edition, which comes
+// first and is highlighted; the German edition stays reservable in its own card.
 if (LANG === "en") {
   for (const el of document.querySelectorAll("*")) {
     for (const at of [...el.attributes]) {
@@ -454,11 +457,10 @@ document.getElementById("langBtn").addEventListener("click", () => {
   location.replace(u.href);
 });
 
-// Wo eine Ausgabe bei Amazon zu kaufen ist. Die deutsche ist erschienen (Chris, 17.12.2026): der Link
-// sucht bei Amazon nach ihrer ISBN und trifft genau dieses Buch; den Produktlink (…/dp/…) kann man hier
-// stattdessen eintragen. Solange eine Ausgabe keinen Link hat, merkt ihr Knopf sie per E-Mail vor.
+// Sobald das Buch bei Amazon live ist: die Produktlinks hier eintragen. Dann werden alle
+// "Vormerken"-Knöpfe zu "Bestellen" und führen direkt zu Amazon.
 const AMAZON = {
-  de: "https://www.amazon.de/s?k=9798164877255",
+  de: "",   // z. B. https://www.amazon.de/dp/…
   en: ""    // e.g. https://www.amazon.com/dp/…
 };
 const MAIL = "chris.hohlfeld@gmail.com";

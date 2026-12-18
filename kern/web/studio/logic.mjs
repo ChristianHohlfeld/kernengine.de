@@ -2469,13 +2469,7 @@ export class LogicEditor {
     if (node && !e.target.closest(".lg-row, input, select")) {
       const n = this.data.nodes.find(x => x.id === +node.dataset.id);
       const variable = (n?.params || []).find(p => p.key === "variable")?.value;
-      // (a call of a function: its graph opens, as in Unreal - the function's own sheet, or the library that has it, on
-      // that function; a function of another actor's Blueprint has no body here)
-      const called = ["func.call", "func.pure", "func.call_on"].includes(n?.type) ? (n.params || []).find(p => p.key === "function")?.value : null;
-      const fn = called ? this.fn(called) : null;
       if (variable) this.selectVariable(variable);
-      else if (fn?.from) this.cmd({cmd: "logicOpen", program: fn.from, function: called});
-      else if (fn && !fn.external) this.focusFunction(called);
       else if (this.phone) this.togglePanel("details");
     }
   }
@@ -2843,7 +2837,7 @@ export const LOGIC_STYLE = `
 .lg-add:hover{background:#2f6f2f;border-color:#4c9c4c}
 .lg-add .lg-i{width:12px;height:12px}
 .lg-sec-b{padding:3px 0}
-.lg-item{position:relative;display:flex;align-items:center;gap:7px;min-height:26px;padding:2px 10px 2px 14px;cursor:pointer;user-select:none}
+.lg-item{display:flex;align-items:center;gap:7px;min-height:26px;padding:2px 10px 2px 14px;cursor:pointer;user-select:none}
 .lg-item:hover{background:var(--lg-hi)}.lg-item.on{background:#24384f}
 .lg-item .lg-i{width:14px;height:14px;opacity:.85}
 .lg-vn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2852,10 +2846,7 @@ export const LOGIC_STYLE = `
 .lg-pill{display:inline-block;width:20px;height:9px;border-radius:5px;background:var(--c);flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
 .lg-pill.big{width:26px;height:12px;margin-right:6px}
 .lg-acts{display:none;gap:3px}
-/* (the row keeps its size under the pointer: its buttons lie over the hint, which stays in the layout - a hint of several
-   lines taken out made the row lower, the list moved under the pointer, the next row took the hover: the list shook) */
-.lg-item:hover .lg-acts{display:flex;position:absolute;right:10px;top:50%;transform:translateY(-50%);padding-left:6px;background:inherit}
-.lg-item:hover .lg-vt,.lg-item:hover .lg-live{visibility:hidden}
+.lg-item:hover .lg-acts{display:flex}.lg-item:hover .lg-vt,.lg-item:hover .lg-live{display:none}
 .lg-acts button{height:20px;padding:0 6px;border:1px solid #444;border-radius:3px;background:#161616;font-size:11px!important}
 .lg-acts button:hover{border-color:var(--lg-acc)}
 .lg-none{padding:4px 14px;color:#808080;font-size:11.5px}
@@ -3122,7 +3113,6 @@ select.lg-par,select.lg-lit{padding:0 2px}
   .lg-my .lg-x{display:block}
   #logicEditor.show-my .lg-scrim,#logicEditor.show-details .lg-scrim{display:block;position:absolute;inset:40px 0 0;z-index:7;background:rgba(0,0,0,.35)}
   .lg-item{min-height:38px}.lg-acts{display:flex}.lg-vt{display:none}
-  .lg-item:hover .lg-acts{position:static;transform:none;padding-left:0}
   .lg-acts button{height:28px;padding:0 10px}
   .lg-row{min-height:28px}.lg-pin{width:18px;height:18px}.lg-pin.exec{width:19px;height:19px}
   .lg-lit,.lg-par{height:26px;font-size:13px}

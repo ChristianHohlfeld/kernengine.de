@@ -743,30 +743,12 @@ const vpCenter = async (page, i = 0) => {
     // times slower (Chris, 14.12.2026: the editor at 1 fps) - pauses the game's world in the viewport instead of
     // stalling the editor; undo brings it back as it was built (Studio::start_world_preview)
     {
-      // (a browser of its own: what it remembers of its last session - the project - is not the main page's)
-      const sctx = await browser.newContext({viewport: {width: 1280, height: 800}});
-      const sc = await sctx.newPage();
+      const sc = await ctx.newPage();
       sc.on("pageerror", e => errors.push("spawncity: " + e.message));
       await sc.goto(base + "/generated/studio.html?project=/kern/games/spawncity/level/spawncity.kproject");
       await sc.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
       const native = async () => (await status(sc)).worldPreview?.logic?.native || 0;
       check(await until(async () => await native() > 0, 240000), "spawncity: its world in the viewport, its Blueprints as their classes");
-      // The editor opened anew without a link reopens the level of the last session - with the project it belongs to, read
-      // anew from where it lies: its Blueprints stand in the Content Drawer again (Chris, 16.12.2026: after a reload
-      // often 0 Blueprints - the level came back alone)
-      {
-        const count = await sc.evaluate(() => window.KernStudio.engine.state().project?.blueprints?.length || 0);
-        const kept = await until(async () => await sc.evaluate(() => { try { return !!JSON.parse(localStorage.getItem("kern-studio.last.v1") || "null")?.project; } catch { return false; } }), 30000);
-        const again = await sctx.newPage();
-        again.on("pageerror", e => errors.push("spawncity reopened: " + e.message));
-        await again.goto(base + "/generated/studio.html");
-        await again.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 2, null, {timeout: 240000});
-        const back = await until(async () => await again.evaluate(() => window.KernStudio.engine.state().project?.blueprints?.length || 0) === count, 240000);
-        const tiles = back && await until(async () => await again.locator("#bpPane .bp-tile[data-bp]").count() === count, 30000);
-        check(kept && count > 30 && back && tiles,
-              `spawncity: opened anew without a link, the project of the last session is back with its ${count} Blueprints (remembered ${kept}, in the Content Drawer ${await again.locator("#bpPane .bp-tile[data-bp]").count()})`);
-        await again.close();
-      }
       check((await cmd(sc, {cmd: "logicOpen", program: "spiel_cpp"})).ok, "spawncity: spiel_cpp opens");
       // (how quick this browser draws the editor with the game's world as its classes: the measure below; a runner's
       // software GL draws few frames anyway)
@@ -792,7 +774,7 @@ const vpCenter = async (page, i = 0) => {
       check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
-      await sctx.close();
+      await sc.close();
     }
     // Play Project (docs/studio.md): the program Blueprint that implements App plays in the viewport - it starts a
     // level of the project, its widget is drawn over the viewport, Escape stops and the editor is back
