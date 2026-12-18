@@ -788,7 +788,9 @@ const vpCenter = async (page, i = 0) => {
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
       const meanwhile = await framesIn10s();
-      const held = meanwhile * 2 >= quick ? "" : `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}`;
+      // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)
+      const held = meanwhile * 2 >= quick ? "" : `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
+        `; classes ${JSON.stringify((await status(sc)).classes ?? null)}; log ${JSON.stringify((await state(sc)).log.filter(e => /class|compil/i.test(e[1])).slice(-6))}`;
       check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
