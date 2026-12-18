@@ -261,30 +261,45 @@ PASSED_DIR = Path(__file__).resolve().parent.parent.parent/"build-hip"/"bestande
 
 # Pollen's stand-up network (alpha_stand, from which Pollen's own velstand learns to get up) and the servos on which it
 # passes mag's stand-up check (kern_lehrer --eval --task standup; the CI holds it: pollen-referenz.yml). On these it is
-# the one network's stand-up teacher until a stand-up network trained for them passed (docs/lehrer.md section 12).
+# the one network's stand-up teacher unless a stand-up network trained for them passed and gets up as velstand's teacher
+# (docs/lehrer.md section 12).
 POLLENS_STAND = Path(__file__).resolve().parent.parent/"third_party"/"microduck"/"alpha_stand.onnx"
+# (the servos on which it passes mag's stand-up check and the one as velstand's teacher, --als-lehrer:
+# pollen-referenz.yml holds both)
 POLLENS_STAND_PASSES = ("xl330","hd1910")
 # The walking networks the robot runs (kern_robotd, game::walker_policy_of: kern/policies/velocity_<servo>.onnx), each one
 # that passed mag's check. Where mag keeps no passed walking network of the servos with its learner, the one network
 # begins as this one and learns from it (docs/lehrer.md section 12).
 ROBOT_WALKERS = Path(__file__).resolve().parent.parent/"policies"
 
+def teaches(kept):
+    """Did the stand-up network kept in this folder get up as velstand's teacher (als-lehrer.txt: "<run> <round> verdict: PASS ...")?"""
+    try:
+        return (kept/"als-lehrer.txt").read_text().split()[2:4] == ["verdict:","PASS"]
+    except OSError:
+        return False
+
 def teachers(servo):
     """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from and begins as: the walking
     network that passed mag's check and its learner as the start - or, where mag keeps none with its learner, the walking
     network the robot runs (ROBOT_WALKERS), which is then the start too (its critic begins fresh: kern_lehrer --warmstart-von
-    with a network); the stand-up network that passed it, else Pollen's alpha_stand where that passes it
-    (POLLENS_STAND_PASSES) - {"walk", "stand", "start"} paths, or a sentence saying what is missing."""
+    with a network); as the stand teacher a stand-up network that gets up as velstand shows it the duck (kern_lehrer
+    --als-lehrer: past 75 degrees without its joints): the one that passed mag's check where its verdict as the teacher,
+    als-lehrer.txt beside it (mag-bericht.sh), passed too, else Pollen's alpha_stand where that passes it
+    (POLLENS_STAND_PASSES) - {"walk", "stand", "start"} paths, or a sentence saying what is missing.
+    (Measured 18.12.2026: the HD-1910's passed stand-up network, run c921d396 round 5000, gets up as the teacher from its
+    back in 10 of 28 episodes - and velstand learnt just that: run 56b2f8ad, never up from its back.)"""
     name = servo or "xl330"
     walk, stand = PASSED_DIR/("velocity-"+name), PASSED_DIR/("standup-"+name)
-    standing = stand/"n.onnx" if (stand/"n.onnx").is_file() or name not in POLLENS_STAND_PASSES else POLLENS_STAND
+    own = stand/"n.onnx"
+    standing = own if own.is_file() and teaches(stand) or name not in POLLENS_STAND_PASSES else POLLENS_STAND
     if (walk/"n.onnx").is_file() and (walk/"learner.ckpt").is_file():
         walking, start = walk/"n.onnx", walk/"learner.ckpt"
     else:
         walking = start = ROBOT_WALKERS/("velocity_"+name+".onnx")
     missing = [str(p) for p in dict.fromkeys((walking, standing)) if not p.is_file()]
     if missing:
-        return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check; mag has no %s" % (name, ", ".join(missing))
+        return "the one network learns from the walking and the stand-up network of servo %s that passed mag's check (the stand-up one also as velstand's teacher, kern_lehrer --als-lehrer); mag has no %s" % (name, ", ".join(missing))
     return {"walk": walking, "stand": standing, "start": start}
 
 def own_servos():

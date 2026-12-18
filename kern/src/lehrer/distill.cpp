@@ -49,6 +49,18 @@ f32 remap_anchor_yaw(const ExpertBcConfig& c, f32 lin, f32 wz) {
   return positive ? fed : -fed;
 }
 
+void expert_input(const ExpertBcConfig& c, const f32* o, bool masked, f32* in) {
+  for (i32 k = 0; k < kObs; ++k) in[k] = o[k];
+  for (i32 k = 0; k < 3; ++k) in[c.twist + k] = 0;
+  if (masked)
+    for (i32 k : c.expert_mask_cols) in[k] = 0;
+}
+
+bool expert_masked(const ExpertBcConfig& c, const f32* o) {
+  const f32 ct = cos_tilt(c, o);
+  return ct < kern::dm::cos(c.gate_tilt_deg * kDegree) && ct < kern::dm::cos(c.expert_mask_tilt_deg * kDegree);
+}
+
 std::vector<BcFrame> bc_frames(const ExpertBcConfig& c, const f32* observations, std::size_t rows, bool anchor, bool& enough_fallen) {
   const f32 gate = kern::dm::cos(c.gate_tilt_deg * kDegree), anchor_gate = kern::dm::cos(c.anchor_tilt_deg * kDegree);
   const f32 mask_gate = kern::dm::cos(c.expert_mask_tilt_deg * kDegree);
@@ -108,12 +120,7 @@ void ExpertDistiller::label(const f32* observations, std::size_t rows, std::vect
       const f32* o = observations + r * static_cast<std::size_t>(kObs);
       f32* t = target.data() + r * static_cast<std::size_t>(kActions);
       if (f.expert && expert_) {
-        // distill.py expert_input: the twist command zeroed (the stand expert never saw one); above
-        // the mask's tilt its joint columns too
-        for (i32 k = 0; k < kObs; ++k) in[k] = o[k];
-        for (i32 k = 0; k < 3; ++k) in[cfg_.twist + k] = 0;
-        if (f.masked)
-          for (i32 k : cfg_.expert_mask_cols) in[k] = 0;
+        expert_input(cfg_, o, f.masked, in);   // distill.py expert_input
         expert_->run(in, t);
         weight[r] = cfg_.coef;
       } else if (f.anchor && anchor_) {

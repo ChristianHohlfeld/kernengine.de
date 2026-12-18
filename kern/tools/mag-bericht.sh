@@ -108,6 +108,17 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
           printf '%s %s %s\n' "$job" "$round" "$verdict" > "$kept/stand.txt.new" &&
           mv "$kept/n.onnx.new" "$kept/n.onnx" && mv "$kept/learner.ckpt.new" "$kept/learner.ckpt" && mv "$kept/stand.txt.new" "$kept/stand.txt" ||
           echo "Kern Lehrer on mag: the passed network of round $round could not be kept with its learner in $kept" >&2
+        # A stand-up network is velstand's stand teacher only if it gets up as velstand shows it the duck
+        # (kern_lehrer --als-lehrer: past 75 degrees without its joints; docs/lehrer.md section 12) - the
+        # verdict beside it, als-lehrer.txt, for lehrer_remote.py's teachers().
+        if [ "$kind" = standup ] && [ -x "$pruefer" ]; then
+          rm -f "$kept/als-lehrer.txt"
+          (cd "$dir" && timeout "${KERN_NETZ_PRUEFEN_SECONDS:-2400}" nice -n 19 "$pruefer" --eval n.onnx --task velstand --als-lehrer "${args[@]:4}" 2>&1) > "$dir/als-lehrer.txt" || true
+          teacher="$(grep -a -m 1 '^verdict: ' "$dir/als-lehrer.txt" 2>/dev/null || true)"
+          # (not a line " verdict: ": endAfterPasses counts those)
+          printf '%s %s as velstand'"'"'s stand teacher: %s\n' "$(date -u '+%Y-%m-%d %H:%M')" "$branch" "${teacher:+${teacher#verdict: }}${teacher:-none (the check did not end)}" >> "$out/netz-pruefung.log" 2>/dev/null || true
+          { printf '%s %s ' "$job" "$round"; echo "${teacher:-verdict: none}"; } > "$kept/als-lehrer.txt.new" && mv "$kept/als-lehrer.txt.new" "$kept/als-lehrer.txt"
+        fi
       fi;;
     esac
     # A stage that ends by its checks ("endAfterPasses": N in the standing order): when the last N
