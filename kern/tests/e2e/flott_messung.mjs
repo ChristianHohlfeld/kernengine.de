@@ -13,6 +13,12 @@ const until = async (fn, ms = 20000) => { const end = Date.now() + ms; while (Da
 const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const sc = await ctx.newPage();
 await sc.addInitScript(() => {
+  // (the canvas's size, every frame: how often it changes, and to what)
+  window.__sizes = [];
+  const look = () => { const c = document.querySelector("canvas"); if (c) { const k = `${c.width}x${c.height}`; if (window.__sizes.at(-1)?.k !== k) window.__sizes.push({k, t: Math.round(performance.now())}); } requestAnimationFrame(look); };
+  requestAnimationFrame(look);
+});
+await sc.addInitScript(() => {
   // what each frame asks of WebGL: draws by the framebuffer and the program they draw with, indices, instances, memory
   const fresh = () => ({draws: 0, indices: 0, instanced: 0, buffers: 0, bufferBytes: 0, textures: 0, by: {}});
   window.__gl = fresh(); window.__glFresh = fresh;
@@ -101,6 +107,7 @@ const window10 = async label => {
   const st = await sc.evaluate(() => ({render: window.KernStudio.status.render, cam: window.KernStudio.state?.camera ?? window.KernStudio.status.camera ?? null}));
   const pf = k => ((gl[k] || 0) / Math.max(1, b - a)).toFixed(0);
   await layerReport(label);
+  console.log("   canvas sizes:", JSON.stringify(await sc.evaluate(() => { const s = window.__sizes; window.__sizes = s.slice(-1); return s.slice(-12); })));
   console.log(`   per frame: draws ${pf("draws")}, indices ${pf("indices")}, instances ${pf("instanced")}, buffers ${pf("buffers")} (${pf("bufferBytes")} bytes), textures ${pf("textures")}; draws by framebuffer/program ${Object.entries(gl.by).sort((x, y) => y[1] - x[1]).slice(0, 10).map(([k, v]) => k + " " + (v / Math.max(1, b - a)).toFixed(0)).join(", ")}; render ${JSON.stringify(st.render)}; camera ${JSON.stringify(st.cam)?.slice(0, 160)}`);
   const by = Object.entries(tb).map(([k, v]) => [k, v - (ta[k] || 0)]).filter(([, d]) => d > 20).sort((x, y) => y[1] - x[1]).slice(0, 14);
   console.log(at(), label, "frames", b - a, "cores", os.cpus().length, "load", os.loadavg()[0].toFixed(2));
