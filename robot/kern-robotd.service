@@ -1,0 +1,18 @@
+# kern_robotd on the duck (docs/roboter.md): installed by kern/tools/install_robotd.sh as
+# /etc/systemd/system/kern-robotd.service. Its settings: /etc/kern-robot.conf (KERN_ROBOT_PORT ...).
+[Unit]
+Description=Kern Micro Duck daemon (servo bus, Kern Studio, Kern's controller)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-/etc/kern-robot.conf
+ExecStart=/opt/kern-robot/bin/kern_robotd --port ${KERN_ROBOT_PORT} --http ${KERN_ROBOT_HTTP} --https ${KERN_ROBOT_HTTPS} --web /opt/kern-robot/web --state /var/lib/kern-robot --policies /opt/kern-robot/policies --calibration /etc/robot/feetech-ft5/hd1910-calibration.toml
+Restart=always
+RestartSec=2
+# the 50 Hz control loop before everything else on the board
+Nice=-10
+IOSchedulingClass=realtime
+
+[Install]
+WantedBy=multi-user.target
