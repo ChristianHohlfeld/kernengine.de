@@ -1682,9 +1682,11 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   }
   drive_traffic(h);
   drive_walkers(h);
-  drive_servos(h);
-  grab_.update(h);
-  physics_.step(h, clamp(level_.world.substeps, 1, 64));
+  if (!controllers_only_) {   // (set_controllers_only: a world of fed controllers moves no body)
+    drive_servos(h);
+    grab_.update(h);
+    physics_.step(h, clamp(level_.world.substeps, 1, 64));
+  }
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;
   sim_time_ = static_cast<f32>(static_cast<f64>(step_count_) / static_cast<f64>(clamp(level_.world.step_hz, 15.0f, 480.0f)));

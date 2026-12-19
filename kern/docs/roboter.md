@@ -160,8 +160,13 @@ Welt rechnen, Ziele schreiben). `state` sagt es (`tick_hz`, `tick_ms`, `tick_wor
 Panel zeigt es unter „Laufen“ („50 Hz, 6,4 ms a tick (slowest 8,5)“), und eine Sekunde unter 48 Takten oder mit
 einem Takt über 20 ms steht als Warnung im Protokoll (höchstens alle 10 s): Die Ente läuft dann schlechter, als
 sie trainiert wurde. Gemessen 19.12.2026 auf der virtuellen Ente (Xeon 2,1 GHz, ein Kern): 50 Hz, 6,4 ms je
-Takt, der langsamste 8,5 ms; 93 % davon rechnet Box3D an der Welt des Reglers (callgrind). Auf der Radxa Zero 3W
-ist es nicht gemessen – das Panel zeigt es beim ersten Stehen.
+Takt, der langsamste 8,5 ms; 93 % davon rechnete Box3D an der Welt des Reglers (callgrind), deren Ente sich gar
+nicht bewegen muss – ihr Regler liest die echte. Seitdem bewegt sie keinen Körper mehr
+(`GameWorld::set_controllers_only`: Regler ja, Servokräfte und Physik nein), und der Regler kommandiert dasselbe:
+Test `micro_duck_controller_fed_in_a_world_that_only_controls_commands_the_same` (800 Takte mit Stehen, Laufen,
+Sturz, Aufstehen, Sitzen; Pollens velstand, Kerns velstand und alpha für HD-1910: Unterschied 0). Ein Takt jetzt:
+0,5 ms, der langsamste 0,8 ms. Auf der Radxa Zero 3W ist es nicht gemessen – das Panel zeigt es beim ersten
+Stehen.
 
 **Aktionsskala und Tiefpass.** Pollens Daemon fährt Pollens Netze auf Pollens Roboter mit Aktionsskala
 0,9 und einem Tiefpass auf den Zielen (Kopf 0,5, Beine 0,7) – so auch hier, für Pollens Netze. Ein

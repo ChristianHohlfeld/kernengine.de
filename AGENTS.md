@@ -91,6 +91,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    0,90 kg, bei 1,00 kg nicht (gemessen 19.12.2026, `kern/docs/walker.md`). Vor dem Bau geprüft (19.12.2026): der
    veröffentlichte arm64-Daemon trägt alle drei Netze; gefüttert wie `kern_robotd` gibt der Regler mit ihnen
    dieselben Ziele wie in der Simulation (beide Gangarten); „Erster Start“ nennt vor den Nullpunkten die Richtungen.
+   Der Daemon misst das Tempo seines Reglers (`tick_hz`, `tick_ms`, Panel „Laufen“, Warnung im Protokoll), und
+   seine Welt rechnet keine Physik mehr (`set_controllers_only`): 6,4 → 0,5 ms je Takt auf der virtuellen Ente,
+   dieselben Ziele. Auf der Radxa gemessen ist es nicht – das zeigt das Panel beim ersten Stehen.
 5. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
 6. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):

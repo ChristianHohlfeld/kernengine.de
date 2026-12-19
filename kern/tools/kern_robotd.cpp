@@ -831,6 +831,9 @@ class Daemon {
     l.motions = brain.motions;
     l.world.player = 0;
     if (!brain.world->start(l, game::SimMode::simulate)) return std::string("the controller's world did not start: ") + kern::last_error();
+    // Its duck is fed the real one's sensors each tick (tick_brain): its body here need not move. Box3D was
+    // nine tenths of a tick (callgrind, 19.12.2026) - on the Radxa the difference to the 20 ms of a tick.
+    brain.world->set_controllers_only(true);
     for (i32 j = 0; j < 14; ++j) {
       brain.start[j] = static_cast<f32>(s.positions[model_joint(j)]);
       brain.home[j] = game::micro_duck_joint(j).home;
@@ -935,7 +938,7 @@ class Daemon {
       }
       w.set_walker_feed(brain.duck, feed);
       const game::PlayInput in = mono_ms() < brain.pad_until ? brain.pad : game::PlayInput{};
-      // the control tick runs in the first fixed step; the rest of the tick's steps move the shadow
+      // the control tick runs in the first fixed step; the rest of the tick's steps only count (set_controllers_only)
       i32 guard = 0;
       do { w.step_once(in); } while (!w.walker_tick_due(brain.duck) && ++guard < 64);
       game::GameWorld::WalkerOutput out;

@@ -23134,6 +23134,93 @@ TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
   CHECK(r.differ == 0);
 }
 
+// kern_robotd's world only controls (GameWorld::set_controllers_only): its duck is fed the real one's sensors,
+// so its body need not move, and Box3D was nine tenths of a tick. The test: a duck in world a, moving and
+// unfed; the same controller in world c, which only controls, fed what a's body measures. Standing, walking,
+// shoved over (a fall, the answer to it, getting up), sitting down: c commands what a commands, tick for tick.
+namespace {
+struct OnlyControls { i32 ticks = 0, differ = 0; f32 worst = 0; std::string drove, sat; };
+OnlyControls only_controls_against_moving(const std::function<void(game::Level&, game::ActorId)>& set_up) {
+  GameFixture a, c;
+  game::ActorId duck = 0;
+  auto level = [&]() {
+    game::Level l = game::basic_level();
+    for (game::Actor& x : l.actors) if (x.name == "Cube") x.transform.position = {40, 40, 0.5f};
+    duck = add_duck(l, {0, 0, 0});
+    l.find(duck)->controller->actions = "robot";
+    l.find(duck)->controller->autonomous = false;
+    if (set_up) set_up(l, duck);
+    return l;
+  };
+  game::Level la = level(), lc = level();
+  a.world->sync(la);
+  c.world->sync(lc);
+  CHECK(a.world->start(la, game::SimMode::play) && c.world->start(lc, game::SimMode::play));
+  c.world->set_controllers_only(true);
+  game::PlayInput in;
+  OnlyControls r;
+  std::string last;
+  for (i32 step = 0; step < 4 * 800; ++step) {
+    in.move_y = step > 4 * 100 && step < 4 * 250 ? 0.6f : 0.0f;   // standing, walking, standing
+    if (step == 4 * 260) a.world->walker_push(duck, {1.5f, 0.8f, 0});   // shoved over (a's body; c reads it)
+    if (step == 4 * 650) {
+      r.sat = a.world->walker_skill(duck, "sit");   // ("" when it takes the move)
+      CHECK(c.world->walker_skill(duck, "sit") == r.sat);
+    }
+    const bool due = c.world->walker_tick_due(duck);
+    CHECK(due == a.world->walker_tick_due(duck));
+    if (due) {
+      game::GameWorld::WalkerProbe p;
+      CHECK(a.world->walker_probe(duck, p));
+      game::GameWorld::WalkerFeed feed;
+      feed.attitude = p.rotation;
+      const Quat qi{-p.rotation.x, -p.rotation.y, -p.rotation.z, p.rotation.w};
+      feed.gyro = qi.rotate(p.spin);
+      for (i32 j = 0; j < 14; ++j) {
+        feed.joint[j] = p.joint[j] + game::micro_duck_joint(j).home;
+        feed.joint_speed[j] = p.joint_speed[j];
+      }
+      c.world->set_walker_feed(duck, feed);
+    }
+    a.world->step_once(in);
+    c.world->step_once(in);
+    if (!due) continue;
+    ++r.ticks;
+    game::GameWorld::WalkerOutput oa, oc;
+    CHECK(a.world->walker_output(duck, oa) && c.world->walker_output(duck, oc));
+    for (i32 j = 0; j < 14; ++j) r.worst = max_of(r.worst, std::fabs(oa.target[j] - oc.target[j]));
+    if (oa.driving != oc.driving || oa.gain != oc.gain || oa.mouth != oc.mouth) ++r.differ;
+    if (oa.driving != last) { r.drove += (r.drove.empty() ? "" : " ") + oa.driving; last = oa.driving; }
+  }
+  return r;
+}
+}  // namespace
+
+TEST(micro_duck_controller_fed_in_a_world_that_only_controls_commands_the_same) {
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  struct Case { const char* what; const char* gait; bool ours; };
+  for (const Case k : {Case{"Pollen's duck, velstand", "velstand", false}, Case{"HD-1910, the Lehrer's velstand", "velstand", true},
+                       Case{"HD-1910, the Lehrer's alpha", "alpha", true}}) {
+    std::optional<LehrersVelstand> velstand;
+    std::optional<LehrersWalkingNetwork> pair;
+    if (k.ours && std::string_view(k.gait) == "velstand") velstand.emplace();
+    if (k.ours && std::string_view(k.gait) == "alpha") pair.emplace();
+    const OnlyControls r = only_controls_against_moving([&](game::Level& l, game::ActorId duck) {
+      l.find(duck)->controller->gait = k.gait;
+      l.find(duck)->controller->pickup = "auto";
+      if (k.ours) game::set_micro_duck_servos(l, duck, servo);
+    });
+    std::printf("  %s: %d ticks, largest target difference %.2e rad, %d ticks driven differently; drove: %s%s%s\n", k.what, r.ticks,
+                static_cast<f64>(r.worst), r.differ, r.drove.c_str(), r.sat.empty() ? "" : "; sitting refused: ", r.sat.c_str());
+    CHECK(r.ticks >= 790);
+    CHECK(r.worst == 0.0f);
+    CHECK(r.differ == 0);
+    CHECK(r.drove.find("limp_fall") != std::string::npos);   // (the shove felled it, and the answer to a fall ran)
+    if (k.ours) CHECK(r.sat.empty() && r.drove.find("sit") != std::string::npos);   // (and it sat down)
+  }
+}
+
 TEST(micro_duck_controller_fed_as_kern_robotd_on_the_hd1910_duck_commands_the_same) {
   // The same, set up as kern_robotd drives Chris' duck: the Lehrer's networks for the HD-1910 under the
   // gaits' names (as the daemon registers what it carries), robotd's action scale and filter, the pause
