@@ -208,7 +208,9 @@ export class RobotPanel {
     this.walking = !!m.walking;
     const el = this.el;
     if (el) {
-      el.rbWalkState.textContent = m.walking ? `On Kern's controller · ${m.driving || ""} · ${m.walk_ticks} ticks` : m.walk_ended ? `Not on the controller (${m.walk_ended})` : "";
+      // (its pace on the duck's computer: trained at 50 Hz, 20 ms a tick - kern_robotd keep_pace)
+      const pace = m.tick_hz ? ` · ${m.tick_hz} Hz, ${m.tick_ms} ms a tick (slowest ${m.tick_worst_ms})${m.tick_hz < 48 || m.tick_worst_ms > 20 ? " - too slow: trained at 50 Hz" : ""}` : "";
+      el.rbWalkState.textContent = m.walking ? `On Kern's controller · ${m.driving || ""} · ${m.walk_ticks} ticks${pace}` : m.walk_ended ? `Not on the controller (${m.walk_ended})` : "";
       el.rbBattery.textContent = m.battery_v ? `Battery ${m.battery_v.toFixed(2)} V · ${m.battery_pct}%` : "";
       el.rbLogState.textContent = m.logging ? `Recording · ${m.log_ticks} ticks` : m.log_ticks ? `${m.log_ticks} ticks recorded` : "";
       el.rbIdle.classList.toggle("on", !!m.idle);

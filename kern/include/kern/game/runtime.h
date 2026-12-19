@@ -592,6 +592,12 @@ class GameWorld {
   };
   bool set_walker_feed(ActorId id, const WalkerFeed& feed);
   bool clear_walker_feed(ActorId id);
+  /// A world that only controls (kern_robotd): each fixed step runs the controllers and the rest of the
+  /// step, but moves no body - no servo torques, no physics step. For a world whose walkers are all fed:
+  /// a fed controller reads the real robot, not its body here, so it commands the same as in a world that
+  /// moves (test micro_duck_controller_fed_in_a_world_that_only_controls_commands_the_same) - without
+  /// the solver's cost, nine tenths of a tick on the real duck's computer.
+  void set_controllers_only(bool on) { controllers_only_ = on; }
   /// What walker `id`'s controller commanded at its last control tick: the 14 servo targets
   /// (absolute, rad), the firmware gain (robotd's XL330 scale: 0 the policy's own, 50 limp, 160
   /// posing), the mouth's target (rad) and who drives ("walk", "stand", "limp_fall", "held", a move).
@@ -787,6 +793,7 @@ class GameWorld {
   SimMode mode_ = SimMode::none;
   u32 session_ = 0;
   bool paused_ = false;
+  bool controllers_only_ = false;   // set_controllers_only
   physics::World physics_;
   physics::MouseGrab grab_;
   // A posed walker taken by its trunk (begin_grab): the hand moves the whole weightless robot - up

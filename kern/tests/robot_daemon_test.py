@@ -381,6 +381,13 @@ def main():
         st = ws.op("state")
         ticks = st.get("walk_ticks", 0)
         check(st["walking"] and 80 <= ticks <= 110, f"the control loop runs at 50 Hz (ticks in 2 s: {ticks})")
+        # ... and says its pace, as the panel shows it: the ticks of the last full second and how long one takes on
+        # this computer (on the duck's, the same numbers tell whether it keeps the 50 Hz it was trained at)
+        time.sleep(1.5)   # (a full second of the network: the first one is the rise into the home pose)
+        st = ws.op("state")
+        print(f"  the controller keeps {st.get('tick_hz')} Hz, {st.get('tick_ms')} ms a tick, the slowest {st.get('tick_worst_ms')} ms")
+        check(isinstance(st.get("tick_hz"), (int, float)) and 45 <= st["tick_hz"] <= 51 and 0 < st.get("tick_ms", 0) < 20 and st.get("tick_worst_ms", 99) >= st["tick_ms"],
+              f"the state says the controller's pace ({st.get('tick_hz')} Hz, {st.get('tick_ms')} ms, slowest {st.get('tick_worst_ms')})")
         check(all(r["torque"] == 1 for r in st["rows"]), "every servo armed while walking")
         # (The pose a network stands in is checked on velstand, below: the virtual servos stand at their goals
         # at once and the virtual IMU never moves, and on that alpha_stand keeps moving - measured, hip pitch
