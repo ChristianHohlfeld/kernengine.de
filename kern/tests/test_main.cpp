@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <functional>
 #include <optional>
 #include <set>
 #include <tuple>
@@ -23037,11 +23038,12 @@ int main(int argc, char** argv) {
   return g_failures ? 1 : 0;
 }
 
-TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
-  // The real duck's controller (kern_robotd, docs/roboter.md) is the simulation's, fed the measured
-  // sensors (GameWorld::set_walker_feed) in place of the body's. Fed what the body measures itself -
-  // attitude, gyro, encoders, speeds - it must command the servos as it does unfed: the feed is the
-  // same observation, the same pick-up watch, the same answer to a fall.
+namespace {
+// One duck in two worlds: a unfed, b fed what its own body measures (as kern_robotd feeds the real duck's
+// sensors, GameWorld::set_walker_feed) - standing 100 ticks, then walking 200. How many control ticks ran, the
+// largest difference of the servo targets, how many ticks drove differently, and how far b walked (m).
+struct FedRun { i32 ticks = 0, differ = 0; f32 worst = 0, walked = 0; };
+FedRun fed_against_unfed(const std::function<void(game::Level&, game::ActorId)>& set_up) {
   GameFixture a, b;
   game::ActorId duck = 0;
   auto level = [&]() {
@@ -23050,6 +23052,7 @@ TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
     duck = add_duck(l, {0, 0, 0});
     l.find(duck)->controller->actions = "robot";
     l.find(duck)->controller->autonomous = false;
+    if (set_up) set_up(l, duck);
     return l;
   };
   game::Level la = level(), lb = level();
@@ -23057,8 +23060,8 @@ TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
   b.world->sync(lb);
   CHECK(a.world->start(la, game::SimMode::play) && b.world->start(lb, game::SimMode::play));
   game::PlayInput in;
-  i32 ticks = 0, differ = 0;
-  f32 worst = 0;
+  FedRun r;
+  game::GameWorld::WalkerProbe from, to;
   for (i32 step = 0; step < 4 * 300; ++step) {
     in.move_y = step > 4 * 100 ? 0.6f : 0.0f;   // standing, then walking
     const bool due = b.world->walker_tick_due(duck);
@@ -23077,15 +23080,83 @@ TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
     }
     a.world->step_once(in);
     b.world->step_once(in);
+    if (step == 4 * 150) b.world->walker_probe(duck, from);
     if (!due) continue;
-    ++ticks;
+    ++r.ticks;
     game::GameWorld::WalkerOutput oa, ob;
     CHECK(a.world->walker_output(duck, oa) && b.world->walker_output(duck, ob));
-    for (i32 j = 0; j < 14; ++j) worst = max_of(worst, std::fabs(oa.target[j] - ob.target[j]));
-    if (oa.driving != ob.driving || oa.gain != ob.gain) ++differ;
+    for (i32 j = 0; j < 14; ++j) r.worst = max_of(r.worst, std::fabs(oa.target[j] - ob.target[j]));
+    if (oa.driving != ob.driving || oa.gain != ob.gain) ++r.differ;
   }
-  std::printf("  fed controller: %d ticks, largest target difference %.2e rad, %d ticks driven differently\n", ticks, static_cast<f64>(worst), differ);
-  CHECK(ticks >= 290);
-  CHECK(worst < 1e-3f);
-  CHECK(differ == 0);
+  b.world->walker_probe(duck, to);
+  r.walked = std::sqrt((to.position.x - from.position.x) * (to.position.x - from.position.x) + (to.position.y - from.position.y) * (to.position.y - from.position.y));
+  return r;
+}
+
+// The Lehrer's velstand for the HD-1910 as kern_robotd carries it: as velstand.onnx itself (the daemon
+// registers its built-in networks under the gaits' names) - for as long as this lives.
+struct LehrersVelstand {
+  std::shared_ptr<const game::WalkerPolicy> pollens;
+  LehrersVelstand() {
+    load_duck_policies();
+    pollens = game::walker_policy("velstand.onnx");
+    CHECK(pollens != nullptr);
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/velstand_hd1910.onnx";
+    std::vector<u8> bytes;
+    if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(f);
+    }
+    auto ours = std::make_shared<game::WalkerPolicy>();
+    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+    CHECK(!ours->meta("lehrer").empty() && ours->meta("servo") == "hd1910" && ours->meta("task") == "velstand");
+    ours->file = "velstand.onnx";
+    game::register_walker_policy(ours);
+  }
+  ~LehrersVelstand() { game::register_walker_policy(pollens); }
+  LehrersVelstand(const LehrersVelstand&) = delete;
+  LehrersVelstand& operator=(const LehrersVelstand&) = delete;
+};
+}  // namespace
+
+TEST(micro_duck_controller_fed_its_own_sensors_commands_the_same) {
+  // The real duck's controller (kern_robotd, docs/roboter.md) is the simulation's, fed the measured
+  // sensors (GameWorld::set_walker_feed) in place of the body's. Fed what the body measures itself -
+  // attitude, gyro, encoders, speeds - it must command the servos as it does unfed: the feed is the
+  // same observation, the same pick-up watch, the same answer to a fall.
+  const FedRun r = fed_against_unfed(nullptr);
+  std::printf("  fed controller: %d ticks, largest target difference %.2e rad, %d ticks driven differently\n", r.ticks, static_cast<f64>(r.worst), r.differ);
+  CHECK(r.ticks >= 290);
+  CHECK(r.worst < 1e-3f);
+  CHECK(r.differ == 0);
+}
+
+TEST(micro_duck_controller_fed_as_kern_robotd_on_the_hd1910_duck_commands_the_same) {
+  // The same, set up as kern_robotd drives Chris' duck: the Lehrer's networks for the HD-1910 under the
+  // gaits' names (as the daemon registers what it carries), robotd's action scale and filter, the pause
+  // when lifted on "auto"; the body an HD-1910 duck of 0.82 kg. Both gaits: velstand (the daemon's
+  // default) and alpha. Fed or not, the same targets, the same driving - and the fed duck walks.
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  for (const char* gait : {"velstand", "alpha"}) {
+    std::optional<LehrersVelstand> velstand;
+    std::optional<LehrersWalkingNetwork> pair;
+    if (std::string_view(gait) == "velstand") velstand.emplace(); else pair.emplace();
+    const FedRun r = fed_against_unfed([&](game::Level& l, game::ActorId duck) {
+      l.find(duck)->controller->gait = gait;
+      l.find(duck)->controller->pickup = "auto";
+      game::set_micro_duck_servos(l, duck, servo);
+    });
+    std::printf("  fed as kern_robotd, %s: %d ticks, largest target difference %.2e rad, %d ticks driven differently, walked %.2f m in its last 3 s\n",
+                gait, r.ticks, static_cast<f64>(r.worst), r.differ, static_cast<f64>(r.walked));
+    CHECK(r.ticks >= 290);
+    CHECK(r.worst < 1e-3f);
+    CHECK(r.differ == 0);
+    // (it walks, not stands or lies: measured 0.30 m on velstand, 0.59 m on alpha in the last 150 ticks, 3 s, of
+    // the 200 walked under the play input; standing, the duck drifts by millimetres)
+    CHECK(r.walked > 0.15f);
+  }
 }
