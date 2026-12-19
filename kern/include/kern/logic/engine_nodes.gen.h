@@ -8827,6 +8827,19 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.clear_walker_feed", {to_value(game_world), to_value(id)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
+  /// A world that only controls (kern_robotd): each fixed step runs the controllers and the rest of the step, but moves no body - no servo torques, no physics step. For a world whose walkers are all fed: a fed controller reads the real robot, not its body here, so it commands the same as in a world that moves (test micro_duck_controller_fed_in_a_world_that_only_controls_commands_the_same) - without the solver's cost, nine tenths of a tick on the real duck's computer.
+  void engine_game_world_set_controllers_only(::kern::logic::Object<::kern::game::GameWorld> game_world, bool on) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.set_controllers_only"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<bool>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::from(*kern_o, on, kern_a0);
+      kern_self->set_controllers_only(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.game_world.set_controllers_only", {to_value(game_world), to_value(on)}, {});
+  }
   template <class T1> void engine_game_world_walker_probe(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const T1& out) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
