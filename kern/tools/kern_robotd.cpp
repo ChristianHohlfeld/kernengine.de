@@ -691,7 +691,16 @@ class Daemon {
     s.set("halted", ops->halted);
     s.set("moving", move.on);
     s.set("walking", brain.on);
-    if (brain.on) { s.set("walk_ticks", static_cast<f64>(brain.ticks)); s.set("driving", brain.driving); }
+    if (brain.on) {
+      s.set("walk_ticks", static_cast<f64>(brain.ticks));
+      s.set("driving", brain.driving);
+      if (brain.pace.hz > 0) {
+        s.set("tick_hz", brain.pace.hz);   // (the first second is the rise: no network yet)
+        s.set("tick_ms", std::round(brain.pace.mean_ms * 10) / 10);
+        s.set("tick_worst_ms", std::round(brain.pace.last_worst_ms * 10) / 10);
+        s.set("slow_seconds", static_cast<f64>(brain.pace.slow_seconds));
+      }
+    }
     if (!brain.ended.empty()) s.set("walk_ended", brain.ended);
     s.set("logging", brain.logging);
     s.set("log_ticks", static_cast<f64>(brain.log_obs.size()));
@@ -781,6 +790,17 @@ class Daemon {
     // the robot log (lehrer::RobotLog, docs/kalibrierung.md "Abgleich"): per tick the 61 observations and 14 actions
     bool logging = false;
     std::vector<std::vector<f32>> log_obs, log_act;
+    // The pace it keeps: the networks are trained at 50 Hz, one tick each 20 ms. Each second the ticks it ran
+    // and how long the slowest took (the sensors read, the network and its world stepped, the goals written) -
+    // on the duck's own computer, where nobody else measures it (state: tick_hz, tick_ms, tick_worst_ms).
+    struct Pace {
+      f64 second_from = 0, sum_ms = 0, worst_ms = 0;
+      i32 ticks = 0;
+      i32 hz = 0;                 // ticks a second, over the last full second
+      f64 mean_ms = 0, last_worst_ms = 0;
+      i64 slow_seconds = 0;       // seconds below 48 ticks or with a tick over 20 ms, since the controller began
+      f64 warned_at = -1e18;
+    } pace;
   };
   Brain brain;
   std::unique_ptr<Robot> robot;
@@ -846,6 +866,7 @@ class Daemon {
     ops->halted = false;
     brain.on = true;
     brain.ticks = 0;
+    brain.pace = Brain::Pace{};
     brain.misses = 0;
     brain.ended.clear();
     brain.last_p = ops->gains.kp;
@@ -861,6 +882,34 @@ class Daemon {
       for (u8 id : present) v.push_back({id, {ops->gains.kp}});
       bus->sync_write(kRegPRun, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
     }
+  }
+  /// The pace of the controller (Brain::Pace): one tick from `began` to `ended` (ms). Each full second its
+  /// count and its slowest tick; a second below 48 ticks or with a tick over 20 ms is said in the log (at most
+  /// every 10 s) - the networks were trained at 50 Hz, and a duck controlled more slowly walks worse.
+  void keep_pace(f64 began, f64 ended) {
+    Brain::Pace& p = brain.pace;
+    if (p.second_from <= 0) p.second_from = began;
+    const f64 took = ended - began;
+    p.sum_ms += took;
+    p.worst_ms = std::max(p.worst_ms, took);
+    ++p.ticks;
+    if (ended - p.second_from < 1000) return;
+    p.hz = static_cast<i32>(std::lround(p.ticks * 1000.0 / (ended - p.second_from)));   // (a window is a little over 1 s)
+    p.mean_ms = p.sum_ms / p.ticks;
+    p.last_worst_ms = p.worst_ms;
+    if (brain.ticks > kStandTicks + 50 && (p.hz < 48 || p.worst_ms > 20)) {   // (the rise and the first second start the clock)
+      ++p.slow_seconds;
+      if (ended - p.warned_at >= 10000) {
+        p.warned_at = ended;
+        char text[256];
+        std::snprintf(text, sizeof text, "the controller kept %d ticks in the last second, the slowest took %.1f ms (trained at 50, 20 ms each): the duck walks worse than trained",
+                      p.hz, p.worst_ms);
+        log("policy", "warn", text);
+      }
+    }
+    p.second_from = ended;
+    p.sum_ms = p.worst_ms = 0;
+    p.ticks = 0;
   }
   /// One 50 Hz tick: the real sensors into the controller, its targets and gain out to the servos.
   void tick_brain() {
@@ -2257,7 +2306,9 @@ class Daemon {
       if (brain.on && mono_ms() >= next_walk) {
         next_walk += 20;   // 50 Hz, as trained
         if (mono_ms() > next_walk + 100) next_walk = mono_ms() + 20;   // fell behind: no burst to catch up
+        const f64 began = mono_ms();
         tick_brain();
+        keep_pace(began, mono_ms());
         // the checklist's last steps: it stood (3 s on its controller), it walked (5 s driven forward or turning)
         if (brain.driving == "stand" || brain.driving == "walk") stood_s += 0.02;
         if (brain.driving == "walk" && twist_mag > 0.02) walked_s += 0.02;

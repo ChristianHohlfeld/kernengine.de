@@ -154,6 +154,15 @@ das Policy-Set (velstand, alpha, Sitzen/Aufstehen, Aufheben, Kicks, Rolle, Sprun
 Lehrers), die Pause beim Hochheben (der CNN-Detektor), die Antwort auf einen Sturz (schlaff, Landung,
 zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und Körperbefehle, Pad-Tasten, Autonomie.
 
+**Das Tempo des Reglers.** Trainiert ist mit 50 Hz, ein Takt je 20 ms. Der Daemon misst es selbst, auf dem
+Rechner der Ente (`keep_pace`): je Sekunde die Takte und wie lange einer brauchte (Sensoren lesen, Netz und
+Welt rechnen, Ziele schreiben). `state` sagt es (`tick_hz`, `tick_ms`, `tick_worst_ms`, `slow_seconds`), das
+Panel zeigt es unter „Laufen“ („50 Hz, 6,4 ms a tick (slowest 8,5)“), und eine Sekunde unter 48 Takten oder mit
+einem Takt über 20 ms steht als Warnung im Protokoll (höchstens alle 10 s): Die Ente läuft dann schlechter, als
+sie trainiert wurde. Gemessen 19.12.2026 auf der virtuellen Ente (Xeon 2,1 GHz, ein Kern): 50 Hz, 6,4 ms je
+Takt, der langsamste 8,5 ms; 93 % davon rechnet Box3D an der Welt des Reglers (callgrind). Auf der Radxa Zero 3W
+ist es nicht gemessen – das Panel zeigt es beim ersten Stehen.
+
 **Aktionsskala und Tiefpass.** Pollens Daemon fährt Pollens Netze auf Pollens Roboter mit Aktionsskala
 0,9 und einem Tiefpass auf den Zielen (Kopf 0,5, Beine 0,7) – so auch hier, für Pollens Netze. Ein
 Laufnetz aus Kerns Lehrer (seine Datei sagt es: Metadatum `lehrer`) läuft auf der Ente, **wie es
