@@ -134,19 +134,14 @@ const traced = async (label, act) => {
 await traced("quick");
 // (an edit undone at once: the editor's reaction to a change of the project, nothing left to compile)
 const editUndo = async () => { await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0}); await cmd({cmd: "undo"}); };
-await traced("edit and undo", editUndo);
-await traced("edit and undo 2", editUndo);
-await traced("edit and undo 3", editUndo);
-// (the same with the Blueprint editor's panel not drawn: is it the page's drawing of the graph?)
-await sc.evaluate(() => { document.querySelector("#logicEditor").style.visibility = "hidden"; });
-await window10("graph hidden, no edit");
-await traced("edit and undo, graph hidden", editUndo);
-await traced("edit and undo, graph hidden 2", editUndo);
-await sc.evaluate(() => { document.querySelector("#logicEditor").style.visibility = ""; });
-console.log(at(), "classes after undo", JSON.stringify((await status()).classes ?? null));
-await traced("meanwhile", async () => { console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok); });
-await traced("meanwhile+10");
-await window10("meanwhile+20");
-console.log(at(), "classes", JSON.stringify((await status()).classes ?? null));
-console.log(JSON.stringify((await state()).log.filter(e => /class|compil/i.test(e[1])).slice(-4)));
+// (a variant of the graph's look, by name: what of its drawing costs the GPU raster after an edit)
+const variant = process.env.VARIANT || "as is";
+const css = {"as is": "", "no node shadows": ".lg-node,.lg-node.selected,.lg-node.warn:not(.selected),.lg-node.error{box-shadow:none!important}",
+             "no filters": "#logicEditor *{filter:none!important}", "neither": ".lg-node,.lg-node.selected,.lg-node.warn:not(.selected),.lg-node.error{box-shadow:none!important} #logicEditor *{filter:none!important}"}[variant];
+console.log("VARIANT", variant);
+if (css) await sc.addStyleTag({content: css});
+await sc.waitForTimeout(3000);
+await window10("quick (" + variant + ")");
+await traced("edit and undo (" + variant + ")", editUndo);
+await traced("edit and undo 2 (" + variant + ")", editUndo);
 await browser.close();
