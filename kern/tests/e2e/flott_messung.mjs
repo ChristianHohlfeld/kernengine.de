@@ -134,14 +134,15 @@ const traced = async (label, act) => {
 await traced("quick");
 // (an edit undone at once: the editor's reaction to a change of the project, nothing left to compile)
 const editUndo = async () => { await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0}); await cmd({cmd: "undo"}); };
-// (a variant of the graph's look, by name: what of its drawing costs the GPU raster after an edit)
-const variant = process.env.VARIANT || "as is";
-const css = {"as is": "", "no node shadows": ".lg-node,.lg-node.selected,.lg-node.warn:not(.selected),.lg-node.error{box-shadow:none!important}",
-             "no filters": "#logicEditor *{filter:none!important}", "neither": ".lg-node,.lg-node.selected,.lg-node.warn:not(.selected),.lg-node.error{box-shadow:none!important} #logicEditor *{filter:none!important}"}[variant];
-console.log("VARIANT", variant);
-if (css) await sc.addStyleTag({content: css});
-await sc.waitForTimeout(3000);
-await window10("quick (" + variant + ")");
-await traced("edit and undo (" + variant + ")", editUndo);
-await traced("edit and undo 2 (" + variant + ")", editUndo);
+// (the world as it stands still: no more of the city streaming in - its triangles the same for 8 s)
+const tris = async () => (await status()).render?.triangles || 0;
+let last = -1, since = Date.now(); const t0s = Date.now();
+while (Date.now() - t0s < 180000) { const t = await tris(); if (t !== last) { last = t; since = Date.now(); } else if (Date.now() - since > 8000) break; await sc.waitForTimeout(500); }
+console.log(at(), "world still after", Math.round((Date.now() - t0s) / 1000), "s, triangles", last);
+for (const k of [1, 2, 3]) {
+  await window10("still " + k);
+  await traced("edit and undo " + k, editUndo);
+}
+await traced("meanwhile", async () => { console.log(at(), "add", (await cmd({cmd: "logicAdd", type: "math.mul", params: {type: "f64"}, x: 0, y: 0})).ok); });
+await window10("meanwhile+10");
 await browser.close();
