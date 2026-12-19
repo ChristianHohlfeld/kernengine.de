@@ -525,6 +525,15 @@ Unter dem Regler des Daemons (Aktionsskala und Filter des Roboters, Motormodell 
 | in der Hand, ohne Befehl, Pause an | gehalten nach 4,4 s, Beine 0,113 rad; unter 0,1 m/s Befehl gehalten (0,033) |
 | in der Hand, Pause aus | Beine 1,37 rad |
 
+Andere Gewichte, dieselbe Prüfung (`--masse`, gemessen 19.12.2026): 0,75 kg PASS (1 Sturz von 32,
+63 von 64 auf), 0,82 kg PASS (0 von 32), 0,90 kg PASS (2 von 32, 63 von 64), 1,00 kg **FAIL** (3 von 32
+Stürzen beim Laufen; Aufstehen weiter aus allen Lagen). Wiegt die gebaute Ente über 0,9 kg, braucht sie ein
+Nachtraining mit ihrem Gewicht (docs/eigene-ente.md, Schritt 6).
+
+Der Regler, wie `kern_robotd` ihn mit Sensoren füttert (`set_walker_feed`), gibt mit diesen Netzen
+dieselben Ziele wie ungefüttert, unter velstand wie unter alpha (Test
+`micro_duck_controller_fed_as_kern_robotd_on_the_hd1910_duck_commands_the_same`: 300 Takte, Unterschied 0).
+
 Darum ist die Pause beim Hochheben auf `auto` unter velstand an (unter alpha nur im Stand, siehe „In der
 Hand“). Pollens velstand auf derselben HD-1910-Ente lief unter diesem Regler 0,118–0,133 m/s. An echter
 Hardware ist das alles ungeprüft.

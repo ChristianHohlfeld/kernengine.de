@@ -87,6 +87,10 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Studio und im Spiel das velstand des Roboters `hd1910`. Beide Stufen des Dauerauftrags sind beendet; mag
    trainiert nichts, bis eine neue Stufe kommt.
 4. Ein Nachtraining mit dem eigenen Servomodell (nach der Messfahrt, Schritt 6) ist die nächste Stufe für mag.
+   Ebenso, wenn die gebaute Ente über 0,9 kg wiegt: das eingebaute velstand besteht mags Prüfung von 0,75 bis
+   0,90 kg, bei 1,00 kg nicht (gemessen 19.12.2026, `kern/docs/walker.md`). Vor dem Bau geprüft (19.12.2026): der
+   veröffentlichte arm64-Daemon trägt alle drei Netze; gefüttert wie `kern_robotd` gibt der Regler mit ihnen
+   dieselben Ziele wie in der Simulation (beide Gangarten); „Erster Start“ nennt vor den Nullpunkten die Richtungen.
 5. Offen, ohne Eile: ob Pollens eigenes Aufsteh-Training von null seine Streuung ebenso schnell verliert
    (die Kurve ist nicht veröffentlicht) oder Kern dort abweicht.
 6. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):

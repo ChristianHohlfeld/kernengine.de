@@ -89,7 +89,9 @@ hängt; nichts hier lässt sie laufen.
 
 ## 6. Wiegen
 
-Die fertige Ente **mit Akku** auf die Küchenwaage (Gramm genau). Dann **ein Befehl**, in einem Checkout
+Die fertige Ente **mit Akku** auf die Küchenwaage (Gramm genau). Das eingebaute velstand ist für 0,82 kg
+trainiert und besteht die Prüfung von 0,75 bis 0,90 kg; bei 1,00 kg nicht mehr (docs/walker.md, „velstand für
+die HD-1910“). Liegt die Ente darin, läuft sie auf dem eingebauten Netz; darüber erst nach dem Nachtraining. Dann **ein Befehl**, in einem Checkout
 des Repositorys mit eingeloggtem `gh` (auf mag: `~/kernengine-work`):
 
 ```
