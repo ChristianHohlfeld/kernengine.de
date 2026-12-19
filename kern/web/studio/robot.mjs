@@ -26,7 +26,7 @@ const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Til
  *  with the section of this panel that does it and what to do there. */
 const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
 const ROBOT_START = {
-  zero: ["zero", "Put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
+  zero: ["zero", "First the directions: in Servos hold all, then press + in each row - the joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"), else flip it with ±. Then put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
   imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
   motion: ["file", "With zeros and IMU done: read the calibration file, set motion_enabled = true and save."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
