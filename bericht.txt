@@ -1,9 +1,9 @@
-Bericht von mag, 2026-12-20 07:53:22 UTC
-Checkout: cfd7b4597becb3ac18d91b7290dcd23c0752dcde
+Bericht von mag, 2026-12-20 08:07:04 UTC
+Checkout: 2572d8e9087a11a62314433ed8da48bbfc836193
 Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Dienst (/v1/info)
-{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "174e79544a7dd4043faf1112585beab14c46b6cd", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
+{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "d68a4e8d955f3e71dd0650c1da9091ae0e02b5c2", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
@@ -49,7 +49,7 @@ GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 27.0
+GPU[2]		: Temperature (Sensor edge) (C): 26.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
 GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -89,9 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-17 10:28 it begins as the network alpha_stand (startFrom)
-2026-12-18 08:42 building 519fb12 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-18 08:43 built trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 2026-12-18 08:43 running 519fb12, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 2026-12-18 09:34 building f3b788c with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-18 09:37 built trainer daf72744f6edf1ec5abb26512c962d31592e6f00
@@ -104,6 +101,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 19:56 building cfd7b45 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-18 19:57 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 2026-12-18 19:58 running cfd7b45, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-20 08:03 building 2572d8e with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-20 08:06 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-20 08:07 running 2572d8e, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
