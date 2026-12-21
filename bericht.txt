@@ -1,6 +1,6 @@
-Bericht von mag, 2026-12-21 20:09:18 UTC
-Checkout: 2572d8e9087a11a62314433ed8da48bbfc836193
-Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
+Bericht von mag, 2026-12-21 20:22:52 UTC
+Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
+Trainer gebaut: d79c0a5542db7c01666a283fd8c4394496abd766
 
 == Dienst (/v1/info)
 {"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "d68a4e8d955f3e71dd0650c1da9091ae0e02b5c2", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
@@ -35,7 +35,7 @@ Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 25.0
+GPU[0]		: Temperature (Sensor edge) (C): 24.0
 GPU[0]		: Temperature (Sensor junction) (C): 27.0
 GPU[0]		: Temperature (Sensor memory) (C): 27.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -89,8 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-18 08:43 running 519fb12, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
-2026-12-18 09:34 building f3b788c with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-18 09:37 built trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 2026-12-18 09:37 running f3b788c, trainer daf72744f6edf1ec5abb26512c962d31592e6f00
 2026-12-18 10:03 building 447afc7 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
@@ -104,6 +102,8 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-20 08:03 building 2572d8e with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-20 08:06 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 2026-12-20 08:07 running 2572d8e, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-21 20:19 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-21 20:22 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes d79c0a5542db7c01666a283fd8c4394496abd766: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
