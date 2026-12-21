@@ -125,7 +125,7 @@ class BloomPass {
     Mat4 projection;
   };
   /// Composites to the screen; `occlusion` darkens the indirect share the scene recorded in its third target.
-  void end(f32 exposure, const Occlusion* occlusion = nullptr);
+  void end(f32 exposure, const Occlusion* occlusion = nullptr, bool defer_tone_map = false);
   void destroy(bool contextLost);
   BloomState state() const;
   /// The scene target's depth (DEPTH_COMPONENT24 texture, nearest) and rebinding it after other passes.
@@ -151,6 +151,7 @@ class BloomPass {
   // uniform locations
   u32 bright_src_ = 0, bright_threshold_ = 0, blur_src_ = 0, blur_dir_ = 0, copy_src_ = 0;
   u32 c_scene_ = 0, c_hdr_ = 0, c_b1_ = 0, c_b2_ = 0, c_s1_ = 0, c_s2_ = 0, c_exposure_ = 0, c_grade_ = 0;
+  u32 c_deferred_ = 0;
   u32 c_ao_on_ = 0, c_ao_share_ = 0, c_ao_ = 0, c_depth_ = 0, c_ao_scale_ = 0, c_proj_ = 0;
 };
 

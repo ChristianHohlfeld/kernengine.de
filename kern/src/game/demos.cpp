@@ -229,45 +229,61 @@ Level micro_duck_level() {
   l.world.reverb = 0.2f;
   l.world.ground = false;  // the floor is the ground (no z-fighting with the ground plane)
   l.world.ao_radius = 0.8f;  // the room's scale: contact shade under the duck's feet and in the corners
+  l.world.fog_density = 0;  // clear air in the small room
   l.world.shadow_distance = 12;  // keep the far corners inside the unfaded range in close overhead views
   l.world.ground_friction = 1.0f;
   l.world.ground_surface = "floor";
   Actor floor = make("Floor", {0, 0, -0.1f});
-  floor.mesh = box_mesh({60, 60, 0.2f}, {0.62f, 0.55f, 0.46f}, 0.85f);  // a wooden floor
-  floor.mesh->material.tiling = 0.5f;
+  // An embedded, repeating texture follows the normal level, export and mipmap path.
+  static const auto oak = std::make_shared<const std::string>(
+#include "duck_oak.inc"
+  );
+  l.textures.push_back({"duck-oak", "Oak", oak, 512, 512});
+  floor.mesh = box_mesh({60, 60, 0.2f}, {1, 1, 1}, 0.96f);
+  floor.mesh->asset = "room/floor";
+  floor.mesh->material.cast_shadow = false;  // nothing below it, still receives shadows
+  floor.mesh->material.texture = "duck-oak";
+  floor.mesh->material.tiling = 0.2f;
   // Its friction is the reference's: Pollen's training floor and the duck's soles both 1.0, so the
   // soles grip at 1.0 here too (Box3D: sqrt(1.0 x 1.0)).
   floor.mesh->friction = 1.0f;
   floor.mesh->surface = "floor";  // wood: a sock on it has its own friction
   l.add(floor);
   const f32 half = 1.25f * S, h = 0.25f * S;
-  const struct { const char* name; Vec3 at, size; } walls[] = {
-      {"Wall North", {0, half, h}, {2 * half + 0.4f, 0.4f, 2 * h}}, {"Wall South", {0, -half, h}, {2 * half + 0.4f, 0.4f, 2 * h}},
-      {"Wall East", {half, 0, h}, {0.4f, 2 * half, 2 * h}},         {"Wall West", {-half, 0, h}, {0.4f, 2 * half, 2 * h}}};
+  const struct { const char* name; Vec3 at, size; const char* asset; } walls[] = {
+      {"Wall North", {0, half, h}, {2 * half + 0.4f, 0.4f, 2 * h}, "room/north"},
+      {"Wall South", {0, -half, h}, {2 * half + 0.4f, 0.4f, 2 * h}, "room/south"},
+      {"Wall East", {half, 0, h}, {0.4f, 2 * half, 2 * h}, "room/east"},
+      {"Wall West", {-half, 0, h}, {0.4f, 2 * half, 2 * h}, "room/west"}};
   for (const auto& w : walls) {
     Actor a = make(w.name, w.at);
     a.folder = "Room";
-    a.mesh = box_mesh(w.size, {0.86f, 0.84f, 0.8f}, 0.9f);
+    a.mesh = box_mesh(w.size, {0.86f, 0.84f, 0.8f}, 0.98f);
+    a.mesh->asset = w.asset;
     l.add(a);
   }
   // Furniture at duck scale: shoeboxes, a stack of books, a flower pot (real sizes x S).
-  const struct { const char* name; Vec3 at, size, color; } boxes[] = {
-      {"Shoebox", {0.35f * S, 0.4f * S, 0.06f * S}, {0.33f * S, 0.2f * S, 0.12f * S}, {0.8f, 0.3f, 0.25f}},
-      {"Books", {-0.45f * S, 0.55f * S, 0.05f * S}, {0.24f * S, 0.17f * S, 0.1f * S}, {0.25f, 0.4f, 0.7f}},
-      {"Crate", {0.6f * S, -0.5f * S, 0.1f * S}, {0.2f * S, 0.2f * S, 0.2f * S}, {0.72f, 0.52f, 0.3f}}};
+  const struct { const char* name; Vec3 at, size, color; const char* asset; } boxes[] = {
+      {"Shoebox", {0.35f * S, 0.4f * S, 0.06f * S}, {0.33f * S, 0.2f * S, 0.12f * S}, {0.8f, 0.3f, 0.25f}, "room/shoebox"},
+      {"Books", {-0.45f * S, 0.55f * S, 0.05f * S}, {0.24f * S, 0.17f * S, 0.1f * S}, {1, 1, 1}, "room/books"},
+      {"Crate", {0.6f * S, -0.5f * S, 0.1f * S}, {0.2f * S, 0.2f * S, 0.2f * S}, {0.72f, 0.52f, 0.3f}, "room/crate"}};
   for (const auto& b : boxes) {
     Actor a = make(b.name, b.at);
     a.folder = "Furniture";
     a.mesh = box_mesh(b.size, b.color, 0.7f);
+    a.mesh->asset = b.asset;
     l.add(a);
   }
   Actor pot = make("Flower Pot", {-0.5f * S, -0.45f * S, 0.08f * S});
   pot.folder = "Furniture";
-  pot.mesh = round_mesh(Shape::cylinder, 0.08f * S, 0.16f * S, {0.75f, 0.4f, 0.25f}, 0.8f);
+  pot.mesh = round_mesh(Shape::cylinder, 0.08f * S, 0.16f * S, {1, 1, 1}, 0.66f);
+  pot.mesh->asset = "room/planter";
   l.add(pot);
   // A light ball (a real 12 cm toy ball): Box3D pushes it when the duck walks into it.
   Actor ball = make("Ball", {0.1f * S, -0.2f * S, 0.06f * S});
-  ball.mesh = round_mesh(Shape::sphere, 0.06f * S, 0.12f * S, {0.95f, 0.8f, 0.15f}, 0.4f);
+  ball.mesh = round_mesh(Shape::sphere, 0.06f * S, 0.12f * S, {1, 1, 1}, 0.31f);
+  ball.mesh->asset = "room/ball";
+  ball.mesh->segments = 32;
   ball.mesh->rolling_resistance = 0.03f;  // a rubber ball on a wooden floor rolls out
   ball.body = body(Motion::dynamic, 0.05f * S * S * S);
   l.add(ball);
