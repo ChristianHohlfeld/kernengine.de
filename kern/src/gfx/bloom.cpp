@@ -62,10 +62,11 @@ vec3 present(vec3 hdr) {
 }
 // GTAO visibility at a scene pixel: depth-aware bilinear upsample (texels of another surface get no weight).
 float aoVisibility(ivec2 px) {
+  if (uAoScale.x == 1.0) return texelFetch(tAo, px, 0).r;
   float w = uProj.w / ((texelFetch(tDepth, px, 0).r * 2.0 - 1.0) + uProj.z);
-  vec2 p = (vec2(px) + 0.5) * uAoScale - 0.5;
-  ivec2 b = ivec2(floor(p)), last = textureSize(tAo, 0) - 1;
-  vec2 f = p - floor(p);
+  // At half resolution AO texel i represents scene texel 2*i, even for odd sizes.
+  ivec2 b = px / 2, last = textureSize(tAo, 0) - 1;
+  vec2 f = vec2(px & ivec2(1)) * 0.5;
   float tolerance = w * 0.03 + 0.03, sum = 0.0, weights = 0.0;
   for (int j = 0; j < 2; ++j)
     for (int i = 0; i < 2; ++i) {

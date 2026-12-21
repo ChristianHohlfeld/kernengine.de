@@ -248,8 +248,6 @@ class Renderer {
   std::unique_ptr<SunShadowMap> shadow_;
   bool shadow_requested_ = false;
   f32 shadow_distance_ = 0;
-  f32 shadow_fit_radius_ = 0;
-  Vec3 shadow_fit_eye_;
   ShadowOptions shadow_options_;
   u64 shadow_key_ = 0;
   bool shadow_key_valid_ = false;

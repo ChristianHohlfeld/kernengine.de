@@ -638,9 +638,8 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
     c.set_int(u_.shadow_filter, shadow_->options().filter);
     const f32 res = static_cast<f32>(shadow_->options().resolution);
     c.set_vec3(u_.shadow_texel, {res, 1 / res, 2 * shadow_->extent() / res});  // map size, its inverse, a texel in metres
-    // Beyond the shadow distance the shadow fades out over its last tenth (none without a distance).
-    const f32 fade_end = shadow_fit_radius_ > 0 ? shadow_distance_ : 1e9f;
-    c.set_vec4(u_.shadow_fade, {shadow_fit_eye_.x, shadow_fit_eye_.y, shadow_fit_eye_.z, fade_end});
+    // Only the perspective fit has a finite fade distance.
+    c.set_float(u_.shadow_fade, !camera_.orthographic && shadow_distance_ > 0 ? shadow_distance_ : 1e9f);
     gl::activeTexture(gl::TEXTURE0 + 1);
     gl::bindTexture(gl::TEXTURE_2D, shadow_->depth_texture());
     gl::activeTexture(gl::TEXTURE0);
@@ -725,7 +724,6 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     // on the view axis at c = (f + n)(1 + k) / 2 (at most f), radius sqrt((f - c)^2 + f^2 k).
     Vec3 focus = camera_.target;
     f32 extent = 0;
-    shadow_fit_radius_ = 0;
     if (shadow_distance_ > 0 && !camera_.orthographic) {
       const f32 n = camera_.near, f = max_of(camera_.near + 0.1f, min_of(shadow_distance_, camera_.far));
       const f32 tv = std::tan(camera_.fov * 0.5f), th = tv * aspect, k = th * th + tv * tv;
@@ -734,8 +732,6 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
       const Vec3 forward = normalize(camera_.target - camera_.eye, {0, 1, 0});
       focus = camera_.eye + forward * c;
       extent = r;
-      shadow_fit_radius_ = r;
-      shadow_fit_eye_ = camera_.eye;
     }
     const u64 key = shadow_->focus_key(focus, lighting_.sun_direction, extent) ^ (shadow_revision_ * 0x9e3779b97f4a7c15ull) ^
                     (static_cast<u64>(params.layers) * 0xc2b2ae3d27d4eb4full);
