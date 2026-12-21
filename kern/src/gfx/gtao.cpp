@@ -35,13 +35,9 @@ out vec4 o;
 const float PI = 3.14159265358979, HALF_PI = 1.57079632679490;
 
 float viewDepth(float d) { return uProj.w / ((d * 2.0 - 1.0) + uProj.z); }
-vec3 viewPos(vec2 uv, float w) { vec2 ndc = uv * 2.0 - 1.0; return vec3(ndc.x * w / uProj.x, ndc.y * w / uProj.y, -w); }
-// Position of the depth texel under uv, at that texel's own centre: a point rebuilt at another uv than its
-// depth was read from sits off the surface on slopes and occludes itself (banding at half resolution).
-vec3 posAt(vec2 uv) {
-  ivec2 t = clamp(ivec2(uv * uFullSize), ivec2(0), ivec2(uFullSize) - 1);
-  return viewPos((vec2(t) + 0.5) / uFullSize, viewDepth(texelFetch(tDepth, t, 0).r));
-}
+// Keep relative offsets on the depth grid. Never reconstruct a pixel centre from
+// a texture address: the int -> float round trip lost the half pixel past 1024.
+float depthAt(ivec2 p) { return texelFetch(tDepth, p, 0).r; }
 // XeGTAO_FastACos (Lagarde): max error 0.0068 rad.
 float fastAcos(float x) {
   float a = abs(x), r = (-0.156583 * a + HALF_PI) * sqrt(1.0 - a);
@@ -55,37 +51,41 @@ float bayer(ivec2 p) {
 }
 
 void main() {
-  // The full-resolution texel this AO texel stands for (top-left of its 2x2 block at half resolution).
-  ivec2 home = clamp(ivec2(floor(gl_FragCoord.xy) * uFullSize / uAoSize), ivec2(0), ivec2(uFullSize) - 1);
-  vec2 uv = (vec2(home) + 0.5) / uFullSize;
-  float d = texelFetch(tDepth, home, 0).r;
+  // Every second depth pixel at half resolution, including the last pixel of an odd extent.
+  float stride = uAoSize.x < uFullSize.x ? 2.0 : 1.0;
+  vec2 pixel = floor(gl_FragCoord.xy) * stride;
+  float d = depthAt(ivec2(pixel));
   if (d >= 1.0) { o = vec4(1.0, 65000.0, 0.0, 1.0); return; }
   float w = viewDepth(d);
-  vec3 P = viewPos(uv, w);
-
-  // Normal from depth: per axis the neighbour on the same surface (smaller depth step).
-  vec2 px = 1.0 / uFullSize;
-  vec3 L = posAt(uv - vec2(px.x, 0.0)), R = posAt(uv + vec2(px.x, 0.0));
-  vec3 D = posAt(uv - vec2(0.0, px.y)), U = posAt(uv + vec2(0.0, px.y));
-  vec3 dx = abs(R.z - P.z) < abs(P.z - L.z) ? R - P : P - L;
-  vec3 dy = abs(U.z - P.z) < abs(P.z - D.z) ? U - P : P - D;
-  vec3 V = normalize(-P);
-  vec3 N = normalize(cross(dx, dy));
-  if (dot(N, V) < 0.0) N = -N;
-
   // Effect radius in AO pixels at this depth (capped: very close surfaces would sample the whole screen).
-  float pxPerUnit = uProj.x * 0.5 * uAoSize.x / w;
+  float pxPerUnit = uProj.x * 0.5 * (uFullSize.x / stride) / w;
   float screenRadius = min(uRadius * pxPerUnit, uAoSize.y * 0.2);
   if (screenRadius < 1.5) { o = vec4(1.0, w, 0.0, 1.0); return; }
-  float falloffRange = 0.615 * uRadius;
-  float falloffMul = -1.0 / falloffRange, falloffAdd = (uRadius - falloffRange) / falloffRange + 1.0;
+
+  vec2 stepXY = 2.0 / (uFullSize * uProj.xy);
+  vec2 ray = (pixel + 0.5 - 0.5 * uFullSize) * stepXY;
+  vec3 V = normalize(vec3(-ray, 1.0));
+
+  // Hardware depth is affine on a plane. Use the smaller one-sided slope,
+  // always pointing inwards at the border, then unproject the gradient once.
+  ivec2 home = ivec2(pixel), last = ivec2(uFullSize) - 1;
+  ivec2 prev = max(home - 1, ivec2(0)), next = min(home + 1, last);
+  vec2 back = d - vec2(depthAt(ivec2(prev.x, home.y)), depthAt(ivec2(home.x, prev.y)));
+  vec2 ahead = vec2(depthAt(ivec2(next.x, home.y)), depthAt(ivec2(home.x, next.y))) - d;
+  float dx = home.x == 0 || (home.x < last.x && abs(ahead.x) < abs(back.x)) ? ahead.x : back.x;
+  float dy = home.y == 0 || (home.y < last.y && abs(ahead.y) < abs(back.y)) ? ahead.y : back.y;
+  vec2 slope = vec2(dx, dy) * (-2.0 * w / uProj.w) / stepXY;
+  vec3 N = normalize(vec3(slope, 1.0 + dot(ray, slope)));
+
+  float falloffMul = -1.0 / (0.615 * uRadius), falloffAdd = 1.0 / 0.615;
   float minS = 1.3 / screenRadius;
 
   ivec2 pix = ivec2(gl_FragCoord.xy);
   float sliceNoise = (bayer(pix) + 0.5) / 16.0;
   float stepNoise = fract((bayer(pix.yx) + 0.5) / 16.0 + 0.3125);
 
-  float visibility = 0.0;
+  ivec2 room = last - home;
+  float visibility = 0.0, openVisibility = 0.0;
   for (int slice = 0; slice < uSlices; ++slice) {
     float phi = (float(slice) + sliceNoise) / float(uSlices) * PI;
     vec2 omega = vec2(cos(phi), sin(phi));
@@ -97,30 +97,39 @@ void main() {
     float signN = sign(dot(orthoDir, projN));
     float cosN = clamp(dot(projN, V) / max(projLen, 1e-5), 0.0, 1.0);
     float n = signN * fastAcos(cosN);
-    float low0 = cos(n + HALF_PI), low1 = cos(n - HALF_PI);
+    float sinN = sin(n);
+    float low0 = -sinN, low1 = sinN;
     float hc0 = low0, hc1 = low1;
     for (int s = 0; s < uSteps; ++s) {
       float sn = fract(stepNoise + float(slice + s * uSteps) * 0.6180339887);
       float t = (float(s) + sn) / float(uSteps);
       t = t * t + minS;  // sample distribution power 2, skip the centre texel
-      vec2 offset = round(t * omega * screenRadius) / uAoSize;
-      vec3 d0 = posAt(uv + offset) - P, d1 = posAt(uv - offset) - P;
-      float l0 = length(d0), l1 = length(d1);
-      float c0 = dot(d0, V) / max(l0, 1e-5), c1 = dot(d1, V) / max(l1, 1e-5);
-      c0 = mix(low0, c0, clamp(l0 * falloffMul + falloffAdd, 0.0, 1.0));
-      c1 = mix(low1, c1, clamp(l1 * falloffMul + falloffAdd, 0.0, 1.0));
-      hc0 = max(hc0, c0);
-      hc1 = max(hc1, c1);
+      vec2 offset = round(t * omega * (screenRadius * stride));
+      ivec2 delta = ivec2(offset);
+      // A ray leaving the viewport has no sample. Never bend it along the border.
+      ivec2 a = clamp(delta, -home, room), b = clamp(-delta, -home, room);
+      float z0 = viewDepth(depthAt(home + a)), z1 = viewDepth(depthAt(home + b));
+      vec2 dr = offset * stepXY;
+      vec3 d0 = vec3(ray * (z0 - w) + dr * z0, w - z0);
+      vec3 d1 = vec3(ray * (z1 - w) - dr * z1, w - z1);
+      float l0 = dot(d0, d0), l1 = dot(d1, d1);
+      float inv0 = inversesqrt(max(l0, 1e-10)), inv1 = inversesqrt(max(l1, 1e-10));
+      float c0 = mix(low0, dot(d0, V) * inv0, clamp(l0 * inv0 * falloffMul + falloffAdd, 0.0, 1.0));
+      float c1 = mix(low1, dot(d1, V) * inv1, clamp(l1 * inv1 * falloffMul + falloffAdd, 0.0, 1.0));
+      if (a == delta) hc0 = max(hc0, c0);
+      if (b == -delta) hc1 = max(hc1, c1);
     }
     float h0 = -fastAcos(clamp(hc1, -1.0, 1.0)), h1 = fastAcos(clamp(hc0, -1.0, 1.0));
     h0 = n + clamp(h0 - n, -HALF_PI, HALF_PI);
     h1 = n + clamp(h1 - n, -HALF_PI, HALF_PI);
-    float sinN = sin(n);
     float arc0 = (cosN + 2.0 * h0 * sinN - cos(2.0 * h0 - n)) * 0.25;
     float arc1 = (cosN + 2.0 * h1 * sinN - cos(2.0 * h1 - n)) * 0.25;
     visibility += projLen * (arc0 + arc1);
+    // Divide by the integral of the same slices with open horizons (n +/- pi/2).
+    // This removes rotation-dependent darkening of clear surfaces at low sample counts.
+    openVisibility += projLen * (cosN + n * sinN);
   }
-  visibility = pow(clamp(visibility / float(uSlices), 0.0, 1.0), uPower);
+  visibility = pow(clamp(visibility / max(openVisibility, 1e-5), 0.0, 1.0), uPower);
   o = vec4(max(visibility, 0.03), w, 0.0, 1.0);
 }
 )GLSL";

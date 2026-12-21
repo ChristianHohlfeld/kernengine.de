@@ -102,6 +102,17 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
+## Renderer im Studio und im Spiel (21.12.2026)
+
+- Die GTAO-Streifen ab Zeile oder Spalte 1024 ließen sich auf Mesa auch auf einer freien Ebene nachstellen.
+  Der Rückweg von der Texturadresse zur Pixelmitte entfällt. GTAO und Ausgabe nutzen dasselbe Raster,
+  auch bei ungeraden Größen. Die Präzisionsstufen bleiben gleich.
+- Die Sonne blendet Schatten nach der Tiefe im Kameraraum aus. Die Micro-Duck-Vorlage nutzt 12 statt 10 m
+  Reichweite bei gleicher Kartengröße. Bestehende Level behalten ihren gespeicherten Wert.
+- `python3 kern/tests/gtao_gpu.py` (Linux mit Mesa EGL/GLES und NumPy) prüft freie Flächen und Kontaktkanten.
+  Auf llvmpipe bestanden 12 von 12 Fällen, zuvor 0. Offen sind der WebGL2-Test im Studio und der Zeitvergleich
+  auf dem Telefon bei gleicher Kamera, Qualitätsstufe und Auflösung.
+
 ## Strang Blueprints und SpawnCity
 
 Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.

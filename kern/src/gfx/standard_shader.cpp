@@ -109,7 +109,7 @@ uniform sampler2DShadow uSunShadowMap;
 uniform mat4 uSunShadowProjection;
 uniform int uSunShadowFilter;    // 1, 4 or 9 taps
 uniform vec3 uSunShadowTexel;    // map size, 1 / size, one texel in metres
-uniform vec4 uSunShadowFade;     // eye, shadow distance (fades out over its last tenth)
+uniform float uSunShadowFade;    // view depth where the shadow fit ends
 uniform int uSunShadowEnabled, uHasTexture, uUnlit, uLinearColor, uGrade, uPointLightCount;
 uniform vec2 uPbr;
 uniform vec4 uPointPosRange[16], uPointColorIntensity[16];
@@ -197,15 +197,16 @@ constexpr const char* kFragmentLighting = R"GLSL(
   gShadowGrad = abs(sdet) > 1e-12 ? vec2(sdx.z * sdy.y - sdy.z * sdx.y, sdy.z * sdx.x - sdx.z * sdy.x) / sdet : vec2(0.0);
   float sgl = length(gShadowGrad) * uSunShadowTexel.y;
   if (sgl > 0.004) gShadowGrad *= 0.004 / sgl;
-  if (uSunShadowEnabled == 1 && ndl > 0.0) {
+  // The fit ends at a view plane. Radial distance faded the corners early.
+  float viewDepth = 1.0 / gl_FragCoord.w;
+  if (uSunShadowEnabled == 1 && ndl > 0.0 && viewDepth < uSunShadowFade) {
     if (uvz.x > 0.0 && uvz.x < 1.0 && uvz.y > 0.0 && uvz.y < 1.0 && uvz.z > 0.0) {
       shadow = sunShadow(uvz);
-      float d = length(vWorld - uSunShadowFade.xyz);
-      shadow = mix(shadow, 1.0, smoothstep(uSunShadowFade.w * 0.9, uSunShadowFade.w, d));
+      shadow = mix(shadow, 1.0, smoothstep(uSunShadowFade * 0.9, uSunShadowFade, viewDepth));
     }
   }
   vec3 point = vec3(0.0), pointSpec = vec3(0.0);
-  if (uUnlit != 1) {
+  if (uUnlit != 1 && uPointLightCount > 0) {
     // Point lights: windowed falloff (Karis 2013) for the diffuse, and their highlight (GGX, the
     // material's roughness) - a lamp, a light bar or a blast glints on paint, glass and wet streets.
     vec3 Vp = normalize(uEye - vWorld);
@@ -232,7 +233,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
   // sun and point lights keep their own shadowing.
   vec3 indirect = uUnlit == 1 ? vec3(0.0) : base * (1.0 - metal) * (hemis / PI + envIrradiance(n) * uEnvIntensity);
   vec3 rgb = uUnlit == 1 ? base : base * (1.0 - metal) * (uSunColor * ndl * shadow + point * PI) / PI + indirect;
-  if (uUnlit != 1) {
+  if (uUnlit != 1 && uPointLightCount > 0) {
     // the highlight's colour: white on dielectrics (F0 .04 at normal, more at grazing), the base on metals
     vec3 Vh = normalize(uEye - vWorld);
     vec3 F0p = mix(vec3(0.04), base, metal);
@@ -247,11 +248,19 @@ constexpr const char* kFragmentLighting = R"GLSL(
     vec3 envR = mix(envIrradiance(R), skyReflection(R, 1.0), 1.0 - rough);
     rgb += F * envR * uEnvIntensity;
     indirect += F * envR * uEnvIntensity;
-    vec3 H = normalize(sun + V);
-    float a2 = rough * rough * rough * rough;
-    float NdH = clamp(dot(n, H), 0.0, 1.0);
-    float d = a2 / (PI * pow(NdH * NdH * (a2 - 1.0) + 1.0, 2.0));
-    rgb += F * uSunColor * ndl * shadow * min(d, 40.0) * 0.25;
+    if (ndl * shadow > 0.0) {
+      // Direct GGX uses the half vector for Fresnel and the fast correlated Smith
+      // visibility term. Keep the existing highlight ceiling on very smooth surfaces.
+      vec3 H = normalize(sun + V);
+      float a = rough * rough, a2 = a * a;
+      float NdH = clamp(dot(n, H), 0.0, 1.0);
+      float den = NdH * NdH * (a2 - 1.0) + 1.0;
+      float D = a2 / (PI * den * den);
+      float vis = 0.5 / max(mix(2.0 * ndl * NdV, ndl + NdV, a), 1e-4);
+      float f = 1.0 - clamp(dot(V, H), 0.0, 1.0);
+      vec3 directF = F0 + (1.0 - F0) * (f * f * f * f * f);
+      rgb += directF * uSunColor * ndl * shadow * min(D * vis, 10.0);
+    }
   }
   if (surfaceGlass > 0.0) {
     // Glass mirrors the sky (smooth PBR glass plus a Fresnel term), so panes read light, not black.
