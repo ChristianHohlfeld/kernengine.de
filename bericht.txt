@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-22 06:43:29 UTC
+Bericht von mag, 2026-12-22 06:58:15 UTC
 Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
 Trainer gebaut: 26374fc9c69a86388e643e865ab3f83099475383
 
@@ -35,23 +35,23 @@ Trainer gebaut: 26374fc9c69a86388e643e865ab3f83099475383
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 31.0
-GPU[0]		: Temperature (Sensor junction) (C): 34.0
-GPU[0]		: Temperature (Sensor memory) (C): 32.0
+GPU[0]		: Temperature (Sensor edge) (C): 29.0
+GPU[0]		: Temperature (Sensor junction) (C): 31.0
+GPU[0]		: Temperature (Sensor memory) (C): 31.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 33.0
-GPU[1]		: Temperature (Sensor junction) (C): 35.0
+GPU[1]		: Temperature (Sensor edge) (C): 32.0
+GPU[1]		: Temperature (Sensor junction) (C): 33.0
 GPU[1]		: Temperature (Sensor memory) (C): 37.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 31.0
-GPU[2]		: Temperature (Sensor junction) (C): 36.0
-GPU[2]		: Temperature (Sensor memory) (C): 37.0
+GPU[2]		: Temperature (Sensor edge) (C): 30.0
+GPU[2]		: Temperature (Sensor junction) (C): 31.0
+GPU[2]		: Temperature (Sensor memory) (C): 36.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -66,14 +66,14 @@ GPU[1]		: Average Graphics Package Power (W): N/A
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: Average Graphics Package Power (W): N/A
-GPU[0]		: GPU use (%): 74
+GPU[0]		: GPU use (%): 0
 GPU[0]		: GFX Activity: 0
-GPU[1]		: GPU use (%): 91
+GPU[1]		: GPU use (%): 0
 GPU[1]		: GFX Activity: 0
-GPU[2]		: GPU use (%): 53
+GPU[2]		: GPU use (%): 0
 GPU[2]		: GFX Activity: 0
 ================================ Current Memory Use ================================
-GPU[0]		: GPU memory use (%): 1
+GPU[0]		: GPU memory use (%): 0
 == Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)
 2026-12-17 08:44 netz/velstand-88281d34-25 verdict: FAIL (getting up: not up from front, back, sitting, side; up in 11 of 64 varied episodes (under nine in ten))
 2026-12-17 10:40 netz/standup-e4b58222-25 verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
@@ -89,10 +89,6 @@ GPU[0]		: GPU memory use (%): 1
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-22 05:52 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
-2026-12-22 05:57 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-22 05:59 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
-2026-12-22 06:04 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 06:06 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
 2026-12-22 06:11 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 06:13 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
@@ -104,6 +100,10 @@ GPU[0]		: GPU memory use (%): 1
 2026-12-22 06:36 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
 2026-12-22 06:41 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 06:43 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
+2026-12-22 06:48 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 06:50 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
+2026-12-22 06:55 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 06:58 the release names trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8, the build here computes 26374fc9c69a86388e643e865ab3f83099475383: mag stays as it is (kern_lehrer --kennung here and in the CI tell where they part)
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
