@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-22 11:56:33 UTC
+Bericht von mag, 2026-12-22 12:11:03 UTC
 Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
 Trainer gebaut: 
 
@@ -42,7 +42,7 @@ GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 31.0
+GPU[1]		: Temperature (Sensor edge) (C): 32.0
 GPU[1]		: Temperature (Sensor junction) (C): 32.0
 GPU[1]		: Temperature (Sensor memory) (C): 36.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -51,7 +51,7 @@ GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 30.0
 GPU[2]		: Temperature (Sensor junction) (C): 31.0
-GPU[2]		: Temperature (Sensor memory) (C): 37.0
+GPU[2]		: Temperature (Sensor memory) (C): 36.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -89,10 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-22 11:05 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-22 11:10 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-22 11:12 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-22 11:17 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 11:19 the build of 12a1b19 gives no trainer's id (its probe, above)
 2026-12-22 11:24 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 11:27 the build of 12a1b19 gives no trainer's id (its probe, above)
@@ -104,6 +100,10 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-22 11:49 the build of 12a1b19 gives no trainer's id (its probe, above)
 2026-12-22 11:54 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 11:56 the build of 12a1b19 gives no trainer's id (its probe, above)
+2026-12-22 12:01 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 12:03 the build of 12a1b19 gives no trainer's id (its probe, above)
+2026-12-22 12:08 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 12:11 the build of 12a1b19 gives no trainer's id (its probe, above)
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
