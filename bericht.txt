@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-22 16:34:13 UTC
+Bericht von mag, 2026-12-22 16:48:00 UTC
 Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
 Trainer gebaut: 
 
@@ -37,7 +37,7 @@ Trainer gebaut:
 =================================== Temperature ====================================
 GPU[0]		: Temperature (Sensor edge) (C): 25.0
 GPU[0]		: Temperature (Sensor junction) (C): 27.0
-GPU[0]		: Temperature (Sensor memory) (C): 26.0
+GPU[0]		: Temperature (Sensor memory) (C): 27.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -89,10 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-22 15:45 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-22 15:50 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-22 15:52 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-22 15:57 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 15:59 the build of 12a1b19 gives no trainer's id (its probe, above)
 2026-12-22 16:04 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 16:06 the build of 12a1b19 gives no trainer's id (its probe, above)
@@ -104,6 +100,10 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-22 16:27 the build of 12a1b19 gives no trainer's id (its probe, above)
 2026-12-22 16:32 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-22 16:34 the build of 12a1b19 gives no trainer's id (its probe, above)
+2026-12-22 16:39 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 16:41 the build of 12a1b19 gives no trainer's id (its probe, above)
+2026-12-22 16:46 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-22 16:48 the build of 12a1b19 gives no trainer's id (its probe, above)
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
