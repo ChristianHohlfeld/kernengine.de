@@ -90,8 +90,10 @@ logic::Blueprints world_blueprints(const Level& level, const Project* project);
 /// this program yet (logic::native_blueprint_registered), by name - each worked out with the libraries a program
 /// (program_blueprints) and a world (world_blueprints, the engine's with them) give it, as kern/game/program.cpp and
 /// LogicWorld add them: what runs in the interpreter if they started now. A program Blueprint the program carries as its
-/// class (ProgramBlueprint::key) has it.
-std::vector<std::string> blueprints_without_class(const Project* project, const Level& level);
+/// class (ProgramBlueprint::key) has it. `state`: one number for exactly these Blueprints as they are - their names and
+/// the keys of their graphs (logic::blueprint_key); 0 when none is missing. What a compilation of them is for: it stays
+/// while one edits anything else, and is another once one of them changes.
+std::vector<std::string> blueprints_without_class(const Project* project, const Level& level, u64* state = nullptr);
 /// Why a Blueprint of a world may not have the functions it has: one of them is an export (Function::exported) -
 /// exports belong to the program (kern/docs/project.md 4.): "" when none is. A level that holds one is refused when
 /// it is read (with the place), and validate says so.

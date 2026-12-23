@@ -135,8 +135,13 @@ logic::Blueprints program_blueprints(const Project& project) {
   };
 }
 
-std::vector<std::string> blueprints_without_class(const Project* project, const Level& level) {
+std::vector<std::string> blueprints_without_class(const Project* project, const Level& level, u64* state) {
   std::vector<std::string> without;
+  u64 all = 0;
+  auto miss = [&](const std::string& name, u64 key) {
+    without.push_back(name);
+    all = hash_bytes(&key, sizeof key, hash_bytes(name.data(), name.size(), all ? all : 1469598103934665603ull));
+  };
   if (project) {
     logic::BlueprintKeys keys;
     for (const ProgramBlueprint& b : project->blueprints)
@@ -145,7 +150,7 @@ std::vector<std::string> blueprints_without_class(const Project* project, const 
     for (const ProgramBlueprint& b : project->blueprints) {
       if (b.logic.empty()) continue;
       const u64 key = b.key ? b.key : logic::blueprint_key(b.logic, program, &keys);
-      if (!logic::native_blueprint_registered(key)) without.push_back(b.name);
+      if (!logic::native_blueprint_registered(key)) miss(b.name, key);
     }
   }
   logic::BlueprintKeys keys;
@@ -156,9 +161,12 @@ std::vector<std::string> blueprints_without_class(const Project* project, const 
       if (b.key && !level_has) keys[b.name] = b.key;
     }
   const logic::Blueprints world = logic::with_engine(world_blueprints(level, project));
-  if (!level.logic.empty() && !logic::native_blueprint_registered(logic::blueprint_key(level.logic, world, &keys))) without.push_back("Level");
+  if (!level.logic.empty())
+    if (const u64 key = logic::blueprint_key(level.logic, world, &keys); !logic::native_blueprint_registered(key)) miss("Level", key);
   for (const Actor& a : level.actors)
-    if (a.logic && !a.logic->empty() && !logic::native_blueprint_registered(logic::blueprint_key(*a.logic, world, &keys))) without.push_back(a.name);
+    if (a.logic && !a.logic->empty())
+      if (const u64 key = logic::blueprint_key(*a.logic, world, &keys); !logic::native_blueprint_registered(key)) miss(a.name, key);
+  if (state) *state = without.empty() ? 0 : all ? all : 1;
   return without;
 }
 
