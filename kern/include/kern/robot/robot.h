@@ -259,6 +259,7 @@ struct Sensors {
   f64 positions[kJoints] = {};   // rad, in kJointIds' order
   f64 velocities[kJoints] = {};  // rad/s
   f64 currents_ma[kJoints] = {};
+  f64 volts[kJoints] = {};       // each servo's supply as it reads it (0.1 V steps)
   bool joint_ok[kJoints] = {};
   ImuData imu;
   bool imu_ok = false;

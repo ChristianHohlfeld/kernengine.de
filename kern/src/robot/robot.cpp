@@ -50,6 +50,7 @@ bool Robot::read(Sensors& out) {
     out.positions[i] = raw_to_rad(*j, s.pos);
     out.velocities[i] = j->direction * s.speed * (speed_unit_ ? speed_unit_ : 1.0) * (kTau / 4096.0);
     out.currents_ma[i] = std::fabs(s.current_ma);
+    out.volts[i] = s.volt;
   }
   return all;
 }
