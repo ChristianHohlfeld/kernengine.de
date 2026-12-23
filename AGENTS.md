@@ -209,8 +209,16 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
      bis zur nächsten Änderung). Gemessen (Chromium headless, zwei Kerne, lokaler Server, Level-Blueprint mit zwei
      Knoten): von der Änderung bis zur geladenen Klasse 10–11 s, davon 8,4–8,8 s Übersetzung; das erste Mal mit dem
      Holen des Compilers 16 s. Play direkt nach einer Änderung wartet also noch diese 10 s.
-  3. Offen: die Übersetzung selbst schneller – 8,5 s für zwei Knoten sind die Header (vorübersetzte Header); gemessen
-     wird dieselbe Zeit von der Änderung bis zur geladenen Klasse (`studio_e2e` kann sie dann begrenzen).
+  3. **Erledigt, erster Teil:** Die Header, mit denen jeder Klassen-Text beginnt, liest der Compiler einmal beim Bau
+     (`tools/compile_pch.mjs` in `tools/build_compiler.sh`: `prelude.pch.gz`, 27 MB, 64 MB entpackt – von genau dem
+     Compiler der Seite, mit dem Kit und den Argumenten der Seite, `kern/web/studio/compile_steps.mjs`). Der Bau
+     beweist an den Klassen eines Levels, dass das Objekt mit und ohne Byte für Byte dasselbe ist, sonst gibt es keinen
+     Header. Gemessen (wie oben): Übersetzung 1,7–2,0 s statt 8,4–8,8 s, von der Änderung bis zur geladenen Klasse
+     3,6–4,1 s statt 10–11 s, das erste Mal 7,6 s statt 16 s. `studio_e2e` begrenzt die Übersetzung auf 5 s.
+     Fehlt die Datei, übersetzt die Seite aus dem Text der Header wie vorher (Warnung in der Konsole).
+  4. Offen: der Rest. Von den 2 s kostet das Laden des Headers selbst rund 2 s (eine Datei mit einer Zeile: 2,1 s mit,
+     0,2 s ohne ihn – gemessen unter node): Er ist 64 MB, weil `blueprint.h` die ganze Engine und libc++ hereinholt.
+     Nächster Hebel: was davon ein Klassen-Text wirklich braucht. SpawnCitys App (356 KB C++) ist damit nicht gemessen.
 
 Die Lücke, um die es geht:
 

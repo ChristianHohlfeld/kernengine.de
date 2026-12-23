@@ -473,6 +473,20 @@ const vpCenter = async (page, i = 0) => {
     check(await until(async () => (await status(page)).hud?.message === "Hello from Logic", 60000), "Play runs the graph");
     check(await until(async () => (await status(page)).logic?.native >= 1, 30000), "the graph runs as its C++ class (compiled in the page)");
     await cmd(page, {cmd: "stop"});
+    // Play means play, now: a change to the Blueprint is its class again within seconds, compiled as soon as it stands -
+    // nobody asks for Play. The headers are read once when the compiler is built (prelude.pch.gz, tools/compile_pch.mjs),
+    // not for every change: measured 1.7-2.0 s for this compilation, 8.4-8.8 s from the headers' text
+    {
+      const compiled = async () => (await state(page)).log.map(e => e[1]).filter(t => /^Compiled the classes of Level in /.test(t));
+      const before = (await compiled()).length;
+      await cmd(page, {cmd: "logicOpen", owner: 0});
+      const message = (await state(page)).logic?.nodes?.find(n => n.type === "game.message")?.id;
+      check((await cmd(page, {cmd: "logicValue", node: message, pin: "text", value: "Hello again"})).ok, "the Blueprint's text is changed");
+      const again = await until(async () => (await compiled()).length > before, 120000);
+      const seconds = again ? Number(/ in ([\d.]+) s/.exec((await compiled()).at(-1))[1]) : NaN;
+      check(again && seconds < 5, `a changed Blueprint is its class again without Play, compiled in under 5 s (${seconds} s)`);
+      await cmd(page, {cmd: "logicClose"});
+    }
   }
 
   // The Micro Duck: its policy runs, its head camera and ToF show in the corner while playing.
