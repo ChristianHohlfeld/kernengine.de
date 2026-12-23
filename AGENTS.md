@@ -109,6 +109,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Die Posen des Panels gehen seit dem 23.12.2026 durch die Kalibrierdatei wie die Ziele des Reglers
    (`ServoOps::official_goals`): Vorher rechneten sie mit festem 2048, und bei einer Datei mit anderen
    Nullpunkten (auf Chris' Ente bis 225 Schritte, 20°) meinten Pose und Regler verschiedene Haltungen.
+   Der Daemon schützt den Akku (23.12.2026): Unter 6,6 V in Ruhe nimmt der Regler die Ente nicht, eine Sekunde
+   unter 6,0 V beim Laufen beendet es (`kBatteryEmptyV`, `kBatteryFloorV` in `kern/tools/robotd_system.h`;
+   `robot_daemon_test.py` prüft es an der virtuellen Ente, `virtual_volts`). Vorher warnte er nur.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
