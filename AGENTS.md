@@ -189,6 +189,21 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   `page_touch_`); `studio_play.mjs` prüft es (Sticks, ARM). `kern/web/app.mjs` zeichnet die Steuerung eines Spiels auf
   dessen eigener Seite noch nicht (`touchControlsSink`).
 
+- **Play heißt spielen, jetzt** (Chris, 23.12.2026: „Es kann nicht sein, dass man … auf Play drückt, ewig wartet. Egal,
+  ob das Beispiellevel sind, neu programmierte, in Blueprint gecodete oder im Editor mit C++ geschriebene“). Auslöser:
+  Die Vorlage Micro Duck hat einen Level-Blueprint ohne Klasse im Editor; Play holte erst den Compiler (106 MB) und
+  übersetzte – am veröffentlichten Stand nachgestellt: 15–20 s von einem lokalen Server, ohne erreichbaren Compiler
+  startete Play nie. Dass Blueprints nie im Interpreter laufen, gilt weiter; „jetzt“ wird über die Klassen erreicht:
+  1. **Erledigt:** Die Blueprints der eingebauten Level (File › New; eine Liste: `game::level_templates`,
+     `kern/game/demos.h`) kommen als Klassen mit dem Editor: `kern/tools/template_levels.cpp` schreibt die Vorlagen mit
+     Blueprints als Projekt, `tools/build_studio.sh` baut daraus `generated/templates.classes.wasm` (8 KB), die Seite
+     lädt es beim Start (`loadTemplateClasses`), bevor der Editor nach Klassen fragen darf. `studio_e2e` prüft jede
+     Vorlage: Play und Simulate starten im selben Befehl. Eine neue Vorlage mit Blueprints braucht nichts weiter.
+  2. Offen: Ein geänderter Blueprint eines Levels wird übersetzt, sobald er sich ändert (heute erst bei Play), mit schon
+     geladenem Compiler – wie es für die Blueprints eines Projekts gilt.
+  3. Offen: die Übersetzung selbst schneller (vorübersetzte Header), bis auch direkt nach einer Änderung nichts spürbar
+     wartet; gemessen wird die Zeit von der Änderung bis zur geladenen Klasse.
+
 Die Lücke, um die es geht:
 
 - Eine Klasse gilt für genau den Graphen, aus dem sie gebaut wurde, samt seiner Bibliotheken (`logic::blueprint_key`).

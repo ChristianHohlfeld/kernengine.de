@@ -118,14 +118,7 @@ std::string lower(std::string s) {
   return s;
 }
 
-game::Level template_level(const std::string& name) {
-  if (name == "orbRun") return game::orb_run_level();
-  if (name == "physicsLab") return game::physics_lab_level();
-  if (name == "shootingRange") return game::shooting_range_level();
-  if (name == "microDuck") return game::micro_duck_level();
-  if (name == "empty") return game::empty_level();
-  return game::basic_level();
-}
+using game::template_level;   // (the built-in levels: one list, kern/game/demos.h)
 
 }  // namespace
 
@@ -671,19 +664,11 @@ json::Value Studio::dialog_json(std::string_view name, const json::Value& args) 
   if (name == "new") {
     d.set("title", "New Level");
     json::Value cards = json::Value::array();
-    const char* ids[] = {"orbRun", "physicsLab", "shootingRange", "microDuck", "basic", "empty"};
-    const char* labels[] = {"Orb Run", "Physics Lab", "Shooting Range", "Micro Duck", "Basic", "Empty"};
-    const char* help[] = {"Procedural night city, Box3D hover car, 24 orbs to collect",
-                          "Every Box3D joint: hinge, slider, wheel, rope bridge, motor, stacks",
-                          "First-person Soldier (desktop, gamepad, touch), targets, cover - multiplayer ready",
-                          "Pollen Robotics' walking robot on its trained network: roams on its own with ToF and camera",
-                          "Floor, sun and sky - a clean start",
-                          "Nothing at all"};
-    for (int i = 0; i < 6; ++i) {
+    for (const game::LevelTemplate& t : game::level_templates()) {
       json::Value c = json::Value::object();
-      c.set("id", ids[i]);
-      c.set("label", labels[i]);
-      c.set("help", help[i]);
+      c.set("id", t.id);
+      c.set("label", t.label);
+      c.set("help", t.help);
       cards.push(std::move(c));
     }
     d.set("templates", std::move(cards));
