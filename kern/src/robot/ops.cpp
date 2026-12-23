@@ -327,9 +327,10 @@ Goals ServoOps::official_goals(std::string_view key, const Calibration& cal) {
   if (!official_pose(key, rad, has, true)) return out;
   for (i32 i = 0; i < kJoints; ++i) {
     if (!has[i]) continue;
+    // the calibration's zero, as the controller reads and commands the joint (rad_to_raw): a pose and the
+    // controller mean the same angle, also for a joint whose zero is not at 2048
     const JointCalibration* j = cal.joint(kJointIds[i]);
-    const i32 d = j ? j->direction : -1;
-    out.push_back({kJointIds[i], pyround(2048 + rad[i] * 4096 / kTau * d)});
+    out.push_back({kJointIds[i], pyround(j ? rad_to_raw(*j, rad[i]) : 2048 - rad[i] * 4096 / kTau)});
   }
   return out;
 }

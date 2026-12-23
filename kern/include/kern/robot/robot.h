@@ -364,7 +364,8 @@ class ServoOps {
   void finish_move(const Goals& goals);
   /// Stop: every goal onto the present reading (read back).
   void stop(Span<const u8> present);
-  /// The official pose as goals (2048 + rad * direction), directions from `cal`.
+  /// The official pose as goals: each joint's angle through `cal` (rad_to_raw: its zero and its direction),
+  /// as the controller commands it.
   Goals official_goals(std::string_view key, const Calibration& cal);
 
   ServoBackup backup(u8 id);

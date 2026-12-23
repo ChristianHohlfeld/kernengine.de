@@ -90,7 +90,10 @@ durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemo
 - **Neue Servos (IDs)**: Suche 0–253; ein neuer Servo (ab Werk ID 1) bekommt die ID seines Platzes
   (10–14 rechtes Bein, 20–24 linkes Bein, 30–34 Hals/Kopf/Schnabel). 200 ist die IMU-Platine und wird nie
   vergeben; eine belegte ID wird abgelehnt.
-- **Posen**: die offiziellen Keyframes (Falten mit 88° am Knie), sanft (Rampe der Servos) oder gestreamt;
+- **Posen**: die offiziellen Keyframes (Falten mit 88° am Knie), sanft (Rampe der Servos) oder gestreamt.
+  Jeder Winkel geht durch die Kalibrierdatei (`zero_raw`, `direction`), genau wie die Ziele des Reglers:
+  Die Pose „Null“ ist die Haltung, die der Regler als 0 liest, auch wenn ein Nullpunkt nicht bei 2048 liegt
+  (vorher rechneten die Posen mit festem 2048, Test `robot_official_poses_stand_where_the_controller_reads_them`);
   gespeicherte Posen wie im Studio (`servo-posen/*.json`, Löschen in den Papierkorb), die nach einer
   Nullpunkt-Kalibrierung mitwandern.
 - **Nullpunkt-Kalibrierung**: Auswahl, Vorschau (über 30° wird nachgefragt), Sicherung, 0x0B mit Rückfall

@@ -136,6 +136,40 @@ TEST(robot_calibration_reads_and_writes_as_the_replica) {
   }
 }
 
+TEST(robot_official_poses_stand_where_the_controller_reads_them) {
+  using namespace kern::robot;
+  // a duck whose joints have their zero elsewhere than at 2048 (the zeros of a real calibration file):
+  // the pose the panel sends reads back, through the same calibration, as the pose's own angles
+  static const kern::i32 kZero[kJoints] = {2083, 2029, 2108, 2073, 2071, 2186, 2273, 2068, 1982, 2062, 2048, 2048, 2048, 2048, 2048};
+  Calibration cal = Calibration::factory();
+  for (JointCalibration& j : cal.joints)
+    for (kern::i32 i = 0; i < kJoints; ++i)
+      if (j.id == kJointIds[i]) j.zero_raw = kZero[i];
+  kern::u8 ids[kJoints];
+  for (kern::i32 i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  VirtualBus vb{kern::Span<const kern::u8>(ids)};
+  Bus bus(vb);
+  ServoOps ops(bus);
+  const kern::f64 tick = 2 * 3.14159265358979323846 / 4096.0;
+  for (const char* key : {"zero", "stand"}) {
+    kern::f64 rad[kJoints];
+    bool has[kJoints];
+    CHECK(official_pose(key, rad, has, true));
+    Goals moved = ops.official_goals(key, cal), plain = ops.official_goals(key, Calibration::factory());
+    CHECK(moved.size() == plain.size());
+    if (moved.size() != plain.size()) continue;
+    std::size_t at = 0;
+    for (kern::i32 i = 0; i < kJoints; ++i) {
+      if (!has[i]) continue;
+      CHECK(moved[at].first == kJointIds[i]);
+      CHECK(std::fabs(raw_to_rad(*cal.joint(kJointIds[i]), moved[at].second) - rad[i]) <= tick / 2 + 1e-12);
+      // and a joint calibrated at 2048 gets what it always got
+      CHECK(moved[at].second - plain[at].second == kZero[i] - 2048);
+      ++at;
+    }
+  }
+}
+
 TEST(robot_imu_decodes_as_pollens_runtime) {
   using namespace kern::robot;
   // duck-control/src/imu.rs tests, one for one

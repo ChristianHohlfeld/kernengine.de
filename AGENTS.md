@@ -99,6 +99,16 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 6. An der Hardware (Chris): der erste Start, geführt im Roboter-Panel („Erster Start“, `kern/docs/roboter.md`):
    installieren, verbinden, Nullpunkte, IMU, Not-Aus, stehen, laufen, wiegen (eingestellt 0,82 kg). Danach die
    Messfahrt mit einem Servo (`kern/docs/kalibrierung.md`); daraus das eigene Servomodell und ein Nachtraining.
+   Stand der gebauten Ente (23.12.2026, von Chris' Bot gemeldet, nicht selbst gemessen): Sie fällt nach dem
+   Aufstehen auf den Hinterkopf. Auf ihr liefen dabei ein fremd geänderter Daemon (Optionen, die es hier nicht
+   gibt) und fremde Netze, und der Akku (2S ohne BMS) hatte 5,2–5,5 V in Ruhe, 4,6 V unter Last – das Servomodell
+   rechnet mit 7,4 V und nie unter 6,0 V. Vor jedem weiteren Versuch: Akku geladen, der veröffentlichte Daemon
+   (`install.sh --replace`), dann die Pose „Null“ ansehen. In der Simulation gemessen (782 g, gefüttert wie
+   `kern_robotd`): Mehr Gewicht im Kopf (120 g vom Rumpf) lässt die Ente nach vorn fallen; nach hinten fällt sie
+   bei einem Schwerpunkt 25 mm weiter hinten oder bei 8° Nullpunktfehler an Knie oder Knöchel, 4° hält sie aus.
+   Die Posen des Panels gehen seit dem 23.12.2026 durch die Kalibrierdatei wie die Ziele des Reglers
+   (`ServoOps::official_goals`): Vorher rechneten sie mit festem 2048, und bei einer Datei mit anderen
+   Nullpunkten (auf Chris' Ente bis 225 Schritte, 20°) meinten Pose und Regler verschiedene Haltungen.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
