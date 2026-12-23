@@ -8,7 +8,9 @@
 #      loaded into it - --classes-loadable), and beside it the Blueprints of each example project (File > Example
 #      Projects, kExampleProjects in kern/src/studio/ui.cpp) as their C++ classes, a module of its own
 #      (tools/blueprint_module.sh: generated/<name>.classes.wasm). Opened in the editor, such a project loads it first
-#      and runs as its game does, compiled - its world in the viewport, Play (kern/docs/studio.md, "Beispielprojekte")
+#      and runs as its game does, compiled - its world in the viewport, Play (kern/docs/studio.md, "Beispielprojekte").
+#      The same for the Blueprints of the built-in levels (File > New): generated/templates.classes.wasm, loaded when
+#      the editor starts
 #   2. inline kern/web/studio/studio.css, the module sources kern/web/kern.mjs, kern/web/audio.mjs,
 #      kern/web/app.mjs (the widgets of an App: Play Project draws them, mountUi),
 #      kern/web/studio/game.mjs, logic.mjs, trainer.mjs, robot.mjs and studio.mjs and the
@@ -38,6 +40,15 @@ examples=("$root/kern/games/spawncity/level/spawncity.kproject")
 if [ "$skip_wasm" = 0 ]; then
   "$root/kern/build.sh" --studio ${KERN_COMMERCIAL:+--commercial} "$wasm"
   for p in "${examples[@]}"; do "$root/tools/blueprint_module.sh" "$p" "$root/generated/$(basename "$p" .kproject).classes.wasm"; done
+  # (and the Blueprints of the editor's own levels - File > New, game::level_templates - the same way: written out by
+  # a program of the engine, kern/tools/template_levels.cpp, compiled to generated/templates.classes.wasm; the page loads
+  # it when it starts, so Play of a template starts at once - studio_e2e checks every template)
+  . "$root/kern/tools/run_dir.sh"
+  templates="$KERN_RUN_DIR/templates"
+  mkdir -p "$templates"
+  "$root/kern/tools/build_native.sh" -o "$templates/template_levels" "$root/kern/tools/template_levels.cpp"
+  "$templates/template_levels" "$templates"
+  "$root/tools/blueprint_module.sh" "$templates/templates.kproject" "$root/generated/templates.classes.wasm"
   # (and the compiler of the classes the editor has not: a changed Blueprint's - generated/compiler, tools/build_compiler.sh;
   # the page finds it at ../generated/compiler/ - kernengine.de/editor/ as generated/studio.html)
   "$root/tools/build_compiler.sh" "$root/generated/compiler"

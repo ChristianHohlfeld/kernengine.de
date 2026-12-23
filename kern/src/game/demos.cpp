@@ -78,6 +78,24 @@ Vec3 emissive_color(Vec3 linear, f32* strength) {
 
 }  // namespace
 
+Span<const LevelTemplate> level_templates() {
+  static const LevelTemplate all[] = {
+      {"orbRun", "Orb Run", "Procedural night city, Box3D hover car, 24 orbs to collect", orb_run_level},
+      {"physicsLab", "Physics Lab", "Every Box3D joint: hinge, slider, wheel, rope bridge, motor, stacks", physics_lab_level},
+      {"shootingRange", "Shooting Range", "First-person Soldier (desktop, gamepad, touch), targets, cover - multiplayer ready", shooting_range_level},
+      {"microDuck", "Micro Duck", "Pollen Robotics' walking robot on its trained network: roams on its own with ToF and camera", micro_duck_level},
+      {"basic", "Basic", "Floor, sun and sky - a clean start", basic_level},
+      {"empty", "Empty", "Nothing at all", empty_level},
+  };
+  return Span<const LevelTemplate>(all);
+}
+
+Level template_level(std::string_view id) {
+  for (const LevelTemplate& t : level_templates())
+    if (id == t.id) return t.make();
+  return basic_level();
+}
+
 Level empty_level() {
   Level l;
   l.name = "Empty";

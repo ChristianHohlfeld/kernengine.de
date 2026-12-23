@@ -236,6 +236,9 @@ Editor (`tools/build_compiler.sh`: `generated/compiler/`, veröffentlicht unter 
 geladen sind, bleibt die Welt im Viewport, wie sie war, und Play Project wartet und startet dann; Esc bricht das
 Warten ab. Ebenso Play und Simulate eines Levels: Die Klassen seiner Blueprints (des Levels und seiner Actors) werden
 übersetzt, sobald Play oder Simulate sie braucht – hat das Projekt keine Blueprints, erst dann, vorher läuft nichts davon.
+Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
+(`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
+`tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
 Scheiterte die Übersetzung für diesen Stand, startet Play nicht und sagt warum. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
 (`logic::to_cpp_declared`, dieselbe Klasse ohne Rümpfe) und wird im Modul gerufen, das sie hat – jedes Modul von Klassen
 hält dafür alle Funktionen seiner Klassen und exportiert sie (`BlueprintClassesOf::loadable`, `wasm-ld --export-all`).

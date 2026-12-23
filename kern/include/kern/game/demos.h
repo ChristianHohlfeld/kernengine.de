@@ -1,7 +1,9 @@
 // Built-in levels: templates for File > New and the example scenes.
 #pragma once
 
+#include "kern/core/base.h"
 #include "kern/game/level.h"
+#include <string_view>
 
 namespace kern::game {
 
@@ -23,5 +25,18 @@ Level micro_duck_level();
 Level basic_level();
 /// Nothing at all.
 Level empty_level();
+
+/// The built-in levels as File > New offers them, in its order: the id a command names ("microDuck"), the card's label
+/// and line, and the level. What the editor shows and what its build compiles the Blueprints of
+/// (kern/tools/template_levels.cpp: their classes ship beside the editor, so Play starts at once) is this one list.
+struct LevelTemplate {
+  const char* id;
+  const char* label;
+  const char* help;
+  Level (*make)();
+};
+Span<const LevelTemplate> level_templates();
+/// The template of that id; an unknown id is the Basic level.
+Level template_level(std::string_view id);
 
 }  // namespace kern::game

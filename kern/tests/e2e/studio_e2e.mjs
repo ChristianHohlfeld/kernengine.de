@@ -376,6 +376,30 @@ const vpCenter = async (page, i = 0) => {
   await page.locator('.vp[data-index="0"] [data-vp="maximize"]').click();
   check(await until(async () => (await page.locator(".vp:not(.hidden)").count()) === 1), "maximise returns to one viewport");
 
+  // Play means play, now: every built-in level starts in the very command that asks for it. The classes of their
+  // Blueprints come with the editor (templates.classes.wasm, tools/build_studio.sh) - nothing is compiled first.
+  {
+    await page.click('.mb[data-menu="file"]');
+    await page.locator(".menu .mi", {hasText: "New Level"}).click();
+    await until(async () => (await page.locator(".dialog .tpl:not(.proj)").count()) > 0);
+    const ids = await page.locator(".dialog .tpl:not(.proj)").evaluateAll(els => els.map(e => e.dataset.tpl));
+    await page.keyboard.press("Escape");
+    check(ids.length === 6 && ids.every(Boolean), `the templates of New Level by their ids (${ids})`);
+    for (const id of ids) {
+      for (const mode of ["play", "simulate"]) {
+        const r = await page.evaluate(([id, mode]) => {
+          const k = window.KernStudio;
+          k.command({cmd: "new", template: id});
+          k.command({cmd: "play", mode});
+          const out = {state: k.state.play?.state, classes: k.status.classes ?? null};
+          k.command({cmd: "stop"});
+          return out;
+        }, [id, mode]);
+        check(r.state !== "editing" && !r.classes, `${id}: ${mode} starts at once (${r.state}${r.classes ? ", waits for " + JSON.stringify(r.classes.missing) : ""})`);
+      }
+    }
+  }
+
   // New level from a template via the dialog.
   await page.click('.mb[data-menu="file"]');
   await page.locator(".menu .mi", {hasText: "New Level"}).click();

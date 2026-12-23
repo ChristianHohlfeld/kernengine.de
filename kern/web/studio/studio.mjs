@@ -147,6 +147,10 @@ export async function startStudio({url = null, base64 = null, bytes = null, comp
   const page = new StudioPage(kern, engine, () => base64 ?? toBase64(bytes));
   page.compiler = compiler;   // (the folder of the compiler of the project's classes: compile_worker.mjs, tools/build_compiler.sh)
   page.start();
+  // (the Blueprints of the built-in levels - File > New - as their C++ classes, built with the editor
+  // (kern/tools/template_levels.cpp, tools/build_studio.sh): in before the editor may ask for a class, so a template
+  // plays at once and the page compiles only what one changed)
+  if (compiler) await page.loadTemplateClasses(new URL("../templates.classes.wasm", compiler));
   if (compiler) engine.command({cmd: "classesCompiler", on: true});   // (the editor is there once the page started it)
   applyAudioPrefs(engine);  // music / effects switches remembered on this device
   window.KernStudio = page.api();
@@ -1184,6 +1188,18 @@ class StudioPage {
       return;
     }
     console.warn(`[kern] ${name}: no classes beside the project - its Blueprints run from their graphs`);
+  }
+  /** The classes of the built-in levels' Blueprints (templates.classes.wasm beside the editor's module), loaded once
+   *  when the editor starts. Without them a template's Blueprints are compiled here when Play first needs them. */
+  async loadTemplateClasses(url) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(String(r.status));
+      const missing = await this.kern.loadClasses(await r.arrayBuffer());
+      if (missing.length) console.error(`[kern] ${url.pathname}: the classes need what this editor does not have: ${missing.slice(0, 8).join(", ")}`);
+    } catch (e) {
+      console.warn(`[kern] ${url.pathname}: the built-in levels' classes are not there (${e.message}) - their Blueprints are compiled when Play needs them`);
+    }
   }
   /** The project's Blueprints that have no class in the editor yet (status.classes, Studio::classes_missing - changed or
    *  new): their C++, as the build writes it (written and compiled in a worker - compile_worker.mjs - from the
