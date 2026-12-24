@@ -132,12 +132,14 @@ check '! kill -0 $stray 2>/dev/null && grep -q "ending a kern_robotd started by 
 check '[ "$(ducks)" = 1 ] && [ "$(pgrep -x kern_robotd)" = "$(cat "$work/service.pid")" ]' "one daemon has the duck: the service's ($(ducks) running)"
 check '[ -x /opt/kern-robot/bin/kern_robotd ] && [ -x /usr/local/bin/kern-duck ] && grep -q "RestartPreventExitStatus=3" /etc/systemd/system/kern-robotd.service' "the daemon, kern-duck and the service's unit are in place"
 check '[ -f /opt/kern-robot/web/editor/index.html ] && [ -f /opt/kern-robot/policies/velstand.onnx ] && [ ! -f /opt/kern-robot/policies/alpha_walking.onnx ]' "Kern Studio and the policy set are on the duck (the walking network for other servos is not)"
-key="$(setting KERN_ROBOT_KEY)"
-check 'echo "$key" | grep -Eq "^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$" && [ "$(stat -c %a /etc/kern-robot.conf)" = 600 ] && [ "$(setting KERN_ROBOT_HTTP)" = 8080 ]' "the settings: a key of the duck's own, for root only"
+check '[ -z "$(setting KERN_ROBOT_KEY)" ] && [ "$(stat -c %a /etc/kern-robot.conf)" = 600 ] && [ "$(setting KERN_ROBOT_HTTP)" = 8080 ]' "the settings: for root only, and no key made unasked (the first device secures the duck)"
 check '[ "$(setting KERN_ROBOT_ADDRESS)" = duck-test.tail0000.ts.net ] && [ "$(cat "$work/tailscale-serve")" = "serve --bg --https=443 http://127.0.0.1:8080" ]' "Tailscale on the board: Serve hands the tailnet on to the duck ($(setting KERN_ROBOT_ADDRESS))"
-check 'grep -q "https://duck-test.tail0000.ts.net/" "$work/install.out" && grep -q ":8080/#key=$key" "$work/install.out" && grep -q "runs (pid $(cat "$work/service.pid"))" "$work/install.out"' "at its end the installer says the links to open and that the duck runs"
+check 'grep -q "https://duck-test.tail0000.ts.net/" "$work/install.out" && grep -q "\.local:8080/$" "$work/install.out" && grep -q "Secure it in Kern Studio" "$work/install.out" && grep -q "runs (pid $(cat "$work/service.pid"))" "$work/install.out"' "at its end the installer says the links to open, that the duck is open in its network, and that it runs"
 check '/usr/bin/curl -s --noproxy "*" --max-time 5 http://127.0.0.1:8080/robot/here | grep -q "\"duck\":true"' "the installed daemon answers, and its page knows it is a duck's"
 check '/usr/bin/curl -s --noproxy "*" --max-time 5 http://127.0.0.1:8080/ | grep -q "the studio"' "it serves the Kern Studio the installer put there"
+# a key for the duck (what the panel's "Secure it" does through the daemon; here by the duck's command)
+check 'kern-duck key | grep -q "#key=" && setting KERN_ROBOT_KEY | grep -Eq "^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$"' "kern-duck key: the duck has a key, the link carries it"
+key="$(setting KERN_ROBOT_KEY)"
 check '! grep -q -- "$key" /proc/$(cat "$work/service.pid")/cmdline' "the key is not on the daemon's command line"
 
 # ---- the duck's one command ----

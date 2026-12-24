@@ -74,18 +74,21 @@ nichts einzutragen und kein Zertifikat zu bestätigen.
 | Weg | Link | wer darf |
 |---|---|---|
 | **Tailscale** (Standard, wenn Tailscale auf dem Board läuft; `--tailscale` installiert es und meldet das Board an) | `https://<name>.<tailnet>.ts.net/` | die Geräte des eigenen Tailnets, von überall; kein Schlüssel |
-| **im selben Netzwerk** (immer) | `http://<adresse>:8080/#key=<schlüssel>` | wer den Schlüssel der Ente hat |
+| **im selben Netzwerk** (immer) | `http://<adresse>:8080/`, gesichert mit `#key=<schlüssel>` dahinter | zuerst jeder im Netzwerk; nach „Sichern“ wer den Schlüssel der Ente hat |
 
 - Über Tailscale reicht Tailscale Serve die Geräte des Tailnets an den Daemon weiter (`tailscale serve --bg
   --https=443 http://127.0.0.1:8080`): https mit einem Zertifikat, das jeder Browser kennt. Das Tailnet braucht
   MagicDNS und HTTPS-Zertifikate (Admin-Konsole, DNS). Serviert das Board unter seinem Namen schon etwas anderes,
   bleibt das unangetastet, und die Ente ist im eigenen Netzwerk erreichbar.
-- Im Netzwerk verlangt die Ente ihren Schlüssel (zwölf Zeichen, vom Installer erzeugt, `KERN_ROBOT_KEY` in
-  `/etc/kern-robot.conf`, nur für root lesbar; der Dienst bekommt ihn über seine Umgebung, nicht über die
-  Kommandozeile). Ohne ihn gibt der Daemon nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
+- Frisch installiert verlangt die Ente im Netzwerk keinen Schlüssel: Das erste Gerät richtet sie ein, und ein Update
+  aus dem Panel sperrt niemanden aus. Das Panel sagt unter Verbindung, dass sie offen ist, und sichert sie mit einem
+  Druck auf **Sichern** (`op: "secure"`): Die Ente macht ihren Schlüssel (zwölf Zeichen, `KERN_ROBOT_KEY` in
+  `/etc/kern-robot.conf`, nur für root lesbar; nie auf der Kommandozeile), das Gerät, das gesichert hat, behält ihn
+  und gibt den Link für weitere Geräte. „Neuer Schlüssel“ macht einen anderen; wer den alten hatte, braucht den
+  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
   Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
   diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
-  Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` macht einen neuen.
+  Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` sichert von der Konsole aus.
 - Verbindungen vom Board selbst (dort kommt Tailscale Serve an) brauchen keinen Schlüssel.
 - Im Panel steht unter Verbindung der Link für ein weiteres Gerät, zum Kopieren.
 - Von `https://kernengine.de/editor/` aus geht es weiter wie bisher: Roboter → Adresse (ein `…ts.net`-Name verbindet

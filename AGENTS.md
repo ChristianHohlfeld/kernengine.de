@@ -124,7 +124,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Link hinter `#key=` trägt – vorher durfte jeder im Netzwerk die Servos fahren, WLAN setzen und ssh-Schlüssel
    eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
    einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
-   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
+   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“). Gesichert wird aus dem Panel (24.12.2026; Chris: „Ich brauche
+   keine Befehle für die Ente … ein nahtloses System im Frontend“): Der Installer macht keinen Schlüssel mehr –
+   sonst hätte ein Update aus dem Panel (das alte Daemons ohne Argumente starten) das Studio ausgesperrt, das es
+   ausgelöst hat. Die Ente ist nach der Installation im Netzwerk offen, das Panel sagt es und sichert sie mit einem
+   Druck (`op: "secure"`: die Ente macht ihren Schlüssel, das Gerät behält ihn und gibt den Link weiter). Offen im
+   Frontend: Tailscale einrichten (heute `kern-duck access --tailscale`), die Messfahrt, die erste Installation auf
+   einem leeren Board (braucht ein fertiges Image).
    Die Karte im Roboter-Panel (24.12.2026; Chris: „nie klar, wie man sie startet“): ganz oben der Zustand der Ente in
    einem Satz und drei Knöpfe – Start (steht auf und steht bereit), Stopp, Alle loslassen. `robot_panel_e2e.mjs` prüft
    es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch).

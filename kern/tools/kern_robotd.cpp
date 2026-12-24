@@ -383,9 +383,61 @@ class Daemon {
   std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
-  // The duck's key (KERN_ROBOT_KEY in /etc/kern-robot.conf, made by the installer): what a device in the same
-  // network says once to drive the duck. Empty: none is asked for (a daemon started for tests or development).
+  // The duck's key (KERN_ROBOT_KEY in its settings, made when its owner secures it - the panel's "Secure it", or
+  // kern-duck key): what a device in the same network says once to drive the duck. Empty: none is asked for - a
+  // duck as it is installed, reachable for the first device that sets it up.
   std::string key;
+  std::string conf_path;   // the duck's settings (/etc/kern-robot.conf): where a key made here is kept
+  /// Twelve characters nobody guesses, in three groups to read and type: xxxx-xxxx-xxxx.
+  static std::string new_key() {
+    unsigned char raw[12] = {};
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    const bool got = fd >= 0 && ::read(fd, raw, sizeof raw) == static_cast<ssize_t>(sizeof raw);
+    if (fd >= 0) ::close(fd);
+    if (!got) return "";
+    std::string k;
+    for (int i = 0; i < 12; ++i) {
+      if (i && i % 4 == 0) k += '-';
+      k += "abcdefghijklmnopqrstuvwxyz234567"[raw[i] & 31];
+    }
+    return k;
+  }
+  /// One line NAME=value of the duck's settings, the others as they are; the file for root only (the key is in it).
+  bool save_setting(const std::string& name, const std::string& value) {
+    std::string text, out;
+    read_file(conf_path, text);
+    bool found = false;
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      const std::string line = text.substr(at, end - at);
+      if (line.rfind(name + "=", 0) == 0) { out += name + "=" + value + "\n"; found = true; }
+      else if (!line.empty() || end < text.size()) out += line + "\n";
+      at = end + 1;
+    }
+    if (!found) out += name + "=" + value + "\n";
+    if (!write_file_atomic(conf_path, out)) return false;
+    chmod(conf_path.c_str(), 0600);
+    return true;
+  }
+  /// op "secure" {on, renew}: the duck asks the devices of its network for its key from now on (or no more). The
+  /// device that says so gets the key - it is the one that hands it on (the panel's link for another device).
+  Value secure(const Value& m, Client& c) {
+    Value r = Value::object();
+    auto refuse = [&](const std::string& why) { r.set("ok", false); r.set("error", why); return r; };
+    const bool on = m["on"].truthy();
+    const std::string next = !on ? "" : key.empty() || m["renew"].truthy() ? new_key() : key;
+    if (on && next.empty()) return refuse("the duck could not make a key");
+    if (next != key) {
+      if (!save_setting("KERN_ROBOT_KEY", next)) return refuse("the duck's settings cannot be written: " + conf_path);
+      key = next;
+      for (Client& other : clients) other.keyed = false;   // (who had the old key says the new one)
+      log("access", "info", on ? "the duck asks the devices of its network for its key now" : "the duck asks for no key any more");
+    }
+    c.keyed = on;
+    r.set("ok", true);
+    r.set("key", key);
+    return r;
+  }
   std::string address;   // the name the tailnet's devices reach it by (KERN_ROBOT_ADDRESS), "" without Tailscale
   bool trusted(const Client& c) const { return key.empty() || c.local || c.keyed; }
   bool key_is(const std::string& said) const {
@@ -2320,7 +2372,7 @@ class Daemon {
           reply.set("error", m["key"].is_string() && !m["key"].as_string().empty() ? "that is not this duck's key" : "this duck asks for its key");
         } else {
           if (op == "telemetry") c.telemetry = m["on"].truthy();
-          reply = handle(m);
+          reply = op == "secure" ? secure(m, c) : handle(m);
           if (op == "hello" && reply["ok"].truthy()) {
             Value a = Value::object();
             a.set("key", key);            // (for the link to another device: who is here may drive the duck anyway)
@@ -2716,7 +2768,9 @@ static int where(int argc, char** argv) {
     std::printf("  http://%s:%s%s\n", a.c_str(), http.c_str(), tail.c_str());
     any = true;
   }
-  std::printf("  http://%s.local:%s%s\n      in the same network%s\n", host, http.c_str(), tail.c_str(), key.empty() ? "" : " - the link carries this duck's key");
+  std::printf("  http://%s.local:%s%s\n      in the same network%s\n", host, http.c_str(), tail.c_str(),
+              key.empty() ? " - open: anyone in it can drive the duck. Secure it in Kern Studio (Roboter, Connection), or: sudo kern-duck key"
+                          : " - the link carries this duck's key");
   if (!any) std::printf("      (the board has no address in a network yet)\n");
   if (!read) std::printf("\n(%s could not be read: run it as root - sudo kern-duck - to see the key in the links)\n", conf.c_str());
   return 0;
@@ -2733,6 +2787,7 @@ int main(int argc, char** argv) {
   // (from the environment - the service's EnvironmentFile -, not from the command line: a key there shows in the process list)
   if (const char* k = getenv("KERN_ROBOT_KEY")) d.key = k;
   if (const char* a = getenv("KERN_ROBOT_ADDRESS")) d.address = a;
+  if (const char* f = getenv("KERN_ROBOT_CONF")) d.conf_path = f;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -2753,6 +2808,17 @@ int main(int argc, char** argv) {
     else {
       std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir] [--ssh-user radxa] [--camera cmd] [--audio dev] [--site url]\n");
       return 2;
+    }
+  }
+  if (d.conf_path.empty()) d.conf_path = d.is_virtual ? d.state_dir + "/kern-robot.conf" : "/etc/kern-robot.conf";
+  if (!getenv("KERN_ROBOT_KEY")) {
+    // (a key made from the panel since the service read its environment, or a daemon that has no service)
+    std::string text;
+    read_file(d.conf_path, text);
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      if (text.compare(at, 15, "KERN_ROBOT_KEY=") == 0) d.key = text.substr(at + 15, end - at - 15);
+      at = end + 1;
     }
   }
   if (long holder = 0; !take_the_duck(d.state_dir, holder)) {

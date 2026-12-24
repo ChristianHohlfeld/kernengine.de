@@ -8,9 +8,10 @@
 #   sudo kern-duck access [--tailscale | --lan]
 #                             how the duck is reached: by the devices of your tailnet (Tailscale Serve: https with a
 #                             certificate every browser knows, from anywhere, no key) when Tailscale runs on the board,
-#                             and in its own network with the duck's key. --tailscale installs Tailscale and logs the
-#                             board in when it is not; --lan leaves Tailscale out.
-#   sudo kern-duck key        a new key (every device in the network needs the new link)
+#                             and in its own network. --tailscale installs Tailscale and logs the board in when it
+#                             is not; --lan leaves Tailscale out.
+#   sudo kern-duck key        the duck asks the devices of its network for a key from now on - a new one each time
+#                             (every device needs the new link). In Kern Studio: Roboter, Connection, "Secure it".
 #
 # The duck is never started by hand: its daemon is the service kern-robotd and starts with the board.
 set -euo pipefail
@@ -38,8 +39,8 @@ access() {
     "") ;;
     *) echo "usage: kern-duck access [--tailscale | --lan]" >&2; exit 2 ;;
   esac
-  [ -n "$(get KERN_ROBOT_KEY)" ] || put KERN_ROBOT_KEY "$(new_key)"
-  chmod 600 "$conf"   # (the key is in it)
+  touch "$conf"
+  chmod 600 "$conf"   # (the duck's key is kept in it, once its owner secures it: the panel's "Secure it", or kern-duck key)
   local address="" http
   http="$(get KERN_ROBOT_HTTP)"; http="${http:-8080}"
   if [ "$mode" != lan ]; then

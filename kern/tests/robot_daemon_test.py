@@ -190,13 +190,19 @@ def access(exe):
     setting = lambda k: next((l.split("=", 1)[1] for l in open(conf).read().splitlines() if l.startswith(k + "=")), None)
     with open(conf, "w") as f:
         f.write("KERN_ROBOT_PORT=/dev/ttyUSB0\nKERN_ROBOT_HTTP=8080\nKERN_ROBOT_HTTPS=8443\n")
-    # no Tailscale on the board: the duck is reached in its own network, with a key of its own
+    # no Tailscale on the board: the duck is reached in its own network. No key is made behind its owner's back -
+    # the first device sets it up and secures it (the panel's "Secure it"), an update from the panel locks nobody out.
     r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=env)
-    key = setting("KERN_ROBOT_KEY") or ""
     import re
-    check(r.returncode == 0 and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", key) and setting("KERN_ROBOT_ADDRESS") == "" and
+    check(r.returncode == 0 and setting("KERN_ROBOT_KEY") is None and setting("KERN_ROBOT_ADDRESS") == "" and
           (os.stat(conf).st_mode & 0o777) == 0o600 and setting("KERN_ROBOT_PORT") == "/dev/ttyUSB0",
-          f"kern-duck access without Tailscale: a key of the duck's own, its settings for root only ({r.stderr.strip()[:80]})")
+          f"kern-duck access without Tailscale: in its network, no key made unasked, its settings for root only ({r.stderr.strip()[:80]})")
+    r = subprocess.run([tool], capture_output=True, text=True, env=env)
+    check(r.returncode == 0 and ".local:8080/\n" in r.stdout and "#key=" not in r.stdout and "anyone in it can drive the duck" in r.stdout and "Secure it in Kern Studio" in r.stdout,
+          "kern-duck says of an open duck that it is open, and where to secure it")
+    r = subprocess.run([tool, "key"], capture_output=True, text=True, env=env)
+    key = setting("KERN_ROBOT_KEY") or ""
+    check(r.returncode == 0 and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", key) and f"#key={key}" in r.stdout, "kern-duck key: the duck has a key, and the link carries it")
     # Tailscale on the board: served to the tailnet's devices under the board's name, the key stays the same
     with open(os.path.join(bins, "tailscale"), "w") as f:
         f.write(FAKE_TAILSCALE)
@@ -287,6 +293,51 @@ def access(exe):
             check(denied and through, "the camera's still asks for the key too")
             here = json.loads(urllib.request.urlopen(f"http://{mine}:{port}/robot/here", timeout=10).read())
             check(here["key"] is True, "the duck's page knows that this device needs the key")
+    finally:
+        d.terminate()
+        d.wait()
+
+    # Securing a duck from Kern Studio (the panel's "Secure it"): as installed it asks for no key - the first device
+    # sets it up. One op and it makes its key, keeps it in its settings, and the device that asked has it.
+    state2, conf2 = os.path.join(work, "state2"), os.path.join(work, "open.conf")
+    start2 = [exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--state", state2]
+    env2 = {k: v for k, v in os.environ.items() if k != "KERN_ROBOT_KEY"}
+    env2["KERN_ROBOT_CONF"] = conf2
+    with open(conf2, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    mine = own_address()
+    d = subprocess.Popen(start2, stdout=subprocess.PIPE, text=True, env=env2)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        first = Ws(port, host=mine or "127.0.0.1")
+        h = first.op("hello")
+        check(h["ok"] and h["access"]["key"] == "" and h["access"]["through"] == ("open" if mine else "board"), f"a duck as installed asks for no key ({h.get('access')})")
+        s = first.op("secure", on=True)
+        made = s.get("key", "")
+        check(s["ok"] and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", made) and "rows" in first.op("state"), f"secure: the duck makes its key, and the device that asked goes on ({s})")
+        check(open(conf2).read() == f"KERN_ROBOT_HTTP=8080\nKERN_ROBOT_KEY={made}\n" and (os.stat(conf2).st_mode & 0o777) == 0o600, "... and keeps it in its settings, for root only, the other settings as they were")
+        check(first.op("secure", on=True).get("key") == made, "... secured again: the same key")
+        if mine:
+            other = Ws(port, host=mine)
+            check(other.op("hello").get("need_key") is True and other.op("hello", key=made)["ok"], "another device of the network needs the key now, and has the duck with it")
+            again = first.op("secure", on=True, renew=True)
+            check(again["ok"] and again["key"] not in ("", made) and other.op("state").get("need_key") is True and "rows" in first.op("state"),
+                  "a new key: who had the old one says the new one, the device that made it goes on")
+            made = again["key"]
+    finally:
+        d.terminate()
+        d.wait()
+    # ... and it still asks after a restart (the key read from its settings, also without a service's environment)
+    d = subprocess.Popen(start2, stdout=subprocess.PIPE, text=True, env=env2)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        if mine:
+            late = Ws(port, host=mine)
+            check(late.op("hello").get("need_key") is True and late.op("hello", key=made)["ok"], "after a restart the duck still asks for its key")
+            off = late.op("secure", on=False)
+            check(off["ok"] and off["key"] == "" and Ws(port, host=mine).op("hello")["ok"] and f"KERN_ROBOT_KEY=\n" in open(conf2).read(), "secure off: the duck is open again")
     finally:
         d.terminate()
         d.wait()

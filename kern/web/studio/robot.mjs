@@ -239,7 +239,14 @@ export class RobotPanel {
     if (!box) return;
     const a = this.info?.access;
     box.hidden = !a;
+    this.el.rbAccess.hidden = !a;
     if (!a) return;
+    // (an open duck: anyone in its network can drive it - one press secures it, from here)
+    this.el.rbAccessNote.textContent = tr(a.key ? "Secured: in its network the duck asks for its key. The link below carries it."
+                                               : "Open: anyone in the duck's network can drive it. Secure it - this device keeps the key and gives the link for others.");
+    this.el.rbAccessNote.classList.toggle("bad", !a.key);
+    this.el.rbSecure.hidden = !!a.key;
+    this.el.rbNewKey.hidden = !a.key;
     const links = [];
     if (a.address) links.push([`https://${a.address}/`, tr("from anywhere, for the devices of your tailnet")]);
     if (this.own && location.protocol === "http:") links.push([`${location.origin}/${a.key ? "#key=" + encodeURIComponent(a.key) : ""}`, tr("in the same network")]);
@@ -375,6 +382,8 @@ export class RobotPanel {
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
         `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
+        `<div id="rbAccess" hidden><p class="tr-note" id="rbAccessNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbSecure" type="button">Secure it</button>` +
+        `<button class="btn small" id="rbNewKey" type="button" title="Every device in the network needs the new link afterwards">New key</button></div></div>` +
         `<div id="rbShare" data-i18n-skip hidden></div>` +
         `<p class="tr-note" id="rbStatus"></p><p class="tr-note dim" id="rbCal" data-i18n-skip></p><p class="tr-note" id="rbBattery" data-i18n-skip></p>`) +
       sec("servos", "Servos",
@@ -485,6 +494,17 @@ export class RobotPanel {
     const el = this.el;
     el.rbAddress.value = this.defaultAddress();
     el.rbConnect.onclick = () => { this.takeKey(); this.connect(el.rbAddress.value); };
+    // Securing the duck: it makes its key, this device gets it and hands it on (the link below).
+    const secure = async renew => {
+      const r = await this.act("secure", {on: 1, renew: renew ? 1 : 0});
+      if (!r.ok) return;
+      this.keep(this.address, r.key);
+      if (this.info?.access) this.info.access.key = r.key;
+      this.renderShare();
+      this.toast(tr(renew ? "The duck has a new key. Other devices need the new link." : "Secured: devices in its network need the duck's key now. This device has it."));
+    };
+    el.rbSecure.onclick = () => secure(false);
+    el.rbNewKey.onclick = () => secure(true);
     el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };
     el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
     el.rbGo.onclick = async () => {
