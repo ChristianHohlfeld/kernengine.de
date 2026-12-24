@@ -161,6 +161,16 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    dessen Stick in Ruhe nach vorn steht (`pad_on_the_board`, `robot_daemon_test.py`): genau dieses Bild; mit `none`
    steht die Ente. Die Enten der Tests lesen kein Gamepad des Rechners; der Browser-Test nennt, welche Joysticks der
    Rechner hat. Dass der Runner der CI so ein Gerät hat, zeigt erst dessen nächster Lauf.
+   Der zweite Lauf in der CI bestätigte es („this computer's joysticks: js0 (Microsoft Vmbus HID-compliant Mouse)“,
+   Karte und Stick dort grün) und scheiterte neu: Die Seite der Ente, aus dem Netzwerk über http geöffnet
+   (http://10.1.0.44), hatte in drei Minuten kein `window.KernStudio`. Ursache offen – lokal startet sie, auch mit
+   Build-SHA und einem `build.json` eines anderen Builds daneben; Ali meldete am selben Tag von der echten Ente über
+   http „Starting the engine“ ohne Ende. Der Test sagt seitdem, wohin die Seite ging, worauf sie keine Antwort
+   bekam, was sie protokollierte und zeigt (`watched`, `studioUp`).
+   Ein Drop-in, das den Befehl des Dienstes ersetzt (auf Chris' Ente `auto-rise.conf` eines geänderten Daemons mit
+   `--single-rise`: der veröffentlichte Daemon endete mit Exit 2, die Ente war offline), legt der Installer beiseite
+   (`/var/lib/kern-robot/set-aside`) und sagt es; der Daemon nennt eine unbekannte Option beim Namen.
+   `robot_install_test.sh` prüft beides.
    Der Stick braucht eine Seite, die mindestens zweimal je Sekunde an die Reihe kommt (der Daemon lässt 0,5 s nach
    der letzten Nachricht los – so gewollt: eine hängende Seite lässt die Ente stehen). Auf Software-GL gemessen
    (zwei Kerne): 9 bis 14 Nachrichten in 1,1 bis 3,7 s statt zehn je Sekunde, die Ente läuft dort in Stücken;

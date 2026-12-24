@@ -123,6 +123,21 @@ if [ "$replace" = 1 ]; then
 fi
 if [ -n "$here" ] && [ -f "$here/kern-robotd.service" ]; then cp "$here/kern-robotd.service" /etc/systemd/system/kern-robotd.service
 else curl -fsSL --retry 3 -o /etc/systemd/system/kern-robotd.service "$site/robot/kern-robotd.service"; fi
+# The service's command is the unit's above. A drop-in that sets another one was written for another daemon: with
+# options this one does not have, the service ends before it starts and the duck is offline (seen on a duck whose
+# daemon had been changed: "--single-rise", exit 2). Such a drop-in is set aside - not deleted - and said; drop-ins
+# that set anything else stay.
+dropins=/etc/systemd/system/kern-robotd.service.d
+if [ -d "$dropins" ]; then
+  for f in "$dropins"/*.conf; do
+    [ -f "$f" ] || continue
+    if grep -q '^[[:space:]]*ExecStart' "$f"; then
+      mkdir -p /var/lib/kern-robot/set-aside
+      to="/var/lib/kern-robot/set-aside/$(basename "$f").$(date +%Y%m%d-%H%M%S)"
+      mv "$f" "$to" && echo "set aside $f: it replaced the service's command (kept as $to)"
+    fi
+  done
+fi
 systemctl daemon-reload
 systemctl enable kern-robotd.service
 # One daemon has the duck, and it is the service's. A kern_robotd started by hand - beside the service, or left

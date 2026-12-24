@@ -29,7 +29,7 @@ check() { if eval "$1"; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails
 cleanup() {
   [ ! -f "$work/service.pid" ] || kill "$(cat "$work/service.pid")" 2>/dev/null
   pkill -x kern_robotd 2>/dev/null
-  rm -rf /opt/kern-robot /etc/kern-robot.conf /usr/local/bin/kern-duck /etc/systemd/system/kern-robotd.service /var/lib/kern-robot "$work"
+  rm -rf /opt/kern-robot /etc/kern-robot.conf /usr/local/bin/kern-duck /etc/systemd/system/kern-robotd.service /etc/systemd/system/kern-robotd.service.d /var/lib/kern-robot "$work"
 }
 trap cleanup EXIT
 
@@ -103,6 +103,8 @@ stop() { if alive; then kill "\$(cat "$work/service.pid")"; while alive; do slee
 start() {
   alive && return 0
   [ ! -f "$work/broken" ] || return 1
+  # (a drop-in that sets the service's command would be what systemd runs: here, a command that ends at once)
+  ! grep -qs '^ExecStart' /etc/systemd/system/kern-robotd.service.d/*.conf || return 1
   ( set -a; . /etc/kern-robot.conf; set +a
     exec /opt/kern-robot/bin/kern_robotd --virtual --http "\$KERN_ROBOT_HTTP" --https -1 --web /opt/kern-robot/web --state /var/lib/kern-robot --policies /opt/kern-robot/policies > "$work/service.log" 2>&1 ) &
   echo \$! > "$work/service.pid"
@@ -189,6 +191,18 @@ check '[ $rc = 0 ] && [ ! -e /opt/kern-robot/web/generated/templates.classes.was
 printf 'classes' > "$site/generated/templates.classes.wasm"
 install
 check '[ $? = 0 ] && [ "$(cat /opt/kern-robot/web/generated/templates.classes.wasm)" = classes ] && ! grep -q "Not everything of Kern Studio" "$work/install.out"' "the next update brings it"
+
+# ---- a drop-in of another daemon: it replaced the service's command, with options this daemon does not have ----
+mkdir -p /etc/systemd/system/kern-robotd.service.d
+printf '[Service]\nExecStart=\nExecStart=/opt/kern-robot/bin/kern_robotd --single-rise\n' > /etc/systemd/system/kern-robotd.service.d/auto-rise.conf
+printf '[Service]\nEnvironment=SOMETHING=1\n' > /etc/systemd/system/kern-robotd.service.d/other.conf
+check 'kern-duck restart; [ "$(ducks)" = 0 ]' "(with such a drop-in the service does not come up)"
+install
+rc=$?
+check '[ $rc = 0 ] && [ "$(ducks)" = 1 ] && grep -q "set aside /etc/systemd/system/kern-robotd.service.d/auto-rise.conf" "$work/install.out"' "the installer sets the drop-in aside, says so, and the duck runs (exit $rc)"
+check '[ ! -e /etc/systemd/system/kern-robotd.service.d/auto-rise.conf ] && ls /var/lib/kern-robot/set-aside/auto-rise.conf.* >/dev/null 2>&1 && [ -f /etc/systemd/system/kern-robotd.service.d/other.conf ]' "... kept, not deleted; a drop-in that sets something else stays"
+rm -rf /etc/systemd/system/kern-robotd.service.d
+check '/opt/kern-robot/bin/kern_robotd --single-rise 2>&1 | head -1 | grep -q "unknown option --single-rise"' "an option the daemon does not have is named"
 
 # ---- --lan: the duck in its own network only ----
 install --lan
