@@ -64,11 +64,16 @@ access() {
         elif printf '%s' "$served" | grep -q "proxy\|path \|text "; then
           echo "This board serves something else on its tailnet name already (tailscale serve status): left as it is."
           echo "The duck is reached in its own network."
-        elif tailscale serve --bg --https=443 "http://127.0.0.1:$http" >/dev/null; then
-          address="$name"
         else
-          echo "Tailscale Serve did not start. It needs MagicDNS and HTTPS certificates switched on for the tailnet"
-          echo "(Tailscale's admin console, DNS). Then: sudo kern-duck access. Until then the duck is reached in its own network."
+          # (with HTTPS certificates off for the tailnet, serve prints a link to switch them on and waits: not here)
+          local said
+          if said="$(timeout 30 tailscale serve --bg --https=443 "http://127.0.0.1:$http" 2>&1)"; then
+            address="$name"
+          else
+            echo "Tailscale Serve did not start. It needs MagicDNS and HTTPS certificates switched on for the tailnet"
+            echo "(Tailscale's admin console, DNS). Then: sudo kern-duck access. Until then the duck is reached in its own network."
+            [ -z "$said" ] || printf 'Tailscale said:\n%s\n' "$said"
+          fi
         fi
       fi
     fi
