@@ -335,6 +335,10 @@ jobs:
             mkdir -p _site/kern/examples/$g
             cp kern/examples/$g/index.html kern/examples/$g/$g.wasm _site/kern/examples/$g/
           done
+          # The duck's own Kern Studio is this one, whole (kern/tools/install_robotd.sh): every file of it with its
+          # SHA-256 - the editor's folder, the classes of the built-in levels' Blueprints, the compiler of a changed one.
+          (cd _site && find editor generated/templates.classes.wasm generated/compiler -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) > _site/robot/studio.txt
+          wc -l _site/robot/studio.txt
           touch _site/.nojekyll
           du -sh _site
       - uses: actions/upload-artifact@v4

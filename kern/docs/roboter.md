@@ -43,7 +43,12 @@ curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-arm64`; ohne Netz oder mit
 `--build`: aus dem Repository gebaut), die Netze des Policy-Sets (Pollens Satz, nach
 `/opt/kern-robot/policies`; Laufen, Stehen und Aufstehen trägt der Daemon selbst in sich, Abschnitt
-„Laufen“), Kern Studio für den Betrieb ohne Internet,
+„Laufen“), Kern Studio für den Betrieb ohne Internet – das veröffentlichte, ganz: `robot/studio.txt` nennt jede
+Datei, aus der es besteht (der Ordner des Editors mit den Netzen der Micro Duck, dem Modul des Lehrers und dem
+Beispielprojekt; daneben die Klassen der Blueprints der eingebauten Level und der Compiler für geänderte
+Blueprints), mit ihrer SHA-256. Jede Datei wird gegen ihre Summe geprüft; was die Ente mit dieser Summe schon hat,
+wird nicht noch einmal geholt, und was nicht ankommt, nennt der Installer am Ende. Play startet damit auf der Seite
+der Ente wie auf kernengine.de –
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
 richtet den Zugang ein (nächster Abschnitt) und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
@@ -66,7 +71,8 @@ journalctl -u kern-robotd -f           # was er sagt
 ### Zugang: ein Link
 
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
-ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
+ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon;
+ihre Adresse `/` führt in dessen Ordner `/editor/`, damit alles, was neben der Seite liegt, dort gefunden wird), die
 Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
 öffnet das Roboter-Panel und verbindet sich. Es gibt
 nichts einzutragen und kein Zertifikat zu bestätigen. Im Viewport steht dabei die Ente in der Simulation (das Level

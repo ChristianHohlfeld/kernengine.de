@@ -250,6 +250,18 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const web = path.join(tmp, "web"), key = "abcd-efgh-2345";
   fs.mkdirSync(path.join(web, "editor"), {recursive: true});
   fs.copyFileSync(path.resolve("generated/studio.html"), path.join(web, "editor/index.html"));
+  // (... and with it what the installer puts on a duck - kern/tools/install_robotd.sh: the published Studio, whole, as
+  // the CI lays it out: the app's files, the Micro Duck's networks, Kern's own, the Lehrer's module, and beside the
+  // editor's folder the classes of the built-in levels' Blueprints and the compiler of a changed one)
+  fs.cpSync(path.resolve("site/editor"), path.join(web, "editor"), {recursive: true});
+  fs.writeFileSync(path.join(web, "editor/build.json"), '{"sha":"test"}');
+  fs.cpSync(path.resolve("kern/third_party/microduck"), path.join(web, "editor/microduck"), {recursive: true});
+  fs.mkdirSync(path.join(web, "editor/policies"), {recursive: true});
+  for (const f of fs.readdirSync(path.resolve("kern/policies"))) if (f.endsWith(".onnx")) fs.copyFileSync(path.resolve("kern/policies", f), path.join(web, "editor/policies", f));
+  fs.copyFileSync(path.resolve("generated/kern_lehrer.wasm"), path.join(web, "editor/kern_lehrer.wasm"));
+  fs.mkdirSync(path.join(web, "generated"));
+  fs.copyFileSync(path.resolve("generated/templates.classes.wasm"), path.join(web, "generated/templates.classes.wasm"));
+  fs.symlinkSync(path.resolve("generated/compiler"), path.join(web, "generated/compiler"));
   const own = spawn(exe, ["--virtual", "--http", "0", "--https", "-1", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
     "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key}});
   let said = "";
@@ -261,11 +273,26 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   // on the board itself (where Tailscale Serve hands the tailnet's devices on): no key, nothing to type
   const board = await ctx.newPage();
   board.on("pageerror", e => errors.push(e.message));
+  const refused = [];   // what the duck's page asked the duck for and did not get
+  board.on("response", r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await board.goto(`http://127.0.0.1:${p}/?lang=en`);
   await board.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
   check(await until(() => board.locator("#robotPanel").isVisible()) && await connected(board), "the duck's own page opens the Roboter panel and connects by itself");
   check(await board.locator("#rbAddress").inputValue() === `127.0.0.1:${p}`, "... to the duck it comes from");
   check(await until(async () => await board.locator("#levelName").textContent() === "Micro Duck"), `... and shows the duck in the viewport: the Micro Duck's level (${await board.locator("#levelName").textContent()})`);
+  check(new URL(board.url()).pathname === "/editor/" && board.url().includes("lang=en"), `the duck's address led to its Studio's folder, with what was asked (${board.url()})`);
+  // Play means play on the duck's page too: the level's Blueprint has its class from beside the page, nothing waits
+  {
+    const r = await board.evaluate(() => {
+      const k = window.KernStudio;
+      k.command({cmd: "play", mode: "simulate"});
+      const out = {state: k.state.play?.state, classes: k.status.classes ?? null};
+      k.command({cmd: "stop"});
+      return out;
+    });
+    check(r.state !== "editing" && !r.classes, `the Micro Duck's level plays at once on the duck's page (${r.state}${r.classes ? ", waits for " + JSON.stringify(r.classes.missing) : ""})`);
+  }
+  check(refused.length === 0, "the duck has everything its page asks it for" + (refused.length ? ": " + [...new Set(refused)].join(" | ") : ""));
   await board.close();
   // from the network: the duck's address there
   const mine = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === "IPv4" && !a.internal)?.address;

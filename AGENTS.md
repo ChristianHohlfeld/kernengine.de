@@ -146,6 +146,15 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Laufen ohne einen Abschnitt zu öffnen: Die Karte bleibt beim Scrollen oben stehen (Stopp immer erreichbar) und
    trägt, solange der Regler die Ente hat, einen Stick (ziehen: laufen und drehen; loslassen: stehen; Befehl `pad`
    mit dem Loslassen des Daemons nach 0,5 s). Vorher lagen die Schieber dafür im zugeklappten Abschnitt „Laufen“.
+   Das Studio der Ente ist das veröffentlichte, ganz: Der Daemon lieferte die Seite unter `/` aus, und alles, was
+   die Seite neben sich sucht (Netze der Micro Duck, Modul des Lehrers, Icons), fragte sie darum an der falschen
+   Stelle (404); die Klassen der eingebauten Level und der Compiler waren gar nicht auf der Ente – Play hätte dort
+   auf einen Compiler gewartet, den es nicht gab. Jetzt führt `/` nach `/editor/` (302, mit Anfrage), und der
+   Installer spiegelt, was `robot/studio.txt` (CI: jede Datei mit SHA-256) nennt, geprüft gegen die Summe.
+   `robot_install_test.sh` prüft es (einmal geholt, geänderte Datei kommt, falsche Datei kommt nicht und wird
+   genannt), `robot_panel_e2e.mjs` an der Seite der Ente (nichts mit 4xx, Play startet sofort). Die Isolation der
+   Seite (COOP/COEP) sendet der Daemon nur, wo ein Browser sie annimmt (https, das Board selbst); im Netzwerk über
+   http meldete der Browser sie als Fehler. Nicht geprüft: auf dem Board selbst, wie lange das erste Holen dauert.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

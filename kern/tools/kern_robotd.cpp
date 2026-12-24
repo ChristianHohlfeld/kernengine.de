@@ -2375,8 +2375,18 @@ class Daemon {
       c.out += "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
       return;
     }
-    // the duck's own Kern Studio: the deployed single file (install_robotd.sh: web/editor), else the module page
-    if (path == "/") { std::string probe; path = read_file(web + "/editor/index.html", probe) ? "/editor/index.html" : "/studio/index.html"; }
+    // The duck's own Kern Studio: the deployed single file (install_robotd.sh: web/editor), else the module page.
+    // "/" leads there - to its folder, not to its bytes under another address: what lies beside the page (the Micro
+    // Duck's networks, the Lehrer's module, its build) is addressed from the page's folder, and the Blueprints' classes
+    // and their compiler from the one beside it (web/generated). The browser keeps what follows # (the key).
+    if (path == "/") {
+      std::string probe;
+      // (what was asked goes along as it came, if it is nothing but printable characters: it becomes a header's line)
+      const bool plain = std::all_of(query.begin(), query.end(), [](char ch) { return ch > 0x20 && ch < 0x7f; });
+      const std::string to = std::string(read_file(web + "/editor/index.html", probe) ? "/editor/" : "/studio/") + (query.empty() || !plain ? "" : "?" + query);
+      c.out += "HTTP/1.1 302 Found\r\nLocation: " + to + "\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n";
+      return;
+    }
     if (path.back() == '/') path += "index.html";
     std::string body;
     const bool bad_path = path.find("..") != std::string::npos;
@@ -2389,8 +2399,11 @@ class Daemon {
     // to ask for and nothing that fails; not a cookie: that would hold for every port of this host.)
     if (path.size() >= 11 && path.compare(path.size() - 11, 11, "/index.html") == 0)
       if (const std::size_t head = body.find("<head>"); head != std::string::npos) body.insert(head + 6, "<script>window.kernDuck=true</script>");
+    // (the page's isolation only where a browser takes it - an origin it trusts: https, or the board itself, which is
+    // also where Tailscale Serve hands on; on plain http in the network it ignores the header and says so as an error)
+    const char* isolated = c.tls || c.local ? "\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp" : "";
     c.out += "HTTP/1.1 200 OK\r\nContent-Type: " + std::string(mime(path)) + "\r\nContent-Length: " + std::to_string(body.size()) +
-             "\r\nCache-Control: no-cache\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n\r\n" + body;
+             "\r\nCache-Control: no-cache" + isolated + "\r\n\r\n" + body;
   }
 
   void websocket(Client& c) {
