@@ -154,6 +154,12 @@ einrichten) – und drei Knöpfe:
 - **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
 - **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
 
+Die Karte bleibt am oberen Rand des Panels stehen, wie weit man auch scrollt: Stopp und Alle loslassen sind immer
+unter dem Finger. Solange der Regler die Ente hat, trägt sie einen **Stick**: ziehen – die Ente läuft (hoch und
+runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der Stick ist das Gamepad der Seite
+(Befehl `pad`, zehnmal je Sekunde, solange er gehalten wird): Eine Seite, die nichts mehr schickt, lässt nach einer
+halben Sekunde los. Die Schieber unter „Laufen“ bleiben für feste Geschwindigkeiten.
+
 Darunter stehen die Abschnitte für den Alltag mit einer eingerichteten Ente – Erster Start, Verbindung, Laufen,
 Gamepad, Kamera, Ton, Updates, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
 WLAN, Protokoll …) wartet hinter einem Knopf, **Einrichten und Werkzeuge**; ein Schritt des ersten Starts, der eines

@@ -93,7 +93,8 @@ const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardS
   name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
   go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled, free: !c.querySelector("#rbFree").disabled}));
 let c = await card();
-check(await page.$eval("#robot > :first-child", e => e.id === "rbCard") && !c.go && !c.halt && !c.free && c.dot === "off" && c.state.length > 0,
+// (the card in its holder, which keeps it at the panel's top)
+check(await page.$eval("#robot > :first-child", e => e.firstElementChild?.id === "rbCard") && !c.go && !c.halt && !c.free && c.dot === "off" && c.state.length > 0,
       "the card is the panel's first thing; without a duck it says so and nothing can be pressed (" + JSON.stringify(c) + ")");
 
 // Connecting: both get their tick, the duck's own checklist follows, and exactly one step is the next.
@@ -174,11 +175,32 @@ await page.click("#rbWalkStop");
 // Start and Stop on the card: one press and the duck rises and stands on its controller; one press and the controller lets go.
 check(await until(async () => { const k = await card(); return /^Stands still \(servos held\)/.test(k.state) && k.go && !k.halt && k.dot === "idle"; }, 15000),
       "stopped: the card says it stands still, Start is on (" + JSON.stringify(await card()) + ")");
+check(!(await page.locator("#rbStick").isVisible()), "the card has no stick while the controller does not have the duck");
 await page.click("#rbGo");
 check(await until(async () => { const k = await card(); return /^Stands\. Ready to walk\./.test(k.state) && k.halt && !k.go && k.dot === "on"; }, 30000),
       "Start: the duck rises and stands on its controller (" + JSON.stringify(await card()) + ")");
+// The card's stick: dragged, the duck walks; let go, it stands - without opening a section. It is not a gamepad to the
+// first start, and the card stays at the panel's top however far the panel is scrolled: Stop is always there.
+{
+  check(await until(() => page.locator("#rbStick").isVisible()), "on its controller the card shows a stick");
+  const pad = await page.locator("#rbStick").boundingBox(), mx = pad.x + pad.width / 2, my = pad.y + pad.height / 2;
+  await page.mouse.move(mx, my);
+  await page.mouse.down();
+  await page.mouse.move(mx, my - 30, {steps: 4});
+  check(await until(async () => /^Walks\./.test((await card()).state), 15000), "the stick pushed forward: the duck walks (" + JSON.stringify(await card()) + ")");
+  await page.$eval("#robotPanel", e => { for (let n = e.querySelector("#robot"); n && n !== e.parentElement; n = n.parentElement) n.scrollTop = 1e6; });
+  const top = await page.$eval("#robotPanel", e => e.getBoundingClientRect().top);
+  const halt = await page.locator("#rbHalt").boundingBox();
+  check(await page.$eval("#robotPanel", e => [e, ...e.querySelectorAll("*")].some(n => n.scrollTop > 100)) && halt && halt.y >= top && halt.y + halt.height <= 800,
+        `the panel scrolled to its end: the card with Stop stays at its top (${JSON.stringify(halt)})`);
+  await page.mouse.up();
+  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 15000), "the stick let go: the duck stands (" + JSON.stringify(await card()) + ")");
+  check(!(await step("Gamepad")).done, "the stick is not the gamepad of the first start");
+  await page.$eval("#robotPanel", e => { for (const n of [e, ...e.querySelectorAll("*")]) n.scrollTop = 0; });
+}
 await page.click("#rbHalt");
 check(await until(async () => /^Stands still/.test((await card()).state), 15000), "Stop: the controller lets go, the duck stands");
+check(!(await page.locator("#rbStick").isVisible()), "... and the stick is gone with it");
 // Release all is the emergency stop; Start after it holds the servos again first, then rises.
 await page.click("#rbFree");
 check(await until(async () => { const k = await card(); return /^Everything released/.test(k.state) && k.go; }, 15000), "Release all: the card says that everything is free (" + JSON.stringify(await card()) + ")");

@@ -464,6 +464,8 @@ const I18N_DE = {
   "1 Servo zeros": "1 Servo-Nullpunkte",
   "2 IMU mounting": "2 IMU-Einbaulage",
   "3 Motion allowed": "3 Bewegung freigegeben", "the duck may move": "die Ente darf sich bewegen",
+  "Drag: the duck walks and turns. Let go: it stands.": "Ziehen: Die Ente läuft und dreht. Loslassen: Sie steht.",
+  "Drag the stick: the duck walks and turns. Let go: it stands.": "Den Stick ziehen: Die Ente läuft und dreht. Loslassen: Sie steht.",
   "Allow motion": "Bewegung freigeben", "Open the file": "Datei öffnen",
   "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file).": "Nullpunkte und IMU sind fertig: Ein Druck erlaubt der Ente, sich auf ihrem Regler zu bewegen (motion_enabled in ihrer Kalibrierdatei).",
   "The duck may move now: Start is on the card above.": "Die Ente darf sich jetzt bewegen: Start steht oben auf der Karte.",

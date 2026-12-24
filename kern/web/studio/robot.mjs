@@ -105,7 +105,7 @@ export class RobotPanel {
     if (open && !this.built) this.build();
     if (open && !this.ws) this.connect(this.el.rbAddress.value || this.defaultAddress());
     if (this.ws?.readyState === 1) this.call("telemetry", {on: open});
-    if (!open) this.padOff();
+    if (!open) { this.padOff(); this.stickDrop?.(); }
   }
 
   /** The duck's own Studio (served by kern_robotd, http 8080 or https 8443) speaks to it on its own origin;
@@ -336,6 +336,49 @@ export class RobotPanel {
     el.rbGo.disabled = !this.info || !!m.walking || open > 0;
     el.rbHalt.disabled = !this.info || !m.walking;
     el.rbFree.disabled = !this.info;
+    // (the stick: while the controller has the duck)
+    const drives = !!this.info && !!m.walking;
+    if (!drives) this.stickDrop?.();
+    el.rbStick.hidden = el.rbStickNote.hidden = !drives;
+    el.rbCard.classList.toggle("driving", drives);
+  }
+
+  /** The card's stick: up and down is forward and back, left and right turns - the deflections of a gamepad's stick,
+   *  sent as one (op "pad", ten times a second while it is held; the daemon lets go 0.5 s after the last one, so a
+   *  page that is gone does not leave the duck walking). Letting go sends the stick's rest: the duck stands. */
+  initStick() {
+    const pad = this.el.rbStick, knob = this.el.rbKnob;
+    let finger = null, x = 0, y = 0, timer = null;
+    const send = () => { if (this.ws?.readyState === 1) this.call("pad", {x, y}); };
+    const place = e => {
+      const r = pad.getBoundingClientRect(), reach = r.width / 2 - 22;   // (the knob's way: the pad less the knob)
+      let dx = (e.clientX - r.left - r.width / 2) / reach, dy = (r.top + r.height / 2 - e.clientY) / reach;
+      const far = Math.hypot(dx, dy);
+      if (far > 1) dx /= far, dy /= far;
+      knob.style.transform = `translate(${(dx * reach).toFixed(1)}px, ${(-dy * reach).toFixed(1)}px)`;
+      const rest = v => Math.abs(v) < 0.15 ? 0 : v;   // (a touch on its middle is not a command)
+      x = rest(dx); y = rest(dy);
+    };
+    const drop = () => {
+      if (finger == null) return;
+      finger = null; x = y = 0;
+      clearInterval(timer); timer = null;
+      knob.style.transform = "";
+      pad.classList.remove("held");
+      send();
+    };
+    pad.addEventListener("pointerdown", e => {
+      if (finger != null || !this.walking) return;
+      finger = e.pointerId;
+      try { pad.setPointerCapture(finger); } catch { /* the pointer is gone already */ }
+      pad.classList.add("held");
+      place(e); send();
+      timer = setInterval(send, 100);
+      e.preventDefault();
+    });
+    pad.addEventListener("pointermove", e => { if (e.pointerId === finger) place(e); });
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) pad.addEventListener(end, e => { if (e.pointerId === finger) drop(); });
+    this.stickDrop = drop;
   }
 
   log(m, render = true) {
@@ -406,11 +449,16 @@ export class RobotPanel {
     this.host.innerHTML =
       // The duck in one look and three buttons: what it does now, Start (it rises and stands, ready to walk), Stop
       // (it stands where it is), Release all (every servo free at once). Everything below is setting up and tools.
-      `<div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
+      // The card stays at the panel's top while the panel scrolls: Stop and Release all are always under the finger.
+      // While the controller has the duck it carries a stick: drag it and the duck walks and turns, let go and it
+      // stands - the page's gamepad (op "pad": a page that stops sending lets go after half a second).
+      `<div class="rb-top"><div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
       `<p class="rb-card-state" id="rbCardState" data-i18n-skip></p>` +
+      `<div class="rb-drive"><div class="rb-stick" id="rbStick" title="Drag: the duck walks and turns. Let go: it stands." hidden><span id="rbKnob"></span></div>` +
       `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
       `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
+      `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
@@ -571,7 +619,8 @@ export class RobotPanel {
       if (this.halted && !(await this.act("torque", {on: 1}, r => this.reportTorque(r))).ok) return;
       this.act("walk", {on: 1, twist: [0, 0, 0]});
     };
-    el.rbHalt.onclick = () => el.rbWalkStop.onclick();
+    el.rbHalt.onclick = () => { this.stickDrop?.(); el.rbWalkStop.onclick(); };
+    this.initStick();
     el.rbFree.onclick = () => this.act("estop");
     el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
     el.rbRelease.onclick = () => this.act("estop");

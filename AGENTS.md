@@ -143,6 +143,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Panel über den Link der Ente aufgeklappt, und die Seite der Ente zeigt das Level „Micro Duck“ (ein eigenes Level
    der letzten Sitzung bleibt). „Bewegung freigegeben“ (vorher „Für die Laufzeit freigegeben“) ist ein Knopf des
    ersten Starts, sobald Nullpunkte und IMU fertig sind; vorher änderte man dafür die Kalibrierdatei von Hand.
+   Laufen ohne einen Abschnitt zu öffnen: Die Karte bleibt beim Scrollen oben stehen (Stopp immer erreichbar) und
+   trägt, solange der Regler die Ente hat, einen Stick (ziehen: laufen und drehen; loslassen: stehen; Befehl `pad`
+   mit dem Loslassen des Daemons nach 0,5 s). Vorher lagen die Schieber dafür im zugeklappten Abschnitt „Laufen“.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 
