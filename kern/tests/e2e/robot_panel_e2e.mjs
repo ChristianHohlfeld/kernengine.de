@@ -69,7 +69,8 @@ check(await until(() => page.locator("#robotPanel").isVisible()), "the Roboter p
 
 const steps = () => page.$$eval("#rbStart .rb-step", rows => rows.map(r => ({
   what: r.querySelector(".rb-found span")?.textContent, done: r.classList.contains("done"), next: r.classList.contains("next"),
-  go: r.querySelector("[data-go]")?.dataset.go || null, text: r.querySelector(".tr-note")?.textContent || ""})));
+  go: [...r.querySelectorAll("[data-go]")].map(b => b.dataset.go).join(",") || null, text: r.querySelector(".tr-note, .rb-how")?.textContent || "",
+  list: r.querySelectorAll(".rb-how li").length})));
 const step = async what => (await steps()).find(s => s.what === what);
 
 // Before a duck is there: the first start is the panel's first section, open, and begins with installing.
@@ -133,9 +134,10 @@ check(await until(async () => /^From anywhere, for the devices of your tailnet/.
 check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
-check(first.what === "Servo zeros" && first.go === "zero" && /zero pose/.test(first.text), "the next step says what to do and where (" + JSON.stringify(first) + ")");
+// (a step of several things to do is a short list, with a button for each section it needs)
+check(first.what === "Servo zeros" && first.go === "servos,zero" && first.list === 3 && /zero pose/.test(first.text), "the next step says what to do, one thing after the other, and where (" + JSON.stringify(first) + ")");
 check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration is closed before");
-await page.click("#rbStart .rb-step.next [data-go]");
+await page.click('#rbStart .rb-step.next [data-go="zero"]');
 check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
 check((await shown()).includes("zero") && (await shown()).length >= 20, "... and with it setting up and tools: a step that needs a tool shows it");
 
@@ -184,17 +186,36 @@ check(await until(async () => { const k = await card(); return /^Stands\. Ready 
 {
   check(await until(() => page.locator("#rbStick").isVisible()), "on its controller the card shows a stick");
   const pad = await page.locator("#rbStick").boundingBox(), mx = pad.x + pad.width / 2, my = pad.y + pad.height / 2;
+  // What the duck is told is seen through a connection of the test's own, not on the card: the daemon lets go of a
+  // page's stick half a second after its last message, and the page sends when it is its turn - on software GL, this
+  // test's renderer, that is not ten times a second (measured in a workspace with two cores: 9 to 14 messages in 1.1
+  // to 3.7 s of holding, and this check on the card's text failed once in three runs): the duck walks in pieces there,
+  // and the card's text of an instant says either. (That the card says "Walks." is checked above, with the sliders.)
+  const told = [];
+  const watch = new WebSocket(`ws://127.0.0.1:${port}/robot/ws`);
+  await new Promise((done, failed) => { watch.onopen = done; watch.onerror = () => failed(new Error("the test's own connection to the duck")); });
+  watch.onmessage = e => { const m = JSON.parse(e.data); if (m.t === "state") told.push([Date.now(), !!m.commanded]); };
+  watch.send(JSON.stringify({seq: 1, op: "telemetry", on: true}));
+  check(await until(() => told.length > 3) && told.every(([, on]) => !on), "(before the stick is touched the duck is told nothing)");
   await page.mouse.move(mx, my);
   await page.mouse.down();
   await page.mouse.move(mx, my - 30, {steps: 4});
-  check(await until(async () => /^Walks\./.test((await card()).state), 15000), "the stick pushed forward: the duck walks (" + JSON.stringify(await card()) + ")");
+  check(await until(() => told.some(([, on]) => on), 15000) && await page.$eval("#rbStick", e => e.classList.contains("held")), "the stick pushed forward: the duck is told to walk");
   await page.$eval("#robotPanel", e => { for (let n = e.querySelector("#robot"); n && n !== e.parentElement; n = n.parentElement) n.scrollTop = 1e6; });
   const top = await page.$eval("#robotPanel", e => e.getBoundingClientRect().top);
   const halt = await page.locator("#rbHalt").boundingBox();
   check(await page.$eval("#robotPanel", e => [e, ...e.querySelectorAll("*")].some(n => n.scrollTop > 100)) && halt && halt.y >= top && halt.y + halt.height <= 800,
         `the panel scrolled to its end: the card with Stop stays at its top (${JSON.stringify(halt)})`);
   await page.mouse.up();
-  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 15000), "the stick let go: the duck stands (" + JSON.stringify(await card()) + ")");
+  // (let go: the stick's rest is sent at once; from then on nothing tells the duck to walk)
+  check(await until(async () => !(await page.$eval("#rbStick", e => e.classList.contains("held")))), "the stick let go is at rest");
+  await new Promise(r => setTimeout(r, 1000));
+  const since = Date.now();
+  await new Promise(r => setTimeout(r, 2000));
+  const after = told.filter(([at]) => at >= since);
+  check(after.length > 10 && after.every(([, on]) => !on), `... and the duck stands: told nothing for two seconds (${after.filter(([, on]) => on).length} of ${after.length} said walk)`);
+  watch.close();
+  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 15000), "the card says that it stands, ready (" + JSON.stringify(await card()) + ")");
   check(!(await step("Gamepad")).done, "the stick is not the gamepad of the first start");
   await page.$eval("#robotPanel", e => { for (const n of [e, ...e.querySelectorAll("*")]) n.scrollTop = 0; });
 }
@@ -312,6 +333,16 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await connected(plain) && await plain.locator("#rbKey").isHidden(), "the link pasted into the key's field connects");
     const links = await plain.$$eval("#rbShare code", c => c.map(e => e.textContent));
     check(links.length === 1 && links[0] === `http://${mine}:${p}/#key=${key}`, `the panel gives the link for another device (${JSON.stringify(links)})`);
+    // Copy works on this page too: plain http in the network, where the browser has no navigator.clipboard
+    check(await plain.evaluate(() => !navigator.clipboard), "(this page is not a secure one to the browser: no navigator.clipboard)");
+    await plain.locator("#rbShare [data-link]").first().click();
+    check(await until(async () => /Link copied/.test(await plain.locator("#toast").textContent().catch(() => ""))), "the link's Copy says that it copied (" + await plain.locator("#toast").textContent() + ")");
+    await plain.fill("#rbKey", "").catch(() => {});
+    const into = await plain.evaluateHandle(() => { const t = document.createElement("textarea"); t.id = "pasteProbe"; document.body.appendChild(t); t.focus(); return t; });
+    await plain.keyboard.press("Control+V");
+    const pasted = await plain.$eval("#pasteProbe", t => { const v = t.value; t.remove(); return v; });
+    check(pasted === `http://${mine}:${p}/#key=${key}`, `... and the link is on the clipboard (${pasted.replace(key, "<key>")})`);
+    await into.dispose();
     await plain.close();
     await far.close();
     // the installer's link on a new device: connected, the key out of the address bar, and still there after a reload
