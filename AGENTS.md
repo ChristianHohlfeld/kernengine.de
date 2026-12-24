@@ -217,6 +217,10 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
   der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
   jetzt wieder her.
+- Projekt-Box im Outliner (24.12.2026, beim Durchgehen des Ablaufs gefunden): Bei offener Inhaltsablage in einem
+  kleinen Fenster (1024×640) ist der Outliner 122 px hoch, die Projekt-Box 281 px – sie hing unter das Details-Panel,
+  das ihr „Add“ verdeckte. Das Panel des Outliners scrollt jetzt (`#outlinerPanel`, `studio.css`); `studio_e2e` prüft,
+  dass „Add“ im Outliner liegt und nichts es verdeckt (ohne die Änderung: verdeckt).
 - Slider am Telefon (Chris, 24.12.2026: „kaum bedienbar“). Gemessen an einer Seite in Telefongröße mit echter
   Berührung: Ein Finger zog Roughness von 0,6 – der Wert blieb bei 0,59 bzw. nach dem ersten Schritt stehen. Zwei
   Ursachen: Der Slider war 16 px hoch und ließ den Browser die Bewegung als Scrollen nehmen; und er hat unter dem
