@@ -192,6 +192,12 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   `page_touch_`); `studio_play.mjs` prüft es (Sticks, ARM). `kern/web/app.mjs` zeichnet die Steuerung eines Spiels auf
   dessen eigener Seite noch nicht (`touchControlsSink`).
 
+- Farbwähler (Chris, 24.12.2026: „Farbwahl Realtime onchange und besseren Picker“): Ein Farbfeld öffnet den Wähler des
+  Editors (`openColorPicker`, `kern/web/studio/studio.mjs`) statt den des Browsers – der meldete am Telefon nur die
+  bestätigte Farbe. Jede Farbe gilt sofort, eine Sitzung ist ein Undo-Schritt; `studio_e2e` prüft Ziehen, Farbton, Hex,
+  feste Farbe. Offen aus derselben Nachricht: ein Satz Standard-PBR-Materialien im Content Drawer, auf Actors im
+  Viewport zu ziehen.
+
 - **Play heißt spielen, jetzt** (Chris, 23.12.2026: „Es kann nicht sein, dass man … auf Play drückt, ewig wartet. Egal,
   ob das Beispiellevel sind, neu programmierte, in Blueprint gecodete oder im Editor mit C++ geschriebene“). Auslöser:
   Die Vorlage Micro Duck hat einen Level-Blueprint ohne Klasse im Editor; Play holte erst den Compiler (106 MB) und
