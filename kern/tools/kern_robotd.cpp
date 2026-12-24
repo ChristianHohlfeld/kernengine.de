@@ -2269,6 +2269,11 @@ class Daemon {
       c.out += "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\nnot found";
       return;
     }
+    // Kern Studio as a duck serves it says so in the page itself (window.kernDuck): the page opens its Roboter panel
+    // on the duck it comes from. (In the page, not a request of the page's: Kern Studio from anywhere else has nothing
+    // to ask for and nothing that fails; not a cookie: that would hold for every port of this host.)
+    if (path.size() >= 11 && path.compare(path.size() - 11, 11, "/index.html") == 0)
+      if (const std::size_t head = body.find("<head>"); head != std::string::npos) body.insert(head + 6, "<script>window.kernDuck=true</script>");
     c.out += "HTTP/1.1 200 OK\r\nContent-Type: " + std::string(mime(path)) + "\r\nContent-Length: " + std::to_string(body.size()) +
              "\r\nCache-Control: no-cache\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n\r\n" + body;
   }
