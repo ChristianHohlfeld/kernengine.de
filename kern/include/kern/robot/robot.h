@@ -151,9 +151,36 @@ struct VirtualImu {
   /// Every read of the block is a new sample, as on a board whose sensor runs (its sample counter, byte 12, goes
   /// on); false: the counter stands - a sensor that has stopped.
   bool counting = true;
+  /// The board as the FT6 firmware has it (be_ft6): everything below is that firmware's source, not a likeness.
+  bool ft6 = false;
   VirtualImu();
   /// Gyro in rad/s and the orientation quaternion [w x y z] in the sensor's frame.
   void set(const f64 gyro_rad_s[3], const f64 quat_wxyz[4], u8 counter);
+  /// This board runs the FT6 firmware (kissqy/microduck-kissqy, microduck-hd1910/firmware/firmware/imu-source:
+  /// src/ft_imu.c, src/ft_fast_sync.c, include/ft_imu.h - "IMU RevA", STM32G031 + LSM6DSV16X,
+  /// imu_to_feetech_ReVA_FT6_SYNC15_UART_IRQ_v1), as that source has it:
+  ///   - identity at 0-6: {6, 0, 0, 0, 0xf2, 200, 0} - firmware 6.0, model 0.242;
+  ///   - a sync read is answered only with id 200 as its first id (ft_imu_handle: parameters[2] == FT_IMU_ID);
+  ///   - readable: the identity, the block at 56-70, the diagnostic at 124-143; any other range: error 8 to the
+  ///     board's own id, silence in a sync read; no writes (error 0x40);
+  ///   - the block: 12 bytes of data, then the sample counter - the low byte of a sequence that goes on with each
+  ///     new quaternion, 120 a second (SFLP) -, the status (ft_imu_compact_status, worked out as the answer is
+  ///     sent: bit 0 no quaternion yet, bit 1 the newest older than 30 ms, bit 3 five or more new samples since the
+  ///     read before) and a reserved 0.
+  /// `counting` false is its sensor stopped: the sequence stands, and 30 ms later the board says so itself (bit 1).
+  /// sensor() stops or restarts it at a time; set `counting` alone and the board learns of it at its next read.
+  /// Bits a test sets in r[69] are added to the status, r[70] is the reserved byte it sends.
+  void be_ft6();
+  /// The board's sensor runs, or stands, from `clock_ms` on (the bus's time).
+  void sensor(bool runs, f64 clock_ms);
+  /// A read of `n` registers from `addr` at the bus's time; false: not a range this board serves.
+  bool read(u8 addr, u8 n, f64 clock_ms, std::vector<u8>& out);
+
+ private:
+  static constexpr f64 kFt6SampleMs = 1000.0 / 120.0, kFt6FreshMs = 30.0;
+  u32 sequence_ = 0, last_read_sequence_ = 0;
+  f64 sample_ms_ = 0, stopped_at_ms_ = -1, lost_ms_ = 0;
+  bool read_before_ = false;
 };
 /// A serial port with servos (and the IMU board) behind it (sim_bus.py SimSerial): deterministic,
 /// its clock advances by `latency_ms` per packet and by every sleep.
@@ -197,26 +224,34 @@ class ImuDecoder {
   bool ready() const { return quat_samples_ >= 25; }
   /// The block's 12 bytes of data, decoded as they are - nothing checked (decode_reply checks).
   ImuData decode(const u8 raw[kImuBlockLen]);
-  /// The board's answer to the sync read, checked before anything of it is used - by the block's own rules
-  /// (hardware/imu_to_dxl README, the block at 56: the same for every firmware that serves it; byte 12 the sample
-  /// counter, 13 the status, 14 reserved):
-  ///   - 15 bytes from the board, no error in its status packet, the reserved byte 0;
-  ///   - none of the status bits 0 (fusion not ready), 1 (the board lost its sensor: SPI, reset, stale data, FIFO),
-  ///     2 (self-test failed) - bit 3 (more than 4 samples since the last read) says nothing against the data;
+  /// The board's answer to the sync read, checked before anything of it is used - by the block's own rules, as the
+  /// two firmwares that serve it and the FT6 runtime that reads it have them (the replica's hardware/imu_to_dxl
+  /// README; kissqy/microduck-kissqy: imu-source/src/ft_imu.c, README_FT6_SYNC15, duck-control/src/feetech.rs
+  /// ImuSample::decode, is_fresh). The block at 56: 12 bytes of data, byte 12 the sample counter, 13 the status,
+  /// 14 reserved.
+  ///   - 15 bytes from the board, no error in its status packet, the reserved byte 0, status bits 4-7 0;
+  ///   - none of the status bits 0 (no orientation yet), 1 (the board's sample is old - FT6: its newest quaternion
+  ///     older than 30 ms as the answer was sent; the replica's: its sensor lost, SPI, reset, FIFO), 2 (an error:
+  ///     the replica's self-test; the FT6 firmware never sets it, its host refuses it) - bit 3 (five or more
+  ///     samples since the read before) is the reader's pace and says nothing against the data;
   ///   - a quaternion: not all zero, finite, its x y z no longer than a unit's (norm squared <= 1.02);
-  ///   - new: the sample counter has moved since the read before - the same count is the same sample again, old
-  ///     data; kStaleAfter of them in a row is a sensor that has stopped.
-  /// False: `out` is left as it was, and refused() says which rule; nothing of the reply reaches a controller.
-  bool decode_reply(const Reply& reply, ImuData& out);
+  ///   - read in time: the read that brought it took no longer than kReadBudgetMs - with the board's own 30 ms the
+  ///     data is then at most 50 ms old (the FT6 host's budget);
+  ///   - new by this side's clock too: the sample counter has not stood for longer than kFreshMs. The same count
+  ///     at two reads a few milliseconds apart is the same sample, still new (samples come 120 a second); the
+  ///     same count for over 30 ms is a sensor that has stopped, whatever the status says.
+  /// `now_ms` is the clock of the bus the reply came over, `took_ms` how long its read took. False: `out` is left
+  /// as it was, and refused() says which rule; nothing of the reply reaches a controller.
+  bool decode_reply(const Reply& reply, ImuData& out, f64 now_ms, f64 took_ms = 0);
   const std::string& refused() const { return refused_; }
-  static constexpr i32 kStaleAfter = 3;
+  static constexpr f64 kFreshMs = 30.0, kReadBudgetMs = 20.0;
 
  private:
   ImuData decode_checked(const u8 raw[kImuBlockLen], bool counts);
   std::string refused_;
   bool has_counter_ = false;
   u8 last_counter_ = 0;
-  i32 same_counter_ = 0;
+  f64 counted_at_ms_ = 0;   // when this side last saw the counter move
   f64 mount_[4];
   f64 last_quat_[4] = {1, 0, 0, 0};
   u32 quat_samples_ = 0;

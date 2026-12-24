@@ -1,5 +1,6 @@
 // The IMU board's block, decoded as Pollen's runtime decodes it (duck-control/src/imu.rs SflpDecoder).
 #include <cmath>
+#include <cstdio>
 
 #include "kern/robot/robot.h"
 
@@ -76,8 +77,9 @@ ImuDecoder::ImuDecoder(const f64 mount[4]) {
 
 ImuData ImuDecoder::decode(const u8 raw[kImuBlockLen]) { return decode_checked(raw, true); }
 
-bool ImuDecoder::decode_reply(const Reply& reply, ImuData& out) {
+bool ImuDecoder::decode_reply(const Reply& reply, ImuData& out, f64 now_ms, f64 took_ms) {
   auto refuse = [&](std::string why) { refused_ = std::move(why); return false; };
+  auto ms = [](f64 v) { char b[32]; std::snprintf(b, sizeof b, "%.1f", v); return std::string(b); };
   if (!reply.ok()) return refuse("no answer");
   if (reply.id != kImuId) return refuse("an answer of id " + std::to_string(reply.id) + ", not the board's");
   if (reply.params.size() != 15) return refuse(std::to_string(reply.params.size()) + " bytes, not the block's 15");
@@ -85,30 +87,32 @@ bool ImuDecoder::decode_reply(const Reply& reply, ImuData& out) {
   const u8* raw = reply.params.data();
   if (raw[14]) return refuse("the block's reserved byte is " + std::to_string(raw[14]) + ", not 0: not this block");
   const u8 status = raw[13];
-  if (status & 0x02) return refuse("the board lost its sensor (status bit 1: SPI, reset, stale data or FIFO)");
-  if (status & 0x04) return refuse("the board's self-test failed (status bit 2: not the sensor it expects)");
-  if (status & 0x01) return refuse("the fusion is not ready yet (status bit 0)");
-  if (status & 0xF0) return refuse("status bits this block does not have (" + std::to_string(status) + ")");
+  if (status & 0xF0) return refuse("status bits this block does not have (" + std::to_string(status) + "): not this block");
+  if (status & 0x02) return refuse("the board says its sample is old (status bit 1: no new one for over 30 ms, or its sensor lost)");
+  if (status & 0x04) return refuse("the board reports an error (status bit 2: its self-test)");
+  if (status & 0x01) return refuse("no orientation yet (status bit 0: the fusion is not ready)");
   const u16 packed[3] = {static_cast<u16>(raw[6] | raw[7] << 8), static_cast<u16>(raw[8] | raw[9] << 8), static_cast<u16>(raw[10] | raw[11] << 8)};
   if (!(packed[0] | packed[1] | packed[2])) return refuse("no orientation yet (the quaternion is all zero)");
   const f64 x = half_to_f64(packed[0]), y = half_to_f64(packed[1]), z = half_to_f64(packed[2]);
   const f64 norm_sq = x * x + y * y + z * z;
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(norm_sq)) return refuse("the quaternion is not a number");
   if (norm_sq > 1.02) return refuse("the quaternion is longer than a unit's (x y z squared: " + std::to_string(norm_sq) + ")");
-  // The sample counter: a board whose sensor runs has a new sample at every read (120 Hz against the controller's
-  // 50). The same count as at the read before is the same sample again - old data, not taken; kStaleAfter of them in
-  // a row is a sensor that has stopped.
+  // In time: the board answers for a sample at most 30 ms old (its bit 1); a read that took longer than
+  // kReadBudgetMs brings data that may be older than 50 ms by now.
+  if (took_ms > kReadBudgetMs) return refuse("its read took " + ms(took_ms) + " ms (over " + ms(kReadBudgetMs) + "): the data may be older than 50 ms by now");
+  // New by this side's clock: the counter goes on with each new sample. While it moves, or stood for no longer
+  // than a sample may be old, the data is new; a count that stands longer is a sensor that has stopped.
   const u8 count = raw[12];
-  if (has_counter_ && count == last_counter_) {
-    if (same_counter_ < kStaleAfter) ++same_counter_;
-    return refuse("the same sample as at the read before (counter " + std::to_string(count) + "): " +
-                  (same_counter_ >= kStaleAfter ? "the sensor has stopped" : "no new one yet"));
+  const bool moved = !has_counter_ || count != last_counter_;
+  if (moved) {
+    has_counter_ = true;
+    last_counter_ = count;
+    counted_at_ms_ = now_ms;
+  } else if (now_ms - counted_at_ms_ > kFreshMs) {
+    return refuse("the same sample for " + ms(now_ms - counted_at_ms_) + " ms (counter " + std::to_string(count) + "): the sensor has stopped");
   }
-  has_counter_ = true;
-  last_counter_ = count;
-  same_counter_ = 0;
   refused_.clear();
-  out = decode_checked(raw, true);
+  out = decode_checked(raw, moved);
   return true;
 }
 

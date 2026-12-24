@@ -697,7 +697,9 @@ class Daemon {
     if (imu_silent >= 30 && !brain.on && !move.on) find_imu();
     const std::vector<u8> ids = state_ids(Span<const u8>(present), imu_place);
     const std::size_t board_at = imu_place == ImuPlace::first ? 0 : ids.size() - 1, servos_at = imu_place == ImuPlace::first ? 1 : 0;
+    const f64 asked_ms = bus->wire().now_ms();
     std::vector<Reply> r = bus->sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
+    const f64 answered_ms = bus->wire().now_ms();
     std::vector<Reply> tq = bus->sync_read(Span<const u8>(present), kRegTorque, 1);
     const Reply board = r[board_at];
     imu_silent = board.ok() ? 0 : imu_silent + 1;
@@ -714,7 +716,7 @@ class Daemon {
     // (the board's answer checked before anything of it is shown, recorded or solved with - ImuDecoder::decode_reply;
     // an answer that is not valid is said with its reason, not shown as data)
     ImuData d;
-    if (board.ok() && !imu.decode_reply(board, d)) s.set("imu_refused", imu.refused());
+    if (board.ok() && !imu.decode_reply(board, d, answered_ms, answered_ms - asked_ms)) s.set("imu_refused", imu.refused());
     else if (board.ok()) {
       Value im = Value::object();
       Value g = Value::array(), gr = Value::array(), q = Value::array();
@@ -2194,12 +2196,14 @@ class Daemon {
     }
     if (op == "virtual_imu") {
       // the virtual duck only (tests, a dry run): its IMU board as one that has a fault - {status} the block's status
-      // byte, {reserved} its reserved byte, {stuck} the sample counter stands, {zero} no orientation
+      // byte, {reserved} its reserved byte, {stuck} its sensor stopped (the sample counter stands), {zero} no
+      // orientation; {ms} time that passes on its bus
       if (!is_virtual) return refuse("only the virtual duck");
       VirtualImu& board = *virt->imu();
       if (m.has("status")) board.r[69] = static_cast<u8>(m["status"].as_number());
       if (m.has("reserved")) board.r[70] = static_cast<u8>(m["reserved"].as_number());
-      if (m.has("stuck")) board.counting = !m["stuck"].truthy();
+      if (m.has("stuck")) board.sensor(!m["stuck"].truthy(), virt->now_ms());
+      if (m.has("ms")) virt->sleep_ms(m["ms"].as_number());   // (the bus's clock goes on: that long without a packet)
       if (m.has("zero")) {
         const f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
         board.set(gyro, q, board.r[68]);
@@ -2894,10 +2898,13 @@ int main(int argc, char** argv) {
     d.virt->latency_ms = 1.5;   // a round trip on the real bus (URT-2): 1-2 ms
     const f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
     d.virt->imu()->set(gyro, q, 1);
-    // (the virtual duck's board as one of the real ones - tests, a dry run: KERN_VIRTUAL_IMU=first is the FT6 board,
-    // which answers only as the sync read's first id, =last the replica's firmware, which does not answer there)
-    if (const char* place = getenv("KERN_VIRTUAL_IMU"))
-      d.virt->imu()->answers = std::string(place) == "first" ? VirtualImu::Answers::first : std::string(place) == "last" ? VirtualImu::Answers::not_first : VirtualImu::Answers::anywhere;
+    // (the virtual duck's board as one of the real ones - tests, a dry run: KERN_VIRTUAL_IMU=first is the FT6 board as
+    // its firmware's source has it (VirtualImu::be_ft6: answers only as the sync read's first id, samples by the
+    // clock, says itself when its sample is old), =last the replica's firmware, which does not answer first)
+    if (const char* place = getenv("KERN_VIRTUAL_IMU")) {
+      if (std::string(place) == "first") d.virt->imu()->be_ft6();
+      else d.virt->imu()->answers = std::string(place) == "last" ? VirtualImu::Answers::not_first : VirtualImu::Answers::anywhere;
+    }
     d.wire = d.virt.get();
     d.port_name = "virtual";
   } else {

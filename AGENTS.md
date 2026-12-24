@@ -135,16 +135,23 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Simulator mit beiden Arten von Platine (`robot_finds_where_its_imu_board_answers`, `imu_board_places` in
    `robot_daemon_test.py`); an der echten Ente erst mit dem Hardware-Test des Branches.
    Was die Platine antwortet, wird geprüft, bevor es benutzt wird (Chris: „Das, was die IMU liefert, muss geprüft
-   sein … hundert Prozent korrekt“): `ImuDecoder::decode_reply` nach den Regeln des Blocks selbst
-   (`kern/firmware/imu_board/README.original.md`: Byte 12 Zähler, 13 Status, 14 reserviert) – Status, reserviertes
-   Byte, Quaternion, neue Probe. Strenger als mags Fassung: Eine wiederholte Probe gilt gar nicht (dort galten zwei
-   Wiederholungen noch), und der Regler startet erst nach vier guten neuen Proben im Takt. Ein Takt ohne gültige
-   neue Probe fragt das Netz nicht; 25 davon beenden den Regler mit dem Grund. Geprüft für beide Arten von Platine:
-   `robot_takes_no_imu_data_that_is_not_valid_and_new` (jede Regel einzeln) und `imu_data_is_checked`
-   (`robot_daemon_test.py`: Zustand ohne Werte mit Grund, kein Start, laufender Regler endet). Aus mags Fassung
-   **nicht** übernommen: die begrenzte Sync-Transaktion (17 ms) und was sie am Daemon änderte (`--single-rise`,
-   `--max-rise-failures`): eigene Schritte, jeder mit Messung. Regel daraus: Was auf einer Ente läuft, kommt aus
-   diesem Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
+   sein … hundert Prozent korrekt“; „Prüfung + Tests an genau dieser FT6-Quelle ausrichten“): `ImuDecoder::decode_reply`
+   nach den Regeln, wie die Quelle der Platine auf Chris' Ente sie hat – kissqy/microduck-kissqy,
+   `microduck-hd1910/firmware/firmware/imu-source` (`ft_imu.c`, `ft_fast_sync.c`) und der Host
+   `duck-control/src/feetech.rs`; die Tabelle mit Herkunft jeder Regel steht in `kern/docs/roboter.md`. Gegenüber der
+   ersten Fassung (jede wiederholte Probe abgelehnt) aus der Quelle gelernt: Statusbit 1 heißt bei FT6 „Probe älter
+   als 30 ms beim Senden“; Bit 3 ist das Tempo des Lesers; der Host verlangt die Abfrage in 20 ms (50 ms mit den 30
+   der Platine); und derselbe Zählerstand bei zwei nahen Abfragen ist kein Fehler (120 Proben je Sekunde) – Kern
+   misst darum die Zeit, die der Zähler steht (über 30 ms: abgelehnt), statt Abfragen zu zählen. Die virtuelle
+   FT6-Platine ist die Firmware nach ihrer Quelle (`VirtualImu::be_ft6`; `robot_virtual_ft6_board_is_the_firmwares_source`).
+   Der Regler startet erst nach vier guten Abfragen über 60 ms; ein Takt ohne gültige Probe fragt das Netz nicht, 25
+   davon beenden ihn mit dem Grund (`robot_takes_no_imu_data_that_is_not_valid_and_new`, `imu_data_is_checked`).
+   An der echten Platine gemessen (Ali, 24.12.2026, Stand `66f2166`, nur der Platz): „the IMU board answers first in
+   the sync read (10 of 10 there, 0 of 10 last)“, die Suche zeigt Firmware 6.0, Modell 0.242. Die Prüfung der Antwort
+   ist an der echten Platine noch nicht gelaufen; offen ist dort vor allem, wie lange Kerns Sammelabfrage auf der
+   Radxa dauert (Grenze 20 ms) – das Panel „Laufen“ zeigt `tick_ms`. Aus mags Fassung **nicht** übernommen: was sie am
+   Daemon änderte (`--single-rise`, `--max-rise-failures`). Regel daraus: Was auf einer Ente läuft, kommt aus diesem
+   Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
    SSH-Schlüssel (24.12.2026; Ali kam nicht mehr aufs Board: „Permission denied (publickey)“ für jeden Schlüssel):
    Nach „Entfernen“ im Panel gehörte `authorized_keys` root (neue Datei des Daemons, Modus 600) – der Nutzer des
    Boards konnte seine eigenen Schlüssel nicht lesen, ssh lehnte alle ab, auch die verbliebenen. Gemessen (Daemon als

@@ -57,10 +57,13 @@ bool Robot::read(Sensors& out) {
     Reply ph = bus_.read(kJointIds[0], kRegPhase, 1);
     if (ph.ok()) speed_unit_ = (ph.params[0] & 0x04) ? 1.0 : 50.0;
   }
+  const f64 asked_ms = bus_.wire().now_ms();
   std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
+  const f64 answered_ms = bus_.wire().now_ms();
   const Reply& board = r[board_at];
-  // (checked before it is used - ImuDecoder::decode_reply: an answer that is not valid, or not new, is no IMU)
-  out.imu_ok = imu_.decode_reply(board, out.imu);
+  // (checked before it is used - ImuDecoder::decode_reply: an answer that is not valid, not read in time or not new
+  // is no IMU)
+  out.imu_ok = imu_.decode_reply(board, out.imu, answered_ms, answered_ms - asked_ms);
   bool all = out.imu_ok;
   for (i32 i = 0; i < kJoints; ++i) {
     const Reply& rep = r[servos_at + static_cast<std::size_t>(i)];

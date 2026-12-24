@@ -74,14 +74,35 @@ darum beim Start beide Plätze ab (je zehnmal), nimmt den, an dem sie antwortet,
 Journal; schweigt die Platine später drei Sekunden lang, fragt er erneut. `kern_robotd --virtual` stellt mit
 `KERN_VIRTUAL_IMU=first` bzw. `=last` die eine oder die andere Platine nach.
 
-**Was die Platine antwortet, wird geprüft, bevor es benutzt wird** (`ImuDecoder::decode_reply`, für jede Platine
-dieselben Regeln – es ist derselbe Block): 15 Byte von ID 200 ohne Fehler, das reservierte Byte 0; keines der
-Statusbits 0 (Fusion nicht bereit), 1 (die Platine hat ihren Sensor verloren) oder 2 (Selbsttest); eine Lage, die
-eine ist (Quaternion nicht null, endlich, nicht länger als eine Einheit); und eine neue Probe – derselbe Zählerstand
-wie bei der Abfrage davor ist dieselbe Probe noch einmal, alte Daten. Eine Antwort, die eine Regel bricht, ist keine
-IMU: Der Zustand zeigt keine Werte, sondern den Grund („IMU-Platine: ihre Daten werden nicht benutzt – …“), der
-Regler nimmt die Ente nicht (vor dem Start vier gute, neue Proben im Takt), ein Takt ohne gültige neue Probe fragt
-das Netz nicht, und eine halbe Sekunde davon beendet den Regler mit dem Grund.
+**Was die Platine antwortet, wird geprüft, bevor es benutzt wird** (`ImuDecoder::decode_reply`). Die Regeln sind die
+des Blocks, wie die beiden Firmwares und die FT6-Laufzeit sie haben – für die FT6-Platine (STM32G031 + LSM6DSV16X,
+„IMU RevA“, Firmware `FT6_SYNC15_UART_IRQ_v1`: Identität 6.0 / 0.242) aus ihrer Quelle, nicht geschätzt:
+kissqy/microduck-kissqy, `microduck-hd1910/firmware/firmware/imu-source/src/ft_imu.c`, `ft_fast_sync.c`,
+`README_FT6_SYNC15`, und die Seite des Hosts `duck-control/src/feetech.rs` (`ImuSample::decode`, `is_fresh`).
+
+| Regel | woher |
+|---|---|
+| 15 Byte von ID 200 ohne Fehler; reserviertes Byte 0; Statusbits 4–7 null | Block; FT6-Host: sonst „unsupported“ |
+| Statusbit 0 nicht gesetzt (noch keine Lage) | beide Firmwares |
+| Statusbit 1 nicht gesetzt: Die Platine sagt selbst, dass ihre Probe alt ist – FT6: jüngste Quaternion beim Senden älter als 30 ms; Replik: Sensor verloren | `ft_imu_compact_status`; Replik-README |
+| Statusbit 2 nicht gesetzt (Fehler: Selbsttest der Replik; FT6 setzt es nie, ihr Host lehnt es ab) | beide |
+| Statusbit 3 (fünf oder mehr Proben seit der Abfrage davor) sagt nichts gegen die Daten | FT6: „reader slow“, Diagnose |
+| eine Lage, die eine ist: Quaternion nicht null, endlich, nicht länger als eine Einheit | FT6-Firmware meldet null selbst als „nicht bereit“ |
+| rechtzeitig gelesen: Die Abfrage, die sie brachte, dauerte höchstens 20 ms – mit den 30 ms der Platine sind die Daten dann höchstens 50 ms alt | FT6-Host: 50-ms-Budget |
+| neu auch nach der Uhr dieser Seite: Der Zähler der Proben (Byte 12) stand nicht länger als 30 ms | FT6-Host zählt drei gleiche Abfragen; Kern misst die Zeit |
+
+Die letzte Regel misst Zeit, nicht Abfragen: Die Platine liefert 120 Proben je Sekunde, derselbe Zählerstand bei zwei
+Abfragen wenige Millisekunden auseinander (zwei Seiten, ein verspäteter Takt) ist dieselbe Probe und noch neu;
+derselbe Stand über 30 ms ist ein Sensor, der steht – was auch immer der Status sagt. Eine Antwort, die eine Regel
+bricht, ist keine IMU: Der Zustand zeigt keine Werte, sondern den Grund („IMU-Platine: ihre Daten werden nicht
+benutzt – …“), der Regler nimmt die Ente nicht (vor dem Start vier gute Abfragen über 60 ms), ein Takt ohne gültige
+Probe fragt das Netz nicht, und eine halbe Sekunde davon beendet den Regler mit dem Grund.
+
+Die virtuelle FT6-Platine (`VirtualImu::be_ft6`, `KERN_VIRTUAL_IMU=first`) ist diese Firmware nach ihrer Quelle:
+Identität, Antwort nur als erste ID, die Bereiche, die sie bedient (sonst Fehler 8), der Zähler als unteres Byte einer
+Folge mit 120 Schritten je Sekunde, der Status beim Senden berechnet, die Diagnose ab 124. Test:
+`robot_virtual_ft6_board_is_the_firmwares_source`; die Regeln für beide Platinen:
+`robot_takes_no_imu_data_that_is_not_valid_and_new`, am Daemon `imu_data_is_checked`.
 
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
 ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die

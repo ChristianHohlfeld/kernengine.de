@@ -252,6 +252,73 @@ void VirtualImu::set(const f64 g[3], const f64 q[4], u8 counter) {
   r[70] = 0;
 }
 
+void VirtualImu::be_ft6() {
+  ft6 = true;
+  answers = Answers::first;
+  const u8 identity[7] = {6, 0, 0, 0, 0xf2, kImuId, 0};   // (ft_imu.c ft_imu_handle)
+  for (i32 i = 0; i < 7; ++i) r[static_cast<std::size_t>(i)] = identity[i];
+}
+
+void VirtualImu::sensor(bool runs, f64 clock_ms) {
+  counting = runs;
+  if (!runs && stopped_at_ms_ < 0) stopped_at_ms_ = clock_ms;
+  if (runs && stopped_at_ms_ >= 0) { lost_ms_ += clock_ms - stopped_at_ms_; stopped_at_ms_ = -1; }
+}
+
+bool VirtualImu::read(u8 addr, u8 n, f64 clock_ms, std::vector<u8>& out) {
+  const i32 end = addr + n;
+  if (!ft6) {
+    // the replica's board: its table as it stands, and every read of the block finds the next sample
+    const i32 to = min_of<i32>(end, kTableEnd);
+    out.assign(r.begin() + min_of<i32>(addr, kTableEnd), r.begin() + to);
+    if (counting && addr <= 68 && to > 68) ++r[68];
+    return true;
+  }
+  // The FT6 firmware. Its sensor: a new quaternion 120 times a second while it runs (ft_imu_set: the sequence goes
+  // on, the time of the newest is kept) - the time it stood is not sampled.
+  sensor(counting, clock_ms);
+  // (whole microseconds, whole samples: 120 in every second, none lost to a rounded quotient)
+  const f64 ran_ms = (stopped_at_ms_ >= 0 ? stopped_at_ms_ : clock_ms) - lost_ms_;
+  const u64 ran_us = static_cast<u64>(std::llround(std::fmax(ran_ms, 0.0) * 1000.0));
+  const u32 seq = static_cast<u32>(ran_us * 120 / 1000000);
+  if (seq != sequence_) { sequence_ = seq; sample_ms_ = lost_ms_ + static_cast<f64>(seq) * 1000.0 / 120.0; }
+  if (n == 0) return false;
+  if (end <= 7) { out.assign(r.begin() + addr, r.begin() + end); return true; }   // identity
+  bool no_quat = true;
+  for (i32 at = 62; at < 68; ++at) no_quat = no_quat && r[static_cast<std::size_t>(at)] == 0;
+  const bool ready = !no_quat;   // (compact_snapshot: ready and a quaternion that is not all zero)
+  const f64 age_ms = clock_ms - sample_ms_;
+  if (addr >= 56 && end <= 71) {
+    // the compact block (compact_snapshot, ft_imu_compact_status), its status as of now
+    u8 block[15];
+    for (i32 i = 0; i < 12; ++i) block[i] = r[static_cast<std::size_t>(56 + i)];
+    block[12] = static_cast<u8>(sequence_);
+    u8 status = ready ? 0 : 0x01;
+    if (ready && age_ms > kFt6FreshMs) status |= 0x02;
+    if (read_before_ && sequence_ - last_read_sequence_ >= 5) status |= 0x08;
+    block[13] = static_cast<u8>(status | r[69]);
+    block[14] = r[70];
+    out.assign(block + (addr - 56), block + (end - 56));
+    last_read_sequence_ = sequence_;   // (ft_imu_note_read)
+    read_before_ = true;
+    return true;
+  }
+  if (addr >= 124 && end <= 144) {
+    // the diagnostic (snapshot): the 12 bytes, the sequence, the age in ms, ready, schema 1
+    u8 d[20];
+    for (i32 i = 0; i < 12; ++i) d[i] = r[static_cast<std::size_t>(56 + i)];
+    for (i32 i = 0; i < 4; ++i) d[12 + i] = static_cast<u8>(sequence_ >> (8 * i));
+    const u32 age = ready ? static_cast<u32>(min_of<f64>(age_ms, 65535.0)) : 65535u;
+    d[16] = static_cast<u8>(age);
+    d[17] = static_cast<u8>(age >> 8);
+    d[18] = ready ? 1 : 0;
+    d[19] = 1;
+    out.assign(d + (addr - 124), d + (end - 124));
+    return true;
+  }
+  return false;
+}
+
 VirtualBus::VirtualBus(Span<const u8> ids, bool with_imu) : has_imu_(with_imu) {
   for (u8 id : ids) servos_.emplace_back(id);
 }
@@ -301,12 +368,6 @@ void VirtualBus::reply(u8 id, u8 err, Span<const u8> params) {
 void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
   clock_ms += latency_ms;
   auto answer = [&](VirtualServo& s, Span<const u8> params) { s.tick(clock_ms); reply(s.id(), s.r[kRegStatus], params); };
-  auto imu_read = [&](u8 addr, u8 n) {
-    const i32 end = min_of<i32>(addr + n, kTableEnd);
-    std::vector<u8> d(imu_.r.begin() + min_of<i32>(addr, kTableEnd), imu_.r.begin() + end);
-    if (imu_.counting && addr <= 68 && end > 68) ++imu_.r[68];   // (the next read of the block finds the next sample)
-    return d;
-  };
   if (instr == kSyncWrite) {
     if (p.size < 2) return;
     const u8 addr = p[0], ln = p[1];
@@ -324,8 +385,8 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
         const bool first = k == 2;
         if (imu_.answers == VirtualImu::Answers::first && !first) continue;
         if (imu_.answers == VirtualImu::Answers::not_first && first) continue;
-        std::vector<u8> d = imu_read(addr, ln);
-        reply(kImuId, 0, Span<const u8>(d));
+        std::vector<u8> d;
+        if (imu_.read(addr, ln, clock_ms, d)) reply(kImuId, 0, Span<const u8>(d));   // (a range it does not serve: silence)
         continue;
       }
       if (VirtualServo* s = servo(p[k])) { std::vector<u8> d = s->read(addr, ln, clock_ms); answer(*s, Span<const u8>(d)); }
@@ -333,8 +394,13 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
     return;
   }
   if (has_imu_ && id == kImuId) {
+    std::vector<u8> d;
     if (instr == kPing) reply(kImuId, 0, {});
-    else if (instr == kRead && p.size >= 2) { std::vector<u8> d = imu_read(p[0], p[1]); reply(kImuId, 0, Span<const u8>(d)); }
+    else if (instr == kRead && p.size >= 2) {
+      const bool served = imu_.read(p[0], p[1], clock_ms, d);   // (first: the reply's bytes are what this filled)
+      reply(kImuId, served ? 0 : 8, Span<const u8>(d));
+    }
+    else if (imu_.ft6) reply(kImuId, 0x40, {});   // (ft_imu_handle: no writes, no reset, no change of id or baud rate)
     return;
   }
   VirtualServo* s = servo(id);
