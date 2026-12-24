@@ -28,7 +28,11 @@ const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Til
  *  with the section of this panel that does it and what to do there. */
 const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
 const ROBOT_START = {
-  zero: ["zero", "First the directions: in Servos hold all, then press + in each row - the joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"), else flip it with ±. Then put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
+  // (a step of several things to do is a list, and it may open more than one section: [section, label] each)
+  zero: ["zero", ["Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.",
+                  "Press Release all and put the duck into its zero pose by hand: legs straight, head level.",
+                  "Under Zero calibration: Select all, then Calibrate selected."],
+         [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
   imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
   motion: ["file", "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file)."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
@@ -506,7 +510,7 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">One network: walks, stands, gets up (velstand)</option><option value="alpha">Two networks: one walks, one gets up (alpha)</option></select>`) +
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on; with alpha only while it stands)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
@@ -1077,14 +1081,15 @@ export class RobotPanel {
       `<p class="tr-note">${escHtml(tr("Open the link the installer printed at its end, on this device (on the duck: sudo kern-duck shows it again). It is the duck's own Kern Studio and connects by itself."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
     let next = on;   // the first step not done yet is the next one
     for (const c of list) {
-      const [section, hint] = ROBOT_START[c.key] || [];
+      const [section, hint, doors = [[section, "Open"]]] = ROBOT_START[c.key] || [];
+      const how = Array.isArray(hint) ? `<ol class="rb-how">${hint.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol>` : `<p class="tr-note">${escHtml(tr(hint || ""))}</p>`;
       if (!section) continue;
       const mine = next && !c.done && c.key !== "pad";   // (the gamepad is optional: it never holds the others up)
       if (mine) next = false;
       let body = "";
       if (c.key === "weight") body = this.weightHtml(mine || !c.done);
-      else if (mine && c.key === "motion") body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons"><button class="btn small go" data-allow type="button">${escHtml(tr("Allow motion"))}</button>${open(section, "Open the file")}</div>`;
-      else if (mine) body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons">${open(section)}</div>`;
+      else if (mine && c.key === "motion") body = `${how}<div class="tr-buttons"><button class="btn small go" data-allow type="button">${escHtml(tr("Allow motion"))}</button>${open(section, "Open the file")}</div>`;
+      else if (mine) body = `${how}<div class="tr-buttons">${doors.map(([to, label]) => open(to, label)).join("")}</div>`;
       html += row(c.done, tr(c.what).replace(/^\d+ /, ""), tr(c.note), body, mine);
     }
     if (on) html += row(false, tr("Measure one servo (bench)"), tr("optional"),
