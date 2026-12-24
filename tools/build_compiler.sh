@@ -8,11 +8,13 @@
 #   compile_worker.mjs    the Web Worker that compiles (kern/web/studio/compile_worker.mjs)
 #   llvm/                 clang and wasm-ld as WebAssembly: the npm package @yowasp/clang, this version exactly
 #                         (YoWASP, ISC; LLVM, Apache-2.0 WITH LLVM-exception) - its gen/ folder as published
+#   compile_steps.mjs     the compiler's arguments, said once (the worker's and tools/compile_pch.mjs's)
 #   compile_kit.tar.gz    the headers and flags the editor's own classes are compiled with (tools/compile_kit.sh)
+#   prelude.pch.gz        the headers every class's text begins with, precompiled by this compiler (tools/compile_pch.mjs)
 #   classes.wasm          what writes the classes' text, in the worker: tools/blueprint_cpp's sources with
 #                         tools/blueprint_classes_wasm.cpp for its main (game::blueprint_classes, off the editor's thread)
 #
-# Toolchain: npm (the package), wasi-sdk 25 (WASI_SDK: the kit's C and C++ library headers).
+# Toolchain: npm (the package), node 22 (the precompiled header: the compiler itself runs), wasi-sdk 25 (WASI_SDK: the kit's C and C++ library headers).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${1:-$root/generated/compiler}"
@@ -27,8 +29,12 @@ gen="$npm_dir/node_modules/@yowasp/clang/gen"
 [ -s "$gen/bundle.js" ] || { echo "build_compiler.sh: @yowasp/clang@$version has no gen/bundle.js" >&2; exit 1; }
 rm -rf "$out" && mkdir -p "$out/llvm"
 cp "$gen"/bundle.js "$gen"/*.wasm "$gen"/*-resources.tar "$out/llvm/"
-cp "$root/kern/web/studio/compile_worker.mjs" "$out/"
+cp "$root/kern/web/studio/compile_worker.mjs" "$root/kern/web/studio/compile_steps.mjs" "$out/"
 "$root/tools/compile_kit.sh" "$out/compile_kit.tar.gz" >/dev/null
+# (the headers of every class's text, read once by this compiler with this kit: tools/compile_pch.mjs - it checks on the
+# classes of a level, written as the page's are, that the object is the same with it)
+"$root/tools/blueprint_cpp.sh" --loadable --jobs "$root/kern/tests/native_build/levels/eins.klevel" "$KERN_RUN_DIR/pch-probe.cpp" >/dev/null
+node "$root/tools/compile_pch.mjs" "$out/llvm" "$out/compile_kit.tar.gz" "$KERN_RUN_DIR/pch-probe.cpp" "$out/prelude.pch.gz"
 # (the writer of the classes: as the host tool is built, for WebAssembly - wasi-sdk, kern/build.sh's features)
 WASI_SDK="${WASI_SDK:-/opt/wasi-sdk}"
 . "$root/kern/third_party/musl_math/flags.sh"

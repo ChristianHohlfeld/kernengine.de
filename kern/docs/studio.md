@@ -63,6 +63,12 @@ seine Klasse, solange er ist, wie er geschrieben wurde (der Schlüssel seines Gr
 Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`). Ein geänderter Blueprint
 wird auf demselben Weg übersetzt und geladen (unten, „Klassen“).
 
+**Farben:** Ein Farbfeld (Details, World Settings) öffnet den Farbwähler des Editors, auf jedem Gerät denselben: ein
+Feld für Sättigung und Helligkeit, ein Streifen der Farbtöne, der Hex-Text, die zuletzt genommenen Farben und 16
+feste. Jede Farbe auf dem Weg gilt sofort – auch während der Finger noch zieht –, die ganze Sitzung ist ein
+Undo-Schritt; Done, Esc oder ein Druck daneben schließt ihn. (Der Wähler des Browsers meldete am Telefon nur die
+bestätigte Farbe und bot acht Farben an: Chris, 24.12.2026.)
+
 **Materialien:** Der Content Drawer hat unter Materials die Standard-Materialien der Engine (`kern/game/materials.h`:
 Metalle, Kunststoff und Gummi, Bau, Natur, Glas und Licht), jedes als Kugel aus seiner Farbe, Rauheit, seinem Metall,
 Leuchten und seiner Deckkraft. Auf einen Actor im Viewport gezogen, liegt es auf dem Actor unter dem Zeiger – ob er
@@ -246,7 +252,9 @@ Warten ab. Ebenso Play und Simulate eines Levels: Die Klassen seiner Blueprints 
 die fehlenden Blueprints, wie sie sind (ihre Namen und Schlüssel, im Status `classes.of`): Eine andere Änderung – ein
 Actor verschoben, eine Einstellung – lässt die laufende Übersetzung in Ruhe, eine Änderung an einem der Blueprints
 beginnt eine neue, sobald sie 0,4 s stehen (wartet Play: sofort). Den Compiler holt die Seite, sobald der
-Blueprint-Editor offen ist.
+Blueprint-Editor offen ist. Die Header, mit denen jeder Klassen-Text beginnt, sind dabei schon gelesen
+(`prelude.pch.gz` neben dem Compiler, beim Bau von ihm selbst geschrieben und am Objekt einer Probe geprüft –
+`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 2 s übersetzt statt in 8–10 s.
 Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
 (`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
 `tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
