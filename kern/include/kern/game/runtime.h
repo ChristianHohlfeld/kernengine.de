@@ -568,6 +568,42 @@ class GameWorld {
   /// Where set_walker_pose_body (or a hand on the trunk: begin_grab while posing) takes walker `id`.
   bool walker_pose_body(ActorId id, f32& lift, f32& pitch) const;
   bool set_walker_action(ActorId id, const f32 action[14]);
+  /// The servos' goals as given, in place of a controller: walker `id`'s servos take `target` (absolute,
+  /// rad - what WalkerOutput::target holds) at each control tick, through their delay; no network runs
+  /// and nothing of the robot's daemon. `gain`: the firmware's P as a share of the running one (1 the
+  /// policy's; the daemon softens it while the robot falls and while it is posed). For a body that is
+  /// to do what another one was told (the twin's ghost: the real robot's commands on the simulated
+  /// one). Null: its controller again.
+  bool set_walker_targets(ActorId id, const f32* target, f32 gain = 1);
+  /// Where a walker is and how it moves: what set_walker_body puts it into, in WalkerProbe's units.
+  struct WalkerBody {
+    Vec3 position;                    // trunk origin, real metres
+    Quat rotation;                    // trunk -> world
+    Vec3 velocity, spin;              // of the trunk's origin, world frame, real m/s and rad/s
+    f32 joint[14] = {}, joint_speed[14] = {};  // relative to home (rad), real rad/s
+  };
+  /// The walker as it is now (WalkerProbe's numbers, the encoders at the links).
+  bool walker_body(ActorId id, WalkerBody& out) const;
+  /// Puts walker `id` into `body`: every link where the joints' angles have it, moving as their speeds
+  /// and the trunk's say, the servos' rotors with them. What its servos were told stays (the commands on
+  /// their way, the motors' state): the body is another one, not the past. False for values that are
+  /// not finite.
+  bool set_walker_body(ActorId id, const WalkerBody& body);
+  /// What a Micro Duck in `body` rests on: the lowest point of everything of it that touches a floor
+  /// (its soles, housings and printed parts as add_micro_duck gives them), by attitude and joints
+  /// alone. `at`: the point relative to the trunk's origin, world axes, real metres; `velocity`: how
+  /// it moves relative to the trunk's origin (real m/s; the trunk's spin and the joints' speeds carry
+  /// it). `point` names it, for asking where the same point is a tick later (`point` >= 0: that point
+  /// in place of the lowest). A robot that knows no more than its IMU and its encoders is where its
+  /// resting point was plus how the point moved under it.
+  struct WalkerSupport {
+    i32 point = -1;
+    Vec3 at, velocity;
+  };
+  static bool walker_support(const WalkerBody& body, WalkerSupport& out, i32 point = -1);
+  /// A Micro Duck that is only shown - actors `trunk` .. `trunk` + 15 as add_micro_duck lays them out,
+  /// their bodies kinematic, no joints - set into `body`: the real robot's figure beside its simulation.
+  bool set_walker_figure(ActorId trunk, const WalkerBody& body);
   /// Training: how many physics steps late the command reaches walker `id`'s servos in the next step
   /// (0 .. its servo_delay in steps, which is how long its history is). Pollen's training draws the bus
   /// delay anew in every physics step (mjlab's DelayBuffer with its update period 0: "each step, a lag

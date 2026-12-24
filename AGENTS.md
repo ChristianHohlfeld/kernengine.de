@@ -184,6 +184,14 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
   Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
   wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte.
+- Standard-Materialien (Chris, 24.12.2026: „Ein Standard pbr Material Pack fehlt … Material drag drop in scene“): 42
+  Materialien in fünf Gruppen (`game::material_presets`, `kern/game/materials.h`) im Content Drawer unter Materials.
+  Auf einen Actor im Viewport gezogen liegt eines auf dem Actor unter dem Zeiger, ein Klick (am Telefon: ein Tippen)
+  legt es auf die Auswahl; je ein Undo-Schritt (`applyMaterial`, `Studio::apply_material`). Die Grundfarben der Metalle
+  und von Beton, Asphalt, Erde, Gras, Sand, Schnee, Kohle sind die gemessenen aus Unreals Dokumentation (im Code
+  genannt), Rauheit und die übrigen Farben sind gewählt. Ein Material ist, was `MaterialDesc` hat: Farbe, Rauheit,
+  Metall, Leuchten, Deckkraft. **Nicht dabei:** Normal- und Rauheits-Texturen (der Renderer kennt je Material eine
+  Textur für die Farbe) und Spiegelungen der Umgebung – ein Metall sieht ohne sie matt aus.
 
 - Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem

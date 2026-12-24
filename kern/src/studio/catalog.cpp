@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "internal.h"
+#include "kern/game/materials.h"
 #include "kern/game/geometry.h"
 #include "kern/studio/studio.h"
 #include "kern/game/walker.h"
@@ -110,6 +111,54 @@ json::Value Studio::catalog_json() const {
     groups.push(std::move(group));
   }
   return groups;
+}
+
+json::Value Studio::materials_json() const {
+  json::Value groups = json::Value::array();
+  const Span<const game::MaterialPreset> all = game::material_presets();
+  for (std::size_t at = 0; at < all.size;) {
+    const char* group = all[at].group;
+    json::Value items = json::Value::array();
+    for (; at < all.size && std::strcmp(all[at].group, group) == 0; ++at) {
+      const game::MaterialPreset& p = all[at];
+      json::Value x = json::Value::object();
+      x.set("id", p.id);
+      x.set("label", p.label);
+      x.set("color", game::hex_color(p.look.color));
+      x.set("roughness", p.look.roughness);
+      x.set("metalness", p.look.metalness);
+      x.set("emissive", p.look.emissive_strength > 0 ? game::hex_color(p.look.emissive) : std::string());
+      x.set("opacity", p.look.opacity);
+      items.push(std::move(x));
+    }
+    json::Value g = json::Value::object();
+    g.set("label", group);
+    g.set("items", std::move(items));
+    groups.push(std::move(g));
+  }
+  return groups;
+}
+
+u32 Studio::apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why) {
+  const game::MaterialPreset* preset = game::material_preset(material);
+  if (!preset) {
+    if (why) *why = "no such material: " + material;
+    return 0;
+  }
+  u32 meshes = 0;
+  for (ActorId id : to)
+    if (const game::Actor* a = level_.find(id); a && a->mesh) ++meshes;
+  if (!meshes) {
+    if (why) *why = to.empty() ? "select what gets the material, or drag it onto an actor" : "nothing there has a mesh to put the material on";
+    return 0;
+  }
+  const std::string label = std::string("Material: ") + preset->label;
+  edit(label.c_str(), [&](game::Level& l) {
+    for (ActorId id : to)
+      if (game::Actor* a = l.find(id); a && a->mesh) game::apply_material(a->mesh->material, preset->look);
+    return true;
+  });
+  return meshes;
 }
 
 ActorId Studio::spawn(const std::string& item, std::optional<Vec3> at, const std::string& sound) {
