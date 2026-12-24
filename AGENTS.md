@@ -133,9 +133,16 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    findet der Daemon den Platz am Bus (`find_imu_place`, `ImuPlace` in `kern/include/kern/robot/robot.h`: je zehn
    Abfragen an beiden Plätzen, beim Start und wenn die Platine drei Sekunden schweigt) und sagt ihn. Geprüft am
    Simulator mit beiden Arten von Platine (`robot_finds_where_its_imu_board_answers`, `imu_board_places` in
-   `robot_daemon_test.py`); an der echten Ente erst mit dem Hardware-Test des Branches. Aus mags Fassung **nicht**
-   übernommen: die Prüfung der Antwort auf Zähler und Statusbyte (`is_valid_ft6_reply`, veraltete Daten nach
-   drei gleichen Zählern), die begrenzte Sync-Transaktion (17 ms) und was sie am Daemon änderte (`--single-rise`,
+   `robot_daemon_test.py`); an der echten Ente erst mit dem Hardware-Test des Branches.
+   Was die Platine antwortet, wird geprüft, bevor es benutzt wird (Chris: „Das, was die IMU liefert, muss geprüft
+   sein … hundert Prozent korrekt“): `ImuDecoder::decode_reply` nach den Regeln des Blocks selbst
+   (`kern/firmware/imu_board/README.original.md`: Byte 12 Zähler, 13 Status, 14 reserviert) – Status, reserviertes
+   Byte, Quaternion, neue Probe. Strenger als mags Fassung: Eine wiederholte Probe gilt gar nicht (dort galten zwei
+   Wiederholungen noch), und der Regler startet erst nach vier guten neuen Proben im Takt. Ein Takt ohne gültige
+   neue Probe fragt das Netz nicht; 25 davon beenden den Regler mit dem Grund. Geprüft für beide Arten von Platine:
+   `robot_takes_no_imu_data_that_is_not_valid_and_new` (jede Regel einzeln) und `imu_data_is_checked`
+   (`robot_daemon_test.py`: Zustand ohne Werte mit Grund, kein Start, laufender Regler endet). Aus mags Fassung
+   **nicht** übernommen: die begrenzte Sync-Transaktion (17 ms) und was sie am Daemon änderte (`--single-rise`,
    `--max-rise-failures`): eigene Schritte, jeder mit Messung. Regel daraus: Was auf einer Ente läuft, kommt aus
    diesem Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des

@@ -74,7 +74,45 @@ ImuDecoder::ImuDecoder(const f64 mount[4]) {
   for (i32 i = 0; i < 4; ++i) mount_[i] = mount[i];
 }
 
-ImuData ImuDecoder::decode(const u8 raw[kImuBlockLen]) {
+ImuData ImuDecoder::decode(const u8 raw[kImuBlockLen]) { return decode_checked(raw, true); }
+
+bool ImuDecoder::decode_reply(const Reply& reply, ImuData& out) {
+  auto refuse = [&](std::string why) { refused_ = std::move(why); return false; };
+  if (!reply.ok()) return refuse("no answer");
+  if (reply.id != kImuId) return refuse("an answer of id " + std::to_string(reply.id) + ", not the board's");
+  if (reply.params.size() != 15) return refuse(std::to_string(reply.params.size()) + " bytes, not the block's 15");
+  if (reply.error) return refuse("the board reports an error with its answer (" + std::to_string(reply.error) + ")");
+  const u8* raw = reply.params.data();
+  if (raw[14]) return refuse("the block's reserved byte is " + std::to_string(raw[14]) + ", not 0: not this block");
+  const u8 status = raw[13];
+  if (status & 0x02) return refuse("the board lost its sensor (status bit 1: SPI, reset, stale data or FIFO)");
+  if (status & 0x04) return refuse("the board's self-test failed (status bit 2: not the sensor it expects)");
+  if (status & 0x01) return refuse("the fusion is not ready yet (status bit 0)");
+  if (status & 0xF0) return refuse("status bits this block does not have (" + std::to_string(status) + ")");
+  const u16 packed[3] = {static_cast<u16>(raw[6] | raw[7] << 8), static_cast<u16>(raw[8] | raw[9] << 8), static_cast<u16>(raw[10] | raw[11] << 8)};
+  if (!(packed[0] | packed[1] | packed[2])) return refuse("no orientation yet (the quaternion is all zero)");
+  const f64 x = half_to_f64(packed[0]), y = half_to_f64(packed[1]), z = half_to_f64(packed[2]);
+  const f64 norm_sq = x * x + y * y + z * z;
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(norm_sq)) return refuse("the quaternion is not a number");
+  if (norm_sq > 1.02) return refuse("the quaternion is longer than a unit's (x y z squared: " + std::to_string(norm_sq) + ")");
+  // The sample counter: a board whose sensor runs has a new sample at every read (120 Hz against the controller's
+  // 50). The same count as at the read before is the same sample again - old data, not taken; kStaleAfter of them in
+  // a row is a sensor that has stopped.
+  const u8 count = raw[12];
+  if (has_counter_ && count == last_counter_) {
+    if (same_counter_ < kStaleAfter) ++same_counter_;
+    return refuse("the same sample as at the read before (counter " + std::to_string(count) + "): " +
+                  (same_counter_ >= kStaleAfter ? "the sensor has stopped" : "no new one yet"));
+  }
+  has_counter_ = true;
+  last_counter_ = count;
+  same_counter_ = 0;
+  refused_.clear();
+  out = decode_checked(raw, true);
+  return true;
+}
+
+ImuData ImuDecoder::decode_checked(const u8 raw[kImuBlockLen], bool counts) {
   auto s16 = [&](i32 at) { return static_cast<i16>(static_cast<u16>(raw[at] | raw[at + 1] << 8)); };
   const f64 gyro_sensor[3] = {s16(0) * kGyroRadPerLsb, s16(2) * kGyroRadPerLsb, s16(4) * kGyroRadPerLsb};
   f64 gyro[3];
@@ -92,7 +130,7 @@ ImuData ImuDecoder::decode(const u8 raw[kImuBlockLen]) {
       const f64 norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
       if (norm > 0.5) {
         for (i32 i = 0; i < 4; ++i) last_quat_[i] = q[i] / norm;
-        if (quat_samples_ < 0xFFFFFFFFu) ++quat_samples_;
+        if (counts && quat_samples_ < 0xFFFFFFFFu) ++quat_samples_;   // (ready() counts samples, not reads of the same one)
       }
     }
   }

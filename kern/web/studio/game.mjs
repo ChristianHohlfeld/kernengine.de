@@ -371,6 +371,7 @@ const I18N_DE = {
   // the Roboter panel (robot.mjs, kern/tools/kern_robotd.cpp): the real duck
   "Roboter: the real Micro Duck - its servos, ids, zero calibration, and its pose in the Lehrer": "Roboter: die echte Micro Duck – ihre Servos, IDs, Nullpunkt-Kalibrierung und ihre Pose im Lehrer",
   "Roboter": "Roboter", "Close the Roboter panel": "Roboter-Panel schließen", "Connection": "Verbindung", "Duck": "Ente",
+  "IMU board: its data is not used": "IMU-Platine: ihre Daten werden nicht benutzt",
   "Servos": "Servos", "Hold all": "Alle halten", "Release all": "Alle loslassen", "Hold": "Halten", "Release": "Loslassen",
   "Torque on: each goal first onto where the joint is (no jump), with the main program's P / D / limit": "Drehmoment an: jedes Ziel zuerst auf die aktuelle Stellung (kein Sprung), mit P / D / Limit des Hauptprogramms",
   "Every torque off at once, latched until someone holds again": "Alle Drehmomente sofort aus, gesperrt bis jemand wieder hält",

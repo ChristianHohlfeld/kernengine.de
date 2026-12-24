@@ -271,6 +271,7 @@ export class RobotPanel {
     for (const r of m.rows) this.rows.set(r.id, r);
     this.halted = m.halted;
     this.imu = m.imu || null;
+    this.imuRefused = m.imu_refused || "";   // (an answer the daemon does not take, and why)
     this.walking = !!m.walking;
     const el = this.el;
     if (el) {
@@ -940,7 +941,9 @@ export class RobotPanel {
   renderRows(full = false) {
     if (!this.el || !this.rowEls) return;
     const imu = this.imu;
-    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : this.info ? tr("IMU board: no answer") : "";
+    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : !this.info ? "" :
+      // (an answer the daemon does not take - its status, its quaternion, a sample that does not change - with the reason)
+      this.imuRefused ? `${tr("IMU board: its data is not used")} - ${this.imuRefused}` : tr("IMU board: no answer");
     const set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
     for (const [id, c] of this.rowEls) {
       const r = this.rows.get(id);

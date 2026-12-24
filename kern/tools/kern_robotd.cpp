@@ -711,8 +711,11 @@ class Daemon {
     Value s = Value::object();
     s.set("t", "state");
     s.set("rows", joint_rows(got, st, tq));
-    if (board.ok()) {
-      ImuData d = imu.decode(board.params.data());
+    // (the board's answer checked before anything of it is shown, recorded or solved with - ImuDecoder::decode_reply;
+    // an answer that is not valid is said with its reason, not shown as data)
+    ImuData d;
+    if (board.ok() && !imu.decode_reply(board, d)) s.set("imu_refused", imu.refused());
+    else if (board.ok()) {
       Value im = Value::object();
       Value g = Value::array(), gr = Value::array(), q = Value::array();
       for (int i = 0; i < 3; ++i) { g.push(d.gyro[i]); gr.push(d.gravity[i]); }
@@ -884,9 +887,14 @@ class Daemon {
       if (!robot->read(s)) {
         std::string missing;
         for (i32 i = 0; i < kJoints; ++i) if (!s.joint_ok[i]) missing += (missing.empty() ? "" : ", ") + std::to_string(kJointIds[i]);
-        return std::string("not every servo and the IMU board answer (") + (s.imu_ok ? "" : "the IMU board, id 200") + (!s.imu_ok && !missing.empty() ? "; " : "") +
-               (missing.empty() ? "" : "servos " + missing) + ")";
+        return std::string("not every servo and the IMU board answer (") + (s.imu_ok ? "" : "the IMU board, id 200: " + robot->imu().refused()) +
+               (!s.imu_ok && !missing.empty() ? "; " : "") + (missing.empty() ? "" : "servos " + missing) + ")";
       }
+    }
+    // (one good answer is not a running sensor: three more, a tick apart, each a new sample - before the duck moves)
+    for (i32 k = 0; k < 3; ++k) {
+      bus->wire().sleep_ms(20);
+      if (!robot->read(s) && !s.imu_ok) return "the IMU board's data is not usable (" + robot->imu().refused() + ")";
     }
     f64 supply = 0;
     if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) {
@@ -999,7 +1007,12 @@ class Daemon {
   /// One 50 Hz tick: the real sensors into the controller, its targets and gain out to the servos.
   void tick_brain() {
     Sensors s;
-    if (!robot->read(s)) { if (++brain.misses > 25) end_brain("the bus stopped answering: released", true); return; }
+    // (a tick without every servo and a valid, new IMU sample is no tick: the controller is not asked, the servos keep
+    // their goals - and half a second of that ends it, with what was missing)
+    if (!robot->read(s)) {
+      if (++brain.misses > 25) end_brain(s.imu_ok ? "the bus stopped answering: released" : "the IMU board's data stopped being usable (" + robot->imu().refused() + "): released", true);
+      return;
+    }
     brain.misses = 0;
     // the battery under load: a second under the floor the servo model knows ends the walk (the duck holds
     // where it is; the person sees why) - a shorter dip is the rise's peak current
@@ -1548,7 +1561,7 @@ class Daemon {
       }
       return r;
     }
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_volts" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -2167,6 +2180,21 @@ class Daemon {
       if (!save_calibration_file(&why)) return refuse(why);
       log("imu", "info", "IMU mount written");
       r.set("text", format_calibration(cal));
+      return r;
+    }
+    if (op == "virtual_imu") {
+      // the virtual duck only (tests, a dry run): its IMU board as one that has a fault - {status} the block's status
+      // byte, {reserved} its reserved byte, {stuck} the sample counter stands, {zero} no orientation
+      if (!is_virtual) return refuse("only the virtual duck");
+      VirtualImu& board = *virt->imu();
+      if (m.has("status")) board.r[69] = static_cast<u8>(m["status"].as_number());
+      if (m.has("reserved")) board.r[70] = static_cast<u8>(m["reserved"].as_number());
+      if (m.has("stuck")) board.counting = !m["stuck"].truthy();
+      if (m.has("zero")) {
+        const f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+        board.set(gyro, q, board.r[68]);
+        if (m["zero"].truthy()) for (i32 at = 62; at < 68; ++at) board.r[at] = 0;
+      }
       return r;
     }
     if (op == "virtual_volts") {

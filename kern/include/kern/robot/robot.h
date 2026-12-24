@@ -148,6 +148,9 @@ struct VirtualImu {
   /// At which place among a sync read's ids this board answers (ImuPlace below, how real boards differ): anywhere,
   /// only as the first id (the FT6 board), or anywhere but first (the replica's firmware).
   enum class Answers : u8 { anywhere, first, not_first } answers = Answers::anywhere;
+  /// Every read of the block is a new sample, as on a board whose sensor runs (its sample counter, byte 12, goes
+  /// on); false: the counter stands - a sensor that has stopped.
+  bool counting = true;
   VirtualImu();
   /// Gyro in rad/s and the orientation quaternion [w x y z] in the sensor's frame.
   void set(const f64 gyro_rad_s[3], const f64 quat_wxyz[4], u8 counter);
@@ -192,9 +195,28 @@ class ImuDecoder {
   static constexpr f64 kDefaultMount[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
   explicit ImuDecoder(const f64 mount[4] = kDefaultMount);
   bool ready() const { return quat_samples_ >= 25; }
+  /// The block's 12 bytes of data, decoded as they are - nothing checked (decode_reply checks).
   ImuData decode(const u8 raw[kImuBlockLen]);
+  /// The board's answer to the sync read, checked before anything of it is used - by the block's own rules
+  /// (hardware/imu_to_dxl README, the block at 56: the same for every firmware that serves it; byte 12 the sample
+  /// counter, 13 the status, 14 reserved):
+  ///   - 15 bytes from the board, no error in its status packet, the reserved byte 0;
+  ///   - none of the status bits 0 (fusion not ready), 1 (the board lost its sensor: SPI, reset, stale data, FIFO),
+  ///     2 (self-test failed) - bit 3 (more than 4 samples since the last read) says nothing against the data;
+  ///   - a quaternion: not all zero, finite, its x y z no longer than a unit's (norm squared <= 1.02);
+  ///   - new: the sample counter has moved since the read before - the same count is the same sample again, old
+  ///     data; kStaleAfter of them in a row is a sensor that has stopped.
+  /// False: `out` is left as it was, and refused() says which rule; nothing of the reply reaches a controller.
+  bool decode_reply(const Reply& reply, ImuData& out);
+  const std::string& refused() const { return refused_; }
+  static constexpr i32 kStaleAfter = 3;
 
  private:
+  ImuData decode_checked(const u8 raw[kImuBlockLen], bool counts);
+  std::string refused_;
+  bool has_counter_ = false;
+  u8 last_counter_ = 0;
+  i32 same_counter_ = 0;
   f64 mount_[4];
   f64 last_quat_[4] = {1, 0, 0, 0};
   u32 quat_samples_ = 0;

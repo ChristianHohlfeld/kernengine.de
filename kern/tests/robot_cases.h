@@ -425,6 +425,90 @@ TEST(robot_finds_where_its_imu_board_answers) {
   CHECK(!none.answers() && none.place == ImuPlace::last && none.rounds == 3);
 }
 
+// What the IMU board answers is checked before anything of it is used (ImuDecoder::decode_reply), with either kind
+// of board: its status, its reserved byte, a quaternion that is one, a sample that is new. An answer that fails is
+// no IMU - Robot::read says so, hands nothing of it on, and takes the next good one again.
+TEST(robot_takes_no_imu_data_that_is_not_valid_and_new) {
+  using namespace kern::robot;
+  kern::u8 ids[kJoints];
+  for (int i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  const kern::f64 gyro[3] = {0.1, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  for (const VirtualImu::Answers answers : {VirtualImu::Answers::not_first, VirtualImu::Answers::first}) {
+    VirtualBus vb{kern::Span<const kern::u8>(ids), true};
+    VirtualImu& board = *vb.imu();
+    board.set(gyro, q, 200);
+    board.answers = answers;
+    Bus bus(vb);
+    Robot robot(bus, Calibration::factory());
+    robot.set_imu_place(find_imu_place(bus, kern::Span<const kern::u8>(ids)).place);
+    Sensors s;
+    CHECK(robot.read(s) && s.imu_ok && robot.imu().refused().empty());
+    CHECK_NEAR(s.imu.gravity[2], -1.0, 1e-3);
+    // every fault of the block, one at a time: refused with its reason, nothing of it in the sensors; healed: taken
+    auto refused = [&](const char* why) {
+      Sensors bad;
+      bad.imu.gravity[2] = 123;   // (what the caller had stays what it was)
+      const bool read = robot.read(bad);
+      bool joints = true;
+      for (int i = 0; i < kJoints; ++i) joints = joints && bad.joint_ok[i];
+      return !read && !bad.imu_ok && bad.imu.gravity[2] == 123 && joints && robot.imu().refused().find(why) != std::string::npos;
+    };
+    auto healed = [&] { Sensors good; return robot.read(good) && good.imu_ok && robot.imu().refused().empty(); };
+    for (const auto& [bit, why] : std::initializer_list<std::pair<int, const char*>>{{0x01, "not ready"}, {0x02, "lost its sensor"}, {0x04, "self-test"}, {0x10, "status bits"}, {0x80, "status bits"}}) {
+      board.r[69] = static_cast<kern::u8>(bit);
+      CHECK(refused(why));
+      board.r[69] = 0;
+      CHECK(healed());
+    }
+    board.r[69] = 0x08;   // (more than four samples since the last read: nothing against the data)
+    CHECK(healed());
+    board.r[69] = 0;
+    board.r[70] = 1;
+    CHECK(refused("reserved byte"));
+    board.r[70] = 0;
+    CHECK(healed());
+    // no orientation; a quaternion longer than a unit's; one that is not a number
+    const kern::u8 kept[6] = {board.r[62], board.r[63], board.r[64], board.r[65], board.r[66], board.r[67]};
+    for (int at = 62; at < 68; ++at) board.r[at] = 0;
+    CHECK(refused("all zero"));
+    for (int at = 62; at < 68; at += 2) { board.r[at] = 0x00; board.r[at + 1] = 0x3C; }   // binary16 1.0 three times: 3 squared
+    CHECK(refused("longer than a unit"));
+    board.r[62] = 0x00; board.r[63] = 0x7E;   // binary16 NaN
+    CHECK(refused("not a number"));
+    for (int at = 62; at < 68; ++at) board.r[at] = kept[at - 62];
+    CHECK(healed());
+    // a sensor that has stopped: the same sample again is old data, not taken - "no new one yet" twice, from the
+    // third on "the sensor has stopped" -, until the counter moves
+    board.counting = false;
+    CHECK(healed());   // (the sample the read before left)
+    CHECK(refused("no new one yet") && refused("no new one yet"));
+    CHECK(refused("the sensor has stopped") && refused("the sensor has stopped"));
+    board.counting = true;
+    CHECK(refused("the sensor has stopped"));   // (this read moves the counter; the sample it sees is still the old one)
+    CHECK(healed());
+    // ready() counts samples, not reads of the same one
+    ImuDecoder fresh;
+    Reply one;
+    one.status = Status::ok; one.id = kImuId;
+    one.params.assign(board.r.begin() + 56, board.r.begin() + 71);
+    ImuData d;
+    CHECK(fresh.decode_reply(one, d));
+    for (int k = 0; k < 40; ++k) CHECK(!fresh.decode_reply(one, d));   // one sample, read again and again
+    CHECK(!fresh.ready());
+    for (int k = 0; k < 24; ++k) { ++one.params[12]; CHECK(fresh.decode_reply(one, d)); }
+    CHECK(fresh.ready());   // (25 samples)
+    // an answer that is not the block: another id, another length, an error with it
+    Reply wrong = one;
+    ++wrong.params[12]; wrong.id = 20;
+    CHECK(!fresh.decode_reply(wrong, d) && fresh.refused().find("not the board's") != std::string::npos);
+    wrong = one; ++wrong.params[12]; wrong.params.pop_back();
+    CHECK(!fresh.decode_reply(wrong, d) && fresh.refused().find("not the block's 15") != std::string::npos);
+    wrong = one; ++wrong.params[12]; wrong.error = 0x20;
+    CHECK(!fresh.decode_reply(wrong, d) && fresh.refused().find("reports an error") != std::string::npos);
+    CHECK(!fresh.decode_reply(Reply{}, d) && fresh.refused() == "no answer");
+  }
+}
+
 TEST(robot_servo_page_is_byte_identical_to_the_studio) {
   using namespace robot_cases;
   using namespace kern::robot;

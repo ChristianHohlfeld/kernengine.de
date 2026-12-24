@@ -59,13 +59,9 @@ bool Robot::read(Sensors& out) {
   }
   std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
   const Reply& board = r[board_at];
-  if (board.ok()) {
-    out.imu = imu_.decode(board.params.data());
-    out.imu_ok = true;
-  } else {
-    out.imu_ok = false;
-  }
-  bool all = board.ok();
+  // (checked before it is used - ImuDecoder::decode_reply: an answer that is not valid, or not new, is no IMU)
+  out.imu_ok = imu_.decode_reply(board, out.imu);
+  bool all = out.imu_ok;
   for (i32 i = 0; i < kJoints; ++i) {
     const Reply& rep = r[servos_at + static_cast<std::size_t>(i)];
     out.joint_ok[i] = rep.ok();

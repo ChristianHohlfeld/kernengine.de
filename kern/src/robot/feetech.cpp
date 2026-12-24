@@ -249,6 +249,7 @@ void VirtualImu::set(const f64 g[3], const f64 q[4], u8 counter) {
   for (i32 i = 0; i < 3; ++i) put16(r.data(), 62 + 2 * i, f64_to_half(s * q[i + 1]));
   r[68] = counter;
   r[69] = 0;
+  r[70] = 0;
 }
 
 VirtualBus::VirtualBus(Span<const u8> ids, bool with_imu) : has_imu_(with_imu) {
@@ -302,7 +303,9 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
   auto answer = [&](VirtualServo& s, Span<const u8> params) { s.tick(clock_ms); reply(s.id(), s.r[kRegStatus], params); };
   auto imu_read = [&](u8 addr, u8 n) {
     const i32 end = min_of<i32>(addr + n, kTableEnd);
-    return std::vector<u8>(imu_.r.begin() + min_of<i32>(addr, kTableEnd), imu_.r.begin() + end);
+    std::vector<u8> d(imu_.r.begin() + min_of<i32>(addr, kTableEnd), imu_.r.begin() + end);
+    if (imu_.counting && addr <= 68 && end > 68) ++imu_.r[68];   // (the next read of the block finds the next sample)
+    return d;
   };
   if (instr == kSyncWrite) {
     if (p.size < 2) return;

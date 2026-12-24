@@ -341,6 +341,39 @@ def imu_board_places(exe):
             d.kill()
 
 
+def imu_data_is_checked(exe):
+    """What the IMU board answers is checked before it is used (kern/robot ImuDecoder::decode_reply), with either kind
+    of board: a fault of the block - its status, no orientation, a sensor that stopped - is no IMU. The state says so
+    with the reason, the controller does not take the duck, and one that has it lets go within a second."""
+    for kind in ("first", "last"):
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            check(allow_motion(ws) and "imu" in ws.op("state"), f"board {kind}: its data is good and shown")
+            for fault, why in (({"status": 2}, "lost its sensor"), ({"status": 4}, "self-test"), ({"zero": True}, "all zero"), ({"stuck": True}, "the same sample")):
+                ws.op("virtual_imu", **fault)
+                states = [ws.op("state") for _ in range(5)]
+                s = states[-1]
+                check("imu" not in s and why in s.get("imu_refused", ""), f"board {kind}, {fault}: the state shows no IMU data and says why ({s.get('imu_refused')})")
+                no = ws.op("walk", on=1, twist=[0, 0, 0])
+                check(not no["ok"] and "the IMU board" in no["error"] and why in no["error"] and not ws.op("state")["walking"], f"... the controller does not take the duck ({no.get('error')})")
+                ws.op("virtual_imu", status=0, zero=False, stuck=False)
+                ws.op("state")   # (the virtual board's next sample comes with a read: this one may still see the old one)
+                check("imu" in ws.op("state") and "imu_refused" not in ws.op("state"), "... and healed, the data is shown again")
+            # on its controller, then the sensor stops: released, with the reason
+            check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], f"board {kind}: the controller takes the duck with good data")
+            time.sleep(1.5)
+            ws.op("virtual_imu", stuck=True)
+            time.sleep(1.5)
+            s = ws.op("state")
+            check(not s["walking"] and "the IMU board's data stopped being usable" in s.get("walk_ended", "") and "the sensor has stopped" in s.get("walk_ended", ""),
+                  f"... a sensor that stops under the controller ends it within a second, and says why ({s.get('walk_ended')})")
+        finally:
+            d.kill()
+
+
 def allow_motion(ws):
     """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
     text = ws.op("calibration")["text"]
@@ -399,6 +432,7 @@ def main():
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
     imu_board_places(exe)
+    imu_data_is_checked(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

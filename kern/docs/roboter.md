@@ -74,6 +74,15 @@ darum beim Start beide Plätze ab (je zehnmal), nimmt den, an dem sie antwortet,
 Journal; schweigt die Platine später drei Sekunden lang, fragt er erneut. `kern_robotd --virtual` stellt mit
 `KERN_VIRTUAL_IMU=first` bzw. `=last` die eine oder die andere Platine nach.
 
+**Was die Platine antwortet, wird geprüft, bevor es benutzt wird** (`ImuDecoder::decode_reply`, für jede Platine
+dieselben Regeln – es ist derselbe Block): 15 Byte von ID 200 ohne Fehler, das reservierte Byte 0; keines der
+Statusbits 0 (Fusion nicht bereit), 1 (die Platine hat ihren Sensor verloren) oder 2 (Selbsttest); eine Lage, die
+eine ist (Quaternion nicht null, endlich, nicht länger als eine Einheit); und eine neue Probe – derselbe Zählerstand
+wie bei der Abfrage davor ist dieselbe Probe noch einmal, alte Daten. Eine Antwort, die eine Regel bricht, ist keine
+IMU: Der Zustand zeigt keine Werte, sondern den Grund („IMU-Platine: ihre Daten werden nicht benutzt – …“), der
+Regler nimmt die Ente nicht (vor dem Start vier gute, neue Proben im Takt), ein Takt ohne gültige neue Probe fragt
+das Netz nicht, und eine halbe Sekunde davon beendet den Regler mit dem Grund.
+
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
 ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
 Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
