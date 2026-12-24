@@ -11,8 +11,11 @@ export const kPrelude = '#include "kern/logic/blueprint.h"\n#include "kern/logic
 // (libc++ first, as wasi-sdk's clang finds it beside its C library)
 const kInclude = ["--sysroot=/sysroot", "-nostdinc++", "-isystem", "/sysroot/include/wasm32-wasip1/c++/v1", "-I/kern/include", "-I/box3d/include"];
 
-/** prelude.h -> prelude.pch, with the flags the classes are compiled with (the kit's flags.txt). */
-export const pchArgs = flags => ["clang++", ...flags, ...kInclude, "-x", "c++-header", "prelude.h", "-o", "prelude.pch"];
+/** prelude.h -> prelude.pch, with the flags the classes are compiled with (the kit's flags.txt). The templates the
+ *  headers use are instantiated here, once (-fpch-instantiate-templates): without it every compilation that takes the
+ *  header instantiates them all again at its end, whatever its own text is - measured under node on a file of one
+ *  line, 1.7 s with kern/logic/blueprint_class.h precompiled, 0.25 s with its templates instantiated in it. */
+export const pchArgs = flags => ["clang++", ...flags, ...kInclude, "-fpch-instantiate-templates", "-x", "c++-header", "prelude.h", "-o", "prelude.pch"];
 /** classes.cpp -> classes.o. */
 export const compileArgs = (flags, pch) => ["clang++", ...flags, ...kInclude, ...(pch ? ["-include-pch", "prelude.pch"] : []), "-c", "classes.cpp", "-o", "classes.o"];
 /** classes.o -> classes.wasm (as tools/blueprint_module.sh links - the kit's link.txt). */

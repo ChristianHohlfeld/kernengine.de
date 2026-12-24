@@ -658,3 +658,17 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #projectBody input:not([type]), #projectBody input.rename { flex: 1; min-width: 0; }
 #projectBody .muted { color: var(--faint); font-size: 11px; }
 #projectBody textarea { width: 100%; box-sizing: border-box; font: 11px monospace; }
+
+/* Sliders under a finger (Chris, 24.12.2026: "kaum bedienbar"): the browser's own is a hair of a track with a thumb of
+   16 px. Here the slider is 44 px to hit, its track 8 px and its thumb 30 px; a finger moving across moves the slider,
+   up and down it scrolls the panel (pan-y). Every slider of the editor: Details, World Settings, the Lehrer, the
+   Roboter panel. */
+@media (pointer: coarse) {
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 44px; min-width: 96px; margin: 0; padding: 0; background: transparent; touch-action: pan-y; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--bg4); box-shadow: inset 0 0 0 1px var(--line2); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+  input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; background: var(--bg4); }
+  input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+  .slider-row { gap: 10px; }
+  .slider-row .num { flex: 0 0 56px; }
+}
