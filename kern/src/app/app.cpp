@@ -40,9 +40,14 @@ void Input::touch(i32 id, i32 phase, Vec2 position) {
     slot->id = id;
     slot->start = slot->position = slot->previous = position;
     slot->began = true;
+    lifted_ &= ~(1u << static_cast<u32>(slot - touches_));
   } else if (slot) {
     slot->position = position;
-    if (phase == 2) slot->id = -1;
+    // (lifted in the frame it touched down: no frame has seen it yet - it stays until this one ends)
+    if (phase == 2) {
+      if (slot->began) lifted_ |= 1u << static_cast<u32>(slot - touches_);
+      else slot->id = -1;
+    }
   }
 }
 
@@ -73,6 +78,9 @@ void Input::end_frame() {
   pressed_buttons_ = 0;
   pointer_delta_ = {};
   wheel_ = 0;
+  for (u32 i = 0; i < kMaxTouches; ++i)
+    if (lifted_ & (1u << i)) touches_[i].id = -1;
+  lifted_ = 0;
   for (Touch& t : touches_) { t.previous = t.position; t.began = false; }
 }
 
