@@ -102,8 +102,11 @@ sudo kern-duck access [--tailscale | --lan]   # den Zugang neu einrichten
 sudo kern-duck key        # neuer Schlüssel
 ```
 
-Geprüft: `robot_daemon_test.py` (Einrichten mit einem nachgestellten Tailscale, die Links, der Schlüssel aus dem
-Netzwerk), `robot_panel_e2e.mjs` (die Seite der Ente verbindet sich selbst; ohne Schlüssel, mit eingefügtem Link, mit
+Geprüft: `robot_install_test.sh` (der Installer selbst, wie das Board ihn ausführt, in einem System zum Wegwerfen –
+in der CI auf dem arm64-Runner: ein von Hand gestarteter Daemon wird beendet, die Dateien, der Schlüssel, Tailscale
+Serve, die Links am Ende, `kern-duck`, noch einmal installiert, `--lan`, ein Dienst, der nicht hochkommt; es stehen
+ein: die Seite zum Herunterladen, systemd, die Pakete, Tailscale), `robot_daemon_test.py` (Einrichten mit einem
+nachgestellten Tailscale, die Links, der Schlüssel aus dem Netzwerk), `robot_panel_e2e.mjs` (die Seite der Ente verbindet sich selbst; ohne Schlüssel, mit eingefügtem Link, mit
 dem Link des Installers auf einem neuen Gerät). Nicht geprüft: an der echten Ente und mit einem echten Tailnet.
 
 Ohne Ente: `kern_robotd --virtual --web kern/web --policies kern/third_party/microduck` – derselbe Daemon

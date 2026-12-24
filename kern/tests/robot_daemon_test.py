@@ -148,14 +148,16 @@ def fakes():
         os.chmod(os.path.join(d, name), 0o755)
     return d
 
-# A tailscale that answers as the real one does where kern-duck asks it (kern/tools/kern-duck: access): logged in, the
+# A tailscale that answers as the real one does where kern-duck asks it (kern/tools/kern-duck: access; the words of a
+# refused serve stand in for Tailscale's own): logged in, the
 # board's name in the tailnet, what it serves, and what it is told to serve. $FAKE_TS_SERVED: what "serve status" says.
 FAKE_TAILSCALE = """#!/bin/sh
 case "$*" in
   "status") echo "100.64.0.7  duck-test  linux  -"; exit 0 ;;
   "status --json") printf '{\n  "Version": "1.0",\n  "Self": {\n    "HostName": "duck-test",\n    "DNSName": "duck-test.tail0000.ts.net.",\n    "Online": true\n  },\n  "Peer": {\n    "k": {\n      "DNSName": "other.tail0000.ts.net."\n    }\n  }\n}\n'; exit 0 ;;
   "serve status") if [ -n "$FAKE_TS_SERVED" ]; then echo "$FAKE_TS_SERVED"; else echo "No serve config"; fi; exit 0 ;;
-  serve*) echo "$*" >> "$FAKE_OUT/tailscale-serve"; exit 0 ;;
+  serve*) if [ -n "$FAKE_TS_NO_HTTPS" ]; then echo "Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve"; sleep "$FAKE_TS_NO_HTTPS"; exit 1; fi
+          echo "$*" >> "$FAKE_OUT/tailscale-serve"; exit 0 ;;
   *) echo "$*" >> "$FAKE_OUT/tailscale-other"; exit 0 ;;
 esac
 """
@@ -211,6 +213,11 @@ def access(exe):
     r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=dict(env, FAKE_TS_SERVED="https://duck-test.tail0000.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:3000"))
     check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and "left as it is" in r.stdout and open(os.path.join(out, "tailscale-serve")).read().count("serve") == 1,
           "... something else served under the board's name is left as it is, and said")
+    # ... HTTPS certificates are off for the tailnet: Serve says so and would wait - the set-up goes on, and says what is missing
+    t0 = time.time()
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=dict(env, FAKE_TS_NO_HTTPS="1"))
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and "HTTPS certificates" in r.stdout and "login.tailscale.com" in r.stdout and time.time() - t0 < 20,
+          f"... Serve refused (HTTPS off for the tailnet): said with what Tailscale said, the duck stays in its network ({r.stdout.strip().splitlines()[:1]})")
     # --lan leaves Tailscale out
     r = subprocess.run([tool, "access-set", "--lan"], capture_output=True, text=True, env=env)
     check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and open(os.path.join(out, "tailscale-serve")).read().count("serve") == 1, "kern-duck access --lan leaves Tailscale out")
