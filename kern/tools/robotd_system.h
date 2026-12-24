@@ -147,6 +147,17 @@ inline bool trimmed_volts(std::vector<f64> v, f64& out) {
   out = n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
   return true;
 }
+/// The battery the duck is trained for. kBatteryEmptyV: the pack at rest that the replica's runtime calls
+/// empty (servo.py battery_percent, duck-control model.rs: 6.6 V = 0 %). kBatteryFloorV: the least the servo
+/// model's battery gives under load (ServoMotor::vin_min of the Micro Duck, servo.cpp: 6 V) - below it the
+/// servos push less than any duck in training had, and a pack without a protection board discharges too deep.
+constexpr f64 kBatteryEmptyV = 6.6, kBatteryFloorV = 6.0;
+/// The supply of the bus from a controller tick's read (Sensors::volts): trimmed_volts of the servos that answered.
+inline bool supply_volts(const f64* volts, const bool* ok, int n, f64& out) {
+  std::vector<f64> v;
+  for (int i = 0; i < n; ++i) if (ok[i]) v.push_back(volts[i]);
+  return trimmed_volts(std::move(v), out);
+}
 struct Battery {
   // one reading a second; "calm" (torque off, or holding without walking) readings for 30 s give the rest
   // estimate, the median of the last 30 s; while it works hard the estimate is rough (battery.py)
@@ -179,7 +190,7 @@ struct Battery {
     o.set("pack_volts", std::round(v * 100) / 100);
     o.set("percent", std::round(soc_from_cell(v / 2)));
     o.set("state", calm_run ? "at rest" : "under load (rough)");
-    o.set("advice", "Only a warning: an empty battery does not stop the duck. Charge soon when low; store it half full (about 7.4-7.6 V)");
+    o.set("advice", "Under 6.6 V at rest the controller does not start, under 6.0 V under load it stops: charge then. Store it half full (about 7.4-7.6 V)");
     return o;
   }
 };

@@ -241,7 +241,8 @@ wer die Gangart velstand wählte; seitdem trägt er das des Lehrers für diese E
 ## 10. Laufen: aufgehängt, stehen, gehen
 
 Jede Stufe erst, wenn die davor ruhig war. Eine Hand bleibt am Not-Aus („Alle loslassen“), der Akku
-ist voll (über 7,6 V in der Anzeige), die Start-Checkliste in der Übersicht ist bis Punkt 5 grün.
+ist voll (über 7,6 V in der Anzeige; unter 6,6 V startet der Regler nicht, und unter 6,0 V beim Laufen hört
+er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übersicht ist bis Punkt 5 grün.
 
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 

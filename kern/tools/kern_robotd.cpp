@@ -781,6 +781,7 @@ class Daemon {
     f32 start[14] = {}, home[14] = {};
     i64 ticks = 0;
     i32 misses = 0;
+    f64 low_from = -1;   // ms: since when the supply is under kBatteryFloorV (-1: it is not)
     game::PlayInput pad;
     f64 pad_until = 0;
     u8 last_p = 0;
@@ -814,6 +815,13 @@ class Daemon {
     robot = std::make_unique<Robot>(*bus, cal);
     Sensors s;
     if (!robot->read(s)) return "not every servo and the IMU board answer";
+    f64 supply = 0;
+    if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) {
+      char text[160];
+      std::snprintf(text, sizeof text, "the battery is empty: %.1f V at rest (%.1f V is empty, 8.4 V full) - charge it first", supply, robotd_system::kBatteryEmptyV);
+      log("battery", "warn", text);
+      return text;
+    }
     brain.world.reset();
     brain.renderer.set_headless();
     brain.world = std::make_unique<game::GameWorld>(brain.renderer);
@@ -871,6 +879,7 @@ class Daemon {
     brain.ticks = 0;
     brain.pace = Brain::Pace{};
     brain.misses = 0;
+    brain.low_from = -1;
     brain.ended.clear();
     brain.last_p = ops->gains.kp;
     return "";
@@ -919,6 +928,21 @@ class Daemon {
     Sensors s;
     if (!robot->read(s)) { if (++brain.misses > 25) end_brain("the bus stopped answering: released", true); return; }
     brain.misses = 0;
+    // the battery under load: a second under the floor the servo model knows ends the walk (the duck holds
+    // where it is; the person sees why) - a shorter dip is the rise's peak current
+    f64 supply = 0;
+    if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) && supply < robotd_system::kBatteryFloorV) {
+      if (brain.low_from < 0) brain.low_from = mono_ms();
+      else if (mono_ms() - brain.low_from >= 1000) {
+        char text[160];
+        std::snprintf(text, sizeof text, "the battery fell to %.1f V under load (under %.1f V for a second): charge it", supply, robotd_system::kBatteryFloorV);
+        log("battery", "warn", text);
+        end_brain(text, false);
+        return;
+      }
+    } else {
+      brain.low_from = -1;
+    }
     f64 goals[kJoints];
     f32 gain = 0;
     if (brain.ticks < kStandTicks || !robot->imu().ready()) {
@@ -1414,7 +1438,7 @@ class Daemon {
       }
       return r;
     }
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_volts" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -2033,6 +2057,14 @@ class Daemon {
       if (!save_calibration_file(&why)) return refuse(why);
       log("imu", "info", "IMU mount written");
       r.set("text", format_calibration(cal));
+      return r;
+    }
+    if (op == "virtual_volts") {
+      // the virtual duck only (tests, a dry run): its battery, as every servo reads it
+      if (!is_virtual) return refuse("only the virtual duck");
+      const f64 v = m["volts"].as_number();
+      if (!(v >= 0 && v <= 25.5)) return refuse("volts: 0-25.5");
+      for (VirtualServo& sv : virt->servos()) sv.r[kRegVoltage] = static_cast<u8>(std::lround(v * 10));
       return r;
     }
     if (op == "virtual_tilt") {

@@ -123,7 +123,12 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   die Start-Checkliste (Nullpunkte, IMU, für die Laufzeit freigegeben, Gamepad, Not-Aus ausprobiert,
   gestanden, gelaufen) aus Kalibrierdatei und dem, was die Ente erlebt hat.
 - **Akku** (battery.py): je Sekunde die getrimmten Servospannungen, die Ruhe-Tabelle eines 2S-Li-Ion-Packs,
-  in Ruhe der Median der letzten 30 s, unter Last grob – nur Warnung, wie im Studio.
+  in Ruhe der Median der letzten 30 s, unter Last grob. Anders als im Studio bleibt es nicht bei der Warnung:
+  Unter 6,6 V in Ruhe (das „leer“ der Anzeige) nimmt der Regler die Ente nicht („the battery is empty“), und
+  liegt die Spannung beim Laufen eine Sekunde lang unter 6,0 V, endet das Laufen und die Ente hält, wo sie ist.
+  6,0 V ist das Wenigste, was der Akku im Servomodell unter Last gibt (`ServoMotor::vin_min`): Darunter drücken
+  die Servos schwächer als bei jeder Ente im Training, und ein Pack ohne Schutzplatine wird tiefentladen. Ein
+  kürzerer Einbruch (die Stromspitze beim Aufstehen) geht durch.
 - **WLAN und Hotspot** (net.py): über NetworkManager (`nmcli`): Status, Suche, Verbinden (Name 1–32 Bytes,
   Passwort 8–63 Zeichen oder 64 Hex), Vergessen, eigener Hotspot (10.42.0.1). Ein Passwort taucht nie in
   einer Meldung auf.
