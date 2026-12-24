@@ -271,6 +271,7 @@ export class RobotPanel {
     for (const r of m.rows) this.rows.set(r.id, r);
     this.halted = m.halted;
     this.imu = m.imu || null;
+    this.imuRefused = m.imu_refused || "";   // (an answer the daemon does not take, and why)
     this.walking = !!m.walking;
     const el = this.el;
     if (el) {
@@ -959,7 +960,9 @@ export class RobotPanel {
     // (two lines of one width whatever the numbers are - a sign, the same digits: what stands below does not move)
     const fixed = (v, digits, width) => ((v < 0 ? "-" : "+") + Math.abs(v).toFixed(digits)).padStart(width);
     const imuText = imu ? `IMU gravity ${imu.gravity.map(v => fixed(v, 2, 5)).join(" ")}${imu.ready ? "" : " (settling)"}\n    gyro    ${imu.gyro.map(v => fixed(v * ROBOT_DEG, 1, 6)).join(" ")} °/s`
-                        : this.info ? tr("IMU board: no answer") : "";
+                        : !this.info ? ""
+                        // (an answer the daemon does not take - its status, its quaternion, a sample that is old - with the reason)
+                        : this.imuRefused ? `${tr("IMU board: its data is not used")} - ${this.imuRefused}` : tr("IMU board: no answer");
     if (this.el.rbImu.textContent !== imuText) this.el.rbImu.textContent = imuText;
     const set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
     for (const [id, c] of this.rowEls) {
