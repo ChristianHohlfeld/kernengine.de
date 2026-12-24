@@ -239,7 +239,9 @@ Warten ab. Ebenso Play und Simulate eines Levels: Die Klassen seiner Blueprints 
 die fehlenden Blueprints, wie sie sind (ihre Namen und Schlüssel, im Status `classes.of`): Eine andere Änderung – ein
 Actor verschoben, eine Einstellung – lässt die laufende Übersetzung in Ruhe, eine Änderung an einem der Blueprints
 beginnt eine neue, sobald sie 0,4 s stehen (wartet Play: sofort). Den Compiler holt die Seite, sobald der
-Blueprint-Editor offen ist.
+Blueprint-Editor offen ist. Die Header, mit denen jeder Klassen-Text beginnt, sind dabei schon gelesen
+(`prelude.pch.gz` neben dem Compiler, beim Bau von ihm selbst geschrieben und am Objekt einer Probe geprüft –
+`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 2 s übersetzt statt in 8–10 s.
 Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
 (`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
 `tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
