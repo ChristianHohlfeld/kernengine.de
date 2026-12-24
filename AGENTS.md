@@ -169,6 +169,14 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Knopf (vorher ein Absatz von 306 Zeichen), die Gangarten heißen, was sie tun („Ein Netz: läuft, steht, steht
    auf“), und „Kopieren“ geht auch auf der http-Seite der Ente im eigenen Netzwerk (dort gibt es kein
    `navigator.clipboard`; vorher tat der Knopf nichts und sagte nichts).
+   Ein Gerät steuert (24.12.2026; Chris: „Es muss nur eine Wahrheit geben“ – „einen zentralen Punkt, wo man die
+   Ente startet, stoppt“): Der Daemon ist die Wahrheit, die Karte der Ort, und die Steuerung hat genau eine
+   Verbindung (`Daemon::driver`, `reads_or_stops` in `kern/tools/kern_robotd.cpp`): Lesen und Stoppen darf jede, alles
+   andere nur die steuernde; `take` übernimmt (der Befehl davor endet: die Ente steht), und ist das steuernde Gerät
+   weg, ist die Steuerung frei und die Ente steht. Vorher durfte jedes verbundene Gerät alles, der letzte Befehl
+   galt, und ein per Schieber gesetztes Tempo lief weiter, wenn die Seite zuging. Geprüft: `one_driver`
+   (`robot_daemon_test.py`, zwei Verbindungen) und im Browser mit zwei Seiten (`robot_panel_e2e.mjs`); an der echten
+   Ente nicht.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

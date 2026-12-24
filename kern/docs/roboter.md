@@ -166,6 +166,14 @@ runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der
 (Befehl `pad`, zehnmal je Sekunde, solange er gehalten wird): Eine Seite, die nichts mehr schickt, lässt nach einer
 halben Sekunde los. Die Schieber unter „Laufen“ bleiben für feste Geschwindigkeiten.
 
+**Ein Gerät steuert.** Die Wahrheit über die Ente ist ihr Daemon, der Ort, sie zu starten und zu stoppen, diese
+Karte – auf jedem Gerät dieselbe, ob über den Link der Ente oder über kernengine.de. Die Steuerung hat genau eine
+Verbindung: die erste, die etwas verlangt, das die Ente bewegt oder ändert. Jede andere liest alles, darf stoppen
+(Stopp, Alle loslassen) und sonst nichts; ihre Karte sagt „Ein anderes Gerät steuert die Ente“ und hat einen Knopf
+**Übernehmen**. Wer übernimmt, bekommt eine stehende Ente: Was das Gerät davor befohlen hat, endet damit. Ebenso,
+wenn das steuernde Gerät weg ist (Seite zu, Netz verloren): Die Steuerung ist frei, die Ente steht – sie bleibt auf
+ihrem Regler. Das Gamepad am Board gehört zur Ente und fährt sie wie bisher.
+
 Darunter stehen die Abschnitte für den Alltag mit einer eingerichteten Ente – Erster Start, Verbindung, Laufen,
 Gamepad, Kamera, Ton, Updates, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
 WLAN, Protokoll …) wartet hinter einem Knopf, **Einrichten und Werkzeuge**; ein Schritt des ersten Starts, der eines

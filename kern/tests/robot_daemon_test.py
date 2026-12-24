@@ -503,6 +503,47 @@ def pad_on_the_board(exe):
     os.close(stick)
 
 
+def one_driver(exe):
+    """One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): the connection that first asks for
+    something that moves or changes the duck. Another one reads and may stop, nothing else, until it takes over - and
+    then what the first commanded has ended: the duck stands. A device that is gone lets go the same way."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        a, b = Ws(port), Ws(port)
+        me, other = a.op("hello"), b.op("hello")
+        check(me["you"] > 0 and other["you"] > 0 and me["you"] != other["you"] and other["driver"] == 0, f"two devices are two, and nobody has the controls yet ({me['you']}, {other['you']}, {other['driver']})")
+        check(a.op("pickup", pickup="off")["ok"] and allow_motion(a) and b.op("state")["driver"] == me["you"], "the first that changes something has the controls")
+        check(a.op("walk", on=1, twist=[0.1, 0, 0])["ok"], "... and drives")
+        time.sleep(1.5)
+        no = b.op("walk", on=1, twist=[0, 0, 0])
+        check(not no["ok"] and no.get("controls") == "other" and not b.op("gait", gait="alpha")["ok"] and not b.op("save_calibration", text="x")["ok"],
+              f"another device is refused what moves or changes the duck ({no.get('error')})")
+        check(b.op("system")["ok"] and b.op("calibration")["ok"] and b.op("poses")["ok"] and b.op("ssh_keys")["ok"], "... and reads all it likes")
+        s = b.op("state")
+        check(s["walking"] and s["commanded"] and s["driver"] == me["you"], f"the duck goes on as its driver told it ({s.get('driving')}, commanded {s.get('commanded')})")
+        took = b.op("take")
+        s = b.op("state")
+        check(took["ok"] and took["driver"] == other["you"] and s["driver"] == other["you"] and s["walking"] and not s["commanded"],
+              f"taking over: the controls change hands and the duck stands, still on its controller (walking {s.get('walking')}, commanded {s.get('commanded')})")
+        check(not a.op("walk", on=1, twist=[0.1, 0, 0])["ok"] and not b.op("state")["commanded"], "the one before is refused from then on")
+        check(a.op("walk", on=0)["ok"] and not b.op("state")["walking"], "... but may stop the duck")
+        check(a.op("estop")["ok"] and a.op("torque", on=0)["ok"], "... and let everything go")
+        check(b.op("unlatch")["ok"] and b.op("torque", on=1)["ok"] and b.op("walk", on=1, twist=[0.1, 0, 0])["ok"], "the new driver drives")
+        time.sleep(1.5)
+        check(a.op("state")["commanded"], "... the duck walks for it")
+        b.s.close()
+        time.sleep(0.5)
+        s = a.op("state")
+        check(s["driver"] == 0 and s["walking"] and not s["commanded"], f"the driver's device gone: the controls are free and the duck stands (driver {s['driver']}, commanded {s.get('commanded')})")
+        check(a.op("walk", on=1, twist=[0, 0, 0])["ok"] and a.op("state")["driver"] == me["you"], "... and whoever drives next has them")
+        a.op("walk", on=0)
+    finally:
+        d.kill()
+
+
 def allow_motion(ws):
     """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
     text = ws.op("calibration")["text"]
@@ -561,6 +602,7 @@ def main():
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
     pad_on_the_board(exe)
+    one_driver(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

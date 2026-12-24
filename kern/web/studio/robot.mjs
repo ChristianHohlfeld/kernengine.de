@@ -174,6 +174,7 @@ export class RobotPanel {
       opened = true;
       robotStore.set(ROBOT_ADDRESS, address);
       const info = await this.call("hello", {key: this.keys()[address] || ""});
+      this.me = info.you || 0;   // (which connection this is: the duck says who has its controls - renderCard)
       if (info.need_key) {
         // (a duck in the same network asks for its key once per device: its installer's link carries it)
         asksKey = true;
@@ -248,7 +249,9 @@ export class RobotPanel {
 
   async act(op, args = {}, done = null) {
     const r = await this.call(op, args);
-    if (!r.ok) this.toast(tr(r.error || r.reason || "The duck refused"));
+    // (another device has the controls: said once in plain words - where to take over is on the card)
+    if (!r.ok && r.controls === "other") this.toast(tr("Another device has the duck's controls. Take over on the card above, or stop the duck there."), [], 6000);
+    else if (!r.ok) this.toast(tr(r.error || r.reason || "The duck refused"));
     else if (done) done(r);
     return r;
   }
@@ -352,16 +355,23 @@ export class RobotPanel {
     // allowed in the calibration file)
     const open = this.info && !m.walking ? (this.overview?.checklist || []).filter(c => !c.done && ["imu", "motion"].includes(c.key)).length : 0;
     if (open) state = tr("Set it up first: the open steps under First start."), level = "idle";
+    // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
+    // the duck does, may stop it and let everything go, and takes over by one button.
+    const watching = !!this.info && !!m.driver && !!this.me && m.driver !== this.me;
+    if (watching) state = `${tr("Another device has the duck's controls.")} ${state}`;
     el.rbCardName.textContent = this.info ? `${this.info.virtual ? tr("Virtual duck") : tr("Duck")} · ${this.address}` : tr("Duck");
     el.rbCardBattery.textContent = this.info && m.battery_v ? `${m.battery_v.toFixed(1)} V · ${Math.round(m.battery_pct)} %` : "";
     el.rbCardState.textContent = state;
     el.rbCardState.classList.toggle("bad", level === "bad");
     el.rbDot.className = "rb-dot " + level;
-    el.rbGo.disabled = !this.info || !!m.walking || open > 0;
+    el.rbGo.disabled = !this.info || !!m.walking || open > 0 || watching;
+    el.rbTake.hidden = !watching;
+    el.rbCard.classList.toggle("watching", watching);
+    this.watching = watching;
     el.rbHalt.disabled = !this.info || !m.walking;
     el.rbFree.disabled = !this.info;
     // (the stick: while the controller has the duck)
-    const drives = !!this.info && !!m.walking;
+    const drives = !!this.info && !!m.walking && !watching;
     if (!drives) this.stickDrop?.();
     el.rbStick.hidden = el.rbStickNote.hidden = !drives;
     el.rbCard.classList.toggle("driving", drives);
@@ -482,6 +492,7 @@ export class RobotPanel {
       `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
       `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
+      `<div class="tr-buttons"><button class="btn small go" id="rbTake" type="button" title="This device gets the duck's controls; the other one watches from then on" hidden>Take over</button></div>` +
       `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
@@ -645,6 +656,7 @@ export class RobotPanel {
     };
     el.rbHalt.onclick = () => { this.stickDrop?.(); el.rbWalkStop.onclick(); };
     this.initStick();
+    el.rbTake.onclick = async () => { const r = await this.act("take"); if (r.ok) { this.me = r.you; this.toast(tr("This device has the duck's controls now.")); } };
     el.rbFree.onclick = () => this.act("estop");
     el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
     el.rbRelease.onclick = () => this.act("estop");

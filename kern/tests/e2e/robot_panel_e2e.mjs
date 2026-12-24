@@ -241,6 +241,35 @@ check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).st
 await page.click("#rbHalt");
 check(await until(async () => /^Stands still/.test((await card()).state), 15000), "... and Stop again");
 
+// One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): a second one that opens the same duck
+// watches - its card says so, Start is off, Stop stays -, is refused in plain words, and takes over by one button.
+{
+  await page.click("#rbGo");
+  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "(the first device has the duck standing on its controller)");
+  const second = await browser.newContext({viewport: {width: 1280, height: 800}});
+  const other = await second.newPage();
+  await other.goto(base + `/kern/web/studio/index.html?lang=en&robot=127.0.0.1:${port}`);
+  await other.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  const seen = () => other.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled,
+    free: !c.querySelector("#rbFree").disabled, take: !c.querySelector("#rbTake").hidden, stick: !c.querySelector("#rbStick").hidden}));
+  check(await until(async () => { const k = await seen(); return /^Another device has the duck's controls\./.test(k.state) && !k.go && k.halt && k.free && k.take && !k.stick; }, 60000),
+        "a second device watches: its card says who drives, Start is off, Stop and Release all stay, no stick (" + JSON.stringify(await seen().catch(() => null)) + ")");
+  await other.evaluate(() => window.KernStudio.robot.go("walk"));
+  await other.click("#rbWalk");
+  check(await until(async () => /Another device has the duck's controls\. Take over/.test(await other.locator("#toast").textContent().catch(() => ""))), "what it asks of the duck is refused in plain words (" + await other.locator("#toast").textContent() + ")");
+  check(/^Stands\. Ready to walk\./.test((await card()).state) && !(await page.locator("#rbTake").isVisible()), "the first device goes on driving");
+  await other.click("#rbTake");
+  check(await until(async () => { const k = await seen(); return /^Stands\. Ready to walk\./.test(k.state) && !k.take && k.stick; }, 15000), "Take over: the second device drives (" + JSON.stringify(await seen()) + ")");
+  check(await until(async () => /^Another device has the duck's controls\./.test((await card()).state) && await page.locator("#rbTake").isVisible() && !(await page.locator("#rbStick").isVisible()), 15000),
+        "... and the first one watches (" + JSON.stringify(await card()) + ")");
+  // the watching device may stop; and when the driving one is gone, the controls are free again
+  await page.click("#rbHalt");
+  check(await until(async () => /Stands still/.test((await seen()).state), 15000), "the watching device stops the duck (" + JSON.stringify(await seen()) + ")");
+  await other.close();
+  await second.close();
+  check(await until(async () => !(await page.locator("#rbTake").isVisible()) && /^Stands still/.test((await card()).state), 15000), "the driving device gone: the first one's card is its own again (" + JSON.stringify(await card()) + ")");
+}
+
 // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
 let w = await step("Weighed");
 check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");
