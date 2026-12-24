@@ -148,7 +148,10 @@ einrichten) – und drei Knöpfe:
 - **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
 - **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
 
-Alles darunter ist Einrichtung und Werkzeug. Ob die Ente läuft oder nur steht, sagt der Daemon mit (`commanded`:
+Darunter stehen die Abschnitte für den Alltag mit einer eingerichteten Ente – Erster Start, Verbindung, Laufen,
+Gamepad, Kamera, Ton, Updates, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
+WLAN, Protokoll …) wartet hinter einem Knopf, **Einrichten und Werkzeuge**; ein Schritt des ersten Starts, der eines
+davon braucht, öffnet es selbst. Ob die Ente läuft oder nur steht, sagt der Daemon mit (`commanded`:
 unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
 
 - **Verbindung**: Adresse, Vertrauen (https), Akku (Mittel der Servospannungen, 6,6 V leer – 8,2 V voll wie

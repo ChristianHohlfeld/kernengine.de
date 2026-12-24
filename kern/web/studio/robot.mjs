@@ -13,6 +13,7 @@ import {tr, escHtml} from "./game.mjs";
 
 /** The address of the duck last connected to (this device). */
 const ROBOT_ADDRESS = "kern-studio.robot-address.v1";
+const ROBOT_TOOLS = "kern-studio.robot-tools.v1";  // "1": setting up and tools are shown
 const ROBOT_KEYS = "kern-studio.robot-keys.v1";   // {address: the duck's key} - what a link with #key= brought, kept on this device
 /** The servos in Pollen's order (JOINT_IDS) and what they are. */
 const ROBOT_IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
@@ -488,6 +489,26 @@ export class RobotPanel {
         `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
         `<div class="tr-buttons"><button class="btn small" id="rbLoad" type="button">Read</button><button class="btn small" id="rbSave" type="button">Save</button></div>`, true) +
       sec("log", "Log", `<div id="rbLog" class="rb-logs" data-i18n-skip></div>`, true);
+    // What one uses with a duck that is set up comes first: the card, the first start, the connection, walking, the
+    // gamepad, camera, sound, updates, power. Everything for setting up and looking inside - servos, zeros, IMU,
+    // registers, Wi-Fi, logs ... - stays behind one button ("Setting up and tools"); a step of the first start that
+    // needs one of them opens it (go()).
+    const everyday = ["start", "link", "walk", "pad", "camera", "audio", "update", "power"];
+    const tools = [...this.host.querySelectorAll(".sec")].filter(s => !everyday.includes(s.dataset.rsec));
+    for (const id of everyday) this.host.append(this.host.querySelector(`[data-rsec="${id}"]`));
+    const more = document.createElement("button");
+    more.type = "button";
+    more.id = "rbMore";
+    more.className = "btn rb-more";
+    this.host.append(more);
+    for (const t of tools) { t.classList.add("tool"); this.host.append(t); }
+    this.showTools = on => {
+      this.host.classList.toggle("all", on);
+      robotStore.set(ROBOT_TOOLS, on ? "1" : "");
+      more.textContent = on ? tr("Hide setting up and tools") : `${tr("Setting up and tools")} (${tools.length})`;
+    };
+    more.onclick = () => this.showTools(!this.host.classList.contains("all"));
+    this.showTools(robotStore.get(ROBOT_TOOLS) === "1");
     this.el = {};
     for (const n of this.host.querySelectorAll("[id]")) this.el[n.id] = n;
     for (const h of this.host.querySelectorAll(".sec-head")) h.onclick = () => h.parentElement.classList.toggle("closed");
@@ -920,7 +941,7 @@ export class RobotPanel {
     if (!this.el) return;
     const on = !!this.info;
     for (const b of this.host.querySelectorAll("button")) {
-      if (b.id === "rbConnect" || b.id === "rbTrust" || b.dataset.go || b.dataset.copy != null || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
+      if (b.id === "rbConnect" || b.id === "rbTrust" || b.id === "rbMore" || b.dataset.go || b.dataset.copy != null || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
       b.disabled = !on;
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
@@ -937,6 +958,7 @@ export class RobotPanel {
   go(section) {
     const sec = this.host.querySelector(`[data-rsec="${section}"]`);
     if (!sec) return;
+    if (sec.classList.contains("tool")) this.showTools(true);
     sec.classList.remove("closed");
     sec.scrollIntoView({block: "start", behavior: "smooth"});
   }

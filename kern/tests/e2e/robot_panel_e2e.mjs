@@ -65,6 +65,14 @@ check(s.length === 2 && s[0].what === "Install Kern on the duck" && s[0].next &&
 check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace",
       "the install command is there to copy");
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
+// What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
+const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
+      /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
+await page.click("#rbMore");
+check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
+await page.click("#rbMore");
+check((await shown()).length === 8, "... and one hides them again");
 // The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
 const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
   name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
@@ -103,6 +111,7 @@ check(first.what === "Servo zeros" && first.go === "zero" && /zero pose/.test(fi
 check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration is closed before");
 await page.click("#rbStart .rb-step.next [data-go]");
 check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
+check((await shown()).includes("zero") && (await shown()).length >= 20, "... and with it setting up and tools: a step that needs a tool shows it");
 
 // What the duck does gets its tick by itself: the emergency stop, standing, walking.
 check(!(await step("Emergency stop tried")).done && !(await step("Stood")).done, "not stopped and not stood yet");

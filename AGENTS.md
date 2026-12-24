@@ -133,7 +133,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    einem leeren Board (braucht ein fertiges Image).
    Die Karte im Roboter-Panel (24.12.2026; Chris: „nie klar, wie man sie startet“): ganz oben der Zustand der Ente in
    einem Satz und drei Knöpfe – Start (steht auf und steht bereit), Stopp, Alle loslassen. `robot_panel_e2e.mjs` prüft
-   es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch).
+   es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch). Das Panel zeigt zuerst, was man mit
+   einer eingerichteten Ente braucht (acht Abschnitte); Einrichten und Werkzeuge (14 Abschnitte) warten hinter einem
+   Knopf, und ein Schritt des ersten Starts öffnet, was er braucht.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

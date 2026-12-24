@@ -518,6 +518,7 @@ const I18N_DE = {
   "Stands still (servos held). Start: it rises and stands on its controller.": "Steht still (Servos gehalten). Start: Sie steht auf und steht auf ihrem Regler.",
   "Servos free. Start: it rises and stands on its controller.": "Servos frei. Start: Sie steht auf und steht auf ihrem Regler.",
   "Set it up first: the open steps under First start.": "Erst einrichten: die offenen Schritte unter Erster Start.",
+  "Setting up and tools": "Einrichten und Werkzeuge", "Hide setting up and tools": "Einrichten und Werkzeuge ausblenden",
   "Secure it": "Sichern", "New key": "Neuer Schlüssel",
   "Every device in the network needs the new link afterwards": "Danach braucht jedes Gerät im Netzwerk den neuen Link",
   "Secured: in its network the duck asks for its key. The link below carries it.": "Gesichert: Im Netzwerk verlangt die Ente ihren Schlüssel. Der Link unten trägt ihn.",
