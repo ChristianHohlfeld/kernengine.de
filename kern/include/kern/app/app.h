@@ -99,6 +99,9 @@ class Input {
   u32 buttons_ = 0, pressed_buttons_ = 0;
   f32 wheel_ = 0;
   Touch touches_[kMaxTouches];
+  // The fingers (bits by slot) that touched down and lifted before a frame saw them: they stay for that frame, with
+  // `began`, and end_frame lets them go - a tap shorter than a frame is a tap, as a key pressed and released is.
+  u32 lifted_ = 0;
   bool focused_ = true;
   bool pointer_locked_ = false;
   f32 pixel_ratio_ = 1;

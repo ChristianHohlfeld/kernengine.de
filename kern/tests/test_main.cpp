@@ -11345,6 +11345,19 @@ TEST(input_actions_of_the_project) {
   CHECK_NEAR(e.axis("moveX"), 0.5f, 1e-4f);
   CHECK_NEAR(e.axis("moveY"), 0.5f, 1e-4f);
   in.touch(2, 2, {46, 44});
+  in.end_frame();
+  // a tap shorter than a frame (down and up before the app looks): held and pressed for that one frame, then gone
+  in.touch(3, 0, {150, 50});
+  in.touch(3, 2, {150, 50});
+  CHECK(in.touch_count() == 1 && in.touch_at(0).began);
+  CHECK(e.action("jump") && e.action_pressed("jump"));
+  in.end_frame();
+  CHECK(in.touch_count() == 0 && !e.action("jump"));
+  // ... and a finger lifted in a later frame than it came down is gone at once, as before
+  in.touch(4, 0, {150, 50});
+  in.end_frame();
+  in.touch(4, 2, {150, 50});
+  CHECK(in.touch_count() == 0 && !e.action("jump"));
   // a name the project has not: false / 0, and the reason with the names there are
   CHECK(!e.action("jmup") && std::string(last_error()) == "the project has no action \"jmup\" (its actions: jump)");
   CHECK(e.axis("moveZ") == 0 && std::string(last_error()) == "the project has no axis \"moveZ\" (its axes: moveX, moveY)");

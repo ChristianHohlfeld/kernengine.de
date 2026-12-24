@@ -233,6 +233,13 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   SpawnCity tut das, wo seine eigene Seite die Finger nicht selbst reicht (`SpawnCity::engine_fingers`,
   `page_touch_`); `studio_play.mjs` prüft es (Sticks, ARM). `kern/web/app.mjs` zeichnet die Steuerung eines Spiels auf
   dessen eigener Seite noch nicht (`touchControlsSink`).
+- Ein Tippen, kürzer als ein Bild (24.12.2026): `Input` hielt Finger nur als Zustand – ein Finger, der zwischen zwei
+  Bildern aufsetzte und abhob, war weg, bevor das Spiel ihn las (`Input::touch`, `kern/src/app/app.cpp`). Er bleibt
+  jetzt für dieses eine Bild (mit `began`), `end_frame` lässt ihn los – wie eine gedrückte und losgelassene Taste.
+  Nativ geprüft (`input_actions_of_the_project`). Das ist der Weg, auf dem `studio_play.mjs` ARM antippt (aufsetzen
+  und abheben direkt nacheinander): Die Prüfung „a tap on ARM arms the drone“ schlug in der CI immer wieder fehl
+  (zuletzt zweimal am 24.12.2026 auf `main`), wenn kein Bild dazwischen fiel. Dass jeder dieser Fehlschläge genau
+  das war, ist aus dem Code geschlossen, im Browser nicht nachgestellt.
 
 - Farbwähler (Chris, 24.12.2026: „Farbwahl Realtime onchange und besseren Picker“): Ein Farbfeld öffnet den Wähler des
   Editors (`openColorPicker`, `kern/web/studio/studio.mjs`) statt den des Browsers – der meldete am Telefon nur die
