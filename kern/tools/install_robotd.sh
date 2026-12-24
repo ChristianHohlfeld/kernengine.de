@@ -94,9 +94,25 @@ if [ -n "$here" ] && [ -f "$here/kern-robotd.service" ]; then cp "$here/kern-rob
 else curl -fsSL --retry 3 -o /etc/systemd/system/kern-robotd.service "$site/robot/kern-robotd.service"; fi
 systemctl daemon-reload
 systemctl enable kern-robotd.service
-systemctl restart kern-robotd.service
+# One daemon has the duck, and it is the service's. A kern_robotd started by hand - beside the service, or left
+# from an earlier try - ends here; the service starts the one.
+systemctl stop kern-robotd.service 2>/dev/null || true
+for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do
+  echo "ending a kern_robotd started by hand (pid $pid): the service starts the duck's daemon"
+  kill "$pid" 2>/dev/null || true
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x kern_robotd >/dev/null 2>&1 || break; sleep 0.5; done
+for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
+systemctl start kern-robotd.service || true   # (whether it runs is asked below, with its last words when it does not)
 sleep 2
 systemctl --no-pager --lines 5 status kern-robotd.service || true
+if ! systemctl is-active --quiet kern-robotd.service; then
+  echo
+  echo "kern_robotd did NOT start. Its last words:" >&2
+  journalctl -u kern-robotd.service --no-pager --lines 8 >&2 2>/dev/null || true
+  echo "If another program has the servo bus (the replica's robotd or studio): run this installer with --replace." >&2
+  exit 1
+fi
 name="$(hostname)"
 echo
 echo "kern_robotd runs. Kern Studio: https://kernengine.de/editor/ -> Roboter -> address $name.local"
