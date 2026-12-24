@@ -316,7 +316,15 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
     if (p.size < 2) return;
     const u8 addr = p[0], ln = p[1];
     for (std::size_t k = 2; k < p.size; ++k) {
-      if (has_imu_ && p[k] == kImuId) { std::vector<u8> d = imu_read(addr, ln); reply(kImuId, 0, Span<const u8>(d)); continue; }
+      if (has_imu_ && p[k] == kImuId) {
+        // (a board answers at its place only - VirtualImu::Answers: asked elsewhere it is silent, as on the wire)
+        const bool first = k == 2;
+        if (imu_.answers == VirtualImu::Answers::first && !first) continue;
+        if (imu_.answers == VirtualImu::Answers::not_first && first) continue;
+        std::vector<u8> d = imu_read(addr, ln);
+        reply(kImuId, 0, Span<const u8>(d));
+        continue;
+      }
       if (VirtualServo* s = servo(p[k])) { std::vector<u8> d = s->read(addr, ln, clock_ms); answer(*s, Span<const u8>(d)); }
     }
     return;

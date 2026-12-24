@@ -125,6 +125,19 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
    einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
    Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
+   Die IMU-Platine und ihr Platz (24.12.2026): Auf Chris' Ente meldete das Panel „IMU board: no answer“, obwohl
+   die Platine (ID 200, Firmware 6.0, Modell 0.242 – „FT6“) auf einen Ping antwortet: Sie antwortet in der
+   Sammelabfrage nur als erste ID, der Daemon fragte sie als letzte (so antwortet die Firmware der Replik). Der
+   Fix dafür lag seit dem 21.12. nur in mags lokaler Kopie (/opt/kern-lehrer, uncommittet, mit vielen weiteren
+   Änderungen) und im Binary auf der Ente; der Installer ersetzte es durch das veröffentlichte ohne ihn. Jetzt
+   findet der Daemon den Platz am Bus (`find_imu_place`, `ImuPlace` in `kern/include/kern/robot/robot.h`: je zehn
+   Abfragen an beiden Plätzen, beim Start und wenn die Platine drei Sekunden schweigt) und sagt ihn. Geprüft am
+   Simulator mit beiden Arten von Platine (`robot_finds_where_its_imu_board_answers`, `imu_board_places` in
+   `robot_daemon_test.py`); an der echten Ente erst mit dem Hardware-Test des Branches. Aus mags Fassung **nicht**
+   übernommen: die Prüfung der Antwort auf Zähler und Statusbyte (`is_valid_ft6_reply`, veraltete Daten nach
+   drei gleichen Zählern), die begrenzte Sync-Transaktion (17 ms) und was sie am Daemon änderte (`--single-rise`,
+   `--max-rise-failures`): eigene Schritte, jeder mit Messung. Regel daraus: Was auf einer Ente läuft, kommt aus
+   diesem Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

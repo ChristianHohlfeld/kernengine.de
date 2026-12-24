@@ -2,7 +2,10 @@
 
 Die kleine Platine am Rumpf der Micro Duck: STM32G031F8 und LSM6DSV16X (SFLP-Quaternion, Gyro), am
 Servo-Bus mit Feetech-Protokoll, ID 200, 1 Mbit/s, der 15-Byte-Block ab Register 56. Kern liest ihn wie
-Pollens Laufzeit (`kern/robot`, `ImuDecoder`) und stellt die Platine im Sync-Read hinter die Servos.
+Pollens Laufzeit (`kern/robot`, `ImuDecoder`) und stellt die Platine im Sync-Read an den Platz, an dem sie
+antwortet: diese Firmware hinter die Servos. Es gibt Platinen mit anderer Firmware am selben Bus – die FT6-Platine
+(meldet Firmware 6.0, Modell 0.242) antwortet nur als erste ID –; welchen Platz die Platine einer Ente hat, findet
+Kern am Bus selbst (`find_imu_place`, `kern/docs/roboter.md`).
 
 | | |
 |---|---|

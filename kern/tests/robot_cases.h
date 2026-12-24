@@ -376,6 +376,55 @@ std::string run_page(kern::robot::ServoOps& ops, kern::robot::VirtualBus& vb, co
 }
 }  // namespace robot_cases
 
+// The IMU board's place in the sync read is found on the bus: the replica's firmware answers when it is last, the FT6
+// board (firmware 6.0) only when it is first - each silent at the other place, though both answer a ping. On a real
+// duck with the FT6 board the daemon read "last" and had no IMU (24.12.2026).
+TEST(robot_finds_where_its_imu_board_answers) {
+  using namespace kern::robot;
+  kern::u8 ids[kJoints];
+  for (int i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  const kern::f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  struct Case { VirtualImu::Answers answers; ImuPlace place; int last_ok, first_ok; };
+  for (const Case c : {Case{VirtualImu::Answers::not_first, ImuPlace::last, 10, 0}, Case{VirtualImu::Answers::first, ImuPlace::first, 0, 10},
+                       Case{VirtualImu::Answers::anywhere, ImuPlace::last, 10, 10}}) {
+    VirtualBus vb{kern::Span<const kern::u8>(ids), true};
+    vb.imu()->set(gyro, q, 1);
+    vb.imu()->answers = c.answers;
+    Bus bus(vb);
+    CHECK(bus.ping(kImuId) >= 0);   // (a ping says nothing about the place)
+    const ImuFound found = find_imu_place(bus, kern::Span<const kern::u8>(ids));
+    CHECK(found.answers() && found.place == c.place && found.last_ok == c.last_ok && found.first_ok == c.first_ok && found.rounds == 10);
+    // the ids as asked: the servos in their order, the board at its place
+    const std::vector<kern::u8> asked = state_ids(kern::Span<const kern::u8>(ids), found.place);
+    CHECK(asked.size() == kJoints + 1 && asked[found.place == ImuPlace::first ? 0 : kJoints] == kImuId && asked[found.place == ImuPlace::first ? 1 : 0] == kJointIds[0]);
+    // read at that place: the board and every joint, each joint's angle its own
+    Calibration cal = Calibration::factory();
+    cal.joints[3].zero_raw = 2000;
+    Robot robot(bus, cal);
+    robot.set_imu_place(found.place);
+    Sensors s;
+    CHECK(robot.read(s) && s.imu_ok);
+    CHECK_NEAR(s.positions[0], 0.0, 1e-12);
+    CHECK_NEAR(s.positions[3], -48 * 6.283185307179586 / 4096, 1e-12);
+    CHECK_NEAR(s.imu.gravity[2], -1.0, 1e-3);
+    // at the other place the board is silent - and the joints are still read, each in its own slot
+    if (c.answers != VirtualImu::Answers::anywhere) {
+      robot.set_imu_place(found.place == ImuPlace::first ? ImuPlace::last : ImuPlace::first);
+      Sensors other;
+      CHECK(!robot.read(other) && !other.imu_ok);
+      bool joints = true;
+      for (int i = 0; i < kJoints; ++i) joints = joints && other.joint_ok[i];
+      CHECK(joints);
+      CHECK_NEAR(other.positions[3], -48 * 6.283185307179586 / 4096, 1e-12);
+    }
+  }
+  // no board at all: nothing answers at either place, and the place stays the usual one
+  VirtualBus bare{kern::Span<const kern::u8>(ids)};
+  Bus bus(bare);
+  const ImuFound none = find_imu_place(bus, kern::Span<const kern::u8>(ids), 3);
+  CHECK(!none.answers() && none.place == ImuPlace::last && none.rounds == 3);
+}
+
 TEST(robot_servo_page_is_byte_identical_to_the_studio) {
   using namespace robot_cases;
   using namespace kern::robot;

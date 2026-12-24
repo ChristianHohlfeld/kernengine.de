@@ -317,6 +317,30 @@ def drives(exe):
     check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
 
 
+def imu_board_places(exe):
+    """The IMU board's place in the sync read (kern/robot ImuPlace): the daemon finds it on the bus when it starts. The
+    FT6 board answers only as the first id, the replica's firmware not as the first; with either the daemon has its
+    IMU, says where the board answers, and the controller takes the duck."""
+    for kind, place in (("first", "first"), ("last", "last")):
+        journal = os.path.join(tempfile.mkdtemp(prefix="robotd-journal-"), "stderr")
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=open(journal, "w"), text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+            found = next((l.strip() for l in open(journal) if "IMU board" in l), "")
+            check(f"the IMU board answers {place} in the sync read (10 of 10 there, 0 of 10" in found, f"a board that answers only {place}: found there, and said ({found})")
+            ws = Ws(port)
+            s = ws.op("state")
+            check("imu" in s and len(s["rows"]) == 15 and all(r["at"] for r in s["rows"]) and abs(s["imu"]["gravity"][2] + 1) < 1e-3, f"... the state has the IMU and all 15 servos ({s.get('imu')})")
+            check(allow_motion(ws) and ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "... and the controller takes the duck")
+            time.sleep(1.5)
+            check(ws.op("state")["walking"], "... which stays on it")
+            ws.op("walk", on=0)
+        finally:
+            d.kill()
+
+
 def allow_motion(ws):
     """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
     text = ws.op("calibration")["text"]
@@ -374,6 +398,7 @@ def main():
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
+    imu_board_places(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

@@ -1,5 +1,6 @@
 // The duck on its bus (kern/robot/robot.h): the runtime's tick - one sync read of the IMU board and the
-// 15 servos (hardware/imu_to_dxl/总线协议.md: address 56, 15 bytes, ids [20..24, 30..34, 10..14, 200]),
+// 15 servos (hardware/imu_to_dxl/总线协议.md: address 56, 15 bytes, ids [20..24, 30..34, 10..14] with the board,
+// 200, at the place it answers at: ImuPlace),
 // one sync write of the goals - and the arming of the replica's Studio (servo_ops.py apply_gains).
 #include <cmath>
 
@@ -21,19 +22,43 @@ std::vector<u8> Robot::scan(bool imu) {
   return found;
 }
 
+std::vector<u8> state_ids(Span<const u8> servo_ids, ImuPlace place) {
+  std::vector<u8> ids;
+  ids.reserve(servo_ids.size + 1);
+  if (place == ImuPlace::first) ids.push_back(kImuId);
+  ids.insert(ids.end(), servo_ids.begin(), servo_ids.end());
+  if (place == ImuPlace::last) ids.push_back(kImuId);
+  return ids;
+}
+
+ImuFound find_imu_place(Bus& bus, Span<const u8> servo_ids, i32 rounds) {
+  ImuFound found;
+  found.rounds = rounds;
+  for (ImuPlace place : {ImuPlace::last, ImuPlace::first}) {
+    const std::vector<u8> ids = state_ids(servo_ids, place);
+    const std::size_t board = place == ImuPlace::first ? 0 : ids.size() - 1;
+    i32 ok = 0;
+    for (i32 k = 0; k < rounds; ++k) {
+      const std::vector<Reply> r = bus.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
+      ok += r[board].ok();
+    }
+    (place == ImuPlace::first ? found.first_ok : found.last_ok) = ok;
+  }
+  found.place = found.first_ok > found.last_ok ? ImuPlace::first : ImuPlace::last;
+  return found;
+}
+
 bool Robot::read(Sensors& out) {
-  // The IMU board answers last (the replica's main program since image 20261021b, hardware/imu_to_dxl
-  // README: placed first it answered 3 of 30 times - the servos after it start talking on their own
-  // timing and cover its checksum byte; in the middle or last 30 of 30).
-  u8 ids[kJoints + 1];
-  for (i32 i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
-  ids[kJoints] = kImuId;
+  // The IMU board at its place among the ids (ImuPlace: boards answer at the end or at the front, not at both).
+  const std::vector<u8> ids = state_ids(Span<const u8>(kJointIds), imu_place_);
+  const std::size_t board_at = imu_place_ == ImuPlace::first ? 0 : static_cast<std::size_t>(kJoints);
+  const std::size_t servos_at = imu_place_ == ImuPlace::first ? 1 : 0;
   if (speed_unit_ == 0) {
     Reply ph = bus_.read(kJointIds[0], kRegPhase, 1);
     if (ph.ok()) speed_unit_ = (ph.params[0] & 0x04) ? 1.0 : 50.0;
   }
   std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
-  const Reply& board = r[kJoints];
+  const Reply& board = r[board_at];
   if (board.ok()) {
     out.imu = imu_.decode(board.params.data());
     out.imu_ok = true;
@@ -42,7 +67,7 @@ bool Robot::read(Sensors& out) {
   }
   bool all = board.ok();
   for (i32 i = 0; i < kJoints; ++i) {
-    const Reply& rep = r[i];
+    const Reply& rep = r[servos_at + static_cast<std::size_t>(i)];
     out.joint_ok[i] = rep.ok();
     if (!rep.ok()) { all = false; continue; }
     const JointCalibration* j = cal_.joint(kJointIds[i]);

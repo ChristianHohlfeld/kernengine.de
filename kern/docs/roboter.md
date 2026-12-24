@@ -65,6 +65,15 @@ journalctl -u kern-robotd -f           # was er sagt
 
 ### Zugang: ein Link
 
+**Die IMU-Platine und ihr Platz.** Der Daemon liest Servos und IMU-Platine (ID 200) je Takt in einer Sammelabfrage
+(Sync-Read, 15 Byte ab Register 56). Platinen unterscheiden sich darin, an welchem Platz der ID-Liste sie antworten:
+die Firmware der Replik (Modell 0x4D44, 0.2/1.0) als letzte – als erste antwortete sie 3 von 30 Mal –, die
+FT6-Platine (Firmware 6.0, Modell 0.242) nur als erste (auf einer Ente mit HD-1910 gemessen: als erste 30 von 30,
+als letzte nie). Am falschen Platz schweigt eine Platine, obwohl sie auf einen Ping antwortet. Der Daemon fragt
+darum beim Start beide Plätze ab (je zehnmal), nimmt den, an dem sie antwortet, und sagt es im Protokoll und im
+Journal; schweigt die Platine später drei Sekunden lang, fragt er erneut. `kern_robotd --virtual` stellt mit
+`KERN_VIRTUAL_IMU=first` bzw. `=last` die eine oder die andere Platine nach.
+
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
 ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
 Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
