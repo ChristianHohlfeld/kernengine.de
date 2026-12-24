@@ -393,6 +393,103 @@ def keys_stay_their_users(exe):
         d.kill()
 
 
+def calibration_files(exe):
+    """The duck's calibration file is read as the TOML it is, in whichever form a runtime wrote it; and a file that is
+    there and cannot be read is said to be that - with why -, moves nothing by factory values and is not written over.
+    (A duck calibrated under the FT6 runtime has its joints on one line of inline tables: read line by line that file
+    had "0 joints", the daemon took the factory calibration and answered Walk with "does not allow motion".)
+    On a serial port (a pseudo-terminal, no servo behind it): there the daemon writes the file."""
+    work = tempfile.mkdtemp(prefix="robotd-cal-")
+    path = os.path.join(work, "hd1910-calibration.toml")
+    names = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw", "head_roll", "mouth",
+             "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"]
+    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14]
+    zeros = [1900 + 7 * i for i in range(15)]
+    top = lambda q, allowed=True: (f'{q}motion_enabled{q} = {"true" if allowed else "false"}\n{q}imu_mount_verified{q} = true\n{q}imu_mount_quat{q} = [0.5, 0.5, 0.5, 0.5]\n'
+                                   f'{q}current_ma_per_count{q} = 0.0\n{q}units_verified{q} = false\n')
+    blocks = lambda count=15, allowed=True: top("", allowed) + "".join(
+        f'\n[[joints]]\nname = "{names[i]}"\nid = {ids[i]}\nzero_raw = {zeros[i]}\ndirection = {1 if i % 2 else -1}\ncalibrated = true\n' for i in range(count))
+    inline = top('"') + '"joints" = [' + ", ".join(
+        f'{{ "name" = "{names[i]}", "id" = {ids[i]}, "zero_raw" = {zeros[i]}, "direction" = {1 if i % 2 else -1}, "calibrated" = true }}' for i in range(15)) + "]\n"
+
+    def duck(text):
+        with open(path, "w") as f:
+            f.write(text)
+        master, slave = os.openpty()
+        d = subprocess.Popen([exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--calibration", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             env=dict(os.environ, KERN_ROBOT_PAD="none"))
+        d.stdout.readline()
+        return d, Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])), (master, slave)
+
+    def done(d, fds):
+        d.terminate()
+        d.wait()
+        for fd in fds:
+            os.close(fd)
+
+    on_disk = lambda: open(path).read()
+    # the FT6 runtime's form: the calibration it is, and written again in Kern's form with every zero kept
+    d, ws, fds = duck(inline)
+    try:
+        h = ws.op("hello")
+        check(h["calibration"] == path and "calibration_unread" not in h and h["motion_enabled"] and h["imu_mount_verified"] and h["imu_mount"] == [0.5, 0.5, 0.5, 0.5],
+              f"a file with its joints as inline tables is read ({h.get('calibration')}; {h.get('calibration_unread')})")
+        text = ws.op("calibration")["text"]
+        check(all(f"zero_raw = {z}\n" in text for z in zeros) and text.count("direction = 1\n") == 7, "... with every joint's zero and direction")
+        ap = ws.op("imu_apply", mount=[1, 0, 0, 0], verified=True)
+        check(ap["ok"] and on_disk() == blocks().replace("[0.5, 0.5, 0.5, 0.5]", "[1.0, 0.0, 0.0, 0.0]"), "a change is written to it: Kern's form, every zero as it was")
+    finally:
+        done(d, fds)
+    # a file that is there and is not a calibration (a joint too few): said, nothing moved, nothing written over it
+    broken = blocks(14)
+    d, ws, fds = duck(broken)
+    try:
+        h = ws.op("hello")
+        why = "the file has 14 joints, 15 expected"
+        check(h.get("calibration_unread") == why and h["calibration"] == f"{path}: {why}", f"a file that cannot be read is said to be that, with why ({h.get('calibration')})")
+        w = ws.op("walk", on=1, twist=[0, 0, 0])
+        check(not w["ok"] and f"could not be read ({why})" in w["error"] and "not moved with factory values" in w["error"],
+              f"the controller does not take the duck with factory values, and says the reason, not 'not allowed' ({w.get('error')})")
+        for op, kw in (("official", {"key": "zero"}), ("joints", {"rad": [0] * 15}), ("set_dir", {"id": 20, "dir": 1}), ("imu_apply", {"mount": [1, 0, 0, 0]}), ("calibrate", {"ids": [20]})):
+            r = ws.op(op, **kw)
+            check(not r["ok"] and "could not be read" in r.get("error", ""), f"{op} is refused while the file is not read ({r.get('error', r)})")
+        check(on_disk() == broken, "the file is not written over")
+        c = ws.op("calibration")
+        check(c["text"] == broken and c.get("unread") == why, "the file is shown as it is, to be repaired")
+        steps = {r["key"]: r for r in ws.op("system")["checklist"]}
+        check(all(why in steps[k]["note"] for k in ("zero", "imu", "motion")), f"the first start's steps name the file, not open work ({steps['zero']['note']})")
+        s = ws.op("save_calibration", text=blocks())
+        h = ws.op("hello")
+        check(s["ok"] and "calibration_unread" not in h and h["motion_enabled"] and on_disk() == blocks(), "repaired there, it is the calibration")
+    finally:
+        done(d, fds)
+    # a calibration that is read and does not allow motion yet: which of its two it is
+    d, ws, fds = duck(blocks(allowed=False))
+    try:
+        w = ws.op("walk", on=1, twist=[0, 0, 0])
+        check(not w["ok"] and f"motion_enabled is false in {path}" in w["error"], f"a calibration that does not allow motion: which entry, in which file ({w.get('error')})")
+    finally:
+        done(d, fds)
+    # no file at all is a new duck: the factory calibration, and the first write makes the file
+    os.remove(path)
+    d, ws, fds = duck("")
+    os.remove(path)
+    done(d, fds)
+    master, slave = os.openpty()
+    d = subprocess.Popen([exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--calibration", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none"))
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        h = ws.op("hello")
+        check("no calibration file at" in h["calibration"] and "calibration_unread" not in h, "no file: a new duck, the factory calibration")
+        ap = ws.op("imu_apply", mount=[1, 0, 0, 0], verified=True)
+        check(ap["ok"] and os.path.exists(path) and on_disk().count("[[joints]]") == 15, "its first calibration writes the file")
+    finally:
+        done(d, (master, slave))
+
+
 def main():
     if "--keys" in sys.argv:   # (sudo python3 robot_daemon_test.py --keys path/to/kern_robotd: the one check that needs root)
         if os.geteuid() != 0:
@@ -865,6 +962,7 @@ def main():
         os.close(master)
         os.close(slave)
     access(exe)
+    calibration_files(exe)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 
