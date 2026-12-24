@@ -46,8 +46,9 @@ const robotStore = {
 
 export class RobotPanel {
   /** engine: the Studio's engine (its commands drive the Lehrer's puppet); toast(text); runCommand(c); getState(). */
-  constructor({engine, icon, toast, runCommand, getState}) {
+  constructor({engine, icon, toast, runCommand, getState, unfold}) {
     this.engine = engine;
+    this.unfold = unfold;   // (the page's: its sheet unfolded, where the panel is one)
     this.icon = icon;
     this.toast = toast;
     this.runCommand = runCommand;
@@ -88,7 +89,9 @@ export class RobotPanel {
     if (!address) return;
     robotStore.set(ROBOT_ADDRESS, address);
     // (after the page's own start: the panel belongs to a Studio that is up)
-    setTimeout(() => { if (!this.open) this.toggle(true); else this.connect(address); }, 0);
+    // (... and unfolded: on a phone the panel is a sheet, and folded it is one line at the bottom - who opened the
+    // duck's link came for the duck)
+    setTimeout(() => { if (!this.open) this.toggle(true); else this.connect(address); this.unfold?.(); }, 0);
   }
 
   keys() { try { return JSON.parse(robotStore.get(ROBOT_KEYS) || "{}") || {}; } catch { return {}; } }

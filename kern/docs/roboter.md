@@ -69,7 +69,9 @@ Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet
 ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
 Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
 öffnet das Roboter-Panel und verbindet sich. Es gibt
-nichts einzutragen und kein Zertifikat zu bestätigen.
+nichts einzutragen und kein Zertifikat zu bestätigen. Im Viewport steht dabei die Ente in der Simulation (das Level
+„Micro Duck“; hat das Gerät ein eigenes Level von der letzten Sitzung, bleibt es bei dem), und am Telefon, wo das Panel
+ein Blatt am unteren Rand ist, kommt es aufgeklappt: Karte und Start stehen auf dem Bildschirm.
 
 | Weg | Link | wer darf |
 |---|---|---|

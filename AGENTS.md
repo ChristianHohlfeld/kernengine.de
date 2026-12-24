@@ -137,6 +137,12 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch). Das Panel zeigt zuerst, was man mit
    einer eingerichteten Ente braucht (acht Abschnitte); Einrichten und Werkzeuge (14 Abschnitte) warten hinter einem
    Knopf, und ein Schritt des ersten Starts öffnet, was er braucht.
+   Der Gesamtablauf am Telefon (24.12.2026, Chris: „Prüf den gesamten flow auf reibungslosen Ablauf“), gemessen an
+   der virtuellen Ente mit dem Link des Installers (390×780): Das Panel kam als zugeklappte Zeile von 44 px am
+   unteren Rand, Karte und Start waren nicht zu sehen, und im Viewport stand die Stadt von Orb Run. Jetzt kommt das
+   Panel über den Link der Ente aufgeklappt, und die Seite der Ente zeigt das Level „Micro Duck“ (ein eigenes Level
+   der letzten Sitzung bleibt). „Bewegung freigegeben“ (vorher „Für die Laufzeit freigegeben“) ist ein Knopf des
+   ersten Starts, sobald Nullpunkte und IMU fertig sind; vorher änderte man dafür die Kalibrierdatei von Hand.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

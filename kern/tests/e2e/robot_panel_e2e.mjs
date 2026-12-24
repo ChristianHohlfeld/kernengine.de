@@ -243,6 +243,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   await board.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
   check(await until(() => board.locator("#robotPanel").isVisible()) && await connected(board), "the duck's own page opens the Roboter panel and connects by itself");
   check(await board.locator("#rbAddress").inputValue() === `127.0.0.1:${p}`, "... to the duck it comes from");
+  check(await until(async () => await board.locator("#levelName").textContent() === "Micro Duck"), `... and shows the duck in the viewport: the Micro Duck's level (${await board.locator("#levelName").textContent()})`);
   await board.close();
   // from the network: the duck's address there
   const mine = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === "IPv4" && !a.internal)?.address;
@@ -272,6 +273,11 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
     check(await connected(phone), "the installer's link on a new device (a phone's size): connected, nothing typed");
     check(!phone.url().includes(key), `the key does not stay in the address bar (${phone.url().replace(key, "<key>")})`);
+    // (a phone's panel is a sheet: folded it is one line at the bottom - who comes by the duck's link finds it unfolded,
+    // the duck's card and its Start on the screen)
+    const seen = sel => phone.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }).catch(() => false);
+    check(await until(() => seen("#rbCard")) && await seen("#rbGo"), "... and on a phone the duck's card and its Start are on the screen, not folded away");
+    check(await phone.locator("#levelName").textContent() === "Micro Duck", "... above it the Micro Duck in the viewport");
     await phone.reload();
     await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
     check(await connected(phone), "... and after a reload the device still has the duck");
