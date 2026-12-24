@@ -1402,6 +1402,26 @@ json::Value Studio::run(const json::Value& c) {
     r.set("id", id);
     return r;
   }
+  if (name == "materials") {
+    json::Value r = ok();
+    r.set("groups", materials_json());
+    return r;
+  }
+  if (name == "applyMaterial") {
+    // onto the actor under the pointer (a drop into a viewport: x, y) or onto the selection (a click, a tap)
+    std::vector<ActorId> to = selection_;
+    if (c["x"].is_number() && c["y"].is_number()) {
+      to.clear();
+      if (const ActorId hit = pick(views_[view_index()].index, static_cast<f32>(num("x")), static_cast<f32>(num("y")))) to.push_back(hit);
+      else return error("no actor there to put the material on");
+    }
+    std::string why;
+    const u32 n = apply_material(str("material"), to, &why);
+    if (!n) return error(why);
+    json::Value r = ok();
+    r.set("applied", n);
+    return r;
+  }
   if (name == "delete") { delete_selection(); return ok(); }
   if (name == "duplicate") { duplicate_selection(); return ok(); }
   if (name == "copy") { copy_selection(); return ok(); }

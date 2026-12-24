@@ -16,6 +16,7 @@
 #include "kern/physics/physics.h"
 #include "kern/core/jobs.h"
 #include "kern/core/json.h"
+#include "kern/game/materials.h"
 #include "kern/game/demos.h"
 #include "kern/audio/synth.h"
 #include "kern/game/walker_policy.h"
@@ -22625,6 +22626,66 @@ TEST(studio_undo_redo_is_exact_and_deterministic) {
     CHECK(g.s->load_level_text(s.level_text(), "copy"));
     CHECK(studio_doc(*g.s) == studio_doc(s));
   }
+}
+
+// The standard materials (kern/game/materials.h): the Content Drawer's list, and one put on the selection - its look on
+// each mesh, the texture gone, what is the object's kept; one undo step. Without a mesh, or a material's name that
+// is none, nothing changes and the command says why.
+TEST(studio_puts_a_standard_material_on_actors) {
+  using namespace kern;
+  StudioFixture f;
+  f.cmd(R"({"cmd":"new","template":"basic"})");
+  f.frames(1);
+  // the list: every material once, in groups, each a look the renderer has
+  const json::Value listed = f.cmd(R"({"cmd":"materials"})");
+  std::size_t n = 0;
+  std::set<std::string> ids;
+  for (const json::Value& g : listed["groups"].items())
+    for (const json::Value& m : g["items"].items()) {
+      ++n;
+      ids.insert(m["id"].as_string());
+      const game::MaterialPreset* p = game::material_preset(m["id"].as_string());
+      CHECK(p && m["label"].as_string() == p->label && g["label"].as_string() == p->group && m["color"].as_string() == game::hex_color(p->look.color));
+      if (p) CHECK(p->look.roughness >= 0.04f && p->look.roughness <= 1 && (p->look.metalness == 0 || p->look.metalness == 1) && p->look.opacity > 0 && p->look.opacity <= 1 && p->look.texture.empty());
+    }
+  CHECK(n == game::material_presets().size && ids.size() == n && n >= 30 && listed["groups"].size() >= 4);
+  // gold as measured: linear (1.000, 0.766, 0.336), full metal
+  const game::MaterialPreset* gold = game::material_preset("gold");
+  auto linear = [](f32 c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+  CHECK(gold && gold->look.metalness == 1);
+  if (gold) {
+    CHECK_NEAR(linear(gold->look.color.x), 1.000f, 2e-3f);
+    CHECK_NEAR(linear(gold->look.color.y), 0.766f, 2e-3f);
+    CHECK_NEAR(linear(gold->look.color.z), 0.336f, 2e-3f);
+  }
+  // on the selection: two cubes - one of them casting no shadow - and an actor without a mesh
+  const game::ActorId a = f.s->spawn("cube", Vec3{0, 0, 1});
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.mesh.material.castShadow","value":false})")["ok"].as_bool());
+  CHECK(!f.s->level().find(a)->mesh->material.cast_shadow);
+  const game::ActorId b = f.s->spawn("cube", Vec3{2, 0, 1}), e = f.s->spawn("empty", Vec3{4, 0, 1});
+  CHECK(f.cmd(("{\"cmd\":\"select\",\"ids\":[" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(e) + "]}").c_str())["ok"].as_bool());
+  const game::MaterialDesc before = f.s->level().find(a)->mesh->material;
+  const std::size_t base = f.s->history().size();
+  const json::Value put = f.cmd(R"({"cmd":"applyMaterial","material":"gold"})");
+  CHECK(put["ok"].as_bool() && put["applied"].as_number() == 2 && f.s->history().size() == base + 1);
+  for (game::ActorId id : {a, b}) {
+    const game::MaterialDesc& m = f.s->level().find(id)->mesh->material;
+    CHECK(game::hex_color(m.color) == game::hex_color(gold->look.color) && m.metalness == 1 && m.roughness == gold->look.roughness && m.texture.empty());
+  }
+  CHECK(!f.s->level().find(a)->mesh->material.cast_shadow && f.s->level().find(b)->mesh->material.cast_shadow);   // (the object's, kept)
+  // the same again changes nothing: no step
+  CHECK(f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool() && f.s->history().size() == base + 1);
+  f.cmd(R"({"cmd":"undo"})");
+  CHECK(game::hex_color(f.s->level().find(a)->mesh->material.color) == game::hex_color(before.color) && f.s->level().find(b)->mesh->material.metalness == before.metalness);
+  // what cannot be: no such material, nothing with a mesh, nothing selected
+  const json::Value none = f.cmd(R"({"cmd":"applyMaterial","material":"unobtainium"})");
+  CHECK(!none["ok"].as_bool() && none["error"].as_string() == "no such material: unobtainium");
+  CHECK(f.cmd(("{\"cmd\":\"select\",\"ids\":[" + std::to_string(e) + "]}").c_str())["ok"].as_bool());
+  CHECK(!f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool());
+  f.cmd(R"({"cmd":"select","ids":[]})");
+  const std::size_t steps = f.s->history().size();
+  const json::Value nothing = f.cmd(R"({"cmd":"applyMaterial","material":"gold"})");
+  CHECK(!nothing["ok"].as_bool() && nothing["error"].as_string().find("select") != std::string::npos && f.s->history().size() == steps);
 }
 
 TEST(studio_undo_transactions_and_dirty_state) {
