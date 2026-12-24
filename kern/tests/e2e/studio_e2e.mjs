@@ -859,9 +859,9 @@ const vpCenter = async (page, i = 0) => {
       // half of the time (the long tasks of these 10 s, as the browser counts them: what the first form of this check
       // found - 905 ms at the start of every compile). How many frames the browser offers is not the editor's: on the
       // CI's software GL the compiler's worker and the drawing share the cores, and the editor drew 0 to 11 frames in
-      // the 10 s of the compile against 14 to 39 before (five failed runs, 23./24.12.2026). The one of them that
-      // counted the offers: 8 drawn of 8 offered (39 of 39 before), the page's thread held 0.74 s, 4 cores - "half as
-      // many frames as before" failed on what the browser offered, not on the editor.
+      // the 10 s of the compile against 14 to 39 before (six failed runs, 23./24.12.2026). The two of them that
+      // counted the offers: 8 drawn of 8 offered (39 of 39 before) and 2 of 2 (20 of 20), the page's thread held
+      // 0.74 s and 0.67 s, 4 cores - "half as many frames as before" failed on what the browser offered, not on the editor.
       const busy = await sc.evaluate(from => window.__longTasks.map(t => t.split("+").map(Number)).filter(([start]) => start >= from).reduce((sum, [, ms]) => sum + ms, 0), from);
       const drawsWhatIsOffered = meanwhile >= offers[1] - 1 - Math.floor(offers[1] / 10);
       // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)

@@ -389,10 +389,10 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
   der Browser ihm in den 10 s der Übersetzung anbietet (`requestAnimationFrame`), und sein Faden ist höchstens die
   Hälfte der Zeit belegt (lange Aufgaben, wie der Browser sie zählt). Vorher hieß es „mindestens halb so viele Bilder
   wie davor“: Auf dem Software-GL der CI teilen sich der Worker des Compilers und das Zeichnen die Kerne, der
-  Editor zeichnete während der Übersetzung 0 bis 11 Bilder gegen 14 bis 39 davor (fünf rote Läufe, 23./24.12.2026). Der
-  eine davon, der die Angebote schon zählte: 8 gezeichnet von 8 angebotenen (davor 39 von 39), Faden 0,74 s belegt,
-  4 Kerne – die Prüfung fiel an dem, was der Browser anbot, nicht am Editor. Die anderen vier Läufe zählten die
-  Angebote noch nicht. Auf einem Gerät mit GPU ist das Tempo während der Übersetzung nicht gemessen.
+  Editor zeichnete während der Übersetzung 0 bis 11 Bilder gegen 14 bis 39 davor (sechs rote Läufe, 23./24.12.2026). Die
+  zwei davon, die die Angebote schon zählten: 8 gezeichnet von 8 angebotenen (davor 39 von 39) und 2 von 2 (davor 20
+  von 20), Faden 0,74 s und 0,67 s belegt, 4 Kerne – die Prüfung fiel an dem, was der Browser anbot, nicht am Editor.
+  Die anderen vier Läufe zählten die Angebote noch nicht. Auf einem Gerät mit GPU ist das Tempo während der Übersetzung nicht gemessen.
 - Tempo: `kern/games/spawncity/tests/tempo/run.sh` (`CHECK=1`: mit den Grenzen; der Interpreter braucht Minuten).
 - CI (`.github/workflows/`): „CI“ (`ci.yml`: Tests, Build, Browser-Tests, `deploy` nach `gh-pages`), „SpawnCity“
   (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–60 Minuten; der Bau-Job darf 75 Minuten.
