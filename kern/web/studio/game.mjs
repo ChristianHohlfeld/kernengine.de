@@ -85,7 +85,7 @@ const I18N_DE = {
   "Enter console command (help)": "Konsolenbefehl eingeben (help)", "Sound on / off": "Ton an / aus", "Output level": "Ausgangspegel", "Version": "Version",
   "Play controls this actor": "Spielen steuert diesen Actor", "Player": "Spieler", "Locked": "Gesperrt",
   "Select an actor in the viewport or the outliner to edit its details.": "Wähle einen Actor im Viewport oder im Outliner, um seine Details zu bearbeiten.",
-  "Search details": "Details durchsuchen", "Multiple values": "Mehrere Werte", "Reset to default": "Auf Standard zurücksetzen", "Reset to Default": "Auf Standard zurücksetzen",
+  "Search details": "Details durchsuchen", "Pick a colour": "Farbe wählen", "Hue": "Farbton", "Multiple values": "Mehrere Werte", "Reset to default": "Auf Standard zurücksetzen", "Reset to Default": "Auf Standard zurücksetzen",
   "Copy Value": "Wert kopieren", "Paste Value": "Wert einfügen",
 
   // menus
