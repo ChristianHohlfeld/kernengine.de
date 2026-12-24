@@ -1002,6 +1002,9 @@ class StudioPage {
     // A press anywhere but the swatch means its picker is closed (cancelled, or closed without a change).
     // (a press anywhere but on the open colour picker or its swatch ends the pick)
     addEventListener("pointerdown", e => { if (this.colorPicker && e.target !== this.colorPicker && !e.target.closest?.(".colorpop")) this.endColorPick(); }, true);
+    // A slider held (slidingIn): from the press on it until the pointer is up or taken away.
+    addEventListener("pointerdown", e => { if (e.target.matches?.("input[type=range]")) this.sliding = e.target; }, true);
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => this.endSlide(), true);
     // Console.
     const con = $("#console");
     con.addEventListener("keydown", e => {
@@ -1539,8 +1542,8 @@ class StudioPage {
     const key = JSON.stringify([d, s.actors.length, s.textures, s.sounds?.imported, this.detailsFilter]);
     if (key === this.panelKeys.details) return;
     const host = $("#details");
-    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color]), textarea")) || this.pickingColor(host)) {
-      // Do not rebuild under the cursor (or under an open colour picker); refresh when it is done.
+    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color]), textarea")) || this.pickingColor(host) || this.slidingIn(host)) {
+      // Do not rebuild under the cursor (or under an open colour picker, or a slider a finger holds); refresh when it is done.
       this.pendingDetails = true;
       return;
     }
@@ -1574,7 +1577,7 @@ class StudioPage {
     const key = JSON.stringify([w, this.state.textures, this.state.sounds?.imported]);
     if (key === this.panelKeys.world) return;
     const host = $("#worldSettings");
-    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color])")) || this.pickingColor(host)) { this.pendingWorld = true; return; }
+    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color])")) || this.pickingColor(host) || this.slidingIn(host)) { this.pendingWorld = true; return; }
     this.panelKeys.world = key;
     this.pendingWorld = false;
     host.innerHTML = w.sections.map(sec => this.sectionHtml(sec, sec.fields, {actors: [], textures: [], sounds: this.state.sounds}, false)).join("");
@@ -1698,6 +1701,25 @@ class StudioPage {
     this.endTxn?.();
     if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
     if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
+  }
+
+  // A slider a finger holds has no focus (a touch gives it none), so the rule "no rebuild under the focused input"
+  // does not hold the panel: its first step rebuilt the panel, the slider was another element and the drag was over
+  // after one value (measured on a phone-size page, 24.12.2026). While a slider is held its panel is not rebuilt;
+  // it is brought up to date when the pointer is up.
+  slidingIn(host) {
+    const el = this.sliding;
+    return !!el && el.isConnected && host.contains(el);
+  }
+
+  endSlide() {
+    if (!this.sliding) return;
+    // (after the slider's own change event, which ends the drag's undo step)
+    setTimeout(() => {
+      this.sliding = null;
+      if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
+      if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
+    }, 0);
   }
 
   /** The picker beside a swatch: a field of saturation and value, a strip of hues, the hex text, the colours one took

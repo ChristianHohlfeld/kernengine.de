@@ -69,6 +69,10 @@ feste. Jede Farbe auf dem Weg gilt sofort – auch während der Finger noch zieh
 Undo-Schritt; Done, Esc oder ein Druck daneben schließt ihn. (Der Wähler des Browsers meldete am Telefon nur die
 bestätigte Farbe und bot acht Farben an: Chris, 24.12.2026.)
 
+**Slider unter dem Finger:** Für Finger (`pointer: coarse`) ist jeder Slider 44 px hoch, mit 8 px Spur und 30 px
+Griff; quer bewegt der Finger den Slider, auf und ab scrollt er das Panel. Solange ein Slider gehalten wird, baut der
+Editor dessen Panel nicht neu auf (ein Finger gibt dem Slider keinen Fokus); das ganze Ziehen ist ein Undo-Schritt.
+
 **Materialien:** Der Content Drawer hat unter Materials die Standard-Materialien der Engine (`kern/game/materials.h`:
 Metalle, Kunststoff und Gummi, Bau, Natur, Glas und Licht), jedes als Kugel aus seiner Farbe, Rauheit, seinem Metall,
 Leuchten und seiner Deckkraft. Auf einen Actor im Viewport gezogen, liegt es auf dem Actor unter dem Zeiger – ob er
@@ -254,7 +258,8 @@ Actor verschoben, eine Einstellung – lässt die laufende Übersetzung in Ruhe,
 beginnt eine neue, sobald sie 0,4 s stehen (wartet Play: sofort). Den Compiler holt die Seite, sobald der
 Blueprint-Editor offen ist. Die Header, mit denen jeder Klassen-Text beginnt, sind dabei schon gelesen
 (`prelude.pch.gz` neben dem Compiler, beim Bau von ihm selbst geschrieben und am Objekt einer Probe geprüft –
-`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 2 s übersetzt statt in 8–10 s.
+`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 1 s übersetzt statt in 8–10 s (die Templates der Header werden
+beim Bau des Headers instanziiert, nicht in jeder Übersetzung neu).
 Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
 (`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
 `tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
