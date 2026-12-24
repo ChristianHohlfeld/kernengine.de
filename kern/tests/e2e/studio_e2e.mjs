@@ -763,6 +763,19 @@ const vpCenter = async (page, i = 0) => {
     await page.check('#projectBody input[name="projectStart"][value="levels/b.klevel"]');
     check(await until(async () => (await state(page)).project.startLevel === "levels/b.klevel"), "project: a click on a level makes it the start level");
     await page.fill("#projectBpName", "Spiel");
+    // With the Content Drawer open in this window (1024 x 640) the Outliner is 122 px high and the project's box
+    // 281: the box hung out under the Details panel, which covered its Add. The Outliner's panel scrolls now.
+    {
+      const drawerWasHidden = await page.locator("#drawer").isHidden();
+      if (drawerWasHidden) await page.click("#drawerBtn");
+      await page.locator('#projectBody [data-act="addBp"]').scrollIntoViewIfNeeded();
+      const seen = await page.evaluate(() => {
+        const add = document.querySelector('#projectBody [data-act="addBp"]'), r = add.getBoundingClientRect(), panel = document.getElementById("outlinerPanel").getBoundingClientRect();
+        return {own: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === add, inside: r.top >= panel.top && r.bottom <= panel.bottom + 0.5, panel: Math.round(panel.height)};
+      });
+      check(seen.own && seen.inside, `project: with the Content Drawer open its Add is inside the Outliner and nothing covers it (${JSON.stringify(seen)})`);
+      if (drawerWasHidden) await page.click("#drawerBtn");
+    }
     await page.click('#projectBody [data-act="addBp"]');
     check(await until(async () => (await state(page)).project.blueprints.map(b => b.name).join() === "Spiel"), "project: a program Blueprint is added by name");
     await page.click('#projectBody .prow[data-name="Spiel"] [data-act="openBp"]');
