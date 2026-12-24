@@ -738,6 +738,8 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
+  // The duck's first start: the daemon's count of servo zeros.
+  [/^(\d+) of (\d+) calibrated$/, "$1 von $2 kalibriert"],
   // A project whose game builds its world: the Play button.
   [/^Play the game (.+) \(Alt\+P\)$/, "Das Spiel %1 spielen (Alt+P)"],
   // The project's Blueprints in the Content Drawer.
