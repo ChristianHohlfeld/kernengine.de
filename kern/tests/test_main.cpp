@@ -20259,8 +20259,17 @@ TEST(studio_play_project) {
     engine.show_touch_controls("null");
     shown = f.s->status();
     CHECK(shown["projectPlay"]["touch"].is_null());
-    CHECK(f.cmd(R"({"cmd":"touchRelease"})")["ok"].as_bool() && engine.input().touch_count() == 0);
-    CHECK(f.s->touch_pointer(0, 8, 5, 5, 32) && f.s->touch_pointer(2, 8, 5, 5, 48) && engine.input().touch_count() == 0);
+    // (a finger lifted in the frame it came down stays for that frame, so a tap shorter than a frame is seen - then it is gone)
+    CHECK(f.cmd(R"({"cmd":"touchRelease"})")["ok"].as_bool() && engine.input().touch_count() == 1 && engine.input().touch_at(0).began);
+    engine.input().end_frame();
+    CHECK(engine.input().touch_count() == 0);
+    CHECK(f.s->touch_pointer(0, 8, 5, 5, 32) && f.s->touch_pointer(2, 8, 5, 5, 48) && engine.input().touch_count() == 1 && engine.input().touch_at(0).id == 8);
+    engine.input().end_frame();
+    CHECK(engine.input().touch_count() == 0);
+    // ... and one that was there a frame ago is gone the moment it lifts
+    CHECK(f.s->touch_pointer(0, 9, 5, 5, 64));
+    engine.input().end_frame();
+    CHECK(f.s->touch_pointer(2, 9, 5, 5, 80) && engine.input().touch_count() == 0);
   }
   // a key the editor would take (Ctrl+Z is undo, KeyF focuses) is the game's while it plays
   CHECK(f.s->key("f", "KeyF", true, 0, false)["handled"].as_bool());
@@ -22965,8 +22974,13 @@ TEST(app_input_and_args) {
   CHECK(in.touch_count() == 2);
   in.touch(7, 1, {15, 12});
   CHECK(in.touches()[0].position.x == 15 && in.touches()[0].start.x == 10);
+  // (both came down in this frame: the one lifted stays until the frame ends - a tap shorter than a frame is a tap)
   in.touch(7, 2, {15, 12});
-  CHECK(in.touch_count() == 1);
+  CHECK(in.touch_count() == 2 && in.touches()[0].id == 7 && in.touches()[0].began);
+  in.end_frame();
+  CHECK(in.touch_count() == 1 && in.touches()[0].id < 0 && in.touches()[1].id == 8 && !in.touches()[1].began);
+  in.touch(8, 2, {20, 20});
+  CHECK(in.touch_count() == 0);
 
   Renderer r;
   Engine e(r);
