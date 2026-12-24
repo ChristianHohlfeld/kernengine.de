@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-24 12:26:40 UTC
+Bericht von mag, 2026-12-24 12:36:56 UTC
 Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
 Trainer gebaut: 
 
@@ -35,16 +35,16 @@ Trainer gebaut:
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 78.0
+GPU[0]		: Temperature (Sensor edge) (C): 80.0
 GPU[0]		: Temperature (Sensor junction) (C): 86.0
-GPU[0]		: Temperature (Sensor memory) (C): 79.0
+GPU[0]		: Temperature (Sensor memory) (C): 81.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 28.0
+GPU[1]		: Temperature (Sensor edge) (C): 27.0
 GPU[1]		: Temperature (Sensor junction) (C): 28.0
-GPU[1]		: Temperature (Sensor memory) (C): 32.0
+GPU[1]		: Temperature (Sensor memory) (C): 33.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -73,7 +73,7 @@ GPU[1]		: GFX Activity: 0
 GPU[2]		: GPU use (%): 0
 GPU[2]		: GFX Activity: 0
 ================================ Current Memory Use ================================
-GPU[0]		: GPU memory use (%): 21
+GPU[0]		: GPU memory use (%): 25
 == Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)
 2026-12-17 08:44 netz/velstand-88281d34-25 verdict: FAIL (getting up: not up from front, back, sitting, side; up in 11 of 64 varied episodes (under nine in ten))
 2026-12-17 10:40 netz/standup-e4b58222-25 verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
