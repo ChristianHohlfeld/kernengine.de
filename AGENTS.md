@@ -178,6 +178,10 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Freigabe und beendete Play (gemessen: `[true, false, true]`; in der CI „the Micro Duck shows its head camera“, der Befund
   der neuen Prüfung: „Playing …“, dann „Stopped“). `BrowserInput.lock` fragt jetzt einmal, bis die Antwort da ist; ein
   Fangen, das erst nach dem Stopp kommt, gibt die Seite gleich zurück (`releaseWhenLocked`). `input_e2e.mjs` prüft es.
+- Und die Nachprüfung eine Aufgabe nach dem Event: Kam das Event der Freigabe erst danach, sagte die Nachprüfung schon
+  „frei“, und das späte Event drehte den Stand noch einmal um – gemeldet `[true, false, true, false]` (CI, `main` rot am
+  19.12.2026, „taken and given back at once“). Eine Änderung, die die Nachprüfung vorab meldet, ist jetzt eine gemeldete:
+  ihr Event meldet nichts mehr (`early`). `input_e2e.mjs` erzwingt diese Reihenfolge („its event late“).
 - `studio_e2e`, „a marquee selects everything inside“ (in der CI ab und zu rot): Die Ursache lag in der Prüfung davor.
   Beim Fliegen mit der rechten Maustaste ist die Maus gefangen, und headless Chrome meldet dann eigene Bewegungen in Paaren
   von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in

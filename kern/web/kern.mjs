@@ -181,13 +181,16 @@ export class BrowserInput {
       // back right away (exitPointerLock), before the event of the lock comes - pointerLockElement then says "free"
       // at both events, and reading it would tell no change at all (a Play that Escape should stop plays on). So an
       // event stands for the state before it, turned over; once the events have come (a task later), what
-      // pointerLockElement says holds, should one have gone missing.
-      let told = this.locked, events = 0;
+      // pointerLockElement says holds, should one have gone missing. Told so ahead of its event (the lock given back,
+      // its event a task late), that change is owed no telling when its event comes: turning over again would tell
+      // the lock taken and given back once more.
+      let told = this.locked, events = 0, early = 0;
       const tell = locked => { told = locked; on.onLock?.(locked, {focused: document.hasFocus()}); };
       listen(document, "pointerlockchange", () => {
         const at = ++events;
-        tell(!told);
-        setTimeout(() => { if (at === events && told !== this.locked) tell(this.locked); });
+        if (early > 0) early--;
+        else tell(!told);
+        setTimeout(() => { if (at === events && told !== this.locked) { early++; tell(this.locked); } });
       });
     }
     if (on.onKey) {
