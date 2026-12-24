@@ -63,6 +63,12 @@ seine Klasse, solange er ist, wie er geschrieben wurde (der Schlüssel seines Gr
 Status unter `worldPreview.logic` und `projectPlay.logic` (`graphs`, `native`, `compiled`). Ein geänderter Blueprint
 wird auf demselben Weg übersetzt und geladen (unten, „Klassen“).
 
+**Farben:** Ein Farbfeld (Details, World Settings) öffnet den Farbwähler des Editors, auf jedem Gerät denselben: ein
+Feld für Sättigung und Helligkeit, ein Streifen der Farbtöne, der Hex-Text, die zuletzt genommenen Farben und 16
+feste. Jede Farbe auf dem Weg gilt sofort – auch während der Finger noch zieht –, die ganze Sitzung ist ein
+Undo-Schritt; Done, Esc oder ein Druck daneben schließt ihn. (Der Wähler des Browsers meldete am Telefon nur die
+bestätigte Farbe und bot acht Farben an: Chris, 24.12.2026.)
+
 **Slider unter dem Finger:** Für Finger (`pointer: coarse`) ist jeder Slider 44 px hoch, mit 8 px Spur und 30 px
 Griff; quer bewegt der Finger den Slider, auf und ab scrollt er das Panel. Solange ein Slider gehalten wird, baut der
 Editor dessen Panel nicht neu auf (ein Finger gibt dem Slider keinen Fokus); das ganze Ziehen ist ein Undo-Schritt.

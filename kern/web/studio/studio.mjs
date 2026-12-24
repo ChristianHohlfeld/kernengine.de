@@ -995,7 +995,8 @@ class StudioPage {
     this.initProps($("#details"));
     this.initProps($("#worldSettings"));
     // A press anywhere but the swatch means its picker is closed (cancelled, or closed without a change).
-    addEventListener("pointerdown", e => { if (this.colorPicker && e.target !== this.colorPicker) this.endColorPick(); }, true);
+    // (a press anywhere but on the open colour picker or its swatch ends the pick)
+    addEventListener("pointerdown", e => { if (this.colorPicker && e.target !== this.colorPicker && !e.target.closest?.(".colorpop")) this.endColorPick(); }, true);
     // A slider held (slidingIn): from the press on it until the pointer is up or taken away.
     addEventListener("pointerdown", e => { if (e.target.matches?.("input[type=range]")) this.sliding = e.target; }, true);
     for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => this.endSlide(), true);
@@ -1635,7 +1636,7 @@ class StudioPage {
         break;
       case "color": {
         const hex = typeof f.value === "string" ? f.value : "#ffffff";
-        editor = `<div class="color"><input type="color" ${attrs} value="${esc(hex)}"><input class="txt" ${attrs} data-hex value="${mixed ? "" : esc(hex)}" placeholder="${mixed ? "Multiple" : ""}" spellcheck="false"></div>`;
+        editor = `<div class="color"><button class="swatch" type="button" data-swatch style="background:${esc(hex)}" aria-label="${esc(tr("Pick a colour"))}"></button><input class="txt" ${attrs} data-hex value="${mixed ? "" : esc(hex)}" placeholder="${mixed ? "Multiple" : ""}" spellcheck="false"></div>`;
         break;
       }
       case "actor": {
@@ -1677,10 +1678,10 @@ class StudioPage {
     return `<div class="f"><label class="${scrub ? "scrub" : ""}" data-scrub="${scrub ? p : ""}" title="${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ""}">${esc(f.label)}${unit}</label><div class="v">${editor}</div>${reset}</div>`;
   }
 
-  // The browser's colour picker belongs to its <input type=color>: rebuilding the panel replaces that
-  // element and closes the picker after the first colour. While a picker is open (from the click on
-  // the swatch until it reports its final colour, or the next press anywhere else) the panel holding
-  // it is not rebuilt; every colour on the way still applies live, as one undo step.
+  // The colour picker is the editor's own (openColorPicker): the same on every device, and every colour on the way
+  // applies at once - a phone's own picker reports only the colour one confirms. While it is open (from the press on
+  // the swatch until Done, Esc or a press anywhere else) the panel holding the swatch is not rebuilt; the whole
+  // session is one undo step.
   pickingColor(host) {
     const el = this.colorPicker;
     return !!el && el.isConnected && host.contains(el);
@@ -1689,6 +1690,9 @@ class StudioPage {
   endColorPick() {
     if (!this.colorPicker) return;
     this.colorPicker = null;
+    const close = this.colorPopClose;
+    this.colorPopClose = null;
+    close?.();
     this.endTxn?.();
     if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
     if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
@@ -1711,6 +1715,79 @@ class StudioPage {
       if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
       if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
     }, 0);
+  }
+
+  /** The picker beside a swatch: a field of saturation and value, a strip of hues, the hex text, the colours one took
+   *  last and a few to start from. `onColor(hex)` with every colour on the way (a drag: many), `onClose()` once. */
+  openColorPicker(swatch, start, onColor, onClose) {
+    const clamp01 = x => Math.min(1, Math.max(0, x));
+    const toHsv = hex => {
+      const n = parseInt(hex.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+      const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+      const h = d === 0 ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return {h: h * 60, s: max === 0 ? 0 : d / max, v: max};
+    };
+    const toHex = ({h, s, v}) => {
+      const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+      return "#" + [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+    };
+    const recentKey = "kern-studio.colors.v1";
+    let recent = [];
+    try { recent = JSON.parse(localStorage.getItem(recentKey) || "[]").filter(c => /^#[0-9a-f]{6}$/.test(c)).slice(0, 8); } catch { /* none kept */ }
+    const presets = ["#ffffff", "#c8c8cc", "#808080", "#202022", "#000000", "#e5484d", "#f76b15", "#ffc53d", "#46a758", "#12a594", "#2f7de1", "#6e56cf", "#d6409f", "#8d6e4b", "#d9c7a3", "#a8c4d9"];
+    const pop = document.createElement("div");
+    pop.className = "colorpop";
+    const chips = list => list.map(c => `<button type="button" class="cp-chip" data-chip="${c}" style="background:${c}" aria-label="${c}"></button>`).join("");
+    pop.innerHTML = `<div class="cp-sv"><div class="cp-sv-thumb"></div></div>` +
+      `<input class="cp-hue" type="range" min="0" max="360" step="1" aria-label="${esc(tr("Hue"))}">` +
+      `<div class="cp-row"><span class="cp-now"></span><input class="txt cp-hex" spellcheck="false" maxlength="7" aria-label="Hex"><button type="button" class="btn small primary cp-done">${esc(tr("Done"))}</button></div>` +
+      (recent.length ? `<div class="cp-chips cp-recent">${chips(recent)}</div>` : "") + `<div class="cp-chips">${chips(presets)}</div>`;
+    document.body.append(pop);
+    const sv = pop.querySelector(".cp-sv"), thumb = pop.querySelector(".cp-sv-thumb"), hue = pop.querySelector(".cp-hue"), hexEl = pop.querySelector(".cp-hex"), now = pop.querySelector(".cp-now");
+    let hsv = toHsv(/^#[0-9a-f]{6}$/i.test(start) ? start.toLowerCase() : "#ffffff"), last = null;
+    const show = (typed = false) => {
+      const hex = toHex(hsv);
+      sv.style.background = `linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, hsl(${hsv.h} 100% 50%))`;
+      thumb.style.left = `${hsv.s * 100}%`;
+      thumb.style.top = `${(1 - hsv.v) * 100}%`;
+      thumb.style.background = now.style.background = hex;
+      hue.value = String(Math.round(hsv.h));
+      if (!typed) hexEl.value = hex;
+      return hex;
+    };
+    const take = (typed = false) => { const hex = show(typed); if (hex !== last) { last = hex; onColor(hex); } };
+    show();
+    last = toHex(hsv);
+    const first = last;
+    const at = e => { const r = sv.getBoundingClientRect(); hsv.s = clamp01((e.clientX - r.left) / r.width); hsv.v = 1 - clamp01((e.clientY - r.top) / r.height); take(); };
+    sv.addEventListener("pointerdown", e => { e.preventDefault(); sv.setPointerCapture(e.pointerId); at(e); });
+    sv.addEventListener("pointermove", e => { if (sv.hasPointerCapture(e.pointerId)) at(e); });
+    hue.addEventListener("input", () => { hsv.h = +hue.value; take(); });
+    hexEl.addEventListener("input", () => {
+      let v = hexEl.value.trim();
+      if (/^[0-9a-f]{6}$/i.test(v)) v = "#" + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) { hsv = toHsv(v.toLowerCase()); take(true); }
+    });
+    hexEl.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") this.endColorPick(); });
+    pop.addEventListener("click", e => {
+      const chip = e.target.closest("[data-chip]");
+      if (chip) { hsv = toHsv(chip.dataset.chip); take(); }
+      else if (e.target.closest(".cp-done")) this.endColorPick();
+    });
+    // (beside the swatch where there is room, else over the panel's lower edge: a phone's sheet)
+    const r = swatch.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight, m = 8;
+    pop.style.left = `${Math.max(m, Math.min(innerWidth - w - m, r.left))}px`;
+    pop.style.top = `${r.bottom + m + h <= innerHeight ? r.bottom + m : Math.max(m, r.top - h - m)}px`;
+    const esc2 = e => { if (e.key === "Escape") { e.stopPropagation(); this.endColorPick(); } };
+    document.addEventListener("keydown", esc2, true);
+    this.colorPopClose = () => {
+      document.removeEventListener("keydown", esc2, true);
+      pop.remove();
+      if (last !== first) {
+        try { localStorage.setItem(recentKey, JSON.stringify([last, ...recent.filter(c => c !== last)].slice(0, 8))); } catch { /* not kept */ }
+      }
+      onClose();
+    };
   }
 
   initProps(host) {
@@ -1771,15 +1848,19 @@ class StudioPage {
       if (el.type === "range") { const n = el.closest(".slider-row").querySelector(".num"); n.value = fmtNum(+el.value); }
       commit(el);
       if (el.type === "range") endTxn();  // the drag is over
-      if (el.type === "color") { endTxn(); this.endColorPick(); }  // the picker reported its final colour
     });
     host.addEventListener("click", e => {
-      if (e.target.matches?.('input[type="color"]')) { this.endColorPick(); this.colorPicker = e.target; }
+      const swatch = e.target.closest?.("[data-swatch]");
+      if (!swatch) return;
+      if (this.colorPicker === swatch) { this.endColorPick(); return; }   // (a second press on it closes its picker)
+      this.endColorPick();
+      this.colorPicker = swatch;
+      const hex = swatch.closest(".color").querySelector("[data-hex]");
+      this.openColorPicker(swatch, hex.value, c => { beginTxn("color"); hex.value = c; swatch.style.background = c; commit(hex); }, endTxn);
     });
     host.addEventListener("input", e => {
       const el = e.target;
       if (el.type === "range") { beginTxn("slider"); el.closest(".slider-row").querySelector(".num").value = fmtNum(+el.value); commit(el); }
-      if (el.type === "color") { this.colorPicker = el; beginTxn("color"); const t = el.closest(".color").querySelector("[data-hex]"); t.value = el.value; commit(el); }
     });
     host.addEventListener("keydown", e => {
       const el = e.target;
