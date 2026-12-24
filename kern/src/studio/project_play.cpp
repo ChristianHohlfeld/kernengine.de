@@ -33,14 +33,25 @@ const std::vector<std::string>& Studio::classes_missing() {
   if (!compiles_classes_) {
     classes_missing_.clear();
     classes_of_.clear();
+    classes_keys_ = 0;
     return classes_missing_;
   }
-  const std::string of = classes_state() + " " + std::to_string(logic::native_blueprint_count());
+  // (worked out again when the project, the scene or the classes in the program changed - not every frame)
+  const std::string of = std::to_string(project_rev_) + " " + std::to_string(scene_revision_) + " " + std::to_string(logic::native_blueprint_count());
   if (of != classes_of_) {
     classes_of_ = of;
-    classes_missing_ = game::blueprints_without_class(&project_, level_);
+    const u64 before = classes_keys_;
+    classes_missing_ = game::blueprints_without_class(&project_, level_, &classes_keys_);
+    if (classes_keys_ != before) classes_attempt_ = 0;   // (other Blueprints, or these changed: their first attempt)
   }
   return classes_missing_;
+}
+
+std::string Studio::classes_state() {
+  classes_missing();
+  char text[40];
+  std::snprintf(text, sizeof text, "%016llx.%u", static_cast<unsigned long long>(classes_keys_), classes_attempt_);
+  return text;
 }
 
 bool Studio::start_world_preview() {
@@ -142,7 +153,7 @@ bool Studio::play_project(std::string* error) {
   if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
     std::string names;
     for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
-    if (classes_failed_ == classes_state()) return refuse("the classes of " + names + " could not be compiled");
+    if (classes_failed_ == classes_state()) ++classes_attempt_;   // (asked again: compiled again - the log said why it failed)
     play_after_classes_ = AfterClasses{true, game::SimMode::play, false, {}};
     report("Play Project starts once the classes of " + names + " are compiled");
     return true;

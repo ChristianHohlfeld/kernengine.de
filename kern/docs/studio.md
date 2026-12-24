@@ -235,16 +235,20 @@ Editor (`tools/build_compiler.sh`: `generated/compiler/`, veröffentlicht unter 
 `@yowasp/clang` in genau einer Version, die Header als `compile_kit.tar.gz`: `tools/compile_kit.sh`). Bis die Klassen
 geladen sind, bleibt die Welt im Viewport, wie sie war, und Play Project wartet und startet dann; Esc bricht das
 Warten ab. Ebenso Play und Simulate eines Levels: Die Klassen seiner Blueprints (des Levels und seiner Actors) werden
-übersetzt, sobald Play oder Simulate sie braucht – hat das Projekt keine Blueprints, erst dann, vorher läuft nichts davon.
+übersetzt, sobald eine fehlt – nicht erst, wenn Play sie braucht: Play heißt spielen, jetzt. Übersetzt wird für genau
+die fehlenden Blueprints, wie sie sind (ihre Namen und Schlüssel, im Status `classes.of`): Eine andere Änderung – ein
+Actor verschoben, eine Einstellung – lässt die laufende Übersetzung in Ruhe, eine Änderung an einem der Blueprints
+beginnt eine neue, sobald sie 0,4 s stehen (wartet Play: sofort). Den Compiler holt die Seite, sobald der
+Blueprint-Editor offen ist.
 Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
 (`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
 `tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
-Scheiterte die Übersetzung für diesen Stand, startet Play nicht und sagt warum. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
+Scheiterte die Übersetzung, sagt das Protokoll warum; Play oder Simulate versucht es dann noch einmal und wartet. Übersetzt wird nur, was fehlt: Eine Klasse, die der Editor schon hat, steht im Text nur deklariert
 (`logic::to_cpp_declared`, dieselbe Klasse ohne Rümpfe) und wird im Modul gerufen, das sie hat – jedes Modul von Klassen
 hält dafür alle Funktionen seiner Klassen und exportiert sie (`BlueprintClassesOf::loadable`, `wasm-ld --export-all`).
 SpawnCity, ein Wert in `settings` geändert: `settings`, `settings_cpp` und die App, rund 100 s im Browser. Was gerade übersetzt wird, was es gekostet hat und warum es scheiterte, steht im Ausgabeprotokoll und in der
 Statuszeile (Befehl `projectClassesState`); ein Stand, dessen Übersetzung scheiterte, wird bis zur nächsten Änderung
-nicht noch einmal übersetzt. Bibliotheken haben keine Events (sie halten
+nicht von selbst noch einmal übersetzt – Play oder Simulate ist der nächste Versuch. Bibliotheken haben keine Events (sie halten
 nichts und warten auf nichts): Begin Play und andere Events bietet die Palette dort nicht an, und weder Hinzufügen noch
 Einfügen nimmt sie.
 
