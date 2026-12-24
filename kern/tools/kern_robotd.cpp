@@ -82,16 +82,19 @@ f64 mono_ms() {
 }
 
 // ---- the serial port ------------------------------------------------------------------------------
+static const char* const kBusHeld = ": another program has the servo bus - one daemon has the duck (sudo systemctl status kern-robotd)";
+
 class SerialPort : public Transport {
  public:
   bool open_port(const std::string& path, std::string& why) {
     // (close-on-exec: a program the daemon runs - nmcli, bluetoothctl, the installer - must not carry the bus and its lock along)
     fd_ = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    if (fd_ < 0) { why = path + ": " + std::strerror(errno); return false; }
+    // (EBUSY: another program holds it for itself - TIOCEXCL below, which refuses the open of everyone but root)
+    if (fd_ < 0) { why = errno == EBUSY ? path + kBusHeld : path + ": " + std::strerror(errno); return false; }
     // One program speaks on the servo bus. Two that do read each other's answers: goals to the wrong servo,
     // positions that are another servo's. The lock is the kernel's and ends with the process, however it ends.
     if (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
-      why = path + ": another program has the servo bus - one daemon has the duck (sudo systemctl status kern-robotd)";
+      why = path + kBusHeld;
       ::close(fd_);
       fd_ = -1;
       return false;
@@ -2270,6 +2273,11 @@ class Daemon {
       c.out += "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\nnot found";
       return;
     }
+    // Kern Studio as a duck serves it says so in the page itself (window.kernDuck): the page opens its Roboter panel
+    // on the duck it comes from. (In the page, not a request of the page's: Kern Studio from anywhere else has nothing
+    // to ask for and nothing that fails; not a cookie: that would hold for every port of this host.)
+    if (path.size() >= 11 && path.compare(path.size() - 11, 11, "/index.html") == 0)
+      if (const std::size_t head = body.find("<head>"); head != std::string::npos) body.insert(head + 6, "<script>window.kernDuck=true</script>");
     c.out += "HTTP/1.1 200 OK\r\nContent-Type: " + std::string(mime(path)) + "\r\nContent-Length: " + std::to_string(body.size()) +
              "\r\nCache-Control: no-cache\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n\r\n" + body;
   }

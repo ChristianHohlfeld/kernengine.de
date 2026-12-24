@@ -72,17 +72,13 @@ export class RobotPanel {
   }
 
   /** How one got here says which duck is meant (docs/roboter.md "Zugang"): the duck's own page (its installer's
-   *  link: this origin answers /robot/here), or kernengine.de with ?robot=<address>. A key in the link (#key=...) is
-   *  kept for that duck on this device and taken out of the address bar. Then the panel opens on the duck. */
-  async arrive() {
+   *  link: a duck says so in the page it serves, window.kernDuck), or kernengine.de with ?robot=<address>. A key in
+   *  the link (#key=...) is kept for that duck on this device and taken out of the address bar. Then the panel opens
+   *  on the duck. */
+  arrive() {
     const asked = new URLSearchParams(location.search).get("robot");
     const key = (location.hash.match(/(?:^#|&)key=([^&]+)/) || [])[1];
-    let own = null;
-    try {
-      const r = await fetch("/robot/here", {cache: "no-store"});
-      if (r.ok && r.headers.get("content-type")?.includes("json")) own = await r.json();
-    } catch { /* not a duck's page */ }
-    this.own = own?.duck ? location.host : null;
+    this.own = window.kernDuck ? location.host : null;
     const address = asked || this.own;
     if (key && address) {
       this.keep(address, decodeURIComponent(key));
@@ -90,8 +86,8 @@ export class RobotPanel {
     }
     if (!address) return;
     robotStore.set(ROBOT_ADDRESS, address);
-    if (!this.open) this.toggle(true);
-    else this.connect(address);
+    // (after the page's own start: the panel belongs to a Studio that is up)
+    setTimeout(() => { if (!this.open) this.toggle(true); else this.connect(address); }, 0);
   }
 
   keys() { try { return JSON.parse(robotStore.get(ROBOT_KEYS) || "{}") || {}; } catch { return {}; } }

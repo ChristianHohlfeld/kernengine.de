@@ -67,7 +67,8 @@ journalctl -u kern-robotd -f           # was er sagt
 
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
 ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
-Seite erkennt, dass sie von einer Ente kommt (`/robot/here`), öffnet das Roboter-Panel und verbindet sich. Es gibt
+Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
+öffnet das Roboter-Panel und verbindet sich. Es gibt
 nichts einzutragen und kein Zertifikat zu bestätigen.
 
 | Weg | Link | wer darf |
