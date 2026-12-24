@@ -244,6 +244,12 @@ def main():
         check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) >= 10, line.strip())
         line = p.stdout.readline()
         port = int(line.split("0.0.0.0:")[1].split("/")[0])
+        # One daemon has the duck: a second one started on the same duck (its state directory) - by hand, beside the
+        # service - ends at once and says what runs and how to restart it. (Two on one servo bus read each other's answers.)
+        second = subprocess.run([exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home, "--site", "https://example.invalid",
+                                 "--web", os.path.join(KERN, "web"), "--state", state], capture_output=True, text=True, env=env, timeout=20)
+        check(second.returncode == 3 and f"running already (pid {p.pid})" in second.stderr and "systemctl restart kern-robotd" in second.stderr and second.stdout == "",
+              f"a second daemon on the same duck ends at once and says who has it (exit {second.returncode}: {second.stderr.strip().splitlines()[:1]})")
         tline = p.stdout.readline()
         tport = int(tline.split("0.0.0.0:")[1].split("/")[0]) if "https://" in tline else 0
         check(tport > 0, "the https port is open (" + tline.strip() + ")")
@@ -624,6 +630,37 @@ def main():
     finally:
         p.terminate()
         p.wait()
+    # The duck is free again when its daemon has ended, however it ended: the lock is the kernel's, no file left
+    # behind holds it. Killed outright, the next one starts.
+    start = [exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home, "--site", "https://example.invalid",
+             "--web", os.path.join(KERN, "web"), "--state", state]
+    for how in ("killed", "ended"):
+        d = subprocess.Popen(start, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        line = d.stdout.readline()
+        check("networks of the policy set" in line, f"after its daemon {how}, the next one has the duck ({line.strip() or d.stderr.read().strip()[:80]})")
+        d.kill() if how == "killed" else d.terminate()
+        d.wait()
+    # The servo bus is one program's too - also for a daemon with a state directory of its own (started by hand with
+    # other options beside the service). A pseudo-terminal stands in for the serial port: no servo answers on it.
+    master, slave = os.openpty()
+    on_bus = lambda: [exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", policies,
+                      "--state", tempfile.mkdtemp(prefix="robotd-state-")]
+    first = subprocess.Popen(on_bus(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    try:
+        first.stdout.readline()
+        check("http://" in first.stdout.readline(), "a daemon on a serial port has the bus and serves")
+        other = subprocess.run(on_bus(), capture_output=True, text=True, env=env, timeout=20)
+        check(other.returncode == 1 and "another program has the servo bus" in other.stderr,
+              f"a second program on the same servo bus is refused (exit {other.returncode}: {other.stderr.strip().splitlines()[:1]})")
+        drive = subprocess.run([exe, "--messfahrt", "--port", os.ttyname(slave), "--id", "1", "--masse", "0.2", "--laenge", "0.1", "--logs", tempfile.mkdtemp(prefix="robotd-messfahrt-")],
+                               capture_output=True, text=True, env=env, timeout=20)
+        check(drive.returncode != 0 and "another program has the servo bus" in drive.stderr and "systemctl stop kern-robotd" in drive.stderr,
+              f"the measuring drive beside the running daemon is refused and says what to stop ({drive.stderr.strip().splitlines()[:1]})")
+    finally:
+        first.terminate()
+        first.wait()
+        os.close(master)
+        os.close(slave)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 

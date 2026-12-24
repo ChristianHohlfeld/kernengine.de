@@ -25,6 +25,7 @@
 #include <openssl/x509v3.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -84,8 +85,18 @@ f64 mono_ms() {
 class SerialPort : public Transport {
  public:
   bool open_port(const std::string& path, std::string& why) {
-    fd_ = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    // (close-on-exec: a program the daemon runs - nmcli, bluetoothctl, the installer - must not carry the bus and its lock along)
+    fd_ = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd_ < 0) { why = path + ": " + std::strerror(errno); return false; }
+    // One program speaks on the servo bus. Two that do read each other's answers: goals to the wrong servo,
+    // positions that are another servo's. The lock is the kernel's and ends with the process, however it ends.
+    if (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
+      why = path + ": another program has the servo bus - one daemon has the duck (sudo systemctl status kern-robotd)";
+      ::close(fd_);
+      fd_ = -1;
+      return false;
+    }
+    ioctl(fd_, TIOCEXCL);   // (and nobody but root opens it while it is held)
     termios t{};
     if (tcgetattr(fd_, &t) != 0) { why = path + ": not a serial port"; return false; }
     cfmakeraw(&t);
@@ -2530,7 +2541,7 @@ static int messfahrt(int argc, char** argv) {
   } else {
     std::string why;
     if (!serial.open_port(port, why)) {
-      std::fprintf(stderr, "kern_robotd --messfahrt: %s (is the service running? systemctl stop kern-robotd)\n", why.c_str());
+      std::fprintf(stderr, "kern_robotd --messfahrt: %s\n  The measuring drive needs the bus for itself: sudo systemctl stop kern-robotd, and start it again afterwards.\n", why.c_str());
       return 1;
     }
     wire = &serial;
@@ -2577,6 +2588,26 @@ static int messfahrt(int argc, char** argv) {
   return 0;
 }
 
+/// One daemon has the duck: its state directory is one daemon's. The lock (flock on <state>/daemon.lock, held
+/// for as long as the process lives - the kernel gives it back when the process ends, however it ends) holds
+/// the pid of who has it. False: someone has it, `holder` its pid (0 when it does not say).
+static bool take_the_duck(const std::string& state_dir, long& holder) {
+  mkdirs(state_dir);
+  const std::string path = state_dir + "/daemon.lock";
+  const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+  holder = 0;
+  if (fd < 0) return true;   // (a state directory that cannot be written: the bus's own lock still holds)
+  if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    char text[32] = {};
+    if (pread(fd, text, sizeof text - 1, 0) > 0) holder = std::atol(text);
+    ::close(fd);
+    return false;
+  }
+  const std::string pid = std::to_string(static_cast<long>(getpid())) + "\n";
+  if (ftruncate(fd, 0) == 0 && pwrite(fd, pid.data(), pid.size(), 0) < 0) { /* the lock holds without its text */ }
+  return true;   // (the descriptor stays open: it is the lock)
+}
+
 int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--messfahrt") return messfahrt(argc, argv);
@@ -2604,6 +2635,16 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir] [--ssh-user radxa] [--camera cmd] [--audio dev] [--site url]\n");
       return 2;
     }
+  }
+  if (long holder = 0; !take_the_duck(d.state_dir, holder)) {
+    std::fprintf(stderr,
+                 "kern_robotd: this duck's daemon is running already%s.\n"
+                 "  One daemon has the duck, and it starts with the board (the service kern-robotd): there is nothing to start by hand.\n"
+                 "  Is it up?    sudo systemctl status kern-robotd\n"
+                 "  Restart it:  sudo systemctl restart kern-robotd\n"
+                 "  Its log:     journalctl -u kern-robotd -f\n",
+                 holder > 0 ? (" (pid " + std::to_string(holder) + ")").c_str() : "");
+    return 3;
   }
   if (d.is_virtual) {
     d.virt = std::make_unique<VirtualBus>(Span<const u8>(kJointIds), true);

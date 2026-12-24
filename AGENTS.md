@@ -112,6 +112,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Der Daemon schützt den Akku (23.12.2026): Unter 6,6 V in Ruhe nimmt der Regler die Ente nicht, eine Sekunde
    unter 6,0 V beim Laufen beendet es (`kBatteryEmptyV`, `kBatteryFloorV` in `kern/tools/robotd_system.h`;
    `robot_daemon_test.py` prüft es an der virtuellen Ente, `virtual_volts`). Vorher warnte er nur.
+   Ein Daemon hat die Ente (24.12.2026; Chris: „es war möglich, auf der Ente zweimal zu starten, und nie klar, wie
+   man sie startet“): `kern_robotd` sperrt seinen Zustandsordner und den Servo-Bus (Sperren des Kernels, sie enden
+   mit dem Prozess); ein zweiter Start endet mit Exit 3 und sagt, wer die Ente hat; der Installer beendet von Hand
+   gestartete Daemons. Geprüft an der virtuellen Ente und an einem Pseudo-Terminal als Bus (`robot_daemon_test.py`),
+   an der echten Ente nicht. Gestartet wird nichts von Hand: der Dienst `kern-robotd` (`kern/docs/roboter.md`).
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

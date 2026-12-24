@@ -48,6 +48,21 @@ legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev
 und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
 
+**Ein Daemon hat die Ente.** Er startet mit dem Board (der Dienst `kern-robotd`) – von Hand ist nichts zu starten.
+Der Servo-Bus gehört einem Programm: Zwei, die darauf sprechen, lesen die Antworten des anderen (Ziele am falschen
+Servo, Positionen eines anderen). `kern_robotd` hält darum zwei Sperren des Kernels, die mit dem Prozess enden, wie
+er auch endet: auf seinem Zustandsordner (`daemon.lock` mit seiner pid) und auf dem seriellen Port (`flock`,
+`TIOCEXCL`). Ein zweiter Start endet sofort und sagt, wer die Ente hat und wie man neu startet (Exit 3; der Dienst
+versucht es dann nicht wieder und wieder); ein anderes Programm am selben Bus – auch die Messfahrt neben dem
+laufenden Dienst – wird abgewiesen. Der Installer beendet einen von Hand gestarteten `kern_robotd`, bevor er den
+Dienst startet, und sagt es, wenn der Dienst nicht hochkommt (mit dessen letzten Zeilen).
+
+```
+sudo systemctl status kern-robotd      # läuft er?
+sudo systemctl restart kern-robotd     # neu starten
+journalctl -u kern-robotd -f           # was er sagt
+```
+
 Dann im Browser: **https://kernengine.de/editor/ → Roboter → Adresse `<ente>.local`**. Beim ersten Mal
 „Der Ente vertrauen“: ein Tab öffnet `https://<ente>:8443/robot/trust`, das Zertifikat der Ente (beim
 ersten Start selbst erzeugt: EC P-256, ihr Name, `name.local`, ihre Adressen) einmal bestätigen – danach
