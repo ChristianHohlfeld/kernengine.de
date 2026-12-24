@@ -75,6 +75,18 @@ check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined)
 check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Written for the runtime", "Gamepad", "Emergency stop tried",
       "Stood", "Walked a few steps", "Weighed", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
 check(s.filter(x => x.next).length === 1, "exactly one step is the next");
+// An open duck - as it is installed - is secured from here: one press, the duck makes its key, this device keeps it.
+await page.evaluate(() => document.querySelector("#rbAccess").closest(".sec").classList.remove("closed"));
+check(await page.locator("#rbSecure").isVisible() && await page.locator("#rbNewKey").isHidden() && /^Open: anyone/.test(await page.textContent("#rbAccessNote")),
+      "an open duck says that anyone in its network can drive it, with the button that secures it");
+await page.click("#rbSecure");
+check(await until(async () => /^Secured:/.test(await page.textContent("#rbAccessNote"))) && await page.locator("#rbNewKey").isVisible() && await page.locator("#rbSecure").isHidden(),
+      "Secure it: the duck is secured, and the button now offers a new key");
+const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("kern-studio.robot-keys.v1") || "{}"))[0] || "");
+const firstKey = await kept();
+check(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/.test(firstKey), "this device keeps the duck's key");
+await page.click("#rbNewKey");
+check(await until(async () => { const k = await kept(); return k !== firstKey && /^[a-z2-7]{4}-/.test(k); }), "New key: another key, kept here");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
 check(first.what === "Servo zeros" && first.go === "zero" && /zero pose/.test(first.text), "the next step says what to do and where (" + JSON.stringify(first) + ")");
