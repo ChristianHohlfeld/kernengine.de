@@ -17,6 +17,10 @@ import sys
 import tempfile
 import time
 
+# The ducks of this test read no gamepad of the computer they run on (KERN_ROBOT_PAD, pad_on_the_board below): what a
+# computer reports as a joystick would drive them.
+os.environ["KERN_ROBOT_PAD"] = "none"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 KERN = os.path.dirname(HERE)
 FAILS = []
@@ -371,7 +375,7 @@ def tailscale_from_the_panel(exe):
     with open(conf, "w") as f:
         f.write("KERN_ROBOT_HTTP=8080\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("KERN_ROBOT_")}
-    env.update(PATH=bins + ":" + env["PATH"], FAKE_OUT=out, KERN_ROBOT_CONF=conf, KERN_DUCK=os.path.join(KERN, "tools", "kern-duck"))
+    env.update(PATH=bins + ":" + env["PATH"], FAKE_OUT=out, KERN_ROBOT_CONF=conf, KERN_DUCK=os.path.join(KERN, "tools", "kern-duck"), KERN_ROBOT_PAD="none")
     d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
                           "--state", os.path.join(work, "state")], stdout=subprocess.PIPE, text=True, env=env)
     try:
@@ -454,6 +458,51 @@ def drives(exe):
     check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
 
 
+def pad_on_the_board(exe):
+    """The gamepad on the board (KERN_ROBOT_PAD): the device named is read as a joystick and its stick drives the duck;
+    "none" reads none. Here the device is a pipe that speaks the joystick's events - one whose stick rests pushed
+    forward, as something that is no pad may report itself: the duck on its controller is told to walk by it, and
+    with "none" it stands."""
+    work = tempfile.mkdtemp(prefix="robotd-pad-")
+    pipe = os.path.join(work, "js")
+    os.mkfifo(pipe)
+    stick = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)   # (kept open: the daemon reads what is written, and no end of file)
+    forward = struct.pack("<IhBB", 0, -32767, 0x02 | 0x80, 1)   # js_event: time, value, type (axis, as the first report), number (axis 1: up is negative)
+
+    def duck(pad, name):
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", os.path.join(work, name)], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_ROBOT_PAD=pad))
+        d.stdout.readline()
+        return d, Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+
+    def told_to_walk(ws):
+        check(allow_motion(ws), "the calibration allows motion")
+        ws.op("walk", on=1, twist=[0, 0, 0])
+        time.sleep(4.5)   # (the rise, and the two seconds after which the daemon looks for its pad)
+        seen = [bool(ws.op("state").get("commanded")) for _ in range(5) if time.sleep(0.2) is None]
+        pad = ws.op("pad_state")
+        gamepad = next(c for c in ws.op("system")["checklist"] if c["key"] == "pad")["done"]
+        ws.op("walk", on=0)
+        return seen, pad, gamepad
+
+    os.write(stick, forward)
+    d, ws = duck(pipe, "state-read")
+    try:
+        seen, pad, gamepad = told_to_walk(ws)
+        check(pad["connected"] and pad["axes"][1] == -1 and all(seen) and gamepad,
+              f"the device named as the board's gamepad is read, and its stick drives the duck (told to walk {seen}, {pad}, the first start's gamepad {gamepad})")
+    finally:
+        d.kill()
+    os.write(stick, forward)
+    d, ws = duck("none", "state-none")
+    try:
+        seen, pad, gamepad = told_to_walk(ws)
+        check(not pad["connected"] and not any(seen) and not gamepad, f"with none the duck reads no gamepad and stands (told to walk {seen}, {pad}, gamepad {gamepad})")
+    finally:
+        d.kill()
+    os.close(stick)
+
+
 def allow_motion(ws):
     """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
     text = ws.op("calibration")["text"]
@@ -511,6 +560,7 @@ def main():
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
+    pad_on_the_board(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

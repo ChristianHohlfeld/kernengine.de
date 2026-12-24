@@ -43,6 +43,17 @@ case "$*" in
   serve*) exit 0 ;;
 esac
 `, {mode: 0o755});
+// The ducks of this test read no gamepad of the computer they run on (KERN_ROBOT_PAD): what a computer reports as a
+// joystick would drive them. (The first whole run of this test on the CI: from the card's Start on the duck was told to
+// walk before anything was touched, and the first start's Gamepad had its tick. What the computer has is said here.)
+process.env.KERN_ROBOT_PAD = "none";
+{
+  let sticks = [];
+  try { sticks = fs.readdirSync("/dev/input").filter(n => /^js\d+$/.test(n)); } catch { /* no input devices at all */ }
+  let names = "";
+  try { names = fs.readFileSync("/proc/bus/input/devices", "utf8").split("\n\n").filter(d => /Handlers=.*\bjs\d/.test(d)).map(d => d.match(/Name="([^"]*)"/)?.[1] || "?").join(", "); } catch { /* not readable here */ }
+  console.log(`note this computer's joysticks: ${sticks.length ? sticks.join(" ") + (names ? " (" + names + ")" : "") : "none"}`);
+}
 const duck = spawn(exe, ["--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
   "--web", path.resolve("kern/web"), "--state", path.join(tmp, "state")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, PATH: `${tsBin}:${process.env.PATH}`, FAKE_OUT: tsOut, KERN_DUCK: path.resolve("kern/tools/kern-duck")}});
 let out = "";

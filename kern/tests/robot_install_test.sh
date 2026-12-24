@@ -120,7 +120,8 @@ case "\$1" in
   *) exit 0 ;;
 esac
 EOF
-export PATH="$work/bin:$PATH" KERN_SITE=https://kern.test
+# (the service's duck reads no gamepad of this computer: KERN_ROBOT_PAD)
+export PATH="$work/bin:$PATH" KERN_SITE=https://kern.test KERN_ROBOT_PAD=none
 install() { (cd "$work" && bash -s -- "$@" < "$site/robot/install.sh") > "$work/install.out" 2>&1; }
 setting() { sed -n "s/^$1=//p" /etc/kern-robot.conf | tail -1; }
 ducks() { pgrep -x kern_robotd | wc -l; }

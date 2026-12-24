@@ -515,6 +515,10 @@ class Daemon {
   std::string power_action;
   f64 walked_s = 0, stood_s = 0, twist_mag = 0;
   // the gamepad on the duck itself (padd: a Bluetooth pad paired with the board, read as /dev/input/js*)
+  // Which one (KERN_ROBOT_PAD): "" the first of /dev/input/js0..3, a device's path that one, "none" none. A computer
+  // can have something that reports as a joystick without being a pad, at rest off its middle - and whatever is read
+  // here drives the duck.
+  std::string js_device;
   int js_fd = -1;
   std::string js_name;
   f64 js_retry = 0;
@@ -1396,11 +1400,12 @@ class Daemon {
   /// The pad paired with the board: its stick and buttons into the controller, as robotd's padd hands them on
   /// (the robot's buttons: A sit/stand, B pick, LB / RB kicks, Y roulade, X beak, back jump; LT chirp, RT wheee).
   void tick_joystick() {
+    if (js_device == "none") return;
     if (js_fd < 0) {
       if (mono_ms() < js_retry) return;
       js_retry = mono_ms() + 2000;
-      for (int k = 0; k < 4 && js_fd < 0; ++k) {
-        const std::string dev = "/dev/input/js" + std::to_string(k);
+      for (int k = 0; k < (js_device.empty() ? 4 : 1) && js_fd < 0; ++k) {
+        const std::string dev = js_device.empty() ? "/dev/input/js" + std::to_string(k) : js_device;
         js_fd = ::open(dev.c_str(), O_RDONLY | O_NONBLOCK);
         if (js_fd >= 0) {
           char name[128] = "";
@@ -2911,6 +2916,7 @@ int main(int argc, char** argv) {
   if (const char* k = getenv("KERN_ROBOT_KEY")) d.key = k;
   if (const char* a = getenv("KERN_ROBOT_ADDRESS")) d.address = a;
   if (const char* f = getenv("KERN_ROBOT_CONF")) d.conf_path = f;
+  if (const char* p = getenv("KERN_ROBOT_PAD")) d.js_device = p;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];

@@ -155,6 +155,12 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    genannt), `robot_panel_e2e.mjs` an der Seite der Ente (nichts mit 4xx, Play startet sofort). Die Isolation der
    Seite (COOP/COEP) sendet der Daemon nur, wo ein Browser sie annimmt (https, das Board selbst); im Netzwerk über
    http meldete der Browser sie als Fehler. Nicht geprüft: auf dem Board selbst, wie lange das erste Holen dauert.
+   Das Gamepad am Board ist einstellbar (`KERN_ROBOT_PAD`: leer das erste `/dev/input/js*`, ein Pfad, `none`): Der
+   erste ganze Lauf von `robot_panel_e2e.mjs` in der CI schlug fehl – ab Start der Karte wurde der Ente Laufen
+   befohlen, bevor etwas berührt war, und „Gamepad“ hatte seinen Haken. Nachgestellt mit einer Pipe als Joystick,
+   dessen Stick in Ruhe nach vorn steht (`pad_on_the_board`, `robot_daemon_test.py`): genau dieses Bild; mit `none`
+   steht die Ente. Die Enten der Tests lesen kein Gamepad des Rechners; der Browser-Test nennt, welche Joysticks der
+   Rechner hat. Dass der Runner der CI so ein Gerät hat, zeigt erst dessen nächster Lauf.
    Der Stick braucht eine Seite, die mindestens zweimal je Sekunde an die Reihe kommt (der Daemon lässt 0,5 s nach
    der letzten Nachricht los – so gewollt: eine hängende Seite lässt die Ente stehen). Auf Software-GL gemessen
    (zwei Kerne): 9 bis 14 Nachrichten in 1,1 bis 3,7 s statt zehn je Sekunde, die Ente läuft dort in Stücken;

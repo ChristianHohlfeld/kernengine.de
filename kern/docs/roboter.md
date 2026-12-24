@@ -335,6 +335,9 @@ systemctl stop kern-robotd        # (der Dienst hält sonst den Bus)
 kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --trajektorie alle [--kp 32] [--vin 7.4] [--armmasse 0.01] [--null 2048]
 ```
 
+  Gelesen wird das erste von `/dev/input/js0` bis `js3`; `KERN_ROBOT_PAD` in `/etc/kern-robot.conf` nennt ein
+  anderes Gerät oder mit `none` keines. Was dort gelesen wird, fährt die Ente: Etwas, das sich als Joystick meldet
+  und in Ruhe nicht in der Mitte steht, lässt sie ab Start laufen.
 - **Aufbau:** ein Servo allein am Bus (`--id`), ein Arm, am Ende die Masse (`--masse` kg, Abstand zur
   Achse `--laenge` m, Eigenmasse des Arms `--armmasse`). Winkel 0 ist der senkrecht hängende Arm, bei
   der Rohstellung `--null` (2048 = Mitte). Gefahren wird ±90° und mehr: Der Arm braucht Platz.
