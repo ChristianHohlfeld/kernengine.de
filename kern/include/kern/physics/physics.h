@@ -268,6 +268,8 @@ class World {
   void set_pose(Body body, const Pose& pose);
   /// Moves a kinematic body so that it reaches `target` after `dt` (wakes touching bodies).
   void set_target_pose(Body body, const Pose& target, f32 dt);
+  /// The body's centre of mass (world). linear_velocity and set_linear_velocity are of this point.
+  Vec3 center(Body body) const;
   Vec3 linear_velocity(Body body) const;
   Vec3 angular_velocity(Body body) const;
   void set_linear_velocity(Body body, Vec3 v);
@@ -388,6 +390,12 @@ class World {
   /// The rotor inertia of a revolute joint's drive (JointSettings::armature), kg*m^2.
   void set_joint_armature(Joint joint, f32 armature);
   f32 joint_armature(Joint joint) const;
+  /// After the joint's bodies were put somewhere else, with other speeds (set_pose, set_linear_velocity,
+  /// set_angular_velocity): a joint with an armature takes its rotor's speed from the two bodies again in
+  /// the next step, as a new joint does, and joint_speed reads the bodies until then. Gear play that is
+  /// taken up stays as it is. (The rotor's speed is the joint's own state; without this the next step
+  /// would pull the link back to the speed the rotor had before.)
+  void restart_joint(Joint joint);
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others.
   /// A joint with an armature: its angle's change over the last step, per second - the speed its
   /// link and rotor had together. (The rotor carries the joint's inertia; the two bodies' relative

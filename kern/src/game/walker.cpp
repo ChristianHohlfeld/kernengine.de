@@ -459,19 +459,34 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
   return false;
 }
 
-void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]) {
-  // Forward kinematics in the trunk's frame. kDuckLinks holds the home pose in the world's axes: a
-  // link's joint sits at `pos`, turns about `axis`, and its parent comes before it in the table.
-  Quat turn[kLinkCount];
-  Vec3 at[kLinkCount];
+namespace {
+/// Forward kinematics in the trunk's frame. kDuckLinks holds the home pose in the world's axes: a
+/// link's joint sits at `pos`, turns about `axis`, and its parent comes before it in the table.
+/// `angle`: each link's joint angle (MJCF, [0] unused). Gives each link's turn from home and where
+/// its joint is (the robot's metres, the trunk's at kDuckLinks[0].pos).
+void duck_links(const f32 angle[kLinkCount], Quat turn[kLinkCount], Vec3 at[kLinkCount]) {
   turn[0] = Quat{};
   at[0] = kDuckLinks[0].pos;
   for (i32 i = 1; i < kLinkCount; ++i) {
     const DuckLinkDef& l = kDuckLinks[i];
     const i32 parent = l.parent < 0 ? 0 : l.parent;
-    const f32 angle = i <= kJoints ? clamp(l.home + joints[i - 1], l.lower, l.upper) : l.home;  // (the mouth stays)
-    turn[i] = turn[parent] * Quat::axis_angle(l.axis, angle - l.home);
+    turn[i] = turn[parent] * Quat::axis_angle(l.axis, angle[i] - l.home);
     at[i] = at[parent] + turn[parent].rotate(l.pos - kDuckLinks[parent].pos);
+  }
+}
+}  // namespace
+
+void pose_micro_duck(Level& level, ActorId trunk, const f32 joints[14]) {
+  f32 angles[kLinkCount] = {};
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const DuckLinkDef& l = kDuckLinks[i];
+    angles[i] = i <= kJoints ? clamp(l.home + joints[i - 1], l.lower, l.upper) : l.home;  // (the mouth stays)
+  }
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  duck_links(angles, turn, at);
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const f32 angle = angles[i];
     Actor* a = level.find(trunk + static_cast<ActorId>(i));
     if (!a || a->joints.empty()) continue;
     a->transform.position = (at[i] - at[0]) * kDuckScale;  // (the level is the robot x kDuckScale)
@@ -1329,6 +1344,162 @@ bool GameWorld::set_walker_action(ActorId id, const f32 action[14]) {
   return true;
 }
 
+bool GameWorld::set_walker_targets(ActorId id, const f32* target, f32 gain) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  if (target) {
+    if (!(gain > 0 && gain <= 1)) return false;
+    for (i32 j = 0; j < kJoints; ++j)
+      if (!std::isfinite(target[j])) return false;
+  }
+  w->given = target != nullptr;
+  w->given_gain = target ? gain : 1;
+  if (target) std::memcpy(w->given_target, target, sizeof w->given_target);
+  return true;
+}
+
+bool GameWorld::walker_body(ActorId id, WalkerBody& out) const {
+  const WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  const f32 S = kDuckScale, slow = std::sqrt(S);
+  const physics::Pose tp = physics_.pose(w->trunk);
+  out.position = tp.position * (1 / S);
+  out.rotation = tp.rotation;
+  // (the physics' linear velocity is the centre of mass's: the origin's is that less the turn about it)
+  const Vec3 spin = physics_.angular_velocity(w->trunk);
+  out.velocity = (physics_.linear_velocity(w->trunk) - cross(spin, physics_.center(w->trunk) - tp.position)) * (slow / S);
+  out.spin = spin * slow;
+  for (i32 j = 0; j < kJoints; ++j) {
+    out.joint[j] = physics_.joint_angle(w->joint[j]->joint) - kDuckLinks[j + 1].home;
+    out.joint_speed[j] = physics_.joint_speed(w->joint[j]->joint) * slow;
+  }
+  return true;
+}
+
+namespace {
+bool whole(Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+/// A body that is all numbers, its attitude a rotation; `trunk`: the attitude at length 1.
+bool whole_body(const GameWorld::WalkerBody& body, Quat& trunk) {
+  const Quat& q = body.rotation;
+  const f32 qq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+  bool finite = whole(body.position) && whole(body.velocity) && whole(body.spin) && std::isfinite(qq) && qq > 0.5f && qq < 2.0f;
+  for (i32 j = 0; j < kJoints; ++j) finite = finite && std::isfinite(body.joint[j]) && std::isfinite(body.joint_speed[j]);
+  if (!finite) return false;
+  const f32 norm = 1 / std::sqrt(qq);
+  trunk = Quat{q.x * norm, q.y * norm, q.z * norm, q.w * norm};
+  return true;
+}
+}  // namespace
+
+bool GameWorld::walker_support(const WalkerBody& body, WalkerSupport& out, i32 point) {
+  Quat trunk;
+  if (!whole_body(body, trunk)) return false;
+  // The robot's own size and time; the beak closed.
+  f32 angle[kLinkCount] = {};
+  for (i32 i = 1; i < kLinkCount; ++i) angle[i] = kDuckLinks[i].home + (i <= kJoints ? body.joint[i - 1] : 0.0f);
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  duck_links(angle, turn, at);
+  // Every link relative to the trunk's origin: where its joint is, how it turns, how its joint moves.
+  Vec3 joint_at[kLinkCount], spin[kLinkCount], joint_velocity[kLinkCount];
+  for (i32 i = 0; i < kLinkCount; ++i) joint_at[i] = trunk.rotate(at[i] - at[0]);
+  spin[0] = body.spin;
+  joint_velocity[0] = {};
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const i32 parent = kDuckLinks[i].parent < 0 ? 0 : kDuckLinks[i].parent;
+    spin[i] = spin[parent] + (trunk * turn[parent]).rotate(kDuckLinks[i].axis) * (i <= kJoints ? body.joint_speed[i - 1] : 0.0f);
+    joint_velocity[i] = joint_velocity[parent] + cross(spin[parent], joint_at[i] - joint_at[parent]);
+  }
+  bool found = false;
+  for (const DuckHullDef& h : kDuckHulls) {
+    if (point >= 0 && (point < h.first || point >= h.first + h.count)) continue;
+    const Quat q = trunk * turn[h.link];
+    for (i32 k = point >= 0 ? point - h.first : 0; k < h.count; ++k) {
+      const f32* p = kDuckHullPoints + 3 * (h.first + k);
+      const Vec3 arm = q.rotate({p[0], p[1], p[2]});
+      const Vec3 r = joint_at[h.link] + arm;
+      if (point < 0 && found && !(r.z < out.at.z)) continue;
+      out.point = h.first + k;
+      out.at = r;
+      out.velocity = joint_velocity[h.link] + cross(spin[h.link], arm);
+      found = true;
+      if (point >= 0) return true;
+    }
+  }
+  return found;
+}
+
+bool GameWorld::set_walker_figure(ActorId trunk_id, const WalkerBody& body) {
+  Quat trunk;
+  if (!whole_body(body, trunk)) return false;
+  SimBody* bodies[kLinkCount] = {};
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    const auto it = body_of_actor_.find(trunk_id + static_cast<ActorId>(i));
+    if (it == body_of_actor_.end() || !it->second->body.valid() || it->second->plan.motion != Motion::kinematic) return false;
+    bodies[i] = it->second;
+  }
+  f32 angle[kLinkCount] = {};
+  for (i32 i = 1; i < kLinkCount; ++i) angle[i] = kDuckLinks[i].home + (i <= kJoints ? body.joint[i - 1] : 0.0f);
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  duck_links(angle, turn, at);
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    const physics::Pose p{body.position * kDuckScale + trunk.rotate((at[i] - at[0]) * kDuckScale), trunk * turn[i]};
+    physics_.set_pose(bodies[i]->body, p);
+    physics_.set_linear_velocity(bodies[i]->body, {});
+    physics_.set_angular_velocity(bodies[i]->body, {});
+    bodies[i]->prev = p;   // (shown where it is: nothing to blend from)
+  }
+  return true;
+}
+
+bool GameWorld::set_walker_body(ActorId id, const WalkerBody& body) {
+  WalkerBrain* w = walker_brain(id);
+  if (!w) return false;
+  Quat trunk;
+  if (!whole_body(body, trunk)) return false;
+  const f32 S = kDuckScale, slow = std::sqrt(S);
+  // Each link's angle and speed: the 14 as given, the beak's as it is.
+  f32 angle[kLinkCount] = {}, speed[kLinkCount] = {};
+  for (i32 j = 0; j < kJoints; ++j) {
+    angle[j + 1] = kDuckLinks[j + 1].home + body.joint[j];
+    speed[j + 1] = body.joint_speed[j] / slow;  // the world's time (it runs `slow` times slower than the robot's)
+  }
+  angle[kMouthLink] = w->mouth ? physics_.joint_angle(w->mouth->joint) : kDuckLinks[kMouthLink].home;
+  speed[kMouthLink] = w->mouth ? physics_.joint_speed(w->mouth->joint) : 0.0f;
+  Quat turn[kLinkCount];
+  Vec3 at[kLinkCount];
+  duck_links(angle, turn, at);
+  // Where every link is, then how it moves: a link turns with its parent and about its own hinge, and
+  // its joint moves with the parent. A body's linear velocity is its centre of mass's (as the physics
+  // has it now: a varied robot's is not the table's).
+  const Vec3 origin = body.position * S;
+  Vec3 joint_at[kLinkCount], spin[kLinkCount], joint_velocity[kLinkCount];
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    joint_at[i] = origin + trunk.rotate((at[i] - at[0]) * S);
+    if (w->bodies[i].valid()) physics_.set_pose(w->bodies[i], {joint_at[i], trunk * turn[i]});
+  }
+  spin[0] = body.spin * (1 / slow);
+  joint_velocity[0] = body.velocity * (S / slow);
+  for (i32 i = 1; i < kLinkCount; ++i) {
+    const i32 parent = kDuckLinks[i].parent < 0 ? 0 : kDuckLinks[i].parent;
+    spin[i] = spin[parent] + (trunk * turn[parent]).rotate(kDuckLinks[i].axis) * speed[i];
+    joint_velocity[i] = joint_velocity[parent] + cross(spin[parent], joint_at[i] - joint_at[parent]);
+  }
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    if (!w->bodies[i].valid()) continue;
+    physics_.set_linear_velocity(w->bodies[i], joint_velocity[i] + cross(spin[i], physics_.center(w->bodies[i]) - joint_at[i]));
+    physics_.set_angular_velocity(w->bodies[i], spin[i]);
+    physics_.set_awake(w->bodies[i], true);
+  }
+  for (i32 j = 0; j < kJoints; ++j) physics_.restart_joint(w->joint[j]->joint);
+  if (w->mouth) physics_.restart_joint(w->mouth->joint);
+  // What its controller remembers of the body: the joint speeds of the last tick, the trunk a step ago.
+  std::memcpy(w->joint_speed, body.joint_speed, sizeof w->joint_speed);
+  w->trunk_seen = false;
+  return true;
+}
+
 bool GameWorld::walker_tick_due(ActorId id) const {
   const WalkerBrain* w = walker_brain(id);
   return w && w->step % static_cast<u64>(w->decimation) == 0;
@@ -2150,7 +2321,20 @@ void GameWorld::drive_walkers(f32 h) {
       w.spin_now = spin;
       w.trunk_seen = true;
     }
-    if (w.step % w.decimation == 0) {
+    if (w.given) {
+      // The servos' goals as given (set_walker_targets): no observation, no network, no daemon.
+      if (w.step % w.decimation == 0) {
+        std::memcpy(w.target, w.given_target, sizeof w.target);
+        std::memcpy(w.previous_target, w.given_target, sizeof w.previous_target);
+        w.has_previous = true;
+        w.driving = "given";
+        for (i32 j = 0; j < kJoints; ++j) {
+          w.joint_speed[j] = encoder_speed(physics_, w.joint[j]->joint, false) * slow;
+          const f32 kp = w.joint[j]->motor ? w.joint[j]->motor->kp : kPolicyGain;
+          w.joint[j]->motor_state.gain = w.given_gain < 1 ? kp * w.given_gain : 0.0f;  // (0: the model's own P)
+        }
+      }
+    } else if (w.step % w.decimation == 0) {
       // ---- one control tick (50 Hz real): observation -> policy -> joint targets ----------------
       // Who drives: the player's stick, then a Logic command, then the autonomous brain.
       const PlayInput in = w.has_input ? w.input : PlayInput{};
