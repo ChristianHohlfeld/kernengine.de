@@ -152,6 +152,18 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Radxa dauert (Grenze 20 ms) – das Panel „Laufen“ zeigt `tick_ms`. Aus mags Fassung **nicht** übernommen: was sie am
    Daemon änderte (`--single-rise`, `--max-rise-failures`). Regel daraus: Was auf einer Ente läuft, kommt aus diesem
    Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
+   Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
+   der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):
+   Kern las die Datei Zeile für Zeile und kannte nur `[[joints]]`-Blöcke. Die FT6-Laufzeit (kissqy/microduck-kissqy,
+   `firmware/packaging/hd1910-calibration.robot.toml`) schreibt dasselbe TOML als eine Zeile `"joints" = [{ … }]` mit
+   Schlüsseln in Anführungszeichen: An dieser Originaldatei gemessen meldete der alte Leser „the file has 0 joints, 15
+   expected“, der Daemon nahm die Werkskalibrierung, sagte „nicht freigegeben“ – und schrieb beim nächsten Speichern
+   (Richtung, Einbaulage) die Werkswerte über die Datei (Test gegen den alten Daemon: 14 Fehler). Jetzt liest
+   `parse_calibration` TOML (beide Formen; kissqys vier Kalibrierdateien gelesen), und eine Datei, die da ist und
+   nicht gelesen werden kann, heißt so, mit Grund: nichts wird nach Werkswerten bewegt, nichts über sie geschrieben
+   (`Daemon::cal_unread`, `unread()`; `kern/docs/roboter.md`, „Kalibrierdatei“). Ob Chris' Datei diese Form hat, ist
+   nicht gesehen (Alis Ausgabe von `hello` stand noch aus); gesichert ist: die veröffentlichte Form der FT6-Laufzeit
+   wurde nicht gelesen.
    SSH-Schlüssel (24.12.2026; Ali kam nicht mehr aufs Board: „Permission denied (publickey)“ für jeden Schlüssel):
    Nach „Entfernen“ im Panel gehörte `authorized_keys` root (neue Datei des Daemons, Modus 600) – der Nutzer des
    Boards konnte seine eigenen Schlüssel nicht lesen, ssh lehnte alle ab, auch die verbliebenen. Gemessen (Daemon als
@@ -271,6 +283,14 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   SpawnCity tut das, wo seine eigene Seite die Finger nicht selbst reicht (`SpawnCity::engine_fingers`,
   `page_touch_`); `studio_play.mjs` prüft es (Sticks, ARM). `kern/web/app.mjs` zeichnet die Steuerung eines Spiels auf
   dessen eigener Seite noch nicht (`touchControlsSink`).
+- Ein Tippen, kürzer als ein Bild (24.12.2026): `Input` hielt Finger nur als Zustand – ein Finger, der zwischen zwei
+  Bildern aufsetzte und abhob, war weg, bevor das Spiel ihn las (`Input::touch`, `kern/src/app/app.cpp`). Er bleibt
+  jetzt für dieses eine Bild (mit `began`), `end_frame` lässt ihn los – wie eine gedrückte und losgelassene Taste.
+  Nativ geprüft (`input_actions_of_the_project`, `app_input_and_args`, `studio_play_project`). Das ist der Weg, auf
+  dem `studio_play.mjs` ARM antippt (aufsetzen und abheben direkt nacheinander). **Die Ursache der wackligen Prüfung
+  „a tap on ARM arms the drone“ ist es nicht**: Sie schlug in der CI auch mit dieser Änderung fehl (24.12.2026).
+  Offen: Der Fehlschlag nennt seitdem, was das Spiel in dem Moment zeigt (Texte, Knöpfe); nach dem Setzen der Drohne
+  kalibriert ihr Flugregler („stillhalten“), und ob das Tippen in diese Zeit fällt, ist nicht nachgesehen.
 
 - Farbwähler (Chris, 24.12.2026: „Farbwahl Realtime onchange und besseren Picker“): Ein Farbfeld öffnet den Wähler des
   Editors (`openColorPicker`, `kern/web/studio/studio.mjs`) statt den des Browsers – der meldete am Telefon nur die

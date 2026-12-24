@@ -381,7 +381,7 @@ class Daemon {
   std::unique_ptr<Bus> bus;
   std::unique_ptr<ServoOps> ops;
   Calibration cal = Calibration::factory();
-  std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note;
+  std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note, cal_unread;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
   // The duck's key (KERN_ROBOT_KEY in /etc/kern-robot.conf, made by the installer): what a device in the same
@@ -566,6 +566,7 @@ class Daemon {
     return changed;
   }
   bool save_calibration_file(std::string* why) {
+    if (!cal_unread.empty()) { if (why) *why = unread(); return false; }
     if (is_virtual) return true;
     mkdirs(cal_path.substr(0, cal_path.rfind('/')));
     if (!write_file_atomic(cal_path, format_calibration(cal))) { if (why) *why = "cannot write " + cal_path; return false; }
@@ -658,14 +659,32 @@ class Daemon {
     }
   }
 
+  /// The calibration of this duck, from its file. Three outcomes, and the daemon says which (hello `calibration`,
+  /// `calibration_unread`): the file read - it is the calibration; no file - a new duck, the factory one (2048, -1,
+  /// nothing calibrated), which the first calibration writes; a file that is there and cannot be read (not opened,
+  /// not TOML, not 15 joints) - `cal_unread` says why. Then the factory values stand in for a calibration that
+  /// exists: nothing is moved by them (poses, the controller) and nothing is written over the file (unread()).
   void load_calibration() {
+    cal_unread.clear();
     std::string text, why;
-    if (!read_file(cal_path, text)) { cal_note = "no calibration file at " + cal_path + ": the factory one (2048, -1, not calibrated)"; return; }
+    errno = 0;
+    if (!read_file(cal_path, text)) {
+      struct stat st{};
+      if (::lstat(cal_path.c_str(), &st) != 0) { cal_note = "no calibration file at " + cal_path + ": the factory one (2048, -1, not calibrated)"; return; }
+      std::ifstream probe(cal_path, std::ios::binary);
+      cal_unread = std::string("it cannot be opened (") + std::strerror(probe ? EIO : errno ? errno : EACCES) + ")";
+      cal_note = cal_path + ": " + cal_unread;
+      return;
+    }
     Calibration c;
-    if (!parse_calibration(text, c, &why)) { cal_note = cal_path + ": " + why + " - the factory one is used"; return; }
+    if (!parse_calibration(text, c, &why)) { cal_unread = why; cal_note = cal_path + ": " + why; return; }
     cal = c;
     imu = ImuDecoder(cal.imu_mount_quat);
     cal_note = cal_path;
+  }
+  /// What an operation that needs this duck's calibration answers while its file is not read.
+  std::string unread() const {
+    return "the calibration file " + cal_path + " is there and could not be read (" + cal_unread + "): the duck is not moved with factory values, and the file is not written over - repair it under Calibration file";
   }
 
   Value joint_rows(const std::vector<std::pair<u8, bool>>& got, const std::vector<ServoState>& st, const std::vector<Reply>& tq) {
@@ -877,8 +896,12 @@ class Daemon {
   static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints: the 15 without the beak
 
   std::string start_brain() {
-    if (!cal.motion_enabled || !cal.imu_mount_verified)
-      return "the calibration file does not allow motion yet (motion_enabled and imu_mount_verified must be true, as for the replica's runtime)";
+    // (which of the three it is, said: a file that is not read is not a file that forbids)
+    if (!cal_unread.empty()) return unread();
+    if (!cal.motion_enabled || !cal.imu_mount_verified) {
+      const std::string which = !cal.motion_enabled && !cal.imu_mount_verified ? "motion_enabled and imu_mount_verified are" : !cal.motion_enabled ? "motion_enabled is" : "imu_mount_verified is";
+      return "the calibration does not allow motion yet: " + which + " false in " + cal_note + " (both must be true, as for the replica's runtime)";
+    }
     stop_move();
     robot = std::make_unique<Robot>(*bus, cal);
     robot->set_imu_place(imu_place);
@@ -1154,9 +1177,11 @@ class Daemon {
       o.set("key", key); o.set("what", what); o.set("done", done); o.set("note", note);
       a.push(std::move(o));
     };
-    row("zero", "1 Servo zeros", zeros == kJoints, std::to_string(zeros) + " of 15 calibrated");
-    row("imu", "2 IMU mounting", cal.imu_mount_verified, cal.imu_mount_verified ? "verified" : "not verified yet");
-    row("motion", "3 Written for the runtime", cal.motion_enabled, cal.motion_enabled ? "motion allowed" : "motion_enabled = false");
+    // (a calibration file that is there and not read: these three are not open steps, the file is - said in each)
+    const std::string not_read = cal_unread.empty() ? "" : "the calibration file is not read: " + cal_unread;
+    row("zero", "1 Servo zeros", zeros == kJoints, cal_unread.empty() ? std::to_string(zeros) + " of 15 calibrated" : not_read);
+    row("imu", "2 IMU mounting", cal.imu_mount_verified, !cal_unread.empty() ? not_read : cal.imu_mount_verified ? "verified" : "not verified yet");
+    row("motion", "3 Written for the runtime", cal.motion_enabled, !cal_unread.empty() ? not_read : cal.motion_enabled ? "motion allowed" : "motion_enabled = false");
     row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
     row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
@@ -1410,6 +1435,7 @@ class Daemon {
       r.set("pickup", pickup);
       r.set("port", port_name);
       r.set("calibration", cal_note);
+      if (!cal_unread.empty()) r.set("calibration_unread", cal_unread);
       r.set("ids", ids_value(std::vector<u8>(std::begin(kJointIds), std::end(kJointIds))));
       Value names = Value::array();
       for (const JointCalibration& j : cal.joints) names.push(j.name);
@@ -1432,8 +1458,12 @@ class Daemon {
     if (op == "telemetry" || op == "twin") return r;   // (the connection's flag is set by the caller)
     if (op == "state") return state();
     if (op == "calibration") {
-      r.set("text", format_calibration(cal));
+      // (a file that could not be read is shown as it is, with why: here it is repaired - what is saved is read first)
+      std::string as_it_is;
+      if (!cal_unread.empty() && read_file(cal_path, as_it_is)) r.set("text", as_it_is);
+      else r.set("text", format_calibration(cal));
       r.set("source", cal_note);
+      if (!cal_unread.empty()) r.set("unread", cal_unread);
       return r;
     }
     if (op == "save_calibration") {
@@ -1447,9 +1477,11 @@ class Daemon {
         if (!write_file_atomic(cal_path, text)) return refuse("cannot write " + cal_path + ": " + std::strerror(errno));
       }
       cal = c;
+      cal_unread.clear();
       imu = ImuDecoder(cal.imu_mount_quat);
       cal_note = is_virtual ? "virtual (not written)" : cal_path;
       r.set("text", text);
+      r.set("source", cal_note);
       return r;
     }
     if (op == "estop") {
@@ -1577,6 +1609,8 @@ class Daemon {
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
+    // (angles of the model go through the calibration, and these write it: not with a file that could not be read)
+    if (!cal_unread.empty() && (op == "official" || op == "joints" || op == "calibrate" || op == "undo" || op == "set_dir" || op == "imu_apply")) return refuse(unread());
     if (ops->halted && (op == "goal" || op == "move" || op == "official" || op == "joints" || op == "calibrate" || op == "undo"))
       return refuse("everything was released: hold again (torque on) first");
     if (op == "goal") {

@@ -387,6 +387,8 @@ const I18N_DE = {
   "Puppet follows the duck": "Puppe folgt der Ente", "Duck takes the puppet's pose": "Ente übernimmt die Pose der Puppe",
   "With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose.": "Mit offenem Lehrer (Posieren): die Puppe folgt der echten Ente – Ente loslassen, von Hand posieren, + Keyframe drücken. Oder die echte Ente übernimmt die Pose der Puppe.",
   "Calibration file": "Kalibrierdatei", "Read": "Lesen", "Calibration saved": "Kalibrierung gespeichert",
+  "Calibration file not read": "Kalibrierdatei nicht gelesen", "The duck could not read this file": "Die Ente konnte diese Datei nicht lesen",
+  "Until it is repaired here and saved, the duck moves nothing by it and writes nothing over it.": "Bis sie hier repariert und gespeichert ist, bewegt die Ente nichts danach und überschreibt sie nicht.",
   "/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.": "/etc/robot/feetech-ft5/hd1910-calibration.toml – die Datei, die die Laufzeit der Ente liest.",
   "Enter the duck's address (its name or IP, port 8080).": "Adresse der Ente eingeben (Name oder IP, Port 8080).",
   "Not connected to the duck": "Nicht mit der Ente verbunden", "The duck refused": "Die Ente hat abgelehnt",

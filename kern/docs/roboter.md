@@ -215,7 +215,21 @@ durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemo
   (`lehrer::RobotLog`) für den Abgleich mit der Simulation (`docs/kalibrierung.md`).
 - **Register**: alle 62 Register 0–86 mit Namen, Bereich und Warnungen (ID, Baudrate, Antwortstufe,
   Winkelgrenzen, Schutzbedingungen, Modus, Drehmoment), Schreiben mit EEPROM-Entsperren, Neustart 0x08.
-- **Kalibrierdatei**, **Protokoll** (was jede Operation getan hat).
+- **Kalibrierdatei**: Die Datei wird als das TOML gelesen, das sie ist – in welcher Form eine Laufzeit sie auch
+  geschrieben hat: Blöcke `[[joints]]` (Kern, das Studio des Nachbaus) oder eine Zeile `"joints" = [{ … }, …]` mit
+  Schlüsseln in Anführungszeichen (die Auslieferung der FT6-Laufzeit, `hd1910-calibration.robot.toml`), mit Tabellen
+  anderer Laufzeiten, Listen über mehrere Zeilen, `\r\n`. Geschrieben wird Kerns Form. Drei Fälle, und der Daemon sagt,
+  welcher gilt (`hello`: `calibration`, `calibration_unread`; oben im Panel, rot, wenn die Datei nicht gelesen ist):
+  - gelesen – sie ist die Kalibrierung;
+  - keine Datei – eine neue Ente: die Werkskalibrierung (2048, −1, nichts kalibriert), die erste Kalibrierung legt sie an;
+  - **da, aber nicht lesbar** (nicht zu öffnen, kein TOML, nicht 15 Gelenke in Pollens Reihenfolge): Der Daemon nennt
+    den Grund mit Zeile oder Gelenk. Solange bewegt er nichts nach Werkswerten (Posen, Modellwinkel, Regler: abgelehnt
+    mit dem Grund – nicht mit „nicht freigegeben“) und schreibt nichts über die Datei (Nullpunkte, Richtung,
+    Einbaulage: abgelehnt). Der Abschnitt zeigt die Datei, wie sie ist; dort repariert und gespeichert, gilt sie.
+  Lehnt der Regler ab, weil die gelesene Datei Bewegung nicht erlaubt, nennt er, welcher Eintrag false ist und in
+  welcher Datei. Tests: `robot_calibration_reads_and_writes_as_the_replica` (beide Formen, was abgelehnt wird),
+  `robot_daemon_test.py` `calibration_files` (am Daemon mit einem Pseudo-Terminal als Bus: dort schreibt er).
+- **Protokoll** (was jede Operation getan hat).
 
 ## System
 

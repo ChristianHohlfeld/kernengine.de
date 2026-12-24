@@ -127,6 +127,59 @@ TEST(robot_calibration_reads_and_writes_as_the_replica) {
   std::string bad = kStudioCalibration;
   bad.replace(bad.find("direction = -1"), 14, "direction = 2");
   CHECK(!parse_calibration(bad, s, &err));
+  CHECK(err == "joint 1 (left_hip_yaw): direction: 1 or -1");
+  // The same calibration in the other form this TOML has - quoted keys, the joints as one line of inline tables, as
+  // the FT6 runtime's packaging writes it (hd1910-calibration.robot.toml): the same calibration, to the last digit.
+  // (Read line by line it had no joints: the daemon took the factory values for a calibrated duck.)
+  auto inline_form = [](const Calibration& c) {
+    auto num = [](f64 v) { char b[40]; std::snprintf(b, sizeof b, "%.17g", v); return std::string(b); };
+    auto yes = [](bool v) { return std::string(v ? "true" : "false"); };
+    std::string t = "\"motion_enabled\" = " + yes(c.motion_enabled) + "\n\"imu_mount_verified\" = " + yes(c.imu_mount_verified) + "\n\"imu_mount_quat\" = [" +
+                    num(c.imu_mount_quat[0]) + ", " + num(c.imu_mount_quat[1]) + ", " + num(c.imu_mount_quat[2]) + ", " + num(c.imu_mount_quat[3]) + "]\n\"current_ma_per_count\" = " +
+                    num(c.current_ma_per_count) + "\n\"units_verified\" = " + yes(c.units_verified) + "\n\"joints\" = [";
+    for (std::size_t i = 0; i < c.joints.size(); ++i) {
+      const JointCalibration& j = c.joints[i];
+      t += std::string(i ? ", " : "") + "{ \"name\" = \"" + j.name + "\", \"id\" = " + std::to_string(j.id) + ", \"zero_raw\" = " + std::to_string(j.zero_raw) + ", \"direction\" = " +
+           std::to_string(j.direction) + ", \"calibrated\" = " + yes(j.calibrated);
+      if (j.has_limits) t += ", \"min_rad\" = " + num(j.min_rad) + ", \"max_rad\" = " + num(j.max_rad);
+      t += " }";
+    }
+    return t + "]\n";
+  };
+  Calibration studio, other;
+  CHECK(parse_calibration(kStudioCalibration, studio, &err));
+  const bool inline_read = parse_calibration(inline_form(studio), other, &err);
+  if (!inline_read) std::printf("  the inline form: %s\n", err.c_str());
+  CHECK(inline_read);
+  CHECK(format_calibration(other) == kStudioCalibration);
+  // ... and as a file from another machine: \r\n line ends, comments, a table of another runtime with a list over
+  // several lines before the joints' blocks - theirs, skipped whole
+  std::string foreign;
+  for (char ch : std::string(kStudioCalibration)) foreign += ch == '\n' ? std::string("\r\n") : std::string(1, ch);
+  const std::size_t first_joint = foreign.find("[[joints]]");
+  foreign.insert(first_joint, "# kept by another runtime\r\nimu_bus_protocol = 'ft6'  # a literal string\r\n");
+  foreign += "\r\n[imu_mounts.candidate]\r\nquat = [\r\n  0.5, 0.5,  # two a line\r\n  0.5, 0.5,\r\n]\r\nnote = \"\"\"\r\nthree quotes,\r\ntwo lines\"\"\"\r\n";
+  const bool foreign_read = parse_calibration(foreign, other, &err);
+  if (!foreign_read) std::printf("  the foreign form: %s\n", err.c_str());
+  CHECK(foreign_read);
+  CHECK(format_calibration(other) == kStudioCalibration);
+  // what is not this file says so, with the line or the joint: a list that does not end, a key twice, a flag that is
+  // no flag, a joint too few, a zero outside a turn
+  auto refused = [&](std::string text, const char* why) {
+    Calibration keep = studio;
+    const bool ok = parse_calibration(text, keep, &err);
+    if (ok || err != why) std::printf("  expected '%s', got %s'%s'\n", why, ok ? "a calibration and " : "", err.c_str());
+    return !ok && err == why && format_calibration(keep) == kStudioCalibration;   // (and what was there is left as it was)
+  };
+  const std::string good = kStudioCalibration;
+  CHECK(refused("imu_mount_quat = [1, 0, 0\n" + good, "line 2: expected , or ] in a list"));
+  CHECK(refused(good.substr(0, good.find('\n') + 1) + good, "line 2: 'motion_enabled' is set twice"));
+  CHECK(refused("motion_enabled = \"true\"\n" + good.substr(good.find('\n') + 1), "motion_enabled: true or false"));
+  CHECK(refused(good.substr(0, good.rfind("[[joints]]")), "the file has 14 joints, 15 expected"));
+  std::string far = good;
+  far.replace(far.find("zero_raw = "), 15, "zero_raw = 4202");
+  CHECK(refused(far, "joint 1 (left_hip_yaw): zero_raw: 0-4095"));
+  CHECK(refused("motion_enabled = true junk\n", "line 1: unexpected 'j' after the value"));
   for (const RawRad& v : kRawRad) {
     JointCalibration j;
     j.zero_raw = v.zero;
