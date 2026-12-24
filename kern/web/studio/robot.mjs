@@ -956,7 +956,11 @@ export class RobotPanel {
   renderRows(full = false) {
     if (!this.el || !this.rowEls) return;
     const imu = this.imu;
-    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : this.info ? tr("IMU board: no answer") : "";
+    // (two lines of one width whatever the numbers are - a sign, the same digits: what stands below does not move)
+    const fixed = (v, digits, width) => ((v < 0 ? "-" : "+") + Math.abs(v).toFixed(digits)).padStart(width);
+    const imuText = imu ? `IMU gravity ${imu.gravity.map(v => fixed(v, 2, 5)).join(" ")}${imu.ready ? "" : " (settling)"}\n    gyro    ${imu.gyro.map(v => fixed(v * ROBOT_DEG, 1, 6)).join(" ")} °/s`
+                        : this.info ? tr("IMU board: no answer") : "";
+    if (this.el.rbImu.textContent !== imuText) this.el.rbImu.textContent = imuText;
     const set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
     for (const [id, c] of this.rowEls) {
       const r = this.rows.get(id);
