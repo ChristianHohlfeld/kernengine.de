@@ -30,7 +30,7 @@ const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo 
 const ROBOT_START = {
   zero: ["zero", "First the directions: in Servos hold all, then press + in each row - the joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"), else flip it with ±. Then put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
   imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
-  motion: ["file", "With zeros and IMU done: read the calibration file, set motion_enabled = true and save."],
+  motion: ["file", "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file)."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
   stood: ["walk", "Hold the duck up or put it on a stand, press Walk without a command: it rises and stands for 3 seconds."],
@@ -998,6 +998,19 @@ export class RobotPanel {
     sec.scrollIntoView({block: "start", behavior: "smooth"});
   }
 
+  /** The first start's "Motion allowed": the duck's calibration file says that it may move on its controller
+   *  (motion_enabled) - written here, by one press, in place of editing the file by hand. */
+  async allowMotion() {
+    const file = await this.call("calibration");
+    if (!file.ok) return this.toast(file.error || tr("That did not work."), [], 6000);
+    if (!/motion_enabled\s*=\s*false/.test(file.text)) return this.system();
+    const saved = await this.act("save_calibration", {text: file.text.replace(/motion_enabled\s*=\s*false/, "motion_enabled = true")});
+    if (!saved.ok) return;
+    this.el.rbFile.value = saved.text;
+    this.toast(tr("The duck may move now: Start is on the card above."));
+    this.system();
+  }
+
   renderStart() {
     if (!this.el || this.el.rbStart.contains(document.activeElement) && document.activeElement.id === "rbWeight") return;   // (not under a number being typed)
     const on = !!this.info, list = on && this.overview?.checklist || [];
@@ -1018,6 +1031,7 @@ export class RobotPanel {
       if (mine) next = false;
       let body = "";
       if (c.key === "weight") body = this.weightHtml(mine || !c.done);
+      else if (mine && c.key === "motion") body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons"><button class="btn small go" data-allow type="button">${escHtml(tr("Allow motion"))}</button>${open(section, "Open the file")}</div>`;
       else if (mine) body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons">${open(section)}</div>`;
       html += row(c.done, tr(c.what).replace(/^\d+ /, ""), tr(c.note), body, mine);
     }
@@ -1026,6 +1040,8 @@ export class RobotPanel {
     if (html === this.startHtml) return;   // (nothing changed: the buttons stay the ones under the finger)
     this.el.rbStart.innerHTML = this.startHtml = html;
     for (const b of this.el.rbStart.querySelectorAll("[data-go]")) b.onclick = () => this.go(b.dataset.go);
+    const allow = this.el.rbStart.querySelector("[data-allow]");
+    if (allow) allow.onclick = () => this.allowMotion();
     const copy = this.el.rbStart.querySelector("[data-copy]");
     if (copy) copy.onclick = () => { navigator.clipboard?.writeText(ROBOT_INSTALL).then(() => this.toast(tr("Copied")), () => {}); };
     const save = this.el.rbStart.querySelector("#rbWeightSave"), input = this.el.rbStart.querySelector("#rbWeight");

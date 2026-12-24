@@ -87,9 +87,9 @@ hängt; nichts hier lässt sie laufen.
    Danach „Alle halten“ und die Pose „Null“ anfahren: Die Ente steht so gerade wie eben von Hand.
 4. **IMU-Einbaulage**: die fünf Schritte (ruhig, vor, zurück, links, rechts kippen), die Rückfragen
    abhaken. Danach zeigt die Übersicht „2 IMU-Einbaulage: verifiziert“.
-5. **Freigeben**: Im Abschnitt „Kalibrierdatei“ die Zeile `motion_enabled = false` in
-   `motion_enabled = true` ändern → „Speichern“. Das ist die bewusste Unterschrift unter 1–4; ohne sie
-   und ohne `imu_mount_verified = true` nimmt der Regler die Ente nicht („3 Für die Laufzeit
+5. **Freigeben**: im Schritt „Bewegung freigegeben“ des ersten Starts auf „Bewegung freigeben“ drücken (das
+   schreibt `motion_enabled = true` in die Kalibrierdatei). Das ist die bewusste Unterschrift unter 1–4; ohne sie
+   und ohne `imu_mount_verified = true` nimmt der Regler die Ente nicht („3 Bewegung
    freigegeben“).
 6. **Not-Aus ausprobieren**: „Alle halten“, dann „Alle loslassen“ – alle Servos werden sofort weich
    und bleiben es, bis wieder gehalten wird („5 Not-Aus ausprobiert“). Diesen Knopf ab jetzt blind finden.

@@ -1174,7 +1174,7 @@ class Daemon {
     };
     row("zero", "1 Servo zeros", zeros == kJoints, std::to_string(zeros) + " of 15 calibrated");
     row("imu", "2 IMU mounting", cal.imu_mount_verified, cal.imu_mount_verified ? "verified" : "not verified yet");
-    row("motion", "3 Written for the runtime", cal.motion_enabled, cal.motion_enabled ? "motion allowed" : "motion_enabled = false");
+    row("motion", "3 Motion allowed", cal.motion_enabled, cal.motion_enabled ? "the duck may move" : "not yet");
     row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
     row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");

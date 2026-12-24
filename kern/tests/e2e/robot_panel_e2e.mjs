@@ -102,7 +102,7 @@ await page.click("#rbConnect");
 check(await until(async () => (await steps()).length >= 10), "connected: the duck's checklist is in the first start");
 s = await steps();
 check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined), "installing and connecting are ticked");
-check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Written for the runtime", "Gamepad", "Emergency stop tried",
+check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Motion allowed", "Gamepad", "Emergency stop tried",
       "Stood", "Walked a few steps", "Weighed", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
 check(s.filter(x => x.next).length === 1, "exactly one step is the next");
 check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
@@ -145,15 +145,20 @@ await page.evaluate(() => window.KernStudio.robot.go("servos"));
 await page.click("#rbHoldAll");
 await page.click("#rbRelease");
 check(await until(async () => (await step("Emergency stop tried")).done, 15000), "the emergency stop gets its tick by itself");
-// "Written for the runtime": the calibration file allows motion (the virtual duck's IMU mount is taken as verified here).
-check(!(await step("Written for the runtime")).done, "motion is not allowed yet");
+// "Motion allowed": the calibration file allows motion (the virtual duck's zeros and IMU mount are taken as done here).
+check(!(await step("Motion allowed")).done, "motion is not allowed yet");
 await page.evaluate(() => window.KernStudio.robot.go("file"));
 await page.fill("#rbFile", "");   // (so what is edited below is what this Load brings, not an earlier one's answer arriving late)
 await page.click("#rbLoad");
 check(await until(async () => /motion_enabled/.test(await page.inputValue("#rbFile"))), "the calibration file is read");
-await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/motion_enabled\s*=\s*false/, "motion_enabled = true").replace(/imu_mount_verified\s*=\s*false/, "imu_mount_verified = true"));
+await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/imu_mount_verified\s*=\s*false/, "imu_mount_verified = true").replace(/\bcalibrated\s*=\s*false/g, "calibrated = true"));
 await page.click("#rbSave");
-check(await until(async () => (await step("Written for the runtime")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
+check(await until(async () => (await step("IMU mounting")).done && (await step("Servo zeros")).done, 15000) && !(await step("Motion allowed")).done, "zeros and the IMU's mount taken as done: motion is still not allowed");
+// (allowing motion is one press in the first start - the step's button, once zeros and IMU are done; nobody edits the file for it)
+await page.evaluate(() => window.KernStudio.robot.go("start"));
+check(await until(() => page.locator("#rbStart [data-allow]").isVisible()), "the first start offers to allow motion, by a button");
+await page.click("#rbStart [data-allow]");
+check(await until(async () => (await step("Motion allowed")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
 await page.evaluate(() => window.KernStudio.robot.go("walk"));
 // (The virtual duck's IMU never moves while its legs do - to the pause when lifted it is a duck held in the air,
 // and under velstand, kern_robotd's default, that pause is on: here it is switched off, as for a duck on a stand.)

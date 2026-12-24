@@ -129,7 +129,7 @@ zu tun ist, und *Öffnen* bringt zum Abschnitt des Panels, der es tut.
 
 1. **Kern auf der Ente installieren** – der Befehl von oben zum Kopieren (solange keine Ente verbunden ist).
 2. **Mit der Ente verbinden** – den Link öffnen, den der Installer ausgibt (Abschnitt „Zugang“).
-3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Für die Laufzeit freigegeben** (`motion_enabled`),
+3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Bewegung freigegeben** (ein Knopf im Schritt, sobald Nullpunkte und IMU fertig sind: „Bewegung freigeben“ schreibt `motion_enabled = true` in die Kalibrierdatei – niemand ändert dafür die Datei von Hand),
    6. **Gamepad** (optional: hält die anderen nie auf), 7. **Not-Aus ausprobiert** (*Alle loslassen*),
    8. **Gestanden** (3 s auf Kerns Regler), 9. **Ein paar Schritte gelaufen** (5 s) – die Checkliste des Daemons.
 10. **Gewogen** – die Anzeige der Waage (kg, 0,5 bis 1,5; `weight`). Daneben steht, wofür das Laufnetz
