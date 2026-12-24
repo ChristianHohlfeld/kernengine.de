@@ -6,6 +6,7 @@
 // tools/compile_kit.sh). Nothing is kept between two compilations but the tools themselves, as they were fetched.
 //
 //   postMessage({id, input})  ->  {id, ok: true, bytes, seconds} | {id, ok: false, error}
+//   postMessage({warm: true})  ->  nothing: the compiler is fetched and ready before the first Blueprint changes
 //   input: the JSON text projectClassesInput gives ({level, project, levelPath, declared})
 //
 // It lies in the compiler's folder (tools/build_compiler.sh) with llvm/, compile_kit.tar.gz and classes.wasm beside it.
@@ -58,8 +59,12 @@ function untar(bytes) {
   return tree;
 }
 
-async function load() {
-  if (tools) return tools;
+// (once: a compilation asked for while the compiler is still being fetched waits for that fetch - no second one)
+let loading = null;
+function load() {
+  return loading ??= fetched().catch(error => { loading = null; throw error; });
+}
+async function fetched() {
   const base = new URL("./", import.meta.url);
   const {runClang} = await import(new URL("llvm/bundle.js", base).href);
   // LLVM itself (104 MB), fetched here, before the first run: runClang's own first step (the driver, -###) would fetch it
@@ -77,7 +82,8 @@ async function load() {
   return tools;
 }
 
-self.onmessage = async ({data: {id, input}}) => {
+self.onmessage = async ({data: {id, input, warm}}) => {
+  if (warm) { load().catch(() => {}); return; }   // (what failed fails again, and is said, when something is compiled)
   const started = performance.now();
   let log = "";
   const stderr = bytes => { if (bytes) log += new TextDecoder().decode(bytes); };

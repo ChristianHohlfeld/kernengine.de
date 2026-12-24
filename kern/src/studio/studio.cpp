@@ -921,10 +921,7 @@ bool Studio::play(game::SimMode mode, bool level) {
   if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
     std::string names;
     for (const std::string& n : missing) names += (names.empty() ? "" : ", ") + n;
-    if (classes_failed_ == classes_state()) {   // (compiled and failed for this state: nothing to wait for - the log says why)
-      report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " cannot start: the classes of " + names + " could not be compiled", "error");
-      return false;
-    }
+    if (classes_failed_ == classes_state()) ++classes_attempt_;   // (asked again: compiled again - the log said why it failed)
     play_after_classes_ = AfterClasses{false, mode, level, {}};
     report(std::string(mode == game::SimMode::play ? "Play" : "Simulate") + " starts once the classes of " + names + " are compiled");
     return true;
