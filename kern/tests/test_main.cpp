@@ -23,6 +23,7 @@
 #include "kern/game/runtime.h"
 #include "kern/game/program.h"
 #include "kern/game/project.h"
+#include "kern/game/twin.h"
 #include "kern/game/walker.h"
 #include "kern/lehrer/env.h"
 #include "kern/lehrer/nn.h"
@@ -23544,6 +23545,126 @@ TEST(micro_duck_twin_figure_stands_as_the_body_says) {
   CHECK(length(before.translation() - after.translation()) == 0.0f);   // (it stays where it was set: nothing moves it)
   // (a duck with joints and a controller is no figure)
   CHECK(!a.world->set_walker_figure(duck, body));
+}
+
+namespace {
+// A twin of a duck that is simulated itself: the "real" duck walks under its controller in a world of its own and
+// says each control tick what kern_robotd says of the real one (op "twin") - what it measured when the tick began,
+// what its servos were told in it. `real`: what the real duck has other than the twin's model of it.
+struct TwinRun {
+  std::vector<game::TwinDifference> difference;
+  i32 windows = 0, lost = 0;
+  f32 walked = 0, place_off = 0;   // m: how far the real duck went, how far its figure is from it at the end
+  f32 figure_off = 0;              // m (the level's size): the figure's links against the real duck's, the place taken out
+};
+TwinRun twin_of_a_simulated_duck(const std::function<void(game::Level&, game::ActorId)>& real, i32 ticks, i32 drop_tick = -1) {
+  GameFixture r, t;
+  game::ActorId duck = 0, figure = 0, ghost = 0;
+  game::Level lr = hd1910_duck_level(duck);
+  if (real) real(lr, duck);
+  game::Level lt = game::Twin::stage("hd1910", 0.82f, figure, ghost);
+  r.world->sync(lr);
+  t.world->sync(lt);
+  CHECK(r.world->start(lr, game::SimMode::play) && t.world->start(lt, game::SimMode::simulate));
+  game::Twin twin;
+  CHECK(twin.begin(*t.world, figure, ghost));
+  game::PlayInput in;
+  game::GameWorld::WalkerBody first, body;
+  TwinRun out;
+  for (i32 tick = 0; tick < ticks; ++tick) {
+    in.move_y = tick > 60 ? 0.6f : 0.0f;
+    in.move_x = tick > 300 ? 0.4f : 0.0f;
+    CHECK(r.world->walker_tick_due(duck));
+    CHECK(r.world->walker_body(duck, body));
+    if (tick == 0) first = body;
+    game::TwinTick m;
+    m.tick = static_cast<u32>(tick);
+    m.attitude = body.rotation;
+    m.gyro = Quat{-body.rotation.x, -body.rotation.y, -body.rotation.z, body.rotation.w}.rotate(body.spin);
+    for (i32 j = 0; j < 14; ++j) {
+      m.joint[j] = body.joint[j] + game::micro_duck_joint(j).home;
+      m.speed[j] = body.joint_speed[j];
+    }
+    r.world->step_once(in);   // (the tick's first step: its controller commands)
+    game::GameWorld::WalkerOutput told;
+    CHECK(r.world->walker_output(duck, told));
+    CHECK(told.gain == 0);    // (it walks: the servos' own P)
+    std::memcpy(m.target, told.target, sizeof m.target);
+    if (tick != drop_tick) CHECK(twin.tick(m));
+    while (!r.world->walker_tick_due(duck)) r.world->step_once(in);
+    if (tick == ticks - 1) {
+      // The figure stands as the real duck did when the tick began.
+      Mat4 trunk_real, trunk_figure;
+      CHECK(t.world->actor_matrix(figure, trunk_figure));
+      out.place_off = length(Vec3{twin.real().position.x - (body.position.x - first.position.x), twin.real().position.y - (body.position.y - first.position.y), 0});
+      out.walked = length(Vec3{body.position.x - first.position.x, body.position.y - first.position.y, 0});
+    }
+  }
+  out.difference = twin.differences();
+  out.windows = twin.windows();
+  out.lost = twin.lost();
+  CHECK(static_cast<i32>(twin.last_window().size()) == twin.window());
+  return out;
+}
+f32 largest_joint_rms(const game::TwinDifference& d) {
+  f32 most = 0;
+  for (const game::TwinSpread& s : d.joint) most = max_of(most, s.rms);
+  return most;
+}
+}  // namespace
+
+TEST(micro_duck_twin_of_the_same_duck_finds_next_to_nothing) {
+  // The twin's floor: a real duck that is exactly the twin's model. What the ghost still does differently is what
+  // the twin itself adds - the real duck's place and speed taken from its support, its servos' state not carried
+  // over. Every difference found on a real duck is to be read against this.
+  LehrersVelstand velstand;
+  const TwinRun run = twin_of_a_simulated_duck({}, 500);
+  CHECK(run.difference.size() == 25 && run.windows >= 18 && run.lost == 0);
+  const game::TwinDifference &one = run.difference[0], &five = run.difference[4], &whole = run.difference[24];
+  std::printf("  the same duck, %d windows of 25 ticks: joints (largest rms) %.2e / %.2e / %.2e rad after 1 / 5 / 25 ticks; pitch %.2e / %.2e / %.2e rad "
+              "(mean after 25: %+.2e), roll %.2e rad; its place by its support %.1f mm off after %.2f m; the ghost %.1f mm from it after 25 ticks\n",
+              run.windows, static_cast<f64>(largest_joint_rms(one)), static_cast<f64>(largest_joint_rms(five)), static_cast<f64>(largest_joint_rms(whole)),
+              static_cast<f64>(one.tilt[1].rms), static_cast<f64>(five.tilt[1].rms), static_cast<f64>(whole.tilt[1].rms), static_cast<f64>(whole.tilt[1].mean),
+              static_cast<f64>(whole.tilt[0].rms), static_cast<f64>(run.place_off * 1000), static_cast<f64>(run.walked),
+              static_cast<f64>(1000 * std::sqrt(whole.place[0].rms * whole.place[0].rms + whole.place[1].rms * whole.place[1].rms)));
+  CHECK(one.windows == run.windows + 1 || one.windows == run.windows);
+  CHECK(run.walked > 0.5f);
+  CHECK(run.place_off < 0.1f * run.walked);
+  // (measured: joints 6.3e-03 rad, roll 8.6e-03, pitch 2.0e-02 with a mean of +1.3e-02 - the ghost's speed over the
+  // floor is the support's, not the body's own, and its servos' state is its own. A duck whose trunk weight sits
+  // 20 mm elsewhere shows 3.3e-01: the test below.)
+  CHECK(largest_joint_rms(whole) < 0.015f);
+  CHECK(whole.tilt[0].rms < 0.03f && whole.tilt[1].rms < 0.04f);
+}
+
+TEST(micro_duck_twin_finds_a_duck_whose_weight_sits_elsewhere) {
+  // What the twin is for: a real duck that is not the model. Its trunk's weight 20 mm further back, then 20 mm
+  // further forward - the ghost, built as the model, pitches the other way each time, and by more than the floor.
+  LehrersVelstand velstand;
+  f32 pitch[2] = {}, rms[2] = {};
+  for (i32 k = 0; k < 2; ++k) {
+    const f32 shift = k == 0 ? -0.02f : 0.02f;
+    const TwinRun run = twin_of_a_simulated_duck([&](game::Level& l, game::ActorId duck) {
+      game::DuckVariation v;
+      v.trunk_com = {shift, 0, 0};
+      game::vary_micro_duck(l, duck, v);
+    }, 300);
+    CHECK(run.difference.size() == 25 && run.windows >= 10);
+    pitch[k] = run.difference[24].tilt[1].mean;
+    rms[k] = run.difference[24].tilt[1].rms;
+    std::printf("  the real duck's trunk weight %+.0f mm along x: the ghost's pitch after 25 ticks %+.2e rad in the mean (rms %.2e), %d windows\n",
+                static_cast<f64>(shift * 1000), static_cast<f64>(pitch[k]), static_cast<f64>(rms[k]), run.windows);
+  }
+  CHECK(pitch[0] * pitch[1] < 0);                              // (one way, then the other)
+  CHECK(std::fabs(pitch[0]) > 0.15f && std::fabs(pitch[1]) > 0.15f);   // (measured 0.33 and 0.35; the floor is 0.013: the test above)
+}
+
+TEST(micro_duck_twin_after_a_lost_tick_begins_a_window_anew) {
+  LehrersVelstand velstand;
+  const TwinRun run = twin_of_a_simulated_duck({}, 200, 120);
+  CHECK(run.lost == 1);
+  CHECK(run.windows >= 6);
+  CHECK(largest_joint_rms(run.difference[24]) < 0.015f);   // (no window measured across the gap)
 }
 
 TEST(micro_duck_controller_fed_as_kern_robotd_on_the_hd1910_duck_commands_the_same) {
