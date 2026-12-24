@@ -429,6 +429,244 @@ std::string run_page(kern::robot::ServoOps& ops, kern::robot::VirtualBus& vb, co
 }
 }  // namespace robot_cases
 
+// The IMU board's place in the sync read is found on the bus: the replica's firmware answers when it is last, the FT6
+// board (firmware 6.0) only when it is first - each silent at the other place, though both answer a ping. On a real
+// duck with the FT6 board the daemon read "last" and had no IMU (24.12.2026).
+TEST(robot_finds_where_its_imu_board_answers) {
+  using namespace kern::robot;
+  kern::u8 ids[kJoints];
+  for (int i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  const kern::f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  struct Case { VirtualImu::Answers answers; ImuPlace place; int last_ok, first_ok; };
+  for (const Case c : {Case{VirtualImu::Answers::not_first, ImuPlace::last, 10, 0}, Case{VirtualImu::Answers::first, ImuPlace::first, 0, 10},
+                       Case{VirtualImu::Answers::anywhere, ImuPlace::last, 10, 10}}) {
+    VirtualBus vb{kern::Span<const kern::u8>(ids), true};
+    vb.imu()->set(gyro, q, 1);
+    vb.imu()->answers = c.answers;
+    if (c.answers == VirtualImu::Answers::first) vb.imu()->be_ft6();   // (the board that answers first is the FT6 one, as its source has it)
+    Bus bus(vb);
+    CHECK(bus.ping(kImuId) >= 0);   // (a ping says nothing about the place)
+    const ImuFound found = find_imu_place(bus, kern::Span<const kern::u8>(ids));
+    CHECK(found.answers() && found.place == c.place && found.last_ok == c.last_ok && found.first_ok == c.first_ok && found.rounds == 10);
+    // the ids as asked: the servos in their order, the board at its place
+    const std::vector<kern::u8> asked = state_ids(kern::Span<const kern::u8>(ids), found.place);
+    CHECK(asked.size() == kJoints + 1 && asked[found.place == ImuPlace::first ? 0 : kJoints] == kImuId && asked[found.place == ImuPlace::first ? 1 : 0] == kJointIds[0]);
+    // read at that place: the board and every joint, each joint's angle its own
+    Calibration cal = Calibration::factory();
+    cal.joints[3].zero_raw = 2000;
+    Robot robot(bus, cal);
+    robot.set_imu_place(found.place);
+    Sensors s;
+    CHECK(robot.read(s) && s.imu_ok);
+    CHECK_NEAR(s.positions[0], 0.0, 1e-12);
+    CHECK_NEAR(s.positions[3], -48 * 6.283185307179586 / 4096, 1e-12);
+    CHECK_NEAR(s.imu.gravity[2], -1.0, 1e-3);
+    // at the other place the board is silent - and the joints are still read, each in its own slot
+    if (c.answers != VirtualImu::Answers::anywhere) {
+      robot.set_imu_place(found.place == ImuPlace::first ? ImuPlace::last : ImuPlace::first);
+      Sensors other;
+      CHECK(!robot.read(other) && !other.imu_ok);
+      bool joints = true;
+      for (int i = 0; i < kJoints; ++i) joints = joints && other.joint_ok[i];
+      CHECK(joints);
+      CHECK_NEAR(other.positions[3], -48 * 6.283185307179586 / 4096, 1e-12);
+    }
+  }
+  // no board at all: nothing answers at either place, and the place stays the usual one
+  VirtualBus bare{kern::Span<const kern::u8>(ids)};
+  Bus bus(bare);
+  const ImuFound none = find_imu_place(bus, kern::Span<const kern::u8>(ids), 3);
+  CHECK(!none.answers() && none.place == ImuPlace::last && none.rounds == 3);
+}
+
+// What the IMU board answers is checked before anything of it is used (ImuDecoder::decode_reply), with either kind
+// of board: its status, its reserved byte, a quaternion that is one, a read in time, a sample that is new. An answer
+// that fails is no IMU - Robot::read says so, hands nothing of it on, and takes the next good one again.
+TEST(robot_takes_no_imu_data_that_is_not_valid_and_new) {
+  using namespace kern::robot;
+  kern::u8 ids[kJoints];
+  for (int i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  const kern::f64 gyro[3] = {0.1, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  for (const bool ft6 : {false, true}) {
+    VirtualBus vb{kern::Span<const kern::u8>(ids), true};
+    VirtualImu& board = *vb.imu();
+    board.set(gyro, q, 200);
+    if (ft6) board.be_ft6();
+    else board.answers = VirtualImu::Answers::not_first;
+    Bus bus(vb);
+    Robot robot(bus, Calibration::factory());
+    robot.set_imu_place(find_imu_place(bus, kern::Span<const kern::u8>(ids)).place);
+    CHECK(robot.imu_place() == (ft6 ? ImuPlace::first : ImuPlace::last));
+    Sensors s;
+    CHECK(robot.read(s) && s.imu_ok && robot.imu().refused().empty());
+    CHECK_NEAR(s.imu.gravity[2], -1.0, 1e-3);
+    // every fault of the block, one at a time: refused with its reason, nothing of it in the sensors; healed: taken
+    auto refused = [&](const char* why) {
+      Sensors bad;
+      bad.imu.gravity[2] = 123;   // (what the caller had stays what it was)
+      const bool read = robot.read(bad);
+      bool joints = true;
+      for (int i = 0; i < kJoints; ++i) joints = joints && bad.joint_ok[i];
+      const bool as_said = robot.imu().refused().find(why) != std::string::npos;
+      if (!as_said) std::printf("  %s board: expected '%s', the reason is '%s'\n", ft6 ? "FT6" : "replica", why, robot.imu().refused().c_str());
+      return !read && !bad.imu_ok && bad.imu.gravity[2] == 123 && joints && as_said;
+    };
+    auto healed = [&] {
+      Sensors good;
+      const bool ok = robot.read(good) && good.imu_ok && robot.imu().refused().empty();
+      if (!ok) std::printf("  %s board: not taken again: '%s'\n", ft6 ? "FT6" : "replica", robot.imu().refused().c_str());
+      return ok;
+    };
+    for (const auto& [bit, why] : std::initializer_list<std::pair<int, const char*>>{{0x01, "status bit 0"}, {0x02, "its sample is old"}, {0x04, "status bit 2"}, {0x10, "does not have"}, {0x80, "does not have"}}) {
+      board.r[69] = static_cast<kern::u8>(bit);
+      CHECK(refused(why));
+      board.r[69] = 0;
+      CHECK(healed());
+    }
+    board.r[69] = 0x08;   // (five or more samples since the read before: the reader's pace, nothing against the data)
+    CHECK(healed());
+    board.r[69] = 0;
+    board.r[70] = 1;
+    CHECK(refused("reserved byte"));
+    board.r[70] = 0;
+    CHECK(healed());
+    // no orientation; a quaternion longer than a unit's; one that is not a number
+    const kern::u8 kept[6] = {board.r[62], board.r[63], board.r[64], board.r[65], board.r[66], board.r[67]};
+    for (int at = 62; at < 68; ++at) board.r[at] = 0;
+    CHECK(refused(ft6 ? "status bit 0" : "all zero"));   // (the FT6 firmware says it itself: not ready)
+    for (int at = 62; at < 68; at += 2) { board.r[at] = 0x00; board.r[at + 1] = 0x3C; }   // binary16 1.0 three times: 3 squared
+    CHECK(refused("longer than a unit"));
+    board.r[62] = 0x00; board.r[63] = 0x7E;   // binary16 NaN
+    CHECK(refused("not a number"));
+    for (int at = 62; at < 68; ++at) board.r[at] = kept[at - 62];
+    CHECK(healed());
+    // a read that took too long brings data that may be too old by now (20 ms with the board's own 30: 50)
+    vb.latency_ms = 20;
+    CHECK(healed());
+    vb.latency_ms = 20.5;
+    CHECK(refused("its read took 20.5 ms"));
+    vb.latency_ms = 0;
+    CHECK(healed());
+    // a sensor that has stopped. The same sample at reads a few milliseconds apart is still new (samples come
+    // 120 a second, reads may come closer); the same one for over 30 ms is not - the FT6 board says so itself, of
+    // the replica's this side's clock says it.
+    vb.sleep_ms(10);
+    CHECK(healed());
+    board.counting = false;
+    CHECK(healed());
+    vb.sleep_ms(5);
+    CHECK(healed());
+    vb.sleep_ms(15);
+    CHECK(healed());            // 20 ms (the FT6 board's newest sample may itself be up to 8.3 ms old by then: under 30)
+    vb.sleep_ms(20);
+    CHECK(refused(ft6 ? "its sample is old" : "the sensor has stopped"));   // 40 ms
+    CHECK(refused(ft6 ? "its sample is old" : "the sensor has stopped"));
+    board.counting = true;
+    Sensors first_again;
+    robot.read(first_again);    // (it runs again from here: this read still finds the old sample)
+    vb.sleep_ms(10);
+    CHECK(healed());
+  }
+  // The rule of new by this side's clock, at the decoder: one sample read again and again is new for 30 ms from
+  // when its count was first seen, and never longer; ready() counts samples, not reads of the same one.
+  VirtualImu block;
+  block.set(gyro, q, 254);
+  Reply one;
+  one.status = Status::ok; one.id = kImuId;
+  one.params.assign(block.r.begin() + 56, block.r.begin() + 71);
+  ImuDecoder fresh;
+  ImuData d;
+  CHECK(fresh.decode_reply(one, d, 1000));
+  CHECK(fresh.decode_reply(one, d, 1002) && fresh.decode_reply(one, d, 1030));
+  CHECK(!fresh.decode_reply(one, d, 1030.5) && fresh.refused() == "the same sample for 30.5 ms (counter 254): the sensor has stopped");
+  for (int k = 0; k < 40; ++k) CHECK(!fresh.decode_reply(one, d, 1040 + k));
+  CHECK(!fresh.ready());
+  for (int k = 0; k < 24; ++k) { ++one.params[12]; CHECK(fresh.decode_reply(one, d, 1100 + 20 * k)); }   // (255, then 0: the count wraps)
+  CHECK(fresh.ready() && one.params[12] == 22);   // (25 samples)
+  // an answer that is not the block: another id, another length, an error with it, none
+  Reply wrong = one;
+  wrong.id = 20;
+  CHECK(!fresh.decode_reply(wrong, d, 2000) && fresh.refused().find("not the board's") != std::string::npos);
+  wrong = one; wrong.params.pop_back();
+  CHECK(!fresh.decode_reply(wrong, d, 2000) && fresh.refused().find("not the block's 15") != std::string::npos);
+  wrong = one; wrong.error = 0x20;
+  CHECK(!fresh.decode_reply(wrong, d, 2000) && fresh.refused().find("reports an error") != std::string::npos);
+  CHECK(!fresh.decode_reply(Reply{}, d, 2000) && fresh.refused() == "no answer");
+}
+
+// The virtual FT6 board is the firmware on Chris's duck as its source has it (kissqy/microduck-kissqy,
+// microduck-hd1910/firmware/firmware/imu-source: ft_imu.c, ft_fast_sync.c, ft_imu.h; the host's side:
+// duck-control/src/feetech.rs) - what Kern's checks are tested against is that board, not a likeness of the
+// replica's.
+TEST(robot_virtual_ft6_board_is_the_firmwares_source) {
+  using namespace kern::robot;
+  kern::u8 ids[kJoints];
+  for (int i = 0; i < kJoints; ++i) ids[i] = kJointIds[i];
+  const kern::f64 gyro[3] = {0, 0.2, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  VirtualBus vb{kern::Span<const kern::u8>(ids), true};
+  VirtualImu& board = *vb.imu();
+  board.set(gyro, q, 0);
+  board.be_ft6();
+  Bus bus(vb);
+  // its identity (ft_imu_handle: {6, 0, 0, 0, 0xf2, 200, 0}) - what the daemon's search shows as firmware 6.0, model 0.242
+  CHECK(bus.ping(kImuId) >= 0);
+  const Reply identity = bus.read(kImuId, 0, 7);
+  CHECK(identity.ok() && identity.error == 0 && identity.params == (std::vector<kern::u8>{6, 0, 0, 0, 0xf2, 200, 0}));
+  // a sync read: answered with id 200 as the first id only
+  const std::vector<kern::u8> first = state_ids(kern::Span<const kern::u8>(ids), ImuPlace::first), last = state_ids(kern::Span<const kern::u8>(ids), ImuPlace::last);
+  CHECK(bus.sync_read(kern::Span<const kern::u8>(first), 56, 15)[0].ok());
+  CHECK(!bus.sync_read(kern::Span<const kern::u8>(last), 56, 15)[kJoints].ok());
+  // what it serves: the identity, the block at 56-70, the diagnostic at 124-143; another range: error 8, no data
+  const Reply other = bus.read(kImuId, 40, 2);
+  CHECK(other.error == 8 && other.params.empty());
+  CHECK(bus.read(kImuId, 56, 16).error == 8 && bus.read(kImuId, 6, 2).error == 8);
+  auto block_now = [&] { return bus.read(kImuId, 56, 15).params; };
+  auto diagnostic = [&] { return bus.read(kImuId, 124, 20).params; };
+  auto sequence = [&] { const std::vector<kern::u8> g = diagnostic(); return static_cast<kern::u32>(g[12] | g[13] << 8 | g[14] << 16 | static_cast<kern::u32>(g[15]) << 24); };
+  // the block: the 12 bytes of data, the counter (the sequence's low byte), the status, a reserved 0
+  std::vector<kern::u8> b = block_now();
+  CHECK(b.size() == 15 && std::equal(b.begin(), b.begin() + 12, board.r.begin() + 56) && b[13] == 0 && b[14] == 0);
+  const std::vector<kern::u8> g = diagnostic();
+  CHECK(g.size() == 20 && std::equal(g.begin(), g.begin() + 12, board.r.begin() + 56) && g[18] == 1 && g[19] == 1 && g[12] == b[12]);
+  // a new quaternion 120 times a second: the sequence after a second, the counter its low byte through 255 -> 0
+  const kern::u32 before = sequence();
+  vb.sleep_ms(1000);
+  CHECK(sequence() - before == 120);
+  vb.sleep_ms(1500);
+  b = block_now();
+  CHECK(b[12] == static_cast<kern::u8>(sequence()) && sequence() > 255);
+  // the status, worked out as the answer goes out (ft_imu_compact_status): bit 3 when five or more samples came
+  // since the read before - not with four
+  vb.sleep_ms(4 * 1000.0 / 120 + 1);
+  CHECK(block_now()[13] == 0);
+  vb.sleep_ms(5 * 1000.0 / 120 + 1);
+  CHECK(block_now()[13] == 0x08);
+  CHECK(block_now()[13] == 0);
+  // its sensor stops: the counter stands, and once its newest sample is older than 30 ms it says so (bit 1)
+  board.counting = false;
+  const kern::u8 stood = block_now()[12];
+  vb.sleep_ms(22);   // (the newest sample may itself be up to 8.3 ms old)
+  b = block_now();
+  CHECK(b[12] == stood && b[13] == 0);
+  vb.sleep_ms(9);
+  b = block_now();
+  CHECK(b[12] == stood && b[13] == 0x02);
+  const std::vector<kern::u8> late = diagnostic();
+  CHECK((late[16] | late[17] << 8) > 30);
+  // and runs again: the next sample, new
+  board.counting = true;
+  CHECK(block_now()[13] == 0x02);   // (it runs again from here: the next sample is still to come)
+  vb.sleep_ms(10);
+  b = block_now();
+  CHECK(b[12] != stood && static_cast<kern::u8>(b[12] - stood) <= 2 && b[13] == 0);   // (10 ms: one sample or two)
+  // no quaternion yet: not ready (bit 0), in the block and in the diagnostic
+  for (int at = 62; at < 68; ++at) board.r[at] = 0;
+  CHECK(block_now()[13] == 0x01 && diagnostic()[18] == 0);
+  // nothing is written to it (ft_imu_handle: error 0x40)
+  const kern::u8 one_byte[1] = {1};
+  CHECK(bus.write(kImuId, 40, kern::Span<const kern::u8>(one_byte)) == 0x40);
+}
+
 TEST(robot_servo_page_is_byte_identical_to_the_studio) {
   using namespace robot_cases;
   using namespace kern::robot;

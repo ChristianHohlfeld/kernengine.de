@@ -317,6 +317,75 @@ def drives(exe):
     check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
 
 
+def imu_board_places(exe):
+    """The IMU board's place in the sync read (kern/robot ImuPlace): the daemon finds it on the bus when it starts. The
+    FT6 board answers only as the first id, the replica's firmware not as the first; with either the daemon has its
+    IMU, says where the board answers, and the controller takes the duck."""
+    for kind, place in (("first", "first"), ("last", "last")):
+        journal = os.path.join(tempfile.mkdtemp(prefix="robotd-journal-"), "stderr")
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=open(journal, "w"), text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+            found = next((l.strip() for l in open(journal) if "IMU board" in l), "")
+            check(f"the IMU board answers {place} in the sync read (10 of 10 there, 0 of 10" in found, f"a board that answers only {place}: found there, and said ({found})")
+            ws = Ws(port)
+            if kind == "first":   # (the FT6 board, as its firmware's source has it: what the search shows on Chris's duck)
+                board = next((f for f in ws.op("find").get("found", []) if f.get("id") == 200), {})
+                check(board.get("kind") == "imu" and board.get("firmware") == "6.0" and board.get("model") == "0.242", f"the board that answers first is the FT6 one: firmware 6.0, model 0.242 ({board})")
+            s = ws.op("state")
+            check("imu" in s and len(s["rows"]) == 15 and all(r["at"] for r in s["rows"]) and abs(s["imu"]["gravity"][2] + 1) < 1e-3, f"... the state has the IMU and all 15 servos ({s.get('imu')})")
+            check(allow_motion(ws) and ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "... and the controller takes the duck")
+            time.sleep(1.5)
+            check(ws.op("state")["walking"], "... which stays on it")
+            ws.op("walk", on=0)
+        finally:
+            d.kill()
+
+
+def imu_data_is_checked(exe):
+    """What the IMU board answers is checked before it is used (kern/robot ImuDecoder::decode_reply), with either kind
+    of board - the FT6 one as its firmware's source has it ("first"), the replica's ("last"): a fault of the block - its
+    status, no orientation, a sensor that stopped - is no IMU. The state says so with the reason, the controller does
+    not take the duck, and one that has it lets go within a second. A page that asks often is no fault: the same
+    sample at two reads a few milliseconds apart is still new."""
+    for kind in ("first", "last"):
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            check(allow_motion(ws) and "imu" in ws.op("state"), f"board {kind}: its data is good and shown")
+            quick = [ws.op("state") for _ in range(20)]   # (as fast as the bus goes: closer than the board's samples come)
+            check(all("imu" in q and "imu_refused" not in q for q in quick), f"board {kind}: asked 20 times in a row, its data is taken every time")
+            stopped = "its sample is old" if kind == "first" else "the sensor has stopped"   # (the FT6 board says it itself, of the replica's the daemon's clock does)
+            for fault, why in (({"status": 2}, "its sample is old"), ({"status": 4}, "status bit 2"), ({"zero": True}, "no orientation yet"), ({"stuck": True}, stopped)):
+                ws.op("virtual_imu", **fault)
+                if "stuck" in fault:   # (its last sample is still new - and 40 ms on, with no new one, it is not)
+                    check("imu" in ws.op("state"), f"board {kind}: the sample the sensor left when it stopped is still taken")
+                    ws.op("virtual_imu", ms=40)
+                states = [ws.op("state") for _ in range(5)]
+                s = states[-1]
+                check("imu" not in s and why in s.get("imu_refused", ""), f"board {kind}, {fault}: the state shows no IMU data and says why ({s.get('imu_refused')})")
+                no = ws.op("walk", on=1, twist=[0, 0, 0])
+                check(not no["ok"] and "the IMU board" in no["error"] and why in no["error"] and not ws.op("state")["walking"], f"... the controller does not take the duck ({no.get('error')})")
+                ws.op("virtual_imu", status=0, zero=False, stuck=False)
+                ws.op("virtual_imu", ms=20)   # (a sensor that runs again has its next sample within 1/120 s)
+                ws.op("state")   # (the replica's board hands out its old count once more before it goes on)
+                check("imu" in ws.op("state") and "imu_refused" not in ws.op("state"), "... and healed, the data is shown again")
+            # on its controller, then the sensor stops: released, with the reason
+            check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], f"board {kind}: the controller takes the duck with good data")
+            time.sleep(1.5)
+            ws.op("virtual_imu", stuck=True)
+            time.sleep(1.5)
+            s = ws.op("state")
+            check(not s["walking"] and "the IMU board's data stopped being usable" in s.get("walk_ended", "") and stopped in s.get("walk_ended", ""),
+                  f"... a sensor that stops under the controller ends it within a second, and says why ({s.get('walk_ended')})")
+        finally:
+            d.kill()
+
+
 def allow_motion(ws):
     """A calibration file that allows motion (the replica runtime's gates), written to the duck."""
     text = ws.op("calibration")["text"]
@@ -504,6 +573,8 @@ def main():
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
+    imu_board_places(exe)
+    imu_data_is_checked(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

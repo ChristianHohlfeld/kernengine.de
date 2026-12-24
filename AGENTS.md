@@ -125,6 +125,33 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
    einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
    Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
+   Die IMU-Platine und ihr Platz (24.12.2026): Auf Chris' Ente meldete das Panel „IMU board: no answer“, obwohl
+   die Platine (ID 200, Firmware 6.0, Modell 0.242 – „FT6“) auf einen Ping antwortet: Sie antwortet in der
+   Sammelabfrage nur als erste ID, der Daemon fragte sie als letzte (so antwortet die Firmware der Replik). Der
+   Fix dafür lag seit dem 21.12. nur in mags lokaler Kopie (/opt/kern-lehrer, uncommittet, mit vielen weiteren
+   Änderungen) und im Binary auf der Ente; der Installer ersetzte es durch das veröffentlichte ohne ihn. Jetzt
+   findet der Daemon den Platz am Bus (`find_imu_place`, `ImuPlace` in `kern/include/kern/robot/robot.h`: je zehn
+   Abfragen an beiden Plätzen, beim Start und wenn die Platine drei Sekunden schweigt) und sagt ihn. Geprüft am
+   Simulator mit beiden Arten von Platine (`robot_finds_where_its_imu_board_answers`, `imu_board_places` in
+   `robot_daemon_test.py`); an der echten Ente erst mit dem Hardware-Test des Branches.
+   Was die Platine antwortet, wird geprüft, bevor es benutzt wird (Chris: „Das, was die IMU liefert, muss geprüft
+   sein … hundert Prozent korrekt“; „Prüfung + Tests an genau dieser FT6-Quelle ausrichten“): `ImuDecoder::decode_reply`
+   nach den Regeln, wie die Quelle der Platine auf Chris' Ente sie hat – kissqy/microduck-kissqy,
+   `microduck-hd1910/firmware/firmware/imu-source` (`ft_imu.c`, `ft_fast_sync.c`) und der Host
+   `duck-control/src/feetech.rs`; die Tabelle mit Herkunft jeder Regel steht in `kern/docs/roboter.md`. Gegenüber der
+   ersten Fassung (jede wiederholte Probe abgelehnt) aus der Quelle gelernt: Statusbit 1 heißt bei FT6 „Probe älter
+   als 30 ms beim Senden“; Bit 3 ist das Tempo des Lesers; der Host verlangt die Abfrage in 20 ms (50 ms mit den 30
+   der Platine); und derselbe Zählerstand bei zwei nahen Abfragen ist kein Fehler (120 Proben je Sekunde) – Kern
+   misst darum die Zeit, die der Zähler steht (über 30 ms: abgelehnt), statt Abfragen zu zählen. Die virtuelle
+   FT6-Platine ist die Firmware nach ihrer Quelle (`VirtualImu::be_ft6`; `robot_virtual_ft6_board_is_the_firmwares_source`).
+   Der Regler startet erst nach vier guten Abfragen über 60 ms; ein Takt ohne gültige Probe fragt das Netz nicht, 25
+   davon beenden ihn mit dem Grund (`robot_takes_no_imu_data_that_is_not_valid_and_new`, `imu_data_is_checked`).
+   An der echten Platine gemessen (Ali, 24.12.2026, Stand `66f2166`, nur der Platz): „the IMU board answers first in
+   the sync read (10 of 10 there, 0 of 10 last)“, die Suche zeigt Firmware 6.0, Modell 0.242. Die Prüfung der Antwort
+   ist an der echten Platine noch nicht gelaufen; offen ist dort vor allem, wie lange Kerns Sammelabfrage auf der
+   Radxa dauert (Grenze 20 ms) – das Panel „Laufen“ zeigt `tick_ms`. Aus mags Fassung **nicht** übernommen: was sie am
+   Daemon änderte (`--single-rise`, `--max-rise-failures`). Regel daraus: Was auf einer Ente läuft, kommt aus diesem
+   Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
    Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
    der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):
    Kern las die Datei Zeile für Zeile und kannte nur `[[joints]]`-Blöcke. Die FT6-Laufzeit (kissqy/microduck-kissqy,

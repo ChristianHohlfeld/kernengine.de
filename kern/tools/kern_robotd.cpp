@@ -417,6 +417,29 @@ class Daemon {
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
   ImuDecoder imu{Calibration::factory().imu_mount_quat};
+  // The IMU board's place in the state's sync read (robot.h ImuPlace): found on the bus when the daemon starts, and
+  // asked for again when the board has been silent at the place it had - a duck switched on later, another board.
+  ImuFound imu_found;
+  ImuPlace imu_place = ImuPlace::last;
+  i32 imu_silent = 0;
+  bool imu_asked = false;
+  void find_imu() {
+    const ImuFound was = imu_found;
+    imu_found = find_imu_place(*bus, Span<const u8>(present));
+    imu_place = imu_found.place;
+    imu_silent = 0;
+    if (imu_asked && was.place == imu_found.place && was.answers() == imu_found.answers()) return;   // (said already)
+    imu_asked = true;
+    char text[200];
+    if (imu_found.answers())
+      std::snprintf(text, sizeof text, "the IMU board answers %s in the sync read (%d of %d there, %d of %d %s)", imu_place == ImuPlace::first ? "first" : "last",
+                    imu_place == ImuPlace::first ? imu_found.first_ok : imu_found.last_ok, imu_found.rounds,
+                    imu_place == ImuPlace::first ? imu_found.last_ok : imu_found.first_ok, imu_found.rounds, imu_place == ImuPlace::first ? "last" : "first");
+    else
+      std::snprintf(text, sizeof text, "the IMU board (id 200) answers the sync read neither last nor first (0 of %d each): the controller does not start without it", imu_found.rounds);
+    log("imu", imu_found.answers() ? "info" : "warn", text);
+    std::fprintf(stderr, "kern_robotd: %s\n", text);   // (the journal has it too: the page's log is gone with the page)
+  }
   std::vector<Client> clients;
 
   // ---- the Studio's log (what each operation did; the page's log pane) ----
@@ -688,21 +711,32 @@ class Daemon {
   /// The state of everything the page shows: one sync read of the IMU board and the servos (56, 15 bytes),
   /// one of the torque switches.
   Value state() {
-    std::vector<u8> ids(present.begin(), present.end());
-    ids.push_back(kImuId);   // last (Robot::read)
+    // (the board at the place it answers at - Robot::read; silent there for three seconds of states while nothing
+    // drives: asked for again at both places)
+    if (imu_silent >= 30 && !brain.on && !move.on) find_imu();
+    const std::vector<u8> ids = state_ids(Span<const u8>(present), imu_place);
+    const std::size_t board_at = imu_place == ImuPlace::first ? 0 : ids.size() - 1, servos_at = imu_place == ImuPlace::first ? 1 : 0;
+    const f64 asked_ms = bus->wire().now_ms();
     std::vector<Reply> r = bus->sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
+    const f64 answered_ms = bus->wire().now_ms();
     std::vector<Reply> tq = bus->sync_read(Span<const u8>(present), kRegTorque, 1);
+    const Reply board = r[board_at];
+    imu_silent = board.ok() ? 0 : imu_silent + 1;
     std::vector<std::pair<u8, bool>> got;
     std::vector<ServoState> st;
-    for (std::size_t k = 0; k + 1 < ids.size(); ++k) {
-      got.push_back({ids[k], r[k].ok()});
-      st.push_back(r[k].ok() ? decode_state(r[k].error, Span<const u8>(r[k].params)) : ServoState{});
+    for (std::size_t k = 0; k < present.size(); ++k) {
+      const Reply& one = r[servos_at + k];
+      got.push_back({present[k], one.ok()});
+      st.push_back(one.ok() ? decode_state(one.error, Span<const u8>(one.params)) : ServoState{});
     }
     Value s = Value::object();
     s.set("t", "state");
     s.set("rows", joint_rows(got, st, tq));
-    if (r.back().ok()) {
-      ImuData d = imu.decode(r.back().params.data());
+    // (the board's answer checked before anything of it is shown, recorded or solved with - ImuDecoder::decode_reply;
+    // an answer that is not valid is said with its reason, not shown as data)
+    ImuData d;
+    if (board.ok() && !imu.decode_reply(board, d, answered_ms, answered_ms - asked_ms)) s.set("imu_refused", imu.refused());
+    else if (board.ok()) {
       Value im = Value::object();
       Value g = Value::array(), gr = Value::array(), q = Value::array();
       for (int i = 0; i < 3; ++i) { g.push(d.gyro[i]); gr.push(d.gravity[i]); }
@@ -870,8 +904,23 @@ class Daemon {
     }
     stop_move();
     robot = std::make_unique<Robot>(*bus, cal);
+    robot->set_imu_place(imu_place);
     Sensors s;
-    if (!robot->read(s)) return "not every servo and the IMU board answer";
+    if (!robot->read(s)) {
+      // (the board silent at its place: asked for once more at both - a duck switched on after the daemon)
+      if (!s.imu_ok) { find_imu(); robot->set_imu_place(imu_place); }
+      if (!robot->read(s)) {
+        std::string missing;
+        for (i32 i = 0; i < kJoints; ++i) if (!s.joint_ok[i]) missing += (missing.empty() ? "" : ", ") + std::to_string(kJointIds[i]);
+        return std::string("not every servo and the IMU board answer (") + (s.imu_ok ? "" : "the IMU board, id 200: " + robot->imu().refused()) +
+               (!s.imu_ok && !missing.empty() ? "; " : "") + (missing.empty() ? "" : "servos " + missing) + ")";
+      }
+    }
+    // (one good answer is not a running sensor: three more, a tick apart, each a new sample - before the duck moves)
+    for (i32 k = 0; k < 3; ++k) {
+      bus->wire().sleep_ms(20);
+      if (!robot->read(s) && !s.imu_ok) return "the IMU board's data is not usable (" + robot->imu().refused() + ")";
+    }
     f64 supply = 0;
     if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) {
       char text[160];
@@ -983,7 +1032,12 @@ class Daemon {
   /// One 50 Hz tick: the real sensors into the controller, its targets and gain out to the servos.
   void tick_brain() {
     Sensors s;
-    if (!robot->read(s)) { if (++brain.misses > 25) end_brain("the bus stopped answering: released", true); return; }
+    // (a tick without every servo and a valid, new IMU sample is no tick: the controller is not asked, the servos keep
+    // their goals - and half a second of that ends it, with what was missing)
+    if (!robot->read(s)) {
+      if (++brain.misses > 25) end_brain(s.imu_ok ? "the bus stopped answering: released" : "the IMU board's data stopped being usable (" + robot->imu().refused() + "): released", true);
+      return;
+    }
     brain.misses = 0;
     // the battery under load: a second under the floor the servo model knows ends the walk (the duck holds
     // where it is; the person sees why) - a shorter dip is the rise's peak current
@@ -1551,7 +1605,7 @@ class Daemon {
       }
       return r;
     }
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_volts" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -2172,6 +2226,23 @@ class Daemon {
       if (!save_calibration_file(&why)) return refuse(why);
       log("imu", "info", "IMU mount written");
       r.set("text", format_calibration(cal));
+      return r;
+    }
+    if (op == "virtual_imu") {
+      // the virtual duck only (tests, a dry run): its IMU board as one that has a fault - {status} the block's status
+      // byte, {reserved} its reserved byte, {stuck} its sensor stopped (the sample counter stands), {zero} no
+      // orientation; {ms} time that passes on its bus
+      if (!is_virtual) return refuse("only the virtual duck");
+      VirtualImu& board = *virt->imu();
+      if (m.has("status")) board.r[69] = static_cast<u8>(m["status"].as_number());
+      if (m.has("reserved")) board.r[70] = static_cast<u8>(m["reserved"].as_number());
+      if (m.has("stuck")) board.sensor(!m["stuck"].truthy(), virt->now_ms());
+      if (m.has("ms")) virt->sleep_ms(m["ms"].as_number());   // (the bus's clock goes on: that long without a packet)
+      if (m.has("zero")) {
+        const f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+        board.set(gyro, q, board.r[68]);
+        if (m["zero"].truthy()) for (i32 at = 62; at < 68; ++at) board.r[at] = 0;
+      }
       return r;
     }
     if (op == "virtual_volts") {
@@ -2861,6 +2932,13 @@ int main(int argc, char** argv) {
     d.virt->latency_ms = 1.5;   // a round trip on the real bus (URT-2): 1-2 ms
     const f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
     d.virt->imu()->set(gyro, q, 1);
+    // (the virtual duck's board as one of the real ones - tests, a dry run: KERN_VIRTUAL_IMU=first is the FT6 board as
+    // its firmware's source has it (VirtualImu::be_ft6: answers only as the sync read's first id, samples by the
+    // clock, says itself when its sample is old), =last the replica's firmware, which does not answer first)
+    if (const char* place = getenv("KERN_VIRTUAL_IMU")) {
+      if (std::string(place) == "first") d.virt->imu()->be_ft6();
+      else d.virt->imu()->answers = std::string(place) == "last" ? VirtualImu::Answers::not_first : VirtualImu::Answers::anywhere;
+    }
     d.wire = d.virt.get();
     d.port_name = "virtual";
   } else {
@@ -2875,5 +2953,6 @@ int main(int argc, char** argv) {
   d.load_motions();
   std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());
   if (!d.is_virtual) d.ops->read_phase(kJointIds[0]);
+  d.find_imu();
   return d.run(http_port);
 }
