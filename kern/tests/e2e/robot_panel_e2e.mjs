@@ -198,6 +198,38 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await phone.close();
     await fresh.close();
   }
+  // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,
+  // 24.12.2026: the row with + and - jumped as the readings above it changed length, and ran over the panel's edge).
+  {
+    const small = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
+    const pg = await small.newPage();
+    pg.on("pageerror", e => errors.push(e.message));
+    await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await connected(pg);
+    await pg.waitForFunction(() => document.querySelectorAll("#rbRows [data-id]:not(.off)").length === 15, null, {timeout: 60000});
+    await pg.evaluate(() => { if (!document.querySelector("#main").classList.contains("panels-open")) document.querySelector("#panelsBtn").click(); });
+    await pg.evaluate(() => document.querySelector("#rbRows").scrollIntoView({block: "center"}));
+    const m = await pg.evaluate(() => {
+      const panel = document.querySelector("#robot"), imu = document.querySelector("#rbImu"), rows = document.querySelector("#rbRows"), row = rows.querySelector('[data-id="12"]');
+      const edge = panel.getBoundingClientRect();
+      const outside = [...row.children].filter(c => { const r = c.getBoundingClientRect(); return r.width > 0 && (r.right > edge.right + 0.5 || r.left < edge.left - 0.5); }).length;
+      const buttons = [...row.querySelectorAll("button")].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      // the live line with the shortest and the longest it can say (robot.mjs renderRows: a sign and the same digits)
+      const was = imu.textContent, places = [];
+      for (const text of [was, "IMU board: no answer", "IMU gravity -1.00 -1.00 -1.00 (settling)\n    gyro    -2000.0 -2000.0 -2000.0 °/s", "IMU gravity +0.00 +0.00 -1.00\n    gyro      +0.0   +0.0   +0.0 °/s"]) {
+        imu.textContent = text;
+        places.push([imu.getBoundingClientRect().height, rows.getBoundingClientRect().top, row.getBoundingClientRect().top, imu.scrollWidth - imu.clientWidth].join("/"));
+      }
+      imu.textContent = was;
+      return {outside, sideways: panel.scrollWidth - panel.clientWidth, buttons, places, lines: was.split("\n").length};
+    });
+    check(m.outside === 0 && m.sideways === 0, `a phone: a servo's row fits the panel (${m.outside} cells outside, ${m.sideways} px sideways)`);
+    check(m.buttons.length === 4 && m.buttons.every(([w, h]) => w >= 44 && h >= 36), `... its buttons are a finger's (${m.buttons.map(b => b.join("x")).join(", ")})`);
+    check(m.lines === 2 && new Set(m.places).size === 1 && m.places[0].endsWith("/0"), `... and the rows keep their place whatever the IMU line says (${[...new Set(m.places)].join(" | ")})`);
+    await pg.close();
+    await small.close();
+  }
   check(errors.length === 0, "no page errors on the duck's own page" + (errors.length ? ": " + errors.join(" | ") : ""));
   try { own.kill(); } catch { /* gone */ }
 }

@@ -236,6 +236,14 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   wird sein Panel nicht neu aufgebaut (`slidingIn`, `endSlide`, `kern/web/studio/studio.mjs`), und jeder Slider des
   Editors ist für Finger 44 px hoch mit 30 px Griff, quer bewegt (`touch-action: pan-y`, `studio.css`). `studio_e2e`
   prüft es mit Berührungen (CDP): der Wert folgt bis zum Ende, ein Undo-Schritt.
+- Servo-Zeilen des Roboter-Panels am Telefon (Chris, 24.12.2026: „Die Zeile springt, wo man die einzelnen Motoren
+  … mit Plus und Minus editieren kann, weil oben drüber die Echtzeitdaten die Zeile overflowen“). Gemessen (390 px,
+  virtuelle Ente): Eine Zeile war 414 px breit in 382 px (das Panel lief 28 px seitwärts, ein Feld außerhalb), ihre
+  Knöpfe 21 × 22 px; die IMU-Zeile darüber war eine Zeile Text ohne feste Breite der Zahlen und brach je nach
+  Messwert um. Jetzt: Die IMU-Zeile ist immer zwei Zeilen, jede Zahl mit Vorzeichen und gleichen Stellen (34 px
+  hoch, was sie auch zeigt); am Telefon (`#app.compact`) hat eine Servo-Zeile zwei Reihen – Messwerte, darunter die
+  Knöpfe mit 44 × 36 px – und passt in das Panel (`renderRows` in `kern/web/studio/robot.mjs`, `.rb-imu`, `.rb-row`
+  in `studio.css`). `robot_panel_e2e` prüft es in Telefongröße.
 - Play am Telefon (Chris, 17.12.2026): Das Spiel eines Projekts hat dort den Bildschirm wie ein Level (EXIT), und
   FULL schaltet das Vollbild des Browsers (`#touchFull`, `kern/web/studio/studio.mjs`). Die Finger erreichen das Spiel eines Projekts: Der
   Editor gibt sie seinem `Input` (`Studio::project_touch`), das Spiel liest sie je Platz (`Input::touch_at`), kennt sein
