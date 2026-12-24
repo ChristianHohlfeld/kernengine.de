@@ -424,6 +424,8 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await connected(pg);
     await pg.waitForFunction(() => document.querySelectorAll("#rbRows [data-id]:not(.off)").length === 15, null, {timeout: 60000});
     await pg.evaluate(() => { if (!document.querySelector("#main").classList.contains("panels-open")) document.querySelector("#panelsBtn").click(); });
+    // (the servos are one of the tools: behind their button until one asks for them)
+    if (await pg.$eval("#rbRows", e => !e.offsetHeight)) await pg.evaluate(() => document.querySelector("#rbMore").click());
     await pg.evaluate(() => document.querySelector("#rbRows").scrollIntoView({block: "center"}));
     const m = await pg.evaluate(() => {
       const panel = document.querySelector("#robot"), imu = document.querySelector("#rbImu"), rows = document.querySelector("#rbRows"), row = rows.querySelector('[data-id="12"]');
