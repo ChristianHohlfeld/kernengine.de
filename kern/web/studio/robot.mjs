@@ -160,7 +160,7 @@ export class RobotPanel {
       this.info = info;
       this.renderShare();
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
-      this.el.rbCal.textContent = info.calibration;
+      this.calShown(info.calibration, info.calibration_unread);
       // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
       if (info.gait) this.el.rbGait.value = info.gait;
       if (info.pickup) this.el.rbPickup.value = info.pickup;
@@ -427,6 +427,7 @@ export class RobotPanel {
         `<div class="tr-buttons"><button class="btn small" id="rbShutdown" type="button">Shut down</button><button class="btn small" id="rbReboot2" type="button">Reboot the board</button></div>`, true) +
       sec("file", "Calibration file",
         `<p class="tr-note">/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.</p>` +
+        `<p class="tr-note bad" id="rbFileNote" data-i18n-skip hidden></p>` +
         `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
         `<div class="tr-buttons"><button class="btn small" id="rbLoad" type="button">Read</button><button class="btn small" id="rbSave" type="button">Save</button></div>`, true) +
       sec("log", "Log", `<div id="rbLog" class="rb-logs" data-i18n-skip></div>`, true);
@@ -539,8 +540,8 @@ export class RobotPanel {
         if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
         if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
       });
-    el.rbLoad.onclick = () => this.act("calibration", {}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); });
-    el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); this.toast("Calibration saved"); });
+    el.rbLoad.onclick = () => this.act("calibration", {}, r => { this.fileShown(r); this.renderRows(true); });
+    el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { this.fileShown(r); this.calShown(r.source, ""); this.renderRows(true); this.toast("Calibration saved"); });
     this.host.addEventListener("click", e => {
       const b = e.target.closest("button");
       if (!b || b.disabled) return;
@@ -586,6 +587,21 @@ export class RobotPanel {
   }
 
   // ---- directions (the calibration file's) ----
+  /// Where the duck's calibration is from. A file that is there and was not read is no small print: nothing moves
+  /// until it is repaired.
+  calShown(source, unread) {
+    this.el.rbCal.textContent = unread ? `${tr("Calibration file not read")}: ${source}` : source || "";
+    this.el.rbCal.classList.toggle("bad", !!unread);
+    this.el.rbCal.classList.toggle("dim", !unread);
+  }
+  /// The calibration as the duck has it - or, of a file it could not read, the file as it is and why: repaired
+  /// here and saved, it is read again (until then the duck moves nothing by it and writes nothing over it).
+  fileShown(r) {
+    this.el.rbFile.value = r.text;
+    this.el.rbFileNote.hidden = !r.unread;
+    this.el.rbFileNote.textContent = r.unread ? `${tr("The duck could not read this file")}: ${r.unread}. ${tr("Until it is repaired here and saved, the duck moves nothing by it and writes nothing over it.")}` : "";
+    this.parseDirections(r.text);
+  }
   parseDirections(text) {
     const d = {};
     let id = null;
@@ -628,7 +644,7 @@ export class RobotPanel {
       this.toast(`Calibrated: ${r.calibrated.join(", ") || "none"}` + (bad.length ? ` · not: ${bad.map(([id, w]) => `${id} (${w})`).join(", ")}` : "") +
         (big.length ? ` · far from zero: ${big.map(([id, d]) => `${id} ${d}°`).join(", ")} - check the direction` : ""));
       this.call("poses").then(p => p.ok && this.renderPoses(p.poses));
-      this.call("calibration").then(c => { if (c.ok) { this.el.rbFile.value = c.text; this.parseDirections(c.text); } });
+      this.call("calibration").then(c => { if (c.ok) this.fileShown(c); });
     });
   }
 
@@ -849,7 +865,7 @@ export class RobotPanel {
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
     if (on) this.el.rbImuApply.disabled = this.el.rbUpdApply.disabled = true;
-    if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); } });
+    if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } });
     this.renderMotions();
     this.renderRows(true);
     this.renderStart();
