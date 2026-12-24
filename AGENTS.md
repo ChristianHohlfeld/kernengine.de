@@ -240,10 +240,11 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Ein Tippen, kürzer als ein Bild (24.12.2026): `Input` hielt Finger nur als Zustand – ein Finger, der zwischen zwei
   Bildern aufsetzte und abhob, war weg, bevor das Spiel ihn las (`Input::touch`, `kern/src/app/app.cpp`). Er bleibt
   jetzt für dieses eine Bild (mit `began`), `end_frame` lässt ihn los – wie eine gedrückte und losgelassene Taste.
-  Nativ geprüft (`input_actions_of_the_project`). Das ist der Weg, auf dem `studio_play.mjs` ARM antippt (aufsetzen
-  und abheben direkt nacheinander): Die Prüfung „a tap on ARM arms the drone“ schlug in der CI immer wieder fehl
-  (zuletzt zweimal am 24.12.2026 auf `main`), wenn kein Bild dazwischen fiel. Dass jeder dieser Fehlschläge genau
-  das war, ist aus dem Code geschlossen, im Browser nicht nachgestellt.
+  Nativ geprüft (`input_actions_of_the_project`, `app_input_and_args`, `studio_play_project`). Das ist der Weg, auf
+  dem `studio_play.mjs` ARM antippt (aufsetzen und abheben direkt nacheinander). **Die Ursache der wackligen Prüfung
+  „a tap on ARM arms the drone“ ist es nicht**: Sie schlug in der CI auch mit dieser Änderung fehl (24.12.2026).
+  Offen: Der Fehlschlag nennt seitdem, was das Spiel in dem Moment zeigt (Texte, Knöpfe); nach dem Setzen der Drohne
+  kalibriert ihr Flugregler („stillhalten“), und ob das Tippen in diese Zeit fällt, ist nicht nachgesehen.
 
 - Farbwähler (Chris, 24.12.2026: „Farbwahl Realtime onchange und besseren Picker“): Ein Farbfeld öffnet den Wähler des
   Editors (`openColorPicker`, `kern/web/studio/studio.mjs`) statt den des Browsers – der meldete am Telefon nur die
