@@ -1008,6 +1008,7 @@ class Daemon {
       m.set("joint", list(joint, 14));     // rad, the model's 14 joints (the puppet's order)
       m.set("speed", list(speed, 14));     // rad/s
       m.set("target", list(target, 14));   // rad: what the servos were told
+      m.set("gain", static_cast<f64>(gain > 0 ? gain : 200.0f) / 200.0);  // ... and their P, as a share of the running one (softer while it falls or is posed)
       if (s.imu_ok) {
         const f32 q[4] = {static_cast<f32>(s.imu.quat[0]), static_cast<f32>(s.imu.quat[1]), static_cast<f32>(s.imu.quat[2]), static_cast<f32>(s.imu.quat[3])};
         const f32 g[3] = {static_cast<f32>(s.imu.gyro[0]), static_cast<f32>(s.imu.gyro[1]), static_cast<f32>(s.imu.gyro[2])};

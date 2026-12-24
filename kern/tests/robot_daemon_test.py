@@ -437,9 +437,9 @@ def main():
         ticks = [m["tick"] for m in got]
         check(len(got) >= 40 and all(b == a + 1 for a, b in zip(ticks, ticks[1:])), f"the twin: every control tick in a second, one after the other ({len(got)}, {ticks[:1]}..{ticks[-1:]})")
         whole = all(len(m["joint"]) == 14 and len(m["speed"]) == 14 and len(m["target"]) == 14 and len(m["quat"]) == 4 and len(m["gyro"]) == 3 and
-                    len(m.get("obs", [])) == 61 and len(m.get("act", [])) == 14 and m["driving"] and abs(m["volts"] - 7.4) < 0.05 for m in got)
+                    len(m.get("obs", [])) == 61 and len(m.get("act", [])) == 14 and m["driving"] and abs(m["volts"] - 7.4) < 0.05 and m["gain"] == 1 for m in got)
         unit = all(abs(sum(x * x for x in m["quat"]) - 1) < 1e-3 for m in got)
-        check(whole and unit, "the twin: a tick has its joints, speeds, targets, attitude, gyro, supply, the 61 observations and 14 actions")
+        check(whole and unit, "the twin: a tick has its joints, speeds, targets and their gain, attitude, gyro, supply, the 61 observations and 14 actions")
         rows = [[float(x) for x in l.split(",")] for l in lg["csv"].splitlines() if l and not l.startswith("#") and l[0] in "-0123456789"]
         same = lambda row, m: all(abs(a - b) <= 1e-5 + 1e-5 * abs(b) for a, b in zip(row, m["obs"] + m["act"]))
         # (the log began a tick or so after the twin: each of its rows is the twin's tick of the same place from there)

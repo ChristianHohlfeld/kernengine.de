@@ -109,9 +109,10 @@ durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemo
   Pose der Puppe; die gelernten Netze des Levels gehen auf die Ente (`motions/<name>.onnx`) und laufen dort
   als ihre Bewegungen.
 - **Zwilling, live** (`op: "twin"`, `on`): Solange eine Verbindung es verlangt, schickt der Daemon ihr jeden Takt
-  des Reglers als eine Nachricht `{t: "twin", tick, ms, driving, joint[14], speed[14], target[14], quat[4],
-  gyro[3], volts, obs[61], act[14]}` – was die Ente gemessen hat (Gelenke und Geschwindigkeiten im Modell, Lage
-  Rumpf → Welt als [w x y z], Drehrate), was der Regler sah und was er befahl. `obs` und `act` sind die Zahlen des
+  des Reglers als eine Nachricht `{t: "twin", tick, ms, driving, joint[14], speed[14], target[14], gain,
+  quat[4], gyro[3], volts, obs[61], act[14]}` – was die Ente gemessen hat (Gelenke und Geschwindigkeiten im Modell,
+  Lage Rumpf → Welt als [w x y z], Drehrate), was der Regler sah und was er befahl (`gain`: das P der Servos als
+  Anteil des laufenden – 1 im Lauf, weicher, während die Ente fällt oder in eine Pose geführt wird). `obs` und `act` sind die Zahlen des
   Roboter-Logs (Test: Zeile für Zeile dieselben) und fehlen in der ersten Sekunde, in der noch kein Netz läuft.
   Kein CSV, keine Datei: Kern Studio stellt die Takte der Simulation gegenüber, während die Ente läuft. Eine
   Verbindung, die nicht mitkommt, überspringt Takte (`tick` zeigt es).
