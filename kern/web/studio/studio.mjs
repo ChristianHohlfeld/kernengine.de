@@ -261,6 +261,8 @@ class StudioPage {
     this.initSplitters();
     this.catalog = this.engine.command({cmd: "catalog"}).groups;
     this.renderCatalog();
+    this.materials = this.engine.command({cmd: "materials"}).groups;
+    this.renderMaterials();
     this.reopenLast();
     this.offerRestore();
     this.trainer.offerLegacy().catch(() => {});  // what the Lehrer's old page taught on this device
@@ -680,7 +682,7 @@ class StudioPage {
     });
     // Drag and drop from the content drawer.
     el.addEventListener("dragover", e => {
-      if (!e.dataTransfer.types.includes("text/x-kern-actor") && !e.dataTransfer.types.includes("text/x-kern-sound")) return;
+      if (!["text/x-kern-actor", "text/x-kern-sound", "text/x-kern-material"].some(t => e.dataTransfer.types.includes(t))) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       el.classList.add("drop");
@@ -689,10 +691,13 @@ class StudioPage {
     el.addEventListener("drop", e => {
       el.classList.remove("drop");
       const item = e.dataTransfer.getData("text/x-kern-actor"), sound = e.dataTransfer.getData("text/x-kern-sound");
-      if (!item && !sound) return;
+      const material = e.dataTransfer.getData("text/x-kern-material");
+      if (!item && !sound && !material) return;
       e.preventDefault();
       const [x, y] = pos(e);
       this.engine.command({cmd: "activeViewport", viewport: i});
+      // A material dropped on an actor is put on it (the one under the pointer, selected or not).
+      if (material) { this.putMaterial(material, {viewport: i, x, y}); return; }
       // A sound dropped into the world becomes an Audio Source playing it (one undo step).
       this.engine.command({cmd: "spawn", item: item || "audio_source", sound: sound || undefined, viewport: i, x, y});
     });
@@ -978,7 +983,7 @@ class StudioPage {
     $("#drawerClose").onclick = () => this.toggleDrawer(false);
     $("#drawerBtn").onclick = () => this.toggleDrawer();
     $("#logBtn").onclick = () => this.toggleDrawer("log");
-    $("#drawerFilter").oninput = () => { this.renderCatalog(); this.panelKeys.sounds = ""; if (this.state) { this.renderSounds(this.state.sounds); this.renderBlueprints(this.state.project); } };
+    $("#drawerFilter").oninput = () => { this.renderCatalog(); this.renderMaterials(); this.panelKeys.sounds = ""; if (this.state) { this.renderSounds(this.state.sounds); this.renderBlueprints(this.state.project); } };
     // Outliner.
     const filter = $("#outlinerFilter");
     filter.oninput = () => this.engine.command({cmd: "filter", text: filter.value});
@@ -997,6 +1002,9 @@ class StudioPage {
     // A press anywhere but the swatch means its picker is closed (cancelled, or closed without a change).
     // (a press anywhere but on the open colour picker or its swatch ends the pick)
     addEventListener("pointerdown", e => { if (this.colorPicker && e.target !== this.colorPicker && !e.target.closest?.(".colorpop")) this.endColorPick(); }, true);
+    // A slider held (slidingIn): from the press on it until the pointer is up or taken away.
+    addEventListener("pointerdown", e => { if (e.target.matches?.("input[type=range]")) this.sliding = e.target; }, true);
+    for (const type of ["pointerup", "pointercancel"]) addEventListener(type, () => this.endSlide(), true);
     // Console.
     const con = $("#console");
     con.addEventListener("keydown", e => {
@@ -1534,8 +1542,8 @@ class StudioPage {
     const key = JSON.stringify([d, s.actors.length, s.textures, s.sounds?.imported, this.detailsFilter]);
     if (key === this.panelKeys.details) return;
     const host = $("#details");
-    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color]), textarea")) || this.pickingColor(host)) {
-      // Do not rebuild under the cursor (or under an open colour picker); refresh when it is done.
+    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color]), textarea")) || this.pickingColor(host) || this.slidingIn(host)) {
+      // Do not rebuild under the cursor (or under an open colour picker, or a slider a finger holds); refresh when it is done.
       this.pendingDetails = true;
       return;
     }
@@ -1569,7 +1577,7 @@ class StudioPage {
     const key = JSON.stringify([w, this.state.textures, this.state.sounds?.imported]);
     if (key === this.panelKeys.world) return;
     const host = $("#worldSettings");
-    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color])")) || this.pickingColor(host)) { this.pendingWorld = true; return; }
+    if ((host.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]):not([type=color])")) || this.pickingColor(host) || this.slidingIn(host)) { this.pendingWorld = true; return; }
     this.panelKeys.world = key;
     this.pendingWorld = false;
     host.innerHTML = w.sections.map(sec => this.sectionHtml(sec, sec.fields, {actors: [], textures: [], sounds: this.state.sounds}, false)).join("");
@@ -1693,6 +1701,25 @@ class StudioPage {
     this.endTxn?.();
     if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
     if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
+  }
+
+  // A slider a finger holds has no focus (a touch gives it none), so the rule "no rebuild under the focused input"
+  // does not hold the panel: its first step rebuilt the panel, the slider was another element and the drag was over
+  // after one value (measured on a phone-size page, 24.12.2026). While a slider is held its panel is not rebuilt;
+  // it is brought up to date when the pointer is up.
+  slidingIn(host) {
+    const el = this.sliding;
+    return !!el && el.isConnected && host.contains(el);
+  }
+
+  endSlide() {
+    if (!this.sliding) return;
+    // (after the slider's own change event, which ends the drag's undo step)
+    setTimeout(() => {
+      this.sliding = null;
+      if (this.state && this.pendingDetails) { this.panelKeys.details = ""; this.renderDetails(this.state); }
+      if (this.state && this.pendingWorld) { this.panelKeys.world = ""; this.renderWorld(this.state.world); }
+    }, 0);
   }
 
   /** The picker beside a swatch: a field of saturation and value, a strip of hues, the hex text, the colours one took
@@ -1957,6 +1984,7 @@ class StudioPage {
     for (const t of $$("#drawer .tab")) t.classList.toggle("active", t.dataset.dtab === tab);
     $("#placePane").hidden = tab !== "place";
     $("#bpPane").hidden = tab !== "blueprints";
+    $("#materialPane").hidden = tab !== "materials";
     $("#texturePane").hidden = tab !== "textures";
     $("#soundPane").hidden = tab !== "sounds";
     $("#logPane").hidden = tab !== "log";
@@ -1988,6 +2016,50 @@ class StudioPage {
         if (t) this.engine.command({cmd: "spawn", item: t.dataset.item});
       });
     }
+  }
+
+  // ---- the standard materials in the Content Drawer -------------------------------------------
+  // game::material_presets: a ball of each, drawn from its colour, roughness, metalness, emission and opacity. Dragged
+  // onto an actor in a viewport it is put on that actor; a click (a tap: a phone drags nothing) puts it on the selection.
+  renderMaterials() {
+    if (!this.materials) return;
+    const q = ($("#drawerFilter").value || "").toLowerCase();
+    const ball = m => {
+      // (a light from the upper left: the highlight is small and bright on a smooth surface, wide and faint on a
+      // rough one; a metal's is its own colour)
+      const smooth = 1 - m.roughness, glint = m.metalness ? m.color : "#ffffff";
+      const light = `radial-gradient(circle at 34% 28%, color-mix(in srgb, ${glint} ${Math.round(35 + 60 * smooth)}%, ${m.color}) 0, ${m.color} ${Math.round(18 + 34 * m.roughness)}%, color-mix(in srgb, ${m.color} ${m.metalness ? 30 : 45}%, #000) 100%)`;
+      const glow = m.emissive ? `box-shadow: 0 0 10px 1px ${m.emissive};` : "";
+      return `<div class="mat-ball" style="background:${light};opacity:${m.opacity < 1 ? 0.35 + 0.65 * m.opacity : 1};${glow}"></div>`;
+    };
+    $("#materialPane").innerHTML = this.materials.map(g => {
+      const items = g.items.filter(m => !q || m.label.toLowerCase().includes(q) || g.label.toLowerCase().includes(q));
+      if (!items.length) return "";
+      return `<div class="cat-group"><h4>${esc(tr(g.label))}</h4><div class="cat-items">${items.map(m =>
+        `<div class="tile mat" draggable="true" data-material="${esc(m.id)}" title="${esc(m.label)} - ${esc(tr("drag onto an actor, or click to put it on the selection"))}">${ball(m)}<span>${esc(m.label)}</span></div>`).join("")}</div></div>`;
+    }).join("");
+    const pane = $("#materialPane");
+    if (pane.dataset.wired) return;
+    pane.dataset.wired = "1";
+    pane.addEventListener("dragstart", e => {
+      const t = e.target.closest(".tile");
+      if (!t) return;
+      e.dataTransfer.setData("text/x-kern-material", t.dataset.material);
+      e.dataTransfer.effectAllowed = "copy";
+    });
+    pane.addEventListener("click", e => {
+      const t = e.target.closest(".tile");
+      if (t) this.putMaterial(t.dataset.material);
+    });
+  }
+
+  /** One of the standard materials onto the selection, or - `where`: a viewport and a place in it - onto the actor
+   *  there. What cannot be is said (nothing selected, nothing with a mesh). */
+  putMaterial(material, where = null) {
+    const r = this.engine.command({cmd: "applyMaterial", material, ...(where || {})});
+    this.flushUi();
+    if (!r.ok) this.toast(`Material: ${r.error}`);
+    return r;
   }
 
   // ---- the project's Blueprints in the Content Drawer ---------------------------------------

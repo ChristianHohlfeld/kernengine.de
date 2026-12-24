@@ -475,7 +475,8 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "stop"});
     // Play means play, now: a change to the Blueprint is its class again within seconds, compiled as soon as it stands -
     // nobody asks for Play. The headers are read once when the compiler is built (prelude.pch.gz, tools/compile_pch.mjs),
-    // not for every change: measured 1.7-2.0 s for this compilation, 8.4-8.8 s from the headers' text
+    // not for every change, and their templates are instantiated there too: measured 1.1 s for this compilation
+    // (3.1 s on a CI runner before the templates were), 8.4-8.8 s from the headers' text
     {
       const compiled = async () => (await state(page)).log.map(e => e[1]).filter(t => /^Compiled the classes of Level in /.test(t));
       const before = (await compiled()).length;
@@ -484,7 +485,7 @@ const vpCenter = async (page, i = 0) => {
       check((await cmd(page, {cmd: "logicValue", node: message, pin: "text", value: "Hello again"})).ok, "the Blueprint's text is changed");
       const again = await until(async () => (await compiled()).length > before, 120000);
       const seconds = again ? Number(/ in ([\d.]+) s/.exec((await compiled()).at(-1))[1]) : NaN;
-      check(again && seconds < 5, `a changed Blueprint is its class again without Play, compiled in under 5 s (${seconds} s)`);
+      check(again && seconds < 4, `a changed Blueprint is its class again without Play, compiled in under 4 s (${seconds} s)`);
       await cmd(page, {cmd: "logicClose"});
     }
   }
@@ -686,6 +687,55 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "undo"});
     check(await until(async () => (await colorOf()) === before), "color: undo takes the whole session back");
   }
+  // The standard materials (Content Drawer > Materials, kern/game/materials.h): a click puts one on the selection, a
+  // drop puts one on the actor under the pointer - selected or not -, each one undo step. (Chris, 24.12.2026)
+  {
+    const selected = (await state(page)).selection;   // (what the checks after this one work on: left as it was)
+    const cube = (await cmd(page, {cmd: "spawn", item: "cube"})).id;
+    const look = async id => { const a = await page.evaluate(id => { const k = window.KernStudio; k.command({cmd: "select", ids: [id]}); const f = k.state.details.sections.flatMap(s => s.fields); const v = p => f.find(x => x.path === p)?.value; return [v("components.mesh.material.color"), v("components.mesh.material.metalness")]; }, id); return a; };
+    const drawerWasHidden = await page.locator("#drawer").isHidden();   // (the layout the checks after this one click in: left as it was)
+    if (drawerWasHidden) await page.click("#drawerBtn");
+    await page.click('#drawer .tab[data-dtab="materials"]');
+    check(await until(async () => await page.locator("#materialPane .tile.mat").count() >= 30), "materials: the Content Drawer shows the standard materials");
+    const gold = await page.evaluate(() => window.KernStudio.command({cmd: "materials"}).groups.flatMap(g => g.items).find(m => m.id === "gold"));
+    const histBefore = (await state(page)).history?.index;
+    await cmd(page, {cmd: "select", ids: [cube]});
+    await page.click('#materialPane .tile[data-material="gold"]');
+    const clicked = await look(cube);
+    check(clicked[0] === gold.color && clicked[1] === 1 && (await state(page)).history?.index === histBefore + 1, `materials: a click puts Gold on the selection, one undo step (${clicked})`);
+    // dropped on the cube while nothing is selected
+    await cmd(page, {cmd: "select", ids: []});
+    const copper = await page.evaluate(() => window.KernStudio.command({cmd: "materials"}).groups.flatMap(g => g.items).find(m => m.id === "copper"));
+    const dropped = await page.evaluate(async id => {
+      const k = window.KernStudio;
+      k.command({cmd: "select", ids: [id]});
+      k.command({cmd: "focus", viewport: 0});
+      await new Promise(r => setTimeout(r, 1500));   // (the camera arrives)
+      k.command({cmd: "select", ids: []});
+      const at = k.command({cmd: "project", id}), r = k.viewportRect(0);
+      const el = document.elementFromPoint(r.left + at.x, r.top + at.y)?.closest(".vp");
+      const data = new DataTransfer();
+      data.setData("text/x-kern-material", "copper");
+      for (const type of ["dragover", "drop"]) el?.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + at.x, clientY: r.top + at.y}));
+      return {visible: at.visible, on: !!el};
+    }, cube);
+    const got = await look(cube);
+    check(dropped.visible && dropped.on && got[0] === copper.color, `materials: dropped on an actor, Copper is on it (${JSON.stringify(dropped)}, ${got})`);
+    await cmd(page, {cmd: "undo"});
+    check((await look(cube))[0] === gold.color, "materials: undo takes the drop back");
+    // nothing selected: a click says so and changes nothing
+    await cmd(page, {cmd: "select", ids: []});
+    const h = (await state(page)).history?.index;
+    await page.click('#materialPane .tile[data-material="chrome"]');
+    check(await until(async () => /Material: select/.test(await page.locator("#toast").textContent().catch(() => ""))) && (await state(page)).history?.index === h, "materials: with nothing selected a click says what to do and changes nothing");
+    await cmd(page, {cmd: "select", ids: [cube]});
+    await cmd(page, {cmd: "delete"});
+    await cmd(page, {cmd: "select", ids: selected});
+    if (drawerWasHidden) {
+      await page.click("#drawerBtn");
+      check(await until(() => page.locator("#drawer").isHidden()), "materials: the Content Drawer closes again");
+    }
+  }
   // Collision channels: the level names them, a collider shows a box per name (Box3D's category
   // and mask bits behind them).
   {
@@ -852,12 +902,23 @@ const vpCenter = async (page, i = 0) => {
       check(await until(async () => { const s = await status(sc); return s.worldPreview && ["spiel_cpp", "SpawnCity"].every(n => s.classes?.missing?.includes(n)); }, 60000) &&
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
+      const from = await sc.evaluate(() => performance.now());
       const meanwhile = await framesIn10s();
+      // What is the editor's in "as quick": it draws every frame the browser offers it, and its thread is free at least
+      // half of the time (the long tasks of these 10 s, as the browser counts them: what the first form of this check
+      // found - 905 ms at the start of every compile). How many frames the browser offers is not the editor's: on the
+      // CI's software GL the compiler's worker and the drawing share the cores, and the editor drew 0 to 11 frames in
+      // the 10 s of the compile against 14 to 39 before (six failed runs, 23./24.12.2026). The two of them that
+      // counted the offers: 8 drawn of 8 offered (39 of 39 before) and 2 of 2 (20 of 20), the page's thread held
+      // 0.74 s and 0.67 s, 4 cores - "half as many frames as before" failed on what the browser offered, not on the editor.
+      const busy = await sc.evaluate(from => window.__longTasks.map(t => t.split("+").map(Number)).filter(([start]) => start >= from).reduce((sum, [, ms]) => sum + ms, 0), from);
+      const drawsWhatIsOffered = meanwhile >= offers[1] - 1 - Math.floor(offers[1] / 10);
       // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)
-      const held = meanwhile * 2 >= quick ? "" : `; the browser offered ${offers[1]} frames, ${offers[0]} before; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
+      const held = drawsWhatIsOffered && busy <= 5000 ? "" : `; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
         `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
         `; classes ${JSON.stringify((await status(sc)).classes ?? null)}; log ${JSON.stringify((await state(sc)).log.filter(e => /class|compil/i.test(e[1])).slice(-6))}`;
-      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
+      check(drawsWhatIsOffered && busy <= 5000, `spawncity: the editor stays as quick meanwhile (it drew ${meanwhile} of the ${offers[1]} frames the browser offered in 10 s, ` +
+            `its thread was held ${Math.round(busy)} ms of them; before: ${quick} of ${offers[0]})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sctx.close();
@@ -1113,6 +1174,45 @@ const vpCenter = async (page, i = 0) => {
   check(grabbed && lifted, "phone: a finger on the ball takes it and lifts it (mouse joint)");
   await cmd(page, {cmd: "stop"});
   check(errors.length === 0, "no page errors on the phone studio" + (errors.length ? ": " + errors.join(" | ") : ""));
+  await ctx.close();
+}
+
+// ---- phone: a slider under a finger ---------------------------------------------------------------
+// A finger holds a slider and moves it across, wobbling up and down a little as fingers do: the value follows to
+// the end of the drag, the slider is the same element throughout (a touch gives it no focus - the panel was rebuilt
+// under it at its first step and the drag was over: Chris, 24.12.2026 "kaum bedienbar"), the drag is one undo step.
+// And it is something to hit: 44 px high, moved across (up and down scrolls the panel).
+{
+  const ctx = await browser.newContext({viewport: {width: 412, height: 915}, hasTouch: true, isMobile: true});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(base + "/generated/studio.html");
+  await page.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 3, null, {timeout: 120000});
+  await cmd(page, {cmd: "new", template: "basic"});
+  await cmd(page, {cmd: "spawn", item: "cube", at: [0, 0, 1]});
+  await page.tap("#panelsBtn");
+  const sel = '#details input[type=range][data-path="components.mesh.material.roughness"]';
+  check(await until(() => page.locator(sel).count()), "phone slider: the cube's Roughness slider is in the details");
+  await page.locator(sel).scrollIntoViewIfNeeded();
+  const valueOf = () => page.evaluate(() => window.KernStudio.state.details.sections.flatMap(s => s.fields).find(f => f.path === "components.mesh.material.roughness")?.value);
+  const g = await page.locator(sel).evaluate(el => { window.__slider = el; const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height, touch: getComputedStyle(el).touchAction, min: +el.min, max: +el.max, value: +el.value}; });
+  check(g.h >= 44 && g.touch === "pan-y", `phone slider: 44 px to hit, moved across (${g.h} px, touch-action ${g.touch})`);
+  const before = await valueOf(), histBefore = (await state(page)).history?.index;
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", {type, touchPoints: type === "touchEnd" ? [] : [{x, y, id: 1}]});
+  const from = g.x + 15 + (g.w - 30) * (g.value - g.min) / (g.max - g.min), to = g.x + g.w - 4, y = g.y + g.h / 2;
+  await touch("touchStart", from, y);
+  for (let k = 1; k <= 12; ++k) { await touch("touchMove", from + (to - from) * k / 12, y + (k % 2 ? 3 : -3)); await page.waitForTimeout(30); }
+  const held = await until(async () => (await valueOf()) >= 0.99, 10000);
+  const same = await page.evaluate(() => window.__slider.isConnected);
+  await touch("touchEnd");
+  check(held && same, `phone slider: the value follows the finger to the end, on the same slider (${before} -> ${await valueOf()}, the same element ${same})`);
+  check(await until(async () => (await state(page)).history?.index === histBefore + 1), "phone slider: the drag is one undo step");
+  check(await until(() => page.locator(sel).evaluate(el => el !== window.__slider && +el.value >= 0.99)), "phone slider: the panel is up to date once the finger is up");
+  await cmd(page, {cmd: "undo"});
+  check(await until(async () => (await valueOf()) === before), "phone slider: undo takes the drag back");
+  check(errors.length === 0, "no page errors with the phone's slider" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
   await ctx.close();
 }
 

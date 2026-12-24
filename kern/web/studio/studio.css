@@ -247,6 +247,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .tile .ti { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 8px; background: linear-gradient(160deg, #2a2b30, #1b1b1f); color: #aeb4c0; }
 .tile .ti svg { width: 22px; height: 22px; }
 .tile span { font-size: 11px; line-height: 1.2; }
+/* a standard material: a ball lit from the upper left (renderMaterials) */
+.tile.mat .mat-ball { width: 40px; height: 40px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
 /* the project's Blueprints (Content Drawer): folders left, assets right - as a content browser */
 #bpPane { padding: 0; height: 100%; }
 .bp-browser { display: flex; height: 100%; min-height: 0; }
@@ -561,6 +563,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-step { border-left: 2px solid transparent; }
 .rb-step.next { border-left-color: var(--accent, #6aa9ff); background: rgba(255, 255, 255, .03); }
 .rb-step.done .rb-found b { color: #7bd88f; }
+.rb-link { display: flex; align-items: center; gap: 6px; padding: 2px 12px; flex-wrap: wrap; }
+.rb-link code { user-select: all; word-break: break-all; font-size: 11px; background: rgba(0, 0, 0, .3); border-radius: 4px; padding: 3px 6px; }
 .rb-cmd { margin: 0 12px 4px; padding: 6px 8px; background: rgba(0, 0, 0, .3); border-radius: 4px; white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 11px; }
 .rb-check { display: flex; align-items: center; gap: 6px; padding: 2px 12px; }
 .rb-file { width: calc(100% - 24px); margin: 4px 12px; height: 180px; font: 11px var(--mono, monospace); background: var(--bg1); color: var(--text); border: 1px solid var(--line2); border-radius: 4px; }
@@ -656,3 +660,17 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #projectBody input:not([type]), #projectBody input.rename { flex: 1; min-width: 0; }
 #projectBody .muted { color: var(--faint); font-size: 11px; }
 #projectBody textarea { width: 100%; box-sizing: border-box; font: 11px monospace; }
+
+/* Sliders under a finger (Chris, 24.12.2026: "kaum bedienbar"): the browser's own is a hair of a track with a thumb of
+   16 px. Here the slider is 44 px to hit, its track 8 px and its thumb 30 px; a finger moving across moves the slider,
+   up and down it scrolls the panel (pan-y). Every slider of the editor: Details, World Settings, the Lehrer, the
+   Roboter panel. */
+@media (pointer: coarse) {
+  input[type=range] { -webkit-appearance: none; appearance: none; height: 44px; min-width: 96px; margin: 0; padding: 0; background: transparent; touch-action: pan-y; cursor: pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--bg4); box-shadow: inset 0 0 0 1px var(--line2); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -11px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+  input[type=range]::-moz-range-track { height: 8px; border-radius: 4px; background: var(--bg4); }
+  input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
+  .slider-row { gap: 10px; }
+  .slider-row .num { flex: 0 0 56px; }
+}

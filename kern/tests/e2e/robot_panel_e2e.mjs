@@ -39,7 +39,10 @@ process.on("unhandledRejection", e => { annotate("robot panel crashed: " + (e?.s
 check(await until(() => /http:\/\/0\.0\.0\.0:\d+/.test(out)), "the virtual duck's daemon is up");
 const port = Number(out.match(/http:\/\/0\.0\.0\.0:(\d+)/)?.[1]);
 
-const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]});
+// (the page speaks to this computer only - also by its address in the network: no proxy of the environment in between,
+// which would carry the page and refuse its WebSocket)
+const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--no-proxy-server"],
+  env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/proxy/i.test(name)))});
 const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const page = await ctx.newPage();
 const errors = [];
@@ -135,6 +138,69 @@ s = await steps();
 check(s[0].what === "Kern auf der Ente installieren" && s.some(x => x.what === "Gewogen" && x.done) && s.some(x => x.what === "Not-Aus ausprobiert" && x.done) &&
       await page.$eval('[data-rsec="start"] .sec-head', e => e.textContent.trim()) === "Erster Start", "German: the first start in German (" + JSON.stringify(s.map(x => x.what)) + ")");
 check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+
+// How the duck is reached (docs/roboter.md "Zugang"): one opens the duck's own page - the link its installer prints.
+// It is Kern Studio as the duck serves it (the single file, as install_robotd.sh puts it there); it knows it is a
+// duck's, opens the Roboter panel and connects by itself. From the network the duck asks for its key: the link
+// carries it (#key=), the page keeps it for the duck and takes it out of the address bar.
+{
+  stop();
+  const web = path.join(tmp, "web"), key = "abcd-efgh-2345";
+  fs.mkdirSync(path.join(web, "editor"), {recursive: true});
+  fs.copyFileSync(path.resolve("generated/studio.html"), path.join(web, "editor/index.html"));
+  const own = spawn(exe, ["--virtual", "--http", "0", "--https", "-1", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
+    "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key}});
+  let said = "";
+  own.stdout.on("data", d => { said += d; });
+  process.on("exit", () => { try { own.kill(); } catch { /* gone */ } });
+  check(await until(() => /http:\/\/0\.0\.0\.0:\d+/.test(said)), "the duck with a key is up");
+  const p = Number(said.match(/http:\/\/0\.0\.0\.0:(\d+)/)?.[1]);
+  const connected = pg => until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent().catch(() => "")), 60000);
+  // on the board itself (where Tailscale Serve hands the tailnet's devices on): no key, nothing to type
+  const board = await ctx.newPage();
+  board.on("pageerror", e => errors.push(e.message));
+  await board.goto(`http://127.0.0.1:${p}/?lang=en`);
+  await board.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  check(await until(() => board.locator("#robotPanel").isVisible()) && await connected(board), "the duck's own page opens the Roboter panel and connects by itself");
+  check(await board.locator("#rbAddress").inputValue() === `127.0.0.1:${p}`, "... to the duck it comes from");
+  await board.close();
+  // from the network: the duck's address there
+  const mine = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === "IPv4" && !a.internal)?.address;
+  check(!!mine, `this computer has an address in a network to come from (${mine})`);
+  if (mine) {
+    // without the key: the page says what to do, and does not ask again and again
+    const far = await browser.newContext({viewport: {width: 1280, height: 800}});
+    const plain = await far.newPage();
+    plain.on("pageerror", e => errors.push(e.message));
+    await plain.goto(`http://${mine}:${p}/?lang=en`);
+    await plain.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
+          "from the network without the key: the page says that the duck asks for it, and where the link is");
+    // the key typed (or the whole link pasted) connects, and is kept
+    await plain.fill("#rbKey", `http://${mine}:${p}/#key=${key}`);
+    await plain.click("#rbConnect");
+    check(await connected(plain) && await plain.locator("#rbKey").isHidden(), "the link pasted into the key's field connects");
+    const links = await plain.$$eval("#rbShare code", c => c.map(e => e.textContent));
+    check(links.length === 1 && links[0] === `http://${mine}:${p}/#key=${key}`, `the panel gives the link for another device (${JSON.stringify(links)})`);
+    await plain.close();
+    await far.close();
+    // the installer's link on a new device: connected, the key out of the address bar, and still there after a reload
+    const fresh = await browser.newContext({viewport: {width: 390, height: 780}});
+    const phone = await fresh.newPage();
+    phone.on("pageerror", e => errors.push(e.message));
+    await phone.goto(`http://${mine}:${p}/?lang=en#key=${key}`);
+    await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    check(await connected(phone), "the installer's link on a new device (a phone's size): connected, nothing typed");
+    check(!phone.url().includes(key), `the key does not stay in the address bar (${phone.url().replace(key, "<key>")})`);
+    await phone.reload();
+    await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    check(await connected(phone), "... and after a reload the device still has the duck");
+    await phone.close();
+    await fresh.close();
+  }
+  check(errors.length === 0, "no page errors on the duck's own page" + (errors.length ? ": " + errors.join(" | ") : ""));
+  try { own.kill(); } catch { /* gone */ }
+}
 
 await browser.close();
 stop();
