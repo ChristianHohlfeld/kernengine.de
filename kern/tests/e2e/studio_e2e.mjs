@@ -853,12 +853,23 @@ const vpCenter = async (page, i = 0) => {
       check(await until(async () => { const s = await status(sc); return s.worldPreview && ["spiel_cpp", "SpawnCity"].every(n => s.classes?.missing?.includes(n)); }, 60000) &&
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
+      const from = await sc.evaluate(() => performance.now());
       const meanwhile = await framesIn10s();
+      // What is the editor's in "as quick": it draws every frame the browser offers it, and its thread is free at least
+      // half of the time (the long tasks of these 10 s, as the browser counts them: what the first form of this check
+      // found - 905 ms at the start of every compile). How many frames the browser offers is not the editor's: on the
+      // CI's software GL the compiler's worker and the drawing share the cores, and the editor drew 0 to 11 frames in
+      // the 10 s of the compile against 14 to 39 before (five failed runs, 23./24.12.2026). The one of them that
+      // counted the offers: 8 drawn of 8 offered (39 of 39 before), the page's thread held 0.74 s, 4 cores - "half as
+      // many frames as before" failed on what the browser offered, not on the editor.
+      const busy = await sc.evaluate(from => window.__longTasks.map(t => t.split("+").map(Number)).filter(([start]) => start >= from).reduce((sum, [, ms]) => sum + ms, 0), from);
+      const drawsWhatIsOffered = meanwhile >= offers[1] - 1 - Math.floor(offers[1] / 10);
       // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)
-      const held = meanwhile * 2 >= quick ? "" : `; the browser offered ${offers[1]} frames, ${offers[0]} before; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
+      const held = drawsWhatIsOffered && busy <= 5000 ? "" : `; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
         `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
         `; classes ${JSON.stringify((await status(sc)).classes ?? null)}; log ${JSON.stringify((await state(sc)).log.filter(e => /class|compil/i.test(e[1])).slice(-6))}`;
-      check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
+      check(drawsWhatIsOffered && busy <= 5000, `spawncity: the editor stays as quick meanwhile (it drew ${meanwhile} of the ${offers[1]} frames the browser offered in 10 s, ` +
+            `its thread was held ${Math.round(busy)} ms of them; before: ${quick} of ${offers[0]})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sctx.close();
