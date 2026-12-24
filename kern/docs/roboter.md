@@ -89,6 +89,10 @@ nichts einzutragen und kein Zertifikat zu bestätigen.
   Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
   diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
   Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` sichert von der Konsole aus.
+- **Tailscale aus dem Panel:** Unter Verbindung richtet ein Knopf („Von überall erreichen“) es auf dem Board ein
+  (`op: "access"` mit `tailscale`: `kern-duck access-set --tailscale` neben dem Daemon – installiert Tailscale, wenn
+  das Board keines hat, und startet Serve). Tailscales eigene Anmeldung ist ein Link; das Panel zeigt ihn, sobald
+  Tailscale ihn nennt, und danach den Link der Ente im Tailnet. Scheitert es, steht da, was gesagt wurde.
 - Verbindungen vom Board selbst (dort kommt Tailscale Serve an) brauchen keinen Schlüssel.
 - Im Panel steht unter Verbindung der Link für ein weiteres Gerät, zum Kopieren.
 - Von `https://kernengine.de/editor/` aus geht es weiter wie bisher: Roboter → Adresse (ein `…ts.net`-Name verbindet

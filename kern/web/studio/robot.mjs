@@ -159,7 +159,9 @@ export class RobotPanel {
       if (!info.ok) return;
       this.el.rbKeyRow.hidden = true;
       this.info = info;
+      this.tsPoll = 0;
       this.renderShare();
+      this.call("access").then(state => { if (state.busy || state.failed) this.renderTailscale(state); });   // (a set-up under way, or one that did not work)
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.el.rbCal.textContent = info.calibration;
       // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
@@ -234,6 +236,35 @@ export class RobotPanel {
     this.el.rbKey.value = "";
   }
 
+  /** Tailscale from the panel: one press sets it up on the board (the duck installs it when it has none, and starts
+   *  Serve); Tailscale's own login is a link to open, shown as soon as Tailscale says it. `state`: the daemon's
+   *  answer to op "access" - none: as the connection found it. */
+  renderTailscale(state) {
+    const el = this.el;
+    if (!el?.rbTs) return;
+    clearTimeout(this.tsPoll);
+    const a = this.info?.access;
+    el.rbTs.hidden = !a;
+    if (!a) return;
+    if (state?.ok === false) { this.toast(state.error || tr("That did not work."), [], 6000); state = null; }
+    if (state?.address && state.address !== a.address) {
+      a.address = state.address;
+      this.renderShare();
+      this.toast(tr("The duck is reached from anywhere now, by the devices of your tailnet."));
+    }
+    const busy = !!state?.busy, lines = (state?.said || "").split("\n").filter(Boolean);
+    el.rbTsGo.hidden = busy || !!a.address;
+    el.rbTsLogin.hidden = !(busy && state.login);
+    if (state?.login) el.rbTsLogin.href = state.login;
+    el.rbTsNote.classList.toggle("bad", !!state?.failed);
+    el.rbTsNote.textContent =
+      a.address ? tr("From anywhere, for the devices of your tailnet - the first link below.")
+      : busy ? (state.login ? tr("Tailscale waits for you: open the link and log the board in to your tailnet.") : `${tr("Setting up Tailscale on the board ...")} ${lines.at(-1) || ""}`)
+      : state?.failed ? `${tr("Tailscale is not set up yet:")} ${lines.slice(-3).join(" · ")}`
+      : tr("With Tailscale the duck is reached from anywhere, by your devices only, and asks for no key. One press sets it up on the board.");
+    if (busy) this.tsPoll = setTimeout(async () => { if (this.info) this.renderTailscale(await this.call("access")); }, 2000);
+  }
+
   /** The link to this duck for another device: what to open there - nothing to install, nothing to type. */
   renderShare() {
     const box = this.el?.rbShare;
@@ -248,6 +279,7 @@ export class RobotPanel {
     this.el.rbAccessNote.classList.toggle("bad", !a.key);
     this.el.rbSecure.hidden = !!a.key;
     this.el.rbNewKey.hidden = !a.key;
+    if (!this.tsPoll) this.renderTailscale();
     const links = [];
     if (a.address) links.push([`https://${a.address}/`, tr("from anywhere, for the devices of your tailnet")]);
     if (this.own && location.protocol === "http:") links.push([`${location.origin}/${a.key ? "#key=" + encodeURIComponent(a.key) : ""}`, tr("in the same network")]);
@@ -385,6 +417,8 @@ export class RobotPanel {
         `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
         `<div id="rbAccess" hidden><p class="tr-note" id="rbAccessNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbSecure" type="button">Secure it</button>` +
         `<button class="btn small" id="rbNewKey" type="button" title="Every device in the network needs the new link afterwards">New key</button></div></div>` +
+        `<div id="rbTs" hidden><p class="tr-note" id="rbTsNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbTsGo" type="button">Reach it from anywhere (Tailscale)</button>` +
+        `<a class="btn small go" id="rbTsLogin" target="_blank" rel="noopener" hidden>Log the board in to your tailnet</a></div></div>` +
         `<div id="rbShare" data-i18n-skip hidden></div>` +
         `<p class="tr-note" id="rbStatus"></p><p class="tr-note dim" id="rbCal" data-i18n-skip></p><p class="tr-note" id="rbBattery" data-i18n-skip></p>`) +
       sec("servos", "Servos",
@@ -524,6 +558,7 @@ export class RobotPanel {
       this.renderShare();
       this.toast(tr(renew ? "The duck has a new key. Other devices need the new link." : "Secured: devices in its network need the duck's key now. This device has it."));
     };
+    el.rbTsGo.onclick = async () => { this.renderTailscale(await this.call("access", {tailscale: 1})); };
     el.rbSecure.onclick = () => secure(false);
     el.rbNewKey.onclick = () => secure(true);
     el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };

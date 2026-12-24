@@ -419,6 +419,65 @@ class Daemon {
     chmod(conf_path.c_str(), 0600);
     return true;
   }
+  /// op "access" {tailscale}: how the duck is reached, and - with tailscale - the set-up that makes it reachable for
+  /// the devices of its owner's tailnet, started from the panel: kern-duck access-set --tailscale beside the daemon
+  /// (it installs Tailscale when the board has none, logs the board in, starts Serve), what it says kept in
+  /// <state>/access.log. Tailscale's login is a link its owner opens: the panel shows it as soon as Tailscale says it.
+  Value access(const Value& m) {
+    Value r = Value::object();
+    r.set("ok", true);
+    const std::string log_path = state_dir + "/access.log";
+    const char* tool = getenv("KERN_DUCK");
+    if (m["tailscale"].truthy()) {
+      if (access_busy()) { r.set("ok", false); r.set("error", "the set-up is running already"); return r; }
+      std::string out;
+      const std::string script = "KERN_ROBOT_CONF=" + shell_quote(conf_path) + " " + shell_quote(tool ? tool : "/usr/local/bin/kern-duck") + " access-set --tailscale > " +
+                                 shell_quote(log_path) + " 2>&1; echo \"KERN-ACCESS-DONE $?\" >> " + shell_quote(log_path);
+      write_file_atomic(log_path, "");
+      if (robotd_system::run({"sh", "-c", "( " + script + " ) > /dev/null 2>&1 &"}, out, 10) != 0) { r.set("ok", false); r.set("error", "the set-up did not start: " + robotd_system::trim(out)); return r; }
+      log("access", "info", "Tailscale: the set-up started");
+    }
+    const std::string said = robotd_system::slurp(log_path);
+    const std::size_t done = said.rfind("KERN-ACCESS-DONE ");
+    const bool started = !said.empty() || m["tailscale"].truthy();
+    r.set("busy", started && done == std::string::npos);
+    if (done != std::string::npos) {
+      // (finished: the duck's name in the tailnet, if it has one now, is in its settings)
+      std::string text;
+      read_file(conf_path, text);
+      for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        if (text.compare(at, 19, "KERN_ROBOT_ADDRESS=") == 0) address = text.substr(at + 19, end - at - 19);
+        at = end + 1;
+      }
+      r.set("done", true);
+      r.set("failed", address.empty());
+    }
+    // Tailscale's login link, while it waits for it to be opened
+    if (const std::size_t at = said.rfind("https://login.tailscale.com/"); at != std::string::npos && done == std::string::npos) {
+      std::size_t end = at;
+      while (end < said.size() && !std::isspace(static_cast<unsigned char>(said[end]))) ++end;
+      r.set("login", said.substr(at, end - at));
+    }
+    // (its last words, for the panel: what it is doing, or why it did not work)
+    std::string tail = done == std::string::npos ? said : said.substr(0, done);
+    while (!tail.empty() && (tail.back() == '\n' || tail.back() == ' ')) tail.pop_back();
+    if (tail.size() > 600) tail = tail.substr(tail.size() - 600);
+    r.set("said", tail);
+    r.set("address", address);
+    r.set("key", !key.empty());
+    return r;
+  }
+  bool access_busy() const {
+    const std::string said = robotd_system::slurp(state_dir + "/access.log");
+    return !said.empty() && said.find("KERN-ACCESS-DONE ") == std::string::npos;
+  }
+  static std::string shell_quote(const std::string& s) {
+    std::string q = "'";
+    for (char ch : s) { if (ch == '\'') q += "'\\''"; else q += ch; }
+    return q + "'";
+  }
+
   /// op "secure" {on, renew}: the duck asks the devices of its network for its key from now on (or no more). The
   /// device that says so gets the key - it is the one that hands it on (the panel's link for another device).
   Value secure(const Value& m, Client& c) {
@@ -2372,7 +2431,7 @@ class Daemon {
           reply.set("error", m["key"].is_string() && !m["key"].as_string().empty() ? "that is not this duck's key" : "this duck asks for its key");
         } else {
           if (op == "telemetry") c.telemetry = m["on"].truthy();
-          reply = op == "secure" ? secure(m, c) : handle(m);
+          reply = op == "secure" ? secure(m, c) : op == "access" ? access(m) : handle(m);
           if (op == "hello" && reply["ok"].truthy()) {
             Value a = Value::object();
             a.set("key", key);            // (for the link to another device: who is here may drive the duck anyway)
@@ -2830,6 +2889,11 @@ int main(int argc, char** argv) {
                  "  Its log:     journalctl -u kern-robotd -f\n",
                  holder > 0 ? (" (pid " + std::to_string(holder) + ")").c_str() : "");
     return 3;
+  }
+  // (a set-up of the access that an earlier daemon started and did not see end - it ended with that daemon)
+  if (d.access_busy()) {
+    const std::string log_path = d.state_dir + "/access.log";
+    write_file_atomic(log_path, robotd_system::slurp(log_path) + "\nthe duck's daemon was restarted meanwhile\nKERN-ACCESS-DONE 1\n");
   }
   if (d.is_virtual) {
     d.virt = std::make_unique<VirtualBus>(Span<const u8>(kJointIds), true);

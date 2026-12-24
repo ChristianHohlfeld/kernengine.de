@@ -28,8 +28,23 @@ const policies = path.join(tmp, "policies");
 fs.mkdirSync(policies);
 const nets = path.resolve("kern/third_party/microduck");
 for (const f of fs.readdirSync(nets)) if (f.endsWith(".onnx")) fs.copyFileSync(path.join(nets, f), path.join(policies, f));
+// A board whose Tailscale is not logged in yet stands in for Tailscale (as in robot_daemon_test.py): "up" says the
+// link to open and waits until the board was logged in (the file logged-in), then the board has its name in a tailnet.
+const tsBin = path.join(tmp, "ts-bin"), tsOut = path.join(tmp, "ts-out");
+fs.mkdirSync(tsBin); fs.mkdirSync(tsOut);
+fs.writeFileSync(path.join(tsBin, "tailscale"), `#!/bin/sh
+in_tailnet() { [ -f "$FAKE_OUT/logged-in" ]; }
+case "$*" in
+  "status") in_tailnet || { echo "Logged out."; exit 1; }; echo "100.64.0.7  duck-test  linux  -"; exit 0 ;;
+  "up") printf '\\nTo authenticate, visit:\\n\\n\\thttps://login.tailscale.com/a/1a2b3c4d\\n\\n'
+        n=0; while ! in_tailnet && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done; in_tailnet || exit 1; exit 0 ;;
+  "status --json") printf '{\\n  "Self": {\\n    "DNSName": "duck-test.tail0000.ts.net."\\n  }\\n}\\n'; exit 0 ;;
+  "serve status") echo "No serve config"; exit 0 ;;
+  serve*) exit 0 ;;
+esac
+`, {mode: 0o755});
 const duck = spawn(exe, ["--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
-  "--web", path.resolve("kern/web"), "--state", path.join(tmp, "state")], {stdio: ["ignore", "pipe", "inherit"]});
+  "--web", path.resolve("kern/web"), "--state", path.join(tmp, "state")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, PATH: `${tsBin}:${process.env.PATH}`, FAKE_OUT: tsOut, KERN_DUCK: path.resolve("kern/tools/kern-duck")}});
 let out = "";
 duck.stdout.on("data", d => { out += d; });
 const stop = () => { try { duck.kill(); } catch { /* gone */ } };
@@ -105,6 +120,16 @@ const firstKey = await kept();
 check(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/.test(firstKey), "this device keeps the duck's key");
 await page.click("#rbNewKey");
 check(await until(async () => { const k = await kept(); return k !== firstKey && /^[a-z2-7]{4}-/.test(k); }), "New key: another key, kept here");
+// Tailscale from the panel: one press, Tailscale's login as a link to open, and the duck is reached from anywhere.
+check(await page.locator("#rbTsGo").isVisible() && /One press sets it up on the board/.test(await page.textContent("#rbTsNote")), "a duck outside a tailnet: the panel offers to set Tailscale up, with one button");
+await page.click("#rbTsGo");
+check(await until(() => page.locator("#rbTsLogin").isVisible(), 20000) && await page.getAttribute("#rbTsLogin", "href") === "https://login.tailscale.com/a/1a2b3c4d" &&
+      /open the link and log the board in/.test(await page.textContent("#rbTsNote")) && await page.locator("#rbTsGo").isHidden(),
+      "the set-up runs on the board, and Tailscale's login is a link in the panel (" + await page.textContent("#rbTsNote") + ")");
+fs.writeFileSync(path.join(tsOut, "logged-in"), "");   // (its owner opened the link and logged the board in)
+check(await until(async () => /^From anywhere, for the devices of your tailnet/.test(await page.textContent("#rbTsNote")), 20000) && await page.locator("#rbTsLogin").isHidden(),
+      "logged in: the panel says the duck is reached from anywhere");
+check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
 check(first.what === "Servo zeros" && first.go === "zero" && /zero pose/.test(first.text), "the next step says what to do and where (" + JSON.stringify(first) + ")");

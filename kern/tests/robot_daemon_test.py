@@ -342,6 +342,92 @@ def access(exe):
         d.terminate()
         d.wait()
 
+# A board whose Tailscale is not logged in yet: "up" says the link to open and waits until its owner did
+# ($FAKE_OUT/logged-in stands for that), as the real one does; then it is in the tailnet under its name.
+FAKE_TAILSCALE_LOGIN = """#!/bin/sh
+in_tailnet() { [ -f "$FAKE_OUT/logged-in" ]; }
+case "$*" in
+  "status") in_tailnet || { echo "Logged out."; exit 1; }; echo "100.64.0.7  duck-test  linux  -"; exit 0 ;;
+  "up") printf '\\nTo authenticate, visit:\\n\\n\\thttps://login.tailscale.com/a/1a2b3c4d\\n\\n'
+        n=0; while ! in_tailnet && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; in_tailnet || exit 1; echo "Success."; exit 0 ;;
+  "status --json") printf '{\\n  "Self": {\\n    "DNSName": "duck-test.tail0000.ts.net."\\n  }\\n}\\n'; exit 0 ;;
+  "serve status") echo "No serve config"; exit 0 ;;
+  serve*) echo "$*" >> "$FAKE_OUT/tailscale-serve"; exit 0 ;;
+esac
+"""
+
+def tailscale_from_the_panel(exe):
+    """Tailscale set up from Kern Studio (docs/roboter.md "Zugang"): op "access" {tailscale} starts the set-up beside the
+    daemon, hands Tailscale's login link to the panel, and the duck has its name in the tailnet when its owner logged
+    the board in - no console."""
+    work = tempfile.mkdtemp(prefix="robotd-tailscale-")
+    out, bins, conf = os.path.join(work, "out"), os.path.join(work, "bin"), os.path.join(work, "kern-robot.conf")
+    os.mkdir(out); os.mkdir(bins)
+    with open(os.path.join(bins, "tailscale"), "w") as f:
+        f.write(FAKE_TAILSCALE_LOGIN)
+    os.chmod(os.path.join(bins, "tailscale"), 0o755)
+    with open(conf, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KERN_ROBOT_")}
+    env.update(PATH=bins + ":" + env["PATH"], FAKE_OUT=out, KERN_ROBOT_CONF=conf, KERN_DUCK=os.path.join(KERN, "tools", "kern-duck"))
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", os.path.join(work, "state")], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        a = ws.op("access")
+        check(a["ok"] and a["busy"] is False and a["address"] == "" and a["key"] is False, f"access: the duck says how it is reached - not through a tailnet yet ({a})")
+        check(ws.op("access", tailscale=True)["ok"], "access with tailscale: the set-up starts")
+        seen = {}
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("login"):
+                break
+            time.sleep(0.1)
+        check(seen.get("login") == "https://login.tailscale.com/a/1a2b3c4d" and seen["busy"] is True, f"Tailscale's login link reaches the panel while Tailscale waits ({seen.get('login')})")
+        again = ws.op("access", tailscale=True)
+        check(again["ok"] is False and "running already" in again["error"], "a second start while it runs is refused")
+        open(os.path.join(out, "logged-in"), "w").close()   # (its owner opened the link and logged the board in)
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("done"):
+                break
+            time.sleep(0.1)
+        served = open(os.path.join(out, "tailscale-serve")).read().strip() if os.path.exists(os.path.join(out, "tailscale-serve")) else ""
+        check(seen.get("done") is True and seen.get("failed") is False and seen["address"] == "duck-test.tail0000.ts.net" and seen["busy"] is False and
+              served == "serve --bg --https=443 http://127.0.0.1:8080", f"logged in: Serve runs, the duck has its name in the tailnet ({seen.get('address')}, {served!r})")
+        check(Ws(port).op("hello")["access"]["address"] == "duck-test.tail0000.ts.net" and "KERN_ROBOT_ADDRESS=duck-test.tail0000.ts.net" in open(conf).read(),
+              "... the daemon gives the tailnet's link from now on, and it is in the duck's settings")
+    finally:
+        d.terminate()
+        d.wait()
+    # a board the set-up fails on (no Tailscale and no way to install it: the installer is not reachable): said, not hung
+    os.remove(os.path.join(bins, "tailscale"))
+    with open(os.path.join(bins, "curl"), "w") as f:
+        f.write("#!/bin/sh\necho 'curl: (6) Could not resolve host: tailscale.com' >&2\nexit 6\n")
+    os.chmod(os.path.join(bins, "curl"), 0o755)
+    with open(conf, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    # (only this folder and the shell's own tools: no tailscale of the computer this runs on)
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", os.path.join(work, "state-b")], stdout=subprocess.PIPE, text=True, env=dict(env, PATH=bins + ":/usr/bin:/bin"))
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        ws.op("access", tailscale=True)
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("done"):
+                break
+            time.sleep(0.1)
+        check(seen.get("done") is True and seen.get("failed") is True and seen["address"] == "" and "Could not resolve host" in seen["said"],
+              f"a set-up that fails says so with what was said, and the panel can try again ({seen.get('said', '')[-60:]!r})")
+    finally:
+        d.terminate()
+        d.wait()
+
 def drives(exe):
     """--messfahrt on the virtual servo writes BAM's logs; --messfahrt-pruefen reads them and judges them
     (docs/roboter.md "Messfahrt"). The virtual servo stands at its goal - it is the wire's simulator, not
@@ -856,6 +942,7 @@ def main():
         os.close(master)
         os.close(slave)
     access(exe)
+    tailscale_from_the_panel(exe)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 
