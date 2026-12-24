@@ -375,6 +375,34 @@ kern_lehrer --messfahrt-pruefen messfahrten          # auf jedem Rechner mit ker
 - Tests: `servo_drive_of_the_model_itself_fits_the_model`, `servo_drive_of_another_servo_does_not_fit`,
   `servo_drive_finds_the_benchs_zero`, `servo_drive_log_is_bams`.
 
+## Zwilling: die echte Ente neben ihrer Simulation
+
+`game::Twin` (`kern/game/twin.h`) stellt die echte Ente ihrer Simulation gegenüber, Takt für Takt, während sie läuft:
+
+- **Die Figur** ist die echte Ente: dort hingestellt, wo ihre Messungen sie haben (Lage aus der IMU, Gelenke aus den
+  Encodern). Wo sie im Raum ist, misst sie nicht; bis eine Kamera es sagt, ist sie dort, wo ihr Auflagepunkt war, plus
+  wie er sich unter ihr bewegt hat (`GameWorld::walker_support`) – richtig, solange etwas von ihr auf dem Boden ruht,
+  ohne zu rutschen.
+- **Der Geist** ist die simulierte Ente, halb durchsichtig. Er bekommt dieselben Ziele wie die Servos der echten Ente
+  (`set_walker_targets`) und wird zu Beginn jedes Fensters – 25 Takte, eine halbe Sekunde – in den Körper der echten
+  gesetzt (`set_walker_body`). Was er bis zum nächsten Fenster anders macht, ist, was die Simulation falsch hat.
+- **Die Differenz** hält der Zwilling je Gelenk und je Achse (Rollen, Nicken, Gieren des Geists gegen den echten
+  Rumpf, Drehrate, Ort), nach der Zahl der Takte, die der Geist allein lief: Mittel (in welche Richtung die Simulation
+  danebenliegt), quadratisches Mittel, Größtes (`Twin::differences`), dazu das letzte Fenster Takt für Takt.
+- Ein verlorener Takt beginnt ein Fenster neu; über die Lücke wird nichts gemessen.
+
+Gemessen an einer simulierten „echten“ Ente (Tests `micro_duck_twin_*`), HD-1910, 0,82 kg, laufend:
+
+| echte Ente | Geist nach 25 Takten |
+|---|---|
+| genau das Modell (der Boden des Verfahrens) | Gelenke 6,3 mrad, Rollen 8,6 mrad, Nicken 20 mrad (Mittel +13 mrad) |
+| Gewicht des Rumpfs 20 mm weiter hinten | Nicken im Mittel +0,33 rad |
+| Gewicht des Rumpfs 20 mm weiter vorn | Nicken im Mittel −0,35 rad |
+
+Ein verschobenes Gewicht zeigt sich also 25-fach über dem Boden, mit Vorzeichen. Der Boden selbst kommt daher, dass
+die Geschwindigkeit des Rumpfs über dem Boden aus dem Auflagepunkt stammt und der Zustand der Servos nicht übernommen
+wird. An der echten Ente ist nichts davon gemessen.
+
 ## Prüfen
 
 ```
