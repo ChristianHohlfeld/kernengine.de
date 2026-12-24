@@ -125,6 +125,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
    einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
    Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
+   Die Karte im Roboter-Panel (24.12.2026; Chris: „nie klar, wie man sie startet“): ganz oben der Zustand der Ente in
+   einem Satz und drei Knöpfe – Start (steht auf und steht bereit), Stopp, Alle loslassen. `robot_panel_e2e.mjs` prüft
+   es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch).
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

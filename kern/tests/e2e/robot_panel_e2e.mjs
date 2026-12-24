@@ -65,6 +65,13 @@ check(s.length === 2 && s[0].what === "Install Kern on the duck" && s[0].next &&
 check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace",
       "the install command is there to copy");
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
+// The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
+const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
+  name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
+  go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled, free: !c.querySelector("#rbFree").disabled}));
+let c = await card();
+check(await page.$eval("#robot > :first-child", e => e.id === "rbCard") && !c.go && !c.halt && !c.free && c.dot === "off" && c.state.length > 0,
+      "the card is the panel's first thing; without a duck it says so and nothing can be pressed (" + JSON.stringify(c) + ")");
 
 // Connecting: both get their tick, the duck's own checklist follows, and exactly one step is the next.
 await page.fill("#rbAddress", "127.0.0.1:" + port);
@@ -75,6 +82,9 @@ check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined)
 check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Written for the runtime", "Gamepad", "Emergency stop tried",
       "Stood", "Walked a few steps", "Weighed", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
 check(s.filter(x => x.next).length === 1, "exactly one step is the next");
+check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
+c = await card();
+check(/^Virtual duck · 127\.0\.0\.1:/.test(c.name) && /Set it up first/.test(c.state) && !c.go && c.free, "a duck that may not move yet: the card says to set it up first, Start is off (" + JSON.stringify(c) + ")");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
 check(first.what === "Servo zeros" && first.go === "zero" && /zero pose/.test(first.text), "the next step says what to do and where (" + JSON.stringify(first) + ")");
@@ -107,7 +117,24 @@ await page.click("#rbWalk");
 check(await until(async () => (await step("Stood")).done, 30000), "standing on Kern's controller gets its tick (" + await page.locator("#rbWalkState").textContent() + " | " + await page.locator("#toast").textContent() + ")");
 await page.$eval("#rbVx", e => { e.value = 0.15; e.dispatchEvent(new Event("input")); });
 check(await until(async () => (await step("Walked a few steps")).done, 40000), "walking a few steps gets its tick");
+c = await card();
+check(/^Walks\./.test(c.state) && c.dot === "on" && !c.go && c.halt, "while it walks the card says so, Stop is on, Start off (" + JSON.stringify(c) + ")");
 await page.click("#rbWalkStop");
+// Start and Stop on the card: one press and the duck rises and stands on its controller; one press and the controller lets go.
+check(await until(async () => { const k = await card(); return /^Stands still \(servos held\)/.test(k.state) && k.go && !k.halt && k.dot === "idle"; }, 15000),
+      "stopped: the card says it stands still, Start is on (" + JSON.stringify(await card()) + ")");
+await page.click("#rbGo");
+check(await until(async () => { const k = await card(); return /^Stands\. Ready to walk\./.test(k.state) && k.halt && !k.go && k.dot === "on"; }, 30000),
+      "Start: the duck rises and stands on its controller (" + JSON.stringify(await card()) + ")");
+await page.click("#rbHalt");
+check(await until(async () => /^Stands still/.test((await card()).state), 15000), "Stop: the controller lets go, the duck stands");
+// Release all is the emergency stop; Start after it holds the servos again first, then rises.
+await page.click("#rbFree");
+check(await until(async () => { const k = await card(); return /^Everything released/.test(k.state) && k.go; }, 15000), "Release all: the card says that everything is free (" + JSON.stringify(await card()) + ")");
+await page.click("#rbGo");
+check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "Start after a release holds the servos again and rises (" + JSON.stringify(await card()) + ")");
+await page.click("#rbHalt");
+check(await until(async () => /^Stands still/.test((await card()).state), 15000), "... and Stop again");
 
 // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
 let w = await step("Weighed");
@@ -134,6 +161,8 @@ await page.click("#robotBtn");
 await page.fill("#rbAddress", "127.0.0.1:" + port);
 await page.click("#rbConnect");
 check(await until(async () => (await steps()).length >= 10), "German: connected");
+check(await until(async () => /^Steht still \(Servos gehalten\)/.test((await card()).state)) && await page.$eval("#rbHalt", b => b.textContent) === "Stopp" &&
+      await page.$eval("#rbFree", b => b.textContent) === "Alle loslassen", "German: the card in German (" + JSON.stringify(await card()) + ")");
 s = await steps();
 check(s[0].what === "Kern auf der Ente installieren" && s.some(x => x.what === "Gewogen" && x.done) && s.some(x => x.what === "Not-Aus ausprobiert" && x.done) &&
       await page.$eval('[data-rsec="start"] .sec-head', e => e.textContent.trim()) === "Erster Start", "German: the first start in German (" + JSON.stringify(s.map(x => x.what)) + ")");

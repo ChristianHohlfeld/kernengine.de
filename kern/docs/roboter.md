@@ -132,6 +132,18 @@ durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemo
 
 ## Das Panel
 
+Ganz oben steht **die Karte**: die Ente in einem Satz – verbunden oder nicht, Akku, was sie gerade tut (steht still,
+steht auf, steht bereit, läuft, gefallen, hochgehoben, alles losgelassen, Akku leer) oder worauf sie wartet (erst
+einrichten) – und drei Knöpfe:
+
+- **Start**: Die Ente steht auf und steht auf Kerns Regler, bereit zu laufen (nach „Alle loslassen“ hält Start die
+  Servos zuerst wieder, dort, wo sie sind). Aus, solange die Kalibrierdatei keine Bewegung erlaubt.
+- **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
+- **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
+
+Alles darunter ist Einrichtung und Werkzeug. Ob die Ente läuft oder nur steht, sagt der Daemon mit (`commanded`:
+unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
+
 - **Verbindung**: Adresse, Vertrauen (https), Akku (Mittel der Servospannungen, 6,6 V leer – 8,2 V voll wie
   `duck-control/src/model.rs`).
 - **Servos**: 15 Zeilen in Pollens Reihenfolge (Winkel in Modell-Grad, Rohwert, °C, V, mA, Alarm-Bits),

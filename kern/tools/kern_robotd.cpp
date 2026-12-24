@@ -719,6 +719,10 @@ class Daemon {
     if (brain.on) {
       s.set("walk_ticks", static_cast<f64>(brain.ticks));
       s.set("driving", brain.driving);
+      // (told to go somewhere - by the panel's twist or a pad's stick: under velstand one network walks and stands, "walk" both times)
+      // (a stick counts from where the walker's controller takes it as touched: game/walker.cpp)
+      const bool pad_drives = mono_ms() < brain.pad_until && (std::fabs(brain.pad.move_x) > 0.05f || std::fabs(brain.pad.move_y) > 0.05f);
+      s.set("commanded", twist_mag > 0.02 || pad_drives);
       if (brain.pace.hz > 0) {
         s.set("tick_hz", brain.pace.hz);   // (the first second is the rise: no network yet)
         s.set("tick_ms", std::round(brain.pace.mean_ms * 10) / 10);

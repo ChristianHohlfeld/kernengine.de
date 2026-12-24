@@ -256,6 +256,47 @@ export class RobotPanel {
     if (!this.el) return;
     this.el.rbStatus.textContent = text;
     this.el.rbStatus.classList.toggle("bad", bad);
+    this.renderCard();
+  }
+
+  /** The card at the top: the duck in one sentence - what it does now, or what it waits for. */
+  renderCard() {
+    const el = this.el;
+    if (!el?.rbCard) return;
+    const m = this.info ? this.last || {} : {};
+    let state, level = "off";
+    if (!this.info) {
+      state = this.ws ? tr("Connecting ...") : el.rbStatus.textContent || tr("Not connected.");
+    } else if (m.battery_v && m.battery_v < 6.6 && !m.walking) {
+      state = tr("The battery is empty: charge it before the duck moves."), level = "bad";
+    } else if (m.walking) {
+      const doing = {rise: "Rises ...", stand: "Stands. Ready to walk.", walk: "Walks.", limp_fall: "Fell. It gets up by itself.", held: "Lifted: it waits until it is put down.",
+                     learner: "Walks.", waiting: "Stands: its network is not loaded."}[m.driving];
+      // (one network walks and stands - "walk" both times: it walks when it is told to go somewhere)
+      state = m.driving === "walk" && !m.commanded ? tr("Stands. Ready to walk.") : doing ? tr(doing) : `${tr("Does:")} ${m.driving || ""}`;
+      level = m.driving === "limp_fall" ? "bad" : "on";
+      if (m.tick_hz && (m.tick_hz < 48 || m.tick_worst_ms > 20)) state += " " + tr("Its controller runs too slow on this board."), level = "bad";
+    } else if (m.halted) {
+      state = tr("Everything released: the servos are free. Start holds them again."), level = "idle";
+    } else if (m.walk_ended && m.walk_ended !== "stopped") {
+      state = `${tr("Stopped:")} ${tr(m.walk_ended)}`, level = "bad";
+    } else {
+      const held = (m.rows || []).some(r => r.torque);
+      state = tr(held ? "Stands still (servos held). Start: it rises and stands on its controller." : "Servos free. Start: it rises and stands on its controller.");
+      level = "idle";
+    }
+    // (what is still to set up before it may move - the daemon's own condition: the IMU's mount verified and motion
+    // allowed in the calibration file)
+    const open = this.info && !m.walking ? (this.overview?.checklist || []).filter(c => !c.done && ["imu", "motion"].includes(c.key)).length : 0;
+    if (open) state = tr("Set it up first: the open steps under First start."), level = "idle";
+    el.rbCardName.textContent = this.info ? `${this.info.virtual ? tr("Virtual duck") : tr("Duck")} · ${this.address}` : tr("Duck");
+    el.rbCardBattery.textContent = this.info && m.battery_v ? `${m.battery_v.toFixed(1)} V · ${Math.round(m.battery_pct)} %` : "";
+    el.rbCardState.textContent = state;
+    el.rbCardState.classList.toggle("bad", level === "bad");
+    el.rbDot.className = "rb-dot " + level;
+    el.rbGo.disabled = !this.info || !!m.walking || open > 0;
+    el.rbHalt.disabled = !this.info || !m.walking;
+    el.rbFree.disabled = !this.info;
   }
 
   log(m, render = true) {
@@ -287,6 +328,8 @@ export class RobotPanel {
       el.rbImuCount.textContent = m.imu_recording ? `${m.imu_recording}: ${m.imu_samples} readings` : "";
       el.rbHalted.hidden = !m.halted;
     }
+    this.last = m;
+    this.renderCard();
     this.renderRows();
     if (this.mirror) this.mirrorPose();
   }
@@ -322,6 +365,13 @@ export class RobotPanel {
     const field = (label, editor) => `<div class="f"><label>${label}</label><div class="v">${editor}</div><span></span></div>`;
     const range = (id, min, max, step) => `<input type="range" class="tr-range" id="${id}" min="${min}" max="${max}" step="${step}" value="0"><output class="tr-out" id="${id}Out">0</output>`;
     this.host.innerHTML =
+      // The duck in one look and three buttons: what it does now, Start (it rises and stands, ready to walk), Stop
+      // (it stands where it is), Release all (every servo free at once). Everything below is setting up and tools.
+      `<div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
+      `<p class="rb-card-state" id="rbCardState" data-i18n-skip></p>` +
+      `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
+      `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
+      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
@@ -441,6 +491,13 @@ export class RobotPanel {
     el.rbConnect.onclick = () => { this.takeKey(); this.connect(el.rbAddress.value); };
     el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };
     el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
+    el.rbGo.onclick = async () => {
+      // (after everything was released the servos are held again first - where they are, no jump -, as a person would)
+      if (this.halted && !(await this.act("torque", {on: 1}, r => this.reportTorque(r))).ok) return;
+      this.act("walk", {on: 1, twist: [0, 0, 0]});
+    };
+    el.rbHalt.onclick = () => el.rbWalkStop.onclick();
+    el.rbFree.onclick = () => this.act("estop");
     el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
     el.rbRelease.onclick = () => this.act("estop");
     el.rbStop.onclick = () => this.act("stop");
@@ -856,6 +913,7 @@ export class RobotPanel {
     this.renderMotions();
     this.renderRows(true);
     this.renderStart();
+    this.renderCard();
   }
 
   // ---- the first start ----

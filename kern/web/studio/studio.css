@@ -561,6 +561,18 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-step { border-left: 2px solid transparent; }
 .rb-step.next { border-left-color: var(--accent, #6aa9ff); background: rgba(255, 255, 255, .03); }
 .rb-step.done .rb-found b { color: #7bd88f; }
+.rb-card { margin: 8px 12px 10px; padding: 10px 12px; border: 1px solid var(--line, rgba(255, 255, 255, .12)); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.rb-card-line { display: flex; align-items: center; gap: 8px; }
+.rb-card-line b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-card-state { margin: 6px 0 8px; font-size: 13px; }
+.rb-card-state.bad { color: #ff8f8f; }
+.rb-card .tr-buttons { padding: 0; }
+.rb-card .btn { min-height: 36px; flex: 1; }
+.rb-dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
+.rb-dot.on { background: #7bd88f; }
+.rb-dot.idle { background: #e5c07b; }
+.rb-dot.bad { background: #ff6b6b; }
+@media (pointer: coarse) { .rb-card .btn { min-height: 44px; } }
 .rb-link { display: flex; align-items: center; gap: 6px; padding: 2px 12px; flex-wrap: wrap; }
 .rb-link code { user-select: all; word-break: break-all; font-size: 11px; background: rgba(0, 0, 0, .3); border-radius: 4px; padding: 3px 6px; }
 .rb-cmd { margin: 0 12px 4px; padding: 6px 8px; background: rgba(0, 0, 0, .3); border-radius: 4px; white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 11px; }
