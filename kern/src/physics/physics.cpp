@@ -710,6 +710,10 @@ void World::set_target_pose(Body body, const Pose& target, f32 dt) {
   if (body_valid(body) && finite_vec(target.position) && dt > 0) b3Body_SetTargetTransform(body_id(body), bt(target), dt, true);
 }
 
+Vec3 World::center(Body body) const {
+  if (!body_valid(body)) return {};
+  return kv(b3Body_GetWorldCenter(body_id(body)));
+}
 Vec3 World::linear_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetLinearVelocity(body_id(body))) : Vec3{}; }
 Vec3 World::angular_velocity(Body body) const { return body_valid(body) ? kv(b3Body_GetAngularVelocity(body_id(body))) : Vec3{}; }
 void World::set_linear_velocity(Body body, Vec3 v) { if (body_valid(body) && finite_vec(v)) b3Body_SetLinearVelocity(body_id(body), bv(v)); }
@@ -1021,6 +1025,18 @@ void World::set_joint_armature(Joint joint, f32 armature) {
   b3RevoluteJoint_SetArmature(id, armature);
   if (armature > 0) geared_.try_emplace(joint.id);
   else geared_.erase(joint.id);
+}
+
+void World::restart_joint(Joint joint) {
+  if (!joint_valid(joint)) return;
+  const b3JointId id = joint_id(joint);
+  if (b3Joint_GetType(id) != b3_revoluteJoint) return;
+  // (Box3D starts a rotor - its speed from the bodies - when an armature is set on a joint that had none)
+  if (const f32 armature = b3RevoluteJoint_GetArmature(id); armature > 0) {
+    b3RevoluteJoint_SetArmature(id, 0);
+    b3RevoluteJoint_SetArmature(id, armature);
+  }
+  if (const auto g = geared_.find(joint.id); g != geared_.end()) g->second.stepped = false;
 }
 
 f32 World::joint_armature(Joint joint) const {

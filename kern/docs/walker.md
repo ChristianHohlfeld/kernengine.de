@@ -644,6 +644,32 @@ wieder; Laufen löst nichts aus.
 einmal neu versuchen, dann Drehmoment aus und um Hilfe rufen). robotds Wächter greift vorher und
 gilt für jede Ente, nicht nur die autonome.
 
+### Der Körper von außen: eine Ente in den Zustand einer anderen setzen
+
+Für den Zwilling der echten Ente (`docs/roboter.md`) lässt sich eine simulierte Ente dorthin setzen, wo eine andere
+ist, und mit deren Befehlen weiterrechnen:
+
+- `GameWorld::WalkerBody`: Rumpf (Ort, Lage, Geschwindigkeit seines Ursprungs, Drehrate) und die 14 Gelenke mit ihren
+  Geschwindigkeiten, in den Einheiten von `WalkerProbe`. `walker_body` liest ihn, `set_walker_body` setzt ihn: jedes
+  Glied dorthin, wo die Gelenkwinkel es haben, bewegt, wie der Rumpf und die Gelenke es sagen; die Rotoren der Servos
+  übernehmen die Gelenkgeschwindigkeit (`physics::World::restart_joint` – die Geschwindigkeit des Rotors ist ein
+  eigener Zustand des Gelenks). Was den Servos befohlen wurde, bleibt: Der Körper ist ein anderer, nicht die
+  Vergangenheit.
+- `set_walker_targets`: Die Servos nehmen die gegebenen Ziele (wie `WalkerOutput::target`) durch ihre Verzögerung,
+  mit dem P der Firmware als Anteil des laufenden; kein Netz rechnet, nichts vom Daemon.
+- `walker_support`: worauf die Ente ruht – der tiefste Punkt von allem, was den Boden berührt, allein aus Lage und
+  Gelenken, und wie er sich gegen den Rumpf bewegt. Eine Ente, die nur IMU und Encoder kennt, ist dort, wo ihr
+  Auflagepunkt war, plus wie er sich unter ihr bewegt hat.
+- `set_walker_figure`: eine Ente, die nur gezeigt wird (kinematische Körper, keine Gelenke, kein Regler), in einen
+  solchen Körper gestellt.
+
+Gemessen (Tests `micro_duck_twin_*`, HD-1910-Ente, 0,82 kg, Kerns velstand): In den Körper einer laufenden Ente
+gesetzt, liest eine zweite Ente dasselbe (Gelenke auf 2e-5 rad, Geschwindigkeiten auf 1e-6 rad/s). Alle 25 Takte neu
+gesetzt und mit denselben Zielen gefahren, weicht sie höchstens 8,8 mrad in den Gelenken und 12,9 mrad in der Lage ab
+(nach einem Takt 2,3 mrad) – so viel trägt der nicht übernommene Zustand der Servos und der Kontakte bei. Der Ort aus
+dem Auflagepunkt allein: im Stand 0,33 mm in der Höhe, im Lauf höchstens 2,1 mm; nach 0,55 m Laufen und Drehen 9 mm
+daneben (1,6 %).
+
 ## 10. Blueprint-Knoten (Kategorie Robots)
 
 | Knoten | Wirkung |
