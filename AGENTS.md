@@ -145,6 +145,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    **nicht** übernommen: die begrenzte Sync-Transaktion (17 ms) und was sie am Daemon änderte (`--single-rise`,
    `--max-rise-failures`): eigene Schritte, jeder mit Messung. Regel daraus: Was auf einer Ente läuft, kommt aus
    diesem Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
+   SSH-Schlüssel (24.12.2026; Ali kam nicht mehr aufs Board: „Permission denied (publickey)“ für jeden Schlüssel):
+   Nach „Entfernen“ im Panel gehörte `authorized_keys` root (neue Datei des Daemons, Modus 600) – der Nutzer des
+   Boards konnte seine eigenen Schlüssel nicht lesen, ssh lehnte alle ab, auch die verbliebenen. Gemessen (Daemon als
+   root): nach Hinzufügen gehört die Datei dem Nutzer, nach Entfernen root; ein Schlüssel, der schon da ist, wird
+   abgewiesen, bevor etwas repariert wird, ein neuer repariert. Jetzt gehören Ordner und Datei nach jedem Schreiben
+   wieder dem Nutzer (`keys_to_their_user`); `robot_daemon_test.py --keys` prüft es als root (CI: Job
+   `robotd-arm64`). Ob das auf Chris' Ente die Ursache war, ist nicht nachgesehen – dort war niemand drauf.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

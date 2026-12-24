@@ -424,7 +424,40 @@ def walks_on_velstand(ws, where, origin):
     check(any("the pause when lifted: on - measured with velstand.onnx" in t for t in said), f"{where}: the pause when lifted is on, and why ({said})")
 
 
+def keys_stay_their_users(exe):
+    """The board user's SSH keys, written by the daemon as root (as the service runs): after a key is added and after
+    one is removed the file is that user's, for it alone. (Removing left a new file of root's, mode 600: the user could
+    not read its own keys and ssh refused every one of them - also the ones that stayed.) Needs root: run with sudo."""
+    import pwd
+    import stat
+    home = tempfile.mkdtemp(prefix="robotd-keys-")
+    os.chmod(home, 0o755)
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--ssh-user", "nobody", "--ssh-home", home], stdout=subprocess.PIPE, text=True)
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        file = os.path.join(home, ".ssh", "authorized_keys")
+        theirs = lambda: (pwd.getpwuid(os.stat(file).st_uid).pw_name, stat.S_IMODE(os.stat(file).st_mode), stat.S_IMODE(os.stat(os.path.dirname(file)).st_mode))
+        def key(name):
+            part = lambda b: struct.pack(">I", len(b)) + b
+            return "ssh-ed25519 " + base64.b64encode(part(b"ssh-ed25519") + part(os.urandom(32))).decode() + " " + name
+        first, second = ws.op("ssh_add", key=key("one")), ws.op("ssh_add", key=key("two"))
+        check(first["ok"] and second["ok"] and theirs() == ("nobody", 0o600, 0o700), f"keys added by the daemon as root are their user's, for it alone ({theirs()})")
+        gone = ws.op("ssh_remove", fingerprint=second["keys"][-1]["fingerprint"])
+        check(gone["ok"] and len(gone["keys"]) == 1 and theirs() == ("nobody", 0o600, 0o700), f"... and after one is removed the file is still that user's ({theirs()})")
+    finally:
+        d.kill()
+
+
 def main():
+    if "--keys" in sys.argv:   # (sudo python3 robot_daemon_test.py --keys path/to/kern_robotd: the one check that needs root)
+        if os.geteuid() != 0:
+            print("--keys needs root: the daemon writes the board user's keys as the service does")
+            sys.exit(2)
+        keys_stay_their_users([a for a in sys.argv[1:] if a != "--keys"][0])
+        print(f"{len(FAILS)} failures")
+        sys.exit(1 if FAILS else 0)
     if len(sys.argv) > 1:
         exe = sys.argv[1]
     else:

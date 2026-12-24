@@ -1379,6 +1379,16 @@ class Daemon {
     }
   }
 
+  /// The board user's keys after this daemon wrote them: the folder and the file are that user's again, for it alone
+  /// (ssh reads authorized_keys as the user and refuses keys it cannot read or that others may write).
+  bool keys_to_their_user(const std::string& dir, const std::string& file) {
+    chmod(dir.c_str(), 0700);
+    chmod(file.c_str(), 0600);
+    if (geteuid() != 0) return true;   // (not root: what it writes is its own user's - the daemon run by the board's user, a test)
+    std::string out;
+    return robotd_system::run({"chown", "-R", ssh_user + ":", dir}, out, 5) == 0;
+  }
+
   std::string backup_dir() { return state_dir + (is_virtual ? "/virtual-calib" : "/servo-calib"); }
 
   Value handle(const Value& m) {
@@ -1831,9 +1841,7 @@ class Daemon {
         std::string text = trim(slurp(file));
         text += (text.empty() ? "" : "\n") + type + " " + blob + (comment.empty() ? "" : " " + comment) + "\n";
         if (!write_file_atomic(file, text)) return refuse("cannot write " + file);
-        chmod(file.c_str(), 0600);
-        std::string out;
-        robotd_system::run({"chown", "-R", ssh_user + ":" + ssh_user, dir}, out, 5);
+        if (!keys_to_their_user(dir, file)) return refuse("the keys are written, but they could not be given to " + ssh_user + ": ssh will refuse them");
         log("ssh", "info", "key added " + fp);
         lines = split(slurp(file), '\n');
       }
@@ -1848,7 +1856,9 @@ class Daemon {
         }
         if (!gone) return refuse("no such key");
         if (!write_file_atomic(file, text)) return refuse("cannot write " + file);
-        chmod(file.c_str(), 0600);
+        // (the file is a new one, written by this daemon - root on the duck: left as root's, for root only, the
+        // board's user could not read its own keys, and ssh refused every one of them, also those that stayed)
+        if (!keys_to_their_user(dir, file)) return refuse("the key is removed, but the keys could not be given to " + ssh_user + ": ssh will refuse them");
         log("ssh", "info", "key removed " + fp);
         lines = split(text, '\n');
       }
