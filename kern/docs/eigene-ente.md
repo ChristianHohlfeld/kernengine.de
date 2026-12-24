@@ -59,8 +59,15 @@ Auf der Radxa, als root:
 curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 ```
 
-Dann im Browser `https://kernengine.de/editor/` → Roboter → Adresse `<ente>.local` → „Der Ente
-vertrauen“ (docs/roboter.md, „Auf der Ente“).
+Am Ende gibt der Installer **einen Link** aus. Den am Telefon oder Rechner öffnen: Es ist das Kern Studio der Ente
+selbst, das Roboter-Panel geht auf und ist verbunden – nichts einzutragen, kein Zertifikat zu bestätigen. Läuft
+Tailscale auf dem Board (oder mit `--tailscale` hinter dem Befehl: installiert es und meldet das Board an), gilt der
+Link von überall für die Geräte des eigenen Tailnets; sonst im selben Netzwerk, mit dem Schlüssel der Ente im Link.
+`sudo kern-duck` auf der Ente zeigt den Link wieder und ob sie läuft (docs/roboter.md, „Zugang“).
+
+Die Ente wird nie von Hand gestartet: Ihr Daemon startet mit dem Board, und es gibt genau einen
+(`sudo kern-duck restart` startet ihn neu). Im Panel oben steht die Karte der Ente mit **Start**, **Stopp** und
+**Alle loslassen** (Not-Aus).
 
 ## 5. Einrichten
 
@@ -247,8 +254,8 @@ er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übe
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
-2. „Laufen (Kern-Regler)“: alle Schieberegler auf 0, Gangart velstand (die Voreinstellung, Schritt 9) →
-   „Laufen“. Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
+2. **Start** auf der Karte oben (dasselbe wie „Laufen (Kern-Regler)“ → „Laufen“ mit allen Schiebereglern auf 0;
+   Gangart velstand ist die Voreinstellung, Schritt 9). Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
    bewegt das Netz die Beine, dann erkennt der Regler, dass sie gehalten wird (unter den Reglern steht
    „held“, in der Simulation nach 4,4 s; unter alpha nach 1,1 s), und die Beine gehen in die
    Haltepose und stehen still. Erwartet: danach kein Zittern, kein Brummen, kein Servo über 50 °C, die
@@ -267,7 +274,7 @@ er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übe
 **B. Stehen** (auf dem Boden, griffiger Untergrund, kein Teppich mit Schlingen; Hände links und
 rechts neben dem Rumpf, ohne zu berühren):
 
-1. Die Ente in der Grundpose hinstellen und festhalten, „Laufen“ bei allen Reglern auf 0, loslassen.
+1. Die Ente in der Grundpose hinstellen und festhalten, **Start**, loslassen.
 2. Sie steht 30 Sekunden, ohne zu wandern. Leicht antippen (vorn, hinten, seitlich): Sie fängt sich mit
    kleinen Schritten. Fällt sie: Der Regler lässt sie weich fallen und parkt; „Alle loslassen“,
    aufheben, Ursache suchen (Log), nicht einfach wiederholen.
