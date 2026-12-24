@@ -77,11 +77,10 @@ struct Options : TrainOptions {
   std::string referenz, pruefstand;
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
-  bool zero_stops = false;                // --anschlaege: ... by the joints' stops
+  bool zero_table = false;                // --nullpunkte-tabelle: the ends the self-calibration expects
   bool zero_study = false;                // --nullpunkte-studie: the self-calibration held against a duck whose errors are known
   f32 zero_error_deg = 10;                // --fehler GRAD: how far its joints' zeros and its IMU's mounting are off, at most
   std::string real_profile;               // --echt-profil NAME: the servos of that duck (another fit than the model's: a real duck is not its model)
-  i32 generations = 12;                   // --generationen N: the search's rounds at most
   std::string calibrate, holdout, compare, examples, demo_search, demo_check, play_eval;
   i32 play = 0;
   std::string policies;
@@ -488,96 +487,71 @@ void print_profile(const game::ServoProfile& p) {
               p.torque, p.armature, p.delay * 1000);
 }
 
-// kern_lehrer --nullpunkte-studie: the self-calibration (nullpunkte.h) held against a duck whose errors are known.
-// A simulated duck gets joint zeros and an IMU mounting that are off by up to --fehler degrees (drawn from --seed),
-// makes the calibration's moves with its sensors' noise, and the search has to find the errors from what that duck
-// measured alone. Printed per joint: what was wrong, what was found, what is left. --echt-profil gives that duck
-// other servos than the model searched with - a real duck is not its model.
+const char* const kDuckJointNames[14] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw", "head_roll",
+                                         "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
+
+// kern_lehrer --nullpunkte-tabelle: the ends the self-calibration expects, measured on the model
+// (kern/src/robot/self_calib_table.inc is this output).
+int zero_table(const Options& o) {
+  game::ServoProfile model;
+  if (!load_profile(o.profile.empty() ? "hd1910" : o.profile, model)) return 1;
+  const robot::StopTable t = lehrer::make_stop_table(model);
+  auto row = [](const char* name, const f32* v, int n) { std::printf("    {"); for (int i = 0; i < n; ++i) std::printf("%s%.5ff", i ? ", " : "", static_cast<double>(v[i])); std::printf("},  // %s\n", name); };
+  std::printf("// Written by kern_lehrer --nullpunkte-tabelle (servos %s): the ends of the joints' travel, rad.\nconst StopTable kStopTable = {\n", model.name.c_str());
+  row("low", t.low, 14); row("high", t.high, 14); row("rest", t.rest, 14); row("gravity on its back", t.gravity_back, 3); row("gravity standing", t.gravity_standing, 3);
+  std::printf("};\n");
+  return 0;
+}
+
+// kern_lehrer --nullpunkte-studie: the self-calibration held against a simulated duck whose errors are known. Its
+// joint zeros and its IMU's mounting are off by up to --fehler degrees (drawn from --seed), it was laid down
+// anyhow, its sensors have noise. --echt-profil gives it other servos than the model's: a real duck is not its
+// model. Exit 0: calibrated, everything within 2 degrees; 4: refused, by itself; 3: called good and wrong.
 int zero_study(const Options& o) {
   game::ServoProfile model, real;
   if (!load_profile(o.profile.empty() ? "hd1910" : o.profile, model)) return 1;
   real = model;
   if (!o.real_profile.empty() && !load_profile(o.real_profile, real)) return 1;
-  lehrer::Rng rng(o.seed ? o.seed : 1);
+  const u64 seed = o.seed ? o.seed : 1;
+  lehrer::Rng rng(seed);
   lehrer::ZeroError truth;
   const f32 most = o.zero_error_deg * 0.0174532925f;
   for (f32& e : truth.joint) e = rng.uniform(-most, most);
-  for (f32& e : truth.mount) e = rng.uniform(-most, most) * 0.57735f;
-  if (o.zero_stops) {
-    // by the joints' stops (nullpunkte.h, fit_stops)
-    const lehrer::StopRecording stops = lehrer::simulate_stop_run(truth, real, o.seed ? o.seed + 1 : 2);
-    lehrer::StopFit f = lehrer::fit_stops(stops, model);
-    // (the joints set as found: what is left of their errors, and the IMU still as it is)
-    lehrer::ZeroError after = truth;
-    for (int j = 0; j < 14; ++j) after.joint[j] -= f.found.joint[j];
-    const lehrer::AttitudeRecording lay = lehrer::simulate_attitudes(after, real, o.seed ? o.seed + 2 : 3);
-    lehrer::fit_mount(lay, model, f.found.mount);
-    double worst = 0, mount = 0;
-    std::printf("by the stops: errors up to %.1f deg, seed %llu, model servos %s, the duck's %s\njoint     wrong    found     left  ends disagree   (deg)\n", static_cast<double>(o.zero_error_deg),
-                static_cast<unsigned long long>(o.seed), model.name.c_str(), real.name.c_str());
-    for (int j = 0; j < 14; ++j) {
-      const double left = (f.found.joint[j] - truth.joint[j]) * 57.2957795;
-      std::printf("%5d  %+8.2f %+8.2f %+8.2f %8.2f\n", j, truth.joint[j] * 57.2957795, f.found.joint[j] * 57.2957795, left, f.mismatch[j] * 57.2957795);
-      worst = std::max(worst, std::fabs(left));
-    }
-    for (int i = 0; i < 3; ++i) {
-      const double left = (f.found.mount[i] - truth.mount[i]) * 57.2957795;
-      std::printf("imu %c  %+8.2f %+8.2f %+8.2f\n", "xyz"[i], truth.mount[i] * 57.2957795, f.found.mount[i] * 57.2957795, left);
-      mount += left * left;
-    }
-    std::printf("gravity standing, as its IMU reads it: %+.3f %+.3f %+.3f\n", lay[2][0], lay[2][1], lay[2][2]);
-    std::printf("by the stops: joints worst %.2f deg left; imu mount %.2f deg left\n", worst, std::sqrt(mount));
-    return worst <= 2.0 && std::sqrt(mount) <= 2.0 ? 0 : 3;
-  }
-  const lehrer::ZeroRecording recorded = lehrer::simulate_zero_run(truth, real, o.seed ? o.seed + 1 : 2);
-  std::printf("self-calibration study: errors up to %.1f deg, seed %llu, %d ticks recorded (%d starts, each joint probed in each), model servos %s, the duck's %s\n", static_cast<double>(o.zero_error_deg),
-              static_cast<unsigned long long>(o.seed ? o.seed : 1), static_cast<int>(recorded.gravity.size()), lehrer::kZeroStarts, model.name.c_str(), real.name.c_str());
-  // What the search can reach at best: the simulation with the true errors against the recording. It is not 0 -
-  // the duck was laid down somehow and its sensors have noise; what is left is what the moves themselves do not
-  // repeat. A search that ends above it has not arrived; errors found at or below it and still wrong are errors
-  // the moves do not show.
-  const double at_truth = lehrer::zero_recording_distance(lehrer::simulate_zero_run(truth, model), recorded);
-  const double at_none = lehrer::zero_recording_distance(lehrer::simulate_zero_run(lehrer::ZeroError{}, model), recorded);
-  std::printf("distance to the recording: %.6f with the true errors, %.6f with none\n", at_truth, at_none);
-  {
-    // ... and start by start: which way of lying the moves repeat, and which not
-    const lehrer::ZeroRecording clean = lehrer::simulate_zero_run(truth, model);
-    static const char* const lying[lehrer::kZeroStarts] = {"back", "front"};
-    for (int k = 0; k < lehrer::kZeroStarts; ++k) {
-      lehrer::ZeroRecording a, b;
-      const std::size_t from = static_cast<std::size_t>(k) * lehrer::kZeroTicks, to = from + lehrer::kZeroTicks;
-      a.gravity.assign(clean.gravity.begin() + from, clean.gravity.begin() + to); a.joint.assign(clean.joint.begin() + from, clean.joint.begin() + to);
-      b.gravity.assign(recorded.gravity.begin() + from, recorded.gravity.begin() + to); b.joint.assign(recorded.joint.begin() + from, recorded.joint.begin() + to);
-      std::printf("  %s: %.6f with the true errors\n", lying[k], lehrer::zero_recording_distance(a, b));
-    }
-  }
-  if (o.generations <= 0) return 0;
-  const lehrer::ParallelFor run = lehrer::thread_pool(o.threads);
-  const auto t0 = std::chrono::steady_clock::now();
-  const lehrer::ZeroFit fit = lehrer::fit_zero_error(recorded, model, run, o.generations, [](int round, double cost, double step) {
-    std::printf("  round %d: cost %.5f, step %.2f deg\n", round, cost, step);
-    std::fflush(stdout);
-  });
-  const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-  static const char* const names[14] = {"left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw", "head_roll",
-                                        "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"};
-  std::printf("%-16s %8s %8s %8s %8s   (deg)\n", "joint", "wrong", "found", "left", "sigma");
-  double worst = 0, sum = 0;
+  f32 axis[3], length = 0;
+  for (f32& a : axis) { a = rng.uniform(-1, 1); length += a * a; }
+  length = std::sqrt(std::max(length, 1e-6f));
+  const f32 half = 0.5f * rng.uniform(0, 3 * most), sn = std::sin(half) / length;
+  truth.mount = Quat{axis[0] * sn, axis[1] * sn, axis[2] * sn, std::cos(half)};
+  const robot::StopTable& table = robot::kStopTable;
+  bool probed[14];
+  for (int j = 0; j < 14; ++j) probed[j] = j != 7;   // (as on the duck: the head's turn is left alone, docs/selbstkalibrierung.md)
+  f32 took = 0;
+  const robot::StopProbe p = lehrer::simulate_stops(truth, real, table, probed, seed + 1, &took);
+  std::printf("self-calibration study: errors up to %.1f deg, seed %llu, model servos %s, the duck's %s, %.0f s of moves\n%-16s %8s %8s %8s %8s   (deg)\n", static_cast<double>(o.zero_error_deg),
+              static_cast<unsigned long long>(seed), model.name.c_str(), real.name.c_str(), static_cast<double>(took), "joint", "wrong", "found", "left", "disagree");
+  static const char* const said[] = {"open", "good", "DISAGREE", "NO END", "kept"};
+  double worst = 0;
+  int good = 0;
+  if (!probed[7]) truth.joint[7] = 0;
+  lehrer::ZeroError after = truth;
   for (int j = 0; j < 14; ++j) {
-    const double wrong = truth.joint[j] * 57.2957795, found = fit.found.joint[j] * 57.2957795, left = found - wrong;
-    std::printf("%-16s %+8.2f %+8.2f %+8.2f %8.2f\n", names[j], wrong, found, left, fit.sigma[j] * 57.2957795);
-    worst = std::max(worst, std::fabs(left));
-    sum += left * left;
+    const double left = (p.error(j) - truth.joint[j]) * 57.2957795;
+    std::printf("%-16s %+8.2f %+8.2f %+8.2f %8.2f  %s\n", kDuckJointNames[j], truth.joint[j] * 57.2957795, p.error(j) * 57.2957795, left, p.mismatch(j) * 57.2957795, said[static_cast<int>(p.result(j))]);
+    after.joint[j] -= p.error(j);
+    if (p.result(j) == robot::StopProbe::Result::good) { worst = std::max(worst, std::fabs(left)); ++good; }
   }
-  double mount_left = 0;
-  for (int i = 0; i < 3; ++i) {
-    const double wrong = truth.mount[i] * 57.2957795, found = fit.found.mount[i] * 57.2957795;
-    std::printf("%-16s %+8.2f %+8.2f %+8.2f %8.2f\n", i == 0 ? "imu mount x" : i == 1 ? "imu mount y" : "imu mount z", wrong, found, found - wrong, fit.sigma[14 + i] * 57.2957795);
-    mount_left += (found - wrong) * (found - wrong);
-  }
-  std::printf("joints: worst %.2f deg left, rms %.2f; imu mount: %.2f deg left; distance to the recording %.6f (uncalibrated %.6f); %d simulations, %.0f s\n", worst, std::sqrt(sum / 14),
-              std::sqrt(mount_left), fit.distance, fit.distance_uncalibrated, fit.evaluations, took);
-  return worst <= 2.0 && std::sqrt(mount_left) <= 2.0 ? 0 : 3;
+  // (a duck with a joint not found is not calibrated: nothing is written, it is not stood on its feet)
+  if (!p.all_good()) { std::printf("study: %d of 13 joints good, the worst of them %.2f deg off; not all found - refused\n", good, worst); return worst <= 2.0 ? 4 : 3; }
+  f64 back[3], standing[3], mount[4], off = 0;
+  const f64 none[4] = {1, 0, 0, 0};
+  lehrer::simulate_gravity(false, after, real, seed + 2, back);
+  lehrer::simulate_gravity(true, after, real, seed + 3, standing);
+  if (!robot::mount_from_gravity(back, standing, table, none, mount, off)) { std::printf("the IMU's mounting: not two attitudes\n"); return 3; }
+  // (found: sensor -> trunk; the truth is the sensor's turn against the trunk - the same turn)
+  const f64 d = std::fabs(mount[0] * truth.mount.w + mount[1] * truth.mount.x + mount[2] * truth.mount.y + mount[3] * truth.mount.z);
+  const double mount_left = 2 * std::acos(std::min(1.0, d)) * 57.2957795;
+  std::printf("study: %d of 13 joints good, the worst of them %.2f deg off; imu mount was %.1f deg off, %.2f left (angle check %.2f)\n", good, worst, 2 * static_cast<double>(half) * 57.2957795, mount_left, off);
+  return worst <= 2.0 && mount_left <= 2.0 ? 0 : 3;
 }
 
 // kern_lehrer --servo-aus-fit: BAM's fit of one's own servos becomes a servo profile file - the whole
@@ -1461,10 +1435,9 @@ int main(int argc, char** argv) {
     else if (a == "--out") o.out = next();
     else if (a == "--eval") o.eval = next();
     else if (a == "--nullpunkte-studie") o.zero_study = true;
-    else if (a == "--anschlaege") o.zero_stops = true;
+    else if (a == "--nullpunkte-tabelle") o.zero_table = true;
     else if (a == "--fehler") o.zero_error_deg = static_cast<f32>(std::atof(next()));
     else if (a == "--echt-profil") o.real_profile = next();
-    else if (a == "--generationen") o.generations = std::atoi(next());
     else if (a == "--als-lehrer") o.as_teacher = true;
     else if (a == "--episodes") o.episodes = std::atoi(next());
     else if (a == "--log") o.log = next();
@@ -1613,6 +1586,7 @@ int main(int argc, char** argv) {
   }
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
   if (o.collisions) return print_collisions(o);
+  if (o.zero_table) return zero_table(o);
   if (o.zero_study) return zero_study(o);
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
