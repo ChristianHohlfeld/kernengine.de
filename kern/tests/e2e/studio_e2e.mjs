@@ -661,7 +661,8 @@ const vpCenter = async (page, i = 0) => {
     const selected = (await state(page)).selection;   // (what the checks after this one work on: left as it was)
     const cube = (await cmd(page, {cmd: "spawn", item: "cube"})).id;
     const look = async id => { const a = await page.evaluate(id => { const k = window.KernStudio; k.command({cmd: "select", ids: [id]}); const f = k.state.details.sections.flatMap(s => s.fields); const v = p => f.find(x => x.path === p)?.value; return [v("components.mesh.material.color"), v("components.mesh.material.metalness")]; }, id); return a; };
-    if (await page.locator("#drawer").isHidden()) await page.click("#drawerBtn");
+    const drawerWasHidden = await page.locator("#drawer").isHidden();   // (the layout the checks after this one click in: left as it was)
+    if (drawerWasHidden) await page.click("#drawerBtn");
     await page.click('#drawer .tab[data-dtab="materials"]');
     check(await until(async () => await page.locator("#materialPane .tile.mat").count() >= 30), "materials: the Content Drawer shows the standard materials");
     const gold = await page.evaluate(() => window.KernStudio.command({cmd: "materials"}).groups.flatMap(g => g.items).find(m => m.id === "gold"));
@@ -698,6 +699,10 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "select", ids: [cube]});
     await cmd(page, {cmd: "delete"});
     await cmd(page, {cmd: "select", ids: selected});
+    if (drawerWasHidden) {
+      await page.click("#drawerBtn");
+      check(await until(() => page.locator("#drawer").isHidden()), "materials: the Content Drawer closes again");
+    }
   }
   // Collision channels: the level names them, a collider shows a box per name (Box3D's category
   // and mask bits behind them).
