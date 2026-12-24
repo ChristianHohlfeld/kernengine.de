@@ -112,6 +112,15 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Der Daemon schützt den Akku (23.12.2026): Unter 6,6 V in Ruhe nimmt der Regler die Ente nicht, eine Sekunde
    unter 6,0 V beim Laufen beendet es (`kBatteryEmptyV`, `kBatteryFloorV` in `kern/tools/robotd_system.h`;
    `robot_daemon_test.py` prüft es an der virtuellen Ente, `virtual_volts`). Vorher warnte er nur.
+8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent
+   daneben, die Differenz speichern; ohne CSV, ein Ablauf, mit der Position im Raum). Schritt 1 **erledigt**
+   (24.12.2026): `kern_robotd` schickt auf `op: "twin"` jeden Takt des Reglers als Nachricht – Gelenke,
+   Geschwindigkeiten, Ziele, Lage, Drehrate, Spannung, die 61 Beobachtungen und 14 Aktionen; dieselben Zahlen wie das
+   Roboter-Log (`robot_daemon_test.py`, an der virtuellen Ente). Offen: Schritt 2, Kern Studio setzt die echte Ente
+   aus diesen Takten in die Szene und lässt den Geist – die Simulation mit denselben Aktionen
+   (`set_walker_external`, `set_walker_action`), in kurzen Abständen wieder an die echte Lage gesetzt – daneben
+   laufen und speichert die Differenz je Gelenk und Achse; Schritt 3, die Position im Raum von außen (Kamera und
+   Marker), verbunden mit IMU und Gelenken. Die echte Ente bleibt aus, bis Schritt 2 an der virtuellen läuft.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

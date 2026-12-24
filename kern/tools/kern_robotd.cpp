@@ -236,6 +236,7 @@ struct Client {
   bool handshaken = false;
   std::string in, out;
   bool ws = false, closing = false, telemetry = false;
+  bool twin = false;           // it takes every control tick as it happens (op "twin": the Studio's digital twin)
 };
 
 const char* mime(const std::string& path) {
@@ -791,6 +792,11 @@ class Daemon {
     // the robot log (lehrer::RobotLog, docs/kalibrierung.md "Abgleich"): per tick the 61 observations and 14 actions
     bool logging = false;
     std::vector<std::vector<f32>> log_obs, log_act;
+    // The digital twin, live: while a connection asks for it (op "twin"), every control tick as one message -
+    // what the duck measured, what its controller saw and what it commanded. The same numbers the robot log keeps,
+    // as they happen: Kern Studio sets them against the simulation tick by tick (docs/roboter.md, "Zwilling").
+    bool twin_wanted = false;
+    std::string twin;   // this tick's message (JSON), empty when there is none
     // The pace it keeps: the networks are trained at 50 Hz, one tick each 20 ms. Each second the ticks it ran
     // and how long the slowest took (the sensors read, the network and its world stepped, the goals written) -
     // on the duck's own computer, where nobody else measures it (state: tick_hz, tick_ms, tick_worst_ms).
@@ -945,6 +951,8 @@ class Daemon {
     }
     f64 goals[kJoints];
     f32 gain = 0;
+    f32 twin_obs[61] = {}, twin_act[14] = {};
+    bool ran = false;
     if (brain.ticks < kStandTicks || !robot->imu().ready()) {
       const f32 a = std::min(1.0f, static_cast<f32>(brain.ticks + 1) / kStandTicks);
       for (i32 j = 0; j < 14; ++j) goals[model_joint(j)] = brain.start[j] + (brain.home[j] - brain.start[j]) * a;
@@ -971,14 +979,48 @@ class Daemon {
       goals[9] = out.mouth;
       gain = out.gain;
       brain.driving = out.driving;
-      if (brain.logging) {
-        f32 obs[61];
-        w.walker_last_observation(brain.duck, obs);
+      if (brain.logging || brain.twin_wanted) {
+        w.walker_last_observation(brain.duck, twin_obs);
         game::GameWorld::WalkerProbe probe;
         w.walker_probe(brain.duck, probe);
-        brain.log_obs.emplace_back(obs, obs + 61);
-        brain.log_act.emplace_back(probe.action, probe.action + 14);
+        for (i32 j = 0; j < 14; ++j) twin_act[j] = probe.action[j];
+        ran = true;
+        if (brain.logging) {
+          brain.log_obs.emplace_back(twin_obs, twin_obs + 61);
+          brain.log_act.emplace_back(twin_act, twin_act + 14);
+        }
       }
+    }
+    if (brain.twin_wanted) {
+      // (numbers as the controller has them, f32: written with the digits that give the same f32 back)
+      auto list = [](const f32* v, i32 n) { Value a = Value::array(); for (i32 i = 0; i < n; ++i) a.push(static_cast<f64>(v[i])); return a; };
+      Value m = Value::object();
+      m.set("t", "twin");
+      m.set("tick", static_cast<f64>(brain.ticks));
+      m.set("ms", mono_ms());
+      m.set("driving", brain.driving);
+      f32 joint[14], speed[14], target[14];
+      for (i32 j = 0; j < 14; ++j) {
+        joint[j] = static_cast<f32>(s.positions[model_joint(j)]);
+        speed[j] = static_cast<f32>(s.velocities[model_joint(j)]);
+        target[j] = static_cast<f32>(goals[model_joint(j)]);
+      }
+      m.set("joint", list(joint, 14));     // rad, the model's 14 joints (the puppet's order)
+      m.set("speed", list(speed, 14));     // rad/s
+      m.set("target", list(target, 14));   // rad: what the servos were told
+      if (s.imu_ok) {
+        const f32 q[4] = {static_cast<f32>(s.imu.quat[0]), static_cast<f32>(s.imu.quat[1]), static_cast<f32>(s.imu.quat[2]), static_cast<f32>(s.imu.quat[3])};
+        const f32 g[3] = {static_cast<f32>(s.imu.gyro[0]), static_cast<f32>(s.imu.gyro[1]), static_cast<f32>(s.imu.gyro[2])};
+        m.set("quat", list(q, 4));         // trunk -> world, [w x y z]
+        m.set("gyro", list(g, 3));         // rad/s, trunk frame
+      }
+      f64 volts = 0;
+      if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, volts)) m.set("volts", volts);
+      if (ran) {                           // (the network ran: not in the first second's rise into the home pose)
+        m.set("obs", list(twin_obs, 61));
+        m.set("act", list(twin_act, 14));
+      }
+      brain.twin = json::stringify(m);
     }
     // the firmware gain (robotd's XL330 scale: 200 the policy's, 160 posing, 50 limp) as the HD-1910's P:
     // the running P is the main program's (Gains, servo_ops.py MainGains), the others in proportion
@@ -1294,7 +1336,7 @@ class Daemon {
       r.set("motions", brain_motions());
       return r;
     }
-    if (op == "telemetry") return r;   // (the connection's flag is set by the caller)
+    if (op == "telemetry" || op == "twin") return r;   // (the connection's flag is set by the caller)
     if (op == "state") return state();
     if (op == "calibration") {
       r.set("text", format_calibration(cal));
@@ -2255,6 +2297,7 @@ class Daemon {
         reply.set("error", "not JSON: " + err);
       } else {
         if (m["op"].as_string() == "telemetry") c.telemetry = m["on"].truthy();
+        if (m["op"].as_string() == "twin") c.twin = m["on"].truthy();
         reply = handle(m);
       }
       if (m.is_object() && m.has("seq")) reply.set("seq", m["seq"]);
@@ -2342,8 +2385,15 @@ class Daemon {
         next_walk += 20;   // 50 Hz, as trained
         if (mono_ms() > next_walk + 100) next_walk = mono_ms() + 20;   // fell behind: no burst to catch up
         const f64 began = mono_ms();
+        brain.twin_wanted = false;
+        for (const Client& c : clients) brain.twin_wanted |= c.ws && c.twin && !c.closing;
         tick_brain();
         keep_pace(began, mono_ms());
+        if (!brain.twin.empty()) {   // (this tick, to those who asked for the twin; one that does not keep up skips ticks)
+          const std::string frame = ws_frame(brain.twin);
+          for (Client& c : clients) if (c.ws && c.twin && !c.closing && c.out.size() < (1u << 18)) c.out += frame;
+          brain.twin.clear();
+        }
         // the checklist's last steps: it stood (3 s on its controller), it walked (5 s driven forward or turning)
         if (brain.driving == "stand" || brain.driving == "walk") stood_s += 0.02;
         if (brain.driving == "walk" && twist_mag > 0.02) walked_s += 0.02;

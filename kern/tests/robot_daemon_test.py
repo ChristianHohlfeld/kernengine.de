@@ -58,7 +58,7 @@ class Ws:
         import hashlib
         want = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
         check(b"101" in head.split(b"\r\n")[0] and want.encode() in head, "the WebSocket handshake (Sec-WebSocket-Accept)")
-        self.buf, self.seq, self.logs = b"", 0, []
+        self.buf, self.seq, self.logs, self.twins = b"", 0, [], []
 
     def send(self, obj):
         data = json.dumps(obj).encode()
@@ -91,6 +91,8 @@ class Ws:
             m = self.frame()
             if m.get("t") == "log":
                 self.logs.append(m)   # (what the duck says on the way, for the checks that read it)
+            if m.get("t") == "twin":
+                self.twins.append(m)  # (the control ticks, as they happen: op "twin")
             if m.get("seq") == self.seq:
                 return m
 
@@ -420,6 +422,31 @@ def main():
         lg = ws.op("log", on=False, csv=True)
         rows = [l for l in lg["csv"].splitlines() if l and not l.startswith("#")]
         check(lg["ok"] and lg["ticks"] >= 40 and len(rows[-1].split(",")) == 75, f"the robot log: {lg['ticks']} ticks of 61 observations and 14 actions")
+        # the digital twin, live (docs/roboter.md "Zwilling"): while a connection asks for it, every control tick as it
+        # happens - what the duck measured, what its controller saw and commanded -, the numbers the robot log keeps
+        ws.op("log", clear=True)
+        ws.op("twin", on=True)
+        ws.op("log", on=True)
+        time.sleep(1.0)
+        lg = ws.op("log", on=False, csv=True)
+        ws.op("twin", on=False)
+        ws.op("state")
+        got = list(ws.twins)
+        time.sleep(0.4)
+        ws.op("state")
+        ticks = [m["tick"] for m in got]
+        check(len(got) >= 40 and all(b == a + 1 for a, b in zip(ticks, ticks[1:])), f"the twin: every control tick in a second, one after the other ({len(got)}, {ticks[:1]}..{ticks[-1:]})")
+        whole = all(len(m["joint"]) == 14 and len(m["speed"]) == 14 and len(m["target"]) == 14 and len(m["quat"]) == 4 and len(m["gyro"]) == 3 and
+                    len(m.get("obs", [])) == 61 and len(m.get("act", [])) == 14 and m["driving"] and abs(m["volts"] - 7.4) < 0.05 for m in got)
+        unit = all(abs(sum(x * x for x in m["quat"]) - 1) < 1e-3 for m in got)
+        check(whole and unit, "the twin: a tick has its joints, speeds, targets, attitude, gyro, supply, the 61 observations and 14 actions")
+        rows = [[float(x) for x in l.split(",")] for l in lg["csv"].splitlines() if l and not l.startswith("#") and l[0] in "-0123456789"]
+        same = lambda row, m: all(abs(a - b) <= 1e-5 + 1e-5 * abs(b) for a, b in zip(row, m["obs"] + m["act"]))
+        # (the log began a tick or so after the twin: each of its rows is the twin's tick of the same place from there)
+        at = next((k for k, m in enumerate(got) if rows and same(rows[0], m)), None)
+        check(at is not None and len(rows) >= 40 and all(same(r, got[at + k]) for k, r in enumerate(rows) if at + k < len(got)),
+              f"the twin's ticks are the robot log's rows, number for number ({len(rows)} rows, from the twin's tick {at})")
+        check(len(ws.twins) == len(got), f"the twin off: no more ticks ({len(ws.twins) - len(got)} came)")
         # a move of the robot's own on the controller: sitting
         sk = ws.op("skill", name="sit")
         time.sleep(1.5)
