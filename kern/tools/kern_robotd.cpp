@@ -2989,6 +2989,8 @@ int main(int argc, char** argv) {
     else if (a == "--state") d.state_dir = next();
     else if (a == "--calibration") d.cal_path = next();
     else {
+      // (which one, first: a unit or a drop-in written for another daemon's options is found by this line)
+      if (a != "--help" && a != "-h") std::fprintf(stderr, "kern_robotd: unknown option %s\n", a.c_str());
       std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir] [--ssh-user radxa] [--camera cmd] [--audio dev] [--site url]\n");
       return 2;
     }

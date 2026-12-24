@@ -50,6 +50,8 @@ Blueprints), mit ihrer SHA-256. Jede Datei wird gegen ihre Summe geprüft; was d
 wird nicht noch einmal geholt, und was nicht ankommt, nennt der Installer am Ende. Play startet damit auf der Seite
 der Ente wie auf kernengine.de –
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
+legt ein Drop-in des Dienstes beiseite, das dessen Befehl ersetzt (für einen anderen Daemon geschrieben, hält es
+diesen vom Start ab; es bleibt unter `/var/lib/kern-robot/set-aside` erhalten),
 richtet den Zugang ein (nächster Abschnitt) und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
 

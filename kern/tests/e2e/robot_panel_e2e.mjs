@@ -73,8 +73,39 @@ const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", e => errors.push(e.message));
+/// Kern Studio is up on `pg` (window.KernStudio) - and when it is not within three minutes, the test says what the
+/// page did meanwhile: where it went, what it asked for and never got an answer to, what it logged, what it shows.
+/// (A page from the network that never started was seen once on the CI, with nothing to tell why.)
+function watched(pg) {
+  const seen = {went: [], open: new Map(), said: []};
+  const at = () => `${((Date.now() - seen.t0) / 1000).toFixed(1)}s`;
+  seen.t0 = Date.now();
+  pg.on("framenavigated", f => { if (f === pg.mainFrame()) seen.went.push(`${at()} ${f.url().replace(/key=[^&#]*/, "key=...")}`); });
+  pg.on("request", r => seen.open.set(r, `${at()} ${r.method()} ${new URL(r.url()).pathname}`));
+  pg.on("requestfinished", r => seen.open.delete(r));
+  pg.on("requestfailed", r => { seen.open.delete(r); seen.said.push(`${at()} failed ${new URL(r.url()).pathname}: ${r.failure()?.errorText}`); });
+  pg.on("console", m => { if (m.type() === "error" || m.type() === "warning") seen.said.push(`${at()} ${m.type()} ${m.text().slice(0, 200)}`); });
+  pg.on("pageerror", e => seen.said.push(`${at()} pageerror ${String(e.message).slice(0, 200)}`));
+  pg.kernSeen = seen;
+  return pg;
+}
+async function studioUp(pg, what) {
+  try {
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  } catch (e) {
+    const seen = pg.kernSeen || {went: [], open: new Map(), said: []};
+    const shows = await pg.evaluate(() => ({text: document.body?.innerText.slice(0, 160).replace(/\s+/g, " "), secure: isSecureContext, ready: document.readyState,
+      splash: !!document.getElementById("splash") && !document.getElementById("splash").hidden})).catch(x => ({error: String(x.message).slice(0, 120)}));
+    const told = `Kern Studio did not start (${what}). Went: ${seen.went.join(" -> ") || "nowhere"}. Asked and not answered: ${[...seen.open.values()].slice(0, 12).join(", ") || "nothing"}. ` +
+                 `Said: ${seen.said.slice(-12).join(" | ") || "nothing"}. Shows: ${JSON.stringify(shows)}`;
+    console.log("FAIL", told);
+    annotate("robot panel: " + told);
+    throw e;
+  }
+}
+watched(page);
 await page.goto(base + "/kern/web/studio/index.html?lang=en");
-await page.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+await studioUp(page, "the module page");
 await page.click("#robotBtn");
 check(await until(() => page.locator("#robotPanel").isVisible()), "the Roboter panel opens");
 
@@ -290,7 +321,7 @@ check(!s.find(x => x.what === "Gamepad").next, "the gamepad is never the next st
 
 // In German: the same steps, translated.
 await page.goto(base + "/kern/web/studio/index.html?lang=de");
-await page.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+await studioUp(page, "the module page, in German");
 await page.click("#robotBtn");
 await page.fill("#rbAddress", "127.0.0.1:" + port);
 await page.click("#rbConnect");
@@ -333,11 +364,12 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const connected = pg => until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent().catch(() => "")), 60000);
   // on the board itself (where Tailscale Serve hands the tailnet's devices on): no key, nothing to type
   const board = await ctx.newPage();
+  watched(board);
   board.on("pageerror", e => errors.push(e.message));
   const refused = [];   // what the duck's page asked the duck for and did not get
   board.on("response", r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await board.goto(`http://127.0.0.1:${p}/?lang=en`);
-  await board.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  await studioUp(board, "the duck's own page, on the board");
   check(await until(() => board.locator("#robotPanel").isVisible()) && await connected(board), "the duck's own page opens the Roboter panel and connects by itself");
   check(await board.locator("#rbAddress").inputValue() === `127.0.0.1:${p}`, "... to the duck it comes from");
   check(await until(async () => await board.locator("#levelName").textContent() === "Micro Duck"), `... and shows the duck in the viewport: the Micro Duck's level (${await board.locator("#levelName").textContent()})`);
@@ -362,9 +394,10 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     // without the key: the page says what to do, and does not ask again and again
     const far = await browser.newContext({viewport: {width: 1280, height: 800}});
     const plain = await far.newPage();
+    watched(plain);
     plain.on("pageerror", e => errors.push(e.message));
     await plain.goto(`http://${mine}:${p}/?lang=en`);
-    await plain.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await studioUp(plain, "the duck's page from the network, without its key");
     check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
           "from the network without the key: the page says that the duck asks for it, and where the link is");
     // the key typed (or the whole link pasted) connects, and is kept
@@ -388,9 +421,10 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     // the installer's link on a new device: connected, the key out of the address bar, and still there after a reload
     const fresh = await browser.newContext({viewport: {width: 390, height: 780}});
     const phone = await fresh.newPage();
+    watched(phone);
     phone.on("pageerror", e => errors.push(e.message));
     await phone.goto(`http://${mine}:${p}/?lang=en#key=${key}`);
-    await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await studioUp(phone, "the duck's link on a phone");
     check(await connected(phone), "the installer's link on a new device (a phone's size): connected, nothing typed");
     check(!phone.url().includes(key), `the key does not stay in the address bar (${phone.url().replace(key, "<key>")})`);
     // (a phone's panel is a sheet: folded it is one line at the bottom - who comes by the duck's link finds it unfolded,
@@ -399,7 +433,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await until(() => seen("#rbCard")) && await seen("#rbGo"), "... and on a phone the duck's card and its Start are on the screen, not folded away");
     check(await phone.locator("#levelName").textContent() === "Micro Duck", "... above it the Micro Duck in the viewport");
     await phone.reload();
-    await phone.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await studioUp(phone, "the duck's link on a phone");
     check(await connected(phone), "... and after a reload the device still has the duck");
     await phone.close();
     await fresh.close();
