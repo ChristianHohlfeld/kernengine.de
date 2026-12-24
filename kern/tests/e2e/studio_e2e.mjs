@@ -658,6 +658,7 @@ const vpCenter = async (page, i = 0) => {
   // The standard materials (Content Drawer > Materials, kern/game/materials.h): a click puts one on the selection, a
   // drop puts one on the actor under the pointer - selected or not -, each one undo step. (Chris, 24.12.2026)
   {
+    const selected = (await state(page)).selection;   // (what the checks after this one work on: left as it was)
     const cube = (await cmd(page, {cmd: "spawn", item: "cube"})).id;
     const look = async id => { const a = await page.evaluate(id => { const k = window.KernStudio; k.command({cmd: "select", ids: [id]}); const f = k.state.details.sections.flatMap(s => s.fields); const v = p => f.find(x => x.path === p)?.value; return [v("components.mesh.material.color"), v("components.mesh.material.metalness")]; }, id); return a; };
     if (await page.locator("#drawer").isHidden()) await page.click("#drawerBtn");
@@ -694,6 +695,9 @@ const vpCenter = async (page, i = 0) => {
     const h = (await state(page)).history?.index;
     await page.click('#materialPane .tile[data-material="chrome"]');
     check(await until(async () => /Material: select/.test(await page.locator("#toast").textContent().catch(() => ""))) && (await state(page)).history?.index === h, "materials: with nothing selected a click says what to do and changes nothing");
+    await cmd(page, {cmd: "select", ids: [cube]});
+    await cmd(page, {cmd: "delete"});
+    await cmd(page, {cmd: "select", ids: selected});
   }
   // Collision channels: the level names them, a collider shows a box per name (Box3D's category
   // and mask bits behind them).
