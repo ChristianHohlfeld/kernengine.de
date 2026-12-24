@@ -20040,9 +20040,11 @@ TEST(studio_play_project_waits_for_its_classes) {
   CHECK(!f.s->playing_project());
 }
 
-// A level's Blueprints alone - no project's - run as their classes too (docs/studio.md "Klassen"): Play and Simulate wait
-// for the page to compile them, say so, and start when they are in; the page is asked for them only then (not needed
-// before). Esc ends the waiting; classes that could not be compiled leave nothing to wait for - Play says why.
+// A level's Blueprints alone - no project's - run as their classes too (docs/studio.md "Klassen"). The page is asked for
+// the classes as soon as one is missing - not only when Play wants them: by then they are in, Play means play, now. What
+// it is asked for is those Blueprints as they are: another edit leaves a compilation under way alone, a change to the
+// Blueprint asks for a new one. Play and Simulate asked for before they are in wait, say so, and start with them; Esc ends
+// the waiting. After a compilation that failed, Play asks for the next attempt.
 TEST(studio_play_waits_for_the_levels_classes) {
   StudioFixture f;
   game::Level l = game::basic_level();   // (no player: Play simulates - "Nothing to control yet")
@@ -20056,22 +20058,39 @@ TEST(studio_play_waits_for_the_levels_classes) {
     return said;
   };
   CHECK(f.cmd(R"({"cmd":"classesCompiler","on":true})")["ok"].as_bool());
-  CHECK(!f.s->status()["classes"].is_object());   // (nothing plays: nothing asked for)
-  // Play waits: nothing runs, the log says why, the page is told what to compile and that Play waits
+  // asked for at once, before anyone plays
+  json::Value classes = f.s->status()["classes"];
+  CHECK(classes.is_object() && classes["missing"].size() == 1 && classes["missing"][0].as_string() == "Level" && !classes["play"].as_bool());
+  const std::string first = classes["of"].as_string();
+  // another edit - an actor added - is not another state: the compilation under way is the one wanted
+  CHECK(f.cmd(R"({"cmd":"spawn","item":"cube","at":[2,0,1]})")["ok"].as_bool());
+  f.frames(2);
+  CHECK(f.s->status()["classes"]["of"].as_string() == first);
+  // a change to the Blueprint is
+  game::Level changed = l;
+  changed.logic = logic_graph(R"({"nodes":[{"id":1,"type":"event.begin"},{"id":2,"type":"game.message","values":{"text":"Hello"}}],
+    "links":[[1,"then",2,"exec"]]})");
+  CHECK(f.s->load_level(changed));
+  classes = f.s->status()["classes"];
+  CHECK(classes.is_object() && classes["of"].as_string() != first);
+  // Play waits: nothing runs, the log says why, the page knows that Play waits
   CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool());
   f.frames(3);
-  json::Value classes = f.s->status()["classes"];
+  classes = f.s->status()["classes"];
   CHECK(f.s->play_state() == studio::PlayState::editing && classes.is_object() && classes["missing"].size() == 1 &&
         classes["missing"][0].as_string() == "Level" && classes["play"].as_bool());
   CHECK(logged("Simulate starts once the classes of Level are compiled") == 1);
-  // Esc: it does not start
+  // Esc: it does not start; the classes are still asked for
   CHECK(f.cmd(R"({"cmd":"stop"})")["ok"].as_bool());
   f.frames(3);
-  CHECK(logged("Simulate will not start") && !f.s->status()["classes"].is_object() && f.s->play_state() == studio::PlayState::editing);
-  // Simulate asked for itself the same; the page says the classes could not be compiled: nothing to wait for, Simulate does not start
+  classes = f.s->status()["classes"];
+  CHECK(logged("Simulate will not start") && classes.is_object() && !classes["play"].as_bool() && f.s->play_state() == studio::PlayState::editing);
+  // Simulate asked for itself the same; the page says the classes could not be compiled: nothing is asked for again
+  // for this state, Simulate does not start
   CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
   CHECK(logged("Simulate starts once the classes of Level are compiled") == 2 && f.s->status()["classes"]["play"].as_bool());
   classes = f.s->status()["classes"];
+  const std::string tried = classes["of"].as_string();
   json::Value failed = json::Value::object();
   failed.set("cmd", "projectClassesState");
   failed.set("state", "failed");
@@ -20081,8 +20100,11 @@ TEST(studio_play_waits_for_the_levels_classes) {
   CHECK(f.s->command(failed)["ok"].as_bool());
   f.frames(3);
   CHECK(f.s->play_state() == studio::PlayState::editing && !f.s->status()["classes"].is_object());
-  CHECK(!f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool());
-  CHECK(logged("Simulate cannot start: the classes of Level could not be compiled") && f.s->play_state() == studio::PlayState::editing);
+  // Play asked for again: the next attempt at the same Blueprints (the compiler may have been out of reach) - it waits
+  CHECK(f.cmd(R"({"cmd":"play","mode":"play"})")["ok"].as_bool());
+  classes = f.s->status()["classes"];
+  CHECK(classes.is_object() && classes["of"].as_string() != tried && classes["play"].as_bool() && f.s->play_state() == studio::PlayState::editing);
+  CHECK(logged("Simulate starts once the classes of Level are compiled") == 3);
 }
 
 TEST(studio_play_project) {

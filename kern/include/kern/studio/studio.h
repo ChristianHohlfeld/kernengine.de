@@ -629,8 +629,13 @@ class Studio {
   // not - a test of the editor's C++ - runs the project's Blueprints as the runtime finds them.
   bool compiles_classes_ = false;
   const std::vector<std::string>& classes_missing();
-  /// The state of the project the classes are compiled for: its revision and the scene's (an edit: another).
-  std::string classes_state() const { return std::to_string(project_rev_) + " " + std::to_string(scene_revision_); }
+  /// What a compilation of the missing classes is for: exactly those Blueprints as they are (their names and the keys
+  /// of their graphs, game::blueprints_without_class) and which attempt at them it is. Moving an actor or changing a
+  /// setting leaves it - the compilation under way goes on -, a change to one of the Blueprints makes it another; Play
+  /// asked for again after a compilation failed is the next attempt (the compiler may have been out of reach).
+  std::string classes_state();
+  u64 classes_keys_ = 0;
+  u32 classes_attempt_ = 0;
   void update_world_preview(f64 now_ms);
   bool start_world_preview();
   void stop_world_preview();

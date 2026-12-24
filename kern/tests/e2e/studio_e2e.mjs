@@ -841,7 +841,17 @@ const vpCenter = async (page, i = 0) => {
       // (counted over 10 s: a runner's software GL draws the city at about one frame a second - in 2 s that is 0, 1 or
       // 2 frames by chance, with or without anything holding the editor up; CI 16.12.2026: 0 against 1, no long task
       // of the page's thread in those 2 s)
-      const framesIn10s = async () => { const a = await sc.evaluate(() => window.KernStudio.frames()); await sc.waitForTimeout(10000); return await sc.evaluate(() => window.KernStudio.frames()) - a; };
+      // (beside the editor's frames, how often the browser offered one - requestAnimationFrame - in the same 10 s: few
+      // frames with as many offers is the browser's drawing held up, few frames with many offers the editor's)
+      await sc.evaluate(() => { window.__offers = 0; const offer = () => { ++window.__offers; requestAnimationFrame(offer); }; requestAnimationFrame(offer); });
+      const offers = [];
+      const framesIn10s = async () => {
+        const a = await sc.evaluate(() => [window.KernStudio.frames(), window.__offers]);
+        await sc.waitForTimeout(10000);
+        const b = await sc.evaluate(() => [window.KernStudio.frames(), window.__offers]);
+        offers.push(b[1] - a[1]);
+        return b[0] - a[0];
+      };
       const quick = await framesIn10s();
       // (what holds the page's thread up, when it is not as quick: its long tasks, as the browser counts them)
       await sc.evaluate(() => { window.__longTasks = []; new PerformanceObserver(l => window.__longTasks.push(...l.getEntries().map(e => `${Math.round(e.startTime)}+${Math.round(e.duration)}`))).observe({type: "longtask"}); });
@@ -857,7 +867,8 @@ const vpCenter = async (page, i = 0) => {
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
       const meanwhile = await framesIn10s();
       // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)
-      const held = meanwhile * 2 >= quick ? "" : `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
+      const held = meanwhile * 2 >= quick ? "" : `; the browser offered ${offers[1]} frames, ${offers[0]} before; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
+        `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
         `; classes ${JSON.stringify((await status(sc)).classes ?? null)}; log ${JSON.stringify((await state(sc)).log.filter(e => /class|compil/i.test(e[1])).slice(-6))}`;
       check(meanwhile * 2 >= quick, `spawncity: the editor stays as quick meanwhile (${meanwhile} frames in 10 s, with the world as classes ${quick})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");

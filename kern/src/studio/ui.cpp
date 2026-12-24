@@ -1149,8 +1149,9 @@ json::Value Studio::status() {
   }
   // (the project's Blueprints that have no class in the editor yet: the page compiles them - classes_missing; "of" names
   // this state of the project, so the page compiles each once)
-  // (a level's alone - no Blueprints in the project - once Play or Simulate asks for them: they are not needed before)
-  if (play_ == PlayState::editing && !project_play_ && (!project_.blueprints.empty() || play_after_classes_) && classes_failed_ != classes_state()) {
+  // (a level's alone - no Blueprints in the project - just the same, as soon as one of them has no class: by the time
+  // one presses Play they are in - Play means play, now)
+  if (play_ == PlayState::editing && !project_play_ && classes_failed_ != classes_state()) {
     if (const std::vector<std::string>& missing = classes_missing(); !missing.empty()) {
       json::Value c = json::Value::object();
       json::Value names = json::Value::array();
