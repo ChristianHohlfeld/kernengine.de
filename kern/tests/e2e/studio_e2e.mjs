@@ -655,6 +655,46 @@ const vpCenter = async (page, i = 0) => {
     await cmd(page, {cmd: "undo"});
     check(await until(async () => (await colorOf()) !== "#0000ff"), "color: undo takes the whole session back");
   }
+  // The standard materials (Content Drawer > Materials, kern/game/materials.h): a click puts one on the selection, a
+  // drop puts one on the actor under the pointer - selected or not -, each one undo step. (Chris, 24.12.2026)
+  {
+    const cube = (await cmd(page, {cmd: "spawn", item: "cube"})).id;
+    const look = async id => { const a = await page.evaluate(id => { const k = window.KernStudio; k.command({cmd: "select", ids: [id]}); const f = k.state.details.sections.flatMap(s => s.fields); const v = p => f.find(x => x.path === p)?.value; return [v("components.mesh.material.color"), v("components.mesh.material.metalness")]; }, id); return a; };
+    if (await page.locator("#drawer").isHidden()) await page.click("#drawerBtn");
+    await page.click('#drawer .tab[data-dtab="materials"]');
+    check(await until(async () => await page.locator("#materialPane .tile.mat").count() >= 30), "materials: the Content Drawer shows the standard materials");
+    const gold = await page.evaluate(() => window.KernStudio.command({cmd: "materials"}).groups.flatMap(g => g.items).find(m => m.id === "gold"));
+    const histBefore = (await state(page)).history?.index;
+    await cmd(page, {cmd: "select", ids: [cube]});
+    await page.click('#materialPane .tile[data-material="gold"]');
+    const clicked = await look(cube);
+    check(clicked[0] === gold.color && clicked[1] === 1 && (await state(page)).history?.index === histBefore + 1, `materials: a click puts Gold on the selection, one undo step (${clicked})`);
+    // dropped on the cube while nothing is selected
+    await cmd(page, {cmd: "select", ids: []});
+    const copper = await page.evaluate(() => window.KernStudio.command({cmd: "materials"}).groups.flatMap(g => g.items).find(m => m.id === "copper"));
+    const dropped = await page.evaluate(async id => {
+      const k = window.KernStudio;
+      k.command({cmd: "select", ids: [id]});
+      k.command({cmd: "focus", viewport: 0});
+      await new Promise(r => setTimeout(r, 1500));   // (the camera arrives)
+      k.command({cmd: "select", ids: []});
+      const at = k.command({cmd: "project", id}), r = k.viewportRect(0);
+      const el = document.elementFromPoint(r.left + at.x, r.top + at.y)?.closest(".vp");
+      const data = new DataTransfer();
+      data.setData("text/x-kern-material", "copper");
+      for (const type of ["dragover", "drop"]) el?.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data, clientX: r.left + at.x, clientY: r.top + at.y}));
+      return {visible: at.visible, on: !!el};
+    }, cube);
+    const got = await look(cube);
+    check(dropped.visible && dropped.on && got[0] === copper.color, `materials: dropped on an actor, Copper is on it (${JSON.stringify(dropped)}, ${got})`);
+    await cmd(page, {cmd: "undo"});
+    check((await look(cube))[0] === gold.color, "materials: undo takes the drop back");
+    // nothing selected: a click says so and changes nothing
+    await cmd(page, {cmd: "select", ids: []});
+    const h = (await state(page)).history?.index;
+    await page.click('#materialPane .tile[data-material="chrome"]');
+    check(await until(async () => /Material: select/.test(await page.locator("#toast").textContent().catch(() => ""))) && (await state(page)).history?.index === h, "materials: with nothing selected a click says what to do and changes nothing");
+  }
   // Collision channels: the level names them, a collider shows a box per name (Box3D's category
   // and mask bits behind them).
   {

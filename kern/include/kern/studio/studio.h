@@ -544,6 +544,11 @@ class Studio {
   json::Value details_json() const;
   json::Value world_json() const;
   json::Value catalog_json() const;
+  /// The standard materials (game::material_presets) as the Content Drawer shows them, group by group.
+  json::Value materials_json() const;
+  /// Puts a standard material on actors - one undo step. The mesh of each actor named gets its look; those without a
+  /// mesh are left. Returns how many got it (0: none of them has a mesh, or no such material - `why` says).
+  u32 apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why = nullptr);
   json::Value menu_json(std::string_view name) const;
   json::Value dialog_json(std::string_view name, const json::Value& args) const;
   json::Value submit_dialog(std::string_view name, const json::Value& values);
