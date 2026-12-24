@@ -317,7 +317,11 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   // the CI lays it out: the app's files, the Micro Duck's networks, Kern's own, the Lehrer's module, and beside the
   // editor's folder the classes of the built-in levels' Blueprints and the compiler of a changed one)
   fs.cpSync(path.resolve("site/editor"), path.join(web, "editor"), {recursive: true});
-  fs.writeFileSync(path.join(web, "editor/build.json"), '{"sha":"test"}');
+  // (build.json is the page's own build, as on a duck - one deploy, mirrored whole. Any other SHA and the page takes
+  // it for a newer version and reloads itself twice: the CI's page carries its SHA, and with '{"sha":"test"}' here
+  // Kern Studio never came up within the wait - measured 24.12.2026: the address went to ...&v=test at 82 s and 120 s)
+  const pageSha = /^<!--BUILD_SHA:([0-9a-f]{7,40})-->/.exec(fs.readFileSync(path.resolve("generated/studio.html"), "utf8").slice(0, 80))?.[1] || "";
+  fs.writeFileSync(path.join(web, "editor/build.json"), JSON.stringify({sha: pageSha}));
   fs.cpSync(path.resolve("kern/third_party/microduck"), path.join(web, "editor/microduck"), {recursive: true});
   fs.mkdirSync(path.join(web, "editor/policies"), {recursive: true});
   for (const f of fs.readdirSync(path.resolve("kern/policies"))) if (f.endsWith(".onnx")) fs.copyFileSync(path.resolve("kern/policies", f), path.join(web, "editor/policies", f));
