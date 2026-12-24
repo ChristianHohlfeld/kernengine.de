@@ -386,6 +386,7 @@ const I18N_DE = {
   "Puppet follows the duck": "Puppe folgt der Ente", "Duck takes the puppet's pose": "Ente übernimmt die Pose der Puppe",
   "With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose.": "Mit offenem Lehrer (Posieren): die Puppe folgt der echten Ente – Ente loslassen, von Hand posieren, + Keyframe drücken. Oder die echte Ente übernimmt die Pose der Puppe.",
   "Calibration file": "Kalibrierdatei", "Read": "Lesen", "Calibration saved": "Kalibrierung gespeichert",
+  "motion_enabled and imu_mount_verified are": "motion_enabled und imu_mount_verified sind", "motion_enabled is": "motion_enabled ist", "imu_mount_verified is": "imu_mount_verified ist",
   "Calibration file not read": "Kalibrierdatei nicht gelesen", "The duck could not read this file": "Die Ente konnte diese Datei nicht lesen",
   "Until it is repaired here and saved, the duck moves nothing by it and writes nothing over it.": "Bis sie hier repariert und gespeichert ist, bewegt die Ente nichts danach und überschreibt sie nicht.",
   "/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.": "/etc/robot/feetech-ft5/hd1910-calibration.toml – die Datei, die die Laufzeit der Ente liest.",
@@ -746,6 +747,11 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
+  // The duck's controller refuses: what its calibration says (kern_robotd start_brain, unread()).
+  [/^the calibration does not allow motion yet: (motion_enabled and imu_mount_verified are|motion_enabled is|imu_mount_verified is) false in (.+) \(both must be true, as for the replica's runtime\)$/,
+   "Die Kalibrierung erlaubt noch keine Bewegung: $1 false in %2 (beide müssen true sein, wie für die Laufzeit des Nachbaus)"],
+  [/^the calibration file (.+) is there and could not be read \((.+)\): the duck is not moved with factory values, and the file is not written over - repair it under Calibration file$/,
+   "Die Kalibrierdatei %1 ist da und konnte nicht gelesen werden (%2): Die Ente wird nicht mit Werkswerten bewegt, und die Datei wird nicht überschrieben – repariere sie unter „Kalibrierdatei“"],
   // The duck's first start: the daemon's count of servo zeros.
   [/^(\d+) of (\d+) calibrated$/, "$1 von $2 kalibriert"],
   // A project whose game builds its world: the Play button.
