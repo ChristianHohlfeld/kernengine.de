@@ -650,7 +650,10 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #app.compact #trainerClose { width: 40px; height: 36px; }
 
 /* the project (kern/docs/project.md): above the outliner's actors */
-.project-box { border-bottom: 1px solid var(--line2); font-size: 12px; }
+/* (the project's box keeps its height, and where the Outliner is too low for it - a small window with the Content
+   Drawer open - the Outliner's panel scrolls: before, the box hung out under the Details panel, which covered it) */
+#outlinerPanel { overflow-y: auto; }
+.project-box { flex: none; border-bottom: 1px solid var(--line2); font-size: 12px; }
 .project-box > summary { padding: 4px 10px; cursor: pointer; color: var(--faint); }
 #projectBody { padding: 2px 10px 6px; display: flex; flex-direction: column; gap: 3px; max-height: 40vh; overflow: auto; }
 #projectBody .phead { margin-top: 4px; color: var(--faint); font-size: 11px; }
