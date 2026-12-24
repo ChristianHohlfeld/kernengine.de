@@ -6,11 +6,15 @@
 // tools/compile_kit.sh). Nothing is kept between two compilations but the tools themselves, as they were fetched.
 //
 //   postMessage({id, input})  ->  {id, ok: true, bytes, seconds} | {id, ok: false, error}
+//   postMessage({warm: true})  ->  nothing: the compiler is fetched and ready before the first Blueprint changes
 //   input: the JSON text projectClassesInput gives ({level, project, levelPath, declared})
 //
-// It lies in the compiler's folder (tools/build_compiler.sh) with llvm/, compile_kit.tar.gz and classes.wasm beside it.
+// It lies in the compiler's folder (tools/build_compiler.sh) with compile_steps.mjs, llvm/, compile_kit.tar.gz,
+// prelude.pch.gz and classes.wasm beside it.
 
-let tools = null;   // {runClang, kit, flags, link, writer}: fetched with the first compilation
+import {compileArgs, gunzip, kPrelude, linkArgs, untar} from "./compile_steps.mjs";
+
+let tools = null;   // {runClang, kit, flags, link, writer, pch}: fetched with the first compilation
 
 /** What writes the classes' text: classes.wasm, compiled once, instantiated for each text and let go after it - its
  *  memory (the documents read, the graphs) is not kept beside the compiler's. It writes text from text and needs nothing
@@ -37,29 +41,12 @@ async function writer(url) {
   };
 }
 
-/** The files of an (uncompressed) tar as a tree of {name: subtree | Uint8Array} - what YoWASP's commands take. */
-function untar(bytes) {
-  const tree = {};
-  const text = (at, n) => new TextDecoder().decode(bytes.subarray(at, at + n)).replace(/\0.*$/s, "");
-  for (let at = 0; at + 512 <= bytes.length;) {
-    const name = text(at, 100), prefix = text(at + 345, 155);
-    if (!name) break;
-    const size = parseInt(text(at + 124, 12).trim() || "0", 8);
-    const type = text(at + 156, 1);
-    const path = (prefix ? prefix + "/" : "") + name;
-    if (type === "0" || type === "") {
-      const parts = path.replace(/^\.\//, "").split("/");
-      let dir = tree;
-      for (const p of parts.slice(0, -1)) dir = dir[p] ??= {};
-      dir[parts.at(-1)] = bytes.slice(at + 512, at + 512 + size);
-    }
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
-  return tree;
+// (once: a compilation asked for while the compiler is still being fetched waits for that fetch - no second one)
+let loading = null;
+function load() {
+  return loading ??= fetched().catch(error => { loading = null; throw error; });
 }
-
-async function load() {
-  if (tools) return tools;
+async function fetched() {
   const base = new URL("./", import.meta.url);
   const {runClang} = await import(new URL("llvm/bundle.js", base).href);
   // LLVM itself (104 MB), fetched here, before the first run: runClang's own first step (the driver, -###) would fetch it
@@ -67,29 +54,33 @@ async function load() {
   await runClang(null, {}, {fetchProgress: () => {}});
   const response = await fetch(new URL("compile_kit.tar.gz", base));
   if (!response.ok) throw new Error(`compile_kit.tar.gz: ${response.status}`);
-  const tar = new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-  const kit = untar(tar);
+  const kit = untar(await gunzip(response.body));
+  // (the headers every class's text begins with, read once when the compiler was built - tools/compile_pch.mjs, with
+  // this compiler, these headers and these flags: the same object, without reading the headers for every Blueprint.
+  // Not there: the headers are read each time, as before)
+  let pch = null;
+  const precompiled = await fetch(new URL("prelude.pch.gz", base));
+  if (precompiled.ok) pch = await gunzip(precompiled.body);
+  else console.warn(`[kern] prelude.pch.gz: ${precompiled.status} - the classes are compiled from the headers' text (slower)`);
   const lines = name => new TextDecoder().decode(kit[name]).split("\n").filter(Boolean);
   const flags = lines("flags.txt"), link = lines("link.txt");
   delete kit["flags.txt"];
   delete kit["link.txt"];
-  tools = {runClang, kit, flags, link, write: await writer(new URL("classes.wasm", base))};
+  tools = {runClang, kit, flags, link, pch, write: await writer(new URL("classes.wasm", base))};
   return tools;
 }
 
-self.onmessage = async ({data: {id, input}}) => {
+self.onmessage = async ({data: {id, input, warm}}) => {
+  if (warm) { load().catch(() => {}); return; }   // (what failed fails again, and is said, when something is compiled)
   const started = performance.now();
   let log = "";
   const stderr = bytes => { if (bytes) log += new TextDecoder().decode(bytes); };
   try {
-    const {runClang, kit, flags, link, write} = await load();
+    const {runClang, kit, flags, link, pch, write} = await load();
     const files = {...kit, "classes.cpp": new TextEncoder().encode(await write(input))};
-    // (the kit lies at the root of the compiler's files; libc++ first, as wasi-sdk's clang finds it beside its C library)
-    const compiled = await runClang(["clang++", ...flags, "--sysroot=/sysroot", "-nostdinc++", "-isystem", "/sysroot/include/wasm32-wasip1/c++/v1",
-                                     "-I/kern/include", "-I/box3d/include", "-c", "classes.cpp", "-o", "classes.o"],
-                                    files, {stderr});
-    // (as tools/blueprint_module.sh links - link.txt)
-    const linked = await runClang(["clang++", ...link, "classes.o", "-o", "classes.wasm"], {"classes.o": compiled["classes.o"]}, {stderr});
+    if (pch) Object.assign(files, {"prelude.h": new TextEncoder().encode(kPrelude), "prelude.pch": pch});
+    const compiled = await runClang(compileArgs(flags, !!pch), files, {stderr});
+    const linked = await runClang(linkArgs(link), {"classes.o": compiled["classes.o"]}, {stderr});
     const bytes = linked["classes.wasm"];
     self.postMessage({id, ok: true, bytes, seconds: (performance.now() - started) / 1000}, [bytes.buffer]);
   } catch (error) {

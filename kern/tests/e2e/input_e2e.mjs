@@ -113,6 +113,18 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
   await page.waitForTimeout(200);
   const quick = only(await take(), "lock").map(e => e[1]);
   check(same(quick, [true, false]) && !(await page.evaluate(() => window.input.locked)), `taken and given back at once: told both, in order (${JSON.stringify(quick)})`);
+  // the same, its second event a task late: the lock is free when the task after the first event looks - told then, at
+  // once - and the late event of that change tells nothing more (CI, 19.12.: taken and given back twice, [true,false,true,false])
+  await take();
+  await page.evaluate(async () => {
+    const task = () => new Promise(r => setTimeout(r, 0));
+    document.dispatchEvent(new Event("pointerlockchange"));   // (the lock taken - and already given back)
+    await task(); await task();
+    document.dispatchEvent(new Event("pointerlockchange"));   // (the event of its giving back, late)
+    await task(); await task();
+  });
+  const late = only(await take(), "lock").map(e => e[1]);
+  check(same(late, [true, false]) && !(await page.evaluate(() => window.input.locked)), `taken and given back, its event late: told both once, in order (${JSON.stringify(late)})`);
   // asked for twice before the browser answers (Play asks, Play stopped and asked again at once): Chromium answers each
   // request with an event, both "locked" - one taking, told once, never as a lock given back (that would stop the Play
   // that asked: studio_e2e.mjs, the Micro Duck after the Logic graph's Play)

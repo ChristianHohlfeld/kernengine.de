@@ -178,6 +178,10 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Freigabe und beendete Play (gemessen: `[true, false, true]`; in der CI „the Micro Duck shows its head camera“, der Befund
   der neuen Prüfung: „Playing …“, dann „Stopped“). `BrowserInput.lock` fragt jetzt einmal, bis die Antwort da ist; ein
   Fangen, das erst nach dem Stopp kommt, gibt die Seite gleich zurück (`releaseWhenLocked`). `input_e2e.mjs` prüft es.
+- Und die Nachprüfung eine Aufgabe nach dem Event: Kam das Event der Freigabe erst danach, sagte die Nachprüfung schon
+  „frei“, und das späte Event drehte den Stand noch einmal um – gemeldet `[true, false, true, false]` (CI, `main` rot am
+  19.12.2026, „taken and given back at once“). Eine Änderung, die die Nachprüfung vorab meldet, ist jetzt eine gemeldete:
+  ihr Event meldet nichts mehr (`early`). `input_e2e.mjs` erzwingt diese Reihenfolge („its event late“).
 - `studio_e2e`, „a marquee selects everything inside“ (in der CI ab und zu rot): Die Ursache lag in der Prüfung davor.
   Beim Fliegen mit der rechten Maustaste ist die Maus gefangen, und headless Chrome meldet dann eigene Bewegungen in Paaren
   von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
@@ -210,10 +214,26 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
      Blueprints als Projekt, `tools/build_studio.sh` baut daraus `generated/templates.classes.wasm` (8 KB), die Seite
      lädt es beim Start (`loadTemplateClasses`), bevor der Editor nach Klassen fragen darf. `studio_e2e` prüft jede
      Vorlage: Play und Simulate starten im selben Befehl. Eine neue Vorlage mit Blueprints braucht nichts weiter.
-  2. Offen: Ein geänderter Blueprint eines Levels wird übersetzt, sobald er sich ändert (heute erst bei Play), mit schon
-     geladenem Compiler – wie es für die Blueprints eines Projekts gilt.
-  3. Offen: die Übersetzung selbst schneller (vorübersetzte Header), bis auch direkt nach einer Änderung nichts spürbar
-     wartet; gemessen wird die Zeit von der Änderung bis zur geladenen Klasse.
+  2. **Erledigt:** Ein Blueprint ohne Klasse wird übersetzt, sobald er so dasteht – auch der eines Levels ohne Projekt
+     (vorher erst bei Play). Wofür übersetzt wird, sind genau die fehlenden Blueprints, wie sie sind
+     (`game::blueprints_without_class` gibt dazu eine Zahl aus ihren Namen und Schlüsseln; `Studio::classes_state`):
+     Einen Actor verschieben oder eine Einstellung ändern lässt die laufende Übersetzung in Ruhe (vorher war der Stand
+     die Revision der Szene – jede Änderung brach sie ab). Die Seite beginnt, wenn die Blueprints 0,4 s stehen (nicht bei
+     jedem Schritt einer Eingabe; wartet Play, sofort), und holt den Compiler, sobald der Blueprint-Editor offen ist
+     (`compile_worker.mjs`: `warm`). Scheiterte eine Übersetzung, ist Play der nächste Versuch (vorher: „cannot start“
+     bis zur nächsten Änderung). Gemessen (Chromium headless, zwei Kerne, lokaler Server, Level-Blueprint mit zwei
+     Knoten): von der Änderung bis zur geladenen Klasse 10–11 s, davon 8,4–8,8 s Übersetzung; das erste Mal mit dem
+     Holen des Compilers 16 s. Play direkt nach einer Änderung wartet also noch diese 10 s.
+  3. **Erledigt, erster Teil:** Die Header, mit denen jeder Klassen-Text beginnt, liest der Compiler einmal beim Bau
+     (`tools/compile_pch.mjs` in `tools/build_compiler.sh`: `prelude.pch.gz`, 27 MB, 64 MB entpackt – von genau dem
+     Compiler der Seite, mit dem Kit und den Argumenten der Seite, `kern/web/studio/compile_steps.mjs`). Der Bau
+     beweist an den Klassen eines Levels, dass das Objekt mit und ohne Byte für Byte dasselbe ist, sonst gibt es keinen
+     Header. Gemessen (wie oben): Übersetzung 1,7–2,0 s statt 8,4–8,8 s, von der Änderung bis zur geladenen Klasse
+     3,6–4,1 s statt 10–11 s, das erste Mal 7,6 s statt 16 s. `studio_e2e` begrenzt die Übersetzung auf 5 s.
+     Fehlt die Datei, übersetzt die Seite aus dem Text der Header wie vorher (Warnung in der Konsole).
+  4. Offen: der Rest. Von den 2 s kostet das Laden des Headers selbst rund 2 s (eine Datei mit einer Zeile: 2,1 s mit,
+     0,2 s ohne ihn – gemessen unter node): Er ist 64 MB, weil `blueprint.h` die ganze Engine und libc++ hereinholt.
+     Nächster Hebel: was davon ein Klassen-Text wirklich braucht. SpawnCitys App (356 KB C++) ist damit nicht gemessen.
 
 Die Lücke, um die es geht:
 

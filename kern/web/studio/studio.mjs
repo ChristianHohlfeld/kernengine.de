@@ -391,6 +391,8 @@ class StudioPage {
       if (this.status.net) this.netSeen = true;
       else if (this.netSeen) { this.netSeen = false; if (this.net.active) this.net.close(); }
       this.renderStatus(this.status);
+      // (the Blueprint editor is open: the compiler is fetched now, before the first change needs it)
+      if (this.compiler && this.state?.logic?.open && !this.compileWorker) this.compilerWorker().postMessage({warm: true});
       this.compileClasses(this.status.classes);
       if (time - this.lastTexturePoll > 200) { this.lastTexturePoll = time; this.engine.pollTextures(MAX_TEXTURE_SIDE); this.engine.pollSounds(this.audio); this.engine.loadPolicies().catch(() => {}); }
       if (time - this.lastSavePoll > 500) { this.lastSavePoll = time; this.autosave(time); this.saveSettings(); this.rememberLast(time); }
@@ -1211,6 +1213,13 @@ class StudioPage {
    *  Play Project wait for them; nothing of the project runs in the interpreter. Each state of the project ("of") is
    *  compiled once; one that is no longer wanted (an edit, an undo) stops its compilation - the worker ends - and the next
    *  starts. */
+  compilerWorker() {
+    if (!this.compileWorker) {
+      this.compileWorker = new Worker(new URL("compile_worker.mjs", this.compiler), {type: "module"});
+      this.compileWorker.onerror = e => e.preventDefault();   // (a compilation sets its own: it says why it failed)
+    }
+    return this.compileWorker;
+  }
   compileClasses(wanted) {
     if (this.classesBusy && this.classesBusy !== wanted?.of) {
       this.compileWorker?.terminate();
@@ -1219,6 +1228,11 @@ class StudioPage {
       this.classesBusy = null;
     }
     if (!wanted || this.classesBusy || this.classesTried === wanted.of) return;
+    // (one is editing: the compiler starts once the Blueprints have stood a moment as they are, not at every step of an
+    // edit - each start ends the compilation before it. Play waiting for them: now)
+    const now = performance.now();
+    if (this.classesSeen?.of !== wanted.of) this.classesSeen = {of: wanted.of, at: now};
+    if (!wanted.play && now - this.classesSeen.at < 400) return;
     const of = wanted.of;
     this.classesTried = this.classesBusy = of;
     const say = (state, more = {}) => this.engine.command({cmd: "projectClassesState", state, of, missing: wanted.missing, ...more});
@@ -1229,8 +1243,7 @@ class StudioPage {
       if (!given.ok) throw new Error(given.error || "projectClassesInput failed");
       if (!this.compiler) throw new Error("this page has no compiler for the project's classes");
       say("compiling");
-      this.compileWorker ??= new Worker(new URL("compile_worker.mjs", this.compiler), {type: "module"});
-      const worker = this.compileWorker;
+      const worker = this.compilerWorker();
       const result = await new Promise(resolve => {
         this.compileDone = resolve;
         worker.onmessage = ({data}) => resolve(data);
