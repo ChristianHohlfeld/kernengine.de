@@ -8755,6 +8755,40 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_action", {to_value(game_world), to_value(id), to_value(action)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
+  /// The servos' goals as given, in place of a controller: walker `id`'s servos take `target` (absolute, rad - what WalkerOutput::target holds) at each control tick, through their delay; no network runs and nothing of the robot's daemon. `gain`: the firmware's P as a share of the running one (1 the policy's; the daemon softens it while the robot falls and while it is posed). For a body that is to do what another one was told (the twin's ghost: the real robot's commands on the simulated one). Null: its controller again.
+  void engine_game_world_set_walker_targets(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& target, f32 gain) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.set_walker_targets"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::f32>>, std::vector<float>>(*kern_o, target);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, gain, kern_a2);
+      decltype(auto) kern_r = kern_self->set_walker_targets(std::move(kern_a0), kern_a1.empty() ? nullptr : kern_a1.data(), std::move(kern_a2));
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.set_walker_targets", {to_value(game_world), to_value(id), to_value(target), to_value(gain)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_set_walker_targets(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& target, f32 gain) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.set_walker_targets"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::f32>>, std::vector<float>>(*kern_o, target);
+      auto kern_a2 = ::kern::logic::engine_values::blank<std::remove_cvref_t<float>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::from(*kern_o, gain, kern_a2);
+      decltype(auto) kern_r = kern_self->set_walker_targets(std::move(kern_a0), kern_a1.empty() ? nullptr : kern_a1.data(), std::move(kern_a2));
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_targets", {to_value(game_world), to_value(id), to_value(target), to_value(gain)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
   /// Training: how many physics steps late the command reaches walker `id`'s servos in the next step (0 .. its servo_delay in steps, which is how long its history is). Pollen's training draws the bus delay anew in every physics step (mjlab's DelayBuffer with its update period 0: "each step, a lag is sampled uniformly"), and a lag reaches no further back than the commands sent since the start, as that buffer has it. Negative: the walker's own constant servo_delay again.
   void engine_game_world_set_walker_lag(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, i32 steps) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
@@ -16055,6 +16089,19 @@ template <class Core> struct EngineNodesOf : Core {
     }
     this->kern_engine("engine.world.set_target_pose", {to_value(world), to_value(::kern::logic::engine_values::input_value(body)), to_value(::kern::logic::engine_values::input_value(target)), to_value(dt)}, {});
   }
+  /// The body's centre of mass (world). linear_velocity and set_linear_velocity are of this point.
+  template <class T1> Vector engine_world_center(::kern::logic::Object<::kern::physics::World> world, const T1& body) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.center"); return Vector{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Body>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Body>>::from(*kern_o, ::kern::logic::engine_values::input_value(body), kern_a0);
+      decltype(auto) kern_r = kern_self->center(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Vector>::template make<Vector>(*kern_o, kern_r);
+    }
+    return from_value<Vector>(this->kern_engine("engine.world.center", {to_value(world), to_value(::kern::logic::engine_values::input_value(body))}, {PinType::vector})[0].converted(pin_type_of<Vector>()));
+  }
   template <class T1> Vector engine_world_linear_velocity(::kern::logic::Object<::kern::physics::World> world, const T1& body) const {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
       kern_o->begin_call();
@@ -16743,6 +16790,19 @@ template <class Core> struct EngineNodesOf : Core {
       return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::f32>>::template make<f32>(*kern_o, kern_r);
     }
     return from_value<f32>(this->kern_engine("engine.world.joint_armature", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {PinType::f32})[0].converted(pin_type_of<f32>()));
+  }
+  /// After the joint's bodies were put somewhere else, with other speeds (set_pose, set_linear_velocity, set_angular_velocity): a joint with an armature takes its rotor's speed from the two bodies again in the next step, as a new joint does, and joint_speed reads the bodies until then. Gear play that is taken up stays as it is. (The rotor's speed is the joint's own state; without this the next step would pull the link back to the speed the rotor had before.)
+  template <class T1> void engine_world_restart_joint(::kern::logic::Object<::kern::physics::World> world, const T1& joint) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::physics::World>(*kern_o, world.ref, "world");
+      if (!kern_self) { this->kern_engine_failed("engine.world.restart_joint"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<kern::physics::Joint>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Struct<::kern::logic::engine_direct::S_physics_Joint>>::from(*kern_o, ::kern::logic::engine_values::input_value(joint), kern_a0);
+      kern_self->restart_joint(std::move(kern_a0));
+      return;
+    }
+    this->kern_engine("engine.world.restart_joint", {to_value(world), to_value(::kern::logic::engine_values::input_value(joint))}, {});
   }
   /// Revolute joints: angular speed of B relative to A about the hinge axis (rad/s); 0 for others. A joint with an armature: its angle's change over the last step, per second - the speed its link and rotor had together. (The rotor carries the joint's inertia; the two bodies' relative speed at the end of a step still holds what the last contact pass did to the light link alone.)
   template <class T1> f32 engine_world_joint_speed(::kern::logic::Object<::kern::physics::World> world, const T1& joint) const {

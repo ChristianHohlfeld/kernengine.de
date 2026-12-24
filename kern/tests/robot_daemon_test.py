@@ -42,8 +42,8 @@ def urllib_get(port, path):
 
 
 class Ws:
-    def __init__(self, port, tls=False):
-        self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
+    def __init__(self, port, tls=False, host="127.0.0.1"):
+        self.s = socket.create_connection((host, port), timeout=10)
         if tls:
             import ssl
             ctx = ssl.create_default_context()
@@ -150,6 +150,149 @@ def fakes():
         os.chmod(os.path.join(d, name), 0o755)
     return d
 
+# A tailscale that answers as the real one does where kern-duck asks it (kern/tools/kern-duck: access; the words of a
+# refused serve stand in for Tailscale's own): logged in, the
+# board's name in the tailnet, what it serves, and what it is told to serve. $FAKE_TS_SERVED: what "serve status" says.
+FAKE_TAILSCALE = """#!/bin/sh
+case "$*" in
+  "status") echo "100.64.0.7  duck-test  linux  -"; exit 0 ;;
+  "status --json") printf '{\n  "Version": "1.0",\n  "Self": {\n    "HostName": "duck-test",\n    "DNSName": "duck-test.tail0000.ts.net.",\n    "Online": true\n  },\n  "Peer": {\n    "k": {\n      "DNSName": "other.tail0000.ts.net."\n    }\n  }\n}\n'; exit 0 ;;
+  "serve status") if [ -n "$FAKE_TS_SERVED" ]; then echo "$FAKE_TS_SERVED"; else echo "No serve config"; fi; exit 0 ;;
+  serve*) if [ -n "$FAKE_TS_NO_HTTPS" ]; then echo "Serve is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/serve"; sleep "$FAKE_TS_NO_HTTPS"; exit 1; fi
+          echo "$*" >> "$FAKE_OUT/tailscale-serve"; exit 0 ;;
+  *) echo "$*" >> "$FAKE_OUT/tailscale-other"; exit 0 ;;
+esac
+"""
+
+def own_address():
+    """An address of this computer that is not 127.x: a connection to it does not come "from the board itself"."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))   # (nothing is sent: the route's own address)
+        return s.getsockname()[0]
+    except OSError:
+        return ""
+    finally:
+        s.close()
+
+def access(exe):
+    """How the duck is reached (docs/roboter.md "Zugang"): kern-duck sets it up - the duck's key for its own network,
+    Tailscale Serve for the tailnet's devices -, kern_robotd --where says the links, and the daemon lets a device of
+    the network drive the duck only after it said the key."""
+    tool = os.path.join(KERN, "tools", "kern-duck")
+    work = tempfile.mkdtemp(prefix="robotd-access-")
+    conf, out = os.path.join(work, "kern-robot.conf"), os.path.join(work, "out")
+    os.mkdir(out)
+    bins = os.path.join(work, "bin")
+    os.mkdir(bins)
+    with open(os.path.join(bins, "systemctl"), "w") as f:
+        f.write("#!/bin/sh\nexit 3\n")   # (no service here: is-active says no)
+    os.chmod(os.path.join(bins, "systemctl"), 0o755)
+    env = dict(os.environ, KERN_ROBOT_CONF=conf, KERN_ROBOT_BIN=exe, KERN_ROBOT_STATE=os.path.join(work, "state"), FAKE_OUT=out, PATH=bins + ":/usr/bin:/bin")
+    setting = lambda k: next((l.split("=", 1)[1] for l in open(conf).read().splitlines() if l.startswith(k + "=")), None)
+    with open(conf, "w") as f:
+        f.write("KERN_ROBOT_PORT=/dev/ttyUSB0\nKERN_ROBOT_HTTP=8080\nKERN_ROBOT_HTTPS=8443\n")
+    # no Tailscale on the board: the duck is reached in its own network, with a key of its own
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=env)
+    key = setting("KERN_ROBOT_KEY") or ""
+    import re
+    check(r.returncode == 0 and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", key) and setting("KERN_ROBOT_ADDRESS") == "" and
+          (os.stat(conf).st_mode & 0o777) == 0o600 and setting("KERN_ROBOT_PORT") == "/dev/ttyUSB0",
+          f"kern-duck access without Tailscale: a key of the duck's own, its settings for root only ({r.stderr.strip()[:80]})")
+    # Tailscale on the board: served to the tailnet's devices under the board's name, the key stays the same
+    with open(os.path.join(bins, "tailscale"), "w") as f:
+        f.write(FAKE_TAILSCALE)
+    os.chmod(os.path.join(bins, "tailscale"), 0o755)
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=env)
+    served = open(os.path.join(out, "tailscale-serve")).read().strip() if os.path.exists(os.path.join(out, "tailscale-serve")) else ""
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "duck-test.tail0000.ts.net" and served == "serve --bg --https=443 http://127.0.0.1:8080" and
+          setting("KERN_ROBOT_KEY") == key, f"kern-duck access with Tailscale: Serve hands the tailnet on to the duck, under the board's name ({served!r}, {setting('KERN_ROBOT_ADDRESS')})")
+    # ... again: served already, nothing is set up twice
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=dict(env, FAKE_TS_SERVED="https://duck-test.tail0000.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:8080"))
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "duck-test.tail0000.ts.net" and open(os.path.join(out, "tailscale-serve")).read().count("serve") == 1,
+          "... a second time it is served already: left as it is")
+    # ... the board serves something else there: that is not taken away, the duck stays in its network
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=dict(env, FAKE_TS_SERVED="https://duck-test.tail0000.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:3000"))
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and "left as it is" in r.stdout and open(os.path.join(out, "tailscale-serve")).read().count("serve") == 1,
+          "... something else served under the board's name is left as it is, and said")
+    # ... HTTPS certificates are off for the tailnet: Serve says so and would wait - the set-up goes on, and says what is missing
+    t0 = time.time()
+    r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=dict(env, FAKE_TS_NO_HTTPS="1"))
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and "HTTPS certificates" in r.stdout and "login.tailscale.com" in r.stdout and time.time() - t0 < 20,
+          f"... Serve refused (HTTPS off for the tailnet): said with what Tailscale said, the duck stays in its network ({r.stdout.strip().splitlines()[:1]})")
+    # --lan leaves Tailscale out
+    r = subprocess.run([tool, "access-set", "--lan"], capture_output=True, text=True, env=env)
+    check(r.returncode == 0 and setting("KERN_ROBOT_ADDRESS") == "" and open(os.path.join(out, "tailscale-serve")).read().count("serve") == 1, "kern-duck access --lan leaves Tailscale out")
+    subprocess.run([tool, "access-set"], capture_output=True, text=True, env=env)
+    # where the duck is: the links, and that it does not run
+    r = subprocess.run([tool], capture_output=True, text=True, env=env)
+    check(r.returncode == 0 and "https://duck-test.tail0000.ts.net/" in r.stdout and f".local:8080/#key={key}" in r.stdout and "does NOT run" in r.stdout and
+          "sudo systemctl start kern-robotd" in r.stdout, f"kern-duck says the links to open and that the duck does not run ({r.stdout.strip().splitlines()[:2]})")
+    # a new key
+    r = subprocess.run([tool, "key"], capture_output=True, text=True, env=env)
+    check(r.returncode == 0 and setting("KERN_ROBOT_KEY") not in (None, "", key) and f"#key={setting('KERN_ROBOT_KEY')}" in r.stdout, "kern-duck key makes a new key and says the new link")
+    key = setting("KERN_ROBOT_KEY")
+
+    # The daemon with that key (the service gives it through its environment, not on the command line)
+    state = os.path.join(work, "state")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--state", state],
+                         stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_ROBOT_KEY=key, KERN_ROBOT_ADDRESS="duck-test.tail0000.ts.net"))
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        r = subprocess.run([tool], capture_output=True, text=True, env=env)
+        check(f"runs (pid {d.pid})" in r.stdout, "kern-duck says that the duck runs")
+        # from the board itself (where Tailscale Serve hands the tailnet's devices on): no key
+        board = Ws(port)
+        h = board.op("hello")
+        check(h["ok"] and h["access"] == {"key": key, "address": "duck-test.tail0000.ts.net", "through": "board"}, f"from the board itself the duck asks for no key ({h.get('access')})")
+        import urllib.request
+        here = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/robot/here", timeout=10).read())
+        check(here["duck"] is True and here["virtual"] is True and here["key"] is False, f"the duck's page knows it is a duck's ({here})")
+        # from the network: nothing without the key, everything with it
+        mine = own_address()
+        check(bool(mine) and not mine.startswith("127."), f"this computer has an address in a network to come from ({mine!r})")
+        if mine and not mine.startswith("127."):
+            far = Ws(port, host=mine)
+            no = far.op("hello")
+            check(no["ok"] is False and no.get("need_key") is True and "asks for its key" in no["error"], f"from the network: hello without the key is refused ({no.get('error')})")
+            st = far.op("state")
+            tq = far.op("torque", on=True)
+            check(st["ok"] is False and st.get("need_key") and tq["ok"] is False and tq.get("need_key"), "... and so is everything else: its state, its servos")
+            far.op("telemetry", on=True)
+            board.op("torque", on=True)   # (the duck says so in its log: to who may hear it)
+            board.op("torque", on=False)
+            time.sleep(0.6)
+            far.seq += 1
+            far.send({"seq": far.seq, "op": "hello"})
+            came = []
+            while True:
+                m = far.frame()
+                if m.get("seq") == far.seq:
+                    break
+                came.append(m.get("t"))
+            check(not came and len(board.logs) > 0, f"... and nothing of the duck reaches it: no log line, no telemetry (came: {came}; the board heard {len(board.logs)} log lines)")
+            wrong = far.op("hello", key="aaaa-bbbb-cccc")
+            check(wrong["ok"] is False and "not this duck's key" in wrong["error"], "a wrong key is said to be wrong")
+            yes = far.op("hello", key=key)
+            check(yes["ok"] and yes["access"]["through"] == "key" and "rows" in far.op("state"), "with the key the duck is this device's")
+            try:
+                urllib.request.urlopen(f"http://{mine}:{port}/robot/camera.jpg", timeout=10)
+                denied = False
+            except urllib.error.HTTPError as e:
+                denied = e.code == 403
+            try:
+                urllib.request.urlopen(f"http://{mine}:{port}/robot/camera.jpg?t=1&key={key}", timeout=10)
+                through = True
+            except urllib.error.HTTPError as e:
+                through = e.code != 403   # (no camera on the virtual duck: 503 - but past the key)
+            check(denied and through, "the camera's still asks for the key too")
+            here = json.loads(urllib.request.urlopen(f"http://{mine}:{port}/robot/here", timeout=10).read())
+            check(here["key"] is True, "the duck's page knows that this device needs the key")
+    finally:
+        d.terminate()
+        d.wait()
+
 def drives(exe):
     """--messfahrt on the virtual servo writes BAM's logs; --messfahrt-pruefen reads them and judges them
     (docs/roboter.md "Messfahrt"). The virtual servo stands at its goal - it is the wire's simulator, not
@@ -246,6 +389,12 @@ def main():
         check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) >= 10, line.strip())
         line = p.stdout.readline()
         port = int(line.split("0.0.0.0:")[1].split("/")[0])
+        # One daemon has the duck: a second one started on the same duck (its state directory) - by hand, beside the
+        # service - ends at once and says what runs and how to restart it. (Two on one servo bus read each other's answers.)
+        second = subprocess.run([exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home, "--site", "https://example.invalid",
+                                 "--web", os.path.join(KERN, "web"), "--state", state], capture_output=True, text=True, env=env, timeout=20)
+        check(second.returncode == 3 and f"running already (pid {p.pid})" in second.stderr and "systemctl restart kern-robotd" in second.stderr and second.stdout == "",
+              f"a second daemon on the same duck ends at once and says who has it (exit {second.returncode}: {second.stderr.strip().splitlines()[:1]})")
         tline = p.stdout.readline()
         tport = int(tline.split("0.0.0.0:")[1].split("/")[0]) if "https://" in tline else 0
         check(tport > 0, "the https port is open (" + tline.strip() + ")")
@@ -651,6 +800,38 @@ def main():
     finally:
         p.terminate()
         p.wait()
+    # The duck is free again when its daemon has ended, however it ended: the lock is the kernel's, no file left
+    # behind holds it. Killed outright, the next one starts.
+    start = [exe, "--virtual", "--http", "0", "--https", "0", "--policies", policies, "--ssh-home", ssh_home, "--site", "https://example.invalid",
+             "--web", os.path.join(KERN, "web"), "--state", state]
+    for how in ("killed", "ended"):
+        d = subprocess.Popen(start, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        line = d.stdout.readline()
+        check("networks of the policy set" in line, f"after its daemon {how}, the next one has the duck ({line.strip() or d.stderr.read().strip()[:80]})")
+        d.kill() if how == "killed" else d.terminate()
+        d.wait()
+    # The servo bus is one program's too - also for a daemon with a state directory of its own (started by hand with
+    # other options beside the service). A pseudo-terminal stands in for the serial port: no servo answers on it.
+    master, slave = os.openpty()
+    on_bus = lambda: [exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", policies,
+                      "--state", tempfile.mkdtemp(prefix="robotd-state-")]
+    first = subprocess.Popen(on_bus(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    try:
+        first.stdout.readline()
+        check("http://" in first.stdout.readline(), "a daemon on a serial port has the bus and serves")
+        other = subprocess.run(on_bus(), capture_output=True, text=True, env=env, timeout=20)
+        check(other.returncode == 1 and "another program has the servo bus" in other.stderr,
+              f"a second program on the same servo bus is refused (exit {other.returncode}: {other.stderr.strip().splitlines()[:1]})")
+        drive = subprocess.run([exe, "--messfahrt", "--port", os.ttyname(slave), "--id", "1", "--masse", "0.2", "--laenge", "0.1", "--logs", tempfile.mkdtemp(prefix="robotd-messfahrt-")],
+                               capture_output=True, text=True, env=env, timeout=20)
+        check(drive.returncode != 0 and "another program has the servo bus" in drive.stderr and "systemctl stop kern-robotd" in drive.stderr,
+              f"the measuring drive beside the running daemon is refused and says what to stop ({drive.stderr.strip().splitlines()[:1]})")
+    finally:
+        first.terminate()
+        first.wait()
+        os.close(master)
+        os.close(slave)
+    access(exe)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 

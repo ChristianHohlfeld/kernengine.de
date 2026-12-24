@@ -2,7 +2,7 @@
 # Puts kern_robotd on the duck's Radxa (docs/roboter.md "Auf der Ente"), as root:
 #
 #   curl -fsSL https://kernengine.de/robot/install.sh | sudo bash
-#   sudo kern/tools/install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build]
+#   sudo kern/tools/install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build] [--tailscale | --lan]
 #
 # What it does, and nothing else:
 #   1. the daemon: the CI's arm64 build from https://kernengine.de/robot/kern_robotd-arm64, or (--build, or
@@ -10,18 +10,22 @@
 #   2. the robot's policy set (Pollen's microduck-policies and Kern's networks) and Kern Studio for offline use,
 #      from https://kernengine.de/editor/
 #   3. /etc/kern-robot.conf (the servo bus, the ports) - kept when it is there
-#   4. the service kern-robotd (systemd), enabled and started
+#   4. how the duck is reached (kern-duck access): by the devices of your tailnet when Tailscale runs on the board
+#      (--tailscale: installs it and logs the board in; --lan: leaves it out), and in its own network with its key
+#   5. the service kern-robotd (systemd), enabled and started - the duck's one daemon, it starts with the board
+# At its end it prints the link to open on a phone or a computer. `sudo kern-duck` prints it again.
 # With --replace it stops and disables the replica's own services that hold the servo bus (robotd, studio).
 # The calibration file /etc/robot/feetech-ft5/hd1910-calibration.toml is read, never overwritten here.
 set -euo pipefail
 site="${KERN_SITE:-https://kernengine.de}"
-port="" replace=0 build=0
+port="" replace=0 build=0 access=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) port="$2"; shift 2 ;;
     --replace) replace=1; shift ;;
     --build) build=1; shift ;;
-    *) echo "usage: install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build]" >&2; exit 2 ;;
+    --tailscale | --lan) access="$1"; shift ;;
+    *) echo "usage: install_robotd.sh [--port /dev/ttyUSB0] [--replace] [--build] [--tailscale | --lan]" >&2; exit 2 ;;
   esac
 done
 [ "$(id -u)" = 0 ] || { echo "install_robotd.sh: run it as root (sudo)" >&2; exit 1; }
@@ -82,7 +86,13 @@ elif [ -n "$port" ]; then
   sed -i "s|^KERN_ROBOT_PORT=.*|KERN_ROBOT_PORT=$port|" /etc/kern-robot.conf
 fi
 
-# 4. the service
+# 4. the duck's one command, and how the duck is reached
+if [ -n "$here" ] && [ -f "$here/kern-duck" ]; then install -m 755 "$here/kern-duck" /usr/local/bin/kern-duck
+else curl -fsSL --retry 3 -o /usr/local/bin/kern-duck "$site/robot/kern-duck" && chmod 755 /usr/local/bin/kern-duck; fi
+# (the settings only: the service starts below)
+/usr/local/bin/kern-duck access-set $access
+
+# 5. the service
 if [ "$replace" = 1 ]; then
   for s in robotd studio robot-studio; do
     if systemctl list-unit-files "$s.service" >/dev/null 2>&1 && systemctl list-unit-files "$s.service" | grep -q "^$s.service"; then
@@ -94,10 +104,24 @@ if [ -n "$here" ] && [ -f "$here/kern-robotd.service" ]; then cp "$here/kern-rob
 else curl -fsSL --retry 3 -o /etc/systemd/system/kern-robotd.service "$site/robot/kern-robotd.service"; fi
 systemctl daemon-reload
 systemctl enable kern-robotd.service
-systemctl restart kern-robotd.service
+# One daemon has the duck, and it is the service's. A kern_robotd started by hand - beside the service, or left
+# from an earlier try - ends here; the service starts the one.
+systemctl stop kern-robotd.service 2>/dev/null || true
+for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do
+  echo "ending a kern_robotd started by hand (pid $pid): the service starts the duck's daemon"
+  kill "$pid" 2>/dev/null || true
+done
+for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x kern_robotd >/dev/null 2>&1 || break; sleep 0.5; done
+for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
+systemctl start kern-robotd.service || true   # (whether it runs is asked below, with its last words when it does not)
 sleep 2
 systemctl --no-pager --lines 5 status kern-robotd.service || true
-name="$(hostname)"
+if ! systemctl is-active --quiet kern-robotd.service; then
+  echo
+  echo "kern_robotd did NOT start. Its last words:" >&2
+  journalctl -u kern-robotd.service --no-pager --lines 8 >&2 2>/dev/null || true
+  echo "If another program has the servo bus (the replica's robotd or studio): run this installer with --replace." >&2
+  exit 1
+fi
 echo
-echo "kern_robotd runs. Kern Studio: https://kernengine.de/editor/ -> Roboter -> address $name.local"
-echo "(the first time: \"Trust the duck\"), or on the duck itself: http://$name.local:8080/"
+/usr/local/bin/kern-duck where

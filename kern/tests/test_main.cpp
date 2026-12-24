@@ -16,6 +16,7 @@
 #include "kern/physics/physics.h"
 #include "kern/core/jobs.h"
 #include "kern/core/json.h"
+#include "kern/game/materials.h"
 #include "kern/game/demos.h"
 #include "kern/audio/synth.h"
 #include "kern/game/walker_policy.h"
@@ -22627,6 +22628,66 @@ TEST(studio_undo_redo_is_exact_and_deterministic) {
   }
 }
 
+// The standard materials (kern/game/materials.h): the Content Drawer's list, and one put on the selection - its look on
+// each mesh, the texture gone, what is the object's kept; one undo step. Without a mesh, or a material's name that
+// is none, nothing changes and the command says why.
+TEST(studio_puts_a_standard_material_on_actors) {
+  using namespace kern;
+  StudioFixture f;
+  f.cmd(R"({"cmd":"new","template":"basic"})");
+  f.frames(1);
+  // the list: every material once, in groups, each a look the renderer has
+  const json::Value listed = f.cmd(R"({"cmd":"materials"})");
+  std::size_t n = 0;
+  std::set<std::string> ids;
+  for (const json::Value& g : listed["groups"].items())
+    for (const json::Value& m : g["items"].items()) {
+      ++n;
+      ids.insert(m["id"].as_string());
+      const game::MaterialPreset* p = game::material_preset(m["id"].as_string());
+      CHECK(p && m["label"].as_string() == p->label && g["label"].as_string() == p->group && m["color"].as_string() == game::hex_color(p->look.color));
+      if (p) CHECK(p->look.roughness >= 0.04f && p->look.roughness <= 1 && (p->look.metalness == 0 || p->look.metalness == 1) && p->look.opacity > 0 && p->look.opacity <= 1 && p->look.texture.empty());
+    }
+  CHECK(n == game::material_presets().size && ids.size() == n && n >= 30 && listed["groups"].size() >= 4);
+  // gold as measured: linear (1.000, 0.766, 0.336), full metal
+  const game::MaterialPreset* gold = game::material_preset("gold");
+  auto linear = [](f32 c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
+  CHECK(gold && gold->look.metalness == 1);
+  if (gold) {
+    CHECK_NEAR(linear(gold->look.color.x), 1.000f, 2e-3f);
+    CHECK_NEAR(linear(gold->look.color.y), 0.766f, 2e-3f);
+    CHECK_NEAR(linear(gold->look.color.z), 0.336f, 2e-3f);
+  }
+  // on the selection: two cubes - one of them casting no shadow - and an actor without a mesh
+  const game::ActorId a = f.s->spawn("cube", Vec3{0, 0, 1});
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.mesh.material.castShadow","value":false})")["ok"].as_bool());
+  CHECK(!f.s->level().find(a)->mesh->material.cast_shadow);
+  const game::ActorId b = f.s->spawn("cube", Vec3{2, 0, 1}), e = f.s->spawn("empty", Vec3{4, 0, 1});
+  CHECK(f.cmd(("{\"cmd\":\"select\",\"ids\":[" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(e) + "]}").c_str())["ok"].as_bool());
+  const game::MaterialDesc before = f.s->level().find(a)->mesh->material;
+  const std::size_t base = f.s->history().size();
+  const json::Value put = f.cmd(R"({"cmd":"applyMaterial","material":"gold"})");
+  CHECK(put["ok"].as_bool() && put["applied"].as_number() == 2 && f.s->history().size() == base + 1);
+  for (game::ActorId id : {a, b}) {
+    const game::MaterialDesc& m = f.s->level().find(id)->mesh->material;
+    CHECK(game::hex_color(m.color) == game::hex_color(gold->look.color) && m.metalness == 1 && m.roughness == gold->look.roughness && m.texture.empty());
+  }
+  CHECK(!f.s->level().find(a)->mesh->material.cast_shadow && f.s->level().find(b)->mesh->material.cast_shadow);   // (the object's, kept)
+  // the same again changes nothing: no step
+  CHECK(f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool() && f.s->history().size() == base + 1);
+  f.cmd(R"({"cmd":"undo"})");
+  CHECK(game::hex_color(f.s->level().find(a)->mesh->material.color) == game::hex_color(before.color) && f.s->level().find(b)->mesh->material.metalness == before.metalness);
+  // what cannot be: no such material, nothing with a mesh, nothing selected
+  const json::Value none = f.cmd(R"({"cmd":"applyMaterial","material":"unobtainium"})");
+  CHECK(!none["ok"].as_bool() && none["error"].as_string() == "no such material: unobtainium");
+  CHECK(f.cmd(("{\"cmd\":\"select\",\"ids\":[" + std::to_string(e) + "]}").c_str())["ok"].as_bool());
+  CHECK(!f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool());
+  f.cmd(R"({"cmd":"select","ids":[]})");
+  const std::size_t steps = f.s->history().size();
+  const json::Value nothing = f.cmd(R"({"cmd":"applyMaterial","material":"gold"})");
+  CHECK(!nothing["ok"].as_bool() && nothing["error"].as_string().find("select") != std::string::npos && f.s->history().size() == steps);
+}
+
 TEST(studio_undo_transactions_and_dirty_state) {
   StudioFixture f;
   f.cmd(R"({"cmd":"new","template":"basic"})");
@@ -23241,6 +23302,248 @@ TEST(micro_duck_controller_fed_in_a_world_that_only_controls_commands_the_same) 
     CHECK(r.drove.find("limp_fall") != std::string::npos);   // (the shove felled it, and the answer to a fall ran)
     if (k.ours) CHECK(r.sat.empty() && r.drove.find("sit") != std::string::npos);   // (and it sat down)
   }
+}
+
+namespace {
+// Chris' duck as kern_robotd drives it, in a world of its own: HD-1910 servos, 0.82 kg, robotd's actions.
+game::Level hd1910_duck_level(game::ActorId& duck) {
+  game::ServoProfile servo = game::hd1910_profile();
+  servo.robot_mass = 0.82f;
+  game::Level l = game::basic_level();
+  for (game::Actor& x : l.actors) if (x.name == "Cube") x.transform.position = {40, 40, 0.5f};
+  duck = add_duck(l, {0, 0, 0});
+  l.find(duck)->controller->actions = "robot";
+  l.find(duck)->controller->autonomous = false;
+  l.find(duck)->controller->gait = "velstand";
+  game::set_micro_duck_servos(l, duck, servo);
+  return l;
+}
+f32 turn_between(const Quat& a, const Quat& b) {
+  const f32 d = std::fabs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+  return 2 * std::acos(min_of(1.0f, d));
+}
+}  // namespace
+
+TEST(micro_duck_twin_put_into_a_body_is_there_and_moves_as_it_says) {
+  // set_walker_body: a duck in a fresh world, put into the body of one that walks, reads as that one does -
+  // trunk, joints, speeds, and with them every link (the beak's tip, the feet).
+  LehrersVelstand velstand;
+  GameFixture a, b;
+  game::ActorId duck = 0;
+  game::Level la = hd1910_duck_level(duck), lb = hd1910_duck_level(duck);
+  a.world->sync(la);
+  b.world->sync(lb);
+  CHECK(a.world->start(la, game::SimMode::play) && b.world->start(lb, game::SimMode::play));
+  game::PlayInput in;
+  for (i32 step = 0; step < 4 * 220; ++step) {
+    in.move_y = step > 4 * 60 ? 0.6f : 0.0f;
+    in.move_x = step > 4 * 160 ? 0.5f : 0.0f;
+    a.world->step_once(in);
+  }
+  b.world->step_once({});
+  game::GameWorld::WalkerBody want, got;
+  CHECK(a.world->walker_body(duck, want));
+  CHECK(b.world->set_walker_body(duck, want));
+  CHECK(b.world->walker_body(duck, got));
+  f32 joint = 0, speed = 0, largest_speed = 0;
+  for (i32 j = 0; j < 14; ++j) {
+    joint = max_of(joint, std::fabs(got.joint[j] - want.joint[j]));
+    speed = max_of(speed, std::fabs(got.joint_speed[j] - want.joint_speed[j]));
+    largest_speed = max_of(largest_speed, std::fabs(want.joint_speed[j]));
+  }
+  game::GameWorld::WalkerProbe pa, pb;
+  CHECK(a.world->walker_probe(duck, pa) && b.world->walker_probe(duck, pb));
+  const f32 beak = length(pa.beak - pb.beak);
+  const f32 feet = max_of(std::fabs(pa.foot_height[0] - pb.foot_height[0]), std::fabs(pa.foot_height[1] - pb.foot_height[1]));
+  std::printf("  put into a walking duck's body: position %.1e m, attitude %.1e rad, velocity %.1e m/s (of %.2f), spin %.1e rad/s (of %.2f), "
+              "joints %.1e rad, joint speeds %.1e rad/s (of %.2f), beak %.1e m, feet %.1e m\n",
+              static_cast<f64>(length(got.position - want.position)), static_cast<f64>(turn_between(got.rotation, want.rotation)),
+              static_cast<f64>(length(got.velocity - want.velocity)), static_cast<f64>(length(want.velocity)), static_cast<f64>(length(got.spin - want.spin)),
+              static_cast<f64>(length(want.spin)), static_cast<f64>(joint), static_cast<f64>(speed), static_cast<f64>(largest_speed), static_cast<f64>(beak),
+              static_cast<f64>(feet));
+  CHECK(length(want.velocity) > 0.05f && largest_speed > 1.0f);   // (it walks: there is a speed to carry over)
+  CHECK(length(got.position - want.position) < 1e-5f);
+  CHECK(turn_between(got.rotation, want.rotation) < 1e-3f);
+  CHECK(length(got.velocity - want.velocity) < 1e-4f);
+  CHECK(length(got.spin - want.spin) < 1e-4f);
+  CHECK(joint < 1e-4f);
+  CHECK(speed < 1e-3f);
+  CHECK(beak < 1e-4f && feet < 1e-4f);
+  // (what is no number is no body)
+  game::GameWorld::WalkerBody bad = want;
+  bad.joint[3] = std::nanf("");
+  CHECK(!b.world->set_walker_body(duck, bad));
+  bad = want;
+  bad.rotation = Quat{0, 0, 0, 0};
+  CHECK(!b.world->set_walker_body(duck, bad));
+  CHECK(!b.world->set_walker_body(duck + 100, want));
+}
+
+TEST(micro_duck_twin_ghost_put_into_a_walking_ducks_body_and_given_its_commands_follows_it) {
+  // The twin's ghost: a second duck that is told what the first one's servos are told (set_walker_targets) and is
+  // put into the first one's body now and then (set_walker_body). Shoved off its feet it lies somewhere else;
+  // put into the walking duck's body it walks on with it.
+  LehrersVelstand velstand;
+  GameFixture a, g;
+  game::ActorId duck = 0;
+  game::Level la = hd1910_duck_level(duck), lg = hd1910_duck_level(duck);
+  a.world->sync(la);
+  g.world->sync(lg);
+  CHECK(a.world->start(la, game::SimMode::play) && g.world->start(lg, game::SimMode::play));
+  game::PlayInput in;
+  const i32 window = 25;   // control ticks between two puts: half a second
+  f32 apart_before = 0, joint_at[3] = {}, turn_at[3] = {}, joint_end = 0, turn_end = 0;
+  i32 tick = 0, since = -1, windows = 0;
+  for (i32 step = 0; step < 4 * 500; ++step) {
+    in.move_y = step > 4 * 60 ? 0.6f : 0.0f;
+    in.move_x = step > 4 * 300 ? 0.5f : 0.0f;
+    const bool due = a.world->walker_tick_due(duck);
+    a.world->step_once(in);
+    if (due) {
+      // (the command of this tick, as the real duck's daemon sends it with the tick)
+      game::GameWorld::WalkerOutput out;
+      CHECK(a.world->walker_output(duck, out));
+      CHECK(g.world->set_walker_targets(duck, out.target));
+    }
+    g.world->step_once({});
+    if (step == 4 * 100) g.world->walker_push(duck, {0, 1.5f, 0});   // off its feet
+    if (!a.world->walker_tick_due(duck)) continue;
+    ++tick;
+    game::GameWorld::WalkerBody ba, bg;
+    CHECK(a.world->walker_body(duck, ba) && g.world->walker_body(duck, bg));
+    f32 joint = 0;
+    for (i32 j = 0; j < 14; ++j) joint = max_of(joint, std::fabs(ba.joint[j] - bg.joint[j]));
+    const f32 turned = turn_between(ba.rotation, bg.rotation);
+    if (tick == 200) apart_before = turned;
+    if (since >= 0) {
+      ++since;
+      const i32 marks[3] = {1, 5, window};
+      for (i32 k = 0; k < 3; ++k)
+        if (since == marks[k]) { joint_at[k] = max_of(joint_at[k], joint); turn_at[k] = max_of(turn_at[k], turned); }
+      joint_end = max_of(joint_end, joint);
+      turn_end = max_of(turn_end, turned);
+    }
+    if (tick >= 200 && (since < 0 || since == window)) {
+      CHECK(g.world->set_walker_body(duck, ba));
+      since = 0;
+      ++windows;
+    }
+  }
+  game::GameWorld::WalkerOutput og;
+  CHECK(g.world->walker_output(duck, og) && og.driving == "given");
+  std::printf("  the ghost, shoved over, was %.2f rad from the walking duck; put into its body every %d ticks (%d times): joints at most "
+              "%.2e / %.2e / %.2e rad after 1 / 5 / %d ticks, attitude %.2e / %.2e / %.2e rad\n",
+              static_cast<f64>(apart_before), window, windows, static_cast<f64>(joint_at[0]), static_cast<f64>(joint_at[1]), static_cast<f64>(joint_at[2]),
+              window, static_cast<f64>(turn_at[0]), static_cast<f64>(turn_at[1]), static_cast<f64>(turn_at[2]));
+  CHECK(apart_before > 0.5f);   // (it lay: without the put, the same commands are not the same duck)
+  CHECK(windows >= 10);
+  CHECK(joint_end < 0.02f);
+  CHECK(turn_end < 0.02f);
+}
+
+TEST(micro_duck_twin_rests_on_its_lowest_point_and_knows_its_way_from_it) {
+  // walker_support: where a duck is, from its attitude and its joints alone - as the real robot knows itself
+  // (IMU, encoders). It stands on its lowest point, and it has moved as that point moved under it.
+  LehrersVelstand velstand;
+  GameFixture a;
+  game::ActorId duck = 0;
+  game::Level la = hd1910_duck_level(duck);
+  a.world->sync(la);
+  CHECK(a.world->start(la, game::SimMode::play));
+  game::PlayInput in;
+  Vec3 place{};          // the trunk's origin by its support alone
+  Vec3 resting{};        // where the point it rested on last was, in the world
+  i32 point = -1, ticks = 0;
+  f32 height_standing = 0, height_worst = 0, speed_worst = 0;
+  game::GameWorld::WalkerBody start, body;
+  for (i32 step = 0; step < 4 * 400; ++step) {
+    in.move_y = step > 4 * 100 ? 0.6f : 0.0f;
+    in.move_x = step > 4 * 250 ? 0.4f : 0.0f;
+    if (a.world->walker_tick_due(duck)) {
+      CHECK(a.world->walker_body(duck, body));
+      game::GameWorld::WalkerSupport low, same;
+      CHECK(game::GameWorld::walker_support(body, low));
+      if (point < 0) {
+        start = body;
+        place = {body.position.x, body.position.y, -low.at.z};
+      } else {
+        CHECK(game::GameWorld::walker_support(body, same, point) && same.point == point);
+        place = resting - same.at;
+        place.z = -low.at.z;
+      }
+      point = low.point;
+      resting = place + low.at;
+      ++ticks;
+      const f32 height = std::fabs(place.z - body.position.z);
+      if (ticks == 90) height_standing = height;
+      if (ticks > 50) {
+        height_worst = max_of(height_worst, height);
+        // (the trunk moves against the resting point: the speed it has by its support against the one it has)
+        speed_worst = max_of(speed_worst, length(Vec3{-low.velocity.x - body.velocity.x, -low.velocity.y - body.velocity.y, 0}));
+      }
+    }
+    a.world->step_once(in);
+  }
+  CHECK(a.world->walker_body(duck, body));
+  const Vec3 went{body.position.x - start.position.x, body.position.y - start.position.y, 0};
+  const Vec3 off{place.x - body.position.x, place.y - body.position.y, 0};
+  std::printf("  by its support alone: standing %.2f mm off in height, walking at most %.2f mm; after %.2f m of walking and turning %.1f mm off in "
+              "place (%.1f %%); its speed at most %.3f m/s off\n",
+              static_cast<f64>(height_standing * 1000), static_cast<f64>(height_worst * 1000), static_cast<f64>(length(went)),
+              static_cast<f64>(length(off) * 1000), static_cast<f64>(100 * length(off) / max_of(1e-6f, length(went))), static_cast<f64>(speed_worst));
+  CHECK(length(went) > 0.5f);
+  CHECK(height_standing < 0.001f);
+  CHECK(height_worst < 0.004f);
+  CHECK(length(off) < 0.1f * length(went));
+}
+
+TEST(micro_duck_twin_figure_stands_as_the_body_says) {
+  // set_walker_figure: a duck that is only shown (kinematic bodies, no joints, no controller) set into the body
+  // of one that walks - every link where the walking duck's is.
+  LehrersVelstand velstand;
+  GameFixture a, f;
+  game::ActorId duck = 0, figure = 0;
+  game::Level la = hd1910_duck_level(duck), lf = game::basic_level();
+  figure = add_duck(lf, {0, 0, 0});
+  for (game::ActorId i = 0; i < 16; ++i) {
+    game::Actor* part = lf.find(figure + i);
+    CHECK(part && part->body);
+    part->joints.clear();
+    part->colliders.clear();
+    part->controller.reset();
+    part->body->motion = game::Motion::kinematic;
+  }
+  a.world->sync(la);
+  f.world->sync(lf);
+  CHECK(a.world->start(la, game::SimMode::play) && f.world->start(lf, game::SimMode::simulate));
+  game::PlayInput in;
+  for (i32 step = 0; step < 4 * 200; ++step) {
+    in.move_y = step > 4 * 60 ? 0.6f : 0.0f;
+    a.world->step_once(in);
+  }
+  game::GameWorld::WalkerBody body;
+  CHECK(a.world->walker_body(duck, body));
+  CHECK(f.world->set_walker_figure(figure, body));
+  f.world->step_once({});   // (the actors' matrices follow their bodies with a step)
+  f32 where = 0, turned = 0;
+  for (game::ActorId i = 0; i < 16; ++i) {
+    Mat4 ma, mf;
+    CHECK(a.world->actor_matrix(duck + i, ma) && f.world->actor_matrix(figure + i, mf));
+    where = max_of(where, length(ma.translation() - mf.translation()));
+    for (int k = 0; k < 12; ++k) turned = max_of(turned, std::fabs(ma[k] - mf[k]));
+  }
+  std::printf("  the figure in a walking duck's body: its links at most %.1e m (the level's size) from the duck's, their axes %.1e\n",
+              static_cast<f64>(where), static_cast<f64>(turned));
+  // (the beak's lower half is shown closed: the walking duck's is closed too)
+  CHECK(where < 1e-3f);
+  CHECK(turned < 1e-3f);
+  Mat4 before, after;
+  CHECK(f.world->actor_matrix(figure, before));
+  for (i32 k = 0; k < 20; ++k) f.world->step_once({});
+  CHECK(f.world->actor_matrix(figure, after));
+  CHECK(length(before.translation() - after.translation()) == 0.0f);   // (it stays where it was set: nothing moves it)
+  // (a duck with joints and a controller is no figure)
+  CHECK(!a.world->set_walker_figure(duck, body));
 }
 
 TEST(micro_duck_controller_fed_as_kern_robotd_on_the_hd1910_duck_commands_the_same) {

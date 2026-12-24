@@ -112,6 +112,19 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Der Daemon schützt den Akku (23.12.2026): Unter 6,6 V in Ruhe nimmt der Regler die Ente nicht, eine Sekunde
    unter 6,0 V beim Laufen beendet es (`kBatteryEmptyV`, `kBatteryFloorV` in `kern/tools/robotd_system.h`;
    `robot_daemon_test.py` prüft es an der virtuellen Ente, `virtual_volts`). Vorher warnte er nur.
+   Ein Daemon hat die Ente (24.12.2026; Chris: „es war möglich, auf der Ente zweimal zu starten, und nie klar, wie
+   man sie startet“): `kern_robotd` sperrt seinen Zustandsordner und den Servo-Bus (Sperren des Kernels, sie enden
+   mit dem Prozess); ein zweiter Start endet mit Exit 3 und sagt, wer die Ente hat; der Installer beendet von Hand
+   gestartete Daemons. Geprüft an der virtuellen Ente und an einem Pseudo-Terminal als Bus (`robot_daemon_test.py`),
+   an der echten Ente nicht. Gestartet wird nichts von Hand: der Dienst `kern-robotd` (`kern/docs/roboter.md`).
+   Zugang zur Ente (24.12.2026; Chris: „zu komplex zu verbinden, fehleranfällig“ – „zuverlässig, sicher, easy“):
+   Der Installer gibt einen Link aus, die Ente selbst (ihr eigenes Kern Studio; die Seite verbindet sich von
+   allein). Standard ist Tailscale, wenn es auf dem Board läuft (Tailscale Serve, wie bei mag: gültiges Zertifikat,
+   nur die Geräte des Tailnets, kein Schlüssel); im eigenen Netzwerk verlangt die Ente ihren Schlüssel, den der
+   Link hinter `#key=` trägt – vorher durfte jeder im Netzwerk die Servos fahren, WLAN setzen und ssh-Schlüssel
+   eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
+   einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
+   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent
@@ -177,6 +190,14 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
 - Blueprint-Editor (Chris, 16.12.2026): Ein Doppelklick auf einen Funktionsaufruf öffnet den Graphen der Funktion (ihr
   Blatt; bei einer Bibliothek deren Blueprint). Eine Zeile in My Blueprint behält unter dem Zeiger ihre Größe – vorher
   wurde ihr Hinweis ausgeblendet, eine mehrzeilige Zeile wurde niedriger, die Liste zitterte.
+- Standard-Materialien (Chris, 24.12.2026: „Ein Standard pbr Material Pack fehlt … Material drag drop in scene“): 42
+  Materialien in fünf Gruppen (`game::material_presets`, `kern/game/materials.h`) im Content Drawer unter Materials.
+  Auf einen Actor im Viewport gezogen liegt eines auf dem Actor unter dem Zeiger, ein Klick (am Telefon: ein Tippen)
+  legt es auf die Auswahl; je ein Undo-Schritt (`applyMaterial`, `Studio::apply_material`). Die Grundfarben der Metalle
+  und von Beton, Asphalt, Erde, Gras, Sand, Schnee, Kohle sind die gemessenen aus Unreals Dokumentation (im Code
+  genannt), Rauheit und die übrigen Farben sind gewählt. Ein Material ist, was `MaterialDesc` hat: Farbe, Rauheit,
+  Metall, Leuchten, Deckkraft. **Nicht dabei:** Normal- und Rauheits-Texturen (der Renderer kennt je Material eine
+  Textur für die Farbe) und Spiegelungen der Umgebung – ein Metall sieht ohne sie matt aus.
 
 - Die Maus des Spiels im Editor (Play Project): Jedes `pointerlockchange` wird als ein Wechsel gemeldet, in der
   Reihenfolge (`BrowserInput`, `kern/web/kern.mjs`). Vorher wurde der Zustand beim Event gelesen; kam die Freigabe vor dem

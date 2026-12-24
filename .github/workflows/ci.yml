@@ -308,7 +308,7 @@ jobs:
           # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
           mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx kern/third_party/microduck/manifest.json _site/editor/microduck/
           # the duck's daemon: its installer and service (docs/roboter.md); the arm64 build joins in deploy
-          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service _site/robot/
+          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service kern/tools/kern-duck _site/robot/
           # Kern's own trained networks (docs/lehrer.md): the jump.
           mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
           # SpawnCity's project with its level: the editor opens it from kernengine.de/editor/?project=spawncity (docs/studio.md)
@@ -364,6 +364,10 @@ jobs:
           file "$RUNNER_TEMP/robotd/kern_robotd"
       - name: kern_robotd on the virtual duck (arm64)
         run: python3 kern/tests/robot_daemon_test.py "$RUNNER_TEMP/robotd/kern_robotd"
+      # The duck's installer, run for real: as root on this runner, which is thrown away after the job - it writes
+      # /opt/kern-robot, /etc/kern-robot.conf, the service's unit (kern/tests/robot_install_test.sh says what stands in).
+      - name: The duck's installer, run for real (arm64)
+        run: sudo KERN_INSTALL_TEST=disposable GITHUB_ACTIONS=true kern/tests/robot_install_test.sh "$RUNNER_TEMP/robotd/kern_robotd"
       - run: mkdir -p robot-out && cp "$RUNNER_TEMP/robotd/kern_robotd" robot-out/kern_robotd-arm64
       - uses: actions/upload-artifact@v4
         with:
