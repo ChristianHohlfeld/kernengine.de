@@ -1,11 +1,13 @@
-// The calibration file of the replica's runtime (/etc/robot/feetech-ft5/hd1910-calibration.toml),
-// read and written as the replica's Studio writes it (software/studio/studio/commit.py
-// render_calibration), and the conversion between a register reading and the model's radians.
+// The calibration file of the replica's runtime (/etc/robot/feetech-ft5/hd1910-calibration.toml): read as the TOML
+// it is, in whichever form a runtime wrote it, written as the replica's Studio writes it (software/studio/studio/
+// commit.py render_calibration), and the conversion between a register reading and the model's radians.
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
+#include <cctype>
 #include <cstring>
+#include <vector>
 
 #include "kern/robot/robot.h"
 
@@ -18,6 +20,7 @@ const char* const kJointNames[kJoints] = {
 };
 
 namespace {
+using json::Value;
 constexpr f64 kTau = 6.283185307179586476925;
 
 /// Python's repr() of a float: the shortest digits that read back the same, fixed from 1e-4 to 1e16,
@@ -54,24 +57,233 @@ std::string py_repr(f64 v) {
   return neg ? "-" + out : out;
 }
 
-std::string_view trim(std::string_view s) {
-  while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-  while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-  return s;
-}
-bool number(std::string_view s, f64& out) {
-  std::string t(trim(s));
-  if (t.empty()) return false;
-  char* end = nullptr;
-  out = std::strtod(t.c_str(), &end);
-  return end && *end == 0 && std::isfinite(out);
-}
-bool boolean(std::string_view s, bool& out) {
-  s = trim(s);
-  if (s == "true") { out = true; return true; }
-  if (s == "false") { out = false; return true; }
-  return false;
-}
+/// TOML as far as a calibration file goes (toml.io 1.0): comments, tables and arrays of tables, bare, quoted and
+/// dotted keys, strings (basic and literal, on one line or between three quotes), numbers, booleans, arrays over
+/// several lines, inline tables. A date or time is kept as its word. The document becomes one Value: the same file
+/// whether a runtime wrote `[[joints]]` blocks or `"joints" = [{ ... }, ...]` on one line - both are this TOML.
+class Toml {
+ public:
+  explicit Toml(std::string_view text) : s_(text) {}
+
+  bool parse(Value& root, std::string& error) {
+    root = Value::object();
+    Value* table = &root;
+    while (true) {
+      blank_lines();
+      if (at_ >= s_.size()) return true;
+      if (s_[at_] == '[') {
+        const bool list = at_ + 1 < s_.size() && s_[at_ + 1] == '[';
+        at_ += list ? 2 : 1;
+        std::vector<std::string> path;
+        if (!key_path(path)) return fail(error);
+        spaces();
+        if (!take(']') || (list && !take(']'))) { why_ = list ? "a table list's header ends with ]]" : "a table's header ends with ]"; return fail(error); }
+        table = &root;
+        for (std::size_t k = 0; k < path.size(); ++k) {
+          const bool last = k + 1 == path.size();
+          Value* next = table->find(path[k]);
+          if (last && list) {
+            if (!next) next = &table->set(path[k], Value::array());
+            if (!next->is_array()) { why_ = "'" + path[k] + "' is not a list of tables"; return fail(error); }
+            next->push(Value::object());
+            table = &next->items().back();
+          } else {
+            if (!next) next = &table->set(path[k], Value::object());
+            if (next->is_array() && !next->items().empty()) next = &next->items().back();   // ([[a]] then [a.b]: the last a)
+            if (!next->is_object()) { why_ = "'" + path[k] + "' is not a table"; return fail(error); }
+            table = next;
+          }
+        }
+        if (!line_end()) return fail(error);
+        continue;
+      }
+      if (!key_value(*table) || !line_end()) return fail(error);
+    }
+  }
+
+ private:
+  bool fail(std::string& error) { error = "line " + std::to_string(line_) + ": " + why_; return false; }
+  void spaces() { while (at_ < s_.size() && (s_[at_] == ' ' || s_[at_] == '\t')) ++at_; }
+  bool take(char c) { if (at_ < s_.size() && s_[at_] == c) { ++at_; return true; } return false; }
+  void comment() { if (at_ < s_.size() && s_[at_] == '#') while (at_ < s_.size() && s_[at_] != '\n') ++at_; }
+  bool newline() {
+    if (at_ < s_.size() && s_[at_] == '\r') ++at_;
+    if (at_ < s_.size() && s_[at_] == '\n') { ++at_; ++line_; return true; }
+    return false;
+  }
+  /// Spaces, comments and line ends: between a document's lines and between an array's values.
+  void blank_lines() {
+    while (true) {
+      spaces();
+      comment();
+      if (!newline()) return;
+    }
+  }
+  /// What may follow a line's value: nothing but spaces and a comment.
+  bool line_end() {
+    spaces();
+    comment();
+    if (at_ >= s_.size() || newline()) return true;
+    why_ = "unexpected '" + std::string(1, s_[at_]) + "' after the value";
+    return false;
+  }
+  bool key_path(std::vector<std::string>& path) {
+    while (true) {
+      spaces();
+      std::string key;
+      if (at_ < s_.size() && (s_[at_] == '"' || s_[at_] == '\'')) {
+        if (!string(key)) return false;
+      } else {
+        const std::size_t from = at_;
+        while (at_ < s_.size() && (std::isalnum(static_cast<unsigned char>(s_[at_])) || s_[at_] == '_' || s_[at_] == '-')) ++at_;
+        if (at_ == from) { why_ = "expected a key"; return false; }
+        key = std::string(s_.substr(from, at_ - from));
+      }
+      path.push_back(std::move(key));
+      spaces();
+      if (!take('.')) return true;
+    }
+  }
+  bool key_value(Value& table) {
+    std::vector<std::string> path;
+    if (!key_path(path)) return false;
+    if (!take('=')) { why_ = "expected key = value"; return false; }
+    Value* into = &table;
+    for (std::size_t k = 0; k + 1 < path.size(); ++k) {
+      Value* next = into->find(path[k]);
+      if (!next) next = &into->set(path[k], Value::object());
+      if (!next->is_object()) { why_ = "'" + path[k] + "' is not a table"; return false; }
+      into = next;
+    }
+    if (into->has(path.back())) { why_ = "'" + path.back() + "' is set twice"; return false; }
+    Value v;
+    if (!value(v, 0)) return false;
+    into->set(path.back(), std::move(v));
+    return true;
+  }
+  bool value(Value& out, i32 depth) {
+    spaces();
+    if (at_ >= s_.size()) { why_ = "expected a value"; return false; }
+    if (depth > 32) { why_ = "nested too deep"; return false; }
+    const char c = s_[at_];
+    if (c == '"' || c == '\'') {
+      std::string text;
+      if (!string(text)) return false;
+      out = Value(std::move(text));
+      return true;
+    }
+    if (c == '[') {
+      ++at_;
+      out = Value::array();
+      while (true) {
+        blank_lines();
+        if (take(']')) return true;
+        Value item;
+        if (!value(item, depth + 1)) return false;
+        out.push(std::move(item));
+        blank_lines();
+        if (take(',')) continue;
+        if (take(']')) return true;
+        why_ = at_ >= s_.size() ? "a list that does not end (] is missing)" : "expected , or ] in a list";
+        return false;
+      }
+    }
+    if (c == '{') {
+      ++at_;
+      out = Value::object();
+      spaces();
+      if (take('}')) return true;
+      while (true) {
+        if (!key_value(out)) return false;
+        spaces();
+        if (take(',')) continue;
+        if (take('}')) return true;
+        why_ = "expected , or } in an inline table";
+        return false;
+      }
+    }
+    const std::size_t from = at_;
+    while (at_ < s_.size() && !std::strchr(" \t\r\n,]}#", s_[at_])) ++at_;
+    const std::string word(s_.substr(from, at_ - from));
+    if (word.empty()) { why_ = "expected a value"; return false; }
+    if (word == "true") { out = Value(true); return true; }
+    if (word == "false") { out = Value(false); return true; }
+    std::string digits;
+    for (char d : word) if (d != '_') digits += d;
+    char* end = nullptr;
+    const bool based = digits.size() > 2 && digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'o' || digits[1] == 'b');
+    const f64 n = based ? static_cast<f64>(std::strtoll(digits.c_str() + 2, &end, digits[1] == 'x' ? 16 : digits[1] == 'o' ? 8 : 2)) : std::strtod(digits.c_str(), &end);
+    if (end && *end == 0 && (std::isdigit(static_cast<unsigned char>(digits.back())) || digits == "inf" || digits == "+inf" || digits == "-inf" || digits == "nan" || digits == "+nan" || digits == "-nan" || based))
+      out = Value(n);
+    else
+      out = Value(word);   // (a date, a time: not a calibration's - kept as written)
+    return true;
+  }
+  static void utf8(u32 cp, std::string& out) {
+    if (cp < 0x80) out += static_cast<char>(cp);
+    else if (cp < 0x800) { out += static_cast<char>(0xC0 | cp >> 6); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) { out += static_cast<char>(0xE0 | cp >> 12); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+    else { out += static_cast<char>(0xF0 | cp >> 18); out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F)); out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+  }
+  bool string(std::string& out) {
+    const char q = s_[at_];
+    const bool basic = q == '"';
+    const bool three = s_.substr(at_, 3) == std::string(3, q);
+    at_ += three ? 3 : 1;
+    if (three) newline();   // (a line end right after the opening quotes is not part of the string)
+    while (at_ < s_.size()) {
+      const char c = s_[at_];
+      if (three ? s_.substr(at_, 3) == std::string(3, q) : c == q) {
+        at_ += three ? 3 : 1;
+        while (three && at_ < s_.size() && s_[at_] == q) { out += q; ++at_; }   // (up to two quotes before the closing three)
+        return true;
+      }
+      if (c == '\n' || c == '\r') {
+        if (!three) break;
+        if (c == '\n') ++line_;
+        out += c;
+        ++at_;
+        continue;
+      }
+      if (basic && c == '\\') {
+        ++at_;
+        if (at_ >= s_.size()) break;
+        const char e = s_[at_++];
+        if (e == 'b') out += '\b';
+        else if (e == 't') out += '\t';
+        else if (e == 'n') out += '\n';
+        else if (e == 'f') out += '\f';
+        else if (e == 'r') out += '\r';
+        else if (e == '"' || e == '\\') out += e;
+        else if (e == 'u' || e == 'U') {
+          const std::size_t n = e == 'u' ? 4 : 8;
+          u32 cp = 0;
+          if (at_ + n > s_.size()) { why_ = "a \\" + std::string(1, e) + " escape is cut off"; return false; }
+          for (std::size_t k = 0; k < n; ++k) {
+            const char h = s_[at_++];
+            if (!std::isxdigit(static_cast<unsigned char>(h))) { why_ = "a \\" + std::string(1, e) + " escape takes hex digits"; return false; }
+            cp = cp * 16 + static_cast<u32>(std::isdigit(static_cast<unsigned char>(h)) ? h - '0' : (h | 0x20) - 'a' + 10);
+          }
+          if (cp > 0x10FFFF || (cp >= 0xD800 && cp < 0xE000)) { why_ = "a \\" + std::string(1, e) + " escape that is no character"; return false; }
+          utf8(cp, out);
+        } else if (three && (e == '\n' || e == '\r' || e == ' ' || e == '\t')) {   // (a line that goes on: the white space up to the next text is dropped)
+          --at_;
+          while (at_ < s_.size() && std::strchr(" \t\r\n", s_[at_])) { if (s_[at_] == '\n') ++line_; ++at_; }
+        } else { why_ = std::string("unknown escape \\") + e; return false; }
+        continue;
+      }
+      out += c;
+      ++at_;
+    }
+    why_ = "a string that does not end";
+    return false;
+  }
+
+  std::string_view s_;
+  std::size_t at_ = 0;
+  i32 line_ = 1;
+  std::string why_;
+};
 }  // namespace
 
 Calibration Calibration::factory() {
@@ -91,72 +303,77 @@ const JointCalibration* Calibration::joint(u8 id) const {
 }
 
 bool parse_calibration(std::string_view text, Calibration& out, std::string* error) {
+  auto fail = [&](const std::string& why) { if (error) *error = why; return false; };
+  Value doc;
+  std::string why;
+  if (!Toml(text).parse(doc, why)) return fail(why);
   Calibration c;
   c.joints.clear();
-  auto fail = [&](i32 line, const std::string& why) { if (error) *error = "line " + std::to_string(line) + ": " + why; return false; };
-  enum { top, joint, other } section = top;
-  i32 line_no = 0;
-  std::size_t at = 0;
-  while (at <= text.size()) {
-    std::size_t nl = text.find('\n', at);
-    if (nl == std::string_view::npos) nl = text.size();
-    std::string_view line = text.substr(at, nl - at);
-    at = nl + 1;
-    ++line_no;
-    // comments (no '#' inside the values this file holds)
-    if (std::size_t h = line.find('#'); h != std::string_view::npos && line.find('"') > h) line = line.substr(0, h);
-    line = trim(line);
-    if (line.empty()) { if (nl == text.size()) break; continue; }
-    if (line == "[[joints]]") { section = joint; c.joints.emplace_back(); continue; }
-    if (line.front() == '[') { section = other; continue; }   // [imu_mounts.*]: kept by the replica, not by us
-    const std::size_t eq = line.find('=');
-    if (eq == std::string_view::npos) return fail(line_no, "expected key = value");
-    const std::string_view key = trim(line.substr(0, eq)), val = trim(line.substr(eq + 1));
-    if (section == other) continue;
-    if (section == top) {
-      if (key == "motion_enabled") { if (!boolean(val, c.motion_enabled)) return fail(line_no, "motion_enabled: true or false"); }
-      else if (key == "imu_mount_verified") { if (!boolean(val, c.imu_mount_verified)) return fail(line_no, "imu_mount_verified: true or false"); }
-      else if (key == "units_verified") { if (!boolean(val, c.units_verified)) return fail(line_no, "units_verified: true or false"); }
-      else if (key == "current_ma_per_count") { if (!number(val, c.current_ma_per_count)) return fail(line_no, "current_ma_per_count: a number"); }
-      else if (key == "imu_mount_quat") {
-        if (val.size() < 2 || val.front() != '[' || val.back() != ']') return fail(line_no, "imu_mount_quat: [w, x, y, z]");
-        std::string_view in = val.substr(1, val.size() - 2);
-        for (i32 k = 0; k < 4; ++k) {
-          const std::size_t comma = in.find(',');
-          if ((k < 3) != (comma != std::string_view::npos) || !number(in.substr(0, comma), c.imu_mount_quat[k])) return fail(line_no, "imu_mount_quat: four numbers");
-          if (comma != std::string_view::npos) in = in.substr(comma + 1);
-        }
-      }
-      continue;   // other keys (imu_bus_protocol ...) belong to the replica's runtime
-    }
-    JointCalibration& j = c.joints.back();
-    f64 n = 0;
-    if (key == "name") {
-      if (val.size() < 2 || val.front() != '"' || val.back() != '"') return fail(line_no, "name: a string");
-      j.name = std::string(val.substr(1, val.size() - 2));
-    } else if (key == "id") {
-      if (!number(val, n) || n != std::floor(n) || n < 0 || n >= 254 || n == kImuId) return fail(line_no, "id: an integer below 254, not 200");
-      j.id = static_cast<u8>(n);
-    } else if (key == "zero_raw") {
-      if (!number(val, n) || n != std::floor(n) || n < 0 || n > 4095) return fail(line_no, "zero_raw: 0-4095");
-      j.zero_raw = static_cast<i32>(n);
-    } else if (key == "direction") {
-      if (!number(val, n) || (n != 1 && n != -1)) return fail(line_no, "direction: 1 or -1");
-      j.direction = static_cast<i32>(n);
-    } else if (key == "calibrated") {
-      if (!boolean(val, j.calibrated)) return fail(line_no, "calibrated: true or false");
-    } else if (key == "min_rad") {
-      if (!number(val, j.min_rad)) return fail(line_no, "min_rad: a number");
-      j.has_limits = true;
-    } else if (key == "max_rad") {
-      if (!number(val, j.max_rad)) return fail(line_no, "max_rad: a number");
-      j.has_limits = true;
-    }
-    if (nl == text.size()) break;
+  // (a key that is not there keeps its default, as for the runtime that reads this file; keys of other runtimes and
+  // their tables - imu_bus_protocol, [imu_mounts.*] - are theirs)
+  auto flag = [&](const Value& in, const char* key, bool& into) {
+    const Value* v = in.find(key);
+    if (v && !v->is_bool()) return false;
+    if (v) into = v->as_bool();
+    return true;
+  };
+  auto finite = [](const Value* v) { return v && v->is_number() && std::isfinite(v->as_number()); };
+  if (!flag(doc, "motion_enabled", c.motion_enabled)) return fail("motion_enabled: true or false");
+  if (!flag(doc, "imu_mount_verified", c.imu_mount_verified)) return fail("imu_mount_verified: true or false");
+  if (!flag(doc, "units_verified", c.units_verified)) return fail("units_verified: true or false");
+  if (const Value* v = doc.find("current_ma_per_count")) {
+    if (!finite(v)) return fail("current_ma_per_count: a number");
+    c.current_ma_per_count = v->as_number();
   }
-  if (static_cast<i32>(c.joints.size()) != kJoints) { if (error) *error = "the file has " + std::to_string(c.joints.size()) + " joints, 15 expected"; return false; }
+  if (const Value* q = doc.find("imu_mount_quat")) {
+    if (!q->is_array() || q->size() != 4) return fail("imu_mount_quat: [w, x, y, z], four numbers");
+    for (std::size_t k = 0; k < 4; ++k) {
+      if (!finite(&(*q)[k])) return fail("imu_mount_quat: [w, x, y, z], four numbers");
+      c.imu_mount_quat[k] = (*q)[k].as_number();
+    }
+  }
+  const Value* joints = doc.find("joints");
+  if (joints && !joints->is_array()) return fail("joints: a list of tables ([[joints]])");
+  const std::size_t count = joints ? joints->size() : 0;
+  for (std::size_t i = 0; i < count; ++i) {
+    const Value& t = (*joints)[i];
+    JointCalibration j;
+    auto bad = [&](const std::string& what) { return fail("joint " + std::to_string(i + 1) + (j.name.empty() ? "" : " (" + j.name + ")") + ": " + what); };
+    if (!t.is_object()) return bad("a table");
+    if (const Value* v = t.find("name")) {
+      if (!v->is_string()) return bad("name: a string");
+      j.name = v->as_string();
+    }
+    auto whole = [&](const char* key, f64& n) { const Value* v = t.find(key); if (!v) return 0; n = v->as_number(); return finite(v) && n == std::floor(n) ? 1 : -1; };
+    f64 n = 0;
+    if (const i32 got = whole("id", n)) {
+      if (got < 0 || n < 0 || n >= 254 || n == kImuId) return bad("id: an integer below 254, not 200");
+      j.id = static_cast<u8>(n);
+    }
+    if (const i32 got = whole("zero_raw", n)) {
+      if (got < 0 || n < 0 || n > 4095) return bad("zero_raw: 0-4095");
+      j.zero_raw = static_cast<i32>(n);
+    }
+    if (const i32 got = whole("direction", n)) {
+      if (got < 0 || (n != 1 && n != -1)) return bad("direction: 1 or -1");
+      j.direction = static_cast<i32>(n);
+    }
+    if (!flag(t, "calibrated", j.calibrated)) return bad("calibrated: true or false");
+    if (const Value* v = t.find("min_rad")) {
+      if (!finite(v)) return bad("min_rad: a number");
+      j.min_rad = v->as_number();
+      j.has_limits = true;
+    }
+    if (const Value* v = t.find("max_rad")) {
+      if (!finite(v)) return bad("max_rad: a number");
+      j.max_rad = v->as_number();
+      j.has_limits = true;
+    }
+    c.joints.push_back(std::move(j));
+  }
+  if (static_cast<i32>(c.joints.size()) != kJoints) return fail("the file has " + std::to_string(c.joints.size()) + " joints, 15 expected");
   for (i32 i = 0; i < kJoints; ++i)
-    if (c.joints[i].name != kJointNames[i]) { if (error) *error = "joint " + std::to_string(i + 1) + " must be " + kJointNames[i]; return false; }
+    if (c.joints[i].name != kJointNames[i]) return fail("joint " + std::to_string(i + 1) + " must be " + kJointNames[i]);
   out = std::move(c);
   return true;
 }

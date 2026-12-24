@@ -180,6 +180,18 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    auf“), und „Kopieren“ geht auch auf der http-Seite der Ente im eigenen Netzwerk (dort gibt es kein
    `navigator.clipboard`; vorher tat der Knopf nichts und sagte nichts).
    Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
+   Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
+   der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):
+   Kern las die Datei Zeile für Zeile und kannte nur `[[joints]]`-Blöcke. Die FT6-Laufzeit (kissqy/microduck-kissqy,
+   `firmware/packaging/hd1910-calibration.robot.toml`) schreibt dasselbe TOML als eine Zeile `"joints" = [{ … }]` mit
+   Schlüsseln in Anführungszeichen: An dieser Originaldatei gemessen meldete der alte Leser „the file has 0 joints, 15
+   expected“, der Daemon nahm die Werkskalibrierung, sagte „nicht freigegeben“ – und schrieb beim nächsten Speichern
+   (Richtung, Einbaulage) die Werkswerte über die Datei (Test gegen den alten Daemon: 14 Fehler). Jetzt liest
+   `parse_calibration` TOML (beide Formen; kissqys vier Kalibrierdateien gelesen), und eine Datei, die da ist und
+   nicht gelesen werden kann, heißt so, mit Grund: nichts wird nach Werkswerten bewegt, nichts über sie geschrieben
+   (`Daemon::cal_unread`, `unread()`; `kern/docs/roboter.md`, „Kalibrierdatei“). Ob Chris' Datei diese Form hat, ist
+   nicht gesehen (Alis Ausgabe von `hello` stand noch aus); gesichert ist: die veröffentlichte Form der FT6-Laufzeit
+   wurde nicht gelesen.
    SSH-Schlüssel (24.12.2026; Ali kam nicht mehr aufs Board: „Permission denied (publickey)“ für jeden Schlüssel):
    Nach „Entfernen“ im Panel gehörte `authorized_keys` root (neue Datei des Daemons, Modus 600) – der Nutzer des
    Boards konnte seine eigenen Schlüssel nicht lesen, ssh lehnte alle ab, auch die verbliebenen. Gemessen (Daemon als
