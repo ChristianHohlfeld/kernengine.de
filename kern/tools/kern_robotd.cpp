@@ -82,16 +82,19 @@ f64 mono_ms() {
 }
 
 // ---- the serial port ------------------------------------------------------------------------------
+static const char* const kBusHeld = ": another program has the servo bus - one daemon has the duck (sudo systemctl status kern-robotd)";
+
 class SerialPort : public Transport {
  public:
   bool open_port(const std::string& path, std::string& why) {
     // (close-on-exec: a program the daemon runs - nmcli, bluetoothctl, the installer - must not carry the bus and its lock along)
     fd_ = ::open(path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    if (fd_ < 0) { why = path + ": " + std::strerror(errno); return false; }
+    // (EBUSY: another program holds it for itself - TIOCEXCL below, which refuses the open of everyone but root)
+    if (fd_ < 0) { why = errno == EBUSY ? path + kBusHeld : path + ": " + std::strerror(errno); return false; }
     // One program speaks on the servo bus. Two that do read each other's answers: goals to the wrong servo,
     // positions that are another servo's. The lock is the kernel's and ends with the process, however it ends.
     if (flock(fd_, LOCK_EX | LOCK_NB) != 0) {
-      why = path + ": another program has the servo bus - one daemon has the duck (sudo systemctl status kern-robotd)";
+      why = path + kBusHeld;
       ::close(fd_);
       fd_ = -1;
       return false;
