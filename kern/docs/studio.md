@@ -69,6 +69,10 @@ feste. Jede Farbe auf dem Weg gilt sofort – auch während der Finger noch zieh
 Undo-Schritt; Done, Esc oder ein Druck daneben schließt ihn. (Der Wähler des Browsers meldete am Telefon nur die
 bestätigte Farbe und bot acht Farben an: Chris, 24.12.2026.)
 
+**Slider unter dem Finger:** Für Finger (`pointer: coarse`) ist jeder Slider 44 px hoch, mit 8 px Spur und 30 px
+Griff; quer bewegt der Finger den Slider, auf und ab scrollt er das Panel. Solange ein Slider gehalten wird, baut der
+Editor dessen Panel nicht neu auf (ein Finger gibt dem Slider keinen Fokus); das ganze Ziehen ist ein Undo-Schritt.
+
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
 Stelle, mit einer Zurück-Zeile oben. So liegt nie ein Menü unter dem Finger, der es geöffnet hat.

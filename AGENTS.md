@@ -187,6 +187,14 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   von rund 350 px hin und zurück (gemessen). Die Neigung der Kamera stößt dabei an ihre Grenze und kommt nicht zurück; in
   der CI sah sie einmal 70° nach oben, das Marquee fasste dann nur Himmel. Die Flugprüfung stellt die Blickrichtung
   jetzt wieder her.
+- Slider am Telefon (Chris, 24.12.2026: „kaum bedienbar“). Gemessen an einer Seite in Telefongröße mit echter
+  Berührung: Ein Finger zog Roughness von 0,6 – der Wert blieb bei 0,59 bzw. nach dem ersten Schritt stehen. Zwei
+  Ursachen: Der Slider war 16 px hoch und ließ den Browser die Bewegung als Scrollen nehmen; und er hat unter dem
+  Finger keinen Fokus, die Regel „kein Neuaufbau unter dem fokussierten Eingabefeld“ griff nicht – der erste Schritt
+  baute das Panel neu, der Slider war ein anderes Element, das Ziehen vorbei. Jetzt: unter einem gehaltenen Slider
+  wird sein Panel nicht neu aufgebaut (`slidingIn`, `endSlide`, `kern/web/studio/studio.mjs`), und jeder Slider des
+  Editors ist für Finger 44 px hoch mit 30 px Griff, quer bewegt (`touch-action: pan-y`, `studio.css`). `studio_e2e`
+  prüft es mit Berührungen (CDP): der Wert folgt bis zum Ende, ein Undo-Schritt.
 - Play am Telefon (Chris, 17.12.2026): Das Spiel eines Projekts hat dort den Bildschirm wie ein Level (EXIT), und
   FULL schaltet das Vollbild des Browsers (`#touchFull`, `kern/web/studio/studio.mjs`). Die Finger erreichen das Spiel eines Projekts: Der
   Editor gibt sie seinem `Input` (`Studio::project_touch`), das Spiel liest sie je Platz (`Input::touch_at`), kennt sein

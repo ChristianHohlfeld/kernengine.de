@@ -1117,6 +1117,45 @@ const vpCenter = async (page, i = 0) => {
   await ctx.close();
 }
 
+// ---- phone: a slider under a finger ---------------------------------------------------------------
+// A finger holds a slider and moves it across, wobbling up and down a little as fingers do: the value follows to
+// the end of the drag, the slider is the same element throughout (a touch gives it no focus - the panel was rebuilt
+// under it at its first step and the drag was over: Chris, 24.12.2026 "kaum bedienbar"), the drag is one undo step.
+// And it is something to hit: 44 px high, moved across (up and down scrolls the panel).
+{
+  const ctx = await browser.newContext({viewport: {width: 412, height: 915}, hasTouch: true, isMobile: true});
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(base + "/generated/studio.html");
+  await page.waitForFunction(() => window.KernStudio && window.KernStudio.frames() > 3, null, {timeout: 120000});
+  await cmd(page, {cmd: "new", template: "basic"});
+  await cmd(page, {cmd: "spawn", item: "cube", at: [0, 0, 1]});
+  await page.tap("#panelsBtn");
+  const sel = '#details input[type=range][data-path="components.mesh.material.roughness"]';
+  check(await until(() => page.locator(sel).count()), "phone slider: the cube's Roughness slider is in the details");
+  await page.locator(sel).scrollIntoViewIfNeeded();
+  const valueOf = () => page.evaluate(() => window.KernStudio.state.details.sections.flatMap(s => s.fields).find(f => f.path === "components.mesh.material.roughness")?.value);
+  const g = await page.locator(sel).evaluate(el => { window.__slider = el; const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height, touch: getComputedStyle(el).touchAction, min: +el.min, max: +el.max, value: +el.value}; });
+  check(g.h >= 44 && g.touch === "pan-y", `phone slider: 44 px to hit, moved across (${g.h} px, touch-action ${g.touch})`);
+  const before = await valueOf(), histBefore = (await state(page)).history?.index;
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", {type, touchPoints: type === "touchEnd" ? [] : [{x, y, id: 1}]});
+  const from = g.x + 15 + (g.w - 30) * (g.value - g.min) / (g.max - g.min), to = g.x + g.w - 4, y = g.y + g.h / 2;
+  await touch("touchStart", from, y);
+  for (let k = 1; k <= 12; ++k) { await touch("touchMove", from + (to - from) * k / 12, y + (k % 2 ? 3 : -3)); await page.waitForTimeout(30); }
+  const held = await until(async () => (await valueOf()) >= 0.99, 10000);
+  const same = await page.evaluate(() => window.__slider.isConnected);
+  await touch("touchEnd");
+  check(held && same, `phone slider: the value follows the finger to the end, on the same slider (${before} -> ${await valueOf()}, the same element ${same})`);
+  check(await until(async () => (await state(page)).history?.index === histBefore + 1), "phone slider: the drag is one undo step");
+  check(await until(() => page.locator(sel).evaluate(el => el !== window.__slider && +el.value >= 0.99)), "phone slider: the panel is up to date once the finger is up");
+  await cmd(page, {cmd: "undo"});
+  check(await until(async () => (await valueOf()) === before), "phone slider: undo takes the drag back");
+  check(errors.length === 0, "no page errors with the phone's slider" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));
+  await ctx.close();
+}
+
 // ---- phone: Play / Simulate (and Pause / Stop while running) one tap away in every state ----------
 for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   const tag = `phone ${viewport.width}x${viewport.height}`;
