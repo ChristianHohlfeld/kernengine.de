@@ -487,6 +487,8 @@ const I18N_DE = {
   "Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.": "Zuerst die Richtungen: unter Servos „Alle halten“ drücken, dann in jeder Zeile +. Das Gelenk muss sich drehen wie die Puppe (Lehrer, „Puppe folgt der Ente“); wenn nicht, mit ± umdrehen.",
   "Press Release all and put the duck into its zero pose by hand: legs straight, head level.": "„Alle loslassen“ drücken und die Ente von Hand in die Nullpose bringen: Beine gestreckt, Kopf gerade.",
   "Under Zero calibration: Select all, then Calibrate selected.": "Unter Nullpunkt-Kalibrierung: „Alle auswählen“, dann „Ausgewählte kalibrieren“.",
+  "Could not copy: mark the link and copy it by hand.": "Kopieren ging nicht: den Link markieren und von Hand kopieren.",
+  "Could not copy: mark the text and copy it by hand.": "Kopieren ging nicht: den Text markieren und von Hand kopieren.",
   "Open Servos": "Servos öffnen", "Open Zero calibration": "Nullpunkt-Kalibrierung öffnen",
   "Record the five poses (still, forward, back, left, right), solve, and write the mount.": "Die fünf Lagen aufnehmen (ruhig, vor, zurück, links, rechts), berechnen und die Einbaulage schreiben.",
   "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel.": "Optional: ein Bluetooth-Gamepad mit der Ente koppeln. Sie läuft auch von diesem Panel aus.",

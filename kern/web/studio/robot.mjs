@@ -48,6 +48,26 @@ const robotStore = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } },
 };
 
+/** Text onto the clipboard - also from a page the browser does not count as secure (a duck's page in its own
+ *  network, http): there it has no navigator.clipboard, and the copy command on a marked field does it. Says whether
+ *  the text is there. */
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* refused: the other way */ }
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0";
+  document.body.appendChild(field);
+  field.select();
+  field.setSelectionRange(0, text.length);
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch { copied = false; }
+  field.remove();
+  return copied;
+}
+
 export class RobotPanel {
   /** engine: the Studio's engine (its commands drive the Lehrer's puppet); toast(text); runCommand(c); getState(). */
   constructor({engine, icon, toast, runCommand, getState, unfold}) {
@@ -292,7 +312,7 @@ export class RobotPanel {
     if (this.own && location.protocol === "http:") links.push([`${location.origin}/${a.key ? "#key=" + encodeURIComponent(a.key) : ""}`, tr("in the same network")]);
     box.innerHTML = links.length ? `<p class="tr-note">${escHtml(tr("This duck on another device - open:"))}</p>` +
       links.map(([url, note], i) => `<div class="rb-link"><code>${escHtml(url)}</code><span class="dim">${escHtml(note)}</span><button class="btn small" data-link="${i}" type="button">${escHtml(tr("Copy"))}</button></div>`).join("") : "";
-    for (const b of box.querySelectorAll("[data-link]")) b.onclick = () => navigator.clipboard?.writeText(links[+b.dataset.link][0]).then(() => this.toast(tr("Link copied")), () => {});
+    for (const b of box.querySelectorAll("[data-link]")) b.onclick = async () => this.toast(tr(await copyText(links[+b.dataset.link][0]) ? "Link copied" : "Could not copy: mark the link and copy it by hand."));
   }
 
   status(text, bad = false) {
@@ -1100,7 +1120,7 @@ export class RobotPanel {
     const allow = this.el.rbStart.querySelector("[data-allow]");
     if (allow) allow.onclick = () => this.allowMotion();
     const copy = this.el.rbStart.querySelector("[data-copy]");
-    if (copy) copy.onclick = () => { navigator.clipboard?.writeText(ROBOT_INSTALL).then(() => this.toast(tr("Copied")), () => {}); };
+    if (copy) copy.onclick = async () => this.toast(tr(await copyText(ROBOT_INSTALL) ? "Copied" : "Could not copy: mark the text and copy it by hand."));
     const save = this.el.rbStart.querySelector("#rbWeightSave"), input = this.el.rbStart.querySelector("#rbWeight");
     if (save) save.onclick = () => this.act("weight", {kg: Number(String(input.value).replace(",", "."))}, () => this.system());
   }
