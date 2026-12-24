@@ -223,9 +223,19 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
      Header. Gemessen (wie oben): Übersetzung 1,7–2,0 s statt 8,4–8,8 s, von der Änderung bis zur geladenen Klasse
      3,6–4,1 s statt 10–11 s, das erste Mal 7,6 s statt 16 s. `studio_e2e` begrenzt die Übersetzung auf 5 s.
      Fehlt die Datei, übersetzt die Seite aus dem Text der Header wie vorher (Warnung in der Konsole).
-  4. Offen: der Rest. Von den 2 s kostet das Laden des Headers selbst rund 2 s (eine Datei mit einer Zeile: 2,1 s mit,
-     0,2 s ohne ihn – gemessen unter node): Er ist 64 MB, weil `blueprint.h` die ganze Engine und libc++ hereinholt.
-     Nächster Hebel: was davon ein Klassen-Text wirklich braucht. SpawnCitys App (356 KB C++) ist damit nicht gemessen.
+  4. **Erledigt:** Der vorübersetzte Header kostete jede Übersetzung rund 2 s, was immer ihr Text war (unter node:
+     eine Datei mit einer Zeile 2,7 s mit ihm, 0,2 s ohne). Gemessen ist es nicht das Dateisystem (eine 64-MB-Datei,
+     die niemand liest, kostet nichts) und nicht die Prüfung der Eingabedateien (`-fno-validate-pch`: 2,6 s), sondern:
+     Jede Übersetzung instanziierte am Ende alle Templates der Header neu. Mit `-fpch-instantiate-templates` beim Bau
+     des Headers (`pchArgs`, `compile_steps.mjs`) geschieht das einmal: eine Zeile 0,45 s, die Probe 1,4 s statt 2,7 s,
+     dasselbe Objekt. Im Browser (wie oben): Übersetzung 1,1 s statt 1,7–2,0 s, von der Änderung bis zur geladenen
+     Klasse 2,8–2,9 s, das erste Mal 6,2 s. `studio_e2e` begrenzt die Übersetzung auf 4 s (CI-Runner mit dem ersten
+     Header: 3,1 s). Welche Header wie viel kosten (je einzeln vorübersetzt, Ladezeit einer Zeile): `game/sound.h`
+     1,2 s, `game/runtime.h` 1,0 s, `game/level.h` 0,6 s, `app/app.h` 0,5 s, die übrigen um 0,25 s.
+  5. Offen: der Rest von der Änderung bis zur Klasse ist in dieser Messung zum großen Teil die Bildrate (Software-GL,
+     1,5 Bilder je Sekunde: die Seite reicht Status und Ergebnis je Bild weiter) – auf einem Gerät mit GPU nicht
+     gemessen. Von den 1,1 s sind rund 0,45 s der Header, 0,3 s das Lesen des Klassen-Texts, der Rest Code für die
+     Klasse (-O3). SpawnCitys App (356 KB C++) ist mit dem Header nicht gemessen.
 
 Die Lücke, um die es geht:
 
