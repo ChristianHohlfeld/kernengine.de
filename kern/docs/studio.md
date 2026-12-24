@@ -247,7 +247,8 @@ Actor verschoben, eine Einstellung – lässt die laufende Übersetzung in Ruhe,
 beginnt eine neue, sobald sie 0,4 s stehen (wartet Play: sofort). Den Compiler holt die Seite, sobald der
 Blueprint-Editor offen ist. Die Header, mit denen jeder Klassen-Text beginnt, sind dabei schon gelesen
 (`prelude.pch.gz` neben dem Compiler, beim Bau von ihm selbst geschrieben und am Objekt einer Probe geprüft –
-`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 2 s übersetzt statt in 8–10 s.
+`tools/compile_pch.mjs`): Ein Level-Blueprint ist in rund 1 s übersetzt statt in 8–10 s (die Templates der Header werden
+beim Bau des Headers instanziiert, nicht in jeder Übersetzung neu).
 Die eingebauten Level (File › New) warten darauf nicht: Die Klassen ihrer Blueprints kommen mit dem Editor
 (`generated/templates.classes.wasm` neben seinem Modul, aus `kern/tools/template_levels.cpp` und
 `tools/blueprint_module.sh`; die Seite lädt sie beim Start), Play startet sofort – übersetzt wird erst, was man ändert.
