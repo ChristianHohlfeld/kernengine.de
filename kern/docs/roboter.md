@@ -45,7 +45,7 @@ Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-ar
 `/opt/kern-robot/policies`; Laufen, Stehen und Aufstehen trägt der Daemon selbst in sich, Abschnitt
 „Laufen“), Kern Studio für den Betrieb ohne Internet,
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
-und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
+richtet den Zugang ein (nächster Abschnitt) und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
 
 **Ein Daemon hat die Ente.** Er startet mit dem Board (der Dienst `kern-robotd`) – von Hand ist nichts zu starten.
@@ -63,11 +63,48 @@ sudo systemctl restart kern-robotd     # neu starten
 journalctl -u kern-robotd -f           # was er sagt
 ```
 
-Dann im Browser: **https://kernengine.de/editor/ → Roboter → Adresse `<ente>.local`**. Beim ersten Mal
-„Der Ente vertrauen“: ein Tab öffnet `https://<ente>:8443/robot/trust`, das Zertifikat der Ente (beim
-ersten Start selbst erzeugt: EC P-256, ihr Name, `name.local`, ihre Adressen) einmal bestätigen – danach
-verbindet sich das Panel direkt per `wss://`. Ohne Internet: `http://<ente>.local:8080/` ist dasselbe
-Kern Studio, von der Ente selbst ausgeliefert.
+### Zugang: ein Link
+
+Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
+ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
+Seite erkennt, dass sie von einer Ente kommt (`/robot/here`), öffnet das Roboter-Panel und verbindet sich. Es gibt
+nichts einzutragen und kein Zertifikat zu bestätigen.
+
+| Weg | Link | wer darf |
+|---|---|---|
+| **Tailscale** (Standard, wenn Tailscale auf dem Board läuft; `--tailscale` installiert es und meldet das Board an) | `https://<name>.<tailnet>.ts.net/` | die Geräte des eigenen Tailnets, von überall; kein Schlüssel |
+| **im selben Netzwerk** (immer) | `http://<adresse>:8080/#key=<schlüssel>` | wer den Schlüssel der Ente hat |
+
+- Über Tailscale reicht Tailscale Serve die Geräte des Tailnets an den Daemon weiter (`tailscale serve --bg
+  --https=443 http://127.0.0.1:8080`): https mit einem Zertifikat, das jeder Browser kennt. Das Tailnet braucht
+  MagicDNS und HTTPS-Zertifikate (Admin-Konsole, DNS). Serviert das Board unter seinem Namen schon etwas anderes,
+  bleibt das unangetastet, und die Ente ist im eigenen Netzwerk erreichbar.
+- Im Netzwerk verlangt die Ente ihren Schlüssel (zwölf Zeichen, vom Installer erzeugt, `KERN_ROBOT_KEY` in
+  `/etc/kern-robot.conf`, nur für root lesbar; der Dienst bekommt ihn über seine Umgebung, nicht über die
+  Kommandozeile). Ohne ihn gibt der Daemon nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
+  Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
+  diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
+  Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` macht einen neuen.
+- Verbindungen vom Board selbst (dort kommt Tailscale Serve an) brauchen keinen Schlüssel.
+- Im Panel steht unter Verbindung der Link für ein weiteres Gerät, zum Kopieren.
+- Von `https://kernengine.de/editor/` aus geht es weiter wie bisher: Roboter → Adresse (ein `…ts.net`-Name verbindet
+  direkt; `<ente>.local` braucht einmal „Der Ente vertrauen“ für ihr eigenes Zertifikat auf Port 8443), oder
+  `https://kernengine.de/editor/?robot=<adresse>`.
+
+Ein Befehl auf der Ente, `kern-duck`:
+
+```
+sudo kern-duck            # wo die Ente erreichbar ist (die Links) und ob sie läuft
+sudo kern-duck restart    # ihren Daemon neu starten (start, stop ebenso)
+kern-duck log             # was er sagt
+sudo kern-duck update     # Kerns neuesten Stand auf die Ente
+sudo kern-duck access [--tailscale | --lan]   # den Zugang neu einrichten
+sudo kern-duck key        # neuer Schlüssel
+```
+
+Geprüft: `robot_daemon_test.py` (Einrichten mit einem nachgestellten Tailscale, die Links, der Schlüssel aus dem
+Netzwerk), `robot_panel_e2e.mjs` (die Seite der Ente verbindet sich selbst; ohne Schlüssel, mit eingefügtem Link, mit
+dem Link des Installers auf einem neuen Gerät). Nicht geprüft: an der echten Ente und mit einem echten Tailnet.
 
 Ohne Ente: `kern_robotd --virtual --web kern/web --policies kern/third_party/microduck` – derselbe Daemon
 auf dem HD-1910-Simulator mit virtueller IMU-Platine.
@@ -80,7 +117,7 @@ hat (`onboarding.json`, Kalibrierdatei); der nächste offene Schritt ist hervorg
 zu tun ist, und *Öffnen* bringt zum Abschnitt des Panels, der es tut.
 
 1. **Kern auf der Ente installieren** – der Befehl von oben zum Kopieren (solange keine Ente verbunden ist).
-2. **Mit der Ente verbinden** – Abschnitt Verbindung.
+2. **Mit der Ente verbinden** – den Link öffnen, den der Installer ausgibt (Abschnitt „Zugang“).
 3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Für die Laufzeit freigegeben** (`motion_enabled`),
    6. **Gamepad** (optional: hält die anderen nie auf), 7. **Not-Aus ausprobiert** (*Alle loslassen*),
    8. **Gestanden** (3 s auf Kerns Regler), 9. **Ein paar Schritte gelaufen** (5 s) – die Checkliste des Daemons.

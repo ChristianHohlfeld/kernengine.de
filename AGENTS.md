@@ -117,6 +117,14 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    mit dem Prozess); ein zweiter Start endet mit Exit 3 und sagt, wer die Ente hat; der Installer beendet von Hand
    gestartete Daemons. Geprüft an der virtuellen Ente und an einem Pseudo-Terminal als Bus (`robot_daemon_test.py`),
    an der echten Ente nicht. Gestartet wird nichts von Hand: der Dienst `kern-robotd` (`kern/docs/roboter.md`).
+   Zugang zur Ente (24.12.2026; Chris: „zu komplex zu verbinden, fehleranfällig“ – „zuverlässig, sicher, easy“):
+   Der Installer gibt einen Link aus, die Ente selbst (ihr eigenes Kern Studio; die Seite verbindet sich von
+   allein). Standard ist Tailscale, wenn es auf dem Board läuft (Tailscale Serve, wie bei mag: gültiges Zertifikat,
+   nur die Geräte des Tailnets, kein Schlüssel); im eigenen Netzwerk verlangt die Ente ihren Schlüssel, den der
+   Link hinter `#key=` trägt – vorher durfte jeder im Netzwerk die Servos fahren, WLAN setzen und ssh-Schlüssel
+   eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
+   einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
+   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 

@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# kern-duck: the duck's one command (docs/roboter.md "Auf der Ente"). On the duck's board:
+#
+#   sudo kern-duck            where the duck is reached (the links to open on a phone or a computer) and whether it runs
+#   sudo kern-duck restart    restart its daemon      (start, stop likewise)
+#   kern-duck log             what its daemon says, as it says it
+#   sudo kern-duck update     Kern's newest build onto the duck
+#   sudo kern-duck access [--tailscale | --lan]
+#                             how the duck is reached: by the devices of your tailnet (Tailscale Serve: https with a
+#                             certificate every browser knows, from anywhere, no key) when Tailscale runs on the board,
+#                             and in its own network with the duck's key. --tailscale installs Tailscale and logs the
+#                             board in when it is not; --lan leaves Tailscale out.
+#   sudo kern-duck key        a new key (every device in the network needs the new link)
+#
+# The duck is never started by hand: its daemon is the service kern-robotd and starts with the board.
+set -euo pipefail
+conf="${KERN_ROBOT_CONF:-/etc/kern-robot.conf}"
+bin="${KERN_ROBOT_BIN:-/opt/kern-robot/bin/kern_robotd}"
+state="${KERN_ROBOT_STATE:-/var/lib/kern-robot}"
+site="${KERN_SITE:-https://kernengine.de}"
+
+get() { sed -n "s/^$1=//p" "$conf" 2>/dev/null | tail -1; }
+put() {
+  touch "$conf"
+  if grep -q "^$1=" "$conf"; then sed -i "s|^$1=.*|$1=$2|" "$conf"; else printf '%s=%s\n' "$1" "$2" >> "$conf"; fi
+}
+# (root for what changes the board; with the settings file named by KERN_ROBOT_CONF it is not the board's that changes)
+as_root() { [ "$(id -u)" = 0 ] || [ -n "${KERN_ROBOT_CONF:-}" ] || { echo "kern-duck $1: run it as root (sudo kern-duck $1)" >&2; exit 1; }; }
+where() { exec "$bin" --where --conf "$conf" --state "$state"; }
+# twelve characters nobody guesses, in three groups to read and type: xxxx-xxxx-xxxx
+new_key() { head -c 32 /dev/urandom | base32 | tr 'A-Z' 'a-z' | tr -d '=' | cut -c1-12 | sed 's/\(....\)\(....\)\(....\)/\1-\2-\3/'; }
+
+access() {
+  local mode=auto
+  case "${1:-}" in
+    --tailscale) mode=tailscale ;;
+    --lan) mode=lan ;;
+    "") ;;
+    *) echo "usage: kern-duck access [--tailscale | --lan]" >&2; exit 2 ;;
+  esac
+  [ -n "$(get KERN_ROBOT_KEY)" ] || put KERN_ROBOT_KEY "$(new_key)"
+  chmod 600 "$conf"   # (the key is in it)
+  local address="" http
+  http="$(get KERN_ROBOT_HTTP)"; http="${http:-8080}"
+  if [ "$mode" != lan ]; then
+    if ! command -v tailscale >/dev/null 2>&1 && [ "$mode" = tailscale ]; then
+      echo "Installing Tailscale ..."
+      curl -fsSL https://tailscale.com/install.sh | sh
+    fi
+    if command -v tailscale >/dev/null 2>&1; then
+      if ! tailscale status >/dev/null 2>&1 && [ "$mode" = tailscale ]; then
+        echo "Logging the board in to your tailnet - open the link Tailscale prints:"
+        tailscale up
+      fi
+      if tailscale status >/dev/null 2>&1; then
+        local name served
+        # (.Self.DNSName of the status: "name.tailnet.ts.net.")
+        name="$(tailscale status --json 2>/dev/null | awk '/"Self":/ {self = 1} self && /"DNSName":/ {gsub(/.*"DNSName": *"|\.?",? *$/, ""); print; exit}')"
+        served="$(tailscale serve status 2>/dev/null || true)"
+        if [ -z "$name" ]; then
+          echo "Tailscale runs, but the board has no name in the tailnet (MagicDNS is off?): the duck is reached in its own network."
+        elif printf '%s' "$served" | grep -q "127.0.0.1:$http"; then
+          address="$name"   # (served already: an install before this one)
+        elif printf '%s' "$served" | grep -q "proxy\|path \|text "; then
+          echo "This board serves something else on its tailnet name already (tailscale serve status): left as it is."
+          echo "The duck is reached in its own network."
+        elif tailscale serve --bg --https=443 "http://127.0.0.1:$http" >/dev/null; then
+          address="$name"
+        else
+          echo "Tailscale Serve did not start. It needs MagicDNS and HTTPS certificates switched on for the tailnet"
+          echo "(Tailscale's admin console, DNS). Then: sudo kern-duck access. Until then the duck is reached in its own network."
+        fi
+      fi
+    fi
+  fi
+  put KERN_ROBOT_ADDRESS "$address"
+}
+
+case "${1:-where}" in
+  where | status) where ;;
+  start | stop | restart)
+    as_root "$1"
+    systemctl "$1" kern-robotd.service
+    [ "$1" = stop ] && { echo "The duck's daemon is stopped. Start it: sudo kern-duck start"; exit 0; }
+    sleep 2
+    where
+    ;;
+  log) exec journalctl -u kern-robotd.service -e -f ;;
+  update)
+    as_root update
+    curl -fsSL "$site/robot/install.sh" | bash
+    ;;
+  access-set)   # (the installer's: the settings alone, it starts the service itself)
+    as_root access-set
+    shift
+    access "$@"
+    ;;
+  access)
+    as_root access
+    shift
+    access "$@"
+    if systemctl is-active --quiet kern-robotd.service 2>/dev/null; then systemctl restart kern-robotd.service; sleep 2; fi
+    where
+    ;;
+  key)
+    as_root key
+    put KERN_ROBOT_KEY "$(new_key)"
+    chmod 600 "$conf"
+    if systemctl is-active --quiet kern-robotd.service 2>/dev/null; then systemctl restart kern-robotd.service; sleep 2; fi
+    where
+    ;;
+  -h | --help | help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "kern-duck: unknown command \"$1\" (kern-duck help)" >&2; exit 2 ;;
+esac

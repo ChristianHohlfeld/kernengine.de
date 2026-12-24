@@ -247,6 +247,9 @@ struct Client {
   bool handshaken = false;
   std::string in, out;
   bool ws = false, closing = false, telemetry = false;
+  // Who may drive the duck (docs/roboter.md "Zugang"): a connection from the board itself - that is where Tailscale
+  // Serve hands the tailnet's devices on -, or one that said the duck's key.
+  bool local = false, keyed = false;
 };
 
 const char* mime(const std::string& path) {
@@ -377,6 +380,17 @@ class Daemon {
   std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
+  // The duck's key (KERN_ROBOT_KEY in /etc/kern-robot.conf, made by the installer): what a device in the same
+  // network says once to drive the duck. Empty: none is asked for (a daemon started for tests or development).
+  std::string key;
+  std::string address;   // the name the tailnet's devices reach it by (KERN_ROBOT_ADDRESS), "" without Tailscale
+  bool trusted(const Client& c) const { return key.empty() || c.local || c.keyed; }
+  bool key_is(const std::string& said) const {
+    if (key.empty() || said.size() != key.size()) return false;
+    unsigned char diff = 0;   // (every character compared: the time says nothing about where it differs)
+    for (std::size_t i = 0; i < key.size(); ++i) diff |= static_cast<unsigned char>(key[i] ^ said[i]);
+    return diff == 0;
+  }
   // ---- the system pages (robotd_system.h) ----
   robotd_system::Battery battery;
   std::string ssh_home, ssh_user = "radxa", camera_cmd, audio_device = "default", site = "https://kernengine.de";
@@ -411,7 +425,7 @@ class Daemon {
     log_lines.push_back(j);
     if (log_lines.size() > 300) log_lines.erase(log_lines.begin());
     const std::string f = ws_frame(j);
-    for (Client& c : clients) if (c.ws && !c.closing && c.out.size() < (1u << 20)) c.out += f;
+    for (Client& c : clients) if (c.ws && !c.closing && trusted(c) && c.out.size() < (1u << 20)) c.out += f;
   }
 
   // ---- Lebendigkeit (servo_ops.py idle / GESTURES): the head's small random moves -------------------
@@ -2187,8 +2201,8 @@ class Daemon {
     const std::string head = c.in.substr(0, end);
     c.in.erase(0, end + 4);
     const std::size_t sp1 = head.find(' '), sp2 = head.find(' ', sp1 + 1);
-    std::string path = head.substr(sp1 + 1, sp2 - sp1 - 1);
-    if (const std::size_t q = path.find('?'); q != std::string::npos) path.resize(q);
+    std::string path = head.substr(sp1 + 1, sp2 - sp1 - 1), query;
+    if (const std::size_t q = path.find('?'); q != std::string::npos) { query = path.substr(q + 1); path.resize(q); }
     auto header = [&](const char* name) {
       std::string lower = head;
       for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -2208,7 +2222,26 @@ class Daemon {
       c.ws = true;
       return;
     }
+    if (path == "/robot/here") {
+      // "this page comes from a duck": Kern Studio served by the duck opens its Roboter panel on it
+      char host[256] = "duck";
+      gethostname(host, sizeof host - 1);
+      Value v = Value::object();
+      v.set("duck", true); v.set("name", std::string(host)); v.set("virtual", is_virtual); v.set("key", !trusted(c));
+      const std::string body = json::stringify(v);
+      c.out += "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+      return;
+    }
     if (path == "/robot/camera.jpg") {
+      if (!trusted(c)) {
+        std::string said;
+        for (std::size_t at = 0; at < query.size();) {
+          const std::size_t end = std::min(query.find('&', at), query.size());
+          if (query.compare(at, 4, "key=") == 0) said = query.substr(at + 4, end - at - 4);
+          at = end + 1;
+        }
+        if (!key_is(said)) { c.out += "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 12\r\n\r\nthe duck's key"; return; }
+      }
       std::string jpeg, why;
       if (!camera_still(jpeg, why)) { c.out += "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: " + std::to_string(why.size()) + "\r\n\r\n" + why; return; }
       c.out += "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nCross-Origin-Resource-Policy: cross-origin\r\nContent-Length: " + std::to_string(jpeg.size()) + "\r\n\r\n" + jpeg;
@@ -2265,8 +2298,25 @@ class Daemon {
         reply.set("ok", false);
         reply.set("error", "not JSON: " + err);
       } else {
-        if (m["op"].as_string() == "telemetry") c.telemetry = m["on"].truthy();
-        reply = handle(m);
+        const std::string op = m["op"].as_string();
+        if (op == "hello" && m["key"].is_string() && key_is(m["key"].as_string())) c.keyed = true;
+        if (!trusted(c)) {
+          // (nothing of the duck for a device that has not said its key: not its state, not its log)
+          reply = Value::object();
+          reply.set("ok", false);
+          reply.set("need_key", true);
+          reply.set("error", m["key"].is_string() && !m["key"].as_string().empty() ? "that is not this duck's key" : "this duck asks for its key");
+        } else {
+          if (op == "telemetry") c.telemetry = m["on"].truthy();
+          reply = handle(m);
+          if (op == "hello" && reply["ok"].truthy()) {
+            Value a = Value::object();
+            a.set("key", key);            // (for the link to another device: who is here may drive the duck anyway)
+            a.set("address", address);
+            a.set("through", c.local ? "board" : key.empty() ? "open" : "key");
+            reply.set("access", std::move(a));
+          }
+        }
       }
       if (m.is_object() && m.has("seq")) reply.set("seq", m["seq"]);
       c.out += ws_frame(json::stringify(reply));
@@ -2326,12 +2376,15 @@ class Daemon {
       const std::size_t base = fds.size() - clients.size();
       for (int l = 0; l < 2; ++l) {
         if (!(fds[l].revents & POLLIN)) continue;
-        const int cfd = accept(l == 0 ? lfd : tfd, nullptr, nullptr);
+        sockaddr_in from{};
+        socklen_t from_len = sizeof from;
+        const int cfd = accept(l == 0 ? lfd : tfd, reinterpret_cast<sockaddr*>(&from), &from_len);
         if (cfd < 0) continue;
         fcntl(cfd, F_SETFL, O_NONBLOCK);
         setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         Client c;
         c.fd = cfd;
+        c.local = from.sin_family == AF_INET && (ntohl(from.sin_addr.s_addr) >> 24) == 127;
         if (l == 1) { c.tls = SSL_new(tls); SSL_set_fd(c.tls, cfd); }
         clients.push_back(c);
       }
@@ -2378,7 +2431,7 @@ class Daemon {
         for (Client& c : clients) want |= c.ws && c.telemetry && !c.closing;
         if (want) {
           const std::string s = ws_frame(json::stringify(state()));
-          for (Client& c : clients) if (c.ws && c.telemetry && !c.closing && c.out.size() < (1u << 20)) c.out += s;
+          for (Client& c : clients) if (c.ws && c.telemetry && !c.closing && trusted(c) && c.out.size() < (1u << 20)) c.out += s;
         }
       }
       for (Client& c : clients) {
@@ -2608,12 +2661,66 @@ static bool take_the_duck(const std::string& state_dir, long& holder) {
   return true;   // (the descriptor stays open: it is the lock)
 }
 
+/// `kern_robotd --where [--conf FILE] [--state DIR]`: where this duck is reached - the links to open on a phone or
+/// a computer - and whether its daemon runs. Reads the duck's settings (/etc/kern-robot.conf: as root, the key is
+/// in there); starts nothing.
+static int where(int argc, char** argv) {
+  std::string conf = "/etc/kern-robot.conf", state = "/var/lib/kern-robot";
+  for (int i = 1; i + 1 < argc; ++i) {
+    if (std::string(argv[i]) == "--conf") conf = argv[i + 1];
+    if (std::string(argv[i]) == "--state") state = argv[i + 1];
+  }
+  std::map<std::string, std::string> set;
+  std::string text;
+  const bool read = read_file(conf, text);
+  for (std::size_t at = 0; at < text.size();) {
+    const std::size_t end = std::min(text.find('\n', at), text.size());
+    const std::string line = text.substr(at, end - at);
+    if (const std::size_t eq = line.find('='); eq != std::string::npos && line[0] != '#') set[line.substr(0, eq)] = line.substr(eq + 1);
+    at = end + 1;
+  }
+  const std::string http = set.count("KERN_ROBOT_HTTP") ? set["KERN_ROBOT_HTTP"] : "8080", key = set["KERN_ROBOT_KEY"], address = set["KERN_ROBOT_ADDRESS"];
+  char host[256] = "duck";
+  gethostname(host, sizeof host - 1);
+  long pid = 0;
+  bool runs = false;
+  if (const int fd = ::open((state + "/daemon.lock").c_str(), O_RDONLY | O_CLOEXEC); fd >= 0) {
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      runs = true;
+      char t[32] = {};
+      if (pread(fd, t, sizeof t - 1, 0) > 0) pid = std::atol(t);
+    }
+    ::close(fd);
+  }
+  const std::string tail = key.empty() ? "/" : "/#key=" + key;
+  std::printf("The duck %s\n\n", host);
+  if (runs) std::printf("  runs (pid %ld). It starts with the board; nothing is started by hand.\n\n", pid);
+  else std::printf("  does NOT run.  Start it:  sudo systemctl start kern-robotd     (its log: journalctl -u kern-robotd -e)\n\n");
+  std::printf("Open Kern Studio on it - on a phone or a computer:\n\n");
+  if (!address.empty()) std::printf("  https://%s/\n      from anywhere, for the devices of your tailnet (Tailscale) - no key\n\n", address.c_str());
+  bool any = false;
+  for (const std::string& a : local_addresses()) {
+    if (a.rfind("127.", 0) == 0 || a.rfind("100.", 0) == 0) continue;   // (itself; the tailnet's own address: the name above)
+    std::printf("  http://%s:%s%s\n", a.c_str(), http.c_str(), tail.c_str());
+    any = true;
+  }
+  std::printf("  http://%s.local:%s%s\n      in the same network%s\n", host, http.c_str(), tail.c_str(), key.empty() ? "" : " - the link carries this duck's key");
+  if (!any) std::printf("      (the board has no address in a network yet)\n");
+  if (!read) std::printf("\n(%s could not be read: run it as root - sudo kern-duck - to see the key in the links)\n", conf.c_str());
+  return 0;
+}
+
 int main(int argc, char** argv) {
+  for (int i = 1; i < argc; ++i)
+    if (std::string(argv[i]) == "--where") return where(argc, argv);
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--messfahrt") return messfahrt(argc, argv);
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--messfahrt-pruefen") return messfahrt_pruefen(argc, argv);
   Daemon d;
+  // (from the environment - the service's EnvironmentFile -, not from the command line: a key there shows in the process list)
+  if (const char* k = getenv("KERN_ROBOT_KEY")) d.key = k;
+  if (const char* a = getenv("KERN_ROBOT_ADDRESS")) d.address = a;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];

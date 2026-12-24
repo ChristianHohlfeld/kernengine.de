@@ -308,7 +308,7 @@ jobs:
           # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
           mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx kern/third_party/microduck/manifest.json _site/editor/microduck/
           # the duck's daemon: its installer and service (docs/roboter.md); the arm64 build joins in deploy
-          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service _site/robot/
+          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service kern/tools/kern-duck _site/robot/
           # Kern's own trained networks (docs/lehrer.md): the jump.
           mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
           # SpawnCity's project with its level: the editor opens it from kernengine.de/editor/?project=spawncity (docs/studio.md)

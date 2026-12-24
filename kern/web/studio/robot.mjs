@@ -13,6 +13,7 @@ import {tr, escHtml} from "./game.mjs";
 
 /** The address of the duck last connected to (this device). */
 const ROBOT_ADDRESS = "kern-studio.robot-address.v1";
+const ROBOT_KEYS = "kern-studio.robot-keys.v1";   // {address: the duck's key} - what a link with #key= brought, kept on this device
 /** The servos in Pollen's order (JOINT_IDS) and what they are. */
 const ROBOT_IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
 const ROBOT_NAMES = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw",
@@ -67,7 +68,34 @@ export class RobotPanel {
     // the first start's ticks follow what the duck has done since (stood, walked, the emergency stop)
     setInterval(() => { if (this.open && this.info && !this.host.querySelector('[data-rsec="start"]')?.classList.contains("closed")) this.system(); }, 4000);
     addEventListener("message", e => { if (e.data === "kern-robot-trusted" && this.address && !this.info) this.connect(this.address); });
+    this.arrive();
   }
+
+  /** How one got here says which duck is meant (docs/roboter.md "Zugang"): the duck's own page (its installer's
+   *  link: this origin answers /robot/here), or kernengine.de with ?robot=<address>. A key in the link (#key=...) is
+   *  kept for that duck on this device and taken out of the address bar. Then the panel opens on the duck. */
+  async arrive() {
+    const asked = new URLSearchParams(location.search).get("robot");
+    const key = (location.hash.match(/(?:^#|&)key=([^&]+)/) || [])[1];
+    let own = null;
+    try {
+      const r = await fetch("/robot/here", {cache: "no-store"});
+      if (r.ok && r.headers.get("content-type")?.includes("json")) own = await r.json();
+    } catch { /* not a duck's page */ }
+    this.own = own?.duck ? location.host : null;
+    const address = asked || this.own;
+    if (key && address) {
+      this.keep(address, decodeURIComponent(key));
+      history.replaceState(null, "", location.pathname + location.search);   // (the key does not stay in the address bar or a bookmark)
+    }
+    if (!address) return;
+    robotStore.set(ROBOT_ADDRESS, address);
+    if (!this.open) this.toggle(true);
+    else this.connect(address);
+  }
+
+  keys() { try { return JSON.parse(robotStore.get(ROBOT_KEYS) || "{}") || {}; } catch { return {}; } }
+  keep(address, key) { const k = this.keys(); if (key) k[address] = key; else delete k[address]; robotStore.set(ROBOT_KEYS, JSON.stringify(k)); }
 
   toggle(open = !this.open) {
     this.open = open;
@@ -83,7 +111,7 @@ export class RobotPanel {
   /** The duck's own Studio (served by kern_robotd, http 8080 or https 8443) speaks to it on its own origin;
    *  Kern Studio elsewhere (kernengine.de) to the address last used, else duck.local. */
   defaultAddress() {
-    if (location.port === "8080" || location.port === "8443") return location.host;
+    if (this.own || location.port === "8080" || location.port === "8443") return location.host;
     return robotStore.get(ROBOT_ADDRESS) || "duck.local";
   }
 
@@ -92,6 +120,10 @@ export class RobotPanel {
     const m = address.match(/^(\[[^\]]+\]|[^:/]+)(?::(\d+))?$/);
     if (!m) return null;
     const host = m[1], port = m[2];
+    // the duck's own page: its origin, whatever stands in front of it (Tailscale Serve: https on 443)
+    if (address === location.host && (this.own || port === "8080" || port === "8443")) return {url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/robot/ws`, trust: null};
+    // a duck in a tailnet (Tailscale Serve): a certificate every browser knows, nothing to trust by hand
+    if (/\.ts\.net$/i.test(host)) return {url: `wss://${host}${port ? ":" + port : ""}/robot/ws`, trust: null};
     if (location.protocol === "https:") {
       const p = port && port !== "8080" ? port : "8443";
       return {url: `wss://${host}:${p}/robot/ws`, trust: `https://${host}:${p}/robot/trust`};
@@ -111,15 +143,26 @@ export class RobotPanel {
     if (!where) { this.status("Enter the duck's address (its name or IP, port 8080)."); this.sync(); return; }
     this.address = address;
     this.status(`Connecting to ${address} ...`);
-    let ws, opened = false;
+    let ws, opened = false, asksKey = false;
     try { ws = new WebSocket(where.url); } catch (e) { this.status(String(e.message || e), true); return; }
     this.ws = ws;
     ws.onopen = async () => {
       opened = true;
       robotStore.set(ROBOT_ADDRESS, address);
-      const info = await this.call("hello");
+      const info = await this.call("hello", {key: this.keys()[address] || ""});
+      if (info.need_key) {
+        // (a duck in the same network asks for its key once per device: its installer's link carries it)
+        asksKey = true;
+        this.el.rbKeyRow.hidden = false;
+        this.status(tr(this.keys()[address] ? "That is not this duck's key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."
+                                             : "This duck asks for its key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."), true);
+        ws.close();
+        return;
+      }
       if (!info.ok) return;
+      this.el.rbKeyRow.hidden = true;
       this.info = info;
+      this.renderShare();
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.el.rbCal.textContent = info.calibration;
       // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
@@ -152,6 +195,8 @@ export class RobotPanel {
       this.overview = null;
       for (const w of this.waiting.values()) w({ok: false, error: "The connection closed"});
       this.waiting.clear();
+      this.renderShare();
+      if (asksKey) { this.sync(); return; }   // (it waits for the key: nothing to retry)
       if (!opened && where.trust) {
         // https: the browser has not trusted the duck's certificate yet (or the duck is not there)
         this.status(`No connection to ${address}. The first time from https: confirm the duck's certificate once, then it connects by itself.`, true);
@@ -180,6 +225,31 @@ export class RobotPanel {
     if (!r.ok) this.toast(tr(r.error || r.reason || "The duck refused"));
     else if (done) done(r);
     return r;
+  }
+
+  /** A key typed or pasted under Connection (also a whole link with #key=): kept for the address beside it. */
+  takeKey() {
+    const typed = this.el.rbKey.value.trim();
+    if (!typed) return;
+    const key = (typed.match(/[#&]key=([^&\s]+)/) || [null, typed])[1];
+    const address = this.el.rbAddress.value.trim().replace(/^wss?:\/\//, "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (address) this.keep(address, decodeURIComponent(key));
+    this.el.rbKey.value = "";
+  }
+
+  /** The link to this duck for another device: what to open there - nothing to install, nothing to type. */
+  renderShare() {
+    const box = this.el?.rbShare;
+    if (!box) return;
+    const a = this.info?.access;
+    box.hidden = !a;
+    if (!a) return;
+    const links = [];
+    if (a.address) links.push([`https://${a.address}/`, tr("from anywhere, for the devices of your tailnet")]);
+    if (this.own && location.protocol === "http:") links.push([`${location.origin}/${a.key ? "#key=" + encodeURIComponent(a.key) : ""}`, tr("in the same network")]);
+    box.innerHTML = links.length ? `<p class="tr-note">${escHtml(tr("This duck on another device - open:"))}</p>` +
+      links.map(([url, note], i) => `<div class="rb-link"><code>${escHtml(url)}</code><span class="dim">${escHtml(note)}</span><button class="btn small" data-link="${i}" type="button">${escHtml(tr("Copy"))}</button></div>`).join("") : "";
+    for (const b of box.querySelectorAll("[data-link]")) b.onclick = () => navigator.clipboard?.writeText(links[+b.dataset.link][0]).then(() => this.toast(tr("Link copied")), () => {});
   }
 
   status(text, bad = false) {
@@ -258,6 +328,8 @@ export class RobotPanel {
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
+        `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
+        `<div id="rbShare" data-i18n-skip hidden></div>` +
         `<p class="tr-note" id="rbStatus"></p><p class="tr-note dim" id="rbCal" data-i18n-skip></p><p class="tr-note" id="rbBattery" data-i18n-skip></p>`) +
       sec("servos", "Servos",
         `<p class="tr-note bad" id="rbHalted" hidden>Everything released: hold again to move.</p>` +
@@ -366,7 +438,8 @@ export class RobotPanel {
     for (const h of this.host.querySelectorAll(".sec-head")) h.onclick = () => h.parentElement.classList.toggle("closed");
     const el = this.el;
     el.rbAddress.value = this.defaultAddress();
-    el.rbConnect.onclick = () => this.connect(el.rbAddress.value);
+    el.rbConnect.onclick = () => { this.takeKey(); this.connect(el.rbAddress.value); };
+    el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };
     el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
     el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
     el.rbRelease.onclick = () => this.act("estop");
@@ -730,7 +803,8 @@ export class RobotPanel {
     if (!where || !this.info) return;
     const img = this.el.rbCam;
     img.hidden = false;
-    img.src = where.url.replace(/^ws/, "http").replace("/robot/ws", "/robot/camera.jpg") + "?t=" + Date.now();
+    const key = this.keys()[this.address];
+    img.src = where.url.replace(/^ws/, "http").replace("/robot/ws", "/robot/camera.jpg") + "?t=" + Date.now() + (key ? "&key=" + encodeURIComponent(key) : "");
   }
 
   async aiSend() {
@@ -801,10 +875,10 @@ export class RobotPanel {
       `<div class="rb-step${done ? " done" : ""}${next ? " next" : ""}"><div class="rb-found"><b>${done ? "✓" : "○"}</b><span>${escHtml(what)}</span><span class="dim">${escHtml(note)}</span></div>${body}</div>`;
     const open = (section, label = "Open") => `<button class="btn small" data-go="${section}" type="button">${escHtml(tr(label))}</button>`;
     let html = row(on, tr("Install Kern on the duck"), on ? tr("running") : "", on ? "" :
-      `<p class="tr-note">${escHtml(tr("Once, on the duck's board (Radxa), as root. It installs the duck's program and starts it."))}</p>` +
+      `<p class="tr-note">${escHtml(tr("Once, on the duck's board (Radxa), as root. It installs the duck's program, starts it, and prints the link to open on this device."))}</p>` +
       `<pre class="rb-cmd">${escHtml(ROBOT_INSTALL)}</pre><div class="tr-buttons"><button class="btn small" data-copy type="button">${escHtml(tr("Copy"))}</button></div>`, !on && !known);
     html += row(on, tr("Connect to the duck"), on ? this.address || "" : "", on ? "" :
-      `<p class="tr-note">${escHtml(tr("Enter its name (duck.local) or address under Connection. From kernengine.de, trust the duck's certificate once."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
+      `<p class="tr-note">${escHtml(tr("Open the link the installer printed at its end, on this device (on the duck: sudo kern-duck shows it again). It is the duck's own Kern Studio and connects by itself."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
     let next = on;   // the first step not done yet is the next one
     for (const c of list) {
       const [section, hint] = ROBOT_START[c.key] || [];
