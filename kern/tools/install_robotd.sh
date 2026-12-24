@@ -103,13 +103,13 @@ for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do
 done
 for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x kern_robotd >/dev/null 2>&1 || break; sleep 0.5; done
 for pid in $(pgrep -x kern_robotd 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
-systemctl start kern-robotd.service
+systemctl start kern-robotd.service || true   # (whether it runs is asked below, with its last words when it does not)
 sleep 2
 systemctl --no-pager --lines 5 status kern-robotd.service || true
 if ! systemctl is-active --quiet kern-robotd.service; then
   echo
   echo "kern_robotd did NOT start. Its last words:" >&2
-  journalctl -u kern-robotd.service --no-pager --lines 8 2>/dev/null >&2 || true
+  journalctl -u kern-robotd.service --no-pager --lines 8 >&2 2>/dev/null || true
   echo "If another program has the servo bus (the replica's robotd or studio): run this installer with --replace." >&2
   exit 1
 fi
