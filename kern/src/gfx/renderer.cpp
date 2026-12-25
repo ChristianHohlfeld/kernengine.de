@@ -605,7 +605,7 @@ bool Renderer::set_shadows(const ShadowOptions* options) {
 // ---------------------------------------------------------------------------
 // frame
 
-void Renderer::set_frame_uniforms(const Mat4& vp) {
+void Renderer::set_frame_uniforms(const Mat4& vp, const Frustum& frustum) {
   UniformCache& c = cache_;
   const Lighting& l = lighting_;
   c.set_mat4(u_.view_projection, vp.m);
@@ -625,11 +625,24 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
   c.set_float(u_.env_intensity, std::isfinite(l.env_intensity) ? l.env_intensity : 0.9f);
   c.set_int(u_.grade, options_.grade ? 1 : 0);
   c.set_int(u_.texture, 0);
-  c.set_int(u_.point_count, static_cast<i32>(point_lights_.count));
+  // Keep the game-visible array untouched. Upload only lights whose sphere
+  // reaches this view (including off-camera sources illuminating its edges).
   if (point_lights_.count) {
-    c.set_vec4_array(u_.point_pos_range, point_lights_.pos_range, kMaxPointLights);
-    c.set_vec4_array(u_.point_color_intensity, point_lights_.color_intensity, kMaxPointLights);
-  }
+    PointLights visible;
+    for (u32 i = 0; i < point_lights_.count; ++i) {
+      const auto* pos = point_lights_.pos_range + i * 4;
+      const auto* color = point_lights_.color_intensity + i * 4;
+      if (color[3] == 0 || !frustum.sphere_visible({{pos[0], pos[1], pos[2]}, max_of(0.1f, pos[3])})) continue;
+      std::copy_n(pos, 4, visible.pos_range + visible.count * 4);
+      std::copy_n(color, 4, visible.color_intensity + visible.count * 4);
+      ++visible.count;
+    }
+    c.set_int(u_.point_count, static_cast<i32>(visible.count));
+    if (visible.count) {
+      c.set_vec4_array(u_.point_pos_range, visible.pos_range, visible.count);
+      c.set_vec4_array(u_.point_color_intensity, visible.color_intensity, visible.count);
+    }
+  } else c.set_int(u_.point_count, 0);
   c.set_int(u_.shadow_enabled, shadow_ ? 1 : 0);
   c.set_int(u_.shadow_map, 1);
   if (shadow_) {
@@ -748,7 +761,9 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   if (params.framebuffer) gl::bindFramebuffer(gl::FRAMEBUFFER, params.framebuffer);  // a render target (the shadow pass left 0 bound)
   if (params.has_viewport) { gl::enable(gl::SCISSOR_TEST); gl::scissor(rect.x, rect.y, rect.width, rect.height); }
   else gl::disable(gl::SCISSOR_TEST);
-  const bool post = !params.has_viewport && !params.framebuffer && bloom_.begin(width_, height_, start, params.page_hidden);
+  const bool record_ao = !camera_.orthographic && ao_.options().enabled && ao_.options().radius > 0 && width_ >= 4 && height_ >= 4;
+  const bool post = !params.has_viewport && !params.framebuffer &&
+                    bloom_.begin_scene(width_, height_, start, params.page_hidden, record_ao);
   gl::viewport(rect.x, rect.y, rect.width, rect.height);
   gl::clearColor(params.clear_color.x, params.clear_color.y, params.clear_color.z, params.clear_color.w);
   gl::clearDepth(1);
@@ -772,7 +787,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
 
   // Ambient occlusion without a second geometry pass: the forward pass records the indirect share of each
   // pixel (third scene target); GTAO runs on the finished scene depth; the composite darkens that share.
-  const bool want_ao = post && !camera_.orthographic && ao_.options().enabled;
+  const bool want_ao = post && record_ao;
   bool ao = false;
   const Mat4 projection = projection_matrix(camera_, aspect);
 
@@ -783,8 +798,8 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   program_.use();
   bound_texture_ = ~0u;
   cull_state_ = -1;
-  set_frame_uniforms(vp);
-  cache_.set_int(u_.ao_out, 1);
+  set_frame_uniforms(vp, frustum);
+  cache_.set_int(u_.ao_out, want_ao ? 1 : 0);
   for (Mesh* m : opaque_) draw_mesh(*m, stats);
   // Transparent and first-person surfaces are not in the AO depth.
   cache_.set_int(u_.ao_out, 0);
@@ -814,7 +829,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   }
   // The first-person layer clears depth: occlusion is computed from the world's depth before that.
   if (want_ao && !viewmodel_.empty()) {
-    ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, start);
+    ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start);
     bloom_.bind_scene();
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
     gl::enable(gl::DEPTH_TEST);
@@ -830,7 +845,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     for (Mesh* m : viewmodel_) draw_mesh(*m, stats);
   }
   gl::bindVertexArray(0);
-  if (want_ao && viewmodel_.empty()) ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, start);
+  if (want_ao && viewmodel_.empty()) ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start);
   stats.ao = ao;
   if (post) {
     BloomPass::Occlusion occlusion;

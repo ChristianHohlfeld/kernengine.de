@@ -443,6 +443,109 @@ TEST(renderer_meshes) {
   r.shutdown();
 }
 
+TEST(renderer_light_ranges_and_targets) {
+  g_gl.reset();
+  Renderer r;
+  RendererOptions options;
+  options.width = 513;
+  options.height = 257;
+  options.ao.enabled = false;
+  CHECK(r.init(options));
+  Camera cam = r.camera();
+  cam.eye = {0, 0, 0};
+  cam.target = {0, 1, 0};
+  cam.up = {0, 0, 1};
+  r.set_camera(cam);
+  PointLights lights;
+  lights.count = 4;
+  for (int i = 0; i < 4; ++i) {
+    lights.pos_range[4 * i + 1] = i == 0 ? 2 : -10;
+    lights.pos_range[4 * i + 3] = i == 2 ? 15 : 2;
+    lights.color_intensity[4 * i] = 1;
+    lights.color_intensity[4 * i + 3] = 1;
+  }
+  lights.pos_range[13] = 2;
+  lights.color_intensity[15] = 0;
+  CHECK(r.set_point_lights(lights));
+  const auto* original = r.point_lights().pos_range;
+  RenderStats stats;
+  CHECK(r.render({}, stats) && stats.bloom == BloomState::active && !stats.ao);
+  CHECK(g_gl.scene_buffers == 2 && g_gl.last_light_count == 2);
+  CHECK(r.point_lights().count == 4 && original[5] == -10 && original[9] == -10);
+  const u64 resources = g_gl.textures_created;
+  CHECK(r.render({}, stats) && g_gl.textures_created == resources);
+  r.set_ambient_occlusion(AoOptions{});
+  CHECK(r.render({}, stats) && stats.ao && g_gl.scene_buffers == 3);
+  CHECK(r.ambient_occlusion().width() == 257 && r.ambient_occlusion().height() == 129);
+  r.set_ambient_occlusion_radius(0);
+  CHECK(r.render({}, stats) && !stats.ao && g_gl.scene_buffers == 2);
+  cam.target = {0, -1, 0};
+  r.set_camera(cam);
+  CHECK(r.render({}, stats) && g_gl.last_light_count == 2);
+  CHECK(r.set_point_lights({}) && r.render({}, stats) && g_gl.last_light_count == 0);
+  RenderParams p;
+  p.has_viewport = true;
+  p.viewport = {0, 0, 300, 240};
+  const u64 draws = g_gl.draws;
+  p.sky = false;
+  CHECK(r.render(p, stats) && !stats.ao && g_gl.draws == draws);
+  r.shutdown();
+  CHECK(g_gl.textures_created == g_gl.textures_deleted);
+  g_gl.reset();
+}
+
+TEST(renderer_adaptive_post) {
+  g_gl.reset();
+  BloomPass bloom;
+  f64 t = 10;
+  auto frames = [&](int n, int ms, bool hidden = false) {
+    for (int i = 0; i < n; ++i) {
+      if (!bloom.begin(128, 96, t += ms, hidden)) return false;
+      bloom.end(1);
+    }
+    return true;
+  };
+  CHECK(frames(150, 40, true) && bloom.state() == BloomState::active);
+  CHECK(frames(150, 40) && bloom.state() == BloomState::disabled_slow_device);
+  const u64 draws = g_gl.draws;
+  CHECK(frames(1, 40) && g_gl.draws == draws + 1);
+  CHECK(frames(200, 16) && bloom.state() == BloomState::disabled_slow_device);
+  CHECK(frames(500, 16) && bloom.state() == BloomState::active);
+  BloomOptions forced;
+  forced.forced = true;
+  bloom.configure(forced);
+  CHECK(frames(150, 40) && bloom.state() == BloomState::active);
+  bloom.destroy(false);
+  CHECK(g_gl.textures_created == g_gl.textures_deleted);
+  // A failure on the first blur target falls back cleanly. The next context may support it.
+  g_gl.fail_framebuffer_after = 2;
+  CHECK(!bloom.begin(128, 96, t += 16, false) && bloom.state() == BloomState::unsupported);
+  CHECK(g_gl.textures_created == g_gl.textures_deleted);
+  bloom.destroy(false);
+  CHECK(frames(1, 16));
+  bloom.destroy(false);
+
+  AmbientOcclusionPass ao;
+  AoOptions settings;
+  settings.half_resolution = false;
+  settings.quality = AoQuality::medium;
+  ao.configure(settings);
+  auto run = [&](int n, int ms) {
+    for (int i = 0; i < n; ++i)
+      if (!ao.compute(1, 257, 129, Mat4{}, t += ms)) return false;
+    return true;
+  };
+  CHECK(run(240, 40) && ao.quality() == AoQuality::low && ao.half_resolution());
+  CHECK(run(150, 16) && ao.quality() == AoQuality::low);
+  CHECK(run(1400, 16) && ao.quality() == AoQuality::medium && !ao.half_resolution());
+  settings.adaptive = false;
+  ao.configure(settings);
+  CHECK(run(300, 40) && ao.quality() == AoQuality::medium && !ao.half_resolution());
+  ao.destroy(false);
+  CHECK(g_gl.textures_created == g_gl.textures_deleted);
+  g_gl.reset();
+}
+
 TEST(renderer_frame) {
   Renderer r;
   RendererOptions o;

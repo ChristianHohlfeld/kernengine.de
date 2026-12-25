@@ -215,7 +215,7 @@ class Renderer {
   bool build_instances(Span<const f32> transforms, Span<const f32> tints, std::vector<f32>& out_t, std::vector<f32>& out_tint,
                        std::vector<f32>& out_normals, u32& count) const;
   void write_instance_streams(Mesh& m, u32 mask = 7);  // bit 0 transforms, 1 tints, 2 normal matrices
-  void set_frame_uniforms(const Mat4& view_projection);
+  void set_frame_uniforms(const Mat4& view_projection, const Frustum& frustum);
   void draw_mesh(const Mesh& m, RenderStats& stats);
   void touch(const Mesh& m) { ++scene_revision_; if (m.material.casts_shadow()) ++shadow_revision_; }
   u32 texture_handle(u32 id) const { return id && id < textures_.size() && textures_[id].alive ? textures_[id].handle : 0; }

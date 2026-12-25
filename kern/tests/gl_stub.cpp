@@ -13,7 +13,7 @@ using namespace kern;
 GlStub g_gl;
 
 namespace {
-u32 g_next = 1;
+u32 g_next = 1, light_count_location = 0;
 std::unordered_map<std::string, u32> g_locations;
 u32 next_handle() { return g_next++; }
 }  // namespace
@@ -44,8 +44,11 @@ u32 createFramebuffer() { return next_handle(); }
 void deleteFramebuffer(u32) {}
 void bindFramebuffer(u32, u32) {}
 void framebufferTexture2D(u32, u32, u32, u32, i32) {}
-u32 checkFramebufferStatus(u32) { return FRAMEBUFFER_COMPLETE; }
-void drawBuffers(const u32*, i32) {}
+u32 checkFramebufferStatus(u32) {
+  if (g_gl.fail_framebuffer_after > 0 && --g_gl.fail_framebuffer_after == 0) return 0;
+  return FRAMEBUFFER_COMPLETE;
+}
+void drawBuffers(const u32*, i32 n) { if (n > 1) g_gl.scene_buffers = n; }
 void readBuffer(u32) {}
 u32 createRenderbuffer() { return next_handle(); }
 void deleteRenderbuffer(u32) {}
@@ -71,9 +74,13 @@ u32 getUniformLocation(u32 program, const char* name, u32 length) {
   if (it != g_locations.end()) return it->second;
   const u32 id = static_cast<u32>(g_locations.size() + 1);
   g_locations.emplace(key, id);
+  if (std::string(name, length) == "uPointLightCount") light_count_location = id;
   return id;
 }
-void uniform1i(u32, i32) { g_gl.uniform_calls++; }
+void uniform1i(u32 location, i32 value) {
+  if (location == light_count_location) g_gl.last_light_count = value;
+  g_gl.uniform_calls++;
+}
 void uniform1f(u32, f32) { g_gl.uniform_calls++; }
 void uniform2f(u32, f32, f32) { g_gl.uniform_calls++; }
 void uniform3f(u32, f32, f32, f32) { g_gl.uniform_calls++; }

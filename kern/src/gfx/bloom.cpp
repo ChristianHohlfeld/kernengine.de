@@ -84,7 +84,8 @@ vec3 aoMultiBounce(float v, vec3 albedo) {
 }
 void main() {
   vec3 scene = texture(tScene, vUv).rgb;
-  vec3 b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
+  vec3 b = vec3(0.0);
+  if (uS1 > 0.0) b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
   bool glow = max(b.r, max(b.g, b.b)) >= 1e-4;
   vec4 share = vec4(0.0);
   if (uAoOn == 1) share = texelFetch(tAoShare, ivec2(gl_FragCoord.xy), 0);
@@ -120,7 +121,7 @@ void bind_unit(u32 unit, u32 texture) {
 void BloomPass::bind_scene() const {
   gl::bindFramebuffer(gl::FRAMEBUFFER, main_.framebuffer);
   const u32 buffers[3] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1, kColorAttachment2};
-  gl::drawBuffers(buffers, 3);
+  gl::drawBuffers(buffers, main_.ao ? 3 : 2);
 }
 
 BloomState BloomPass::state() const {
@@ -192,20 +193,22 @@ void BloomPass::free_targets() {
   w_ = h_ = 0;
 }
 
-bool BloomPass::resize(i32 w, i32 h) {
-  if (w == w_ && h == h_ && main_.framebuffer) return true;
+bool BloomPass::resize(i32 w, i32 h, bool record_ao) {
+  if (w == w_ && h == h_ && main_.framebuffer && (main_.ao != 0) == record_ao && (a1_.texture != 0) == glow_on_) return true;
   free_targets();
   main_ = make_target(w, h, false);
   main_.hdr = make_texture(w, h, true);
   // Indirect-light share for ambient occlusion: RGBA8, so the three targets stay at 16 bytes per pixel
   // (the tile budget of tile-based mobile GPUs).
-  main_.ao = make_texture(w, h, false);
-  gl::bindTexture(gl::TEXTURE_2D, main_.ao);
-  gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
-  gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
+  if (record_ao) {
+    main_.ao = make_texture(w, h, false);
+    gl::bindTexture(gl::TEXTURE_2D, main_.ao);
+    gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
+    gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
+  }
   gl::bindFramebuffer(gl::FRAMEBUFFER, main_.framebuffer);
   gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, main_.hdr, 0);
-  gl::framebufferTexture2D(gl::FRAMEBUFFER, kColorAttachment2, gl::TEXTURE_2D, main_.ao, 0);
+  if (record_ao) gl::framebufferTexture2D(gl::FRAMEBUFFER, kColorAttachment2, gl::TEXTURE_2D, main_.ao, 0);
   // Depth as a texture: ambient occlusion reads it after the depth prepass.
   main_.depth = gl::createTexture();
   gl::bindTexture(gl::TEXTURE_2D, main_.depth);
@@ -216,37 +219,60 @@ bool BloomPass::resize(i32 w, i32 h) {
   gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
   gl::bindTexture(gl::TEXTURE_2D, 0);
   gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, gl::TEXTURE_2D, main_.depth, 0);
-  if (gl::checkFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE) {
+  bind_scene();
+  if (!main_.framebuffer || !main_.texture || !main_.hdr || !main_.depth || (record_ao && !main_.ao) ||
+      gl::checkFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE) {
     gl::bindFramebuffer(gl::FRAMEBUFFER, 0);
     free_targets();
     supported_ = false;
     return false;
   }
-  const i32 qw = max_of(1, w >> 2), qh = max_of(1, h >> 2), ew = max_of(1, w >> 3), eh = max_of(1, h >> 3);
-  a1_ = make_target(qw, qh, true);
-  b1_ = make_target(qw, qh, true);
-  a2_ = make_target(ew, eh, true);
-  b2_ = make_target(ew, eh, true);
+  if (glow_on_) {
+    const i32 qw = max_of(1, w >> 2), qh = max_of(1, h >> 2), ew = max_of(1, w >> 3), eh = max_of(1, h >> 3);
+    auto make = [&](Target& t, i32 width, i32 height) {
+      t = make_target(width, height, true);
+      return t.framebuffer && t.texture && gl::checkFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
+    };
+    if (!make(a1_, qw, qh) || !make(b1_, qw, qh) || !make(a2_, ew, eh) || !make(b2_, ew, eh)) {
+      gl::bindFramebuffer(gl::FRAMEBUFFER, 0);
+      free_targets();
+      supported_ = false;
+      return false;
+    }
+  }
   gl::bindFramebuffer(gl::FRAMEBUFFER, 0);
   w_ = w; h_ = h;
   return true;
 }
 
 bool BloomPass::begin(i32 width, i32 height, f64 now, bool page_hidden) {
+  // Public callers may supply an occlusion record to end().
+  return begin_scene(width, height, now, page_hidden, true);
+}
+
+bool BloomPass::begin_scene(i32 width, i32 height, f64 now, bool hidden, bool record_ao) {
   if (!options_.enabled || !supported_) return false;
-  if (!initialised_ && !init_programs()) return false;
-  if (!resize(width, height)) return false;
-  // Frame-time guard (exponential moving average of the frame interval).
-  if (last_frame_at_ > 0) {
-    const f64 dt = now - last_frame_at_;
-    if (dt < 200) frame_avg_ += (dt - frame_avg_) * 0.05;
+  const f64 dt = now - last_frame_at_;
+  if (hidden || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+    slow_since_ = 0;
+    frame_avg_ = 16;
+  } else {
+    frame_avg_ += (dt - frame_avg_) * 0.05;
+    const bool change = glow_on_ ? frame_avg_ > kDisableFrameMs : frame_avg_ < 18;
+    if (!change || options_.forced) slow_since_ = 0;
+    else if (!slow_since_) slow_since_ = now;
+    else if (now - slow_since_ >= (glow_on_ ? kDisableAfterMs : 8000)) {
+      glow_on_ = !glow_on_;
+      slow_since_ = 0;
+    }
   }
-  last_frame_at_ = now;
-  if (page_hidden) slow_since_ = 0;
-  else if (frame_avg_ > kDisableFrameMs && !options_.forced) {
-    if (!slow_since_) slow_since_ = now;
-    if (now - slow_since_ > kDisableAfterMs && glow_on_) glow_on_ = false;
-  } else slow_since_ = 0;
+  last_frame_at_ = hidden ? 0 : now;
+  if (!glow_on_ && !record_ao) {
+    if (main_.framebuffer) free_targets();
+    return false;
+  }
+  if (!initialised_ && !init_programs()) return false;
+  if (!resize(width, height, record_ao)) return false;
   bind_scene();
   return true;
 }
@@ -291,8 +317,9 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   }
   bind_unit(0, main_.texture);
   bind_unit(1, main_.hdr);
-  bind_unit(2, a1_.texture);
-  bind_unit(3, a2_.texture);
+  // Even unused sampler units must be complete on WebGL.
+  bind_unit(2, glow_on_ ? a1_.texture : main_.texture);
+  bind_unit(3, glow_on_ ? a2_.texture : main_.texture);
   combine_.use();
   gl::uniform1i(c_scene_, 0);
   gl::uniform1i(c_hdr_, 1);
@@ -306,7 +333,11 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   gl::uniform1i(c_ao_, 5);
   gl::uniform1i(c_depth_, 6);
   gl::uniform1i(c_ao_on_, occlusion ? 1 : 0);
-  if (occlusion) {
+  if (!occlusion) {
+    bind_unit(4, main_.texture);
+    bind_unit(5, main_.texture);
+    bind_unit(6, main_.depth);
+  } else {
     bind_unit(4, main_.ao);
     bind_unit(5, occlusion->texture);
     bind_unit(6, main_.depth);
@@ -335,6 +366,8 @@ void BloomPass::destroy(bool contextLost) {
   copy_.destroy(contextLost);
   combine_.destroy(contextLost);
   initialised_ = false;
+  supported_ = true;
+  last_frame_at_ = slow_since_ = 0;
 }
 
 }  // namespace kern
