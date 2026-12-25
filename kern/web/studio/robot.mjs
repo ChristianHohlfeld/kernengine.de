@@ -38,6 +38,14 @@ const ROBOT_START = {
   walked: ["walk", "On the floor with room around it: push Forward a little and let it walk 5 seconds. Stop is next to it."],
   weight: ["start", "Put the whole duck with its battery on a kitchen scale and enter what it shows."],
 };
+// (a duck that does not calibrate itself - self_calib_ready in the daemon's hello -: its zeros and its IMU by hand)
+const ROBOT_START_BY_HAND = {
+  zero: ["zero", ["Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.",
+                  "Press Release all and put the duck into its zero pose by hand: legs straight, head level.",
+                  "Under Zero calibration: Select all, then Calibrate selected."],
+         [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
+  imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
+};
 const ROBOT_STATUS_BITS = {0: "voltage", 1: "encoder", 2: "temperature", 3: "current", 5: "load"};
 const ROBOT_DEG = 180 / Math.PI;
 const robotStore = {
@@ -702,7 +710,7 @@ export class RobotPanel {
     // gamepad, camera, sound, updates, power. Everything for setting up and looking inside - servos, zeros, IMU,
     // registers, Wi-Fi, logs ... - stays behind one button ("Setting up and tools"); a step of the first start that
     // needs one of them opens it (go()).
-    const everyday = ["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"];
+    const everyday = ["start", "self", "link", "walk", "pad", "camera", "audio", "power"];
     const tools = [...this.host.querySelectorAll(".sec")].filter(s => !everyday.includes(s.dataset.rsec));
     for (const id of everyday) this.host.append(this.host.querySelector(`[data-rsec="${id}"]`));
     const more = document.createElement("button");
@@ -1186,11 +1194,13 @@ export class RobotPanel {
   selfShown(c) {
     const el = this.el, phase = c?.phase || "idle", runs = phase === "joints" || phase === "back" || phase === "stand";
     this.stayAwake(runs);
-    const key = JSON.stringify([c, !!this.info]);
+    // Locked for a real duck (docs/selbstkalibrierung.md "Gesperrt"): also where its daemon would still do it.
+    const locked = !!this.info && !(this.info.self_calib_ready ?? this.info.virtual);
+    const key = JSON.stringify([c, !!this.info, locked]);
     if (key === this.selfKey) return;
     this.selfKey = key;
     const joint = n => String(n || "").replace(/_/g, " ");
-    el.rbSelfSay.textContent = tr({
+    el.rbSelfSay.textContent = locked && !runs && phase !== "done" ? tr("Locked for now: nothing stops the turn of the head, and its cable could wind up and tear. It comes back when it is safe.") : tr({
       idle: "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about five minutes. Then stand it on its feet.",
       joints: "It moves joint after joint to both ends. Leave it lying.",
       back: "All joints found. Leave it lying a moment longer.",
@@ -1202,7 +1212,7 @@ export class RobotPanel {
     el.rbSelfSay.classList.toggle("ask", phase === "stand");
     el.rbSelfBar.hidden = phase !== "joints";
     if (phase === "joints") el.rbSelfBar.value = c.progress;
-    el.rbSelfGo.hidden = runs;
+    el.rbSelfGo.hidden = runs || locked;
     el.rbSelfGo.disabled = !this.info;
     el.rbSelfStop.hidden = !runs;
     el.rbSelfUndo.hidden = phase !== "done" || !c.undo;
@@ -1262,7 +1272,7 @@ export class RobotPanel {
       `<p class="tr-note">${escHtml(tr("Open the link the installer printed at its end, on this device (on the duck: sudo kern-duck shows it again). It is the duck's own Kern Studio and connects by itself."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
     let next = on;   // the first step not done yet is the next one
     for (const c of list) {
-      const [section, hint, doors = [[section, "Open"]]] = ROBOT_START[c.key] || [];
+      const [section, hint, doors = [[section, "Open"]]] = (!(this.info?.self_calib_ready ?? this.info?.virtual ?? false) && ROBOT_START_BY_HAND[c.key]) || ROBOT_START[c.key] || [];
       const how = Array.isArray(hint) ? `<ol class="rb-how">${hint.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol>` : `<p class="tr-note">${escHtml(tr(hint || ""))}</p>`;
       if (!section) continue;
       const mine = next && !c.done && c.key !== "pad";   // (the gamepad is optional: it never holds the others up)

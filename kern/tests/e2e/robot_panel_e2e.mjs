@@ -125,12 +125,12 @@ check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL h
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
 // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
 const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "power"]) &&
       /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
 await page.click("#rbMore");
-check((await shown()).length === 9, "... and one hides them again");
+check((await shown()).length === 8, "... and one hides them again");
 // The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
 const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
   name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
@@ -465,6 +465,16 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     const says = () => pg.textContent("#rbSelfSay");
     await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7], lying: "back", imu_deg: 12});
     check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
+    // a real duck has no such button (docs/selbstkalibrierung.md "Gesperrt") - one whose daemon says so, and one with a
+    // daemon from before that would still do it -, and its first start says how to do it by hand
+    const real = await pg.evaluate(() => {
+      const r = window.KernStudio.robot, was = {...r.info};
+      const look = info => { r.info = info; r.selfShown(r.last?.self_calib); r.renderStart(); return {go: !document.querySelector("#rbSelfGo").hidden, says: document.querySelector("#rbSelfSay").textContent, start: document.querySelector("#rbStart").textContent}; };
+      const {self_calib_ready, ...before} = was;
+      const out = [look({...was, self_calib_ready: false}), look({...before, virtual: false}), look(was)];
+      return out;
+    });
+    check(real.slice(0, 2).every(x => !x.go && /^Locked for now: nothing stops the turn of the head/.test(x.says) && !/press Calibrate/.test(x.start)) && real[2].go, `a real duck: locked, and why (${JSON.stringify(real.map(x => [x.go, x.says.slice(0, 40)]))})`);
     await pg.click("#rbSelfGo");
     check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);
     check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");
