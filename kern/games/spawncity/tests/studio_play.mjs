@@ -201,10 +201,10 @@ check(!!placed && played > 0.03, `the game stands in the editor and is seen: the
     const arm = controls.buttons.find(b => b.id === "arm");
     await finger(0, 5, arm.x + arm.w / 2, arm.y + arm.h / 2);
     await finger(2, 5, arm.x + arm.w / 2, arm.y + arm.h / 2);
-    const armed = await until(label => { const b = (window.KernStudio.status?.projectPlay?.touch?.buttons || []).find(b => b.id === "arm"); return b && (b.on || b.label !== label) && b; }, 10000, arm.label);
-    // (when it does not: what the game shows then - its texts and its buttons. The check fails now and then on the CI,
-    // also with a tap that the game is sure to see (Input keeps a finger for the frame it came down in); what the
-    // game is doing at that moment - its flight controller calibrates after the drone is placed - is not known yet.)
+    const armed = await until(label => { const b = (window.KernStudio.status?.projectPlay?.touch?.buttons || []).find(b => b.id === "arm"); return b && (b.on || b.label !== label) && b; }, 60000, arm.label);
+    // (a minute: the game draws a frame or two a second on the CI's software GL, and arms some of its own time after the
+    // tap. With 10 s the check failed now and then, and on 25.12.2026 the buttons read right after it said ARMED. When it
+    // does fail: what the game shows then - its texts and its buttons.)
     const shows = armed ? null : await page.evaluate(() => { const p = window.KernStudio.status?.projectPlay || {}; return {widgets: (p.widgets || []).map(w => `${w.id}: ${String(w.text || "").slice(0, 60)}`), buttons: (p.touch?.buttons || []).map(b => `${b.id}=${b.label}${b.on ? "*" : ""}`)}; });
     check(!!armed, `a tap on ARM arms the drone (${JSON.stringify(armed || arm)}${shows ? "; the game shows " + JSON.stringify(shows) : ""})`);
   }
