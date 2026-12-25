@@ -212,7 +212,8 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    **Neuer Weg: optisch** (25.12.2026, Vorgabe von Chris): Die Suche nach Anschlägen ist beendet; der Zweig
    `feat/bounded-calibration` liegt beiseite und kommt nicht nach `main`. Die Ente liegt kraftlos, das Telefon macht vier
    schräge Bilder, ein Löser findet alle Nullpunkte. In der Simulation 0,4° im Mittel, 1,0° schlimmstenfalls mit Markern in
-   gedruckten Sitzen; das Laufnetz verträgt 1° je Gelenk ohne Folgen. Als Nächstes: ohne Marker an gerenderten Bildern.
+   gedruckten Sitzen; das Laufnetz verträgt 1° je Gelenk ohne Folgen. Ohne Marker, an den Kanten der Teile, ebenso gut, wo der Löser
+   ankommt; manchmal verrennt sich ein Bein (erkennbar). Als Nächstes: der Start, dann echte Fotos.
    Zahlen und Reihenfolge: `kern/docs/selbstkalibrierung.md`, „Der optische Weg“.
    **Selbstkalibrierung** (25.12.2026; Chris: „Auto-Calibrate, Auto-IMU“, „ich will nichts tun“): Panel, „Kalibrieren“ –
    Ente auf den Rücken, ein Knopf; sie drückt jedes Gelenk sacht gegen beide Enden (`robot::StopProbe`, dieselben

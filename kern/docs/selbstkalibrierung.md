@@ -90,8 +90,14 @@ Bis 1° je Gelenk merkt man nichts, ab 2° läuft sie langsamer, ab 3° kommt si
 vor/zurück, Knie und Fußgelenk. Das ist die Grenze, an der ein Verfahren gemessen wird; von Hand geklebte Marker liegen
 mit 1,6° (95 %) darüber.
 
-**Offen, in dieser Reihenfolge:** (1) ohne Marker, an den Kanten der gedruckten Teile, gegen Marker – beides an
-gerenderten Bildern mit Verdeckung, Kabeln und falschem Startwert; (2) Schnabel und Einbaulage der IMU (eine unabhängige
+**Ohne Marker geht es auch, noch nicht jedes Mal.** Versuch vom 25.12.2026 (noch nicht im Repository): vier gerenderte
+Bilder einer Ente mit Druckfehlern, Getriebespiel, Kabeln, anderen Farben und anderem Licht; der Löser zeichnet das Modell
+und sucht dessen Kanten in den Bildern. Wo er ankommt (Seeds 1, 2, 3, 5, 7; Start 6° bis 12° falsch), bleiben rund 0,5° im
+Mittel und höchstens 1,3°, so gut wie mit Markern in Sitzen. Bei Seed 0 und 8 (Start bis 12° falsch) verrennt sich ein
+Bein. Das ist zu sehen: Bei einer richtig gefundenen Ente liegen 73 bis 78 % der Kanten, wo das Bild sie hat, bei einem
+verrannten Bein 7 bis 51 %.
+
+**Offen, in dieser Reihenfolge:** (1) der Start: jede Ente finden oder ablehnen; dann echte Fotos; (2) Schnabel und Einbaulage der IMU (eine unabhängige
 geometrische Referenz; die Schwerkraft allein sieht das Gieren nicht); (3) die Kamera in Kern Studio und der Löser als
 Funktion der Engine, an der nur Geometrie, Marker, Gelenke und Grenzen vom Roboter kommen; (4) Messung an einer echten
 Ente gegen eine zweite, unabhängige Messung.
