@@ -434,7 +434,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     let seq = 1000;
     const op = (name, args) => new Promise(r => { const n = ++seq; waiting.set(n, r); ws.send(JSON.stringify({seq: n, op: name, ...args})); });
     const says = () => pg.textContent("#rbSelfSay");
-    await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, 0, 5, -11, 2, 8, -14, 10], lying: "back", imu_deg: 12});
+    await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7], lying: "back", imu_deg: 12});
     check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
     await pg.click("#rbSelfGo");
     check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);

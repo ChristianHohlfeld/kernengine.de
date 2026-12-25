@@ -5,7 +5,7 @@ Ente. **Auf einer echten Ente ist es noch nicht gelaufen.**
 
 ## Für den Menschen
 
-Roboter-Panel, **Kalibrieren**: Ente auf den Rücken legen, Knopf drücken. Sie bewegt etwa vier Minuten lang ein Gelenk
+Roboter-Panel, **Kalibrieren**: Ente auf den Rücken legen, Knopf drücken. Sie bewegt etwa fünf Minuten lang ein Gelenk
 nach dem anderen. Dann steht im Panel groß, dass man sie auf die Füße stellen soll (der Bildschirm des Telefons bleibt so lange an); sie merkt selbst, dass sie steht, und ist fertig.
 *Stopp* oder *Alle loslassen* beendet es jederzeit; danach lässt sich die Kalibrierung davor zurückholen. Nach einer
 nachgezogenen Schraube oder einem neu angesetzten Bein: noch einmal.
@@ -42,19 +42,22 @@ hingelegt, Sensoren mit Rauschen.
 
 | Ente | Gelenke, schlechtestes | IMU |
 |---|---|---|
-| Seeds 3, 4, 5; bis 10° | 0,09° | 0,28° |
-| Seeds 6, 7; bis 20° und 30° | 0,10° | 0,07° |
-| Seeds 3, 8, 9; bis 10° und 20°, andere Servos (`hd1910-b`) | 0,09° | 0,22° |
-| Seeds 15, 24, 13; bis 60°, 120°, 170° | 0,08° | 0,36° |
-| Seeds 21, 22, 23; bis 179° – völlig verdreht, eine mit `hd1910-b` | 0,08° | 0,19° |
+| Seeds 3, 8; bis 10°, die zweite mit anderen Servos (`hd1910-b`) | 0,11° | 0,14° |
+| Seed 9; bis 30°, `hd1910-b` | 0,34° | 0,22° |
+| Seeds 15, 13; bis 60° und 170° | 0,03° | 0,14° |
+| Seeds 21, 22, 23; bis 179° – völlig verdreht, eine mit `hd1910-b` | 0,06° | 0,19° |
+
+Alle 14 Gelenke der Beine, des Halses und des Kopfs, auch das Drehen des Kopfs.
 
 An der virtuellen Ente (`calibrates_itself`), deren Servos wie echte nur eine Umdrehung zählen: Gelenke bis 179°, IMU
 170° verdreht, danach liest jedes Gelenk auf 0,07° richtig; mittendrin gestoppt, liest jedes wie vorher.
 
 ## Was es nicht tut
 
-- **Das Drehen des Kopfs** (`head_yaw`) und der Schnabel bleiben, wie sie sind: Die Enden der Kopfdrehung liegen 170°
-  außen, und die Kabel des Kopfs drehen mit. Ist sein Nullpunkt kalibriert, blickt der Kopf währenddessen nach vorn. Auf einer Ente, die nie kalibriert war, gilt ihre Stellung beim Start als Null: Kopf nach vorn, Schnabel zu.
+- **Der Schnabel** wird mit eingemessen, hält aber nichts auf: Kein Netz benutzt ihn. Seine Enden sind die Anschläge
+  des Modells, in der Simulation ist er nicht mitgefahren.
+- **Kabel**: Der Kopf dreht einmal bis an beide Anschläge (170° je Seite, der Weg des Modells), mit derselben
+  Kraftleiter wie alle Gelenke. Hält ihn vorher etwas auf, widersprechen sich die Enden, und nichts wird geschrieben.
 - **Ein schiefer Boden** geht in die Einbaulage ein. Von einer ruhigen Hand unterscheidet es den Stand daran, dass die
   Schwerkraft drei Sekunden lang auf ein halbes Grad stillsteht.
 - **Eine falsche Richtung** (`direction`) sieht es nicht: Beide Enden tauschen dann nur.

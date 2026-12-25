@@ -15,7 +15,8 @@
 
 namespace kern::robot {
 
-constexpr i32 kProbeJoints = 14;  // the model's joints (without the beak): legs 0-4 and 9-13, neck and head 5-8
+constexpr i32 kProbeJoints = 15;  // the model's 14 joints - legs 0-4 and 9-13, neck and head 5-8 - and the beak, 14
+constexpr i32 kProbeBeak = 14;
 
 /// What the simulated duck measures (rad, the model's angles): the ends of each joint's travel by these very moves
 /// with every zero right, how its joints lie at rest on its back, and gravity in the trunk's frame lying there and
@@ -40,9 +41,8 @@ class StopProbe {
   enum class Result : u8 { open, good, disagree, no_end, kept };
 
   /// `present`: the joints as reported now. `probed`: which joints to move against their ends (the others hold
-  /// still, their result is `kept`). `held`: where those are held (as reported; none: where they are) - they go
-  /// there first: with the head turned aside the neck's ends are not the model's.
-  void begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table = kStopTable, const f32* held = nullptr);
+  /// still, their result is `kept`).
+  void begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table = kStopTable);
   /// One tick: the joints as reported in, what they are told out (both in what the servos understand: the angle
   /// plus its error). False: done - every joint at rest, the goals hold it there.
   bool tick(const f32 reported[kProbeJoints], f32 goal[kProbeJoints]);
@@ -57,6 +57,7 @@ class StopProbe {
   f32 mismatch(i32 j) const { return mismatch_[j]; }
   f32 low(i32 j) const { return low_[j]; }       // as reported
   f32 high(i32 j) const { return high_[j]; }
+  /// Every joint found but, at most, the beak: no network uses it, a duck walks without it.
   bool all_good() const;
 
  private:
@@ -65,7 +66,7 @@ class StopProbe {
   bool press(f32 reported, f32 way, f32& end);
   StopTable table_{};
   bool probed_[kProbeJoints] = {};
-  f32 goal_[kProbeJoints] = {}, held_[kProbeJoints] = {}, error_[kProbeJoints] = {}, mismatch_[kProbeJoints] = {}, low_[kProbeJoints] = {}, high_[kProbeJoints] = {};
+  f32 goal_[kProbeJoints] = {}, error_[kProbeJoints] = {}, mismatch_[kProbeJoints] = {}, low_[kProbeJoints] = {}, high_[kProbeJoints] = {};
   Result result_[kProbeJoints] = {};
   f32 mark_ = 0, sum_ = 0;
   i32 joint_ = -1, pass_ = 0, ticks_ = 0, still_ = 0, steps_ = 0, all_ = 1;

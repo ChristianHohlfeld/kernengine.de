@@ -693,6 +693,12 @@ TEST(robot_self_calibration_by_ends_and_gravity) {
   StopProbe p;
   const kern::f32 force = run(p);
   CHECK(p.all_good() && p.progress() == 1.0f && p.result(7) == Result::kept);
+  // (the beak alone may be missing: a duck walks without it - any other joint may not)
+  block_high[kProbeBeak] = 0.2f;
+  run(p);
+  CHECK(p.all_good() && p.result(kProbeBeak) == Result::disagree);
+  body();
+  run(p);
   CHECK(force <= StopProbe::kLeads[0] + 0.03f);   // (joints that agree are never pushed harder than the first try)
   for (int j = 0; j < kProbeJoints; ++j) if (j != 7) { CHECK(p.result(j) == Result::good); CHECK_NEAR(p.error(j), error[j], 1e-3); }
   // blocked halfway: the two ends disagree, tried harder, refused - the others are found all the same
@@ -706,17 +712,6 @@ TEST(robot_self_calibration_by_ends_and_gravity) {
   block_low[9] = -100; block_high[9] = 100;
   run(p);
   CHECK(!p.all_good() && p.result(9) == Result::no_end && p.result(10) == Result::good);
-  // a joint that is not probed goes where it is to be held, no faster than the others move, before the first one does
-  {
-    body();
-    kern::f32 at[kProbeJoints] = {}, goal[kProbeJoints], held[kProbeJoints] = {};
-    at[7] = 1.3f;
-    p.begin(at, probed, kStopTable, held);
-    kern::f32 last = 1.3f, step = 0;
-    int ticks = 0;
-    while (p.joint() < 0 && ++ticks < 1000) { p.tick(at, goal); step = std::max(step, std::fabs(goal[7] - last)); last = at[7] = goal[7]; }
-    CHECK(at[7] == 0 && step < 0.025f && ticks > 60);
-  }
   // gravity in two attitudes through a mounting that is off gives that mounting, whatever it is
   for (const kern::f64 deg : {0.0, 8.0, 90.0, 179.0}) {
     const kern::f64 h = deg * 3.14159265358979 / 360, turn[4] = {std::cos(h), 0.6 * std::sin(h), 0.0, 0.8 * std::sin(h)}, old[4] = {0.70710678118654752, 0, 0.70710678118654752, 0};

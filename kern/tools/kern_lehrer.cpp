@@ -498,7 +498,7 @@ int zero_table(const Options& o) {
   const robot::StopTable t = lehrer::make_stop_table(model);
   auto row = [](const char* name, const f32* v, int n) { std::printf("    {"); for (int i = 0; i < n; ++i) std::printf("%s%.5ff", i ? ", " : "", static_cast<double>(v[i])); std::printf("},  // %s\n", name); };
   std::printf("// Written by kern_lehrer --nullpunkte-tabelle (servos %s): the ends of the joints' travel, rad.\nconst StopTable kStopTable = {\n", model.name.c_str());
-  row("low", t.low, 14); row("high", t.high, 14); row("rest", t.rest, 14); row("gravity on its back", t.gravity_back, 3); row("gravity standing", t.gravity_standing, 3);
+  row("low", t.low, robot::kProbeJoints); row("high", t.high, robot::kProbeJoints); row("rest", t.rest, robot::kProbeJoints); row("gravity on its back", t.gravity_back, 3); row("gravity standing", t.gravity_standing, 3);
   std::printf("};\n");
   return 0;
 }
@@ -524,7 +524,7 @@ int zero_study(const Options& o) {
   truth.mount = Quat{axis[0] * sn, axis[1] * sn, axis[2] * sn, std::cos(half)};
   const robot::StopTable& table = robot::kStopTable;
   bool probed[14];
-  for (int j = 0; j < 14; ++j) probed[j] = j != 7;   // (as on the duck: the head's turn is left alone, docs/selbstkalibrierung.md)
+  for (bool& b : probed) b = true;
   f32 took = 0;
   const robot::StopProbe p = lehrer::simulate_stops(truth, real, table, probed, seed + 1, &took);
   std::printf("self-calibration study: errors up to %.1f deg, seed %llu, model servos %s, the duck's %s, %.0f s of moves\n%-16s %8s %8s %8s %8s   (deg)\n", static_cast<double>(o.zero_error_deg),
@@ -532,7 +532,6 @@ int zero_study(const Options& o) {
   static const char* const said[] = {"open", "good", "DISAGREE", "NO END", "kept"};
   double worst = 0;
   int good = 0;
-  if (!probed[7]) truth.joint[7] = 0;
   lehrer::ZeroError after = truth;
   for (int j = 0; j < 14; ++j) {
     const double left = (p.error(j) - truth.joint[j]) * 57.2957795;
@@ -541,7 +540,7 @@ int zero_study(const Options& o) {
     if (p.result(j) == robot::StopProbe::Result::good) { worst = std::max(worst, std::fabs(left)); ++good; }
   }
   // (a duck with a joint not found is not calibrated: nothing is written, it is not stood on its feet)
-  if (!p.all_good()) { std::printf("study: %d of 13 joints good, the worst of them %.2f deg off; not all found - refused\n", good, worst); return worst <= 2.0 ? 4 : 3; }
+  if (!p.all_good()) { std::printf("study: %d of 14 joints good, the worst of them %.2f deg off; not all found - refused\n", good, worst); return worst <= 2.0 ? 4 : 3; }
   f64 back[3], standing[3], mount[4], off = 0;
   const f64 none[4] = {1, 0, 0, 0};
   lehrer::simulate_gravity(false, after, real, seed + 2, back);
@@ -550,7 +549,7 @@ int zero_study(const Options& o) {
   // (found: sensor -> trunk; the truth is the sensor's turn against the trunk - the same turn)
   const f64 d = std::fabs(mount[0] * truth.mount.w + mount[1] * truth.mount.x + mount[2] * truth.mount.y + mount[3] * truth.mount.z);
   const double mount_left = 2 * std::acos(std::min(1.0, d)) * 57.2957795;
-  std::printf("study: %d of 13 joints good, the worst of them %.2f deg off; imu mount was %.1f deg off, %.2f left (angle check %.2f)\n", good, worst, 2 * static_cast<double>(half) * 57.2957795, mount_left, off);
+  std::printf("study: %d of 14 joints good, the worst of them %.2f deg off; imu mount was %.1f deg off, %.2f left (angle check %.2f)\n", good, worst, 2 * static_cast<double>(half) * 57.2957795, mount_left, off);
   return worst <= 2.0 && mount_left <= 2.0 ? 0 : 3;
 }
 

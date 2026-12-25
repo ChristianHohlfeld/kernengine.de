@@ -1711,7 +1711,7 @@ void micro_duck_look_at(const f64 target_in_trunk[3], f64 neck, f64 out[4]) {
 }
 
 MicroDuckJoint micro_duck_joint(i32 joint) {
-  if (joint < 0 || joint >= kJoints) return {};
+  if (joint < 0 || joint > kJoints) return {};   // (kJoints: the beak, behind the 14 of the policies)
   const DuckLinkDef& l = kDuckLinks[joint + 1];
   return {l.lower, l.upper, l.home};
 }

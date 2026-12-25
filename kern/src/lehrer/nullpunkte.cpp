@@ -24,14 +24,16 @@ robot::StopProbe simulate_stops(const ZeroError& e, const game::ServoProfile& se
     for (i32 j = 0; j < kActions; ++j) somewhere[j] = env.observation()[6 + j] + chance.uniform(-0.4f, 0.4f);
     for (i32 t = 0; t < 40; ++t) env.step(somewhere);
   }
-  f32 reported[kActions], goal[kActions], action[kActions];
+  f32 reported[robot::kProbeJoints] = {}, goal[robot::kProbeJoints], action[kActions];   // (the beak: not in this simulation)
   auto read = [&] {
     for (i32 j = 0; j < kActions; ++j)
       reported[j] = env.observation()[6 + j] + home(j) + e.joint[j] + (as_laid_down ? chance.uniform(-sensor.joint_pos, sensor.joint_pos) : 0.0f);
   };
   robot::StopProbe probe;
   read();
-  probe.begin(reported, probed, table);
+  bool with_beak[robot::kProbeJoints] = {};
+  for (i32 j = 0; j < kActions; ++j) with_beak[j] = probed[j];
+  probe.begin(reported, with_beak, table);
   i32 ticks = 0;
   for (; ticks < 50 * 600; ++ticks) {
     const bool on = probe.tick(reported, goal);
@@ -74,6 +76,12 @@ robot::StopTable make_stop_table(const game::ServoProfile& servo) {
       t.high[j] = game::micro_duck_joint(j).upper;
     }
   }
+  // the beak hangs on the head alone, nothing but its own stops ends its travel; a joint gives about as much at them
+  // as the others do (measured on those: 0.004 rad)
+  const game::MicroDuckJoint beak = game::micro_duck_joint(robot::kProbeBeak);
+  t.low[robot::kProbeBeak] = beak.lower - 0.004f;
+  t.high[robot::kProbeBeak] = beak.upper + 0.004f;
+  t.rest[robot::kProbeBeak] = beak.home;
   bool all[kActions];
   for (bool& b : all) b = true;
   // (its zeros are right: what the probe finds is where the ends are. A second time from the ends found, so the

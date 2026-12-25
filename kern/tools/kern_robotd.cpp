@@ -1014,7 +1014,7 @@ class Daemon {
   Brain brain;
   std::unique_ptr<Robot> robot;
 
-  static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints: the 15 without the beak
+  static i32 model_joint(i32 j) { return j < 9 ? j : j == kProbeBeak ? 9 : j + 1; }   // the model's 14 joints, and behind them the beak
 
   std::string start_brain() {
     if (self.active()) return "the duck is calibrating itself: wait, or stop it";
@@ -1275,7 +1275,6 @@ class Daemon {
     StopProbe probe;
     Calibration read_as;            // the present calibration without its limits: the ends lie at them
     f32 goal[kProbeJoints] = {};
-    f64 beak = 0, head = 0;         // where these two stood as it began
     f64 back[3] = {}, sum[3] = {}, last[3] = {};
     i32 n = 0, misses = 0, waited = 0;
     f64 off_deg = 0, turned_deg = 0, seen_ms = 0;
@@ -1289,7 +1288,6 @@ class Daemon {
   SelfCalib self;
   std::map<u8, f64> virtual_zero;   // op virtual_body: where each joint's true zero is on its encoder
   f64 self_asked = -1e18;         // when it last said that it does not lie on its back
-  static constexpr i32 kHeadTurn = 7;   // the model's head_yaw: left alone (its ends lie 170 degrees out, the head's cables turn with it)
   std::string self_calib_backup() { return state_dir + "/calibration-before-self.toml"; }
 
   // A servo counts one turn, 0..4095, and takes no goal outside it. A joint put together turned far round has an end
@@ -1326,7 +1324,7 @@ class Daemon {
   /// Gives the servo of the model's joint `j` another middle: where it reads `pos` now it reads `to` after.
   std::string recentre(i32 j, i32 to) {
     const u8 id = kJointIds[model_joint(j)];
-    if (++self.times[id] > 8) return std::string(kJointNames[model_joint(j)]) + " turns on and on: nothing stops it, look whether its horn is loose";
+    if (++self.times[id] > 24) return std::string(kJointNames[model_joint(j)]) + " turns on and on: nothing stops it, look whether its horn is loose";
     const ServoBackup before = ops->backup(id);
     if (!before.ok) return "servo " + std::to_string(id) + " does not answer";
     if (!self.offsets.count(id)) self.offsets[id] = static_cast<u16>(before.offset);
@@ -1392,22 +1390,17 @@ class Daemon {
         return "by its IMU the duck does not lie on its back: lay it down so and press Calibrate again";
       }
     }
-    if (const f64 turn = s.positions[model_joint(kHeadTurn)]; std::fabs(turn) > kStopTable.high[kHeadTurn] + 0.09) return "the head is turned too far round: turn it by hand to look ahead";
     ops->release_speed(Span<const u8>(present));
     const std::vector<u8> bad = robot->arm(Span<const u8>(present), Gains{ops->gains.kp, ops->gains.kd, ops->gains.limit});
     if (!bad.empty()) { robot->torque_off(Span<const u8>(present)); return "could not arm servo " + std::to_string(bad[0]); }
     ops->halted = false;
-    f32 now[kProbeJoints], held[kProbeJoints];
+    f32 now[kProbeJoints];
     bool probed[kProbeJoints];
-    for (i32 j = 0; j < kProbeJoints; ++j) { now[j] = held[j] = static_cast<f32>(s.positions[model_joint(j)]); probed[j] = j != kHeadTurn; }
-    // the head looks ahead meanwhile, where its zero is known (as it does when the duck walks)
-    if (cal.joint(kJointIds[model_joint(kHeadTurn)])->calibrated) held[kHeadTurn] = 0;
-    self.beak = s.positions[9];
-    self.head = now[kHeadTurn];
+    for (i32 j = 0; j < kProbeJoints; ++j) { now[j] = static_cast<f32>(s.positions[model_joint(j)]); probed[j] = true; }
     self_asked = -1e18;
     brain.low_from = -1;
     self.seen_ms = mono_ms();
-    self.probe.begin(now, probed, kStopTable, held);
+    self.probe.begin(now, probed);
     self.phase = SelfCalib::Phase::joints;
     log("calibration", "info", "self-calibration: the joints, one after the other, against both ends");
     return "";
@@ -1461,7 +1454,8 @@ class Daemon {
       if (const i32 was = self.was_joint; was >= 0 && was != self.probe.joint() && self.probe.result(was) == StopProbe::Result::good) {
         const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(was)]);
         const f64 a = rad_to_raw(cj, self.probe.low(was)), b = rad_to_raw(cj, self.probe.high(was));
-        if (min_of(a, b) < 424 || max_of(a, b) > 3671) {   // (37 degrees each side: the controller presses past an end)
+        // (the head's turn takes nearly the whole turn: in the middle is as good as it gets)
+        if ((min_of(a, b) < 424 || max_of(a, b) > 3671) && std::fabs((a + b) / 2 - 2048) > 30) {   // (37 degrees each side: the controller presses past an end)
           const std::string why = recentre(was, static_cast<i32>(std::lround(rad_to_raw(cj, now[was]) + 2048 - (a + b) / 2)));
           if (!why.empty()) { self_calib_end(why); return; }
           self.was_joint = self.probe.joint();
@@ -1523,7 +1517,6 @@ class Daemon {
     }
     f64 goals[kJoints];
     for (i32 j = 0; j < kProbeJoints; ++j) goals[model_joint(j)] = self.goal[j];
-    goals[9] = self.beak;
     robot->write(goals);
   }
   std::string write_self_calib(const f64 mount[4]) {
@@ -1542,16 +1535,6 @@ class Daemon {
     for (i32 i = 0; i < 4; ++i) { same += mount[i] * cal.imu_mount_quat[i]; next.imu_mount_quat[i] = mount[i]; }
     self.turned_deg = 2 * std::acos(min_of(1.0, std::fabs(same))) * 57.29577951308232;
     next.imu_mount_verified = next.motion_enabled = true;
-    // The two joints no end tells: on a duck that never had them calibrated, where they stand is their zero - it was
-    // laid down with its head looking ahead and its beak closed. Calibrated once, they stay as they are.
-    for (const i32 k : {static_cast<i32>(model_joint(kHeadTurn)), 9}) {
-      JointCalibration& c = next.joints[static_cast<std::size_t>(k)];
-      if (c.calibrated) continue;
-      const f64 zero = rad_to_raw(c, k == 9 ? self.beak : self.head);
-      if (!(zero >= 0 && zero <= 4095)) continue;
-      c.zero_raw = static_cast<i32>(std::lround(zero));
-      c.calibrated = true;
-    }
     if (!write_file_atomic(self_calib_backup(), format_calibration(cal))) return "cannot keep the calibration before it in " + state_dir;
     const Calibration before = cal;
     cal = next;
@@ -1578,7 +1561,11 @@ class Daemon {
       o.set("id", static_cast<i32>(kJointIds[model_joint(j)]));
       o.set("name", kJointNames[model_joint(j)]);
       o.set("result", results[static_cast<i32>(self.probe.result(j))]);
-      o.set("deg", std::round(self.probe.error(j) * 572.9577951308232) / 10);
+      // (against the middle its servo had as it began)
+      const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(j)]);
+      const auto moved = self.moved.find(cj.id);
+      const f64 deg = (self.probe.error(j) - (moved == self.moved.end() ? 0.0 : raw_to_rad(cj, cj.zero_raw + moved->second))) * 57.29577951308232;
+      o.set("deg", std::round(deg * 10) / 10);
       rows.push(std::move(o));
     }
     r.set("joints", std::move(rows));

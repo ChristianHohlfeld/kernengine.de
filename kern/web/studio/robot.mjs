@@ -1100,7 +1100,7 @@ export class RobotPanel {
     this.selfKey = key;
     const joint = n => String(n || "").replace(/_/g, " ");
     el.rbSelfSay.textContent = tr({
-      idle: "Lay the duck on its back, its head looking ahead, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.",
+      idle: "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about five minutes. Then stand it on its feet.",
       joints: "It moves joint after joint to both ends. Leave it lying.",
       back: "All joints found. Leave it lying a moment longer.",
       stand: "Now stand the duck on its feet on level ground and let go. It notices by itself.",
@@ -1115,7 +1115,7 @@ export class RobotPanel {
     el.rbSelfGo.disabled = !this.info;
     el.rbSelfStop.hidden = !runs;
     el.rbSelfUndo.hidden = phase !== "done" || !c.undo;
-    el.rbSelfJoints.textContent = phase === "done" ? `${tr("Corrected")}: ` + c.joints.filter(j => j.result === "good").map(j => `${joint(j.name)} ${j.deg > 0 ? "+" : ""}${j.deg}°`).join(", ") + `, IMU ${c.mount_deg}°` : "";
+    el.rbSelfJoints.textContent = phase === "done" ? `${tr("Corrected")}: ` + c.joints.filter(j => j.result === "good").map(j => `${joint(j.name)} ${j.deg > 0 ? "+" : ""}${j.deg}°`).join(", ") + `, IMU ${c.mount_deg}°` + (c.joints.some(j => j.name === "mouth" && j.result !== "good") ? `. ${tr("The beak was not found and stays as it was; the duck walks without it.")}` : "") : "";
     // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
     if (phase === "done" && this.selfPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
     this.selfPhase = phase;
