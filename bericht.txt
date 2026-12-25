@@ -1,10 +1,37 @@
-Bericht von mag, 2026-12-25 06:53:19 UTC
-Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
-Trainer gebaut: 
+Bericht von mag, 2026-12-25 07:07:45 UTC
+Checkout: 20bf2b90ece6c74db644d1cb11257e8d08ae0657
+Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Dienst (/v1/info)
-
+{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "f44503730945df5c39460ec23c316cbec322d554", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
+{
+ "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
+ "state": "stopped",
+ "message": "Stopped; latest network and checkpoint kept",
+ "stats": {
+  "iteration": 3526,
+  "steps": 345942912,
+  "episodes": 102,
+  "meanReturn": 28.694433212280273,
+  "meanLength": 1000,
+  "meanStd": 0.31113240122795105,
+  "collectSeconds": 11.843522171,
+  "learnSeconds": 6.411175992,
+  "sps": 5374.616393212176,
+  "snapshot": true
+ },
+ "networkIteration": 3526,
+ "workers": 56,
+ "gpus": 2,
+ "total": 6000,
+ "envs": 73,
+ "taskKind": "velstand",
+ "build": "3221960f4401b5ffab96b10322dfc4946b65e7a8",
+ "interrupted": false,
+ "created": 1797588405.0318406
+}
+{"task": "velstand", "iterations": 6000, "envs": 73, "seed": 1, "initStd": 0.2, "servo": "hd1910", "endAfterPasses": 3, "endNotBefore": 1400, "robotMass": 0.82, "goOnFrom": "56b2f8ad-68d8-5b42-ba82-728defd6e778"}
 
 == GPUs
 =================================== Temperature ====================================
@@ -22,8 +49,8 @@ GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 27.0
-GPU[2]		: Temperature (Sensor junction) (C): 27.0
+GPU[2]		: Temperature (Sensor edge) (C): 26.0
+GPU[2]		: Temperature (Sensor junction) (C): 28.0
 GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
@@ -62,21 +89,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-23 21:31 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 21:36 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 21:38 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 21:43 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 21:45 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 21:50 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 21:52 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 21:57 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 21:59 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 22:04 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 22:06 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 22:11 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 22:13 the build of 12a1b19 gives no trainer's id (its probe, above)
-2026-12-23 22:18 building 12a1b19 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-23 22:20 the build of 12a1b19 gives no trainer's id (its probe, above)
+2026-12-25 06:53 building 20bf2b9 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-25 06:57 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-25 06:57 running 20bf2b9, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
