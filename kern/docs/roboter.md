@@ -313,6 +313,9 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
     sich das Panel selbst. Scheitert es, steht der letzte Satz des Installers da.
   - Kennt der Daemon einen Befehl der Seite nicht (die Seite von kernengine.de ist neuer als die Ente), sagt das Panel,
     dass das Update fehlt.
+  Neu geladen werden muss dafür nichts: Das Panel sucht jede Minute und beim Zurückkommen nach einer neuen Version,
+  verbindet sich nach dem Update von selbst, und die Seite holt ihre eigene neue Version, sobald die Ente sie gerade
+  nicht braucht (kein Laufen, keine Kalibrierung, kein Update).
 - **Kamera**: ein Standbild (`/robot/camera.jpg`, `rpicam-still` oder `ffmpeg` mit v4l2, `--camera`).
 - **Lautsprecher und Mikrofon**: die Stimme der Ente aus Kerns `audio/duck_voice` (Pollens Synthesizer),
   Sprache über `espeak-ng`, Mikrofonpegel (ALSA, `--audio`).

@@ -890,6 +890,7 @@ class Daemon {
     Value s = Value::object();
     s.set("t", "state");
     s.set("rows", joint_rows(got, st, tq));
+    if (update_started && can_update()) s.set("updating", true);   // (every device's page follows it, whoever started it)
     // (the board's answer checked before anything of it is shown, recorded or solved with - ImuDecoder::decode_reply;
     // an answer that is not valid is said with its reason, not shown as data)
     ImuData d;

@@ -211,18 +211,23 @@
     var key = "kernUpdateTries:" + sha, tries = 0, last = 0;
     try { var v = (sessionStorage.getItem(key) || "0:0").split(":"); tries = +v[0] || 0; last = +v[1] || 0;
       if (tries >= 2 && Date.now() - last > 120000) tries = 0;
-      sessionStorage.setItem(key, (tries + 1) + ":" + Date.now()); } catch (e) {}
+    } catch (e) {}
     if (tries >= 2) { showPill(); return; }
     reloading = true;
-    window.__kernReloadForUpdate = true;
     var jobs = [];
     try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations)
       jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.update().catch(function () {}); })); })); } catch (e) {}
     Promise.race([Promise.all(jobs), new Promise(function (r) { setTimeout(r, 1500); })]).then(function () {
+      // The server is asked once more right before: a duck that installs an update ends its own web server for a
+      // moment, and a page that loads then is the browser's error page. No answer, or work begun meanwhile: later.
+      return fetch("./build.json?t=" + Date.now(), {cache: "no-store", credentials: "same-origin"}).then(function (r) { if (!r.ok || !safe()) throw 0; });
+    }).then(function () {
+      try { sessionStorage.setItem(key, (tries + 1) + ":" + Date.now()); } catch (e) {}
+      window.__kernReloadForUpdate = true;
       var u = new URL(location.href);
       u.searchParams.set("v", sha.slice(0, 12));
       location.replace(u.toString());
-    });
+    }, function () { reloading = false; });
   }
   function showPill() {
     if (pill && pill.isConnected) { if (Date.now() - (+pill.dataset.later || 0) > 600000) pill.hidden = false; return; }
@@ -265,6 +270,7 @@
   window.addEventListener("pageshow", function (e) { if (e.persisted) check("resume"); });
   window.addEventListener("focus", function () { check("focus"); });
   window.addEventListener("online", function () { check("resume"); });
+  window.addEventListener("kern-check-version", function () { check("resume"); });  // the Roboter panel: a duck answered (again)
   setInterval(function () { check("interval"); }, 60000);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", function () { tag(null); check("load"); });
   else { tag(null); check("load"); }

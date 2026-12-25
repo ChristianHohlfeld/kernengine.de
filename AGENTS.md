@@ -248,6 +248,12 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    an. Die Version ist eine Zahl, die mit jedem Merge wächst (`kern/tools/build_version.sh`), und steht im Daemon selbst:
    Vorher galt die `build.json` neben ihm, und das Panel sagte „aktuell“, während noch der alte Daemon lief
    (`kern/docs/roboter.md`, „Updates“). Geprüft an der virtuellen Ente mit nachgestelltem systemd; an der echten nicht.
+   Ohne Neuladen (25.12.2026; Chris: „ohne manuellen Page-Refresh“): Das Panel sucht jede Minute, beim Zurückkommen und
+   mit dem Netz nach einer neuen Version (vorher nur beim Verbinden). Eine Verbindung, auf der nichts mehr kommt, baut es
+   selbst neu auf (`watchConnection`). Ein Update gilt als fertig, sobald ein anderer Build spricht als vorher, und jedes
+   Gerät folgt ihm (`updating` im Zustand). Die Seite selbst wartet mit ihrer eigenen neuen Version, solange die Ente sie
+   braucht (`RobotPanel.busy`), fragt den Server unmittelbar vor dem Laden noch einmal und öffnet das Panel danach wieder.
+   `robot_panel_e2e.mjs` prüft beides.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

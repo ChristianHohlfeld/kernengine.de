@@ -567,9 +567,8 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const line = () => pg.locator("#rbUpd").textContent().catch(() => "");
   await open();
   check(await until(async () => await line() === "Version 11 (24.12.2026) · aktuell", 60000) && await pg.locator("#rbUpdApply").isHidden(), `the card says which version the duck has, and that it is up to date (${await line()})`);
-  published = neu;
-  await open();
-  check(await until(async () => await line() === "Installiert: Version 11 (24.12.2026)\nNeu: Version 12 (25.12.2026)", 60000), `a newer one: the card says what is installed and what is new (${JSON.stringify(await line())})`);
+  published = neu;   // (the page stays as it is: it looks every minute)
+  check(await until(async () => await line() === "Installiert: Version 11 (24.12.2026)\nNeu: Version 12 (25.12.2026)", 90000), `a newer one, without a reload: the card says what is installed and what is new (${JSON.stringify(await line())})`);
   const seen = await pg.evaluate(() => { const b = document.querySelector("#rbUpdApply").getBoundingClientRect(), go = document.querySelector("#rbGo").getBoundingClientRect(), card = document.querySelector("#rbCard").getBoundingClientRect();
     return {inside: b.top >= 0 && b.bottom <= innerHeight && b.right <= card.right, above: b.bottom <= go.top, h: Math.round(b.height), goInside: go.bottom <= innerHeight, text: document.querySelector("#rbUpdApply").textContent}; });
   check(seen.inside && seen.above && seen.goInside && seen.h >= 44 && seen.text === "Update installieren", `... its button is on the phone's screen at once, above Start, a finger's size (${JSON.stringify(seen)})`);
@@ -581,14 +580,56 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   check(await until(async () => /^Das Update hat nicht geklappt\. \(curl: \(6\) Could not resolve host\)\n/.test(await line()), 20000) && await pg.locator("#rbUpdApply").isVisible(), `an update that did not go through is said, with why, and can be tried again (${JSON.stringify(await line())})`);
   await pg.tap("#rbUpdApply");
   check(await until(() => fs.existsSync(unit)), "(once more)");
+  check(await pg.evaluate(() => window.KernStudio.training), "the page waits with its own new version while the duck installs one");
+  published = {sha: "d00d9999d00d", version: 13, date: "2026-12-26"};   // (published while version 12 was being installed)
   duck.kill();
   await new Promise(r => duck.once("exit", r));
   duck = start(neu, http);
-  check(await until(async () => await line() === "Version 12 (25.12.2026) · aktuell", 60000), `the new daemon speaks: the panel is connected again by itself and says the new version (${await line()})`);
+  check(await until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 60000), "the new daemon speaks: the panel is connected again by itself");
   fs.unlinkSync(unit);
+  check(await until(async () => await line() === "Installiert: Version 12 (25.12.2026)\nNeu: Version 13 (26.12.2026)", 60000), `... says the version it has now, and the one published meanwhile, not a failure (${JSON.stringify(await line())})`);
+  published = neu;
+  check(await until(async () => await line() === "Version 12 (25.12.2026) · aktuell", 90000) && !await pg.evaluate(() => window.KernStudio.training), `... and that it is up to date (${await line()})`);
+  // a duck that falls silent without closing its connection (its Wi-Fi gone): the page finds out and connects again
+  duck.kill("SIGSTOP");
+  check(await until(async () => !/Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 45000), "a duck that says nothing any more is not shown as connected");
+  duck.kill("SIGCONT");
+  check(await until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 45000), "... and is connected again by itself when it answers");
   await phone.close();
   duck.kill();
   check(errors.length === 0, "no page errors while updating" + (errors.length ? ": " + errors.join(" | ") : ""));
+}
+
+// The page's own new version (index.html): it loads itself anew, never onto a server that is just gone (a duck that
+// installs an update ends its own web server for a moment), and the Roboter panel is open again afterwards.
+{
+  const mine = "aaaaaaa1", theirs = "bbbbbbb2", html = fs.readFileSync(path.resolve("generated/studio.html"), "utf8").replace(/^<!--BUILD_SHA:[^>]*-->/, "");
+  const fresh = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true, serviceWorkers: "block"});
+  let served = mine, asked = 0, loads = 0, gone = false;
+  await fresh.route(u => u.pathname === "/generated/studio.html", r => { loads++; return r.fulfill({status: 200, contentType: "text/html", body: `<!--BUILD_SHA:${served}-->` + html}); });
+  await fresh.route(u => u.pathname === "/generated/build.json", r => {
+    asked++;
+    if (served === mine && asked === 1) return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: mine})});
+    // (the first answer says a new version is there; asked again right before loading it, the server is gone)
+    if (!gone) { gone = true; return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})}); }
+    if (served === mine) return r.abort();
+    return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})});
+  });
+  const pg = await fresh.newPage();
+  pg.on("pageerror", e => errors.push(e.message));
+  await pg.goto(`${base}/generated/studio.html?lang=de`);
+  await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  await pg.evaluate(() => window.KernStudio.robot.toggle(true));
+  await pg.evaluate(() => dispatchEvent(new Event("kern-check-version")));
+  await new Promise(r => setTimeout(r, 4000));
+  check(gone && asked >= 3 && loads === 1 && await pg.evaluate(() => !!window.KernStudio), `a new version whose server is gone at that moment: the page stays (${asked} asked, ${loads} loaded)`);
+  served = theirs;
+  await pg.evaluate(() => dispatchEvent(new Event("kern-check-version")));
+  check(await until(() => loads === 2, 15000), "... and loads it by itself once the server answers");
+  await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  check(await until(async () => await pg.evaluate(() => window.KernStudio.robot.open)) && await pg.locator("#robotPanel").isVisible(), "the Roboter panel is open again on the new version");
+  await fresh.close();
+  check(errors.length === 0, "no page errors with the page's own new version" + (errors.length ? ": " + errors.join(" | ") : ""));
 }
 
 await browser.close();
