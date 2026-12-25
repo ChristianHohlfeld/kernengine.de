@@ -130,7 +130,7 @@ check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link",
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
 await page.click("#rbMore");
-check((await shown()).length === 8, "... and one hides them again");
+check((await shown()).length === 9, "... and one hides them again");
 // The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
 const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
   name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
