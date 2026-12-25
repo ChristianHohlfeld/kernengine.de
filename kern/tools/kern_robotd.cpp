@@ -931,6 +931,7 @@ class Daemon {
     s.set("idle", idle.on);
     s.set("halted", ops->halted);
     s.set("moving", move.on);
+    if (!held.key.empty() && !ops->halted) s.set("held_pose", held_state(got, st));
     s.set("walking", brain.on);
     s.set("driver", static_cast<f64>(driver));
     s.set("guide", guide_state());
@@ -1007,8 +1008,76 @@ class Daemon {
     move.on = false;
     ops->finish_move(move.goals);
   }
-  void stop_move() { move.on = false; }
+  void stop_move() { move.on = false; held = Held{}; }
 
+  // ---- stiff in a pose, before it walks (docs/roboter.md "Steif prüfen") ---------------------------------------
+  // The duck goes slowly into the zero or the standing pose and stays there, held by its servos alone: no controller,
+  // no network. Whether its zeros are right is seen there, by eye, before anything balances on them.
+  struct Held { std::string key; Goals goals; };
+  Held held;
+  /// Why no pose of the model may be driven yet: the zeros it would be driven by. (Empty: it may.)
+  std::string zeros_open() {
+    if (const std::string why = middles_back(); !why.empty()) return why;
+    if (guide.active()) return "the duck is being calibrated: finish it, or stop it";
+    if (updating()) return "an update is being installed";
+    // (which it is, said: a file that is not read is not a file that forbids)
+    if (!cal_unread.empty()) return unread();
+    // (by the factory's zeros every joint would go somewhere else)
+    if (!is_virtual || std::getenv("KERN_VIRTUAL_LOCKED")) {
+      i32 open = 0;
+      for (const JointCalibration& j : cal.joints) open += !j.calibrated;
+      if (open) return "the duck is not calibrated yet (" + std::to_string(open) + " of 15 joints): press Calibrate first";
+    }
+    return "";
+  }
+  std::string hold_pose(const std::string& key) {
+    if (key != "zero" && key != "stand") return "key: zero or stand";
+    if (brain.on) return "the duck is on its controller: stop it first";
+    if (const std::string why = zeros_open(); !why.empty()) return why;
+    const Goals goals = ops->official_goals(key, cal);
+    std::vector<u8> ids;
+    for (const auto& [id, to] : goals) {
+      if (to < 0 || to > 4095) return "#" + std::to_string(id) + ": the pose lies outside its servo's turn - calibrate again";
+      ids.push_back(id);
+    }
+    std::vector<ServoState> st;
+    const std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(ids), st);
+    f64 volts[kJoints] = {};
+    bool ok[kJoints] = {};
+    i32 far = 0;
+    for (std::size_t k = 0; k < ids.size(); ++k) {
+      if (!got[k].second) return "not every servo answers: " + std::to_string(ids[k]);
+      ok[k] = true;
+      volts[k] = st[k].volt;
+      far = max_of(far, std::abs(goals[k].second - st[k].pos));
+    }
+    f64 supply = 0;
+    if (robotd_system::supply_volts(volts, ok, static_cast<i32>(ids.size()), supply) && supply < robotd_system::kBatteryEmptyV) return "the battery is empty: charge it first";
+    stop_move();
+    idle.on = false;
+    ops->halted = false;
+    // (stiff where it is first, then on its way: at most 40 degrees a second, two seconds at least)
+    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(present));
+    if (!t.bad.empty()) { ops->halted = true; ops->torque_off(Span<const u8>(present)); return "servo " + std::to_string(t.bad.begin()->first) + " does not take hold: " + t.bad.begin()->second; }
+    start_move(goals, max_of(2.0, far * 360.0 / 4096 / 40), true, 30);
+    held.key = key;
+    held.goals = goals;
+    log("move", "info", "stiff in the " + key + " pose, no controller");
+    return "";
+  }
+  /// How it stands in the pose: on its way, or there - and which joint is furthest from where it should be.
+  Value held_state(const std::vector<std::pair<u8, bool>>& got, const std::vector<ServoState>& st) {
+    Value r = Value::object();
+    r.set("key", held.key);
+    r.set("moving", move.on);
+    i32 worst = -1;
+    u8 which = 0;
+    for (const auto& [id, to] : held.goals)
+      for (std::size_t k = 0; k < got.size(); ++k)
+        if (got[k].first == id && got[k].second && std::abs(st[k].pos - to) > worst) { worst = std::abs(st[k].pos - to); which = id; }
+    if (worst >= 0) { r.set("worst_id", static_cast<i32>(which)); r.set("worst_deg", std::round(worst * 3600.0 / 4096) / 10); }
+    return r;
+  }
 
   // ---- the duck on Kern's controller (docs/roboter.md "Laufen") ------------------------------------
   // The real robot runs the controller Kern's simulation runs - robotd's, ported in walker.cpp: the
@@ -1061,17 +1130,7 @@ class Daemon {
 
   static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints among the 15 servos: all but the beak
   std::string start_brain() {
-    if (const std::string why = middles_back(); !why.empty()) return why;
-    if (guide.active()) return "the duck is being calibrated: finish it, or stop it";
-    if (updating()) return "an update is being installed";
-    // (which of the three it is, said: a file that is not read is not a file that forbids)
-    if (!cal_unread.empty()) return unread();
-    // (a file that allows motion while its zeros are the factory's would send every joint somewhere else)
-    if (!is_virtual || std::getenv("KERN_VIRTUAL_LOCKED")) {
-      i32 open = 0;
-      for (const JointCalibration& j : cal.joints) open += !j.calibrated;
-      if (open) return "the duck is not calibrated yet (" + std::to_string(open) + " of 15 joints): press Calibrate first";
-    }
+    if (const std::string why = zeros_open(); !why.empty()) return why;
     if (!cal.motion_enabled || !cal.imu_mount_verified) {
       const std::string which = !cal.motion_enabled && !cal.imu_mount_verified ? "motion_enabled and imu_mount_verified are" : !cal.motion_enabled ? "motion_enabled is" : "imu_mount_verified is";
       return "the calibration does not allow motion yet: " + which + " false in " + cal_note + " (both must be true, as for the replica's runtime)";
@@ -2263,6 +2322,12 @@ class Daemon {
       if (guide.active()) { guide_end("stopped"); return r; }
       stop_move();
       ops->stop(Span<const u8>(present));
+      return r;
+    }
+    if (op == "hold_pose") {
+      // {key: "zero" | "stand"}: slowly there and stiff, nothing walks ("stop" holds it where it is)
+      const std::string why = hold_pose(m["key"].as_string());
+      if (!why.empty()) return refuse(why);
       return r;
     }
     if (op == "calib_plan") {

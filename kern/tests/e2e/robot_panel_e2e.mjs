@@ -534,6 +534,15 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await until(async () => !await pg.locator("#rbGo").isDisabled()), "... and Start on the card is free");
     check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... the screen may go dark again");
     await shot("fertig");
+    // Stiff before it walks: the zero pose and the standing pose from the card, beside Start (Chris, 25.12.2026).
+    const state = () => pg.textContent("#rbCardState");
+    await pg.evaluate(() => document.querySelector("#rbCard").scrollIntoView());
+    await pg.tap("#rbZeroPose");
+    check(await until(async () => /^Fährt langsam in die Nullstellung/.test(await state())) && !await pg.locator("#rbHalt").isDisabled(), `"Nullstellung halten": it goes there slowly, Stop is free (${await state()})`);
+    check(await until(async () => /^Steif in der Nullstellung, sie läuft nicht/.test(await state()), 15000) && !await pg.evaluate(() => window.KernStudio.robot.last.walking), `... and stays there stiff, without walking (${await state()})`);
+    await shot("nullstellung");
+    await pg.tap("#rbStandPose");
+    check(await until(async () => /^Steif in der Stehposition, sie läuft nicht/.test(await state()), 15000) && !await pg.locator("#rbGo").isDisabled(), `"Stehposition halten" the same way, and Start is free after it (${await state()})`);
     await pg.tap("#rbCalUndo");
     check(await until(async () => /^Drück den Knopf/.test(await says())), "... and the calibration before can be brought back");
     await pg.tap("#rbCalOk");

@@ -441,6 +441,14 @@ const I18N_DE = {
   "nothing was pressed for 15 minutes": "15 Minuten lang wurde nichts gedrückt",
   "that joint is not confirmed yet": "Dieses Gelenk ist noch nicht eingestellt",
   "the calibration is not running": "Die Kalibrierung läuft nicht",
+  "Hold the zero pose": "Nullstellung halten", "Hold the standing pose": "Stehposition halten",
+  "Slowly into the zero pose and stiff there, without walking: look whether every joint is right": "Langsam in die Nullstellung und dort steif, ohne zu laufen: So siehst du, ob jedes Gelenk stimmt",
+  "Slowly into the standing pose and stiff there, without walking": "Langsam in die Stehposition und dort steif, ohne zu laufen",
+  "Goes slowly into the zero pose. Hold it lightly by its head.": "Fährt langsam in die Nullstellung. Halte sie leicht am Kopf.",
+  "Goes slowly into the standing pose.": "Fährt langsam in die Stehposition.",
+  "Does not get into the pose:": "Kommt nicht in die Stellung:", "Is something in its way?": "Ist etwas im Weg?",
+  "Stiff in the zero pose, it does not walk. Hold it lightly by its head and compare it with the pictures under Calibrate.": "Steif in der Nullstellung, sie läuft nicht. Halte sie leicht am Kopf und vergleiche sie mit den Bildern unter „Kalibrieren“.",
+  "Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then press Start.": "Steif in der Stehposition, sie läuft nicht. Steht sie gerade auf beiden Sohlen? Dann drück Start.",
   "Not calibrated, nothing was changed.": "Nicht kalibriert, es wurde nichts geändert.",
   "Bring back the calibration before": "Vorherige Kalibrierung zurückholen", "The calibration before is back": "Die vorherige Kalibrierung ist zurück", "Corrected": "Korrigiert",
   "released": "Alles wurde losgelassen",
@@ -815,7 +823,8 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
-  // The guided calibration (kern_robotd op "guide").
+  // The guided calibration (kern_robotd op "guide"), and stiff in a pose.
+  [/^servo (\d+) does not take hold: (.+)$/, "Servo $1 wird nicht fest: $2"],
   [/^Step (\d+) of (\d+)$/, "Schritt $1 von $2"],
   [/^Only (\d+) readings standing still \(at least (\d+)\): .*$/, "Zu wenige Messwerte im Stillstand ($1 von $2): Drück noch mal"],
   [/^The readings wobbled ([\d.]+) degrees standing still \(at most ([\d.]+)\): .*$/, "Sie hat gewackelt ($1°, höchstens $2°): Halte sie ruhig und drück noch mal"],

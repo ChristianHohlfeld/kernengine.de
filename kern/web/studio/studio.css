@@ -607,7 +607,9 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-drive { display: flex; align-items: center; gap: 12px; }
 .rb-drive > .tr-buttons { flex: 1; }
 .rb-card.driving .rb-drive > .tr-buttons { flex-direction: column; align-items: stretch; }
-.rb-card.driving #rbGo { display: none; }
+.rb-card.driving #rbGo, .rb-card.driving .rb-stiff { display: none; }
+.rb-card:not(.driving) .rb-drive { flex-wrap: wrap; }
+.rb-card .rb-stiff { flex: 1 0 100%; }
 .rb-stick { flex: none; position: relative; width: 116px; height: 116px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg1); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .rb-stick[hidden] { display: none; }
 .rb-stick > span { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--bg4); border: 1px solid var(--line); pointer-events: none; }

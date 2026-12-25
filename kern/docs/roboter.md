@@ -298,6 +298,12 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   einer Meldung auf.
 - **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
   Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
+- **Steif prüfen**, auf der Karte unter Start und Stopp (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
+  prüfen“): „Nullstellung halten“ und „Stehposition halten“ fahren die Ente langsam dorthin (höchstens 40° je Sekunde) und
+  halten sie nur mit den Servos, ohne Regler und Netz (`op: "hold_pose"`). Stopp hält sie unterwegs an. Bleibt ein Gelenk
+  mehr als 3° daneben, nennt die Karte es. Ohne 15 gesetzte Nullpunkte fährt eine echte Ente in keine Stellung. In der
+  Nullstellung hält man sie leicht am Kopf, dort kippt sie nach vorn. Ob ein Nullpunkt stimmt, sieht nur das Auge: Der
+  Servo misst gegen seinen eigenen Nullpunkt.
 - **Updates**: auf der Karte ganz oben (Chris, 25.12.2026: weit unten übersieht man sie). Dort steht die Version der
   Ente; gibt es eine neuere, stehen beide da („Installiert: Version …“, „Neu: Version …“) und der Knopf *Update
   installieren*. Die Version ist eine Zahl, die mit jedem Merge nach `main` um eins wächst, dazu der Tag

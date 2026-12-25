@@ -215,6 +215,8 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    der virtuellen Ente (`guided_calibration`) und im Browser in Telefongröße; an der echten Ente **nicht** – dort zeigt sich, wie
    genau eine Hand trifft. Verworfen und nicht wieder aufnehmen, außer Chris verlangt es: Gelenke gegen ihre Enden drücken
    (die Kopfdrehung hat keinen Anschlag, auf der echten Ente verdrehte es das Kabel) und die Kalibrierung mit Kamera.
+   Steif prüfen vor dem Laufen (25.12.2026): „Nullstellung halten“ und „Stehposition halten“ auf der Karte
+   (`hold_pose`, `kern/docs/roboter.md`); an der virtuellen Ente geprüft (`stiff_before_it_walks`), an der echten nicht.
    Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
    der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):
    Kern las die Datei Zeile für Zeile und kannte nur `[[joints]]`-Blöcke. Die FT6-Laufzeit (kissqy/microduck-kissqy,

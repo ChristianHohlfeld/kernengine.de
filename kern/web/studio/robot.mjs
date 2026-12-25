@@ -423,6 +423,15 @@ export class RobotPanel {
     // allowed in the calibration file)
     const open = this.info && !m.walking ? (this.overview?.checklist || []).filter(c => !c.done && ["imu", "motion"].includes(c.key)).length : 0;
     if (open) state = tr("Set it up first: the open steps under First start."), level = "idle";
+    // Stiff in a pose, without a controller: whether its zeros are right is seen here, before it walks.
+    const pose = this.info && !m.walking && !m.halted ? m.held_pose : null;
+    if (pose) {
+      const off = pose.worst_deg ?? 0, zero = pose.key === "zero";
+      state = pose.moving ? tr(zero ? "Goes slowly into the zero pose. Hold it lightly by its head." : "Goes slowly into the standing pose.")
+        : off > 3 ? `${tr("Does not get into the pose:")} ${this.calibName(pose.worst_id)}, ${off}°. ${tr("Is something in its way?")}`
+        : tr(zero ? "Stiff in the zero pose, it does not walk. Hold it lightly by its head and compare it with the pictures under Calibrate." : "Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then press Start.");
+      level = !pose.moving && off > 3 ? "bad" : "on";
+    }
     // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
     // the duck does, may stop it and let everything go, and takes over by one button.
     const watching = !!this.info && !!m.driver && !!this.me && m.driver !== this.me;
@@ -439,7 +448,8 @@ export class RobotPanel {
     el.rbTake.hidden = !watching;
     el.rbCard.classList.toggle("watching", watching);
     this.watching = watching;
-    el.rbHalt.disabled = !this.info || !m.walking;
+    el.rbHalt.disabled = !this.info || !m.walking && !m.held_pose?.moving;
+    el.rbZeroPose.disabled = el.rbStandPose.disabled = !this.info || !!m.walking || !!m.guide?.active || watching || !!this.updating;
     el.rbFree.disabled = !this.info;
     // (the stick: while the controller has the duck)
     const drives = !!this.info && !!m.walking && !watching;
@@ -646,7 +656,9 @@ export class RobotPanel {
       `<div class="rb-drive"><div class="rb-stick" id="rbStick" title="Drag: the duck walks and turns. Let go: it stands." hidden><span id="rbKnob"></span></div>` +
       `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
-      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
+      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div>` +
+      `<div class="tr-buttons rb-stiff"><button class="btn" id="rbZeroPose" type="button" title="Slowly into the zero pose and stiff there, without walking: look whether every joint is right">Hold the zero pose</button>` +
+      `<button class="btn" id="rbStandPose" type="button" title="Slowly into the standing pose and stiff there, without walking">Hold the standing pose</button></div></div>` +
       `<div class="tr-buttons"><button class="btn small go" id="rbTake" type="button" title="This device gets the duck's controls; the other one watches from then on" hidden>Take over</button></div>` +
       `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
       sec("start", "First start",
@@ -816,7 +828,10 @@ export class RobotPanel {
       if (this.halted && !(await this.act("torque", {on: 1}, r => this.reportTorque(r))).ok) return;
       this.act("walk", {on: 1, twist: [0, 0, 0]});
     };
-    el.rbHalt.onclick = () => { this.stickDrop?.(); el.rbWalkStop.onclick(); };
+    // (on its way into a stiff pose Stop holds it where it is; walking, it takes it off the controller)
+    el.rbHalt.onclick = () => { if (!this.walking) return this.act("stop"); this.stickDrop?.(); el.rbWalkStop.onclick(); };
+    el.rbZeroPose.onclick = () => this.act("hold_pose", {key: "zero"});
+    el.rbStandPose.onclick = () => this.act("hold_pose", {key: "stand"});
     this.initStick();
     el.rbTake.onclick = async () => { const r = await this.act("take"); if (r.ok) { this.me = r.you; this.toast(tr("This device has the duck's controls now.")); } };
     el.rbFree.onclick = () => this.act("estop");

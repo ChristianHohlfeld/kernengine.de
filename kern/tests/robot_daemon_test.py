@@ -631,6 +631,50 @@ def calibration_locked(exe):
         d.kill()
 
 
+def stiff_before_it_walks(exe):
+    """Into the zero or the standing pose, slowly and stiff, without the controller (docs/roboter.md "Steif prüfen")."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_VIRTUAL_LOCKED="1", KERN_ROBOT_PAD="none"))
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        rad = lambda: {r["id"]: r["rad"] for r in ws.op("state")["rows"]}
+        ws.op("virtual_hand", pos={"23": 2048 - 900, "13": 2048 + 600})
+        no = ws.op("hold_pose", key="zero")
+        check(not no["ok"] and "not calibrated yet" in no["error"] and not any(r.get("torque") for r in ws.op("state")["rows"]), f"not by zeros nobody has set: nothing takes hold ({no.get('error')})")
+        text = ws.op("calibration")["text"]
+        ws.op("save_calibration", text=text.replace("calibrated = false", "calibrated = true"))
+        check(ws.op("hold_pose", key="zero")["ok"], "calibrated, it goes into the zero pose - also before its file allows walking")
+        time.sleep(0.6)
+        s = ws.op("state")
+        fast = [(time.time(), rad()[23])]
+        time.sleep(0.4)
+        fast.append((time.time(), rad()[23]))
+        pace = abs(fast[1][1] - fast[0][1]) * 57.2958 / (fast[1][0] - fast[0][0])
+        check(s["held_pose"]["moving"] and not s["walking"] and all(r["torque"] for r in s["rows"]) and pace < 60, f"on its way: every joint stiff, slowly, no controller ({pace:.0f} deg/s)")
+        time.sleep(3)
+        s = ws.op("state")
+        check(not s["held_pose"]["moving"] and s["held_pose"]["worst_deg"] < 0.5 and not s["walking"] and max(abs(v) for v in rad().values()) < 0.02, f"there: every joint at zero, held, not walking ({s['held_pose']})")
+        ws.op("hold_pose", key="stand")
+        time.sleep(0.5)
+        check(ws.op("stop")["ok"] and "held_pose" not in ws.op("state") and all(r["torque"] for r in ws.op("state")["rows"]), "Stop on the way: it stays stiff where it is")
+        at = rad()
+        time.sleep(0.6)
+        check(max(abs(a - b) for a, b in zip(at.values(), rad().values())) < 0.01, "... and goes no further")
+        ws.op("hold_pose", key="stand")
+        time.sleep(3)
+        s = ws.op("state")
+        check(s["held_pose"]["key"] == "stand" and s["held_pose"]["worst_deg"] < 0.5 and abs(rad()[22] + 0.4579) < 0.01 and abs(rad()[24] - 0.453) < 0.01, f"the standing pose, the same way ({s['held_pose']})")
+        ws.op("estop")
+        s = ws.op("state")
+        check("held_pose" not in s and not any(r.get("torque") for r in s["rows"]), "Release all lets it go")
+        check(allow_motion(ws) and ws.op("hold_pose", key="stand")["ok"], "stiff again")
+        time.sleep(2.5)
+        check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"] and "held_pose" not in ws.op("state") and not ws.op("hold_pose", key="zero")["ok"], "Start takes it onto the controller from there; on it no stiff pose")
+    finally:
+        d.kill()
+
+
 def middles_back(exe):
     """A calibration that broke off while it wrote gives the servos their old middles back; while one has not taken
     it, nothing moves by the calibration file - it was written for the old ones."""
@@ -1018,6 +1062,7 @@ def main():
     one_driver(exe)
     updates(exe)
     calibration_locked(exe)
+    stiff_before_it_walks(exe)
     middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
