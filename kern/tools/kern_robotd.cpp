@@ -61,7 +61,6 @@
 #include "kern/gfx/renderer.h"
 #include "kern/lehrer/kalibrierung.h"
 #include "kern/robot/robot.h"
-#include "kern/robot/self_calib.h"
 #include "robotd_system.h"
 
 // (tools/robotd_build.cpp: which build this program is)
@@ -276,7 +275,7 @@ bool reads_or_stops(const std::string& op, const Value& m) {
   if (op == "access") return !m["tailscale"].truthy();            // (how a set-up stands: read; starting one: changed)
   if (op == "weight") return !m.has("kg");
   if (op == "ai_config") return !m["set"].is_object();
-  if (op == "self_calib") { const std::string what = m["do"].as_string(); return what.empty() || what == "stop"; }   // (how it stands: read; start, undo: changed)
+  if (op == "guide") { const std::string what = m["do"].as_string(); return what.empty() || what == "stop"; }   // (how it stands: read; its steps: changed)
   return false;
 }
 
@@ -872,7 +871,7 @@ class Daemon {
   Value state() {
     // (the board at the place it answers at - Robot::read; silent there for three seconds of states while nothing
     // drives: asked for again at both places)
-    if (imu_silent >= 30 && !brain.on && !move.on && !self.active()) find_imu();
+    if (imu_silent >= 30 && !brain.on && !move.on && !guide.active()) find_imu();
     const std::vector<u8> ids = state_ids(Span<const u8>(present), imu_place);
     const std::size_t board_at = imu_place == ImuPlace::first ? 0 : ids.size() - 1, servos_at = imu_place == ImuPlace::first ? 1 : 0;
     const f64 asked_ms = bus->wire().now_ms();
@@ -933,7 +932,7 @@ class Daemon {
     s.set("moving", move.on);
     s.set("walking", brain.on);
     s.set("driver", static_cast<f64>(driver));
-    if (self.phase != SelfCalib::Phase::idle) s.set("self_calib", self_calib_state());
+    s.set("guide", guide_state());
     if (brain.on) {
       s.set("walk_ticks", static_cast<f64>(brain.ticks));
       s.set("driving", brain.driving);
@@ -1058,11 +1057,10 @@ class Daemon {
   Brain brain;
   std::unique_ptr<Robot> robot;
 
-  static i32 model_joint(i32 j) { return j < 9 ? j : j == kProbeBeak ? 9 : j + 1; }   // the model's 14 joints, and behind them the beak
 
   std::string start_brain() {
     if (const std::string why = middles_back(); !why.empty()) return why;
-    if (self.active()) return "the duck is calibrating itself: wait, or stop it";
+    if (guide.active()) return "the duck is being calibrated: finish it, or stop it";
     if (updating()) return "an update is being installed";
     // (which of the three it is, said: a file that is not read is not a file that forbids)
     if (!cal_unread.empty()) return unread();
@@ -1309,108 +1307,78 @@ class Daemon {
     robot->write(goals);
     ++brain.ticks;
   }
-  // ---- the duck calibrates itself (docs/selbstkalibrierung.md) ----------------------------------------------
-  // One operation, two things for the person: lay the duck on its back and start; stand it on its feet when it
-  // asks. Lying, it presses joint after joint against both ends (robot::StopProbe - the very moves the simulated
-  // duck was measured with); then it takes the home pose with the zeros found and waits until it feels itself
-  // standing still; gravity in the two attitudes gives the IMU's mounting. Only when every check holds is the
-  // calibration written - the file before it is kept, `undo` brings it back. Anything else: nothing is written.
-  struct SelfCalib {
-    enum class Phase { idle, joints, back, stand, done, failed } phase = Phase::idle;
-    std::string text;               // why it failed
-    StopProbe probe;
-    Calibration read_as;            // the present calibration without its limits: the ends lie at them
-    f32 goal[kProbeJoints] = {};
-    f64 back[3] = {}, sum[3] = {}, last[3] = {};
-    i32 n = 0, misses = 0, waited = 0;
-    f64 off_deg = 0, turned_deg = 0, seen_ms = 0;
-    std::map<u8, u16> offsets;      // the servos given another middle on the way: their offset registers before
-    std::map<u8, i32> moved;        // ... and by how much their readings changed since (steps)
-    std::map<u8, i32> times;
-    i32 was_joint = -1;
-    bool fast = false;              // the virtual duck in a test: the same ticks, not waited for
-    bool active() const { return phase == Phase::joints || phase == Phase::back || phase == Phase::stand; }
+  // ---- the guided calibration (docs/kalibrieren.md) ----------------------------------------------------------
+  // A person sets the zeros, one joint after the other: the duck held by its head in the air, everything is frozen
+  // where it hangs after a countdown; then one joint at a time is free, is put as its picture shows, made fast, set
+  // finely by quarter degrees and confirmed. Every other joint is stiff meanwhile - that is what makes it possible with
+  // two hands. The order goes from the trunk outward: each joint is set against a part that is right already. At the
+  // end the duck stands on the table, both soles flat; then its IMU's mounting from standing still and four tilts.
+  // Nothing moves by itself but what is asked for by a quarter degree, no angle of the calibration is used, and
+  // nothing is written before the very end: only then does the calibration allow motion.
+  struct Guide {
+    enum class Phase { idle, lift, joint, closing, held, table, still, tilt, ask, done, failed } phase = Phase::idle;
+    i32 at = 0;                     // which joint of kGuideOrder
+    i32 tilt = 0;                   // which of kGuideTilts
+    f64 until = 0;                  // a countdown's end
+    f64 seen_ms = 0, touched_ms = 0, look_ms = 0;
+    std::map<u8, i32> zero;         // where each confirmed joint's zero is on its servo
+    i32 frozen = 0, goal = 0;       // the joint in hand: where it was made fast, and where it is held now
+    std::string text, note;         // why it ended; what to do differently in this step
+    Value mount;                    // what the four tilts gave
+    bool active() const { return phase != Phase::idle && phase != Phase::done && phase != Phase::failed; }
   };
-  SelfCalib self;
-  std::map<u8, f64> virtual_zero;   // op virtual_body: where each joint's true zero is on its encoder
-  f64 self_asked = -1e18;         // when it last said that it does not lie on its back
-  std::string self_calib_backup() { return state_dir + "/calibration-before-self.toml"; }
+  Guide guide;
+  // left leg, right leg, neck and head, the beak
+  static constexpr u8 kGuideOrder[kJoints] = {20, 21, 22, 23, 24, 10, 11, 12, 13, 14, 30, 31, 32, 33, 34};
+  static constexpr const char* kGuideTilts[4] = {"fwd", "back", "left", "right"};
+  static constexpr f64 kGuideLiftMs = 10000, kGuideCloseMs = 3000, kGuideStillMs = 2500;
+  static constexpr i32 kGuideNudge = 3;        // a quarter of a degree (a step is 0.088)
+  static constexpr i32 kGuideNudgeMost = 57;   // ... five degrees at most from where the hand left it
+  bool guide_fast = false;                     // the virtual duck in a test: countdowns a twentieth as long
 
-  // A servo counts one turn, 0..4095, and takes no goal outside it. A joint put together turned far round has an end
-  // beyond that turn: the servo is given another middle where the joint stands (its offset register, by the zero
-  // calibration's own operation), and the moves go on. The calibration file fits the old middles until it is
-  // written: the offsets before are kept in a file first, and brought back when it ends without having written -
-  // also by the daemon's next start, should the power go (self_calib_recover).
-  std::string self_calib_offsets() { return state_dir + "/self-calibration-offsets.json"; }
-  bool keep_self_offsets(bool open) {
+  std::string calibration_before() { return state_dir + "/calibration-before.toml"; }
+  // The servos' middles from before a calibration that has not been written to its end. (The file's name is from the
+  // self-calibration this one replaced: a duck on which that one broke off still gets its middles back.)
+  std::string offsets_file() { return state_dir + "/self-calibration-offsets.json"; }
+  bool keep_offsets(const std::map<u8, u16>& offsets, const std::map<u8, i32>& moved_by, bool open) {
     Value o = Value::object(), before = Value::object(), moved = Value::object();
-    for (const auto& [id, off] : self.offsets) before.set(std::to_string(id), static_cast<i32>(off));
-    for (const auto& [id, by] : self.moved) moved.set(std::to_string(id), by);
+    for (const auto& [id, off] : offsets) before.set(std::to_string(id), static_cast<i32>(off));
+    for (const auto& [id, by] : moved_by) moved.set(std::to_string(id), by);
     o.set("open", open); o.set("virtual", is_virtual); o.set("offsets", std::move(before)); o.set("moved", std::move(moved));
-    return write_file_atomic(self_calib_offsets(), json::stringify(o, 1));
+    return write_file_atomic(offsets_file(), json::stringify(o, 1));
   }
   /// The offsets of the kept file back into the servos. False: one did not take it (the file stays).
-  bool restore_self_offsets(const Value& kept) {
+  bool restore_offsets(const Value& kept) {
     bool all = true;
     for (const auto& [id, off] : kept["offsets"].members()) {
       std::string why;
       if (ops->undo_one(static_cast<u8>(std::atoi(id.c_str())), static_cast<u16>(off.as_number()), &why)) continue;
       all = false;
-      log("calibration", "warn", "#" + id + ": the middle before the self-calibration was not brought back: " + why);
+      log("calibration", "warn", "#" + id + ": the middle before the calibration was not brought back: " + why);
     }
-    if (all) ::remove(self_calib_offsets().c_str());
+    if (all) ::remove(offsets_file().c_str());
     return all;
   }
-  /// Every servo counts from the middle the calibration file was written for. A self-calibration that ended without
-  /// writing brings the old ones back; should one not have taken it, it is tried again here, before anything moves by
+  /// Every servo counts from the middle the calibration file was written for. A calibration that broke off while it
+  /// wrote brings the old ones back; should one not have taken it, it is tried again here, before anything moves by
   /// that file - with another middle a joint would go to another place than it says.
   std::string middles_back() {
     std::string text;
     Value kept;
-    if (self.active() || !read_file(self_calib_offsets(), text)) return "";
-    if (!json::parse(text, kept)) return "it is not known whether every servo has its middle back: " + self_calib_offsets() + " cannot be read";
+    if (!read_file(offsets_file(), text)) return "";
+    if (!json::parse(text, kept)) return "it is not known whether every servo has its middle back: " + offsets_file() + " cannot be read";
     if (!kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return "";
-    if (!restore_self_offsets(kept)) return "not every servo has its middle back from before the self-calibration";
-    log("calibration", "info", "every servo has its middle back from before the self-calibration");
+    if (!restore_offsets(kept)) return "not every servo has its middle back from before the calibration";
+    log("calibration", "info", "every servo has its middle back from before the calibration");
     return "";
   }
-  void self_calib_recover() {
+  void middles_recover() {
     std::string text;
     Value kept;
-    if (!read_file(self_calib_offsets(), text) || !json::parse(text, kept) || !kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return;
-    std::fprintf(stderr, "kern_robotd: a self-calibration was cut off: the servos' middles before it %s\n", restore_self_offsets(kept) ? "are back" : "are NOT all back");
-  }
-  /// Gives the servo of the model's joint `j` another middle: where it reads `pos` now it reads `to` after.
-  std::string recentre(i32 j, i32 to) {
-    const u8 id = kJointIds[model_joint(j)];
-    if (++self.times[id] > 24) return std::string(kJointNames[model_joint(j)]) + " turns on and on: nothing stops it, look whether its horn is loose";
-    const ServoBackup before = ops->backup(id);
-    if (!before.ok) return "servo " + std::to_string(id) + " does not answer";
-    if (!self.offsets.count(id)) self.offsets[id] = static_cast<u16>(before.offset);
-    if (!keep_self_offsets(true)) return "cannot keep the servos' middles in " + state_dir;
-    const CalibResult c = ops->calibrate_one(id, before, to);
-    if (!c.ok) return "servo " + std::to_string(id) + " did not take another middle (" + c.why + ")";
-    const i32 by = to - c.pre;
-    self.moved[id] += by;
-    const JointCalibration& cj = *self.read_as.joint(id);
-    if (j < kProbeJoints) self.probe.shift(j, static_cast<f32>(raw_to_rad(cj, cj.zero_raw + by)));
-    ops->release_speed(Span<const u8>(&id, 1));
-    log("calibration", "info", "#" + std::to_string(id) + ": its servo counts from another middle now (" + std::to_string(by) + " steps)");
-    return "";
+    if (!read_file(offsets_file(), text) || !json::parse(text, kept) || !kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return;
+    std::fprintf(stderr, "kern_robotd: a calibration was cut off: the servos' middles before it %s\n", restore_offsets(kept) ? "are back" : "are NOT all back");
   }
 
-  void self_calib_end(const std::string& why) {
-    if (!self.offsets.empty()) {
-      std::string text;
-      Value kept;
-      if (read_file(self_calib_offsets(), text) && json::parse(text, kept)) restore_self_offsets(kept);
-    }
-    self.phase = SelfCalib::Phase::failed;
-    self.text = why;
-    ops->halted = true;
-    ops->torque_off(Span<const u8>(present));
-    log("calibration", "warn", "self-calibration: " + why + " - everything released, nothing written");
-  }
   /// The build this program is: {sha, version, date} - null when it was not built from a commit. (The tests' virtual
   /// duck is the build they say: KERN_VIRTUAL_BUILD="<commit> <version> <date>".)
   Value running_build() const {
@@ -1438,232 +1406,325 @@ class Daemon {
     if (update_started && robotd_system::run({"systemctl", "is-active", "--quiet", "kern-robot-update.service"}, out, 5) != 0) update_started = false;
     return update_started;
   }
-  /// Not on a real duck (25.12.2026, docs/selbstkalibrierung.md "Gesperrt"): it presses each joint until its end stops
-  /// it, and the head's turn has none - the probe would turn it up to a turn and three quarters, with its cable. The
-  /// ends the simulation measured are the model's limits, which nothing on the printed parts makes.
-  /// (KERN_VIRTUAL_LOCKED: the tests' virtual duck, locked as a real one.)
-  bool self_calib_ready() const { return is_virtual && !std::getenv("KERN_VIRTUAL_LOCKED"); }
-
-  std::string start_self_calib() {
-    if (!self_calib_ready()) return "the self-calibration is locked: the head's turn has no end that stops it, its cable would wind up";
+  void guide_end(const std::string& why) {
+    imu_recording.clear();
+    guide.phase = Guide::Phase::failed;
+    guide.text = why;
+    guide.zero.clear();
+    ops->halted = true;
+    ops->torque_off(Span<const u8>(present));
+    log("calibration", "warn", "calibration: " + why + " - everything released, nothing written");
+  }
+  void guide_wait(Guide::Phase phase, f64 ms) {
+    guide.phase = phase;
+    guide.until = mono_ms() + (guide_fast ? ms / 20 : ms);
+  }
+  std::string guide_start() {
     if (!cal_unread.empty()) return unread();
     if (updating()) return "an update is being installed";
     if (brain.on) return "the duck is on its controller: stop it first";
-    if (self.active()) return "the self-calibration is running";
+    if (guide.active()) return "the calibration is running";
+    if (const std::string why = middles_back(); !why.empty()) return why;
     stop_move();
     idle.on = false;
-    self = SelfCalib{};
-    self.read_as = cal;
-    for (JointCalibration& j : self.read_as.joints) j.has_limits = false;
-    robot = std::make_unique<Robot>(*bus, self.read_as);
-    robot->set_imu_place(imu_place);
-    Sensors s;
-    if (!robot->read(s)) {
-      if (!s.imu_ok) { find_imu(); robot->set_imu_place(imu_place); }
-      if (!robot->read(s)) {
-        std::string missing;
-        for (i32 i = 0; i < kJoints; ++i) if (!s.joint_ok[i]) missing += (missing.empty() ? "" : ", ") + std::to_string(kJointIds[i]);
-        return missing.empty() ? "the IMU board's data is not usable (" + robot->imu().refused() + ")" : "not every servo answers: " + missing;
-      }
+    std::string missing;
+    std::vector<ServoState> st;
+    const std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(kGuideOrder, kJoints), st);
+    f64 volts[kJoints] = {};
+    bool ok[kJoints] = {};
+    for (i32 k = 0; k < kJoints; ++k) {
+      if (!got[k].second) missing += (missing.empty() ? "" : ", ") + std::to_string(kGuideOrder[k]);
+      else { ok[k] = true; volts[k] = st[k].volt; }
     }
-    // (four samples, as the controller's start: the decoder's median of three knows nothing before them, its first
-    // answer is "upright" whatever the duck does)
-    for (i32 k = 0; k < 3; ++k) {
-      bus->wire().sleep_ms(20);
-      if (!robot->read(s) && !s.imu_ok) return "the IMU board's data is not usable (" + robot->imu().refused() + ")";
-    }
+    if (!missing.empty()) return "not every servo answers: " + missing;
     f64 supply = 0;
-    if (robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) return "the battery is empty: charge it first";
-    // (an IMU whose mounting is known says whether it lies on its back; one that is not says nothing about that)
-    if (cal.imu_mount_verified) {
-      f64 d = 0;
-      for (i32 i = 0; i < 3; ++i) d += s.imu.gravity[i] * kStopTable.gravity_back[i];
-      // (but a mounting that is wrong is what this is for: who presses again has looked)
-      if (d < 0.8 && !(mono_ms() - self_asked < 120000)) {
-        self_asked = mono_ms();
-        return "by its IMU the duck does not lie on its back: lay it down so and press Calibrate again";
-      }
-    }
-    ops->release_speed(Span<const u8>(present));
-    const std::vector<u8> bad = robot->arm(Span<const u8>(present), Gains{ops->gains.kp, ops->gains.kd, ops->gains.limit});
-    if (!bad.empty()) { robot->torque_off(Span<const u8>(present)); return "could not arm servo " + std::to_string(bad[0]); }
+    if (robotd_system::supply_volts(volts, ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) return "the battery is empty: charge it first";
+    guide = Guide{};
+    guide.seen_ms = guide.touched_ms = mono_ms();
     ops->halted = false;
-    f32 now[kProbeJoints];
-    bool probed[kProbeJoints];
-    for (i32 j = 0; j < kProbeJoints; ++j) { now[j] = static_cast<f32>(s.positions[model_joint(j)]); probed[j] = true; }
-    self_asked = -1e18;
-    brain.low_from = -1;
-    self.seen_ms = mono_ms();
-    self.probe.begin(now, probed);
-    self.phase = SelfCalib::Phase::joints;
-    log("calibration", "info", "self-calibration: the joints, one after the other, against both ends");
+    ops->torque_off(Span<const u8>(present));   // (the legs hang)
+    guide_wait(Guide::Phase::lift, kGuideLiftMs);
+    log("calibration", "info", "calibration: held by its head - everything is frozen after the countdown");
     return "";
   }
-  void tick_self_calib() {
-    using Phase = SelfCalib::Phase;
-    if (ops->halted) { self_calib_end("released"); return; }
+  /// The servo's reading, of five a few milliseconds apart: their mean, when they agree to half a degree.
+  bool guide_read(u8 id, i32& pos, std::string& why) {
+    i32 lo = 1 << 30, hi = -(1 << 30), sum = 0;
+    for (i32 k = 0; k < 5; ++k) {
+      std::vector<ServoState> st;
+      if (!bus->states(Span<const u8>(&id, 1), st)[0].second) { why = "servo " + std::to_string(id) + " does not answer: once more"; return false; }
+      lo = min_of(lo, st[0].pos); hi = max_of(hi, st[0].pos); sum += st[0].pos;
+      if (k < 4) bus->wire().sleep_ms(15);
+    }
+    if (hi - lo > 6) { why = "it still moves: hold the duck still, then once more"; return false; }
+    pos = static_cast<i32>(std::lround(sum / 5.0));
+    return true;
+  }
+  void guide_free(i32 at) {
+    guide.at = at;
+    guide.zero.erase(kGuideOrder[at]);
+    guide.note.clear();
+    guide.phase = Guide::Phase::joint;
+    ops->torque_off(Span<const u8>(&kGuideOrder[at], 1));
+  }
+  /// The first joint not confirmed yet is next; none left: onto the table.
+  void guide_next() {
+    guide.note.clear();
+    for (i32 k = 0; k < kJoints; ++k)
+      if (!guide.zero.count(kGuideOrder[k])) { guide_free(k); return; }
+    guide.phase = Guide::Phase::table;
+  }
+  void guide_tilt(i32 k) {
+    guide.tilt = k;
+    guide.phase = Guide::Phase::tilt;
+    imu_samples[kGuideTilts[k]].clear();
+    imu_recording = kGuideTilts[k];
+  }
+  Value guide_solve() {
+    ImuSolveOptions o;
+    o.mode = "full";
+    o.has_old_mount = true;
+    for (int i = 0; i < 4; ++i) o.old_mount[i] = cal.imu_mount_quat[i];
+    o.old_verified = cal.imu_mount_verified;
+    return solve_imu_mount(imu_samples, o);
+  }
+  /// "OK" of the step it is in. Empty: taken; else what is not right yet (the step stays).
+  std::string guide_ok() {
+    using Phase = Guide::Phase;
+    const u8 id = kGuideOrder[guide.at];
+    std::string why;
+    if (guide.phase == Phase::joint) { guide_wait(Phase::closing, kGuideCloseMs); return ""; }
+    if (guide.phase == Phase::held) {
+      i32 pos = 0;
+      if (!guide_read(id, pos, why)) return why;
+      if (std::abs(pos - guide.goal) > 34) return "the servo does not hold it there: set it again";
+      guide.zero[id] = pos;
+      log("calibration", "info", "#" + std::to_string(id) + " confirmed at " + std::to_string(pos));
+      guide_next();
+      return "";
+    }
+    if (guide.phase == Phase::table) {
+      // (every joint still where it was confirmed: one that gave way would be written wrong)
+      for (const auto& [j, zero] : guide.zero) {
+        i32 pos = 0;
+        if (!guide_read(j, pos, why)) return why;
+        if (std::abs(pos - zero) > 17) return std::string(cal.joint(j)->name) + " has moved since it was confirmed: tap it in the list and set it again";
+      }
+      imu_samples.clear();
+      imu_recording = "still";
+      guide_wait(Phase::still, kGuideStillMs);
+      return "";
+    }
+    if (guide.phase == Phase::tilt) {
+      const std::string step = kGuideTilts[guide.tilt];
+      const Value res = guide_solve();
+      const Value& st = res["steps"][step];
+      if (!st["ok"].truthy()) {
+        guide_tilt(guide.tilt);
+        return st["msg"].as_string();
+      }
+      imu_recording.clear();
+      if (guide.tilt < 3) { guide_tilt(guide.tilt + 1); return ""; }
+      if (!res["ok"].truthy()) {
+        // (the steps do not fit together: the first that is to be done again, with those after it)
+        i32 from = 0;
+        for (i32 k = 3; k >= 0; --k) for (const Value& x : res["redo"].items()) if (x.as_string() == kGuideTilts[k]) from = k;
+        for (i32 k = from; k < 4; ++k) imu_samples[kGuideTilts[k]].clear();
+        guide_tilt(from);
+        return res["reason"].as_string();
+      }
+      guide.mount = res["mount"];
+      if (res["confirm"].size()) {
+        std::string text;
+        for (const Value& c : res["confirm"].items()) text += (text.empty() ? "" : "\n") + (c.is_string() ? c.as_string() : c["msg"].as_string());
+        guide.phase = Phase::ask;
+        guide.text = text;
+        return "";
+      }
+      return guide_write();
+    }
+    if (guide.phase == Phase::ask) return guide_write();
+    return "nothing to confirm now";
+  }
+  /// Everything confirmed: the servos count from the zeros set (2048), and the calibration file says so.
+  std::string guide_write() {
+    const Calibration before = cal;
+    if (!write_file_atomic(calibration_before(), format_calibration(cal))) return "cannot keep the calibration before it in " + state_dir;
+    std::map<u8, u16> offsets;
+    std::map<u8, i32> moved, target;
+    for (const auto& [id, zero] : guide.zero) {
+      const ServoBackup b = ops->backup(id);
+      if (!b.ok) return "servo " + std::to_string(id) + " does not answer: once more";
+      offsets[id] = static_cast<u16>(b.offset);
+      target[id] = 2048 + b.pos - zero;   // (it is held a step or two beside its zero: counted in)
+      moved[id] = 2048 - zero;
+    }
+    if (!keep_offsets(offsets, moved, true)) return "cannot keep the servos' middles in " + state_dir;
+    for (const auto& [id, to] : target) {
+      ServoOps::Calibrated c = ops->calibrate(Span<const u8>(&id, 1), to);
+      if (c.ok.empty()) { guide_undo_write(before); guide_end("servo " + std::to_string(id) + " did not take its zero (" + c.bad[id] + ")"); return ""; }
+    }
+    for (JointCalibration& j : cal.joints) if (guide.zero.count(static_cast<u8>(j.id))) { j.zero_raw = 2048; j.calibrated = true; }
+    for (std::size_t i = 0; i < 4; ++i) cal.imu_mount_quat[i] = guide.mount[i].as_number();
+    cal.imu_mount_verified = cal.motion_enabled = true;
+    std::string why;
+    if (!save_calibration_file(&why)) { guide_undo_write(before); guide_end(why); return ""; }
+    keep_offsets(offsets, moved, false);
+    shift_saved_poses(moved, 1);
+    imu = ImuDecoder(cal.imu_mount_quat);
+    guide.phase = Guide::Phase::done;
+    log("calibration", "info", "calibration: every joint and the IMU confirmed, written - the duck may move");
+    return "";
+  }
+  void guide_undo_write(const Calibration& before) {
+    std::string text;
+    Value kept;
+    cal = before;
+    if (read_file(offsets_file(), text) && json::parse(text, kept)) restore_offsets(kept);
+  }
+  /// The calibration before the last guided one, with the servos' middles it was written for.
+  std::string guide_undo() {
+    if (guide.active() || brain.on) return "the duck is moving: stop it first";
+    std::string text, why;
+    Calibration before;
+    if (!read_file(calibration_before(), text) || !parse_calibration(text, before, &why)) return "no calibration before this one to bring back";
+    stop_move();
+    ops->halted = true;   // (it stands by the zeros it is about to lose)
+    ops->torque_off(Span<const u8>(present));
+    std::string kept_text;
+    Value kept;
+    if (read_file(offsets_file(), kept_text) && json::parse(kept_text, kept)) {
+      std::map<u8, i32> moved;
+      for (const auto& [id, by] : kept["moved"].members()) moved[static_cast<u8>(std::atoi(id.c_str()))] = static_cast<i32>(by.as_number());
+      if (!restore_offsets(kept)) return "not every servo took its middle back: see the log";
+      shift_saved_poses(moved, -1);
+    }
+    cal = before;
+    if (!save_calibration_file(&why)) return why;
+    imu = ImuDecoder(cal.imu_mount_quat);
+    ::remove(calibration_before().c_str());
+    guide = Guide{};
+    log("calibration", "info", "the calibration before is back");
+    return "";
+  }
+  void tick_guide() {
+    using Phase = Guide::Phase;
+    const f64 now = mono_ms();
+    if (ops->halted) { guide_end("released"); return; }
     bool watched = false;
     for (const Client& c : clients) watched |= c.ws && !c.closing;
-    if (watched) self.seen_ms = mono_ms();   // (a phone's Wi-Fi may blink)
-    else if (mono_ms() - self.seen_ms > 5000) { self_calib_end("no page is connected any more"); return; }
-    Sensors s;
-    robot->read(s);
-    bool joints = true;
-    for (i32 i = 0; i < kJoints; ++i) joints = joints && s.joint_ok[i];
-    if (!joints || (self.phase != Phase::joints && !s.imu_ok)) {   // (the servos keep their goals)
-      if (++self.misses > 25) self_calib_end(joints ? "the IMU board's data stopped being usable (" + robot->imu().refused() + ")" : "the bus stopped answering");
+    if (watched) guide.seen_ms = now;
+    // (a phone that locks or changes its network comes back to the step it was in; one that does not leaves no duck stiff)
+    else if (now - guide.seen_ms > 120000) { guide_end("no page is connected any more"); return; }
+    if (now - guide.touched_ms > 900000) { guide_end("nothing was pressed for 15 minutes"); return; }
+    if (now - guide.look_ms > 1000) {
+      guide.look_ms = now;
+      std::vector<ServoState> st;
+      const std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(kGuideOrder, kJoints), st);
+      for (i32 k = 0; k < kJoints; ++k)
+        if (got[k].second && st[k].temp >= 65) { guide_end("servo " + std::to_string(kGuideOrder[k]) + " is " + std::to_string(st[k].temp) + " C hot: let it cool down, then start again"); return; }
+    }
+    if ((guide.phase != Phase::lift && guide.phase != Phase::closing && guide.phase != Phase::still) || now < guide.until) return;
+    if (guide.phase == Phase::still) {
+      imu_recording.clear();
+      const Value res = guide_solve();
+      const Value& st = res["steps"]["still"];
+      if (st["ok"].truthy()) { guide.note.clear(); guide_tilt(0); }
+      else { guide.phase = Phase::table; guide.note = st["msg"].as_string(); }
       return;
     }
-    self.misses = 0;
-    f64 supply = 0;
-    if (!robotd_system::supply_volts(s.volts, s.joint_ok, kJoints, supply) || supply >= robotd_system::kBatteryFloorV) brain.low_from = -1;
-    else if (brain.low_from < 0) brain.low_from = mono_ms();
-    else if (mono_ms() - brain.low_from >= 1000) { self_calib_end("the battery is too low: charge it"); return; }
-    f32 now[kProbeJoints];
-    for (i32 j = 0; j < kProbeJoints; ++j) now[j] = static_cast<f32>(s.positions[model_joint(j)]);
-    const f64* g = s.imu.gravity;
-    // the mean of gravity while it stays where it is; a move starts it again
-    auto steady = [&](i32 ticks, f64 within) {
-      f64 moved = 0;
-      for (i32 i = 0; i < 3; ++i) moved = max_of(moved, std::fabs(g[i] - self.last[i]));
-      if (self.n == 0 || moved > within) { for (i32 i = 0; i < 3; ++i) { self.last[i] = g[i]; self.sum[i] = 0; } self.n = 0; }
-      for (i32 i = 0; i < 3; ++i) self.sum[i] += g[i];
-      return ++self.n >= ticks;
-    };
-    if (self.phase == Phase::joints) {
-      const bool on = self.probe.tick(now, self.goal);
-      if (const i32 j = self.probe.joint(); j >= 0) {
-        // (a goal outside the servo's one turn is not reached: the joint would seem to have found its end)
-        // - so the servo gets a middle from which any end this joint can have ahead of it is inside the turn
-        const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(j)]);
-        const f64 raw = rad_to_raw(cj, self.goal[j]);
-        if (raw < 40 || raw > 4055) {
-          const f64 far = (kStopTable.high[j] - kStopTable.low[j] + StopProbe::kLeads[StopProbe::kPasses - 1] + 0.1) * 4096 / 6.283185307179586;
-          const std::string why = recentre(j, static_cast<i32>(raw < 40 ? min_of(4000.0, 40 + far) : max_of(95.0, 4055 - far)));
-          if (!why.empty()) { self_calib_end(why); return; }
-          return;   // (the next tick reads it from there)
-        }
-      }
-      // a joint just measured whose travel does not lie well inside the servo's turn: its middle becomes the servo's
-      if (const i32 was = self.was_joint; was >= 0 && was != self.probe.joint() && self.probe.result(was) == StopProbe::Result::good) {
-        const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(was)]);
-        const f64 a = rad_to_raw(cj, self.probe.low(was)), b = rad_to_raw(cj, self.probe.high(was));
-        // (the head's turn takes nearly the whole turn: in the middle is as good as it gets)
-        if ((min_of(a, b) < 424 || max_of(a, b) > 3671) && std::fabs((a + b) / 2 - 2048) > 30) {   // (37 degrees each side: the controller presses past an end)
-          const std::string why = recentre(was, static_cast<i32>(std::lround(rad_to_raw(cj, now[was]) + 2048 - (a + b) / 2)));
-          if (!why.empty()) { self_calib_end(why); return; }
-          self.was_joint = self.probe.joint();
-          return;
-        }
-      }
-      self.was_joint = self.probe.joint();
-      if (!on) {
-        if (!self.probe.all_good()) {
-          std::string which;
-          for (i32 j = 0; j < kProbeJoints; ++j)
-            if (const StopProbe::Result r = self.probe.result(j); r != StopProbe::Result::good && r != StopProbe::Result::kept)
-              which += (which.empty() ? "" : ", ") + std::string(kJointNames[model_joint(j)]);
-          self_calib_end("not found for sure: " + which + " - look whether something blocks it or a screw is loose");
-          return;
-        }
-        self.phase = Phase::back;
-        self.n = 0;
-        self.waited = 0;
-      }
-    } else if (self.phase == Phase::back) {
-      if (++self.waited > 25 && steady(50, 0.035)) {
-        for (i32 i = 0; i < 3; ++i) self.back[i] = self.sum[i] / self.n;
-        self.phase = Phase::stand;
-        self.n = 0;
-        self.waited = 0;
-        log("calibration", "info", "self-calibration: every joint found - stand the duck on its feet");
-      }
-      if (self.waited > 1000) { self_calib_end("the duck does not lie still"); return; }
-    } else {
-      // the home pose with the zeros found, slowly; then until it stands: gravity turned from lying on its back
-      // about as far as the model's turns, and still
-      for (i32 j = 0; j < kProbeJoints; ++j) {
-        if (self.probe.result(j) == StopProbe::Result::kept) continue;
-        const f32 to = game::micro_duck_joint(j).home + self.probe.error(j);
-        self.goal[j] += clamp(to - self.goal[j], -0.02f, 0.02f);
-      }
-      f64 d = 0, want = 0;
-      for (i32 i = 0; i < 3; ++i) { d += g[i] * self.back[i]; want += static_cast<f64>(kStopTable.gravity_back[i]) * kStopTable.gravity_standing[i]; }
-      const f64 off = std::fabs(std::acos(clamp(d, -1.0, 1.0)) - std::acos(clamp(want, -1.0, 1.0))) * 57.29577951308232;
-      if (++self.waited < 100 || off > 12) self.n = 0;
-      // (three seconds within half a degree: a duck on its feet is that still, one in a hand is not - and a hand that
-      // tilts it sideways would go into the mounting unseen)
-      else if (steady(150, 0.008)) {
-        f64 standing[3], mount[4];
-        for (i32 i = 0; i < 3; ++i) standing[i] = self.sum[i] / self.n;
-        const bool ok = mount_from_gravity(self.back, standing, kStopTable, cal.imu_mount_quat, mount, self.off_deg);
-        // (no mounting changes the angle between the two: it tells whether the duck lay and stood as the model does)
-        if (ok && self.off_deg <= 3) {
-          const std::string why = write_self_calib(mount);
-          if (!why.empty()) { self_calib_end(why); return; }
-          self.phase = Phase::done;
-          log("calibration", "info", "self-calibration: done and written");
-          return;
-        }
-        self.n = 0;   // (leaning, or held by a hand: it goes on waiting)
-      }
-      if (self.waited > 50 * 180) { self_calib_end("the duck was not stood on its feet"); return; }
+    if (guide.phase == Phase::lift) {
+      const TorqueResult t = ops->torque_on_aligned(Span<const u8>(kGuideOrder, kJoints));
+      if (!t.bad.empty()) { guide_end("servo " + std::to_string(t.bad.begin()->first) + " did not freeze (" + t.bad.begin()->second + "): start again"); return; }
+      log("calibration", "info", "calibration: every joint frozen where it hung");
+      guide_next();
+      return;
     }
-    f64 goals[kJoints];
-    for (i32 j = 0; j < kProbeJoints; ++j) goals[model_joint(j)] = self.goal[j];
-    robot->write(goals);
-  }
-  std::string write_self_calib(const f64 mount[4]) {
-    Calibration next = cal;
-    for (i32 j = 0; j < kProbeJoints; ++j) {
-      if (self.probe.result(j) != StopProbe::Result::good) continue;
-      for (JointCalibration& c : next.joints)
-        if (c.id == kJointIds[model_joint(j)]) {
-          const i64 zero = std::lround(rad_to_raw(c, self.probe.error(j)));   // (what it reports as its error is its true 0)
-          if (zero < 0 || zero > 4095) return c.name + ": its zero lies outside the servo's turn - turn its horn";
-          c.zero_raw = static_cast<i32>(zero);
-          c.calibrated = true;
-        }
+    const u8 id = kGuideOrder[guide.at];
+    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&id, 1));
+    std::vector<ServoState> st;
+    if (!t.bad.empty() || !bus->states(Span<const u8>(&id, 1), st)[0].second) {
+      ops->torque_off(Span<const u8>(&id, 1));
+      guide.phase = Phase::joint;
+      guide.note = "the servo did not take hold: once more";
+      return;
     }
-    f64 same = 0;
-    for (i32 i = 0; i < 4; ++i) { same += mount[i] * cal.imu_mount_quat[i]; next.imu_mount_quat[i] = mount[i]; }
-    self.turned_deg = 2 * std::acos(min_of(1.0, std::fabs(same))) * 57.29577951308232;
-    next.imu_mount_verified = next.motion_enabled = true;
-    if (!write_file_atomic(self_calib_backup(), format_calibration(cal))) return "cannot keep the calibration before it in " + state_dir;
-    const Calibration before = cal;
-    cal = next;
-    std::string why;
-    if (!save_calibration_file(&why)) { cal = before; return why; }
-    if (self.offsets.empty()) ::remove(self_calib_offsets().c_str());
-    else { keep_self_offsets(false); shift_saved_poses(self.moved, 1); }   // (the poses are kept in the servos' steps)
-    self.offsets.clear();
-    imu = ImuDecoder(cal.imu_mount_quat);
-    return "";
+    guide.frozen = guide.goal = st[0].goal;
+    guide.note.clear();
+    guide.phase = Phase::held;
   }
-  Value self_calib_state() {
-    static const char* const phases[] = {"idle", "joints", "back", "stand", "done", "failed"};
-    static const char* const results[] = {"open", "good", "disagree", "no_end", "kept"};
+  std::string guide_do(const Value& m) {
+    using Phase = Guide::Phase;
+    const std::string what = m["do"].as_string();
+    if (what == "start") { guide_fast = is_virtual && m["fast"].truthy(); return guide_start(); }
+    if (what == "stop") { if (guide.active()) guide_end("stopped"); return ""; }
+    if (what == "undo") return guide_undo();
+    if (!guide.active()) return "the calibration is not running";
+    guide.touched_ms = mono_ms();
+    // (what was meant for a step that is over already - two taps, two pages - is not done to the next one)
+    if (m.has("step") && m["step"].as_string() != guide_step()) return "";
+    if (what == "ok") {
+      const std::string why = guide_ok();
+      guide.note = why;
+      return "";
+    }
+    if (what == "again") {   // the joint in hand free once more; the tilts from the first
+      if (guide.phase == Phase::held || guide.phase == Phase::closing) guide_free(guide.at);
+      else if (guide.phase == Phase::ask || guide.phase == Phase::tilt || guide.phase == Phase::still) { imu_recording.clear(); guide.text.clear(); guide.note.clear(); guide.phase = Phase::table; }
+      return "";
+    }
+    if (what == "joint") {   // a joint confirmed before, set once more; the one in hand comes after it
+      const bool settled = guide.phase == Phase::joint || guide.phase == Phase::held || guide.phase == Phase::table;
+      for (i32 k = 0; k < kJoints; ++k) {
+        if (!settled || kGuideOrder[k] != static_cast<i32>(m["id"].as_number()) || !guide.zero.count(kGuideOrder[k])) continue;
+        if (guide.phase == Phase::joint) {   // (one joint free at a time, always)
+          const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&kGuideOrder[guide.at], 1));
+          if (!t.bad.empty()) return "servo " + std::to_string(kGuideOrder[guide.at]) + " does not take hold: " + t.bad.begin()->second;
+        }
+        guide_free(k);
+        return "";
+      }
+      return "that joint is not confirmed yet";
+    }
+    if (what == "nudge") {
+      if (guide.phase != Phase::held) return "make the joint fast first";
+      const i32 to = guide.goal + (m["by"].as_number() < 0 ? -kGuideNudge : kGuideNudge) * cal.joint(kGuideOrder[guide.at])->direction;
+      if (std::abs(to - guide.frozen) > kGuideNudgeMost || to < 0 || to > 4095) { guide.note = "further only by hand: set the joint again"; return ""; }
+      guide.goal = to;
+      guide.note.clear();
+      ops->goal(kGuideOrder[guide.at], to);
+      return "";
+    }
+    return "do: start, ok, again, nudge, joint, stop or undo";
+  }
+  /// The step it is in, by name: what a press on the page was meant for.
+  std::string guide_step() const {
+    static const char* const phases[] = {"idle", "lift", "joint", "closing", "held", "table", "still", "tilt", "ask", "done", "failed"};
+    std::string s = phases[static_cast<i32>(guide.phase)];
+    if (guide.phase == Guide::Phase::joint || guide.phase == Guide::Phase::closing || guide.phase == Guide::Phase::held) s += ":" + std::to_string(kGuideOrder[guide.at]);
+    if (guide.phase == Guide::Phase::tilt) s += std::string(":") + kGuideTilts[guide.tilt];
+    return s;
+  }
+  Value guide_state() {
+    using Phase = Guide::Phase;
     Value r = Value::object();
-    r.set("phase", phases[static_cast<i32>(self.phase)]);
-    r.set("progress", std::round(self.probe.progress() * 100) / 100);
-    if (self.probe.joint() >= 0) r.set("joint", kJointNames[model_joint(self.probe.joint())]);
-    if (!self.text.empty()) r.set("text", self.text);
-    if (self.phase == SelfCalib::Phase::done) { r.set("mount_deg", std::round(self.turned_deg * 10) / 10); r.set("check_deg", std::round(self.off_deg * 10) / 10); }
-    Value rows = Value::array();
-    for (i32 j = 0; self.phase != SelfCalib::Phase::idle && j < kProbeJoints; ++j) {
-      Value o = Value::object();
-      o.set("id", static_cast<i32>(kJointIds[model_joint(j)]));
-      o.set("name", kJointNames[model_joint(j)]);
-      o.set("result", results[static_cast<i32>(self.probe.result(j))]);
-      // (against the middle its servo had as it began)
-      const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(j)]);
-      const auto moved = self.moved.find(cj.id);
-      const f64 deg = (self.probe.error(j) - (moved == self.moved.end() ? 0.0 : raw_to_rad(cj, cj.zero_raw + moved->second))) * 57.29577951308232;
-      o.set("deg", std::round(deg * 10) / 10);
-      rows.push(std::move(o));
+    const std::string step = guide_step();
+    r.set("step", step);
+    r.set("phase", step.substr(0, step.find(':')));
+    r.set("active", guide.active());
+    if (guide.phase == Phase::joint || guide.phase == Phase::closing || guide.phase == Phase::held) {
+      r.set("id", static_cast<i32>(kGuideOrder[guide.at]));
+      if (guide.phase == Phase::held) r.set("fine_deg", std::round((guide.goal - guide.frozen) * cal.joint(kGuideOrder[guide.at])->direction * 36000.0 / 4096) / 100);
     }
-    r.set("joints", std::move(rows));
-    r.set("undo", ::access(self_calib_backup().c_str(), R_OK) == 0);
+    if (guide.phase == Phase::tilt) r.set("tilt", kGuideTilts[guide.tilt]);
+    if (guide.phase == Phase::lift || guide.phase == Phase::closing || guide.phase == Phase::still) r.set("left_ms", std::round(max_of(0.0, guide.until - mono_ms())));
+    if (!guide.text.empty()) r.set("text", guide.text);
+    if (!guide.note.empty()) r.set("note", guide.note);
+    Value order = Value::array(), done = Value::array();
+    for (u8 id : kGuideOrder) { order.push(static_cast<i32>(id)); if (guide.zero.count(id)) done.push(static_cast<i32>(id)); }
+    r.set("order", std::move(order));
+    r.set("confirmed", std::move(done));
+    r.set("undo", ::access(calibration_before().c_str(), R_OK) == 0);
     return r;
   }
 
@@ -1984,7 +2045,7 @@ class Daemon {
       r.set("site", site);
       r.set("can_update", can_update());
       r.set("updating", updating());
-      r.set("self_calib_ready", self_calib_ready());
+      r.set("guide", guide_state());
       return r;
     }
     if (op == "telemetry" || op == "twin") return r;   // (the connection's flag is set by the caller)
@@ -2137,46 +2198,20 @@ class Daemon {
       }
       return r;
     }
-    if (op == "self_calib") {
-      // {do: "start" | "stop" | "undo" | nothing: how it stands}
-      const std::string what = m["do"].as_string();
-      if (what == "start") {
-        const std::string why = start_self_calib();
+    if (op == "guide") {
+      // {do: "start" | "ok" | "again" | "nudge" (by) | "joint" (id) | "stop" | "undo" | nothing: how it stands}
+      if (m["do"].is_string()) {
+        const std::string why = guide_do(m);
         if (!why.empty()) return refuse(why);
-        self.fast = is_virtual && m["fast"].truthy();
-      } else if (what == "stop") {
-        if (self.active()) self_calib_end("stopped");
-      } else if (what == "undo") {
-        if (self.active() || brain.on) return refuse("the duck is moving: stop it first");
-        std::string text, why;
-        Calibration before;
-        if (!read_file(self_calib_backup(), text) || !parse_calibration(text, before, &why)) return refuse("no calibration before a self-calibration to bring back");
-        stop_move();
-        ops->halted = true;   // (it stands by the zeros it is about to lose)
-        ops->torque_off(Span<const u8>(present));
-        std::string kept_text;
-        Value kept;
-        if (read_file(self_calib_offsets(), kept_text) && json::parse(kept_text, kept)) {
-          std::map<u8, i32> moved;
-          for (const auto& [id, by] : kept["moved"].members()) moved[static_cast<u8>(std::atoi(id.c_str()))] = static_cast<i32>(by.as_number());
-          if (!restore_self_offsets(kept)) return refuse("not every servo took its middle back: see the log");
-          shift_saved_poses(moved, -1);
-        }
-        cal = before;
-        if (!save_calibration_file(&why)) return refuse(why);
-        imu = ImuDecoder(cal.imu_mount_quat);
-        ::remove(self_calib_backup().c_str());
-        self = SelfCalib{};
-        log("calibration", "info", "the calibration before the self-calibration is back");
       }
-      r.set("self_calib", self_calib_state());
+      r.set("guide", guide_state());
       return r;
     }
-    if (self.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_body" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
-        op != "pad_state" && op != "policy" && op != "gait" && op != "pickup")) return refuse("the duck is calibrating itself: wait, or stop it");
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_body" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+        op != "pad_state" && op != "policy" && op != "gait" && op != "pickup")) return refuse("the duck is being calibrated: finish it, or stop it");
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -2217,7 +2252,7 @@ class Daemon {
       return r;
     }
     if (op == "stop") {
-      if (self.active()) { self_calib_end("stopped"); return r; }
+      if (guide.active()) { guide_end("stopped"); return r; }
       stop_move();
       ops->stop(Span<const u8>(present));
       return r;
@@ -2498,7 +2533,7 @@ class Daemon {
         // (the installer ends this daemon and starts the new one: never under a duck that stands or moves on it)
         if (!can_update()) return refuse("the virtual duck is not updated");
         if (brain.on) return refuse("the duck is on its controller: stop it first");
-        if (self.active()) return refuse("the self-calibration is running");
+        if (guide.active()) return refuse("the calibration is running");
         if (updating()) return refuse("an update is being installed");
       }
       const Value here = running_build();
@@ -2840,53 +2875,15 @@ class Daemon {
       for (VirtualServo& sv : virt->servos()) sv.r[kRegVoltage] = static_cast<u8>(std::lround(v * 10));
       return r;
     }
-    if (op == "virtual_body") {
-      // the virtual duck only (tests, a dry run): a body for the self-calibration. {errors: [deg x 14], block: joint}:
-      // its joints' travel ends where the model's does, their zeros off by these (`block`: one that stops halfway);
-      // {lying: "back" | "standing", imu_deg}: its IMU reads gravity as the model's does there, mounted that far off
+    if (op == "virtual_hand") {
+      // the virtual duck only (tests, a dry run): a hand on its joints. {pos: {id: raw}}: a joint without torque is
+      // turned to where it reads that; one that is held does not give way. The answer says where every joint reads.
       if (!is_virtual) return refuse("only the virtual duck");
-      if (m["errors"].is_array())
-        for (i32 j = 0; j < kProbeJoints; ++j) {
-          const JointCalibration& c = *cal.joint(kJointIds[model_joint(j)]);
-          VirtualServo& sv = *virt->servo(c.id);
-          const f64 e = m["errors"][static_cast<std::size_t>(j)].as_number() / 57.29577951308232;
-          const f64 high = m.has("block") && static_cast<i32>(m["block"].as_number()) == j ? 0.3 : kStopTable.high[j];
-          const f64 a = rad_to_raw(c, kStopTable.low[j] + e) - sv.off, b = rad_to_raw(c, high + e) - sv.off;
-          // (it lies somewhere in its travel; the encoder counts one turn from wherever that is)
-          const f64 turn = 4096 * std::floor(((a + b) / 2 + sv.off) / 4096);
-          sv.stop_low = std::min(a, b) - turn;
-          sv.stop_high = std::max(a, b) - turn;
-          sv.phys = (sv.stop_low + sv.stop_high) / 2;
-          sv.has_goal = false;
-          virtual_zero[c.id] = rad_to_raw(c, e) - sv.off - turn;
-        }
-      if (m["truth"].truthy()) {
-        // how far what each joint reports by the present calibration is from how it stands (deg)
-        Value off = Value::array();
-        for (i32 j = 0; j < kProbeJoints; ++j) {
-          const JointCalibration& c = *cal.joint(kJointIds[model_joint(j)]);
-          const VirtualServo& sv = *virt->servo(c.id);
-          off.push((raw_to_rad(c, sv.pos()) - (sv.phys - virtual_zero[c.id]) * c.direction * 6.283185307179586 / 4096) * 57.29577951308232);
-        }
-        r.set("off", std::move(off));
-      }
-      if (m.has("lying")) {
-        const f32* g = m["lying"].as_string() == "standing" ? kStopTable.gravity_standing : kStopTable.gravity_back;
-        // the trunk's attitude in which gravity is g: the shortest turn from down to it, undone
-        f64 q[4] = {1 - static_cast<f64>(g[2]), static_cast<f64>(-g[1]), static_cast<f64>(g[0]), 0};
-        const f64 n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-        for (f64& v : q) v /= n;
-        const f64 h = m["imu_deg"].as_number() / 114.59155902616465, e[4] = {std::cos(h), std::sin(h) * 0.6, 0, std::sin(h) * 0.8};
-        auto times = [](const f64* a, const f64* b, f64* o) {
-          o[0] = a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]; o[1] = a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2];
-          o[2] = a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1]; o[3] = a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0];
-        };
-        const f64 factory[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0}, still[3] = {0, 0, 0};
-        f64 t[4], board[4];
-        times(q, e, t);
-        times(t, factory, board);
-        virt->imu()->set(still, board, static_cast<u8>(++virtual_counter));
-      }
+      Value at = Value::object();
+      for (const auto& [k, v] : m["pos"].members())
+        if (VirtualServo* sv = virt->servo(static_cast<u8>(std::atoi(k.c_str()))); sv && !sv->r[kRegTorque]) sv->set_present(v.as_number());
+      for (u8 id : kJointIds) at.set(std::to_string(id), virt->servo(id)->pos());
+      r.set("pos", std::move(at));
       return r;
     }
     if (op == "virtual_tilt") {
@@ -3199,8 +3196,8 @@ class Daemon {
     for (;;) {
       std::vector<pollfd> fds = {{lfd, POLLIN, 0}, {tfd, POLLIN, 0}};
       for (Client& c : clients) fds.push_back({c.fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT)), 0});
-      if (!brain.on && !self.active()) next_walk = mono_ms();   // (else their tick is due every 20 ms, not every time around)
-      const int wait = static_cast<int>(std::max(0.0, std::min(next_tick, brain.on || self.active() ? next_walk : next_tick) - mono_ms()));
+      if (!brain.on && !guide.active()) next_walk = mono_ms();   // (else their tick is due every 20 ms, not every time around)
+      const int wait = static_cast<int>(std::max(0.0, std::min(next_tick, brain.on || guide.active() ? next_walk : next_tick) - mono_ms()));
       poll(fds.data(), fds.size(), wait);
       const std::size_t base = fds.size() - clients.size();
       for (int l = 0; l < 2; ++l) {
@@ -3232,10 +3229,10 @@ class Daemon {
           if (!c.closing && !c.in.empty()) { if (c.ws) websocket(c); else http(c); }
         }
       }
-      if (self.active() && mono_ms() >= next_walk) {
-        next_walk += self.fast ? 1 : 20;
+      if (guide.active() && mono_ms() >= next_walk) {
+        next_walk += 20;
         if (mono_ms() > next_walk + 100) next_walk = mono_ms() + 20;
-        tick_self_calib();
+        tick_guide();
       }
       if (brain.on && mono_ms() >= next_walk) {
         next_walk += 20;   // 50 Hz, as trained
@@ -3646,7 +3643,7 @@ int main(int argc, char** argv) {
   }
   d.bus = std::make_unique<Bus>(*d.wire);
   d.ops = std::make_unique<ServoOps>(*d.bus);
-  d.self_calib_recover();
+  d.middles_recover();
   d.load_calibration();
   d.load_motions();
   std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());
