@@ -47,16 +47,58 @@ ein Moment als Regelfehler. Gerechnet mit den Massen des Modells und 1,03 N·m/r
 
 Die Ente fällt bei 8° Fehler an Knie oder Knöchel, 4° hält sie aus. Die 3 mm und 5 mN·m sind angenommen, nicht gemessen.
 
-**Der Weg, der bleibt**, und was vor dem Entsperren gelten muss:
+## Der optische Weg
 
-1. Die Kalibrierdatei sagt ungefähr, wo ein Gelenk steht. Kein Ziel liegt weiter als wenige Grad außerhalb der Grenzen des
-   Modells, danach gerechnet; der Daemon erzwingt es, und ein Servo bekommt keine andere Mitte.
-2. Enden nur, wo Teile sich berühren: Hüfte seitlich, Fußgelenk, Kopf nicken (beide Enden), Knie und Hals (eines).
-3. Hüfte vor/zurück aus dem Stand: Steht die Sohle flach, sind Rumpf, Hüfte, Knie und Fußgelenk zusammen null. Den Rumpf
-   sagt die IMU; ein Fehler ihrer Einbaulage geht in beide Hüften gleich ein und ist so nicht zu trennen.
-4. Kopf und Hüfte drehen: bleiben, wie die Kalibrierdatei sie hat.
-5. Die Simulation rechnet mit den Berührungen der Teile statt mit den Grenzen des Modells.
-6. Zuerst an einer echten Ente nur messen und nichts schreiben: Ob ihre Teile enden wie Pollens, weiß bisher niemand.
+Vorgabe von Chris (25.12.2026, nach einer Prüfung durch ChatGPT): Die Suche nach Anschlägen ist als Verfahren beendet. Es
+fehlte eine unabhängige Beobachtung der echten Ente. Die liefert das Telefon: Die Ente liegt kraftlos auf dem Rücken,
+niemand hält sie, und ein Löser findet aus Bildern und Servo-Rohwerten alle Nullpunkte zugleich. Bis das an einer echten
+Ente gemessen ist, bleibt die Sperre. Fest gilt: Servos kraftlos, bis die Nullpunkte bekannt sind; kein Servo bekommt eine
+andere Mitte; was nicht zu sehen, zu unsicher oder widersprüchlich ist, lässt die Kalibrierung scheitern.
+
+**Machbarkeit, nur in der Simulation** (`tools/referenz/optik_nullpunkte.py`; 12-mm-Marker, vier schräge Bilder rundum,
+0,3 Bildpunkte Rauschen, Brennweite und Verzerrung unbekannt, Nullpunkte bis 12° falsch, vier Enten je Zeile, jede Zeile
+mit den Fehlern der vorigen):
+
+| Was nicht stimmt | Mittel | 95 % | schlechtestes Gelenk |
+|---|---|---|---|
+| nur die Kamera | 0,06° | 0,13° | 0,31° |
+| dazu Getriebespiel 1,5° | 0,35° | 0,72° | 0,75° |
+| dazu Druckfehler 0,1 mm / 0,1° je Teil | 0,41° | 0,85° | 0,94° |
+| dazu Marker in gedruckten Sitzen, 0,1 mm / 0,2° | 0,42° | 0,80° | 1,01° |
+| statt dessen Marker von Hand geklebt, 0,5 mm / 1° | 0,72° | 1,60° | 2,46° |
+
+Alle 14 Gelenke sind zu sehen, auch die Drehung des Kopfs. Ein einzelnes Bild von oben reicht nicht: Es sieht nicht alle
+Teile. Das meiste vom Rest ist das Spiel der Getriebe. Die Bilder sind gerechnete Marker-Ecken, keine Fotos.
+
+**Was das Laufnetz verträgt** (`velstand_hd1910`, 782 g, `--eval --task velocity`, ein Nullpunktfehler in Messwert und
+Ziel, Studie ohne Code im Repository). Ohne Fehler läuft es 0,217 m/s und fällt in 4 von 32 gestörten Episoden:
+
+| Fehler | vorwärts (verlangt 0,3 m/s) | Stürze von 32 |
+|---|---|---|
+| alle Gelenke zufällig bis 1° | 0,21–0,23 m/s | 3 |
+| bis 2° | 0,14–0,20 m/s | 3–4 |
+| bis 3° | −0,05–0,10 m/s | 2–3 |
+| bis 4° | 0,11–0,15 m/s | 2–4 |
+| bis 6° | 0,09–0,15 m/s | 5–9 |
+| ein Gelenk allein, 5°: Hüfte vor/zurück | 0,04 / 0,10 m/s | 2–3 |
+| Knie | 0,17 / 0,10 m/s | 1–2 |
+| Fußgelenk | −0,01 / 0,23 m/s | 2–4 |
+| Hals | 0,16 / 0,23 m/s | 3 |
+| Beine drehen, Hüfte seitlich, Kopf nicken, drehen, neigen | 0,20–0,22 m/s | 2–4 |
+
+Bis 1° je Gelenk merkt man nichts, ab 2° läuft sie langsamer, ab 3° kommt sie mitunter nicht mehr voran. Es zählen Hüfte
+vor/zurück, Knie und Fußgelenk. Das ist die Grenze, an der ein Verfahren gemessen wird; von Hand geklebte Marker liegen
+mit 1,6° (95 %) darüber.
+
+**Offen, in dieser Reihenfolge:** (1) ohne Marker, an den Kanten der gedruckten Teile, gegen Marker – beides an
+gerenderten Bildern mit Verdeckung, Kabeln und falschem Startwert; (2) Schnabel und Einbaulage der IMU (eine unabhängige
+geometrische Referenz; die Schwerkraft allein sieht das Gieren nicht); (3) die Kamera in Kern Studio und der Löser als
+Funktion der Engine, an der nur Geometrie, Marker, Gelenke und Grenzen vom Roboter kommen; (4) Messung an einer echten
+Ente gegen eine zweite, unabhängige Messung.
+
+---
+
+*Ab hier: das gesperrte Verfahren, wie es war.*
 
 ## Für den Menschen
 

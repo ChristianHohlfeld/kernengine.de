@@ -208,8 +208,12 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
    **Selbstkalibrierung an echten Enten gesperrt** (25.12.2026): Sie dreht ein Gelenk, bis es ansteht, und die Drehung
    des Kopfs und die Hüfte haben an den Teilen keinen Anschlag – das Kopfkabel würde sich aufwickeln. Die Simulation
-   nahm die Grenzen des Modells als Anschläge. Was sie braucht, bevor sie wiederkommt: `kern/docs/selbstkalibrierung.md`,
-   „Gesperrt“. Was folgt, ist der Stand davor.
+   nahm die Grenzen des Modells als Anschläge. Was folgt, ist der Stand davor.
+   **Neuer Weg: optisch** (25.12.2026, Vorgabe von Chris): Die Suche nach Anschlägen ist beendet; der Zweig
+   `feat/bounded-calibration` liegt beiseite und kommt nicht nach `main`. Die Ente liegt kraftlos, das Telefon macht vier
+   schräge Bilder, ein Löser findet alle Nullpunkte. In der Simulation 0,4° im Mittel, 1,0° schlimmstenfalls mit Markern in
+   gedruckten Sitzen; das Laufnetz verträgt 1° je Gelenk ohne Folgen. Als Nächstes: ohne Marker an gerenderten Bildern.
+   Zahlen und Reihenfolge: `kern/docs/selbstkalibrierung.md`, „Der optische Weg“.
    **Selbstkalibrierung** (25.12.2026; Chris: „Auto-Calibrate, Auto-IMU“, „ich will nichts tun“): Panel, „Kalibrieren“ –
    Ente auf den Rücken, ein Knopf; sie drückt jedes Gelenk sacht gegen beide Enden (`robot::StopProbe`, dieselben
    Bewegungen wie auf der simulierten Ente), wird hingestellt und liest die Schwerkraft noch einmal. Simulation, acht
