@@ -167,9 +167,11 @@ void AmbientOcclusionPass::configure(const AoOptions& options) {
   options_ = options;
   options_.radius = std::isfinite(options.radius) && options.radius > 0.05f ? options.radius : 1.6f;
   options_.power = std::isfinite(options.power) && options.power > 0.1f ? options.power : 2.2f;
+  if (static_cast<u8>(options_.quality) > static_cast<u8>(AoQuality::ultra)) options_.quality = AoQuality::medium;
   quality_ = options_.quality;
   half_ = options_.half_resolution;
-  slow_since_ = 0;
+  frame_avg_ = 16;
+  last_frame_at_ = slow_since_ = 0;
 }
 
 bool AmbientOcclusionPass::init_programs() {
@@ -237,21 +239,31 @@ bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4&
   if (!options_.enabled || !(options_.radius > 0) || !supported_ || !depth || width < 4 || height < 4) return false;
   if (!initialised_ && !init_programs()) return false;
 
-  // Frame-time guard: on a device that cannot hold ~37 fps step the cost down (quality, then resolution).
-  if (last_frame_at_ > 0) {
-    const f64 dt = now - last_frame_at_;
-    if (dt < 200) frame_avg_ += (dt - frame_avg_) * 0.05;
-  }
-  last_frame_at_ = now;
-  if (options_.adaptive && frame_avg_ > kSlowFrameMs) {
-    if (!slow_since_) slow_since_ = now;
-    if (now - slow_since_ > kSlowForMs) {
-      if (quality_ != AoQuality::low) quality_ = static_cast<AoQuality>(static_cast<u8>(quality_) - 1);
-      else half_ = true;
+  // Conservative hysteresis: shed a step after 3.5 s of overload. Restore
+  // one after 10 s of sustained headroom, never beyond the selected profile.
+  const f64 dt = now - last_frame_at_;
+  if (!options_.adaptive || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+    frame_avg_ = 16;
+    slow_since_ = 0;
+  } else {
+    frame_avg_ += (dt - frame_avg_) * 0.05;
+    const bool lower = frame_avg_ > kSlowFrameMs && (quality_ != AoQuality::low || !half_);
+    const bool raise = frame_avg_ < 18 && (quality_ != options_.quality || half_ != options_.half_resolution);
+    // Sign records which direction we are timing. A switch starts a new window.
+    if (!lower && !raise) slow_since_ = 0;
+    else if (lower && slow_since_ <= 0) slow_since_ = now;
+    else if (raise && slow_since_ >= 0) slow_since_ = -now;
+    else if (now - std::abs(slow_since_) >= (lower ? kSlowForMs : 10000)) {
+      if (lower) {
+        if (quality_ != AoQuality::low) quality_ = static_cast<AoQuality>(static_cast<u8>(quality_) - 1);
+        else half_ = true;
+      } else if (half_ != options_.half_resolution) half_ = options_.half_resolution;
+      else quality_ = static_cast<AoQuality>(static_cast<u8>(quality_) + 1);
       slow_since_ = 0;
       frame_avg_ = 16;
     }
-  } else slow_since_ = 0;
+  }
+  last_frame_at_ = now;
 
   const i32 w = half_ ? max_of(1, (width + 1) / 2) : width, h = half_ ? max_of(1, (height + 1) / 2) : height;
   if (!resize(w, h)) return false;

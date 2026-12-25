@@ -102,8 +102,8 @@ class SkyPass {
 // copy (MRT). Bright parts (threshold .88, soft knee .35) are extracted at
 // quarter resolution, blurred on two levels (1/4 and 1/8) with a 9-tap
 // kernel and composited as grade(hdr + bloom) - grade(hdr) on top of the
-// finished picture. A frame-time guard switches the glow off for the session
-// on devices that cannot keep up (avg > 27 ms for 3.5 s) unless forced.
+// finished picture. The frame-time guard suspends glow after 3.5 s above
+// 27 ms, and restores it after 8 s below 18 ms, unless forced.
 
 struct KERN_BLUEPRINT_TYPE BloomOptions {
   bool enabled = true;
@@ -115,7 +115,12 @@ enum class KERN_BLUEPRINT_TYPE BloomState : u8 { off = 0, active = 1, disabled_s
 
 class BloomPass {
  public:
-  void configure(const BloomOptions& options) { options_ = options; }
+  void configure(const BloomOptions& options) {
+    options_ = options;
+    glow_on_ = true;
+    frame_avg_ = 16;
+    last_frame_at_ = slow_since_ = 0;
+  }
   /// Binds the scene target for (width, height); false = render directly to the screen.
   bool begin(i32 width, i32 height, f64 now_ms, bool page_hidden);
   /// Ambient occlusion for the composite: the GTAO target (visibility, view depth) and how it maps to the scene.
@@ -135,7 +140,9 @@ class BloomPass {
  private:
   struct Target { u32 texture = 0, framebuffer = 0, hdr = 0, depth = 0, ao = 0; i32 w = 0, h = 0; };
   bool init_programs();
-  bool resize(i32 w, i32 h);
+  friend class Renderer;
+  bool begin_scene(i32 w, i32 h, f64 now, bool hidden, bool record_ao);
+  bool resize(i32 w, i32 h, bool record_ao);
   void free_targets();
   Target make_target(i32 w, i32 h, bool hdr);
   void blur(Target& src, Target& tmp);

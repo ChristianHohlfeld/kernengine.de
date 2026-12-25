@@ -268,7 +268,18 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    laufen und speichert die Differenz je Gelenk und Achse; Schritt 3, die Position im Raum von außen (Kamera und
    Marker), verbunden mit IMU und Gelenken. Die echte Ente bleibt aus, bis Schritt 2 an der virtuellen läuft.
 
-## Renderer im Studio und im Spiel (21.12.2026)
+## Renderer im Studio und im Spiel (25.12.2026)
+
+- Sonne und Punktlichter verwenden dieselbe GGX-Funktion. Die Himmelsreflexion berücksichtigt
+  Mehrfachstreuung. Die Normalenableitungen verbreitern Glanzlichter bei kleinen Bilddetails.
+  Die Kamera schließt Lichtkugeln außerhalb des Sichtvolumens aus. Die Liste im Spiel bleibt gleich.
+- Ohne GTAO entfallen das dritte Farbziel und seine Schreibzugriffe. Nach anhaltender Überlast
+  gibt Bloom die Unschärfeziele frei. Braucht auch GTAO kein Bild, zeichnet Kern direkt.
+  Beide Effekte kehren bei anhaltender Reserve bis zum gewählten Profil zurück.
+- `python3 kern/tests/forward_gpu.py` prüft auf Mesa den produktiven Shader im weißen Lichtfeld,
+  den Anteil des indirekten Lichts und die Übereinstimmung der Lichtquellen. Native Tests mit
+  Filter `renderer` prüfen die Umschaltung und die Ressourcen. Keine neuen öffentlichen
+  Schnittstellen oder Änderungen der C++-Notation. Messungen auf echter Mobilhardware stehen aus.
 
 - Die GTAO-Streifen ab Zeile oder Spalte 1024 ließen sich auf Mesa auch auf einer freien Ebene nachstellen.
   Der Rückweg von der Texturadresse zur Pixelmitte entfällt. GTAO und Ausgabe nutzen dasselbe Raster,
