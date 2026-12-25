@@ -1,41 +1,14 @@
-Bericht von mag, 2026-12-25 05:01:38 UTC
+Bericht von mag, 2026-12-25 05:11:45 UTC
 Checkout: 12a1b1927948caf31b1cf62eee205dab1f0cc735
 Trainer gebaut: 
 
 == Dienst (/v1/info)
-{"build": "3221960f4401b5ffab96b10322dfc4946b65e7a8", "service": "c53321fab6590bd790457b87c64b07b3ab8f0885", "program": "d68a4e8d955f3e71dd0650c1da9091ae0e02b5c2", "workers": 56, "gpuRequired": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
+
 == Aktueller Lauf (/v1/current, ohne das Netz)
-{
- "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
- "state": "stopped",
- "message": "Stopped; latest network and checkpoint kept",
- "stats": {
-  "iteration": 3526,
-  "steps": 345942912,
-  "episodes": 102,
-  "meanReturn": 28.694433212280273,
-  "meanLength": 1000,
-  "meanStd": 0.31113240122795105,
-  "collectSeconds": 11.843522171,
-  "learnSeconds": 6.411175992,
-  "sps": 5374.616393212176,
-  "snapshot": true
- },
- "networkIteration": 3526,
- "workers": 56,
- "gpus": 2,
- "total": 6000,
- "envs": 73,
- "taskKind": "velstand",
- "build": "3221960f4401b5ffab96b10322dfc4946b65e7a8",
- "interrupted": false,
- "created": 1797588405.0318406
-}
-{"task": "velstand", "iterations": 6000, "envs": 73, "seed": 1, "initStd": 0.2, "servo": "hd1910", "endAfterPasses": 3, "endNotBefore": 1400, "robotMass": 0.82, "goOnFrom": "56b2f8ad-68d8-5b42-ba82-728defd6e778"}
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 24.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
 GPU[0]		: Temperature (Sensor junction) (C): 27.0
 GPU[0]		: Temperature (Sensor memory) (C): 27.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
@@ -51,7 +24,7 @@ GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 26.0
 GPU[2]		: Temperature (Sensor junction) (C): 27.0
-GPU[2]		: Temperature (Sensor memory) (C): 34.0
+GPU[2]		: Temperature (Sensor memory) (C): 32.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
