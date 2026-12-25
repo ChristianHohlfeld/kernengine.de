@@ -667,6 +667,73 @@ TEST(robot_virtual_ft6_board_is_the_firmwares_source) {
   CHECK(bus.write(kImuId, 40, kern::Span<const kern::u8>(one_byte)) == 0x40);
 }
 
+// The self-calibration's moves (robot/self_calib.h) on joints that go where they are told until something stops them.
+// (That the ends expected are the model's own, and the forces enough, is lehrer_self_calibration_finds_its_errors.)
+TEST(robot_self_calibration_by_ends_and_gravity) {
+  using namespace kern::robot;
+  using Result = StopProbe::Result;
+  kern::f32 error[kProbeJoints], block_low[kProbeJoints], block_high[kProbeJoints];
+  bool probed[kProbeJoints];
+  auto run = [&](StopProbe& p) {
+    kern::f32 at[kProbeJoints], reported[kProbeJoints], goal[kProbeJoints], furthest = 0;
+    for (int j = 0; j < kProbeJoints; ++j) { at[j] = 0.1f; reported[j] = at[j] + error[j]; }
+    p.begin(reported, probed);
+    int ticks = 0;
+    while (p.tick(reported, goal) && ++ticks < 40000)
+      for (int j = 0; j < kProbeJoints; ++j) {
+        furthest = std::max(furthest, std::fabs(goal[j] - reported[j]));   // (the force)
+        at[j] = std::min(std::max(goal[j] - error[j], block_low[j]), block_high[j]);
+        reported[j] = at[j] + error[j];
+      }
+    CHECK(ticks < 40000);
+    return furthest;
+  };
+  auto body = [&] { for (int j = 0; j < kProbeJoints; ++j) { error[j] = 0.03f * static_cast<kern::f32>(j - 6); block_low[j] = kStopTable.low[j]; block_high[j] = kStopTable.high[j]; probed[j] = j != 7; } };
+  body();
+  StopProbe p;
+  const kern::f32 force = run(p);
+  CHECK(p.all_good() && p.progress() == 1.0f && p.result(7) == Result::kept);
+  // (the beak alone may be missing: a duck walks without it - any other joint may not)
+  block_high[kProbeBeak] = 0.2f;
+  run(p);
+  CHECK(p.all_good() && p.result(kProbeBeak) == Result::disagree);
+  body();
+  run(p);
+  CHECK(force <= StopProbe::kLeads[0] + 0.03f);   // (joints that agree are never pushed harder than the first try)
+  for (int j = 0; j < kProbeJoints; ++j) if (j != 7) { CHECK(p.result(j) == Result::good); CHECK_NEAR(p.error(j), error[j], 1e-3); }
+  // blocked halfway: the two ends disagree, tried harder, refused - the others are found all the same
+  body();
+  block_high[3] = 0.4f;
+  const kern::f32 harder = run(p);
+  CHECK(!p.all_good() && p.result(3) == Result::disagree && p.result(4) == Result::good);
+  CHECK(harder > StopProbe::kLeads[3] && harder <= StopProbe::kLeads[StopProbe::kPasses - 1] + 0.03f);
+  // nothing stops it (a servo's horn slips): no end, not followed for ever
+  body();
+  block_low[9] = -100; block_high[9] = 100;
+  run(p);
+  CHECK(!p.all_good() && p.result(9) == Result::no_end && p.result(10) == Result::good);
+  // gravity in two attitudes through a mounting that is off gives that mounting, whatever it is
+  for (const kern::f64 deg : {0.0, 8.0, 90.0, 179.0}) {
+    const kern::f64 h = deg * 3.14159265358979 / 360, turn[4] = {std::cos(h), 0.6 * std::sin(h), 0.0, 0.8 * std::sin(h)}, old[4] = {0.70710678118654752, 0, 0.70710678118654752, 0};
+    // (read = turn^-1 applied to what is)
+    auto read = [&](const kern::f32 g[3], kern::f64 out[3]) {
+      const kern::Quat q{static_cast<kern::f32>(-turn[1]), static_cast<kern::f32>(-turn[2]), static_cast<kern::f32>(-turn[3]), static_cast<kern::f32>(turn[0])};
+      const kern::Vec3 v = q.rotate({g[0], g[1], g[2]});
+      out[0] = v.x; out[1] = v.y; out[2] = v.z;
+    };
+    kern::f64 back[3], standing[3], mount[4], off = 9;
+    read(kStopTable.gravity_back, back);
+    read(kStopTable.gravity_standing, standing);
+    CHECK(mount_from_gravity(back, standing, kStopTable, old, mount, off) && off < 0.01);
+    // turn * old
+    const kern::f64 want[4] = {turn[0] * old[0] - turn[2] * old[2], turn[1] * old[0] - turn[3] * old[2], turn[0] * old[2] + turn[2] * old[0], turn[1] * old[2] + turn[3] * old[0]};
+    kern::f64 same = 0;
+    for (int i = 0; i < 4; ++i) same += want[i] * mount[i];
+    CHECK_NEAR(std::fabs(same), 1.0, 1e-6);
+    CHECK(!mount_from_gravity(back, back, kStopTable, old, mount, off));   // (one attitude twice is not two)
+  }
+}
+
 TEST(robot_servo_page_is_byte_identical_to_the_studio) {
   using namespace robot_cases;
   using namespace kern::robot;

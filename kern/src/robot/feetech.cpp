@@ -204,6 +204,7 @@ void VirtualServo::tick(f64 clock_ms) {
   t_ms = clock_ms;
   if (r[kRegTorque] == 1 && has_goal) phys = goal - off;
   else if (droop != 0) phys -= droop * dt;
+  phys = clamp(phys, stop_low, stop_high);
   const i32 p = pyround(pos());
   put16(r.data(), 56, enc15(p));
   put16(r.data(), 67, enc15(has_goal ? goal : p));

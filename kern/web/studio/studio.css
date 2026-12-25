@@ -560,6 +560,11 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 /* The live lines keep their place and size whatever they show: the IMU's two lines are two lines (a sign and the
    same digits for every number, robot.mjs), a row's numbers have their columns. What a finger aims at below them
    does not move. */
+/* the self-calibration's one sentence: read from beside the duck, not at the desk */
+.rb-self-say { margin: 6px 12px; font-size: 14px; line-height: 1.45; }
+.rb-self-say.ask { font-size: 17px; font-weight: 600; }
+.rb-self-say.bad { color: #ff8a7a; }
+.rb-self-bar { display: block; width: calc(100% - 24px); height: 8px; margin: 4px 12px; accent-color: var(--play); }
 .rb-imu { font: 11px/15px var(--mono, monospace); color: var(--dim); padding: 2px 8px; white-space: pre-wrap; min-height: 34px; box-sizing: border-box; overflow: hidden; }
 .rb-row > [data-c] { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 /* On a phone a row is two lines: what the servo reads, then its buttons, each wide enough for a finger - nothing
@@ -574,6 +579,33 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-step { border-left: 2px solid transparent; }
 .rb-step.next { border-left-color: var(--accent, #6aa9ff); background: rgba(255, 255, 255, .03); }
 .rb-step.done .rb-found b { color: #7bd88f; }
+#robot:not(.all) .sec.tool { display: none; }
+.rb-more { display: block; margin: 10px 12px; width: calc(100% - 24px); min-height: 36px; }
+.rb-how { margin: 0; padding: 4px 12px 6px 32px; color: var(--dim); line-height: 1.45; }
+.rb-how li { margin: 2px 0; }
+.rb-top { position: sticky; top: 0; z-index: 3; padding: 8px 12px 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.rb-drive { display: flex; align-items: center; gap: 12px; }
+.rb-drive > .tr-buttons { flex: 1; }
+.rb-card.driving .rb-drive > .tr-buttons { flex-direction: column; align-items: stretch; }
+.rb-card.driving #rbGo { display: none; }
+.rb-stick { flex: none; position: relative; width: 116px; height: 116px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg1); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.rb-stick[hidden] { display: none; }
+.rb-stick > span { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--bg4); border: 1px solid var(--line); pointer-events: none; }
+.rb-stick.held { cursor: grabbing; border-color: var(--play); }
+.rb-stick.held > span { background: var(--play); }
+#rbStickNote { margin: 8px 0 0; padding: 0; }
+.rb-card { margin: 0; padding: 10px 12px; border: 1px solid var(--line, rgba(255, 255, 255, .12)); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.rb-card-line { display: flex; align-items: center; gap: 8px; }
+.rb-card-line b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-card-state { margin: 6px 0 8px; font-size: 13px; }
+.rb-card-state.bad { color: #ff8f8f; }
+.rb-card .tr-buttons { padding: 0; }
+.rb-card .btn { min-height: 36px; flex: 1; }
+.rb-dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
+.rb-dot.on { background: #7bd88f; }
+.rb-dot.idle { background: #e5c07b; }
+.rb-dot.bad { background: #ff6b6b; }
+@media (pointer: coarse) { .rb-card .btn { min-height: 44px; } }
 .rb-link { display: flex; align-items: center; gap: 6px; padding: 2px 12px; flex-wrap: wrap; }
 .rb-link code { user-select: all; word-break: break-all; font-size: 11px; background: rgba(0, 0, 0, .3); border-radius: 4px; padding: 3px 6px; }
 .rb-cmd { margin: 0 12px 4px; padding: 6px 8px; background: rgba(0, 0, 0, .3); border-radius: 4px; white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 11px; }

@@ -56,24 +56,45 @@ missing=""
 for pkg in alsa-utils espeak-ng ffmpeg curl network-manager; do dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"; done
 if [ -n "$missing" ]; then apt-get update -q && apt-get install -y -q $missing || echo "could not install:$missing (the pages that need them say so)"; fi
 
-# 2. the policy set and Kern Studio (the duck serves it itself: no internet needed in the field).
-# Pollen's set goes whole to the Studio's folder; the daemon's folder gets all of it but
+# 2. Kern Studio and the policy set (the duck serves its Studio itself: no internet needed in the field).
+# The Studio on the duck is the published one, whole: robot/studio.txt names every file it consists of (editor/:
+# the page, the Micro Duck's networks, the Lehrer's module, the example project; generated/: the classes of the built-in
+# levels' Blueprints and the compiler of a changed one - with them Play starts on the duck's page as on kernengine.de)
+# with its SHA-256. Every file is checked against its sum; one that is there with its sum is not fetched again.
+web=/opt/kern-robot/web
+studio_list="$(curl -fsSL --retry 3 "$site/robot/studio.txt" 2>/dev/null || true)"
+studio_missing=""
+sum_of() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+if [ -n "$studio_list" ]; then
+  echo "Kern Studio for the duck ($(printf '%s\n' "$studio_list" | grep -c .) files; only new and changed ones are fetched):"
+  while read -r sum file; do
+    [ -n "$file" ] || continue
+    case "$file" in *..*) continue ;; editor/*|generated/*) ;; *) continue ;; esac
+    [ "$(sum_of "$web/$file")" = "$sum" ] && continue
+    mkdir -p "$(dirname "$web/$file")"
+    echo "  $file"
+    if curl -fsSL --retry 3 -o "$web/$file.new" "$site/$file" 2>/dev/null && [ "$(sum_of "$web/$file.new")" = "$sum" ]; then
+      mv "$web/$file.new" "$web/$file"
+    else
+      rm -f "$web/$file.new"; studio_missing="$studio_missing $file"
+    fi
+  done <<EOF
+$studio_list
+EOF
+else
+  studio_missing=" robot/studio.txt"
+fi
+# Pollen's set lies in the Studio's folder; the daemon's folder gets all of it but
 # alpha_walking.onnx. This duck's walking network is the one kern_robotd carries (trained for its
 # HD-1910 servos) or one Kern's Lehrer trained that was put there - an update does not take that away,
 # and Pollen's (for XL330 servos) is never the duck's: one left there by an earlier install goes.
-studio=/opt/kern-robot/web/editor/microduck
-manifest="$(curl -fsSL --retry 3 "$site/editor/microduck/manifest.json" 2>/dev/null || true)"
-for f in $(printf '%s' "$manifest" | grep -o '"[a-z_0-9]*\.onnx"' | tr -d '"' | sort -u) velstand.onnx alpha_walking.onnx alpha_stand.onnx alpha_sitstand.onnx alpha_ground_pick.onnx ball_kick_left.onnx ball_kick_right.onnx; do
-  curl -fsSL --retry 3 -o "$studio/$f" "$site/editor/microduck/$f" 2>/dev/null || true
-done
+studio=$web/editor/microduck
 if [ -n "$here" ] && [ -d "$here/../third_party/microduck" ]; then cp "$here"/../third_party/microduck/*.onnx "$studio/" 2>/dev/null || true; fi
 for f in "$studio"/*.onnx; do
   [ -f "$f" ] || continue
   if [ "$(basename "$f")" != alpha_walking.onnx ]; then cp "$f" /opt/kern-robot/policies/ 2>/dev/null || true; fi
 done
 if cmp -s "$studio/alpha_walking.onnx" /opt/kern-robot/policies/alpha_walking.onnx 2>/dev/null; then rm -f /opt/kern-robot/policies/alpha_walking.onnx; fi
-for f in index.html build.json kern_lehrer.wasm; do curl -fsSL --retry 3 -o "/opt/kern-robot/web/editor/$f" "$site/editor/$f" || true; done
-curl -fsSL --retry 3 -o /opt/kern-robot/web/editor/microduck/manifest.json "$site/editor/microduck/manifest.json" 2>/dev/null || true
 
 # 3. the settings
 if [ ! -f /etc/kern-robot.conf ]; then
@@ -102,6 +123,21 @@ if [ "$replace" = 1 ]; then
 fi
 if [ -n "$here" ] && [ -f "$here/kern-robotd.service" ]; then cp "$here/kern-robotd.service" /etc/systemd/system/kern-robotd.service
 else curl -fsSL --retry 3 -o /etc/systemd/system/kern-robotd.service "$site/robot/kern-robotd.service"; fi
+# The service's command is the unit's above. A drop-in that sets another one was written for another daemon: with
+# options this one does not have, the service ends before it starts and the duck is offline (seen on a duck whose
+# daemon had been changed: "--single-rise", exit 2). Such a drop-in is set aside - not deleted - and said; drop-ins
+# that set anything else stay.
+dropins=/etc/systemd/system/kern-robotd.service.d
+if [ -d "$dropins" ]; then
+  for f in "$dropins"/*.conf; do
+    [ -f "$f" ] || continue
+    if grep -q '^[[:space:]]*ExecStart' "$f"; then
+      mkdir -p /var/lib/kern-robot/set-aside
+      to="/var/lib/kern-robot/set-aside/$(basename "$f").$(date +%Y%m%d-%H%M%S)"
+      mv "$f" "$to" && echo "set aside $f: it replaced the service's command (kept as $to)"
+    fi
+  done
+fi
 systemctl daemon-reload
 systemctl enable kern-robotd.service
 # One daemon has the duck, and it is the service's. A kern_robotd started by hand - beside the service, or left
@@ -122,6 +158,11 @@ if ! systemctl is-active --quiet kern-robotd.service; then
   journalctl -u kern-robotd.service --no-pager --lines 8 >&2 2>/dev/null || true
   echo "If another program has the servo bus (the replica's robotd or studio): run this installer with --replace." >&2
   exit 1
+fi
+if [ -n "$studio_missing" ]; then
+  echo >&2
+  echo "Not everything of Kern Studio reached the duck (missing or not as published):$studio_missing" >&2
+  echo "The duck runs; its own Studio may lack these. Update again when the board is online (Roboter panel > Updates)." >&2
 fi
 echo
 /usr/local/bin/kern-duck where
