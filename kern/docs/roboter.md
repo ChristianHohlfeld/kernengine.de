@@ -178,7 +178,7 @@ zu tun ist, und *Öffnen* bringt zum Abschnitt des Panels, der es tut.
 
 1. **Kern auf der Ente installieren** – der Befehl von oben zum Kopieren (solange keine Ente verbunden ist).
 2. **Mit der Ente verbinden** – den Link öffnen, den der Installer ausgibt (Abschnitt „Zugang“).
-3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Bewegung freigegeben** (ein Knopf im Schritt, sobald Nullpunkte und IMU fertig sind: „Bewegung freigeben“ schreibt `motion_enabled = true` in die Kalibrierdatei – niemand ändert dafür die Datei von Hand),
+3. **Servo-Nullpunkte**, 4. **IMU-Einbaulage** und 5. **Bewegung freigegeben**: alles drei macht „Kalibrieren“, Gelenk für Gelenk mit einem Bild ([kalibrieren.md](kalibrieren.md)).
    6. **Gamepad** (optional: hält die anderen nie auf), 7. **Not-Aus ausprobiert** (*Alle loslassen*),
    8. **Gestanden** (3 s auf Kerns Regler), 9. **Ein paar Schritte gelaufen** (5 s) – die Checkliste des Daemons.
 10. **Gewogen** – die Anzeige der Waage (kg, 0,5 bis 1,5; `weight`). Daneben steht, wofür das Laufnetz
@@ -238,7 +238,7 @@ unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
   (vorher rechneten die Posen mit festem 2048, Test `robot_official_poses_stand_where_the_controller_reads_them`);
   gespeicherte Posen wie im Studio (`servo-posen/*.json`, Löschen in den Papierkorb), die nach einer
   Nullpunkt-Kalibrierung mitwandern.
-- **Nullpunkt-Kalibrierung**: Auswahl, Vorschau (über 30° wird nachgefragt), Sicherung, 0x0B mit Rückfall
+- **Nullpunkt-Kalibrierung** (Werkzeug; der normale Weg ist „Kalibrieren“): Auswahl, Vorschau (über 30° wird nachgefragt), Sicherung, 0x0B mit Rückfall
   auf Register 31 und Ausgleich des Herabhängens, danach halten; Kalibrierdatei (`zero_raw 2048`,
   `calibrated true`) und gespeicherte Posen ziehen mit. Rückgängig schreibt die Offsets zurück.
 - **IMU-Einbaulage**: die fünf Schritte des Studios (ruhig, vor, zurück, links, rechts – oder grob:
@@ -298,6 +298,12 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   einer Meldung auf.
 - **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
   Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
+- **Steif prüfen**, auf der Karte unter Start und Stopp (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
+  prüfen“): „Nullstellung halten“ und „Stehposition halten“ fahren die Ente langsam dorthin (höchstens 40° je Sekunde) und
+  halten sie nur mit den Servos, ohne Regler und Netz (`op: "hold_pose"`). Stopp hält sie unterwegs an. Bleibt ein Gelenk
+  mehr als 3° daneben, nennt die Karte es. Ohne 15 gesetzte Nullpunkte fährt eine echte Ente in keine Stellung. In der
+  Nullstellung hält man sie leicht am Kopf, dort kippt sie nach vorn. Ob ein Nullpunkt stimmt, sieht nur das Auge: Der
+  Servo misst gegen seinen eigenen Nullpunkt.
 - **Updates**: auf der Karte ganz oben (Chris, 25.12.2026: weit unten übersieht man sie). Dort steht die Version der
   Ente; gibt es eine neuere, stehen beide da („Installiert: Version …“, „Neu: Version …“) und der Knopf *Update
   installieren*. Die Version ist eine Zahl, die mit jedem Merge nach `main` um eins wächst, dazu der Tag
@@ -313,6 +319,9 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
     sich das Panel selbst. Scheitert es, steht der letzte Satz des Installers da.
   - Kennt der Daemon einen Befehl der Seite nicht (die Seite von kernengine.de ist neuer als die Ente), sagt das Panel,
     dass das Update fehlt.
+  Neu geladen werden muss dafür nichts: Das Panel sucht jede Minute und beim Zurückkommen nach einer neuen Version,
+  verbindet sich nach dem Update von selbst, und die Seite holt ihre eigene neue Version, sobald die Ente sie gerade
+  nicht braucht (kein Laufen, keine Kalibrierung, kein Update).
 - **Kamera**: ein Standbild (`/robot/camera.jpg`, `rpicam-still` oder `ffmpeg` mit v4l2, `--camera`).
 - **Lautsprecher und Mikrofon**: die Stimme der Ente aus Kerns `audio/duck_voice` (Pollens Synthesizer),
   Sprache über `espeak-ng`, Mikrofonpegel (ALSA, `--audio`).

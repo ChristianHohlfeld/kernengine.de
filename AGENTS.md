@@ -206,15 +206,17 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Radxa dauert (Grenze 20 ms) – das Panel „Laufen“ zeigt `tick_ms`. Aus mags Fassung **nicht** übernommen: was sie am
    Daemon änderte (`--single-rise`, `--max-rise-failures`). Regel daraus: Was auf einer Ente läuft, kommt aus diesem
    Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
-   **Selbstkalibrierung an echten Enten gesperrt** (25.12.2026): Sie dreht ein Gelenk, bis es ansteht, und die Drehung
-   des Kopfs und die Hüfte haben an den Teilen keinen Anschlag – das Kopfkabel würde sich aufwickeln. Die Simulation
-   nahm die Grenzen des Modells als Anschläge. Was sie braucht, bevor sie wiederkommt: `kern/docs/selbstkalibrierung.md`,
-   „Gesperrt“. Was folgt, ist der Stand davor.
-   **Selbstkalibrierung** (25.12.2026; Chris: „Auto-Calibrate, Auto-IMU“, „ich will nichts tun“): Panel, „Kalibrieren“ –
-   Ente auf den Rücken, ein Knopf; sie drückt jedes Gelenk sacht gegen beide Enden (`robot::StopProbe`, dieselben
-   Bewegungen wie auf der simulierten Ente), wird hingestellt und liest die Schwerkraft noch einmal. Simulation, acht
-   Enten, bis völlig verdreht (179°): alle 14 Gelenke höchstens 0,34°, IMU 0,22° daneben. An der echten Ente **nicht** gelaufen; als
-   Nächstes dort messen, ob ihre Anschläge die des Modells sind (`kern/docs/selbstkalibrierung.md`).
+   **Geführte Kalibrierung** (25.12.2026; Chris: „zurück auf manuelle Kalibrierung, aber … sauber Schritt-für-Schritt
+   geführt“, „alle sind steif, nur einer nicht“, „die Ausgangslage soll der hängende Kopf sein“, „für jedes einzelne
+   Gelenk will ich manuell bestätigen, nur das Hängen am Anfang nicht“): Panel, „Kalibrieren“, bildschirmfüllend. Die Ente
+   hängt am Kopf, nach zehn Sekunden friert alles ein; dann ist je ein Gelenk frei, mit Bild, Festmachen, Feinstellen um
+   Viertelgrade, Bestätigen; am Ende Tisch und IMU. Den Schritt hat der Daemon (`struct Guide`, Op `guide`), geschrieben
+   wird erst am Ende (`kern/docs/kalibrieren.md`). Eine echte Ente ohne 15 gesetzte Nullpunkte startet nicht. Geprüft an
+   der virtuellen Ente (`guided_calibration`) und im Browser in Telefongröße; an der echten Ente **nicht** – dort zeigt sich, wie
+   genau eine Hand trifft. Verworfen und nicht wieder aufnehmen, außer Chris verlangt es: Gelenke gegen ihre Enden drücken
+   (die Kopfdrehung hat keinen Anschlag, auf der echten Ente verdrehte es das Kabel) und die Kalibrierung mit Kamera.
+   Steif prüfen vor dem Laufen (25.12.2026): „Nullstellung halten“ und „Stehposition halten“ auf der Karte
+   (`hold_pose`, `kern/docs/roboter.md`); an der virtuellen Ente geprüft (`stiff_before_it_walks`), an der echten nicht.
    Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
    der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):
    Kern las die Datei Zeile für Zeile und kannte nur `[[joints]]`-Blöcke. Die FT6-Laufzeit (kissqy/microduck-kissqy,
@@ -241,13 +243,19 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    weg, ist die Steuerung frei und die Ente steht. Vorher durfte jedes verbundene Gerät alles, der letzte Befehl
    galt, und ein per Schieber gesetztes Tempo lief weiter, wenn die Seite zuging. Geprüft: `one_driver`
    (`robot_daemon_test.py`, zwei Verbindungen) und im Browser mit zwei Seiten (`robot_panel_e2e.mjs`); an der echten
-   Ente nicht. Eine laufende Selbstkalibrierung überlebt den Wechsel (eine neu geladene Seite macht weiter); ablesen
+   Ente nicht. Eine laufende Kalibrierung überlebt den Wechsel (eine neu geladene Seite macht weiter); ablesen
    und stoppen darf sie jedes Gerät.
    Updates auf der Karte (25.12.2026; Chris: „oben, wo dominant Start steht … sonst übersieht man die Updates …
    inklusive Versionsnummer ist und soll“): Die Karte sagt die Version der Ente und bietet eine neuere mit einem Knopf
    an. Die Version ist eine Zahl, die mit jedem Merge wächst (`kern/tools/build_version.sh`), und steht im Daemon selbst:
    Vorher galt die `build.json` neben ihm, und das Panel sagte „aktuell“, während noch der alte Daemon lief
    (`kern/docs/roboter.md`, „Updates“). Geprüft an der virtuellen Ente mit nachgestelltem systemd; an der echten nicht.
+   Ohne Neuladen (25.12.2026; Chris: „ohne manuellen Page-Refresh“): Das Panel sucht jede Minute, beim Zurückkommen und
+   mit dem Netz nach einer neuen Version (vorher nur beim Verbinden). Eine Verbindung, auf der nichts mehr kommt, baut es
+   selbst neu auf (`watchConnection`). Ein Update gilt als fertig, sobald ein anderer Build spricht als vorher, und jedes
+   Gerät folgt ihm (`updating` im Zustand). Die Seite selbst wartet mit ihrer eigenen neuen Version, solange die Ente sie
+   braucht (`RobotPanel.busy`), fragt den Server unmittelbar vor dem Laden noch einmal und öffnet das Panel danach wieder.
+   `robot_panel_e2e.mjs` prüft beides.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

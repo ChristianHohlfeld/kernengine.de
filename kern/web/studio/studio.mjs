@@ -291,7 +291,7 @@ class StudioPage {
       get logic() { return self.logic; },  // the Blueprint editor (tests)
       get trainer() { return self.trainer; },
       get robot() { return self.robot; },  // the Roboter panel (tests)  // the Lehrer's workspace (tests)
-      get training() { return self.trainer.running; },  // a training run is under way (the page does not reload into a new build)
+      get training() { return self.trainer.running || self.robot.busy; },  // a training run is under way, or a duck needs the page (it does not reload into a new build)
       get dialog() { return self.dialog?.name ?? null; },
       get logicOpenCached() { return !!self.state?.logic?.open; },
       key: (code, opts = {}) => self.engine.key(opts.key ?? code, code, opts.down !== false, (opts.shift ? 1 : 0) | (opts.ctrl ? 2 : 0) | (opts.alt ? 4 : 0), false),

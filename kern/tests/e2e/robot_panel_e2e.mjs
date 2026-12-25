@@ -125,7 +125,7 @@ check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL h
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
 // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
 const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "power"]) &&
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "calib", "link", "walk", "pad", "camera", "audio", "power"]) &&
       /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
@@ -176,10 +176,10 @@ check(await until(async () => /^From anywhere, for the devices of your tailnet/.
 check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
-check(first.what === "Servo zeros" && first.go === "self" && /on its back and press Calibrate/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
-await page.$eval('[data-rsec="self"]', e => e.classList.add("closed"));
-await page.click('#rbStart .rb-step.next [data-go="self"]');
-check(await until(() => page.$eval('[data-rsec="self"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
+check(first.what === "Servo zeros" && first.go === "calib" && /joint by joint, with a picture/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
+await page.$eval('[data-rsec="calib"]', e => e.classList.add("closed"));
+await page.click('#rbStart .rb-step.next [data-go="calib"]');
+check(await until(() => page.$eval('[data-rsec="calib"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
 // (by hand it goes too - a tool, that opens with setting up and tools)
 check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration by hand is closed before");
 await page.evaluate(() => window.KernStudio.robot.go("zero"));
@@ -444,54 +444,112 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await phone.close();
     await fresh.close();
   }
-  // The duck calibrates itself: one button, and it says what it needs (docs/selbstkalibrierung.md).
+  // The guided calibration on a phone, in German (docs/kalibrieren.md): one press begins it, the freeze comes by itself,
+  // then joint by joint a picture, a sentence and one button; the step is the duck's, a page loaded anew goes on in it.
   {
-    const pg = await browser.newPage();
+    const hand = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
+    const pg = await hand.newPage();
     pg.on("pageerror", e => errors.push(e.message));
     await pg.addInitScript(() => {
-      window.screenHeld = 0;
+      window.screenHeld = 0; window.spoken = [];
       const lock = () => { const l = new EventTarget(); ++window.screenHeld; l.release = async () => { --window.screenHeld; l.dispatchEvent(new Event("release")); }; return l; };
       Object.defineProperty(navigator, "wakeLock", {value: {request: async () => lock()}});
+      Object.defineProperty(window, "speechSynthesis", {value: {cancel() {}, speak: u => window.spoken.push(u.text)}});
     });
-    await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
-    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
-    await connected(pg);
-    const ws = new WebSocket(`ws://127.0.0.1:${p}/robot/ws`);
-    await new Promise(r => { ws.onopen = r; });
-    const waiting = new Map();
-    ws.onmessage = m => { const v = JSON.parse(m.data); waiting.get(v.seq)?.(v); };
-    let seq = 1000;
-    const op = (name, args) => new Promise(r => { const n = ++seq; waiting.set(n, r); ws.send(JSON.stringify({seq: n, op: name, ...args})); });
-    const says = () => pg.textContent("#rbSelfSay");
-    await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7], lying: "back", imu_deg: 12});
-    check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
-    // a real duck has no such button (docs/selbstkalibrierung.md "Gesperrt") - one whose daemon says so, and one with a
-    // daemon from before that would still do it -, and its first start says how to do it by hand
-    const real = await pg.evaluate(() => {
-      const r = window.KernStudio.robot, was = {...r.info};
-      const look = info => { r.info = info; r.selfShown(r.last?.self_calib); r.renderStart(); return {go: !document.querySelector("#rbSelfGo").hidden, says: document.querySelector("#rbSelfSay").textContent, start: document.querySelector("#rbStart").textContent}; };
-      const {self_calib_ready, ...before} = was;
-      const out = [look({...was, self_calib_ready: false}), look({...before, virtual: false}), look(was)];
-      return out;
-    });
-    check(real.slice(0, 2).every(x => !x.go && /^Locked for now: nothing stops the turn of the head/.test(x.says) && !/press Calibrate/.test(x.start)) && real[2].go, `a real duck: locked, and why (${JSON.stringify(real.map(x => [x.go, x.says.slice(0, 40)]))})`);
-    await pg.click("#rbSelfGo");
-    check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);
+    const open = async () => {
+      await pg.goto(`http://127.0.0.1:${p}/?lang=de`);
+      await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+      await connected(pg);
+      await pg.evaluate(() => window.KernStudio.robot.go("calib"));
+    };
+    await open();
+    const says = () => pg.textContent("#rbCalSay"), at = () => pg.textContent("#rbCalAt");
+    const op = (name, args) => pg.evaluate(([n, a]) => window.KernStudio.robot.call(n, a), [name, args || {}]);
+    const step = () => op("guide").then(r => r.guide.step);
+    const shot = async name => { if (process.env.SHOTS) { await pg.screenshot({path: path.join(process.env.SHOTS, name + ".png")}); } };
+    check(/^Drück den Knopf und halte die Ente dann am Kopf/.test(await says()) && await pg.textContent("#rbCalOk") === "Kalibrierung starten", `one button, one sentence (${await says()})`);
+    await shot("start");
+    await op("virtual_hand", {});
+    await pg.tap("#rbCalOk");
+    check(await until(async () => /^Halte die Ente am Kopf in die Luft und lass die Beine hängen\. \d+$/.test(await says())) && await pg.locator("#rbCalOk").isHidden(), `the countdown runs, nothing to press (${await says()})`);
     check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");
-    await pg.click("#rbSelfStop");
-    check(await until(async () => /^Not calibrated, nothing was changed\. stopped\.$/.test(await says())), `... stopped, it says that nothing was changed (${await says()})`);
-    check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... and may go dark again");
-    await op("take");   // (the page had the controls: this connection takes them for a run at the test's pace, the page watches)
-    await op("self_calib", {do: "start", fast: 1});   // (the same moves, not waited for)
-    check(await until(async () => /^Now stand the duck on its feet/.test(await says()), 60000), `... at the end of the joints it asks to be stood on its feet (${await says()})`);
-    await op("virtual_body", {lying: "standing", imu_deg: 12});
-    check(await until(async () => /^Calibrated\. The duck can walk now/.test(await says())) && /left knee \+12°/.test(await pg.textContent("#rbSelfJoints")) && /IMU 12°/.test(await pg.textContent("#rbSelfJoints")),
-      `... stood, it is calibrated and says what it corrected (${await pg.textContent("#rbSelfJoints")})`);
-    ws.close();   // (the controls are free again: the page may change the duck)
-    check(await until(async () => !(await pg.evaluate(() => window.KernStudio.robot.info && !document.querySelector("#rbTake").hidden))), "(the test's own connection gone, the page may drive again)");
-    await pg.click("#rbSelfUndo");
-    check(await until(async () => /^Lay the duck on its back/.test(await says())), "... and the calibration before can be brought back");
-    await pg.close();
+    await shot("halten");
+    check(await until(async () => await step() === "joint:20", 15000), "after ten seconds it is frozen by itself and the first joint is free");
+    check(await until(async () => await at() === "Schritt 2 von 21 · Links: Hüfte drehen") && /^Schau von unten/.test(await says()), `the step, the joint and what to do (${await at()}: ${await says()})`);
+    // (all of a step on the screen at once, nothing to scroll with a duck in the hand)
+    const fits = () => pg.evaluate(() => {
+      const on = sel => { const e = document.querySelector(sel), b = e.getBoundingClientRect(), top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth && (top === e || e.contains(top)); };
+      return {pic: on("#rbCalPic"), wide: Math.round(document.querySelector("#rbCalPic").getBoundingClientRect().width), loaded: document.querySelector("#rbCalPic").naturalWidth, says: on("#rbCalSay"), ok: on("#rbCalOk"), okHigh: document.querySelector("#rbCalOk").getBoundingClientRect().height, stop: on("#rbCalStop")};
+    });
+    const all = f => f.pic && f.wide >= 300 && f.loaded === 420 && f.says && f.ok && f.okHigh >= 56 && f.stop;
+    let seen = await fits();
+    check(all(seen), `the picture, what to do, a large button and Stop, all on the phone's screen at once (${JSON.stringify(seen)})`);
+    check((await pg.evaluate(() => window.spoken)).some(t => /^Links: Hüfte drehen\. Schau von unten/.test(t)), "... and it is said aloud");
+    check(await pg.evaluate(() => window.KernStudio.training), "the page does not load itself anew meanwhile");
+    // (nothing is redrawn under a finger while the duck's states come in)
+    await pg.evaluate(() => { window.pressed = document.querySelector("#rbCalOk"); });
+    await shot("gelenk");
+    const zeros = {};
+    for (const [k, id] of [20, 21, 22, 23, 24, 10, 11, 12, 13, 14, 30, 31, 32, 33, 34].entries()) {
+      zeros[id] = 1500 + 70 * k;
+      await op("virtual_hand", {pos: {[id]: zeros[id]}});
+      if (!await until(async () => await pg.locator("#rbCalOk").isVisible() && await pg.textContent("#rbCalOk") === "Festmachen" && await step() === `joint:${id}`)) { check(false, `joint ${id} is free and can be made fast (${await step()})`); break; }
+      await pg.tap("#rbCalOk");
+      if (!await until(async () => await pg.textContent("#rbCalOk") === "Passt, weiter" && await pg.locator("#rbCalFine").isVisible(), 8000)) { check(false, `joint ${id} is stiff and asked about (${await step()}, ${await says()})`); break; }
+      if (id === 22) {
+        await pg.tap("#rbCalMore"); await pg.tap("#rbCalMore");
+        check(await until(async () => await pg.textContent("#rbCalDeg") === "+0,53°"), `set finely with + and − (${await pg.textContent("#rbCalDeg")})`);
+        await shot("fein");
+        seen = await fits();
+        check(all(seen) && await pg.evaluate(() => { const b = document.querySelector("#rbCalAgain").getBoundingClientRect(); return b.height > 0 && b.bottom <= innerHeight; }), `... also with − and + (${JSON.stringify(seen)})`);
+        await open();
+        check(await until(async () => await pg.textContent("#rbCalOk") === "Passt, weiter" && await at() === "Schritt 4 von 21 · Links: Oberschenkel"), `the page loaded anew: it goes on in the same step (${await at()})`);
+      }
+      await pg.tap("#rbCalOk");
+    }
+    check(await until(async () => await step() === "table" && /^Stell die Ente auf den Tisch/.test(await says())), `every joint confirmed one by one: onto the table (${await says()})`);
+    await shot("tisch");
+    await pg.tap('#rbCalList [data-calib="24"]');
+    check(await until(async () => await at() === "Schritt 16 von 21 · Links: Fuß" && await step() === "joint:24"), `a joint that does not fit is tapped and set again (${await at()})`);
+    await pg.tap("#rbCalOk");
+    await until(async () => await pg.textContent("#rbCalOk") === "Passt, weiter", 8000);
+    await pg.tap("#rbCalOk");
+    await until(async () => await step() === "table");
+    await until(async () => /^Stell die Ente auf den Tisch/.test(await says()));
+    await pg.tap("#rbCalOk");
+    check(await until(async () => await step() === "tilt:fwd", 8000) && await until(async () => /^Kipp die Ente nach vorn/.test(await says())), `it stood still: now the tilts (${await says()})`);
+    await new Promise(r => setTimeout(r, 1200));
+    await pg.tap("#rbCalOk");
+    check(await until(async () => /^Nur 0\.0° gekippt/.test(await pg.textContent("#rbCalNote"))), `not tilted: it says so, in German (${await pg.textContent("#rbCalNote")})`);
+    await shot("kippen");
+    for (const [tilt, axis, deg] of [["fwd", "pitch", 20], ["back", "pitch", -20], ["left", "roll", -20], ["right", "roll", 20]]) {
+      await until(async () => await step() === `tilt:${tilt}` && await pg.textContent("#rbCalOk") === "OK");
+      await op("virtual_tilt", {axis, deg});
+      await new Promise(r => setTimeout(r, 1800));
+      await pg.tap("#rbCalOk");
+      await until(async () => await step() !== `tilt:${tilt}`);
+      await op("virtual_tilt", {axis, deg: 0});
+    }
+    check(await until(async () => /^Kalibriert\. Die Ente kann jetzt laufen/.test(await says())), `calibrated (${await says()}, ${await step()})`);
+    check(await until(async () => !await pg.locator("#rbGo").isDisabled()), "... and Start on the card is free");
+    check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... the screen may go dark again");
+    await shot("fertig");
+    // Stiff before it walks: the zero pose and the standing pose from the card, beside Start (Chris, 25.12.2026).
+    const state = () => pg.textContent("#rbCardState");
+    await pg.evaluate(() => document.querySelector("#rbCard").scrollIntoView());
+    await pg.tap("#rbZeroPose");
+    check(await until(async () => /^Fährt langsam in die Nullstellung/.test(await state())) && !await pg.locator("#rbHalt").isDisabled(), `"Nullstellung halten": it goes there slowly, Stop is free (${await state()})`);
+    check(await until(async () => /^Steif in der Nullstellung, sie läuft nicht/.test(await state()), 15000) && !await pg.evaluate(() => window.KernStudio.robot.last.walking), `... and stays there stiff, without walking (${await state()})`);
+    await shot("nullstellung");
+    await pg.tap("#rbStandPose");
+    check(await until(async () => /^Steif in der Stehposition, sie läuft nicht/.test(await state()), 15000) && !await pg.locator("#rbGo").isDisabled(), `"Stehposition halten" the same way, and Start is free after it (${await state()})`);
+    await pg.tap("#rbCalUndo");
+    check(await until(async () => /^Drück den Knopf/.test(await says())), "... and the calibration before can be brought back");
+    await pg.tap("#rbCalOk");
+    await until(async () => await pg.locator("#rbCalStop").isVisible());
+    await pg.tap("#rbCalStop");
+    check(await until(async () => /^Nicht kalibriert, es wurde nichts geändert\.$/.test(await says())) && await pg.textContent("#rbCalOk") === "Neu starten", `stopped: nothing changed, and it can be started again (${await says()})`);
+    await hand.close();
   }
   // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,
   // 24.12.2026: the row with + and - jumped as the readings above it changed length, and ran over the panel's edge).
@@ -567,9 +625,8 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const line = () => pg.locator("#rbUpd").textContent().catch(() => "");
   await open();
   check(await until(async () => await line() === "Version 11 (24.12.2026) · aktuell", 60000) && await pg.locator("#rbUpdApply").isHidden(), `the card says which version the duck has, and that it is up to date (${await line()})`);
-  published = neu;
-  await open();
-  check(await until(async () => await line() === "Installiert: Version 11 (24.12.2026)\nNeu: Version 12 (25.12.2026)", 60000), `a newer one: the card says what is installed and what is new (${JSON.stringify(await line())})`);
+  published = neu;   // (the page stays as it is: it looks every minute)
+  check(await until(async () => await line() === "Installiert: Version 11 (24.12.2026)\nNeu: Version 12 (25.12.2026)", 90000), `a newer one, without a reload: the card says what is installed and what is new (${JSON.stringify(await line())})`);
   const seen = await pg.evaluate(() => { const b = document.querySelector("#rbUpdApply").getBoundingClientRect(), go = document.querySelector("#rbGo").getBoundingClientRect(), card = document.querySelector("#rbCard").getBoundingClientRect();
     return {inside: b.top >= 0 && b.bottom <= innerHeight && b.right <= card.right, above: b.bottom <= go.top, h: Math.round(b.height), goInside: go.bottom <= innerHeight, text: document.querySelector("#rbUpdApply").textContent}; });
   check(seen.inside && seen.above && seen.goInside && seen.h >= 44 && seen.text === "Update installieren", `... its button is on the phone's screen at once, above Start, a finger's size (${JSON.stringify(seen)})`);
@@ -581,14 +638,57 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   check(await until(async () => /^Das Update hat nicht geklappt\. \(curl: \(6\) Could not resolve host\)\n/.test(await line()), 20000) && await pg.locator("#rbUpdApply").isVisible(), `an update that did not go through is said, with why, and can be tried again (${JSON.stringify(await line())})`);
   await pg.tap("#rbUpdApply");
   check(await until(() => fs.existsSync(unit)), "(once more)");
+  check(await pg.evaluate(() => window.KernStudio.training), "the page waits with its own new version while the duck installs one");
+  published = {sha: "d00d9999d00d", version: 13, date: "2026-12-26"};   // (published while version 12 was being installed)
   duck.kill();
   await new Promise(r => duck.once("exit", r));
   duck = start(neu, http);
-  check(await until(async () => await line() === "Version 12 (25.12.2026) · aktuell", 60000), `the new daemon speaks: the panel is connected again by itself and says the new version (${await line()})`);
+  check(await until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 60000), "the new daemon speaks: the panel is connected again by itself");
+  await new Promise(r => setTimeout(r, 6000));   // (the installer still runs for a while beside the new daemon)
   fs.unlinkSync(unit);
+  check(await until(async () => await line() === "Installiert: Version 12 (25.12.2026)\nNeu: Version 13 (26.12.2026)", 60000), `... says the version it has now, and the one published meanwhile, not a failure (${JSON.stringify(await line())})`);
+  published = neu;
+  check(await until(async () => await line() === "Version 12 (25.12.2026) · aktuell", 90000) && !await pg.evaluate(() => window.KernStudio.training), `... and that it is up to date (${await line()})`);
+  // a duck that falls silent without closing its connection (its Wi-Fi gone): the page finds out and connects again
+  duck.kill("SIGSTOP");
+  check(await until(async () => !/Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 45000), "a duck that says nothing any more is not shown as connected");
+  duck.kill("SIGCONT");
+  check(await until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 45000), "... and is connected again by itself when it answers");
   await phone.close();
   duck.kill();
   check(errors.length === 0, "no page errors while updating" + (errors.length ? ": " + errors.join(" | ") : ""));
+}
+
+// The page's own new version (index.html): it loads itself anew, never onto a server that is just gone (a duck that
+// installs an update ends its own web server for a moment), and the Roboter panel is open again afterwards.
+{
+  const mine = "aaaaaaa1", theirs = "bbbbbbb2", html = fs.readFileSync(path.resolve("generated/studio.html"), "utf8").replace(/^<!--BUILD_SHA:[^>]*-->/, "");
+  const fresh = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true, serviceWorkers: "block"});
+  let served = mine, asked = 0, loads = 0, gone = false;
+  await fresh.route(u => u.pathname === "/generated/studio.html", r => { loads++; return r.fulfill({status: 200, contentType: "text/html", body: `<!--BUILD_SHA:${served}-->` + html}); });
+  await fresh.route(u => u.pathname === "/generated/build.json", r => {
+    asked++;
+    if (served === mine && asked === 1) return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: mine})});
+    // (the first answer says a new version is there; asked again right before loading it, the server is gone)
+    if (!gone) { gone = true; return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})}); }
+    if (served === mine) return r.abort();
+    return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})});
+  });
+  const pg = await fresh.newPage();
+  pg.on("pageerror", e => errors.push(e.message));
+  await pg.goto(`${base}/generated/studio.html?lang=de`);
+  await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  await pg.evaluate(() => window.KernStudio.robot.toggle(true));
+  await pg.evaluate(() => dispatchEvent(new Event("kern-check-version")));
+  await new Promise(r => setTimeout(r, 4000));
+  check(gone && asked >= 3 && loads === 1 && await pg.evaluate(() => !!window.KernStudio), `a new version whose server is gone at that moment: the page stays (${asked} asked, ${loads} loaded)`);
+  served = theirs;
+  await pg.evaluate(() => dispatchEvent(new Event("kern-check-version")));
+  check(await until(() => loads === 2, 15000), "... and loads it by itself once the server answers");
+  await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  check(await until(async () => await pg.evaluate(() => window.KernStudio.robot.open)) && await pg.locator("#robotPanel").isVisible(), "the Roboter panel is open again on the new version");
+  await fresh.close();
+  check(errors.length === 0, "no page errors with the page's own new version" + (errors.length ? ": " + errors.join(" | ") : ""));
 }
 
 await browser.close();

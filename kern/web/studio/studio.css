@@ -561,10 +561,30 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
    same digits for every number, robot.mjs), a row's numbers have their columns. What a finger aims at below them
    does not move. */
 /* the self-calibration's one sentence: read from beside the duck, not at the desk */
-.rb-self-say { margin: 6px 12px; font-size: 14px; line-height: 1.45; }
-.rb-self-say.ask { font-size: 17px; font-weight: 600; }
-.rb-self-say.bad { color: #ff8a7a; }
-.rb-self-bar { display: block; width: calc(100% - 24px); height: 8px; margin: 4px 12px; accent-color: var(--play); }
+.rb-cal { padding: 0 12px 8px; }
+.rb-cal.full { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; justify-content: safe center; overflow-y: auto; overscroll-behavior: contain;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, calc(50vw - 240px)) max(12px, env(safe-area-inset-bottom)); background: var(--bg1); }
+.rb-cal.full > * { flex: none; }
+.rb-cal.full .rb-cal-pic { max-width: min(100%, 48dvh); }
+.rb-cal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; }
+.rb-cal-at { margin: 4px 0 6px; font-size: 13px; color: var(--dim, #9aa3ad); }
+.rb-cal-pic { display: block; width: 100%; max-width: 420px; aspect-ratio: 1; margin: 0 auto; border-radius: 10px; background: #eef1f5; }
+.rb-cal-say { margin: 10px 0 6px; font-size: 17px; line-height: 1.4; font-weight: 600; }
+.rb-cal-say.count { font-size: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+.rb-cal-note { margin: 4px 0 8px; font-size: 14px; line-height: 1.45; white-space: pre-line; }
+.rb-cal-say.bad, .rb-cal-note.bad { color: #ff8a7a; }
+.rb-cal-fine { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 8px 0; }
+.rb-cal-fine[hidden] { display: none; }
+.rb-cal-fine .btn { min-width: 64px; min-height: 48px; font-size: 24px; }
+.rb-cal-fine span { min-width: 72px; text-align: center; font-size: 16px; font-variant-numeric: tabular-nums; }
+.rb-cal-ok { display: block; width: 100%; min-height: 56px; margin: 8px 0; font-size: 18px; }
+.rb-cal-ok[hidden] { display: none; }
+.rb-cal .tr-buttons { padding-left: 0; padding-right: 0; }
+.rb-cal .tr-buttons .btn { min-height: 44px; }
+.rb-cal-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.rb-cal-list[hidden] { display: none; }
+.rb-cal-list .btn { min-height: 44px; }
+.rb-cal-list .btn.now { outline: 2px solid var(--play); }
 .rb-imu { font: 11px/15px var(--mono, monospace); color: var(--dim); padding: 2px 8px; white-space: pre-wrap; min-height: 34px; box-sizing: border-box; overflow: hidden; }
 .rb-row > [data-c] { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 /* On a phone a row is two lines: what the servo reads, then its buttons, each wide enough for a finger - nothing
@@ -587,7 +607,9 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-drive { display: flex; align-items: center; gap: 12px; }
 .rb-drive > .tr-buttons { flex: 1; }
 .rb-card.driving .rb-drive > .tr-buttons { flex-direction: column; align-items: stretch; }
-.rb-card.driving #rbGo { display: none; }
+.rb-card.driving #rbGo, .rb-card.driving .rb-stiff { display: none; }
+.rb-card:not(.driving) .rb-drive { flex-wrap: wrap; }
+.rb-card .rb-stiff { flex: 1 0 100%; }
 .rb-stick { flex: none; position: relative; width: 116px; height: 116px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg1); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .rb-stick[hidden] { display: none; }
 .rb-stick > span { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--bg4); border: 1px solid var(--line); pointer-events: none; }

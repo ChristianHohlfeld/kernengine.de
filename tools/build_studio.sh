@@ -13,7 +13,7 @@
 #      the editor starts
 #   2. inline kern/web/studio/studio.css, the module sources kern/web/kern.mjs, kern/web/audio.mjs,
 #      kern/web/app.mjs (the widgets of an App: Play Project draws them, mountUi),
-#      kern/web/studio/game.mjs, logic.mjs, trainer.mjs, robot.mjs and studio.mjs and the
+#      kern/web/studio/game.mjs, logic.mjs, trainer.mjs, calib_pictures.mjs, robot.mjs and studio.mjs and the
 #      wasm (base64) into the markup of kern/web/studio/index.html.
 #
 # The trainer this Studio names (window.KERN_TRAINER_BUILD, what the Lehrer's service on MAG must
@@ -76,10 +76,14 @@ sources = {
     "game": (web / "studio/game.mjs").read_text(),
     "logic": (web / "studio/logic.mjs").read_text(),
     "trainer": (web / "studio/trainer.mjs").read_text(),
+    "calib_pictures": (web / "studio/calib_pictures.mjs").read_text(),
     "robot": (web / "studio/robot.mjs").read_text(),
     "studio": (web / "studio/studio.mjs").read_text(),
 }
 for name, text in sources.items():
+    # (an imported module that is not joined in would be missing only once the page runs)
+    for wanted in re.findall(r'^import \{[^}]*\} from "[^"]*?([^/"]+)\.mjs";$', text, flags=re.M):
+        if wanted not in sources: sys.exit(f"{name} imports {wanted}.mjs, which is not among the page's modules")
     if re.search(r"</script", text, re.I):
         sys.exit(f"{name} source contains '</script'; cannot inline it")
 b64 = base64.b64encode(wasm.read_bytes()).decode()
@@ -95,7 +99,7 @@ blocks += f'<script type="text/plain" id="kern-wasm">{b64}</script>\n'
 def strip(text):
     text = re.sub(r'^import \{[^}]*\} from "[^"]+";\n', "", text, flags=re.M)
     return re.sub(r"^export (?=(const|let|function|async function|class) )", "", text, flags=re.M)
-bundle = "\n".join(f"// ---- {n} ----\n" + strip(sources[n]) for n in ("kern", "audio", "app", "game", "logic", "trainer", "robot", "studio"))
+bundle = "\n".join(f"// ---- {n} ----\n" + strip(sources[n]) for n in ("kern", "audio", "app", "game", "logic", "trainer", "calib_pictures", "robot", "studio"))
 boot = """<script type="module">
 """ + "window.KERN_TRAINER_BUILD = " + repr(version) + ";\n" + bundle + """
 // ---- single-file boot ----
