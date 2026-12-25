@@ -209,8 +209,8 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
    **Selbstkalibrierung** (25.12.2026; Chris: „Auto-Calibrate, Auto-IMU“, „ich will nichts tun“): Panel, „Kalibrieren“ –
    Ente auf den Rücken, ein Knopf; sie drückt jedes Gelenk sacht gegen beide Enden (`robot::StopProbe`, dieselben
-   Bewegungen wie auf der simulierten Ente), wird hingestellt und liest die Schwerkraft noch einmal. Simulation, acht
-   Enten bis 30° verstellt: Gelenke höchstens 0,10°, IMU 0,28° daneben. An der echten Ente **nicht** gelaufen; als
+   Bewegungen wie auf der simulierten Ente), wird hingestellt und liest die Schwerkraft noch einmal. Simulation, vierzehn
+   Enten, bis völlig verdreht (179°): Gelenke höchstens 0,10°, IMU 0,36° daneben. An der echten Ente **nicht** gelaufen; als
    Nächstes dort messen, ob ihre Anschläge die des Modells sind (`kern/docs/selbstkalibrierung.md`).
    Kalibrierdatei (24.12.2026; an Chris' Ente: Walk antwortete „the calibration file does not allow motion yet“, in
    der Datei standen beide Freigaben auf true, und der IMU-Assistent zeigte die Werks-Einbaulage 0,7071 0 0,7071 0):

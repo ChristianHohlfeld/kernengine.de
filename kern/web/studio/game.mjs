@@ -387,7 +387,7 @@ const I18N_DE = {
   "Puppet follows the duck": "Puppe folgt der Ente", "Duck takes the puppet's pose": "Ente übernimmt die Pose der Puppe",
   "With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose.": "Mit offenem Lehrer (Posieren): die Puppe folgt der echten Ente – Ente loslassen, von Hand posieren, + Keyframe drücken. Oder die echte Ente übernimmt die Pose der Puppe.",
   "Calibration file": "Kalibrierdatei", "Read": "Lesen", "Calibration saved": "Kalibrierung gespeichert",
-  "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.": "Leg die Ente auf den Rücken, mit Platz drumherum, und drück „Kalibrieren“. Sie bewegt ihre Gelenke etwa vier Minuten lang selbst. Danach stellst du sie auf die Füße.",
+  "Lay the duck on its back, its head looking ahead, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.": "Leg die Ente auf den Rücken, Kopf nach vorn, mit Platz drumherum, und drück „Kalibrieren“. Sie bewegt ihre Gelenke etwa vier Minuten lang selbst. Danach stellst du sie auf die Füße.",
   "It moves joint after joint to both ends. Leave it lying.": "Sie bewegt ein Gelenk nach dem anderen an beide Enden. Lass sie liegen.",
   "All joints found. Leave it lying a moment longer.": "Alle Gelenke gefunden. Lass sie noch einen Moment liegen.",
   "Now stand the duck on its feet on level ground and let go. It notices by itself.": "Stell die Ente jetzt auf ebenem Boden auf die Füße und lass los. Sie merkt es selbst.",

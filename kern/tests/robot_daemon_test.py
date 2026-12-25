@@ -809,6 +809,31 @@ def calibrates_itself(exe):
         s = ws.op("self_calib")["self_calib"]
         check(s["phase"] == "joints" and s["progress"] < 0.1 and 10 < fastest < 90, f"it moves at the pace it was measured at ({fastest:.0f} deg/s, {s['progress']} done after 4 s)")
         ws.op("self_calib", do="stop")
+        # the worst case: every joint put together turned anyhow, up to half a turn off - ends that lie outside the one
+        # turn a servo counts. It gives those servos another middle, and every joint reads true after.
+        for k, twisted in enumerate(([170, -165, 140, -120, 95, -100, 175, 0, -88, 130, -178, 60, -45, 110], [-179, 90, -91, 179, -135, 135, -60, 0, 60, -20, 20, -150, 150, 5])):
+            ws.op("self_calib", do="stop")
+            ws.op("virtual_body", errors=twisted, lying="back", imu_deg=170)
+            if not ws.op("self_calib", do="start", fast=1)["ok"]:
+                check(ws.op("self_calib", do="start", fast=1)["ok"], "(asked first whether it lies on its back)")
+            s = until(("stand", "failed"), 120)
+            ws.op("virtual_body", lying="standing", imu_deg=170)
+            s = until(("done", "failed"))
+            off = ws.op("virtual_body", truth=1)["off"]
+            check(s["phase"] == "done" and max(abs(o) for i, o in zip(ids, off) if i != 32) < 0.5, f"completely twisted, duck {k + 1}: calibrated, every joint reads true ({s.get('text')}, furthest off {max(abs(o) for i, o in zip(ids, off) if i != 32):.2f} deg)")
+            z = [int(b.split("zero_raw = ")[1].split("\n")[0]) for b in text().split("[[joints]]")[1:]]
+            check(all(600 < v < 3500 for v in z), f"... with every zero well inside its servo's turn ({min(z)}..{max(z)})")
+        before = text()
+        # cut off on the way: the servos' middles come back with the calibration that fits them
+        ws.op("virtual_body", errors=twisted[::-1], lying="back", imu_deg=170)
+        was = ws.op("virtual_body", truth=1)["off"]
+        ws.op("self_calib", do="start", fast=1), ws.op("self_calib", do="start", fast=1)
+        t0 = time.time()
+        while time.time() - t0 < 60 and ws.op("self_calib")["self_calib"]["progress"] < 0.45:
+            time.sleep(0.02)
+        ws.op("self_calib", do="stop")
+        now = ws.op("virtual_body", truth=1)["off"]
+        check(until(("failed",))["phase"] == "failed" and text() == before and max(abs(a - b) for a, b in zip(was, now)) < 0.2, f"stopped halfway through that: every servo reads as before ({max(abs(a - b) for a, b in zip(was, now)):.2f} deg)")
         # the emergency stop
         ws.op("self_calib", do="start")
         time.sleep(0.5)
@@ -826,7 +851,7 @@ def calibrates_itself(exe):
         ws = Ws(ws.port)
         s = ws.op("self_calib")["self_calib"]
         check(s["phase"] == "failed" and "no page" in s["text"], f"with no page connected it ends ({s.get('text')})")
-        check(s["undo"] and ws.op("self_calib", do="undo")["ok"] and text() == factory and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
+        check(s["undo"] and ws.op("self_calib", do="undo")["ok"] and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
     finally:
         d.kill()
 

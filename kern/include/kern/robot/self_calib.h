@@ -47,6 +47,9 @@ class StopProbe {
   /// plus its error). False: done - every joint at rest, the goals hold it there.
   bool tick(const f32 reported[kProbeJoints], f32 goal[kProbeJoints]);
 
+  /// Joint `j`'s servo counts from another middle now: everything reported of it is `by` rad more than before.
+  void shift(i32 j, f32 by);
+
   i32 joint() const { return joint_; }           // which one moves (-1: none)
   f32 progress() const;                          // 0..1
   Result result(i32 j) const { return result_[j]; }

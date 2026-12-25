@@ -24,8 +24,12 @@ der Weg eines Gelenks endet (sein Anschlag, oder der eigene Körper im Weg) und 
    der Nacken hebt den Kopf erst ab etwa 0,40 sicher.
 3. **IMU** (`mount_from_gravity`): Schwerkraft auf dem Rücken und im Stand geben die Einbaulage, wie falsch sie auch
    war. Der Winkel zwischen beiden hängt nicht von ihr ab; weicht er über 3° vom Modell ab, wird nichts geschrieben.
+   **Völlig verdreht montiert** (bis eine halbe Umdrehung): Ein Servo zählt nur eine Umdrehung und nimmt kein Ziel
+   außerhalb. Liegt ein Ende dort, bekommt er unterwegs eine andere Mitte (Offset-Register, `recentre` im Daemon). Die
+   alten Mitten liegen vorher in `self-calibration-offsets.json` und kommen zurück, wenn der Vorgang ohne Ergebnis
+   endet – nach einem Stromausfall beim nächsten Start.
 4. **Geschrieben** wird nur, wenn alles stimmt, und nur in die Kalibrierdatei (`zero_raw`, `calibrated`,
-   `imu_mount_quat`, die beiden Freigaben), nicht in die Servos. Die Datei davor bleibt für *Zurückholen*.
+   `imu_mount_quat`, die beiden Freigaben). In die Servos nur die Mitte der Gelenke, die sonst über ihre Umdrehung hinauskämen. Beides kommt mit *Zurückholen* zurück.
 
 Dieselbe `StopProbe` bewegt die simulierte Ente (`kern/src/lehrer/nullpunkte.cpp`), daher stammt die Tabelle:
 `kern_lehrer --nullpunkte-tabelle > kern/src/robot/self_calib_table.inc`, neu zu schreiben, wenn sich das Modell ändert
@@ -41,11 +45,16 @@ hingelegt, Sensoren mit Rauschen.
 | Seeds 3, 4, 5; bis 10° | 0,09° | 0,28° |
 | Seeds 6, 7; bis 20° und 30° | 0,10° | 0,07° |
 | Seeds 3, 8, 9; bis 10° und 20°, andere Servos (`hd1910-b`) | 0,09° | 0,22° |
+| Seeds 15, 24, 13; bis 60°, 120°, 170° | 0,08° | 0,36° |
+| Seeds 21, 22, 23; bis 179° – völlig verdreht, eine mit `hd1910-b` | 0,08° | 0,19° |
+
+An der virtuellen Ente (`calibrates_itself`), deren Servos wie echte nur eine Umdrehung zählen: Gelenke bis 179°, IMU
+170° verdreht, danach liest jedes Gelenk auf 0,07° richtig; mittendrin gestoppt, liest jedes wie vorher.
 
 ## Was es nicht tut
 
 - **Das Drehen des Kopfs** (`head_yaw`) und der Schnabel bleiben, wie sie sind: Die Enden der Kopfdrehung liegen 170°
-  außen, und die Kabel des Kopfs drehen mit. Ist sein Nullpunkt kalibriert, blickt der Kopf währenddessen nach vorn. Auf einer neuen Ente stellt man diese zwei von Hand ein.
+  außen, und die Kabel des Kopfs drehen mit. Ist sein Nullpunkt kalibriert, blickt der Kopf währenddessen nach vorn. Auf einer Ente, die nie kalibriert war, gilt ihre Stellung beim Start als Null: Kopf nach vorn, Schnabel zu.
 - **Ein schiefer Boden** geht in die Einbaulage ein. Von einer ruhigen Hand unterscheidet es den Stand daran, dass die
   Schwerkraft drei Sekunden lang auf ein halbes Grad stillsteht.
 - **Eine falsche Richtung** (`direction`) sieht es nicht: Beide Enden tauschen dann nur.

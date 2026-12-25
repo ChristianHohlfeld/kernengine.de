@@ -9,7 +9,6 @@ namespace {
 constexpr f32 kSpeed = 0.022f;     // rad a tick: 1.1 rad/s
 constexpr f32 kStill = 0.005f;     // rad: a joint that moves less in kStillTicks stands
 constexpr i32 kStillTicks = 25, kSettleTicks = 40, kEndTicks = 500;
-constexpr f32 kFarthest = 1.4f;    // rad past the expected end a joint is followed before "no end" (80 degrees)
 }  // namespace
 
 void StopProbe::begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table, const f32* held) {
@@ -28,6 +27,11 @@ void StopProbe::begin(const f32 present[kProbeJoints], const bool probed[kProbeJ
 }
 
 f32 StopProbe::progress() const { return phase_ == Phase::done ? 1.0f : min_of(1.0f, static_cast<f32>(steps_) / static_cast<f32>(all_)); }
+
+void StopProbe::shift(i32 j, f32 by) {
+  for (f32* v : {&goal_[j], &held_[j], &error_[j], &low_[j], &high_[j]}) *v += by;
+  if (j == joint_) { mark_ += by; sum_ += by * static_cast<f32>(still_); }
+}
 
 bool StopProbe::all_good() const {
   if (phase_ != Phase::done) return false;
@@ -65,8 +69,7 @@ bool StopProbe::press(f32 reported, f32 way, f32& end) {
   if (!pushing || std::fabs(reported - mark_) > kStill) { mark_ = reported; still_ = 0; sum_ = 0; }
   else { ++still_; sum_ += reported; }
   if (still_ >= kStillTicks) { end = sum_ / static_cast<f32>(still_); return true; }
-  const f32 expected = way > 0 ? table_.high[joint_] : table_.low[joint_];
-  if (ticks_ > kEndTicks || way * (reported - expected) > kFarthest) { missed_ = true; return true; }
+  if (ticks_ > kEndTicks) { missed_ = true; return true; }   // (more than a turn and a half: nothing stops it)
   return false;
 }
 

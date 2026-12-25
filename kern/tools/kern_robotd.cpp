@@ -1275,19 +1275,79 @@ class Daemon {
     StopProbe probe;
     Calibration read_as;            // the present calibration without its limits: the ends lie at them
     f32 goal[kProbeJoints] = {};
-    f64 beak = 0;
+    f64 beak = 0, head = 0;         // where these two stood as it began
     f64 back[3] = {}, sum[3] = {}, last[3] = {};
     i32 n = 0, misses = 0, waited = 0;
     f64 off_deg = 0, turned_deg = 0, seen_ms = 0;
+    std::map<u8, u16> offsets;      // the servos given another middle on the way: their offset registers before
+    std::map<u8, i32> moved;        // ... and by how much their readings changed since (steps)
+    std::map<u8, i32> times;
+    i32 was_joint = -1;
     bool fast = false;              // the virtual duck in a test: the same ticks, not waited for
     bool active() const { return phase == Phase::joints || phase == Phase::back || phase == Phase::stand; }
   };
   SelfCalib self;
+  std::map<u8, f64> virtual_zero;   // op virtual_body: where each joint's true zero is on its encoder
   f64 self_asked = -1e18;         // when it last said that it does not lie on its back
   static constexpr i32 kHeadTurn = 7;   // the model's head_yaw: left alone (its ends lie 170 degrees out, the head's cables turn with it)
   std::string self_calib_backup() { return state_dir + "/calibration-before-self.toml"; }
 
+  // A servo counts one turn, 0..4095, and takes no goal outside it. A joint put together turned far round has an end
+  // beyond that turn: the servo is given another middle where the joint stands (its offset register, by the zero
+  // calibration's own operation), and the moves go on. The calibration file fits the old middles until it is
+  // written: the offsets before are kept in a file first, and brought back when it ends without having written -
+  // also by the daemon's next start, should the power go (self_calib_recover).
+  std::string self_calib_offsets() { return state_dir + "/self-calibration-offsets.json"; }
+  bool keep_self_offsets(bool open) {
+    Value o = Value::object(), before = Value::object(), moved = Value::object();
+    for (const auto& [id, off] : self.offsets) before.set(std::to_string(id), static_cast<i32>(off));
+    for (const auto& [id, by] : self.moved) moved.set(std::to_string(id), by);
+    o.set("open", open); o.set("virtual", is_virtual); o.set("offsets", std::move(before)); o.set("moved", std::move(moved));
+    return write_file_atomic(self_calib_offsets(), json::stringify(o, 1));
+  }
+  /// The offsets of the kept file back into the servos. False: one did not take it (the file stays).
+  bool restore_self_offsets(const Value& kept) {
+    bool all = true;
+    for (const auto& [id, off] : kept["offsets"].members()) {
+      std::string why;
+      if (ops->undo_one(static_cast<u8>(std::atoi(id.c_str())), static_cast<u16>(off.as_number()), &why)) continue;
+      all = false;
+      log("calibration", "warn", "#" + id + ": the middle before the self-calibration was not brought back: " + why);
+    }
+    if (all) ::remove(self_calib_offsets().c_str());
+    return all;
+  }
+  void self_calib_recover() {
+    std::string text;
+    Value kept;
+    if (!read_file(self_calib_offsets(), text) || !json::parse(text, kept) || !kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return;
+    std::fprintf(stderr, "kern_robotd: a self-calibration was cut off: the servos' middles before it %s\n", restore_self_offsets(kept) ? "are back" : "are NOT all back");
+  }
+  /// Gives the servo of the model's joint `j` another middle: where it reads `pos` now it reads `to` after.
+  std::string recentre(i32 j, i32 to) {
+    const u8 id = kJointIds[model_joint(j)];
+    if (++self.times[id] > 8) return std::string(kJointNames[model_joint(j)]) + " turns on and on: nothing stops it, look whether its horn is loose";
+    const ServoBackup before = ops->backup(id);
+    if (!before.ok) return "servo " + std::to_string(id) + " does not answer";
+    if (!self.offsets.count(id)) self.offsets[id] = static_cast<u16>(before.offset);
+    if (!keep_self_offsets(true)) return "cannot keep the servos' middles in " + state_dir;
+    const CalibResult c = ops->calibrate_one(id, before, to);
+    if (!c.ok) return "servo " + std::to_string(id) + " did not take another middle (" + c.why + ")";
+    const i32 by = to - c.pre;
+    self.moved[id] += by;
+    const JointCalibration& cj = *self.read_as.joint(id);
+    if (j < kProbeJoints) self.probe.shift(j, static_cast<f32>(raw_to_rad(cj, cj.zero_raw + by)));
+    ops->release_speed(Span<const u8>(&id, 1));
+    log("calibration", "info", "#" + std::to_string(id) + ": its servo counts from another middle now (" + std::to_string(by) + " steps)");
+    return "";
+  }
+
   void self_calib_end(const std::string& why) {
+    if (!self.offsets.empty()) {
+      std::string text;
+      Value kept;
+      if (read_file(self_calib_offsets(), text) && json::parse(text, kept)) restore_self_offsets(kept);
+    }
     self.phase = SelfCalib::Phase::failed;
     self.text = why;
     ops->halted = true;
@@ -1343,6 +1403,7 @@ class Daemon {
     // the head looks ahead meanwhile, where its zero is known (as it does when the duck walks)
     if (cal.joint(kJointIds[model_joint(kHeadTurn)])->calibrated) held[kHeadTurn] = 0;
     self.beak = s.positions[9];
+    self.head = now[kHeadTurn];
     self_asked = -1e18;
     brain.low_from = -1;
     self.seen_ms = mono_ms();
@@ -1386,9 +1447,28 @@ class Daemon {
       const bool on = self.probe.tick(now, self.goal);
       if (const i32 j = self.probe.joint(); j >= 0) {
         // (a goal outside the servo's one turn is not reached: the joint would seem to have found its end)
-        const f64 raw = rad_to_raw(*self.read_as.joint(kJointIds[model_joint(j)]), self.goal[j]);
-        if (raw < 1 || raw > 4094) { self_calib_end(std::string(kJointNames[model_joint(j)]) + ": its servo is mounted too far from its middle - turn its horn"); return; }
+        // - so the servo gets a middle from which any end this joint can have ahead of it is inside the turn
+        const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(j)]);
+        const f64 raw = rad_to_raw(cj, self.goal[j]);
+        if (raw < 40 || raw > 4055) {
+          const f64 far = (kStopTable.high[j] - kStopTable.low[j] + StopProbe::kLeads[StopProbe::kPasses - 1] + 0.1) * 4096 / 6.283185307179586;
+          const std::string why = recentre(j, static_cast<i32>(raw < 40 ? min_of(4000.0, 40 + far) : max_of(95.0, 4055 - far)));
+          if (!why.empty()) { self_calib_end(why); return; }
+          return;   // (the next tick reads it from there)
+        }
       }
+      // a joint just measured whose travel does not lie well inside the servo's turn: its middle becomes the servo's
+      if (const i32 was = self.was_joint; was >= 0 && was != self.probe.joint() && self.probe.result(was) == StopProbe::Result::good) {
+        const JointCalibration& cj = *self.read_as.joint(kJointIds[model_joint(was)]);
+        const f64 a = rad_to_raw(cj, self.probe.low(was)), b = rad_to_raw(cj, self.probe.high(was));
+        if (min_of(a, b) < 424 || max_of(a, b) > 3671) {   // (37 degrees each side: the controller presses past an end)
+          const std::string why = recentre(was, static_cast<i32>(std::lround(rad_to_raw(cj, now[was]) + 2048 - (a + b) / 2)));
+          if (!why.empty()) { self_calib_end(why); return; }
+          self.was_joint = self.probe.joint();
+          return;
+        }
+      }
+      self.was_joint = self.probe.joint();
       if (!on) {
         if (!self.probe.all_good()) {
           std::string which;
@@ -1462,11 +1542,24 @@ class Daemon {
     for (i32 i = 0; i < 4; ++i) { same += mount[i] * cal.imu_mount_quat[i]; next.imu_mount_quat[i] = mount[i]; }
     self.turned_deg = 2 * std::acos(min_of(1.0, std::fabs(same))) * 57.29577951308232;
     next.imu_mount_verified = next.motion_enabled = true;
+    // The two joints no end tells: on a duck that never had them calibrated, where they stand is their zero - it was
+    // laid down with its head looking ahead and its beak closed. Calibrated once, they stay as they are.
+    for (const i32 k : {static_cast<i32>(model_joint(kHeadTurn)), 9}) {
+      JointCalibration& c = next.joints[static_cast<std::size_t>(k)];
+      if (c.calibrated) continue;
+      const f64 zero = rad_to_raw(c, k == 9 ? self.beak : self.head);
+      if (!(zero >= 0 && zero <= 4095)) continue;
+      c.zero_raw = static_cast<i32>(std::lround(zero));
+      c.calibrated = true;
+    }
     if (!write_file_atomic(self_calib_backup(), format_calibration(cal))) return "cannot keep the calibration before it in " + state_dir;
     const Calibration before = cal;
     cal = next;
     std::string why;
     if (!save_calibration_file(&why)) { cal = before; return why; }
+    if (self.offsets.empty()) ::remove(self_calib_offsets().c_str());
+    else { keep_self_offsets(false); shift_saved_poses(self.moved, 1); }   // (the poses are kept in the servos' steps)
+    self.offsets.clear();
     imu = ImuDecoder(cal.imu_mount_quat);
     return "";
   }
@@ -1975,6 +2068,14 @@ class Daemon {
         stop_move();
         ops->halted = true;   // (it stands by the zeros it is about to lose)
         ops->torque_off(Span<const u8>(present));
+        std::string kept_text;
+        Value kept;
+        if (read_file(self_calib_offsets(), kept_text) && json::parse(kept_text, kept)) {
+          std::map<u8, i32> moved;
+          for (const auto& [id, by] : kept["moved"].members()) moved[static_cast<u8>(std::atoi(id.c_str()))] = static_cast<i32>(by.as_number());
+          if (!restore_self_offsets(kept)) return refuse("not every servo took its middle back: see the log");
+          shift_saved_poses(moved, -1);
+        }
         cal = before;
         if (!save_calibration_file(&why)) return refuse(why);
         imu = ImuDecoder(cal.imu_mount_quat);
@@ -2650,9 +2751,24 @@ class Daemon {
           const f64 e = m["errors"][static_cast<std::size_t>(j)].as_number() / 57.29577951308232;
           const f64 high = m.has("block") && static_cast<i32>(m["block"].as_number()) == j ? 0.3 : kStopTable.high[j];
           const f64 a = rad_to_raw(c, kStopTable.low[j] + e) - sv.off, b = rad_to_raw(c, high + e) - sv.off;
-          sv.stop_low = std::min(a, b);
-          sv.stop_high = std::max(a, b);
+          // (it lies somewhere in its travel; the encoder counts one turn from wherever that is)
+          const f64 turn = 4096 * std::floor(((a + b) / 2 + sv.off) / 4096);
+          sv.stop_low = std::min(a, b) - turn;
+          sv.stop_high = std::max(a, b) - turn;
+          sv.phys = (sv.stop_low + sv.stop_high) / 2;
+          sv.has_goal = false;
+          virtual_zero[c.id] = rad_to_raw(c, e) - sv.off - turn;
         }
+      if (m["truth"].truthy()) {
+        // how far what each joint reports by the present calibration is from how it stands (deg)
+        Value off = Value::array();
+        for (i32 j = 0; j < kProbeJoints; ++j) {
+          const JointCalibration& c = *cal.joint(kJointIds[model_joint(j)]);
+          const VirtualServo& sv = *virt->servo(c.id);
+          off.push((raw_to_rad(c, sv.pos()) - (sv.phys - virtual_zero[c.id]) * c.direction * 6.283185307179586 / 4096) * 57.29577951308232);
+        }
+        r.set("off", std::move(off));
+      }
       if (m.has("lying")) {
         const f32* g = m["lying"].as_string() == "standing" ? kStopTable.gravity_standing : kStopTable.gravity_back;
         // the trunk's attitude in which gravity is g: the shortest turn from down to it, undone
@@ -3408,6 +3524,7 @@ int main(int argc, char** argv) {
   }
   d.bus = std::make_unique<Bus>(*d.wire);
   d.ops = std::make_unique<ServoOps>(*d.bus);
+  d.self_calib_recover();
   d.load_calibration();
   d.load_motions();
   std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());
