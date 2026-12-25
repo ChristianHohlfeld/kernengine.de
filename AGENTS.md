@@ -294,8 +294,9 @@ Zuletzt fortgeschrieben am 25.12.2026 für Stadtmaterialien und Wetterwiese. Was
 - Material auf Teilen einer generierten Stadt (25.12.2026). Der Treffer behält das Quellobjekt aus
   Dreieck oder Instanz. `city_batches` trennt bemalte Teile, `city.materials` speichert ihre Presets.
   Finger ziehen die Kugel, am Text scrollt die Liste. Native Tests decken Straße, Gebäude und Baum ab.
-  Bei verändertem Grundriss können sich
-  die Teilnummern verschieben. Materialzuweisung ändert weiterhin keine Reibung.
+  Straßen haben auf der Kreuzung nur eine Fahrbahnfläche (Y-Richtung), damit zwei Materialien
+  nicht um denselben Pixel konkurrieren. Bei verändertem Grundriss können sich die Teilnummern
+  verschieben. Materialzuweisung ändert weiterhin keine Reibung.
 - Wetterwiese und Stadtmaterialien in C++-Notation 1 (25.12.2026). Sechs reguläre Gameplay-Knoten,
   alle im Szenario der Arena. Das Beispiel in `catalog.cpp` geht durch `logic::from_cpp`. Eine Fläche je
   Welt, Zustand bis Stop, keine laufende Übertragung des Wetterfelds. Siehe `kern/docs/studio.md` und

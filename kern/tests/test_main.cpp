@@ -22832,6 +22832,35 @@ TEST(studio_material_on_one_city_part) {
   apply_at(Mat4::load(geo.crown_transforms.data()).translation() + Vec3{0.25f, 0, 0}, game::CityPart::tree);
 }
 
+TEST(city_crossings_have_a_single_surface) {
+  using namespace kern::game;
+  CityComponent city;
+  city.blocks = 3;
+  CityRenderGeometry geo;
+  CHECK(build_city_render(city, geo));
+  const f32 z = static_cast<f32>(RoadOptions{}.surface_z);
+  const u32 roads = 2 * (city.blocks + 1);
+  std::vector<f64> area(roads);
+  for (const auto& b : city_batches(city, geo)) {
+    if (b.kind != CityPart::road) continue;
+    for (u32 t = 0; t < b.mesh.triangle_count(); ++t) {
+      const u32 road = (b.parts[t] - 1) / 4;
+      if (road >= roads) { CHECK(false); return; }
+      Vec3 v[3];
+      for (u32 i = 0; i < 3; ++i) {
+        const u32 j = b.mesh.indices.empty() ? t * 3 + i : b.mesh.indices[t * 3 + i];
+        v[i] = Vec3::load(&b.mesh.positions[j * 3]);
+      }
+      if (v[0].z == z) area[road] += 0.5 * length(cross(v[1] - v[0], v[2] - v[0]));
+    }
+  }
+  const f64 width = city.street * 0.75, span = city.pitch * city.blocks + 120;
+  for (u32 i = 0; i < roads; ++i) {
+    const f64 covered = i % 2 ? 0 : (city.blocks + 1) * width;
+    CHECK(std::abs(area[i] - (span - covered) * width) < 0.01);
+  }
+}
+
 TEST(city_material_partition_preserves_neighbours) {
   using namespace kern::game;
   CityComponent city;

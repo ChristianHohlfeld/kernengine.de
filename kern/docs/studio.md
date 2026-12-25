@@ -84,7 +84,8 @@ Auf dem Telefon die Materialkugel ziehen. Am Text oder zwischen den Kugeln scrol
 Bei einer prozeduralen Stadt zuerst das Objekt im Bild antippen oder die Kugel direkt darauf ziehen.
 Die Auswahl im Outliner benennt nur die ganze Stadt. Ein Treffer gilt für ein Gebäude, einen Baum
 (Stamm und Krone), die Gehwegplatte eines Blocks oder einen ganzen Straßenzug einschließlich seiner
-Fortsetzung über die Kreuzungen. Markierungen und Bordsteine behalten ihre Farben. Das Level speichert
+Fortsetzung über die Kreuzungen. Die Kreuzungsfläche gehört zur Straße in Y-Richtung.
+Markierungen und Bordsteine behalten ihre Farben. Das Level speichert
 die Zuordnung unter `city.materials` als Paare aus Teilnummer und Materialkennung. Die Teilnummern
 beziehen sich auf die Reihenfolge im Generator. Wer den Stadtgrundriss oder Seed ändert, kann dadurch
 andere Objekte an denselben Nummern bekommen. Die Zuweisung ändert die Optik, die Kontaktphysik bleibt gleich.

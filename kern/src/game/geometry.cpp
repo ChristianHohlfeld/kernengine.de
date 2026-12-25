@@ -232,6 +232,7 @@ struct CityLayout {
   CityGeometry& out;
   FootprintStream footprints;
   RoadStream roads;
+  std::vector<u32> road_ids;
   Rng rng;
   f32 half;
 
@@ -307,11 +308,27 @@ struct CityLayout {
           }
         }
       }
+    // Two coincident ribbons flicker as soon as their materials differ.
+    // The north-south road owns the crossing. All pieces of the east-west
+    // road keep its original id, including the two ends outside the grid.
+    const f32 width = street * 0.75f;
+    const f32 end = half + 60;
     for (int k = 0; k <= blocks; ++k) {
       const f32 c = -half + k * pitch;
-      const Vec2 h[2] = {{-half - 60, c}, {half + 60, c}}, v[2] = {{c, -half - 60}, {c, half + 60}};
-      roads.road(h, 2, street * 0.75f, true, 0, 1);
-      roads.road(v, 2, street * 0.75f, true, 0, 1);
+      f32 from = -end;
+      for (int i = 0; i <= blocks + 1; ++i) {
+        const f32 axis = -half + i * pitch;
+        const f32 to = i > blocks ? end : axis - width * 0.5f;
+        if (to > from) {
+          const Vec2 h[2] = {{from, c}, {to, c}};
+          roads.road(h, 2, width, true, 0, 1);
+          road_ids.push_back(2 * k);
+        }
+        from = axis + width * 0.5f;
+      }
+      const Vec2 v[2] = {{c, -end}, {c, end}};
+      roads.road(v, 2, width, true, 0, 1);
+      road_ids.push_back(2 * k + 1);
     }
   }
 
@@ -365,7 +382,7 @@ static bool build_city_impl(const CityComponent& city, CityGeometry& out, CityRe
   if (city.blocks < 1 || city.blocks > 16 || !(city.pitch >= 30) || !(city.street >= 6) || city.street > city.pitch * 0.5f)
     return fail("invalid city parameters");
   out = CityGeometry{};
-  CityLayout layout{city, out, {}, {}, Rng(city.seed), city.blocks * city.pitch * 0.5f};
+  CityLayout layout{city, out, {}, {}, {}, Rng(city.seed), city.blocks * city.pitch * 0.5f};
   out.half = layout.half;
   layout.generate();
 
@@ -387,6 +404,9 @@ static bool build_city_impl(const CityComponent& city, CityGeometry& out, CityRe
   RoadBuilder road_builder;
   if (!road_builder.begin(layout.roads.data(), layout.roads.size(), ro, HeightSampler{})) return false;
   build_chunks(road_builder, render ? &render->road_sources : nullptr);
+  if (render)
+    for (auto& chunk : render->road_sources)
+      for (auto& source : chunk) source = layout.road_ids[source];
   for (GeoChunk& chunk : road_builder.chunks()) {
     weld(chunk.mesh);
     out.roads.push_back(std::move(chunk.mesh));
