@@ -291,6 +291,13 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 
 ### Stand
 
+- Material auf Teilen einer generierten Stadt (25.12.2026). Der Treffer behält das Quellobjekt aus
+  Dreieck oder Instanz. `city_batches` trennt bemalte Teile, `city.materials` speichert ihre Presets.
+  Finger ziehen die Kugel, am Text scrollt die Liste. Separat geprüft sind Geometrie, JSON und Eingabe.
+  Offen sind der vollständige Studio-Lauf, Mobilgeräte und CI. Bei verändertem Grundriss können sich
+  die Teilnummern verschieben. Materialzuweisung ändert weiterhin keine Reibung.
+
+
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 

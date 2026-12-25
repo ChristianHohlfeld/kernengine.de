@@ -55,6 +55,7 @@
 #include "elementary_reference.h"
 #include "../src/game/soldier_models.h"
 #include "../src/game/soccer.h"
+#include "../src/game/city_internal.h"
 
 #include <algorithm>
 #include <bit>
@@ -22671,6 +22672,69 @@ TEST(studio_undo_redo_is_exact_and_deterministic) {
     CHECK(g.s->load_level_text(s.level_text(), "copy"));
     CHECK(studio_doc(*g.s) == studio_doc(s));
   }
+}
+
+TEST(studio_material_on_one_city_part) {
+  StudioFixture f;
+  game::Level level;
+  game::Actor city;
+  city.name = "City";
+  city.city.emplace();
+  city.city->blocks = 1;
+  city.city->traffic = 0;
+  const auto id = level.add(city).id;
+  f.s->load_level(std::move(level));
+  f.frames(1);
+  auto& v = f.s->viewport(0);
+  v.type = studio::ViewType::top;
+  v.camera.ortho_center = {2, -40, 0};  // one street, away from the intersection
+  const u32 part = game::city_part(game::CityPart::road, 0);
+  CHECK(f.s->pick(0, 480, 270) == id);
+  const char* drop = R"({"cmd":"applyMaterial","material":"plastic_yellow","viewport":0,"x":480,"y":270})";
+  CHECK(f.cmd(drop)["applied"].as_number() == 1);
+  const auto& painted = *f.s->level().find(id);
+  CHECK(painted.city->materials.size() == 1 && painted.city->materials.count(part) == 1);
+  game::Actor restored;
+  CHECK(game::actor_from_json(game::actor_to_json(painted), restored));
+  CHECK(restored.city && restored.city->materials == painted.city->materials);
+  CHECK(f.s->pick(0, 480, 270) == id);
+  CHECK(f.cmd(drop)["applied"].as_number() == 1 && f.s->history().size() == 2);
+  f.s->undo();
+  CHECK(f.s->level().find(id)->city->materials.empty());
+  f.s->select({id});  // the city alone is ambiguous
+  CHECK(!f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool());
+}
+
+TEST(city_material_partition_preserves_neighbours) {
+  using namespace kern::game;
+  CityComponent city;
+  city.blocks = 3;
+  CityRenderGeometry geo;
+  CHECK(build_city_render(city, geo));
+  const auto original = city_batches(city, geo);
+  std::map<u32, u32> before, after;
+  for (const auto& b : original) {
+    CHECK(b.parts.size() == b.mesh.triangle_count());
+    for (auto part : b.parts) ++before[part];
+  }
+  for (auto part : geo.tree_parts) before[part] = geo.trunk.triangle_count() + geo.crown.triangle_count();
+  for (CityPart kind : {CityPart::building, CityPart::road, CityPart::pavement, CityPart::tree})
+    city.materials[city_part(kind, 0)] = "plastic_yellow";
+  CHECK(build_city_render(city, geo));
+  std::set<u32> painted;
+  for (const auto& b : city_batches(city, geo)) {
+    CHECK(b.parts.size() == b.mesh.triangle_count());
+    for (auto part : b.parts) {
+      ++after[part];
+      if (!b.preset.empty()) {
+        CHECK(city.materials.count(part) && b.preset == "plastic_yellow");
+        painted.insert(part);
+      } else CHECK(!city.materials.count(part) || b.kind == CityPart::road);
+    }
+  }
+  for (auto part : geo.tree_parts) after[part] = geo.trunk.triangle_count() + geo.crown.triangle_count();
+  CHECK(before == after && painted.size() == 4);
+  CHECK(!geo.tree_parts.empty() && geo.tree_parts.front() == city_part(CityPart::tree, 1));
 }
 
 // The standard materials (kern/game/materials.h): the Content Drawer's list, and one put on the selection - its look on

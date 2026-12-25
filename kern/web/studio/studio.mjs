@@ -2023,7 +2023,7 @@ class StudioPage {
 
   // ---- the standard materials in the Content Drawer -------------------------------------------
   // game::material_presets: a ball of each, drawn from its colour, roughness, metalness, emission and opacity. Dragged
-  // onto an actor in a viewport it is put on that actor; a click (a tap: a phone drags nothing) puts it on the selection.
+  // onto an actor in a viewport it is put on that actor; a click or tap puts it on the selection.
   renderMaterials() {
     if (!this.materials) return;
     const q = ($("#drawerFilter").value || "").toLowerCase();
@@ -2044,7 +2044,53 @@ class StudioPage {
     const pane = $("#materialPane");
     if (pane.dataset.wired) return;
     pane.dataset.wired = "1";
+    // Mobile browsers need a direct drag gesture. Only the ball captures it:
+    // swiping a label or gap still scrolls the drawer.
+    let drag = null, suppressClick = false;
+    pane.addEventListener("pointerdown", e => {
+      if (drag || !e.isPrimary || e.button !== 0) return;
+      suppressClick = false;
+      const ball = e.target.closest(".mat-ball");
+      if (!ball || e.pointerType === "mouse") return;
+      drag = {id: e.pointerId, x: e.clientX, y: e.clientY, ball, material: ball.closest(".tile").dataset.material};
+      ball.setPointerCapture(e.pointerId);
+    });
+    const target = e => {
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      return el?.closest(".vp-bar") ? null : el?.closest("#viewports .vp");
+    };
+    pane.addEventListener("pointermove", e => {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (!drag.ghost) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return;
+        suppressClick = true;
+        drag.ghost = drag.ball.cloneNode(true);
+        drag.ghost.classList.add("mat-drag");
+        document.body.append(drag.ghost);
+      }
+      drag.ghost.style.transform = `translate(${e.clientX - 18}px,${e.clientY - 55}px)`;
+      drag.view?.classList.remove("drop");
+      drag.view = target(e);
+      drag.view?.classList.add("drop");
+    });
+    const end = e => {
+      if (!drag || (e.pointerId != null && drag.id !== e.pointerId)) return;
+      const d = drag;
+      drag = null;
+      d.ghost?.remove();
+      d.view?.classList.remove("drop");
+      if (e.type !== "pointerup" || !d.ghost) return;
+      const el = target(e);
+      if (!el) return;
+      const viewport = Number(el.dataset.index), rect = el.getBoundingClientRect();
+      this.engine.command({cmd: "activeViewport", viewport});
+      this.putMaterial(d.material, {viewport, x: e.clientX - rect.left, y: e.clientY - rect.top});
+    };
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) pane.addEventListener(type, end);
+    window.addEventListener("blur", end);
+    pane.addEventListener("contextmenu", e => { if (drag) e.preventDefault(); });
     pane.addEventListener("dragstart", e => {
+      if (drag) { e.preventDefault(); return; }
       const t = e.target.closest(".tile");
       if (!t) return;
       e.dataTransfer.setData("text/x-kern-material", t.dataset.material);
@@ -2052,6 +2098,7 @@ class StudioPage {
     });
     pane.addEventListener("click", e => {
       const t = e.target.closest(".tile");
+      if (suppressClick && e.detail) { suppressClick = false; return; }
       if (t) this.putMaterial(t.dataset.material);
     });
   }
@@ -2061,7 +2108,7 @@ class StudioPage {
   putMaterial(material, where = null) {
     const r = this.engine.command({cmd: "applyMaterial", material, ...(where || {})});
     this.flushUi();
-    if (!r.ok) this.toast(`Material: ${r.error}`);
+    if (!r.ok) this.toast(`Material: ${tr(r.error)}`);
     return r;
   }
 

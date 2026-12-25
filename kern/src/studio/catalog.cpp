@@ -139,11 +139,25 @@ json::Value Studio::materials_json() const {
   return groups;
 }
 
-u32 Studio::apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why) {
+u32 Studio::apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why, u32 city_part) {
   const game::MaterialPreset* preset = game::material_preset(material);
   if (!preset) {
     if (why) *why = "no such material: " + material;
     return 0;
+  }
+  const std::string label = std::string("Material: ") + preset->label;
+  if (to.size() == 1) {
+    const game::Actor* a = level_.find(to.front());
+    if (a && a->city && (city_part || !a->mesh)) {
+      if (!city_part) {
+        if (why) *why = "select a building, street, pavement or tree in the viewport";
+        return 0;
+      }
+      return edit(label.c_str(), [&](game::Level& l) {
+        l.find(to.front())->city->materials[city_part] = material;
+        return true;
+      }) ? 1 : 0;
+    }
   }
   u32 meshes = 0;
   for (ActorId id : to)
@@ -152,7 +166,6 @@ u32 Studio::apply_material(const std::string& material, const std::vector<ActorI
     if (why) *why = to.empty() ? "select what gets the material, or drag it onto an actor" : "nothing there has a mesh to put the material on";
     return 0;
   }
-  const std::string label = std::string("Material: ") + preset->label;
   edit(label.c_str(), [&](game::Level& l) {
     for (ActorId id : to)
       if (game::Actor* a = l.find(id); a && a->mesh) game::apply_material(a->mesh->material, preset->look);

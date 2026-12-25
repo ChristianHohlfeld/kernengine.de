@@ -233,6 +233,7 @@ json::Value Studio::take_ui() {
 // document and history
 
 bool Studio::load_level(game::Level level, bool reset_history) {
+  picked_city_ = 0;
   if (play_ != PlayState::editing) stop();
   end_gizmo(false);
   level_ = std::move(level);
@@ -390,6 +391,7 @@ void Studio::changed() {
 void Studio::step_history(bool forward) {
   const game::EditorCamera camera = level_.camera;  // the viewport camera is not part of the history
   std::vector<ActorId>& selection = trainer_open() ? trainer_.before.selection : selection_;  // (put aside in the Lehrer's workspace)
+  picked_city_ = 0;
   if (forward) {
     ++history_index_;
     level_ = history_[history_index_].level;
@@ -474,6 +476,7 @@ bool Studio::take_autosave_discard() {
 bool Studio::selected(ActorId id) const { return std::find(selection_.begin(), selection_.end(), id) != selection_.end(); }
 
 void Studio::select(const std::vector<ActorId>& ids, bool add, bool toggle) {
+  picked_city_ = 0;
   if (!add && !toggle) selection_.clear();
   for (ActorId id : ids) {
     if (!level_.find(id)) continue;
@@ -493,6 +496,7 @@ void Studio::select_all() {
 }
 
 void Studio::deselect() {
+  picked_city_ = 0;
   selection_.clear();
   ++scene_revision_;
   touch();

@@ -80,6 +80,15 @@ ausgewählt ist oder nicht –, ein Klick oder Tippen legt es auf die Auswahl; e
 Metall, Leuchten, Deckkraft und Unlit und nimmt die Textur weg; Schattenwurf, zwei Seiten und Kachelung gehören zum
 Objekt und bleiben. Texturen für Relief und Rauheit hat ein Material nicht.
 
+Auf dem Telefon die Materialkugel ziehen. Am Text oder zwischen den Kugeln scrollt die Liste.
+Bei einer prozeduralen Stadt zuerst das Objekt im Bild antippen oder die Kugel direkt darauf ziehen.
+Die Auswahl im Outliner benennt nur die ganze Stadt. Ein Treffer gilt für ein Gebäude, einen Baum
+(Stamm und Krone), die Gehwegplatte eines Blocks oder einen ganzen Straßenzug einschließlich seiner
+Fortsetzung über die Kreuzungen. Markierungen und Bordsteine behalten ihre Farben. Das Level speichert
+die Zuordnung unter `city.materials` als Paare aus Teilnummer und Materialkennung. Die Teilnummern
+beziehen sich auf die Reihenfolge im Generator. Wer den Stadtgrundriss oder Seed ändert, kann dadurch
+andere Objekte an denselben Nummern bekommen. Die Zuweisung ändert die Optik, die Kontaktphysik bleibt gleich.
+
 **Menüs:** Mit der Maus klappen Untermenüs beim Überfahren neben dem Menü auf, nie darüber. Passt
 daneben kein Platz, oder wird getippt (Touch, Stift), öffnet ein Tipp das Untermenü an Ort und
 Stelle, mit einer Zurück-Zeile oben. So liegt nie ein Menü unter dem Finger, der es geöffnet hat.

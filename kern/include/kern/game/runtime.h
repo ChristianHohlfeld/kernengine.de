@@ -727,6 +727,7 @@ class GameWorld {
  private:
   struct Visual;
   struct CityVisual;
+  friend struct CityPicking;  // editor hit testing, internal to the engine
   struct SimBody;
   struct SimJoint;
   struct WalkerBrain;

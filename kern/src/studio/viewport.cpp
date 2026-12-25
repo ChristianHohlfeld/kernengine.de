@@ -6,6 +6,7 @@
 
 #include "internal.h"
 #include "project_play.h"
+#include "../game/city_internal.h"
 #include "kern/studio/studio.h"
 
 namespace kern::studio {
@@ -97,6 +98,11 @@ void Studio::set_viewport_rect(u32 index, Rect rect, f32 css_width, f32 css_heig
 // picking
 
 ActorId Studio::pick(u32 index, f32 x, f32 y, Vec3* hit_point) {
+  return pick_target(index, x, y, hit_point, nullptr, false);
+}
+
+ActorId Studio::pick_target(u32 index, f32 x, f32 y, Vec3* hit_point, u32* city_part, bool surface_only) {
+  if (city_part) *city_part = 0;
   ensure_world_synced();
   Viewport& v = viewport(index);
   Ray r;
@@ -116,6 +122,8 @@ ActorId Studio::pick(u32 index, f32 x, f32 y, Vec3* hit_point) {
     if (d < best) { best = d; icon = a.id; }
   }
   PickQuery q;
+  // Ortho rays start ~3000 m above the selection, beyond PickQuery's default 1800 m.
+  if (v.type != ViewType::perspective) q.max_distance = r.far;
   q.layers = layer::scene;
   PickHit hit;
   ActorId mesh_actor = 0;
@@ -135,10 +143,11 @@ ActorId Studio::pick(u32 index, f32 x, f32 y, Vec3* hit_point) {
   // In Simulate, an icon for the duck controller must not mask the
   // articulated limb mesh directly under the cursor/finger. Otherwise the
   // first click grabs the static trunk, and posing feels unresponsive.
-  if (icon && (play_ != PlayState::simulating || !mesh_actor)) {
+  if (!surface_only && icon && (play_ != PlayState::simulating || !mesh_actor)) {
     if (hit_point && !mesh_actor) { Mat4 m; world_->actor_matrix(icon, m); *hit_point = m.translation(); }
     return icon;
   }
+  if (city_part && mesh_actor) *city_part = game::CityPicking::part_at(*world_, hit);
   return mesh_actor;
 }
 
@@ -371,7 +380,8 @@ void Studio::apply_drag(Viewport& v, f32 dx, f32 dy, u32 mods) {
 }
 
 void Studio::click(Viewport& v, f32 x, f32 y, u32 mods) {
-  const ActorId id = pick(v.index, x, y);
+  u32 part = 0;
+  const ActorId id = pick_target(v.index, x, y, nullptr, &part, false);
   if (!id) {
     if (!(mods & (shift | ctrl))) deselect();
     return;
@@ -380,6 +390,10 @@ void Studio::click(Viewport& v, f32 x, f32 y, u32 mods) {
   if (mods & ctrl) select({id}, false, true);
   else if (mods & shift) select({id}, true);
   else select({id});
+  if (part && selection_.size() == 1 && primary() == id) {
+    picked_city_ = id;
+    picked_part_ = part;
+  }
 }
 
 void Studio::marquee_select(Viewport& v, u32 mods) {
