@@ -125,7 +125,7 @@ check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL h
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
 // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
 const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "power"]) &&
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "calib", "link", "walk", "pad", "camera", "audio", "power"]) &&
       /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
