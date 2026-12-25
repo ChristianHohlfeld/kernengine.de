@@ -644,6 +644,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   await new Promise(r => duck.once("exit", r));
   duck = start(neu, http);
   check(await until(async () => /Virtual duck on /.test(await pg.locator("#rbStatus").textContent()), 60000), "the new daemon speaks: the panel is connected again by itself");
+  await new Promise(r => setTimeout(r, 6000));   // (the installer still runs for a while beside the new daemon)
   fs.unlinkSync(unit);
   check(await until(async () => await line() === "Installiert: Version 12 (25.12.2026)\nNeu: Version 13 (26.12.2026)", 60000), `... says the version it has now, and the one published meanwhile, not a failure (${JSON.stringify(await line())})`);
   published = neu;

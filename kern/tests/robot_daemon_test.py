@@ -611,6 +611,20 @@ def updates(exe):
         over = ws.op("update_state")
         check(not over["running"] and "resolve host" in over["said"], f"over, and still this daemon: its last words ({over.get('said')})")
         check(ws.op("walk", on=1)["ok"], "... and the duck may start again")
+        check(not over["brought"], "... which no update brought")
+        # the daemon an update brought: the installer still runs beside it for a moment - its end is no failure
+        d.kill()
+        d.wait()
+        with open(unit, "w"):
+            pass
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", web, "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        under = ws.op("update_state")
+        os.remove(unit)
+        over = ws.op("update_state")
+        check(under["running"] and not over["running"] and over["brought"], f"a daemon that started under an update says that the update brought it ({over})")
     finally:
         d.kill()
 

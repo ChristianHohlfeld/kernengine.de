@@ -1466,6 +1466,9 @@ class Daemon {
   /// An update is being installed (its systemd unit runs): at its end this daemon ends and the new one starts. True to
   /// begin with: a daemon that starts under an update still under way asks systemd once, and knows.
   bool update_started = true;
+  /// This daemon was started while an update was being installed: it is the one the update brought. The installer still
+  /// runs for a moment after that - a page that meets this daemon then must not take the end for a failed update.
+  bool brought_by_update = false;
   bool can_update() const { return !is_virtual || std::getenv("KERN_VIRTUAL_UPDATE"); }   // (the tests' virtual duck, with a stand-in for systemd)
   bool updating() {
     if (!can_update()) return false;
@@ -2593,6 +2596,7 @@ class Daemon {
       // how an update stands: it runs, or it is over - and this is still the daemon from before: its last words
       using namespace robotd_system;
       r.set("running", updating());
+      r.set("brought", brought_by_update);
       r.set("build", running_build());
       std::string out;
       if (!r["running"].truthy() && robotd_system::run({"journalctl", "-u", "kern-robot-update", "--no-pager", "-o", "cat", "-n", "4"}, out, 5) == 0) r.set("said", trim(out));
@@ -2620,6 +2624,7 @@ class Daemon {
         const i32 rc = robotd_system::run({"systemd-run", "--unit", "kern-robot-update", "--collect", "sh", "-c", "curl -fsSL " + site + "/robot/install.sh | bash"}, out, 15);
         if (rc != 0) return refuse("the update did not start: " + trim(out));
         update_started = true;
+        brought_by_update = false;   // (this one is the daemon from before now)
         log("update", "info", "update to " + there["sha"].as_string() + " started");
       }
       return r;
@@ -3717,6 +3722,7 @@ int main(int argc, char** argv) {
   d.bus = std::make_unique<Bus>(*d.wire);
   d.ops = std::make_unique<ServoOps>(*d.bus);
   d.middles_recover();
+  d.brought_by_update = d.updating();
   d.load_calibration();
   d.load_motions();
   std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());

@@ -515,6 +515,9 @@ export class RobotPanel {
     this.updateFailed = null;
     this.checkUpdate();
     dispatchEvent(new Event("kern-check-version"));   // (the page waited with its own - busy)
+    const now = this.installed()?.sha;
+    if (now && now === this.told) { this.renderCard(); return; }   // (said already: the new daemon spoke before the installer ended)
+    this.told = now;
     this.toast(`${tr("The update is installed:")} ${this.versionName(this.installed())}`);
     this.renderCard();
   }
@@ -531,7 +534,7 @@ export class RobotPanel {
     if (!over) return;
     // (over it is with another build than before - also when a still newer one was published meanwhile - or, for a page
     // opened while the new daemon was already up, with nothing newer)
-    if (r.build?.sha && r.build.sha !== u.from && u.from !== "-" || !this.newer()) { this.updated(); return; }
+    if (r.brought || r.build?.sha && r.build.sha !== u.from && u.from !== "-" || !this.newer()) { this.updated(); return; }
     this.updating = null;
     this.updateFailed = (r.said || "").split("\n").pop() || true;
     this.renderCard();
