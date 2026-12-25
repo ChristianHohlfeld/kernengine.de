@@ -10,25 +10,53 @@ bleibt, bis zu 1¾ Umdrehungen weit, und der Daemon gibt dem Servo dafür unterw
 Kopfs hat an den gedruckten Teilen keinen Anschlag. Der Daemon lehnt Kalibrieren an einer echten Ente darum ab
 (`self_calib_ready`), das Panel zeigt den Knopf nicht, auch nicht an einer Ente, deren Daemon es noch täte.
 
-Gemessen an Pollens Teilen (Dreiecksnetze des Modells, ein Gelenk eine ganze Umdrehung in Schritten von 10°, die anderen
-auf null; womit die bewegte Seite die feste neu berührt):
+Am 25.12.2026 lief es an Chris' Ente, bevor die Sperre fertig war: Alle 14 Gelenke wurden abgelehnt, die Kalibrierdatei
+blieb, wie sie war, und der Kopf hatte sein Kabel aufgewickelt.
 
-| Gelenk | Grenze im Modell | erste Berührung der Teile |
+Gemessen an Pollens Teilen (Dreiecksnetze des Modells ohne Akku, die anderen Gelenke auf null, auf ein Viertel Grad;
+`tools/referenz/anschlaege.py`):
+
+| Gelenk (links) | Grenze im Modell | die Teile berühren sich bei |
 |---|---|---|
-| Kopf drehen | ±170° | **keine** |
-| Hüfte vor/zurück | ±90° | **keine** |
-| Knie | ±90° | zwischen −110° und −120°; zwischen 70° und 80° |
-| Fußgelenk | ±90° | zwischen −70° und −80°; zwischen 70° und 80° |
-| Kopf nicken | ±90° | zwischen −60° und −70°; zwischen 90° und 100° |
-| Hals | −90° bis 60° | zwischen −140° und −150°; zwischen 60° und 70° |
+| Kopf drehen | ±170° | **nirgends** |
+| Hüfte vor/zurück | ±90° | **nirgends** |
+| Hüfte drehen | −25° bis 30° | −23,75° (Akkuhalter); oben nirgends |
+| Hüfte seitlich | ±22° | −23,5°; 25,75° |
+| Knie | ±90° | −110,25°; 70,75° (Fuß an Hüfte, hängt am Fußgelenk) |
+| Fußgelenk | ±90° | −79,25°; 73,5° |
+| Hals | −90° bis 60° | unten nirgends; 66,75° |
+| Kopf nicken | ±90° | −65,75°; 96° |
+| Kopf neigen | ±25° | −7,5°; 13,75° (Servogehäuse des Modells, nicht die einer HD-1910) |
 
 Die Enden in `kStopTable` sind also zum Teil die Grenzen des Modells, die in der Simulation wie Anschläge wirken, an der
 Ente aber nicht da sind. Was unten in der Simulation gemessen ist, sagt darum nichts über eine echte Ente. Gebaute Enten
 haben außerdem andere Servos und einen anderen Akku als diese Teile.
 
-Bevor es wiederkommt: kein Gelenk weiter drehen, als sein Kabel trägt (der Weg ab einer bekannten Lage begrenzt, ohne
-andere Mitte über diesen Weg hinaus); Enden nur dort, wo Teile sich berühren, und mit deren Winkeln; für Kopfdrehung und
-Hüfte ein anderes Maß; die Simulation ohne die Grenzen des Modells als Anschläge.
+**Die Schwerkraft ersetzt die Anschläge nicht.** Auf dem Rücken zieht sie an Beinen, Hals und Kopf, und ein Servo zeigt
+ein Moment als Regelfehler. Gerechnet mit den Massen des Modells und 1,03 N·m/rad Steifigkeit:
+
+| Gelenk | größtes Moment | ein Schritt des Gebers | Schwerpunkt 3 mm anders | Kabel mit 5 mN·m |
+|---|---|---|---|---|
+| Hals | 0,218 N·m | 0,4° | 2,2° | 1,3° |
+| Kopf nicken | 0,092 N·m | 1,0° | 4,4° | 3,1° |
+| Hüfte vor/zurück | 0,046 N·m | 2,0° | 3,6° | 6,2° |
+| Hüfte drehen | 0,045 N·m | 2,0° | 4,8° | 6,4° |
+| Kopf drehen | 0,027 N·m | 3,4° | 14,6° | 10,7° |
+| Knie | 0,023 N·m | 3,9° | 3,7° | 12,4° |
+| Fußgelenk | 0,004 N·m | 20° | 11,3° | – |
+
+Die Ente fällt bei 8° Fehler an Knie oder Knöchel, 4° hält sie aus. Die 3 mm und 5 mN·m sind angenommen, nicht gemessen.
+
+**Der Weg, der bleibt**, und was vor dem Entsperren gelten muss:
+
+1. Die Kalibrierdatei sagt ungefähr, wo ein Gelenk steht. Kein Ziel liegt weiter als wenige Grad außerhalb der Grenzen des
+   Modells, danach gerechnet; der Daemon erzwingt es, und ein Servo bekommt keine andere Mitte.
+2. Enden nur, wo Teile sich berühren: Hüfte seitlich, Fußgelenk, Kopf nicken (beide Enden), Knie und Hals (eines).
+3. Hüfte vor/zurück aus dem Stand: Steht die Sohle flach, sind Rumpf, Hüfte, Knie und Fußgelenk zusammen null. Den Rumpf
+   sagt die IMU; ein Fehler ihrer Einbaulage geht in beide Hüften gleich ein und ist so nicht zu trennen.
+4. Kopf und Hüfte drehen: bleiben, wie die Kalibrierdatei sie hat.
+5. Die Simulation rechnet mit den Berührungen der Teile statt mit den Grenzen des Modells.
+6. Zuerst an einer echten Ente nur messen und nichts schreiben: Ob ihre Teile enden wie Pollens, weiß bisher niemand.
 
 ## Für den Menschen
 

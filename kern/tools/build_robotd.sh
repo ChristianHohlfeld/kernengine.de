@@ -51,6 +51,10 @@ for f in "${sources[@]}"; do
   case "$f" in */tools/kern_robotd.cpp|*/src/robot/*) extra=("${own[@]}") ;; esac
   if stale "$o" "$f"; then run "$cxx" "${flags[@]}" ${extra[@]+"${extra[@]}"} -c "$f" -o "$o"; fi
 done
+# (which build it is: always compiled, never an object from before)
+read -r build_sha build_version build_date <<< "$("$root/tools/build_version.sh")"
+o="$obj/build.o"; objects+=("$o")
+run "$cxx" "${flags[@]}" "${own[@]}" -DKERN_BUILD_SHA="\"${build_sha#-}\"" -DKERN_BUILD_DATE="\"${build_date#-}\"" -DKERN_BUILD_VERSION="$build_version" -c "$root/tools/robotd_build.cpp" -o "$o"
 finish
 "$cxx" "${opt[@]}" "${objects[@]}" -lssl -lcrypto -lm -lpthread -o "$out" 2>&1 | grep -v "note: disable pass" || true
 test -x "$out"

@@ -573,6 +573,49 @@ def pad_on_the_board(exe):
     os.close(stick)
 
 
+def updates(exe):
+    """The duck's software (docs/roboter.md "Updates"): the hello says the build that runs - the program's own, not the
+    files' beside it -, an update starts only under a duck that is at rest, and while it is installed nothing starts.
+    systemd and kernengine.de are stand-ins here: the update's unit runs as long as a file is there."""
+    bin_dir, web = fakes(), tempfile.mkdtemp(prefix="robotd-web-")
+    unit, asked = os.path.join(bin_dir, "unit-runs"), os.path.join(bin_dir, "asked")
+    for name, text in {"systemctl": f'#!/bin/sh\n[ -f "{unit}" ]\n', "systemd-run": f'#!/bin/sh\necho "$*" >> "{asked}"\ntouch "{unit}"\n',
+                       "journalctl": "#!/bin/sh\necho 'curl: (6) Could not resolve host'\n"}.items():
+        with open(os.path.join(bin_dir, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(bin_dir, name), 0o755)
+    os.makedirs(os.path.join(web, "editor"))
+    with open(os.path.join(web, "editor", "build.json"), "w") as f:
+        f.write('{"sha":"cafe123","version":12}')   # (the files are the new build's already, as while an update is under way)
+    env = dict(os.environ, PATH=bin_dir + ":" + os.environ["PATH"], KERN_VIRTUAL_UPDATE="1", KERN_VIRTUAL_BUILD="beef456 11 2026-12-24")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", web, "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        hello = ws.op("hello")
+        check(hello["build"] == {"sha": "beef456", "version": 11, "date": "2026-12-24"} and hello["can_update"] and not hello["updating"], f"the hello says the build that runs, not the files' ({hello['build']})")
+        up = ws.op("update_check")
+        check(up["installed"] == "beef456" and up["newer"], "... and so does the check for a newer one")
+        check(allow_motion(ws) and ws.op("walk", on=1)["ok"], "(the duck on its controller)")
+        no = ws.op("update_apply")
+        check(not no["ok"] and "controller" in no["error"] and not os.path.exists(asked), "no update under a duck on its controller")
+        ws.op("walk", on=0)
+        ws.op("virtual_body", errors=[5] * 15, lying="back", imu_deg=0)
+        check(ws.op("self_calib", do="start")["ok"] and not ws.op("update_apply")["ok"] and not os.path.exists(asked), "... nor under one that calibrates itself")
+        ws.op("self_calib", do="stop")
+        check(ws.op("update_apply")["ok"] and "install.sh" in open(asked).read(), "at rest: the installer runs as its own unit")
+        check(ws.op("update_state")["running"] and ws.op("hello")["updating"], "it is under way, and says so")
+        check(not ws.op("walk", on=1)["ok"] and not ws.op("self_calib", do="start")["ok"] and not ws.op("update_apply")["ok"], "meanwhile the duck does not start, nor calibrate, nor update once more")
+        os.remove(unit)
+        over = ws.op("update_state")
+        check(not over["running"] and "resolve host" in over["said"], f"over, and still this daemon: its last words ({over.get('said')})")
+        check(ws.op("walk", on=1)["ok"], "... and the duck may start again")
+    finally:
+        d.kill()
+
+
 def calibration_locked(exe):
     """A real duck does not calibrate itself (docs/selbstkalibrierung.md "Gesperrt"): nothing moves, whatever page asks."""
     d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
@@ -587,6 +630,32 @@ def calibration_locked(exe):
         time.sleep(1.0)
         after = [r["pos"] for r in ws.op("state")["rows"]]
         check(not any(n["ok"] for n in no) and "locked" in no[0]["error"] and max(abs(a - b) for a, b in zip(before, after)) <= 3, f"... refused, also asked twice, and no joint moves ({no[0].get('error')})")
+    finally:
+        d.kill()
+
+
+def middles_back(exe):
+    """A self-calibration that ended without writing gives the servos their old middles back; while one has not taken
+    it, nothing moves by the calibration file - it was written for the old ones."""
+    state = tempfile.mkdtemp(prefix="robotd-state-")
+    kept = os.path.join(state, "self-calibration-offsets.json")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", state], stdout=subprocess.PIPE, text=True)
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        check(allow_motion(ws), "(motion allowed)")
+        with open(kept, "w") as f:
+            json.dump({"open": True, "virtual": True, "offsets": {"20": 0, "99": 0}, "moved": {}}, f)   # (no servo 99 answers)
+        no = ws.op("walk", on=1)
+        check(not no["ok"] and "middle back" in no["error"] and os.path.exists(kept), f"a servo without its old middle: the duck does not start ({no.get('error')})")
+        with open(kept, "w") as f:
+            json.dump({"open": True, "virtual": True, "offsets": {"20": 0}, "moved": {}}, f)
+        check(ws.op("walk", on=1)["ok"] and not os.path.exists(kept), "... it is tried again with the next start, and with every middle back the duck starts")
+        ws.op("walk", on=0)
+        with open(kept, "w") as f:
+            json.dump({"open": False, "virtual": True, "offsets": {"20": 7}, "moved": {}}, f)
+        check(ws.op("walk", on=1)["ok"] and os.path.exists(kept), "a calibration that was written keeps the middles before it for the way back, and they stay out")
     finally:
         d.kill()
 
@@ -942,7 +1011,9 @@ def main():
     imu_data_is_checked(exe)
     pad_on_the_board(exe)
     one_driver(exe)
+    updates(exe)
     calibration_locked(exe)
+    middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)
@@ -1234,6 +1305,9 @@ def main():
         check(kr["ok"] and not kr["keys"], "... and removed")
         up = ws.op("update_check")
         check(up["ok"] and up["available"] == "cafe123" and up["newer"], "updates: kernengine.de's build against the duck's")
+        hello = ws.op("hello")
+        check("build" in hello and hello["site"] and hello["updating"] is False and hello["can_update"] is False, "the hello says which build runs, where updates come from, and that none is under way")
+        check(not ws.op("update_apply")["ok"], "the virtual duck is not updated")
         cam = urllib_get(port, "/robot/camera.jpg")
         check(cam.startswith(b"\xff\xd8") and cam.endswith(b"\xff\xd9"), "the camera's still")
         vo = ws.op("voice", tag="greet")

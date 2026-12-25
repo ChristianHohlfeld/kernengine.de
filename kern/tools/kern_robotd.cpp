@@ -64,6 +64,11 @@
 #include "kern/robot/self_calib.h"
 #include "robotd_system.h"
 
+// (tools/robotd_build.cpp: which build this program is)
+extern const char* const kBuildSha;
+extern const char* const kBuildDate;
+extern const int kBuildVersion;
+
 using namespace kern;
 using namespace kern::robot;
 using json::Value;
@@ -262,7 +267,7 @@ struct Client {
 /// Everything else moves the duck or changes it.
 bool reads_or_stops(const std::string& op, const Value& m) {
   for (const char* reads : {"hello", "state", "telemetry", "twin", "system", "calibration", "info", "poses", "pad_state", "motions", "ssh_keys",
-                            "wifi_status", "wifi_scan", "bt_scan", "audio", "update_check", "mic_level", "calib_plan", "timing", "dump", "find", "take"})
+                            "wifi_status", "wifi_scan", "bt_scan", "audio", "update_check", "update_state", "mic_level", "calib_plan", "timing", "dump", "find", "take"})
     if (op == reads) return true;
   if (op == "estop" || op == "stop") return true;
   if (op.compare(0, 8, "virtual_") == 0) return true;   // (the world around the virtual duck - how it lies, its battery -, not a command to it; a real duck refuses them)
@@ -1056,7 +1061,9 @@ class Daemon {
   static i32 model_joint(i32 j) { return j < 9 ? j : j == kProbeBeak ? 9 : j + 1; }   // the model's 14 joints, and behind them the beak
 
   std::string start_brain() {
+    if (const std::string why = middles_back(); !why.empty()) return why;
     if (self.active()) return "the duck is calibrating itself: wait, or stop it";
+    if (updating()) return "an update is being installed";
     // (which of the three it is, said: a file that is not read is not a file that forbids)
     if (!cal_unread.empty()) return unread();
     if (!cal.motion_enabled || !cal.imu_mount_verified) {
@@ -1354,6 +1361,19 @@ class Daemon {
     if (all) ::remove(self_calib_offsets().c_str());
     return all;
   }
+  /// Every servo counts from the middle the calibration file was written for. A self-calibration that ended without
+  /// writing brings the old ones back; should one not have taken it, it is tried again here, before anything moves by
+  /// that file - with another middle a joint would go to another place than it says.
+  std::string middles_back() {
+    std::string text;
+    Value kept;
+    if (self.active() || !read_file(self_calib_offsets(), text)) return "";
+    if (!json::parse(text, kept)) return "it is not known whether every servo has its middle back: " + self_calib_offsets() + " cannot be read";
+    if (!kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return "";
+    if (!restore_self_offsets(kept)) return "not every servo has its middle back from before the self-calibration";
+    log("calibration", "info", "every servo has its middle back from before the self-calibration");
+    return "";
+  }
   void self_calib_recover() {
     std::string text;
     Value kept;
@@ -1391,6 +1411,33 @@ class Daemon {
     ops->torque_off(Span<const u8>(present));
     log("calibration", "warn", "self-calibration: " + why + " - everything released, nothing written");
   }
+  /// The build this program is: {sha, version, date} - null when it was not built from a commit. (The tests' virtual
+  /// duck is the build they say: KERN_VIRTUAL_BUILD="<commit> <version> <date>".)
+  Value running_build() const {
+    std::string sha = kBuildSha, date = kBuildDate;
+    i32 version = kBuildVersion;
+    if (const char* said = is_virtual ? std::getenv("KERN_VIRTUAL_BUILD") : nullptr) {
+      char s[64] = "", d[32] = "";
+      if (std::sscanf(said, "%63s %d %31s", s, &version, d) == 3) { sha = s; date = d; }
+    }
+    if (sha.empty()) return Value();
+    Value b = Value::object();
+    b.set("sha", sha);
+    if (version > 0) b.set("version", version);
+    b.set("date", date);
+    return b;
+  }
+
+  /// An update is being installed (its systemd unit runs): at its end this daemon ends and the new one starts. True to
+  /// begin with: a daemon that starts under an update still under way asks systemd once, and knows.
+  bool update_started = true;
+  bool can_update() const { return !is_virtual || std::getenv("KERN_VIRTUAL_UPDATE"); }   // (the tests' virtual duck, with a stand-in for systemd)
+  bool updating() {
+    if (!can_update()) return false;
+    std::string out;
+    if (update_started && robotd_system::run({"systemctl", "is-active", "--quiet", "kern-robot-update.service"}, out, 5) != 0) update_started = false;
+    return update_started;
+  }
   /// Not on a real duck (25.12.2026, docs/selbstkalibrierung.md "Gesperrt"): it presses each joint until its end stops
   /// it, and the head's turn has none - the probe would turn it up to a turn and three quarters, with its cable. The
   /// ends the simulation measured are the model's limits, which nothing on the printed parts makes.
@@ -1400,6 +1447,7 @@ class Daemon {
   std::string start_self_calib() {
     if (!self_calib_ready()) return "the self-calibration is locked: the head's turn has no end that stops it, its cable would wind up";
     if (!cal_unread.empty()) return unread();
+    if (updating()) return "an update is being installed";
     if (brain.on) return "the duck is on its controller: stop it first";
     if (self.active()) return "the self-calibration is running";
     stop_move();
@@ -1932,6 +1980,10 @@ class Daemon {
       for (const std::string& l : log_lines) { Value v; if (json::parse(l, v)) backlog.push(std::move(v)); }
       r.set("log", std::move(backlog));
       r.set("motions", brain_motions());
+      r.set("build", running_build());
+      r.set("site", site);
+      r.set("can_update", can_update());
+      r.set("updating", updating());
       r.set("self_calib_ready", self_calib_ready());
       return r;
     }
@@ -2300,8 +2352,7 @@ class Daemon {
       if (temp >= 0) r.set("cpu_temp_c", std::round(temp * 10) / 10);
       const std::string mhz = trim(slurp("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"));
       if (!mhz.empty()) r.set("cpu_mhz", std::round(std::atof(mhz.c_str()) / 1000));
-      Value build;
-      if (json::parse(slurp(web + "/editor/build.json"), build)) r.set("build", build);
+      r.set("build", running_build());   // (the program's own, not the files' beside it: an update brings those first)
       r.set("battery", battery.view(mono_ms() / 1000));
       r.set("checklist", checklist());
       r.set("weight", weight_view());
@@ -2430,21 +2481,37 @@ class Daemon {
       r.set("user", ssh_user);
       return r;
     }
+    if (op == "update_state") {
+      // how an update stands: it runs, or it is over - and this is still the daemon from before: its last words
+      using namespace robotd_system;
+      r.set("running", updating());
+      r.set("build", running_build());
+      std::string out;
+      if (!r["running"].truthy() && robotd_system::run({"journalctl", "-u", "kern-robot-update", "--no-pager", "-o", "cat", "-n", "4"}, out, 5) == 0) r.set("said", trim(out));
+      return r;
+    }
     if (op == "update_check" || op == "update_apply") {
-      // Kern's updates: the CI's build on kernengine.de (build.json's commit) against the one on the duck
+      // Kern's updates: the CI's build on kernengine.de (build.json's commit) against the one that runs here
       using namespace robotd_system;
       std::string out;
-      Value here, there;
-      json::parse(slurp(web + "/editor/build.json"), here);
+      if (op == "update_apply") {
+        // (the installer ends this daemon and starts the new one: never under a duck that stands or moves on it)
+        if (!can_update()) return refuse("the virtual duck is not updated");
+        if (brain.on) return refuse("the duck is on its controller: stop it first");
+        if (self.active()) return refuse("the self-calibration is running");
+        if (updating()) return refuse("an update is being installed");
+      }
+      const Value here = running_build();
+      Value there;
       if (robotd_system::run({"curl", "-fsSL", "--max-time", "15", site + "/editor/build.json"}, out, 20) != 0 || !json::parse(out, there)) return refuse("kernengine.de is not reachable from the duck");
       r.set("installed", here.is_object() ? here["sha"] : Value());
       r.set("available", there["sha"]);
       r.set("newer", !here.is_object() || here["sha"].as_string() != there["sha"].as_string());
       if (op == "update_apply") {
-        if (is_virtual) return refuse("the virtual duck is not updated");
         // the installer as its own systemd unit: it replaces this daemon and starts it again
         const i32 rc = robotd_system::run({"systemd-run", "--unit", "kern-robot-update", "--collect", "sh", "-c", "curl -fsSL " + site + "/robot/install.sh | bash"}, out, 15);
         if (rc != 0) return refuse("the update did not start: " + trim(out));
+        update_started = true;
         log("update", "info", "update to " + there["sha"].as_string() + " started");
       }
       return r;
@@ -3491,6 +3558,10 @@ static int where(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  if (argc == 2 && std::string(argv[1]) == "--version") {
+    std::printf("kern_robotd %d %s %s\n", kBuildVersion, *kBuildDate ? kBuildDate : "-", *kBuildSha ? kBuildSha : "-");
+    return 0;
+  }
   for (int i = 1; i < argc; ++i)
     if (std::string(argv[i]) == "--where") return where(argc, argv);
   for (int i = 1; i < argc; ++i)
