@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-25 23:37:01 UTC
+Bericht von mag, 2026-12-25 23:47:07 UTC
 Checkout: 20bf2b90ece6c74db644d1cb11257e8d08ae0657
 Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
@@ -35,23 +35,23 @@ Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 62.0
-GPU[0]		: Temperature (Sensor junction) (C): 70.0
-GPU[0]		: Temperature (Sensor memory) (C): 61.0
+GPU[0]		: Temperature (Sensor edge) (C): 52.0
+GPU[0]		: Temperature (Sensor junction) (C): 60.0
+GPU[0]		: Temperature (Sensor memory) (C): 51.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 61.0
-GPU[1]		: Temperature (Sensor junction) (C): 68.0
-GPU[1]		: Temperature (Sensor memory) (C): 63.0
+GPU[1]		: Temperature (Sensor edge) (C): 53.0
+GPU[1]		: Temperature (Sensor junction) (C): 63.0
+GPU[1]		: Temperature (Sensor memory) (C): 55.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 53.0
-GPU[2]		: Temperature (Sensor junction) (C): 60.0
-GPU[2]		: Temperature (Sensor memory) (C): 56.0
+GPU[2]		: Temperature (Sensor edge) (C): 45.0
+GPU[2]		: Temperature (Sensor junction) (C): 54.0
+GPU[2]		: Temperature (Sensor memory) (C): 47.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -73,7 +73,7 @@ GPU[1]		: GFX Activity: 0
 GPU[2]		: GPU use (%): 100
 GPU[2]		: GFX Activity: 0
 ================================ Current Memory Use ================================
-GPU[0]		: GPU memory use (%): 9
+GPU[0]		: GPU memory use (%): 0
 == Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)
 2026-12-17 08:44 netz/velstand-88281d34-25 verdict: FAIL (getting up: not up from front, back, sitting, side; up in 11 of 64 varied episodes (under nine in ten))
 2026-12-17 10:40 netz/standup-e4b58222-25 verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
