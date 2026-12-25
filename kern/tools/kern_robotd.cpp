@@ -255,7 +255,25 @@ struct Client {
   // Who may drive the duck (docs/roboter.md "Zugang"): a connection from the board itself - that is where Tailscale
   // Serve hands the tailnet's devices on -, or one that said the duck's key.
   bool local = false, keyed = false;
+  u32 id = 0;   // which connection this is (Daemon::driver: the one that has the duck's controls)
 };
+
+/// What a connection may ask of the duck without having its controls (Daemon::driver): what only reads, and what stops.
+/// Everything else moves the duck or changes it.
+bool reads_or_stops(const std::string& op, const Value& m) {
+  for (const char* reads : {"hello", "state", "telemetry", "twin", "system", "calibration", "info", "poses", "pad_state", "motions", "ssh_keys",
+                            "wifi_status", "wifi_scan", "bt_scan", "audio", "update_check", "mic_level", "calib_plan", "timing", "dump", "find", "take"})
+    if (op == reads) return true;
+  if (op == "estop" || op == "stop") return true;
+  if (op.compare(0, 8, "virtual_") == 0) return true;   // (the world around the virtual duck - how it lies, its battery -, not a command to it; a real duck refuses them)
+  if (op == "walk" || op == "torque" || op == "idle") return !m["on"].truthy();
+  if (op == "log") return !m["clear"].truthy() && !m.has("on");   // (its rows as a file: read; recording on, off or cleared: changed)
+  if (op == "access") return !m["tailscale"].truthy();            // (how a set-up stands: read; starting one: changed)
+  if (op == "weight") return !m.has("kg");
+  if (op == "ai_config") return !m["set"].is_object();
+  if (op == "self_calib") { const std::string what = m["do"].as_string(); return what.empty() || what == "stop"; }   // (how it stands: read; start, undo: changed)
+  return false;
+}
 
 const char* mime(const std::string& path) {
   auto ends = [&](const char* e) { const std::size_t n = std::strlen(e); return path.size() >= n && path.compare(path.size() - n, n, e) == 0; };
@@ -498,6 +516,26 @@ class Daemon {
     r.set("ok", true);
     r.set("key", key);
     return r;
+  }
+  // One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): the connection that first asked for
+  // something that moves or changes the duck, until it closes or another one takes over. Every other connection
+  // reads and may stop - nothing else. 0: nobody has them.
+  u32 driver = 0, next_client = 0;
+  bool connected(u32 id) const {
+    for (const Client& c : clients) if (c.id == id && c.ws && !c.closing) return true;
+    return false;
+  }
+  /// The controls go to `c` (0: to nobody). What the one before commanded ends with it: the duck stands - it stays
+  /// on its controller - and no stick of a page is held any more.
+  void hand_controls(u32 to, const char* why) {
+    if (to == driver) return;
+    if (driver && brain.on) {
+      brain.world->walker_command(brain.duck, 0, 0, 0, -1);
+      twist_mag = 0;
+      brain.pad_until = 0;
+    }
+    driver = to;
+    log("access", "info", why);
   }
   std::string address;   // the name the tailnet's devices reach it by (KERN_ROBOT_ADDRESS), "" without Tailscale
   bool trusted(const Client& c) const { return key.empty() || c.local || c.keyed; }
@@ -889,6 +927,7 @@ class Daemon {
     s.set("halted", ops->halted);
     s.set("moving", move.on);
     s.set("walking", brain.on);
+    s.set("driver", static_cast<f64>(driver));
     if (self.phase != SelfCalib::Phase::idle) s.set("self_calib", self_calib_state());
     if (brain.on) {
       s.set("walk_ticks", static_cast<f64>(brain.ticks));
@@ -3010,7 +3049,20 @@ class Daemon {
         } else {
           if (op == "telemetry") c.telemetry = m["on"].truthy();
           if (op == "twin") c.twin = m["on"].truthy();
-          reply = op == "secure" ? secure(m, c) : op == "access" ? access(m) : handle(m);
+          if (driver && !connected(driver)) hand_controls(0, "the device that had the duck's controls is gone: they are free");
+          if (op == "take") hand_controls(c.id, "another device took the duck's controls");
+          const bool free = reads_or_stops(op, m);
+          if (!free && driver && driver != c.id) {
+            reply = Value::object();
+            reply.set("ok", false);
+            reply.set("controls", "other");
+            reply.set("error", "another device has the duck's controls: take over on the card, or stop it");
+          } else {
+            if (!free && !driver) hand_controls(c.id, "a device has the duck's controls");
+            reply = op == "take" ? Value::object() : op == "secure" ? secure(m, c) : op == "access" ? access(m) : handle(m);
+            if (op == "take") reply.set("ok", true);
+          }
+          if (op == "hello" || op == "take") { reply.set("you", static_cast<f64>(c.id)); reply.set("driver", static_cast<f64>(driver)); }
           if (op == "hello" && reply["ok"].truthy()) {
             Value a = Value::object();
             a.set("key", key);            // (for the link to another device: who is here may drive the duck anyway)
@@ -3086,6 +3138,7 @@ class Daemon {
         setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
         Client c;
         c.fd = cfd;
+        c.id = ++next_client;
         c.local = from.sin_family == AF_INET && (ntohl(from.sin_addr.s_addr) >> 24) == 127;
         if (l == 1) { c.tls = SSL_new(tls); SSL_set_fd(c.tls, cfd); }
         clients.push_back(c);
@@ -3158,6 +3211,9 @@ class Daemon {
       }
       for (std::size_t i = clients.size(); i-- > 0;)
         if (clients[i].closing && clients[i].out.empty()) { if (clients[i].tls) SSL_free(clients[i].tls); ::close(clients[i].fd); clients.erase(clients.begin() + static_cast<std::ptrdiff_t>(i)); }
+      // (the device that had the controls is gone - its page closed, its network lost: the duck stands at once, not at
+      // the next thing someone asks)
+      if (driver && !connected(driver)) hand_controls(0, "the device that had the duck's controls is gone: they are free");
     }
   }
 };

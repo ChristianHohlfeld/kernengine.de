@@ -274,6 +274,35 @@ check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).st
 await page.click("#rbHalt");
 check(await until(async () => /^Stands still/.test((await card()).state), 15000), "... and Stop again");
 
+// One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): a second one that opens the same duck
+// watches - its card says so, Start is off, Stop stays -, is refused in plain words, and takes over by one button.
+{
+  await page.click("#rbGo");
+  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "(the first device has the duck standing on its controller)");
+  const second = await browser.newContext({viewport: {width: 1280, height: 800}});
+  const other = await second.newPage();
+  await other.goto(base + `/kern/web/studio/index.html?lang=en&robot=127.0.0.1:${port}`);
+  await other.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  const seen = () => other.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled,
+    free: !c.querySelector("#rbFree").disabled, take: !c.querySelector("#rbTake").hidden, stick: !c.querySelector("#rbStick").hidden}));
+  check(await until(async () => { const k = await seen(); return /^Another device has the duck's controls\./.test(k.state) && !k.go && k.halt && k.free && k.take && !k.stick; }, 60000),
+        "a second device watches: its card says who drives, Start is off, Stop and Release all stay, no stick (" + JSON.stringify(await seen().catch(() => null)) + ")");
+  await other.evaluate(() => window.KernStudio.robot.go("walk"));
+  await other.click("#rbWalk");
+  check(await until(async () => /Another device has the duck's controls\. Take over/.test(await other.locator("#toast").textContent().catch(() => ""))), "what it asks of the duck is refused in plain words (" + await other.locator("#toast").textContent() + ")");
+  check(/^Stands\. Ready to walk\./.test((await card()).state) && !(await page.locator("#rbTake").isVisible()), "the first device goes on driving");
+  await other.click("#rbTake");
+  check(await until(async () => { const k = await seen(); return /^Stands\. Ready to walk\./.test(k.state) && !k.take && k.stick; }, 15000), "Take over: the second device drives (" + JSON.stringify(await seen()) + ")");
+  check(await until(async () => /^Another device has the duck's controls\./.test((await card()).state) && await page.locator("#rbTake").isVisible() && !(await page.locator("#rbStick").isVisible()), 15000),
+        "... and the first one watches (" + JSON.stringify(await card()) + ")");
+  // the watching device may stop; and when the driving one is gone, the controls are free again
+  await page.click("#rbHalt");
+  check(await until(async () => /Stands still/.test((await seen()).state), 15000), "the watching device stops the duck (" + JSON.stringify(await seen()) + ")");
+  await other.close();
+  await second.close();
+  check(await until(async () => !(await page.locator("#rbTake").isVisible()) && /^Stands still/.test((await card()).state), 15000), "the driving device gone: the first one's card is its own again (" + JSON.stringify(await card()) + ")");
+}
+
 // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
 let w = await step("Weighed");
 check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");
@@ -442,14 +471,16 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await pg.click("#rbSelfStop");
     check(await until(async () => /^Not calibrated, nothing was changed\. stopped\.$/.test(await says())), `... stopped, it says that nothing was changed (${await says()})`);
     check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... and may go dark again");
+    await op("take");   // (the page had the controls: this connection takes them for a run at the test's pace, the page watches)
     await op("self_calib", {do: "start", fast: 1});   // (the same moves, not waited for)
     check(await until(async () => /^Now stand the duck on its feet/.test(await says()), 60000), `... at the end of the joints it asks to be stood on its feet (${await says()})`);
     await op("virtual_body", {lying: "standing", imu_deg: 12});
     check(await until(async () => /^Calibrated\. The duck can walk now/.test(await says())) && /left knee \+12°/.test(await pg.textContent("#rbSelfJoints")) && /IMU 12°/.test(await pg.textContent("#rbSelfJoints")),
       `... stood, it is calibrated and says what it corrected (${await pg.textContent("#rbSelfJoints")})`);
+    ws.close();   // (the controls are free again: the page may change the duck)
+    check(await until(async () => !(await pg.evaluate(() => window.KernStudio.robot.info && !document.querySelector("#rbTake").hidden))), "(the test's own connection gone, the page may drive again)");
     await pg.click("#rbSelfUndo");
     check(await until(async () => /^Lay the duck on its back/.test(await says())), "... and the calibration before can be brought back");
-    ws.close();
     await pg.close();
   }
   // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,

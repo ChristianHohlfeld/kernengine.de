@@ -179,7 +179,6 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Knopf (vorher ein Absatz von 306 Zeichen), die Gangarten heißen, was sie tun („Ein Netz: läuft, steht, steht
    auf“), und „Kopieren“ geht auch auf der http-Seite der Ente im eigenen Netzwerk (dort gibt es kein
    `navigator.clipboard`; vorher tat der Knopf nichts und sagte nichts).
-   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
    Die IMU-Platine und ihr Platz (24.12.2026): Auf Chris' Ente meldete das Panel „IMU board: no answer“, obwohl
    die Platine (ID 200, Firmware 6.0, Modell 0.242 – „FT6“) auf einen Ping antwortet: Sie antwortet in der
    Sammelabfrage nur als erste ID, der Daemon fragte sie als letzte (so antwortet die Firmware der Replik). Der
@@ -231,6 +230,15 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    abgewiesen, bevor etwas repariert wird, ein neuer repariert. Jetzt gehören Ordner und Datei nach jedem Schreiben
    wieder dem Nutzer (`keys_to_their_user`); `robot_daemon_test.py --keys` prüft es als root (CI: Job
    `robotd-arm64`). Ob das auf Chris' Ente die Ursache war, ist nicht nachgesehen – dort war niemand drauf.
+   Ein Gerät steuert (24.12.2026; Chris: „Es muss nur eine Wahrheit geben“ – „einen zentralen Punkt, wo man die
+   Ente startet, stoppt“): Der Daemon ist die Wahrheit, die Karte der Ort, und die Steuerung hat genau eine
+   Verbindung (`Daemon::driver`, `reads_or_stops` in `kern/tools/kern_robotd.cpp`): Lesen und Stoppen darf jede, alles
+   andere nur die steuernde; `take` übernimmt (der Befehl davor endet: die Ente steht), und ist das steuernde Gerät
+   weg, ist die Steuerung frei und die Ente steht. Vorher durfte jedes verbundene Gerät alles, der letzte Befehl
+   galt, und ein per Schieber gesetztes Tempo lief weiter, wenn die Seite zuging. Geprüft: `one_driver`
+   (`robot_daemon_test.py`, zwei Verbindungen) und im Browser mit zwei Seiten (`robot_panel_e2e.mjs`); an der echten
+   Ente nicht. Eine laufende Selbstkalibrierung überlebt den Wechsel (eine neu geladene Seite macht weiter); ablesen
+   und stoppen darf sie jedes Gerät.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent
