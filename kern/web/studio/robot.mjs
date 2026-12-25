@@ -46,6 +46,7 @@ const ROBOT_START_BY_HAND = {
          [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
   imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
 };
+const ROBOT_REOPEN = "kern-robot-reopen";
 const ROBOT_STATUS_BITS = {0: "voltage", 1: "encoder", 2: "temperature", 3: "current", 5: "load"};
 const ROBOT_DEG = 180 / Math.PI;
 const robotStore = {
@@ -99,7 +100,15 @@ export class RobotPanel {
     // the first start's ticks follow what the duck has done since (stood, walked, the emergency stop)
     // the duck's software: an update under way followed; asked again when the page comes back to the front after a while
     setInterval(() => this.followUpdate(), 5000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && this.open && Date.now() - (this.checkedAt || 0) > 600000) this.checkUpdate(); });
+    // (... and while it is open: every minute, when the page comes back to the front, and when the network returns -
+    // nobody reloads the page to hear of a new version)
+    const look = () => { if (!document.hidden && this.open && !this.updating) this.checkUpdate(); };
+    setInterval(look, 60000);
+    document.addEventListener("visibilitychange", look);
+    addEventListener("online", look);
+    setInterval(() => this.watchConnection(), 3000);
+    // (the page loads itself anew for its own new version - index.html: the panel is open again afterwards)
+    addEventListener("pagehide", () => { try { if (window.__kernReloadForUpdate && this.open) sessionStorage.setItem(ROBOT_REOPEN, "1"); } catch { /* no storage */ } });
     setInterval(() => { if (this.open && this.info && !this.host.querySelector('[data-rsec="start"]')?.classList.contains("closed")) this.system(); }, 4000);
     addEventListener("message", e => { if (e.data === "kern-robot-trusted" && this.address && !this.info) this.connect(this.address); });
     this.arrive();
@@ -118,7 +127,12 @@ export class RobotPanel {
       this.keep(address, decodeURIComponent(key));
       history.replaceState(null, "", location.pathname + location.search);   // (the key does not stay in the address bar or a bookmark)
     }
-    if (!address) return;
+    let again = false;
+    try { again = sessionStorage.getItem(ROBOT_REOPEN) === "1"; sessionStorage.removeItem(ROBOT_REOPEN); } catch { /* no storage */ }
+    if (!address) {
+      if (again) setTimeout(() => { if (!this.open) this.toggle(true); this.unfold?.(); }, 0);
+      return;
+    }
     robotStore.set(ROBOT_ADDRESS, address);
     // (after the page's own start: the panel belongs to a Studio that is up)
     // (... and unfolded: on a phone the panel is a sheet, and folded it is one line at the bottom - who opened the
@@ -164,6 +178,27 @@ export class RobotPanel {
   }
 
   // ---- the connection ----
+  /** The duck needs this page as it is: it stands on its controller, calibrates, or an update is being installed (its
+   *  web server ends with the daemon: a page loading then would find nothing). index.html waits with the page's own
+   *  new version until this is over. */
+  get busy() { return !!this.updating || !!this.info && (!!this.walking || ["joints", "back", "stand"].includes(this.selfPhase)); }
+
+  /** A connection can die without a word (the duck restarts or loses its Wi-Fi, a phone sleeps): the browser then goes
+   *  on for minutes with a socket nobody answers, or with an attempt nobody takes. An attempt gets 9 s; an open
+   *  connection that has said nothing for 12 s - its states come several times a second - is made anew (30 s while an
+   *  operation is waited for: some take the daemon that long). */
+  watchConnection() {
+    if (!this.open || document.hidden || !this.ws) { this.quiet = this.attempt = 0; return; }
+    if (this.ws.readyState === 0) {
+      this.quiet = 0;
+      if ((this.attempt = (this.attempt || 0) + 1) > 3) { this.attempt = 0; this.ws.close(); }
+      return;
+    }
+    this.attempt = 0;
+    if (this.heard) { this.heard = false; this.quiet = 0; return; }
+    if (++this.quiet >= (this.waiting.size ? 10 : 4)) { this.quiet = 0; const ws = this.ws; ws.close(); if (this.ws === ws) ws.onclose?.(); }
+  }
+
   connect(address) {
     address = (address || "").trim().replace(/^wss?:\/\//, "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
     if (document.activeElement !== this.el.rbAddress) this.el.rbAddress.value = address;   // (a retry never writes over an address being typed)
@@ -215,10 +250,13 @@ export class RobotPanel {
       // an update under way goes on (this page may be new to it); it is over when another build speaks than before
       if (info.updating && !this.updating) this.updating = {since: Date.now(), from: info.build?.sha || "-"};
       if (this.updating && info.build?.sha && info.build.sha !== this.updating.from) this.updated();
+      // (the page's own version: a duck brings it with its software)
+      dispatchEvent(new Event("kern-check-version"));
       this.sync();
       this.system().then(() => this.checkUpdate());   // (the first start's checklist; the build of a daemon that does not say it in its hello)
     };
     ws.onmessage = e => {
+      this.heard = true;
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.t === "state") { this.state(m); return; }
@@ -412,7 +450,7 @@ export class RobotPanel {
       const r = await fetch(`${this.info.site || "https://kernengine.de"}/editor/build.json?t=${Date.now()}`, {cache: "no-store"});
       const b = r.ok ? await r.json() : null;
       this.available = b && typeof b.sha === "string" ? b : null;
-    } catch { this.available = null; }
+    } catch { /* not reachable now: what was known stays */ }
     this.renderCard();
   }
 
@@ -446,6 +484,9 @@ export class RobotPanel {
 
   updated() {
     this.updating = null;
+    this.updateFailed = null;
+    this.checkUpdate();
+    dispatchEvent(new Event("kern-check-version"));   // (the page waited with its own - busy)
     this.toast(`${tr("The update is installed:")} ${this.versionName(this.installed())}`);
     this.renderCard();
   }
@@ -460,7 +501,9 @@ export class RobotPanel {
     if (this.updating !== u) return;
     const over = r.ok ? !r.running : /^unknown operation/.test(r.error || "") && Date.now() - u.since > 15 * 60000;   // (a daemon that cannot say: 15 minutes)
     if (!over) return;
-    if (!this.newer()) { this.updated(); return; }   // (a page opened while the new daemon was already up)
+    // (over it is with another build than before - also when a still newer one was published meanwhile - or, for a page
+    // opened while the new daemon was already up, with nothing newer)
+    if (r.build?.sha && r.build.sha !== u.from && u.from !== "-" || !this.newer()) { this.updated(); return; }
     this.updating = null;
     this.updateFailed = (r.said || "").split("\n").pop() || true;
     this.renderCard();
@@ -520,6 +563,7 @@ export class RobotPanel {
   state(m) {
     for (const r of m.rows) this.rows.set(r.id, r);
     this.halted = m.halted;
+    if (m.updating && !this.updating) { this.updating = {since: Date.now(), from: this.info?.build?.sha || "-"}; this.renderCard(); }   // (another device started it)
     this.imu = m.imu || null;
     this.imuRefused = m.imu_refused || "";   // (an answer the daemon does not take, and why)
     this.selfShown(m.self_calib);
