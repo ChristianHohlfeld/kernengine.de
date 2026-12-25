@@ -2955,7 +2955,7 @@ class Daemon {
     for (;;) {
       std::vector<pollfd> fds = {{lfd, POLLIN, 0}, {tfd, POLLIN, 0}};
       for (Client& c : clients) fds.push_back({c.fd, static_cast<short>(POLLIN | (c.out.empty() ? 0 : POLLOUT)), 0});
-      if (!brain.on) next_walk = mono_ms();
+      if (!brain.on && !self.active()) next_walk = mono_ms();   // (else their tick is due every 20 ms, not every time around)
       const int wait = static_cast<int>(std::max(0.0, std::min(next_tick, brain.on || self.active() ? next_walk : next_tick) - mono_ms()));
       poll(fds.data(), fds.size(), wait);
       const std::size_t base = fds.size() - clients.size();

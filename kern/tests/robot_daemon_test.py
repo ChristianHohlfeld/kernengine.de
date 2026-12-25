@@ -795,6 +795,18 @@ def calibrates_itself(exe):
         check(ws.op("self_calib", do="start", fast=1)["ok"], "one that lies on its back is")
         s = until(("stand", "done", "failed"))
         check(s["phase"] == "failed" and "left_knee" in s["text"] and "left_ankle" not in s["text"] and text() == before and ws.op("state")["halted"], f"a joint that something blocks: named, released, nothing written ({s.get('text')})")
+        # its pace is the simulated duck's, 50 ticks a second: never more than 0.022 rad a tick (63 deg a second), however
+        # often the daemon goes round (it once ran as fast as the bus answered)
+        ws.op("self_calib", do="start")
+        # (the first joint of this body, left_hip_yaw, begins at 0 and goes 25 deg to its low end: settled after 0.8 s)
+        t0, seen = time.time(), []
+        while time.time() - t0 < 4:
+            seen.append((time.time(), next(r["rad"] for r in ws.op("state")["rows"] if r["id"] == 20) * 57.2958))
+            time.sleep(0.02)
+        fastest = max(abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(seen, seen[10:]))
+        s = ws.op("self_calib")["self_calib"]
+        check(s["phase"] == "joints" and s["progress"] < 0.1 and 10 < fastest < 90, f"it moves at the pace it was measured at ({fastest:.0f} deg/s, {s['progress']} done after 4 s)")
+        ws.op("self_calib", do="stop")
         # the emergency stop
         ws.op("self_calib", do="start")
         time.sleep(0.5)
