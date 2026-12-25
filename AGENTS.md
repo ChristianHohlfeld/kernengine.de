@@ -243,6 +243,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, zwei Verbindungen) und im Browser mit zwei Seiten (`robot_panel_e2e.mjs`); an der echten
    Ente nicht. Eine laufende Selbstkalibrierung überlebt den Wechsel (eine neu geladene Seite macht weiter); ablesen
    und stoppen darf sie jedes Gerät.
+   Updates auf der Karte (25.12.2026; Chris: „oben, wo dominant Start steht … sonst übersieht man die Updates …
+   inklusive Versionsnummer ist und soll“): Die Karte sagt die Version der Ente und bietet eine neuere mit einem Knopf
+   an. Die Version ist eine Zahl, die mit jedem Merge wächst (`kern/tools/build_version.sh`), und steht im Daemon selbst:
+   Vorher galt die `build.json` neben ihm, und das Panel sagte „aktuell“, während noch der alte Daemon lief
+   (`kern/docs/roboter.md`, „Updates“). Geprüft an der virtuellen Ente mit nachgestelltem systemd; an der echten nicht.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

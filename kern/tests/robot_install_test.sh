@@ -155,6 +155,7 @@ for f in editor/icons/favicon-32.png editor/kern_lehrer.wasm editor/microduck/ve
   check '/usr/bin/curl -sf --noproxy "*" --max-time 5 "http://127.0.0.1:8080/$f" | cmp -s - "$site/$f"' "the duck serves $f as published"
 done
 check '[ "$(grep -c "/editor/index.html$" "$work/fetched")" = 1 ] && ! grep -q "Not everything of Kern Studio" "$work/install.out"' "every file of the Studio fetched once, nothing missing"
+check '[ "$(grep -E "/(editor|generated)/" "$work/fetched" | tail -1)" = https://kern.test/editor/build.json ]' "build.json, which says what build the Studio's files are, comes last"
 # a key for the duck (what the panel's "Secure it" does through the daemon; here by the duck's command)
 check 'kern-duck key | grep -q "#key=" && setting KERN_ROBOT_KEY | grep -Eq "^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$"' "kern-duck key: the duck has a key, the link carries it"
 key="$(setting KERN_ROBOT_KEY)"
