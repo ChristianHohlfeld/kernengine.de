@@ -125,12 +125,12 @@ check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL h
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
 // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
 const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
       /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
 await page.click("#rbMore");
-check((await shown()).length === 8, "... and one hides them again");
+check((await shown()).length === 9, "... and one hides them again");
 // The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
 const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
   name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
@@ -176,12 +176,14 @@ check(await until(async () => /^From anywhere, for the devices of your tailnet/.
 check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
-// (a step of several things to do is a short list, with a button for each section it needs)
-check(first.what === "Servo zeros" && first.go === "servos,zero" && first.list === 3 && /zero pose/.test(first.text), "the next step says what to do, one thing after the other, and where (" + JSON.stringify(first) + ")");
-check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration is closed before");
-await page.click('#rbStart .rb-step.next [data-go="zero"]');
-check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
-check((await shown()).includes("zero") && (await shown()).length >= 20, "... and with it setting up and tools: a step that needs a tool shows it");
+check(first.what === "Servo zeros" && first.go === "self" && /on its back and press Calibrate/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
+await page.$eval('[data-rsec="self"]', e => e.classList.add("closed"));
+await page.click('#rbStart .rb-step.next [data-go="self"]');
+check(await until(() => page.$eval('[data-rsec="self"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
+// (by hand it goes too - a tool, that opens with setting up and tools)
+check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration by hand is closed before");
+await page.evaluate(() => window.KernStudio.robot.go("zero"));
+check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))) && (await shown()).includes("zero") && (await shown()).length >= 20, "... a tool is shown with setting up and tools");
 
 // What the duck does gets its tick by itself: the emergency stop, standing, walking.
 check(!(await step("Emergency stop tried")).done && !(await step("Stood")).done, "not stopped and not stood yet");
@@ -346,7 +348,11 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   // the CI lays it out: the app's files, the Micro Duck's networks, Kern's own, the Lehrer's module, and beside the
   // editor's folder the classes of the built-in levels' Blueprints and the compiler of a changed one)
   fs.cpSync(path.resolve("site/editor"), path.join(web, "editor"), {recursive: true});
-  fs.writeFileSync(path.join(web, "editor/build.json"), '{"sha":"test"}');
+  // (build.json is the page's own build, as on a duck - one deploy, mirrored whole. Any other SHA and the page takes
+  // it for a newer version and reloads itself twice: the CI's page carries its SHA, and with '{"sha":"test"}' here
+  // Kern Studio never came up within the wait - measured 24.12.2026: the address went to ...&v=test at 82 s and 120 s)
+  const pageSha = /^<!--BUILD_SHA:([0-9a-f]{7,40})-->/.exec(fs.readFileSync(path.resolve("generated/studio.html"), "utf8").slice(0, 80))?.[1] || "";
+  fs.writeFileSync(path.join(web, "editor/build.json"), JSON.stringify({sha: pageSha}));
   fs.cpSync(path.resolve("kern/third_party/microduck"), path.join(web, "editor/microduck"), {recursive: true});
   fs.mkdirSync(path.join(web, "editor/policies"), {recursive: true});
   for (const f of fs.readdirSync(path.resolve("kern/policies"))) if (f.endsWith(".onnx")) fs.copyFileSync(path.resolve("kern/policies", f), path.join(web, "editor/policies", f));
@@ -437,6 +443,79 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await connected(phone), "... and after a reload the device still has the duck");
     await phone.close();
     await fresh.close();
+  }
+  // The duck calibrates itself: one button, and it says what it needs (docs/selbstkalibrierung.md).
+  {
+    const pg = await browser.newPage();
+    pg.on("pageerror", e => errors.push(e.message));
+    await pg.addInitScript(() => {
+      window.screenHeld = 0;
+      const lock = () => { const l = new EventTarget(); ++window.screenHeld; l.release = async () => { --window.screenHeld; l.dispatchEvent(new Event("release")); }; return l; };
+      Object.defineProperty(navigator, "wakeLock", {value: {request: async () => lock()}});
+    });
+    await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await connected(pg);
+    const ws = new WebSocket(`ws://127.0.0.1:${p}/robot/ws`);
+    await new Promise(r => { ws.onopen = r; });
+    const waiting = new Map();
+    ws.onmessage = m => { const v = JSON.parse(m.data); waiting.get(v.seq)?.(v); };
+    let seq = 1000;
+    const op = (name, args) => new Promise(r => { const n = ++seq; waiting.set(n, r); ws.send(JSON.stringify({seq: n, op: name, ...args})); });
+    const says = () => pg.textContent("#rbSelfSay");
+    await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7], lying: "back", imu_deg: 12});
+    check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
+    await pg.click("#rbSelfGo");
+    check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);
+    check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");
+    await pg.click("#rbSelfStop");
+    check(await until(async () => /^Not calibrated, nothing was changed\. stopped\.$/.test(await says())), `... stopped, it says that nothing was changed (${await says()})`);
+    check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... and may go dark again");
+    await op("take");   // (the page had the controls: this connection takes them for a run at the test's pace, the page watches)
+    await op("self_calib", {do: "start", fast: 1});   // (the same moves, not waited for)
+    check(await until(async () => /^Now stand the duck on its feet/.test(await says()), 60000), `... at the end of the joints it asks to be stood on its feet (${await says()})`);
+    await op("virtual_body", {lying: "standing", imu_deg: 12});
+    check(await until(async () => /^Calibrated\. The duck can walk now/.test(await says())) && /left knee \+12°/.test(await pg.textContent("#rbSelfJoints")) && /IMU 12°/.test(await pg.textContent("#rbSelfJoints")),
+      `... stood, it is calibrated and says what it corrected (${await pg.textContent("#rbSelfJoints")})`);
+    ws.close();   // (the controls are free again: the page may change the duck)
+    check(await until(async () => !(await pg.evaluate(() => window.KernStudio.robot.info && !document.querySelector("#rbTake").hidden))), "(the test's own connection gone, the page may drive again)");
+    await pg.click("#rbSelfUndo");
+    check(await until(async () => /^Lay the duck on its back/.test(await says())), "... and the calibration before can be brought back");
+    await pg.close();
+  }
+  // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,
+  // 24.12.2026: the row with + and - jumped as the readings above it changed length, and ran over the panel's edge).
+  {
+    const small = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
+    const pg = await small.newPage();
+    pg.on("pageerror", e => errors.push(e.message));
+    await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await connected(pg);
+    await pg.waitForFunction(() => document.querySelectorAll("#rbRows [data-id]:not(.off)").length === 15, null, {timeout: 60000});
+    await pg.evaluate(() => { if (!document.querySelector("#main").classList.contains("panels-open")) document.querySelector("#panelsBtn").click(); });
+    // (the servos are one of the tools: behind their button until one asks for them)
+    if (await pg.$eval("#rbRows", e => !e.offsetHeight)) await pg.evaluate(() => document.querySelector("#rbMore").click());
+    await pg.evaluate(() => document.querySelector("#rbRows").scrollIntoView({block: "center"}));
+    const m = await pg.evaluate(() => {
+      const panel = document.querySelector("#robot"), imu = document.querySelector("#rbImu"), rows = document.querySelector("#rbRows"), row = rows.querySelector('[data-id="12"]');
+      const edge = panel.getBoundingClientRect();
+      const outside = [...row.children].filter(c => { const r = c.getBoundingClientRect(); return r.width > 0 && (r.right > edge.right + 0.5 || r.left < edge.left - 0.5); }).length;
+      const buttons = [...row.querySelectorAll("button")].map(b => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
+      // the live line with the shortest and the longest it can say (robot.mjs renderRows: a sign and the same digits)
+      const was = imu.textContent, places = [];
+      for (const text of [was, "IMU board: no answer", "IMU gravity -1.00 -1.00 -1.00 (settling)\n    gyro    -2000.0 -2000.0 -2000.0 °/s", "IMU gravity +0.00 +0.00 -1.00\n    gyro      +0.0   +0.0   +0.0 °/s"]) {
+        imu.textContent = text;
+        places.push([imu.getBoundingClientRect().height, rows.getBoundingClientRect().top, row.getBoundingClientRect().top, imu.scrollWidth - imu.clientWidth].join("/"));
+      }
+      imu.textContent = was;
+      return {outside, sideways: panel.scrollWidth - panel.clientWidth, buttons, places, lines: was.split("\n").length};
+    });
+    check(m.outside === 0 && m.sideways === 0, `a phone: a servo's row fits the panel (${m.outside} cells outside, ${m.sideways} px sideways)`);
+    check(m.buttons.length === 4 && m.buttons.every(([w, h]) => w >= 44 && h >= 36), `... its buttons are a finger's (${m.buttons.map(b => b.join("x")).join(", ")})`);
+    check(m.lines === 2 && new Set(m.places).size === 1 && m.places[0].endsWith("/0"), `... and the rows keep their place whatever the IMU line says (${[...new Set(m.places)].join(" | ")})`);
+    await pg.close();
+    await small.close();
   }
   check(errors.length === 0, "no page errors on the duck's own page" + (errors.length ? ": " + errors.join(" | ") : ""));
   try { own.kill(); } catch { /* gone */ }

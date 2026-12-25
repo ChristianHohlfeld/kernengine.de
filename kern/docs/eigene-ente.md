@@ -75,6 +75,9 @@ Im Panel, in dieser Reihenfolge (docs/roboter.md, „Das Panel“). Die Ente lie
 hängt; nichts hier lässt sie laufen.
 
 1. **Scannen**: 15 Servos und die IMU-Platine (ID 200) antworten. Fehlt einer: Stecker, ID (Schritt 2).
+   Steht im Abschnitt Servos „IMU-Platine: keine Antwort“, obwohl „Servos suchen“ die ID 200 findet, antwortet
+   die Platine nur an einem bestimmten Platz der Sammelabfrage; den findet der Daemon beim Start selbst und nennt
+   ihn in seinem Protokoll („the IMU board answers first/last in the sync read“).
 2. **Richtung** je Gelenk: „Alle halten“, dann je Zeile ±20 Schritte. Die Tabelle zeigt Modell-Grad;
    das Gelenk muss sich so bewegen wie die Puppe im Lehrer („Puppe folgt der Ente“). Läuft eines
    verkehrt, „Richtung ±“ in seiner Zeile.

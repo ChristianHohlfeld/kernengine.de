@@ -33,6 +33,7 @@
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/backend.h"
 #include "kern/lehrer/kalibrierung.h"
+#include "kern/lehrer/nullpunkte.h"
 #include "kern/game/servo.h"
 #include "kern/studio/studio.h"
 #include "kern/net/client_server.h"
@@ -11345,6 +11346,19 @@ TEST(input_actions_of_the_project) {
   CHECK_NEAR(e.axis("moveX"), 0.5f, 1e-4f);
   CHECK_NEAR(e.axis("moveY"), 0.5f, 1e-4f);
   in.touch(2, 2, {46, 44});
+  in.end_frame();
+  // a tap shorter than a frame (down and up before the app looks): held and pressed for that one frame, then gone
+  in.touch(3, 0, {150, 50});
+  in.touch(3, 2, {150, 50});
+  CHECK(in.touch_count() == 1 && in.touch_at(0).began);
+  CHECK(e.action("jump") && e.action_pressed("jump"));
+  in.end_frame();
+  CHECK(in.touch_count() == 0 && !e.action("jump"));
+  // ... and a finger lifted in a later frame than it came down is gone at once, as before
+  in.touch(4, 0, {150, 50});
+  in.end_frame();
+  in.touch(4, 2, {150, 50});
+  CHECK(in.touch_count() == 0 && !e.action("jump"));
   // a name the project has not: false / 0, and the reason with the names there are
   CHECK(!e.action("jmup") && std::string(last_error()) == "the project has no action \"jmup\" (its actions: jump)");
   CHECK(e.axis("moveZ") == 0 && std::string(last_error()) == "the project has no axis \"moveZ\" (its axes: moveX, moveY)");
@@ -16806,6 +16820,27 @@ TEST(lehrer_free_scenario_defines_physics_goals_and_rewards) {
   }
 }
 
+// The duck's self-calibration on the simulated duck (docs/selbstkalibrierung.md): laid down anyhow, with zeros that
+// are off, its joints pressed against their ends - it finds what was wrong with the table the daemon carries, so the
+// table is this model's. (The neck and the legs of one side; every joint, other servos and more ducks:
+// kern_lehrer --nullpunkte-studie.)
+TEST(lehrer_self_calibration_finds_its_errors) {
+  using namespace kern;
+  game::ServoProfile servo;
+  CHECK(game::servo_profile_named("hd1910", servo));
+  lehrer::ZeroError wrong;
+  bool probed[lehrer::kActions] = {};
+  for (const int j : {0, 2, 3, 4, 5}) { probed[j] = true; wrong.joint[j] = j % 2 ? 0.15f : -0.12f; }
+  const robot::StopProbe p = lehrer::simulate_stops(wrong, servo, robot::kStopTable, probed, 7);
+  CHECK(p.all_good());
+  for (int j = 0; j < lehrer::kActions; ++j) if (probed[j]) CHECK_NEAR(p.error(j), wrong.joint[j], 0.01);
+  f64 g[3];
+  lehrer::simulate_gravity(false, lehrer::ZeroError{}, servo, 0, g);
+  for (int i = 0; i < 3; ++i) CHECK_NEAR(g[i], robot::kStopTable.gravity_back[i], 0.01);
+  lehrer::simulate_gravity(true, lehrer::ZeroError{}, servo, 0, g);
+  for (int i = 0; i < 3; ++i) CHECK_NEAR(g[i], robot::kStopTable.gravity_standing[i], 0.01);
+}
+
 TEST(lehrer_duck_env_runs_episodes_headless) {
   lehrer::DuckEnv env(lehrer::make_stand_task(), 7);
   env.task().randomize = false;  // the clean robot: the check is that the external path is exact
@@ -20246,8 +20281,17 @@ TEST(studio_play_project) {
     engine.show_touch_controls("null");
     shown = f.s->status();
     CHECK(shown["projectPlay"]["touch"].is_null());
-    CHECK(f.cmd(R"({"cmd":"touchRelease"})")["ok"].as_bool() && engine.input().touch_count() == 0);
-    CHECK(f.s->touch_pointer(0, 8, 5, 5, 32) && f.s->touch_pointer(2, 8, 5, 5, 48) && engine.input().touch_count() == 0);
+    // (a finger lifted in the frame it came down stays for that frame, so a tap shorter than a frame is seen - then it is gone)
+    CHECK(f.cmd(R"({"cmd":"touchRelease"})")["ok"].as_bool() && engine.input().touch_count() == 1 && engine.input().touch_at(0).began);
+    engine.input().end_frame();
+    CHECK(engine.input().touch_count() == 0);
+    CHECK(f.s->touch_pointer(0, 8, 5, 5, 32) && f.s->touch_pointer(2, 8, 5, 5, 48) && engine.input().touch_count() == 1 && engine.input().touch_at(0).id == 8);
+    engine.input().end_frame();
+    CHECK(engine.input().touch_count() == 0);
+    // ... and one that was there a frame ago is gone the moment it lifts
+    CHECK(f.s->touch_pointer(0, 9, 5, 5, 64));
+    engine.input().end_frame();
+    CHECK(f.s->touch_pointer(2, 9, 5, 5, 80) && engine.input().touch_count() == 0);
   }
   // a key the editor would take (Ctrl+Z is undo, KeyF focuses) is the game's while it plays
   CHECK(f.s->key("f", "KeyF", true, 0, false)["handled"].as_bool());
@@ -22952,8 +22996,13 @@ TEST(app_input_and_args) {
   CHECK(in.touch_count() == 2);
   in.touch(7, 1, {15, 12});
   CHECK(in.touches()[0].position.x == 15 && in.touches()[0].start.x == 10);
+  // (both came down in this frame: the one lifted stays until the frame ends - a tap shorter than a frame is a tap)
   in.touch(7, 2, {15, 12});
-  CHECK(in.touch_count() == 1);
+  CHECK(in.touch_count() == 2 && in.touches()[0].id == 7 && in.touches()[0].began);
+  in.end_frame();
+  CHECK(in.touch_count() == 1 && in.touches()[0].id < 0 && in.touches()[1].id == 8 && !in.touches()[1].began);
+  in.touch(8, 2, {20, 20});
+  CHECK(in.touch_count() == 0);
 
   Renderer r;
   Engine e(r);

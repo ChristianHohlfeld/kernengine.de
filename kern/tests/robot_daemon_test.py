@@ -47,6 +47,7 @@ def urllib_get(port, path):
 
 class Ws:
     def __init__(self, port, tls=False, host="127.0.0.1"):
+        self.port = port
         self.s = socket.create_connection((host, port), timeout=10)
         if tls:
             import ssl
@@ -458,6 +459,75 @@ def drives(exe):
     check(e.returncode == 1 and "no logs" in e.stderr, "--messfahrt-pruefen on a folder without logs says so")
 
 
+def imu_board_places(exe):
+    """The IMU board's place in the sync read (kern/robot ImuPlace): the daemon finds it on the bus when it starts. The
+    FT6 board answers only as the first id, the replica's firmware not as the first; with either the daemon has its
+    IMU, says where the board answers, and the controller takes the duck."""
+    for kind, place in (("first", "first"), ("last", "last")):
+        journal = os.path.join(tempfile.mkdtemp(prefix="robotd-journal-"), "stderr")
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=open(journal, "w"), text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+            found = next((l.strip() for l in open(journal) if "IMU board" in l), "")
+            check(f"the IMU board answers {place} in the sync read (10 of 10 there, 0 of 10" in found, f"a board that answers only {place}: found there, and said ({found})")
+            ws = Ws(port)
+            if kind == "first":   # (the FT6 board, as its firmware's source has it: what the search shows on Chris's duck)
+                board = next((f for f in ws.op("find").get("found", []) if f.get("id") == 200), {})
+                check(board.get("kind") == "imu" and board.get("firmware") == "6.0" and board.get("model") == "0.242", f"the board that answers first is the FT6 one: firmware 6.0, model 0.242 ({board})")
+            s = ws.op("state")
+            check("imu" in s and len(s["rows"]) == 15 and all(r["at"] for r in s["rows"]) and abs(s["imu"]["gravity"][2] + 1) < 1e-3, f"... the state has the IMU and all 15 servos ({s.get('imu')})")
+            check(allow_motion(ws) and ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "... and the controller takes the duck")
+            time.sleep(1.5)
+            check(ws.op("state")["walking"], "... which stays on it")
+            ws.op("walk", on=0)
+        finally:
+            d.kill()
+
+
+def imu_data_is_checked(exe):
+    """What the IMU board answers is checked before it is used (kern/robot ImuDecoder::decode_reply), with either kind
+    of board - the FT6 one as its firmware's source has it ("first"), the replica's ("last"): a fault of the block - its
+    status, no orientation, a sensor that stopped - is no IMU. The state says so with the reason, the controller does
+    not take the duck, and one that has it lets go within a second. A page that asks often is no fault: the same
+    sample at two reads a few milliseconds apart is still new."""
+    for kind in ("first", "last"):
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_VIRTUAL_IMU=kind))
+        try:
+            d.stdout.readline()
+            ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            check(allow_motion(ws) and "imu" in ws.op("state"), f"board {kind}: its data is good and shown")
+            quick = [ws.op("state") for _ in range(20)]   # (as fast as the bus goes: closer than the board's samples come)
+            check(all("imu" in q and "imu_refused" not in q for q in quick), f"board {kind}: asked 20 times in a row, its data is taken every time")
+            stopped = "its sample is old" if kind == "first" else "the sensor has stopped"   # (the FT6 board says it itself, of the replica's the daemon's clock does)
+            for fault, why in (({"status": 2}, "its sample is old"), ({"status": 4}, "status bit 2"), ({"zero": True}, "no orientation yet"), ({"stuck": True}, stopped)):
+                ws.op("virtual_imu", **fault)
+                if "stuck" in fault:   # (its last sample is still new - and 40 ms on, with no new one, it is not)
+                    check("imu" in ws.op("state"), f"board {kind}: the sample the sensor left when it stopped is still taken")
+                    ws.op("virtual_imu", ms=40)
+                states = [ws.op("state") for _ in range(5)]
+                s = states[-1]
+                check("imu" not in s and why in s.get("imu_refused", ""), f"board {kind}, {fault}: the state shows no IMU data and says why ({s.get('imu_refused')})")
+                no = ws.op("walk", on=1, twist=[0, 0, 0])
+                check(not no["ok"] and "the IMU board" in no["error"] and why in no["error"] and not ws.op("state")["walking"], f"... the controller does not take the duck ({no.get('error')})")
+                ws.op("virtual_imu", status=0, zero=False, stuck=False)
+                ws.op("virtual_imu", ms=20)   # (a sensor that runs again has its next sample within 1/120 s)
+                ws.op("state")   # (the replica's board hands out its old count once more before it goes on)
+                check("imu" in ws.op("state") and "imu_refused" not in ws.op("state"), "... and healed, the data is shown again")
+            # on its controller, then the sensor stops: released, with the reason
+            check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], f"board {kind}: the controller takes the duck with good data")
+            time.sleep(1.5)
+            ws.op("virtual_imu", stuck=True)
+            time.sleep(1.5)
+            s = ws.op("state")
+            check(not s["walking"] and "the IMU board's data stopped being usable" in s.get("walk_ended", "") and stopped in s.get("walk_ended", ""),
+                  f"... a sensor that stops under the controller ends it within a second, and says why ({s.get('walk_ended')})")
+        finally:
+            d.kill()
+
+
 def pad_on_the_board(exe):
     """The gamepad on the board (KERN_ROBOT_PAD): the device named is read as a joystick and its stick drives the duck;
     "none" reads none. Here the device is a pipe that speaks the joystick's events - one whose stick rests pushed
@@ -540,6 +610,14 @@ def one_driver(exe):
         check(s["driver"] == 0 and s["walking"] and not s["commanded"], f"the driver's device gone: the controls are free and the duck stands (driver {s['driver']}, commanded {s.get('commanded')})")
         check(a.op("walk", on=1, twist=[0, 0, 0])["ok"] and a.op("state")["driver"] == me["you"], "... and whoever drives next has them")
         a.op("walk", on=0)
+        # the self-calibration: only the driver starts it; it goes on when the controls change hands, and anyone reads and stops it
+        b = Ws(port)
+        check(b.op("virtual_body", errors=[5] * 15, lying="back", imu_deg=0)["ok"] and b.op("state")["driver"] == me["you"], "how the virtual duck lies is no command to it: that needs no controls")
+        check(not b.op("self_calib", do="start")["ok"] and not b.op("self_calib", do="undo")["ok"], "another device does not start the self-calibration")
+        check(a.op("self_calib", do="start")["ok"] and b.op("self_calib")["self_calib"]["phase"] == "joints", "... the driver does, and the other one reads how far it is")
+        check(b.op("take")["ok"] and b.op("self_calib")["self_calib"]["phase"] == "joints", "taking over does not break it off")
+        check(a.op("self_calib", do="stop")["ok"] and b.op("self_calib")["self_calib"]["phase"] == "failed", "... and the one without the controls may stop it")
+        b.s.close()
     finally:
         d.kill()
 
@@ -594,13 +672,256 @@ def walks_on_velstand(ws, where, origin):
     check(any("the pause when lifted: on - measured with velstand.onnx" in t for t in said), f"{where}: the pause when lifted is on, and why ({said})")
 
 
+def keys_stay_their_users(exe):
+    """The board user's SSH keys, written by the daemon as root (as the service runs): after a key is added and after
+    one is removed the file is that user's, for it alone. (Removing left a new file of root's, mode 600: the user could
+    not read its own keys and ssh refused every one of them - also the ones that stayed.) Needs root: run with sudo."""
+    import pwd
+    import stat
+    home = tempfile.mkdtemp(prefix="robotd-keys-")
+    os.chmod(home, 0o755)
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--ssh-user", "nobody", "--ssh-home", home], stdout=subprocess.PIPE, text=True)
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        file = os.path.join(home, ".ssh", "authorized_keys")
+        theirs = lambda: (pwd.getpwuid(os.stat(file).st_uid).pw_name, stat.S_IMODE(os.stat(file).st_mode), stat.S_IMODE(os.stat(os.path.dirname(file)).st_mode))
+        def key(name):
+            part = lambda b: struct.pack(">I", len(b)) + b
+            return "ssh-ed25519 " + base64.b64encode(part(b"ssh-ed25519") + part(os.urandom(32))).decode() + " " + name
+        first, second = ws.op("ssh_add", key=key("one")), ws.op("ssh_add", key=key("two"))
+        check(first["ok"] and second["ok"] and theirs() == ("nobody", 0o600, 0o700), f"keys added by the daemon as root are their user's, for it alone ({theirs()})")
+        gone = ws.op("ssh_remove", fingerprint=second["keys"][-1]["fingerprint"])
+        check(gone["ok"] and len(gone["keys"]) == 1 and theirs() == ("nobody", 0o600, 0o700), f"... and after one is removed the file is still that user's ({theirs()})")
+    finally:
+        d.kill()
+
+
+def calibration_files(exe):
+    """The duck's calibration file is read as the TOML it is, in whichever form a runtime wrote it; and a file that is
+    there and cannot be read is said to be that - with why -, moves nothing by factory values and is not written over.
+    (A duck calibrated under the FT6 runtime has its joints on one line of inline tables: read line by line that file
+    had "0 joints", the daemon took the factory calibration and answered Walk with "does not allow motion".)
+    On a serial port (a pseudo-terminal, no servo behind it): there the daemon writes the file."""
+    work = tempfile.mkdtemp(prefix="robotd-cal-")
+    path = os.path.join(work, "hd1910-calibration.toml")
+    names = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle", "neck_pitch", "head_pitch", "head_yaw", "head_roll", "mouth",
+             "right_hip_yaw", "right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle"]
+    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14]
+    zeros = [1900 + 7 * i for i in range(15)]
+    top = lambda q, allowed=True: (f'{q}motion_enabled{q} = {"true" if allowed else "false"}\n{q}imu_mount_verified{q} = true\n{q}imu_mount_quat{q} = [0.5, 0.5, 0.5, 0.5]\n'
+                                   f'{q}current_ma_per_count{q} = 0.0\n{q}units_verified{q} = false\n')
+    blocks = lambda count=15, allowed=True: top("", allowed) + "".join(
+        f'\n[[joints]]\nname = "{names[i]}"\nid = {ids[i]}\nzero_raw = {zeros[i]}\ndirection = {1 if i % 2 else -1}\ncalibrated = true\n' for i in range(count))
+    inline = top('"') + '"joints" = [' + ", ".join(
+        f'{{ "name" = "{names[i]}", "id" = {ids[i]}, "zero_raw" = {zeros[i]}, "direction" = {1 if i % 2 else -1}, "calibrated" = true }}' for i in range(15)) + "]\n"
+
+    def duck(text):
+        with open(path, "w") as f:
+            f.write(text)
+        master, slave = os.openpty()
+        d = subprocess.Popen([exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--calibration", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                             env=dict(os.environ, KERN_ROBOT_PAD="none"))
+        d.stdout.readline()
+        return d, Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])), (master, slave)
+
+    def done(d, fds):
+        d.terminate()
+        d.wait()
+        for fd in fds:
+            os.close(fd)
+
+    on_disk = lambda: open(path).read()
+    # the FT6 runtime's form: the calibration it is, and written again in Kern's form with every zero kept
+    d, ws, fds = duck(inline)
+    try:
+        h = ws.op("hello")
+        check(h["calibration"] == path and "calibration_unread" not in h and h["motion_enabled"] and h["imu_mount_verified"] and h["imu_mount"] == [0.5, 0.5, 0.5, 0.5],
+              f"a file with its joints as inline tables is read ({h.get('calibration')}; {h.get('calibration_unread')})")
+        text = ws.op("calibration")["text"]
+        check(all(f"zero_raw = {z}\n" in text for z in zeros) and text.count("direction = 1\n") == 7, "... with every joint's zero and direction")
+        ap = ws.op("imu_apply", mount=[1, 0, 0, 0], verified=True)
+        check(ap["ok"] and on_disk() == blocks().replace("[0.5, 0.5, 0.5, 0.5]", "[1.0, 0.0, 0.0, 0.0]"), "a change is written to it: Kern's form, every zero as it was")
+    finally:
+        done(d, fds)
+    # a file that is there and is not a calibration (a joint too few): said, nothing moved, nothing written over it
+    broken = blocks(14)
+    d, ws, fds = duck(broken)
+    try:
+        h = ws.op("hello")
+        why = "the file has 14 joints, 15 expected"
+        check(h.get("calibration_unread") == why and h["calibration"] == f"{path}: {why}", f"a file that cannot be read is said to be that, with why ({h.get('calibration')})")
+        w = ws.op("walk", on=1, twist=[0, 0, 0])
+        check(not w["ok"] and f"could not be read ({why})" in w["error"] and "not moved with factory values" in w["error"],
+              f"the controller does not take the duck with factory values, and says the reason, not 'not allowed' ({w.get('error')})")
+        for op, kw in (("official", {"key": "zero"}), ("joints", {"rad": [0] * 15}), ("set_dir", {"id": 20, "dir": 1}), ("imu_apply", {"mount": [1, 0, 0, 0]}), ("calibrate", {"ids": [20]})):
+            r = ws.op(op, **kw)
+            check(not r["ok"] and "could not be read" in r.get("error", ""), f"{op} is refused while the file is not read ({r.get('error', r)})")
+        check(on_disk() == broken, "the file is not written over")
+        c = ws.op("calibration")
+        check(c["text"] == broken and c.get("unread") == why, "the file is shown as it is, to be repaired")
+        steps = {r["key"]: r for r in ws.op("system")["checklist"]}
+        check(all(why in steps[k]["note"] for k in ("zero", "imu", "motion")), f"the first start's steps name the file, not open work ({steps['zero']['note']})")
+        s = ws.op("save_calibration", text=blocks())
+        h = ws.op("hello")
+        check(s["ok"] and "calibration_unread" not in h and h["motion_enabled"] and on_disk() == blocks(), "repaired there, it is the calibration")
+    finally:
+        done(d, fds)
+    # a calibration that is read and does not allow motion yet: which of its two it is
+    d, ws, fds = duck(blocks(allowed=False))
+    try:
+        w = ws.op("walk", on=1, twist=[0, 0, 0])
+        check(not w["ok"] and f"motion_enabled is false in {path}" in w["error"], f"a calibration that does not allow motion: which entry, in which file ({w.get('error')})")
+    finally:
+        done(d, fds)
+    # no file at all is a new duck: the factory calibration, and the first write makes the file
+    os.remove(path)
+    d, ws, fds = duck("")
+    os.remove(path)
+    done(d, fds)
+    master, slave = os.openpty()
+    d = subprocess.Popen([exe, "--port", os.ttyname(slave), "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-"), "--calibration", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none"))
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        h = ws.op("hello")
+        check("no calibration file at" in h["calibration"] and "calibration_unread" not in h, "no file: a new duck, the factory calibration")
+        ap = ws.op("imu_apply", mount=[1, 0, 0, 0], verified=True)
+        check(ap["ok"] and os.path.exists(path) and on_disk().count("[[joints]]") == 15, "its first calibration writes the file")
+    finally:
+        done(d, (master, slave))
+
+
+def calibrates_itself(exe):
+    """The duck finds its joint zeros and its IMU's mounting by itself (docs/selbstkalibrierung.md): lying on its back
+    it presses each joint against both ends, stood on its feet it reads gravity again. The virtual duck has a body for
+    it: ends where the model's are, zeros and a mounting that are off. Nothing is written unless every check holds."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none", KERN_VIRTUAL_IMU="first"))
+    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 10, 11, 12, 13, 14, 34]   # the model's 14 joints, the beak
+    errors = [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7]
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        text = lambda: ws.op("calibration")["text"]
+
+        def until(phases, limit=60):
+            t0 = time.time()
+            while time.time() - t0 < limit:
+                s = ws.op("self_calib")["self_calib"]
+                if s["phase"] in phases:
+                    return s
+                time.sleep(0.05)
+            return s
+
+        factory = text()
+        ws.op("virtual_body", errors=errors, lying="back", imu_deg=12)
+        check(ws.op("self_calib", do="start", fast=1)["ok"], "the self-calibration starts on a duck that was never calibrated")
+        s = ws.op("state")
+        no = [ws.op("walk", on=1, twist=[0, 0, 0]), ws.op("official", key="stand"), ws.op("self_calib", do="start")]
+        check(s["self_calib"]["phase"] == "joints" and all(not r["ok"] and "calibrating itself" in r["error"] or "is running" in r["error"] for r in no), f"while it runs nothing else moves the duck ({[r.get('error') for r in no]})")
+        s = until(("stand", "failed"))
+        check(s["phase"] == "stand" and len(s["joints"]) == 15 and all(j["result"] == "good" for j in s["joints"]) and all(abs(j["deg"] - e) < 0.3 for j, e in zip(s["joints"], errors)),
+              f"lying on its back it finds how far each of the 15 is off, the head's turn and the beak with them ({s.get('text')}, {[j['deg'] for j in s['joints']]})")
+        check(text() == factory, "... and nothing is written before it has stood")
+        ws.op("virtual_body", lying="standing", imu_deg=12)
+        s = until(("done", "failed"))
+        check(s["phase"] == "done" and abs(s["mount_deg"] - 12) < 0.3 and s["check_deg"] < 0.3, f"stood on its feet it finds the IMU's mounting and is done ({s.get('text')}, {s.get('mount_deg')} deg)")
+        zeros = {int(b.split("id = ")[1].split("\n")[0]): (int(b.split("zero_raw = ")[1].split("\n")[0]), int(b.split("direction = ")[1].split("\n")[0])) for b in text().split("[[joints]]")[1:]}
+        off = [abs((zeros[i][0] - 2048) * zeros[i][1] * 360 / 4096 - e) for i, e in zip(ids, errors)]
+        off = [o for i, o in zip(ids, off) if i != 32] + [max(abs(o) for o in ws.op("virtual_body", truth=1)["off"])]   # (the head's servo got another middle: its zero is held against how it stands)
+        check(max(off) < 0.3 and "motion_enabled = true" in text() and "imu_mount_verified = true" in text(), f"written: each zero where the joint's is, the duck may move (furthest off {max(off):.2f} deg)")
+        g = ws.op("state")["imu"]["gravity"]
+        check(abs(g[2] + 1) < 0.01 and abs(g[0]) < 0.04 and abs(g[1]) < 0.01, f"... and the IMU reads down as down ({g})")
+        before = text()
+        # a joint that stops halfway: said which, released, nothing written
+        ws.op("virtual_body", errors=[0] * 15, lying="standing", imu_deg=12)
+        no = ws.op("self_calib", do="start", fast=1)
+        check(not no["ok"] and "does not lie on its back" in no["error"], f"a duck that by its IMU does not lie on its back: asked first ({no.get('error')})")
+        check(ws.op("self_calib", do="start")["ok"], "... pressed again it starts: a mounting that is wrong is what this is for")
+        ws.op("self_calib", do="stop")
+        ws.op("virtual_body", errors=errors, block=3, lying="back", imu_deg=12)
+        check(ws.op("self_calib", do="start", fast=1)["ok"], "one that lies on its back is")
+        s = until(("stand", "done", "failed"))
+        check(s["phase"] == "failed" and "left_knee" in s["text"] and "left_ankle" not in s["text"] and text() == before and ws.op("state")["halted"], f"a joint that something blocks: named, released, nothing written ({s.get('text')})")
+        # its pace is the simulated duck's, 50 ticks a second: never more than 0.022 rad a tick (63 deg a second), however
+        # often the daemon goes round (it once ran as fast as the bus answered)
+        ws.op("self_calib", do="start")
+        # (the first joint of this body, left_hip_yaw, begins at 0 and goes 25 deg to its low end: settled after 0.8 s)
+        t0, seen = time.time(), []
+        while time.time() - t0 < 4:
+            seen.append((time.time(), next(r["rad"] for r in ws.op("state")["rows"] if r["id"] == 20) * 57.2958))
+            time.sleep(0.02)
+        fastest = max(abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(seen, seen[10:]))
+        s = ws.op("self_calib")["self_calib"]
+        check(s["phase"] == "joints" and s["progress"] < 0.1 and 10 < fastest < 90, f"it moves at the pace it was measured at ({fastest:.0f} deg/s, {s['progress']} done after 4 s)")
+        ws.op("self_calib", do="stop")
+        # the worst case: every joint put together turned anyhow, up to half a turn off - ends that lie outside the one
+        # turn a servo counts. It gives those servos another middle, and every joint reads true after.
+        for k, twisted in enumerate(([170, -165, 140, -120, 95, -100, 175, 150, -88, 130, -178, 60, -45, 110, -170], [-179, 90, -91, 179, -135, 135, -60, -178, 60, -20, 20, -150, 150, 5, 179])):
+            ws.op("self_calib", do="stop")
+            ws.op("virtual_body", errors=twisted, lying="back", imu_deg=170)
+            if not ws.op("self_calib", do="start", fast=1)["ok"]:
+                check(ws.op("self_calib", do="start", fast=1)["ok"], "(asked first whether it lies on its back)")
+            s = until(("stand", "failed"), 120)
+            ws.op("virtual_body", lying="standing", imu_deg=170)
+            s = until(("done", "failed"))
+            off = ws.op("virtual_body", truth=1)["off"]
+            check(s["phase"] == "done" and max(abs(o) for o in off) < 0.5, f"completely twisted, duck {k + 1}: calibrated, every joint reads true ({s.get('text')}, furthest off {max(abs(o) for o in off):.2f} deg)")
+            z = [int(b.split("zero_raw = ")[1].split("\n")[0]) for b in text().split("[[joints]]")[1:]]
+            check(all(600 < v < 3500 for v in z), f"... with every zero well inside its servo's turn ({min(z)}..{max(z)})")
+        before = text()
+        # cut off on the way: the servos' middles come back with the calibration that fits them
+        ws.op("virtual_body", errors=twisted[::-1], lying="back", imu_deg=170)
+        was = ws.op("virtual_body", truth=1)["off"]
+        ws.op("self_calib", do="start", fast=1), ws.op("self_calib", do="start", fast=1)
+        t0 = time.time()
+        while time.time() - t0 < 60 and ws.op("self_calib")["self_calib"]["progress"] < 0.45:
+            time.sleep(0.02)
+        ws.op("self_calib", do="stop")
+        now = ws.op("virtual_body", truth=1)["off"]
+        check(until(("failed",))["phase"] == "failed" and text() == before and max(abs(a - b) for a, b in zip(was, now)) < 0.2, f"stopped halfway through that: every servo reads as before ({max(abs(a - b) for a, b in zip(was, now)):.2f} deg)")
+        # the emergency stop
+        ws.op("self_calib", do="start")
+        time.sleep(0.5)
+        ws.op("estop")
+        s = until(("failed",))
+        check(s["phase"] == "failed" and text() == before and not any(r.get("torque") for r in ws.op("state")["rows"]), "Release all ends it at once, nothing written")
+        # nobody watching: it does not go on alone
+        ws.op("self_calib", do="start")
+        ws.s.close()
+        time.sleep(2)
+        ws = Ws(ws.port)
+        check(ws.op("self_calib")["self_calib"]["phase"] == "joints", "a page gone for two seconds is a phone's Wi-Fi: it goes on")
+        ws.s.close()
+        time.sleep(6)
+        ws = Ws(ws.port)
+        s = ws.op("self_calib")["self_calib"]
+        check(s["phase"] == "failed" and "no page" in s["text"], f"with no page connected it ends ({s.get('text')})")
+        check(s["undo"] and ws.op("self_calib", do="undo")["ok"] and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
+    finally:
+        d.kill()
+
+
 def main():
+    if "--keys" in sys.argv:   # (sudo python3 robot_daemon_test.py --keys path/to/kern_robotd: the one check that needs root)
+        if os.geteuid() != 0:
+            print("--keys needs root: the daemon writes the board user's keys as the service does")
+            sys.exit(2)
+        keys_stay_their_users([a for a in sys.argv[1:] if a != "--keys"][0])
+        print(f"{len(FAILS)} failures")
+        sys.exit(1 if FAILS else 0)
     if len(sys.argv) > 1:
         exe = sys.argv[1]
     else:
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
     drives(exe)
+    imu_board_places(exe)
+    imu_data_is_checked(exe)
     pad_on_the_board(exe)
     one_driver(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
@@ -1062,6 +1383,8 @@ def main():
         os.close(slave)
     access(exe)
     tailscale_from_the_panel(exe)
+    calibration_files(exe)
+    calibrates_itself(exe)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 

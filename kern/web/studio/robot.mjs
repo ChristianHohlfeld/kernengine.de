@@ -29,11 +29,8 @@ const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Til
 const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
 const ROBOT_START = {
   // (a step of several things to do is a list, and it may open more than one section: [section, label] each)
-  zero: ["zero", ["Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.",
-                  "Press Release all and put the duck into its zero pose by hand: legs straight, head level.",
-                  "Under Zero calibration: Select all, then Calibrate selected."],
-         [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
-  imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
+  zero: ["self", "Lay the duck on its back and press Calibrate. It finds its joints' zeros by itself."],
+  imu: ["self", "Calibrate does this too: when the duck asks, stand it on its feet."],
   motion: ["file", "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file)."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
@@ -191,7 +188,7 @@ export class RobotPanel {
       this.renderShare();
       this.call("access").then(state => { if (state.busy || state.failed) this.renderTailscale(state); });   // (a set-up under way, or one that did not work)
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
-      this.el.rbCal.textContent = info.calibration;
+      this.calShown(info.calibration, info.calibration_unread);
       // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
       if (info.gait) this.el.rbGait.value = info.gait;
       if (info.pickup) this.el.rbPickup.value = info.pickup;
@@ -432,6 +429,8 @@ export class RobotPanel {
     for (const r of m.rows) this.rows.set(r.id, r);
     this.halted = m.halted;
     this.imu = m.imu || null;
+    this.imuRefused = m.imu_refused || "";   // (an answer the daemon does not take, and why)
+    this.selfShown(m.self_calib);
     this.walking = !!m.walking;
     const el = this.el;
     if (el) {
@@ -497,6 +496,12 @@ export class RobotPanel {
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
+      // One button; the duck does the rest and says what it needs (kern_robotd self_calib, docs/selbstkalibrierung.md).
+      sec("self", "Calibrate",
+        `<p class="rb-self-say" id="rbSelfSay" data-i18n-skip></p><progress class="rb-self-bar" id="rbSelfBar" max="1" value="0" hidden></progress>` +
+        `<div class="tr-buttons"><button class="btn go" id="rbSelfGo" type="button">Calibrate</button><button class="btn" id="rbSelfStop" type="button" hidden>Stop</button>` +
+        `<button class="btn small" id="rbSelfUndo" type="button" hidden>Bring back the calibration before</button></div>` +
+        `<p class="tr-note dim" id="rbSelfJoints" data-i18n-skip></p>`) +
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
@@ -606,6 +611,7 @@ export class RobotPanel {
         `<div class="tr-buttons"><button class="btn small" id="rbShutdown" type="button">Shut down</button><button class="btn small" id="rbReboot2" type="button">Reboot the board</button></div>`, true) +
       sec("file", "Calibration file",
         `<p class="tr-note">/etc/robot/feetech-ft5/hd1910-calibration.toml - the file the duck's runtime reads.</p>` +
+        `<p class="tr-note bad" id="rbFileNote" data-i18n-skip hidden></p>` +
         `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
         `<div class="tr-buttons"><button class="btn small" id="rbLoad" type="button">Read</button><button class="btn small" id="rbSave" type="button">Save</button></div>`, true) +
       sec("log", "Log", `<div id="rbLog" class="rb-logs" data-i18n-skip></div>`, true);
@@ -613,7 +619,7 @@ export class RobotPanel {
     // gamepad, camera, sound, updates, power. Everything for setting up and looking inside - servos, zeros, IMU,
     // registers, Wi-Fi, logs ... - stays behind one button ("Setting up and tools"); a step of the first start that
     // needs one of them opens it (go()).
-    const everyday = ["start", "link", "walk", "pad", "camera", "audio", "update", "power"];
+    const everyday = ["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"];
     const tools = [...this.host.querySelectorAll(".sec")].filter(s => !everyday.includes(s.dataset.rsec));
     for (const id of everyday) this.host.append(this.host.querySelector(`[data-rsec="${id}"]`));
     const more = document.createElement("button");
@@ -759,8 +765,11 @@ export class RobotPanel {
         if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
         if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
       });
-    el.rbLoad.onclick = () => this.act("calibration", {}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); });
-    el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { el.rbFile.value = r.text; this.parseDirections(r.text); this.renderRows(true); this.toast("Calibration saved"); });
+    el.rbSelfGo.onclick = () => this.act("self_calib", {do: "start"}, r => this.selfShown(r.self_calib));
+    el.rbSelfStop.onclick = () => this.act("self_calib", {do: "stop"}, r => this.selfShown(r.self_calib));
+    el.rbSelfUndo.onclick = () => this.act("self_calib", {do: "undo"}, r => { this.selfShown(r.self_calib); this.call("calibration").then(c => { if (c.ok) this.fileShown(c); }); this.toast(tr("The calibration before is back")); });
+    el.rbLoad.onclick = () => this.act("calibration", {}, r => { this.fileShown(r); this.renderRows(true); });
+    el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { this.fileShown(r); this.calShown(r.source, ""); this.renderRows(true); this.toast("Calibration saved"); });
     this.host.addEventListener("click", e => {
       const b = e.target.closest("button");
       if (!b || b.disabled) return;
@@ -806,6 +815,21 @@ export class RobotPanel {
   }
 
   // ---- directions (the calibration file's) ----
+  /// Where the duck's calibration is from. A file that is there and was not read is no small print: nothing moves
+  /// until it is repaired.
+  calShown(source, unread) {
+    this.el.rbCal.textContent = unread ? `${tr("Calibration file not read")}: ${source}` : source || "";
+    this.el.rbCal.classList.toggle("bad", !!unread);
+    this.el.rbCal.classList.toggle("dim", !unread);
+  }
+  /// The calibration as the duck has it - or, of a file it could not read, the file as it is and why: repaired
+  /// here and saved, it is read again (until then the duck moves nothing by it and writes nothing over it).
+  fileShown(r) {
+    this.el.rbFile.value = r.text;
+    this.el.rbFileNote.hidden = !r.unread;
+    this.el.rbFileNote.textContent = r.unread ? `${tr("The duck could not read this file")}: ${r.unread}. ${tr("Until it is repaired here and saved, the duck moves nothing by it and writes nothing over it.")}` : "";
+    this.parseDirections(r.text);
+  }
   parseDirections(text) {
     const d = {};
     let id = null;
@@ -848,7 +872,7 @@ export class RobotPanel {
       this.toast(`Calibrated: ${r.calibrated.join(", ") || "none"}` + (bad.length ? ` · not: ${bad.map(([id, w]) => `${id} (${w})`).join(", ")}` : "") +
         (big.length ? ` · far from zero: ${big.map(([id, d]) => `${id} ${d}°`).join(", ")} - check the direction` : ""));
       this.call("poses").then(p => p.ok && this.renderPoses(p.poses));
-      this.call("calibration").then(c => { if (c.ok) { this.el.rbFile.value = c.text; this.parseDirections(c.text); } });
+      this.call("calibration").then(c => { if (c.ok) this.fileShown(c); });
     });
   }
 
@@ -1069,7 +1093,7 @@ export class RobotPanel {
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
     if (on) this.el.rbImuApply.disabled = this.el.rbUpdApply.disabled = true;
-    if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.parseDirections(r.text); this.el.rbFile.value = r.text; this.renderRows(true); } });
+    if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } });
     this.renderMotions();
     this.renderRows(true);
     this.renderStart();
@@ -1078,6 +1102,52 @@ export class RobotPanel {
 
   // ---- the first start ----
   /** Opens a section of this panel and brings it into view. */
+  /** The self-calibration as the duck reports it (state `self_calib`): one sentence - what it does or what it
+   *  needs -, the bar while it moves, and at the end what it found. */
+  selfShown(c) {
+    const el = this.el, phase = c?.phase || "idle", runs = phase === "joints" || phase === "back" || phase === "stand";
+    this.stayAwake(runs);
+    const key = JSON.stringify([c, !!this.info]);
+    if (key === this.selfKey) return;
+    this.selfKey = key;
+    const joint = n => String(n || "").replace(/_/g, " ");
+    el.rbSelfSay.textContent = tr({
+      idle: "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about five minutes. Then stand it on its feet.",
+      joints: "It moves joint after joint to both ends. Leave it lying.",
+      back: "All joints found. Leave it lying a moment longer.",
+      stand: "Now stand the duck on its feet on level ground and let go. It notices by itself.",
+      done: "Calibrated. The duck can walk now: press Start.",
+      failed: "Not calibrated, nothing was changed.",
+    }[phase]) + (phase === "failed" && c.text ? ` ${tr(c.text)}.` : "") + (phase === "joints" && c.joint ? ` (${joint(c.joint)})` : "");
+    el.rbSelfSay.classList.toggle("bad", phase === "failed");
+    el.rbSelfSay.classList.toggle("ask", phase === "stand");
+    el.rbSelfBar.hidden = phase !== "joints";
+    if (phase === "joints") el.rbSelfBar.value = c.progress;
+    el.rbSelfGo.hidden = runs;
+    el.rbSelfGo.disabled = !this.info;
+    el.rbSelfStop.hidden = !runs;
+    el.rbSelfUndo.hidden = phase !== "done" || !c.undo;
+    el.rbSelfJoints.textContent = phase === "done" ? `${tr("Corrected")}: ` + c.joints.filter(j => j.result === "good").map(j => `${joint(j.name)} ${j.deg > 0 ? "+" : ""}${j.deg}°`).join(", ") + `, IMU ${c.mount_deg}°` + (c.joints.some(j => j.name === "mouth" && j.result !== "good") ? `. ${tr("The beak was not found and stays as it was; the duck walks without it.")}` : "") : "";
+    // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
+    if (phase === "done" && this.selfPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
+    this.selfPhase = phase;
+  }
+
+  /** While the duck calibrates itself the phone's screen stays on: a screen that goes dark takes the connection with
+   *  it, and a duck nobody watches stops. (The browser drops the lock when the page is hidden: asked for again with
+   *  the next state. Over plain http there is none - then the phone's own time counts.) */
+  async stayAwake(on) {
+    if (!on) { const lock = this.awake; this.awake = null; lock?.release?.().catch(() => {}); return; }
+    if (this.awake || this.awakeAsked || document.visibilityState !== "visible" || !navigator.wakeLock) return;
+    this.awakeAsked = true;
+    try {
+      const lock = await navigator.wakeLock.request("screen");
+      this.awake = lock;
+      lock.addEventListener("release", () => { if (this.awake === lock) this.awake = null; });
+    } catch { /* refused (battery saver): the calibration runs all the same */ }
+    this.awakeAsked = false;
+  }
+
   go(section) {
     const sec = this.host.querySelector(`[data-rsec="${section}"]`);
     if (!sec) return;
@@ -1180,7 +1250,13 @@ export class RobotPanel {
   renderRows(full = false) {
     if (!this.el || !this.rowEls) return;
     const imu = this.imu;
-    this.el.rbImu.textContent = imu ? `IMU ${imu.ready ? "" : "(settling) "}gravity ${imu.gravity.map(v => v.toFixed(2)).join(" ")} · gyro ${imu.gyro.map(v => (v * ROBOT_DEG).toFixed(1)).join(" ")} °/s` : this.info ? tr("IMU board: no answer") : "";
+    // (two lines of one width whatever the numbers are - a sign, the same digits: what stands below does not move)
+    const fixed = (v, digits, width) => ((v < 0 ? "-" : "+") + Math.abs(v).toFixed(digits)).padStart(width);
+    const imuText = imu ? `IMU gravity ${imu.gravity.map(v => fixed(v, 2, 5)).join(" ")}${imu.ready ? "" : " (settling)"}\n    gyro    ${imu.gyro.map(v => fixed(v * ROBOT_DEG, 1, 6)).join(" ")} °/s`
+                        : !this.info ? ""
+                        // (an answer the daemon does not take - its status, its quaternion, a sample that is old - with the reason)
+                        : this.imuRefused ? `${tr("IMU board: its data is not used")} - ${this.imuRefused}` : tr("IMU board: no answer");
+    if (this.el.rbImu.textContent !== imuText) this.el.rbImu.textContent = imuText;
     const set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
     for (const [id, c] of this.rowEls) {
       const r = this.rows.get(id);
