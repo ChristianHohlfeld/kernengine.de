@@ -240,8 +240,6 @@ jobs:
           # The guard is a kernel module: built here when the runner has its kernel's headers (mag builds it with DKMS).
           if [ -d "/lib/modules/$(uname -r)/build" ]; then make -C kern/tools/mag-schutz/wext-guard && make -C kern/tools/mag-schutz/wext-guard clean
           else echo "no kernel headers for $(uname -r) on this runner: mag_wext_guard is not built here"; fi
-      - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
-        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
       - name: The trainer's id (kern_lehrer --kennung, docs/lehrer-mag.md) - what the Studio and build.json name
         run: |
           set -euo pipefail
@@ -359,6 +357,22 @@ jobs:
           path: generated/native_export.html
           retention-days: 7
 
+  # mag follows the Studio's build by itself. A job of its own: 15 minutes that the site, and every browser test behind
+  # it, waited for inside "build" (measured 25.12.2026: build 45 min, of them this step 15).
+  mag-update:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
+        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
+
   # The duck's daemon for its Radxa (arm64, docs/roboter.md): built on an arm64 runner as the duck builds it,
   # tested on the virtual duck there, published as https://kernengine.de/robot/kern_robotd-arm64.
   robotd-arm64:
@@ -418,7 +432,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
+    needs: [build, mag-update, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 35   # (the publish itself: a minute; the rest is waiting for GitHub's page build, below)
     permissions:
@@ -494,7 +508,13 @@ jobs:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 45   # (no cache: 10-17 min; room for slow runners)
+    timeout-minutes: 45
+    # (side by side: one after the other they took 28 minutes, measured 25.12.2026. Every part runs, whatever another says.)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [studio, blueprint, robot]
+    name: e2e (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -528,20 +548,26 @@ jobs:
           python3 -m http.server 8771 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
           sleep 1
           mkdir -p artifacts/e2e
-          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771
-          # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
-          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8771
-          # the Roboter panel's first start against the duck's own daemon on the virtual duck (docs/roboter.md)
-          sudo apt-get install -y -q libssl-dev || true
-          KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
-          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd"
-          # the native export: a game whose Blueprints run as their compiled C++ classes
-          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/export_e2e.mjs http://127.0.0.1:8771/generated/native_export.html
+          case "${{ matrix.part }}" in
+            studio)
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771 ;;
+            blueprint)
+              # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8771
+              # the native export: a game whose Blueprints run as their compiled C++ classes
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/export_e2e.mjs http://127.0.0.1:8771/generated/native_export.html ;;
+            robot)
+              # the Roboter panel's first start against the duck's own daemon on the virtual duck (docs/roboter.md)
+              sudo apt-get install -y -q libssl-dev || true
+              KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd" ;;
+            *) echo "::error::no such part: ${{ matrix.part }}"; exit 1 ;;
+          esac
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-screenshots
+          name: e2e-screenshots-${{ matrix.part }}
           path: artifacts/e2e/
           if-no-files-found: ignore
 
