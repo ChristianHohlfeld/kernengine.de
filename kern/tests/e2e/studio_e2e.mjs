@@ -905,6 +905,14 @@ const vpCenter = async (page, i = 0) => {
       const quick = await framesIn10s();
       // (what holds the page's thread up, when it is not as quick: its long tasks, as the browser counts them)
       await sc.evaluate(() => { window.__longTasks = []; new PerformanceObserver(l => window.__longTasks.push(...l.getEntries().map(e => `${Math.round(e.startTime)}+${Math.round(e.duration)}`))).observe({type: "longtask"}); });
+      // (and what ran in them: the scripts of each long frame, as the browser names them; how much of the time the thread
+      // computed - ThreadTime, its own CPU clock -: a thread that is held without computing waits, for the drawing for
+      // one)
+      await sc.evaluate(() => { window.__longFrames = []; new PerformanceObserver(l => window.__longFrames.push(...l.getEntries().map(e => ({at: Math.round(e.startTime), ms: Math.round(e.duration), scriptsMs: Math.round((e.scripts || []).reduce((sum, x) => sum + x.duration, 0)),
+        render: e.renderStart ? Math.round(e.renderStart - e.startTime) : null, scripts: (e.scripts || []).map(x => `${x.invoker || x.invokerType} ${x.sourceFunctionName} ${Math.round(x.startTime - e.startTime)}+${Math.round(x.duration)}`)})))).observe({type: "long-animation-frame"}); });
+      const clock = await sctx.newCDPSession(sc);
+      await clock.send("Performance.enable", {timeDomain: "threadTicks"});
+      const computed = async () => (await clock.send("Performance.getMetrics")).metrics.find(m => m.name === "ThreadTime")?.value * 1000;
       const pal = await cmd(sc, {cmd: "logicPalette", query: "begin play"});
       check(!(pal.items || []).some(i => i.type === "event.begin"), "spawncity: a library's palette has no Begin Play");
       const begin = await cmd(sc, {cmd: "logicAdd", type: "event.begin", x: 0, y: 0});
@@ -916,22 +924,28 @@ const vpCenter = async (page, i = 0) => {
             await until(async () => (await state(sc)).log.some(e => /^Compiling the classes of .*spiel_cpp/.test(e[1])), 60000),
             "spawncity: the changed game's world stays while the classes of what changed are compiled (and the log says so)");
       const from = await sc.evaluate(() => performance.now());
+      const cpuBefore = await computed();
       const meanwhile = await framesIn10s();
+      const cpu = Math.round(await computed() - cpuBefore);
       // What is the editor's in "as quick": it draws every frame the browser offers it, and its thread is free at least
-      // half of the time (the long tasks of these 10 s, as the browser counts them: what the first form of this check
-      // found - 905 ms at the start of every compile). How many frames the browser offers is not the editor's: on the
-      // CI's software GL the compiler's worker and the drawing share the cores, and the editor drew 0 to 11 frames in
-      // the 10 s of the compile against 14 to 39 before (six failed runs, 23./24.12.2026). The two of them that
-      // counted the offers: 8 drawn of 8 offered (39 of 39 before) and 2 of 2 (20 of 20), the page's thread held
-      // 0.74 s and 0.67 s, 4 cores - "half as many frames as before" failed on what the browser offered, not on the editor.
-      const busy = await sc.evaluate(from => window.__longTasks.map(t => t.split("+").map(Number)).filter(([start]) => start >= from).reduce((sum, [, ms]) => sum + ms, 0), from);
+      // half of the time - what it computed (its CPU clock), and what its scripts held it, waiting included (the long
+      // frames' scripts, as the browser names them). How many frames the browser offers is not the editor's: on the CI's
+      // software GL the compiler's worker and the drawing share the cores, and the editor drew 0 to 11 frames in the
+      // 10 s of the compile against 14 to 39 before (six failed runs, 23./24.12.2026; the two that counted the offers:
+      // 8 drawn of 8 and 2 of 2). Nor are the browser's long tasks, which this check counted before: they hold the
+      // browser's own waiting, with no script of the page and no computing in it. Measured 25.12.2026, two cores: 10257 ms of long tasks in these
+      // 10 s with every frame drawn (63 of 63), of which the thread computed 292 ms; the CI that day 15152 ms in one.
+      const longTasks = await sc.evaluate(from => window.__longTasks.map(t => t.split("+").map(Number)).filter(([start]) => start >= from).reduce((sum, [, ms]) => sum + ms, 0), from);
+      const scripts = await sc.evaluate(from => window.__longFrames.filter(f => f.at >= from).reduce((sum, f) => sum + f.scriptsMs, 0), from);
+      const busy = Math.max(cpu, scripts);
       const drawsWhatIsOffered = meanwhile >= offers[1] - 1 - Math.floor(offers[1] / 10);
       // (and where the classes stand, with what the log says of them: compiling, loaded or failed - and why)
       const held = drawsWhatIsOffered && busy <= 5000 ? "" : `; ${await sc.evaluate(() => navigator.hardwareConcurrency)} cores` +
         `; long tasks ${JSON.stringify(await sc.evaluate(() => [Math.round(performance.now()), ...window.__longTasks.slice(-12)]))}` +
+        `; longest frames ${JSON.stringify(await sc.evaluate(() => [...window.__longFrames].sort((x, y) => y.ms - x.ms).slice(0, 2)))}` +
         `; classes ${JSON.stringify((await status(sc)).classes ?? null)}; log ${JSON.stringify((await state(sc)).log.filter(e => /class|compil/i.test(e[1])).slice(-6))}`;
       check(drawsWhatIsOffered && busy <= 5000, `spawncity: the editor stays as quick meanwhile (it drew ${meanwhile} of the ${offers[1]} frames the browser offered in 10 s, ` +
-            `its thread was held ${Math.round(busy)} ms of them; before: ${quick} of ${offers[0]})${held}`);
+            `its thread computed ${cpu} ms of them, its scripts held it ${scripts} ms, the browser's long tasks ${longTasks} ms; before: ${quick} of ${offers[0]})${held}`);
       check((await cmd(sc, {cmd: "undo"})).ok, "spawncity: undo");
       check(await until(async () => await native() > 0, 120000), "spawncity: after undo its world is back, as its classes");
       await sctx.close();

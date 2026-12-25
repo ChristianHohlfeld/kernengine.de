@@ -559,12 +559,14 @@ Teilschritte – jeder ein eigener Pull Request, gemergt bei grüner CI, danach 
   `kern/games/spawncity/tests/studio_play.mjs` (SpawnCity im Editor), `kern/games/spawncity/tests/run_tests.sh`.
 - `studio_e2e`, „the editor stays as quick meanwhile“: geprüft wird, was am Editor liegt – er zeichnet jedes Bild, das
   der Browser ihm in den 10 s der Übersetzung anbietet (`requestAnimationFrame`), und sein Faden ist höchstens die
-  Hälfte der Zeit belegt (lange Aufgaben, wie der Browser sie zählt). Vorher hieß es „mindestens halb so viele Bilder
-  wie davor“: Auf dem Software-GL der CI teilen sich der Worker des Compilers und das Zeichnen die Kerne, der
-  Editor zeichnete während der Übersetzung 0 bis 11 Bilder gegen 14 bis 39 davor (sechs rote Läufe, 23./24.12.2026). Die
-  zwei davon, die die Angebote schon zählten: 8 gezeichnet von 8 angebotenen (davor 39 von 39) und 2 von 2 (davor 20
-  von 20), Faden 0,74 s und 0,67 s belegt, 4 Kerne – die Prüfung fiel an dem, was der Browser anbot, nicht am Editor.
-  Die anderen vier Läufe zählten die Angebote noch nicht. Auf einem Gerät mit GPU ist das Tempo während der Übersetzung nicht gemessen.
+  Hälfte der Zeit belegt: was er rechnet (CPU-Uhr des Fadens) und was seine Skripte ihn halten, Warten eingeschlossen
+  (`long-animation-frame`). Vorher zählten erst die Bilder gegen die davor (sechs rote Läufe, 23./24.12.2026: Auf dem
+  Software-GL der CI teilen sich Übersetzer und Zeichnen die Kerne, der Browser bot 2 bis 8 Bilder an), dann die
+  langen Aufgaben des Browsers. In denen steckt sein eigenes Warten, ohne Skript der Seite und ohne Rechnen: gemessen am 25.12.2026
+  (zwei Kerne) 10,3 s lange Aufgaben in 10 s bei 63 von 63 gezeichneten Bildern, davon 0,29 s gerechnet; in der CI am
+  selben Tag 15,2 s in einer Aufgabe (`main` rot). Was die eine in der CI war, ist nicht gemessen (12 Übersetzungen
+  hier: keine über 0,26 s; dort sind die Kartenserver erreichbar, hier nicht) – hält ein Skript des Editors, schlägt
+  die Prüfung weiter fehl und nennt es. Auf einem Gerät mit GPU ist das Tempo während der Übersetzung nicht gemessen.
 - Tempo: `kern/games/spawncity/tests/tempo/run.sh` (`CHECK=1`: mit den Grenzen; der Interpreter braucht Minuten).
 - CI (`.github/workflows/`): „CI“ (`ci.yml`: Tests, Build, Browser-Tests, `deploy` nach `gh-pages`), „SpawnCity“
   (`spawncity.yml`), „Pollen-Referenz“. Ein Lauf dauert 40–60 Minuten; der Bau-Job darf 75 Minuten.
