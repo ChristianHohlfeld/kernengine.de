@@ -521,6 +521,66 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   try { own.kill(); } catch { /* gone */ }
 }
 
+// The duck's software is on the card, before everything else (Chris, 25.12.2026: "sonst übersieht man die Updates",
+// with the version it has and the one it gets): the page asks the site itself, the button installs, and the card says
+// how it stands until the new daemon speaks. systemd and the site are stand-ins; the new daemon is this one again,
+// told to be another build.
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "robot-update-")), bin = path.join(dir, "bin"), unit = path.join(dir, "unit-runs");
+  fs.mkdirSync(bin);
+  const old = {sha: "beef4567beef", version: 11, date: "2026-12-24"}, neu = {sha: "cafe1234cafe", version: 12, date: "2026-12-25"};
+  let published = old;
+  const fake = (name, text) => { fs.writeFileSync(path.join(bin, name), "#!/bin/sh\n" + text + "\n"); fs.chmodSync(path.join(bin, name), 0o755); };
+  fake("systemctl", `[ -f "${unit}" ]`);
+  fake("systemd-run", `touch "${unit}"`);
+  fake("journalctl", "echo 'curl: (6) Could not resolve host'");
+  fake("curl", `echo '${JSON.stringify(neu)}'`);
+  const start = (build, http) => {
+    const d = spawn(exe, ["--virtual", "--http", String(http), "--https", "-1", "--policies", policies, "--site", "https://updates.invalid", "--web", path.resolve("kern/web"), "--state", path.join(dir, "state")],
+      {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, PATH: bin + ":" + process.env.PATH, KERN_VIRTUAL_UPDATE: "1", KERN_VIRTUAL_BUILD: `${build.sha} ${build.version} ${build.date}`}});
+    d.said = "";
+    d.stdout.on("data", x => { d.said += x; });
+    process.on("exit", () => { try { d.kill(); } catch { /* gone */ } });
+    return d;
+  };
+  let duck = start(old, 0);
+  check(await until(() => /http:\/\/0\.0\.0\.0:\d+/.test(duck.said)), "a duck of version 11 is up");
+  const http = Number(duck.said.match(/http:\/\/0\.0\.0\.0:(\d+)/)?.[1]);
+  const phone = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
+  await phone.route("https://updates.invalid/**", r => r.fulfill({status: 200, contentType: "application/json", headers: {"Access-Control-Allow-Origin": "*"}, body: JSON.stringify(published)}));
+  const pg = await phone.newPage();
+  pg.on("pageerror", e => errors.push(e.message));
+  const open = async () => {
+    await pg.goto(`${base}/generated/studio.html?robot=127.0.0.1:${http}&lang=de`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+  };
+  const line = () => pg.locator("#rbUpd").textContent().catch(() => "");
+  await open();
+  check(await until(async () => await line() === "Version 11 (24.12.2026) · aktuell", 60000) && await pg.locator("#rbUpdApply").isHidden(), `the card says which version the duck has, and that it is up to date (${await line()})`);
+  published = neu;
+  await open();
+  check(await until(async () => await line() === "Installiert: Version 11 (24.12.2026)\nNeu: Version 12 (25.12.2026)", 60000), `a newer one: the card says what is installed and what is new (${JSON.stringify(await line())})`);
+  const seen = await pg.evaluate(() => { const b = document.querySelector("#rbUpdApply").getBoundingClientRect(), go = document.querySelector("#rbGo").getBoundingClientRect(), card = document.querySelector("#rbCard").getBoundingClientRect();
+    return {inside: b.top >= 0 && b.bottom <= innerHeight && b.right <= card.right, above: b.bottom <= go.top, h: Math.round(b.height), goInside: go.bottom <= innerHeight, text: document.querySelector("#rbUpdApply").textContent}; });
+  check(seen.inside && seen.above && seen.goInside && seen.h >= 44 && seen.text === "Update installieren", `... its button is on the phone's screen at once, above Start, a finger's size (${JSON.stringify(seen)})`);
+  if (process.env.SHOT) await pg.screenshot({path: process.env.SHOT});
+  await pg.tap("#rbUpdApply");
+  const state = () => pg.locator("#rbCardState").textContent();
+  check(await until(async () => /Ein Update wird installiert/.test(await state())) && await pg.locator("#rbGo").isDisabled() && await pg.locator("#rbUpdate").isHidden(), `installing: the card says so, and Start waits (${await state()})`);
+  fs.unlinkSync(unit);   // (the installer ended, and the daemon is still the one from before)
+  check(await until(async () => /^Das Update hat nicht geklappt\. \(curl: \(6\) Could not resolve host\)\n/.test(await line()), 20000) && await pg.locator("#rbUpdApply").isVisible(), `an update that did not go through is said, with why, and can be tried again (${JSON.stringify(await line())})`);
+  await pg.tap("#rbUpdApply");
+  check(await until(() => fs.existsSync(unit)), "(once more)");
+  duck.kill();
+  await new Promise(r => duck.once("exit", r));
+  duck = start(neu, http);
+  check(await until(async () => await line() === "Version 12 (25.12.2026) · aktuell", 60000), `the new daemon speaks: the panel is connected again by itself and says the new version (${await line()})`);
+  fs.unlinkSync(unit);
+  await phone.close();
+  duck.kill();
+  check(errors.length === 0, "no page errors while updating" + (errors.length ? ": " + errors.join(" | ") : ""));
+}
+
 await browser.close();
 stop();
 console.log(failures ? `${failures} FAILED` : "robot panel: passed");

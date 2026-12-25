@@ -222,6 +222,9 @@ jobs:
       KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # (the version is counted from main's own line: kern/tools/build_version.sh)
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -303,7 +306,10 @@ jobs:
           # the update check, the manifest, the service worker and the icons (site/editor).
           { echo "<!--BUILD_SHA:${GITHUB_SHA}-->"; cat generated/studio.html; } > _site/editor/index.html
           # (trainer, mag: what mag follows by itself - kern/tools/mag-lehrer-update.sh)
-          printf '{"sha":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$KERN_TRAINER_ID" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
+          # (version, date: which Kern it is for people - the Roboter panel shows them -, the same as in kern_robotd)
+          read -r build_sha build_version build_date <<< "$(kern/tools/build_version.sh)"
+          [ "$build_sha" = "$GITHUB_SHA" ] && [ "$build_version" -gt 0 ] || { echo "::error::no version for this build: $build_sha $build_version $build_date"; exit 1; }
+          printf '{"sha":"%s","version":%s,"date":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$build_version" "$build_date" "$KERN_TRAINER_ID" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
           cp -r site/editor/. _site/editor/
           # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
           mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx kern/third_party/microduck/manifest.json _site/editor/microduck/
@@ -361,11 +367,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # (the version is counted from main's own line: kern/tools/build_version.sh)
+          filter: blob:none
       - name: Build kern_robotd (aarch64)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libssl-dev
           KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
           file "$RUNNER_TEMP/robotd/kern_robotd"
+          "$RUNNER_TEMP/robotd/kern_robotd" --version
+          "$RUNNER_TEMP/robotd/kern_robotd" --version | grep -Eq "^kern_robotd [1-9][0-9]* .* ${GITHUB_SHA}$"
       - name: kern_robotd on the virtual duck (arm64)
         run: python3 kern/tests/robot_daemon_test.py "$RUNNER_TEMP/robotd/kern_robotd"
       # The duck's installer, run for real: as root on this runner, which is thrown away after the job - it writes

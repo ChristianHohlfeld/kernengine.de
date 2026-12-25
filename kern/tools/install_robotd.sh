@@ -61,6 +61,7 @@ if [ -n "$missing" ]; then apt-get update -q && apt-get install -y -q $missing |
 # the page, the Micro Duck's networks, the Lehrer's module, the example project; generated/: the classes of the built-in
 # levels' Blueprints and the compiler of a changed one - with them Play starts on the duck's page as on kernengine.de)
 # with its SHA-256. Every file is checked against its sum; one that is there with its sum is not fetched again.
+# build.json, which says what build the files are, comes last: it is true once the others are there.
 web=/opt/kern-robot/web
 studio_list="$(curl -fsSL --retry 3 "$site/robot/studio.txt" 2>/dev/null || true)"
 studio_missing=""
@@ -79,7 +80,8 @@ if [ -n "$studio_list" ]; then
       rm -f "$web/$file.new"; studio_missing="$studio_missing $file"
     fi
   done <<EOF
-$studio_list
+$(printf '%s\n' "$studio_list" | grep -v ' editor/build\.json$')
+$(printf '%s\n' "$studio_list" | grep ' editor/build\.json$')
 EOF
 else
   studio_missing=" robot/studio.txt"

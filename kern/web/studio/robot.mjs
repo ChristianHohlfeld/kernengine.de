@@ -89,6 +89,9 @@ export class RobotPanel {
     document.getElementById("robotClose").onclick = () => this.toggle(false);
     // the duck's trust page (https://<duck>:8443/robot/trust) says when the browser trusts it
     // the first start's ticks follow what the duck has done since (stood, walked, the emergency stop)
+    // the duck's software: an update under way followed; asked again when the page comes back to the front after a while
+    setInterval(() => this.followUpdate(), 5000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && this.open && Date.now() - (this.checkedAt || 0) > 600000) this.checkUpdate(); });
     setInterval(() => { if (this.open && this.info && !this.host.querySelector('[data-rsec="start"]')?.classList.contains("closed")) this.system(); }, 4000);
     addEventListener("message", e => { if (e.data === "kern-robot-trusted" && this.address && !this.info) this.connect(this.address); });
     this.arrive();
@@ -201,8 +204,11 @@ export class RobotPanel {
       this.renderImuMount();
       this.call("poses").then(r => r.ok && this.renderPoses(r.poses));
       this.call("info").then(r => { if (r.ok) { this.registers = r; this.renderRegisterTable(); } });
+      // an update under way goes on (this page may be new to it); it is over when another build speaks than before
+      if (info.updating && !this.updating) this.updating = {since: Date.now(), from: info.build?.sha || "-"};
+      if (this.updating && info.build?.sha && info.build.sha !== this.updating.from) this.updated();
       this.sync();
-      this.system();   // (the first start's checklist)
+      this.system().then(() => this.checkUpdate());   // (the first start's checklist; the build of a daemon that does not say it in its hello)
     };
     ws.onmessage = e => {
       let m;
@@ -248,6 +254,8 @@ export class RobotPanel {
     const r = await this.call(op, args);
     // (another device has the controls: said once in plain words - where to take over is on the card)
     if (!r.ok && r.controls === "other") this.toast(tr("Another device has the duck's controls. Take over on the card above, or stop the duck there."), [], 6000);
+    // (a page newer than the duck: what the button does, the duck's software does not know yet)
+    else if (!r.ok && /^unknown operation/.test(r.error || "")) { this.toast(tr("The duck's software does not know this yet: install the update on the card above."), [], 6000); this.checkUpdate(); }
     else if (!r.ok) this.toast(tr(r.error || r.reason || "The duck refused"));
     else if (done) done(r);
     return r;
@@ -355,13 +363,15 @@ export class RobotPanel {
     // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
     // the duck does, may stop it and let everything go, and takes over by one button.
     const watching = !!this.info && !!m.driver && !!this.me && m.driver !== this.me;
+    if (this.updating) state = tr("An update is being installed. Leave the duck switched on: it takes a few minutes, then it connects again by itself."), level = "idle";
     if (watching) state = `${tr("Another device has the duck's controls.")} ${state}`;
     el.rbCardName.textContent = this.info ? `${this.info.virtual ? tr("Virtual duck") : tr("Duck")} · ${this.address}` : tr("Duck");
     el.rbCardBattery.textContent = this.info && m.battery_v ? `${m.battery_v.toFixed(1)} V · ${Math.round(m.battery_pct)} %` : "";
     el.rbCardState.textContent = state;
     el.rbCardState.classList.toggle("bad", level === "bad");
     el.rbDot.className = "rb-dot " + level;
-    el.rbGo.disabled = !this.info || !!m.walking || open > 0 || watching;
+    el.rbGo.disabled = !this.info || !!m.walking || open > 0 || watching || !!this.updating;
+    this.renderUpdate(watching);
     el.rbTake.hidden = !watching;
     el.rbCard.classList.toggle("watching", watching);
     this.watching = watching;
@@ -372,6 +382,80 @@ export class RobotPanel {
     if (!drives) this.stickDrop?.();
     el.rbStick.hidden = el.rbStickNote.hidden = !drives;
     el.rbCard.classList.toggle("driving", drives);
+  }
+
+  // ---- the duck's software (docs/roboter.md "Updates") ----
+  /** A build as people read it: "Version 512 (25.12.2026)"; one without a number by the start of its commit. */
+  versionName(b) {
+    if (!b?.sha) return tr("unknown version");
+    const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(b.date || "");
+    return `${tr("Version")} ${b.version || b.sha.slice(0, 7)}${day ? ` (${day[3]}.${day[2]}.${day[1]})` : ""}`;
+  }
+
+  /** The build that runs on the duck. (A daemon from before it could say so: the one its files are from.) */
+  installed() { return this.info?.build || (this.info && !("build" in this.info) ? this.overview?.build : null) || null; }
+
+  /** What is published, asked by this page: the duck itself fetches nothing for it - its controller goes on. Without the
+   *  internet here there is no answer, and the card only says what the duck has. */
+  async checkUpdate() {
+    if (!this.info || this.info.can_update === false) return;
+    this.checkedAt = Date.now();
+    try {
+      const r = await fetch(`${this.info.site || "https://kernengine.de"}/editor/build.json?t=${Date.now()}`, {cache: "no-store"});
+      const b = r.ok ? await r.json() : null;
+      this.available = b && typeof b.sha === "string" ? b : null;
+    } catch { this.available = null; }
+    this.renderCard();
+  }
+
+  newer() {
+    const here = this.installed(), there = this.info ? this.available : null;
+    if (!there || this.info.can_update === false || !here && !this.info?.build && !("build" in (this.info || {}))) return false;   // (not known yet what runs)
+    if (!here) return true;
+    return here.version && there.version ? there.version > here.version : there.sha !== here.sha;
+  }
+
+  renderUpdate(watching) {
+    const el = this.el, newer = this.newer();
+    el.rbUpdate.hidden = !this.info || !!this.updating || !this.installed() && !newer;
+    el.rbUpdate.classList.toggle("newer", newer);
+    el.rbUpdApply.hidden = !newer;
+    // (never under a duck on its controller, nor while it calibrates itself; the daemon refuses it too)
+    el.rbUpdApply.disabled = watching || !!this.last?.walking || ["joints", "back", "stand"].includes(this.selfPhase);
+    const have = this.versionName(this.installed());
+    el.rbUpd.textContent = (this.updateFailed ? `${tr("The update did not go through.")}${this.updateFailed === true ? "" : ` (${this.updateFailed})`}\n` : "") +
+      (newer ? `${tr("Installed")}: ${have}\n${tr("New version")}: ${this.versionName(this.available)}` : `${have}${this.available ? ` · ${tr("up to date")}` : ""}`);
+  }
+
+  async installUpdate() {
+    const from = this.installed()?.sha || null;
+    const r = await this.act("update_apply");
+    if (!r.ok) return;
+    this.updateFailed = null;
+    this.updating = {since: Date.now(), from: this.info?.build ? from : "-"};
+    this.renderCard();
+  }
+
+  updated() {
+    this.updating = null;
+    this.toast(`${tr("The update is installed:")} ${this.versionName(this.installed())}`);
+    this.renderCard();
+  }
+
+  /** While an update is installed the duck is asked how it stands: over, and still the daemon from before, is an update
+   *  that did not go through - said with the installer's last words. */
+  async followUpdate() {
+    const u = this.updating;
+    if (!u) return;
+    if (!this.info) { if (Date.now() - u.since > 15 * 60000) { this.updating = null; this.renderCard(); } return; }   // (gone for good: the card says so again)
+    const r = await this.call("update_state");
+    if (this.updating !== u) return;
+    const over = r.ok ? !r.running : /^unknown operation/.test(r.error || "") && Date.now() - u.since > 15 * 60000;   // (a daemon that cannot say: 15 minutes)
+    if (!over) return;
+    if (!this.newer()) { this.updated(); return; }   // (a page opened while the new daemon was already up)
+    this.updating = null;
+    this.updateFailed = (r.said || "").split("\n").pop() || true;
+    this.renderCard();
   }
 
   /** The card's stick: up and down is forward and back, left and right turns - the deflections of a gamepad's stick,
@@ -487,6 +571,8 @@ export class RobotPanel {
       // stands - the page's gamepad (op "pad": a page that stops sending lets go after half a second).
       `<div class="rb-top"><div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
       `<p class="rb-card-state" id="rbCardState" data-i18n-skip></p>` +
+      // (the duck's software: which version it is, and - with its button, before everything else - a newer one)
+      `<div class="rb-update" id="rbUpdate" hidden><p id="rbUpd" data-i18n-skip></p><button class="btn go" id="rbUpdApply" type="button" hidden>Install the update</button></div>` +
       `<div class="rb-drive"><div class="rb-stick" id="rbStick" title="Drag: the duck walks and turns. Let go: it stands." hidden><span id="rbKnob"></span></div>` +
       `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
@@ -588,9 +674,6 @@ export class RobotPanel {
         `<p class="tr-note">Paste a public key (one line: type, key, comment); then this computer logs in without a password.</p>` +
         `<textarea id="rbSshKey" class="rb-file rb-short" spellcheck="false" data-i18n-skip></textarea>` +
         `<div class="tr-buttons"><button class="btn small" id="rbSshAdd" type="button">Add key</button></div><div id="rbSshList" data-i18n-skip></div>`, true) +
-      sec("update", "Updates",
-        `<div class="tr-buttons"><button class="btn small" id="rbUpdCheck" type="button">Check</button><button class="btn small go" id="rbUpdApply" type="button" disabled>Install the new build</button></div>` +
-        `<p class="tr-note" id="rbUpd" data-i18n-skip></p>`, true) +
       sec("camera", "Camera",
         `<div class="tr-buttons"><label class="rb-check"><input type="checkbox" id="rbCamOn"> Live (2 pictures a second)</label><button class="btn small" id="rbCamShot" type="button">Picture</button></div>` +
         `<img id="rbCam" class="rb-cam" alt="" hidden>`, true) +
@@ -741,11 +824,7 @@ export class RobotPanel {
     el.rbHotspotOn.onclick = () => this.act("hotspot", {on: true}, r => { el.rbWifiState.textContent = `Hotspot ${r.ssid} · ${r.psk} · ${r.address}`; });
     el.rbHotspotOff.onclick = () => this.act("hotspot", {on: false}, () => this.wifi(false));
     el.rbSshAdd.onclick = () => this.act("ssh_add", {key: el.rbSshKey.value}, r => { el.rbSshKey.value = ""; this.renderKeys(r); });
-    el.rbUpdCheck.onclick = () => this.act("update_check", {}, r => {
-      el.rbUpd.textContent = `${tr("On the duck")}: ${r.installed || "-"} · kernengine.de: ${r.available}` + (r.newer ? ` · ${tr("a newer build")}` : ` · ${tr("up to date")}`);
-      el.rbUpdApply.disabled = !r.newer;
-    });
-    el.rbUpdApply.onclick = () => { if (confirm(tr("Install the new build? The daemon restarts (about a minute)."))) this.act("update_apply", {}, () => this.toast(tr("The update runs; the panel reconnects by itself"))); };
+    el.rbUpdApply.onclick = () => this.installUpdate();
     el.rbCamShot.onclick = () => this.cameraShot();
     el.rbCamOn.onchange = () => { clearInterval(this.camTimer); if (el.rbCamOn.checked) { this.cameraShot(); this.camTimer = setInterval(() => this.cameraShot(), 500); } };
     el.rbSayGo.onclick = () => this.act("speak", {text: el.rbSay.value});
@@ -1018,7 +1097,7 @@ export class RobotPanel {
       [tr("Running"), `${up} · ${tr("load")} ${r.load ?? "-"} · ${r.cpu_temp_c ?? "-"} °C · ${r.cpu_mhz ?? "-"} MHz`],
       [tr("Memory"), `${r.mem_free_mb ?? "-"} / ${r.mem_total_mb ?? "-"} MB · ${tr("disk free")} ${r.disk_free_mb ?? "-"} MB`],
       [tr("Battery"), `${b.percent != null ? b.percent + " % · " : ""}${b.pack_volts ?? b.volts ?? "-"} V · ${escHtml(tr(b.state || ""))}`],
-      [tr("Build"), escHtml(r.build?.sha || "-")],
+      [tr("Build"), escHtml(r.build?.sha ? `${this.versionName(r.build)} · ${r.build.sha}` : "-")],
     ].map(([k, v]) => `<div class="rb-reg"><span></span><span>${k}</span><b>${v}</b></div>`).join("");
     this.el.rbCheck.innerHTML = (r.checklist || []).map(c => `<div class="rb-found"><b>${c.done ? "✓" : "○"}</b><span>${escHtml(tr(c.what))}</span><span class="dim">${escHtml(tr(c.note))}</span></div>`).join("");
   }
@@ -1092,7 +1171,7 @@ export class RobotPanel {
       b.disabled = !on;
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
-    if (on) this.el.rbImuApply.disabled = this.el.rbUpdApply.disabled = true;
+    if (on) this.el.rbImuApply.disabled = true;
     if (on && !this.directions) this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } });
     this.renderMotions();
     this.renderRows(true);

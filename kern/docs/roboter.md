@@ -217,7 +217,7 @@ ihrem Regler. Das Gamepad am Board gehört zur Ente und fährt sie wie bisher. K
 dabei weiter – eine neu geladene Seite sieht, wie weit sie ist; stoppen darf es jedes Gerät.
 
 Darunter stehen die Abschnitte für den Alltag mit einer eingerichteten Ente – Erster Start, Verbindung, Laufen,
-Gamepad, Kamera, Ton, Updates, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
+Gamepad, Kamera, Ton, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
 WLAN, Protokoll …) wartet hinter einem Knopf, **Einrichten und Werkzeuge**; ein Schritt des ersten Starts, der eines
 davon braucht, öffnet es selbst. Ob die Ente läuft oder nur steht, sagt der Daemon mit (`commanded`:
 unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
@@ -298,8 +298,21 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   einer Meldung auf.
 - **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
   Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
-- **Updates**: der Build von kernengine.de gegen den der Ente; Installieren startet den Installer als
-  eigene systemd-Einheit.
+- **Updates**: auf der Karte ganz oben (Chris, 25.12.2026: weit unten übersieht man sie). Dort steht die Version der
+  Ente; gibt es eine neuere, stehen beide da („Installiert: Version …“, „Neu: Version …“) und der Knopf *Update
+  installieren*. Die Version ist eine Zahl, die mit jedem Merge nach `main` um eins wächst, dazu der Tag
+  (`kern/tools/build_version.sh`; dieselbe in `editor/build.json` und im Daemon, `kern_robotd --version`).
+  - Was installiert ist, sagt der laufende Daemon selbst, nicht die Dateien neben ihm. Der Installer holt die Dateien
+    des Studios, bevor er den Daemon neu startet – beim ersten Mal über 100 MB –, und `build.json` kam als erste: Das
+    Panel meldete „aktuell“, während noch der alte Daemon lief, und „Kalibrieren“ war ihm unbekannt (an Chris' Ente,
+    25.12.2026). `build.json` kommt jetzt als letzte.
+  - Was veröffentlicht ist, fragt die Seite selbst ab. Der Daemon holt dafür nichts: Er wartete darauf bis zu 20 s, und
+    so lange stünde sein Regler.
+  - Installiert wird als eigene systemd-Einheit (`update_apply`), nie unter einer Ente, die auf ihrem Regler steht oder
+    sich kalibriert. Solange es läuft, startet die Ente nicht, und die Karte sagt es (`update_state`); danach verbindet
+    sich das Panel selbst. Scheitert es, steht der letzte Satz des Installers da.
+  - Kennt der Daemon einen Befehl der Seite nicht (die Seite von kernengine.de ist neuer als die Ente), sagt das Panel,
+    dass das Update fehlt.
 - **Kamera**: ein Standbild (`/robot/camera.jpg`, `rpicam-still` oder `ffmpeg` mit v4l2, `--camera`).
 - **Lautsprecher und Mikrofon**: die Stimme der Ente aus Kerns `audio/duck_voice` (Pollens Synthesizer),
   Sprache über `espeak-ng`, Mikrofonpegel (ALSA, `--audio`).
