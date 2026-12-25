@@ -1,58 +1,57 @@
 # Selbstkalibrierung: Die Ente findet ihre Nullpunkte und die Einbaulage ihrer IMU selbst
 
-Stand: 25.12.2026. Das Verfahren steht als Studie im Lehrer und besteht in der Simulation. **Auf einer echten Ente ist
-es nicht gelaufen**, und im Daemon und im Panel ist es noch nicht eingebaut.
+Stand: 25.12.2026. Eingebaut in Lehrer (Simulation), Daemon und Panel, geprüft an der simulierten und der virtuellen
+Ente. **Auf einer echten Ente ist es noch nicht gelaufen.**
 
-## Worum es geht
+## Für den Menschen
 
-Einer Ente, die nicht kalibriert ist, fehlen zwei Dinge: der Nullpunkt jedes Gelenks (der Servo meldet den Winkel plus
-einen Fehler) und die Einbaulage der IMU. Von Hand ist beides mühsam (Chris, 24.12.2026: „sowas von unmenschlich“).
-Die Servos allein verraten den Fehler nicht, sie melden gegen ihren eigenen Nullpunkt. Es braucht etwas, dessen
-wahre Lage bekannt ist. Das Modell, auf dem das Laufnetz trainiert ist, kennt zwei solche Dinge: die Anschläge der
-Gelenke und die Richtung der Schwerkraft in einer bekannten Haltung.
+Roboter-Panel, **Kalibrieren**: Ente auf den Rücken legen, Knopf drücken. Sie bewegt etwa vier Minuten lang ein Gelenk
+nach dem anderen. Dann bittet sie, auf die Füße gestellt zu werden, merkt selbst, dass sie steht, und ist fertig.
+*Stopp* oder *Alle loslassen* beendet es jederzeit; danach lässt sich die Kalibrierung davor zurückholen. Nach einer
+nachgezogenen Schraube oder einem neu angesetzten Bein: noch einmal.
 
-## Das Verfahren (`kern/include/kern/lehrer/nullpunkte.h`)
+## Wie es geht (`kern/include/kern/robot/self_calib.h`)
 
-1. **Gelenke** (`simulate_stop_run`, `fit_stops`): Die Ente liegt auf dem Rücken. Ein Gelenk nach dem anderen drückt
-   sacht gegen beide Enden seines Wegs. Die simulierte Ente hat dieselben Enden (den Anschlag, oder den eigenen Körper
-   im Weg); der Unterschied ist der Nullpunktfehler, für jedes Gelenk einzeln. Die zwei Enden prüfen einander: Bei
-   einer Ente, die gebaut ist wie das Modell, weichen beide gleich ab. Tun sie es nicht (`mismatch`), sind es nicht die
-   Enden des Modells, und dieser Nullpunkt gilt nicht.
-2. **IMU** (`simulate_attitudes`, `fit_mount`): Mit eingestellten Gelenken ruht die Ente auf dem Rücken, auf dem Bauch
-   und steht. Die Drehung, die die Schwerkraft des Modells auf die gemessene dreht, ist die Einbaulage. Liegen allein
-   reicht nicht: Dort zeigt die Schwerkraft beide Male entlang einer Linie, die Drehung um sie bleibt unsichtbar
-   (gemessen ohne das Stehen: 2,4 bis 12,6° Fehler).
+Die Servos melden gegen ihren eigenen Nullpunkt, sie verraten den Fehler nicht. Zwei Dinge sind ohne sie bekannt: wo
+der Weg eines Gelenks endet (sein Anschlag, oder der eigene Körper im Weg) und wo unten ist.
 
-## Gemessen
+1. **Gelenke** (`StopProbe`): Auf dem Rücken drückt ein Gelenk nach dem anderen gegen beide Enden. Der Unterschied zu
+   den Enden des Modells (`kStopTable`) ist der Nullpunktfehler. Die zwei Enden prüfen einander: Widersprechen sie
+   sich um mehr als 2°, gilt der Wert nicht. Zwei Durchgänge, der zweite aus der Ruhelage des Modells.
+2. **Kraft**: Der Servo drückt so stark, wie sein Ziel dem Gelenk vorauseilt; dieser Vorsprung ist begrenzt, was
+   auch immer im Weg steht. Jedes Gelenk beginnt mit 0,35 rad (rund 38 % der Haltekraft); nur eines, dessen Enden sich
+   widersprechen, bekommt bis 0,65 rad (rund 71 %). Gemessen: mit 0,10 bis 0,15 bleiben Gelenke in der Reibung hängen,
+   der Nacken hebt den Kopf erst ab etwa 0,40 sicher.
+3. **IMU** (`mount_from_gravity`): Schwerkraft auf dem Rücken und im Stand geben die Einbaulage, wie falsch sie auch
+   war. Der Winkel zwischen beiden hängt nicht von ihr ab; weicht er über 3° vom Modell ab, wird nichts geschrieben.
+4. **Geschrieben** wird nur, wenn alles stimmt, und nur in die Kalibrierdatei (`zero_raw`, `calibrated`,
+   `imu_mount_quat`, die beiden Freigaben), nicht in die Servos. Die Datei davor bleibt für *Zurückholen*.
 
-`kern_lehrer --nullpunkte-studie --anschlaege --fehler GRAD --seed N [--echt-profil hd1910-b]`: Eine simulierte Ente
-bekommt zufällige Fehler, wird irgendwie hingelegt, ihre Sensoren rauschen. Exit 0 nur, wenn nichts über 2° bleibt.
+Dieselbe `StopProbe` bewegt die simulierte Ente (`kern/src/lehrer/nullpunkte.cpp`), daher stammt die Tabelle:
+`kern_lehrer --nullpunkte-tabelle > kern/src/robot/self_calib_table.inc`, neu zu schreiben, wenn sich das Modell ändert
+(`lehrer_self_calibration_finds_its_errors` merkt es).
+
+## Gemessen in der Simulation
+
+`kern_lehrer --nullpunkte-studie --fehler GRAD --seed N [--echt-profil hd1910-b]`: zufällige Fehler, irgendwie
+hingelegt, Sensoren mit Rauschen.
 
 | Ente | Gelenke, schlechtestes | IMU |
 |---|---|---|
-| sechs Enten (Seeds 3–8), Fehler bis 10°, Servos wie im Modell | 0,01–0,09° | 0,08–0,97° |
-| Seed 9, Fehler bis 20°, andere Servos (`hd1910-b`) | 0,83° | 0,85° |
-| Seed 3, Fehler bis 10°, andere Servos, nur Gelenke | 1,81° | – |
+| Seeds 3, 4, 5; bis 10° | 0,09° | 0,28° |
+| Seeds 6, 7; bis 20° und 30° | 0,10° | 0,07° |
+| Seeds 3, 8, 9; bis 10° und 20°, andere Servos (`hd1910-b`) | 0,09° | 0,22° |
 
-Bei der letzten lagen Nacken und Kopf-Nicken daneben (1,2° und 1,8°), und genau diese zwei meldeten Enden, die sich um
-2,3° und 3,6° widersprechen; alle anderen blieben unter 0,1°. Die Selbstprüfung hat dort angeschlagen.
+## Was es nicht tut
 
-**Was die Zahlen nicht sagen:** Die Anschläge der simulierten Ente sind genau die des Modells. Ob die gedruckten
-Teile einer echten Ente dort anschlagen, ist nicht gemessen; davon hängt die Genauigkeit ab. `mismatch` zeigt einen
-falschen Bereich, aber keinen Anschlag, der an beiden Enden gleich weit verschoben ist.
+- **Das Drehen des Kopfs** (`head_yaw`) und der Schnabel bleiben, wie sie sind: Die Enden der Kopfdrehung liegen 170°
+  außen, und die Kabel des Kopfs drehen mit. Auf einer neuen Ente stellt man diese zwei von Hand ein.
+- **Eine falsche Richtung** (`direction`) sieht es nicht: Beide Enden tauschen dann nur.
+- **Ob die gedruckten Anschläge die des Modells sind**, ist nicht gemessen. Sind beide Enden eines Gelenks gleich weit
+  verschoben, fällt es nicht auf.
 
 ## Was nicht reichte
 
-Zuvor: eine Folge von Haltungen am Boden, und eine Suche nach den 17 Fehlern, mit denen die Simulation dasselbe misst
-(`fit_zero_error`; ohne `--anschlaege`). CMA-ES ließ im Mittel 5,3° (schlechtestes 10,5°), kleinste Quadrate mit
-besserer Folge 3,5° (7,0°). Es lag nicht an der Rechenzeit: Der gefundene Stand passte besser zur Aufzeichnung
-(0,0007) als die wahren Fehler (0,0017). Die Haltungen legen Knie, Hüfte und Nacken nicht fest.
-
-## Als Nächstes
-
-1. In den Daemon: ein Vorgang, der die Bewegungen mit kleiner Kraft fährt, misst und die Kalibrierung vorschlägt. Die
-   erwarteten Enden sind eine kleine Tabelle aus dem Modell; mag wird dafür nicht gebraucht. Vorher zu klären: wie
-   wenig Kraft genügt, und welche Kabel der Weg bis zum Anschlag spannt (Kopf drehen).
-2. Ein Knopf im Panel, mit dem Ergebnis je Gelenk und der Selbstprüfung; ohne sie wird nichts geschrieben.
-3. An der echten Ente messen, ob ihre Anschläge die des Modells sind.
-4. Lockere Schraube, neu angesetztes Bein: derselbe Vorgang für ein einzelnes Bein.
+Eine Folge von Haltungen am Boden und die Suche nach den Fehlern, mit denen die Simulation dasselbe misst (der Weg
+des Lernens): 5,3° im Mittel mit CMA-ES, 3,5° mit kleinsten Quadraten. Es lag nicht an der Rechenzeit – der gefundene
+Stand passte besser zur Aufzeichnung als die wahren Fehler; verschiedene Fehler sehen am Boden gleich aus.

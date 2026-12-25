@@ -133,6 +133,7 @@ struct VirtualServo {
   i32 calibrations = 0;
   f64 droop = 0;       // steps per millisecond with the torque off (measured at the neck: 0.62)
   f64 t_ms = 0;
+  f64 stop_low = -1e9, stop_high = 1e9;   // the ends of its travel (the encoder's own reading, as phys)
   u8 id() const { return r[kRegId]; }
   f64 pos() const { return phys + off; }
   void tick(f64 clock_ms);

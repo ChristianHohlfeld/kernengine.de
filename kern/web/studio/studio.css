@@ -560,6 +560,11 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 /* The live lines keep their place and size whatever they show: the IMU's two lines are two lines (a sign and the
    same digits for every number, robot.mjs), a row's numbers have their columns. What a finger aims at below them
    does not move. */
+/* the self-calibration's one sentence: read from beside the duck, not at the desk */
+.rb-self-say { margin: 6px 12px; font-size: 14px; line-height: 1.45; }
+.rb-self-say.ask { font-size: 17px; font-weight: 600; }
+.rb-self-say.bad { color: #ff8a7a; }
+.rb-self-bar { display: block; width: calc(100% - 24px); height: 8px; margin: 4px 12px; accent-color: var(--play); }
 .rb-imu { font: 11px/15px var(--mono, monospace); color: var(--dim); padding: 2px 8px; white-space: pre-wrap; min-height: 34px; box-sizing: border-box; overflow: hidden; }
 .rb-row > [data-c] { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 /* On a phone a row is two lines: what the servo reads, then its buttons, each wide enough for a finger - nothing

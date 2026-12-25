@@ -29,11 +29,8 @@ const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Til
 const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
 const ROBOT_START = {
   // (a step of several things to do is a list, and it may open more than one section: [section, label] each)
-  zero: ["zero", ["Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.",
-                  "Press Release all and put the duck into its zero pose by hand: legs straight, head level.",
-                  "Under Zero calibration: Select all, then Calibrate selected."],
-         [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
-  imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
+  zero: ["self", "Lay the duck on its back and press Calibrate. It finds its joints' zeros by itself."],
+  imu: ["self", "Calibrate does this too: when the duck asks, stand it on its feet."],
   motion: ["file", "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file)."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
@@ -423,6 +420,7 @@ export class RobotPanel {
     this.halted = m.halted;
     this.imu = m.imu || null;
     this.imuRefused = m.imu_refused || "";   // (an answer the daemon does not take, and why)
+    this.selfShown(m.self_calib);
     this.walking = !!m.walking;
     const el = this.el;
     if (el) {
@@ -487,6 +485,12 @@ export class RobotPanel {
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
+      // One button; the duck does the rest and says what it needs (kern_robotd self_calib, docs/selbstkalibrierung.md).
+      sec("self", "Calibrate",
+        `<p class="rb-self-say" id="rbSelfSay" data-i18n-skip></p><progress class="rb-self-bar" id="rbSelfBar" max="1" value="0" hidden></progress>` +
+        `<div class="tr-buttons"><button class="btn go" id="rbSelfGo" type="button">Calibrate</button><button class="btn" id="rbSelfStop" type="button" hidden>Stop</button>` +
+        `<button class="btn small" id="rbSelfUndo" type="button" hidden>Bring back the calibration before</button></div>` +
+        `<p class="tr-note dim" id="rbSelfJoints" data-i18n-skip></p>`) +
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
@@ -604,7 +608,7 @@ export class RobotPanel {
     // gamepad, camera, sound, updates, power. Everything for setting up and looking inside - servos, zeros, IMU,
     // registers, Wi-Fi, logs ... - stays behind one button ("Setting up and tools"); a step of the first start that
     // needs one of them opens it (go()).
-    const everyday = ["start", "link", "walk", "pad", "camera", "audio", "update", "power"];
+    const everyday = ["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"];
     const tools = [...this.host.querySelectorAll(".sec")].filter(s => !everyday.includes(s.dataset.rsec));
     for (const id of everyday) this.host.append(this.host.querySelector(`[data-rsec="${id}"]`));
     const more = document.createElement("button");
@@ -749,6 +753,9 @@ export class RobotPanel {
         if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
         if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
       });
+    el.rbSelfGo.onclick = () => this.act("self_calib", {do: "start"}, r => this.selfShown(r.self_calib));
+    el.rbSelfStop.onclick = () => this.act("self_calib", {do: "stop"}, r => this.selfShown(r.self_calib));
+    el.rbSelfUndo.onclick = () => this.act("self_calib", {do: "undo"}, r => { this.selfShown(r.self_calib); this.call("calibration").then(c => { if (c.ok) this.fileShown(c); }); this.toast(tr("The calibration before is back")); });
     el.rbLoad.onclick = () => this.act("calibration", {}, r => { this.fileShown(r); this.renderRows(true); });
     el.rbSave.onclick = () => this.act("save_calibration", {text: el.rbFile.value}, r => { this.fileShown(r); this.calShown(r.source, ""); this.renderRows(true); this.toast("Calibration saved"); });
     this.host.addEventListener("click", e => {
@@ -1083,6 +1090,36 @@ export class RobotPanel {
 
   // ---- the first start ----
   /** Opens a section of this panel and brings it into view. */
+  /** The self-calibration as the duck reports it (state `self_calib`): one sentence - what it does or what it
+   *  needs -, the bar while it moves, and at the end what it found. */
+  selfShown(c) {
+    const el = this.el, phase = c?.phase || "idle", runs = phase === "joints" || phase === "back" || phase === "stand";
+    const key = JSON.stringify([c, !!this.info]);
+    if (key === this.selfKey) return;
+    this.selfKey = key;
+    const joint = n => String(n || "").replace(/_/g, " ");
+    el.rbSelfSay.textContent = tr({
+      idle: "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.",
+      joints: "It moves joint after joint to both ends. Leave it lying.",
+      back: "All joints found. Leave it lying a moment longer.",
+      stand: "Now stand the duck on its feet and let go. It notices by itself.",
+      done: "Calibrated. The duck can walk now: press Start.",
+      failed: "Not calibrated, nothing was changed.",
+    }[phase]) + (phase === "failed" && c.text ? ` ${tr(c.text)}.` : "") + (phase === "joints" && c.joint ? ` (${joint(c.joint)})` : "");
+    el.rbSelfSay.classList.toggle("bad", phase === "failed");
+    el.rbSelfSay.classList.toggle("ask", phase === "stand");
+    el.rbSelfBar.hidden = phase !== "joints";
+    if (phase === "joints") el.rbSelfBar.value = c.progress;
+    el.rbSelfGo.hidden = runs;
+    el.rbSelfGo.disabled = !this.info;
+    el.rbSelfStop.hidden = !runs;
+    el.rbSelfUndo.hidden = phase !== "done" || !c.undo;
+    el.rbSelfJoints.textContent = phase === "done" ? `${tr("Corrected")}: ` + c.joints.filter(j => j.result === "good").map(j => `${joint(j.name)} ${j.deg > 0 ? "+" : ""}${j.deg}°`).join(", ") + `, IMU ${c.mount_deg}°` : "";
+    // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
+    if (phase === "done" && this.selfPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
+    this.selfPhase = phase;
+  }
+
   go(section) {
     const sec = this.host.querySelector(`[data-rsec="${section}"]`);
     if (!sec) return;

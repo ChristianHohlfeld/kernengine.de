@@ -387,6 +387,20 @@ const I18N_DE = {
   "Puppet follows the duck": "Puppe folgt der Ente", "Duck takes the puppet's pose": "Ente übernimmt die Pose der Puppe",
   "With the Lehrer open (posing): the puppet follows the real duck - release the duck, pose it by hand, press + Keyframe. Or the real duck takes the puppet's pose.": "Mit offenem Lehrer (Posieren): die Puppe folgt der echten Ente – Ente loslassen, von Hand posieren, + Keyframe drücken. Oder die echte Ente übernimmt die Pose der Puppe.",
   "Calibration file": "Kalibrierdatei", "Read": "Lesen", "Calibration saved": "Kalibrierung gespeichert",
+  "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.": "Leg die Ente auf den Rücken, mit Platz drumherum, und drück „Kalibrieren“. Sie bewegt ihre Gelenke etwa vier Minuten lang selbst. Danach stellst du sie auf die Füße.",
+  "It moves joint after joint to both ends. Leave it lying.": "Sie bewegt ein Gelenk nach dem anderen an beide Enden. Lass sie liegen.",
+  "All joints found. Leave it lying a moment longer.": "Alle Gelenke gefunden. Lass sie noch einen Moment liegen.",
+  "Now stand the duck on its feet and let go. It notices by itself.": "Stell die Ente jetzt auf die Füße und lass los. Sie merkt es selbst.",
+  "Calibrated. The duck can walk now: press Start.": "Kalibriert. Die Ente kann jetzt laufen: Drück Start.",
+  "Not calibrated, nothing was changed.": "Nicht kalibriert, es wurde nichts geändert.",
+  "Bring back the calibration before": "Vorherige Kalibrierung zurückholen", "The calibration before is back": "Die vorherige Kalibrierung ist zurück", "Corrected": "Korrigiert",
+  "Lay the duck on its back and press Calibrate. It finds its joints' zeros by itself.": "Leg die Ente auf den Rücken und drück „Kalibrieren“. Sie findet die Nullpunkte ihrer Gelenke selbst.",
+  "Calibrate does this too: when the duck asks, stand it on its feet.": "Auch das macht „Kalibrieren“: Wenn die Ente es sagt, stell sie auf die Füße.",
+  "lay the duck on its back first": "Leg die Ente zuerst auf den Rücken", "released": "Alles wurde losgelassen", "Calibrate": "Kalibrieren",
+  "no page is connected any more": "Keine Seite war mehr verbunden", "the duck does not lie still": "Die Ente liegt nicht still",
+  "the duck was not stood on its feet": "Die Ente wurde nicht hingestellt", "the battery is too low: charge it": "Der Akku ist zu leer: Lade ihn",
+  "the battery is empty: charge it first": "Der Akku ist leer: Lade ihn zuerst", "the bus stopped answering": "Die Servos antworten nicht mehr",
+  "the duck is calibrating itself: wait, or stop it": "Die Ente kalibriert sich gerade: Warte oder stoppe sie",
   "motion_enabled and imu_mount_verified are": "motion_enabled und imu_mount_verified sind", "motion_enabled is": "motion_enabled ist", "imu_mount_verified is": "imu_mount_verified ist",
   "Calibration file not read": "Kalibrierdatei nicht gelesen", "The duck could not read this file": "Die Ente konnte diese Datei nicht lesen",
   "Until it is repaired here and saved, the duck moves nothing by it and writes nothing over it.": "Bis sie hier repariert und gespeichert ist, bewegt die Ente nichts danach und überschreibt sie nicht.",
@@ -748,6 +762,8 @@ const I18N_DE = {
 
 // Phrases with a variable part (counts, names): [pattern, replacement].
 const I18N_PATTERNS = [
+  [/^not found for sure: (.+) - look whether something blocks it or a screw is loose$/, "Nicht sicher gefunden: %1 – sieh nach, ob etwas im Weg ist oder eine Schraube locker sitzt"],
+  [/^(\w+): its (?:servo is mounted too far from its middle|zero lies outside the servo's turn) - turn its horn$/, "%1: Der Servo sitzt zu weit von seiner Mitte – setz sein Horn um"],
   // The duck's controller refuses: what its calibration says (kern_robotd start_brain, unread()).
   [/^the calibration does not allow motion yet: (motion_enabled and imu_mount_verified are|motion_enabled is|imu_mount_verified is) false in (.+) \(both must be true, as for the replica's runtime\)$/,
    "Die Kalibrierung erlaubt noch keine Bewegung: $1 false in %2 (beide müssen true sein, wie für die Laufzeit des Nachbaus)"],

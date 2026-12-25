@@ -125,7 +125,7 @@ check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL h
 check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
 // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
 const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
+check(JSON.stringify(await shown()) === JSON.stringify(["start", "self", "link", "walk", "pad", "camera", "audio", "update", "power"]) &&
       /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
 await page.click("#rbMore");
 check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
@@ -176,12 +176,14 @@ check(await until(async () => /^From anywhere, for the devices of your tailnet/.
 check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
 // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
 const first = s.find(x => x.next);
-// (a step of several things to do is a short list, with a button for each section it needs)
-check(first.what === "Servo zeros" && first.go === "servos,zero" && first.list === 3 && /zero pose/.test(first.text), "the next step says what to do, one thing after the other, and where (" + JSON.stringify(first) + ")");
-check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration is closed before");
-await page.click('#rbStart .rb-step.next [data-go="zero"]');
-check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
-check((await shown()).includes("zero") && (await shown()).length >= 20, "... and with it setting up and tools: a step that needs a tool shows it");
+check(first.what === "Servo zeros" && first.go === "self" && /on its back and press Calibrate/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
+await page.$eval('[data-rsec="self"]', e => e.classList.add("closed"));
+await page.click('#rbStart .rb-step.next [data-go="self"]');
+check(await until(() => page.$eval('[data-rsec="self"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
+// (by hand it goes too - a tool, that opens with setting up and tools)
+check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration by hand is closed before");
+await page.evaluate(() => window.KernStudio.robot.go("zero"));
+check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))) && (await shown()).includes("zero") && (await shown()).length >= 20, "... a tool is shown with setting up and tools");
 
 // What the duck does gets its tick by itself: the emergency stop, standing, walking.
 check(!(await step("Emergency stop tried")).done && !(await step("Stood")).done, "not stopped and not stood yet");
@@ -412,6 +414,36 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await connected(phone), "... and after a reload the device still has the duck");
     await phone.close();
     await fresh.close();
+  }
+  // The duck calibrates itself: one button, and it says what it needs (docs/selbstkalibrierung.md).
+  {
+    const pg = await browser.newPage();
+    pg.on("pageerror", e => errors.push(e.message));
+    await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await connected(pg);
+    const ws = new WebSocket(`ws://127.0.0.1:${p}/robot/ws`);
+    await new Promise(r => { ws.onopen = r; });
+    const waiting = new Map();
+    ws.onmessage = m => { const v = JSON.parse(m.data); waiting.get(v.seq)?.(v); };
+    let seq = 1000;
+    const op = (name, args) => new Promise(r => { const n = ++seq; waiting.set(n, r); ws.send(JSON.stringify({seq: n, op: name, ...args})); });
+    const says = () => pg.textContent("#rbSelfSay");
+    await op("virtual_body", {errors: [6, -9, 4, 12, -7, 15, -3, 0, 5, -11, 2, 8, -14, 10], lying: "back", imu_deg: 12});
+    check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
+    await pg.click("#rbSelfGo");
+    check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);
+    await pg.click("#rbSelfStop");
+    check(await until(async () => /^Not calibrated, nothing was changed\. stopped\.$/.test(await says())), `... stopped, it says that nothing was changed (${await says()})`);
+    await op("self_calib", {do: "start", fast: 1});   // (the same moves, not waited for)
+    check(await until(async () => /^Now stand the duck on its feet/.test(await says()), 60000), `... at the end of the joints it asks to be stood on its feet (${await says()})`);
+    await op("virtual_body", {lying: "standing", imu_deg: 12});
+    check(await until(async () => /^Calibrated\. The duck can walk now/.test(await says())) && /left knee \+12°/.test(await pg.textContent("#rbSelfJoints")) && /IMU 12°/.test(await pg.textContent("#rbSelfJoints")),
+      `... stood, it is calibrated and says what it corrected (${await pg.textContent("#rbSelfJoints")})`);
+    await pg.click("#rbSelfUndo");
+    check(await until(async () => /^Lay the duck on its back/.test(await says())), "... and the calibration before can be brought back");
+    ws.close();
+    await pg.close();
   }
   // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,
   // 24.12.2026: the row with + and - jumped as the readings above it changed length, and ran over the panel's edge).

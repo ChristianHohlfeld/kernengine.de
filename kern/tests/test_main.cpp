@@ -33,6 +33,7 @@
 #include "kern/lehrer/onnx_export.h"
 #include "kern/lehrer/backend.h"
 #include "kern/lehrer/kalibrierung.h"
+#include "kern/lehrer/nullpunkte.h"
 #include "kern/game/servo.h"
 #include "kern/studio/studio.h"
 #include "kern/net/client_server.h"
@@ -16817,6 +16818,27 @@ TEST(lehrer_free_scenario_defines_physics_goals_and_rewards) {
     CHECK(!custom.task().terms.empty());
     if (result.terminal || result.timeout) break;
   }
+}
+
+// The duck's self-calibration on the simulated duck (docs/selbstkalibrierung.md): laid down anyhow, with zeros that
+// are off, its joints pressed against their ends - it finds what was wrong with the table the daemon carries, so the
+// table is this model's. (The neck and the legs of one side; every joint, other servos and more ducks:
+// kern_lehrer --nullpunkte-studie.)
+TEST(lehrer_self_calibration_finds_its_errors) {
+  using namespace kern;
+  game::ServoProfile servo;
+  CHECK(game::servo_profile_named("hd1910", servo));
+  lehrer::ZeroError wrong;
+  bool probed[lehrer::kActions] = {};
+  for (const int j : {0, 2, 3, 4, 5}) { probed[j] = true; wrong.joint[j] = j % 2 ? 0.15f : -0.12f; }
+  const robot::StopProbe p = lehrer::simulate_stops(wrong, servo, robot::kStopTable, probed, 7);
+  CHECK(p.all_good());
+  for (int j = 0; j < lehrer::kActions; ++j) if (probed[j]) CHECK_NEAR(p.error(j), wrong.joint[j], 0.01);
+  f64 g[3];
+  lehrer::simulate_gravity(false, lehrer::ZeroError{}, servo, 0, g);
+  for (int i = 0; i < 3; ++i) CHECK_NEAR(g[i], robot::kStopTable.gravity_back[i], 0.01);
+  lehrer::simulate_gravity(true, lehrer::ZeroError{}, servo, 0, g);
+  for (int i = 0; i < 3; ++i) CHECK_NEAR(g[i], robot::kStopTable.gravity_standing[i], 0.01);
 }
 
 TEST(lehrer_duck_env_runs_episodes_headless) {
