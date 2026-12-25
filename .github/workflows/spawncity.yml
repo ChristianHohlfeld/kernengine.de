@@ -6,7 +6,14 @@ name: SpawnCity
 on:
   push:
     branches: [main, 'sc-*', 'spawncity-*']
+  # Before a merge only for the game itself. Everything else is checked against the game after its merge, on main: the
+  # engine, the editor and the duck do not wait for it (Chris, 25.12.2026: "Es kann ja nachgelagert laufen"). A red run
+  # on main holds back the game's own publishing (deploy, below), nothing else - and is repaired there.
   pull_request:
+    paths:
+      - 'kern/games/spawncity/**'
+      - 'tools/cpp_to_blueprint.py'
+      - '.github/workflows/spawncity.yml'
   workflow_dispatch:
 
 permissions:

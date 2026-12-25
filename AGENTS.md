@@ -32,8 +32,9 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 ## Feste Regeln
 
 - Box3D wird nur über `kern/third_party/box3d/kern-armature.patch` geändert.
-- Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI, SpawnCity,
-  Pollen-Referenz).
+- Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI und
+  Pollen-Referenz). SpawnCity läuft nachgelagert auf `main` (Chris, 25.12.2026) und vor dem Merge nur bei Änderungen am
+  Spiel selbst; ist es auf `main` rot, wird das Spiel nicht veröffentlicht und der Fehler dort behoben.
 - Firmware und die Web-Dateien des Spiels SpawnCity werden nicht angefasst; neu konvertierte
   Artefakte kommen aus dem CI-Workflow `spawncity-konvert.yml`.
 - Das Repository ist öffentlich: nichts über Netzwerk, Nutzer oder Schlüssel.
