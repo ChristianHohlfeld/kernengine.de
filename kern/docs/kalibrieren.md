@@ -1,0 +1,54 @@
+# Die Ente kalibrieren
+
+Im Roboter-Panel unter **Kalibrieren**, Schritt für Schritt, mit einem Bild zu jedem Gelenk. Es dauert so lange, wie
+das Einstellen von 15 Gelenken dauert; geschrieben wird erst ganz am Ende.
+
+## Ablauf
+
+1. **Kalibrierung starten** drücken, die Ente am Kopf in die Luft halten, die Beine hängen lassen. Nach zehn Sekunden
+   friert jedes Gelenk ein, wie es hängt. Dafür ist nichts zu drücken.
+2. Ein Gelenk ist frei, alle anderen sind steif. Das Bild zeigt, wie es stehen muss: orange ist das Teil, das man
+   einstellt, zwei grüne Linien sind parallel oder im rechten Winkel. **Festmachen** drücken; drei Sekunden später ist es
+   steif. Mit − und + lässt es sich um je ein Viertelgrad nachstellen, höchstens fünf Grad. **Passt, weiter** nimmt den
+   Nullpunkt und gibt das nächste Gelenk frei.
+3. Sind alle 15 bestätigt, die Ente auf den Tisch stellen und leicht am Kopf halten (in der Nullstellung liegt ihr
+   Schwerpunkt an der Vorderkante der Sohlen, allein kippt sie nach vorn). Beide Sohlen müssen flach aufliegen. Passt
+   etwas nicht, das Gelenk in der Liste antippen: Nur dieses wird wieder frei.
+4. Die IMU: still stehen, dann nach vorn, hinten, links und rechts kippen und jeweils kurz still halten.
+
+Danach schreibt der Daemon Nullpunkte, Einbaulage und die Freigabe zum Laufen. Die Kalibrierung davor lässt sich
+zurückholen.
+
+Die Reihenfolge geht vom Rumpf nach außen (Hüfte, Oberschenkel, Knie, Fuß; Hals, Kopf, Schnabel): So steht jedes Gelenk
+neben einem Teil, das schon stimmt.
+
+## Was dabei gilt
+
+- **Nichts bewegt sich von selbst.** Ein Gelenk wird dort gehalten, wo es steht. Die einzige Bewegung ist das
+  Viertelgrad auf Knopfdruck.
+- **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, zwei Minuten ohne Seite oder
+  15 Minuten ohne Druck beenden es: Alles wird losgelassen, die alte Kalibrierung gilt weiter.
+- **Den Schritt hat die Ente.** Lädt die Seite neu oder schaut ein anderes Gerät zu, geht es dort weiter.
+- Eine echte Ente, an der nicht alle 15 Nullpunkte gesetzt sind, steht nicht auf, auch wenn ihre Datei es erlaubt.
+
+Ein Nullpunkt wird übernommen, wenn fünf Ablesungen in 60 ms auf ein halbes Grad übereinstimmen und der Servo höchstens
+drei Grad neben seinem Ziel steht. Am Tisch muss jedes Gelenk noch auf 1,5 Grad dort stehen, wo es bestätigt wurde. Die
+IMU rechnet `solve_imu_mount` mit ihren Grenzen (`ImuRules`).
+
+## Wie genau
+
+Das laufende Netz verträgt laut Simulation 1° je Gelenk ohne Wirkung; ab 2° wird es langsamer, ab 3° kommt es manchmal
+nicht mehr voran. Hüfte (nicken), Knie und Knöchel zählen am meisten. Wie genau eine Hand mit Bild und Viertelgrad-Tasten
+trifft, ist an der echten Ente nicht gemessen.
+
+## Wo es steht
+
+`kern/tools/kern_robotd.cpp` (Op `guide`, `struct Guide`), `kern/web/studio/robot.mjs` (`calibShown`). Die Bilder zeichnet
+`tools/referenz/kalibrierbilder.py` aus Pollens Modell nach `kern/web/studio/calib_pictures.mjs`. Geprüft an der
+virtuellen Ente: `robot_daemon_test.py` (`guided_calibration`) und `robot_panel_e2e.mjs`.
+
+## Warum nicht automatisch
+
+Bis zum 25.12.2026 gab es eine Selbstkalibrierung, die jedes Gelenk gegen seine Enden drückte. Sie ist entfernt: Die
+Enden der Simulation sind die Grenzen des Modells, nicht Anschläge der gedruckten Teile, und die Kopfdrehung hat gar
+keinen; auf der echten Ente verdrehte sie das Kabel. Eine Kalibrierung mit Kamera wurde untersucht und verworfen.

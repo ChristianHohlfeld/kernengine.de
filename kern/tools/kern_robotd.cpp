@@ -1059,12 +1059,19 @@ class Daemon {
   std::unique_ptr<Robot> robot;
 
 
+  static i32 model_joint(i32 j) { return j < 9 ? j : j + 1; }   // the model's 14 joints among the 15 servos: all but the beak
   std::string start_brain() {
     if (const std::string why = middles_back(); !why.empty()) return why;
     if (guide.active()) return "the duck is being calibrated: finish it, or stop it";
     if (updating()) return "an update is being installed";
     // (which of the three it is, said: a file that is not read is not a file that forbids)
     if (!cal_unread.empty()) return unread();
+    // (a file that allows motion while its zeros are the factory's would send every joint somewhere else)
+    if (!is_virtual || std::getenv("KERN_VIRTUAL_LOCKED")) {
+      i32 open = 0;
+      for (const JointCalibration& j : cal.joints) open += !j.calibrated;
+      if (open) return "the duck is not calibrated yet (" + std::to_string(open) + " of 15 joints): press Calibrate first";
+    }
     if (!cal.motion_enabled || !cal.imu_mount_verified) {
       const std::string which = !cal.motion_enabled && !cal.imu_mount_verified ? "motion_enabled and imu_mount_verified are" : !cal.motion_enabled ? "motion_enabled is" : "imu_mount_verified is";
       return "the calibration does not allow motion yet: " + which + " false in " + cal_note + " (both must be true, as for the replica's runtime)";
@@ -1418,7 +1425,7 @@ class Daemon {
   }
   void guide_wait(Guide::Phase phase, f64 ms) {
     guide.phase = phase;
-    guide.until = mono_ms() + (guide_fast ? ms / 20 : ms);
+    guide.until = mono_ms() + (guide_fast && phase != Guide::Phase::still ? ms / 20 : ms);
   }
   std::string guide_start() {
     if (!cal_unread.empty()) return unread();
