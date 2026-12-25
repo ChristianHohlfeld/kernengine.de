@@ -1056,6 +1056,7 @@ class Daemon {
   static i32 model_joint(i32 j) { return j < 9 ? j : j == kProbeBeak ? 9 : j + 1; }   // the model's 14 joints, and behind them the beak
 
   std::string start_brain() {
+    if (const std::string why = middles_back(); !why.empty()) return why;
     if (self.active()) return "the duck is calibrating itself: wait, or stop it";
     // (which of the three it is, said: a file that is not read is not a file that forbids)
     if (!cal_unread.empty()) return unread();
@@ -1353,6 +1354,19 @@ class Daemon {
     }
     if (all) ::remove(self_calib_offsets().c_str());
     return all;
+  }
+  /// Every servo counts from the middle the calibration file was written for. A self-calibration that ended without
+  /// writing brings the old ones back; should one not have taken it, it is tried again here, before anything moves by
+  /// that file - with another middle a joint would go to another place than it says.
+  std::string middles_back() {
+    std::string text;
+    Value kept;
+    if (self.active() || !read_file(self_calib_offsets(), text)) return "";
+    if (!json::parse(text, kept)) return "it is not known whether every servo has its middle back: " + self_calib_offsets() + " cannot be read";
+    if (!kept["open"].truthy() || kept["virtual"].truthy() != is_virtual) return "";
+    if (!restore_self_offsets(kept)) return "not every servo has its middle back from before the self-calibration";
+    log("calibration", "info", "every servo has its middle back from before the self-calibration");
+    return "";
   }
   void self_calib_recover() {
     std::string text;

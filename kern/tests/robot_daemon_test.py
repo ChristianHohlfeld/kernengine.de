@@ -591,6 +591,32 @@ def calibration_locked(exe):
         d.kill()
 
 
+def middles_back(exe):
+    """A self-calibration that ended without writing gives the servos their old middles back; while one has not taken
+    it, nothing moves by the calibration file - it was written for the old ones."""
+    state = tempfile.mkdtemp(prefix="robotd-state-")
+    kept = os.path.join(state, "self-calibration-offsets.json")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", state], stdout=subprocess.PIPE, text=True)
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        check(allow_motion(ws), "(motion allowed)")
+        with open(kept, "w") as f:
+            json.dump({"open": True, "virtual": True, "offsets": {"20": 0, "99": 0}, "moved": {}}, f)   # (no servo 99 answers)
+        no = ws.op("walk", on=1)
+        check(not no["ok"] and "middle back" in no["error"] and os.path.exists(kept), f"a servo without its old middle: the duck does not start ({no.get('error')})")
+        with open(kept, "w") as f:
+            json.dump({"open": True, "virtual": True, "offsets": {"20": 0}, "moved": {}}, f)
+        check(ws.op("walk", on=1)["ok"] and not os.path.exists(kept), "... it is tried again with the next start, and with every middle back the duck starts")
+        ws.op("walk", on=0)
+        with open(kept, "w") as f:
+            json.dump({"open": False, "virtual": True, "offsets": {"20": 7}, "moved": {}}, f)
+        check(ws.op("walk", on=1)["ok"] and os.path.exists(kept), "a calibration that was written keeps the middles before it for the way back, and they stay out")
+    finally:
+        d.kill()
+
+
 def one_driver(exe):
     """One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): the connection that first asks for
     something that moves or changes the duck. Another one reads and may stop, nothing else, until it takes over - and
@@ -943,6 +969,7 @@ def main():
     pad_on_the_board(exe)
     one_driver(exe)
     calibration_locked(exe)
+    middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)
