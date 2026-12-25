@@ -81,6 +81,11 @@ const I18N_DE = {
   "The project's Blueprints - its logic: open, rename, copy, move, delete": "Die Blueprints des Projekts – seine Logik: öffnen, umbenennen, kopieren, verschieben, löschen",
   "The project has no Blueprints yet - Add makes one": "Das Projekt hat noch keine Blueprints – „Hinzufügen“ legt einen an",
   "Place Actors": "Actors platzieren", "Materials": "Materialien", "Metals": "Metalle", "Plastic and Rubber": "Kunststoff und Gummi", "Building": "Bau", "Nature": "Natur", "Glass and Lights": "Glas und Licht",
+  "select a building, street, pavement or tree in the viewport": "Gebäude, Straße, Gehweg oder Baum in der Szene antippen oder die Kugel darauf ziehen.",
+  "return to editing to apply a material": "Zum Bearbeiten in den Editor zurückkehren.",
+  "no actor there to put the material on": "Hier wurde keine Oberfläche getroffen.",
+  "select what gets the material, or drag it onto an actor": "Objekt auswählen oder die Materialkugel darauf ziehen.",
+  "nothing there has a mesh to put the material on": "Die Auswahl hat keine bearbeitbare Oberfläche.",
   "drag onto an actor, or click to put it on the selection": "auf einen Actor ziehen oder anklicken, um es auf die Auswahl zu legen", "Textures": "Texturen", "Sounds": "Sounds", "Output Log": "Ausgabeprotokoll", "Search": "Suchen",
   "Close (Ctrl+Space)": "Schließen (Strg+Leertaste)", "Content drawer (Ctrl+Space)": "Inhaltsablage (Strg+Leertaste)", "Content Drawer": "Inhaltsablage",
   "Enter console command (help)": "Konsolenbefehl eingeben (help)", "Sound on / off": "Ton an / aus", "Output level": "Ausgangspegel", "Version": "Version",
@@ -243,6 +248,8 @@ const I18N_DE = {
   "Effects": "Effekte", "Voice": "Stimme",
 
   // outliner types
+  "Weather Meadow": "Wetterwiese",
+  "In Play use R for rain, N for snow, P to pause precipitation and M to melt. Edit in Blueprint.": "Im Spiel regnet es mit R und schneit mit N. P stoppt den Niederschlag. M lässt Schnee schmelzen. Im Blueprint bearbeitbar.",
   "Procedural City": "Prozedurale Stadt", "Audio Source": "Audioquelle", "Constrained Mesh": "Verbundenes Mesh", "Physics Mesh": "Physik-Mesh", "Point Light": "Punktlicht",
   "Empty Actor": "Leerer Actor", "Actor": "Actor",
 

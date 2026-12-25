@@ -71,6 +71,7 @@ constexpr Item kItems[] = {
     {"ambient_wind", "Ambient Wind", "Audio", "speaker", "Looping wind, heard everywhere"},
     {"city_ambience", "City Ambience", "Audio", "speaker", "Looping city murmur with falloff"},
     {"radio", "Radio", "Audio", "speaker", "Music box: plays the calm loop in 3D"},
+    {"weather_meadow", "Weather Meadow", "World", "plane", "In Play use R for rain, N for snow, P to pause precipitation and M to melt. Edit in Blueprint."},
     {"city", "Procedural City", "World", "city", "Blocks, streets, trees and traffic"},
 };
 
@@ -139,11 +140,25 @@ json::Value Studio::materials_json() const {
   return groups;
 }
 
-u32 Studio::apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why) {
+u32 Studio::apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why, u32 city_part) {
   const game::MaterialPreset* preset = game::material_preset(material);
   if (!preset) {
     if (why) *why = "no such material: " + material;
     return 0;
+  }
+  const std::string label = std::string("Material: ") + preset->label;
+  if (to.size() == 1) {
+    const game::Actor* a = level_.find(to.front());
+    if (a && a->city && (city_part || !a->mesh)) {
+      if (!city_part) {
+        if (why) *why = "select a building, street, pavement or tree in the viewport";
+        return 0;
+      }
+      return edit(label.c_str(), [&](game::Level& l) {
+        l.find(to.front())->city->materials[city_part] = material;
+        return true;
+      }) ? 1 : 0;
+    }
   }
   u32 meshes = 0;
   for (ActorId id : to)
@@ -152,7 +167,6 @@ u32 Studio::apply_material(const std::string& material, const std::vector<ActorI
     if (why) *why = to.empty() ? "select what gets the material, or drag it onto an actor" : "nothing there has a mesh to put the material on";
     return 0;
   }
-  const std::string label = std::string("Material: ") + preset->label;
   edit(label.c_str(), [&](game::Level& l) {
     for (ActorId id : to)
       if (game::Actor* a = l.find(id); a && a->mesh) game::apply_material(a->mesh->material, preset->look);
@@ -648,6 +662,40 @@ ActorId Studio::spawn(const std::string& item, std::optional<Vec3> at, const std
       a.audio->max_distance = 35;
     }
     add(a, {0, 0, item == "radio" ? 0.2f : 1.5f});
+  } else if (item == "weather_meadow") {
+    game::Actor meadow = shape_actor("Weather Meadow", game::Shape::box, {0.22f, 0.39f, 0.12f});
+    meadow.mesh->size = {12, 12, 0.02f};
+    meadow.mesh->collision = false;
+    std::string why;
+    if (!logic::from_cpp(R"bp(
+struct WeatherMeadow : kern::Blueprint {
+  KERN_EVENT(on1, event_begin)
+  void on1() {
+    game_weather_field(actor_location(Actor{}), 12.0, 0.22, 0.02, 0.8, 0.45, 0.2);
+    game_weather_set(Vector{3.0, 1.0, 0.0}, 12.0, 0.0, -3.0, 0.0, 0.0);
+  }
+  KERN_EVENT(on2, game_key<"N", "pressed">)
+  void on2(bool pressed, Actor actor) {
+    game_weather_set(Vector{1.0, 0.5, 0.0}, 0.0, 360.0, -3.0, 0.0, 0.0);
+  }
+  KERN_EVENT(on3, game_key<"R", "pressed">)
+  void on3(bool pressed, Actor actor) {
+    game_weather_set(Vector{3.0, 1.0, 0.0}, 36.0, 0.0, 0.0, 0.0, 0.0);
+  }
+  KERN_EVENT(on4, game_key<"P", "pressed">)
+  void on4(bool pressed, Actor actor) {
+    game_weather_set(Vector{0.0, 0.0, 0.0}, 0.0, 0.0, 0.0, 0.0, 0.0);
+  }
+  KERN_EVENT(on5, game_key<"M", "pressed">)
+  void on5(bool pressed, Actor actor) {
+    game_weather_set(Vector{2.0, 0.0, 0.0}, 0.0, 0.0, 0.0, 5000.0, 0.0);
+  }
+};
+)bp", meadow.logic.emplace(), nullptr, &why)) {
+      report("Weather Meadow: " + why, "error");
+      return 0;
+    }
+    add(meadow, {0, 0, 0.01f});
   } else if (item == "city") {
     game::Actor c;
     c.name = "City";

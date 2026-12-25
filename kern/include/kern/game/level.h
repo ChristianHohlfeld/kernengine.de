@@ -12,6 +12,7 @@
 #pragma once
 
 #include "kern/logic/logic.h"
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -357,6 +358,7 @@ struct CityComponent {
   bool trees = true;
   i32 traffic = 22;             // cars on the lanes
   bool night_windows = true;    // lit windows at night (shader extension)
+  KERN_ENGINE_ONLY std::map<u32, std::string> materials;  // generated part -> preset, independent of render batching
 };
 
 struct Actor {

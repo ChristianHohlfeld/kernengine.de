@@ -26,6 +26,7 @@
 namespace kern { class Engine; }  // kern/app/app.h
 
 namespace kern::game {
+struct WeatherField;
 struct Project;  // kern/game/project.h
 struct WalkerPolicy;  // kern/game/walker_policy.h
 
@@ -727,6 +728,9 @@ class GameWorld {
  private:
   struct Visual;
   struct CityVisual;
+  friend struct CityPicking;  // editor hit testing, internal to the engine
+  friend struct WeatherField;
+  std::unique_ptr<WeatherField> weather_;  // allocated only by the weather gameplay nodes
   struct SimBody;
   struct SimJoint;
   struct WalkerBrain;

@@ -47,6 +47,7 @@
 #include "kern/logic/engine_host.h"
 #include "blueprint_native.h"
 #include "game_cases.h"
+#include "kern/game/blueprint_nodes.h"
 #include "kern/logic/nodes.h"
 #include "logic_cases.h"
 #include "math_names.h"
@@ -54,6 +55,7 @@
 #include "elementary_reference.h"
 #include "../src/game/soldier_models.h"
 #include "../src/game/soccer.h"
+#include "../src/game/city_internal.h"
 
 #include <algorithm>
 #include <bit>
@@ -6414,12 +6416,18 @@ TEST(game_blueprints_as_classes) {
     if (!used.count(type)) std::printf("no game case has %s\n", type.c_str());
     CHECK(d && d->native && used.count(type));
   }
-  CHECK(game::logic_node_types().size() == 74 && game::logic_node_shapes_registered());
+  CHECK(game::logic_node_types().size() == 80 && game::logic_node_shapes_registered());
   // the Arena, as the file the classes are written from: the same Blueprints
   game::Level stored;
   CHECK(game::from_text(game::to_text(cases[0].level), stored, &error) && logic::graph_hash(stored.logic) == logic::graph_hash(cases[0].level.logic));
   const game_cases::Played played = game_cases::play(stored, cases[0].scenario, false);
   CHECK(played.tiers.size() == 8);
+  CHECK(played.text.find("HasField=true") != std::string::npos);
+  CHECK(played.text.find("Paint=\"plastic_yellow\"") != std::string::npos);
+  logic::Graph back;
+  std::string source;
+  CHECK(logic::to_cpp(stored.logic, "Arena", source, &error) && logic::from_cpp(source, back, nullptr, &error) &&
+        logic::same_blueprint(stored.logic, back, &error));
   for (const std::string& t : played.tiers) CHECK(t.find("native C++") == std::string::npos);
   for (const char* happened :
        {"Log=\"Door;", "in:Soldiertouched:Zone", "out:Zone", "pickup:3", "trigger:Pad", "hurt:Dummy", "death:Dummy", "respawn:Dummy", "Template;", "Crate A0Crate B1Crate C2each3each0", "jump;", "key:truekey:false",
@@ -22649,6 +22657,218 @@ TEST(studio_undo_redo_is_exact_and_deterministic) {
     CHECK(g.s->load_level_text(s.level_text(), "copy"));
     CHECK(studio_doc(*g.s) == studio_doc(s));
   }
+}
+
+TEST(weather_field_mass_grip_and_shelter) {
+  game_cases::Fixture fixture;
+  auto& w = *fixture.world;
+  game::Level level;
+  level.world.ground = false;  // isolate the weather colliders from the default endless ground
+  CHECK(w.start(level, game::SimMode::play));
+  using namespace game::nodes;
+  auto advance = [&](int n) { for (int i = 0; i < n; ++i) w.step(1.f / 60, {}); };
+  physics::BodySettings roof;
+  roof.type = physics::BodyType::fixed;
+  roof.position = {3, 3, 2};
+  auto body = w.physics().create_body(roof);
+  physics::ShapeSettings tile;
+  tile.size = {2, 2, 0.1f};
+  CHECK(w.physics().create_shape(body, tile).valid());
+  physics::BodySettings weight;
+  weight.position = {3.25f, 3.25f, 1};
+  const auto moving = w.physics().create_body(weight);
+  tile.size = {0.24f, 0.24f, 0.24f};
+  CHECK(w.physics().create_shape(moving, tile).valid());
+  const Vec3 point{0.25f, 0.25f, 0};
+  auto read = [&]() { return game_weather_sample(w, 0, point); };
+  CHECK(!read().valid);
+  game_weather_field(w, 0, {}, 12, 0.22, 0, 0.8, 0.45, 0.2);
+  CHECK(read().valid && !read().sheltered && read().friction == 0.8f);
+  CHECK(!game_weather_sample(w, 0, {6, 0, 0}).valid);
+  CHECK(game_weather_sample(w, 0, weight.position).sheltered);
+  w.physics().destroy_body(moving);
+  game_weather_set(w, 0, {3, 0, 0}, 0, 360, -3, 0, 0);
+  advance(180);
+  w.present(3000, {0, 0, 2});
+  const auto snow = read(), under = game_weather_sample(w, 0, {3, 3, 0});
+  CHECK(under.sheltered && under.snow == 0);
+  CHECK(std::abs(snow.snow - 0.3) < 1e-10 && std::abs(snow.depth - 0.003) < 1e-10);
+  CHECK(snow.bend.x > 0 && snow.bend.y == 0 && snow.friction == 0.2f);
+  auto ray = [&]() { return w.physics().cast_ray({0.25f, 0.25f, 1}, {0, 0, -2}); };
+  CHECK(ray().hit && std::abs(ray().point.z - 0.043f) < 0.0021f);
+  game_weather_set(w, 0, {}, 0, 0, 0, 0, 0);
+  advance(120);
+  CHECK(read().snow == snow.snow && read().depth == snow.depth && length(read().bend) < 1e-5f);
+  weight.position = {0.25f, 0.25f, 0.5f};
+  const auto press = w.physics().create_body(weight);
+  CHECK(w.physics().create_shape(press, tile).valid());
+  w.physics().set_mass(press, 80);
+  advance(60);
+  CHECK(read().depth < snow.depth && read().depth >= snow.snow / 450 && read().snow == snow.snow);
+  w.physics().destroy_body(press);
+  game_weather_set(w, 0, {}, 0, 0, 0, 5000, 0);
+  advance(60);
+  CHECK(std::abs(read().water - (5000 - 0.3 * 2100 * 3) / 334000) < 1e-10);
+  CHECK(std::abs(read().water + read().snow - snow.snow) < 1e-10);
+  game_weather_field(w, 0, {}, 12, 0, 0.02, 0.8, 0.45, 0.2);
+  CHECK(read().water == 0 && read().snow == 0);
+  game_weather_set(w, 0, {}, 720, 0, 0, 0, 0);
+  advance(180);
+  w.present(9000, {0, 0, 2});
+  double mass = 0, expected = 0;
+  for (int y = 0; y < 24; ++y) for (int x = 0; x < 24; ++x) {
+    const auto cell = game_weather_sample(w, 0, {x * 0.5f - 5.75f, y * 0.5f - 5.75f, 0});
+    mass += cell.water;
+    if (!cell.sheltered) expected += 0.6;
+  }
+  CHECK(std::abs(mass - expected) < 1e-8 && read().water > 0.6 && read().friction == 0.45f);
+  game_weather_clear(w, 0);
+  CHECK(!read().valid && !ray().hit);
+}
+
+TEST(weather_meadow_studio_and_cpp) {
+  StudioFixture f;
+  f.cmd(R"({"cmd":"new","template":"basic"})");
+  const auto id = f.s->spawn("weather_meadow", Vec3{18, 19, 0});
+  const auto* a = f.s->level().find(id);
+  CHECK(a && a->logic);
+  if (!a || !a->logic) return;
+  const auto& g = *a->logic;
+  std::string source, why;
+  logic::Graph back;
+  CHECK(logic::native_ready(g, &why) && logic::to_cpp(g, "WeatherMeadow", source, &why));
+  CHECK(logic::from_cpp(source, back, nullptr, &why) && logic::same_blueprint(g, back, &why));
+  game::Level stored;
+  CHECK(game::from_text(game::to_text(f.s->level()), stored, &why));
+  game_cases::Fixture play;
+  auto& w = *play.world;
+  CHECK(w.start(stored, game::SimMode::play));
+  auto read = [&]() { return game::nodes::game_weather_sample(w, 0, {18, 19, 0}); };
+  auto advance = [&]() { for (int i = 0; i < 60; ++i) w.step(1.f / 60, {}); };
+  advance();
+  CHECK(read().valid && read().water > 0 && !game::nodes::game_weather_sample(w, 0, {}).valid);
+  w.key_event("KeyN", true);
+  advance();
+  const double snow = read().snow;
+  CHECK(std::abs(snow - 0.1) < 1e-9);
+  w.key_event("KeyP", true);
+  advance();
+  CHECK(read().snow == snow);
+  w.key_event("KeyM", true);
+  advance();
+  CHECK(read().snow < snow);
+  w.stop();
+  CHECK(!read().valid);
+}
+
+TEST(studio_material_on_one_city_part) {
+  StudioFixture f;
+  game::Level level;
+  game::Actor city;
+  city.name = "City";
+  city.city.emplace();
+  city.city->blocks = 1;
+  city.city->traffic = 0;
+  const auto id = level.add(city).id;
+  f.s->load_level(std::move(level));
+  f.frames(1);
+  auto& v = f.s->viewport(0);
+  v.type = studio::ViewType::top;
+  v.camera.ortho_center = {2, -40, 0};  // one street, away from the intersection
+  const u32 part = game::city_part(game::CityPart::road, 0);
+  CHECK(f.s->pick(0, 480, 270) == id);
+  const char* drop = R"({"cmd":"applyMaterial","material":"plastic_yellow","viewport":0,"x":480,"y":270})";
+  CHECK(f.cmd(drop)["applied"].as_number() == 1);
+  const auto& painted = *f.s->level().find(id);
+  CHECK(painted.city->materials.size() == 1 && painted.city->materials.count(part) == 1);
+  game::Actor restored;
+  CHECK(game::actor_from_json(game::actor_to_json(painted), restored));
+  CHECK(restored.city && restored.city->materials == painted.city->materials);
+  CHECK(f.s->pick(0, 480, 270) == id);
+  CHECK(f.cmd(drop)["applied"].as_number() == 1 && f.s->history().size() == 2);
+  f.s->undo();
+  CHECK(f.s->level().find(id)->city->materials.empty());
+  f.s->select({id});  // the city alone is ambiguous
+  CHECK(!f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["ok"].as_bool());
+  game::CityGeometry geo;
+  CHECK(game::build_city(*f.s->level().find(id)->city, geo));
+  CHECK(geo.colliders.size() >= 2 && !geo.crown_transforms.empty());
+  if (geo.colliders.size() < 2 || geo.crown_transforms.empty()) return;
+  auto apply_at = [&](Vec3 point, game::CityPart kind) {
+    f.s->deselect();
+    v.camera.ortho_center = point;
+    CHECK(f.cmd(drop)["applied"].as_number() == 1);
+    const u32 key = game::city_part(kind, 0);
+    CHECK(f.s->level().find(id)->city->materials.count(key) == 1);
+    f.s->pointer(0, 0, 480, 270, 0, 1, 0, 0);
+    f.s->pointer(0, 2, 480, 270, 0, 0, 0, 0);
+    CHECK(f.cmd(R"({"cmd":"applyMaterial","material":"gold"})")["applied"].as_number() == 1);
+    const auto& overrides = f.s->level().find(id)->city->materials;
+    CHECK(overrides.count(key) && overrides.at(key) == "gold");
+  };
+  apply_at(geo.colliders[1].center, game::CityPart::building);
+  apply_at(Mat4::load(geo.crown_transforms.data()).translation() + Vec3{0.25f, 0, 0}, game::CityPart::tree);
+}
+
+TEST(city_crossings_have_a_single_surface) {
+  using namespace kern::game;
+  CityComponent city;
+  city.blocks = 3;
+  CityRenderGeometry geo;
+  CHECK(build_city_render(city, geo));
+  const f32 z = static_cast<f32>(RoadOptions{}.surface_z);
+  const u32 roads = 2 * (city.blocks + 1);
+  std::vector<f64> area(roads);
+  for (const auto& b : city_batches(city, geo)) {
+    if (b.kind != CityPart::road) continue;
+    for (u32 t = 0; t < b.mesh.triangle_count(); ++t) {
+      const u32 road = (b.parts[t] - 1) / 4;
+      if (road >= roads) { CHECK(false); return; }
+      Vec3 v[3];
+      for (u32 i = 0; i < 3; ++i) {
+        const u32 j = b.mesh.indices.empty() ? t * 3 + i : b.mesh.indices[t * 3 + i];
+        v[i] = Vec3::load(&b.mesh.positions[j * 3]);
+      }
+      if (v[0].z == z) area[road] += 0.5 * length(cross(v[1] - v[0], v[2] - v[0]));
+    }
+  }
+  const f64 width = city.street * 0.75, span = city.pitch * city.blocks + 120;
+  for (u32 i = 0; i < roads; ++i) {
+    const f64 covered = i % 2 ? 0 : (city.blocks + 1) * width;
+    CHECK(std::abs(area[i] - (span - covered) * width) < 0.01);
+  }
+}
+
+TEST(city_material_partition_preserves_neighbours) {
+  using namespace kern::game;
+  CityComponent city;
+  city.blocks = 3;
+  CityRenderGeometry geo;
+  CHECK(build_city_render(city, geo));
+  const auto original = city_batches(city, geo);
+  std::map<u32, u32> before, after;
+  for (const auto& b : original) {
+    CHECK(b.parts.size() == b.mesh.triangle_count());
+    for (auto part : b.parts) ++before[part];
+  }
+  for (auto part : geo.tree_parts) before[part] = geo.trunk.triangle_count() + geo.crown.triangle_count();
+  for (CityPart kind : {CityPart::building, CityPart::road, CityPart::pavement, CityPart::tree})
+    city.materials[city_part(kind, 0)] = "plastic_yellow";
+  CHECK(build_city_render(city, geo));
+  std::set<u32> painted;
+  for (const auto& b : city_batches(city, geo)) {
+    CHECK(b.parts.size() == b.mesh.triangle_count());
+    for (auto part : b.parts) {
+      ++after[part];
+      if (!b.preset.empty()) {
+        CHECK(city.materials.count(part) && b.preset == "plastic_yellow");
+        painted.insert(part);
+      } else CHECK(!city.materials.count(part) || b.kind == CityPart::road);
+    }
+  }
+  for (auto part : geo.tree_parts) after[part] = geo.trunk.triangle_count() + geo.crown.triangle_count();
+  CHECK(before == after && painted.size() == 4);
+  CHECK(!geo.tree_parts.empty() && geo.tree_parts.front() == city_part(CityPart::tree, 1));
 }
 
 // The standard materials (kern/game/materials.h): the Content Drawer's list, and one put on the selection - its look on

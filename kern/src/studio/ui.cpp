@@ -1409,14 +1409,16 @@ json::Value Studio::run(const json::Value& c) {
   }
   if (name == "applyMaterial") {
     // onto the actor under the pointer (a drop into a viewport: x, y) or onto the selection (a click, a tap)
+    if (play_ != PlayState::editing || trainer_open()) return error("return to editing to apply a material");
     std::vector<ActorId> to = selection_;
+    u32 part = to.size() == 1 && primary() == picked_city_ ? picked_part_ : 0;
     if (c["x"].is_number() && c["y"].is_number()) {
       to.clear();
-      if (const ActorId hit = pick(views_[view_index()].index, static_cast<f32>(num("x")), static_cast<f32>(num("y")))) to.push_back(hit);
+      if (const ActorId hit = pick_target(views_[view_index()].index, static_cast<f32>(num("x")), static_cast<f32>(num("y")), nullptr, &part, true)) to.push_back(hit);
       else return error("no actor there to put the material on");
     }
     std::string why;
-    const u32 n = apply_material(str("material"), to, &why);
+    const u32 n = apply_material(str("material"), to, &why, part);
     if (!n) return error(why);
     json::Value r = ok();
     r.set("applied", n);

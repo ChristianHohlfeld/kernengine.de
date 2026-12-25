@@ -1,4 +1,5 @@
 #include "kern/game/level.h"
+#include "kern/game/materials.h"
 #include "kern/game/project.h"
 #include "kern/game/servo.h"
 #include "kern/core/dmath.h"
@@ -709,6 +710,16 @@ json::Value actor_to_json(const Actor& a) {
     x.set("trees", k.trees);
     x.set("traffic", k.traffic);
     x.set("nightWindows", k.night_windows);
+    if (!k.materials.empty()) {
+      json::Value paints = json::Value::array();
+      for (const auto& [part, preset] : k.materials) {
+        json::Value pair = json::Value::array();
+        pair.push(part);
+        pair.push(preset);
+        paints.push(std::move(pair));
+      }
+      x.set("materials", std::move(paints));
+    }
     c.set("city", std::move(x));
   }
   if (a.audio) {
@@ -1028,6 +1039,16 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       kr.boolean("trees", k.trees);
       kr.integer("traffic", k.traffic, 0, 200);
       kr.boolean("nightWindows", k.night_windows);
+      if (const auto* paints = kr.find("materials")) {
+        if (!paints->is_array()) return kr.fail("materials must be an array");
+        for (const auto& pair : paints->items()) {
+          const f64 id = pair[0].as_number();
+          if (!pair.is_array() || pair.size() != 2 || !(id >= 1 && id <= 4294967295.0) ||
+              id != std::floor(id) || !pair[1].is_string() || !material_preset(pair[1].as_string()) ||
+              !k.materials.emplace(static_cast<u32>(id), pair[1].as_string()).second)
+            return kr.fail("materials needs unique [part number, material preset] entries");
+        }
+      }
       if (!kr.done()) return false;
       if (k.street > k.pitch * 0.5f) k.street = k.pitch * 0.5f;
       a.city = k;
