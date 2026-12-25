@@ -261,6 +261,16 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 - `python3 kern/tests/gtao_gpu.py` (Linux mit Mesa EGL/GLES und NumPy) prüft freie Flächen und Kontaktkanten.
   Auf llvmpipe bestanden 12 von 12 Fällen, zuvor 0. Offen sind der WebGL2-Test im Studio und der Zeitvergleich
   auf dem Telefon bei gleicher Kamera, Qualitätsstufe und Auflösung.
+- Neue Micro-Duck-Level nutzen eine eingebettete Eichentextur und Varianten der vorhandenen Grundformen
+  (`room/…` im Asset-Feld). Die zehn Objekte behalten ihre Kollisionsformen. Alte Level bleiben unverändert.
+  `python3 kern/tools/bake_duck_room.py` erzeugt die Textur und die Lichtfarben für die Eckpunkte neu
+  (NumPy, Pillow mit WebP, C++20). Die drei diffusen Lichtreflexionen gelten für den leeren Raum bei der
+  voreingestellten Sonne. Verschobene Wände oder eine andere Uhrzeit berechnen sie nicht neu.
+- Bei undurchsichtigen Szenen ohne Nebel und ohne Ego-Ebene übernimmt die HDR-Ausgabe das Tone Mapping
+  einmalig, wenn beide Farbabstimmungen übereinstimmen. Der Himmel behält seine eigene Ausgabe.
+  `python3 kern/tests/composite_gpu.py` prüft beide Wege mit und ohne GTAO und Bloom. Auf Mesa llvmpipe
+  sank der Median der GLES-Testszene mit Bloom bei 900 × 1080 und halber GTAO-Auflösung (mittel, 32 Paare)
+  von 89,4 auf 84,8 ms gegenüber dem Schattenfix. Der Gerätetest bleibt offen.
 
 ## Strang Blueprints und SpawnCity
 

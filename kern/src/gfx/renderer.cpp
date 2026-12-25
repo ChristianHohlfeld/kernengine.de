@@ -784,7 +784,10 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   bound_texture_ = ~0u;
   cull_state_ = -1;
   set_frame_uniforms(vp);
-  cache_.set_int(u_.ao_out, 1);
+  // Fog and blending need the forward colour. First-person meshes also clear depth.
+  const bool defer_tone_map = post && lighting_.fog_density == 0 && transparent_.empty() && viewmodel_.empty()
+                              && options_.grade == options_.bloom.grade;
+  cache_.set_int(u_.ao_out, defer_tone_map ? 2 : 1);
   for (Mesh* m : opaque_) draw_mesh(*m, stats);
   // Transparent and first-person surfaces are not in the AO depth.
   cache_.set_int(u_.ao_out, 0);
@@ -840,7 +843,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
       occlusion.scale_y = static_cast<f32>(ao_.height()) / static_cast<f32>(height_);
       occlusion.projection = projection;
     }
-    bloom_.end(lighting_.exposure, ao ? &occlusion : nullptr);
+    bloom_.end(lighting_.exposure, ao ? &occlusion : nullptr, defer_tone_map);
     gl::enable(gl::DEPTH_TEST);
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
     bound_texture_ = ~0u;

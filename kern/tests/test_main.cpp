@@ -2168,6 +2168,37 @@ TEST(game_body_planning) {
   }
 }
 
+TEST(micro_duck_room_visuals_round_trip_inside_the_original_shapes) {
+  game::Level room;
+  CHECK(game::from_text(game::to_text(game::micro_duck_level()), room));
+  const auto* oak = room.texture("duck-oak");
+  CHECK(oak && oak->src && oak->src->starts_with("data:image/webp;base64,") && oak->width == 512 && oak->height == 512);
+  int decorated = 0;
+  std::size_t triangles = 0;
+  for (const auto& actor : room.actors) {
+    if (!actor.mesh || !actor.mesh->asset.starts_with("room/")) continue;
+    const auto& mc = *actor.mesh;
+    ++decorated;
+    if (actor.name == "Floor") CHECK(mc.material.texture == "duck-oak" && !mc.material.cast_shadow);
+    auto plain = mc;
+    plain.asset.clear();
+    const Aabb b = game::shape_bounds(plain);
+    CHECK(game::fit_collider(mc).shape == game::fit_collider(plain).shape);
+    CHECK(game::shape_hull_points(mc) == game::shape_hull_points(plain));
+    const MeshData m = game::shape_mesh(mc);
+    CHECK(m.vertex_count() && m.indices.size() % 3 == 0 && !m.indices.empty());
+    triangles += m.indices.size() / 3;
+    CHECK(m.normals.size() == m.positions.size() && m.colors.size() == m.positions.size() && m.uvs.size() == 2 * m.vertex_count());
+    for (u32 v = 0; v < m.vertex_count(); ++v) {
+      const Vec3 p = Vec3::load(&m.positions[v * 3]);
+      for (int k = 0; k < 3; ++k) CHECK(p[k] >= b.min[k] - 1e-4f && p[k] <= b.max[k] + 1e-4f);
+      CHECK(std::fabs(length(Vec3::load(&m.normals[v * 3])) - 1) < 1e-4f);
+    }
+    for (u32 index : m.indices) CHECK(index < m.vertex_count());
+  }
+  CHECK(decorated == 10 && triangles < 7500);
+}
+
 TEST(game_city_generation) {
   game::CityComponent c;
   game::CityGeometry a, b;

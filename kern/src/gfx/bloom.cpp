@@ -52,7 +52,7 @@ constexpr const char* kCombine = R"GLSL(
 uniform sampler2D tScene, tHdr, tB1, tB2, tAoShare;
 uniform sampler2D tAo, tDepth;
 uniform float uS1, uS2;
-uniform int uGrade, uAoOn;
+uniform int uGrade, uAoOn, uDeferred;
 uniform vec2 uAoScale;  // AO size / scene size
 uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
 vec3 present(vec3 hdr) {
@@ -83,17 +83,22 @@ vec3 aoMultiBounce(float v, vec3 albedo) {
   return max(vec3(v), ((v * a + b) * v + c) * v);
 }
 void main() {
-  vec3 scene = texture(tScene, vUv).rgb;
-  vec3 b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
+  vec3 b = vec3(0.0);
+  if (uS1 != 0.0 || uS2 != 0.0) b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
   bool glow = max(b.r, max(b.g, b.b)) >= 1e-4;
   vec4 share = vec4(0.0);
   if (uAoOn == 1) share = texelFetch(tAoShare, ivec2(gl_FragCoord.xy), 0);
   bool occluded = max(share.r, max(share.g, share.b)) > 0.002;
-  if (!glow && !occluded) { o = vec4(scene, 1.0); return; }
-  vec3 h = max(texture(tHdr, vUv).rgb, 0.0), h2 = h;
+  // Sky and the clear colour keep their forward colour even on fog-free frames.
+  bool deferred = uDeferred == 1 && texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r < 1.0;
+  vec3 scene = deferred ? vec3(0.0) : texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).rgb;
+  if (!deferred && !glow && !occluded) { o = vec4(scene, 1.0); return; }
+  vec3 h = max(texelFetch(tHdr, ivec2(gl_FragCoord.xy), 0).rgb, 0.0), h2 = h;
   // Only the indirect share of the pixel (recorded by the forward pass, already faded by fog) is occluded.
   if (occluded) h2 *= 1.0 - share.rgb * (1.0 - aoMultiBounce(aoVisibility(ivec2(gl_FragCoord.xy)), vec3(share.a)));
-  o = vec4(clamp(scene + present(h2 + b) - present(h), 0.0, 1.0), 1.0);
+  vec3 result = present(h2 + b);
+  if (!deferred) result = clamp(scene + result - present(h), 0.0, 1.0);
+  o = vec4(result, 1.0);
 }
 )GLSL";
 
@@ -159,6 +164,7 @@ bool BloomPass::init_programs() {
   c_s2_ = combine_.location("uS2");
   c_exposure_ = combine_.location("uExposure");
   c_grade_ = combine_.location("uGrade");
+  c_deferred_ = combine_.location("uDeferred");
   c_ao_on_ = combine_.location("uAoOn");
   c_ao_share_ = combine_.location("tAoShare");
   c_ao_ = combine_.location("tAo");
@@ -269,7 +275,7 @@ void BloomPass::blur(Target& src, Target& tmp) {
   draw(blur_, &src);
 }
 
-void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
+void BloomPass::end(f32 exposure, const Occlusion* occlusion, bool defer_tone_map) {
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
   gl::disable(gl::CULL_FACE);
@@ -306,10 +312,11 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   gl::uniform1i(c_ao_, 5);
   gl::uniform1i(c_depth_, 6);
   gl::uniform1i(c_ao_on_, occlusion ? 1 : 0);
+  gl::uniform1i(c_deferred_, defer_tone_map ? 1 : 0);
+  if (occlusion || defer_tone_map) bind_unit(6, main_.depth);
   if (occlusion) {
     bind_unit(4, main_.ao);
     bind_unit(5, occlusion->texture);
-    bind_unit(6, main_.depth);
     gl::uniform2f(c_ao_scale_, occlusion->scale_x, occlusion->scale_y);
     const Mat4& p = occlusion->projection;
     gl::uniform4f(c_proj_, p.m[0], p.m[5], p.m[10], p.m[14]);

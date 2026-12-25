@@ -6,6 +6,7 @@
 #include "kern/game/builtin_meshes.h"
 #include "kern/geo/primitives.h"
 #include "kern/geo/roads.h"
+#include "duck_room.h"
 
 namespace kern::game {
 
@@ -59,6 +60,8 @@ MeshData shape_mesh(const MeshComponent& mc) {
   MeshData m;
   switch (mc.shape) {
     case Shape::box: {
+      if (mc.asset == "room/books" || mc.asset == "room/shoebox" || mc.asset == "room/crate")
+        return duck_room::furniture(s, mc.asset == "room/books", mc.asset == "room/crate");
       const f32 x = s.x * 0.5f, y = s.y * 0.5f, z = s.z * 0.5f;
       metric_quad(m, {x, -y, -z}, {x, y, -z}, {x, y, z}, {x, -y, z}, t);
       metric_quad(m, {-x, y, -z}, {-x, -y, -z}, {-x, -y, z}, {-x, y, z}, t);
@@ -66,6 +69,9 @@ MeshData shape_mesh(const MeshComponent& mc) {
       metric_quad(m, {-x, -y, -z}, {x, -y, -z}, {x, -y, z}, {-x, -y, z}, t);
       metric_quad(m, {-x, -y, z}, {x, -y, z}, {x, y, z}, {-x, y, z}, t);
       metric_quad(m, {-x, y, -z}, {x, y, -z}, {x, -y, -z}, {-x, -y, -z}, t);
+      constexpr const char* surfaces[] = {"room/floor","room/north","room/west","room/south","room/east"};
+      if (!mc.asset.empty()) for (int i = 0; i < 5; ++i)
+        if (mc.asset == surfaces[i]) duck_room::surface(m, s, i, t);
       break;
     }
     case Shape::plane: {
@@ -85,10 +91,11 @@ MeshData shape_mesh(const MeshComponent& mc) {
       break;
     }
     case Shape::sphere:
-      m = primitives::sphere(r, seg, max_of<u32>(4, seg * 2 / 3), kWhite);
+      m = mc.asset == "room/ball" ? duck_room::ball(r, seg) : primitives::sphere(r, seg, max_of<u32>(4, seg * 2 / 3), kWhite);
       scale_uv(m, t);
       break;
     case Shape::cylinder:
+      if (mc.asset == "room/planter") return duck_room::planter(r, h);
       m = primitives::cylinder(r, h, seg, kWhite);
       shift_z(m, -h * 0.5f);
       scale_uv(m, t);

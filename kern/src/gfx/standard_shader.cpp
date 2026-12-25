@@ -104,7 +104,7 @@ uniform vec3 uEnvZenith, uEnvHorizon, uEnvGround, uEmissive;
 uniform float uFogDensity, uExposure, uAlphaCutoff, uEnvIntensity, uSunShadowBias;
 uniform float uFogHeightFalloff, uFogSunScatter;
 uniform sampler2D uTexture;
-uniform int uAoOut;  // 1: write the indirect-light record for ambient occlusion
+uniform int uAoOut;  // 0: no AO, 1: record indirect light, 2: also leave tone mapping to the composite
 uniform sampler2DShadow uSunShadowMap;
 uniform mat4 uSunShadowProjection;
 uniform int uSunShadowFilter;    // 1, 4 or 9 taps
@@ -274,6 +274,12 @@ constexpr const char* kFragmentLighting = R"GLSL(
   }
   rgb += emissive;
   outHdr = vec4(max(rgb, vec3(0.0)), alpha);
+  if (uAoOut == 2) {
+    // Opaque, fog-free frame. The composite can present the final HDR colour once.
+    outColor = vec4(0.0, 0.0, 0.0, alpha);
+    outAo = vec4(clamp(indirect / max(outHdr.rgb, vec3(1e-4)), 0.0, 1.0), dot(base, vec3(0.2126, 0.7152, 0.0722)));
+    return;
+  }
   rgb = acesFilmic(rgb);
   if (uGrade == 1) rgb = gradeColor(rgb);
   rgb = linearToSrgb(clamp(rgb, 0.0, 1.0));
