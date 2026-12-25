@@ -790,7 +790,9 @@ def calibrates_itself(exe):
         # a joint that stops halfway: said which, released, nothing written
         ws.op("virtual_body", errors=[0] * 14, lying="standing", imu_deg=12)
         no = ws.op("self_calib", do="start", fast=1)
-        check(not no["ok"] and "on its back" in no["error"], f"a duck whose IMU is right and that does not lie on its back: not started ({no.get('error')})")
+        check(not no["ok"] and "does not lie on its back" in no["error"], f"a duck that by its IMU does not lie on its back: asked first ({no.get('error')})")
+        check(ws.op("self_calib", do="start")["ok"], "... pressed again it starts: a mounting that is wrong is what this is for")
+        ws.op("self_calib", do="stop")
         ws.op("virtual_body", errors=errors, block=3, lying="back", imu_deg=12)
         check(ws.op("self_calib", do="start", fast=1)["ok"], "one that lies on its back is")
         s = until(("stand", "done", "failed"))
@@ -816,7 +818,11 @@ def calibrates_itself(exe):
         # nobody watching: it does not go on alone
         ws.op("self_calib", do="start")
         ws.s.close()
-        time.sleep(0.5)
+        time.sleep(2)
+        ws = Ws(ws.port)
+        check(ws.op("self_calib")["self_calib"]["phase"] == "joints", "a page gone for two seconds is a phone's Wi-Fi: it goes on")
+        ws.s.close()
+        time.sleep(6)
         ws = Ws(ws.port)
         s = ws.op("self_calib")["self_calib"]
         check(s["phase"] == "failed" and "no page" in s["text"], f"with no page connected it ends ({s.get('text')})")

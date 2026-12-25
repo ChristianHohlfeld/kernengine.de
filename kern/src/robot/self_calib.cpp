@@ -12,13 +12,14 @@ constexpr i32 kStillTicks = 25, kSettleTicks = 40, kEndTicks = 500;
 constexpr f32 kFarthest = 1.4f;    // rad past the expected end a joint is followed before "no end" (80 degrees)
 }  // namespace
 
-void StopProbe::begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table) {
+void StopProbe::begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table, const f32* held) {
   *this = StopProbe{};
   table_ = table;
   all_ = 0;
   for (i32 j = 0; j < kProbeJoints; ++j) {
     probed_[j] = probed[j];
     goal_[j] = present[j];
+    held_[j] = held && !probed[j] ? held[j] : present[j];
     result_[j] = probed[j] ? Result::open : Result::kept;
     all_ += probed[j] ? 2 : 0;
   }
@@ -72,9 +73,15 @@ bool StopProbe::press(f32 reported, f32 way, f32& end) {
 bool StopProbe::tick(const f32 reported[kProbeJoints], f32 goal[kProbeJoints]) {
   const i32 j = joint_;
   switch (phase_) {
-    case Phase::settle:
-      if (++ticks_ >= kSettleTicks) next_joint();
+    case Phase::settle: {
+      bool there = true;
+      for (i32 k = 0; k < kProbeJoints; ++k) {
+        goal_[k] += clamp(held_[k] - goal_[k], -kSpeed, kSpeed);
+        there = there && goal_[k] == held_[k];
+      }
+      if (there && ++ticks_ >= kSettleTicks) next_joint();
       break;
+    }
     case Phase::to_low:
       if (press(reported[j], -1, low_[j])) { phase_ = missed_ ? Phase::back : Phase::to_high; ticks_ = 0; }
       break;

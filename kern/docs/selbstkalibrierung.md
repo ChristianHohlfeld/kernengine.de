@@ -45,7 +45,9 @@ hingelegt, Sensoren mit Rauschen.
 ## Was es nicht tut
 
 - **Das Drehen des Kopfs** (`head_yaw`) und der Schnabel bleiben, wie sie sind: Die Enden der Kopfdrehung liegen 170°
-  außen, und die Kabel des Kopfs drehen mit. Auf einer neuen Ente stellt man diese zwei von Hand ein.
+  außen, und die Kabel des Kopfs drehen mit. Ist sein Nullpunkt kalibriert, blickt der Kopf währenddessen nach vorn. Auf einer neuen Ente stellt man diese zwei von Hand ein.
+- **Ein schiefer Boden** geht in die Einbaulage ein. Von einer ruhigen Hand unterscheidet es den Stand daran, dass die
+  Schwerkraft drei Sekunden lang auf ein halbes Grad stillsteht.
 - **Eine falsche Richtung** (`direction`) sieht es nicht: Beide Enden tauschen dann nur.
 - **Ob die gedruckten Anschläge die des Modells sind**, ist nicht gemessen. Sind beide Enden eines Gelenks gleich weit
   verschoben, fällt es nicht auf.

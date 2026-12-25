@@ -1103,7 +1103,7 @@ export class RobotPanel {
       idle: "Lay the duck on its back, with room around it, and press Calibrate. It moves its joints by itself for about four minutes. Then stand it on its feet.",
       joints: "It moves joint after joint to both ends. Leave it lying.",
       back: "All joints found. Leave it lying a moment longer.",
-      stand: "Now stand the duck on its feet and let go. It notices by itself.",
+      stand: "Now stand the duck on its feet on level ground and let go. It notices by itself.",
       done: "Calibrated. The duck can walk now: press Start.",
       failed: "Not calibrated, nothing was changed.",
     }[phase]) + (phase === "failed" && c.text ? ` ${tr(c.text)}.` : "") + (phase === "joints" && c.joint ? ` (${joint(c.joint)})` : "");

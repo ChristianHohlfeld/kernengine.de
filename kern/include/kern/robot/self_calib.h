@@ -40,8 +40,9 @@ class StopProbe {
   enum class Result : u8 { open, good, disagree, no_end, kept };
 
   /// `present`: the joints as reported now. `probed`: which joints to move against their ends (the others hold
-  /// still, their result is `kept`).
-  void begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table = kStopTable);
+  /// still, their result is `kept`). `held`: where those are held (as reported; none: where they are) - they go
+  /// there first: with the head turned aside the neck's ends are not the model's.
+  void begin(const f32 present[kProbeJoints], const bool probed[kProbeJoints], const StopTable& table = kStopTable, const f32* held = nullptr);
   /// One tick: the joints as reported in, what they are told out (both in what the servos understand: the angle
   /// plus its error). False: done - every joint at rest, the goals hold it there.
   bool tick(const f32 reported[kProbeJoints], f32 goal[kProbeJoints]);
@@ -61,7 +62,7 @@ class StopProbe {
   bool press(f32 reported, f32 way, f32& end);
   StopTable table_{};
   bool probed_[kProbeJoints] = {};
-  f32 goal_[kProbeJoints] = {}, error_[kProbeJoints] = {}, mismatch_[kProbeJoints] = {}, low_[kProbeJoints] = {}, high_[kProbeJoints] = {};
+  f32 goal_[kProbeJoints] = {}, held_[kProbeJoints] = {}, error_[kProbeJoints] = {}, mismatch_[kProbeJoints] = {}, low_[kProbeJoints] = {}, high_[kProbeJoints] = {};
   Result result_[kProbeJoints] = {};
   f32 mark_ = 0, sum_ = 0;
   i32 joint_ = -1, pass_ = 0, ticks_ = 0, still_ = 0, steps_ = 0, all_ = 1;
