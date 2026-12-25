@@ -616,24 +616,6 @@ def updates(exe):
         d.kill()
 
 
-def calibration_locked(exe):
-    """A real duck does not calibrate itself (docs/selbstkalibrierung.md "Gesperrt"): nothing moves, whatever page asks."""
-    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
-                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_VIRTUAL_LOCKED="1"))
-    try:
-        d.stdout.readline()
-        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
-        check(ws.op("hello")["self_calib_ready"] is False, "a real duck says that it does not calibrate itself")
-        ws.op("virtual_body", errors=[5] * 15, lying="back", imu_deg=0)
-        before = [r["pos"] for r in ws.op("state")["rows"]]
-        no = [ws.op("self_calib", do="start") for _ in range(2)]
-        time.sleep(1.0)
-        after = [r["pos"] for r in ws.op("state")["rows"]]
-        check(not any(n["ok"] for n in no) and "locked" in no[0]["error"] and max(abs(a - b) for a, b in zip(before, after)) <= 3, f"... refused, also asked twice, and no joint moves ({no[0].get('error')})")
-    finally:
-        d.kill()
-
-
 def middles_back(exe):
     """A self-calibration that ended without writing gives the servos their old middles back; while one has not taken
     it, nothing moves by the calibration file - it was written for the old ones."""
@@ -883,17 +865,23 @@ def calibration_files(exe):
 
 
 def calibrates_itself(exe):
-    """The duck finds its joint zeros and its IMU's mounting by itself (docs/selbstkalibrierung.md): lying on its back
-    it presses each joint against both ends, stood on its feet it reads gravity again. The virtual duck has a body for
-    it: ends where the model's are, zeros and a mounting that are off. Nothing is written unless every check holds."""
+    """The duck finds its joint zeros by itself (docs/selbstkalibrierung.md): lying on its back it presses its joints
+    against the ends its own parts give them, never further than those can be by the file it has. The virtual duck has
+    a body for it: ends where the parts are - none for the head's turn -, and zeros that are off. Nothing is written
+    unless every joint is found."""
     d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
                           "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none", KERN_VIRTUAL_IMU="first"))
-    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 10, 11, 12, 13, 14, 34]   # the model's 14 joints, the beak
-    errors = [6, -9, 4, 12, -7, 15, -3, -20, 5, -11, 2, 8, -14, 10, 7]
+    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 10, 11, 12, 13, 14]   # the model's joints
+    errors = [6, -9, 4, 11, -7, 10, -3, -11, 5, -11, 2, 8, -10, 10]
+    still = {0, 7, 8, 9}   # the turns of the legs, the head's turn and its tilt: never moved
+    # the model's limits (deg): what "a few degrees past them" is held against
+    low = [-25, -22, -90, -90, -90, -90, -90, -170, -25, -30, -22, -90, -90, -90]
+    high = [30, 22, 90, 90, 90, 60, 90, 170, 25, 25, 22, 90, 90, 90]
     try:
         d.stdout.readline()
         ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
         text = lambda: ws.op("calibration")["text"]
+        true = lambda errs: [next(r["rad"] for r in ws.op("state")["rows"] if r["id"] == i) * 57.2958 - e for i, e in zip(ids, errs)]
 
         def until(phases, limit=60):
             t0 = time.time()
@@ -904,79 +892,79 @@ def calibrates_itself(exe):
                 time.sleep(0.05)
             return s
 
+        def watched(errs):
+            """The whole run, and how far each joint got on it (deg, true)."""
+            least, most = true(errs), true(errs)
+            t0 = time.time()
+            while time.time() - t0 < 120:
+                s = ws.op("self_calib")["self_calib"]
+                at = true(errs) if s["phase"] == "joints" else least
+                least, most = [min(a, b) for a, b in zip(least, at)], [max(a, b) for a, b in zip(most, at)]
+                if s["phase"] != "joints":
+                    return s, least, most
+
+        check(allow_motion(ws), "(the IMU's mounting known, motion allowed)")
         factory = text()
-        ws.op("virtual_body", errors=errors, lying="back", imu_deg=12)
-        check(ws.op("self_calib", do="start", fast=1)["ok"], "the self-calibration starts on a duck that was never calibrated")
-        s = ws.op("state")
+        ws.op("virtual_body", errors=errors, lying="back", imu_deg=0)
+        check(ws.op("self_calib", do="start", fast=1)["ok"], "the self-calibration starts, one button")
         no = [ws.op("walk", on=1, twist=[0, 0, 0]), ws.op("official", key="stand"), ws.op("self_calib", do="start")]
-        check(s["self_calib"]["phase"] == "joints" and all(not r["ok"] and "calibrating itself" in r["error"] or "is running" in r["error"] for r in no), f"while it runs nothing else moves the duck ({[r.get('error') for r in no]})")
-        s = until(("stand", "failed"))
-        check(s["phase"] == "stand" and len(s["joints"]) == 15 and all(j["result"] == "good" for j in s["joints"]) and all(abs(j["deg"] - e) < 0.3 for j, e in zip(s["joints"], errors)),
-              f"lying on its back it finds how far each of the 15 is off, the head's turn and the beak with them ({s.get('text')}, {[j['deg'] for j in s['joints']]})")
-        check(text() == factory, "... and nothing is written before it has stood")
-        ws.op("virtual_body", lying="standing", imu_deg=12)
-        s = until(("done", "failed"))
-        check(s["phase"] == "done" and abs(s["mount_deg"] - 12) < 0.3 and s["check_deg"] < 0.3, f"stood on its feet it finds the IMU's mounting and is done ({s.get('text')}, {s.get('mount_deg')} deg)")
-        zeros = {int(b.split("id = ")[1].split("\n")[0]): (int(b.split("zero_raw = ")[1].split("\n")[0]), int(b.split("direction = ")[1].split("\n")[0])) for b in text().split("[[joints]]")[1:]}
-        off = [abs((zeros[i][0] - 2048) * zeros[i][1] * 360 / 4096 - e) for i, e in zip(ids, errors)]
-        off = [o for i, o in zip(ids, off) if i != 32] + [max(abs(o) for o in ws.op("virtual_body", truth=1)["off"])]   # (the head's servo got another middle: its zero is held against how it stands)
-        check(max(off) < 0.3 and "motion_enabled = true" in text() and "imu_mount_verified = true" in text(), f"written: each zero where the joint's is, the duck may move (furthest off {max(off):.2f} deg)")
-        g = ws.op("state")["imu"]["gravity"]
-        check(abs(g[2] + 1) < 0.01 and abs(g[0]) < 0.04 and abs(g[1]) < 0.01, f"... and the IMU reads down as down ({g})")
+        check(all(not r["ok"] and ("calibrating itself" in r["error"] or "is running" in r["error"]) for r in no), f"while it runs nothing else moves the duck ({[r.get('error') for r in no]})")
+        s, least, most = watched(errors)
+        found = {j["name"]: j for j in s["joints"]}
+        check(s["phase"] == "done" and all(j["result"] == ("kept" if k in still else "good") for k, j in enumerate(s["joints"])) and all(abs(j["deg"] - e) < 0.3 for k, (j, e) in enumerate(zip(s["joints"], errors)) if k not in still),
+              f"lying on its back it finds how far each of its ten is off, and is done ({s.get('text')}, {[j.get('deg') for j in s['joints']]})")
+        check(all(most[k] - least[k] < 0.5 for k in still), f"it turns neither its head nor its legs about ({[round(most[k] - least[k], 1) for k in sorted(still)]} deg)")
+        past = max(max(l - a, b - h) for l, a, b, h in zip(low, least, most, high))
+        check(past < 8, f"no joint goes further than a few degrees past the model's limits ({past:.1f} deg)")
+        off = ws.op("virtual_body", truth=1)["off"]
+        check(max(abs(o) for k, o in enumerate(off[:14]) if k not in still) < 0.3 and text() != factory and all(not r.get("torque") for r in ws.op("state")["rows"]), f"written: each zero where the joint's is; the duck lies limp ({[round(o, 2) for o in off]})")
         before = text()
-        # a joint that stops halfway: said which, released, nothing written
-        ws.op("virtual_body", errors=[0] * 15, lying="standing", imu_deg=12)
+        # an end that is not there: the joint stops where it could be at most, all is released, nothing written
+        zero = [0] * 14
+        ws.op("self_calib", do="undo")
+        ws.op("virtual_body", errors=zero, nowhere=1, lying="back", imu_deg=0)
+        was = text()
+        ws.op("self_calib", do="start", fast=1)
+        s, least, most = watched(zero)
+        reach = max(max(l - a, b - h) for k, (l, a, b, h) in enumerate(zip(low, least, most, high)) if k not in still)
+        check(s["phase"] == "failed" and all(j["result"] in ("missed", "kept") for j in s["joints"]) and text() == was and ws.op("state")["halted"], f"a duck without any end: refused, released, nothing written ({s.get('text')})")
+        check(reach < 25 and max(b - a for a, b in zip(least, most)) < 270, f"... and none of its joints turned round to look for one ({reach:.1f} deg past the model's limits, the widest way {max(b - a for a, b in zip(least, most)):.0f} deg)")
+        # a joint that something blocks, and a file that is further off than it is trusted to be
+        ws.op("virtual_body", errors=zero, block=4, lying="back", imu_deg=0)
+        ws.op("self_calib", do="start", fast=1)
+        s = until(("done", "failed"))
+        check(s["phase"] == "failed" and "left_ankle" in s["text"] and "right_ankle" not in s["text"] and text() == was, f"a joint that something blocks: named, nothing written ({s.get('text')})")
+        far = list(zero)
+        far[5] = 40
+        ws.op("virtual_body", errors=far, lying="back", imu_deg=0)
+        ws.op("self_calib", do="start", fast=1)
+        s = until(("done", "failed"))
+        check(s["phase"] == "failed" and "neck_pitch" in s["text"] and text() == was, f"a zero far beyond what the file is trusted to: named, nothing written ({s.get('text')})")
+        # both knees the same way off, mirrored: that is the parts, not two horns
+        alike = list(zero)
+        alike[3], alike[12] = 6, -6
+        ws.op("virtual_body", errors=alike, lying="back", imu_deg=0)
+        ws.op("self_calib", do="start", fast=1)
+        s = until(("done", "failed"))
+        check(s["phase"] == "failed" and "both legs say the same of knee" in s["text"] and text() == was, f"both knees alike: its parts are not the model's, nothing written ({s.get('text')})")
+        # asked first when it does not lie on its back
+        ws.op("virtual_body", errors=zero, lying="standing", imu_deg=0)
         no = ws.op("self_calib", do="start", fast=1)
         check(not no["ok"] and "does not lie on its back" in no["error"], f"a duck that by its IMU does not lie on its back: asked first ({no.get('error')})")
-        check(ws.op("self_calib", do="start")["ok"], "... pressed again it starts: a mounting that is wrong is what this is for")
-        ws.op("self_calib", do="stop")
-        ws.op("virtual_body", errors=errors, block=3, lying="back", imu_deg=12)
-        check(ws.op("self_calib", do="start", fast=1)["ok"], "one that lies on its back is")
-        s = until(("stand", "done", "failed"))
-        check(s["phase"] == "failed" and "left_knee" in s["text"] and "left_ankle" not in s["text"] and text() == before and ws.op("state")["halted"], f"a joint that something blocks: named, released, nothing written ({s.get('text')})")
-        # its pace is the simulated duck's, 50 ticks a second: never more than 0.022 rad a tick (63 deg a second), however
-        # often the daemon goes round (it once ran as fast as the bus answered)
+        # its pace is the simulated duck's, 50 ticks a second, however often the daemon goes round
+        ws.op("virtual_body", errors=zero, lying="back", imu_deg=0)
         ws.op("self_calib", do="start")
-        # (the first joint of this body, left_hip_yaw, begins at 0 and goes 25 deg to its low end: settled after 0.8 s)
         t0, seen = time.time(), []
-        while time.time() - t0 < 4:
-            seen.append((time.time(), next(r["rad"] for r in ws.op("state")["rows"] if r["id"] == 20) * 57.2958))
+        while time.time() - t0 < 6:
+            seen.append((time.time(), next(r["rad"] for r in ws.op("state")["rows"] if r["id"] == 24) * 57.2958))
             time.sleep(0.02)
         fastest = max(abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(seen, seen[10:]))
         s = ws.op("self_calib")["self_calib"]
-        check(s["phase"] == "joints" and s["progress"] < 0.1 and 10 < fastest < 90, f"it moves at the pace it was measured at ({fastest:.0f} deg/s, {s['progress']} done after 4 s)")
-        ws.op("self_calib", do="stop")
-        # the worst case: every joint put together turned anyhow, up to half a turn off - ends that lie outside the one
-        # turn a servo counts. It gives those servos another middle, and every joint reads true after.
-        for k, twisted in enumerate(([170, -165, 140, -120, 95, -100, 175, 150, -88, 130, -178, 60, -45, 110, -170], [-179, 90, -91, 179, -135, 135, -60, -178, 60, -20, 20, -150, 150, 5, 179])):
-            ws.op("self_calib", do="stop")
-            ws.op("virtual_body", errors=twisted, lying="back", imu_deg=170)
-            if not ws.op("self_calib", do="start", fast=1)["ok"]:
-                check(ws.op("self_calib", do="start", fast=1)["ok"], "(asked first whether it lies on its back)")
-            s = until(("stand", "failed"), 120)
-            ws.op("virtual_body", lying="standing", imu_deg=170)
-            s = until(("done", "failed"))
-            off = ws.op("virtual_body", truth=1)["off"]
-            check(s["phase"] == "done" and max(abs(o) for o in off) < 0.5, f"completely twisted, duck {k + 1}: calibrated, every joint reads true ({s.get('text')}, furthest off {max(abs(o) for o in off):.2f} deg)")
-            z = [int(b.split("zero_raw = ")[1].split("\n")[0]) for b in text().split("[[joints]]")[1:]]
-            check(all(600 < v < 3500 for v in z), f"... with every zero well inside its servo's turn ({min(z)}..{max(z)})")
-        before = text()
-        # cut off on the way: the servos' middles come back with the calibration that fits them
-        ws.op("virtual_body", errors=twisted[::-1], lying="back", imu_deg=170)
-        was = ws.op("virtual_body", truth=1)["off"]
-        ws.op("self_calib", do="start", fast=1), ws.op("self_calib", do="start", fast=1)
-        t0 = time.time()
-        while time.time() - t0 < 60 and ws.op("self_calib")["self_calib"]["progress"] < 0.45:
-            time.sleep(0.02)
-        ws.op("self_calib", do="stop")
-        now = ws.op("virtual_body", truth=1)["off"]
-        check(until(("failed",))["phase"] == "failed" and text() == before and max(abs(a - b) for a, b in zip(was, now)) < 0.2, f"stopped halfway through that: every servo reads as before ({max(abs(a - b) for a, b in zip(was, now)):.2f} deg)")
+        check(s["phase"] == "joints" and 10 < fastest < 70, f"it moves at the pace it was measured at ({fastest:.0f} deg/s)")
         # the emergency stop
-        ws.op("self_calib", do="start")
-        time.sleep(0.5)
         ws.op("estop")
         s = until(("failed",))
-        check(s["phase"] == "failed" and text() == before and not any(r.get("torque") for r in ws.op("state")["rows"]), "Release all ends it at once, nothing written")
+        check(s["phase"] == "failed" and text() == was and not any(r.get("torque") for r in ws.op("state")["rows"]), "Release all ends it at once, nothing written")
         # nobody watching: it does not go on alone
         ws.op("self_calib", do="start")
         ws.s.close()
@@ -988,7 +976,9 @@ def calibrates_itself(exe):
         ws = Ws(ws.port)
         s = ws.op("self_calib")["self_calib"]
         check(s["phase"] == "failed" and "no page" in s["text"], f"with no page connected it ends ({s.get('text')})")
-        check(s["undo"] and ws.op("self_calib", do="undo")["ok"] and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
+        ws.op("virtual_body", errors=errors, lying="back", imu_deg=0)
+        ws.op("self_calib", do="start", fast=1)
+        check(until(("done", "failed"))["undo"] and text() != was and ws.op("self_calib", do="undo")["ok"] and text() == was and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
     finally:
         d.kill()
 
@@ -1012,7 +1002,6 @@ def main():
     pad_on_the_board(exe)
     one_driver(exe)
     updates(exe)
-    calibration_locked(exe)
     middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")

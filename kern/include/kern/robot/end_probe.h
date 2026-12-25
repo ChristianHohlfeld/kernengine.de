@@ -4,7 +4,7 @@
 // joints held so that this place does not depend on them (measured on the parts' meshes, tools/referenz/anschlaege.py).
 // What is known beforehand - the calibration file - says where that place is, give or take; a joint never goes further
 // than where it can be at most. Nothing is turned round to look for an end: a joint that has none is not moved (the
-// head's turn, the hips' turn), and hip pitch is read off a duck standing on flat soles (hip_from_standing).
+// head's turn and tilt, the hips' turn).
 //
 // The same moves drive the simulated duck (lehrer/nullpunkte.h) and the real one (kern_robotd), at 50 Hz.
 #pragma once
@@ -50,6 +50,10 @@ class EndProbe {
 
   i32 joint() const { return end_ < kEnds && !done_ ? kEnd[end_].joint : -1; }
   f32 progress() const { return done_ ? 1.0f : static_cast<f32>(end_ * 2 + press_) / (2.0f * kEnds); }
+  /// Both legs say the same of a joint that has one end only: their parts end elsewhere than Pollen's, it is not their
+  /// zeros. (Mirrored, more than kTwins, and alike to kGives: two horns put on by hand are not that alike.)
+  bool twins(i32& left) const;
+  static constexpr f32 kTwins = 0.052f;    // 3 degrees
   Result result(i32 j) const { return result_[j]; }
   f32 error(i32 j) const { return error_[j]; }
   /// What the ends said, each for itself (rad; reported less where the parts touch in the model). `found` false: missed.
@@ -74,9 +78,8 @@ class EndProbe {
   bool done_ = true;
 };
 
-/// How far a leg's hip pitch is off, of a duck that stands with this sole flat on level ground: the trunk's lean and
-/// the leg's three joints add up to nothing. `hip` as reported, `knee` and `ankle` true (reported less their error),
-/// `gravity` in the trunk's frame.
-f32 hip_from_standing(bool left, f32 hip, f32 knee, f32 ankle, const f64 gravity[3]);
+/// Where the parts end each joint, for the ducks of the tests and studies (rad; the head's turn: nowhere, as far as a
+/// hinge goes; the hips' swing with the leg bent as the probe bends it).
+extern const f32 kPartsLow[kEndJoints], kPartsHigh[kEndJoints];
 
 }  // namespace kern::robot

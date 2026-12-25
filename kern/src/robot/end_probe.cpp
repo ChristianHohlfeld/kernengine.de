@@ -130,11 +130,17 @@ bool EndProbe::tick(const f32 reported[kEndJoints], f32 goal[kEndJoints]) {
   return !done_;
 }
 
-f32 hip_from_standing(bool left, f32 hip, f32 knee, f32 ankle, const f64 gravity[3]) {
-  const f32 lean = static_cast<f32>(std::atan2(gravity[0], -gravity[2]));   // the trunk's nose down: positive
-  // (a duck with nothing wrong stands so with its legs' sum this far from it: measured, kern_lehrer --enden-studie --fehler 0)
-  constexpr f32 kStands = 1.03f * kDeg;
-  return hip + knee + ankle + (left ? kStands - lean : lean - kStands);
+bool EndProbe::twins(i32& left) const {
+  for (const i32 j : {l_roll, l_knee}) {
+    const f32 a = error_[j], b = error_[j + r_yaw];
+    if (result_[j] == Result::good && result_[j + r_yaw] == Result::good && std::fabs(a) > kTwins && std::fabs(b) > kTwins && std::fabs(a + b) < kGives) { left = j; return true; }
+  }
+  return false;
 }
+
+const f32 kPartsLow[kEndJoints] = {-23.75f * kDeg, -23.5f * kDeg, -24.5f * kDeg, -110.25f * kDeg, -79.25f * kDeg, -140 * kDeg, -89.75f * kDeg, -175 * kDeg, -25 * kDeg,
+                                   -80 * kDeg, -25.75f * kDeg, -82 * kDeg, -91 * kDeg, -73.5f * kDeg};
+const f32 kPartsHigh[kEndJoints] = {80 * kDeg, 25.75f * kDeg, 82 * kDeg, 91 * kDeg, 73.5f * kDeg, 66.75f * kDeg, 96 * kDeg, 175 * kDeg, 25 * kDeg,
+                                    23.75f * kDeg, 23.5f * kDeg, 24.5f * kDeg, 110.25f * kDeg, 79.25f * kDeg};
 
 }  // namespace kern::robot
