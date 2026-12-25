@@ -6,7 +6,7 @@ Ente. **Auf einer echten Ente ist es noch nicht gelaufen.**
 ## Für den Menschen
 
 Roboter-Panel, **Kalibrieren**: Ente auf den Rücken legen, Knopf drücken. Sie bewegt etwa vier Minuten lang ein Gelenk
-nach dem anderen. Dann bittet sie, auf die Füße gestellt zu werden, merkt selbst, dass sie steht, und ist fertig.
+nach dem anderen. Dann steht im Panel groß, dass man sie auf die Füße stellen soll (der Bildschirm des Telefons bleibt so lange an); sie merkt selbst, dass sie steht, und ist fertig.
 *Stopp* oder *Alle loslassen* beendet es jederzeit; danach lässt sich die Kalibrierung davor zurückholen. Nach einer
 nachgezogenen Schraube oder einem neu angesetzten Bein: noch einmal.
 

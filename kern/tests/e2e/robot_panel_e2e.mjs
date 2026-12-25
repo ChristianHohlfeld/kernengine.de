@@ -419,6 +419,11 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   {
     const pg = await browser.newPage();
     pg.on("pageerror", e => errors.push(e.message));
+    await pg.addInitScript(() => {
+      window.screenHeld = 0;
+      const lock = () => { const l = new EventTarget(); ++window.screenHeld; l.release = async () => { --window.screenHeld; l.dispatchEvent(new Event("release")); }; return l; };
+      Object.defineProperty(navigator, "wakeLock", {value: {request: async () => lock()}});
+    });
     await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
     await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
     await connected(pg);
@@ -433,8 +438,10 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(/^Lay the duck on its back/.test(await says()) && await pg.locator("#rbSelfGo").isVisible(), `calibrating is one button with one sentence (${await says()})`);
     await pg.click("#rbSelfGo");
     check(await until(async () => /^It moves joint after joint/.test(await says()) && await pg.locator("#rbSelfStop").isVisible() && await pg.locator("#rbSelfBar").isVisible()), `... pressed, the duck moves and one can stop it (${await says()})`);
+    check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");
     await pg.click("#rbSelfStop");
     check(await until(async () => /^Not calibrated, nothing was changed\. stopped\.$/.test(await says())), `... stopped, it says that nothing was changed (${await says()})`);
+    check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... and may go dark again");
     await op("self_calib", {do: "start", fast: 1});   // (the same moves, not waited for)
     check(await until(async () => /^Now stand the duck on its feet/.test(await says()), 60000), `... at the end of the joints it asks to be stood on its feet (${await says()})`);
     await op("virtual_body", {lying: "standing", imu_deg: 12});

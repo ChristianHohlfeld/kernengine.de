@@ -1094,6 +1094,7 @@ export class RobotPanel {
    *  needs -, the bar while it moves, and at the end what it found. */
   selfShown(c) {
     const el = this.el, phase = c?.phase || "idle", runs = phase === "joints" || phase === "back" || phase === "stand";
+    this.stayAwake(runs);
     const key = JSON.stringify([c, !!this.info]);
     if (key === this.selfKey) return;
     this.selfKey = key;
@@ -1118,6 +1119,21 @@ export class RobotPanel {
     // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
     if (phase === "done" && this.selfPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
     this.selfPhase = phase;
+  }
+
+  /** While the duck calibrates itself the phone's screen stays on: a screen that goes dark takes the connection with
+   *  it, and a duck nobody watches stops. (The browser drops the lock when the page is hidden: asked for again with
+   *  the next state. Over plain http there is none - then the phone's own time counts.) */
+  async stayAwake(on) {
+    if (!on) { const lock = this.awake; this.awake = null; lock?.release?.().catch(() => {}); return; }
+    if (this.awake || this.awakeAsked || document.visibilityState !== "visible" || !navigator.wakeLock) return;
+    this.awakeAsked = true;
+    try {
+      const lock = await navigator.wakeLock.request("screen");
+      this.awake = lock;
+      lock.addEventListener("release", () => { if (this.awake === lock) this.awake = null; });
+    } catch { /* refused (battery saver): the calibration runs all the same */ }
+    this.awakeAsked = false;
   }
 
   go(section) {
