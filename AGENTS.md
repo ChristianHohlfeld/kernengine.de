@@ -206,6 +206,10 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Radxa dauert (Grenze 20 ms) – das Panel „Laufen“ zeigt `tick_ms`. Aus mags Fassung **nicht** übernommen: was sie am
    Daemon änderte (`--single-rise`, `--max-rise-failures`). Regel daraus: Was auf einer Ente läuft, kommt aus diesem
    Repository – ein Fix, der nur auf mag liegt, ist beim nächsten Installieren weg.
+   **Selbstkalibrierung an echten Enten gesperrt** (25.12.2026): Sie dreht ein Gelenk, bis es ansteht, und die Drehung
+   des Kopfs und die Hüfte haben an den Teilen keinen Anschlag – das Kopfkabel würde sich aufwickeln. Die Simulation
+   nahm die Grenzen des Modells als Anschläge. Was sie braucht, bevor sie wiederkommt: `kern/docs/selbstkalibrierung.md`,
+   „Gesperrt“. Was folgt, ist der Stand davor.
    **Selbstkalibrierung** (25.12.2026; Chris: „Auto-Calibrate, Auto-IMU“, „ich will nichts tun“): Panel, „Kalibrieren“ –
    Ente auf den Rücken, ein Knopf; sie drückt jedes Gelenk sacht gegen beide Enden (`robot::StopProbe`, dieselben
    Bewegungen wie auf der simulierten Ente), wird hingestellt und liest die Schwerkraft noch einmal. Simulation, acht

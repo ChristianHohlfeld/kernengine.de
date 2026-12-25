@@ -573,6 +573,24 @@ def pad_on_the_board(exe):
     os.close(stick)
 
 
+def calibration_locked(exe):
+    """A real duck does not calibrate itself (docs/selbstkalibrierung.md "Gesperrt"): nothing moves, whatever page asks."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_VIRTUAL_LOCKED="1"))
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        check(ws.op("hello")["self_calib_ready"] is False, "a real duck says that it does not calibrate itself")
+        ws.op("virtual_body", errors=[5] * 15, lying="back", imu_deg=0)
+        before = [r["pos"] for r in ws.op("state")["rows"]]
+        no = [ws.op("self_calib", do="start") for _ in range(2)]
+        time.sleep(1.0)
+        after = [r["pos"] for r in ws.op("state")["rows"]]
+        check(not any(n["ok"] for n in no) and "locked" in no[0]["error"] and max(abs(a - b) for a, b in zip(before, after)) <= 3, f"... refused, also asked twice, and no joint moves ({no[0].get('error')})")
+    finally:
+        d.kill()
+
+
 def one_driver(exe):
     """One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): the connection that first asks for
     something that moves or changes the duck. Another one reads and may stop, nothing else, until it takes over - and
@@ -924,6 +942,7 @@ def main():
     imu_data_is_checked(exe)
     pad_on_the_board(exe)
     one_driver(exe)
+    calibration_locked(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)

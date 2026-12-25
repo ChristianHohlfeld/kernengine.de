@@ -439,6 +439,8 @@ const I18N_DE = {
   "Paste a public key (one line: type, key, comment); then this computer logs in without a password.": "Öffentlichen Schlüssel einfügen (eine Zeile: Typ, Schlüssel, Kommentar); dann meldet sich dieser Rechner ohne Passwort an.",
   "Add key": "Schlüssel hinzufügen",
   "Updates": "Updates",
+  "Locked for now: nothing stops the turn of the head, and its cable could wind up and tear. It comes back when it is safe.": "Zurzeit gesperrt: Die Drehung des Kopfs hat keinen Anschlag, sein Kabel könnte sich aufwickeln und reißen. Es kommt wieder, sobald es sicher ist.",
+  "the self-calibration is locked: the head's turn has no end that stops it, its cable would wind up": "Das Kalibrieren ist gesperrt: Die Drehung des Kopfs hat keinen Anschlag, sein Kabel würde sich aufwickeln",
   "Check": "Prüfen",
   "Install the new build": "Neuen Build installieren",
   "Live (2 pictures a second)": "Live (2 Bilder pro Sekunde)",
