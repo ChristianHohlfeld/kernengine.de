@@ -7,6 +7,10 @@
 // Mouse, touch, keyboard (Esc closes) and the pad (pad_actions.mjs: up/down scroll, B closes).
 export const CHANGELOG_MENU_VERSION="title-changelog-v1";
 export const CHANGELOG=Object.freeze([
+  {date:"2026-12-25",time:"22:40",title:"Licht auf Lack und Metall",items:[
+    "Sonne und Lampen spiegeln sich je nach Material und Blickwinkel gleichmäßiger. Kleine Glanzlichter flimmern weniger.",
+    "Bei anhaltend niedriger Bildrate reduziert Kern die Lichteffekte. Läuft das Spiel wieder flüssig, kommen sie schrittweise zurück.",
+  ]},
   {date:"2026-12-17",time:"21:31",title:"Im Kern-Editor mit dem Finger steuern",items:[
     "Auf Handy und Tablet zeigt „Projekt spielen“ im Kern-Editor jetzt die Steuerung des Spiels: Sticks und Knöpfe wie auf spawncity.de.",
   ]},
