@@ -46,6 +46,77 @@ robot::StopProbe simulate_stops(const ZeroError& e, const game::ServoProfile& se
   return probe;
 }
 
+namespace {
+// Where the parts end each joint (degrees; tools/referenz/anschlaege.py, those that do not hang on another joint).
+// The hips' swing and the head's turn: nowhere - here as far as a hinge goes.
+constexpr f32 kPartsLow[kActions] = {-23.75f, -23.5f, -175, -110.25f, -79.25f, -140, -89.75f, -175, -25, -80, -25.75f, -175, -91, -73.5f};
+constexpr f32 kPartsHigh[kActions] = {80, 25.75f, 175, 91, 73.5f, 66.75f, 96, 175, 25, 23.75f, 23.5f, 175, 110.25f, 79.25f};
+f32 parts_off[kActions][2];
+void end_at_the_parts(game::Level& l, game::ActorId duck) {
+  // (the duck's hinges in the model's order: the links after the trunk)
+  i32 j = 0;
+  for (game::Actor& a : l.actors)
+    for (game::JointComponent& c : a.joints)
+      if (c.servo && c.kind == game::JointKind::hinge && c.armature > 0 && j < kActions) {
+        c.lower = kPartsLow[j] + parts_off[j][0];
+        c.upper = kPartsHigh[j] + parts_off[j][1];
+        ++j;
+      }
+}
+}  // namespace
+
+robot::EndProbe simulate_ends(const ZeroError& e, const game::ServoProfile& servo, const f32 known[kActions], const f32 within[kActions], f32 geometry, u64 seed,
+                              f32* seconds, f32* furthest) {
+  Rng chance(seed ? seed : 1);
+  for (auto& both : parts_off) for (f32& off : both) off = chance.uniform(-geometry, geometry) * 57.29577951f;
+  DuckEnv env(make_standup_task(kOnItsBack, true, game::DuckCollisions::scene), 1, game::kWalkerSubsteps);
+  env.rebuild = end_at_the_parts;
+  prepare(env, servo);
+  const Task::Noise sensor;
+  f32 somewhere[kActions];
+  for (i32 j = 0; j < kActions; ++j) somewhere[j] = env.observation()[6 + j] + chance.uniform(-0.4f, 0.4f);
+  for (i32 t = 0; t < 40; ++t) env.step(somewhere);
+  f32 reported[robot::kEndJoints], goal[robot::kEndJoints], action[kActions];
+  if (furthest) *furthest = -1e9f;
+  auto read = [&] {
+    for (i32 j = 0; j < kActions; ++j) {
+      const f32 at = env.observation()[6 + j] + home(j);
+      reported[j] = at + e.joint[j] + chance.uniform(-sensor.joint_pos, sensor.joint_pos);
+      if (furthest) *furthest = max_of(*furthest, max_of(game::micro_duck_joint(j).lower - at, at - game::micro_duck_joint(j).upper));
+    }
+  };
+  read();
+  robot::EndProbe probe;
+  probe.begin(reported, known, within);
+  i32 ticks = 0;
+  for (; ticks < 50 * 600 && probe.tick(reported, goal); ++ticks) {
+    for (i32 j = 0; j < kActions; ++j) action[j] = goal[j] - e.joint[j] - home(j);
+    env.step(action);
+    read();
+  }
+  if (seconds) *seconds = static_cast<f32>(ticks) / 50.0f;
+  return probe;
+}
+
+void simulate_standing_hips(const ZeroError& e, const game::ServoProfile& servo, u64 seed, f32 hips[2]) {
+  DuckEnv env(make_standup_task(kStanding, true, game::DuckCollisions::scene), 1, game::kWalkerSubsteps);
+  prepare(env, servo);
+  Rng chance(seed ? seed : 1);
+  const Task::Noise sensor;
+  f32 action[kActions];
+  for (i32 j = 0; j < kActions; ++j) action[j] = -e.joint[j];
+  hips[0] = hips[1] = 0;
+  for (i32 t = 0; t < 150; ++t) {
+    env.step(action);
+    if (t < 125) continue;
+    const f64 g[3] = {env.observation()[3], env.observation()[4], env.observation()[5]};
+    f32 q[kActions];   // (hip as reported, knee and ankle by what was found of them: their error is what is left)
+    for (i32 j = 0; j < kActions; ++j) q[j] = env.observation()[6 + j] + home(j) + e.joint[j] + chance.uniform(-sensor.joint_pos, sensor.joint_pos);
+    hips[0] += robot::hip_from_standing(true, q[2], q[3], q[4], g) / 25;
+    hips[1] += robot::hip_from_standing(false, q[11], q[12], q[13], g) / 25;
+  }
+}
+
 void simulate_gravity(bool standing, const ZeroError& e, const game::ServoProfile& servo, u64 noise, f64 gravity[3]) {
   constexpr i32 kTicks = 150, kRead = 25;
   DuckEnv env(make_standup_task(standing ? kStanding : kOnItsBack, true, game::DuckCollisions::scene), 1, game::kWalkerSubsteps);

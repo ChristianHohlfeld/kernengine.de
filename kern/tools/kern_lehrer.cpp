@@ -78,6 +78,8 @@ struct Options : TrainOptions {
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
   bool zero_table = false;                // --nullpunkte-tabelle: the ends the self-calibration expects
+  bool end_study = false;                 // --enden-studie: the bounded probe held against ducks that end where their parts do
+  float parts_off_deg = 0;                // --teile: how far those parts may be from Pollen's
   bool zero_study = false;                // --nullpunkte-studie: the self-calibration held against a duck whose errors are known
   f32 zero_error_deg = 10;                // --fehler GRAD: how far its joints' zeros and its IMU's mounting are off, at most
   std::string real_profile;               // --echt-profil NAME: the servos of that duck (another fit than the model's: a real duck is not its model)
@@ -501,6 +503,47 @@ int zero_table(const Options& o) {
   row("low", t.low, robot::kProbeJoints); row("high", t.high, robot::kProbeJoints); row("rest", t.rest, robot::kProbeJoints); row("gravity on its back", t.gravity_back, 3); row("gravity standing", t.gravity_standing, 3);
   std::printf("};\n");
   return 0;
+}
+
+// kern_lehrer --enden-studie: the bounded probe (robot/end_probe.h) held against simulated ducks whose joints end
+// where the parts do. What the calibration file says of a joint is off by up to --fehler degrees, and is trusted to
+// 12; the parts by up to --teile degrees. Exit 0: every joint that can be found is, within 2 degrees; 4: refused; 3: wrong.
+int end_study(const Options& o) {
+  game::ServoProfile real;
+  if (!load_profile(o.real_profile.empty() ? "hd1910" : o.real_profile, real)) return 1;
+  const u64 seed = o.seed ? o.seed : 1;
+  lehrer::Rng rng(seed);
+  constexpr float kDeg = 0.0174532925f;
+  lehrer::ZeroError truth;
+  for (f32& e : truth.joint) e = rng.uniform(-o.zero_error_deg, o.zero_error_deg) * kDeg;
+  f32 known[14] = {}, within[14], took = 0, past = 0;
+  for (f32& w : within) w = 12 * kDeg;
+  const robot::EndProbe p = lehrer::simulate_ends(truth, real, known, within, o.parts_off_deg * kDeg, seed + 1, &took, &past);
+  static const char* const said[] = {"kept", "open", "good", "GAVE WAY", "DISAGREE", "MISSED"};
+  std::printf("ends study: file off up to %.0f deg, parts up to %.1f, seed %llu, servos %s, %.0f s, furthest past the model's limits %.1f deg\n", static_cast<double>(o.zero_error_deg),
+              static_cast<double>(o.parts_off_deg), static_cast<unsigned long long>(seed), real.name.c_str(), static_cast<double>(took), static_cast<double>(past) / 0.0174532925);
+  double worst = 0;
+  lehrer::ZeroError after = truth;
+  for (int j = 0; j < 14; ++j) {
+    const bool good = p.result(j) == robot::EndProbe::Result::good;
+    const double left = (p.error(j) - truth.joint[j]) * 57.2957795;
+    std::printf("  %-16s wrong %+6.2f  found %+6.2f  left %+6.2f  %s\n", kDuckJointNames[j], truth.joint[j] * 57.2957795, p.error(j) * 57.2957795, left, said[static_cast<int>(p.result(j))]);
+    if (good) { worst = std::max(worst, std::fabs(left)); after.joint[j] -= p.error(j); }
+  }
+  // (stood, corrected, stood again: a hip that is off lifts its sole's edge, and one reading sees only a part of it)
+  f32 hips[2] = {};
+  for (int round = 0; round < 3; ++round) {
+    f32 more[2];
+    lehrer::simulate_standing_hips(after, real, seed + 2 + static_cast<u64>(round), more);
+    for (int k = 0; k < 2; ++k) { hips[k] += more[k]; after.joint[k ? 11 : 2] -= more[k]; }
+  }
+  for (int k = 0; k < 2; ++k) {
+    const double left = (hips[k] - truth.joint[k ? 11 : 2]) * 57.2957795;
+    std::printf("  %-16s wrong %+6.2f  found %+6.2f  left %+6.2f  standing\n", kDuckJointNames[k ? 11 : 2], truth.joint[k ? 11 : 2] * 57.2957795, hips[k] * 57.2957795, left);
+    worst = std::max(worst, std::fabs(left));
+  }
+  std::printf("ends study: %s, the worst %.2f deg off\n", p.all_good() ? "all found" : "not all found", worst);
+  return !p.all_good() ? 4 : worst <= 2.0 ? 0 : 3;
 }
 
 // kern_lehrer --nullpunkte-studie: the self-calibration held against a simulated duck whose errors are known. Its
@@ -1434,6 +1477,8 @@ int main(int argc, char** argv) {
     else if (a == "--out") o.out = next();
     else if (a == "--eval") o.eval = next();
     else if (a == "--nullpunkte-studie") o.zero_study = true;
+    else if (a == "--enden-studie") o.end_study = true;
+    else if (a == "--teile") o.parts_off_deg = static_cast<f32>(std::atof(next()));
     else if (a == "--nullpunkte-tabelle") o.zero_table = true;
     else if (a == "--fehler") o.zero_error_deg = static_cast<f32>(std::atof(next()));
     else if (a == "--echt-profil") o.real_profile = next();
@@ -1587,6 +1632,7 @@ int main(int argc, char** argv) {
   if (o.collisions) return print_collisions(o);
   if (o.zero_table) return zero_table(o);
   if (o.zero_study) return zero_study(o);
+  if (o.end_study) return end_study(o);
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
   if (!o.fit.empty()) return servo_from_fit(o);

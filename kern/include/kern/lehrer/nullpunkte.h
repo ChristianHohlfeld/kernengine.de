@@ -4,6 +4,7 @@
 
 #include "kern/game/servo.h"
 #include "kern/lehrer/env.h"
+#include "kern/robot/end_probe.h"
 #include "kern/robot/self_calib.h"
 
 namespace kern::lehrer {
@@ -20,6 +21,14 @@ struct ZeroError {
 /// the moves took.
 robot::StopProbe simulate_stops(const ZeroError& e, const game::ServoProfile& servo, const robot::StopTable& table, const bool probed[kActions], u64 as_laid_down = 0,
                                 f32* seconds = nullptr);
+/// The bounded probe (robot/end_probe.h) on a simulated duck lying on its back whose joints end where its parts do -
+/// nowhere, where no part ends them. `e`: what is really wrong; `known`, `within`: what the calibration file says of
+/// it and how sure that is. `geometry`: its parts are off by up to this (rad, drawn from `seed`).
+/// `furthest`: how far any joint went beyond the model's limits (rad).
+robot::EndProbe simulate_ends(const ZeroError& e, const game::ServoProfile& servo, const f32 known[kActions], const f32 within[kActions], f32 geometry, u64 seed,
+                              f32* seconds = nullptr, f32* furthest = nullptr);
+/// How far each hip pitch is off by a duck standing on its soles with the errors `left` still in its joints.
+void simulate_standing_hips(const ZeroError& left_wrong, const game::ServoProfile& servo, u64 seed, f32 hips[2]);
 /// Gravity as its IMU reads it: resting on its back, or standing in the home pose.
 void simulate_gravity(bool standing, const ZeroError& e, const game::ServoProfile& servo, u64 noise, f64 gravity[3]);
 /// The table of the model (self_calib_table.inc).

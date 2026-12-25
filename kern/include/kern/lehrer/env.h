@@ -264,6 +264,9 @@ class DuckEnv : public Env {
   const game::GameWorld::WalkerProbe& probe() const { return probe_; }
   /// The shoves' strength as a share of Task::Noise::push (the curriculum ramps it in).
   f32 push_scale = 1;
+  /// The duck of the next episodes, changed before it is built (null: as it is) - the self-calibration's studies end
+  /// its joints where its parts do, not at the model's limits.
+  void (*rebuild)(game::Level& level, game::ActorId duck) = nullptr;
   /// The servos' device profile (game/servo.h): the clean robot has exactly these values; with
   /// randomisation every servo draws its own rotor within the profile's spreads, and the robot its
   /// gearbox friction, its battery (voltage, sag) and its bus delay, each episode - as Pollen's

@@ -108,6 +108,7 @@ void DuckEnv::reset() {
   game::Level l = task_->randomize && task_->gear_play() ? impl_->base_play : impl_->base;
   const std::size_t actors = l.actors.size();
   task_->scene(l, rng_);  // fresh deterministic obstacles / objects for each episode
+  if (rebuild) rebuild(l, duck_);
   if (ledger()) {
     // (the start is the task's to draw: what it gave other than the plain start)
     if (s.yaw != 0) note_varied("start_yaw");
