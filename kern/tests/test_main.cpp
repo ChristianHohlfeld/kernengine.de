@@ -23352,6 +23352,38 @@ f32 turn_between(const Quat& a, const Quat& b) {
 }
 }  // namespace
 
+TEST(micro_duck_left_standing_makes_no_move_of_its_own) {
+  // As kern_robotd holds it: on its controller, told nothing, fed a body that stands still. With its autonomy off it
+  // stands for ten minutes - it had sat down by itself after one -; with it on it takes a nap within them, so the test
+  // would see it.
+  LehrersVelstand velstand;
+  for (const bool autonomous : {false, true}) {
+    GameFixture f;
+    game::ActorId duck = 0;
+    game::Level l = hd1910_duck_level(duck);
+    l.find(duck)->controller->autonomous = autonomous;
+    l.find(duck)->controller->pickup = "off";
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    f.world->set_controllers_only(true);
+    game::GameWorld::WalkerFeed feed;
+    for (i32 j = 0; j < 14; ++j) feed.joint[j] = game::micro_duck_joint(j).home;
+    if (!autonomous) f.world->walker_command(duck, 0, 0, 0, -1);   // (held at rest, as the daemon does)
+    i32 ticks = 0, moves = 0;
+    while (ticks < 10 * 60 * 50) {
+      if (f.world->walker_tick_due(duck)) {
+        f.world->set_walker_feed(duck, feed);
+        game::GameWorld::WalkerOutput o;
+        if (f.world->walker_output(duck, o) && (std::string_view(o.driving) == "sit" || std::string_view(o.driving) == "pick")) ++moves;
+        ++ticks;
+      }
+      f.world->step_once({});
+    }
+    std::printf("  autonomy %s: %d of %d ticks in a move of its own\n", autonomous ? "on" : "off", moves, ticks);
+    CHECK(autonomous ? moves > 0 : moves == 0);
+  }
+}
+
 TEST(micro_duck_twin_put_into_a_body_is_there_and_moves_as_it_says) {
   // set_walker_body: a duck in a fresh world, put into the body of one that walks, reads as that one does -
   // trunk, joints, speeds, and with them every link (the beak's tip, the feet).
