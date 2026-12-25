@@ -1,7 +1,34 @@
 # Selbstkalibrierung: Die Ente findet ihre Nullpunkte und die Einbaulage ihrer IMU selbst
 
 Stand: 25.12.2026. Eingebaut in Lehrer (Simulation), Daemon und Panel, geprüft an der simulierten und der virtuellen
-Ente. **Auf einer echten Ente ist es noch nicht gelaufen.**
+Ente. **Auf einer echten Ente ist es nie gelaufen und seit dem 25.12.2026 gesperrt.**
+
+## Gesperrt
+
+Chris fragte, ob sich der Kopf über sein Kabel hinausdrehen kann. Er kann: `StopProbe` dreht ein Gelenk, bis es stehen
+bleibt, bis zu 1¾ Umdrehungen weit, und der Daemon gibt dem Servo dafür unterwegs eine andere Mitte. Die Drehung des
+Kopfs hat an den gedruckten Teilen keinen Anschlag. Der Daemon lehnt Kalibrieren an einer echten Ente darum ab
+(`self_calib_ready`), das Panel zeigt den Knopf nicht, auch nicht an einer Ente, deren Daemon es noch täte.
+
+Gemessen an Pollens Teilen (Dreiecksnetze des Modells, ein Gelenk eine ganze Umdrehung in Schritten von 10°, die anderen
+auf null; womit die bewegte Seite die feste neu berührt):
+
+| Gelenk | Grenze im Modell | erste Berührung der Teile |
+|---|---|---|
+| Kopf drehen | ±170° | **keine** |
+| Hüfte vor/zurück | ±90° | **keine** |
+| Knie | ±90° | zwischen −110° und −120°; zwischen 70° und 80° |
+| Fußgelenk | ±90° | zwischen −70° und −80°; zwischen 70° und 80° |
+| Kopf nicken | ±90° | zwischen −60° und −70°; zwischen 90° und 100° |
+| Hals | −90° bis 60° | zwischen −140° und −150°; zwischen 60° und 70° |
+
+Die Enden in `kStopTable` sind also zum Teil die Grenzen des Modells, die in der Simulation wie Anschläge wirken, an der
+Ente aber nicht da sind. Was unten in der Simulation gemessen ist, sagt darum nichts über eine echte Ente. Gebaute Enten
+haben außerdem andere Servos und einen anderen Akku als diese Teile.
+
+Bevor es wiederkommt: kein Gelenk weiter drehen, als sein Kabel trägt (der Weg ab einer bekannten Lage begrenzt, ohne
+andere Mitte über diesen Weg hinaus); Enden nur dort, wo Teile sich berühren, und mit deren Winkeln; für Kopfdrehung und
+Hüfte ein anderes Maß; die Simulation ohne die Grenzen des Modells als Anschläge.
 
 ## Für den Menschen
 

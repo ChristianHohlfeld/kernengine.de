@@ -1391,7 +1391,14 @@ class Daemon {
     ops->torque_off(Span<const u8>(present));
     log("calibration", "warn", "self-calibration: " + why + " - everything released, nothing written");
   }
+  /// Not on a real duck (25.12.2026, docs/selbstkalibrierung.md "Gesperrt"): it presses each joint until its end stops
+  /// it, and the head's turn has none - the probe would turn it up to a turn and three quarters, with its cable. The
+  /// ends the simulation measured are the model's limits, which nothing on the printed parts makes.
+  /// (KERN_VIRTUAL_LOCKED: the tests' virtual duck, locked as a real one.)
+  bool self_calib_ready() const { return is_virtual && !std::getenv("KERN_VIRTUAL_LOCKED"); }
+
   std::string start_self_calib() {
+    if (!self_calib_ready()) return "the self-calibration is locked: the head's turn has no end that stops it, its cable would wind up";
     if (!cal_unread.empty()) return unread();
     if (brain.on) return "the duck is on its controller: stop it first";
     if (self.active()) return "the self-calibration is running";
@@ -1925,6 +1932,7 @@ class Daemon {
       for (const std::string& l : log_lines) { Value v; if (json::parse(l, v)) backlog.push(std::move(v)); }
       r.set("log", std::move(backlog));
       r.set("motions", brain_motions());
+      r.set("self_calib_ready", self_calib_ready());
       return r;
     }
     if (op == "telemetry" || op == "twin") return r;   // (the connection's flag is set by the caller)
