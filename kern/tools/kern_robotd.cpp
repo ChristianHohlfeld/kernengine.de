@@ -384,9 +384,120 @@ class Daemon {
   std::string cal_path = "/etc/robot/feetech-ft5/hd1910-calibration.toml", cal_note, cal_unread;
   std::string web = ".", state_dir = "/var/lib/kern-robot", port_name;
   bool is_virtual = false;
-  // The duck's key (KERN_ROBOT_KEY in /etc/kern-robot.conf, made by the installer): what a device in the same
-  // network says once to drive the duck. Empty: none is asked for (a daemon started for tests or development).
+  // The duck's key (KERN_ROBOT_KEY in its settings, made when its owner secures it - the panel's "Secure it", or
+  // kern-duck key): what a device in the same network says once to drive the duck. Empty: none is asked for - a
+  // duck as it is installed, reachable for the first device that sets it up.
   std::string key;
+  std::string conf_path;   // the duck's settings (/etc/kern-robot.conf): where a key made here is kept
+  /// Twelve characters nobody guesses, in three groups to read and type: xxxx-xxxx-xxxx.
+  static std::string new_key() {
+    unsigned char raw[12] = {};
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    const bool got = fd >= 0 && ::read(fd, raw, sizeof raw) == static_cast<ssize_t>(sizeof raw);
+    if (fd >= 0) ::close(fd);
+    if (!got) return "";
+    std::string k;
+    for (int i = 0; i < 12; ++i) {
+      if (i && i % 4 == 0) k += '-';
+      k += "abcdefghijklmnopqrstuvwxyz234567"[raw[i] & 31];
+    }
+    return k;
+  }
+  /// One line NAME=value of the duck's settings, the others as they are; the file for root only (the key is in it).
+  bool save_setting(const std::string& name, const std::string& value) {
+    std::string text, out;
+    read_file(conf_path, text);
+    bool found = false;
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      const std::string line = text.substr(at, end - at);
+      if (line.rfind(name + "=", 0) == 0) { out += name + "=" + value + "\n"; found = true; }
+      else if (!line.empty() || end < text.size()) out += line + "\n";
+      at = end + 1;
+    }
+    if (!found) out += name + "=" + value + "\n";
+    if (!write_file_atomic(conf_path, out)) return false;
+    chmod(conf_path.c_str(), 0600);
+    return true;
+  }
+  /// op "access" {tailscale}: how the duck is reached, and - with tailscale - the set-up that makes it reachable for
+  /// the devices of its owner's tailnet, started from the panel: kern-duck access-set --tailscale beside the daemon
+  /// (it installs Tailscale when the board has none, logs the board in, starts Serve), what it says kept in
+  /// <state>/access.log. Tailscale's login is a link its owner opens: the panel shows it as soon as Tailscale says it.
+  Value access(const Value& m) {
+    Value r = Value::object();
+    r.set("ok", true);
+    const std::string log_path = state_dir + "/access.log";
+    const char* tool = getenv("KERN_DUCK");
+    if (m["tailscale"].truthy()) {
+      if (access_busy()) { r.set("ok", false); r.set("error", "the set-up is running already"); return r; }
+      std::string out;
+      const std::string script = "KERN_ROBOT_CONF=" + shell_quote(conf_path) + " " + shell_quote(tool ? tool : "/usr/local/bin/kern-duck") + " access-set --tailscale > " +
+                                 shell_quote(log_path) + " 2>&1; echo \"KERN-ACCESS-DONE $?\" >> " + shell_quote(log_path);
+      write_file_atomic(log_path, "");
+      if (robotd_system::run({"sh", "-c", "( " + script + " ) > /dev/null 2>&1 &"}, out, 10) != 0) { r.set("ok", false); r.set("error", "the set-up did not start: " + robotd_system::trim(out)); return r; }
+      log("access", "info", "Tailscale: the set-up started");
+    }
+    const std::string said = robotd_system::slurp(log_path);
+    const std::size_t done = said.rfind("KERN-ACCESS-DONE ");
+    const bool started = !said.empty() || m["tailscale"].truthy();
+    r.set("busy", started && done == std::string::npos);
+    if (done != std::string::npos) {
+      // (finished: the duck's name in the tailnet, if it has one now, is in its settings)
+      std::string text;
+      read_file(conf_path, text);
+      for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        if (text.compare(at, 19, "KERN_ROBOT_ADDRESS=") == 0) address = text.substr(at + 19, end - at - 19);
+        at = end + 1;
+      }
+      r.set("done", true);
+      r.set("failed", address.empty());
+    }
+    // Tailscale's login link, while it waits for it to be opened
+    if (const std::size_t at = said.rfind("https://login.tailscale.com/"); at != std::string::npos && done == std::string::npos) {
+      std::size_t end = at;
+      while (end < said.size() && !std::isspace(static_cast<unsigned char>(said[end]))) ++end;
+      r.set("login", said.substr(at, end - at));
+    }
+    // (its last words, for the panel: what it is doing, or why it did not work)
+    std::string tail = done == std::string::npos ? said : said.substr(0, done);
+    while (!tail.empty() && (tail.back() == '\n' || tail.back() == ' ')) tail.pop_back();
+    if (tail.size() > 600) tail = tail.substr(tail.size() - 600);
+    r.set("said", tail);
+    r.set("address", address);
+    r.set("key", !key.empty());
+    return r;
+  }
+  bool access_busy() const {
+    const std::string said = robotd_system::slurp(state_dir + "/access.log");
+    return !said.empty() && said.find("KERN-ACCESS-DONE ") == std::string::npos;
+  }
+  static std::string shell_quote(const std::string& s) {
+    std::string q = "'";
+    for (char ch : s) { if (ch == '\'') q += "'\\''"; else q += ch; }
+    return q + "'";
+  }
+
+  /// op "secure" {on, renew}: the duck asks the devices of its network for its key from now on (or no more). The
+  /// device that says so gets the key - it is the one that hands it on (the panel's link for another device).
+  Value secure(const Value& m, Client& c) {
+    Value r = Value::object();
+    auto refuse = [&](const std::string& why) { r.set("ok", false); r.set("error", why); return r; };
+    const bool on = m["on"].truthy();
+    const std::string next = !on ? "" : key.empty() || m["renew"].truthy() ? new_key() : key;
+    if (on && next.empty()) return refuse("the duck could not make a key");
+    if (next != key) {
+      if (!save_setting("KERN_ROBOT_KEY", next)) return refuse("the duck's settings cannot be written: " + conf_path);
+      key = next;
+      for (Client& other : clients) other.keyed = false;   // (who had the old key says the new one)
+      log("access", "info", on ? "the duck asks the devices of its network for its key now" : "the duck asks for no key any more");
+    }
+    c.keyed = on;
+    r.set("ok", true);
+    r.set("key", key);
+    return r;
+  }
   std::string address;   // the name the tailnet's devices reach it by (KERN_ROBOT_ADDRESS), "" without Tailscale
   bool trusted(const Client& c) const { return key.empty() || c.local || c.keyed; }
   bool key_is(const std::string& said) const {
@@ -404,6 +515,10 @@ class Daemon {
   std::string power_action;
   f64 walked_s = 0, stood_s = 0, twist_mag = 0;
   // the gamepad on the duck itself (padd: a Bluetooth pad paired with the board, read as /dev/input/js*)
+  // Which one (KERN_ROBOT_PAD): "" the first of /dev/input/js0..3, a device's path that one, "none" none. A computer
+  // can have something that reports as a joystick without being a pad, at rest off its middle - and whatever is read
+  // here drives the duck.
+  std::string js_device;
   int js_fd = -1;
   std::string js_name;
   f64 js_retry = 0;
@@ -776,6 +891,10 @@ class Daemon {
     if (brain.on) {
       s.set("walk_ticks", static_cast<f64>(brain.ticks));
       s.set("driving", brain.driving);
+      // (told to go somewhere - by the panel's twist or a pad's stick: under velstand one network walks and stands, "walk" both times)
+      // (a stick counts from where the walker's controller takes it as touched: game/walker.cpp)
+      const bool pad_drives = mono_ms() < brain.pad_until && (std::fabs(brain.pad.move_x) > 0.05f || std::fabs(brain.pad.move_y) > 0.05f);
+      s.set("commanded", twist_mag > 0.02 || pad_drives);
       if (brain.pace.hz > 0) {
         s.set("tick_hz", brain.pace.hz);   // (the first second is the rise: no network yet)
         s.set("tick_ms", std::round(brain.pace.mean_ms * 10) / 10);
@@ -1181,7 +1300,7 @@ class Daemon {
     const std::string not_read = cal_unread.empty() ? "" : "the calibration file is not read: " + cal_unread;
     row("zero", "1 Servo zeros", zeros == kJoints, cal_unread.empty() ? std::to_string(zeros) + " of 15 calibrated" : not_read);
     row("imu", "2 IMU mounting", cal.imu_mount_verified, !cal_unread.empty() ? not_read : cal.imu_mount_verified ? "verified" : "not verified yet");
-    row("motion", "3 Written for the runtime", cal.motion_enabled, !cal_unread.empty() ? not_read : cal.motion_enabled ? "motion allowed" : "motion_enabled = false");
+    row("motion", "3 Motion allowed", cal.motion_enabled, !cal_unread.empty() ? not_read : cal.motion_enabled ? "the duck may move" : "not yet");
     row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
     row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
@@ -1360,11 +1479,12 @@ class Daemon {
   /// The pad paired with the board: its stick and buttons into the controller, as robotd's padd hands them on
   /// (the robot's buttons: A sit/stand, B pick, LB / RB kicks, Y roulade, X beak, back jump; LT chirp, RT wheee).
   void tick_joystick() {
+    if (js_device == "none") return;
     if (js_fd < 0) {
       if (mono_ms() < js_retry) return;
       js_retry = mono_ms() + 2000;
-      for (int k = 0; k < 4 && js_fd < 0; ++k) {
-        const std::string dev = "/dev/input/js" + std::to_string(k);
+      for (int k = 0; k < (js_device.empty() ? 4 : 1) && js_fd < 0; ++k) {
+        const std::string dev = js_device.empty() ? "/dev/input/js" + std::to_string(k) : js_device;
         js_fd = ::open(dev.c_str(), O_RDONLY | O_NONBLOCK);
         if (js_fd >= 0) {
           char name[128] = "";
@@ -2418,8 +2538,18 @@ class Daemon {
       c.out += "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
       return;
     }
-    // the duck's own Kern Studio: the deployed single file (install_robotd.sh: web/editor), else the module page
-    if (path == "/") { std::string probe; path = read_file(web + "/editor/index.html", probe) ? "/editor/index.html" : "/studio/index.html"; }
+    // The duck's own Kern Studio: the deployed single file (install_robotd.sh: web/editor), else the module page.
+    // "/" leads there - to its folder, not to its bytes under another address: what lies beside the page (the Micro
+    // Duck's networks, the Lehrer's module, its build) is addressed from the page's folder, and the Blueprints' classes
+    // and their compiler from the one beside it (web/generated). The browser keeps what follows # (the key).
+    if (path == "/") {
+      std::string probe;
+      // (what was asked goes along as it came, if it is nothing but printable characters: it becomes a header's line)
+      const bool plain = std::all_of(query.begin(), query.end(), [](char ch) { return ch > 0x20 && ch < 0x7f; });
+      const std::string to = std::string(read_file(web + "/editor/index.html", probe) ? "/editor/" : "/studio/") + (query.empty() || !plain ? "" : "?" + query);
+      c.out += "HTTP/1.1 302 Found\r\nLocation: " + to + "\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n";
+      return;
+    }
     if (path.back() == '/') path += "index.html";
     std::string body;
     const bool bad_path = path.find("..") != std::string::npos;
@@ -2432,8 +2562,11 @@ class Daemon {
     // to ask for and nothing that fails; not a cookie: that would hold for every port of this host.)
     if (path.size() >= 11 && path.compare(path.size() - 11, 11, "/index.html") == 0)
       if (const std::size_t head = body.find("<head>"); head != std::string::npos) body.insert(head + 6, "<script>window.kernDuck=true</script>");
+    // (the page's isolation only where a browser takes it - an origin it trusts: https, or the board itself, which is
+    // also where Tailscale Serve hands on; on plain http in the network it ignores the header and says so as an error)
+    const char* isolated = c.tls || c.local ? "\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp" : "";
     c.out += "HTTP/1.1 200 OK\r\nContent-Type: " + std::string(mime(path)) + "\r\nContent-Length: " + std::to_string(body.size()) +
-             "\r\nCache-Control: no-cache\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n\r\n" + body;
+             "\r\nCache-Control: no-cache" + isolated + "\r\n\r\n" + body;
   }
 
   void websocket(Client& c) {
@@ -2475,7 +2608,7 @@ class Daemon {
         } else {
           if (op == "telemetry") c.telemetry = m["on"].truthy();
           if (op == "twin") c.twin = m["on"].truthy();
-          reply = handle(m);
+          reply = op == "secure" ? secure(m, c) : op == "access" ? access(m) : handle(m);
           if (op == "hello" && reply["ok"].truthy()) {
             Value a = Value::object();
             a.set("key", key);            // (for the link to another device: who is here may drive the duck anyway)
@@ -2878,7 +3011,9 @@ static int where(int argc, char** argv) {
     std::printf("  http://%s:%s%s\n", a.c_str(), http.c_str(), tail.c_str());
     any = true;
   }
-  std::printf("  http://%s.local:%s%s\n      in the same network%s\n", host, http.c_str(), tail.c_str(), key.empty() ? "" : " - the link carries this duck's key");
+  std::printf("  http://%s.local:%s%s\n      in the same network%s\n", host, http.c_str(), tail.c_str(),
+              key.empty() ? " - open: anyone in it can drive the duck. Secure it in Kern Studio (Roboter, Connection), or: sudo kern-duck key"
+                          : " - the link carries this duck's key");
   if (!any) std::printf("      (the board has no address in a network yet)\n");
   if (!read) std::printf("\n(%s could not be read: run it as root - sudo kern-duck - to see the key in the links)\n", conf.c_str());
   return 0;
@@ -2895,6 +3030,8 @@ int main(int argc, char** argv) {
   // (from the environment - the service's EnvironmentFile -, not from the command line: a key there shows in the process list)
   if (const char* k = getenv("KERN_ROBOT_KEY")) d.key = k;
   if (const char* a = getenv("KERN_ROBOT_ADDRESS")) d.address = a;
+  if (const char* f = getenv("KERN_ROBOT_CONF")) d.conf_path = f;
+  if (const char* p = getenv("KERN_ROBOT_PAD")) d.js_device = p;
   int http_port = 8080;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -2913,8 +3050,21 @@ int main(int argc, char** argv) {
     else if (a == "--state") d.state_dir = next();
     else if (a == "--calibration") d.cal_path = next();
     else {
+      // (which one, first: a unit or a drop-in written for another daemon's options is found by this line)
+      if (a != "--help" && a != "-h") std::fprintf(stderr, "kern_robotd: unknown option %s\n", a.c_str());
       std::fprintf(stderr, "usage: kern_robotd [--port /dev/ttyUSB0 | --virtual] [--http 8080] [--https 8443] [--web dir] [--state dir] [--calibration file] [--policies dir] [--ssh-user radxa] [--camera cmd] [--audio dev] [--site url]\n");
       return 2;
+    }
+  }
+  if (d.conf_path.empty()) d.conf_path = d.is_virtual ? d.state_dir + "/kern-robot.conf" : "/etc/kern-robot.conf";
+  if (!getenv("KERN_ROBOT_KEY")) {
+    // (a key made from the panel since the service read its environment, or a daemon that has no service)
+    std::string text;
+    read_file(d.conf_path, text);
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      if (text.compare(at, 15, "KERN_ROBOT_KEY=") == 0) d.key = text.substr(at + 15, end - at - 15);
+      at = end + 1;
     }
   }
   if (long holder = 0; !take_the_duck(d.state_dir, holder)) {
@@ -2926,6 +3076,11 @@ int main(int argc, char** argv) {
                  "  Its log:     journalctl -u kern-robotd -f\n",
                  holder > 0 ? (" (pid " + std::to_string(holder) + ")").c_str() : "");
     return 3;
+  }
+  // (a set-up of the access that an earlier daemon started and did not see end - it ended with that daemon)
+  if (d.access_busy()) {
+    const std::string log_path = d.state_dir + "/access.log";
+    write_file_atomic(log_path, robotd_system::slurp(log_path) + "\nthe duck's daemon was restarted meanwhile\nKERN-ACCESS-DONE 1\n");
   }
   if (d.is_virtual) {
     d.virt = std::make_unique<VirtualBus>(Span<const u8>(kJointIds), true);

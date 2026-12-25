@@ -124,6 +124,61 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Link hinter `#key=` trägt – vorher durfte jeder im Netzwerk die Servos fahren, WLAN setzen und ssh-Schlüssel
    eintragen. Ein Befehl auf der Ente: `kern-duck` (Links und Stand, restart, log, update, access, key). Geprüft mit
    einem nachgestellten Tailscale und im Browser an der virtuellen Ente; an der echten Ente und mit einem echten
+   Tailnet nicht (`kern/docs/roboter.md`, „Zugang“). Gesichert wird aus dem Panel (24.12.2026; Chris: „Ich brauche
+   keine Befehle für die Ente … ein nahtloses System im Frontend“): Der Installer macht keinen Schlüssel mehr –
+   sonst hätte ein Update aus dem Panel (das alte Daemons ohne Argumente starten) das Studio ausgesperrt, das es
+   ausgelöst hat. Die Ente ist nach der Installation im Netzwerk offen, das Panel sagt es und sichert sie mit einem
+   Druck (`op: "secure"`: die Ente macht ihren Schlüssel, das Gerät behält ihn und gibt den Link weiter). Tailscale richtet
+   das Panel ein (ein Knopf unter Verbindung; die Anmeldung bei Tailscale ist ein Link, den das Panel zeigt) –
+   geprüft gegen ein nachgestelltes Tailscale, das auf seine Anmeldung wartet, nicht gegen ein echtes. Offen im
+   Frontend: die Messfahrt, die erste Installation auf einem leeren Board (braucht ein fertiges Image).
+   Die Karte im Roboter-Panel (24.12.2026; Chris: „nie klar, wie man sie startet“): ganz oben der Zustand der Ente in
+   einem Satz und drei Knöpfe – Start (steht auf und steht bereit), Stopp, Alle loslassen. `robot_panel_e2e.mjs` prüft
+   es an der virtuellen Ente (Start, Stopp, Loslassen, Start danach, Deutsch). Das Panel zeigt zuerst, was man mit
+   einer eingerichteten Ente braucht (acht Abschnitte); Einrichten und Werkzeuge (14 Abschnitte) warten hinter einem
+   Knopf, und ein Schritt des ersten Starts öffnet, was er braucht.
+   Der Gesamtablauf am Telefon (24.12.2026, Chris: „Prüf den gesamten flow auf reibungslosen Ablauf“), gemessen an
+   der virtuellen Ente mit dem Link des Installers (390×780): Das Panel kam als zugeklappte Zeile von 44 px am
+   unteren Rand, Karte und Start waren nicht zu sehen, und im Viewport stand die Stadt von Orb Run. Jetzt kommt das
+   Panel über den Link der Ente aufgeklappt, und die Seite der Ente zeigt das Level „Micro Duck“ (ein eigenes Level
+   der letzten Sitzung bleibt). „Bewegung freigegeben“ (vorher „Für die Laufzeit freigegeben“) ist ein Knopf des
+   ersten Starts, sobald Nullpunkte und IMU fertig sind; vorher änderte man dafür die Kalibrierdatei von Hand.
+   Laufen ohne einen Abschnitt zu öffnen: Die Karte bleibt beim Scrollen oben stehen (Stopp immer erreichbar) und
+   trägt, solange der Regler die Ente hat, einen Stick (ziehen: laufen und drehen; loslassen: stehen; Befehl `pad`
+   mit dem Loslassen des Daemons nach 0,5 s). Vorher lagen die Schieber dafür im zugeklappten Abschnitt „Laufen“.
+   Das Studio der Ente ist das veröffentlichte, ganz: Der Daemon lieferte die Seite unter `/` aus, und alles, was
+   die Seite neben sich sucht (Netze der Micro Duck, Modul des Lehrers, Icons), fragte sie darum an der falschen
+   Stelle (404); die Klassen der eingebauten Level und der Compiler waren gar nicht auf der Ente – Play hätte dort
+   auf einen Compiler gewartet, den es nicht gab. Jetzt führt `/` nach `/editor/` (302, mit Anfrage), und der
+   Installer spiegelt, was `robot/studio.txt` (CI: jede Datei mit SHA-256) nennt, geprüft gegen die Summe.
+   `robot_install_test.sh` prüft es (einmal geholt, geänderte Datei kommt, falsche Datei kommt nicht und wird
+   genannt), `robot_panel_e2e.mjs` an der Seite der Ente (nichts mit 4xx, Play startet sofort). Die Isolation der
+   Seite (COOP/COEP) sendet der Daemon nur, wo ein Browser sie annimmt (https, das Board selbst); im Netzwerk über
+   http meldete der Browser sie als Fehler. Nicht geprüft: auf dem Board selbst, wie lange das erste Holen dauert.
+   Das Gamepad am Board ist einstellbar (`KERN_ROBOT_PAD`: leer das erste `/dev/input/js*`, ein Pfad, `none`): Der
+   erste ganze Lauf von `robot_panel_e2e.mjs` in der CI schlug fehl – ab Start der Karte wurde der Ente Laufen
+   befohlen, bevor etwas berührt war, und „Gamepad“ hatte seinen Haken. Nachgestellt mit einer Pipe als Joystick,
+   dessen Stick in Ruhe nach vorn steht (`pad_on_the_board`, `robot_daemon_test.py`): genau dieses Bild; mit `none`
+   steht die Ente. Die Enten der Tests lesen kein Gamepad des Rechners; der Browser-Test nennt, welche Joysticks der
+   Rechner hat. Dass der Runner der CI so ein Gerät hat, zeigt erst dessen nächster Lauf.
+   Der zweite Lauf in der CI bestätigte es („this computer's joysticks: js0 (Microsoft Vmbus HID-compliant Mouse)“,
+   Karte und Stick dort grün) und scheiterte neu: Die Seite der Ente, aus dem Netzwerk über http geöffnet
+   (http://10.1.0.44), hatte in drei Minuten kein `window.KernStudio`. Ursache offen – lokal startet sie, auch mit
+   Build-SHA und einem `build.json` eines anderen Builds daneben; Ali meldete am selben Tag von der echten Ente über
+   http „Starting the engine“ ohne Ende. Der Test sagt seitdem, wohin die Seite ging, worauf sie keine Antwort
+   bekam, was sie protokollierte und zeigt (`watched`, `studioUp`).
+   Ein Drop-in, das den Befehl des Dienstes ersetzt (auf Chris' Ente `auto-rise.conf` eines geänderten Daemons mit
+   `--single-rise`: der veröffentlichte Daemon endete mit Exit 2, die Ente war offline), legt der Installer beiseite
+   (`/var/lib/kern-robot/set-aside`) und sagt es; der Daemon nennt eine unbekannte Option beim Namen.
+   `robot_install_test.sh` prüft beides.
+   Der Stick braucht eine Seite, die mindestens zweimal je Sekunde an die Reihe kommt (der Daemon lässt 0,5 s nach
+   der letzten Nachricht los – so gewollt: eine hängende Seite lässt die Ente stehen). Auf Software-GL gemessen
+   (zwei Kerne): 9 bis 14 Nachrichten in 1,1 bis 3,7 s statt zehn je Sekunde, die Ente läuft dort in Stücken;
+   `robot_panel_e2e.mjs` prüft darum am Daemon (eigene Verbindung), was der Ente gesagt wird. Auf einem Telefon mit
+   GPU ist es nicht gemessen. Außerdem: Der Schritt „Servo-Nullpunkte“ ist eine Liste von drei Dingen mit je einem
+   Knopf (vorher ein Absatz von 306 Zeichen), die Gangarten heißen, was sie tun („Ein Netz: läuft, steht, steht
+   auf“), und „Kopieren“ geht auch auf der http-Seite der Ente im eigenen Netzwerk (dort gibt es kein
+   `navigator.clipboard`; vorher tat der Knopf nichts und sagte nichts).
    Tailnet nicht (`kern/docs/roboter.md`, „Zugang“).
    Die IMU-Platine und ihr Platz (24.12.2026): Auf Chris' Ente meldete das Panel „IMU board: no answer“, obwohl
    die Platine (ID 200, Firmware 6.0, Modell 0.242 – „FT6“) auf einen Ping antwortet: Sie antwortet in der

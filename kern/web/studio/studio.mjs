@@ -254,7 +254,7 @@ class StudioPage {
     $("#trainerClose").onclick = () => this.runCommand({cmd: "trainer", open: false});
     // The real duck (docs/roboter.md): its daemon's panel, beside the Lehrer's
     this.robot = new RobotPanel({engine: this.engine, icon, toast: (text, actions, ms) => this.toast(text, actions, ms),
-      runCommand: c => this.runCommand(c), getState: () => this.state});
+      runCommand: c => this.runCommand(c), getState: () => this.state, unfold: () => this.setPanels?.(true)});
     this.initToolbar();
     this.initPanels();
     this.initInput();
@@ -264,6 +264,9 @@ class StudioPage {
     this.materials = this.engine.command({cmd: "materials"}).groups;
     this.renderMaterials();
     this.reopenLast();
+    // The duck's own Studio (window.kernDuck: the page a duck serves) opens on the duck: its simulation in the
+    // viewport - the Micro Duck's level -, unless this device has a level of its own from last time.
+    if (window.kernDuck && !this.reopened) this.engine.command({cmd: "new", template: "microDuck"});
     this.offerRestore();
     this.trainer.offerLegacy().catch(() => {});  // what the Lehrer's old page taught on this device
     requestAnimationFrame(t => this.frame(t));

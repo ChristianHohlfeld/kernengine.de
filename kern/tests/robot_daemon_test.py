@@ -17,6 +17,10 @@ import sys
 import tempfile
 import time
 
+# The ducks of this test read no gamepad of the computer they run on (KERN_ROBOT_PAD, pad_on_the_board below): what a
+# computer reports as a joystick would drive them.
+os.environ["KERN_ROBOT_PAD"] = "none"
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 KERN = os.path.dirname(HERE)
 FAILS = []
@@ -43,6 +47,7 @@ def urllib_get(port, path):
 
 class Ws:
     def __init__(self, port, tls=False, host="127.0.0.1"):
+        self.port = port
         self.s = socket.create_connection((host, port), timeout=10)
         if tls:
             import ssl
@@ -192,13 +197,19 @@ def access(exe):
     setting = lambda k: next((l.split("=", 1)[1] for l in open(conf).read().splitlines() if l.startswith(k + "=")), None)
     with open(conf, "w") as f:
         f.write("KERN_ROBOT_PORT=/dev/ttyUSB0\nKERN_ROBOT_HTTP=8080\nKERN_ROBOT_HTTPS=8443\n")
-    # no Tailscale on the board: the duck is reached in its own network, with a key of its own
+    # no Tailscale on the board: the duck is reached in its own network. No key is made behind its owner's back -
+    # the first device sets it up and secures it (the panel's "Secure it"), an update from the panel locks nobody out.
     r = subprocess.run([tool, "access-set"], capture_output=True, text=True, env=env)
-    key = setting("KERN_ROBOT_KEY") or ""
     import re
-    check(r.returncode == 0 and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", key) and setting("KERN_ROBOT_ADDRESS") == "" and
+    check(r.returncode == 0 and setting("KERN_ROBOT_KEY") is None and setting("KERN_ROBOT_ADDRESS") == "" and
           (os.stat(conf).st_mode & 0o777) == 0o600 and setting("KERN_ROBOT_PORT") == "/dev/ttyUSB0",
-          f"kern-duck access without Tailscale: a key of the duck's own, its settings for root only ({r.stderr.strip()[:80]})")
+          f"kern-duck access without Tailscale: in its network, no key made unasked, its settings for root only ({r.stderr.strip()[:80]})")
+    r = subprocess.run([tool], capture_output=True, text=True, env=env)
+    check(r.returncode == 0 and ".local:8080/\n" in r.stdout and "#key=" not in r.stdout and "anyone in it can drive the duck" in r.stdout and "Secure it in Kern Studio" in r.stdout,
+          "kern-duck says of an open duck that it is open, and where to secure it")
+    r = subprocess.run([tool, "key"], capture_output=True, text=True, env=env)
+    key = setting("KERN_ROBOT_KEY") or ""
+    check(r.returncode == 0 and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", key) and f"#key={key}" in r.stdout, "kern-duck key: the duck has a key, and the link carries it")
     # Tailscale on the board: served to the tailnet's devices under the board's name, the key stays the same
     with open(os.path.join(bins, "tailscale"), "w") as f:
         f.write(FAKE_TAILSCALE)
@@ -289,6 +300,137 @@ def access(exe):
             check(denied and through, "the camera's still asks for the key too")
             here = json.loads(urllib.request.urlopen(f"http://{mine}:{port}/robot/here", timeout=10).read())
             check(here["key"] is True, "the duck's page knows that this device needs the key")
+    finally:
+        d.terminate()
+        d.wait()
+
+    # Securing a duck from Kern Studio (the panel's "Secure it"): as installed it asks for no key - the first device
+    # sets it up. One op and it makes its key, keeps it in its settings, and the device that asked has it.
+    state2, conf2 = os.path.join(work, "state2"), os.path.join(work, "open.conf")
+    start2 = [exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--state", state2]
+    env2 = {k: v for k, v in os.environ.items() if k != "KERN_ROBOT_KEY"}
+    env2["KERN_ROBOT_CONF"] = conf2
+    with open(conf2, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    mine = own_address()
+    d = subprocess.Popen(start2, stdout=subprocess.PIPE, text=True, env=env2)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        first = Ws(port, host=mine or "127.0.0.1")
+        h = first.op("hello")
+        check(h["ok"] and h["access"]["key"] == "" and h["access"]["through"] == ("open" if mine else "board"), f"a duck as installed asks for no key ({h.get('access')})")
+        s = first.op("secure", on=True)
+        made = s.get("key", "")
+        check(s["ok"] and re.fullmatch(r"[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}", made) and "rows" in first.op("state"), f"secure: the duck makes its key, and the device that asked goes on ({s})")
+        check(open(conf2).read() == f"KERN_ROBOT_HTTP=8080\nKERN_ROBOT_KEY={made}\n" and (os.stat(conf2).st_mode & 0o777) == 0o600, "... and keeps it in its settings, for root only, the other settings as they were")
+        check(first.op("secure", on=True).get("key") == made, "... secured again: the same key")
+        if mine:
+            other = Ws(port, host=mine)
+            check(other.op("hello").get("need_key") is True and other.op("hello", key=made)["ok"], "another device of the network needs the key now, and has the duck with it")
+            again = first.op("secure", on=True, renew=True)
+            check(again["ok"] and again["key"] not in ("", made) and other.op("state").get("need_key") is True and "rows" in first.op("state"),
+                  "a new key: who had the old one says the new one, the device that made it goes on")
+            made = again["key"]
+    finally:
+        d.terminate()
+        d.wait()
+    # ... and it still asks after a restart (the key read from its settings, also without a service's environment)
+    d = subprocess.Popen(start2, stdout=subprocess.PIPE, text=True, env=env2)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        if mine:
+            late = Ws(port, host=mine)
+            check(late.op("hello").get("need_key") is True and late.op("hello", key=made)["ok"], "after a restart the duck still asks for its key")
+            off = late.op("secure", on=False)
+            check(off["ok"] and off["key"] == "" and Ws(port, host=mine).op("hello")["ok"] and f"KERN_ROBOT_KEY=\n" in open(conf2).read(), "secure off: the duck is open again")
+    finally:
+        d.terminate()
+        d.wait()
+
+# A board whose Tailscale is not logged in yet: "up" says the link to open and waits until its owner did
+# ($FAKE_OUT/logged-in stands for that), as the real one does; then it is in the tailnet under its name.
+FAKE_TAILSCALE_LOGIN = """#!/bin/sh
+in_tailnet() { [ -f "$FAKE_OUT/logged-in" ]; }
+case "$*" in
+  "status") in_tailnet || { echo "Logged out."; exit 1; }; echo "100.64.0.7  duck-test  linux  -"; exit 0 ;;
+  "up") printf '\\nTo authenticate, visit:\\n\\n\\thttps://login.tailscale.com/a/1a2b3c4d\\n\\n'
+        n=0; while ! in_tailnet && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done; in_tailnet || exit 1; echo "Success."; exit 0 ;;
+  "status --json") printf '{\\n  "Self": {\\n    "DNSName": "duck-test.tail0000.ts.net."\\n  }\\n}\\n'; exit 0 ;;
+  "serve status") echo "No serve config"; exit 0 ;;
+  serve*) echo "$*" >> "$FAKE_OUT/tailscale-serve"; exit 0 ;;
+esac
+"""
+
+def tailscale_from_the_panel(exe):
+    """Tailscale set up from Kern Studio (docs/roboter.md "Zugang"): op "access" {tailscale} starts the set-up beside the
+    daemon, hands Tailscale's login link to the panel, and the duck has its name in the tailnet when its owner logged
+    the board in - no console."""
+    work = tempfile.mkdtemp(prefix="robotd-tailscale-")
+    out, bins, conf = os.path.join(work, "out"), os.path.join(work, "bin"), os.path.join(work, "kern-robot.conf")
+    os.mkdir(out); os.mkdir(bins)
+    with open(os.path.join(bins, "tailscale"), "w") as f:
+        f.write(FAKE_TAILSCALE_LOGIN)
+    os.chmod(os.path.join(bins, "tailscale"), 0o755)
+    with open(conf, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("KERN_ROBOT_")}
+    env.update(PATH=bins + ":" + env["PATH"], FAKE_OUT=out, KERN_ROBOT_CONF=conf, KERN_DUCK=os.path.join(KERN, "tools", "kern-duck"), KERN_ROBOT_PAD="none")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", os.path.join(work, "state")], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        a = ws.op("access")
+        check(a["ok"] and a["busy"] is False and a["address"] == "" and a["key"] is False, f"access: the duck says how it is reached - not through a tailnet yet ({a})")
+        check(ws.op("access", tailscale=True)["ok"], "access with tailscale: the set-up starts")
+        seen = {}
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("login"):
+                break
+            time.sleep(0.1)
+        check(seen.get("login") == "https://login.tailscale.com/a/1a2b3c4d" and seen["busy"] is True, f"Tailscale's login link reaches the panel while Tailscale waits ({seen.get('login')})")
+        again = ws.op("access", tailscale=True)
+        check(again["ok"] is False and "running already" in again["error"], "a second start while it runs is refused")
+        open(os.path.join(out, "logged-in"), "w").close()   # (its owner opened the link and logged the board in)
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("done"):
+                break
+            time.sleep(0.1)
+        served = open(os.path.join(out, "tailscale-serve")).read().strip() if os.path.exists(os.path.join(out, "tailscale-serve")) else ""
+        check(seen.get("done") is True and seen.get("failed") is False and seen["address"] == "duck-test.tail0000.ts.net" and seen["busy"] is False and
+              served == "serve --bg --https=443 http://127.0.0.1:8080", f"logged in: Serve runs, the duck has its name in the tailnet ({seen.get('address')}, {served!r})")
+        check(Ws(port).op("hello")["access"]["address"] == "duck-test.tail0000.ts.net" and "KERN_ROBOT_ADDRESS=duck-test.tail0000.ts.net" in open(conf).read(),
+              "... the daemon gives the tailnet's link from now on, and it is in the duck's settings")
+    finally:
+        d.terminate()
+        d.wait()
+    # a board the set-up fails on (no Tailscale and no way to install it: the installer is not reachable): said, not hung
+    os.remove(os.path.join(bins, "tailscale"))
+    with open(os.path.join(bins, "curl"), "w") as f:
+        f.write("#!/bin/sh\necho 'curl: (6) Could not resolve host: tailscale.com' >&2\nexit 6\n")
+    os.chmod(os.path.join(bins, "curl"), 0o755)
+    with open(conf, "w") as f:
+        f.write("KERN_ROBOT_HTTP=8080\n")
+    # (only this folder and the shell's own tools: no tailscale of the computer this runs on)
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", os.path.join(work, "state-b")], stdout=subprocess.PIPE, text=True, env=dict(env, PATH=bins + ":/usr/bin:/bin"))
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        ws.op("access", tailscale=True)
+        for _ in range(100):
+            seen = ws.op("access")
+            if seen.get("done"):
+                break
+            time.sleep(0.1)
+        check(seen.get("done") is True and seen.get("failed") is True and seen["address"] == "" and "Could not resolve host" in seen["said"],
+              f"a set-up that fails says so with what was said, and the panel can try again ({seen.get('said', '')[-60:]!r})")
     finally:
         d.terminate()
         d.wait()
@@ -384,6 +526,51 @@ def imu_data_is_checked(exe):
                   f"... a sensor that stops under the controller ends it within a second, and says why ({s.get('walk_ended')})")
         finally:
             d.kill()
+
+
+def pad_on_the_board(exe):
+    """The gamepad on the board (KERN_ROBOT_PAD): the device named is read as a joystick and its stick drives the duck;
+    "none" reads none. Here the device is a pipe that speaks the joystick's events - one whose stick rests pushed
+    forward, as something that is no pad may report itself: the duck on its controller is told to walk by it, and
+    with "none" it stands."""
+    work = tempfile.mkdtemp(prefix="robotd-pad-")
+    pipe = os.path.join(work, "js")
+    os.mkfifo(pipe)
+    stick = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)   # (kept open: the daemon reads what is written, and no end of file)
+    forward = struct.pack("<IhBB", 0, -32767, 0x02 | 0x80, 1)   # js_event: time, value, type (axis, as the first report), number (axis 1: up is negative)
+
+    def duck(pad, name):
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", os.path.join(work, name)], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_ROBOT_PAD=pad))
+        d.stdout.readline()
+        return d, Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+
+    def told_to_walk(ws):
+        check(allow_motion(ws), "the calibration allows motion")
+        ws.op("walk", on=1, twist=[0, 0, 0])
+        time.sleep(4.5)   # (the rise, and the two seconds after which the daemon looks for its pad)
+        seen = [bool(ws.op("state").get("commanded")) for _ in range(5) if time.sleep(0.2) is None]
+        pad = ws.op("pad_state")
+        gamepad = next(c for c in ws.op("system")["checklist"] if c["key"] == "pad")["done"]
+        ws.op("walk", on=0)
+        return seen, pad, gamepad
+
+    os.write(stick, forward)
+    d, ws = duck(pipe, "state-read")
+    try:
+        seen, pad, gamepad = told_to_walk(ws)
+        check(pad["connected"] and pad["axes"][1] == -1 and all(seen) and gamepad,
+              f"the device named as the board's gamepad is read, and its stick drives the duck (told to walk {seen}, {pad}, the first start's gamepad {gamepad})")
+    finally:
+        d.kill()
+    os.write(stick, forward)
+    d, ws = duck("none", "state-none")
+    try:
+        seen, pad, gamepad = told_to_walk(ws)
+        check(not pad["connected"] and not any(seen) and not gamepad, f"with none the duck reads no gamepad and stands (told to walk {seen}, {pad}, gamepad {gamepad})")
+    finally:
+        d.kill()
+    os.close(stick)
 
 
 def allow_motion(ws):
@@ -559,6 +746,73 @@ def calibration_files(exe):
         done(d, (master, slave))
 
 
+def calibrates_itself(exe):
+    """The duck finds its joint zeros and its IMU's mounting by itself (docs/selbstkalibrierung.md): lying on its back
+    it presses each joint against both ends, stood on its feet it reads gravity again. The virtual duck has a body for
+    it: ends where the model's are, zeros and a mounting that are off. Nothing is written unless every check holds."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none", KERN_VIRTUAL_IMU="first"))
+    ids = [20, 21, 22, 23, 24, 30, 31, 32, 33, 10, 11, 12, 13, 14]   # the model's 14 joints
+    errors = [6, -9, 4, 12, -7, 15, -3, 0, 5, -11, 2, 8, -14, 10]
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        text = lambda: ws.op("calibration")["text"]
+
+        def until(phases, limit=60):
+            t0 = time.time()
+            while time.time() - t0 < limit:
+                s = ws.op("self_calib")["self_calib"]
+                if s["phase"] in phases:
+                    return s
+                time.sleep(0.05)
+            return s
+
+        factory = text()
+        ws.op("virtual_body", errors=errors, lying="back", imu_deg=12)
+        check(ws.op("self_calib", do="start", fast=1)["ok"], "the self-calibration starts on a duck that was never calibrated")
+        s = ws.op("state")
+        no = [ws.op("walk", on=1, twist=[0, 0, 0]), ws.op("official", key="stand"), ws.op("self_calib", do="start")]
+        check(s["self_calib"]["phase"] == "joints" and all(not r["ok"] and "calibrating itself" in r["error"] or "is running" in r["error"] for r in no), f"while it runs nothing else moves the duck ({[r.get('error') for r in no]})")
+        s = until(("stand", "failed"))
+        check(s["phase"] == "stand" and all(j["result"] == ("kept" if j["id"] == 32 else "good") for j in s["joints"]) and all(abs(j["deg"] - e) < 0.3 for j, e in zip(s["joints"], errors)),
+              f"lying on its back it finds how far each joint is off, and leaves the head's turn alone ({s.get('text')}, {[j['deg'] for j in s['joints']]})")
+        check(text() == factory, "... and nothing is written before it has stood")
+        ws.op("virtual_body", lying="standing", imu_deg=12)
+        s = until(("done", "failed"))
+        check(s["phase"] == "done" and abs(s["mount_deg"] - 12) < 0.3 and s["check_deg"] < 0.3, f"stood on its feet it finds the IMU's mounting and is done ({s.get('text')}, {s.get('mount_deg')} deg)")
+        zeros = {int(b.split("id = ")[1].split("\n")[0]): (int(b.split("zero_raw = ")[1].split("\n")[0]), int(b.split("direction = ")[1].split("\n")[0])) for b in text().split("[[joints]]")[1:]}
+        off = [abs((zeros[i][0] - 2048) * zeros[i][1] * 360 / 4096 - e) for i, e in zip(ids, errors)]
+        check(max(off) < 0.3 and zeros[32][0] == 2048 and "motion_enabled = true" in text() and "imu_mount_verified = true" in text(), f"written: each zero where the joint's is, the duck may move (furthest off {max(off):.2f} deg)")
+        g = ws.op("state")["imu"]["gravity"]
+        check(abs(g[2] + 1) < 0.01 and abs(g[0]) < 0.04 and abs(g[1]) < 0.01, f"... and the IMU reads down as down ({g})")
+        before = text()
+        # a joint that stops halfway: said which, released, nothing written
+        ws.op("virtual_body", errors=[0] * 14, lying="standing", imu_deg=12)
+        no = ws.op("self_calib", do="start", fast=1)
+        check(not no["ok"] and "on its back" in no["error"], f"a duck whose IMU is right and that does not lie on its back: not started ({no.get('error')})")
+        ws.op("virtual_body", errors=errors, block=3, lying="back", imu_deg=12)
+        check(ws.op("self_calib", do="start", fast=1)["ok"], "one that lies on its back is")
+        s = until(("stand", "done", "failed"))
+        check(s["phase"] == "failed" and "left_knee" in s["text"] and "left_ankle" not in s["text"] and text() == before and ws.op("state")["halted"], f"a joint that something blocks: named, released, nothing written ({s.get('text')})")
+        # the emergency stop
+        ws.op("self_calib", do="start")
+        time.sleep(0.5)
+        ws.op("estop")
+        s = until(("failed",))
+        check(s["phase"] == "failed" and text() == before and not any(r.get("torque") for r in ws.op("state")["rows"]), "Release all ends it at once, nothing written")
+        # nobody watching: it does not go on alone
+        ws.op("self_calib", do="start")
+        ws.s.close()
+        time.sleep(0.5)
+        ws = Ws(ws.port)
+        s = ws.op("self_calib")["self_calib"]
+        check(s["phase"] == "failed" and "no page" in s["text"], f"with no page connected it ends ({s.get('text')})")
+        check(s["undo"] and ws.op("self_calib", do="undo")["ok"] and text() == factory and not ws.op("self_calib")["self_calib"]["undo"], "undo brings back the calibration before it")
+    finally:
+        d.kill()
+
+
 def main():
     if "--keys" in sys.argv:   # (sudo python3 robot_daemon_test.py --keys path/to/kern_robotd: the one check that needs root)
         if os.geteuid() != 0:
@@ -575,6 +829,7 @@ def main():
     drives(exe)
     imu_board_places(exe)
     imu_data_is_checked(exe)
+    pad_on_the_board(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
     env = dict(os.environ, PATH=fake_bin + os.pathsep + os.environ["PATH"], FAKE_OUT=fake_out)
@@ -1033,7 +1288,9 @@ def main():
         os.close(master)
         os.close(slave)
     access(exe)
+    tailscale_from_the_panel(exe)
     calibration_files(exe)
+    calibrates_itself(exe)
     print(f"{len(FAILS)} failures")
     return 1 if FAILS else 0
 

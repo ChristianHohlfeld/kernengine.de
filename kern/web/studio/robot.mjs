@@ -13,6 +13,7 @@ import {tr, escHtml} from "./game.mjs";
 
 /** The address of the duck last connected to (this device). */
 const ROBOT_ADDRESS = "kern-studio.robot-address.v1";
+const ROBOT_TOOLS = "kern-studio.robot-tools.v1";  // "1": setting up and tools are shown
 const ROBOT_KEYS = "kern-studio.robot-keys.v1";   // {address: the duck's key} - what a link with #key= brought, kept on this device
 /** The servos in Pollen's order (JOINT_IDS) and what they are. */
 const ROBOT_IDS = [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14];
@@ -27,9 +28,13 @@ const ROBOT_IMU_STEPS = [["still", "Stand still (3 s, hands off)"], ["fwd", "Til
  *  with the section of this panel that does it and what to do there. */
 const ROBOT_INSTALL = "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace";
 const ROBOT_START = {
-  zero: ["zero", "First the directions: in Servos hold all, then press + in each row - the joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"), else flip it with ±. Then put the duck into its zero pose by hand (legs straight, head level), select all servos and write the zeros."],
+  // (a step of several things to do is a list, and it may open more than one section: [section, label] each)
+  zero: ["zero", ["Directions first: under Servos press Hold all, then + in each row. The joint must turn as the puppet does (Lehrer, \"Puppet follows the duck\"); if not, flip it with ±.",
+                  "Press Release all and put the duck into its zero pose by hand: legs straight, head level.",
+                  "Under Zero calibration: Select all, then Calibrate selected."],
+         [["servos", "Open Servos"], ["zero", "Open Zero calibration"]]],
   imu: ["imu", "Record the five poses (still, forward, back, left, right), solve, and write the mount."],
-  motion: ["file", "With zeros and IMU done: read the calibration file, set motion_enabled = true and save."],
+  motion: ["file", "Zeros and IMU are done: one press allows the duck to move on its controller (motion_enabled in its calibration file)."],
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
   stood: ["walk", "Hold the duck up or put it on a stand, press Walk without a command: it rises and stands for 3 seconds."],
@@ -43,10 +48,31 @@ const robotStore = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } },
 };
 
+/** Text onto the clipboard - also from a page the browser does not count as secure (a duck's page in its own
+ *  network, http): there it has no navigator.clipboard, and the copy command on a marked field does it. Says whether
+ *  the text is there. */
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* refused: the other way */ }
+  }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = "position:fixed;left:0;top:0;width:1px;height:1px;opacity:0";
+  document.body.appendChild(field);
+  field.select();
+  field.setSelectionRange(0, text.length);
+  let copied = false;
+  try { copied = document.execCommand("copy"); } catch { copied = false; }
+  field.remove();
+  return copied;
+}
+
 export class RobotPanel {
   /** engine: the Studio's engine (its commands drive the Lehrer's puppet); toast(text); runCommand(c); getState(). */
-  constructor({engine, icon, toast, runCommand, getState}) {
+  constructor({engine, icon, toast, runCommand, getState, unfold}) {
     this.engine = engine;
+    this.unfold = unfold;   // (the page's: its sheet unfolded, where the panel is one)
     this.icon = icon;
     this.toast = toast;
     this.runCommand = runCommand;
@@ -87,7 +113,9 @@ export class RobotPanel {
     if (!address) return;
     robotStore.set(ROBOT_ADDRESS, address);
     // (after the page's own start: the panel belongs to a Studio that is up)
-    setTimeout(() => { if (!this.open) this.toggle(true); else this.connect(address); }, 0);
+    // (... and unfolded: on a phone the panel is a sheet, and folded it is one line at the bottom - who opened the
+    // duck's link came for the duck)
+    setTimeout(() => { if (!this.open) this.toggle(true); else this.connect(address); this.unfold?.(); }, 0);
   }
 
   keys() { try { return JSON.parse(robotStore.get(ROBOT_KEYS) || "{}") || {}; } catch { return {}; } }
@@ -101,7 +129,7 @@ export class RobotPanel {
     if (open && !this.built) this.build();
     if (open && !this.ws) this.connect(this.el.rbAddress.value || this.defaultAddress());
     if (this.ws?.readyState === 1) this.call("telemetry", {on: open});
-    if (!open) this.padOff();
+    if (!open) { this.padOff(); this.stickDrop?.(); }
   }
 
   /** The duck's own Studio (served by kern_robotd, http 8080 or https 8443) speaks to it on its own origin;
@@ -158,7 +186,9 @@ export class RobotPanel {
       if (!info.ok) return;
       this.el.rbKeyRow.hidden = true;
       this.info = info;
+      this.tsPoll = 0;
       this.renderShare();
+      this.call("access").then(state => { if (state.busy || state.failed) this.renderTailscale(state); });   // (a set-up under way, or one that did not work)
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.calShown(info.calibration, info.calibration_unread);
       // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
@@ -233,25 +263,146 @@ export class RobotPanel {
     this.el.rbKey.value = "";
   }
 
+  /** Tailscale from the panel: one press sets it up on the board (the duck installs it when it has none, and starts
+   *  Serve); Tailscale's own login is a link to open, shown as soon as Tailscale says it. `state`: the daemon's
+   *  answer to op "access" - none: as the connection found it. */
+  renderTailscale(state) {
+    const el = this.el;
+    if (!el?.rbTs) return;
+    clearTimeout(this.tsPoll);
+    const a = this.info?.access;
+    el.rbTs.hidden = !a;
+    if (!a) return;
+    if (state?.ok === false) { this.toast(state.error || tr("That did not work."), [], 6000); state = null; }
+    if (state?.address && state.address !== a.address) {
+      a.address = state.address;
+      this.renderShare();
+      this.toast(tr("The duck is reached from anywhere now, by the devices of your tailnet."));
+    }
+    const busy = !!state?.busy, lines = (state?.said || "").split("\n").filter(Boolean);
+    el.rbTsGo.hidden = busy || !!a.address;
+    el.rbTsLogin.hidden = !(busy && state.login);
+    if (state?.login) el.rbTsLogin.href = state.login;
+    el.rbTsNote.classList.toggle("bad", !!state?.failed);
+    el.rbTsNote.textContent =
+      a.address ? tr("From anywhere, for the devices of your tailnet - the first link below.")
+      : busy ? (state.login ? tr("Tailscale waits for you: open the link and log the board in to your tailnet.") : `${tr("Setting up Tailscale on the board ...")} ${lines.at(-1) || ""}`)
+      : state?.failed ? `${tr("Tailscale is not set up yet:")} ${lines.slice(-3).join(" · ")}`
+      : tr("With Tailscale the duck is reached from anywhere, by your devices only, and asks for no key. One press sets it up on the board.");
+    if (busy) this.tsPoll = setTimeout(async () => { if (this.info) this.renderTailscale(await this.call("access")); }, 2000);
+  }
+
   /** The link to this duck for another device: what to open there - nothing to install, nothing to type. */
   renderShare() {
     const box = this.el?.rbShare;
     if (!box) return;
     const a = this.info?.access;
     box.hidden = !a;
+    this.el.rbAccess.hidden = !a;
     if (!a) return;
+    // (an open duck: anyone in its network can drive it - one press secures it, from here)
+    this.el.rbAccessNote.textContent = tr(a.key ? "Secured: in its network the duck asks for its key. The link below carries it."
+                                               : "Open: anyone in the duck's network can drive it. Secure it - this device keeps the key and gives the link for others.");
+    this.el.rbAccessNote.classList.toggle("bad", !a.key);
+    this.el.rbSecure.hidden = !!a.key;
+    this.el.rbNewKey.hidden = !a.key;
+    if (!this.tsPoll) this.renderTailscale();
     const links = [];
     if (a.address) links.push([`https://${a.address}/`, tr("from anywhere, for the devices of your tailnet")]);
     if (this.own && location.protocol === "http:") links.push([`${location.origin}/${a.key ? "#key=" + encodeURIComponent(a.key) : ""}`, tr("in the same network")]);
     box.innerHTML = links.length ? `<p class="tr-note">${escHtml(tr("This duck on another device - open:"))}</p>` +
       links.map(([url, note], i) => `<div class="rb-link"><code>${escHtml(url)}</code><span class="dim">${escHtml(note)}</span><button class="btn small" data-link="${i}" type="button">${escHtml(tr("Copy"))}</button></div>`).join("") : "";
-    for (const b of box.querySelectorAll("[data-link]")) b.onclick = () => navigator.clipboard?.writeText(links[+b.dataset.link][0]).then(() => this.toast(tr("Link copied")), () => {});
+    for (const b of box.querySelectorAll("[data-link]")) b.onclick = async () => this.toast(tr(await copyText(links[+b.dataset.link][0]) ? "Link copied" : "Could not copy: mark the link and copy it by hand."));
   }
 
   status(text, bad = false) {
     if (!this.el) return;
     this.el.rbStatus.textContent = text;
     this.el.rbStatus.classList.toggle("bad", bad);
+    this.renderCard();
+  }
+
+  /** The card at the top: the duck in one sentence - what it does now, or what it waits for. */
+  renderCard() {
+    const el = this.el;
+    if (!el?.rbCard) return;
+    const m = this.info ? this.last || {} : {};
+    let state, level = "off";
+    if (!this.info) {
+      state = this.ws ? tr("Connecting ...") : el.rbStatus.textContent || tr("Not connected.");
+    } else if (m.battery_v && m.battery_v < 6.6 && !m.walking) {
+      state = tr("The battery is empty: charge it before the duck moves."), level = "bad";
+    } else if (m.walking) {
+      const doing = {rise: "Rises ...", stand: "Stands. Ready to walk.", walk: "Walks.", limp_fall: "Fell. It gets up by itself.", held: "Lifted: it waits until it is put down.",
+                     learner: "Walks.", waiting: "Stands: its network is not loaded."}[m.driving];
+      // (one network walks and stands - "walk" both times: it walks when it is told to go somewhere)
+      state = m.driving === "walk" && !m.commanded ? tr("Stands. Ready to walk.") : doing ? tr(doing) : `${tr("Does:")} ${m.driving || ""}`;
+      level = m.driving === "limp_fall" ? "bad" : "on";
+      if (m.tick_hz && (m.tick_hz < 48 || m.tick_worst_ms > 20)) state += " " + tr("Its controller runs too slow on this board."), level = "bad";
+    } else if (m.halted) {
+      state = tr("Everything released: the servos are free. Start holds them again."), level = "idle";
+    } else if (m.walk_ended && m.walk_ended !== "stopped") {
+      state = `${tr("Stopped:")} ${tr(m.walk_ended)}`, level = "bad";
+    } else {
+      const held = (m.rows || []).some(r => r.torque);
+      state = tr(held ? "Stands still (servos held). Start: it rises and stands on its controller." : "Servos free. Start: it rises and stands on its controller.");
+      level = "idle";
+    }
+    // (what is still to set up before it may move - the daemon's own condition: the IMU's mount verified and motion
+    // allowed in the calibration file)
+    const open = this.info && !m.walking ? (this.overview?.checklist || []).filter(c => !c.done && ["imu", "motion"].includes(c.key)).length : 0;
+    if (open) state = tr("Set it up first: the open steps under First start."), level = "idle";
+    el.rbCardName.textContent = this.info ? `${this.info.virtual ? tr("Virtual duck") : tr("Duck")} · ${this.address}` : tr("Duck");
+    el.rbCardBattery.textContent = this.info && m.battery_v ? `${m.battery_v.toFixed(1)} V · ${Math.round(m.battery_pct)} %` : "";
+    el.rbCardState.textContent = state;
+    el.rbCardState.classList.toggle("bad", level === "bad");
+    el.rbDot.className = "rb-dot " + level;
+    el.rbGo.disabled = !this.info || !!m.walking || open > 0;
+    el.rbHalt.disabled = !this.info || !m.walking;
+    el.rbFree.disabled = !this.info;
+    // (the stick: while the controller has the duck)
+    const drives = !!this.info && !!m.walking;
+    if (!drives) this.stickDrop?.();
+    el.rbStick.hidden = el.rbStickNote.hidden = !drives;
+    el.rbCard.classList.toggle("driving", drives);
+  }
+
+  /** The card's stick: up and down is forward and back, left and right turns - the deflections of a gamepad's stick,
+   *  sent as one (op "pad", ten times a second while it is held; the daemon lets go 0.5 s after the last one, so a
+   *  page that is gone does not leave the duck walking). Letting go sends the stick's rest: the duck stands. */
+  initStick() {
+    const pad = this.el.rbStick, knob = this.el.rbKnob;
+    let finger = null, x = 0, y = 0, timer = null;
+    const send = () => { if (this.ws?.readyState === 1) this.call("pad", {x, y}); };
+    const place = e => {
+      const r = pad.getBoundingClientRect(), reach = r.width / 2 - 22;   // (the knob's way: the pad less the knob)
+      let dx = (e.clientX - r.left - r.width / 2) / reach, dy = (r.top + r.height / 2 - e.clientY) / reach;
+      const far = Math.hypot(dx, dy);
+      if (far > 1) dx /= far, dy /= far;
+      knob.style.transform = `translate(${(dx * reach).toFixed(1)}px, ${(-dy * reach).toFixed(1)}px)`;
+      const rest = v => Math.abs(v) < 0.15 ? 0 : v;   // (a touch on its middle is not a command)
+      x = rest(dx); y = rest(dy);
+    };
+    const drop = () => {
+      if (finger == null) return;
+      finger = null; x = y = 0;
+      clearInterval(timer); timer = null;
+      knob.style.transform = "";
+      pad.classList.remove("held");
+      send();
+    };
+    pad.addEventListener("pointerdown", e => {
+      if (finger != null || !this.walking) return;
+      finger = e.pointerId;
+      try { pad.setPointerCapture(finger); } catch { /* the pointer is gone already */ }
+      pad.classList.add("held");
+      place(e); send();
+      timer = setInterval(send, 100);
+      e.preventDefault();
+    });
+    pad.addEventListener("pointermove", e => { if (e.pointerId === finger) place(e); });
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) pad.addEventListener(end, e => { if (e.pointerId === finger) drop(); });
+    this.stickDrop = drop;
   }
 
   log(m, render = true) {
@@ -284,6 +435,8 @@ export class RobotPanel {
       el.rbImuCount.textContent = m.imu_recording ? `${m.imu_recording}: ${m.imu_samples} readings` : "";
       el.rbHalted.hidden = !m.halted;
     }
+    this.last = m;
+    this.renderCard();
     this.renderRows();
     if (this.mirror) this.mirrorPose();
   }
@@ -319,6 +472,18 @@ export class RobotPanel {
     const field = (label, editor) => `<div class="f"><label>${label}</label><div class="v">${editor}</div><span></span></div>`;
     const range = (id, min, max, step) => `<input type="range" class="tr-range" id="${id}" min="${min}" max="${max}" step="${step}" value="0"><output class="tr-out" id="${id}Out">0</output>`;
     this.host.innerHTML =
+      // The duck in one look and three buttons: what it does now, Start (it rises and stands, ready to walk), Stop
+      // (it stands where it is), Release all (every servo free at once). Everything below is setting up and tools.
+      // The card stays at the panel's top while the panel scrolls: Stop and Release all are always under the finger.
+      // While the controller has the duck it carries a stick: drag it and the duck walks and turns, let go and it
+      // stands - the page's gamepad (op "pad": a page that stops sending lets go after half a second).
+      `<div class="rb-top"><div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
+      `<p class="rb-card-state" id="rbCardState" data-i18n-skip></p>` +
+      `<div class="rb-drive"><div class="rb-stick" id="rbStick" title="Drag: the duck walks and turns. Let go: it stands." hidden><span id="rbKnob"></span></div>` +
+      `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
+      `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
+      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
+      `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
@@ -326,6 +491,10 @@ export class RobotPanel {
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
         `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
+        `<div id="rbAccess" hidden><p class="tr-note" id="rbAccessNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbSecure" type="button">Secure it</button>` +
+        `<button class="btn small" id="rbNewKey" type="button" title="Every device in the network needs the new link afterwards">New key</button></div></div>` +
+        `<div id="rbTs" hidden><p class="tr-note" id="rbTsNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbTsGo" type="button">Reach it from anywhere (Tailscale)</button>` +
+        `<a class="btn small go" id="rbTsLogin" target="_blank" rel="noopener" hidden>Log the board in to your tailnet</a></div></div>` +
         `<div id="rbShare" data-i18n-skip hidden></div>` +
         `<p class="tr-note" id="rbStatus"></p><p class="tr-note dim" id="rbCal" data-i18n-skip></p><p class="tr-note" id="rbBattery" data-i18n-skip></p>`) +
       sec("servos", "Servos",
@@ -362,7 +531,7 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">velstand (walks and stands)</option><option value="alpha">alpha_walking + alpha_stand</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">One network: walks, stands, gets up (velstand)</option><option value="alpha">Two networks: one walks, one gets up (alpha)</option></select>`) +
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on; with alpha only while it stands)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
@@ -431,14 +600,54 @@ export class RobotPanel {
         `<textarea id="rbFile" class="rb-file" spellcheck="false" data-i18n-skip></textarea>` +
         `<div class="tr-buttons"><button class="btn small" id="rbLoad" type="button">Read</button><button class="btn small" id="rbSave" type="button">Save</button></div>`, true) +
       sec("log", "Log", `<div id="rbLog" class="rb-logs" data-i18n-skip></div>`, true);
+    // What one uses with a duck that is set up comes first: the card, the first start, the connection, walking, the
+    // gamepad, camera, sound, updates, power. Everything for setting up and looking inside - servos, zeros, IMU,
+    // registers, Wi-Fi, logs ... - stays behind one button ("Setting up and tools"); a step of the first start that
+    // needs one of them opens it (go()).
+    const everyday = ["start", "link", "walk", "pad", "camera", "audio", "update", "power"];
+    const tools = [...this.host.querySelectorAll(".sec")].filter(s => !everyday.includes(s.dataset.rsec));
+    for (const id of everyday) this.host.append(this.host.querySelector(`[data-rsec="${id}"]`));
+    const more = document.createElement("button");
+    more.type = "button";
+    more.id = "rbMore";
+    more.className = "btn rb-more";
+    this.host.append(more);
+    for (const t of tools) { t.classList.add("tool"); this.host.append(t); }
+    this.showTools = on => {
+      this.host.classList.toggle("all", on);
+      robotStore.set(ROBOT_TOOLS, on ? "1" : "");
+      more.textContent = on ? tr("Hide setting up and tools") : `${tr("Setting up and tools")} (${tools.length})`;
+    };
+    more.onclick = () => this.showTools(!this.host.classList.contains("all"));
+    this.showTools(robotStore.get(ROBOT_TOOLS) === "1");
     this.el = {};
     for (const n of this.host.querySelectorAll("[id]")) this.el[n.id] = n;
     for (const h of this.host.querySelectorAll(".sec-head")) h.onclick = () => h.parentElement.classList.toggle("closed");
     const el = this.el;
     el.rbAddress.value = this.defaultAddress();
     el.rbConnect.onclick = () => { this.takeKey(); this.connect(el.rbAddress.value); };
+    // Securing the duck: it makes its key, this device gets it and hands it on (the link below).
+    const secure = async renew => {
+      const r = await this.act("secure", {on: 1, renew: renew ? 1 : 0});
+      if (!r.ok) return;
+      this.keep(this.address, r.key);
+      if (this.info?.access) this.info.access.key = r.key;
+      this.renderShare();
+      this.toast(tr(renew ? "The duck has a new key. Other devices need the new link." : "Secured: devices in its network need the duck's key now. This device has it."));
+    };
+    el.rbTsGo.onclick = async () => { this.renderTailscale(await this.call("access", {tailscale: 1})); };
+    el.rbSecure.onclick = () => secure(false);
+    el.rbNewKey.onclick = () => secure(true);
     el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };
     el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
+    el.rbGo.onclick = async () => {
+      // (after everything was released the servos are held again first - where they are, no jump -, as a person would)
+      if (this.halted && !(await this.act("torque", {on: 1}, r => this.reportTorque(r))).ok) return;
+      this.act("walk", {on: 1, twist: [0, 0, 0]});
+    };
+    el.rbHalt.onclick = () => { this.stickDrop?.(); el.rbWalkStop.onclick(); };
+    this.initStick();
+    el.rbFree.onclick = () => this.act("estop");
     el.rbHoldAll.onclick = () => this.act("torque", {on: 1}, r => this.reportTorque(r));
     el.rbRelease.onclick = () => this.act("estop");
     el.rbStop.onclick = () => this.act("stop");
@@ -860,7 +1069,7 @@ export class RobotPanel {
     if (!this.el) return;
     const on = !!this.info;
     for (const b of this.host.querySelectorAll("button")) {
-      if (b.id === "rbConnect" || b.id === "rbTrust" || b.dataset.go || b.dataset.copy != null || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
+      if (b.id === "rbConnect" || b.id === "rbTrust" || b.id === "rbMore" || b.dataset.go || b.dataset.copy != null || b.dataset.jog || b.dataset.hold != null || b.dataset.dir || b.dataset.imu) continue;
       b.disabled = !on;
     }
     for (const b of this.host.querySelectorAll("[data-imu]")) b.disabled = !on;
@@ -869,6 +1078,7 @@ export class RobotPanel {
     this.renderMotions();
     this.renderRows(true);
     this.renderStart();
+    this.renderCard();
   }
 
   // ---- the first start ----
@@ -876,8 +1086,22 @@ export class RobotPanel {
   go(section) {
     const sec = this.host.querySelector(`[data-rsec="${section}"]`);
     if (!sec) return;
+    if (sec.classList.contains("tool")) this.showTools(true);
     sec.classList.remove("closed");
     sec.scrollIntoView({block: "start", behavior: "smooth"});
+  }
+
+  /** The first start's "Motion allowed": the duck's calibration file says that it may move on its controller
+   *  (motion_enabled) - written here, by one press, in place of editing the file by hand. */
+  async allowMotion() {
+    const file = await this.call("calibration");
+    if (!file.ok) return this.toast(file.error || tr("That did not work."), [], 6000);
+    if (!/motion_enabled\s*=\s*false/.test(file.text)) return this.system();
+    const saved = await this.act("save_calibration", {text: file.text.replace(/motion_enabled\s*=\s*false/, "motion_enabled = true")});
+    if (!saved.ok) return;
+    this.el.rbFile.value = saved.text;
+    this.toast(tr("The duck may move now: Start is on the card above."));
+    this.system();
   }
 
   renderStart() {
@@ -894,13 +1118,15 @@ export class RobotPanel {
       `<p class="tr-note">${escHtml(tr("Open the link the installer printed at its end, on this device (on the duck: sudo kern-duck shows it again). It is the duck's own Kern Studio and connects by itself."))}</p><div class="tr-buttons">${open("link")}</div>`, !on && known);
     let next = on;   // the first step not done yet is the next one
     for (const c of list) {
-      const [section, hint] = ROBOT_START[c.key] || [];
+      const [section, hint, doors = [[section, "Open"]]] = ROBOT_START[c.key] || [];
+      const how = Array.isArray(hint) ? `<ol class="rb-how">${hint.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol>` : `<p class="tr-note">${escHtml(tr(hint || ""))}</p>`;
       if (!section) continue;
       const mine = next && !c.done && c.key !== "pad";   // (the gamepad is optional: it never holds the others up)
       if (mine) next = false;
       let body = "";
       if (c.key === "weight") body = this.weightHtml(mine || !c.done);
-      else if (mine) body = `<p class="tr-note">${escHtml(tr(hint))}</p><div class="tr-buttons">${open(section)}</div>`;
+      else if (mine && c.key === "motion") body = `${how}<div class="tr-buttons"><button class="btn small go" data-allow type="button">${escHtml(tr("Allow motion"))}</button>${open(section, "Open the file")}</div>`;
+      else if (mine) body = `${how}<div class="tr-buttons">${doors.map(([to, label]) => open(to, label)).join("")}</div>`;
       html += row(c.done, tr(c.what).replace(/^\d+ /, ""), tr(c.note), body, mine);
     }
     if (on) html += row(false, tr("Measure one servo (bench)"), tr("optional"),
@@ -908,8 +1134,10 @@ export class RobotPanel {
     if (html === this.startHtml) return;   // (nothing changed: the buttons stay the ones under the finger)
     this.el.rbStart.innerHTML = this.startHtml = html;
     for (const b of this.el.rbStart.querySelectorAll("[data-go]")) b.onclick = () => this.go(b.dataset.go);
+    const allow = this.el.rbStart.querySelector("[data-allow]");
+    if (allow) allow.onclick = () => this.allowMotion();
     const copy = this.el.rbStart.querySelector("[data-copy]");
-    if (copy) copy.onclick = () => { navigator.clipboard?.writeText(ROBOT_INSTALL).then(() => this.toast(tr("Copied")), () => {}); };
+    if (copy) copy.onclick = async () => this.toast(tr(await copyText(ROBOT_INSTALL) ? "Copied" : "Could not copy: mark the text and copy it by hand."));
     const save = this.el.rbStart.querySelector("#rbWeightSave"), input = this.el.rbStart.querySelector("#rbWeight");
     if (save) save.onclick = () => this.act("weight", {kg: Number(String(input.value).replace(",", "."))}, () => this.system());
   }

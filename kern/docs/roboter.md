@@ -43,8 +43,15 @@ curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace
 Das holt den arm64-Build aus der CI (`https://kernengine.de/robot/kern_robotd-arm64`; ohne Netz oder mit
 `--build`: aus dem Repository gebaut), die Netze des Policy-Sets (Pollens Satz, nach
 `/opt/kern-robot/policies`; Laufen, Stehen und Aufstehen trägt der Daemon selbst in sich, Abschnitt
-„Laufen“), Kern Studio für den Betrieb ohne Internet,
+„Laufen“), Kern Studio für den Betrieb ohne Internet – das veröffentlichte, ganz: `robot/studio.txt` nennt jede
+Datei, aus der es besteht (der Ordner des Editors mit den Netzen der Micro Duck, dem Modul des Lehrers und dem
+Beispielprojekt; daneben die Klassen der Blueprints der eingebauten Level und der Compiler für geänderte
+Blueprints), mit ihrer SHA-256. Jede Datei wird gegen ihre Summe geprüft; was die Ente mit dieser Summe schon hat,
+wird nicht noch einmal geholt, und was nicht ankommt, nennt der Installer am Ende. Play startet damit auf der Seite
+der Ente wie auf kernengine.de –
 legt `/etc/kern-robot.conf` an (Servo-Bus: der erste `/dev/ttyUSB*`, sonst `/dev/ttyS3`; `--port` setzt ihn)
+legt ein Drop-in des Dienstes beiseite, das dessen Befehl ersetzt (für einen anderen Daemon geschrieben, hält es
+diesen vom Start ab; es bleibt unter `/var/lib/kern-robot/set-aside` erhalten),
 richtet den Zugang ein (nächster Abschnitt) und startet den Dienst `kern-robotd` (systemd, Neustart bei Absturz). `--replace` stoppt die Dienste der
 Replik, die den Bus belegen (`robotd`, `studio`). Die Kalibrierdatei wird gelesen, nie überschrieben.
 
@@ -105,26 +112,36 @@ Folge mit 120 Schritten je Sekunde, der Status beim Senden berechnet, die Diagno
 `robot_takes_no_imu_data_that_is_not_valid_and_new`, am Daemon `imu_data_is_checked`.
 
 Am Ende gibt der Installer den Link aus, den man am Telefon oder Rechner öffnet – `sudo kern-duck` auf der Ente zeigt
-ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon), die
+ihn wieder. Der Link ist die Ente selbst: Sie liefert ihr eigenes Kern Studio aus (immer passend zu ihrem Daemon;
+ihre Adresse `/` führt in dessen Ordner `/editor/`, damit alles, was neben der Seite liegt, dort gefunden wird), die
 Seite weiß, dass sie von einer Ente kommt (der Daemon schreibt es in die Seite, die er ausliefert: `window.kernDuck`),
 öffnet das Roboter-Panel und verbindet sich. Es gibt
-nichts einzutragen und kein Zertifikat zu bestätigen.
+nichts einzutragen und kein Zertifikat zu bestätigen. Im Viewport steht dabei die Ente in der Simulation (das Level
+„Micro Duck“; hat das Gerät ein eigenes Level von der letzten Sitzung, bleibt es bei dem), und am Telefon, wo das Panel
+ein Blatt am unteren Rand ist, kommt es aufgeklappt: Karte und Start stehen auf dem Bildschirm.
 
 | Weg | Link | wer darf |
 |---|---|---|
 | **Tailscale** (Standard, wenn Tailscale auf dem Board läuft; `--tailscale` installiert es und meldet das Board an) | `https://<name>.<tailnet>.ts.net/` | die Geräte des eigenen Tailnets, von überall; kein Schlüssel |
-| **im selben Netzwerk** (immer) | `http://<adresse>:8080/#key=<schlüssel>` | wer den Schlüssel der Ente hat |
+| **im selben Netzwerk** (immer) | `http://<adresse>:8080/`, gesichert mit `#key=<schlüssel>` dahinter | zuerst jeder im Netzwerk; nach „Sichern“ wer den Schlüssel der Ente hat |
 
 - Über Tailscale reicht Tailscale Serve die Geräte des Tailnets an den Daemon weiter (`tailscale serve --bg
   --https=443 http://127.0.0.1:8080`): https mit einem Zertifikat, das jeder Browser kennt. Das Tailnet braucht
   MagicDNS und HTTPS-Zertifikate (Admin-Konsole, DNS). Serviert das Board unter seinem Namen schon etwas anderes,
   bleibt das unangetastet, und die Ente ist im eigenen Netzwerk erreichbar.
-- Im Netzwerk verlangt die Ente ihren Schlüssel (zwölf Zeichen, vom Installer erzeugt, `KERN_ROBOT_KEY` in
-  `/etc/kern-robot.conf`, nur für root lesbar; der Dienst bekommt ihn über seine Umgebung, nicht über die
-  Kommandozeile). Ohne ihn gibt der Daemon nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
+- Frisch installiert verlangt die Ente im Netzwerk keinen Schlüssel: Das erste Gerät richtet sie ein, und ein Update
+  aus dem Panel sperrt niemanden aus. Das Panel sagt unter Verbindung, dass sie offen ist, und sichert sie mit einem
+  Druck auf **Sichern** (`op: "secure"`): Die Ente macht ihren Schlüssel (zwölf Zeichen, `KERN_ROBOT_KEY` in
+  `/etc/kern-robot.conf`, nur für root lesbar; nie auf der Kommandozeile), das Gerät, das gesichert hat, behält ihn
+  und gibt den Link für weitere Geräte. „Neuer Schlüssel“ macht einen anderen; wer den alten hatte, braucht den
+  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
   Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
   diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
-  Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` macht einen neuen.
+  Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` sichert von der Konsole aus.
+- **Tailscale aus dem Panel:** Unter Verbindung richtet ein Knopf („Von überall erreichen“) es auf dem Board ein
+  (`op: "access"` mit `tailscale`: `kern-duck access-set --tailscale` neben dem Daemon – installiert Tailscale, wenn
+  das Board keines hat, und startet Serve). Tailscales eigene Anmeldung ist ein Link; das Panel zeigt ihn, sobald
+  Tailscale ihn nennt, und danach den Link der Ente im Tailnet. Scheitert es, steht da, was gesagt wurde.
 - Verbindungen vom Board selbst (dort kommt Tailscale Serve an) brauchen keinen Schlüssel.
 - Im Panel steht unter Verbindung der Link für ein weiteres Gerät, zum Kopieren.
 - Von `https://kernengine.de/editor/` aus geht es weiter wie bisher: Roboter → Adresse (ein `…ts.net`-Name verbindet
@@ -161,7 +178,7 @@ zu tun ist, und *Öffnen* bringt zum Abschnitt des Panels, der es tut.
 
 1. **Kern auf der Ente installieren** – der Befehl von oben zum Kopieren (solange keine Ente verbunden ist).
 2. **Mit der Ente verbinden** – den Link öffnen, den der Installer ausgibt (Abschnitt „Zugang“).
-3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Für die Laufzeit freigegeben** (`motion_enabled`),
+3. **Servo-Nullpunkte** (davor die Richtung jedes Gelenks prüfen, Abschnitt Servos: + drücken, das Gelenk dreht wie die Puppe), 4. **IMU-Einbaulage**, 5. **Bewegung freigegeben** (ein Knopf im Schritt, sobald Nullpunkte und IMU fertig sind: „Bewegung freigeben“ schreibt `motion_enabled = true` in die Kalibrierdatei – niemand ändert dafür die Datei von Hand),
    6. **Gamepad** (optional: hält die anderen nie auf), 7. **Not-Aus ausprobiert** (*Alle loslassen*),
    8. **Gestanden** (3 s auf Kerns Regler), 9. **Ein paar Schritte gelaufen** (5 s) – die Checkliste des Daemons.
 10. **Gewogen** – die Anzeige der Waage (kg, 0,5 bis 1,5; `weight`). Daneben steht, wofür das Laufnetz
@@ -174,6 +191,27 @@ Test: `kern/tests/e2e/robot_panel_e2e.mjs` geht den ersten Start im Browser gege
 durch (in der CI im Job e2e), `robot_daemon_test.py` prüft das Gewicht am Daemon.
 
 ## Das Panel
+
+Ganz oben steht **die Karte**: die Ente in einem Satz – verbunden oder nicht, Akku, was sie gerade tut (steht still,
+steht auf, steht bereit, läuft, gefallen, hochgehoben, alles losgelassen, Akku leer) oder worauf sie wartet (erst
+einrichten) – und drei Knöpfe:
+
+- **Start**: Die Ente steht auf und steht auf Kerns Regler, bereit zu laufen (nach „Alle loslassen“ hält Start die
+  Servos zuerst wieder, dort, wo sie sind). Aus, solange die Kalibrierdatei keine Bewegung erlaubt.
+- **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
+- **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
+
+Die Karte bleibt am oberen Rand des Panels stehen, wie weit man auch scrollt: Stopp und Alle loslassen sind immer
+unter dem Finger. Solange der Regler die Ente hat, trägt sie einen **Stick**: ziehen – die Ente läuft (hoch und
+runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der Stick ist das Gamepad der Seite
+(Befehl `pad`, zehnmal je Sekunde, solange er gehalten wird): Eine Seite, die nichts mehr schickt, lässt nach einer
+halben Sekunde los. Die Schieber unter „Laufen“ bleiben für feste Geschwindigkeiten.
+
+Darunter stehen die Abschnitte für den Alltag mit einer eingerichteten Ente – Erster Start, Verbindung, Laufen,
+Gamepad, Kamera, Ton, Updates, Strom. Alles zum Einrichten und Hineinsehen (Servos, Nullpunkte, IMU, Register,
+WLAN, Protokoll …) wartet hinter einem Knopf, **Einrichten und Werkzeuge**; ein Schritt des ersten Starts, der eines
+davon braucht, öffnet es selbst. Ob die Ente läuft oder nur steht, sagt der Daemon mit (`commanded`:
+unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
 
 - **Verbindung**: Adresse, Vertrauen (https), Akku (Mittel der Servospannungen, 6,6 V leer – 8,2 V voll wie
   `duck-control/src/model.rs`).
@@ -352,6 +390,9 @@ systemctl stop kern-robotd        # (der Dienst hält sonst den Bus)
 kern_robotd --messfahrt --id 1 --masse 0.2 --laenge 0.1 --logs messfahrten --trajektorie alle [--kp 32] [--vin 7.4] [--armmasse 0.01] [--null 2048]
 ```
 
+  Gelesen wird das erste von `/dev/input/js0` bis `js3`; `KERN_ROBOT_PAD` in `/etc/kern-robot.conf` nennt ein
+  anderes Gerät oder mit `none` keines. Was dort gelesen wird, fährt die Ente: Etwas, das sich als Joystick meldet
+  und in Ruhe nicht in der Mitte steht, lässt sie ab Start laufen.
 - **Aufbau:** ein Servo allein am Bus (`--id`), ein Arm, am Ende die Masse (`--masse` kg, Abstand zur
   Achse `--laenge` m, Eigenmasse des Arms `--armmasse`). Winkel 0 ist der senkrecht hängende Arm, bei
   der Rohstellung `--null` (2048 = Mitte). Gefahren wird ±90° und mehr: Der Arm braucht Platz.

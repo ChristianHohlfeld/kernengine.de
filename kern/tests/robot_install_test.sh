@@ -29,7 +29,7 @@ check() { if eval "$1"; then echo "ok   $2"; else echo "FAIL $2"; fails=$((fails
 cleanup() {
   [ ! -f "$work/service.pid" ] || kill "$(cat "$work/service.pid")" 2>/dev/null
   pkill -x kern_robotd 2>/dev/null
-  rm -rf /opt/kern-robot /etc/kern-robot.conf /usr/local/bin/kern-duck /etc/systemd/system/kern-robotd.service /var/lib/kern-robot "$work"
+  rm -rf /opt/kern-robot /etc/kern-robot.conf /usr/local/bin/kern-duck /etc/systemd/system/kern-robotd.service /etc/systemd/system/kern-robotd.service.d /var/lib/kern-robot "$work"
 }
 trap cleanup EXIT
 
@@ -44,6 +44,15 @@ printf '{"sha":"test"}' > "$site/editor/build.json"
 printf 'wasm' > "$site/editor/kern_lehrer.wasm"
 cp "$kern"/third_party/microduck/*.onnx "$site/editor/microduck/"
 printf '{"policies":[%s]}' "$(cd "$site/editor/microduck" && ls *.onnx | sed 's/.*/"&"/' | paste -sd, -)" > "$site/editor/microduck/manifest.json"
+# (what else the published Studio consists of: its icons, the classes of the built-in levels, the Blueprints' compiler)
+mkdir -p "$site/editor/icons" "$site/generated/compiler/llvm"
+printf 'icon' > "$site/editor/icons/favicon-32.png"
+printf 'classes' > "$site/generated/templates.classes.wasm"
+printf 'worker' > "$site/generated/compiler/compile_worker.mjs"
+printf 'llvm' > "$site/generated/compiler/llvm/llvm.core.wasm"
+# robot/studio.txt, as the CI writes it: every file of the Studio with its SHA-256
+studio_list() { (cd "$site" && find editor generated/templates.classes.wasm generated/compiler -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) > "$site/robot/studio.txt"; }
+studio_list
 
 # ---- what stands in for the system ----
 fake() { cat > "$work/bin/$1"; chmod 755 "$work/bin/$1"; }
@@ -94,6 +103,8 @@ stop() { if alive; then kill "\$(cat "$work/service.pid")"; while alive; do slee
 start() {
   alive && return 0
   [ ! -f "$work/broken" ] || return 1
+  # (a drop-in that sets the service's command would be what systemd runs: here, a command that ends at once)
+  ! grep -qs '^ExecStart' /etc/systemd/system/kern-robotd.service.d/*.conf || return 1
   ( set -a; . /etc/kern-robot.conf; set +a
     exec /opt/kern-robot/bin/kern_robotd --virtual --http "\$KERN_ROBOT_HTTP" --https -1 --web /opt/kern-robot/web --state /var/lib/kern-robot --policies /opt/kern-robot/policies > "$work/service.log" 2>&1 ) &
   echo \$! > "$work/service.pid"
@@ -111,7 +122,8 @@ case "\$1" in
   *) exit 0 ;;
 esac
 EOF
-export PATH="$work/bin:$PATH" KERN_SITE=https://kern.test
+# (the service's duck reads no gamepad of this computer: KERN_ROBOT_PAD)
+export PATH="$work/bin:$PATH" KERN_SITE=https://kern.test KERN_ROBOT_PAD=none
 install() { (cd "$work" && bash -s -- "$@" < "$site/robot/install.sh") > "$work/install.out" 2>&1; }
 setting() { sed -n "s/^$1=//p" /etc/kern-robot.conf | tail -1; }
 ducks() { pgrep -x kern_robotd | wc -l; }
@@ -132,12 +144,20 @@ check '! kill -0 $stray 2>/dev/null && grep -q "ending a kern_robotd started by 
 check '[ "$(ducks)" = 1 ] && [ "$(pgrep -x kern_robotd)" = "$(cat "$work/service.pid")" ]' "one daemon has the duck: the service's ($(ducks) running)"
 check '[ -x /opt/kern-robot/bin/kern_robotd ] && [ -x /usr/local/bin/kern-duck ] && grep -q "RestartPreventExitStatus=3" /etc/systemd/system/kern-robotd.service' "the daemon, kern-duck and the service's unit are in place"
 check '[ -f /opt/kern-robot/web/editor/index.html ] && [ -f /opt/kern-robot/policies/velstand.onnx ] && [ ! -f /opt/kern-robot/policies/alpha_walking.onnx ]' "Kern Studio and the policy set are on the duck (the walking network for other servos is not)"
-key="$(setting KERN_ROBOT_KEY)"
-check 'echo "$key" | grep -Eq "^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$" && [ "$(stat -c %a /etc/kern-robot.conf)" = 600 ] && [ "$(setting KERN_ROBOT_HTTP)" = 8080 ]' "the settings: a key of the duck's own, for root only"
+check '[ -z "$(setting KERN_ROBOT_KEY)" ] && [ "$(stat -c %a /etc/kern-robot.conf)" = 600 ] && [ "$(setting KERN_ROBOT_HTTP)" = 8080 ]' "the settings: for root only, and no key made unasked (the first device secures the duck)"
 check '[ "$(setting KERN_ROBOT_ADDRESS)" = duck-test.tail0000.ts.net ] && [ "$(cat "$work/tailscale-serve")" = "serve --bg --https=443 http://127.0.0.1:8080" ]' "Tailscale on the board: Serve hands the tailnet on to the duck ($(setting KERN_ROBOT_ADDRESS))"
-check 'grep -q "https://duck-test.tail0000.ts.net/" "$work/install.out" && grep -q ":8080/#key=$key" "$work/install.out" && grep -q "runs (pid $(cat "$work/service.pid"))" "$work/install.out"' "at its end the installer says the links to open and that the duck runs"
+check 'grep -q "https://duck-test.tail0000.ts.net/" "$work/install.out" && grep -q "\.local:8080/$" "$work/install.out" && grep -q "Secure it in Kern Studio" "$work/install.out" && grep -q "runs (pid $(cat "$work/service.pid"))" "$work/install.out"' "at its end the installer says the links to open, that the duck is open in its network, and that it runs"
 check '/usr/bin/curl -s --noproxy "*" --max-time 5 http://127.0.0.1:8080/robot/here | grep -q "\"duck\":true"' "the installed daemon answers, and its page knows it is a duck's"
-check '/usr/bin/curl -s --noproxy "*" --max-time 5 http://127.0.0.1:8080/ | grep -q "the studio"' "it serves the Kern Studio the installer put there"
+check '/usr/bin/curl -s --noproxy "*" --max-time 5 -o /dev/null -w "%{http_code} %{redirect_url}" "http://127.0.0.1:8080/?lang=de" | grep -q "^302 http://127.0.0.1:8080/editor/?lang=de$"' "the duck's address leads to its Studio's folder, with what was asked"
+check '/usr/bin/curl -sL --noproxy "*" --max-time 5 http://127.0.0.1:8080/ | grep -q "the studio"' "it serves the Kern Studio the installer put there"
+# the Studio on the duck is the published one, whole: what lies beside the page is served from where the page asks
+for f in editor/icons/favicon-32.png editor/kern_lehrer.wasm editor/microduck/velstand.onnx generated/templates.classes.wasm generated/compiler/llvm/llvm.core.wasm; do
+  check '/usr/bin/curl -sf --noproxy "*" --max-time 5 "http://127.0.0.1:8080/$f" | cmp -s - "$site/$f"' "the duck serves $f as published"
+done
+check '[ "$(grep -c "/editor/index.html$" "$work/fetched")" = 1 ] && ! grep -q "Not everything of Kern Studio" "$work/install.out"' "every file of the Studio fetched once, nothing missing"
+# a key for the duck (what the panel's "Secure it" does through the daemon; here by the duck's command)
+check 'kern-duck key | grep -q "#key=" && setting KERN_ROBOT_KEY | grep -Eq "^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$"' "kern-duck key: the duck has a key, the link carries it"
+key="$(setting KERN_ROBOT_KEY)"
 check '! grep -q -- "$key" /proc/$(cat "$work/service.pid")/cmdline' "the key is not on the daemon's command line"
 
 # ---- the duck's one command ----
@@ -152,6 +172,37 @@ install
 rc=$?
 check '[ $rc = 0 ] && [ "$(setting KERN_ROBOT_KEY)" = "$key" ] && [ "$(setting KERN_ROBOT_ADDRESS)" = duck-test.tail0000.ts.net ] && [ "$(wc -l < "$work/tailscale-serve")" = 1 ] && [ "$(ducks)" = 1 ]' \
   "installed again: the key and the link stay, Serve is not set up twice, one daemon (exit $rc)"
+
+check '[ "$(grep -c "/editor/index.html$" "$work/fetched")" = 1 ] && [ "$(grep -c "/generated/compiler/llvm/llvm.core.wasm$" "$work/fetched")" = 1 ]' "... and what the duck has with its sum is not fetched again"
+
+# ---- an update of the Studio: a changed file comes, one that is not what the list says does not ----
+printf '<!doctype html><title>Kern Studio</title>the studio, newer' > "$site/editor/index.html"
+studio_list
+printf 'not the published classes' > "$site/generated/templates.classes.wasm"   # (the list still has the sum of the old one)
+rm -f /opt/kern-robot/web/generated/compiler/compile_worker.mjs                  # (and one file is gone from the duck)
+install
+rc=$?
+check '[ $rc = 0 ] && grep -q "the studio, newer" /opt/kern-robot/web/editor/index.html && [ "$(cat /opt/kern-robot/web/generated/compiler/compile_worker.mjs)" = worker ]' "an update brings the changed page and what was gone from the duck (exit $rc)"
+check '[ "$(cat /opt/kern-robot/web/generated/templates.classes.wasm)" = classes ] && [ ! -e /opt/kern-robot/web/generated/templates.classes.wasm.new ]' "a file that is not what the list says: the duck keeps the one it has"
+rm -f /opt/kern-robot/web/generated/templates.classes.wasm
+install
+rc=$?
+check '[ $rc = 0 ] && [ ! -e /opt/kern-robot/web/generated/templates.classes.wasm ] && grep -q "Not everything of Kern Studio reached the duck.* generated/templates.classes.wasm" "$work/install.out"' "... and where the duck has none, the installer says what is missing and still ends well (exit $rc)"
+printf 'classes' > "$site/generated/templates.classes.wasm"
+install
+check '[ $? = 0 ] && [ "$(cat /opt/kern-robot/web/generated/templates.classes.wasm)" = classes ] && ! grep -q "Not everything of Kern Studio" "$work/install.out"' "the next update brings it"
+
+# ---- a drop-in of another daemon: it replaced the service's command, with options this daemon does not have ----
+mkdir -p /etc/systemd/system/kern-robotd.service.d
+printf '[Service]\nExecStart=\nExecStart=/opt/kern-robot/bin/kern_robotd --single-rise\n' > /etc/systemd/system/kern-robotd.service.d/auto-rise.conf
+printf '[Service]\nEnvironment=SOMETHING=1\n' > /etc/systemd/system/kern-robotd.service.d/other.conf
+check 'kern-duck restart; [ "$(ducks)" = 0 ]' "(with such a drop-in the service does not come up)"
+install
+rc=$?
+check '[ $rc = 0 ] && [ "$(ducks)" = 1 ] && grep -q "set aside /etc/systemd/system/kern-robotd.service.d/auto-rise.conf" "$work/install.out"' "the installer sets the drop-in aside, says so, and the duck runs (exit $rc)"
+check '[ ! -e /etc/systemd/system/kern-robotd.service.d/auto-rise.conf ] && ls /var/lib/kern-robot/set-aside/auto-rise.conf.* >/dev/null 2>&1 && [ -f /etc/systemd/system/kern-robotd.service.d/other.conf ]' "... kept, not deleted; a drop-in that sets something else stays"
+rm -rf /etc/systemd/system/kern-robotd.service.d
+check '/opt/kern-robot/bin/kern_robotd --single-rise 2>&1 | head -1 | grep -q "unknown option --single-rise"' "an option the daemon does not have is named"
 
 # ---- --lan: the duck in its own network only ----
 install --lan
