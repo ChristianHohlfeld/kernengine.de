@@ -48,9 +48,10 @@ robot::StopProbe simulate_stops(const ZeroError& e, const game::ServoProfile& se
 
 namespace {
 // Where the parts end each joint (degrees; tools/referenz/anschlaege.py, those that do not hang on another joint).
-// The hips' swing and the head's turn: nowhere - here as far as a hinge goes.
-constexpr f32 kPartsLow[kActions] = {-23.75f, -23.5f, -175, -110.25f, -79.25f, -140, -89.75f, -175, -25, -80, -25.75f, -175, -91, -73.5f};
-constexpr f32 kPartsHigh[kActions] = {80, 25.75f, 175, 91, 73.5f, 66.75f, 96, 175, 25, 23.75f, 23.5f, 175, 110.25f, 79.25f};
+// The head's turn: nowhere - here as far as a hinge goes. The hips' swing: where the bent leg meets the hip and the trunk,
+// with the leg as the probe bends it for that (a hinge here knows no other joint).
+constexpr f32 kPartsLow[kActions] = {-23.75f, -23.5f, -24.5f, -110.25f, -79.25f, -140, -89.75f, -175, -25, -80, -25.75f, -82, -91, -73.5f};
+constexpr f32 kPartsHigh[kActions] = {80, 25.75f, 82, 91, 73.5f, 66.75f, 96, 175, 25, 23.75f, 23.5f, 24.5f, 110.25f, 79.25f};
 f32 parts_off[kActions][2];
 void end_at_the_parts(game::Level& l, game::ActorId duck) {
   // (the duck's hinges in the model's order: the links after the trunk)

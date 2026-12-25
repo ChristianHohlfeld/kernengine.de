@@ -25,7 +25,7 @@ class EndProbe {
     i32 with[2];
     f32 at[2];
   };
-  static constexpr i32 kEnds = 10;
+  static constexpr i32 kEnds = 14;
   static const End kEnd[kEnds];
   /// The goal runs at most this far ahead of the reading (rad): the force. An end is pressed twice, the second time
   /// harder: parts that touch stay where they are, a cable or a hand gives way.

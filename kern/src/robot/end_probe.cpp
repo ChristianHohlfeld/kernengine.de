@@ -24,6 +24,11 @@ const EndProbe::End EndProbe::kEnd[EndProbe::kEnds] = {
     {r_ankle, 1, 79.25f * kDeg, {-1, -1}, {}},
     {l_knee, 1, 91.0f * kDeg, {l_ankle, l_pitch}, {40 * kDeg, 30 * kDeg}},
     {r_knee, -1, -91.0f * kDeg, {r_ankle, r_pitch}, {-40 * kDeg, -30 * kDeg}},
+    // the hip's swing, with the leg bent: the shank's servo on the hip, the foot on the trunk
+    {l_pitch, -1, -24.5f * kDeg, {l_knee, l_ankle}, {90 * kDeg, -40 * kDeg}},
+    {l_pitch, 1, 82.0f * kDeg, {l_knee, l_ankle}, {-90 * kDeg, -70 * kDeg}},
+    {r_pitch, 1, 24.5f * kDeg, {r_knee, r_ankle}, {-90 * kDeg, 40 * kDeg}},
+    {r_pitch, -1, -82.0f * kDeg, {r_knee, r_ankle}, {90 * kDeg, 70 * kDeg}},
     {l_roll, -1, -23.5f * kDeg, {-1, -1}, {}},
     {r_roll, 1, 23.5f * kDeg, {-1, -1}, {}},
     {nod, 1, 96.0f * kDeg, {-1, -1}, {}},
