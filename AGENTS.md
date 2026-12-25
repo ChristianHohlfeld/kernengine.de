@@ -304,6 +304,8 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Der Link sucht bei Amazon nach der ISBN (`AMAZON.de` in `site/index.html`); der Produktlink (…/dp/…) ist nicht
   bekannt – Amazon lässt sich aus der Arbeitsumgebung nicht lesen – und kann dort eingetragen werden. Die englische
   Ausgabe wird weiter per E-Mail vorgemerkt, bis `AMAZON.en` gesetzt ist.
+- Das Spiel führt die Änderungen am gemeinsamen Renderer im Menü unter „Licht auf Lack und Metall“
+  (25.12.2026). Der Eintrag beschreibt die Glanzlichter und die automatische Rückkehr der Effekte.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
