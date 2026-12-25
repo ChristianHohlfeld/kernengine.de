@@ -229,6 +229,12 @@ void add_actor_nodes(logic::Library& lib) {
     // (which templates a level has is known when it runs: an unknown or empty name is an error then, naming them)
     lib.add(std::move(d));
   }
+  lib.add(value("actor.city_material", "City Material", "Effects",
+                {actor_in, data("kind", "Part", PinType::text, "road"), data("index", "Index", PinType::i64, 0)},
+                {data("preset", "Preset", PinType::text)}, "Preset override for building, road, pavement or tree, counted from zero. Empty for default.", "city paint"));
+  lib.add(step("actor.set_city_material", "Set City Material", "Effects",
+               {actor_in, data("kind", "Part", PinType::text, "road"), data("index", "Index", PinType::i64, 0), data("preset", "Preset", PinType::text, "plastic_yellow")},
+               {}, "Paint a building, road, pavement or tree, counted from zero. Empty preset restores the original.", "city paint"));
   lib.add(step("actor.destroy", "Destroy Actor", "Actors", {actor_in}, {}, "Removes the actor for the rest of the game.", "delete remove kill"));
   lib.add(step("actor.enable", "Set Enabled", "Actors", {actor_in, data("enabled", "Enabled", PinType::boolean, false)}, {}, "Hides and disables (or brings back) the actor and its body.",
                "visible hide show active"));
@@ -302,6 +308,23 @@ void add_game_nodes(logic::Library& lib) {
   }
   lib.add(step("game.particles", "Spawn Sparks", "Effects", {data("location", "Location", PinType::vector, zero3), data("color", "Color", PinType::vector, vec3(1, 0.8f, 0.3f))}, {},
                "A burst of glowing particles.", "fx effect burst confetti"));
+  lib.add(step("game.weather_field", "Create Weather Field", "Weather",
+               {data("center", "Base center (m)", PinType::vector, zero3), data("width", "Width (m)", PinType::f64, 12.0),
+                data("grass", "Grass height (m)", PinType::f64, 0.22), data("basin", "Rim rise (m)", PinType::f64, 0.02),
+                data("dry", "Dry friction", PinType::f64, 0.8), data("wet", "Wet friction", PinType::f64, 0.45),
+                data("packed", "Snow friction", PinType::f64, 0.2)}, {},
+               "Creates a square physical surface at Begin Play. Calling again resets this world's field.", "grass meadow ground water snow"));
+  lib.add(step("game.weather_set", "Set Weather", "Weather",
+               {data("wind", "Wind XY (m/s)", PinType::vector, vec3(3, 0, 0)), data("rain", "Rain (mm/h)", PinType::f64, 0.0),
+                data("snow", "Snow water equivalent (mm/h)", PinType::f64, 0.0), data("temperature", "New snow (C)", PinType::f64, -3.0),
+                data("heat", "Net heating (W/m²)", PinType::f64, 0.0), data("evaporation", "Evaporation (mm/h)", PinType::f64, 0.0)}, {},
+               "Changes forcing on the existing field. Zero precipitation preserves the snowpack.", "wind snow melt rain"));
+  lib.add(value("game.weather_sample", "Sample Weather Surface", "Weather", {data("point", "World XY (m)", PinType::vector, zero3)},
+                {data("valid", "In field", PinType::boolean), data("water", "Water (mm)", PinType::f64), data("snow", "Snow (kg/m²)", PinType::f64),
+                 data("depth", "Snow depth (m)", PinType::f64), data("friction", "Surface friction", PinType::f64),
+                 data("bend", "Grass tip XY (m)", PinType::vector), data("sheltered", "Sheltered", PinType::boolean)},
+                "Reads the cell used by the renderer and physics. Outside the field all outputs are zero.", "weather ground grip"));
+  lib.add(step("game.weather_clear", "Remove Weather Field", "Weather", {}, {}, "Removes the surface, its colliders and precipitation.", "weather reset"));
   lib.add(step("game.shake", "Camera Shake", "Effects", {data("amount", "Amount", PinType::f64, 0.5)}, {}, "Shakes this machine's camera (0..1).", "rumble"));
   lib.add(step("combat.damage", "Apply Damage", "Combat", {actor_in, data("amount", "Damage", PinType::f64, 25.0), data("instigator", "Instigator", PinType::actor, 0)}, {},
                "Hurts an actor with a Health component (armor first, death, score).", "hurt hit attack"));

@@ -273,7 +273,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben am 25.12.2026 für Stadtmaterialien und Wetterwiese. Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -293,9 +293,15 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 
 - Material auf Teilen einer generierten Stadt (25.12.2026). Der Treffer behält das Quellobjekt aus
   Dreieck oder Instanz. `city_batches` trennt bemalte Teile, `city.materials` speichert ihre Presets.
-  Finger ziehen die Kugel, am Text scrollt die Liste. Separat geprüft sind Geometrie, JSON und Eingabe.
-  Offen sind der vollständige Studio-Lauf, Mobilgeräte und CI. Bei verändertem Grundriss können sich
+  Finger ziehen die Kugel, am Text scrollt die Liste. Native Tests decken Straße, Gebäude und Baum ab.
+  Bei verändertem Grundriss können sich
   die Teilnummern verschieben. Materialzuweisung ändert weiterhin keine Reibung.
+- Wetterwiese und Stadtmaterialien in C++-Notation 1 (25.12.2026). Sechs reguläre Gameplay-Knoten,
+  alle im Szenario der Arena. Das Beispiel in `catalog.cpp` geht durch `logic::from_cpp`. Eine Fläche je
+  Welt, Zustand bis Stop, keine laufende Übertragung des Wetterfelds. Siehe `kern/docs/studio.md` und
+  `kern/docs/blueprint_cpp.md`. Lokal geprüft sind Rückübersetzung, Interpreter, generierte Klassen,
+  ein Wasm-Modul mit nativem Host in Node und Box3D. Ausstehend sind Browser, Gerät und CI.
+  Der isolierte Vergleich `logic_scan_like_c` scheitert unter glibc 2.41 auch im Ausgangsstand bei NaN.
 
 
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter

@@ -48,6 +48,14 @@ struct Level : kern::Blueprint {
   List<Actor> Tagged = List<Actor>{};
   bool Ok = false;
   bool Won = false;
+  bool HasField = false;
+  Text Paint = "";
+  bool Covered = false;
+  f64 Water = 0.0;
+  f64 Snow = 0.0;
+  f64 Depth = 0.0;
+  f64 Grip = 0.0;
+  Vector Tip = Vector{0.0, 0.0, 0.0};
 
   KERN_EVENT(on1, event_begin)
   void on1() {
@@ -124,7 +132,24 @@ struct Level : kern::Blueprint {
     game_sound<"builtin:confirm">(Vector{1.0, 2.0, 3.0}, 0.5, 1.2, true);
     game_particles(actor_location(actor), Vector{0.2, 0.6, 1.0});
     game_shake(0.3);
+    actor_set_city_material(actor_find("District"), "road", 0, "plastic_yellow");
+    Paint = actor_city_material(actor_find("District"), "road", 0);
+    actor_set_city_material(actor_find("District"), "road", 0, "");
+    game_weather_field(Vector{48.0, 48.0, 0.0}, 12.0, 0.22, 0.0, 0.8, 0.45, 0.2);
+    game_weather_set(Vector{3.0, 1.0, 0.0}, 36.0, 90.0, -3.0, 0.0, 0.0);
     game_add_score(value);
+  }
+
+  KERN_EVENT(on90, event_custom<"ReadWeather">)
+  void on90(Actor actor, f64 value, Text text) {
+    HasField = game_weather_sample(Vector{48.0, 48.0, 0.0}).valid;
+    Covered = game_weather_sample(Vector{48.0, 48.0, 0.0}).sheltered;
+    Water = game_weather_sample(Vector{48.0, 48.0, 0.0}).water;
+    Snow = game_weather_sample(Vector{48.0, 48.0, 0.0}).snow;
+    Depth = game_weather_sample(Vector{48.0, 48.0, 0.0}).depth;
+    Grip = game_weather_sample(Vector{48.0, 48.0, 0.0}).friction;
+    Tip = game_weather_sample(Vector{48.0, 48.0, 0.0}).bend;
+    game_weather_clear();
   }
 
   KERN_EVENT(on9, event_custom<"Spawn">)
@@ -576,6 +601,11 @@ inline game::Level arena(std::string* error = nullptr) {
     l.add(tpl);
     add_pawn_template(l, "Soldier");   // (a second player joins: w.add_pawn - last, the ids before stay)
   }
+  Actor district = actor("District", {500, 500, 0});
+  district.city.emplace();
+  district.city->blocks = 1;
+  district.city->traffic = 0;
+  l.add(district);
   l.logic = blueprint(kLevel, &why);
   if (error) *error = why;
   return l;
@@ -688,6 +718,8 @@ inline void arena_scenario(Stage& s) {
   s.call("Each", 0, 0, "crate");
   s.call("Each", 0, 0, "nobody");
   s.tick(5);
+  s.call("ReadWeather", 0, 0, "");
+  s.show("weather");
   s.call("Remove", 0, 0, "");
   for (const char* crate : {"Crate A", "Crate B", "Crate C"}) s.rt.call("Home", s.id(crate));
   s.tick(2);

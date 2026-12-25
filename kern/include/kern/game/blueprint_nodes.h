@@ -39,6 +39,12 @@ struct Trace { Bool hit = false; Actor actor; Vector location{}; Vector normal{}
 struct Tof { Bool blocked = false; Float distance = 0; Float bearing = 0; Float left = 0; Float right = 0; };
 struct Sees { Bool visible = false; Float bearing = 0; Float distance = 0; };
 struct Robot { Text state; Bool fallen = false; Float speed = 0; };
+struct SurfaceWeather {
+  Bool valid = false;
+  Float water = 0, snow = 0, depth = 0, friction = 0;
+  Vector bend{};
+  Bool sheltered = false;
+};
 
 // ---- actors: values ----
 Actor actor_player(GameWorld& w, Self self, Int index);
@@ -52,6 +58,8 @@ std::vector<Actor> actor_all_with_tag(GameWorld& w, Self self, std::string_view 
 Actor actor_random_tag(GameWorld& w, Self self, f64* memory, u32 seed, u32 node, std::string_view tag);
 Bool actor_has_tag(GameWorld& w, Self self, Actor target, std::string_view tag);
 Text actor_name(GameWorld& w, Self self, Actor target);
+Text actor_city_material(GameWorld& w, Self self, Actor target, std::string_view kind, Int index);
+void actor_set_city_material(GameWorld& w, Self self, Actor target, std::string_view kind, Int index, std::string_view preset);
 Bool actor_valid(GameWorld& w, Self self, Actor target);
 Vector actor_location(GameWorld& w, Self self, Actor target);
 Vector actor_rotation(GameWorld& w, Self self, Actor target);
@@ -89,6 +97,10 @@ void game_lose(GameWorld& w, Self self, std::string_view message);
 void game_sound(GameWorld& w, Self self, std::string_view sound, Vector location, Float volume, Float pitch, Bool spatial);
 void game_particles(GameWorld& w, Self self, Vector location, Vector color);
 void game_shake(GameWorld& w, Self self, Float amount);
+void game_weather_field(GameWorld& w, Self self, Vector center, Float width, Float grass, Float basin, Float dry, Float wet, Float packed);
+void game_weather_set(GameWorld& w, Self self, Vector wind, Float rain, Float snow, Float temperature, Float heat, Float evaporation);
+SurfaceWeather game_weather_sample(GameWorld& w, Self self, Vector point);
+void game_weather_clear(GameWorld& w, Self self);
 void combat_damage(GameWorld& w, Self self, Actor target, Float amount, Actor instigator);
 void combat_heal(GameWorld& w, Self self, Actor target, Float amount);
 void combat_kill(GameWorld& w, Self self, Actor target);
@@ -146,6 +158,13 @@ template <class Core> struct BlueprintNodesOf : Core {
     return g ? nodes::actor_random_tag(*g, kern_self(), n.memory, this->kern_seed(), N::id, tag) : Actor{};
   }
   Bool actor_has_tag(Actor target, const Text& tag) const { GameWorld* g = kern_game(); return g && nodes::actor_has_tag(*g, kern_self(), target, tag); }
+  Text actor_city_material(Actor target, const Text& kind, Int index) const {
+    GameWorld* g = kern_game();
+    return g ? nodes::actor_city_material(*g, kern_self(), target, kind, index) : Text();
+  }
+  void actor_set_city_material(Actor target, const Text& kind, Int index, const Text& preset) {
+    if (GameWorld* g = kern_game()) nodes::actor_set_city_material(*g, kern_self(), target, kind, index, preset);
+  }
   Text actor_name(Actor target) const { GameWorld* g = kern_game(); return g ? nodes::actor_name(*g, kern_self(), target) : Text(); }
   Bool actor_valid(Actor target) const { GameWorld* g = kern_game(); return g && nodes::actor_valid(*g, kern_self(), target); }
   Vector actor_location(Actor target) const { GameWorld* g = kern_game(); return g ? nodes::actor_location(*g, kern_self(), target) : Vector{}; }
@@ -196,6 +215,17 @@ template <class Core> struct BlueprintNodesOf : Core {
   }
   void game_particles(Vector location, Vector color) { if (GameWorld* g = kern_game()) nodes::game_particles(*g, kern_self(), location, color); }
   void game_shake(Float amount) { if (GameWorld* g = kern_game()) nodes::game_shake(*g, kern_self(), amount); }
+  void game_weather_field(Vector center, Float width, Float grass, Float basin, Float dry, Float wet, Float packed) {
+    if (GameWorld* g = kern_game()) nodes::game_weather_field(*g, kern_self(), center, width, grass, basin, dry, wet, packed);
+  }
+  void game_weather_set(Vector wind, Float rain, Float snow, Float temperature, Float heat, Float evaporation) {
+    if (GameWorld* g = kern_game()) nodes::game_weather_set(*g, kern_self(), wind, rain, snow, temperature, heat, evaporation);
+  }
+  nodes::SurfaceWeather game_weather_sample(Vector point) const {
+    GameWorld* g = kern_game();
+    return g ? nodes::game_weather_sample(*g, kern_self(), point) : nodes::SurfaceWeather{};
+  }
+  void game_weather_clear() { if (GameWorld* g = kern_game()) nodes::game_weather_clear(*g, kern_self()); }
   void combat_damage(Actor target, Float amount, Actor instigator) { if (GameWorld* g = kern_game()) nodes::combat_damage(*g, kern_self(), target, amount, instigator); }
   void combat_heal(Actor target, Float amount) { if (GameWorld* g = kern_game()) nodes::combat_heal(*g, kern_self(), target, amount); }
   void combat_kill(Actor target) { if (GameWorld* g = kern_game()) nodes::combat_kill(*g, kern_self(), target); }

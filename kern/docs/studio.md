@@ -310,7 +310,46 @@ Kommandos: `playProject`, `projectUi {id, index}`, `stop` (`kern/src/studio/proj
 
 ## Place Actors
 
-Shapes: Cube, Sphere, Cylinder, Cone, Capsule, Plane, Torus, Ramp, Empty Actor · Lights: Point Light · Physics: Physics Cube, Physics Sphere, Physics Barrel, Crate Stack, Pendulum, Hinged Door, Chain, See-Saw, Sock · Players: Soldier, Character, Hover Car, Rolling Ball, Drone, Micro Duck, Micro Duck (Rollers) · Gameplay: Orb, Star, Health Pack, Ammo Box, Goal, Hazard, Damage Zone, Checkpoint, Jump Pad, Teleporter, Message Trigger, Moving Platform, Spinner, Target Dummy, Explosive Barrel · Audio: Audio Source, Ambient Wind, City Ambience, Radio · World: Procedural City (Liste: `src/studio/catalog.cpp`).
+Shapes: Cube, Sphere, Cylinder, Cone, Capsule, Plane, Torus, Ramp, Empty Actor · Lights: Point Light · Physics: Physics Cube, Physics Sphere, Physics Barrel, Crate Stack, Pendulum, Hinged Door, Chain, See-Saw, Sock · Players: Soldier, Character, Hover Car, Rolling Ball, Drone, Micro Duck, Micro Duck (Rollers) · Gameplay: Orb, Star, Health Pack, Ammo Box, Goal, Hazard, Damage Zone, Checkpoint, Jump Pad, Teleporter, Message Trigger, Moving Platform, Spinner, Target Dummy, Explosive Barrel · Audio: Audio Source, Ambient Wind, City Ambience, Radio · World: Procedural City, Weather Meadow (Liste: `src/studio/catalog.cpp`).
+
+### Wetterwiese
+
+Unter **Actors platzieren → Welt → Wetterwiese** eine freie Fläche wählen und Play starten.
+Die flache Platte markiert die Fläche im Editor. Der Actor hat einen normalen Blueprint. Im
+Ereignis für den Spielstart stehen Breite, Grashöhe und Bodenwerte. Die Taste **R** stellt
+Regen ein, **N** Schnee, **P** beendet Wind und Niederschlag und **M** erwärmt die Schneedecke.
+Für Touch oder Gamepad lassen sich die Tasteneingänge durch die eigenen Eingabeereignisse ersetzen.
+Die Tasten gelten nur für diesen Beispiel-Blueprint.
+
+Der Schnee der Demo fällt absichtlich schnell. 360 mm Wasseräquivalent je Stunde ergeben bei
+100 kg/m³ Neuschneedichte 1 mm Schneehöhe pro Sekunde. Nach zehn Sekunden N und anschließend P
+bleibt auf unberührter, freier Fläche ein Zentimeter liegen. M führt für die Vorführung 5000 W/m²
+zu. Im Blueprint lassen sich beide Raten auf Wetterwerte für das eigene Spiel setzen. Ein Klick
+auf ein Farbmaterial der Stadt erzeugt keine Wetterwiese.
+
+Pro Welt gibt es eine quadratische Fläche mit 24 × 24 Zellen. Ihre Mitte liegt beim Spielstart am
+Actor, ihre Achsen folgen der Welt. Die Breite im Blueprint bestimmt die Simulationsfläche, unabhängig
+von der Skalierung der Vorschauplatte. Der nächste Aufruf von Create Weather Field ersetzt die Fläche.
+Der Spielstand der Schneedecke lebt bis zum Entfernen, Ersetzen oder Stoppen. Gespeichert wird der
+Blueprint, der das Wetter erzeugt. Eine laufende Schneedecke wird weder im Level gespeichert noch
+an später beitretende Clients übertragen.
+
+**Physik und Darstellung**
+
+- Alle 0,1 Simulationssekunden erhält jede freie Zelle Wasser und Schnee. Ein senkrechter Strahl prüft
+  beim Erstellen feste Kollisionskörper bis 300 m über der Fläche. Bewegliche Dächer, schräger Einfall
+  und Abfluss von Dächern sind dabei unberücksichtigt.
+- Wasser fließt zwischen schneefreien Nachbarn nach dem Höhenunterschied der Wasserspiegel.
+  Der Rand ist geschlossen. Verdunstung entnimmt höchstens das vorhandene Wasser.
+- Die zugeführte Energie erwärmt zuerst den Schnee bis 0 °C. Danach gehen pro 334 kJ ein Kilogramm
+  Schnee in die Wassermenge über. Die Wärmezufuhr ist ein Eingang. Strahlungsbilanz und Wiedergefrieren
+  fehlen. Kontaktimpulse von Box3D verdichten die Schicht bei gleicher Masse bis höchstens 450 kg/m³.
+- Die Bodenkollision reagiert auf Schneehöhe und Reibung. Änderungen unter 2 mm oder unter 0,02 beim
+  Reibwert werden gesammelt. Nässe verändert die Reibung bis 0,5 mm Wasserfilm. Der Reibwert ist der
+  des Bodens, der Kontakt hängt auch vom anderen Körper ab.
+- Die Grasbüschel reagieren im Physikschritt mit Luftwiderstand, Rückstellkraft und Dämpfung.
+  Gerenderte Tropfen und Flocken sind Stichproben mit Fallgeschwindigkeit und Windversatz. Die
+  physikalische Menge kommt allein aus der Niederschlagsrate, unabhängig von Kamera und Bildrate.
 
 ## Sound
 

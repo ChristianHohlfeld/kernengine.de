@@ -8,6 +8,7 @@
 
 #include "runtime_internal.h"
 #include "city_internal.h"
+#include "weather_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -447,6 +448,7 @@ GameWorld::~GameWorld() {
 
 void GameWorld::set_layers(u32 layers) {
   layers_ = layers ? layers : 1;
+  if (weather_) weather_->layers();
   for (auto& [id, v] : visuals_) r_.set_layers(v->mesh, layers_);
   for (auto& [id, c] : cities_) {
     for (u32 m : c->chunk_meshes) r_.set_layers(m, layers_);
@@ -458,6 +460,7 @@ void GameWorld::set_layers(u32 layers) {
 }
 
 void GameWorld::clear() {
+  weather_.reset();
   release_soldier_art();
   for (auto& [id, v] : visuals_) if (v->mesh) r_.remove(v->mesh);
   visuals_.clear();
@@ -968,6 +971,7 @@ void GameWorld::present(f64 now_ms, Vec3 eye) {
   const f32 frame_dt = now_ms_ > 0 ? static_cast<f32>(clamp((now_ms - now_ms_) / 1000.0, 0.0, 0.1)) : 1.0f / 60;
   now_ms_ = now_ms;
   present_soldier_art(now_ms, frame_dt);
+  if (weather_) weather_->present();
   if (running()) {
     // Poses and visibility only (geometry does not change while simulating).
     for (auto& [id, v] : visuals_) {
@@ -1551,6 +1555,7 @@ void GameWorld::stop() {
   learned_.clear();
   joints_.clear();
   traffic_.clear();
+  weather_.reset();
   bodies_.clear();
   body_of_actor_.clear();
   actor_of_body_.clear();
@@ -1695,7 +1700,9 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   if (!controllers_only_) {   // (set_controllers_only: a world of fed controllers moves no body)
     drive_servos(h);
     grab_.update(h);
+    if (weather_) weather_->tick(h);
     physics_.step(h, clamp(level_.world.substeps, 1, 64));
+    if (weather_) weather_->contacts(h);
   }
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;

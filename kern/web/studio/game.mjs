@@ -248,6 +248,8 @@ const I18N_DE = {
   "Effects": "Effekte", "Voice": "Stimme",
 
   // outliner types
+  "Weather Meadow": "Wetterwiese",
+  "In Play use R for rain, N for snow, P to pause precipitation and M to melt. Edit in Blueprint.": "Im Spiel regnet es mit R und schneit mit N. P stoppt den Niederschlag. M lässt Schnee schmelzen. Im Blueprint bearbeitbar.",
   "Procedural City": "Prozedurale Stadt", "Audio Source": "Audioquelle", "Constrained Mesh": "Verbundenes Mesh", "Physics Mesh": "Physik-Mesh", "Point Light": "Punktlicht",
   "Empty Actor": "Leerer Actor", "Actor": "Actor",
 
