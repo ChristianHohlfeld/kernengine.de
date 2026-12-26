@@ -5,6 +5,7 @@
 #pragma once
 
 #include "kern/core/dmath.h"
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -285,7 +286,7 @@ class DuckEnv : public Env {
   f32 previous_action_[kActions] = {}, last_action_[kActions] = {};
   f32 bias_[kActions] = {};
   i32 next_push_ = 0;
-  f32 imu_[6] = {};            // the IMU part of the last observation (for the delay)
+  std::vector<std::array<f32, 6>> imu_;   // the IMU part of the last imu_lag observations (for the delay)
   Quat imu_mount_;             // how the IMU sits against the trunk in this episode (Task::Noise::imu_mount)
   i32 imu_lag_ = 0, imu_lag_left_ = 0;
   i32 lag_min_ = -1, lag_max_ = -1;  // the bus delay's range in physics steps, drawn anew each step (-1: the profile's one delay)

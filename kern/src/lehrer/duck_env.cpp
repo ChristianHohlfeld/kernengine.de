@@ -212,6 +212,9 @@ void DuckEnv::reset() {
   imu_lag_ = imu_lag_left_ = 0;
   if (task_->randomize && n.encoder_bias > 0) note_varied("encoder_bias");
   for (f32& b : bias_) b = task_->randomize ? rng_.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
+  // Both halves of a zero that is off, as in Pollen's training (mjlab 1.3.0): the joint reads it (observe: joint_pos +
+  // encoder_bias), and it goes to what it is told less that (actions.py JointPositionAction: target - encoder_bias).
+  w.set_walker_encoder_bias(duck_, bias_);
   // The IMU's mounting error: a turn about a random axis (uniform on the sphere) by up to imu_mount degrees.
   imu_mount_ = Quat{};
   if (task_->randomize && n.imu_mount > 0) {
@@ -250,8 +253,11 @@ void DuckEnv::observe() {
     obs_[3] = gravity.x; obs_[4] = gravity.y; obs_[5] = gravity.z;
     f32 now[6];
     std::memcpy(now, obs_.data(), sizeof now);
-    if (imu_lag_ > 0 && step_ > 0) std::memcpy(obs_.data(), imu_, sizeof imu_);
-    std::memcpy(imu_, now, sizeof imu_);
+    // (the readings of the last imu_lag ticks, each at its tick's place: as late as drawn, or as far back as there are)
+    const std::size_t kept = static_cast<std::size_t>(max_of(1, n.imu_lag));
+    if (imu_.size() != kept) imu_.assign(kept, {});
+    if (const i32 late = min_of(imu_lag_, step_); late > 0) std::memcpy(obs_.data(), imu_[static_cast<std::size_t>(step_ - late) % kept].data(), sizeof now);
+    std::memcpy(imu_[static_cast<std::size_t>(step_) % kept].data(), now, sizeof now);
     if (ledger()) {
       if (n.gyro > 0) note_varied("gyro_noise");
       if (n.gravity > 0) note_varied("gravity_noise");
