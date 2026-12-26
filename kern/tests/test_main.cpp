@@ -1,4 +1,6 @@
 // Kern engine unit tests (host build, see kern/tests/run.sh).
+#include <fstream>
+#include <iterator>
 #include <chrono>
 #include <thread>
 #include <cmath>
@@ -15548,6 +15550,32 @@ TEST(lehrer_motion_keyframes_say_where_the_body_is) {
   }
 }
 
+// The policy the update compares with is the one that acted: by the normaliser the actions were drawn with, not by one
+// that has learnt from these observations since (rsl_rl's PPO.act keeps what it acted by). Seen at the first minibatch,
+// before any step of the optimiser: the two differ by the normaliser alone, and the adaptive learning rate answers that.
+TEST(lehrer_ppo_compares_with_the_policy_that_acted) {
+  for (const bool frozen : {false, true}) {
+    lehrer::PpoConfig cfg;
+    cfg.actor_hidden = cfg.critic_hidden = {32, 32};
+    cfg.init_std = 0.1f;   // (small beside what the normaliser changes: the KL is far above the one wished for)
+    cfg.steps_per_env = 40;
+    cfg.epochs = cfg.minibatches = 1;
+    cfg.freeze_actor_normalizer = frozen;
+    cfg.seed = 4;
+    std::vector<std::unique_ptr<ReachEnv>> owned;
+    std::vector<lehrer::Env*> envs;
+    for (int i = 0; i < 16; ++i) {
+      owned.push_back(std::make_unique<ReachEnv>(100 + i));
+      owned.back()->reset();
+      envs.push_back(owned.back().get());
+    }
+    lehrer::Ppo ppo(cfg, 4, 4, 2);
+    const lehrer::IterationStats s = ppo.iterate(envs, lehrer::thread_pool(2));
+    std::printf("  normaliser %s: learning rate %.5f after one minibatch, %.5f before\n", frozen ? "frozen" : "learning", s.learning_rate, cfg.learning_rate);
+    CHECK((s.learning_rate == cfg.learning_rate) == frozen);
+  }
+}
+
 TEST(lehrer_ppo_learns_to_reach) {
   lehrer::PpoConfig cfg;
   cfg.actor_hidden = cfg.critic_hidden = {32, 32};
@@ -16674,6 +16702,47 @@ TEST(micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained) {
   CHECK(softened);  // Pollen's network on the robot: as Pollen's daemon runs it
 }
 
+TEST(micro_duck_stands_up_on_the_robot_as_the_lehrer_trained_it) {
+  // The other network of the alpha gait, which stands and gets the duck up: trained without a filter as well. On the
+  // robot's own daemon it ran with Pollen's low-pass (head 0.5, legs 0.7) until 26.12.2026.
+  load_duck_policies();
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../policies/standup_hd1910.onnx";
+  std::ifstream file(path, std::ios::binary);
+  const std::string bytes((std::istreambuf_iterator<char>(file)), {});
+  auto stand = std::make_shared<game::WalkerPolicy>();
+  CHECK(game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *stand) && !stand->meta("lehrer").empty());
+  auto before = game::walker_policy("alpha_stand.onnx");
+  stand->file = "alpha_stand.onnx";
+  game::register_walker_policy(stand);
+  GameFixture f[2];
+  game::ActorId duck = 0;
+  for (int k = 0; k < 2; ++k) {
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    duck = game::add_micro_duck(l, {0, 0, 0}, false);
+    l.find(duck)->controller->actions = k ? "robot" : "";
+    l.find(duck)->controller->gait = "alpha";
+    l.find(duck)->controller->pickup = "off";
+    f[k].world->sync(l);
+    CHECK(f[k].world->start(l, game::SimMode::play));
+  }
+  bool same = true, stood = true;
+  for (int tick = 0; tick < 100; ++tick) {
+    game::GameWorld::WalkerOutput o[2];
+    for (int k = 0; k < 2; ++k) {
+      int guard = 0;
+      do { f[k].world->step_once(); } while (!f[k].world->walker_tick_due(duck) && ++guard < 64);
+      CHECK(f[k].world->walker_output(duck, o[k]));
+      stood = stood && o[k].driving == "stand";
+    }
+    same = same && std::memcmp(o[0].target, o[1].target, sizeof o[0].target) == 0;
+  }
+  if (before) game::register_walker_policy(before);
+  CHECK(stood);
+  CHECK(same);
+}
+
 TEST(lehrer_replays_robot_logs_against_the_simulation) {
   // A whole-robot log (what the policy saw and sent each tick) replayed in the simulation: with the
   // servos it was made with the distance is exactly 0 (bit for bit); with other servos it is not.
@@ -16928,6 +16997,84 @@ TEST(lehrer_free_scenario_defines_physics_goals_and_rewards) {
     CHECK(!custom.task().terms.empty());
     if (result.terminal || result.timeout) break;
   }
+}
+
+// A zero that is off acts on both sides, as in Pollen's training (mjlab 1.3.0, tests/test_encoder_bias.py): the joint
+// reads its angle plus the error, and told an angle its servo goes to that less the error.
+TEST(lehrer_a_zero_that_is_off_moves_the_joint_and_its_reading_apart) {
+  lehrer::DuckEnv env(lehrer::make_velocity_task(), 7);   // (the recipe without gear play)
+  lehrer::Task::Noise& n = env.task().noise;
+  n = lehrer::Task::Noise{};
+  n.gyro = n.gravity = n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = 0;
+  n.imu_lag = 0;
+  n.encoder_bias = 0.05f;
+  env.reset();
+  const f32 action[14] = {};   // (told its home angles)
+  f32 largest = 0;
+  for (i32 k = 0; k < 5; ++k) {
+    env.step(action);
+    game::GameWorld::WalkerOutput o;
+    CHECK(env.world().walker_output(env.duck(), o));
+    for (i32 j = 0; j < 14; ++j) {
+      const f32 off = env.observation()[6 + j] - env.probe().joint[j];
+      CHECK_NEAR(o.target[j], game::micro_duck_joint(j).home - off, 1e-5f);
+      largest = max_of(largest, std::fabs(off));
+    }
+  }
+  CHECK(largest > 0.02f && largest <= 0.0501f);
+}
+
+// The IMU's delay is the number of ticks drawn, not one at most.
+TEST(lehrer_the_imu_is_as_late_as_drawn) {
+  lehrer::DuckEnv env(lehrer::make_stand_task(), 7);
+  lehrer::Task::Noise& n = env.task().noise;
+  n = lehrer::Task::Noise{};
+  n.gyro = n.gravity = n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = n.encoder_bias = 0;
+  n.imu_lag = 3;
+  n.imu_lag_period = 5;
+  env.reset();
+  std::vector<std::array<f32, 3>> clean, seen;
+  bool met[4] = {};
+  for (i32 k = 0; k < 160; ++k) {
+    f32 action[14] = {};
+    action[2] = action[11] = 0.4f * std::sin(0.7f * static_cast<f32>(k));   // (it rocks: every tick's gyro is another)
+    env.step(action);
+    clean.push_back({env.critic()[0], env.critic()[1], env.critic()[2]});
+    seen.push_back({env.observation()[0], env.observation()[1], env.observation()[2]});
+    if (k < 4) continue;
+    i32 late = -1;
+    for (i32 d = 0; d < 4 && late < 0; ++d) if (seen.back() == clean[static_cast<std::size_t>(k - d)]) late = d;
+    CHECK(late >= 0);
+    if (late >= 0) met[late] = true;
+  }
+  CHECK(met[0] && met[1] && met[2] && met[3]);
+}
+
+// The reader runs y = x w' + b and ELU with alpha 1, so it takes no network that asks for something else.
+TEST(walker_policy_refuses_attributes_it_does_not_compute) {
+  std::string file;
+  {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/velstand_hd1910.onnx";
+    std::ifstream f(path, std::ios::binary);
+    file.assign(std::istreambuf_iterator<char>(f), {});
+  }
+  CHECK(!file.empty());
+  auto takes = [](const std::string& bytes, std::string* why) {
+    game::WalkerPolicy p;
+    return game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), p, why);
+  };
+  std::string why;
+  CHECK(takes(file, &why));
+  std::string elu = file, gemm = file;
+  const std::size_t alpha = elu.find("alpha");      // name, then f = 1.0 (tag 0x15, little endian)
+  CHECK(alpha != std::string::npos && static_cast<u8>(elu[alpha + 5]) == 0x15 && static_cast<u8>(elu[alpha + 9]) == 0x3f);
+  elu[alpha + 9] = 0x40;                            // 4.0
+  CHECK(!takes(elu, &why) && why.find("alpha") != std::string::npos);
+  const std::size_t trans = gemm.find("transB");    // name, then i = 1 (tag 0x18)
+  CHECK(trans != std::string::npos && gemm[trans + 6] == 0x18 && gemm[trans + 7] == 1);
+  gemm[trans + 7] = 0;
+  CHECK(!takes(gemm, &why) && why.find("transB") != std::string::npos);
 }
 
 TEST(lehrer_duck_env_runs_episodes_headless) {
