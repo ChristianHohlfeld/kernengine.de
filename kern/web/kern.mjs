@@ -35,7 +35,8 @@ const RP = Object.freeze({ CLEAR: 0, HAS_VIEWPORT: 4, X: 5, Y: 6, W: 7, H: 8, PA
 const RS = Object.freeze({ DRAW_CALLS: 0, SHADOW_DRAW_CALLS: 1, SHADOW_RESOLUTION: 2, SHADOW_REUSED: 3, TRIANGLES: 4, INSTANCES: 5, CULLED: 6, CPU_MS: 7, GPU_MS: 8, BLOOM: 9, VISIBLE: 10, SLOTS: 11 });
 const LI_SLOTS = 27, SK_SLOTS = 14, PK_SLOTS = 15;
 const BLOOM_STATES = ["off", "active", "glow-off-slow-device", "unsupported"];
-const MAX_POINT_LIGHTS = 6;
+const MAX_POINT_LIGHTS = 16;  // kMaxPointLights in gfx/mesh.h
+const LEGACY_POINT_LIGHTS = 6;
 
 // ---------------------------------------------------------------------------
 // Linear colour tagging (vertex colours baked from linear sources skip the
@@ -949,11 +950,14 @@ export class KernRenderer {
   setPointLights(frame) {
     if (this.disposed) throw Error("renderer disposed");
     const n = MAX_POINT_LIGHTS * 4;
-    if (!frame || !Number.isInteger(frame.count) || frame.count < 0 || frame.count > MAX_POINT_LIGHTS
-      || !(frame.posRange instanceof Float32Array) || frame.posRange.length !== n
-      || !(frame.colorIntensity instanceof Float32Array) || frame.colorIntensity.length !== n)
+    const size = frame?.posRange?.length;
+    if (!(frame?.posRange instanceof Float32Array) || !(frame.colorIntensity instanceof Float32Array)
+      || (size !== n && size !== LEGACY_POINT_LIGHTS * 4) || frame.colorIntensity.length !== size
+      || !Number.isInteger(frame.count) || frame.count < 0 || frame.count > size / 4)
       throw Error("invalid point light data");
     const f32 = this.kern.f32, o = this.pointPtr >> 2;
+    // The Wasm entry point copies both complete 16-slot arrays, even for legacy frames.
+    if (size < n) f32.fill(0, o, o + 2 * n);
     f32.set(frame.posRange, o);
     f32.set(frame.colorIntensity, o + n);
     if (!this.kern.exports.kern_point_lights_set(frame.count, this.pointPtr, this.pointPtr + n * 4)) throw this.kern.fail("point lights");

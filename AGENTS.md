@@ -304,7 +304,16 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    in `kern/tests/interlock`. Der echte Roboter bleibt aus. Zeitverhalten, mechanische Grenzen,
    Abschaltung und Wiederanlauf müssen am gesicherten Prüfstand nachgewiesen werden.
 
-## Renderer im Studio und im Spiel (25.12.2026)
+## Renderer im Studio und im Spiel (26.12.2026)
+
+- Punktlichter werden vor dem Zeichnen je Mesh auf Reichweite geprüft. Die gemeinsame Hüllkugel
+  umfasst alle Instanzen. Für Skinning und bei ausgeschalteter Sichtprüfung gilt die Kameraliste.
+  Die Reihenfolge bleibt gleich. Die Webanbindung reserviert für beide Felder je 16 Plätze wie
+  die Wasm-Schnittstelle und nimmt auch die bisherigen Felder mit sechs Plätzen an.
+- Browserprüfung am aus dem Stammverzeichnis ausgelieferten Build mit
+  `node kern/tests/e2e/forward_lights.mjs http://127.0.0.1:8771` (optional als zweites Argument
+  die URL des Kern-Moduls). Vergleicht in WebGL2 dieselben Flächen mit und ohne Lichtfilter,
+  auch nach einem Wechsel des Formats und der Lichtposition.
 
 - Sonne und Punktlichter verwenden dieselbe GGX-Funktion. Die Himmelsreflexion berücksichtigt
   Mehrfachstreuung. Die Normalenableitungen verbreitern Glanzlichter bei kleinen Bilddetails.
