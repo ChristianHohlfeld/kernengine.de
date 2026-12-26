@@ -593,6 +593,17 @@ Die Netze sind `kern/policies/velocity_hd1910.onnx` (Runde 19 500 des Laufs auf 
 `standup_hd1910.onnx` (Runde 5000 des Laufs `c921d396`); Test
 `micro_duck_walks_and_gets_up_on_the_lehrers_networks`. An echter Hardware ungeprüft.
 
+### Start im Liegen
+
+*[gemessen 26.12.2026, simuliert]* Der Daemon führt eine aufrechte Ente beim Start eine Sekunde lang in die Grundpose. Eine
+liegende presste das mit Beinen und Kopf gegen den Boden. Das velstand der HD-1910 braucht es nicht: Es steht aus Bauch-,
+Rücken-, Sitz- und Seitenlage direkt auf. Ab 37° Neigung hält der Daemon die Gelenke darum nur, wo sie sind, bis die IMU
+bereit ist (`driving`: `lying`), dann hat das Netz die Ente.
+
+Er hält außerdem jedes Ziel im Bereich des Modells, wenn die Kalibrierdatei keinen nennt. Den Netzen schadet das nicht
+(`kern_lehrer --eval`, HD-1910, ohne und mit): velstand 0,219 m/s und 1,43 rad/s, 0 von 32 Stürzen, auf 64 und 63 von 64;
+Laufen 0,241 m/s, 0 von 32; Aufstehen 64 von 64.
+
 ### Sturz (robotd: `limp_fall` und der Aufsteh-Wächter)
 
 Das Aufstehen selbst ist Pollens Laufnetz, unverändert. Es ist ein guter Aufsteher aus der Ruhe und
