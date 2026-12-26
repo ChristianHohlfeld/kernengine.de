@@ -144,6 +144,7 @@ struct VirtualServo {
   f64 droop = 0;       // steps per millisecond with the torque off (measured at the neck: 0.62)
   f64 t_ms = 0;
   bool angle_limits = true;   // a goal is taken between registers 9 and 11 only (the replica's simulator has no such limits)
+  bool fault_stays = false;   // too much current / overloaded stay reported also after a new goal (Feetech: a new goal clears them)
   bool runs = false;   // it runs off as soon as its torque is on, whatever its goal is (a fault nobody has foreseen)
   bool stuck = false;  // it hears everything but its torque switch (a switch that got lost, a servo that does not do it)
   f64 stop_low = -1e9, stop_high = 1e9;   // the ends of its travel (the encoder's own reading, as phys)

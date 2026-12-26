@@ -1033,10 +1033,22 @@ def one_thing_moves_it(exe):
         ws.op("virtual_fault", id=12, bits=1)
         time.sleep(1.6)
         check(len(held()) == 15, "a servo's voltage bit alone releases nothing: the battery is measured")
-        ws.op("virtual_fault", id=12, bits=32)
+        # one joint presses against something (too much current, which the servo says after two seconds on end): it alone gives way
+        ws.op("hold_pose", key="zero")
+        time.sleep(3)
+        where = ws.op("virtual_hand")["pos"]
+        for bits in (8, 32):
+            ws.op("virtual_fault", id=11, bits=bits)
+            time.sleep(1.8)
+            s = ws.op("state")
+            row = [r for r in s["rows"] if r["id"] == 11][0]
+            check(len(held()) == 15 and not s.get("released_why") and not s.get("halted") and s.get("held_pose", {}).get("key") == "zero" and not row["status"] and abs(row["goal"] - row["pos"]) <= 1,
+                  f"a joint that presses against something gives way, the other 14 hold and the pose stays (status {row['status']}, goal {row['goal']} at {row['pos']})")
+        check(max(abs(ws.op("virtual_hand")["pos"][k] - where[k]) for k in where) <= 1, "... and nothing moves by it")
+        ws.op("virtual_fault", id=12, bits=32, stays=1)
         time.sleep(0.5)
         check(len(held()) == 15, "an overload of half a second releases nothing")
-        time.sleep(1.4)
+        time.sleep(4)
         s = ws.op("state")
         check(held() == [] and "a servo reports a fault: 12 (overloaded)" in s.get("released_why", ""), f"one that lasts: everything released ({s.get('released_why')})")
         no = ws.op("walk", on=1, twist=[0, 0, 0])
@@ -1400,6 +1412,10 @@ def guided_calibration(exe):
             ws.op("guide", do="ok"), until("held:20")
             check(now()["step"] == "held:20" and abs(reads()[20] - raw % 4096) <= 1, f"turned to {raw} and made fast: it stays there ({reads()[20]})")
             ws.op("guide", do="again")
+        # a joint that presses against something meanwhile gives way: the calibration goes on
+        ws.op("virtual_fault", id=24, bits=8)
+        time.sleep(1.8)
+        check(now()["step"] == "joint:20" and free() == [20], f"another joint reports too much current: it gives way, and the calibration goes on ({now()['step']}, {now().get('text')})")
         # one that runs off all the same is let go at once, and said
         ws.op("virtual_runs", ids=[20])
         hand(20, 2048)

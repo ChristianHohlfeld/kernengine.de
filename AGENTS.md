@@ -271,6 +271,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
+   **Ein Gelenk, das gegen etwas drückt, gibt allein nach** (27.12.2026; Chris, als Servo 11 zu viel Strom meldete und die
+   ganze Ente losließ: „zu restriktiv“): ohne Regler bekommt es sein Ziel dort, wo es steht (`ease`, `kern/docs/roboter.md`
+   „Schutz“), die anderen halten.
    **Beim Festmachen lief ein Gelenk los** (26.12.2026, an Chris' Ente: linkes Bein stößt vor, Kopf dreht sich herum): Der
    HD-1910 meldet ganze Umdrehungen (Register 18, Bit 4), nimmt Ziele aber nur zwischen seinen Winkelgrenzen an (Feetechs
    Handbuch); der simulierte Servo kannte das nicht und tut es jetzt. `ServoOps::one_turn` und `hold` fangen es ab und
