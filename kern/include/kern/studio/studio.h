@@ -546,9 +546,10 @@ class Studio {
   json::Value catalog_json() const;
   /// The standard materials (game::material_presets) as the Content Drawer shows them, group by group.
   json::Value materials_json() const;
+  ActorId pick_target(u32 viewport, f32 x, f32 y, Vec3* point, u32* part, bool surface_only);
   /// Puts a standard material on actors - one undo step. The mesh of each actor named gets its look; those without a
   /// mesh are left. Returns how many got it (0: none of them has a mesh, or no such material - `why` says).
-  u32 apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why = nullptr);
+  u32 apply_material(const std::string& material, const std::vector<ActorId>& to, std::string* why = nullptr, u32 city_part = 0);
   json::Value menu_json(std::string_view name) const;
   json::Value dialog_json(std::string_view name, const json::Value& args) const;
   json::Value submit_dialog(std::string_view name, const json::Value& values);
@@ -668,6 +669,8 @@ class Studio {
   bool autosave_owned_ = false;           // the host's stored autosave is a copy of this document
   bool autosave_discard_ = false;         // ... and should be deleted (take_autosave_discard)
   std::vector<ActorId> selection_;
+  ActorId picked_city_ = 0;
+  u32 picked_part_ = 0;  // only a single viewport selection can identify a generated object
   std::vector<game::Actor> clipboard_;
   std::array<Viewport, 4> views_;
   u32 active_view_ = 0;

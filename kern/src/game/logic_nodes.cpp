@@ -12,6 +12,8 @@
 #include "kern/game/blueprint_nodes.h"
 #include "kern/game/logic_nodes.h"
 #include "kern/game/runtime.h"
+#include "kern/game/materials.h"
+#include "city_internal.h"
 #include "kern/logic/nodes.h"
 #include "kern/logic/logic.h"
 
@@ -72,6 +74,36 @@ Actor actor_random_tag(GameWorld& w, Self, f64* memory, u32 seed, u32 node, std:
   return actor_of(w, v.empty() ? 0 : v[logic::random::next(memory, seed, node) % v.size()]);
 }
 Bool actor_has_tag(GameWorld& w, Self self, Actor target, std::string_view tag) { return w.has_tag(or_self(w, self, target, __func__), tag); }
+static u32 part_key(std::string_view kind, Int index) {
+  if (index < 0 || index > 0x3ffffffe) return 0;
+  const u32 i = static_cast<u32>(index);
+  if (kind == "building") return city_part(CityPart::building, i);
+  if (kind == "road") return city_part(CityPart::road, i);
+  if (kind == "pavement") return city_part(CityPart::pavement, i);
+  if (kind == "tree") return city_part(CityPart::tree, i);
+  return 0;
+}
+Text actor_city_material(GameWorld& w, Self self, Actor target, std::string_view kind, Int index) {
+  const auto* a = w.level().find(or_self(w, self, target, __func__));
+  if (!a || !a->city) return {};
+  const auto& paints = a->city->materials;
+  const auto it = paints.find(part_key(kind, index));
+  return it == paints.end() ? Text() : it->second;
+}
+void actor_set_city_material(GameWorld& w, Self self, Actor target, std::string_view kind, Int index, std::string_view preset) {
+  const auto* a = w.level().find(or_self(w, self, target, __func__));
+  const u32 part = part_key(kind, index);
+  if (!a || !a->city || !part || (!preset.empty() && !material_preset(preset))) return;
+  const auto& paints = a->city->materials;
+  const auto it = paints.find(part);
+  if (it == paints.end() ? preset.empty() : it->second == preset) return;
+  // Same sparse overrides as the editor. Replicate through the normal property path.
+  game::Actor copy;
+  copy.city = *a->city;
+  if (preset.empty()) copy.city->materials.erase(part);
+  else copy.city->materials[part] = preset;
+  w.set_property(a->id, "components.city", actor_to_json(copy)["components"]["city"]);
+}
 Text actor_name(GameWorld& w, Self self, Actor target) {
   const game::Actor* a = w.level().find(or_self(w, self, target, __func__));
   return a ? a->name : Text();
@@ -281,6 +313,15 @@ void give(Context& c, std::size_t first, const nodes::Sees& r) {
   c.out(first + 1, Value::number(r.bearing));
   c.out(first + 2, Value::number(r.distance));
 }
+void give(Context& c, std::size_t first, const nodes::SurfaceWeather& r) {
+  c.out(first, Value::boolean(r.valid));
+  c.out(first + 1, Value::number(r.water));
+  c.out(first + 2, Value::number(r.snow));
+  c.out(first + 3, Value::number(r.depth));
+  c.out(first + 4, Value::number(r.friction));
+  c.out(first + 5, Value::vector(r.bend));
+  c.out(first + 6, Value::boolean(r.sheltered));
+}
 void give(Context& c, std::size_t first, const nodes::Robot& r) {
   c.out(first, Value::text(r.state));
   c.out(first + 1, Value::boolean(r.fallen));
@@ -351,6 +392,8 @@ void bind_actor_nodes(logic::Library& lib) {
     return kStop;
   });
   bind(lib, "actor.has_tag", &nodes::actor_has_tag);
+  bind(lib, "actor.city_material", &nodes::actor_city_material);
+  bind(lib, "actor.set_city_material", &nodes::actor_set_city_material);
   bind(lib, "actor.name", &nodes::actor_name);
   bind(lib, "actor.valid", &nodes::actor_valid);
   bind(lib, "actor.location", &nodes::actor_location);
@@ -414,6 +457,10 @@ void bind_game_nodes(logic::Library& lib) {
   });
   bind(lib, "game.particles", &nodes::game_particles);
   bind(lib, "game.shake", &nodes::game_shake);
+  bind(lib, "game.weather_field", &nodes::game_weather_field);
+  bind(lib, "game.weather_set", &nodes::game_weather_set);
+  bind(lib, "game.weather_sample", &nodes::game_weather_sample);
+  bind(lib, "game.weather_clear", &nodes::game_weather_clear);
   bind(lib, "combat.damage", &nodes::combat_damage);
   bind(lib, "combat.heal", &nodes::combat_heal);
   bind(lib, "combat.kill", &nodes::combat_kill);

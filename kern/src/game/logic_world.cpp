@@ -273,6 +273,7 @@ bool GameWorld::set_property(ActorId id, const std::string& path, const json::Va
     }
   }
   if (a->mesh) sync_actor_mesh(*a, world_[id]);
+  if (a->city && (path == "components.city" || path.rfind("components.city.", 0) == 0)) sync_city(*a, world_[id]);
   if (mode_ != SimMode::replica) {
     PropertyChange c{id, path, *target};
     prop_changes_.push_back(c);

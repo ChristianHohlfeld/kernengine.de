@@ -1,6 +1,8 @@
 #include "kern/game/geometry.h"
+#include "city_internal.h"
 #include "kern/core/dmath.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "kern/game/builtin_meshes.h"
@@ -230,6 +232,7 @@ struct CityLayout {
   CityGeometry& out;
   FootprintStream footprints;
   RoadStream roads;
+  std::vector<u32> road_ids;
   Rng rng;
   f32 half;
 
@@ -305,11 +308,27 @@ struct CityLayout {
           }
         }
       }
+    // Two coincident ribbons flicker as soon as their materials differ.
+    // The north-south road owns the crossing. All pieces of the east-west
+    // road keep its original id, including the two ends outside the grid.
+    const f32 width = street * 0.75f;
+    const f32 end = half + 60;
     for (int k = 0; k <= blocks; ++k) {
       const f32 c = -half + k * pitch;
-      const Vec2 h[2] = {{-half - 60, c}, {half + 60, c}}, v[2] = {{c, -half - 60}, {c, half + 60}};
-      roads.road(h, 2, street * 0.75f, true, 0, 1);
-      roads.road(v, 2, street * 0.75f, true, 0, 1);
+      f32 from = -end;
+      for (int i = 0; i <= blocks + 1; ++i) {
+        const f32 axis = -half + i * pitch;
+        const f32 to = i > blocks ? end : axis - width * 0.5f;
+        if (to > from) {
+          const Vec2 h[2] = {{from, c}, {to, c}};
+          roads.road(h, 2, width, true, 0, 1);
+          road_ids.push_back(2 * k);
+        }
+        from = axis + width * 0.5f;
+      }
+      const Vec2 v[2] = {{c, -end}, {c, end}};
+      roads.road(v, 2, width, true, 0, 1);
+      road_ids.push_back(2 * k + 1);
     }
   }
 
@@ -341,11 +360,29 @@ struct CityLayout {
 
 }  // namespace
 
-bool build_city(const CityComponent& city, CityGeometry& out) {
+// Both incremental builders process exactly one input item with a zero time budget.
+// Record only newly appended triangles. No changes to the Blueprint value types
+// GeoChunk, RoadOptions or BuildingOptions, or to the builders' public API.
+template<class Builder>
+static void build_chunks(Builder& builder, std::vector<std::vector<u32>>* sources) {
+  if (!sources) {
+    while (!builder.step(1e9)) {}
+    return;
+  }
+  for (u32 item = 0; !builder.done(); ++item) {
+    builder.step(0);
+    const auto& chunks = builder.chunks();
+    sources->resize(chunks.size());
+    for (std::size_t i = 0; i < chunks.size(); ++i)
+      (*sources)[i].resize(chunks[i].mesh.triangle_count(), item);
+  }
+}
+
+static bool build_city_impl(const CityComponent& city, CityGeometry& out, CityRenderGeometry* render) {
   if (city.blocks < 1 || city.blocks > 16 || !(city.pitch >= 30) || !(city.street >= 6) || city.street > city.pitch * 0.5f)
     return fail("invalid city parameters");
   out = CityGeometry{};
-  CityLayout layout{city, out, {}, {}, Rng(city.seed), city.blocks * city.pitch * 0.5f};
+  CityLayout layout{city, out, {}, {}, {}, Rng(city.seed), city.blocks * city.pitch * 0.5f};
   out.half = layout.half;
   layout.generate();
 
@@ -355,7 +392,7 @@ bool build_city(const CityComponent& city, CityGeometry& out) {
   bo.style.roofs = {{0.27, 0.28, 0.30}, {0.22, 0.23, 0.25}, {0.36, 0.30, 0.27}};
   BuildingBuilder buildings;
   if (!buildings.begin(layout.footprints.data(), layout.footprints.size(), bo)) return false;
-  while (!buildings.step(1e9)) {}
+  build_chunks(buildings, render ? &render->building_sources : nullptr);
   for (GeoChunk& chunk : buildings.chunks()) {
     weld(chunk.mesh);
     out.buildings.push_back(std::move(chunk.mesh));
@@ -366,13 +403,111 @@ bool build_city(const CityComponent& city, CityGeometry& out) {
   ro.palette = {{0.20, 0.21, 0.23}, {0.90, 0.89, 0.86}};
   RoadBuilder road_builder;
   if (!road_builder.begin(layout.roads.data(), layout.roads.size(), ro, HeightSampler{})) return false;
-  while (!road_builder.step(1e9)) {}
+  build_chunks(road_builder, render ? &render->road_sources : nullptr);
+  if (render)
+    for (auto& chunk : render->road_sources)
+      for (auto& source : chunk) source = layout.road_ids[source];
   for (GeoChunk& chunk : road_builder.chunks()) {
     weld(chunk.mesh);
     out.roads.push_back(std::move(chunk.mesh));
   }
   if (city.trees) layout.trees();
   return true;
+}
+
+bool build_city(const CityComponent& city, CityGeometry& out) {
+  return build_city_impl(city, out, nullptr);
+}
+
+bool build_city_render(const CityComponent& city, CityRenderGeometry& out) {
+  out = CityRenderGeometry{};
+  return build_city_impl(city, out, &out);
+}
+
+std::vector<CityBatch> city_batches(const CityComponent& city, CityRenderGeometry& geo) {
+  std::vector<CityBatch> batches;
+  if (city.blocks < 1 || city.blocks > 16) return batches;
+  // Split only painted triangles from each existing chunk. Keep the original material
+  // on lane markings and kerbs, even when they were what the pointer hit.
+  auto partition = [&](MeshData& mesh, std::vector<u32> sources, CityPart kind) {
+    if (!mesh.triangle_count()) return;
+    const bool indexed = !mesh.indices.empty();
+    std::map<std::string, std::size_t> painted;
+    std::vector<u32> keep;
+    const f32 surface = static_cast<f32>(RoadOptions{}.surface_z);
+    u32 count = 0;
+    for (u32 t = 0; t < mesh.triangle_count(); ++t) {
+      const u32 part = city_part(kind, sources[t]);
+      const auto it = city.materials.find(part);
+      const u32 first = indexed ? mesh.indices[3 * t] : 3 * t;
+      if (it == city.materials.end() || (kind == CityPart::road && mesh.positions[3 * first + 2] != surface)) {
+        if (!painted.empty())
+          for (u32 i = 3 * t; i < 3 * t + 3; ++i) keep.push_back(indexed ? mesh.indices[i] : i);
+        sources[count++] = part;
+        continue;
+      }
+      if (painted.empty()) {
+        keep.reserve(mesh.triangle_count() * 3);
+        for (u32 i = 0; i < 3 * t; ++i) keep.push_back(indexed ? mesh.indices[i] : i);
+      }
+      auto [slot, fresh] = painted.emplace(it->second, batches.size());
+      if (fresh) batches.push_back({{}, {}, kind, it->second});
+      CityBatch& dst = batches[slot->second];
+      dst.parts.push_back(part);
+      dst.mesh.extra_size = mesh.extra_size;
+      for (u32 i = 3 * t; i < 3 * t + 3; ++i) {
+        const u32 v = indexed ? mesh.indices[i] : i;
+        dst.mesh.push(Vec3::load(&mesh.positions[3 * v]), Vec3::load(&mesh.normals[3 * v]), kWhite,
+                      {mesh.uvs[2 * v], mesh.uvs[2 * v + 1]});
+        if (mesh.extra_size) dst.mesh.push_extra({&mesh.extra[v * mesh.extra_size], mesh.extra_size});
+      }
+    }
+    for (const auto& entry : painted) weld(batches[entry.second].mesh);
+    if (!count) return;
+    if (!painted.empty()) mesh.indices = std::move(keep);
+    sources.resize(count);
+    batches.push_back({std::move(mesh), std::move(sources), kind, {}});
+  };
+  for (std::size_t i = 0; i < geo.buildings.size(); ++i)
+    partition(geo.buildings[i], std::move(geo.building_sources[i]), CityPart::building);
+  for (std::size_t i = 0; i < geo.roads.size(); ++i)
+    partition(geo.roads[i], std::move(geo.road_sources[i]), CityPart::road);
+  std::vector<u32> plates(geo.plates.triangle_count());
+  const u32 per_plate = geo.plates.triangle_count() / (city.blocks * city.blocks);
+  if (per_plate) for (u32 i = 0; i < plates.size(); ++i) plates[i] = i / per_plate;
+  partition(geo.plates, std::move(plates), CityPart::pavement);
+
+  // Painted trees are batched by preset. Compact the instance streams together so
+  // the next pick still resolves to the same tree after an earlier one was painted.
+  std::map<std::string, std::size_t> trees;
+  for (u32 i = 0; i < geo.trunk_transforms.size() / 16; ++i) {
+    const u32 part = city_part(CityPart::tree, i);
+    const auto it = city.materials.find(part);
+    if (it == city.materials.end()) {
+      const auto j = geo.tree_parts.size();
+      if (i != j) {
+        std::copy_n(&geo.trunk_transforms[i * 16], 16, &geo.trunk_transforms[j * 16]);
+        std::copy_n(&geo.crown_transforms[i * 16], 16, &geo.crown_transforms[j * 16]);
+        std::copy_n(&geo.crown_tints[i * 4], 4, &geo.crown_tints[j * 4]);
+      }
+      geo.tree_parts.push_back(part);
+    } else {
+      auto [slot, fresh] = trees.emplace(it->second, batches.size());
+      if (fresh) batches.push_back({{}, {}, CityPart::tree, it->second});
+      CityBatch& dst = batches[slot->second];
+      primitives::append(dst.mesh, geo.trunk, Mat4::load(&geo.trunk_transforms[i * 16]));
+      primitives::append(dst.mesh, geo.crown, Mat4::load(&geo.crown_transforms[i * 16]));
+      dst.parts.resize(dst.mesh.triangle_count(), part);
+    }
+  }
+  for (const auto& entry : trees) {
+    auto& colors = batches[entry.second].mesh.colors;
+    std::fill(colors.begin(), colors.end(), 1.0f);
+  }
+  geo.trunk_transforms.resize(geo.tree_parts.size() * 16);
+  geo.crown_transforms.resize(geo.tree_parts.size() * 16);
+  geo.crown_tints.resize(geo.tree_parts.size() * 4);
+  return batches;
 }
 
 Vec2 city_street_point(const CityComponent& city, Rng& rng) {

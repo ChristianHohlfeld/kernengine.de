@@ -1,4 +1,5 @@
 #include "kern/game/runtime.h"
+#include "kern/game/materials.h"
 #include "kern/game/interpreted_jobs.h"
 #include "kern/game/project.h"
 #include "kern/game/walker.h"
@@ -6,6 +7,8 @@
 #include "kern/core/dmath.h"
 
 #include "runtime_internal.h"
+#include "city_internal.h"
+#include "weather_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -411,7 +414,8 @@ struct GameWorld::CityVisual {
   u64 key = 0;
   std::vector<u32> chunk_meshes;  // one instance = the city matrix
   u32 trunk = 0, crown = 0;
-  CityGeometry geo;
+  CityRenderGeometry geo;
+  std::unordered_map<u32, std::vector<u32>> parts;
   Mat4 world;
   bool visible = true;
 };
@@ -444,6 +448,7 @@ GameWorld::~GameWorld() {
 
 void GameWorld::set_layers(u32 layers) {
   layers_ = layers ? layers : 1;
+  if (weather_) weather_->layers();
   for (auto& [id, v] : visuals_) r_.set_layers(v->mesh, layers_);
   for (auto& [id, c] : cities_) {
     for (u32 m : c->chunk_meshes) r_.set_layers(m, layers_);
@@ -455,6 +460,7 @@ void GameWorld::set_layers(u32 layers) {
 }
 
 void GameWorld::clear() {
+  weather_.reset();
   release_soldier_art();
   for (auto& [id, v] : visuals_) if (v->mesh) r_.remove(v->mesh);
   visuals_.clear();
@@ -587,6 +593,16 @@ void GameWorld::sync_actor_mesh(const Actor& a, const Mat4& world) {
   }
 }
 
+u32 CityPicking::part_at(const GameWorld& world, const PickHit& hit) {
+  const auto city = world.cities_.find(world.actor_for_mesh(hit.mesh));
+  if (city == world.cities_.end()) return 0;
+  const auto& c = *city->second;
+  if (hit.mesh == c.trunk || hit.mesh == c.crown)
+    return hit.instance < c.geo.tree_parts.size() ? c.geo.tree_parts[hit.instance] : 0;
+  const auto it = c.parts.find(hit.mesh);
+  return it != c.parts.end() && hit.triangle < it->second.size() ? it->second[hit.triangle] : 0;
+}
+
 void GameWorld::sync_city(const Actor& a, const Mat4& world) {
   auto& slot = cities_[a.id];
   if (!slot) slot = std::make_unique<CityVisual>();
@@ -596,32 +612,29 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
   if (key != c.key) {
     for (u32 m : c.chunk_meshes) { mesh_owner_.erase(m); r_.remove(m); }
     c.chunk_meshes.clear();
+    c.parts.clear();
     if (c.trunk) { mesh_owner_.erase(c.trunk); r_.remove(c.trunk); c.trunk = 0; }
     if (c.crown) { mesh_owner_.erase(c.crown); r_.remove(c.crown); c.crown = 0; }
     c.key = key;
-    if (!build_city(*a.city, c.geo)) return;
-    auto upload = [&](const MeshData& mesh, const Material& material, u32 extension_slot) {
-      const u32 id = r_.allocate_id();
-      MeshInput in = mesh.as_input(extension_slot);
-      in.material = material;
+    if (!build_city_render(*a.city, c.geo)) return;
+    for (CityBatch& batch : city_batches(*a.city, c.geo)) {
+      const bool windows = batch.kind == CityPart::building && a.city->night_windows;
+      MeshInput in = batch.mesh.as_input(windows ? 0 : kMaxExtensionAttributes);
+      in.material.roughness = batch.kind == CityPart::pavement ? 0.95f : 1;
+      if (const auto* preset = material_preset(batch.preset)) in.material = material_for(preset->look, &in.texture);
+      if (batch.kind == CityPart::road) {
+        in.material.cast_shadow = false;
+        in.material.double_sided = true;
+      }
       in.layers = layers_;
       in.visible = visible;
       in.transforms = Span<const f32>(world.m, 16);
-      if (!r_.upsert(id, in)) { r_.release_id(id); return; }
+      const u32 id = r_.allocate_id();
+      if (!r_.upsert(id, in)) { r_.release_id(id); continue; }
       c.chunk_meshes.push_back(id);
+      c.parts.emplace(id, std::move(batch.parts));
       mesh_owner_[id] = a.id;
-    };
-    Material building;
-    building.roughness = 1;
-    for (const MeshData& m : c.geo.buildings) upload(m, building, a.city->night_windows ? 0 : kMaxExtensionAttributes);
-    Material road;
-    road.cast_shadow = false;
-    road.double_sided = true;
-    road.roughness = 1;
-    for (const MeshData& m : c.geo.roads) upload(m, road, kMaxExtensionAttributes);
-    Material plate;
-    plate.roughness = 0.95f;
-    if (c.geo.plates.vertex_count()) upload(c.geo.plates, plate, kMaxExtensionAttributes);
+    }
     c.world = Mat4{};
     c.world.m[0] = 0;  // force the tree upload below
   }
@@ -958,6 +971,7 @@ void GameWorld::present(f64 now_ms, Vec3 eye) {
   const f32 frame_dt = now_ms_ > 0 ? static_cast<f32>(clamp((now_ms - now_ms_) / 1000.0, 0.0, 0.1)) : 1.0f / 60;
   now_ms_ = now_ms;
   present_soldier_art(now_ms, frame_dt);
+  if (weather_) weather_->present();
   if (running()) {
     // Poses and visibility only (geometry does not change while simulating).
     for (auto& [id, v] : visuals_) {
@@ -1541,6 +1555,7 @@ void GameWorld::stop() {
   learned_.clear();
   joints_.clear();
   traffic_.clear();
+  weather_.reset();
   bodies_.clear();
   body_of_actor_.clear();
   actor_of_body_.clear();
@@ -1685,7 +1700,9 @@ void GameWorld::fixed_step(const PlayInput& input, f32 h) {
   if (!controllers_only_) {   // (set_controllers_only: a world of fed controllers moves no body)
     drive_servos(h);
     grab_.update(h);
+    if (weather_) weather_->tick(h);
     physics_.step(h, clamp(level_.world.substeps, 1, 64));
+    if (weather_) weather_->contacts(h);
   }
   // Simulation time counts fixed steps (no float sum that drifts with the run's length).
   ++step_count_;

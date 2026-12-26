@@ -2121,7 +2121,7 @@ kompilieren (`check()`), mehr nicht. Bringt ein Spiel eigene Knoten mit, die noc
 sind, nennt `native_ready` den Knoten; so ein Blueprint läuft im Interpreter oder im JIT.
 
 **Gameplay-Knoten.** Was ein Gameplay-Knoten tut, steht genau einmal: als typisierte Funktion in
-`kern::game::nodes` (`kern/game/blueprint_nodes.h`, definiert in `src/game/logic_nodes.cpp`) –
+`kern::game::nodes` (`kern/game/blueprint_nodes.h`, definiert in `src/game/logic_nodes.cpp` und `src/game/weather.cpp`) –
 `actor_location(spiel, self, actor)`, `combat_damage(spiel, self, ziel, schaden, verursacher)`.
 Der Knoten der Bibliothek ruft sie auf, und die Klasse ruft sie auf:
 
@@ -2158,6 +2158,32 @@ Wie ein Gameplay-Knoten *aussieht* (Name, Pins, Einstellungen), steht getrennt v
 tut: `src/game/logic_node_shapes.cpp` braucht nichts vom Spiel. Deshalb kennt
 `tools/blueprint_cpp` die Knoten, ohne die Engine zu bauen; `logic_nodes.cpp` bindet die
 Funktionen an (`Library::edit`).
+
+**Stadtmaterialien und Wetter.** Die folgenden Aufrufe verwenden die bestehende C++-Notation 1.
+Die vier Wetterknoten arbeiten auf derselben Fläche der Spielwelt. Die Werte der Wetterwiese sind
+in `studio.md` beschrieben. Alle skalaren Wetterwerte sind `f64`, die Richtungen und Orte `Vector`.
+
+| Knoten | C++-Aufruf mit Beispielwerten |
+| --- | --- |
+| City Material | `actor_city_material(Actor{}, "road", 0)` |
+| Set City Material | `actor_set_city_material(Actor{}, "road", 0, "plastic_yellow")` |
+| Create Weather Field | `game_weather_field(actor_location(Actor{}), 12.0, 0.22, 0.02, 0.8, 0.45, 0.2)` |
+| Set Weather | `game_weather_set(Vector{3.0, 1.0, 0.0}, 12.0, 0.0, -3.0, 0.0, 0.0)` |
+| Sample Weather Surface | `game_weather_sample(Vector{0.0, 0.0, 0.0}).depth` |
+| Remove Weather Field | `game_weather_clear()` |
+
+Bei einer Stadt bezeichnet der Text `building`, `road`, `pavement` oder `tree` die Art des Objekts,
+der Index (`i64`) seine Nummer ab null im Generator. Leerer Preset-Text löscht die Zuweisung.
+Die Abfrage liefert die gespeicherte Kennung, bei fehlender Zuweisung leeren Text. Ohne passendes
+Objekt bleibt ein Eintrag unsichtbar. Materialwechsel gehen über die Komponenteneigenschaft der Stadt.
+
+Die Fläche erhält Basismitte, Seitenlänge (3–48 m), Grashöhe (0–1 m), Randanstieg (0–0,25 m)
+und die drei Reibwerte trocken, nass und auf Schnee (0–3). Die Wetterwerte sind horizontaler Wind
+(m/s, je Achse ±40), Regen und Schneewasseräquivalent (je 0–1000 mm/h), Temperatur des Neuschnees
+(−80 bis 0 °C), Wärmezufuhr (0–5000 W/m²) und Verdunstung (0–100 mm/h). Ohne Fläche ist Set Weather
+wirkungslos. Sample Weather Surface liest an der XY-Position `.valid`, `.water` (mm), `.snow` (kg/m²),
+`.depth` (m), `.friction`, `.bend` (Spitzenauslenkung in m) und `.sheltered`. Außerhalb sind die
+beiden Wahrheitswerte falsch und alle Zahlen null.
 
 **Eingänge und Zufall.** Jeder Eingang eines Knotens wird genau einmal ausgewertet, ob der Knoten
 ihn dann benutzt oder nicht – wie die Argumente eines Aufrufs (Select liest beide Seiten). In

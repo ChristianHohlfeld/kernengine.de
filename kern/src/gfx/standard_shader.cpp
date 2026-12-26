@@ -120,14 +120,48 @@ layout(location=2) out vec4 outAo;
 )GLSL";
 
 constexpr const char* kFragmentFunctions = R"GLSL(
-// Diffuse sky irradiance: the PMREM of a zenith/horizon gradient dome over a ground disc.
+// The same analytic sky for sky lighting and ground-facing reflections.
 vec3 envIrradiance(vec3 n) {
   vec3 sky = mix(uEnvHorizon, uEnvZenith, 0.35);
-  float w = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-  return mix(uEnvGround, sky, smoothstep(0.0, 1.0, w));
+  return mix(uEnvGround, sky, smoothstep(-1.0, 1.0, n.z));
 }
 vec3 skyReflection(vec3 r, float sharpness) {
-  return mix(uEnvHorizon, uEnvZenith, clamp(r.z, 0.0, 1.0) * sharpness);
+  vec3 upper = mix(uEnvHorizon, uEnvZenith, clamp(r.z, 0.0, 1.0) * sharpness);
+  return mix(upper, uEnvGround, smoothstep(0.0, 0.45, -r.z));
+}
+const float kInvPi = 0.31830988618;
+vec3 kernUnit(vec3 v) { return v * inversesqrt(max(dot(v, v), 1e-12)); }
+
+// Karis' analytic split-sum approximation for mobile. Account for energy
+// returned after multiple microfacet bounces (Fdez-Aguera, 2019). No LUT.
+vec4 kernEnvironmentBRDF(vec3 conductor, float metal, float rough, float nv) {
+  vec4 r = vec4(1.0, 0.0425, 1.04, -0.04) + rough * vec4(-1.0, -0.0275, -0.572, 0.022);
+  float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  vec2 ab = max(r.zw + vec2(-1.04, 1.04) * a, vec2(0.0));
+  float lost = clamp(1.0 - ab.x - ab.y, 0.0, 0.999);
+  // Most surfaces (skin, walls, vegetation) need just the dielectric term.
+  float dielectric = min(1.0, (0.04 * ab.x + ab.y) / (1.0 - lost * (0.04 + 0.96 / 21.0)));
+  if (metal == 0.0) return vec4(dielectric);
+  vec3 meanF = conductor + (1.0 - conductor) * (1.0 / 21.0);
+  vec3 spec = min(vec3(1.0), (conductor * ab.x + ab.y) / (1.0 - lost * meanF));
+  return vec4(mix(vec3(dielectric), spec, metal), dielectric);
+}
+
+// Lambert + correlated Smith GGX, shared by sun and finite lights. Compute
+// the half-vector terms from dot products. The highlight cap is Kern's
+// finite-emitter approximation for very smooth surfaces.
+vec3 kernDirect(vec3 n, vec3 v, vec3 l, float nv, float nl, float a, vec3 diffuse, vec3 f0) {
+  float vl = clamp(dot(v, l), -1.0, 1.0);
+  float invH = inversesqrt(max(2.0 + 2.0 * vl, 1e-6));
+  float nh = clamp((dot(n, v) + nl) * invH, 0.0, 1.0);
+  float f = 1.0 - clamp((1.0 + vl) * invH, 0.0, 1.0);
+  float f5 = f * f * f * f * f;
+  vec3 F = f0 + (1.0 - f0) * f5;
+  float a2 = a * a;
+  float d = (nh * a2 - nh) * nh + 1.0;
+  float D = a2 * kInvPi / max(d * d, 1e-12);
+  float vis = 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 1e-4);
+  return nl * (0.96 * (1.0 - f5) * diffuse * kInvPi + F * min(D * vis, 10.0));
 }
 )GLSL";
 
@@ -170,102 +204,95 @@ constexpr const char* kFragmentMainHead = R"GLSL(
 void main() {
   vec4 texel = uHasTexture == 1 ? texture(uTexture, vUV) : vec4(1.0);
   float alpha = clamp(vOpacity * uMaterial.a * texel.a, 0.0, 1.0);
+  // Sample the normal footprint before cutouts or extension discards.
+  // Filter the microfacet lobe in slope space to suppress subpixel sparkles.
+  vec3 geomNormal = kernUnit(vNormal);
+  float normalVariance = 0.0;
+  if (uUnlit != 1 && uPbr.x < 1.0) {
+    vec3 nx = dFdx(geomNormal), ny = dFdy(geomNormal);
+    normalVariance = min(0.18, 0.25 * (dot(nx, nx) + dot(ny, ny)));
+  }
   if (alpha < uAlphaCutoff) discard;
 )GLSL";
 
 constexpr const char* kFragmentBase = R"GLSL(
   vec3 rawBase = max(vec3(0.0), vColor * uMaterial.rgb * texel.rgb);
   vec3 base = linearInput ? rawBase : srgbToLinear(rawBase);
-  vec3 n = normalize(vNormal), sun = normalize(uSunDirection);
+  vec3 n = geomNormal, sun = kernUnit(uSunDirection);
   float surfaceGlass = 0.0;
   vec3 emissive = uEmissive;
 )GLSL";
 
 constexpr const char* kFragmentLighting = R"GLSL(
-  float ndl = max(dot(n, sun), 0.0);
-  vec3 hemis = mix(uGroundColor, uSkyColor, clamp(n.z * 0.5 + 0.5, 0.0, 1.0));
-  float shadow = 1.0;
-  // Normal offset (Holbert 2011): look the shadow up a texel off the surface along its normal,
-  // more where the light grazes it - no acne without a large constant bias (no detached shadows).
-  vec3 lookup = vWorld + n * (uSunShadowTexel.z * (0.6 + 1.4 * (1.0 - ndl)));
-  vec4 clip = uSunShadowProjection * vec4(lookup, 1.0);
-  vec3 uvz = clip.xyz / clip.w * 0.5 + 0.5;
-  // Depth slope of the receiver in map space (derivatives must run outside the branch below).
-  vec3 sdx = dFdx(uvz), sdy = dFdy(uvz);
-  float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
-  gShadowUV = uvz.xy;
-  gShadowGrad = abs(sdet) > 1e-12 ? vec2(sdx.z * sdy.y - sdy.z * sdx.y, sdy.z * sdx.x - sdx.z * sdy.x) / sdet : vec2(0.0);
-  float sgl = length(gShadowGrad) * uSunShadowTexel.y;
-  if (sgl > 0.004) gShadowGrad *= 0.004 / sgl;
-  // The fit ends at a view plane. Radial distance faded the corners early.
-  float viewDepth = 1.0 / gl_FragCoord.w;
-  if (uSunShadowEnabled == 1 && ndl > 0.0 && viewDepth < uSunShadowFade) {
-    if (uvz.x > 0.0 && uvz.x < 1.0 && uvz.y > 0.0 && uvz.y < 1.0 && uvz.z > 0.0) {
-      shadow = sunShadow(uvz);
-      shadow = mix(shadow, 1.0, smoothstep(uSunShadowFade * 0.9, uSunShadowFade, viewDepth));
+  vec3 indirect = vec3(0.0), rgb = base;
+  if (uUnlit != 1) {
+    vec3 V = kernUnit(uEye - vWorld);
+    float nv = clamp(dot(n, V), 0.0, 1.0);
+    float ndl = clamp(dot(n, sun), 0.0, 1.0);
+    float metal = clamp(uPbr.y, 0.0, 1.0);
+    float rough = clamp(uPbr.x, 0.045, 1.0);
+    float a = rough * rough;
+    a = sqrt(min(1.0, a * a + normalVariance));
+    rough = sqrt(a);
+    vec3 conductor = min(base, vec3(1.0));
+    vec3 f0 = mix(vec3(0.04), conductor, metal);
+    vec3 diffuse = base * (1.0 - metal);
+    vec3 hemis = mix(uGroundColor, uSkyColor, clamp(n.z * 0.5 + 0.5, 0.0, 1.0));
+    vec3 R = reflect(-V, n);
+    vec3 irradiance = envIrradiance(n);
+    vec3 specEnv = mix(skyReflection(R, 1.0), irradiance, rough);
+    // Mix the two complete lobes. Applying metallic Fresnel to the
+    // dielectric diffuse a second time darkens partially metallic surfaces.
+    vec4 splitF = kernEnvironmentBRDF(conductor, metal, rough, nv);
+    indirect = (1.0 - splitF.a) * diffuse * (hemis * kInvPi + irradiance * uEnvIntensity)
+             + specEnv * splitF.rgb * uEnvIntensity;
+    rgb = indirect;
+    float shadow = 1.0;
+    // A draw-uniform branch: no invalid projection or derivatives with shadows off.
+    if (uSunShadowEnabled == 1) {
+      // Normal offset (Holbert 2011): look the shadow up a texel off the surface along its normal,
+      // more where the light grazes it - no acne without a large constant bias (no detached shadows).
+      vec3 lookup = vWorld + n * (uSunShadowTexel.z * (0.6 + 1.4 * (1.0 - ndl)));
+      vec4 clip = uSunShadowProjection * vec4(lookup, 1.0);
+      vec3 uvz = clip.xyz / clip.w * 0.5 + 0.5;
+      // Depth slope of the receiver in map space (derivatives must run outside the branch below).
+      vec3 sdx = dFdx(uvz), sdy = dFdy(uvz);
+      float sdet = sdx.x * sdy.y - sdx.y * sdy.x;
+      gShadowUV = uvz.xy;
+      gShadowGrad = abs(sdet) > 1e-12 ? vec2(sdx.z * sdy.y - sdy.z * sdx.y, sdy.z * sdx.x - sdx.z * sdy.x) / sdet : vec2(0.0);
+      float sgl = length(gShadowGrad) * uSunShadowTexel.y;
+      if (sgl > 0.004) gShadowGrad *= 0.004 / sgl;
+      // The fit ends at a view plane. Radial distance faded the corners early.
+      float viewDepth = 1.0 / gl_FragCoord.w;
+      if (ndl > 0.0 && viewDepth < uSunShadowFade) {
+        if (uvz.x > 0.0 && uvz.x < 1.0 && uvz.y > 0.0 && uvz.y < 1.0 && uvz.z > 0.0 && uvz.z < 1.0) {
+          shadow = sunShadow(uvz);
+          shadow = mix(shadow, 1.0, smoothstep(uSunShadowFade * 0.9, uSunShadowFade, viewDepth));
+        }
+      }
     }
-  }
-  vec3 point = vec3(0.0), pointSpec = vec3(0.0);
-  if (uUnlit != 1 && uPointLightCount > 0) {
-    // Point lights: windowed falloff (Karis 2013) for the diffuse, and their highlight (GGX, the
-    // material's roughness) - a lamp, a light bar or a blast glints on paint, glass and wet streets.
-    vec3 Vp = normalize(uEye - vWorld);
-    float rp = clamp(uPbr.x, 0.08, 1.0), a2p = rp * rp * rp * rp;
-    for (int i = 0; i < 16; i++) {
+    if (ndl * shadow > 0.0)
+      rgb += uSunColor * shadow * kernDirect(n, V, sun, nv, ndl, a, diffuse, f0);
+    for (int i = 0; i < 16; ++i) {
       if (i >= uPointLightCount) break;
       vec3 delta = uPointPosRange[i].xyz - vWorld;
-      float d2 = max(dot(delta, delta), 0.04);
       float radius = max(0.1, uPointPosRange[i].w);
-      float attenuation = pow(max(0.0, 1.0 - d2 / (radius * radius)), 2.0) / (1.0 + d2 / (radius * radius));
-      vec3 L = delta * inversesqrt(d2);
-      float diffuse = max(dot(n, L), 0.0);
-      vec3 c = uPointColorIntensity[i].rgb * (uPointColorIntensity[i].a * 0.12) * attenuation;
-      point += c * diffuse;
-      vec3 H = normalize(L + Vp);
-      float NdH = clamp(dot(n, H), 0.0, 1.0);
-      float D = a2p / (3.14159265 * pow(NdH * NdH * (a2p - 1.0) + 1.0, 2.0));
-      pointSpec += c * diffuse * min(D, 24.0) * 0.25;
-    }
-  }
-  const float PI = 3.141592653589793;
-  float rough = clamp(uPbr.x, 0.04, 1.0), metal = clamp(uPbr.y, 0.0, 1.0);
-  // Indirect light (sky, bounce, reflections) is tracked apart: ambient occlusion darkens only it,
-  // sun and point lights keep their own shadowing.
-  vec3 indirect = uUnlit == 1 ? vec3(0.0) : base * (1.0 - metal) * (hemis / PI + envIrradiance(n) * uEnvIntensity);
-  vec3 rgb = uUnlit == 1 ? base : base * (1.0 - metal) * (uSunColor * ndl * shadow + point * PI) / PI + indirect;
-  if (uUnlit != 1 && uPointLightCount > 0) {
-    // the highlight's colour: white on dielectrics (F0 .04 at normal, more at grazing), the base on metals
-    vec3 Vh = normalize(uEye - vWorld);
-    vec3 F0p = mix(vec3(0.04), base, metal);
-    vec3 Fp = F0p + (1.0 - F0p) * pow(1.0 - clamp(dot(n, Vh), 0.0, 1.0), 5.0);
-    rgb += Fp * pointSpec * (1.0 - 0.6 * clamp(uPbr.x, 0.0, 1.0));
-  }
-  if (uUnlit != 1 && (metal > 0.0 || rough < 0.95)) {
-    vec3 V = normalize(uEye - vWorld), R = reflect(-V, n);
-    float NdV = clamp(dot(n, V), 0.0, 1.0);
-    vec3 F0 = mix(vec3(0.04), base, metal);
-    vec3 F = F0 + (max(vec3(1.0 - rough), F0) - F0) * pow(1.0 - NdV, 5.0);
-    vec3 envR = mix(envIrradiance(R), skyReflection(R, 1.0), 1.0 - rough);
-    rgb += F * envR * uEnvIntensity;
-    indirect += F * envR * uEnvIntensity;
-    if (ndl * shadow > 0.0) {
-      // Direct GGX uses the half vector for Fresnel and the fast correlated Smith
-      // visibility term. Keep the existing highlight ceiling on very smooth surfaces.
-      vec3 H = normalize(sun + V);
-      float a = rough * rough, a2 = a * a;
-      float NdH = clamp(dot(n, H), 0.0, 1.0);
-      float den = NdH * NdH * (a2 - 1.0) + 1.0;
-      float D = a2 / (PI * den * den);
-      float vis = 0.5 / max(mix(2.0 * ndl * NdV, ndl + NdV, a), 1e-4);
-      float f = 1.0 - clamp(dot(V, H), 0.0, 1.0);
-      vec3 directF = F0 + (1.0 - F0) * (f * f * f * f * f);
-      rgb += directF * uSunColor * ndl * shadow * min(D * vis, 10.0);
+      float d2 = dot(delta, delta);
+      float nl = dot(n, delta);
+      if (d2 >= radius * radius || nl <= 0.0) continue;
+      float invD = inversesqrt(max(d2, 1e-12));
+      float t = d2 / (radius * radius);
+      float attenuation = (1.0 - t) * (1.0 - t) / (1.0 + t);
+      // Preserve the artist-facing intensity scale for Lambert diffuse.
+      vec3 flux = uPointColorIntensity[i].rgb * (uPointColorIntensity[i].a * (0.12 / kInvPi) * attenuation);
+      rgb += flux * kernDirect(n, V, delta * invD, nv, min(nl * invD, 1.0), a, diffuse, f0);
     }
   }
   if (surfaceGlass > 0.0) {
     // Glass mirrors the sky (smooth PBR glass plus a Fresnel term), so panes read light, not black.
-    vec3 V = normalize(uEye - vWorld);
-    float fr = pow(1.0 - abs(dot(V, n)), 3.0);
+    vec3 V = kernUnit(uEye - vWorld);
+    float fr = 1.0 - min(abs(dot(V, n)), 1.0);
+    fr = fr * fr * fr;
     vec3 skyRefl = skyReflection(reflect(-V, n), 0.6) * uEnvIntensity;
     float g = surfaceGlass * (0.45 + 0.4 * fr);
     vec3 glassAdd = surfaceGlass * mix(vec3(0.05, 0.07, 0.09), vec3(0.32, 0.4, 0.5), fr);
@@ -273,7 +300,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
     indirect = mix(indirect, skyRefl, g) + glassAdd;
   }
   rgb += emissive;
-  outHdr = vec4(max(rgb, vec3(0.0)), alpha);
+  outHdr = vec4(clamp(rgb, 0.0, 65504.0), alpha);
   rgb = acesFilmic(rgb);
   if (uGrade == 1) rgb = gradeColor(rgb);
   rgb = linearToSrgb(clamp(rgb, 0.0, 1.0));

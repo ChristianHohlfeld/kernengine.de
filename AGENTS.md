@@ -283,7 +283,18 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    laufen und speichert die Differenz je Gelenk und Achse; Schritt 3, die Position im Raum von außen (Kamera und
    Marker), verbunden mit IMU und Gelenken. Die echte Ente bleibt aus, bis Schritt 2 an der virtuellen läuft.
 
-## Renderer im Studio und im Spiel (21.12.2026)
+## Renderer im Studio und im Spiel (25.12.2026)
+
+- Sonne und Punktlichter verwenden dieselbe GGX-Funktion. Die Himmelsreflexion berücksichtigt
+  Mehrfachstreuung. Die Normalenableitungen verbreitern Glanzlichter bei kleinen Bilddetails.
+  Die Kamera schließt Lichtkugeln außerhalb des Sichtvolumens aus. Die Liste im Spiel bleibt gleich.
+- Ohne GTAO entfallen das dritte Farbziel und seine Schreibzugriffe. Nach anhaltender Überlast
+  gibt Bloom die Unschärfeziele frei. Braucht auch GTAO kein Bild, zeichnet Kern direkt.
+  Beide Effekte kehren bei anhaltender Reserve bis zum gewählten Profil zurück.
+- `python3 kern/tests/forward_gpu.py` prüft auf Mesa den produktiven Shader im weißen Lichtfeld,
+  den Anteil des indirekten Lichts und die Übereinstimmung der Lichtquellen. Native Tests mit
+  Filter `renderer` prüfen die Umschaltung und die Ressourcen. Keine neuen öffentlichen
+  Schnittstellen oder Änderungen der C++-Notation. Messungen auf echter Mobilhardware stehen aus.
 
 - Die GTAO-Streifen ab Zeile oder Spalte 1024 ließen sich auf Mesa auch auf einer freien Ebene nachstellen.
   Der Rückweg von der Texturadresse zur Pixelmitte entfällt. GTAO und Ausgabe nutzen dasselbe Raster,
@@ -296,7 +307,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte Blueprints im Browser). Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben am 25.12.2026 für Stadtmaterialien und Wetterwiese. Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -314,6 +325,20 @@ Zuletzt fortgeschrieben: 2026-12-16 (Schritt 5: der Editor kompiliert geänderte
 
 ### Stand
 
+- Material auf Teilen einer generierten Stadt (25.12.2026). Der Treffer behält das Quellobjekt aus
+  Dreieck oder Instanz. `city_batches` trennt bemalte Teile, `city.materials` speichert ihre Presets.
+  Finger ziehen die Kugel, am Text scrollt die Liste. Native Tests decken Straße, Gebäude und Baum ab.
+  Straßen haben auf der Kreuzung nur eine Fahrbahnfläche (Y-Richtung), damit zwei Materialien
+  nicht um denselben Pixel konkurrieren. Bei verändertem Grundriss können sich die Teilnummern
+  verschieben. Materialzuweisung ändert weiterhin keine Reibung.
+- Wetterwiese und Stadtmaterialien in C++-Notation 1 (25.12.2026). Sechs reguläre Gameplay-Knoten,
+  alle im Szenario der Arena. Das Beispiel in `catalog.cpp` geht durch `logic::from_cpp`. Eine Fläche je
+  Welt, Zustand bis Stop, keine laufende Übertragung des Wetterfelds. Siehe `kern/docs/studio.md` und
+  `kern/docs/blueprint_cpp.md`. Lokal geprüft sind Rückübersetzung, Interpreter, generierte Klassen,
+  ein Wasm-Modul mit nativem Host in Node und Box3D. Ausstehend sind Browser, Gerät und CI.
+  Der isolierte Vergleich `logic_scan_like_c` scheitert unter glibc 2.41 auch im Ausgangsstand bei NaN.
+
+
 Veröffentlicht: der Editor unter https://kernengine.de/editor/?project=spawncity, das Spiel unter
 https://kernengine.de/kern/games/spawncity/web/index.html.
 
@@ -327,6 +352,8 @@ https://kernengine.de/kern/games/spawncity/web/index.html.
   Der Link sucht bei Amazon nach der ISBN (`AMAZON.de` in `site/index.html`); der Produktlink (…/dp/…) ist nicht
   bekannt – Amazon lässt sich aus der Arbeitsumgebung nicht lesen – und kann dort eingetragen werden. Die englische
   Ausgabe wird weiter per E-Mail vorgemerkt, bis `AMAZON.en` gesetzt ist.
+- Das Spiel führt die Änderungen am gemeinsamen Renderer im Menü unter „Licht auf Lack und Metall“
+  (25.12.2026). Der Eintrag beschreibt die Glanzlichter und die automatische Rückkehr der Effekte.
 - SpawnCity ist ein Beispielprojekt des Editors (File › Example Projects): 35 Programm-Blueprints mit 27.699 Knoten,
   im Content Drawer als Graph und als C++ (`kern/games/spawncity/level/spawncity.kproject`).
 - Die Blueprints eines Beispielprojekts liegen als C++-Klassen in einem Modul neben dem Editor
