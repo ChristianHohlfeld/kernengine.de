@@ -169,6 +169,37 @@ dem Link des Installers auf einem neuen Gerät). Nicht geprüft: an der echten E
 Ohne Ente: `kern_robotd --virtual --web kern/web --policies kern/third_party/microduck` – derselbe Daemon
 auf dem HD-1910-Simulator mit virtueller IMU-Platine.
 
+## Optionale Bewegungssperre für M18
+
+Der normale Daemon startet wie bisher. Die M18-Integration ist für den Prüfstand und bleibt
+ohne Konfiguration aus. Sie enthält weder eine Freigabe der Mechanik noch eine autonome Ausfahrt.
+
+- Der überwachte Dienst setzt `KERN_REQUIRE_INTERLOCK=1`. Dann muss `/etc/kern-robot.conf`
+  genau eine Zeile `KERN_INTERLOCK_PROFILE=<absoluter Pfad>` und eine Zeile
+  `KERN_INTERLOCK_UART=<Gerätepfad unter /dev/>` enthalten. Ohne das Dienstflag kann ein
+  fehlendes Profil den normalen Daemon starten. Keine virtuelle Freigabe, kein Konsolenport,
+  keine Messfahrt im überwachten Dienst. Ein abweichendes `--port` wird abgewiesen.
+- Das Format `INTERLOCK-3` steht in `tests/interlock/microduck.profile`. Diese Testdaten
+  enthalten keine gemessene Startpose. Die als Konsole eingetragene Schnittstelle ist gesperrt.
+  Der Start braucht eine eingemessene Pose, geprüfte Einheiten, Montage, Nullpunkte und Grenzen
+  aller 15 Gelenke sowie die beiden Alpha-Netze aus Dateien. Die Simulation ersetzt das Einmessen
+  nicht. Die manuelle Kalibrierung läuft getrennt vom überwachten Betrieb.
+- Der externe Supervisor erneuert die Freigabedatei atomar. Die Frist in Sekunden auf
+  CLOCK_MONOTONIC darf höchstens 0,751 s in der Zukunft liegen. Nur `RUN <Frist>` lässt
+  anfahren. Studio kann mit `pad` oder `walk` Achsen bis ±0,30 anfordern. Nach 200 ms ohne
+  Erneuerung gehen die Achsen beim nächsten Takt auf null. Die Rückmeldung verwendet den
+  letzten gemeinsamen Sensorwert mit Zeitangabe und löst keine zusätzliche Busabfrage aus.
+- `SIT <Frist> <16 kleine Hexzeichen>` verriegelt das Hinsetzen. Die Sitzbestätigung gilt
+  für genau diese Kennung. EXIT erlaubt keine manuelle Fahrt. Ein abgelaufenes oder
+  unlesbares Token stoppt die Regelung. Der Dienst benötigt systemd-Benachrichtigungen
+  und einen unabhängigen Watchdog. Es gibt keinen automatischen Neustart im Daemon.
+- Rückgabewert 4 kennzeichnet eine abgewiesene Konfiguration, 5 einen abgelehnten Reglerstart
+  und 6 das Ende des überwachten Laufs. Vor einem erneuten Start die Ursache prüfen.
+  Die Software ersetzt keine elektrische Schutzschaltung.
+
+Prüfen ohne Hardware aus dem Repository mit `sh kern/tests/interlock/test.sh` oder
+`python3 kern/tests/robot_daemon_test.py` für den ganzen virtuellen Daemon.
+
 ## Der erste Start
 
 Das Panel beginnt mit **Erster Start**: die Schritte vom nackten Board bis zur laufenden Ente, in der

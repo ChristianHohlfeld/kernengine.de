@@ -1432,6 +1432,25 @@ def main():
     else:
         exe = os.path.join(tempfile.mkdtemp(prefix="robotd-"), "kern_robotd")
         subprocess.run([os.path.join(KERN, "tools", "build_robotd.sh"), exe], check=True, stdout=subprocess.DEVNULL)
+    # Exercise the guarded bus in isolation. Startup rejection must precede any UART open.
+    subprocess.run(["sh", os.path.join(KERN, "tests", "interlock", "test.sh")], check=True)
+    with tempfile.TemporaryDirectory() as state:
+        conf = os.path.join(state, "kern-robot.conf")
+        env = dict(os.environ, KERN_ROBOT_CONF=conf)
+        env.pop("KERN_REQUIRE_INTERLOCK", None)
+        def rejected(*args, required=False):
+            child = dict(env, KERN_REQUIRE_INTERLOCK="1") if required else env
+            result = subprocess.run([exe, "--virtual", *args], env=child, timeout=5)
+            check(result.returncode == 4, f"interlock must reject {args} before startup")
+        rejected(required=True)
+        rejected("--messfahrt", required=True)
+        with open(conf, "w") as stream:
+            stream.write("KERN_INTERLOCK_PROFILE=/invalid.profile\n")
+        rejected()
+        with open(conf, "a") as stream:
+            stream.write("KERN_INTERLOCK_UART=/dev/ttyS2\n")
+        rejected("--messfahrt")
+        rejected()
     drives(exe)
     imu_board_places(exe)
     imu_data_is_checked(exe)

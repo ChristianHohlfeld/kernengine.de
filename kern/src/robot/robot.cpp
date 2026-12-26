@@ -79,6 +79,7 @@ bool Robot::read(Sensors& out) {
     if (!out.joint_ok[i]) { all = false; continue; }
     const JointCalibration* j = cal_.joint(kJointIds[i]);
     const ServoState s = decode_state(rep.error, Span<const u8>(rep.params));
+    out.raw[i] = s;
     out.faults[i] = servo_faults(s) & ~kFaultEncoder;
     // (a servo that says its encoder is at fault says an angle nobody measured)
     if (servo_faults(s) & kFaultEncoder) { out.joint_ok[i] = false; all = false; continue; }
@@ -86,6 +87,7 @@ bool Robot::read(Sensors& out) {
     out.velocities[i] = j->direction * s.speed * speed_unit_[i] * (kTau / 4096.0);
     out.currents_ma[i] = std::fabs(s.current_ma);
     out.volts[i] = s.volt;
+    out.load[i]=s.load; out.temp[i]=s.temp; out.moving[i]=s.moving; out.error[i]=rep.error;
   }
   return all;
 }
