@@ -658,7 +658,9 @@ def stiff_before_it_walks(exe):
         check(not no["ok"] and "not calibrated yet" in no["error"] and not any(r.get("torque") for r in ws.op("state")["rows"]), f"not by zeros nobody has set: nothing takes hold ({no.get('error')})")
         text = ws.op("calibration")["text"]
         ws.op("save_calibration", text=text.replace("calibrated = false", "calibrated = true"))
-        check(ws.op("hold_pose", key="zero")["ok"], "calibrated, it goes into the zero pose - also before its file allows walking")
+        no = [ws.op("hold_pose", key=k) for k in ("zero", "stand")]
+        check(all(not n["ok"] and "does not allow motion yet" in n["error"] for n in no), f"nor by a file that does not allow motion: the same condition as Start's ({no[0].get('error')})")
+        check(allow_motion(ws) and ws.op("hold_pose", key="zero")["ok"], "calibrated and allowed, it goes into the zero pose")
         time.sleep(0.6)
         s = ws.op("state")
         fast = [(time.time(), rad()[23])]
@@ -685,6 +687,340 @@ def stiff_before_it_walks(exe):
         check(allow_motion(ws) and ws.op("hold_pose", key="stand")["ok"], "stiff again")
         time.sleep(2.5)
         check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"] and "held_pose" not in ws.op("state") and not ws.op("hold_pose", key="zero")["ok"], "Start takes it onto the controller from there; on it no stiff pose")
+    finally:
+        d.kill()
+
+
+def lets_go_for_safety(exe):
+    """The guard over every servo that holds (docs/roboter.md "Schutz"): a second of too little voltage, a servo that no
+    longer answers, the guiding device gone - in the calibration, in a stiff pose, on the way, held by hand - and
+    everything is released. A joint whose place cannot be read is not moved."""
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none"))
+    try:
+        d.stdout.readline()
+        port = int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0])
+        ws = Ws(port)
+        check(allow_motion(ws), "(motion allowed)")
+        held = lambda s: [r["id"] for r in s["rows"] if r.get("torque")]
+
+        def step(name, limit=8):
+            t0 = time.time()
+            while time.time() - t0 < limit and ws.op("guide")["guide"]["step"] != name:
+                time.sleep(0.02)
+            return ws.op("guide")["guide"]["step"] == name
+
+        def calibrating():
+            ws.op("guide", do="start", fast=1)
+            return step("joint:20")
+
+        ways = {
+            "the calibration": calibrating,
+            "a stiff pose": lambda: ws.op("hold_pose", key="zero")["ok"] and not time.sleep(3) and "held_pose" in ws.op("state"),
+            "on the way into it": lambda: ws.op("virtual_hand", pos={"23": 900}) and ws.op("hold_pose", key="zero")["ok"],
+            "held by hand": lambda: ws.op("torque", on=1)["ok"],
+            "the idle play": lambda: ws.op("torque", on=1)["ok"] and ws.op("idle", on=1)["ok"],
+        }
+        for what, begin in ways.items():
+            ws.op("torque", on=0)
+            check(begin() and held(ws.op("state")), f"({what}: servos hold)")
+            ws.op("virtual_volts", volts=5.9)
+            time.sleep(0.5)
+            ws.op("virtual_volts", volts=7.4)
+            time.sleep(1.2)
+            check(held(ws.op("state")), f"{what}: half a second under 6.0 V passes")
+            ws.op("virtual_volts", volts=5.9)
+            time.sleep(2.0)
+            s = ws.op("state")
+            check(not held(s) and s["halted"] and "fell to 5.9 V" in s["released_why"], f"{what}: a second under 6.0 V, and everything is released ({s.get('released_why')})")
+            ws.op("virtual_volts", volts=7.4)
+            ws.op("torque", on=0)
+            check(begin(), f"({what}, once more)")
+            ws.op("virtual_silent", ids=[24])
+            time.sleep(2.0)
+            s = ws.op("state")
+            check(not held(s) and s["halted"] and s["released_why"].endswith("any more: 24"), f"{what}: a servo that no longer answers, and everything is released ({s.get('released_why')})")
+            ws.op("virtual_silent", ids=[])
+            time.sleep(0.6)
+            check(not held(ws.op("state")), f"{what}: back on the wire it is told again to let go")
+        check(ws.op("guide")["guide"]["phase"] == "failed", "the calibration it broke off says so")
+        # a free joint of the calibration that goes silent - nothing holds it, the calibration needs it all the same
+        check(calibrating(), "(the calibration, joint 20 free)")
+        ws.op("virtual_silent", ids=[20])
+        time.sleep(1.8)
+        s = ws.op("state")
+        check(s["guide"]["phase"] == "failed" and not held(s), f"also the joint that is free just then ({s['guide'].get('text')})")
+        ws.op("virtual_silent", ids=[])
+        # no move from a place that is not known
+        ws.op("torque", on=1)
+        before = ws.op("virtual_hand")["pos"]
+        ws.op("virtual_silent", ids=[22])
+        no = [ws.op("hold_pose", key="stand"), ws.op("official", key="stand", seconds=2), ws.op("official", key="stand", seconds=2, mode="stream"), ws.op("move", goals={"22": 1500, "23": 1500}, seconds=1)]
+        time.sleep(0.4)
+        after = ws.op("virtual_hand")["pos"]
+        check(all(not n["ok"] and "servo" in n["error"] and "22" in n["error"] for n in no) and max(abs(before[k] - after[k]) for k in before) <= 1, f"a joint that cannot be read: nothing moves ({[n.get('error') for n in no]})")
+        ws.op("virtual_silent", ids=[])
+        time.sleep(1.5)
+        # what the panel shows of a joint without a reading
+        ws.op("torque", on=1), ws.op("hold_pose", key="zero")
+        time.sleep(2.6)
+        ws.op("virtual_silent", ids=[13])
+        s = ws.op("state")
+        check(s["held_pose"]["missing"] == [13], f"a joint without a reading is said to have none ({s['held_pose']})")
+        ws.op("virtual_silent", ids=[])
+        # a joint that is confirmed has to stand still, all along
+        check(calibrating(), "(the calibration)")
+        ws.op("guide", do="ok")
+        check(step("held:20"), "(the first joint stiff)")
+        ws.op("guide", do="stop")
+        # the guiding device: gone, or silent with its connection still open; another page that looks on does not count
+        other = Ws(port)
+        check(calibrating(), "(the calibration, a second page looks on)")
+        t0 = time.time()
+        while time.time() - t0 < 24 and other.op("guide")["guide"]["active"]:
+            time.sleep(0.5)
+        took = time.time() - t0
+        s = other.op("state")
+        check(18 < took < 22 and not held(s) and s["guide"]["text"] == "the device that guides it is gone", f"the guiding device says nothing for 20 s: released, though another page is there (after {took:.0f} s)")
+        check(ws.op("guide", do="start", fast=1)["ok"], "(once more)")
+        step("joint:20")
+        ws.s.close()
+        time.sleep(3)
+        back = Ws(port)
+        check(back.op("take")["ok"] and back.op("guide")["guide"]["step"] == "joint:20", "back within that time - a page loaded anew - it goes on in its step")
+        time.sleep(1)
+        back.op("guide", do="stop")
+    finally:
+        d.kill()
+
+
+def audited(exe):
+    """What the audit of 26.12.2026 found (docs/roboter.md "Schutz"): the emergency stop reaches every servo, a calibration
+    cut off comes back whole, the control loop waits for no program and makes up no ticks, only this duck's networks run."""
+    bin_dir, state = fakes(), tempfile.mkdtemp(prefix="robotd-state-")
+    with open(os.path.join(bin_dir, "curl"), "w") as f:
+        f.write('#!/bin/sh\nsleep 3\necho \'{"sha":"cafe123","version":12}\'\n')
+    os.chmod(os.path.join(bin_dir, "curl"), 0o755)
+    cal_file, offsets = os.path.join(state, "cal.toml"), os.path.join(state, "self-calibration-offsets.json")
+    env = dict(os.environ, KERN_ROBOT_PAD="none", PATH=bin_dir + ":" + os.environ["PATH"])
+
+    def duck():
+        d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                              "--state", state, "--calibration", cal_file], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+        d.stdout.readline()
+        return d, Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+
+    d, ws = duck()
+    try:
+        check(allow_motion(ws) and os.path.exists(cal_file), "(a calibration that allows motion, in its file)")
+        on = lambda: [i for i in (20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14) if ws.op("dump", id=i)["raw"][40]]
+        # a search that missed a servo makes the daemon's list shorter - not the emergency stop's
+        ws.op("virtual_silent", ids=[24])
+        check(len(ws.op("scan")["found"]) == 14, "(a search that misses servo 24)")
+        ws.op("virtual_silent", ids=[])
+        ws.op("torque", on=1, ids=[20, 21, 22, 23, 24])
+        check(24 in on(), "(24 holds, though it is not on the list)")
+        check("open" not in ws.op("estop") and on() == [], "Release all reaches all 15 servos, whatever the last search found")
+        ws.op("scan")
+        # one that does not hear it is named, and told until it does
+        ws.op("torque", on=1)
+        ws.op("virtual_silent", ids=[13])
+        e = ws.op("estop")
+        check(e.get("open") == [13] and ws.op("state").get("release_open") == [13], f"who has not confirmed the release is named ({e.get('open')})")
+        ws.op("virtual_silent", ids=[])
+        time.sleep(0.6)
+        check(on() == [] and "release_open" not in ws.op("state"), "... and told again until it has")
+        # the control loop and a program that takes three seconds
+        check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"] and ws.op("state")["driving"] == "rise", "(the duck on its controller; upright it rises)")
+        time.sleep(1.5)
+        other = Ws(ws.port)
+        t0, before = time.time(), ws.op("state")["walk_ticks"]
+        other.send({"seq": 77, "op": "update_check"})
+        time.sleep(2)
+        asked = time.time()
+        s = ws.op("state")
+        quick, ticks = time.time() - asked, s["walk_ticks"] - before
+        check(s["walking"] and quick < 0.2 and 85 <= ticks <= 115, f"while kernengine.de takes its time the controller keeps its pace and the duck answers ({ticks} ticks in {time.time() - t0:.1f} s, {quick * 1000:.0f} ms)")
+        said = {}
+        while said.get("seq") != 77:
+            said = other.frame()
+        check(said["ok"] and said["available"] == "cafe123" and time.time() - t0 >= 2.9, "... and the answer comes when it is there")
+        # late ticks are not made up for
+        before = ws.op("state")["walk_ticks"]
+        t0 = time.time()
+        ws.op("virtual_stall", ms=70, ticks=5)
+        time.sleep(1)
+        ticks = ws.op("state")["walk_ticks"] - before
+        check(25 <= ticks <= 42, f"five ticks of 70 ms: the pace goes on after them, nothing is made up ({ticks} in {time.time() - t0:.1f} s)")
+        time.sleep(1.2)
+        ws.op("virtual_stall", ms=30, ticks=1000)
+        time.sleep(5)
+        s = ws.op("state")
+        check(not s["walking"] and "ticks a second for three seconds" in s["walk_ended"] and not s["halted"], f"three seconds far under its pace: taken off its controller, it holds ({s['walk_ended']})")
+        ws.op("walk", on=1, twist=[0, 0, 0])
+        time.sleep(1.5)
+        ws.op("virtual_stall", ms=600, ticks=1)
+        time.sleep(1.2)
+        s = ws.op("state")
+        check(not s["walking"] and s["halted"] and "stood still for" in s["released_why"], f"a controller that stood still for half a second: released ({s.get('released_why')})")
+        ws.op("virtual_stall", ms=0, ticks=0)
+        # lying it is not pressed into its standing pose
+        ws.op("torque", on=1)
+        ws.op("virtual_hand", pos={"23": 2100})
+        ws.op("virtual_tilt", axis="pitch", deg=88)
+        lay = {r["id"]: r["rad"] for r in ws.op("state")["rows"]}
+        check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "(started while it lies on its front)")
+        time.sleep(0.25)
+        s = ws.op("state")
+        off = max(abs(r["rad"] - lay[r["id"]]) for r in s["rows"])
+        check(s["walking"] and s["driving"] == "lying" and off < 0.01, f"started lying nothing presses it into its standing pose ({s['driving']}, {off:.3f} rad)")
+        time.sleep(0.8)
+        check(ws.op("state")["driving"] in ("walk", "stand"), "... and its network has it from where it lies")
+        ws.op("walk", on=0)
+        ws.op("virtual_tilt", axis="pitch", deg=0)
+        # a network for other servos: refused where it comes in, and nothing is switched on for one that lies there
+        own = open(os.path.join(KERN, "policies", "velstand_hd1910.onnx"), "rb").read()
+        no = ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(own.replace(b"hd1910", b"hd1911")).decode())
+        check(not no["ok"] and "this duck has HD-1910" in no["error"], f"a walking network for other servos is refused ({no.get('error')})")
+        no = ws.op("policy", file="alpha_walking.onnx", onnx=base64.b64encode(own).decode())
+        check(not no["ok"] and "trained for the task velstand" in no["error"], f"... and one of another task ({no.get('error')})")
+        play = open(os.path.join(KERN, "policies", "play.onnx"), "rb").read()
+        no = ws.op("policy", file="alpha_sitstand.onnx", onnx=base64.b64encode(play).decode())
+        check(not no["ok"] and "23 numbers in and 9 out" in no["error"], f"... and one of another shape ({no.get('error')})")
+        # the calibration and the servos' middles are one thing: cut off after the file was written, before it was closed
+        text = ws.op("calibration")["text"]
+    finally:
+        d.kill()
+        d.wait()
+    new = text.replace("zero_raw = 2048", "zero_raw = 2000")
+    with open(cal_file, "w") as f:
+        f.write(new)
+    with open(offsets, "w") as f:
+        json.dump({"open": True, "virtual": True, "offsets": {"20": 9}, "moved": {"20": 5}, "calibration": text}, f)
+    d, ws = duck()
+    try:
+        off = ws.op("dump", id=20)["raw"]
+        check(open(cal_file).read() == text and ws.op("calibration")["text"] == text and off[31] | off[32] << 8 == 9 and not os.path.exists(offsets),
+              "a calibration cut off by a power cut: its file and the servos' middles come back together")
+    finally:
+        d.kill()
+
+
+def one_thing_moves_it(exe):
+    """The second audit of 26.12.2026 (docs/roboter.md "Schutz"): one thing moves the duck at a time, it stands when nobody
+    says any more that it should go, no update under a stiff duck, a servo's own fault counts, a duck that did not get up
+    waits for a person, and the daemon's end lets go."""
+    state = tempfile.mkdtemp(prefix="robotd-state-")
+    env = dict(os.environ, KERN_ROBOT_PAD="none", KERN_VIRTUAL_UPDATE="1")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", state], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        held = lambda: [i for i in (20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14) if ws.op("dump", id=i)["raw"][40]]
+        done = lambda key: next(c["done"] for c in ws.op("system")["checklist"] if c["key"] == key)
+        # a start is one step, everything checked before a servo has its torque - also after everything was released
+        s = ws.op("state")
+        check("does not allow motion yet" in s.get("start_open", ""), f"what is missing before a start, the daemon says ({s.get('start_open')})")
+        ws.op("estop")
+        check(not ws.op("walk", on=1, twist=[0, 0, 0])["ok"] and held() == [] and ws.op("state")["halted"], "a start that is refused switches no servo on, and the release stays")
+        check(allow_motion(ws) and "start_open" not in ws.op("state"), "(motion allowed: nothing is missing)")
+        # the idle play ends where the controller begins
+        ws.op("unlatch")
+        check(ws.op("idle", on=1)["ok"] and ws.op("state")["idle"], "(the head plays by itself)")
+        ws.op("estop")
+        ws.op("unlatch")
+        ws.op("idle", on=1)
+        check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "(the duck is started out of it)")
+        s = ws.op("state")
+        check(s["walking"] and not s["idle"] and not ws.op("idle", on=1)["ok"], "on its controller nothing else moves its head")
+        # driving is said again and again
+        ws.op("walk", on=0)
+        check(ws.op("pickup", pickup="off")["ok"] and ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "(started again without the pause when lifted: this duck's body does not move)")
+        time.sleep(1.3)
+        w = ws.op("walk", on=1, twist=[0.2, 0, 0])
+        check(w["twist_ms"] == 500 and ws.op("state")["commanded"], "a command to go counts for half a second")
+        time.sleep(0.8)
+        s = ws.op("state")
+        check(s["walking"] and not s["commanded"], "said once and never again: the duck stands, on its controller")
+        no = ws.op("autonomous", on=1)
+        check(not no["ok"] and "distance sensor" in no["error"], f"it does not walk about by the distances of an empty simulated room ({no.get('error')})")
+        # the checklist: standing and walking are proved
+        check(not done("stood") and not done("walked"), "(neither stood nor walked yet)")
+        time.sleep(3)
+        check(done("stood") and not done("walked"), "three seconds on end under its network, upright: it stood")
+        for _ in range(3):
+            goes_on(ws, [0.2, 0, 0], 2.4)
+            time.sleep(2)
+        check(not done("walked"), "three times two and a half seconds are not five on end")
+        goes_on(ws, [0.2, 0, 0], 7)
+        check(done("walked"), "five seconds on end, legs stepping: it walked")
+        # no update under a stiff duck
+        ws.op("walk", on=0)
+        no = ws.op("update_apply")
+        check(not no["ok"] and "press Release all" in no["error"] and len(held()) == 15, f"a stiff duck is not updated ({no.get('error')})")
+        # a servo's own fault
+        ws.op("virtual_fault", id=12, bits=1)
+        time.sleep(1.6)
+        check(len(held()) == 15, "a servo's voltage bit alone releases nothing: the battery is measured")
+        ws.op("virtual_fault", id=12, bits=32)
+        time.sleep(0.5)
+        check(len(held()) == 15, "an overload of half a second releases nothing")
+        time.sleep(1.4)
+        s = ws.op("state")
+        check(held() == [] and "a servo reports a fault: 12 (overloaded)" in s.get("released_why", ""), f"one that lasts: everything released ({s.get('released_why')})")
+        no = ws.op("walk", on=1, twist=[0, 0, 0])
+        check(not no["ok"] and "servo 12 reports a fault: overloaded" in no["error"] and held() == [], f"... and no start with it ({no.get('error')})")
+        ws.op("virtual_fault", id=12, bits=0)
+        for bits, why in ((4, "12 (too hot)"), (2, "the bus stopped answering")):
+            check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "(started)")
+            time.sleep(1.3)
+            ws.op("virtual_fault", id=12, bits=bits)
+            time.sleep(1.4)
+            s = ws.op("state")
+            check(not s["walking"] and held() == [] and why in s.get("released_why", ""), f"on its controller a fault ({why}) releases it too ({s.get('released_why')})")
+            ws.op("virtual_fault", id=12, bits=0)
+        # it does not get up: it waits for a person, not for the hand that sets it upright
+        check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "(started)")
+        time.sleep(1.3)
+        ws.op("log", clear=True)
+        ws.op("log", on=True)
+        ws.op("twin", on=True)
+        ws.twins.clear()
+        for k in range(1, 9):   # (it tips over, the gyro saying so, and stays on its front)
+            ws.op("virtual_tilt", axis="pitch", deg=11 * k, gyro=4.0)
+            time.sleep(0.03)
+        ws.op("virtual_tilt", axis="pitch", deg=88, gyro=0.0)
+        time.sleep(1.2)
+        ws.op("log", on=False)
+        ws.op("twin", on=False)
+        limp = [m for m in ws.twins if m["driving"].startswith("limp")]
+        ran = [m for m in ws.twins if "act" in m]
+        logged = ws.op("log")["ticks"]
+        check(limp and all("act" not in m and "obs" not in m and len(m["target"]) == 14 for m in limp) and abs(logged - len(ran)) <= 5,
+              f"limp and posed no network ran: the goals are told, no action that was not one ({len(limp)} ticks; {logged} logged, {len(ran)} with a network)")
+        end = time.time() + 40
+        while ws.op("state")["walking"] and time.time() < end:
+            time.sleep(0.3)
+        s = ws.op("state")
+        check(not s["walking"] and "it did not get up" in s["walk_ended"] and len(held()) == 15, f"its attempts to get up used up: off its controller, stiff ({s.get('walk_ended')})")
+        ws.op("virtual_tilt", axis="pitch", deg=0)
+        time.sleep(2)
+        check(not ws.op("state")["walking"], "... and set upright it does not start by itself")
+        # guided, only the guide switches servos
+        ws.op("estop")
+        check(ws.op("guide", do="start")["ok"], "(the calibration runs)")
+        no = ws.op("torque", on=1)
+        check(not no["ok"] and "being calibrated" in no["error"] and not ws.op("torque", on=0, ids=[20])["ok"], f"meanwhile no other hand switches a servo ({no.get('error')})")
+        ws.op("estop")
+        time.sleep(0.3)
+        check(not ws.op("state")["guide"].get("active"), "... but Release all does, and ends it")
+        # the daemon's end
+        ws.op("torque", on=1)
+        check(len(held()) == 15, "(it holds)")
+        d.terminate()
+        out, _ = d.communicate(timeout=10)
+        check(d.returncode == 0 and "all 15 servos released" in out, f"the daemon's end lets the duck go ({d.returncode}, {out[-80:]!r})")
     finally:
         d.kill()
 
@@ -728,12 +1064,12 @@ def one_driver(exe):
         me, other = a.op("hello"), b.op("hello")
         check(me["you"] > 0 and other["you"] > 0 and me["you"] != other["you"] and other["driver"] == 0, f"two devices are two, and nobody has the controls yet ({me['you']}, {other['you']}, {other['driver']})")
         check(a.op("pickup", pickup="off")["ok"] and allow_motion(a) and b.op("state")["driver"] == me["you"], "the first that changes something has the controls")
-        check(a.op("walk", on=1, twist=[0.1, 0, 0])["ok"], "... and drives")
-        time.sleep(1.5)
+        check(goes_on(a, [0.1, 0, 0], 1.5), "... and drives")
         no = b.op("walk", on=1, twist=[0, 0, 0])
         check(not no["ok"] and no.get("controls") == "other" and not b.op("gait", gait="alpha")["ok"] and not b.op("save_calibration", text="x")["ok"],
               f"another device is refused what moves or changes the duck ({no.get('error')})")
         check(b.op("system")["ok"] and b.op("calibration")["ok"] and b.op("poses")["ok"] and b.op("ssh_keys")["ok"], "... and reads all it likes")
+        a.op("walk", on=1, twist=[0.1, 0, 0])
         s = b.op("state")
         check(s["walking"] and s["commanded"] and s["driver"] == me["you"], f"the duck goes on as its driver told it ({s.get('driving')}, commanded {s.get('commanded')})")
         took = b.op("take")
@@ -743,8 +1079,7 @@ def one_driver(exe):
         check(not a.op("walk", on=1, twist=[0.1, 0, 0])["ok"] and not b.op("state")["commanded"], "the one before is refused from then on")
         check(a.op("walk", on=0)["ok"] and not b.op("state")["walking"], "... but may stop the duck")
         check(a.op("estop")["ok"] and a.op("torque", on=0)["ok"], "... and let everything go")
-        check(b.op("unlatch")["ok"] and b.op("torque", on=1)["ok"] and b.op("walk", on=1, twist=[0.1, 0, 0])["ok"], "the new driver drives")
-        time.sleep(1.5)
+        check(b.op("unlatch")["ok"] and b.op("torque", on=1)["ok"] and goes_on(b, [0.1, 0, 0], 1.5), "the new driver drives")
         check(a.op("state")["commanded"], "... the duck walks for it")
         b.s.close()
         time.sleep(0.5)
@@ -761,6 +1096,15 @@ def one_driver(exe):
         b.s.close()
     finally:
         d.kill()
+
+
+def goes_on(ws, twist, seconds):
+    """Drives as a page does: said again five times a second (the duck stands half a second after the last word)."""
+    end, ok = time.time() + seconds, True
+    while time.time() < end:
+        ok = ws.op("walk", on=1, twist=twist)["ok"] and ok
+        time.sleep(0.2)
+    return ok
 
 
 def allow_motion(ws):
@@ -1024,7 +1368,7 @@ def guided_calibration(exe):
             check(text() == factory, "(nothing written yet)")
             ws.op("guide", do="ok")
             ws.op("virtual_tilt", axis=axis, deg=0)
-        g = now()
+        g = until("done")
         check(g["phase"] == "done", f"calibrated ({g['step']}, {g.get('note')}, {g.get('text')})")
         after = text()
         check("motion_enabled = true" in after and "imu_mount_verified = true" in after and after.count("zero_raw = 2048") == 15 and after.count("calibrated = true") == 15, "written at the end: every zero, the IMU, and that the duck may move")
@@ -1040,6 +1384,25 @@ def guided_calibration(exe):
             ws.op("guide", do="stop") if how == "stop" else ws.op("estop")
             time.sleep(0.2)
             check(now()["phase"] == "failed" and len(free()) == 15 and text() == factory, f"{how}: everything is released, nothing written ({now().get('text')})")
+        # the emergency stop while it writes: every servo counts from its old middle again
+        was = {i: ws.op("dump", id=i)["raw"][31:33] for i in order}
+        ws.op("guide", do="start", fast=1)
+        until("joint:20")
+        for servo in order:
+            ws.op("guide", do="ok"), until(f"held:{servo}"), ws.op("guide", do="ok")
+        ws.op("guide", do="ok"), until("tilt:fwd")
+        for axis, deg in (("pitch", 20), ("pitch", -20), ("roll", -20), ("roll", 20)):
+            ws.op("virtual_tilt", axis=axis, deg=deg)
+            time.sleep(1.6)
+            ws.op("guide", do="ok")
+            ws.op("virtual_tilt", axis=axis, deg=0)
+        writing = now()["phase"]
+        time.sleep(0.15)
+        changed = sum(abs(v - 2048) <= 2 for v in reads().values())
+        ws.op("estop")
+        time.sleep(0.6)
+        check(writing == "writing" and 0 < changed < 15 and now()["phase"] == "failed" and all(ws.op("dump", id=i)["raw"][31:33] == was[i] for i in order) and text() == factory,
+              f"Release all while it writes: heard at once, and all is as it was ({writing}, {changed} written by then)")
         # the step is the duck's: a page that is gone finds it again
         ws.op("guide", do="start", fast=1)
         until("joint:20")
@@ -1096,6 +1459,9 @@ def main():
     updates(exe)
     calibration_locked(exe)
     stiff_before_it_walks(exe)
+    lets_go_for_safety(exe)
+    audited(exe)
+    one_thing_moves_it(exe)
     middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
@@ -1201,6 +1567,11 @@ def main():
         check(t["on"] == [20, 21, 22] and not t["bad"], "torque on, aligned, with the main program's gains")
         d = ws.op("dump", id=21)["raw"]
         check(d[48] | d[49] << 8 == 1000 and d[50] == 5 and d[51] == 0 and d[40] == 1, "registers 48-51 and 40 read back: limit 1000, P5, D0, torque 1")
+        # a joint a few degrees on, to see which way it turns: also before the calibration allows motion - and no more
+        no = [ws.op("goal", id=22, pos=2300), ws.op("move", goals={"22": 2300}), ws.op("official", key="stand"), ws.op("joints", rad=[0] * 15), ws.op("idle", on=1)]
+        check(all(not n["ok"] and "does not allow motion yet" in n["error"] for n in no) and ws.op("goal", id=22, pos=2098)["ok"], f"before the calibration allows motion no way moves a joint further than 5 degrees ({no[0].get('error')})")
+        untouched = ws.op("calibration")["text"]
+        check(allow_motion(ws), "(motion allowed)")
         ws.op("goal", id=22, pos=2300)
         st = ws.op("state")
         row = next(r for r in st["rows"] if r["id"] == 22)
@@ -1216,6 +1587,13 @@ def main():
         st = ws.op("state")
         r22 = next(r for r in st["rows"] if r["id"] == 22)
         check(j["ok"] and abs(r22["rad"] - 0.1) < 0.002, "goals in model radians (the Lehrer's puppet): left hip pitch 0.1 rad")
+        j = ws.op("joints", rad=[1.5, 0, 0.1, 0, 0, 0, 0, 3.1, 0, 0, 0, 0, 0, 0, 0], seconds=0)
+        time.sleep(0.4)
+        at = {r["id"]: r["rad"] for r in ws.op("state")["rows"]}
+        check(abs(at[20] - 0.5236) < 0.003 and abs(at[32] - 2.967) < 0.003, f"told further, a joint goes to the end of its range in the model, the head's turn too ({at[20]:.3f}, {at[32]:.3f} rad)")
+        ws.op("joints", rad=[0, 0, 0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], seconds=0)
+        time.sleep(0.3)
+        ws.op("save_calibration", text=untouched)
         cal = ws.op("calibration")
         check(cal["text"].startswith("motion_enabled = false\n") and cal["text"].count("[[joints]]") == 15, "the calibration file, as the replica's Studio writes it")
         text = cal["text"].replace("motion_enabled = false", "motion_enabled = true")
@@ -1250,7 +1628,7 @@ def main():
         allowed = cal["text"].replace("motion_enabled = false", "motion_enabled = true").replace("imu_mount_verified = false", "imu_mount_verified = true")
         check(ws.op("save_calibration", text=allowed)["ok"], "calibration with motion allowed")
         # the battery: under 6.6 V at rest the controller does not take the duck; under 6.0 V under load for a
-        # second it ends (the duck holds); a shorter dip - the peak of getting up - passes
+        # second it ends and everything is released (holding on would drain a pack without a protection); a shorter dip - the peak of getting up - passes
         ws.op("virtual_volts", volts=6.5)
         w = ws.op("walk", on=1)
         check(w["ok"] is False and "battery is empty: 6.5 V" in w["error"] and not ws.op("state")["walking"], f"an empty battery: no walking ({w.get('error')})")
@@ -1264,8 +1642,8 @@ def main():
         ws.op("virtual_volts", volts=5.9)
         time.sleep(1.4)
         st = ws.op("state")
-        check(not st["walking"] and "battery fell to 5.9 V" in st.get("walk_ended", "") and not st["halted"] and all(r["torque"] == 1 for r in st["rows"]),
-              f"a second under 6.0 V ends the walk, the duck holds ({st.get('walk_ended')})")
+        check(not st["walking"] and "battery fell to 5.9 V" in st.get("walk_ended", "") and st["halted"] and "5.9 V" in st["released_why"] and not any(r["torque"] for r in st["rows"]),
+              f"a second under 6.0 V ends the walk and releases everything ({st.get('walk_ended')})")
         ws.op("virtual_volts", volts=7.4)
         t0 = time.time()
         walks_on_velstand(ws, "Pollen's set in --policies", "built in")
@@ -1288,7 +1666,9 @@ def main():
         check(ws.op("goal", id=22, pos=2000)["ok"] is False, "while walking nothing else drives the servos")
         st = ws.op("state")
         check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
-        # the robot log for the digital twin
+        # the robot log for the digital twin (without the pause when lifted: held, no network runs and nothing is logged)
+        check(ws.op("pickup", pickup="off")["ok"], "(the controller without the pause when lifted)")
+        time.sleep(2.2)   # (with the log and the twin below: three seconds on end, the checklist's "stood")
         ws.op("log", on=True)
         time.sleep(1.0)
         lg = ws.op("log", on=False, csv=True)
@@ -1319,6 +1699,8 @@ def main():
         check(at is not None and len(rows) >= 40 and all(same(r, got[at + k]) for k, r in enumerate(rows) if at + k < len(got)),
               f"the twin's ticks are the robot log's rows, number for number ({len(rows)} rows, from the twin's tick {at})")
         check(len(ws.twins) == len(got), f"the twin off: no more ticks ({len(ws.twins) - len(got)} came)")
+        check(ws.op("pickup", pickup="auto")["ok"], "(and with it again)")
+        time.sleep(1.3)
         # a move of the robot's own on the controller: sitting
         sk = ws.op("skill", name="sit")
         time.sleep(1.5)

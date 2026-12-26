@@ -213,10 +213,10 @@ await page.selectOption("#rbPickup", "off");
 await page.click("#rbHoldAll");
 await page.click("#rbWalk");
 check(await until(async () => (await step("Stood")).done, 30000), "standing on Kern's controller gets its tick (" + await page.locator("#rbWalkState").textContent() + " | " + await page.locator("#toast").textContent() + ")");
-await page.$eval("#rbVx", e => { e.value = 0.15; e.dispatchEvent(new Event("input")); });
+await page.$eval("#rbVx", e => { e.value = 0.3; e.dispatchEvent(new Event("input")); });
 check(await until(async () => (await step("Walked a few steps")).done, 40000), "walking a few steps gets its tick");
-c = await card();
-check(/^Walks\./.test(c.state) && c.dot === "on" && !c.go && c.halt, "while it walks the card says so, Stop is on, Start off (" + JSON.stringify(c) + ")");
+// (a command to go lasts half a second and the page renews it; on a page that draws a frame or two a second it lapses now and then)
+check(await until(async () => { c = await card(); return /^Walks\./.test(c.state) && c.dot === "on" && !c.go && c.halt; }, 15000), "while it walks the card says so, Stop is on, Start off (" + JSON.stringify(c) + ")");
 await page.click("#rbWalkStop");
 // Start and Stop on the card: one press and the duck rises and stands on its controller; one press and the controller lets go.
 check(await until(async () => { const k = await card(); return /^Stands still \(servos held\)/.test(k.state) && k.go && !k.halt && k.dot === "idle"; }, 15000),
@@ -470,6 +470,9 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(/^Drück den Knopf und halte die Ente dann am Kopf/.test(await says()) && await pg.textContent("#rbCalOk") === "Kalibrierung starten", `one button, one sentence (${await says()})`);
     await shot("start");
     await op("virtual_hand", {});
+    // (left alone the duck lets go after 20 seconds - robot_daemon_test.py times that; this page, drawn by the CI's processor,
+    // takes a minute and more to load anew, and what is asked here is where it goes on)
+    await op("virtual_patience", {ms: 240000});
     await pg.tap("#rbCalOk");
     check(await until(async () => /^Halte die Ente am Kopf in die Luft und lass die Beine hängen\. \d+$/.test(await says())) && await pg.locator("#rbCalOk").isHidden(), `the countdown runs, nothing to press (${await says()})`);
     check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");

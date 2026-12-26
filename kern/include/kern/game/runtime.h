@@ -642,6 +642,8 @@ class GameWorld {
     f32 target[14] = {};
     f32 gain = 0, mouth = 0;
     std::string driving;
+    bool network = false;   // a network gave the targets this tick (not: limp, posed, held, parked)
+    bool parked = false;    // its attempts to get up are used up: stiff at home until it stands on its feet
   };
   bool walker_output(ActorId id, WalkerOutput& out) const;
   /// The observation its controller used at the last tick (after the command slots were written).

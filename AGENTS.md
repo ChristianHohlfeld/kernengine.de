@@ -32,8 +32,9 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 ## Feste Regeln
 
 - Box3D wird nur über `kern/third_party/box3d/kern-armature.patch` geändert.
-- Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI, SpawnCity,
-  Pollen-Referenz).
+- Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI und
+  Pollen-Referenz). SpawnCity läuft nachgelagert auf `main` (Chris, 25.12.2026) und vor dem Merge nur bei Änderungen am
+  Spiel selbst; ist es auf `main` rot, wird das Spiel nicht veröffentlicht und der Fehler dort behoben.
 - Firmware und die Web-Dateien des Spiels SpawnCity werden nicht angefasst; neu konvertierte
   Artefakte kommen aus dem CI-Workflow `spawncity-konvert.yml`.
 - Das Repository ist öffentlich: nichts über Netzwerk, Nutzer oder Schlüssel.
@@ -256,6 +257,20 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Gerät folgt ihm (`updating` im Zustand). Die Seite selbst wartet mit ihrer eigenen neuen Version, solange die Ente sie
    braucht (`RobotPanel.busy`), fragt den Server unmittelbar vor dem Laden noch einmal und öffnet das Panel danach wieder.
    `robot_panel_e2e.mjs` prüft beides.
+   **Schutz** (26.12.2026; drei Prüfungen des Stacks durch ChatGPT, 38 Punkte, jeder am Code nachgesehen; Chris: „alles
+   sauber gefixt, bevor an der echten Ente getestet wird“): `kern/docs/roboter.md`, „Schutz“, nennt, was gilt. Kurz: ein
+   Wächter über allem, was hält (Akku, stumme Servos, Fehlerbits, stehender Regler), „Alle loslassen“ an alle 15 mit
+   Rücklesen, ein Tor vor jeder Bewegung, Kalibrieren ganz oder gar nicht, eine Sache bewegt sie (`start_brain`), ein
+   Fahrbefehl gilt 0,5 s (`drive`), kein Update unter einer steifen Ente, kein Neustart nach misslungenem Aufstehen ohne
+   Start, der Regler wartet auf kein Programm (`outside`). Zwei Punkte sind Absicht und bleiben: der Wert am Zeitende einer
+   Episode (genau wie rsl_rl 5.0.1, das Pollen nutzt), und in der Simulation der Neustart nach dem Aufstellen (Pollens
+   Daemon). Geprüft an der virtuellen Ente; **an der echten ist davon nichts gelaufen**. Hängt das ganze Board, lässt
+   niemand los: Schalter in die Akkuleitung.
+   **Offen, vor dem nächsten Training auf mag** (`fix/training-as-pollen`): der Encoderfehler wirkt nur auf die
+   Beobachtung, bei Pollen auch auf das Ziel (mjlab `JointPositionAction`); der Lerner rechnet die alten
+   Wahrscheinlichkeiten mit dem schon erneuerten Normalisierer; `alpha_stand` läuft auf der Ente mit Pollens Tiefpass,
+   mit dem es nicht trainiert ist; ONNX-Attribute und eine IMU-Verspätung über einen Takt; die Massen je Teil (dafür
+   braucht es Chris' Waage: Kopf, Rumpf mit Akku, je Bein).
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

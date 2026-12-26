@@ -1,6 +1,7 @@
 // The Feetech bus master and the virtual bus (kern/robot/robot.h, docs/roboter.md).
 // Behaviour for behaviour the replica's Studio: feetech.py (FeetechBus) and sim_bus.py (SimServo,
 // SimSerial), fanhao375/microduck-replica software/studio/studio/bus/.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -31,6 +32,16 @@ ServoState decode_state(u8 err, Span<const u8> p) {
   s.moving = p[10];
   s.goal = sign15(u16le(11));
   s.current_ma = sign15(u16le(13)) * 6.5;
+  return s;
+}
+
+std::string fault_names(u8 faults) {
+  std::string s;
+  auto add = [&](u8 bit, const char* name) { if (faults & bit) s += (s.empty() ? "" : ", ") + std::string(name); };
+  add(kFaultEncoder, "encoder");
+  add(kFaultHot, "too hot");
+  add(kFaultCurrent, "too much current");
+  add(kFaultLoad, "overloaded");
   return s;
 }
 
@@ -367,13 +378,14 @@ void VirtualBus::reply(u8 id, u8 err, Span<const u8> params) {
 }
 
 void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
+  auto on_wire = [&](u8 of) { return std::find(silent.begin(), silent.end(), of) == silent.end() ? servo(of) : nullptr; };
   clock_ms += latency_ms;
   auto answer = [&](VirtualServo& s, Span<const u8> params) { s.tick(clock_ms); reply(s.id(), s.r[kRegStatus], params); };
   if (instr == kSyncWrite) {
     if (p.size < 2) return;
     const u8 addr = p[0], ln = p[1];
     for (std::size_t k = 2; k + ln < p.size + 1 && k < p.size; k += ln + 1u) {
-      if (VirtualServo* s = servo(p[k])) s->write(addr, Span<const u8>(p.data + k + 1, min_of<std::size_t>(ln, p.size - k - 1)));
+      if (VirtualServo* s = on_wire(p[k])) s->write(addr, Span<const u8>(p.data + k + 1, min_of<std::size_t>(ln, p.size - k - 1)));
     }
     return;
   }
@@ -390,7 +402,7 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
         if (imu_.read(addr, ln, clock_ms, d)) reply(kImuId, 0, Span<const u8>(d));   // (a range it does not serve: silence)
         continue;
       }
-      if (VirtualServo* s = servo(p[k])) { std::vector<u8> d = s->read(addr, ln, clock_ms); answer(*s, Span<const u8>(d)); }
+      if (VirtualServo* s = on_wire(p[k])) { std::vector<u8> d = s->read(addr, ln, clock_ms); answer(*s, Span<const u8>(d)); }
     }
     return;
   }
@@ -404,7 +416,7 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
     else if (imu_.ft6) reply(kImuId, 0x40, {});   // (ft_imu_handle: no writes, no reset, no change of id or baud rate)
     return;
   }
-  VirtualServo* s = servo(id);
+  VirtualServo* s = on_wire(id);
   if (!s) return;
   switch (instr) {
     case kPing:

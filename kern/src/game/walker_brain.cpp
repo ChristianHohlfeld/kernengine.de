@@ -790,10 +790,12 @@ void GameWorld::think_walker(WalkerBrain& w, f32 dt_f) {
 
   // ---- out, as autod's main.rs sends it ------------------------------------------------------------
   const bool playing = w.play && w.play->engaged;  // Kern's play layer drives (walker_play.cpp): no moves of the brain's
-  // (nor while something outside drives it - the Lehrer's learner, the self-calibration: after two minutes at rest
-  // it sat down in the middle of being measured)
-  if (ground_pick && !playing && !w.external) walker_skill(w.actor, "pick");
-  if (sit_toggle && !playing && !w.external) walker_skill(w.actor, "sit");
+  // (Nor while something outside drives it - the Lehrer's learner -, nor while it does not drive itself: on the robot
+  // autod is a daemon that is off unless autonomy is on. A duck that only stood on its controller, told nothing, sat
+  // down by itself after a minute - measured on the virtual duck, 26.12.2026.)
+  const bool drives = w.autonomous && w.manual_left <= 0 && w.drive_left == 0 && !playing && !w.external;
+  if (ground_pick && drives) walker_skill(w.actor, "pick");
+  if (sit_toggle && drives) walker_skill(w.actor, "sit");
   if (sound) { walker_say(w, sound); b.quiet_until = now + kSelfAudioS; }
   if (wheee) b.quiet_until = now + kSelfAudioS;
   f64 h[4] = {b.head[0], b.head[1], b.head[2], b.head[3]};

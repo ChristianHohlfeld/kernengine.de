@@ -227,8 +227,9 @@ Ganz oben steht **die Karte**: die Ente in einem Satz – verbunden oder nicht, 
 steht auf, steht bereit, läuft, gefallen, hochgehoben, alles losgelassen, Akku leer) oder worauf sie wartet (erst
 einrichten) – und drei Knöpfe:
 
-- **Start**: Die Ente steht auf und steht auf Kerns Regler, bereit zu laufen (nach „Alle loslassen“ hält Start die
-  Servos zuerst wieder, dort, wo sie sind). Aus, solange die Kalibrierdatei keine Bewegung erlaubt.
+- **Start**: Die Ente steht auf und steht auf Kerns Regler, bereit zu laufen. Es ist ein Schritt des Daemons, auch nach
+  „Alle loslassen“: Erst wenn alles geprüft ist, bekommt ein Servo Strom. Was vorher fehlt, sagt der Daemon
+  (`start_open`), und so lange ist der Knopf aus.
 - **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
 - **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
 
@@ -236,7 +237,8 @@ Die Karte bleibt am oberen Rand des Panels stehen, wie weit man auch scrollt: St
 unter dem Finger. Solange der Regler die Ente hat, trägt sie einen **Stick**: ziehen – die Ente läuft (hoch und
 runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der Stick ist das Gamepad der Seite
 (Befehl `pad`, zehnmal je Sekunde, solange er gehalten wird): Eine Seite, die nichts mehr schickt, lässt nach einer
-halben Sekunde los. Die Schieber unter „Laufen“ bleiben für feste Geschwindigkeiten.
+halben Sekunde los. Die Schieber unter „Laufen“ sind für feste Geschwindigkeiten: Die Seite sagt sie alle 150 ms neu
+(Befehl `walk` mit `twist`; er gilt 500 ms, `twist_ms`). Wechselt sie in den Hintergrund, gehen sie auf 0.
 
 **Ein Gerät steuert.** Die Wahrheit über die Ente ist ihr Daemon, der Ort, sie zu starten und zu stoppen, diese
 Karte – auf jedem Gerät dieselbe, ob über den Link der Ente oder über kernengine.de. Die Steuerung hat genau eine
@@ -277,7 +279,7 @@ unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
   `robot_imu_mount_is_the_studios`), Rückfragen zum Abhaken, dann in die Kalibrierdatei
   (`imu_mount_quat`, `imu_mount_verified`).
 - **Laufen (Kern-Regler)**: siehe unten; Schieberegler, Bewegungen (Sitzen/Stehen, Aufheben, Kicks, Rolle,
-  Sprung), Kopf, Schnabel, Quaken, autonom, Gamepad (Gamepad-API, Tastenbelegung des Roboter-Pads).
+  Sprung), Kopf, Schnabel, Quaken, Gamepad (Gamepad-API, Tastenbelegung des Roboter-Pads).
 - **Lehrer**: Puppe folgt der Ente (`trainerMirror`) → von Hand posieren → *+ Keyframe*; Ente übernimmt die
   Pose der Puppe; die gelernten Netze des Levels gehen auf die Ente (`motions/<name>.onnx`) und laufen dort
   als ihre Bewegungen.
@@ -286,11 +288,13 @@ unter velstand läuft und steht ein Netz, `driving` heißt beide Male `walk`).
   quat[4], gyro[3], volts, obs[61], act[14]}` – was die Ente gemessen hat (Gelenke und Geschwindigkeiten im Modell,
   Lage Rumpf → Welt als [w x y z], Drehrate), was der Regler sah und was er befahl (`gain`: das P der Servos als
   Anteil des laufenden – 1 im Lauf, weicher, während die Ente fällt oder in eine Pose geführt wird). `obs` und `act` sind die Zahlen des
-  Roboter-Logs (Test: Zeile für Zeile dieselben) und fehlen in der ersten Sekunde, in der noch kein Netz läuft.
+  Roboter-Logs (Test: Zeile für Zeile dieselben) und fehlen in jedem Takt, in dem kein Netz lief (die erste Sekunde, ein Sturz, eine Pose, die Pause in der Hand).
   Kein CSV, keine Datei: Kern Studio stellt die Takte der Simulation gegenüber, während die Ente läuft. Eine
   Verbindung, die nicht mitkommt, überspringt Takte (`tick` zeigt es).
 - **Roboter-Log (digitaler Zwilling)**: je Takt 61 Beobachtungen und 14 Aktionen als CSV
-  (`lehrer::RobotLog`) für den Abgleich mit der Simulation (`docs/kalibrierung.md`).
+  (`lehrer::RobotLog`) für den Abgleich mit der Simulation (`docs/kalibrierung.md`). Aufgezeichnet werden nur Takte, in
+  denen ein Netz lief (nicht: schlaff, in eine Pose geführt, gehalten), und die letzten zehn Minuten (30 000 Takte);
+  ältere fallen heraus, `dropped` nennt ihre Zahl.
 - **Register**: alle 62 Register 0–86 mit Namen, Bereich und Warnungen (ID, Baudrate, Antwortstufe,
   Winkelgrenzen, Schutzbedingungen, Modus, Drehmoment), Schreiben mit EEPROM-Entsperren, Neustart 0x08.
 - **Kalibrierdatei**: Die Datei wird als das TOML gelesen, das sie ist – in welcher Form eine Laufzeit sie auch
@@ -377,7 +381,49 @@ Firmware-Gain), geht als ein Sync-Write an die Servos; der Gain als P des HD-191
 Hauptprogramms, die anderen anteilig wie `bus_feetech.rs`: 200 → P, 50 → P/4). Damit gelten auf der Ente:
 das Policy-Set (velstand, alpha, Sitzen/Aufstehen, Aufheben, Kicks, Rolle, Sprung, die Bewegungen des
 Lehrers), die Pause beim Hochheben (der CNN-Detektor), die Antwort auf einen Sturz (schlaff, Landung,
-zurück in die Pose, Aufsteh-Wache, geparkt), Kopf- und Körperbefehle, Pad-Tasten, Autonomie.
+zurück in die Pose, Aufsteh-Wache; sind deren Versuche verbraucht, wartet sie auf Start), Kopf- und Körperbefehle,
+Pad-Tasten. Die Autonomie der Simulation gibt es hier nicht: Sie weicht nach dem Abstandssensor aus, und den rechnet der
+Regler in seiner eigenen, leeren Welt – die Wände des Zimmers stehen nicht darin (`autonomous` lehnt der Daemon ab).
+
+### Schutz
+
+Zwei Prüfungen des Stacks (26.12.2026) haben die Stellen gezeigt, an denen eine steife oder laufende Ente ohne Aufsicht
+blieb. Seitdem gilt für alles, was die Servos hält – Regler, steife Pose, Kalibrierung, Servotabelle, Posen:
+
+| Was passiert | Was der Daemon tut |
+|---|---|
+| Akku eine Sekunde unter 6,0 V unter Last | alles loslassen |
+| Ein haltender Servo antwortet eine Sekunde nicht (am Regler: eine halbe) | alles loslassen |
+| Ein haltender Servo meldet eine Sekunde lang zu heiß, zu viel Strom oder überlastet; am Regler ein Fehler des Encoders eine halbe Sekunde | alles loslassen; mit einem gemeldeten Fehler auch kein Start |
+| Der Regler stand eine halbe Sekunde still | alles loslassen |
+| Drei Sekunden unter 40 Takten | Regler aus, sie hält |
+| Aufstehen misslingt, alle Versuche verbraucht | Regler aus, sie hält; weiter geht es nur mit Start |
+| Niemand erneuert den Fahrbefehl 0,5 s lang | sie steht |
+| Der Daemon wird beendet (Dienst gestoppt, Board fährt herunter) | alles loslassen |
+
+- **Alle loslassen** gilt allen 15 Servos, gleich was die letzte Suche fand, und wird zurückgelesen. Wer es nicht
+  bestätigt, wird genannt (`release_open`) und bekommt es weiter gesagt, bis er es bestätigt.
+- **Nichts bekommt Strom, bevor geprüft ist:** Kalibrierung, IMU, alle Servos, Akku, das Netz (Form, Aufgabe, für
+  HD-1910 trainiert). Beim Einschalten bekommt jeder Servo sein Ziel dort, wo er steht, zurückgelesen; nimmt einer es
+  nicht an, hält keiner. Dieselbe Sperre gilt für jeden Weg, der nach der Kalibrierung bewegt.
+- **Eine Sache bewegt sie.** Der Regler beendet Lebendigkeit und Posen; geführt schaltet nur die Kalibrierung Servos.
+- **Kein Update unter einer steifen Ente:** erst hinlegen und loslassen.
+- **Gelenke bleiben in ihrem Bereich**, auch wenn die Kalibrierdatei keinen nennt: Dann gilt der des Modells.
+- **Der Takt wartet auf nichts.** Programme wie WLAN, Update oder KI laufen daneben, und ein verspäteter Takt wird nicht
+  nachgeholt.
+
+Die Fehlerbits (Register 65, in jeder Antwort) sind die aus Feetechs Speichertabelle der ST-Serie: 1 Spannung,
+2 Encoder, 4 Temperatur, 8 Strom, 32 Last. Die Spannung zählt nicht mit, denn sie hängt an Grenzen im Servo; den Akku
+beurteilt der Daemon nach der gemessenen Spannung. An einer echten HD-1910 ist kein Fehlerbit ausgelöst worden.
+
+**Was das nicht kann:** Hängt das ganze Board, lässt niemand los. Dagegen hilft nur ein Schalter in der Akkuleitung.
+Geprüft ist alles an der virtuellen Ente (`robot_daemon_test.py`: `lets_go_for_safety`, `audited`,
+`one_thing_moves_it`) und am nachgestellten Bus (`robot_cases.h`), nichts davon an der echten.
+
+**Die Schritte „gestanden“ und „gelaufen“** des ersten Starts sind Nachweise: drei Sekunden am Stück aufrecht unter dem
+Netz; fünf Sekunden am Stück gefahren, aufrecht, und die Beine schreiten – nach dem, was die Servos messen. Simuliert
+legen die zehn Beingelenke zusammen im Stand höchstens 0,04 rad/s zurück, beim Drehen 11, beim Gehen 18; die Grenze ist 3.
+Bei 0,15 m/s Vorgabe steht das eingebaute velstand noch: Zum Laufen den Schieber ganz aufziehen (0,3).
 
 **Das Tempo des Reglers.** Trainiert ist mit 50 Hz, ein Takt je 20 ms. Der Daemon misst es selbst, auf dem
 Rechner der Ente (`keep_pace`): je Sekunde die Takte und wie lange einer brauchte (Sensoren lesen, Netz und
@@ -436,7 +482,8 @@ Läufen an; docs/walker.md, „In der Hand“). Der Daemon sagt es beim Start de
 Vor dem Regler: Beschleunigung und Laufgeschwindigkeit der Servos frei (eine abgebrochene
 Posen-Fahrt lässt ihre Rampe sonst in den Servos stehen, und der Regler schreibt nur Ziele), Arm wie
 das Hauptprogramm (P 5, D 0, Limit 1000 – das Modell des Servos rechnet mit genau diesem P und ohne D),
-eine Sekunde Aufrichten in die Grundpose, IMU bereit.
+eine Sekunde Aufrichten in die Grundpose, IMU bereit. Liegt sie beim Start, entfällt das Aufrichten: Es würde Beine und
+Kopf gegen den Boden drücken. Das Netz übernimmt sie, wie sie liegt (docs/walker.md, „Start im Liegen“).
 Gesperrt, solange die Kalibrierdatei nicht `motion_enabled = true` und `imu_mount_verified = true` sagt –
 dieselbe Sperre wie bei der Replik.
 

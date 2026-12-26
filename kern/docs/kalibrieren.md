@@ -26,13 +26,19 @@ neben einem Teil, das schon stimmt.
 
 - **Nichts bewegt sich von selbst.** Ein Gelenk wird dort gehalten, wo es steht. Die einzige Bewegung ist das
   Viertelgrad auf Knopfdruck.
-- **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, zwei Minuten ohne Seite oder
-  15 Minuten ohne Druck beenden es: Alles wird losgelassen, die alte Kalibrierung gilt weiter.
+- **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, 20 Sekunden ohne das Gerät, das
+  sie führt, oder 15 Minuten ohne Druck beenden es: Alles wird losgelassen, die alte Kalibrierung gilt weiter. Ebenso,
+  was für jede steife Ente gilt (leerer Akku, ein Servo antwortet nicht oder meldet einen Fehler: `roboter.md`, „Schutz“).
+- **Das Schreiben ist eine Sache.** Die Mitten der Servos und die Kalibrierdatei gehören zusammen. Bricht es dazwischen
+  ab – auch durch Stromausfall –, kommen beim nächsten Start beide zurück; so lange bewegt sich nichts.
+- **Den Strom der Servos schaltet dabei nur die Führung**, dazu „Alle loslassen“.
 - **Den Schritt hat die Ente.** Lädt die Seite neu oder schaut ein anderes Gerät zu, geht es dort weiter.
 - Eine echte Ente, an der nicht alle 15 Nullpunkte gesetzt sind, steht nicht auf, auch wenn ihre Datei es erlaubt.
 
-Ein Nullpunkt wird übernommen, wenn fünf Ablesungen in 60 ms auf ein halbes Grad übereinstimmen und der Servo höchstens
-drei Grad neben seinem Ziel steht. Am Tisch muss jedes Gelenk noch auf 1,5 Grad dort stehen, wo es bestätigt wurde. Die
+Ein Nullpunkt wird aus zwölf Ablesungen in einer halben Sekunde genommen. Sie dürfen an den Beinen um 3 Schritte (0,26°)
+auseinanderliegen, sonst um 6, und der Servo höchstens 1,5° neben seinem Ziel stehen (Hals, Kopf und Schnabel: 2°).
+Geschrieben gilt er erst, wenn der zurückgelesene Offset ihn auf 5 Schritte (0,44°) genau ergibt; sonst bekommt der Servo
+seinen alten Offset zurück und die Kalibrierung endet. Am Tisch muss jedes Gelenk noch auf 1,5 Grad dort stehen, wo es bestätigt wurde. Die
 IMU rechnet `solve_imu_mount` mit ihren Grenzen (`ImuRules`).
 
 ## Wie genau
