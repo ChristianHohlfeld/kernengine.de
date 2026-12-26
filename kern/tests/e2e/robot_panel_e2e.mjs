@@ -323,6 +323,7 @@ await page.click("#rbWeightSave");
 check(await until(async () => await page.$eval("#rbWeight", e => e.value) === "782", 15000), "782 g is taken as grams");
 await page.click("#rbToesHold");
 check(await until(async () => /stiff in its standing pose/i.test((await card()).state) || /standing pose/i.test((await card()).state), 30000), "the step makes it stiff itself (" + (await card()).state + ")");
+check(await until(async () => /Then weigh it before the first Start/.test((await card()).state), 30000), "straight on both soles, and not weighed at its toes yet: the card sends it to the scale, not to Start (" + (await card()).state + ")");
 await page.fill("#rbToes", "224");
 check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
 const told = await page.$eval("#rbBalance", e => e.textContent);
@@ -555,7 +556,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
       await until(async () => await step() !== `tilt:${tilt}`);
       await op("virtual_tilt", {axis, deg: 0});
     }
-    check(await until(async () => /^Kalibriert\. Die Ente kann jetzt laufen/.test(await says())), `calibrated (${await says()}, ${await step()})`);
+    check(await until(async () => /^Kalibriert\. Drück jetzt „Stehposition halten“/.test(await says())), `calibrated, and what comes next (${await says()}, ${await step()})`);
     check(await until(async () => !await pg.locator("#rbGo").isDisabled()), "... and Start on the card is free");
     check(await until(() => pg.evaluate(() => window.screenHeld === 0)), "... the screen may go dark again");
     await shot("fertig");
