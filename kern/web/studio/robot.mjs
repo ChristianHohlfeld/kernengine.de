@@ -260,11 +260,15 @@ export class RobotPanel {
         this.el.rbKeyRow.hidden = false;
         this.status(tr(this.keys()[address] ? "That is not this duck's key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."
                                              : "This duck asks for its key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."), true);
+        const other = /^[a-z0-9.-]+\.ts\.net$/i.test(info.address || "") ? `https://${info.address}/` : "";
+        this.el.rbNoKey.hidden = !other;
+        if (other) this.el.rbNoKeyLink.href = other;
+        this.go("link");   // (where the key goes in, and the link that needs none)
         ws.close();
         return;
       }
       if (!info.ok) return;
-      this.el.rbKeyRow.hidden = true;
+      this.el.rbKeyRow.hidden = this.el.rbNoKey.hidden = true;
       this.info = info;
       // (this tab was calibrating it when its connection went or its page was loaded anew: it goes on, with the controls)
       if (info.guide?.active && this.guides() === address) await this.call("take").then(r => { if (r.you) this.me = r.you; });
@@ -490,6 +494,8 @@ export class RobotPanel {
     if (!drives) this.stickDrop?.();
     el.rbStick.hidden = el.rbStickNote.hidden = !drives;
     el.rbCard.classList.toggle("driving", drives);
+    el.rbStiff.hidden = drives;
+    el.rbCalGo.disabled = !this.info || !!m.walking || watching || !!this.updating;
   }
 
   // ---- the duck's software (docs/roboter.md "Updates") ----
@@ -528,6 +534,9 @@ export class RobotPanel {
     el.rbUpdate.hidden = !this.info || !!this.updating || !this.installed() && !newer;
     el.rbUpdate.classList.toggle("newer", newer);
     el.rbUpdApply.hidden = !newer;
+    // (a newer one comes before everything else, also before Start; that it is up to date is a line below the card)
+    if (newer && this.host.firstElementChild !== el.rbUpdate) this.host.prepend(el.rbUpdate);
+    else if (!newer && el.rbUpdate.nextElementSibling !== el.rbStiff) el.rbStiff.before(el.rbUpdate);
     // (never under a duck on its controller, nor while it is being calibrated; the daemon refuses it too)
     el.rbUpdApply.disabled = watching || !!this.last?.walking || !!this.last?.guide?.active;
     const have = this.versionName(this.installed());
@@ -688,17 +697,19 @@ export class RobotPanel {
       // stands - the page's gamepad (op "pad": a page that stops sending lets go after half a second).
       `<div class="rb-top"><div class="rb-card" id="rbCard"><div class="rb-card-line"><span class="rb-dot" id="rbDot"></span><b id="rbCardName" data-i18n-skip></b><span class="dim" id="rbCardBattery" data-i18n-skip></span></div>` +
       `<p class="rb-card-state" id="rbCardState" data-i18n-skip></p>` +
-      // (the duck's software: which version it is, and - with its button, before everything else - a newer one)
-      `<div class="rb-update" id="rbUpdate" hidden><p id="rbUpd" data-i18n-skip></p><button class="btn go" id="rbUpdApply" type="button" hidden>Install the update</button></div>` +
       `<div class="rb-drive"><div class="rb-stick" id="rbStick" title="Drag: the duck walks and turns. Let go: it stands." hidden><span id="rbKnob"></span></div>` +
       `<div class="tr-buttons"><button class="btn go" id="rbGo" type="button" title="The duck rises and stands on Kern's controller, ready to walk">Start</button>` +
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
-      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div>` +
-      `<div class="tr-buttons rb-stiff"><button class="btn" id="rbZeroPose" type="button" title="Slowly into the zero pose and stiff there, without walking: look whether every joint is right">Hold the zero pose</button>` +
-      `<button class="btn" id="rbStandPose" type="button" title="Slowly into the standing pose and stiff there, without walking">Hold the standing pose</button>` +
-      `<button class="btn" id="rbCalFix" type="button" title="Only this joint is set again; the other 14 and the IMU stay" hidden>Set one joint again</button></div></div>` +
+      `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div></div>` +
       `<div class="tr-buttons"><button class="btn small go" id="rbTake" type="button" title="This device gets the duck's controls; the other one watches from then on" hidden>Take over</button></div>` +
       `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
+      // (the duck's software: which version it is, and - with its button, before everything else - a newer one. What is not needed while it moves scrolls away: on a phone
+      // the card left the rest of the panel a slit - Chris, 26.12.2026)
+      `<div class="rb-update" id="rbUpdate" hidden><p id="rbUpd" data-i18n-skip></p><button class="btn go" id="rbUpdApply" type="button" hidden>Install the update</button></div>` +
+      `<div class="tr-buttons rb-stiff" id="rbStiff"><button class="btn" id="rbCalGo" type="button" title="One joint after the other, each with its picture">Calibrate</button>` +
+      `<button class="btn" id="rbZeroPose" type="button" title="Slowly into the zero pose and stiff there, without walking: look whether every joint is right">Hold the zero pose</button>` +
+      `<button class="btn" id="rbStandPose" type="button" title="Slowly into the standing pose and stiff there, without walking">Hold the standing pose</button>` +
+      `<button class="btn" id="rbCalFix" type="button" title="Only this joint is set again; the other 14 and the IMU stay" hidden>Set one joint again</button></div>` +
       sec("start", "First start",
         `<p class="tr-note">From the bare board to a walking duck, one step after the other. A step that is done gets its tick by itself.</p>` +
         `<div id="rbStart" data-i18n-skip></div>`) +
@@ -708,12 +719,13 @@ export class RobotPanel {
         `<p class="rb-cal-say" id="rbCalSay" data-i18n-skip aria-live="polite"></p><p class="rb-cal-note" id="rbCalNote" data-i18n-skip hidden></p>` +
         `<div class="rb-cal-fine" id="rbCalFine" hidden><button class="btn" id="rbCalLess" type="button" aria-label="A little back">−</button><span id="rbCalDeg" data-i18n-skip></span><button class="btn" id="rbCalMore" type="button" aria-label="A little on">+</button></div>` +
         `<button class="btn go rb-cal-ok" id="rbCalOk" type="button"></button>` +
-        `<div class="tr-buttons"><button class="btn" id="rbCalAgain" type="button" hidden></button><button class="btn" id="rbCalStop" type="button" hidden>Stop</button>` +
+        `<div class="tr-buttons"><button class="btn" id="rbCalAgain" type="button" hidden></button><button class="btn" id="rbCalStop" type="button" hidden>Stop</button><button class="btn" id="rbCalClose" type="button" hidden>Close</button>` +
         `<button class="btn small" id="rbCalUndo" type="button" hidden>Bring back the calibration before</button></div>` +
         `<div class="rb-cal-list" id="rbCalList" hidden></div></div>`) +
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
+        `<div id="rbNoKey" hidden><p class="tr-note">Without a key, from anywhere, on your devices with Tailscale:</p><div class="tr-buttons"><a class="btn go" id="rbNoKeyLink">Open without a key</a></div></div>` +
         `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
         `<div id="rbAccess" hidden><p class="tr-note" id="rbAccessNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbSecure" type="button">Secure it</button>` +
         `<button class="btn small" id="rbNewKey" type="button" title="Every device in the network needs the new link afterwards">New key</button></div></div>` +
@@ -980,7 +992,15 @@ export class RobotPanel {
     const step = (what, more = {}) => { this.guides(what === "stop" ? "" : this.address); return this.act("guide", {do: what, step: this.last?.guide?.step, ...more}, r => { if (this.last) this.last.guide = r.guide; this.calibShown(r.guide); }); };
     el.rbCalVoice.checked = robotStore.get(CALIB_VOICE) !== "0";
     el.rbCalVoice.onchange = () => { robotStore.set(CALIB_VOICE, el.rbCalVoice.checked ? "1" : "0"); if (!el.rbCalVoice.checked) globalThis.speechSynthesis?.cancel(); };
-    el.rbCalOk.onclick = () => { const on = !!this.last?.guide?.active; if (!on) this.speak(" "); step(on ? "ok" : "start"); };   // (a phone speaks only after a tap began it)
+    el.rbCalOk.onclick = () => {
+      const g = this.last?.guide, on = !!g?.active;
+      // (written: what comes next is one press - the pose in which one sees whether it is right)
+      if (this.calibOpen && !this.calibAnew && g?.phase === "done") { this.calibClose(); this.act("hold_pose", {key: g.fix ? "zero" : "stand"}); return; }
+      if (!on) this.speak(" ");   // (a phone speaks only after a tap began it)
+      step(on ? "ok" : "start");
+    };
+    el.rbCalGo.onclick = () => { this.calibOpen = this.calibAnew = true; this.calibShown(this.last?.guide || this.info?.guide || null); };
+    el.rbCalClose.onclick = () => this.calibClose();
     el.rbCalFix.onclick = () => { this.speak(" "); step("fix"); };
     el.rbCalAgain.onclick = () => step("again");
     el.rbCalStop.onclick = () => step("stop");
@@ -1330,11 +1350,18 @@ export class RobotPanel {
   /** The guided calibration as the duck has it (state `guide`): one step, its picture, one sentence, one button. The
    *  duck keeps the step - a page loaded anew, or another device, goes on where it was. */
   calibShown(c) {
-    const el = this.el, phase = c?.phase || "idle", on = !!c?.active;
+    const el = this.el, on = !!c?.active;
     if (!el) return;
+    // It has the whole screen from its button on the card until it is closed: picture, sentence and button together,
+    // nothing to scroll to with a duck in the hand. (A device that only watches keeps its page.)
+    if (on) { this.calibOpen = true; this.calibAnew = false; }
+    if (!this.info || this.watching) this.calibOpen = false;
+    const full = !!this.calibOpen;
+    // (opened by its button it begins at its beginning, whatever the last one came to)
+    const phase = full && this.calibAnew ? "idle" : c?.phase || "idle";
     this.stayAwake(on);
     const left = c?.left_ms != null ? Math.ceil(c.left_ms / 1000) : null;
-    const key = JSON.stringify([c && {...c, left_ms: 0}, left, !!this.info, this.watching]);
+    const key = JSON.stringify([c && {...c, left_ms: 0}, left, !!this.info, this.watching, full, phase]);
     if (key === this.calibKey) return;
     this.calibKey = key;
     const old = !!this.info && !("guide" in this.info);   // (a duck whose software does not know it yet)
@@ -1369,25 +1396,21 @@ export class RobotPanel {
     el.rbCalNote.classList.toggle("bad", !!c?.note || phase === "failed" || phase === "ask");
     el.rbCalFine.hidden = phase !== "held";
     el.rbCalDeg.textContent = phase === "held" ? `${c.fine_deg > 0 ? "+" : ""}${(c.fine_deg || 0).toLocaleString(document.documentElement.lang || "en", {minimumFractionDigits: 2, maximumFractionDigits: 2})}°` : "";
-    el.rbCalOk.textContent = tr({joint: "Make it fast", held: fix ? "Fits" : "Fits, next", table: fix ? "Save" : "Fits, next", tilt: "OK", ask: "Right so, save", failed: "Start again", done: "Calibrate again"}[phase] || "Start the calibration");
+    el.rbCalOk.textContent = tr({joint: "Make it fast", held: fix ? "Fits" : "Fits, next", table: fix ? "Save" : "Fits, next", tilt: "OK", ask: "Right so, save", failed: "Start again", done: !full ? "Calibrate again" : fix ? "Hold the zero pose" : "Hold the standing pose"}[phase] || "Start the calibration");
     el.rbCalOk.hidden = ["lift", "closing", "still", "writing"].includes(phase) || old || fix && phase === "table" && !again.length;
     el.rbCalOk.disabled = !this.info || !!this.watching;
     el.rbCalAgain.hidden = !["held", "ask", "tilt"].includes(phase);
     el.rbCalAgain.textContent = tr(phase === "held" ? "Set it again" : "Back to the table");
     el.rbCalStop.hidden = !on;
+    el.rbCalClose.hidden = on || !full;
     el.rbCalUndo.hidden = on || !c?.undo;
     el.rbCalList.hidden = phase !== "table";   // (which one to set again is asked where it shows: at the table)
     el.rbCalList.innerHTML = !on ? "" : c.order.map(id => {
       const ok = c.confirmed.includes(id), ticked = fix ? again.includes(id) : ok;
       return `<button class="btn small${ticked ? " ok" : ""}${id === c.id ? " now" : ""}" data-calib="${id}" type="button"${ok ? "" : " disabled"}>${ticked ? "✓ " : ""}${escHtml(this.calibName(id))}</button>`;
     }).join("");
-    // While it runs it has the whole screen: picture, sentence and button together, nothing to scroll to with a duck in
-    // the hand. (A device that only watches keeps its page.)
-    const full = on && !this.watching;
-    if (el.rbCalib.classList.contains("full") !== full) {
-      el.rbCalib.classList.toggle("full", full);
-      if (!full && this.calibPhase) this.go("calib");
-    }
+    el.rbCalib.classList.toggle("full", full);
+    if (full) el.rbCalib.closest(".sec").classList.remove("closed");   // (a section folded away would hide it)
     // spoken once per step, so that the eyes can stay on the duck
     const spoken = c?.note || c?.step;
     if (on && spoken !== this.calibSpoken && !this.watching) this.speak([c.id != null && phase === "joint" ? this.calibName(c.id) + "." : "", c.note ? tr(c.note) : say].join(" "));
@@ -1396,6 +1419,13 @@ export class RobotPanel {
     // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
     if (phase === "done" && this.calibPhase && this.calibPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
     this.calibPhase = phase;
+  }
+
+  /** Out of the calibration's screen: back at the card, where what comes next is. */
+  calibClose() {
+    this.calibOpen = this.calibAnew = false;
+    this.calibShown(this.last?.guide || this.info?.guide || null);
+    document.getElementById("robotPanel").scrollTop = this.host.scrollTop = 0;
   }
 
   guides(address) {
@@ -1434,6 +1464,7 @@ export class RobotPanel {
     if (!sec) return;
     if (sec.classList.contains("tool")) this.showTools(true);
     sec.classList.remove("closed");
+    sec.style.scrollMarginTop = this.host.querySelector(".rb-top").offsetHeight + "px";   // (the card lies over the panel's top)
     sec.scrollIntoView({block: "start", behavior: "smooth"});
   }
 

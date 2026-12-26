@@ -1,6 +1,6 @@
 # Die Ente kalibrieren
 
-Im Roboter-Panel unter **Kalibrieren**, Schritt für Schritt, mit einem Bild zu jedem Gelenk. Es dauert so lange, wie
+Im Roboter-Panel oben auf **Kalibrieren**, Schritt für Schritt, mit einem Bild zu jedem Gelenk. Es dauert so lange, wie
 das Einstellen von 15 Gelenken dauert; geschrieben wird erst ganz am Ende.
 
 ## Ablauf
@@ -22,7 +22,7 @@ zurückholen.
 ## Ein Gelenk nachstellen
 
 Passt in der Nullstellung nur ein Gelenk nicht, muss nicht die ganze Kalibrierung noch einmal sein: „Nullstellung halten“,
-dann **Ein Gelenk nachstellen** auf der Karte, die Ente am Kopf halten und das Gelenk antippen. Nur dieses wird frei, wird
+dann **Ein Gelenk nachstellen** unter der Karte, die Ente am Kopf halten und das Gelenk antippen. Nur dieses wird frei, wird
 wie oben eingestellt und mit **Speichern** geschrieben; mehrere nacheinander gehen auch. Die anderen Gelenke, die IMU und die
 Freigabe bleiben, wie sie sind (die IMU sitzt am Rumpf, ein Gelenk ändert an ihr nichts). „Vorherige Kalibrierung
 zurückholen“ nimmt danach nur dieses Nachstellen zurück, die Kalibrierung vor der ganzen gibt es dann nicht mehr.
@@ -34,6 +34,11 @@ neben einem Teil, das schon stimmt.
 
 - **Nichts bewegt sich von selbst.** Ein Gelenk wird dort gehalten, wo es steht. Die einzige Bewegung ist das
   Viertelgrad auf Knopfdruck.
+- **Beim Festmachen bewegt sich nichts.** Der Servo meldet seine Lage über ganze Umdrehungen, nimmt ein Ziel aber nur
+  innerhalb einer an (0 bis 4095). Von Hand darüber hinaus gedreht, liefe er beim Einschalten zurück – ein Bein stößt vor, der
+  Kopf dreht sich einmal herum (an Chris' Ente am 26.12.2026 so berichtet). Darum vergisst er vorher seine Umdrehungen (Befehl
+  0x0A). Steht er auch dann außerhalb, wird er nicht fest, und die Seite nennt ihn. Bewegt sich ein Gelenk beim Einschalten
+  trotzdem um mehr als 9°, lässt die Ente es nach spätestens einer Zehntelsekunde los.
 - **Zu drehen ist nur, was losgelassen hat.** Der Servo muss es zurückmelden. Tut er es nicht, endet die Kalibrierung und
   nennt ihn.
 - **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, 20 Sekunden ohne das Gerät, das

@@ -550,6 +550,13 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 #main.robot-open.trainer-open #side { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 #app.compact #main.robot-open #side { display: grid; }
 #robotPanel { overflow: auto; }
+/* On a phone the unfolded Roboter panel has the whole workspace: the duck it is about stands on the table, not on the
+   stage - and beside the stage its card left the rest of it a slit of 90 px. Folded to its head, the stage is there. */
+#app.compact #main.robot-open.panels-open:not(.logic-open) #side { position: absolute; inset: 0; z-index: 30; border: 0; }
+/* (a phone held sideways is low: the card is one line, what the duck does beside its buttons) */
+#app.compact.landscape .rb-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: 12px; align-items: center; }
+#app.compact.landscape .rb-card > .rb-drive { grid-column: 2; grid-row: 1 / span 2; }
+#app.compact.landscape .rb-card-state { margin: 2px 0 0; }
 .rb-table { font: 11px var(--mono, monospace); padding: 2px 4px; }
 .rb-row { display: grid; grid-template-columns: 18px 24px minmax(70px, 1fr) 46px 36px 24px 30px 34px auto; align-items: center; gap: 3px; min-height: 24px; }
 .rb-row.rb-head { color: var(--dim); font-weight: 600; }
@@ -609,9 +616,12 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-drive { display: flex; align-items: center; gap: 12px; }
 .rb-drive > .tr-buttons { flex: 1; }
 .rb-card.driving .rb-drive > .tr-buttons { flex-direction: column; align-items: stretch; }
-.rb-card.driving #rbGo, .rb-card.driving .rb-stiff { display: none; }
+.rb-card.driving #rbGo { display: none; }
 .rb-card:not(.driving) .rb-drive { flex-wrap: wrap; }
-.rb-card .rb-stiff { flex: 1 0 100%; }
+#robot .rb-stiff { padding: 10px 12px; flex-wrap: wrap; }
+#robot .rb-stiff[hidden] { display: none; }
+#robot .rb-stiff .btn { flex: 1 1 40%; min-height: 36px; }
+#robot .rb-stiff .btn[hidden] { display: none; }
 .rb-stick { flex: none; position: relative; width: 116px; height: 116px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg1); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .rb-stick[hidden] { display: none; }
 .rb-stick > span { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: var(--bg4); border: 1px solid var(--line); pointer-events: none; }
@@ -623,20 +633,20 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .rb-card-line b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rb-card-state { margin: 6px 0 8px; font-size: 13px; }
 .rb-card-state.bad { color: #ff8f8f; }
-.rb-update { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.rb-update { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; }
 .rb-update[hidden] { display: none; }
 .rb-update p { flex: 1; margin: 0; white-space: pre-line; font-size: 12px; color: var(--dim, #9a9a9a); }
 .rb-update.newer { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px 10px; border: 1px solid var(--play); border-radius: 6px; }
 .rb-update.newer p { color: inherit; font-size: 13px; }
-.rb-card .rb-update .btn { flex: none; }
-.rb-card .rb-update .btn[hidden] { display: none; }
+.rb-update .btn { flex: none; min-height: 36px; }
+.rb-update .btn[hidden] { display: none; }
 .rb-card .tr-buttons { padding: 0; }
 .rb-card .btn { min-height: 36px; flex: 1; }
 .rb-dot { width: 10px; height: 10px; border-radius: 50%; background: #666; flex: none; }
 .rb-dot.on { background: #7bd88f; }
 .rb-dot.idle { background: #e5c07b; }
 .rb-dot.bad { background: #ff6b6b; }
-@media (pointer: coarse) { .rb-card .btn { min-height: 44px; } }
+@media (pointer: coarse) { .rb-card .btn, .rb-update .btn, #robot .rb-stiff .btn { min-height: 44px; } }
 .rb-link { display: flex; align-items: center; gap: 6px; padding: 2px 12px; flex-wrap: wrap; }
 .rb-link code { user-select: all; word-break: break-all; font-size: 11px; background: rgba(0, 0, 0, .3); border-radius: 4px; padding: 3px 6px; }
 .rb-cmd { margin: 0 12px 4px; padding: 6px 8px; background: rgba(0, 0, 0, .3); border-radius: 4px; white-space: pre-wrap; word-break: break-all; user-select: all; font-size: 11px; }

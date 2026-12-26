@@ -384,7 +384,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   fs.copyFileSync(path.resolve("generated/templates.classes.wasm"), path.join(web, "generated/templates.classes.wasm"));
   fs.symlinkSync(path.resolve("generated/compiler"), path.join(web, "generated/compiler"));
   const own = spawn(exe, ["--virtual", "--http", "0", "--https", "-1", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
-    "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key}});
+    "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key, KERN_ROBOT_ADDRESS: "duck-test.tail0000.ts.net"}});
   let said = "";
   own.stdout.on("data", d => { said += d; });
   process.on("exit", () => { try { own.kill(); } catch { /* gone */ } });
@@ -429,15 +429,17 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await studioUp(plain, "the duck's page from the network, without its key");
     check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
           "from the network without the key: the page says that the duck asks for it, and where the link is");
+    // (Chris, 26.12.2026: "jedes Mal wegen Schlüsseln komm ich nicht wieder rein" - the way that needs none is one press away)
+    check(await plain.locator("#rbNoKeyLink").isVisible() && await plain.getAttribute("#rbNoKeyLink", "href") === "https://duck-test.tail0000.ts.net/", "... and the duck's address in the tailnet, which needs no key, is a button beside it");
     // the key typed (or the whole link pasted) connects, and is kept
     await plain.fill("#rbKey", `http://${mine}:${p}/#key=${key}`);
     await plain.click("#rbConnect");
     check(await connected(plain) && await plain.locator("#rbKey").isHidden(), "the link pasted into the key's field connects");
     const links = await plain.$$eval("#rbShare code", c => c.map(e => e.textContent));
-    check(links.length === 1 && links[0] === `http://${mine}:${p}/#key=${key}`, `the panel gives the link for another device (${JSON.stringify(links)})`);
+    check(links.length === 2 && links[0] === "https://duck-test.tail0000.ts.net/" && links[1] === `http://${mine}:${p}/#key=${key}` && await plain.locator("#rbNoKey").isHidden(), `the panel gives the link for another device (${JSON.stringify(links)})`);
     // Copy works on this page too: plain http in the network, where the browser has no navigator.clipboard
     check(await plain.evaluate(() => !navigator.clipboard), "(this page is not a secure one to the browser: no navigator.clipboard)");
-    await plain.locator("#rbShare [data-link]").first().click();
+    await plain.locator("#rbShare [data-link]").last().click();
     check(await until(async () => /Link copied/.test(await plain.locator("#toast").textContent().catch(() => ""))), "the link's Copy says that it copied (" + await plain.locator("#toast").textContent() + ")");
     await plain.fill("#rbKey", "").catch(() => {});
     const into = await plain.evaluateHandle(() => { const t = document.createElement("textarea"); t.id = "pasteProbe"; document.body.appendChild(t); t.focus(); return t; });
@@ -562,7 +564,10 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await shot("fertig");
     // Stiff before it walks: the zero pose and the standing pose from the card, beside Start (Chris, 25.12.2026).
     const state = () => pg.textContent("#rbCardState");
-    await pg.evaluate(() => document.querySelector("#rbCard").scrollIntoView());
+    const wide = () => pg.$eval("#rbCalib", e => e.classList.contains("full"));
+    check(await wide() && await pg.textContent("#rbCalOk") === "Stehposition halten", "the calibration keeps the screen until it is read, and its button is what comes next");
+    await pg.tap("#rbCalOk");
+    check(!await wide() && await until(async () => /Stehposition/.test(await state())), `pressed: back at the card, and the duck goes there (${await state()})`);
     await pg.tap("#rbZeroPose");
     check(await until(async () => /^Fährt langsam in die Nullstellung/.test(await state())) && !await pg.locator("#rbHalt").isDisabled(), `"Nullstellung halten": it goes there slowly, Stop is free (${await state()})`);
     check(await until(async () => /^Steif in der Nullstellung, sie läuft nicht/.test(await state()), 15000) && !await pg.evaluate(() => window.KernStudio.robot.last.walking), `... and stays there stiff, without walking (${await state()})`);
@@ -582,18 +587,49 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await until(async () => await pg.textContent("#rbCalOk") === "Speichern" && /^Eingestellt\./.test(await says())) && await pg.$$eval("#rbCalList .ok", l => l.length) === 1, `set: one tick, and it can be saved (${await says()})`);
     await pg.tap("#rbCalOk");
     check(await until(async () => /^Gespeichert\./.test(await says())) && (await op("calibration")).text === file && Math.abs((await op("virtual_hand")).pos["23"] - 2048) <= 1, `saved: the joint counts from where it was set (${await says()})`);
-    await pg.evaluate(() => document.querySelector("#rbCard").scrollIntoView());
-    await pg.tap("#rbZeroPose");
-    check(await until(async () => /^Steif in der Nullstellung/.test(await state()), 30000), "... and the zero pose shows it once more");
+    check(await pg.textContent("#rbCalOk") === "Nullstellung halten", "... and its button goes to look at it");
+    await pg.tap("#rbCalOk");
+    check(!await wide() && await until(async () => /^Steif in der Nullstellung/.test(await state()), 30000), "... the zero pose shows it once more");
     await pg.tap("#rbStandPose");
     check(await until(async () => /^Steif in der Stehposition, sie läuft nicht/.test(await state()), 15000) && !await pg.locator("#rbGo").isDisabled(), `"Stehposition halten" the same way, and Start is free after it (${await state()})`);
+    await pg.tap("#rbCalGo");
+    check(await wide() && /^Drück den Knopf/.test(await says()) && await pg.textContent("#rbCalOk") === "Kalibrierung starten", `"Kalibrieren" on the card has the whole screen, and begins at the beginning (${await says()})`);
+    await pg.tap("#rbCalClose");
+    check(!await wide() && await pg.$eval("#rbCard", e => e.getBoundingClientRect().top >= 0), "... closed again without anything done: back at the card");
+    await pg.tap("#rbCalGo");
     await pg.tap("#rbCalUndo");
-    check(await until(async () => /^Drück den Knopf/.test(await says())), "... and the calibration before can be brought back");
+    check(await until(async () => await pg.locator("#rbCalUndo").isHidden()) && /^Drück den Knopf/.test(await says()), "... and the calibration before can be brought back");
     await pg.tap("#rbCalOk");
     await until(async () => await pg.locator("#rbCalStop").isVisible());
     await pg.tap("#rbCalStop");
     check(await until(async () => /^Nicht kalibriert, es wurde nichts geändert\.$/.test(await says())) && await pg.textContent("#rbCalOk") === "Neu starten", `stopped: nothing changed, and it can be started again (${await says()})`);
     await hand.close();
+  }
+  // On a phone the panel has room (Chris, 26.12.2026, with a picture of it: the card left Erster Start and Kalibrieren "nur
+  // noch so ein Panzerschlitz"): the size of his page, the card at the panel's top wherever it is scrolled, and more than
+  // half of the page for the rest; what comes first is on the screen without scrolling.
+  for (const [width, height, least] of [[390, 684, 0.5], [360, 600, 0.45]]) {
+    const small = await browser.newContext({viewport: {width, height}, hasTouch: true, isMobile: true});
+    const pg = await small.newPage();
+    pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
+    await pg.goto(`http://127.0.0.1:${p}/?lang=de`);
+    await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    await connected(pg);
+    const look = () => pg.evaluate(() => {
+      const box = s => document.querySelector(s).getBoundingClientRect(), panel = box("#robotPanel"), top = box(".rb-top");
+      const hit = s => { const b = box(s), e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!e?.closest(s); };
+      return {room: Math.round(panel.bottom - top.bottom), page: innerHeight, sticky: top.top >= panel.top && hit("#rbFree"), first: ["#rbCalGo", "#rbZeroPose", "#rbStandPose", "#rbGo"].filter(s => !hit(s)),
+              start: box('[data-rsec="start"]').top < panel.bottom - 40};
+    });
+    const at = await look();
+    check(at.room >= at.page * least && at.first.length === 0 && at.start, `a phone, ${width}x${height}: the card leaves room, and Start, Kalibrieren, both poses and Erster Start are on the screen (${JSON.stringify(at)})`);
+    await pg.evaluate(() => { document.querySelector("#robotPanel").scrollTop = 900; document.querySelector("#robot").scrollTop = 900; });
+    const down = await look();
+    check(down.sticky && down.room >= down.page * least, `... scrolled down, "Alle loslassen" stays under the finger (${JSON.stringify(down)})`);
+    await pg.tap("#robotFold");
+    check(await until(() => pg.evaluate(() => document.querySelector("#robotPanel").getBoundingClientRect().height < 60)), "... folded to its head, the stage is there");
+    await pg.close();
+    await small.close();
   }
   // On a phone the servos' rows are a finger's, and keep their place whatever the live lines above them show (Chris,
   // 24.12.2026: the row with + and - jumped as the readings above it changed length, and ran over the panel's edge).

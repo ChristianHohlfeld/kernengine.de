@@ -134,7 +134,8 @@ ein Blatt am unteren Rand ist, kommt es aufgeklappt: Karte und Start stehen auf 
   Druck auf **Sichern** (`op: "secure"`): Die Ente macht ihren Schlüssel (zwölf Zeichen, `KERN_ROBOT_KEY` in
   `/etc/kern-robot.conf`, nur für root lesbar; nie auf der Kommandozeile), das Gerät, das gesichert hat, behält ihn
   und gibt den Link für weitere Geräte. „Neuer Schlüssel“ macht einen anderen; wer den alten hatte, braucht den
-  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
+  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl
+  – nur ihren Namen im Tailnet, wenn sie einen hat: Die Seite bietet ihn als „Ohne Schlüssel öffnen“ an.
   Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
   diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
   Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` sichert von der Konsole aus.
@@ -233,6 +234,8 @@ einrichten) – und drei Knöpfe:
 - **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
 - **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
 
+Am Telefon hat das ausgeklappte Panel die ganze Fläche; zugeklappt (der Pfeil in seinem Kopf) ist die Bühne wieder da.
+Unter der Karte stehen „Kalibrieren“ (öffnet sie auf dem ganzen Bildschirm), „Nullstellung halten“ und „Stehposition halten“.
 Die Karte bleibt am oberen Rand des Panels stehen, wie weit man auch scrollt: Stopp und Alle loslassen sind immer
 unter dem Finger. Solange der Regler die Ente hat, trägt sie einen **Stick**: ziehen – die Ente läuft (hoch und
 runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der Stick ist das Gamepad der Seite
@@ -333,7 +336,7 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   einer Meldung auf.
 - **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
   Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
-- **Steif prüfen**, auf der Karte unter Start und Stopp (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
+- **Steif prüfen**, direkt unter der Karte (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
   prüfen“): „Nullstellung halten“ und „Stehposition halten“ fahren die Ente langsam dorthin (höchstens 40° je Sekunde) und
   halten sie nur mit den Servos, ohne Regler und Netz (`op: "hold_pose"`). Stopp hält sie unterwegs an. Bleibt ein Gelenk
   mehr als 3° daneben, nennt die Karte es. Ohne 15 gesetzte Nullpunkte fährt eine echte Ente in keine Stellung. In der
@@ -408,6 +411,9 @@ blieb. Seitdem gilt für alles, was die Servos hält – Regler, steife Pose, Ka
   ein Paket). Jedes Festmachen und Loslassen wird zurückgelesen und bis zu dreimal gesagt (`ServoOps::hold`, `free`). Lässt
   bei der Kalibrierung ein Gelenk nicht los, wird es niemandem zum Drehen gegeben: Sie endet und nennt den Servo. Wird für
   eine steife Stellung eines nicht fest, hält keines.
+- **Ein Gelenk, das fest wird, bleibt, wo es ist** (`ServoOps::one_turn`, `hold`): Mitgezählte Umdrehungen werden vorher
+  vergessen, was von selbst losläuft, wird sofort losgelassen (docs/kalibrieren.md). Gilt für Kalibrieren, Stellungen,
+  „Alle halten“ und Start.
 - **Nichts bekommt Strom, bevor geprüft ist:** Kalibrierung, IMU, alle Servos, Akku, das Netz (Form, Aufgabe, für
   HD-1910 trainiert). Beim Einschalten bekommt jeder Servo sein Ziel dort, wo er steht, zurückgelesen; nimmt einer es
   nicht an, hält keiner. Dieselbe Sperre gilt für jeden Weg, der nach der Kalibrierung bewegt.

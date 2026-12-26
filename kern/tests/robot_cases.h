@@ -92,6 +92,7 @@ TEST(robot_bus_is_byte_identical_to_the_replica) {
   using namespace robot_cases;
   const kern::u8 ids[] = {20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14};
   VirtualBus vb{kern::Span<const kern::u8>(ids)};
+  for (kern::u8 id : ids) vb.servo(id)->angle_limits = false;   // (as the replica's simulator, whose answers these are)
   Recording rec(vb);
   Bus bus(rec);
   for (const RobotOp& op : kRobotOps) {
@@ -420,6 +421,46 @@ TEST(robot_on_and_off_are_what_reads_back) {
     const std::vector<kern::u8> open = ops.free(kern::Span<const kern::u8>(ids, 1));
     CHECK(open.size() == 1 && open[0] == 20 && ops.armed.count(20) == 1);
   }
+}
+// A joint stays where it is when it is made to hold (on Chris' duck, 26.12.2026, the left leg pushed forward at every "Make it
+// fast", and the head turned a whole turn). The HD-1910 reports whole turns and takes goals of one turn only.
+TEST(robot_a_joint_that_takes_hold_does_not_move) {
+  using namespace kern::robot;
+  const kern::u8 ids[] = {20, 21, 32};
+  VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+  Bus bus(vb);
+  ServoOps ops(bus);
+  const auto turn = [&](kern::u8 id) { const kern::f64 p = vb.servo(id)->phys; return p - 4096 * std::floor(p / 4096); };
+  const auto put = [&](kern::f64 leg, kern::f64 roll, kern::f64 head) { vb.servo(20)->phys = leg; vb.servo(21)->phys = roll; vb.servo(32)->phys = head; };
+  // what was sent before: the present reading as the goal. A turn too far, and the servo runs back a turn
+  put(2048, -300, 2048 + 4096);
+  CHECK(ops.torque_on_aligned(kern::Span<const kern::u8>(ids)).bad.empty());
+  bus.read(32, kRegPresent, 2);
+  bus.read(21, kRegPresent, 2);
+  CHECK(std::abs(vb.servo(32)->phys - 4095) < 2 && std::abs(vb.servo(21)->phys) < 2);   // (2049 steps: half a turn; 300 steps: 26 degrees)
+  ops.torque_off(kern::Span<const kern::u8>(ids));
+  // the turns forgotten first: it holds where it is
+  put(2048, -300, 2048 + 4096);
+  TorqueResult t = ops.hold(kern::Span<const kern::u8>(ids));
+  CHECK(t.bad.empty() && t.on.size() == 3);
+  CHECK(std::abs(turn(20) - 2048) < 2 && std::abs(turn(21) - 3796) < 2 && std::abs(turn(32) - 2048) < 2);
+  CHECK(ops.free(kern::Span<const kern::u8>(ids)).empty());
+  // outside also within one turn (its middle is far off): not switched on, and said where it stands
+  vb.servo(21)->off = 300;
+  put(2048, 4000, 2048);
+  t = ops.hold(kern::Span<const kern::u8>(ids));
+  CHECK(t.on.size() == 2 && t.bad.size() == 1 && t.bad.at(21).find("it stands at 4300, outside the turn it can hold (0 to 4095)") == 0);
+  CHECK(vb.servo(21)->r[kRegTorque] == 0 && std::abs(vb.servo(21)->phys - 4000) < 1);
+  CHECK(ops.free(kern::Span<const kern::u8>(ids)).empty());
+  // and whatever else makes one run off: let go at once, with those that were switched on with it
+  vb.servo(21)->off = 0;
+  put(2048, 2048, 2048);
+  vb.servo(32)->runs = true;
+  vb.latency_ms = 1;
+  t = ops.hold(kern::Span<const kern::u8>(ids));
+  CHECK(t.on.empty() && t.bad.size() == 1 && t.bad.at(32).find("it moved by itself by ") == 0);
+  for (kern::u8 id : ids) CHECK(vb.servo(id)->r[kRegTorque] == 0);
+  CHECK(std::abs(vb.servo(32)->phys - 2048) < 400);
 }
 // A servo that says its encoder is at fault has no angle; its other faults are passed on, the voltage's is not one.
 TEST(robot_reads_what_a_servo_says_of_itself) {

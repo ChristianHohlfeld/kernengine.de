@@ -160,6 +160,12 @@ std::vector<Reply> Bus::sync_read(Span<const u8> ids, u8 addr, u8 n) {
 
 void Bus::reboot(u8 id) { send(id, kReboot, {}); }
 
+i32 Bus::reset_turns(u8 id) {
+  send(id, kResetTurns, {});
+  Reply r = read_status(id);
+  return r.ok() ? r.error : -1;
+}
+
 i32 Bus::calibrate_to(u8 id, i32 value) {
   const u16 v = static_cast<u16>(value & 0xFFFF);
   const u8 p[2] = {static_cast<u8>(v & 0xFF), static_cast<u8>(v >> 8)};
@@ -213,7 +219,11 @@ VirtualServo::VirtualServo(u8 sid, f64 p) : phys(p) {
 void VirtualServo::tick(f64 clock_ms) {
   const f64 dt = clock_ms - t_ms;
   t_ms = clock_ms;
-  if (r[kRegTorque] == 1 && has_goal) phys = goal - off;
+  // (its goal is taken between its angle limits, though it reads and reports whole turns: phase 52 has bit 4; both limits 0:
+  // over turns - Feetech's manual, registers 9, 11, 18)
+  const i32 low = get16(r.data(), kRegMinAngle), high = get16(r.data(), kRegMaxAngle);
+  if (r[kRegTorque] == 1 && runs) phys += 2 * dt;
+  else if (r[kRegTorque] == 1 && has_goal) phys = (!angle_limits || (low == 0 && high == 0) ? goal : clamp(goal, low, high)) - off;
   else if (droop != 0) phys -= droop * dt;
   phys = clamp(phys, stop_low, stop_high);
   const i32 p = pyround(pos());
@@ -433,8 +443,13 @@ void VirtualBus::handle(u8 id, u8 instr, Span<const u8> p) {
       s->recalibrate(p.size < 2 ? 2048 : sign15(static_cast<u32>(p[0] | p[1] << 8)));
       answer(*s, {});
       break;
+    case kResetTurns:
+      s->phys = s->phys - 4096 * std::floor(s->phys / 4096);
+      answer(*s, {});
+      break;
     case kReboot:   // no answer; back with the torque off, the RAM P/D/I and limit as at power-up
       s->r[kRegTorque] = 0;
+      s->phys = s->phys - 4096 * std::floor(s->phys / 4096);   // (the turns are not kept without power)
       s->r[50] = s->r[21]; s->r[51] = s->r[22]; s->r[52] = s->r[23];
       s->r[48] = s->r[16]; s->r[49] = s->r[17];
       break;

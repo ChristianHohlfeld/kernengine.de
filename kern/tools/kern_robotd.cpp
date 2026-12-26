@@ -1445,6 +1445,9 @@ class Daemon {
     brain.proof = Brain::Proof{};
     robot = std::make_unique<Robot>(*bus, with_ranges());
     robot->set_imu_place(imu_place);
+    // (a joint turned by hand past its turn reads a whole turn off, and would run back when it is switched on)
+    if (const std::map<u8, std::string> outside = ops->one_turn(Span<const u8>(present)); !outside.empty())
+      return "servo " + std::to_string(outside.begin()->first) + " does not take hold: " + outside.begin()->second;
     Sensors s;
     if (!robot->read(s)) {
       // (the board silent at its place: asked for once more at both - a duck switched on after the daemon)
@@ -2221,10 +2224,12 @@ class Daemon {
     const u8 id = kGuideOrder[guide.at];
     const TorqueResult t = ops->hold(Span<const u8>(&id, 1));
     std::vector<ServoState> st;
-    if (!t.bad.empty() || !bus->states(Span<const u8>(&id, 1), st)[0].second) {
+    const bool here = bus->states(Span<const u8>(&id, 1), st)[0].second;
+    if (!t.bad.empty() || !here) {
       if (!ops->free(Span<const u8>(&id, 1)).empty()) { guide_end("servo " + std::to_string(id) + " did not let go: start again"); return; }
       guide.phase = Phase::joint;
-      guide.note = "the servo did not take hold: once more";
+      guide.note = t.bad.empty() ? std::string("the servo did not take hold: once more") : "servo " + std::to_string(id) + " does not take hold: " + t.bad.begin()->second;
+      log("calibration", "warn", "calibration: " + guide.note);
       return;
     }
     guide.frozen = guide.goal = st[0].goal;
@@ -2885,11 +2890,11 @@ class Daemon {
       r.set("guide", guide_state());
       return r;
     }
-    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_runs" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup")) return refuse("the duck is being calibrated: finish it, or stop it");
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_runs" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -3629,6 +3634,13 @@ class Daemon {
       for (const Value& id : m["ids"].items()) if (VirtualServo* sv = virt->servo(static_cast<u8>(id.as_number()))) sv->stuck = true;
       return r;
     }
+    if (op == "virtual_runs") {
+      // the virtual duck only (tests): {ids}: these servos run off as soon as their torque is on
+      if (!is_virtual) return refuse("only the virtual duck");
+      for (u8 id : kJointIds) if (VirtualServo* sv = virt->servo(id)) sv->runs = false;
+      for (const Value& id : m["ids"].items()) if (VirtualServo* sv = virt->servo(static_cast<u8>(id.as_number()))) sv->runs = true;
+      return r;
+    }
     if (op == "virtual_tilt") {
       // the virtual duck only (tests, a dry run): its trunk tilted `deg` about its body axis `axis` ("pitch" / "roll")
       if (!is_virtual) return refuse("only the virtual duck");
@@ -3866,6 +3878,8 @@ class Daemon {
           reply.set("ok", false);
           reply.set("need_key", true);
           reply.set("error", m["key"].is_string() && !m["key"].as_string().empty() ? "that is not this duck's key" : "this duck asks for its key");
+          // (but the way that needs none: its name in its owner's tailnet, where only the owner's devices get to)
+          if (!address.empty()) reply.set("address", address);
         } else {
           if (op == "telemetry") c.telemetry = m["on"].truthy();
           if (op == "twin") c.twin = m["on"].truthy();
