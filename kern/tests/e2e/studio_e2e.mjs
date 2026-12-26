@@ -1661,8 +1661,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       if (mag.down) return route.abort("connectionrefused");   // (mag is away: no answer at all)
       if (request.headers()["x-kern-lehrer"] !== "1") return reply(403, {error: "forbidden"});
       mag.requests.push(request.method() + " " + path);
-      if (path === "/v1/info") return reply(200, {build: await build(), workers: 56, gpuRequired: true, tasks: ["jump", "stand", "velocity", "standup"],
-        checkedTasks: ["velocity", "standup"], checkEvery: 500, servos: ["xl330", "hd1910", "hd1910-b"], ownServos: ["hd1910-chris"], envsMax: 73});
+      if (path === "/v1/info") return reply(200, {build: await build(), workers: 56, gpuRequired: true, tasks: ["jump", "stand", "velocity", "standup", "velstand"],
+        checkedTasks: ["velocity", "standup", "velstand"], checkEvery: 500, balance: true, servos: ["xl330", "hd1910", "hd1910-b"], ownServos: ["hd1910-chris"], envsMax: 73});
       if (path === "/v1/current") return mag.job ? reply(200, mag.job) : reply(404, {error: "no MAG training job"});
       if (path === "/v1/jobs" && request.method() === "GET") return reply(200, {jobs: [
         {id: earlier, state: "stopped", taskKind: "velocity", name: "velocity", total: 50000, iteration: 19500, network: true, current: false, started: 1765000000},
@@ -1707,11 +1707,11 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   const {ctx, page, errors} = await openStudio(base + "/generated/studio.html?train=1", {width: 1280, height: 800});
   const mag = await fakeMag(ctx, page);
   await until(() => page.locator("#trWhat").isVisible());
-  check(JSON.stringify(await options(page, "#trWhat")) === '["motion","-velocity","-standup"]' && !(await page.locator("#trRobot").isVisible()) && !(await page.locator("#trChecks").isVisible()),
+  check(JSON.stringify(await options(page, "#trWhat")) === '["motion","-velocity","-standup","-velstand"]' && !(await page.locator("#trRobot").isVisible()) && !(await page.locator("#trChecks").isVisible()),
         "Lehrer and mag: on this device the Lehrer offers the level's motion; no robot, no checks");
   check(/trained on mag/.test(await page.locator("#trWhatNote").textContent()), "Lehrer and mag: the panel says walking and getting up are mag's");
   await chooseMag(page);
-  check(await until(async () => JSON.stringify(await options(page, "#trWhat")) === '["motion","velocity","standup"]'), "Lehrer and mag: once mag has answered, its recipes can be chosen");
+  check(await until(async () => JSON.stringify(await options(page, "#trWhat")) === '["motion","velocity","standup","velstand"]'), "Lehrer and mag: once mag has answered, its recipes can be chosen");
   check(JSON.stringify(await options(page, "#trServo")) === '["xl330","hd1910","hd1910-b","hd1910-chris"]' && await page.inputValue("#trServo") === "xl330" && await page.locator("#trRobot").isVisible(),
         "Lehrer and mag: the robots are the ones mag names (/v1/info), Pollen's servos first");
   check(!(await page.locator("#trChecks").isVisible()) && await page.inputValue("#trIterations") === "1500" && await page.locator('[data-tsec="motion"]').isVisible(),
@@ -1779,7 +1779,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       ? route.fulfill({status: 200, headers: {"Access-Control-Allow-Origin": "*"}, contentType: "application/json", body: JSON.stringify({build: "0".repeat(40), workers: 56, gpuRequired: true})})
       : route.fulfill({status: 404, headers: {"Access-Control-Allow-Origin": "*"}, contentType: "application/json", body: JSON.stringify({error: "no MAG training job"})}));
     await chooseMag(old.page);
-    check(await until(async () => /does not say yet what it trains/.test(await old.page.locator("#trWhatNote").textContent())) && JSON.stringify(await options(old.page, "#trWhat")) === '["motion","-velocity","-standup"]' &&
+    check(await until(async () => /does not say yet what it trains/.test(await old.page.locator("#trWhatNote").textContent())) && JSON.stringify(await options(old.page, "#trWhat")) === '["motion","-velocity","-standup","-velstand"]' &&
           JSON.stringify(await options(old.page, "#trServo")) === '["xl330"]' && /does not say yet which robots/.test(await old.page.locator("#trRobotNote").textContent()),
           "Lehrer and mag: a mag that does not say what it trains gets the level's motion for Pollen's servos, and the panel says so");
     await old.ctx.close();
@@ -1834,7 +1834,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     await phone.tap("#panelsBtn");
     await until(() => phone.locator("#trainer").isVisible());
     await chooseMag(phone);
-    check(await until(async () => JSON.stringify(await options(phone, "#trWhat")) === '["motion","velocity","standup"]'), "Lehrer and mag on a phone: mag's recipes can be chosen in the sheet");
+    check(await until(async () => JSON.stringify(await options(phone, "#trWhat")) === '["motion","velocity","standup","velstand"]'), "Lehrer and mag on a phone: mag's recipes can be chosen in the sheet");
     await phone.selectOption("#trWhat", "velocity");
     await phone.selectOption("#trServo", "hd1910-chris");
     await phone.fill("#trMass", "0,82");
