@@ -441,11 +441,12 @@ Stehen.
 
 **Aktionsskala und Tiefpass.** Pollens Daemon fährt Pollens Netze auf Pollens Roboter mit Aktionsskala
 0,9 und einem Tiefpass auf den Zielen (Kopf 0,5, Beine 0,7) – so auch hier, für Pollens Netze. Ein
-Laufnetz aus Kerns Lehrer (seine Datei sagt es: Metadatum `lehrer`) läuft auf der Ente, **wie es
-trainiert wurde**: Skala 1, kein Filter. Der Zwilling trainiert, was der Roboter fährt; ein Filter, den
+Netz aus Kerns Lehrer (seine Datei sagt es: Metadatum `lehrer`) – das Laufen, das Aufstehen, eine eigene Bewegung –
+läuft auf der Ente, **wie es trainiert wurde**: Skala 1, kein Filter. Der Zwilling trainiert, was der Roboter fährt; ein Filter, den
 das Netz nie gesehen hat, verändert den gelernten Gang (die Erbauer der Replik haben es an ihren
 HD-1910-Enten gemessen: bei Skala 0,83 streckt sich das Standbein nicht mehr). Test
-`micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained`. Beim Start des Reglers meldet der
+`micro_duck_runs_a_lehrers_network_on_the_robot_as_it_was_trained` und
+`micro_duck_stands_up_on_the_robot_as_the_lehrer_trained_it` (bis 26.12.2026 lief `alpha_stand` mit dem Tiefpass). Beim Start des Reglers meldet der
 Daemon, für welche Servos das Netz trainiert ist (`servo`: `hd1910`), und warnt bei einem Netz für
 andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_same`
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,

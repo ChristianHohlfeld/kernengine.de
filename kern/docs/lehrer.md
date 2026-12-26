@@ -64,7 +64,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das) | `COM_RANDOMIZATION_RANGE`, Kopf ebenso |
 | Sohlenreibung | 0,7–1,3 | `foot_friction` |
 | Stöße | ±0,3 m/s alle 3–6 s | `VELOCITY_PUSH_RANGE` |
-| Encoder-Versatz | ±0,015 rad je Gelenk und Episode | `ENCODER_BIAS_RANGE` |
+| Encoder-Versatz | ±0,015 rad je Gelenk und Episode, in der Beobachtung und im Ziel des Servos (mjlab `JointPositionAction`: Ziel minus Versatz; bis 26.12.2026 nur in der Beobachtung – die eingebauten Netze bestehen die Prüfung mit beidem) | `ENCODER_BIAS_RANGE` |
 | Rauschen der Beobachtung | Gyro ±0,03, Schwerkraft ±0,01, Winkel ±0,001, Gelenkgeschwindigkeit ±0,25 | dieselben `Unoise` |
 | Einbau der IMU | bis 6° um eine zufällige Achse je Episode | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
 | Latenz der IMU | 0 oder 1 Takt | (Kern) |
@@ -86,8 +86,10 @@ gebauten Ente – die Tabelle dazu steht in docs/kalibrierung.md („Der zweite 
 - **`Normalizer`** wie rsl_rls EmpiricalNormalization; der Export schreibt ihn als Sub/Div ins ONNX.
 - **PPO wie rsl_rl:** Gauß-Actor mit lernbarer Standardabweichung, asymmetrischer Critic, GAE
   (γ 0,99, λ 0,95), geclippter Surrogate und Wertverlust, Entropie, adaptive Lernrate über die KL.
-  Vor dem Update wird die alte Policy mit den aktuellen Normalisierern neu bewertet (bei einigen
-  Dutzend Umgebungen wandern die Normalisierer sonst merklich).
+  Wahrscheinlichkeiten, Mittelwerte und Werte des Kritikers gehören zu den Normalisierern, mit denen gesammelt wurde;
+  erst danach lernen diese die neuen Beobachtungen (bis 26.12.2026 umgekehrt: Das Verhältnis neu zu alt begann dann
+  immer bei 1, auch wenn sich das Netz durch den Normalisierer schon verändert hatte). rsl_rl merkt sie sich beim
+  Handeln (`PPO.act`), Test `lehrer_ppo_compares_with_the_policy_that_acted`.
 - **Versetzter Beginn (`Env::stagger`):** Ein Training beginnt jede Ente an einer zufälligen Stelle ihrer
   ersten Episode (gleichverteilt über die Länge; sie läuft entsprechend früher ab), wie rsl_rls
   `init_at_random_ep_len`, mit dem mjlabs `train.py` (1.3.0, Pollens `uv.lock`) jedes Rezept startet. Ohne
@@ -569,7 +571,7 @@ wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
   auf Kerns Aufgabe, wie das Training sie variiert, an jeder Stufe der Lehrpläne (0, 100, 150, 300, 400,
   600, 700, 800, 1000, 1400; je 10 Läufe, an der letzten 40). Gemessen 14.12.2026: alle 18 Terme (die 14
   der Schicht und die vier, die sie am Laufrezept ändert) und das Tor von `air_time` stimmen in jedem Tick
-  aller 130 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
+  aller 210 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
   `walking_threshold` (aus dem Laufrezept: ein Befehl trifft das Band um 0,01 m/s etwa einmal in einer
   Million Ziehungen), das gelesen, nicht durchlaufen wird.
 - **Prüfen** (`kern_lehrer --eval NETZ --task velstand`): Es muss laufen wie ein Laufnetz (das Urteil des

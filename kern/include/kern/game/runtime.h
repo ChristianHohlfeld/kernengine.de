@@ -569,6 +569,10 @@ class GameWorld {
   /// Where set_walker_pose_body (or a hand on the trunk: begin_grab while posing) takes walker `id`.
   bool walker_pose_body(ActorId id, f32& lift, f32& pitch) const;
   bool set_walker_action(ActorId id, const f32 action[14]);
+  /// Zeros that are off (rad, 14 joints): a joint told to go to an angle goes to that angle less its error, as a servo
+  /// does that measures against its own zero (mjlab JointPositionAction: target = action - encoder_bias). The other half,
+  /// that it also reads that much more, is whoever feeds the observation's (lehrer::DuckEnv).
+  bool set_walker_encoder_bias(ActorId id, const f32 bias[14]);
   /// The servos' goals as given, in place of a controller: walker `id`'s servos take `target` (absolute,
   /// rad - what WalkerOutput::target holds) at each control tick, through their delay; no network runs
   /// and nothing of the robot's daemon. `gain`: the firmware's P as a share of the running one (1 the

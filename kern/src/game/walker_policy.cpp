@@ -1,6 +1,7 @@
 #include "kern/game/walker_policy.h"
 #include "kern/core/dmath.h"
 
+#include <map>
 #include <cmath>
 #include <cstring>
 #include <unordered_map>
@@ -97,7 +98,7 @@ bool parse_onnx_policy(Span<const u8> bytes, WalkerPolicy& out, std::string* err
   if (graph_bytes.empty() || !fields(graph_bytes, graph)) return fail(error, "ONNX file without a graph");
   struct Tensor { std::vector<i64> dims; std::vector<f32> data; };
   std::unordered_map<std::string, Tensor> inits;
-  struct Node { std::string op; std::vector<std::string> in; };
+  struct Node { std::string op; std::vector<std::string> in; std::map<std::string, f64> attributes; };
   std::vector<Node> nodes;
   for (const Field& f : graph) {
     if (f.type != 2) continue;
@@ -126,9 +127,31 @@ bool parse_onnx_policy(Span<const u8> bytes, WalkerPolicy& out, std::string* err
       for (const Field& g : sub) {
         if (g.number == 1) n.in.push_back(text(g.bytes));
         if (g.number == 4) n.op = text(g.bytes);
+        if (g.number == 5 && g.type == 2) {   // AttributeProto: name 1, f 2, i 3
+          std::vector<Field> attr;
+          if (!fields(g.bytes, attr)) return fail(error, "bad ONNX attribute");
+          std::string name;
+          f64 value = 0;   // (protobuf leaves a zero out)
+          for (const Field& a : attr) {
+            if (a.number == 1) name = text(a.bytes);
+            if (a.number == 2 && a.type == 5) value = floats(a.bytes)[0];
+            if (a.number == 3 && a.type == 0) value = static_cast<f64>(static_cast<i64>(a.value));
+          }
+          n.attributes[name] = value;
+        }
       }
       nodes.push_back(std::move(n));
     }
+  }
+  // What run() computes, and nothing else: y = x w' + b, and ELU with alpha 1. A network that asks for something else
+  // would run as another one than it is.
+  for (const Node& n : nodes) {
+    for (const auto& [name, value] : n.attributes) {
+      const bool known = n.op == "Gemm" ? (name == "transB" && value == 1) || (name == "transA" && value == 0) || ((name == "alpha" || name == "beta") && value == 1)
+                                        : n.op == "Elu" && name == "alpha" && value == 1;
+      if (!known) return fail(error, ("unsupported attribute " + name + " = " + std::to_string(value) + " of " + n.op).c_str());
+    }
+    if (n.op == "Gemm" && !n.attributes.count("transB")) return fail(error, "Gemm without transB = 1");
   }
   // The exported rsl_rl actor: Sub(mean) Div(std + eps), then (Gemm Elu)* Gemm.
   if (nodes.size() < 4 || nodes[0].op != "Sub" || nodes[1].op != "Div") return fail(error, "not an rsl_rl actor (Sub, Div, Gemm...)");

@@ -8755,6 +8755,38 @@ template <class Core> struct EngineNodesOf : Core {
     const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_action", {to_value(game_world), to_value(id), to_value(action)}, {PinType::boolean});
     kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
   }
+  /// Zeros that are off (rad, 14 joints): a joint told to go to an angle goes to that angle less its error, as a servo does that measures against its own zero (mjlab JointPositionAction: target = action - encoder_bias). The other half, that it also reads that much more, is whoever feeds the observation's (lehrer::DuckEnv).
+  void engine_game_world_set_walker_encoder_bias(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& bias) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.set_walker_encoder_bias"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::f32>>, std::vector<float>>(*kern_o, bias);
+      if (kern_a1.size() < 14) { kern_o->error = "the list bias has fewer than 14 entries"; { this->kern_engine_failed("engine.game_world.set_walker_encoder_bias"); return; } }
+      decltype(auto) kern_r = kern_self->set_walker_encoder_bias(std::move(kern_a0), kern_a1.empty() ? nullptr : kern_a1.data());
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::pass(*kern_o, kern_r);
+      return;
+    }
+    this->kern_engine("engine.game_world.set_walker_encoder_bias", {to_value(game_world), to_value(id), to_value(bias)}, {PinType::boolean});
+  }
+  template <class KernNode> void engine_game_world_set_walker_encoder_bias(KernNode& kern_n, ::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& bias) {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.set_walker_encoder_bias"); return; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_a1 = ::kern::logic::engine_values::taken<::kern::logic::engine_values::List<::kern::logic::engine_values::Num<::kern::f32>>, std::vector<float>>(*kern_o, bias);
+      if (kern_a1.size() < 14) { kern_o->error = "the list bias has fewer than 14 entries"; { ::kern::logic::engine_values::none(kern_n.result); this->kern_engine_failed("engine.game_world.set_walker_encoder_bias"); return; } }
+      decltype(auto) kern_r = kern_self->set_walker_encoder_bias(std::move(kern_a0), kern_a1.empty() ? nullptr : kern_a1.data());
+      kern_n.result = ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Bool>::template make<std::remove_cvref_t<decltype(kern_n.result)>>(*kern_o, kern_r);
+      return;
+    }
+    const std::vector<Value> kern_out = this->kern_engine("engine.game_world.set_walker_encoder_bias", {to_value(game_world), to_value(id), to_value(bias)}, {PinType::boolean});
+    kern_n.result = from_value<std::remove_cvref_t<decltype(kern_n.result)>>(kern_out[0]);
+  }
   /// The servos' goals as given, in place of a controller: walker `id`'s servos take `target` (absolute, rad - what WalkerOutput::target holds) at each control tick, through their delay; no network runs and nothing of the robot's daemon. `gain`: the firmware's P as a share of the running one (1 the policy's; the daemon softens it while the robot falls and while it is posed). For a body that is to do what another one was told (the twin's ghost: the real robot's commands on the simulated one). Null: its controller again.
   void engine_game_world_set_walker_targets(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, const List<f32>& target, f32 gain) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {

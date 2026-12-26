@@ -317,10 +317,8 @@ IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
     for (f32 v : reward_) sum += v;
     stats.mean_reward = static_cast<f32>(sum / static_cast<f64>(rows));
   }
-  // The normalisers learn from what was observed (rsl_rl updates them step by step while collecting;
-  // collectors elsewhere keep the policy fixed for a rollout, so the learner does it here, at once).
-  if (!cfg_.freeze_actor_normalizer) policy_.normalizer.update(obs_buf_.data(), static_cast<i32>(rows));
-  critic_norm_.update(crit_buf_.data(), static_cast<i32>(rows));
+  // What the actions were drawn from: their means and log-probabilities, and the values, by the normalisers they were
+  // collected with - not by ones that have seen these observations already (rsl_rl keeps them as it acts, PPO.act).
   {
 #ifdef KERN_LEHRER_HIP
     // Independent rows: keep their arithmetic order but submit larger batches
@@ -356,6 +354,10 @@ IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
     });
 #endif
   }
+  // Then the normalisers learn from what was observed (rsl_rl updates them step by step while collecting; collectors
+  // elsewhere keep the policy fixed for a rollout, so the learner does it here, at once).
+  if (!cfg_.freeze_actor_normalizer) policy_.normalizer.update(obs_buf_.data(), static_cast<i32>(rows));
+  critic_norm_.update(crit_buf_.data(), static_cast<i32>(rows));
   // GAE (lambda) per environment; a time-out is bootstrapped with the value where it stood (rsl_rl).
   {
     std::vector<f32> last(static_cast<std::size_t>(N)), xc(last_crit_.size());

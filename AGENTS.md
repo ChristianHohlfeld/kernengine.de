@@ -266,11 +266,15 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Episode (genau wie rsl_rl 5.0.1, das Pollen nutzt), und in der Simulation der Neustart nach dem Aufstellen (Pollens
    Daemon). Geprüft an der virtuellen Ente; **an der echten ist davon nichts gelaufen**. Hängt das ganze Board, lässt
    niemand los: Schalter in die Akkuleitung.
-   **Offen, vor dem nächsten Training auf mag** (`fix/training-as-pollen`): der Encoderfehler wirkt nur auf die
-   Beobachtung, bei Pollen auch auf das Ziel (mjlab `JointPositionAction`); der Lerner rechnet die alten
-   Wahrscheinlichkeiten mit dem schon erneuerten Normalisierer; `alpha_stand` läuft auf der Ente mit Pollens Tiefpass,
-   mit dem es nicht trainiert ist; ONNX-Attribute und eine IMU-Verspätung über einen Takt; die Massen je Teil (dafür
-   braucht es Chris' Waage: Kopf, Rumpf mit Akku, je Bein).
+   **Training wie bei Pollen** (26.12.2026, aus denselben Prüfungen): Der Encoderfehler wirkt auf Beobachtung und Ziel
+   (mjlab `JointPositionAction`), der Lerner vergleicht mit der Policy, die gehandelt hat (rsl_rl `PPO.act`), die IMU ist so
+   spät wie gezogen, der ONNX-Leser lehnt ab, was er nicht rechnet, und jedes Netz des Lehrers läuft auf der Ente wie
+   trainiert (vorher ging `alpha_stand` durch Pollens Tiefpass). Die drei eingebauten Netze bestehen damit unverändert
+   (`kern_lehrer --eval`: velstand 0,219 m/s, 1 von 32 Stürzen, auf 64 von 64; Laufen 0,241 m/s, 0 von 32; Aufstehen 64 von
+   64): Ein Nachtraining braucht es deshalb nicht. Ob der Lerner nun besser lernt, ist nicht gemessen (43 Runden mit 128
+   Enten: kein Unterschied). mag baut den neuen Trainer von selbst; beide Stufen sind beendet, es beginnt nichts.
+   **Offen:** die Massen je Teil. Das Modell verteilt das Mehrgewicht über die Servos, nicht dorthin, wo Akku und Board
+   sitzen; dafür braucht es Chris' Waage (Kopf, Rumpf mit Akku, ein Bein) und den Schwerpunkt des Rumpfs.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

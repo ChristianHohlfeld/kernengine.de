@@ -107,6 +107,7 @@ struct GameWorld::WalkerBrain {
   f32 pose_hold[14] = {};          // the hinge angles held: measured when a link is let go, or a pose shown
   f32 pose_mouth_hold = 0;         // the beak's, held the same way
   f32 external_action[14] = {};
+  f32 encoder_bias[14] = {};      // rad: every joint reads this much more than it stands at (set_walker_encoder_bias)
   bool given = false;              // set_walker_targets: the servos' goals as given, no controller
   f32 given_target[14] = {}, given_gain = 1;
   f32 last_obs[61] = {};           // what the controller saw at the last tick

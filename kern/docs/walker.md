@@ -790,7 +790,9 @@ läuft per Logic und dreht weg, sobald der ToF etwas näher als 1,6 m sieht.
 
 Kern lädt dieselben `.onnx`-Dateien wie der Roboter (`third_party/microduck/`, Apache-2.0).
 `velstand.onnx` ist eingebaut, die anderen lädt der Editor aus `editor/microduck/`.
-`WalkerPolicy` liest das ONNX-Format selbst (rsl_rl-Actor: Normalisierer, dann Gemm und ELU).
+`WalkerPolicy` liest das ONNX-Format selbst (rsl_rl-Actor: Normalisierer, dann Gemm und ELU). Ein Netz, dessen
+Attribute etwas anderes verlangen (Gemm ohne `transB`, ELU mit anderem `alpha`), lehnt es ab. Gegen onnxruntime 1.24 an je
+500 zufälligen Beobachtungen: höchstens 6·10⁻⁵ Unterschied bei Ausgaben bis 123 (elf Netze, 26.12.2026).
 
 Die Ablaufsteuerung folgt `robotd/src/control.rs`:
 
