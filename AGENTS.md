@@ -266,6 +266,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Episode (genau wie rsl_rl 5.0.1, das Pollen nutzt), und in der Simulation der Neustart nach dem Aufstellen (Pollens
    Daemon). Geprüft an der virtuellen Ente; **an der echten ist davon nichts gelaufen**. Hängt das ganze Board, lässt
    niemand los: Schalter in die Akkuleitung.
+   **Ein Gelenk nachstellen** (26.12.2026): aus der steifen Nullstellung, ohne die ganze Kalibrierung (`op: "guide"`,
+   `do: "fix"`, `kern/docs/kalibrieren.md`). Geschrieben werden nur die angetippten Gelenke; geprüft an der virtuellen Ente
+   (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    **Fest und frei nur mit Rückmeldung** (26.12.2026, zwei Punkte aus der nächsten Prüfung, am Code bestätigt): Das
    Freigeben eines Gelenks bei der Kalibrierung und jedes Festmachen waren je ein Paket ohne Nachlesen. Jetzt liest der
    Daemon Register 40 zurück und sagt es bis zu dreimal (`ServoOps::hold`, `free`); ein Gelenk, das nicht loslässt, wird

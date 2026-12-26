@@ -566,6 +566,24 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(await until(async () => /^Fährt langsam in die Nullstellung/.test(await state())) && !await pg.locator("#rbHalt").isDisabled(), `"Nullstellung halten": it goes there slowly, Stop is free (${await state()})`);
     check(await until(async () => /^Steif in der Nullstellung, sie läuft nicht/.test(await state()), 15000) && !await pg.evaluate(() => window.KernStudio.robot.last.walking), `... and stays there stiff, without walking (${await state()})`);
     await shot("nullstellung");
+    // A joint that does not fit there is set again alone: chosen in the list, set, saved - the other 14 and the IMU stay.
+    check(await until(async () => await pg.locator("#rbCalFix").isVisible()) && await pg.textContent("#rbCalFix") === "Ein Gelenk nachstellen", "in the zero pose a single joint can be set again");
+    const file = (await op("calibration")).text;
+    await pg.tap("#rbCalFix");
+    check(await until(async () => /tipp auf das Gelenk, das nicht stimmt/.test(await says()) && await pg.locator("#rbCalList").isVisible()) && await pg.locator("#rbCalOk").isHidden() && await at() === "Ein Gelenk nachstellen", `it asks which one, and has nothing to save yet (${await at()}: ${await says()})`);
+    await shot("nachstellen");
+    await pg.tap('#rbCalList [data-calib="23"]');
+    check(await until(async () => await step() === "joint:23" && await pg.textContent("#rbCalOk") === "Festmachen"), "the joint tapped is free");
+    await op("virtual_hand", {pos: {23: 2048 + 40}});
+    await pg.tap("#rbCalOk");
+    await until(async () => await pg.textContent("#rbCalOk") === "Passt", 8000);
+    await pg.tap("#rbCalOk");
+    check(await until(async () => await pg.textContent("#rbCalOk") === "Speichern" && /^Eingestellt\./.test(await says())) && await pg.$$eval("#rbCalList .ok", l => l.length) === 1, `set: one tick, and it can be saved (${await says()})`);
+    await pg.tap("#rbCalOk");
+    check(await until(async () => /^Gespeichert\./.test(await says())) && (await op("calibration")).text === file && Math.abs((await op("virtual_hand")).pos["23"] - 2048) <= 1, `saved: the joint counts from where it was set (${await says()})`);
+    await pg.evaluate(() => document.querySelector("#rbCard").scrollIntoView());
+    await pg.tap("#rbZeroPose");
+    check(await until(async () => /^Steif in der Nullstellung/.test(await state()), 30000), "... and the zero pose shows it once more");
     await pg.tap("#rbStandPose");
     check(await until(async () => /^Steif in der Stehposition, sie läuft nicht/.test(await state()), 15000) && !await pg.locator("#rbGo").isDisabled(), `"Stehposition halten" the same way, and Start is free after it (${await state()})`);
     await pg.tap("#rbCalUndo");

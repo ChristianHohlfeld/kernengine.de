@@ -1374,6 +1374,11 @@ def guided_calibration(exe):
         def hand(servo, raw):
             return ws.op("virtual_hand", pos={str(servo): raw})["pos"][str(servo)]
 
+        def settled(limit=60):
+            t0 = time.time()
+            while time.time() - t0 < limit and ws.op("state").get("held_pose", {}).get("moving", True):
+                time.sleep(0.05)
+
         factory = text()
         ws.op("telemetry", on=1)   # (the page's: the IMU is sampled with it)
         ws.op("torque", on=1)
@@ -1446,6 +1451,35 @@ def guided_calibration(exe):
         check(ws.op("walk", on=1, twist=[0, 0, 0])["ok"], "the duck starts")
         ws.op("walk", on=0)
         check(ws.op("guide", do="undo")["ok"] and text() == factory and all(abs(v - zero[s]) < 700 for s, v in reads().items()), "the calibration before can be brought back, the servos' middles with it")
+        # one joint does not fit after all: from the stiff zero pose it alone is set once more, and it alone is written
+        check(ws.op("save_calibration", text=after)["ok"], "(a calibrated duck)")
+        after = text()
+        no = ws.op("guide", do="fix")
+        check(not no["ok"] and "Hold the zero pose first" in no["error"], f"a single joint is set again from the stiff zero pose only ({no.get('error')})")
+        check(ws.op("hold_pose", key="zero")["ok"], "(into the zero pose)")
+        settled()
+        dumps = lambda: {i: ws.op("dump", id=i)["raw"][31:33] for i in order}
+        offs = dumps()
+        check(ws.op("guide", do="fix", fast=1)["ok"] and now()["step"] == "table" and now()["fix"] and now()["again"] == [] and free() == [], "there all stay stiff and the joint is chosen")
+        ws.op("guide", do="ok")
+        check(now()["step"] == "table" and "tap the joint" in now()["note"], "nothing chosen: nothing to write")
+        was = reads()
+        ws.op("guide", do="joint", id=23, step="table")
+        check(now()["step"] == "joint:23" and free() == [23], "only the joint tapped is free")
+        hand(23, 2048 + 50)
+        ws.op("guide", do="ok"), until("held:23"), ws.op("guide", do="ok")
+        check(now()["step"] == "table" and now()["again"] == [23] and free() == [] and text() == after, "set and confirmed: back to the choice, nothing written yet")
+        ws.op("guide", do="ok")
+        g = until("done")
+        check(g["step"] == "done" and text() == after and abs(reads()[23] - 2048) <= 1 and all(abs(reads()[s] - was[s]) <= 1 for s in order if s != 23)
+              and [i for i, off in dumps().items() if off != offs[i]] == [23], f"written: this joint counts from where it was set, the other 14, the IMU and the file stay ({g['step']}, {g.get('text')})")
+        check(ws.op("guide", do="undo")["ok"] and text() == after and [i for i, off in dumps().items() if off != offs[i]] == [], "... and it can be taken back, alone")
+        ws.op("hold_pose", key="zero"), settled(), ws.op("guide", do="fix", fast=1)
+        ws.op("guide", do="joint", id=11, step="table"), hand(11, 2048 - 30), ws.op("guide", do="stop")
+        check(now()["phase"] == "failed" and len(free()) == 15 and text() == after, "stopped on the way: released, nothing written")
+        check(ws.op("save_calibration", text=factory)["ok"] and text() == factory, "(the file from before)")
+        for servo in order:   # (limp: every joint away from its middle again, as a hanging duck's are)
+            hand(servo, zero[servo])
         # broken off: released, nothing written
         ws.op("torque", on=1)
         for how in ("stop", "estop"):

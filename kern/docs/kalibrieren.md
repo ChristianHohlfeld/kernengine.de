@@ -19,6 +19,14 @@ das Einstellen von 15 Gelenken dauert; geschrieben wird erst ganz am Ende.
 Danach schreibt der Daemon Nullpunkte, Einbaulage und die Freigabe zum Laufen. Die Kalibrierung davor lässt sich
 zurückholen.
 
+## Ein Gelenk nachstellen
+
+Passt in der Nullstellung nur ein Gelenk nicht, muss nicht die ganze Kalibrierung noch einmal sein: „Nullstellung halten“,
+dann **Ein Gelenk nachstellen** auf der Karte, die Ente am Kopf halten und das Gelenk antippen. Nur dieses wird frei, wird
+wie oben eingestellt und mit **Speichern** geschrieben; mehrere nacheinander gehen auch. Die anderen Gelenke, die IMU und die
+Freigabe bleiben, wie sie sind (die IMU sitzt am Rumpf, ein Gelenk ändert an ihr nichts). „Vorherige Kalibrierung
+zurückholen“ nimmt danach nur dieses Nachstellen zurück, die Kalibrierung vor der ganzen gibt es dann nicht mehr.
+
 Die Reihenfolge geht vom Rumpf nach außen (Hüfte, Oberschenkel, Knie, Fuß; Hals, Kopf, Schnabel): So steht jedes Gelenk
 neben einem Teil, das schon stimmt.
 
