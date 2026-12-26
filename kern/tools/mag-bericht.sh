@@ -31,7 +31,7 @@ ask() { curl -fsS --max-time 10 -H 'X-Kern-Lehrer: 1' "$service_url$1" 2>/dev/nu
 
 # ---- the network, every KERN_NETZ_EVERY rounds (its own stamp: the report's ten minutes do not hold it)
 send_network() {
-  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass passes not_before label tmp dir verdict ckpt
+  local every_rounds="${KERN_NETZ_EVERY:-500}" stamp_file="$out/.netz" info job round kind servo mass passes not_before toes label tmp dir verdict ckpt
   current() {
     ask /v1/current | python3 -c '
 import json, re, sys
@@ -42,13 +42,13 @@ except Exception:
 job, it, kind = j.get("id") or "", int(j.get("networkIteration") or 0), j.get("taskKind") or ""
 config = j.get("config") or {}
 servo, mass, passes = config.get("servo") or "xl330", config.get("robotMass") or 0, config.get("endAfterPasses") or 0
-not_before = config.get("endNotBefore") or 0
-if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9-]{1,32}", servo) and isinstance(mass, (int, float)) and type(passes) is int and type(not_before) is int:
-    print(job, it, kind, servo, mass, passes, not_before)' 2>/dev/null
+not_before, toes = config.get("endNotBefore") or 0, config.get("robotToes") or 0
+if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) and it > 0 and re.fullmatch(r"[a-z0-9-]{1,32}", servo) and isinstance(mass, (int, float)) and isinstance(toes, (int, float)) and type(passes) is int and type(not_before) is int:
+    print(job, it, kind, servo, mass, passes, not_before, toes)' 2>/dev/null
   }
   info="$(current)"
   [ -n "$info" ] || return 0
-  read -r job round kind servo mass passes not_before <<< "$info"
+  read -r job round kind servo mass passes not_before toes <<< "$info"
   label="$job $((round / every_rounds))"
   [ "$(cat "$stamp_file" 2>/dev/null)" != "$label" ] || return 0
   [ -r "$jobs_dir/$job/network.onnx" ] || return 0
@@ -76,6 +76,7 @@ if re.fullmatch(r"[0-9a-f-]{36}", job) and re.fullmatch(r"[a-z_]{1,40}", kind) a
       if [ -f "$here/kern/servos/$servo.json" ]; then profile="$here/kern/servos/$servo.json"; fi
       args=(--eval n.onnx --task "$kind" --profil "$profile")
       if [ "$mass" != 0 ]; then args+=(--masse "$mass"); fi
+      if [ "${toes:-0}" != 0 ]; then args+=(--zehen "$toes"); fi
       {
         echo "Netz $kind, Runde $round (Lauf $job), geprüft auf mag $(date -u '+%Y-%m-%d %H:%M UTC')"
         echo "Trainer $(cat "$out/BUILD" 2>/dev/null): kern_lehrer ${args[*]}"

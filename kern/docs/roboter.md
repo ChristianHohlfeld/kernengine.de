@@ -403,6 +403,10 @@ blieb. Seitdem gilt für alles, was die Servos hält – Regler, steife Pose, Ka
 
 - **Alle loslassen** gilt allen 15 Servos, gleich was die letzte Suche fand, und wird zurückgelesen. Wer es nicht
   bestätigt, wird genannt (`release_open`) und bekommt es weiter gesagt, bis er es bestätigt.
+- **Fest und frei ist, was der Servo zurückmeldet**, nicht, was ihm gesagt wurde (Register 40; der Bus verliert ab und zu
+  ein Paket). Jedes Festmachen und Loslassen wird zurückgelesen und bis zu dreimal gesagt (`ServoOps::hold`, `free`). Lässt
+  bei der Kalibrierung ein Gelenk nicht los, wird es niemandem zum Drehen gegeben: Sie endet und nennt den Servo. Wird für
+  eine steife Stellung eines nicht fest, hält keines.
 - **Nichts bekommt Strom, bevor geprüft ist:** Kalibrierung, IMU, alle Servos, Akku, das Netz (Form, Aufgabe, für
   HD-1910 trainiert). Beim Einschalten bekommt jeder Servo sein Ziel dort, wo er steht, zurückgelesen; nimmt einer es
   nicht an, hält keiner. Dieselbe Sperre gilt für jeden Weg, der nach der Kalibrierung bewegt.

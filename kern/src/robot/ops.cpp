@@ -2,6 +2,7 @@
 // packets in the same order (the test robot_servo_page_is_byte_identical_to_the_studio runs both on the
 // HD-1910 simulator). The Studio's exceptions are the early returns here: a read without an answer ends
 // the step it is in, and the "finally" of each operation runs all the same.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -220,6 +221,40 @@ void ServoOps::torque_off(Span<const u8> ids) {
   std::vector<std::pair<u8, std::vector<u8>>> v;
   for (u8 id : ids) { v.push_back({id, {0}}); armed.erase(id); }
   bus_.sync_write(kRegTorque, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
+}
+
+TorqueResult ServoOps::hold(Span<const u8> ids) {
+  TorqueResult res = torque_on_aligned(ids);
+  for (i32 attempt = 0; attempt < 3 && !res.on.empty(); ++attempt) {
+    std::vector<u8> open;
+    const std::vector<Reply> on = bus_.sync_read(Span<const u8>(res.on), kRegTorque, 1);
+    for (std::size_t k = 0; k < on.size(); ++k)
+      if (!on[k].ok() || on[k].params.empty() || on[k].params[0] != 1) open.push_back(res.on[k]);
+    if (open.empty()) return res;
+    auto drop = [&](u8 id) { res.on.erase(std::remove(res.on.begin(), res.on.end(), id), res.on.end()); };
+    if (attempt == 2) {
+      for (u8 id : open) { res.bad[id] = "it does not say that its torque is on"; drop(id); }
+      return res;
+    }
+    // (once more from where it is now: a joint that stayed limp has sunk since its goal was set)
+    const TorqueResult again = torque_on_aligned(Span<const u8>(open));
+    for (const auto& [id, why] : again.bad) { res.bad[id] = why; drop(id); }
+  }
+  return res;
+}
+
+std::vector<u8> ServoOps::free(Span<const u8> ids) {
+  std::vector<u8> open(ids.begin(), ids.end());
+  for (i32 attempt = 0; attempt < 3 && !open.empty(); ++attempt) {
+    torque_off(Span<const u8>(open));
+    std::vector<u8> still;
+    const std::vector<Reply> on = bus_.sync_read(Span<const u8>(open), kRegTorque, 1);
+    for (std::size_t k = 0; k < on.size(); ++k)
+      if (!on[k].ok() || on[k].params.empty() || on[k].params[0] != 0) still.push_back(open[k]);
+    open = still;
+  }
+  armed.insert(open.begin(), open.end());   // (what does not confirm counts as holding: the guard goes on watching it)
+  return open;
 }
 
 bool ServoOps::gains_then_torque(u8 id, std::vector<std::string>& trail, const char* label) {

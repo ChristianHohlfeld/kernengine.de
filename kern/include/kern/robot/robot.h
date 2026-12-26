@@ -141,6 +141,7 @@ struct VirtualServo {
   i32 calibrations = 0;
   f64 droop = 0;       // steps per millisecond with the torque off (measured at the neck: 0.62)
   f64 t_ms = 0;
+  bool stuck = false;  // it hears everything but its torque switch (a switch that got lost, a servo that does not do it)
   f64 stop_low = -1e9, stop_high = 1e9;   // the ends of its travel (the encoder's own reading, as phys)
   u8 id() const { return r[kRegId]; }
   f64 pos() const { return phys + off; }
@@ -453,6 +454,11 @@ class ServoOps {
   /// Torque on, each goal first set to the present reading and read back (no jump).
   TorqueResult torque_on_aligned(Span<const u8> ids);
   void torque_off(Span<const u8> ids);
+  /// The two as the duck's daemon needs them: read back from each servo's register 40 and said again to one that missed
+  /// it (the bus drops a packet now and then), three times. hold: a servo that does not confirm is in `bad`, not `on`.
+  /// free: the ids that do not confirm that they let go.
+  TorqueResult hold(Span<const u8> ids);
+  std::vector<u8> free(Span<const u8> ids);
   /// One goal, 0..4095.
   void goal(u8 id, i32 pos);
   /// Goals written and read back, up to 4 rounds; the ids still missing.

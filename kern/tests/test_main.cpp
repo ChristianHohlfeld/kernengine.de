@@ -16639,6 +16639,46 @@ TEST(micro_duck_built_with_hd1910_weighs_what_its_profile_says) {
   game::Level again = w;
   game::set_micro_duck_servos(again, duck, weighed);
   for (game::ActorId i = 0; i < 16; ++i) CHECK(again.find(duck + i)->body->mass == w.find(duck + i)->body->mass);
+  // Where it sits, measured on the built duck: what a scale shows under the front ends of its soles. Taken from the bodies
+  // as the level has them, not from what the engine says of itself: they balance where that reading puts them.
+  auto forward = [&](const game::Level& l) {
+    f64 m = 0, x = 0;
+    for (game::ActorId i = 0; i < 16; ++i) {
+      const game::Actor* a = l.find(duck + i);
+      m += a->body->mass;
+      x += static_cast<f64>(a->body->mass) * (a->transform.position.x - l.find(duck)->transform.position.x + a->body->center_of_mass.x);
+    }
+    return static_cast<f32>(x / m) / game::kWalkerScale;
+  };
+  const game::DuckBalance as_built = game::duck_balance(weighed);
+  CHECK(std::fabs(forward(w) - as_built.model) < 1e-5f && as_built.com == as_built.model && as_built.trunk_shift == 0);
+  CHECK(std::fabs(as_built.toe - 0.034f) < 5e-4f && std::fabs(as_built.heel + 0.020f) < 5e-4f);   // (its soles: 54 mm)
+  for (const f32 shift : {-0.015f, -0.004f, 0.006f}) {
+    game::ServoProfile measured = weighed;
+    measured.robot_toes = 0.812f * (as_built.model + shift - as_built.heel) / (as_built.toe - as_built.heel);
+    game::Level b = stock;
+    game::set_micro_duck_servos(b, duck, measured);
+    CHECK(std::fabs(forward(b) - (as_built.model + shift)) < 1e-5f);
+    CHECK(std::fabs(weigh(b, duck) - 0.812f) < 1e-5f && b.find(duck)->body->mass == w.find(duck)->body->mass);
+    CHECK(game::duck_balance_fits(measured));
+    game::ServoProfile kept;
+    CHECK(game::servo_profile_from_json(game::to_json(measured), kept) && kept.robot_toes == measured.robot_toes);
+    // (a profile without it, set afterwards, leaves nothing of it)
+    game::set_micro_duck_servos(b, duck, weighed);
+    CHECK(b.find(duck)->body->center_of_mass.x == w.find(duck)->body->center_of_mass.x);
+  }
+  // What cannot be is refused, with the reason: more than the whole, no weight, a reading in the wrong place.
+  std::string why;
+  game::ServoProfile slip = weighed;
+  slip.robot_toes = 0.9f;
+  CHECK(!game::duck_balance_fits(slip, &why) && why.find("a part of the whole") != std::string::npos);
+  slip.robot_toes = 0.75f;
+  CHECK(!game::duck_balance_fits(slip, &why) && why.find("measure again") != std::string::npos);
+  slip.robot_mass = 0;
+  CHECK(!game::duck_balance_fits(slip, &why) && why.find("comes first") != std::string::npos);
+  // A duck that leans forward on them has more on its toes: level, that is taken off again (2 degrees: 0.138 m x tan 2 / 0.054 m).
+  const f32 lean = 2 * 0.0174532925f, level_toes = 0.300f, shown = level_toes + 0.812f * as_built.height * std::tan(lean) / (as_built.toe - as_built.heel);
+  CHECK(shown - level_toes > 0.06f && std::fabs(game::duck_toes_level(0.812f, shown, lean) - level_toes) < 1e-5f && game::duck_toes_level(0.812f, level_toes, 0) == level_toes);
   // In training the weight is drawn per robot until it is weighed: two episodes of one environment
   // are two robots - their thighs (which no other variation touches) weigh differently, within the
   // range's shares; a weighed robot's, and the XL330 duck's, weigh the same every time.
@@ -16791,7 +16831,7 @@ TEST(lehrer_exports_onnx_like_pollens_networks) {
     CHECK(value("servo") == "hd1910" && value("robot_mass_kg") == "0.7822..0.8200");
     hd.robot_mass = 0.812f;
     meta = lehrer::micro_duck_metadata("velocity", hd);
-    CHECK(value("robot_mass_kg") == "0.8120");
+    CHECK(value("robot_mass_kg") == "0.8120" && value("robot_toes_kg") == "model");
   }
   // The file computes what the Lehrer's actor computes.
   f32 worst = 0;

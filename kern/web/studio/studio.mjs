@@ -250,10 +250,10 @@ class StudioPage {
     }
     // The Lehrer's workspace: its panel takes the side while the duck stands on its stage in the viewport.
     this.trainer = new Trainer({engine: this.engine, icon, toast: (text, actions, ms) => this.toast(text, actions, ms), kernSource: () => window.KERN_SOURCES?.kern || null,
-      toDuck: net => this.robot.sendWalking(net.iteration ? `${net.name} · ${net.iteration}` : net.name, net.onnx)});
+      toDuck: net => this.robot.sendWalking(net.iteration ? `${net.name} · ${net.iteration}` : net.name, net.onnx, net.task)});
     $("#trainerClose").onclick = () => this.runCommand({cmd: "trainer", open: false});
     // The real duck (docs/roboter.md): its daemon's panel, beside the Lehrer's
-    this.robot = new RobotPanel({engine: this.engine, icon, toast: (text, actions, ms) => this.toast(text, actions, ms),
+    this.robot = new RobotPanel({engine: this.engine, train: robot => this.trainer.useRobot(robot), icon, toast: (text, actions, ms) => this.toast(text, actions, ms),
       runCommand: c => this.runCommand(c), getState: () => this.state, unfold: () => this.setPanels?.(true)});
     this.initToolbar();
     this.initPanels();

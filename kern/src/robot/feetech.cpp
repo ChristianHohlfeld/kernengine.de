@@ -226,7 +226,7 @@ void VirtualServo::write(u8 addr, Span<const u8> data) {
   for (std::size_t k = 0; k < data.size; ++k) {
     const i32 a = addr + static_cast<i32>(k);
     if (a >= kTableEnd) break;
-    if (a == kRegTorque && data[k] == 128) continue;   // the HD-1910 says yes and does nothing
+    if (a == kRegTorque && (data[k] == 128 || stuck)) continue;   // (128: the HD-1910 says yes and does nothing)
     r[a] = data[k];
   }
   const i32 end = addr + static_cast<i32>(data.size);
