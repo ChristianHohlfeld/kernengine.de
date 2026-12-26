@@ -593,6 +593,10 @@ class Daemon {
     twist_until = mono_ms() + kTwistMs;
     if (brain.world) brain.world->walker_command(brain.duck, forward, strafe, turn, twist_mag > 0 ? static_cast<f32>(kTwistMs / 1000) : -1.0f);
   }
+  /// Somebody drives it now: the sliders' command, or a stick off its middle.
+  bool told_to_go() const {
+    return twist_mag > 0.02 || (mono_ms() < brain.pad_until && (std::fabs(brain.pad.move_x) > 0.05f || std::fabs(brain.pad.move_y) > 0.05f));
+  }
   // the gamepad on the duck itself (padd: a Bluetooth pad paired with the board, read as /dev/input/js*)
   // Which one (KERN_ROBOT_PAD): "" the first of /dev/input/js0..3, a device's path that one, "none" none. A computer
   // can have something that reports as a joystick without being a pad, at rest off its middle - and whatever is read
@@ -1012,8 +1016,7 @@ class Daemon {
       s.set("driving", brain.driving);
       // (told to go somewhere - by the panel's twist or a pad's stick: under velstand one network walks and stands, "walk" both times)
       // (a stick counts from where the walker's controller takes it as touched: game/walker.cpp)
-      const bool pad_drives = mono_ms() < brain.pad_until && (std::fabs(brain.pad.move_x) > 0.05f || std::fabs(brain.pad.move_y) > 0.05f);
-      s.set("commanded", twist_mag > 0.02 || pad_drives);
+      s.set("commanded", told_to_go());
       if (brain.pace.hz > 0) {
         s.set("tick_hz", brain.pace.hz);   // (the first second is the rise: no network yet)
         s.set("tick_ms", std::round(brain.pace.mean_ms * 10) / 10);
@@ -1336,6 +1339,7 @@ class Daemon {
       bool stood = false, walked = false;   // recorded, this time on its controller
       f64 leg[10] = {};      // the legs as last measured
       f64 travel = 0;        // rad/s all ten together, smoothed over half a second
+      f64 told_at = -1e18;   // when it was last told to go
       bool known = false;
     } proof;
     bool network = false, parked = false;   // of the last tick: a network gave the goals; its stand-ups are used up
@@ -1568,7 +1572,9 @@ class Daemon {
     p.known = true;
     const bool up = brain.network && s.imu.gravity[2] < -0.8 && (brain.driving == "stand" || brain.driving == "walk");
     p.stood_s = up ? p.stood_s + 0.02 : 0;
-    p.walked_s = up && brain.driving == "walk" && twist_mag > 0.02 && p.travel >= kSteppingRad ? p.walked_s + 0.02 : 0;
+    // (driven: told so within the last second - a page that says it late now and then makes no duck that did not walk)
+    if (told_to_go()) p.told_at = mono_ms();
+    p.walked_s = up && brain.driving == "walk" && mono_ms() - p.told_at < 1000 && p.travel >= kSteppingRad ? p.walked_s + 0.02 : 0;
     if (p.stood_s >= 3 && !p.stood) { p.stood = true; record("stood"); }
     if (p.walked_s >= 5 && !p.walked) { p.walked = true; record("walked"); }
   }
