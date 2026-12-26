@@ -457,6 +457,8 @@ export class RobotPanel {
       level = unread || !pose.moving && off > 3 ? "bad" : "on";
       // (weighed, and its weight sits where the network does not carry it: that comes before Start)
       const w = this.overview?.weight || {};
+      if (!zero && !pose.moving && level === "on" && this.overview && w.toes_kg == null)
+        state = tr("Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then weigh it before the first Start: First start, Weighed.");
       if (!zero && !pose.moving && level === "on" && w.toes_kg != null && (w.forward_mm < w.network_back_mm || w.forward_mm > w.network_forward_mm))
         state = `${tr("Stiff in the standing pose, it does not walk.")} ${tr(w.forward_mm < 0 ? "Its weight sits too far back:" : "Its weight sits too far forward:")} ${tr("what to do is under First start, Weighed.")}`, level = "idle";
     }
@@ -1346,7 +1348,7 @@ export class RobotPanel {
       held: "It is stiff now. Does it stand as in the picture? Correct it with − and +, or set it again.",
       table: "Put the duck on the table and hold it lightly by its head. Do both soles lie flat? If not, tap the joint below and set it again.",
       still: "Hold it still ...", tilt: CALIB_TILTS[c?.tilt], ask: "One thing is unusual:", writing: "It is being written: leave the duck as it is.",
-      done: "Calibrated. The duck can walk now: press Start.", failed: "Not calibrated, nothing was changed.",
+      done: "Calibrated. Now press Hold the standing pose: does it stand straight there by itself?", failed: "Not calibrated, nothing was changed.",
     }[phase] || "";
     // Single joints of a calibrated duck once more: chosen in the list, and nothing but them is written.
     const fix = !!c?.fix, again = c?.again || [];
