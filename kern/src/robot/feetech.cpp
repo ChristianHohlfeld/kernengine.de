@@ -223,7 +223,7 @@ void VirtualServo::tick(f64 clock_ms) {
   // over turns - Feetech's manual, registers 9, 11, 18)
   const i32 low = get16(r.data(), kRegMinAngle), high = get16(r.data(), kRegMaxAngle);
   if (r[kRegTorque] == 1 && runs) phys += 2 * dt;
-  else if (r[kRegTorque] == 1 && has_goal) phys = (low == 0 && high == 0 ? goal : clamp(goal, low, high)) - off;
+  else if (r[kRegTorque] == 1 && has_goal) phys = (!angle_limits || (low == 0 && high == 0) ? goal : clamp(goal, low, high)) - off;
   else if (droop != 0) phys -= droop * dt;
   phys = clamp(phys, stop_low, stop_high);
   const i32 p = pyround(pos());

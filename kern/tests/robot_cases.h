@@ -92,6 +92,7 @@ TEST(robot_bus_is_byte_identical_to_the_replica) {
   using namespace robot_cases;
   const kern::u8 ids[] = {20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14};
   VirtualBus vb{kern::Span<const kern::u8>(ids)};
+  for (kern::u8 id : ids) vb.servo(id)->angle_limits = false;   // (as the replica's simulator, whose answers these are)
   Recording rec(vb);
   Bus bus(rec);
   for (const RobotOp& op : kRobotOps) {
