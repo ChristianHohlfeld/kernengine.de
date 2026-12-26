@@ -470,6 +470,9 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     check(/^Drück den Knopf und halte die Ente dann am Kopf/.test(await says()) && await pg.textContent("#rbCalOk") === "Kalibrierung starten", `one button, one sentence (${await says()})`);
     await shot("start");
     await op("virtual_hand", {});
+    // (left alone the duck lets go after 20 seconds - robot_daemon_test.py times that; this page, drawn by the CI's processor,
+    // takes a minute and more to load anew, and what is asked here is where it goes on)
+    await op("virtual_patience", {ms: 240000});
     await pg.tap("#rbCalOk");
     check(await until(async () => /^Halte die Ente am Kopf in die Luft und lass die Beine hängen\. \d+$/.test(await says())) && await pg.locator("#rbCalOk").isHidden(), `the countdown runs, nothing to press (${await says()})`);
     check(await pg.evaluate(() => window.screenHeld) === 1, "... and the phone's screen stays on meanwhile");
