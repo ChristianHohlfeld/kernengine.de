@@ -413,13 +413,13 @@ console.log("Checkpoint archive integrity and section framing passed");
   const info={build:"b".repeat(40),workers:56,gpuRequired:true,tasks:["jump","stand","velocity","standup"],checkedTasks:["velocity","standup"],
     checkEvery:500,servos:["xl330","hd1910","hd1910-b"],ownServos:["hd1910-chris"],envsMax:73};
   const offer=trainerOffer("https://mag.test:8443",info);
-  assert.deepEqual(offer,{url:"https://mag.test:8443",tasks:info.tasks,checkedTasks:info.checkedTasks,checkEvery:500,servos:info.servos,ownServos:info.ownServos,workers:56,envsMax:73});
+  assert.deepEqual(offer,{url:"https://mag.test:8443",tasks:info.tasks,checkedTasks:info.checkedTasks,checkEvery:500,servos:info.servos,ownServos:info.ownServos,workers:56,envsMax:73,balance:false});
   // (a mag of before these fields, and one that answers nonsense: nothing is offered beyond the motion)
-  assert.deepEqual(trainerOffer("u",{build:"b".repeat(40),workers:56,gpuRequired:true}),{url:"u",tasks:[],checkedTasks:[],checkEvery:0,servos:[],ownServos:[],workers:56,envsMax:0});
+  assert.deepEqual(trainerOffer("u",{build:"b".repeat(40),workers:56,gpuRequired:true}),{url:"u",tasks:[],checkedTasks:[],checkEvery:0,servos:[],ownServos:[],workers:56,envsMax:0,balance:false});
   assert.deepEqual(trainerOffer("u",{tasks:["velocity","<b>",7],checkedTasks:["velocity","jump"],servos:"hd1910",ownServos:["../x","ok-1"],workers:-1,envsMax:1.5,checkEvery:"500"}),
-    {url:"u",tasks:["velocity"],checkedTasks:["velocity"],checkEvery:0,servos:[],ownServos:["ok-1"],workers:0,envsMax:0});
+    {url:"u",tasks:["velocity"],checkedTasks:["velocity"],checkEvery:0,servos:[],ownServos:["ok-1"],workers:0,envsMax:0,balance:false});
   // (the upper bounds are Pollen's: docs/lehrer-mag.md "Stufen", docs/lehrer.md sections 10 and 11)
-  assert.deepEqual(Object.fromEntries(Object.entries(TRAINER_RECIPES).map(([task,r])=>[task,r.iterations])),{velocity:50000,standup:15000});
+  assert.deepEqual(Object.fromEntries(Object.entries(TRAINER_RECIPES).map(([task,r])=>[task,r.iterations])),{velocity:50000,standup:15000,velstand:10000});
   const docs=fs.readFileSync(new URL("../docs/lehrer-mag.md",import.meta.url),"utf8");
   assert.match(docs,/`max_iterations`: 50 000 beim Laufen, 15 000 beim\s+Aufstehen/);
 
@@ -447,7 +447,21 @@ console.log("Checkpoint archive integrity and section framing passed");
     assert.match(id,/^[a-f0-9-]{36}$/);
     assert.deepEqual(job,{build:"b".repeat(40),task:"velocity",iterations:50000,envs:73,seed:7,servo:"hd1910",robotMass:0.82,endAfterPasses:3,goOnFrom:[jobs.jobs[0].id]});
     assert.equal(run.task,"velocity");assert.equal(run.name,"velocity");assert.equal(run.label,"velocity");assert.equal(run.move,null);
-    assert.deepEqual(run.robot,{servo:"hd1910",mass:0.82,passes:3,asked:true});
+    assert.deepEqual(run.robot,{servo:"hd1910",mass:0.82,toes:null,passes:3,asked:true});
+  }
+  // The network the duck runs on, for the duck as it was weighed: whole and at the toes. Its checks count once the recipe's curricula are through.
+  {
+    const t=robotTrainer({trWhat:field("velstand"),trToes:field("0,2675"),trMass:field("0,782"),trGoOn:{checked:false},trIterations:field(10000)});
+    t.remoteInfo={...offer,tasks:[...offer.tasks,"velstand"],checkedTasks:[...offer.checkedTasks,"velstand"],balance:true};
+    const {body}=await started(t);
+    const {id,...job}=body;
+    assert.deepEqual(job,{build:"b".repeat(40),task:"velstand",iterations:10000,envs:73,seed:7,initStd:0.2,servo:"hd1910",robotMass:0.782,robotToes:0.2675,endAfterPasses:3,endNotBefore:1400});
+    // (what cannot be is said, and nothing is asked of mag: more than the whole, no weight, a mag that does not know it yet)
+    for(const [fields,info,why] of [[{trToes:field("0,9")},{},/less than the whole/],[{trMass:field(""),trToes:field("0,3")},{},/enter the weight too/],[{trToes:field("0,3")},{balance:false},/measured balance yet/]]){
+      const u=robotTrainer(fields);
+      u.remoteInfo={...offer,balance:true,...info};
+      assert.throws(()=>u.chosenRobot("velocity"),why);
+    }
   }
   // Getting up for one's own measured servos, not weighed, to its last iteration, from nothing: only what is set is sent.
   {
@@ -529,7 +543,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     let shown=null;
     found.remotePractice=async run=>{shown={task:run.task,robot:run.robot,total:run.total};found.end(run);};
     await found.reconnectRemote({automatic:true});
-    assert.deepEqual(shown,{task:"standup",robot:{servo:"hd1910",mass:0.82,passes:3},total:15000});
+    assert.deepEqual(shown,{task:"standup",robot:{servo:"hd1910",mass:0.82,toes:null,passes:3},total:15000});
     // (its check on the tile: from how many of its five starts the duck is up)
     const tile={};
     found.host={querySelector:sel=>sel==='[data-stat="up"] b'?tile:{}};

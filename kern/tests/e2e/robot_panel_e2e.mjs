@@ -147,7 +147,7 @@ check(await until(async () => (await steps()).length >= 10), "connected: the duc
 s = await steps();
 check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined), "installing and connecting are ticked");
 check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Motion allowed", "Gamepad", "Emergency stop tried",
-      "Stood", "Walked a few steps", "Weighed", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
+      "Weighed", "Stood", "Walked a few steps", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
 check(s.filter(x => x.next).length === 1, "exactly one step is the next");
 check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
 c = await card();
@@ -313,9 +313,29 @@ await page.click("#rbWeightSave");
 check(await until(async () => /between 0\.5 and 1\.5/.test(await page.locator("#toast").textContent())), "84 kg is refused, with the reason");
 await page.fill("#rbWeight", "0,843");   // (a German comma)
 await page.click("#rbWeightSave");
-check(await until(async () => (await step("Weighed")).done, 15000), "the weight gets its tick");
-const text = await page.$eval("#rbStart", e => e.textContent);
-check(/\+23 g \(2\.8 %\)/.test(text) && await page.$eval("#rbWeight", e => e.value) === "0.843", "the difference to the trained weight is said: +23 g (2.8 %)");
+check(await until(async () => /\+23 g \(2\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
+      "the difference to the trained weight is said: +23 g (2.8 %) - and where it sits is still open");
+// Where it sits: with the same scale under the front of its feet, the duck stiff in its standing pose. The step leads through it
+// with a picture; what came of it is said in millimetres, with what to do - and the training for this duck is one press away.
+check(await page.locator("#rbStart svg.rb-balance").isVisible() && (await page.$$eval("#rbStart .rb-how li", l => l.length)) >= 4, "how to measure it, with a picture");
+await page.fill("#rbWeight", "782");   // (grams, as the scale says them)
+await page.click("#rbWeightSave");
+check(await until(async () => await page.$eval("#rbWeight", e => e.value) === "782", 15000), "782 g is taken as grams");
+await page.click("#rbToesHold");
+check(await until(async () => /stiff in its standing pose/i.test((await card()).state) || /standing pose/i.test((await card()).state), 30000), "the step makes it stiff itself (" + (await card()).state + ")");
+await page.fill("#rbToes", "224");
+check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
+const told = await page.$eval("#rbBalance", e => e.textContent);
+check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
+await page.click("#rbTrain");
+check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
+      await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
+      "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
+await page.click("#trainerClose");
+await page.click("#rbFree");   // (and out of the pose again: released, then held where it is)
+check(await until(async () => /limp|released/i.test((await card()).state), 15000), "released again (" + (await card()).state + ")");
+await page.$eval("#rbHoldAll", b => b.click());
+check(await until(async () => /^Stands still/.test((await card()).state), 20000), "and held where it is (" + (await card()).state + ")");
 
 // The gamepad is optional: it is never the step that holds the others up.
 s = await steps();

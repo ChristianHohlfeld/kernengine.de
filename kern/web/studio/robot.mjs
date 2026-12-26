@@ -37,8 +37,23 @@ const ROBOT_START = {
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
   stood: ["walk", "Hold the duck up or put it on a stand, press Walk without a command: it rises and stands for 3 seconds."],
   walked: ["walk", "On the floor with room around it: push Forward all the way and let it walk 5 seconds. Stop is next to it."],
-  weight: ["start", "Put the whole duck with its battery on a kitchen scale and enter what it shows."],
+  weight: ["start", "Put the whole duck with its battery on a kitchen scale and enter what it shows, in grams."],
 };
+/** Where its weight sits, measured with the same scale (kern_robotd op "weight" {toes_kg}; docs/eigene-ente.md, step 6). */
+const BALANCE_STEPS = [
+  "Press Hold the standing pose. The duck stays stiff from now on.",
+  "Put a book as high as the scale next to it. Lay a pencil across the scale and one across the book, and set the scale to 0.",
+  "Stand the duck on both pencils: the very front of its feet over the pencil on the scale, the very back over the one on the book.",
+  "Keep your hands close without touching it. Enter what the scale shows and press Save while it stands there.",
+];
+/** The same as a picture: the feet from the side, on the two pencils. */
+const BALANCE_PICTURE = `<svg class="rb-balance" viewBox="0 0 300 150" role="img" aria-hidden="true">
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+<path d="M8 142H292" opacity=".4"/><rect x="28" y="112" width="112" height="30" rx="3"/><path d="M28 122H140" opacity=".4"/>
+<rect x="160" y="112" width="112" height="30" rx="5"/><rect x="196" y="122" width="40" height="13" rx="2" opacity=".7"/>
+<path d="M100 88H206Q212 88 210 82L198 72H112Q100 74 100 88Z"/><path d="M126 72V52L146 30H178" opacity=".55"/></g>
+<circle cx="104" cy="100" r="11" fill="var(--accent)"/><circle cx="204" cy="100" r="11" fill="var(--accent)"/>
+<path d="M232 60H268M258 52L268 60L258 68" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
 /** The guided calibration (kern_robotd op "guide", docs/kalibrieren.md): what to do in each step. Its pictures: calib_pictures.mjs. */
 const CALIB_JOINTS = (() => {
   const leg = {
@@ -94,7 +109,8 @@ async function copyText(text) {
 
 export class RobotPanel {
   /** engine: the Studio's engine (its commands drive the Lehrer's puppet); toast(text); runCommand(c); getState(). */
-  constructor({engine, icon, toast, runCommand, getState, unfold}) {
+  constructor({engine, icon, toast, runCommand, getState, unfold, train}) {
+    this.train = train;     // (the Lehrer set to train for a robot {servo, mass, toes}: trainer.mjs useRobot)
     this.engine = engine;
     this.unfold = unfold;   // (the page's: its sheet unfolded, where the panel is one)
     this.icon = icon;
@@ -1163,16 +1179,16 @@ export class RobotPanel {
 
   /** A walking network the Lehrer trained (a training of the task "velocity"; trainer.mjs hands it
    *  over, Base64) becomes the duck's: asked for in the Lehrer's panel, sent from here. */
-  sendWalking(name, onnx) {
+  sendWalking(name, onnx, task) {
     if (!this.open) this.toggle(true);
     if (!this.info) { this.toast(tr("Connect to the duck first (Roboter panel), then send the network again.")); return; }
-    this.policyToDuck(name, () => onnx);
+    this.policyToDuck(name, () => onnx, task);
   }
 
-  /** `name`'s network (onnx(): its bytes as Base64, or null) replaces the walking network of the gait the
-   *  duck is on: the alpha gait's alpha_walking.onnx, or velstand.onnx. */
-  policyToDuck(name, onnx) {
-    const file = this.el.rbGait.value === "alpha" ? "alpha_walking.onnx" : "velstand.onnx";
+  /** `name`'s network (onnx(): its bytes as Base64, or null) replaces the walking network it was trained as
+   *  (`task`: velstand.onnx, or the alpha gait's alpha_walking.onnx); without a task that of the gait the duck is on. */
+  policyToDuck(name, onnx, task = "") {
+    const file = (task ? task === "velocity" : this.el.rbGait.value === "alpha") ? "alpha_walking.onnx" : "velstand.onnx";
     if (!confirm(`${name}: ${tr("replace the duck's walking network with it?")} (${file})`)) return;
     const bytes = onnx();
     if (bytes) this.act("policy", {file, onnx: bytes}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
@@ -1420,7 +1436,7 @@ export class RobotPanel {
   }
 
   renderStart() {
-    if (!this.el || this.el.rbStart.contains(document.activeElement) && document.activeElement.id === "rbWeight") return;   // (not under a number being typed)
+    if (!this.el || this.el.rbStart.contains(document.activeElement) && ["rbWeight", "rbToes"].includes(document.activeElement.id)) return;   // (not under a number being typed)
     const on = !!this.info, list = on && this.overview?.checklist || [];
     const known = !!robotStore.get(ROBOT_ADDRESS);   // this device has reached a duck before: it is installed
     const row = (done, what, note, body = "", next = false) =>
@@ -1454,7 +1470,50 @@ export class RobotPanel {
     const copy = this.el.rbStart.querySelector("[data-copy]");
     if (copy) copy.onclick = async () => this.toast(tr(await copyText(ROBOT_INSTALL) ? "Copied" : "Could not copy: mark the text and copy it by hand."));
     const save = this.el.rbStart.querySelector("#rbWeightSave"), input = this.el.rbStart.querySelector("#rbWeight");
-    if (save) save.onclick = () => this.act("weight", {kg: Number(String(input.value).replace(",", "."))}, () => this.system());
+    // (grams, as a kitchen scale says it; a number up to 10 is kilograms)
+    const kilos = field => { const n = Number(String(field.value).trim().replace(",", ".") || NaN); return n > 10 ? Math.round(n * 10) / 10000 : n; };
+    if (save) save.onclick = () => this.act("weight", {kg: kilos(input)}, () => this.system());
+    const toes = this.el.rbStart.querySelector("#rbToes");
+    if (toes) {
+      this.el.rbStart.querySelector("#rbToesSave").onclick = () => this.act("weight", {toes_kg: kilos(toes)}, () => { this.balanceOpen = false; this.system(); });
+      this.el.rbStart.querySelector("#rbToesHold").onclick = () => this.act("hold_pose", {key: "stand"});
+    }
+    const again = this.el.rbStart.querySelector("#rbToesAgain");
+    if (again) again.onclick = () => { this.balanceOpen = true; this.renderStart(); };
+    const train = this.el.rbStart.querySelector("#rbTrain");
+    if (train) train.onclick = () => this.trainForIt();
+  }
+
+  /** The Lehrer, set to train the duck's network for this duck: its servos, its weight and where that sits. */
+  trainForIt() {
+    const w = this.overview?.weight || {};
+    if (w.kg == null) return;
+    this.runCommand?.({cmd: "trainer", open: true});
+    this.train?.({servo: "hd1910", mass: w.kg, toes: w.toes_kg ?? null});
+  }
+
+  /** Where its weight sits: how to measure it, then what came of it - does the built-in network carry that, how far
+   *  100 g (its battery, about) would have to move, and the training for this duck. */
+  balanceHtml(w) {
+    if (w.kg == null) return "";
+    const b = (id, label, go = false) => `<button class="btn small${go ? " go" : ""}" id="${id}" type="button">${escHtml(tr(label))}</button>`;
+    let html = `<div class="grp">${escHtml(tr("Where the weight sits"))}</div>`;
+    if (w.toes_kg == null || this.balanceOpen)
+      return html + BALANCE_PICTURE + `<ol class="rb-how">${BALANCE_STEPS.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol>` +
+        `<div class="tr-buttons">${b("rbToesHold", "Hold the standing pose")}<input class="num" id="rbToes" inputmode="decimal" placeholder="g">${b("rbToesSave", "Save", true)}</div>`;
+    const at = w.forward_mm, low = w.network_back_mm, high = w.network_forward_mm, mm = Math.abs(at).toFixed(0);
+    const fits = at >= low && at <= high;
+    const where = Math.abs(at) < 0.5 ? tr("Its weight sits where the model has it.")
+      : `${tr("Its weight sits")} ${mm} mm ${tr(at < 0 ? "further back than in the model." : "further forward than in the model.")}`;
+    let what = tr("The built-in network walks with that (simulated). The measurement is good to about 3 mm.");
+    if (!fits) {
+      const cm = (Math.abs(at < low ? at : at - high + 2) * w.kg).toFixed(1);
+      what = `${tr("The built-in network does not walk well with that (simulated).")} ` +
+        `${tr("Quickest: move weight inside the duck. 100 g of it, about its battery, by")} ${cm} cm ${tr(at < low ? "to the front," : "to the back,")} ${tr("then measure again.")} ` +
+        tr("If that is not possible, train for this duck.");
+    }
+    return html + `<p class="tr-note ${fits ? "" : "warn"}" id="rbBalance">${escHtml(where)} ${escHtml(what)}</p>` +
+      `<div class="tr-buttons">${b("rbToesAgain", "Measure again")}${b("rbTrain", "Train for this duck", !fits)}</div>`;
   }
 
   /** The weight step: the scale's reading, beside what the walking network was trained for. */
@@ -1467,11 +1526,11 @@ export class RobotPanel {
     if (w.kg != null && w.trained && !String(w.trained).includes("..")) {
       const d = w.kg - Number(w.trained);
       text += `${tr("Yours")}: ${d >= 0 ? "+" : "−"}${Math.abs(Math.round(d * 1000))} g (${(Math.abs(d) / Number(w.trained) * 100).toFixed(1)} %). ` +
-        tr("A network is checked for another weight with the Lehrer (kern_lehrer --eval --masse).");
+        tr("The built-in network passes from 750 to 900 g (simulated).");
     }
     return (hint ? `<p class="tr-note">${escHtml(tr(ROBOT_START.weight[1]))}</p>` : "") +
-      `<div class="tr-buttons"><input class="num" id="rbWeight" inputmode="decimal" placeholder="kg" value="${w.kg != null ? w.kg : ""}"><button class="btn small" id="rbWeightSave" type="button">${escHtml(tr("Save"))}</button></div>` +
-      (text ? `<p class="tr-note dim">${escHtml(text)}</p>` : "");
+      `<div class="tr-buttons"><input class="num" id="rbWeight" inputmode="decimal" placeholder="g" value="${w.kg != null ? Math.round(w.kg * 10000) / 10 : ""}"><button class="btn small" id="rbWeightSave" type="button">${escHtml(tr("Save"))}</button></div>` +
+      (text ? `<p class="tr-note dim">${escHtml(text)}</p>` : "") + this.balanceHtml(w);
   }
 
   // ---- the servo table: built once, its cells updated in place (a click never meets a new button) ----
