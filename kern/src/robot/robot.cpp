@@ -71,10 +71,12 @@ bool Robot::read(Sensors& out) {
     if (!rep.ok()) { all = false; continue; }
     const JointCalibration* j = cal_.joint(kJointIds[i]);
     const ServoState s = decode_state(rep.error, Span<const u8>(rep.params));
+    out.raw[i] = s;
     out.positions[i] = raw_to_rad(*j, s.pos);
     out.velocities[i] = j->direction * s.speed * (speed_unit_ ? speed_unit_ : 1.0) * (kTau / 4096.0);
     out.currents_ma[i] = std::fabs(s.current_ma);
     out.volts[i] = s.volt;
+    out.load[i]=s.load; out.temp[i]=s.temp; out.moving[i]=s.moving; out.error[i]=rep.error;
   }
   return all;
 }

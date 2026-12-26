@@ -317,6 +317,8 @@ f64 rad_to_raw(const JointCalibration& j, f64 rad);
 /// model's contract, else 5; D 0; limit 1000), written as RAM 48..51 [limit lo, limit hi, P, D].
 struct Gains { u8 kp = 5, kd = 0; u16 limit = 1000; };
 struct Sensors {
+  ServoState raw[kJoints]{};  // cached for Studio, no extra UART read
+  int load[kJoints]{},temp[kJoints]{},moving[kJoints]{},error[kJoints]{};
   f64 positions[kJoints] = {};   // rad, in kJointIds' order
   f64 velocities[kJoints] = {};  // rad/s
   f64 currents_ma[kJoints] = {};
