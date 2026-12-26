@@ -321,6 +321,24 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Renderer im Studio und im Spiel (26.12.2026)
 
+- Ab sechs Punktlichtern pro Draw begrenzen je 16 Abschnitte entlang X, Y und Z die Lichtschleife
+  pro Pixel. Die exakte Entfernung und die Reihenfolge der Lichtsumme bleiben erhalten. WebGL2
+  vergleicht 16 Lichter mit vier disjunkten Referenzgruppen, auch nach einer Verschiebung.
+- `node kern/tests/e2e/city_frame_time.mjs <URL-alt> <URL-neu>` vergleicht zwei gebaute Studio-Seiten
+  in derselben Nachtallee mit 16 Lichtern. 36 Bildpaare bei 640 × 360, abwechselnde Reihenfolge,
+  Median und P95 einschließlich synchronem Auslesen. Die Zeiten unter SwiftShader sagen nichts
+  über die Bildrate auf dem Telefon aus.
+- Der HDR-Ausgabeschritt glättet Kanten und verfolgt Spiegelstrahlen im vorhandenen Tiefenbild.
+  Nicht sichtbare Treffer bleiben bei der Umgebungsbeleuchtung. Keine zusätzlichen Bildziele oder
+  Zeichendurchläufe. Bei knapper Bildzeit entfallen zuerst Spiegelungen, dann die Kantenglättung.
+  Das Ziel sind 60 Bilder/s. Die Steuerung nutzt Bildabstände und verfügbare GPU-Zeiten der Hauptansicht.
+  Nach mindestens zwei Sekunden Reserve kehren die Effekte einzeln zurück. Fenster, Beläge und
+  Baumkronen verwenden den vorhandenen Geometrie- und Materialpfad der Stadt. Eine gemeinsame
+  Baumkrone hat 42 Dreiecke. Unter Last entfallen auch die zweite Fensterebene und die feine Körnung.
+- `node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771` prüft Farbumkehr und Rauheit in
+  WebGL2 ohne Stadt und unabhängig von GTAO. `renderer_frame_budget` prüft die Zeitsteuerung.
+  Die Kosten auf physischer Mobilhardware sind noch offen.
+
 - Punktlichter werden vor dem Zeichnen je Mesh auf Reichweite geprüft. Die gemeinsame Hüllkugel
   umfasst alle Instanzen. Für Skinning und bei ausgeschalteter Sichtprüfung gilt die Kameraliste.
   Die Reihenfolge bleibt gleich. Die Webanbindung reserviert für beide Felder je 16 Plätze wie

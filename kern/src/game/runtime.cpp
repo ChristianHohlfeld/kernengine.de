@@ -5,6 +5,7 @@
 #include "kern/game/walker.h"
 #include "kern/app/app.h"
 #include "kern/core/dmath.h"
+#include "kern/geo/roads.h"
 
 #include "runtime_internal.h"
 #include "city_internal.h"
@@ -170,30 +171,123 @@ constexpr ExtensionAttribute kWallAttribute[] = {{"wall", 4, "aWall"}};
 
 Span<const ExtensionAttribute> NightWindows::attributes() const { return {kWallAttribute, 1}; }
 const char* NightWindows::vertex_declarations() const { return "flat out vec4 vWall;\n"; }
-const char* NightWindows::vertex() const { return "  vWall = aWall;\n"; }
+const char* NightWindows::vertex() const {
+  return R"GLSL(
+  vWall = aWall;
+  if (aWall.x == -3.0 || aWall.x == -4.0) vUV = aPosition.xy;
+  if (aWall.x == -5.0) vUV = aUV * vec2(5.5, 3.1);
+)GLSL";
+}
 const char* NightWindows::fragment_declarations() const {
   return R"GLSL(
-// flat: the record is constant per wall; interpolation noise would scramble the window hash.
+// Flat building records: length, height, seed, storey. Roof and trim use -1 and -2.
+// Streets use -3 (asphalt) and -4 (paving), followed by pitch, half extent, road half width.
 flat in vec4 vWall;
 uniform float uNight;
-float windowHash(float n) { return fract(sin(n * 91.7) * 43758.5453); }
+float cityHash(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+// Coverage of a thin strip, including its subpixel limit.
+float cityStrip(float d, float halfWidth, float footprint) {
+  return clamp((halfWidth - abs(d)) / footprint + 0.5, 0.0, min(1.0, 2.0 * halfWidth / footprint));
+}
 )GLSL";
 }
 const char* NightWindows::fragment_surface() const {
   return R"GLSL(
   if (vWall.x > 0.0 && abs(n.z) < 0.5) {
-    float u = vUV.x, z = vUV.y, storey = vWall.w;
-    float column = floor(u / 3.0), floorIndex = floor(z / storey);
-    vec2 cell = vec2(fract(u / 3.0), fract(z / storey));
-    vec2 fw = fwidth(vec2(u / 3.0, z / storey));
-    float farFade = 1.0 - smoothstep(0.08, 0.3, max(fw.x, fw.y));
-    float win = step(0.22, cell.x) * step(cell.x, 0.78) * step(0.28, cell.y) * step(cell.y, 0.78)
-              * step(storey, z) * step(z, vWall.y - 1.0) * farFade;
-    float lit = step(0.42, windowHash(column * 7.31 + floorIndex * 17.0 + floor(vWall.z * 997.0 + 0.5)));
-    base = mix(base, vec3(0.05, 0.06, 0.08), win * 0.85);
-    surfaceGlass = max(surfaceGlass, win * (1.0 - lit * uNight) * 0.7);
-    float tall = step(storey, z) * step(z, vWall.y - 1.0);
-    emissive += (win * lit + (1.0 - farFade) * tall * 0.13) * uNight * vec3(1.0, 0.74, 0.42) * 1.6;
+    // Fit whole bays to the face. Keep the recess in wall space as the camera moves.
+    float seed = vWall.z;
+    float bay = vWall.x / max(1.0, floor(vWall.x / mix(2.7, 4.1, seed) + 0.5));
+    vec2 grid = vUV / vec2(bay, vWall.w);
+    vec2 fw = max(fwidth(grid), vec2(0.0001));
+    float pixel = max(fw.x, fw.y);
+    float detail = 1.0 - smoothstep(0.025, 0.14, pixel);
+    float fade = 1.0 - smoothstep(0.12, 0.5, pixel);
+    vec2 cell = fract(grid), id = floor(grid);
+    float room = cityHash(id + floor(seed * 997.0));
+    float ground = 1.0 - step(1.0, grid.y);
+    vec2 extent = mix(vec2(0.26 + 0.15 * seed, 0.31), vec2(0.43, 0.37), ground);
+    vec2 xy = cell - vec2(0.5, 0.53);
+    vec2 border = extent - abs(xy);
+    float activeWall = step(vUV.y, vWall.y - 0.65);
+    vec2 mask = smoothstep(-0.5 * fw, 0.5 * fw, border);
+    float opening = mask.x * mask.y * activeWall * fade;
+    float reveal = min(border.x / fw.x, border.y / fw.y);
+    float glass = opening * mix(1.0, smoothstep(0.0, 1.6, reveal), detail);
+    // Recessed reveals, storey bands, panel joints and a dark plinth at street level.
+    float seam = cityStrip(min(cell.x, 1.0 - cell.x), 0.008, fw.x);
+    float band = cityStrip(cell.y - 0.065, 0.032, fw.y);
+    float frame = cityStrip(border.x, 0.026, fw.x) * mask.y + cityStrip(border.y, 0.026, fw.y) * mask.x;
+    float grain = reducedDetail ? 0.0 : cityHash(floor(vUV * 24.0)) - 0.5;
+    base *= mix(0.47, 1.0, smoothstep(0.0, 1.35, vUV.y));
+    base *= 1.0 - 0.28 * ground - fade * (0.32 * band + 0.22 * seam) + grain * 0.16 * detail;
+    base *= 1.0 - 0.74 * min(1.0, frame) * fade;
+    if (opening > 0.0) {
+      float shade = fract(room * 11.31 + seed);
+      float lit = step(0.48 - 0.28 * ground, room) * uNight;
+      float clearPane = glass * (1.0 - 0.90 * detail * cityStrip(xy.x, 0.012, fw.x));
+      float interior = 0.42 + 0.25 * xy.y;
+      // Under load, keep the same bays, glass, warm/cool rooms and light
+      // sources. Omit the secondary interior plane and furnishings.
+      if (!reducedDetail && detail > 0.0) {
+        vec3 eye = uEye - vWorld;
+        vec2 slope = vec2(dot(eye, vec3(-n.y, n.x, 0.0)), eye.z) / max(0.22 * length(eye), dot(eye, n));
+        vec2 inside = xy - slope * vec2(0.035, 0.04);
+        vec2 pane = smoothstep(-fw, fw, extent - abs(inside));
+        float bars = max(cityStrip(xy.x, 0.012, fw.x), cityStrip(xy.y - 0.14, 0.010, fw.y));
+        clearPane = glass * mix(0.84, pane.x * pane.y * (1.0 - 0.94 * bars), detail);
+        float blind = smoothstep(0.008, 0.04, inside.y - (shade - 0.5) * 0.62);
+        float curtain = smoothstep(0.04, 0.09, abs(inside.x + 0.07 * (shade - 0.5)));
+        interior = mix(interior, (1.0 - blind * 0.71) * (1.0 - 0.36 * curtain) *
+                       (0.65 + 0.35 * smoothstep(-0.18, 0.20, inside.y)), detail);
+      }
+      vec3 tint = mix(vec3(1.0, 0.49, 0.20), vec3(0.63, 0.84, 1.0), smoothstep(0.38, 0.84, shade));
+      base = mix(base, vec3(0.024, 0.033, 0.047), opening * 0.98);
+      surfaceRoughness = mix(surfaceRoughness, 0.19, clearPane);
+      surfaceGlass = clearPane * (1.0 - lit * 0.85) * (0.68 - uNight * 0.47);
+      emissive += clearPane * lit * interior * tint * (0.44 + 1.55 * shade);
+    }
+    emissive += (1.0 - fade) * uNight * vec3(0.064, 0.046, 0.034);
+  } else if (vWall.x == -5.0) {
+    // Leaf groups are shared by all instances. Vary their response at two
+    // scales and fade fine grain before it would flicker at a distance.
+    vec2 fw = fwidth(vUV);
+    float pixel = max(fw.x, fw.y);
+    float coarse = cityHash(floor(vUV * 5.0));
+    float fine = reducedDetail ? 0.5 : cityHash(floor(vUV * 18.0));
+    base *= 1.0 + (coarse - 0.5) * (1.0 - smoothstep(0.06, 0.22, pixel)) +
+                  (fine - 0.5) * 0.76 * (1.0 - smoothstep(0.018, 0.064, pixel));
+    // Approximate transmitted skylight through a leaf cluster.
+    emissive += base * (0.047 + 0.15 * (1.0 - uNight));
+  } else if (vWall.x == -3.0 || vWall.x == -4.0) {
+    vec2 fw = max(fwidth(vUV), vec2(0.0001));
+    float pixel = max(fw.x, fw.y);
+    float grain = reducedDetail ? 0.0 : (cityHash(floor(vUV * 22.0)) - 0.5) * (1.0 - smoothstep(0.026, 0.09, pixel));
+    if (vWall.x == -3.0) {
+      vec2 axis = clamp(floor((vUV + vWall.z) / vWall.y + 0.5) * vWall.y - vWall.z,
+                        vec2(-vWall.z), vec2(vWall.z));
+      vec2 offset = abs(vUV - axis);
+      float across = min(offset.x, offset.y), along = max(offset.x, offset.y);
+      float width = offset.x < offset.y ? fw.x : fw.y;
+      float edge = vWall.w - across;
+      float track = (1.0 - smoothstep(0.14, 0.56, abs(abs(across - vWall.w * 0.5) - 0.82))) *
+                    (1.0 - smoothstep(0.2, 0.75, width));
+      float paint = cityStrip(edge - 0.30, 0.065, width) * smoothstep(vWall.w, vWall.w + 0.3, along);
+      float gutter = 1.0 - smoothstep(0.0, 0.27, edge);
+      base *= (1.0 + grain * 0.64 - track * 0.13) * (1.0 - gutter * 0.60);
+      base = mix(base, vec3(0.45, 0.45, 0.41), paint * (0.88 + 0.20 * grain));
+      surfaceRoughness = 0.69 - 0.23 * track + 0.22 * grain;
+    } else {
+      vec2 slab = vUV / 0.84;
+      vec2 d = abs(fract(slab) - 0.5) * 0.84;
+      float joint = max(cityStrip(d.x, 0.012, fw.x), cityStrip(d.y, 0.012, fw.y));
+      float stone = cityHash(floor(slab + 0.5));
+      base *= 0.85 + stone * 0.20 - 0.48 * joint + 0.27 * grain;
+      surfaceRoughness = 0.73 + 0.15 * stone;
+    }
   }
 )GLSL";
 }
@@ -619,7 +713,24 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
     if (!build_city_render(*a.city, c.geo)) return;
     for (CityBatch& batch : city_batches(*a.city, c.geo)) {
       const bool windows = batch.kind == CityPart::building && a.city->night_windows;
-      MeshInput in = batch.mesh.as_input(windows ? 0 : kMaxExtensionAttributes);
+      // Reuse the existing extension stream on unpainted street batches.
+      // Keep markings white, and preserve the UVs and PBR values of user materials.
+      const bool street = windows_ && batch.preset.empty() &&
+                          (batch.kind == CityPart::road || batch.kind == CityPart::pavement);
+      if (street) {
+        MeshData& m = batch.mesh;
+        m.extra_size = 4;
+        m.extra.reserve(4 * m.vertex_count());
+        const RoadOptions ro;
+        for (u32 v = 0; v < m.vertex_count(); ++v) {
+          const f32 z = m.positions[3 * v + 2];
+          const bool road = batch.kind == CityPart::road;
+          const f32 kind = !road || z == static_cast<f32>(ro.curb_z) ? -4.0f :
+                           z == static_cast<f32>(ro.surface_z) ? -3.0f : 0.0f;
+          m.extra.insert(m.extra.end(), {kind, a.city->pitch, c.geo.half, a.city->street * 0.375f});
+        }
+      }
+      MeshInput in = batch.mesh.as_input(windows || street ? 0 : kMaxExtensionAttributes);
       in.material.roughness = batch.kind == CityPart::pavement ? 0.95f : 1;
       if (const auto* preset = material_preset(batch.preset)) in.material = material_for(preset->look, &in.texture);
       if (batch.kind == CityPart::road) {
@@ -648,7 +759,7 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
       }
       if (id && r_.mesh(id)) { r_.update_instances(id, Span<const f32>(t.data(), t.size()), Span<const f32>(tints.data(), tints.size())); return; }
       id = r_.allocate_id();
-      MeshInput in = mesh.as_input(kMaxExtensionAttributes);
+      MeshInput in = mesh.as_input(windows_ ? 0 : kMaxExtensionAttributes);
       in.layers = layers_;
       in.visible = visible;
       in.material.roughness = 0.9f;
@@ -657,6 +768,11 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
       if (!r_.upsert(id, in)) { r_.release_id(id); id = 0; return; }
       mesh_owner_[id] = a.id;
     };
+    if (windows_ && c.geo.crown.extra.empty()) {
+      c.geo.crown.extra_size = 4;
+      for (u32 v = 0; v < c.geo.crown.vertex_count(); ++v)
+        c.geo.crown.extra.insert(c.geo.crown.extra.end(), {-5, 0, 0, 0});
+    }
     instanced(c.trunk, c.geo.trunk, c.geo.trunk_transforms, {});
     instanced(c.crown, c.geo.crown, c.geo.crown_transforms, c.geo.crown_tints);
   }

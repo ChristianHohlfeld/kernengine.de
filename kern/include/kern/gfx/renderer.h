@@ -23,6 +23,7 @@
 #include <memory>
 #include <vector>
 
+#include "kern/gfx/detail/frame_budget.h"
 #include "kern/gfx/mesh.h"
 #include "kern/gfx/passes.h"
 #include "kern/gfx/program.h"
@@ -240,7 +241,7 @@ class Renderer {
     u32 view_projection, material, emissive, alpha_cutoff, unlit, linear_color, pbr, has_texture, texture, skin_enabled, bones;
     u32 sun_direction, sun_color, sky_color, ground_color, fog_color, eye, env_zenith, env_horizon, env_ground;
     u32 fog_density, exposure, env_intensity, grade, fog_height_falloff, fog_sun_scatter;
-    u32 point_count, point_pos_range, point_color_intensity;
+    u32 point_count, point_pos_range, point_color_intensity, point_ranges, point_origin, point_scale;
     u32 shadow_enabled, shadow_map, shadow_projection, shadow_bias, shadow_filter, shadow_texel, shadow_fade;
     u32 ao_out;
   } u_{};
@@ -259,7 +260,10 @@ class Renderer {
 
   // GPU timer
   bool timer_supported_ = false;
-  std::vector<u32> pending_queries_, free_queries_;
+  struct Timer { u32 id; bool presented; };
+  std::vector<Timer> pending_queries_;
+  std::vector<u32> free_queries_;
+  detail::FrameBudget frame_budget_;
   f64 last_gpu_ms_ = -1;
 
   // per-frame scratch, reused

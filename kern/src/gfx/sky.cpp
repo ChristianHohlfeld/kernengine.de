@@ -70,11 +70,14 @@ void main() {
   if (uNight > 0.01) {
     vec3 m = normalize(uMoon);
     float mm = max(dot(d, m), 0.0);
-    col += uNight * (vec3(0.55, 0.65, 0.9) * pow(mm, 24.0) * 0.12 + vec3(0.9, 0.94, 1.0) * smoothstep(0.99955, 0.9998, mm) * 3.2);
+    col += uNight * (vec3(0.55, 0.65, 0.9) * pow(mm, 24.0) * 0.12 + vec3(0.9, 0.94, 1.0) * smoothstep(0.99989, 0.99993, mm) * 2.8);
     vec2 sp = vec2(atan(d.y, d.x) * 90.0, asin(clamp(d.z, 0.0, 1.0)) * 120.0);
     vec2 cell = floor(sp);
     float r = h21(cell);
-    float star = step(0.985, r) * smoothstep(0.5, 0.0, length(fract(sp) - 0.5)) * (0.6 + 0.4 * sin(uTime * 2.0 + r * 40.0));
+    // Keep a small star footprint and suppress it in the bright twilight haze.
+    float radius = 0.085 + 0.12 * h21(cell + 17.0);
+    float star = step(0.985, r) * (1.0 - smoothstep(0.0, radius, length(fract(sp) - 0.5)));
+    star *= smoothstep(0.55, 1.0, uNight) * (0.55 + 0.25 * sin(uTime * 1.2 + r * 40.0));
     col += uNight * vec3(0.9, 0.95, 1.0) * star * smoothstep(0.05, 0.3, d.z) * 0.9;
   }
   if (uClouds > 0.5 && d.z > 0.02) {
@@ -93,7 +96,7 @@ void main() {
     cc = mix(cc, cc * vec3(1.1, 0.75, 0.6), dusk * 0.6);
     col = mix(col, cc, cov * 0.92);
   }
-  col = mix(col, hor * 0.92, smoothstep(0.0, -0.2, d.z));
+  col = mix(col, hor * 0.92, (1.0 - smoothstep(-0.2, 0.0, d.z)));
   outHdr = vec4(max(col, vec3(0.0)), 1.0);
   vec3 ldr = linearToSrgb(acesFilmic(col));
   if (uFogHorizon > 0.0) {
