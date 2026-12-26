@@ -14,6 +14,7 @@
 
 #include <array>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +78,13 @@ struct ServoState {
   u8 err = 0, temp = 0, status = 0, moving = 0;
 };
 ServoState decode_state(u8 err, Span<const u8> p15);
+/// The faults a servo reports with every answer and in its register 65 (Feetech's ST memory table): 1 voltage, 2 magnetic
+/// encoder, 4 temperature, 8 current, 32 load. The voltage's is left out: it is set by the servo's own limits, the
+/// battery is judged by what is measured (robotd_system::kBatteryFloorV).
+inline constexpr u8 kFaultEncoder = 2, kFaultHot = 4, kFaultCurrent = 8, kFaultLoad = 32;
+inline constexpr u8 kFaults = kFaultEncoder | kFaultHot | kFaultCurrent | kFaultLoad;
+inline u8 servo_faults(const ServoState& s) { return static_cast<u8>((s.err | s.status) & kFaults); }
+std::string fault_names(u8 faults);
 struct BusStats { u64 tx = 0, rx_ok = 0, timeout = 0, bad_checksum = 0, bad_id = 0; };
 struct IdStats { u64 asked = 0, ok = 0, missed = 0, alarm = 0, streak = 0, max_streak = 0; };
 
@@ -197,6 +205,7 @@ class VirtualBus : public Transport {
   VirtualImu* imu() { return has_imu_ ? &imu_ : nullptr; }
   std::vector<VirtualServo>& servos() { return servos_; }
   f64 latency_ms = 0, clock_ms = 0;
+  std::vector<u8> silent;   // servos off the wire (a cable, a servo without power): they hear and answer nothing
 
  private:
   void handle(u8 id, u8 instr, Span<const u8> p);
@@ -321,7 +330,8 @@ struct Sensors {
   f64 velocities[kJoints] = {};  // rad/s
   f64 currents_ma[kJoints] = {};
   f64 volts[kJoints] = {};       // each servo's supply as it reads it (0.1 V steps)
-  bool joint_ok[kJoints] = {};
+  bool joint_ok[kJoints] = {};   // it answered, and its encoder reports no fault: the angle is one
+  u8 faults[kJoints] = {};       // servo_faults but the encoder's
   ImuData imu;
   bool imu_ok = false;
 };
@@ -373,7 +383,8 @@ class Robot {
   Calibration cal_;
   ImuDecoder imu_;
   ImuPlace imu_place_ = ImuPlace::last;
-  f64 speed_unit_ = 0;   // steps per second per speed count: phase 18 bit 2 (1, else 50), read once
+  f64 speed_unit_[kJoints] = {};   // each servo's steps per second per speed count: phase 18 bit 2 (1, else 50); 0: not read yet
+  bool units_known_ = false;
 };
 
 // ---- the servo page (the replica Studio's servo_ops.py ServoOps) --------------------------------------
@@ -422,6 +433,7 @@ class ServoOps {
  public:
   explicit ServoOps(Bus& bus) : bus_(bus) {}
   Gains gains;                    // the main program's (MainGains): P from the walking model, D 0, limit 1000
+  std::set<u8> armed;             // switched on here and not off since
   bool halted = false;            // everything released (estop): nothing is armed again until a person says so
   i32 offset_sign = 0;            // +1 reading = raw + offset, -1 reading = raw - offset, 0 not known yet
   f64 speed_unit = 1.0;           // steps per second per count of register 46 (phase 18 bit 2)
@@ -457,6 +469,8 @@ class ServoOps {
 
   ServoBackup backup(u8 id);
   i32 probe_offset_sign(u8 id);
+  /// A servo whose probed offset did not read back as it was before (empty: none): nothing is calibrated then.
+  std::string probe_open;
   /// The zero calibration of one servo: its present reading becomes `target`.
   CalibResult calibrate_one(u8 id, const ServoBackup& before, i32 target = 2048);
   /// The Studio's "calibrate": backups, the offset sign probed once, every servo, then the good ones held.

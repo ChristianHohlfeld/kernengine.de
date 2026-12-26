@@ -333,6 +333,118 @@ TEST(robot_reads_and_drives_the_virtual_duck) {
   CHECK(vb.servo(20)->r[kRegTorque] == 0);
 }
 
+// Switched on only where it stands: a goal the bus dropped would be the one of last time, and the joint would jump to it.
+// A wire that loses `times` writes of `reg` to servo 23, after the first `skip`.
+struct Dropping : kern::robot::Transport {
+  kern::robot::VirtualBus& bus;
+  kern::u8 reg = 0;
+  int times = 0, skip = 0, lost = 0;
+  explicit Dropping(kern::robot::VirtualBus& b) : bus(b) {}
+  void reset_input() override { bus.reset_input(); }
+  void write(kern::Span<const kern::u8> b) override {
+    if (b.size > 5 && b[2] == 23 && b[4] == 3 && b[5] == reg && skip-- <= 0 && lost < times) { ++lost; return; }
+    bus.write(b);
+  }
+  kern::i32 read(kern::u8* out, kern::i32 n, kern::i32 us) override { return bus.read(out, n, us); }
+  void sleep_ms(kern::f64 ms) override { bus.sleep_ms(ms); }
+  kern::f64 now_ms() override { return bus.now_ms(); }
+};
+// That the offset changed is not that it is right (docs/roboter.md "Schutz"): a servo that sinks with its torque off gets
+// that made good, and where this does not arrive it is not calibrated - and trying the direction leaves no offset behind.
+TEST(robot_calibrated_is_what_reads_back_right) {
+  using namespace kern::robot;
+  struct Case { int skip, times; bool ok, probe; };
+  // the writes of register 31 to servo 23: the probe's step and its way back, then what is made good after 0x0B
+  for (const Case c : {Case{0, 0, true, false}, Case{2, 99, false, false}, Case{1, 2, true, true}, Case{1, 99, false, true}}) {
+    VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+    vb.latency_ms = 1.5;
+    VirtualServo& v = *vb.servo(23);
+    v.phys = 2300;
+    Dropping wire(vb);
+    wire.reg = kRegOffset;
+    wire.skip = c.skip;
+    wire.times = c.times;
+    Bus bus(wire);
+    ServoOps ops(bus);
+    const kern::u8 ids[] = {23};
+    CHECK(ops.torque_on_aligned(kern::Span<const kern::u8>(ids)).bad.empty());
+    v.droop = 5;   // (steps a millisecond as soon as it is let go)
+    const ServoOps::Calibrated r = ops.calibrate(kern::Span<const kern::u8>(ids));
+    const bool taken = r.ok.size() == 1;
+    std::printf("  %d writes lost: %s%s\n", wire.lost, taken ? "calibrated" : "refused: ", taken ? "" : r.bad.at(23).c_str());
+    CHECK(taken == c.ok);
+    CHECK(v.r[kRegLock] == 1);
+    if (taken) CHECK(std::abs(2300 + v.off - 2048) <= 5);   // where it stood reads as the zero
+    else if (c.probe) CHECK(v.calibrations == 0 && r.bad.at(23).find("did not take back its offset") != std::string::npos);
+    else CHECK(r.bad.at(23).find("its offset leaves") != std::string::npos);
+  }
+}
+// A servo that says its encoder is at fault has no angle; its other faults are passed on, the voltage's is not one.
+TEST(robot_reads_what_a_servo_says_of_itself) {
+  using namespace kern::robot;
+  VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+  Bus bus(vb);
+  Robot robot(bus, Calibration::factory());
+  Sensors s;
+  robot.read(s);
+  auto at12 = [&](kern::u8 bits) {
+    vb.servo(12)->r[kRegStatus] = bits;
+    robot.read(s);
+    for (kern::i32 i = 0; i < kJoints; ++i) if (kJointIds[i] == 12) return i;
+    return 0;
+  };
+  kern::i32 i = at12(0);
+  CHECK(s.joint_ok[i] && s.faults[i] == 0);
+  i = at12(1);
+  CHECK(s.joint_ok[i] && s.faults[i] == 0);
+  i = at12(kFaultLoad | kFaultHot | 1);
+  CHECK(s.joint_ok[i] && fault_names(s.faults[i]) == "too hot, overloaded");
+  i = at12(kFaultEncoder);
+  CHECK(!s.joint_ok[i]);
+}
+TEST(robot_arms_all_or_none_with_the_goal_read_back) {
+  using namespace kern::robot;
+  const std::vector<kern::u8> ids(std::begin(kJointIds), std::end(kJointIds));
+  for (const kern::u8 reg : {kern::u8(kRegGoal), kern::u8(kRegTorque)})
+    for (const int times : {1, 99}) {
+      VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+      for (kern::u8 id : ids) vb.servo(id)->phys = 2300;
+      Dropping wire(vb);
+      wire.reg = reg;
+      wire.times = times;
+      Bus bus(wire);
+      Robot robot(bus, Calibration::factory());
+      const std::vector<kern::u8> bad = robot.arm(kern::Span<const kern::u8>(ids), Gains{});
+      CHECK(wire.lost > 0);
+      CHECK(bad == (times == 1 ? std::vector<kern::u8>{} : std::vector<kern::u8>{23}));
+      for (kern::u8 id : ids) {
+        const VirtualServo& v = *vb.servo(id);
+        if (bad.empty()) CHECK(v.r[kRegTorque] == 1 && (v.r[kRegGoal] | v.r[kRegGoal + 1] << 8) == 2300);
+        else if (reg == kRegGoal) CHECK(v.r[kRegTorque] == 0);   // (one that has no goal: none is switched on)
+      }
+    }
+  // each servo's speed in its own unit (phase, bit 2): fifty times apart
+  VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+  const kern::f64 gyro[3] = {0, 0, 0}, q[4] = {0.70710678118654752440, 0, 0.70710678118654752440, 0};
+  vb.imu()->set(gyro, q, 7);
+  vb.servo(20)->r[kRegPhase] = static_cast<kern::u8>(vb.servo(20)->r[kRegPhase] | 0x04);
+  vb.servo(21)->r[kRegPhase] = static_cast<kern::u8>(vb.servo(21)->r[kRegPhase] & ~0x04);
+  Bus bus(vb);
+  Robot robot(bus, Calibration::factory());
+  Sensors s;
+  vb.silent = {22};   // (its unit cannot be read: it has no speed, and the tick is none)
+  CHECK(!robot.read(s) && s.joint_ok[0] && s.joint_ok[1] && !s.joint_ok[2]);
+  vb.silent.clear();
+  for (int k = 0; k < 3; ++k) CHECK(robot.read(s));
+  for (int i = 0; i < 2; ++i) {   // both turning at speed count 10
+    VirtualServo& v = *vb.servo(kJointIds[i]);
+    v.r[kRegPresent + 2] = 10;
+    v.r[kRegPresent + 3] = 0;
+  }
+  CHECK(robot.read(s));
+  std::printf("  speed count 10: %.4f and %.4f rad/s\n", s.velocities[0], s.velocities[1]);
+}
+
 namespace robot_cases {
 std::string ids_text(const std::vector<kern::u8>& v) {
   std::string s;

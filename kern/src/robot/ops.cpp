@@ -53,6 +53,9 @@ bool official_pose(std::string_view key, f64 rad[kJoints], bool has[kJoints], bo
   return false;
 }
 
+/// A difference of two readings within half a turn.
+static i32 wrap_turn(i32 d) { d = (d % 4096 + 4096) % 4096; return d >= 2048 ? d - 4096 : d; }
+
 i32 infer_offset_sign(i32 before, i32 after, i32 d_off, i32 slack) {
   if (std::abs(d_off) < 4) return 0;
   const i32 moved = after - before;
@@ -208,13 +211,14 @@ TorqueResult ServoOps::torque_on_aligned(Span<const u8> ids) {
     std::vector<std::pair<u8, std::vector<u8>>> v;
     for (u8 id : res.on) v.push_back({id, {1}});
     bus_.sync_write(kRegTorque, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
+    armed.insert(res.on.begin(), res.on.end());
   }
   return res;
 }
 
 void ServoOps::torque_off(Span<const u8> ids) {
   std::vector<std::pair<u8, std::vector<u8>>> v;
-  for (u8 id : ids) v.push_back({id, {0}});
+  for (u8 id : ids) { v.push_back({id, {0}}); armed.erase(id); }
   bus_.sync_write(kRegTorque, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
 }
 
@@ -359,12 +363,16 @@ i32 ServoOps::probe_offset_sign(u8 id) {
   if (std::abs(o0 + 1) > kOffsetLimit) return 0;
   bus_.unlock(id);
   write_off(id, o0 + 1);
-  if (!wait_off_change(id, o0, off, changed)) return 0;
-  if (!read_pos(id, r1)) return 0;
-  write_off(id, o0);
-  if (!wait_off_change(id, o0 + 1, off, changed)) return 0;
+  const bool read = wait_off_change(id, o0, off, changed) && read_pos(id, r1);
+  // Whatever came of it: the offset as it was, read back, and the EEPROM locked again.
+  bool back = false;
+  for (i32 n = 0; n < 3 && !back; ++n) {
+    write_off(id, o0);
+    back = wait_off_change(id, o0 + 1, off, changed) && off == o0;
+  }
   bus_.lock(id);
-  if (r1 == r0) return 0;
+  probe_open = back ? "" : "servo " + std::to_string(id) + " did not take back its offset (" + std::to_string(o0) + ") after the direction was tried";
+  if (!read || !back || r1 == r0) return 0;
   offset_sign = r1 > r0 ? 1 : -1;
   return offset_sign;
 }
@@ -469,6 +477,18 @@ CalibResult ServoOps::calibrate_one(u8 id, const ServoBackup& before, i32 target
       } else if (std::abs(r.droop) > kDroopTolerance) {
         trail.push_back("drooped " + std::to_string(r.droop) + " steps, out of range: not made good");
       }
+      // That the offset changed is not yet that it is right: from where the joint stood before the torque went, the offset
+      // now read back has to make `target` (one turn is 4096). Without that it is not calibrated, and gets its offset back.
+      // (which way it counts can stay unknown only where it hardly changed: then the joint stood right before)
+      const i32 left = offset_sign ? wrap_turn(r.pre + offset_sign * (off - o_before) - target)
+                       : std::abs(off - o_before) < 4 ? wrap_turn(r.pre - target) : wrap_turn(off - o_before);
+      if (std::abs(left) > kDroopTolerance + kCalibTolerance) {
+        write_off(id, o_before);
+        const bool back = wait_off_change(id, off, off, changed) && off == o_before;
+        read_pos(id, r.pos);
+        return fail("its offset leaves " + std::to_string(left) + " steps" + (offset_sign ? "" : " (which way it counts is not known)") +
+                    (back ? ", the old one is back" : ", and the old one did not read back"));
+      }
     }
     step = "goal";
     trail.push_back("goal " + std::to_string(r.pos) + ack(bus_.write_u16(id, kRegGoal, enc15(r.pos))));
@@ -509,6 +529,7 @@ ServoOps::Calibrated ServoOps::calibrate(Span<const u8> ids, i32 target) {
   for (u8 id : ids) if (res.backups[id].ok) { probe = id; break; }
   if (ids.size) probe_offset_sign(probe);
   for (u8 id : ids) {
+    if (!probe_open.empty()) { res.bad[id] = probe_open; continue; }
     if (halted) { res.bad[id] = "everything was released: the rest were not calibrated"; continue; }
     if (!res.backups[id].ok) { res.bad[id] = "unreadable for the backup, not touched"; continue; }
     CalibResult c = calibrate_one(id, res.backups[id], target);
