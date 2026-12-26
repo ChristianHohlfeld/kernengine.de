@@ -1805,6 +1805,8 @@ class Daemon {
     f64 seen_ms = 0, touched_ms = 0, look_ms = 0;
     std::map<u8, i32> misses;       // how often in a row a servo has not answered
     std::map<u8, i32> zero;         // where each confirmed joint's zero is on its servo
+    bool fix = false;               // single joints of a calibrated duck set once more: only they are written
+    std::map<u8, bool> again;       // ... which ones have been
     i32 frozen = 0, goal = 0;       // the joint in hand: where it was made fast, and where it is held now
     std::string text, note;         // why it ended; what to do differently in this step
     Value mount;                    // what the four tilts gave
@@ -1955,6 +1957,31 @@ class Daemon {
     log("calibration", "info", "calibration: held by its head - everything is frozen after the countdown");
     return "";
   }
+  /// Single joints once more, on a duck that is calibrated: from the stiff zero pose, where a joint that does not fit shows
+  /// beside its neighbours. The joint is chosen in the list, set like in the whole calibration, and only what was set is
+  /// written; the IMU's mount does not depend on a joint and stays.
+  std::string guide_fix() {
+    if (!cal_unread.empty()) return unread();
+    if (updating()) return "an update is being installed";
+    if (brain.on) return "the duck is on its controller: stop it first";
+    if (guide.active()) return "the calibration is running";
+    if (held.key != "zero" || move.on || ops->halted) return "press Hold the zero pose first: there it shows which joint does not fit";
+    std::map<u8, i32> zero;
+    for (u8 id : kGuideOrder) {
+      const JointCalibration* j = cal.joint(id);
+      if (!j || !j->calibrated) return "not every joint is calibrated: calibrate the whole duck";
+      zero[id] = j->zero_raw;
+    }
+    stop_move();
+    idle.on = false;
+    guide = Guide{};
+    guide.fix = true;
+    guide.zero = zero;
+    guide.seen_ms = guide.touched_ms = mono_ms();
+    guide.phase = Guide::Phase::table;
+    log("calibration", "info", "calibration: single joints set once more, from the zero pose");
+    return "";
+  }
   /// The joints that carry the walk: hips sideways and forward, knees, ankles (the network loses pace from 2 degrees).
   static bool guide_leg(u8 id) { return id / 10 <= 2 && id % 10 != 0; }
   /// Where the servos `ids` stand: twelve readings over half a second, all of them there and all within a quarter of a
@@ -2019,6 +2046,7 @@ class Daemon {
       pos = at[id];
       if (std::abs(pos - guide.goal) > (guide_leg(id) ? 17 : 23)) return "the servo does not hold it there: set it again";
       guide.zero[id] = pos;
+      guide.again[id] = true;
       log("calibration", "info", "#" + std::to_string(id) + " confirmed at " + std::to_string(pos));
       guide_next();
       return "";
@@ -2026,12 +2054,14 @@ class Daemon {
     if (guide.phase == Phase::table) {
       // (every joint still where it was confirmed: one that gave way would be written wrong)
       std::vector<u8> all;
-      for (const auto& [j, zero] : guide.zero) all.push_back(j);
+      for (const auto& [j, zero] : guide.zero) if (!guide.fix || guide.again.count(j)) all.push_back(j);
+      if (all.empty()) return "tap the joint that does not fit";
       std::map<u8, i32> at;
       if (!guide_read(all, at, why)) return why;
-      for (const auto& [j, zero] : guide.zero) {
-        if (std::abs(at[j] - zero) > 17) return std::string(cal.joint(j)->name) + " has moved since it was confirmed: tap it in the list and set it again";
+      for (u8 j : all) {
+        if (std::abs(at[j] - guide.zero[j]) > 17) return std::string(cal.joint(j)->name) + " has moved since it was confirmed: tap it in the list and set it again";
       }
+      if (guide.fix) return guide_write();
       imu_samples.clear();
       imu_recording = "still";
       guide_wait(Phase::still, kGuideStillMs);
@@ -2076,6 +2106,7 @@ class Daemon {
     guide.offsets.clear();
     guide.moved.clear();
     for (const auto& [id, zero] : guide.zero) {
+      if (guide.fix && !guide.again.count(id)) continue;
       const ServoBackup b = ops->backup(id);
       if (!b.ok) return "servo " + std::to_string(id) + " does not answer: once more";
       guide.offsets[id] = static_cast<u16>(b.offset);
@@ -2088,6 +2119,7 @@ class Daemon {
     return "";
   }
   void guide_write_next() {
+    while (guide.at < kJoints && !guide.moved.count(kGuideOrder[guide.at])) ++guide.at;
     if (guide.at < kJoints) {
       const u8 id = kGuideOrder[guide.at++];
       i32 pos = 0;
@@ -2099,9 +2131,11 @@ class Daemon {
       return;
     }
     const Calibration was = cal;
-    for (JointCalibration& j : cal.joints) { j.zero_raw = 2048; j.calibrated = true; }
-    for (std::size_t i = 0; i < 4; ++i) cal.imu_mount_quat[i] = guide.mount[i].as_number();
-    cal.imu_mount_verified = cal.motion_enabled = true;
+    for (JointCalibration& j : cal.joints) if (guide.moved.count(static_cast<u8>(j.id))) { j.zero_raw = 2048; j.calibrated = true; }
+    if (!guide.fix) {
+      for (std::size_t i = 0; i < 4; ++i) cal.imu_mount_quat[i] = guide.mount[i].as_number();
+      cal.imu_mount_verified = cal.motion_enabled = true;
+    }
     std::string why;
     // (written, and only then the way back is closed: cut off between the two, the state before comes back whole)
     if (!save_calibration_file(&why) || !keep_offsets(guide.offsets, guide.moved, guide.before, false)) {
@@ -2112,7 +2146,8 @@ class Daemon {
     shift_saved_poses(guide.moved, 1);
     imu = ImuDecoder(cal.imu_mount_quat);
     guide.phase = Guide::Phase::done;
-    log("calibration", "info", "calibration: every joint and the IMU confirmed, written - the duck may move");
+    log("calibration", "info", guide.fix ? "calibration: " + std::to_string(guide.moved.size()) + " joint(s) set once more, written"
+                                         : std::string("calibration: every joint and the IMU confirmed, written - the duck may move"));
   }
   /// The calibration before the last guided one, with the servos' middles it was written for.
   std::string guide_undo() {
@@ -2200,6 +2235,7 @@ class Daemon {
     using Phase = Guide::Phase;
     const std::string what = m["do"].as_string();
     if (what == "start") { guide_fast = is_virtual && m["fast"].truthy(); return guide_start(); }
+    if (what == "fix") { guide_fast = is_virtual && m["fast"].truthy(); return guide_fix(); }
     if (what == "stop") { if (guide.active()) guide_end("stopped"); return ""; }
     if (what == "undo") return guide_undo();
     if (!guide.active()) return "the calibration is not running";
@@ -2238,7 +2274,7 @@ class Daemon {
       ops->goal(kGuideOrder[guide.at], to);
       return "";
     }
-    return "do: start, ok, again, nudge, joint, stop or undo";
+    return "do: start, fix, ok, again, nudge, joint, stop or undo";
   }
   /// The step it is in, by name: what a press on the page was meant for.
   std::string guide_step() const {
@@ -2263,8 +2299,14 @@ class Daemon {
     if (guide.phase == Phase::lift || guide.phase == Phase::closing || guide.phase == Phase::still) r.set("left_ms", std::round(max_of(0.0, guide.until - mono_ms())));
     if (!guide.text.empty()) r.set("text", guide.text);
     if (!guide.note.empty()) r.set("note", guide.note);
-    Value order = Value::array(), done = Value::array();
-    for (u8 id : kGuideOrder) { order.push(static_cast<i32>(id)); if (guide.zero.count(id)) done.push(static_cast<i32>(id)); }
+    r.set("fix", guide.fix);
+    Value order = Value::array(), done = Value::array(), again = Value::array();
+    for (u8 id : kGuideOrder) {
+      order.push(static_cast<i32>(id));
+      if (guide.zero.count(id)) done.push(static_cast<i32>(id));
+      if (guide.fix && guide.zero.count(id) && guide.again.count(id)) again.push(static_cast<i32>(id));
+    }
+    if (guide.fix) r.set("again", std::move(again));
     r.set("order", std::move(order));
     r.set("confirmed", std::move(done));
     r.set("undo", ::access(calibration_before().c_str(), R_OK) == 0);
@@ -2835,7 +2877,7 @@ class Daemon {
       return r;
     }
     if (op == "guide") {
-      // {do: "start" | "ok" | "again" | "nudge" (by) | "joint" (id) | "stop" | "undo" | nothing: how it stands}
+      // {do: "start" | "fix" | "ok" | "again" | "nudge" (by) | "joint" (id) | "stop" | "undo" | nothing: how it stands}
       if (m["do"].is_string()) {
         const std::string why = guide_do(m);
         if (!why.empty()) return refuse(why);

@@ -479,6 +479,9 @@ export class RobotPanel {
     if (watching && this.guides()) this.guides("");   // (another device has taken over: this one does not take it back)
     el.rbHalt.disabled = !this.info || !m.walking && !m.held_pose?.moving;
     el.rbZeroPose.disabled = el.rbStandPose.disabled = !this.info || !!m.walking || !!m.guide?.active || watching || !!this.updating;
+    // (a joint that does not fit shows in the zero pose: from there it alone is set again. "fix": the duck's software knows it.)
+    el.rbCalFix.hidden = !(pose && pose.key === "zero" && !pose.moving && m.guide && "fix" in m.guide && !m.guide.active);
+    el.rbCalFix.disabled = watching || !!this.updating;
     el.rbFree.disabled = !this.info;
     // (the stick: while the controller has the duck)
     const drives = !!this.info && !!m.walking && !watching;
@@ -690,7 +693,8 @@ export class RobotPanel {
       `<button class="btn" id="rbHalt" type="button" title="The controller lets go; the duck stands where it is">Stop</button>` +
       `<button class="btn" id="rbFree" type="button" title="Every servo free at once (it sinks down): the emergency stop">Release all</button></div>` +
       `<div class="tr-buttons rb-stiff"><button class="btn" id="rbZeroPose" type="button" title="Slowly into the zero pose and stiff there, without walking: look whether every joint is right">Hold the zero pose</button>` +
-      `<button class="btn" id="rbStandPose" type="button" title="Slowly into the standing pose and stiff there, without walking">Hold the standing pose</button></div></div>` +
+      `<button class="btn" id="rbStandPose" type="button" title="Slowly into the standing pose and stiff there, without walking">Hold the standing pose</button>` +
+      `<button class="btn" id="rbCalFix" type="button" title="Only this joint is set again; the other 14 and the IMU stay" hidden>Set one joint again</button></div></div>` +
       `<div class="tr-buttons"><button class="btn small go" id="rbTake" type="button" title="This device gets the duck's controls; the other one watches from then on" hidden>Take over</button></div>` +
       `<p class="tr-note" id="rbStickNote" hidden>Drag the stick: the duck walks and turns. Let go: it stands.</p></div></div>` +
       sec("start", "First start",
@@ -975,6 +979,7 @@ export class RobotPanel {
     el.rbCalVoice.checked = robotStore.get(CALIB_VOICE) !== "0";
     el.rbCalVoice.onchange = () => { robotStore.set(CALIB_VOICE, el.rbCalVoice.checked ? "1" : "0"); if (!el.rbCalVoice.checked) globalThis.speechSynthesis?.cancel(); };
     el.rbCalOk.onclick = () => { const on = !!this.last?.guide?.active; if (!on) this.speak(" "); step(on ? "ok" : "start"); };   // (a phone speaks only after a tap began it)
+    el.rbCalFix.onclick = () => { this.speak(" "); step("fix"); };
     el.rbCalAgain.onclick = () => step("again");
     el.rbCalStop.onclick = () => step("stop");
     el.rbCalLess.onclick = () => step("nudge", {by: -1});
@@ -1343,8 +1348,12 @@ export class RobotPanel {
       still: "Hold it still ...", tilt: CALIB_TILTS[c?.tilt], ask: "One thing is unusual:", writing: "It is being written: leave the duck as it is.",
       done: "Calibrated. The duck can walk now: press Start.", failed: "Not calibrated, nothing was changed.",
     }[phase] || "";
+    // Single joints of a calibrated duck once more: chosen in the list, and nothing but them is written.
+    const fix = !!c?.fix, again = c?.again || [];
+    if (fix && phase === "table") say = again.length ? "It is set. Does another joint not fit? Then tap it too. If all of them fit, save." : "Hold the duck by its head and tap the joint that does not fit.";
+    if (fix && phase === "done") say = "Saved. Press Hold the zero pose to look at it once more.";
     say = old ? tr("Install the update above first: this duck's software does not know the guided calibration yet.") : tr(say);
-    el.rbCalAt.textContent = on ? `${tr(`Step ${at} of ${total}`)}${c.id != null ? ` · ${this.calibName(c.id)}` : ""}` : "";
+    el.rbCalAt.textContent = on ? `${tr(fix ? "Set one joint again" : `Step ${at} of ${total}`)}${c.id != null ? ` · ${this.calibName(c.id)}` : ""}` : "";
     const pic = CALIB_PICTURES[{lift: "lift", joint: name, closing: name, held: name, table: "table", still: "table", tilt: c?.tilt}[phase]];
     el.rbCalPic.hidden = !pic || old;
     if (pic && el.rbCalPic.getAttribute("src") !== pic) el.rbCalPic.src = pic;
@@ -1358,8 +1367,8 @@ export class RobotPanel {
     el.rbCalNote.classList.toggle("bad", !!c?.note || phase === "failed" || phase === "ask");
     el.rbCalFine.hidden = phase !== "held";
     el.rbCalDeg.textContent = phase === "held" ? `${c.fine_deg > 0 ? "+" : ""}${(c.fine_deg || 0).toLocaleString(document.documentElement.lang || "en", {minimumFractionDigits: 2, maximumFractionDigits: 2})}°` : "";
-    el.rbCalOk.textContent = tr({joint: "Make it fast", held: "Fits, next", table: "Fits, next", tilt: "OK", ask: "Right so, save", failed: "Start again", done: "Calibrate again"}[phase] || "Start the calibration");
-    el.rbCalOk.hidden = ["lift", "closing", "still", "writing"].includes(phase) || old;
+    el.rbCalOk.textContent = tr({joint: "Make it fast", held: fix ? "Fits" : "Fits, next", table: fix ? "Save" : "Fits, next", tilt: "OK", ask: "Right so, save", failed: "Start again", done: "Calibrate again"}[phase] || "Start the calibration");
+    el.rbCalOk.hidden = ["lift", "closing", "still", "writing"].includes(phase) || old || fix && phase === "table" && !again.length;
     el.rbCalOk.disabled = !this.info || !!this.watching;
     el.rbCalAgain.hidden = !["held", "ask", "tilt"].includes(phase);
     el.rbCalAgain.textContent = tr(phase === "held" ? "Set it again" : "Back to the table");
@@ -1367,8 +1376,8 @@ export class RobotPanel {
     el.rbCalUndo.hidden = on || !c?.undo;
     el.rbCalList.hidden = phase !== "table";   // (which one to set again is asked where it shows: at the table)
     el.rbCalList.innerHTML = !on ? "" : c.order.map(id => {
-      const ok = c.confirmed.includes(id);
-      return `<button class="btn small${ok ? " ok" : ""}${id === c.id ? " now" : ""}" data-calib="${id}" type="button"${ok ? "" : " disabled"}>${ok ? "✓ " : ""}${escHtml(this.calibName(id))}</button>`;
+      const ok = c.confirmed.includes(id), ticked = fix ? again.includes(id) : ok;
+      return `<button class="btn small${ticked ? " ok" : ""}${id === c.id ? " now" : ""}" data-calib="${id}" type="button"${ok ? "" : " disabled"}>${ticked ? "✓ " : ""}${escHtml(this.calibName(id))}</button>`;
     }).join("");
     // While it runs it has the whole screen: picture, sentence and button together, nothing to scroll to with a duck in
     // the hand. (A device that only watches keeps its page.)
