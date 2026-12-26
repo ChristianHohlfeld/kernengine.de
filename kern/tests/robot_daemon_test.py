@@ -9,6 +9,7 @@ and its undo, the calibration file, the emergency stop.
 import base64
 import json
 import os
+import re
 import shutil
 import socket
 import struct

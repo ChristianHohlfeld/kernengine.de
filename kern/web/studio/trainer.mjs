@@ -509,7 +509,7 @@ export class Trainer {
     };
     el.trReconnect.onclick = () => { void this.reconnectRemote(); void this.askRemote(true); };
     el.trRemoteUrl.addEventListener("change", () => void this.askRemote(true));
-    el.trWhat.onchange = () => { this.applyDefaults(); this.sync(); };
+    el.trWhat.onchange = () => { this.forDuck = false; this.applyDefaults(); this.sync(); };
     // (what the plan says follows what is set)
     for (const id of ["trServo", "trMass", "trToes", "trEndByChecks", "trPasses", "trEnvs", "trIterations"]) el[id].addEventListener("change", () => this.sync());
     el.trToDuck.onclick = () => {
@@ -641,10 +641,11 @@ export class Trainer {
     el.trToes.value = robot.toes ?? "";
     el.trCompute.value = "mag";
     el.trWhat.value = "velstand";
+    this.forDuck = true;
     this.renderOffer();
     this.applyDefaults();
     this.sync();
-    void this.askRemote(true).then(() => { if (!this.run) { this.applyDefaults(); this.sync(); } });
+    void this.askRemote(true).then(() => { if (!this.run && this.forDuck) { this.applyDefaults(); this.sync(); } });
     this.host.querySelector('[data-tsec="run"]')?.classList.remove("closed");
     this.host.querySelector('[data-tsec="run"]')?.scrollIntoView({block: "start"});
     return true;
@@ -755,7 +756,8 @@ export class Trainer {
     // What mag offers once it has answered; a recipe it does not offer (or this device) is not chosen.
     const remoteSelected = el.trCompute.value === "mag", info = remoteSelected ? this.remoteInfo : null;
     if (remoteSelected) void this.askRemote();
-    if (!run && this.chosenTask() !== "motion" && !info?.tasks.includes(el.trWhat.value)) { el.trWhat.value = "motion"; this.applyDefaults(); }
+    // (chosen by the Roboter panel for its duck - useRobot -: it stays until mag has answered)
+    if (!run && this.chosenTask() !== "motion" && !info?.tasks.includes(el.trWhat.value) && !(this.forDuck && remoteSelected && !info)) { el.trWhat.value = "motion"; this.applyDefaults(); }
     const open = !!s, task = run?.task ?? this.chosenTask(), motion = s?.motion;
     this.host.querySelector('[data-tsec="motion"]').hidden = task !== "motion" || !!run?.recovered;
     if (s?.body) {

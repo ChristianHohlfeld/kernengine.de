@@ -455,6 +455,10 @@ export class RobotPanel {
         : off > 3 ? `${tr("Does not get into the pose:")} ${this.calibName(pose.worst_id)}, ${off}°. ${tr("Is something in its way?")}`
         : tr(zero ? "Stiff in the zero pose, it does not walk. Hold it lightly by its head and compare it with the pictures under Calibrate." : "Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then press Start.");
       level = unread || !pose.moving && off > 3 ? "bad" : "on";
+      // (weighed, and its weight sits where the network does not carry it: that comes before Start)
+      const w = this.overview?.weight || {};
+      if (!zero && !pose.moving && level === "on" && w.toes_kg != null && (w.forward_mm < w.network_back_mm || w.forward_mm > w.network_forward_mm))
+        state = `${tr("Stiff in the standing pose, it does not walk.")} ${tr(w.forward_mm < 0 ? "Its weight sits too far back:" : "Its weight sits too far forward:")} ${tr("what to do is under First start, Weighed.")}`, level = "idle";
     }
     // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
     // the duck does, may stop it and let everything go, and takes over by one button.

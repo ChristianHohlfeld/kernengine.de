@@ -72,7 +72,7 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
 const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const page = await ctx.newPage();
 const errors = [];
-page.on("pageerror", e => errors.push(e.message));
+page.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
 /// Kern Studio is up on `pg` (window.KernStudio) - and when it is not within three minutes, the test says what the
 /// page did meanwhile: where it went, what it asked for and never got an answer to, what it logged, what it shows.
 /// (A page from the network that never started was seen once on the CI, with nothing to tell why.)
@@ -327,6 +327,7 @@ await page.fill("#rbToes", "224");
 check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
 const told = await page.$eval("#rbBalance", e => e.textContent);
 check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
+check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
 await page.click("#rbTrain");
 check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
       await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
@@ -391,7 +392,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   // on the board itself (where Tailscale Serve hands the tailnet's devices on): no key, nothing to type
   const board = await ctx.newPage();
   watched(board);
-  board.on("pageerror", e => errors.push(e.message));
+  board.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   const refused = [];   // what the duck's page asked the duck for and did not get
   board.on("response", r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await board.goto(`http://127.0.0.1:${p}/?lang=en`);
@@ -421,7 +422,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     const far = await browser.newContext({viewport: {width: 1280, height: 800}});
     const plain = await far.newPage();
     watched(plain);
-    plain.on("pageerror", e => errors.push(e.message));
+    plain.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await plain.goto(`http://${mine}:${p}/?lang=en`);
     await studioUp(plain, "the duck's page from the network, without its key");
     check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
@@ -448,7 +449,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     const fresh = await browser.newContext({viewport: {width: 390, height: 780}});
     const phone = await fresh.newPage();
     watched(phone);
-    phone.on("pageerror", e => errors.push(e.message));
+    phone.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await phone.goto(`http://${mine}:${p}/?lang=en#key=${key}`);
     await studioUp(phone, "the duck's link on a phone");
     check(await connected(phone), "the installer's link on a new device (a phone's size): connected, nothing typed");
@@ -469,7 +470,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   {
     const hand = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
     const pg = await hand.newPage();
-    pg.on("pageerror", e => errors.push(e.message));
+    pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await pg.addInitScript(() => {
       window.screenHeld = 0; window.spoken = [];
       const lock = () => { const l = new EventTarget(); ++window.screenHeld; l.release = async () => { --window.screenHeld; l.dispatchEvent(new Event("release")); }; return l; };
@@ -579,7 +580,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   {
     const small = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
     const pg = await small.newPage();
-    pg.on("pageerror", e => errors.push(e.message));
+    pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
     await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
     await connected(pg);
@@ -640,7 +641,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const phone = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
   await phone.route("https://updates.invalid/**", r => r.fulfill({status: 200, contentType: "application/json", headers: {"Access-Control-Allow-Origin": "*"}, body: JSON.stringify(published)}));
   const pg = await phone.newPage();
-  pg.on("pageerror", e => errors.push(e.message));
+  pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   const open = async () => {
     await pg.goto(`${base}/generated/studio.html?robot=127.0.0.1:${http}&lang=de`);
     await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
@@ -698,7 +699,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})});
   });
   const pg = await fresh.newPage();
-  pg.on("pageerror", e => errors.push(e.message));
+  pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   await pg.goto(`${base}/generated/studio.html?lang=de`);
   await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
   await pg.evaluate(() => window.KernStudio.robot.toggle(true));
