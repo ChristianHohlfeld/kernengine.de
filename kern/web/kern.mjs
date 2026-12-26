@@ -474,6 +474,9 @@ export class KernModule {
     const gl = () => self.gl;
     const obj = slot => { const o = self.objects[slot]; return o && o !== PENDING ? o : null; };
     const loc = slot => self.locations[slot] ?? null;
+    // A linked program keeps its uniform locations across quality changes.
+    // Key by object: integer handles can be reused after a context restore.
+    const uniformSlots = new WeakMap();
     const env = {
       now: () => performance.now(),
       terrain_height: (x, y) => (self.heightSampler ? Number(self.heightSampler(x, y)) : 0),
@@ -649,14 +652,21 @@ export class KernModule {
       deleteShader: s => { gl().deleteShader(obj(s)); self.releaseObject(s); },
       createProgram: () => self.addObject(gl().createProgram()),
       attachShader: (p, s) => gl().attachShader(obj(p), obj(s)),
-      linkProgram: p => gl().linkProgram(obj(p)),
+      linkProgram: p => {
+        gl().linkProgram(obj(p));
+        uniformSlots.set(obj(p), new Map());
+      },
       getProgramParameter: (p, pname) => Number(gl().getProgramParameter(obj(p), pname)),
       getProgramInfoLog: (p, out, capacity) => self.writeString(gl().getProgramInfoLog(obj(p)) || "", out, capacity),
       deleteProgram: p => { gl().deleteProgram(obj(p)); self.releaseObject(p); },
       useProgram: p => gl().useProgram(obj(p)),
       getUniformLocation: (p, ptr, length) => {
-        const location = gl().getUniformLocation(obj(p), self.string(ptr, length));
-        return location ? self.locations.push(location) - 1 : 0;
+        const program = obj(p), slots = uniformSlots.get(program), name = self.string(ptr, length);
+        if (slots.has(name)) return slots.get(name);
+        const location = gl().getUniformLocation(program, name);
+        const slot = location ? self.locations.push(location) - 1 : 0;
+        slots.set(name, slot);
+        return slot;
       },
 
       uniform1i: (l, v) => gl().uniform1i(loc(l), v),

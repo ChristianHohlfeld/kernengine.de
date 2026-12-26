@@ -132,10 +132,37 @@ bool Renderer::init(const RendererOptions& options, Span<ShaderExtension* const>
 }
 
 bool Renderer::init_gpu() {
-  const ShaderSource src = build_standard_shader(extensions());
+  ShaderSource src = build_standard_shader(extensions());
   if (!program_.build(src.vertex, src.fragment, "standard")) return false;
+  if (!extensions_.empty()) {
+    // Program specialisation removes unused surface code and its register
+    // pressure even on GPUs that do not specialise uniform branches.
+    src.fragment.insert(src.fragment.find('\n') + 1, "#define KERN_COMPACT_SURFACE\n");
+    if (!compact_program_.build(src.vertex, src.fragment, "compact")) return false;
+  }
+  active_program_ = nullptr;
+  select_program(program_);
+  if (!sky_pass_.init()) return false;
+  timer_supported_ = gl::has_extension("EXT_disjoint_timer_query_webgl2");
+  pending_queries_.clear();
+  free_queries_.clear();
+  last_gpu_ms_ = -1;
+  frame_budget_ = {};
+  shadow_.reset();
+  shadow_key_valid_ = false;
+  if (shadow_requested_) {
+    auto map = std::make_unique<SunShadowMap>();
+    if (!map->init(shadow_options_)) return false;
+    shadow_ = std::move(map);
+  }
+  return true;
+}
+
+void Renderer::select_program(const Program& program) {
+  if (active_program_ == &program) return;
+  active_program_ = &program;
   cache_.reset();
-  const Program& p = program_;
+  const Program& p = program;
   u_.view_projection = p.location("uViewProjection");
   u_.material = p.location("uMaterial");
   u_.emissive = p.location("uEmissive");
@@ -176,21 +203,7 @@ bool Renderer::init_gpu() {
   u_.shadow_map = p.location("uSunShadowMap");
   u_.shadow_projection = p.location("uSunShadowProjection");
   u_.shadow_bias = p.location("uSunShadowBias");
-  for (ShaderExtension* e : extensions_) e->bind(program_);
-  if (!sky_pass_.init()) return false;
-  timer_supported_ = gl::has_extension("EXT_disjoint_timer_query_webgl2");
-  pending_queries_.clear();
-  free_queries_.clear();
-  last_gpu_ms_ = -1;
-  frame_budget_ = {};
-  shadow_.reset();
-  shadow_key_valid_ = false;
-  if (shadow_requested_) {
-    auto map = std::make_unique<SunShadowMap>();
-    if (!map->init(shadow_options_)) return false;
-    shadow_ = std::move(map);
-  }
-  return true;
+  for (ShaderExtension* e : extensions_) e->bind(program);
 }
 
 void Renderer::shutdown() {
@@ -215,6 +228,7 @@ void Renderer::shutdown() {
   bloom_.destroy(lost_);
   ao_.destroy(lost_);
   program_.destroy(lost_);
+  compact_program_.destroy(lost_);
   initialised_ = false;
 }
 
@@ -828,7 +842,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   const bool record_ao = !camera_.orthographic && ao_.options().enabled && ao_.options().radius > 0 && width_ >= 4 && height_ >= 4;
   const bool post = main_view && bloom_.begin_scene(width_, height_, start, params.page_hidden, record_ao);
   if (main_view) {
-    if (post && presented) frame_budget_.observe(start, fresh_gpu_ms);
+    if (presented) frame_budget_.observe(start, fresh_gpu_ms);
     else frame_budget_.pause();
   }
   gl::viewport(rect.x, rect.y, rect.width, rect.height);
@@ -862,7 +876,8 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   gl::depthFunc(gl::LEQUAL);
   gl::depthMask(1);
   gl::disable(gl::BLEND);
-  program_.use();
+  select_program(!frame_budget_.edges() && compact_program_.valid() ? compact_program_ : program_);
+  active_program_->use();
   bound_texture_ = ~0u;
   cull_state_ = -1;
   set_frame_uniforms(vp);
@@ -898,7 +913,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   // The viewmodel clears world depth. Never trace into its replacement.
   const bool edges = post && frame_budget_.edges();
   const bool reflections = post && frame_budget_.reflections() && !camera_.orthographic && viewmodel_.empty();
-  cache_.set_int(u_.ao_out, (want_ao ? 1 : 0) | (reflections ? 2 : 0) | (edges ? 0 : 4));
+  cache_.set_int(u_.ao_out, (want_ao ? 1 : 0) | (reflections ? 2 : 0));
   for (Mesh* m : opaque_) draw(*m);
   // Transparent and first-person surfaces are not in the AO depth.
   cache_.set_int(u_.ao_out, 0);
@@ -914,7 +929,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     atmosphere.horizon = clamp(lighting_.fog_horizon, 0.0f, 1.0f) * (1 - std::exp(-far_fog * far_fog));
     sky_pass_.draw(camera_, aspect, sky_, lighting_.exposure, start / 1000.0, atmosphere);
   }
-  program_.use();
+  active_program_->use();
   cull_state_ = -1;
 
   if (!transparent_.empty()) {
@@ -934,7 +949,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     gl::enable(gl::DEPTH_TEST);
     gl::depthFunc(gl::LEQUAL);
     gl::depthMask(1);
-    program_.use();
+    active_program_->use();
     cull_state_ = -1;
     bound_texture_ = ~0u;
   }
@@ -954,7 +969,10 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
       occlusion.scale_y = static_cast<f32>(ao_.height()) / static_cast<f32>(height_);
       occlusion.projection = projection;
     }
-    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &projection : nullptr);
+    const f32 intensity = std::isfinite(lighting_.env_intensity) ? lighting_.env_intensity : 0.9f;
+    const BloomPass::Reflection environment{projection, {view.m[8], view.m[9], view.m[10]},
+      lighting_.env_zenith * intensity, lighting_.env_horizon * intensity, lighting_.env_ground * intensity};
+    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &environment : nullptr);
     gl::enable(gl::DEPTH_TEST);
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
     bound_texture_ = ~0u;
@@ -1007,6 +1025,7 @@ void Renderer::context_lost() {
   bloom_.destroy(true);
   ao_.destroy(true);
   program_.destroy(true);
+  compact_program_.destroy(true);
 }
 
 bool Renderer::context_restored() {
@@ -1020,6 +1039,7 @@ bool Renderer::context_restored() {
     bloom_.destroy(false);
     ao_.destroy(false);
     program_.destroy(false);
+    compact_program_.destroy(false);
     return false;
   }
   lost_ = false;

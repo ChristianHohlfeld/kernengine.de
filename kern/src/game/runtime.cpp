@@ -174,6 +174,11 @@ const char* NightWindows::vertex_declarations() const { return "flat out vec4 vW
 const char* NightWindows::vertex() const {
   return R"GLSL(
   vWall = aWall;
+  // A wall has a fixed bay count and storey height across all fragments.
+  if (aWall.x > 0.0) {
+    vWall.x = max(1.0, floor(aWall.x / mix(2.7, 4.1, aWall.z) + 0.5)) / aWall.x;
+    vWall.w = 1.0 / aWall.w;
+  }
   if (aWall.x == -3.0 || aWall.x == -4.0) vUV = aPosition.xy;
   if (aWall.x == -5.0) vUV = aUV * vec2(5.5, 3.1);
 )GLSL";
@@ -197,11 +202,27 @@ float cityStrip(float d, float halfWidth, float footprint) {
 }
 const char* NightWindows::fragment_surface() const {
   return R"GLSL(
+#ifdef KERN_COMPACT_SURFACE
+  // Same bays and room seeds, without the second plane and street grain.
+  if (vWall.x > 0.0 && abs(n.z) < 0.5) {
+    vec2 grid = vUV * vWall.xw, fw = fwidth(grid);
+    float fade = 1.0 - smoothstep(0.12, 0.5, max(fw.x, fw.y));
+    float ground = 1.0 - step(1.0, grid.y);
+    vec2 extent = mix(vec2(0.26 + 0.15 * vWall.z, 0.31), vec2(0.43, 0.37), ground);
+    vec2 pane = step(abs(fract(grid) - vec2(0.5, 0.53)), extent);
+    float win = pane.x * pane.y * step(vUV.y, vWall.y - 0.65) * fade;
+    base = mix(base, vec3(0.035, 0.05, 0.077), win);
+    float room = cityHash(floor(grid) + floor(vWall.z * 997.0));
+    float lit = step(0.48 - 0.28 * ground, room) * uNight;
+    vec3 tint = mix(vec3(1.0, 0.49, 0.20), vec3(0.63, 0.84, 1.0), fract(room * 11.31 + vWall.z));
+    emissive += win * (vec3(0.054, 0.078, 0.099) * (1.0 - uNight) + lit * tint * 0.72);
+    emissive += (1.0 - fade) * uNight * vec3(0.064, 0.046, 0.034);
+  }
+#else
   if (vWall.x > 0.0 && abs(n.z) < 0.5) {
     // Fit whole bays to the face. Keep the recess in wall space as the camera moves.
     float seed = vWall.z;
-    float bay = vWall.x / max(1.0, floor(vWall.x / mix(2.7, 4.1, seed) + 0.5));
-    vec2 grid = vUV / vec2(bay, vWall.w);
+    vec2 grid = vUV * vWall.xw;
     vec2 fw = max(fwidth(grid), vec2(0.0001));
     float pixel = max(fw.x, fw.y);
     float detail = 1.0 - smoothstep(0.025, 0.14, pixel);
@@ -221,7 +242,7 @@ const char* NightWindows::fragment_surface() const {
     float seam = cityStrip(min(cell.x, 1.0 - cell.x), 0.008, fw.x);
     float band = cityStrip(cell.y - 0.065, 0.032, fw.y);
     float frame = cityStrip(border.x, 0.026, fw.x) * mask.y + cityStrip(border.y, 0.026, fw.y) * mask.x;
-    float grain = reducedDetail ? 0.0 : cityHash(floor(vUV * 24.0)) - 0.5;
+    float grain = cityHash(floor(vUV * 24.0)) - 0.5;
     base *= mix(0.47, 1.0, smoothstep(0.0, 1.35, vUV.y));
     base *= 1.0 - 0.28 * ground - fade * (0.32 * band + 0.22 * seam) + grain * 0.16 * detail;
     base *= 1.0 - 0.74 * min(1.0, frame) * fade;
@@ -230,9 +251,7 @@ const char* NightWindows::fragment_surface() const {
       float lit = step(0.48 - 0.28 * ground, room) * uNight;
       float clearPane = glass * (1.0 - 0.90 * detail * cityStrip(xy.x, 0.012, fw.x));
       float interior = 0.42 + 0.25 * xy.y;
-      // Under load, keep the same bays, glass, warm/cool rooms and light
-      // sources. Omit the secondary interior plane and furnishings.
-      if (!reducedDetail && detail > 0.0) {
+      if (detail > 0.0) {
         vec3 eye = uEye - vWorld;
         vec2 slope = vec2(dot(eye, vec3(-n.y, n.x, 0.0)), eye.z) / max(0.22 * length(eye), dot(eye, n));
         vec2 inside = xy - slope * vec2(0.035, 0.04);
@@ -257,7 +276,7 @@ const char* NightWindows::fragment_surface() const {
     vec2 fw = fwidth(vUV);
     float pixel = max(fw.x, fw.y);
     float coarse = cityHash(floor(vUV * 5.0));
-    float fine = reducedDetail ? 0.5 : cityHash(floor(vUV * 18.0));
+    float fine = cityHash(floor(vUV * 18.0));
     base *= 1.0 + (coarse - 0.5) * (1.0 - smoothstep(0.06, 0.22, pixel)) +
                   (fine - 0.5) * 0.76 * (1.0 - smoothstep(0.018, 0.064, pixel));
     // Approximate transmitted skylight through a leaf cluster.
@@ -265,7 +284,7 @@ const char* NightWindows::fragment_surface() const {
   } else if (vWall.x == -3.0 || vWall.x == -4.0) {
     vec2 fw = max(fwidth(vUV), vec2(0.0001));
     float pixel = max(fw.x, fw.y);
-    float grain = reducedDetail ? 0.0 : (cityHash(floor(vUV * 22.0)) - 0.5) * (1.0 - smoothstep(0.026, 0.09, pixel));
+    float grain = (cityHash(floor(vUV * 22.0)) - 0.5) * (1.0 - smoothstep(0.026, 0.09, pixel));
     if (vWall.x == -3.0) {
       vec2 axis = clamp(floor((vUV + vWall.z) / vWall.y + 0.5) * vWall.y - vWall.z,
                         vec2(-vWall.z), vec2(vWall.z));
@@ -289,6 +308,7 @@ const char* NightWindows::fragment_surface() const {
       surfaceRoughness = 0.73 + 0.15 * stone;
     }
   }
+#endif
 )GLSL";
 }
 void NightWindows::bind(const Program& p) { u_night_ = p.location("uNight"); }

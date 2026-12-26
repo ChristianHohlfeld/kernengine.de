@@ -2,6 +2,7 @@
 
 #include "kern/gfx/passes.h"
 #include "kern/gfx/shader.h"
+#include "environment.h"
 
 namespace kern {
 
@@ -54,6 +55,7 @@ uniform sampler2D tAo, tDepth;
 uniform float uS1, uS2;
 uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace
 uniform vec2 uAoScale;  // AO size / scene size
+uniform vec3 uWorldUp;
 uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
 vec3 present(vec3 hdr) {
   vec3 rgb = acesFilmic(hdr);
@@ -143,7 +145,11 @@ vec4 traceReflection(float code) {
         hit = (hit * 2.0 + textureLod(tHdr, uv + d, 0.0).rgb + textureLod(tHdr, uv - d, 0.0).rgb +
                textureLod(tHdr, uv + vec2(d.x, -d.y), 0.0).rgb + textureLod(tHdr, uv - vec2(d.x, -d.y), 0.0).rgb) / 6.0;
       }
-      return vec4(hit, weight * confidence);
+      // Replace the same environment lobe used by the forward shader.
+      // Reconstruct it only at a hit; no third scene target without GTAO.
+      vec3 environment = mix(environmentReflection(dot(r, uWorldUp), 1.0),
+                             environmentIrradiance(dot(n, uWorldUp)), rough * 0.57);
+      return vec4(hit - environment, weight * confidence);
     }
     lo = k;
     k *= 1.52;
@@ -187,11 +193,13 @@ void main() {
   if (trace && hdr.a < 1.0 && hdr.a > 0.0 && texelFetch(tDepth, px, 0).r < 1.0)
     reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5));
   if (!glow && !occluded && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
-  // Only the indirect share of the pixel (recorded by the forward pass, already faded by fog) is occluded.
-  if (occluded) h2 *= 1.0 - share.rgb * (1.0 - aoMultiBounce(aoVisibility(ivec2(gl_FragCoord.xy)), vec3(share.a)));
-  // Replace only a fraction of the environment. Preserve direct lighting
-  // and emission, and retain the original IBL at screen edges and misses.
-  h2 += reflected.a * (reflected.rgb - h2 * share.rgb);
+  // Apply visibility once to the indirect light including the replacement.
+  vec3 change = reflected.a * reflected.rgb;
+  if (occluded) {
+    vec3 visibility = aoMultiBounce(aoVisibility(px), vec3(share.a));
+    h2 -= (h * share.rgb + change) * (1.0 - visibility);
+  }
+  h2 = max(h2 + change, 0.0);
   o = vec4(clamp(scene + present(h2 + b) - present(h), 0.0, 1.0), 1.0);
 }
 )GLSL";
@@ -236,6 +244,7 @@ bool BloomPass::init_programs() {
   std::string combine = kHead;
   combine += "uniform float uExposure;\n";
   combine += kGlslToneMap;
+  combine += detail::kEnvironment;
   combine += kCombine;
   if (!bright_.build(kFullscreenVertex, std::string(kHead) + kBright, "bloom bright") ||
       !blur_.build(kFullscreenVertex, std::string(kHead) + kBlur, "bloom blur") ||
@@ -264,6 +273,10 @@ bool BloomPass::init_programs() {
   c_depth_ = combine_.location("tDepth");
   c_ao_scale_ = combine_.location("uAoScale");
   c_proj_ = combine_.location("uProj");
+  c_up_ = combine_.location("uWorldUp");
+  c_zenith_ = combine_.location("uEnvZenith");
+  c_horizon_ = combine_.location("uEnvHorizon");
+  c_ground_ = combine_.location("uEnvGround");
   vao_ = gl::createVertexArray();
   initialised_ = true;
   return true;
@@ -397,7 +410,7 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   end_scene(exposure, occlusion, false, nullptr);
 }
 
-void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Mat4* reflection_projection) {
+void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection) {
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
   gl::disable(gl::CULL_FACE);
@@ -434,7 +447,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::uniform1i(c_ao_share_, 4);
   gl::uniform1i(c_ao_, 5);
   gl::uniform1i(c_depth_, 6);
-  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection_projection ? 4 : 0));
+  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0));
   if (!occlusion) {
     bind_unit(4, main_.texture);
     bind_unit(5, main_.texture);
@@ -445,8 +458,15 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
     bind_unit(6, main_.depth);
     gl::uniform2f(c_ao_scale_, occlusion->scale_x, occlusion->scale_y);
   }
-  if (occlusion || reflection_projection) {
-    const Mat4& p = occlusion ? occlusion->projection : *reflection_projection;
+  if (reflection) {
+    auto set = [](u32 loc, Vec3 v) { gl::uniform3f(loc, v.x, v.y, v.z); };
+    set(c_up_, reflection->up);
+    set(c_zenith_, reflection->zenith);
+    set(c_horizon_, reflection->horizon);
+    set(c_ground_, reflection->ground);
+  }
+  if (occlusion || reflection) {
+    const Mat4& p = occlusion ? occlusion->projection : reflection->projection;
     gl::uniform4f(c_proj_, p.m[0], p.m[5], p.m[10], p.m[14]);
   }
   draw(combine_, nullptr);

@@ -2,7 +2,7 @@
 //
 // Meshes are uploaded once (upsert) and afterwards only their instance
 // streams change (update_instances), so per-frame CPU cost follows what moves.
-// One standard program draws every mesh; games add looks through
+// One standard shader draws every mesh; games add looks through
 // ShaderExtensions.
 //
 // Frame:
@@ -235,7 +235,10 @@ class Renderer {
   std::vector<f32> scratch_transforms_, scratch_tints_, scratch_normals_;  // per slot: handed out by allocate_id() and not yet released
   std::vector<Texture> textures_;
 
-  Program program_;
+  // Compile both surface tiers at start, never in the render loop.
+  Program program_, compact_program_;
+  const Program* active_program_ = nullptr;
+  void select_program(const Program& program);
   UniformCache cache_;
   struct Locations {
     u32 view_projection, material, emissive, alpha_cutoff, unlit, linear_color, pbr, has_texture, texture, skin_enabled, bones;

@@ -324,8 +324,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 - Ab sechs Punktlichtern pro Draw begrenzen je 16 Abschnitte entlang X, Y und Z die Lichtschleife
   pro Pixel. Die exakte Entfernung und die Reihenfolge der Lichtsumme bleiben erhalten. WebGL2
   vergleicht 16 Lichter mit vier disjunkten Referenzgruppen, auch nach einer Verschiebung.
-- `node kern/tests/e2e/city_frame_time.mjs <URL-alt> <URL-neu>` vergleicht zwei gebaute Studio-Seiten
-  in derselben Nachtallee mit 16 Lichtern. 36 Bildpaare bei 640 × 360, abwechselnde Reihenfolge,
+- `node kern/tests/e2e/city_frame_time.mjs <URL-alt> <URL-neu> [night|day]` vergleicht zwei Studio-Builds
+  in derselben Straße bei Nacht mit 16 Punktlichtern oder bei Tag ohne Punktlichter.
+  36 Bildpaare bei 640 × 360, abwechselnde Reihenfolge,
   Median und P95 einschließlich synchronem Auslesen. Die Zeiten unter SwiftShader sagen nichts
   über die Bildrate auf dem Telefon aus.
 - Der HDR-Ausgabeschritt glättet Kanten und verfolgt Spiegelstrahlen im vorhandenen Tiefenbild.
@@ -334,9 +335,14 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
   Das Ziel sind 60 Bilder/s. Die Steuerung nutzt Bildabstände und verfügbare GPU-Zeiten der Hauptansicht.
   Nach mindestens zwei Sekunden Reserve kehren die Effekte einzeln zurück. Fenster, Beläge und
   Baumkronen verwenden den vorhandenen Geometrie- und Materialpfad der Stadt. Eine gemeinsame
-  Baumkrone hat 42 Dreiecke. Unter Last entfallen auch die zweite Fensterebene und die feine Körnung.
+  Baumkrone hat 42 Dreiecke. Die ebenen Straßen haben längere Segmente. Unter Last bleiben
+  Fenster, Raumfarben und Fahrbahnmarkierungen erhalten. Feine Oberflächendetails entfallen.
+  Beide Shader-Varianten werden beim Start mit Erweiterungen kompiliert. WebGL verwendet
+  beim Wechsel die Uniform-Adressen pro Programm erneut, bis es neu gelinkt wird.
 - `node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771` prüft Farbumkehr und Rauheit in
-  WebGL2 ohne Stadt und unabhängig von GTAO. `renderer_frame_budget` prüft die Zeitsteuerung.
+  WebGL2 ohne Stadt. Ein schwarzer Treffer ersetzt die helle Umgebung auch ohne GTAO.
+  Der Vergleich nutzt die Himmelsfunktion des Hauptshaders und braucht dazu kein drittes Farbziel.
+  `renderer_frame_budget` prüft die Zeitsteuerung.
   Die Kosten auf physischer Mobilhardware sind noch offen.
 
 - Punktlichter werden vor dem Zeichnen je Mesh auf Reichweite geprüft. Die gemeinsame Hüllkugel

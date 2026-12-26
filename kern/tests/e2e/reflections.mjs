@@ -1,5 +1,5 @@
 // Serve the repository root, then run node reflections.mjs <base URL> [Wasm URL].
-// No city, procedural facade, sky lighting or direct light. Both sources are below
+// The first scene has no city, sky lighting or direct light. Both sources are below
 // the bloom threshold, so their images in the floor must come from the depth trace.
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
@@ -12,7 +12,7 @@ try {
   const page = await browser.newPage();
   await page.goto(base + "/kern/tests/e2e/input_page.html");
   const checks = await page.evaluate(async url => {
-    const {KernRenderer, loadKern} = await import("/kern/web/kern.mjs");
+    const {KernRenderer, KernModule, loadKern} = await import("/kern/web/kern.mjs");
     const width = 400, height = 240;
     const r = new KernRenderer(document.createElement("canvas"), {width, height, bloom:true}, await loadKern({url}));
     r.setCamera({eye:[0,-6,2.4], target:[0,0,1.05], fov:.96});
@@ -55,6 +55,16 @@ try {
     panels(blue,red);
     const swapped = sample("high", .15);
     checks.swapped = cool(swapped(140,40)) && warm(swapped(260,40));
+    // A black reflector hit must replace the bright environment even
+    // when the AO computation is disabled. Compare against the same floor
+    // after the controller sheds tracing, without changing its material.
+    const environment = [.24,.24,.24];
+    r.setLighting({envIntensity:1, envHorizon:environment, envZenith:environment, envGround:environment});
+    quad("left", [-2,0,.2, -.25,0,.2, -.25,0,2.6, -2,0,2.6], [0,-1,0], {unlit:true, color:[0,0,0,1]});
+    const noAO = sample("off", .15)(140,40);
+    const withAO = sample("medium", .15)(140,40);
+    r.setLighting({envIntensity:0});
+    panels(blue,red);
     // Slow visible frames shed reflections without touching the actual emitters.
     let slow;
     for (let i = 0; i < 6; ++i) {
@@ -62,6 +72,39 @@ try {
       slow = sample("high", .15, false);
     }
     checks.overload = cool(slow(140,120)) && warm(slow(260,120)) && dark(slow(140,40)) && dark(slow(260,40));
+    r.setLighting({envIntensity:1});
+    const fallback = sample("off", .15)(140,40);
+    checks.environment = fallback.every((c,i) => c > 100 && noAO[i] + 50 < c && withAO[i] + 50 < c);
+    // Switching programs must reuse the WebGL handles, even if the
+    // extension asks for its own uniforms again on every switch.
+    const host = new KernModule();
+    host.gl = r.gl;
+    host.memory = new WebAssembly.Memory({initial:1});
+    host.u8.set(new TextEncoder().encode("uTest"));
+    const api = host.imports().kern_gl;
+    const link = () => {
+      const p = api.createProgram();
+      for (const [type, code] of [
+        [host.gl.VERTEX_SHADER, "uniform vec4 uTest; void main(){gl_Position=uTest;}"],
+        [host.gl.FRAGMENT_SHADER, "precision mediump float; void main(){gl_FragColor=vec4(1.0);}"],
+      ]) {
+        const shader = host.gl.createShader(type);
+        host.gl.shaderSource(shader,code);
+        host.gl.compileShader(shader);
+        host.gl.attachShader(host.objects[p],shader);
+        host.gl.deleteShader(shader);
+      }
+      api.linkProgram(p);
+      return p;
+    };
+    const a = link(), b = link(), slot = p => api.getUniformLocation(p,0,5);
+    const x = slot(a), y = slot(b);
+    for (let i=0; i<128; ++i) slot(i%2 ? a : b);
+    checks.locations = x > 0 && y > 0 && x !== y && host.locations.length === 3;
+    api.linkProgram(a);
+    checks.relink = slot(a) > y && slot(b) === y;
+    api.deleteProgram(a);
+    api.deleteProgram(b);
     r.dispose();
     return checks;
   }, process.argv[3] || "/generated/kern_studio.wasm");

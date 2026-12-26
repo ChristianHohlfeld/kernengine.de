@@ -3,17 +3,19 @@
 import {createRequire} from "node:module";
 import assert from "node:assert/strict";
 const {chromium} = await import("playwright").catch(() => createRequire(import.meta.url)("playwright"));
-const [before, after] = process.argv.slice(2);
-assert(before && after, "node city_frame_time.mjs <baseline Studio URL> <candidate Studio URL>");
+const [before, after, scene = "night"] = process.argv.slice(2);
+assert(before && after && ["night","day"].includes(scene),
+  "node city_frame_time.mjs <baseline Studio URL> <candidate Studio URL> [night|day]");
+const lights = scene === "night" ? 16 : 0;
 const level = {
-  format:"kern-level", version:1, name:"Night avenue", nextId:18,
+  format:"kern-level", version:1, name:"Avenue", nextId:2+lights,
   camera:{position:[1,-162,9], yaw:89, pitch:3},
-  world:{timeOfDay:.763, dayLength:0, sunAzimuth:210, fogDensity:.002, exposure:1, aoRadius:1.6,
+  world:{timeOfDay:scene === "night" ? .763 : .48, dayLength:0, sunAzimuth:210, fogDensity:.002, exposure:1, aoRadius:1.6,
     shadowDistance:80, clouds:true, ground:true, groundColor:"#304526"},
   actors:[{id:1, name:"City", components:{city:{seed:1, blocks:6, pitch:80, street:16,
     maxHeight:84, trees:true, traffic:24, nightWindows:true}}}],
 };
-for (let i=0; i<16; ++i) {
+for (let i=0; i<lights; ++i) {
   const right = i%2 === 1;
   level.actors.push({id:i+2, name:"Light "+(i+1),
     transform:{position:[right ? 7 : -7, (right ? -143 : -147)+23*Math.floor(i/2), 4.4]},
@@ -79,7 +81,7 @@ try {
     const sorted = [...values].sort((a,b) => a-b), n = sorted.length;
     return {median:(sorted[n/2-1]+sorted[n/2])/2, p95:sorted[Math.ceil(n*.95)-1]};
   }
-  console.log(JSON.stringify({before:summary(times[0]),after:summary(times[1]),milliseconds:times}));
+  console.log(JSON.stringify({scene,lights,before:summary(times[0]),after:summary(times[1]),milliseconds:times}));
 } finally {
   await browser.close();
 }

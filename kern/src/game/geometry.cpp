@@ -413,6 +413,9 @@ static bool build_city_impl(const CityComponent& city, CityGeometry& out, CityRe
   RoadOptions ro;
   ro.radius = 4000;
   ro.chunk_size = 200;
+  // This grid lies on a plane. Keep the same world UVs and dash spacing
+  // without the short segments used to follow elevation changes on terrain.
+  ro.segment_length = 32;
   ro.palette = {{0.20, 0.21, 0.23}, {0.90, 0.89, 0.86}};
   RoadBuilder road_builder;
   if (!road_builder.begin(layout.roads.data(), layout.roads.size(), ro, HeightSampler{})) return false;
