@@ -260,11 +260,15 @@ export class RobotPanel {
         this.el.rbKeyRow.hidden = false;
         this.status(tr(this.keys()[address] ? "That is not this duck's key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."
                                              : "This duck asks for its key. Open the link its installer printed (on the duck: sudo kern-duck), or paste the key here."), true);
+        const other = /^[a-z0-9.-]+\.ts\.net$/i.test(info.address || "") ? `https://${info.address}/` : "";
+        this.el.rbNoKey.hidden = !other;
+        if (other) this.el.rbNoKeyLink.href = other;
+        this.go("link");   // (where the key goes in, and the link that needs none)
         ws.close();
         return;
       }
       if (!info.ok) return;
-      this.el.rbKeyRow.hidden = true;
+      this.el.rbKeyRow.hidden = this.el.rbNoKey.hidden = true;
       this.info = info;
       // (this tab was calibrating it when its connection went or its page was loaded anew: it goes on, with the controls)
       if (info.guide?.active && this.guides() === address) await this.call("take").then(r => { if (r.you) this.me = r.you; });
@@ -721,6 +725,7 @@ export class RobotPanel {
       sec("link", "Connection",
         field("Duck", `<input class="txt" id="rbAddress" placeholder="duck.local" spellcheck="false" autocomplete="off">`) +
         `<div class="tr-buttons"><button class="btn small" id="rbConnect" type="button">Connect</button><button class="btn small go" id="rbTrust" type="button" hidden>Trust the duck (once)</button></div>` +
+        `<div id="rbNoKey" hidden><p class="tr-note">Without a key, from anywhere, on your devices with Tailscale:</p><div class="tr-buttons"><a class="btn go" id="rbNoKeyLink">Open without a key</a></div></div>` +
         `<div id="rbKeyRow" hidden>` + field("Key", `<input class="txt" id="rbKey" placeholder="xxxx-xxxx-xxxx" spellcheck="false" autocomplete="off">`) + `</div>` +
         `<div id="rbAccess" hidden><p class="tr-note" id="rbAccessNote" data-i18n-skip></p><div class="tr-buttons"><button class="btn small go" id="rbSecure" type="button">Secure it</button>` +
         `<button class="btn small" id="rbNewKey" type="button" title="Every device in the network needs the new link afterwards">New key</button></div></div>` +

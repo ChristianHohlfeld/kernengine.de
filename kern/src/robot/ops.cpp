@@ -223,7 +223,70 @@ void ServoOps::torque_off(Span<const u8> ids) {
   bus_.sync_write(kRegTorque, 1, Span<const std::pair<u8, std::vector<u8>>>(v));
 }
 
+std::map<u8, std::string> ServoOps::one_turn(Span<const u8> ids) {
+  std::map<u8, std::string> bad;
+  std::vector<u8> limp;
+  const std::vector<Reply> on = bus_.sync_read(ids, kRegTorque, 1);
+  // (one that holds stands where its goal is; one that does not say is left to torque_on_aligned, which reads it before it writes)
+  for (std::size_t k = 0; k < ids.size; ++k) if (!on[k].ok() || on[k].params.empty() || on[k].params[0] != 1) limp.push_back(ids[k]);
+  for (u8 id : limp) {
+    for (i32 attempt = 0;; ++attempt) {
+      i32 pos = 0;
+      const Reply lim = bus_.read(id, kRegMinAngle, 4);
+      if (!read_pos(id, pos) || !lim.ok() || lim.params.size() < 4) {
+        if (attempt < 2) continue;
+        bad[id] = "position unreadable, torque not switched on (it might run to an old goal)";
+        break;
+      }
+      const i32 low = lim.params[0] | lim.params[1] << 8, high = lim.params[2] | lim.params[3] << 8;
+      if ((low == 0 && high == 0) || (pos >= low && pos <= high)) break;
+      if (attempt >= 2) {
+        bad[id] = "it stands at " + std::to_string(pos) + ", outside the turn it can hold (" + std::to_string(low) + " to " + std::to_string(high) + "): turn it back by hand";
+        break;
+      }
+      bus_.reset_turns(id);
+      bus_.wire().sleep_ms(20);
+    }
+  }
+  return bad;
+}
+
 TorqueResult ServoOps::hold(Span<const u8> ids) {
+  const std::map<u8, std::string> outside = one_turn(ids);
+  std::vector<u8> can;
+  for (u8 id : ids) if (!outside.count(id)) can.push_back(id);
+  // where the limp ones stand: they have to be there still when they hold
+  std::map<u8, i32> stood;
+  {
+    const std::vector<Reply> on = bus_.sync_read(Span<const u8>(can), kRegTorque, 1);
+    std::vector<ServoState> st;
+    const std::vector<std::pair<u8, bool>> got = bus_.states(Span<const u8>(can), st);
+    for (std::size_t k = 0; k < can.size(); ++k)
+      if (got[k].second && !(on[k].ok() && !on[k].params.empty() && on[k].params[0] == 1)) stood[can[k]] = st[k].pos;
+  }
+  TorqueResult res = hold_confirmed(Span<const u8>(can));
+  for (const auto& [id, why] : outside) res.bad[id] = why;
+  std::vector<u8> fresh;
+  for (u8 id : res.on) if (stood.count(id)) fresh.push_back(id);
+  for (i32 look = 0; look < 5 && !fresh.empty(); ++look) {
+    bus_.wire().sleep_ms(20);
+    std::vector<ServoState> st;
+    const std::vector<std::pair<u8, bool>> got = bus_.states(Span<const u8>(fresh), st);
+    std::map<u8, i32> ran;
+    for (std::size_t k = 0; k < fresh.size(); ++k)
+      if (got[k].second && std::abs(st[k].pos - stood[fresh[k]]) > kRanOff) ran[fresh[k]] = st[k].pos - stood[fresh[k]];
+    if (ran.empty()) continue;
+    free(Span<const u8>(fresh));
+    for (u8 id : fresh) {
+      res.on.erase(std::remove(res.on.begin(), res.on.end(), id), res.on.end());
+      if (ran.count(id)) res.bad[id] = "it moved by itself by " + std::to_string(static_cast<i32>(std::lround(std::abs(ran[id]) * 360.0 / 4096))) + " degrees when it was switched on, and was let go";
+    }
+    break;
+  }
+  return res;
+}
+
+TorqueResult ServoOps::hold_confirmed(Span<const u8> ids) {
   TorqueResult res = torque_on_aligned(ids);
   for (i32 attempt = 0; attempt < 3 && !res.on.empty(); ++attempt) {
     std::vector<u8> open;

@@ -267,7 +267,7 @@ def access(exe):
         if mine and not mine.startswith("127."):
             far = Ws(port, host=mine)
             no = far.op("hello")
-            check(no["ok"] is False and no.get("need_key") is True and "asks for its key" in no["error"], f"from the network: hello without the key is refused ({no.get('error')})")
+            check(no["ok"] is False and no.get("need_key") is True and "asks for its key" in no["error"] and no.get("address") == "duck-test.tail0000.ts.net" and set(no) <= {"seq", "ok", "need_key", "error", "address"}, f"from the network: hello without the key is refused ({no.get('error')})")
             st = far.op("state")
             tq = far.op("torque", on=True)
             check(st["ok"] is False and st.get("need_key") and tq["ok"] is False and tq.get("need_key"), "... and so is everything else: its state, its servos")
@@ -1394,6 +1394,22 @@ def guided_calibration(exe):
         check(abs(hand(21, 2000) - hang[21]) <= 1, "a joint that is not its turn does not give way")
         zero = {servo: 3500 - 190 * k for k, servo in enumerate(order)}
         ever = []
+        # made fast it stays where it is, however far it was turned by hand (Chris' duck, 26.12.2026: the leg pushed forward, the head turned round)
+        for raw in (2048 + 4096, -300, 700 - 2 * 4096):
+            hand(20, raw)
+            ws.op("guide", do="ok"), until("held:20")
+            check(now()["step"] == "held:20" and abs(reads()[20] - raw % 4096) <= 1, f"turned to {raw} and made fast: it stays there ({reads()[20]})")
+            ws.op("guide", do="again")
+        # one that runs off all the same is let go at once, and said
+        ws.op("virtual_runs", ids=[20])
+        hand(20, 2048)
+        ws.op("guide", do="ok")
+        t0 = time.time()
+        while time.time() - t0 < 8 and not now().get("note"):
+            time.sleep(0.02)
+        g = now()
+        check(g["step"] == "joint:20" and "it moved by itself by" in g.get("note", "") and free() == [20], f"a joint that moves by itself is let go, and the step stays ({g.get('note')})")
+        ws.op("virtual_runs", ids=[])
         for k, servo in enumerate(order):
             check_step = now()["step"] == f"joint:{servo}" and free() == [servo]
             hand(servo, zero[servo])

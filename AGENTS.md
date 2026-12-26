@@ -271,6 +271,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
+   **Beim Festmachen lief ein Gelenk los** (26.12.2026, an Chris' Ente: linkes Bein stößt vor, Kopf dreht sich herum): Der
+   HD-1910 meldet ganze Umdrehungen (Register 18, Bit 4), nimmt Ziele aber nur zwischen seinen Winkelgrenzen an (Feetechs
+   Handbuch); der simulierte Servo kannte das nicht und tut es jetzt. `ServoOps::one_turn` und `hold` fangen es ab und
+   lassen los, was trotzdem läuft. Dass es an seiner Ente diese Ursache hat, ist aus dem Handbuch geschlossen, nicht an
+   ihren Servos gemessen.
    **Das Panel am Telefon** (26.12.2026; Chris mit Bild: „nur noch so ein Panzerschlitz … warum ist Kalibrieren nicht gleich
    oben“): Auf 390 × 684 ließ die stehende Karte 90 px für alles andere. Jetzt hat das ausgeklappte Roboter-Panel die ganze
    Fläche, stehen bleiben nur Zustand, Start, Stopp und Alle loslassen, darunter „Kalibrieren“ als erster Knopf; die

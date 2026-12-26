@@ -384,7 +384,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   fs.copyFileSync(path.resolve("generated/templates.classes.wasm"), path.join(web, "generated/templates.classes.wasm"));
   fs.symlinkSync(path.resolve("generated/compiler"), path.join(web, "generated/compiler"));
   const own = spawn(exe, ["--virtual", "--http", "0", "--https", "-1", "--policies", policies, "--ssh-home", path.join(tmp, "home"), "--site", "https://example.invalid",
-    "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key}});
+    "--web", web, "--state", path.join(tmp, "state-own")], {stdio: ["ignore", "pipe", "inherit"], env: {...process.env, KERN_ROBOT_KEY: key, KERN_ROBOT_ADDRESS: "duck-test.tail0000.ts.net"}});
   let said = "";
   own.stdout.on("data", d => { said += d; });
   process.on("exit", () => { try { own.kill(); } catch { /* gone */ } });
@@ -429,15 +429,17 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     await studioUp(plain, "the duck's page from the network, without its key");
     check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
           "from the network without the key: the page says that the duck asks for it, and where the link is");
+    // (Chris, 26.12.2026: "jedes Mal wegen Schlüsseln komm ich nicht wieder rein" - the way that needs none is one press away)
+    check(await plain.locator("#rbNoKeyLink").isVisible() && await plain.getAttribute("#rbNoKeyLink", "href") === "https://duck-test.tail0000.ts.net/", "... and the duck's address in the tailnet, which needs no key, is a button beside it");
     // the key typed (or the whole link pasted) connects, and is kept
     await plain.fill("#rbKey", `http://${mine}:${p}/#key=${key}`);
     await plain.click("#rbConnect");
     check(await connected(plain) && await plain.locator("#rbKey").isHidden(), "the link pasted into the key's field connects");
     const links = await plain.$$eval("#rbShare code", c => c.map(e => e.textContent));
-    check(links.length === 1 && links[0] === `http://${mine}:${p}/#key=${key}`, `the panel gives the link for another device (${JSON.stringify(links)})`);
+    check(links.length === 2 && links[0] === "https://duck-test.tail0000.ts.net/" && links[1] === `http://${mine}:${p}/#key=${key}` && await plain.locator("#rbNoKey").isHidden(), `the panel gives the link for another device (${JSON.stringify(links)})`);
     // Copy works on this page too: plain http in the network, where the browser has no navigator.clipboard
     check(await plain.evaluate(() => !navigator.clipboard), "(this page is not a secure one to the browser: no navigator.clipboard)");
-    await plain.locator("#rbShare [data-link]").first().click();
+    await plain.locator("#rbShare [data-link]").last().click();
     check(await until(async () => /Link copied/.test(await plain.locator("#toast").textContent().catch(() => ""))), "the link's Copy says that it copied (" + await plain.locator("#toast").textContent() + ")");
     await plain.fill("#rbKey", "").catch(() => {});
     const into = await plain.evaluateHandle(() => { const t = document.createElement("textarea"); t.id = "pasteProbe"; document.body.appendChild(t); t.focus(); return t; });

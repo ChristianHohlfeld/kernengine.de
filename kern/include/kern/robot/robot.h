@@ -107,6 +107,8 @@ class Bus {
   void reboot(u8 id);
   /// 0x0B: the servo's present reading becomes `value` (2048 without one). The status byte, -1 without answer.
   i32 calibrate_to(u8 id, i32 value = -1);
+  /// 0x0A: the turns the servo has counted are forgotten, its reading is within one turn again. The status byte, -1 without answer.
+  i32 reset_turns(u8 id);
   i32 unlock(u8 id) { return write_u8(id, kRegLock, 0); }
   i32 lock(u8 id) { return write_u8(id, kRegLock, 1); }
   /// unlock, write the id (no wait: it may answer with either id), 20 ms, lock, ping the new id.
@@ -141,6 +143,7 @@ struct VirtualServo {
   i32 calibrations = 0;
   f64 droop = 0;       // steps per millisecond with the torque off (measured at the neck: 0.62)
   f64 t_ms = 0;
+  bool runs = false;   // it runs off as soon as its torque is on, whatever its goal is (a fault nobody has foreseen)
   bool stuck = false;  // it hears everything but its torque switch (a switch that got lost, a servo that does not do it)
   f64 stop_low = -1e9, stop_high = 1e9;   // the ends of its travel (the encoder's own reading, as phys)
   u8 id() const { return r[kRegId]; }
@@ -457,7 +460,14 @@ class ServoOps {
   /// The two as the duck's daemon needs them: read back from each servo's register 40 and said again to one that missed
   /// it (the bus drops a packet now and then), three times. hold: a servo that does not confirm is in `bad`, not `on`.
   /// free: the ids that do not confirm that they let go.
+  /// Nor does a joint move by it: one that stands outside the turn it can hold (one_turn) is not switched on, and when
+  /// one runs off as its torque comes on (kRanOff) all of `ids` that were just switched on are let go again, at once.
   TorqueResult hold(Span<const u8> ids);
+  /// The HD-1910 reports its position over whole turns (phase 18 bit 4), but takes a goal only between its angle limits
+  /// (9, 11: 0 to 4095) - a joint turned by hand past them would run there the moment its torque comes on, a whole turn if
+  /// need be. Limp servos outside forget their turns (0x0A); the ones still outside, and why.
+  std::map<u8, std::string> one_turn(Span<const u8> ids);
+  static constexpr i32 kRanOff = 100;   // steps (8.8 degrees) in the first tenth of a second: nobody's hand, and no sag
   std::vector<u8> free(Span<const u8> ids);
   /// One goal, 0..4095.
   void goal(u8 id, i32 pos);
@@ -497,6 +507,7 @@ class ServoOps {
   bool set_id(u8 old_id, u8 new_id, std::string* why);
 
  private:
+  TorqueResult hold_confirmed(Span<const u8> ids);
   bool read_u8(u8 id, u8 addr, u8& v);
   bool read_u16(u8 id, u8 addr, u16& v);
   bool read_pos(u8 id, i32& v);

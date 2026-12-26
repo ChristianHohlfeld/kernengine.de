@@ -34,6 +34,11 @@ neben einem Teil, das schon stimmt.
 
 - **Nichts bewegt sich von selbst.** Ein Gelenk wird dort gehalten, wo es steht. Die einzige Bewegung ist das
   Viertelgrad auf Knopfdruck.
+- **Beim Festmachen bewegt sich nichts.** Der Servo meldet seine Lage über ganze Umdrehungen, nimmt ein Ziel aber nur
+  innerhalb einer an (0 bis 4095). Von Hand darüber hinaus gedreht, liefe er beim Einschalten zurück – ein Bein stößt vor, der
+  Kopf dreht sich einmal herum (an Chris' Ente am 26.12.2026 so berichtet). Darum vergisst er vorher seine Umdrehungen (Befehl
+  0x0A). Steht er auch dann außerhalb, wird er nicht fest, und die Seite nennt ihn. Bewegt sich ein Gelenk beim Einschalten
+  trotzdem um mehr als 9°, lässt die Ente es nach spätestens einer Zehntelsekunde los.
 - **Zu drehen ist nur, was losgelassen hat.** Der Servo muss es zurückmelden. Tut er es nicht, endet die Kalibrierung und
   nennt ihn.
 - **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, 20 Sekunden ohne das Gerät, das

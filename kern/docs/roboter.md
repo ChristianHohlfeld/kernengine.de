@@ -134,7 +134,8 @@ ein Blatt am unteren Rand ist, kommt es aufgeklappt: Karte und Start stehen auf 
   Druck auf **Sichern** (`op: "secure"`): Die Ente macht ihren Schlüssel (zwölf Zeichen, `KERN_ROBOT_KEY` in
   `/etc/kern-robot.conf`, nur für root lesbar; nie auf der Kommandozeile), das Gerät, das gesichert hat, behält ihn
   und gibt den Link für weitere Geräte. „Neuer Schlüssel“ macht einen anderen; wer den alten hatte, braucht den
-  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl.
+  neuen Link. Ohne den Schlüssel gibt der Daemon einer gesicherten Ente nichts her: keinen Zustand, kein Protokoll, kein Kamerabild, keinen Befehl
+  – nur ihren Namen im Tailnet, wenn sie einen hat: Die Seite bietet ihn als „Ohne Schlüssel öffnen“ an.
   Der Link trägt den Schlüssel hinter `#` – das schickt kein Browser an einen Server –, die Seite merkt ihn sich für
   diese Ente und nimmt ihn aus der Adresszeile. Ein Gerät ohne Schlüssel bekommt gesagt, wo der Link steht, und ein
   Feld, in das der Schlüssel oder der ganze Link passt. `sudo kern-duck key` sichert von der Konsole aus.
@@ -410,6 +411,9 @@ blieb. Seitdem gilt für alles, was die Servos hält – Regler, steife Pose, Ka
   ein Paket). Jedes Festmachen und Loslassen wird zurückgelesen und bis zu dreimal gesagt (`ServoOps::hold`, `free`). Lässt
   bei der Kalibrierung ein Gelenk nicht los, wird es niemandem zum Drehen gegeben: Sie endet und nennt den Servo. Wird für
   eine steife Stellung eines nicht fest, hält keines.
+- **Ein Gelenk, das fest wird, bleibt, wo es ist** (`ServoOps::one_turn`, `hold`): Mitgezählte Umdrehungen werden vorher
+  vergessen, was von selbst losläuft, wird sofort losgelassen (docs/kalibrieren.md). Gilt für Kalibrieren, Stellungen,
+  „Alle halten“ und Start.
 - **Nichts bekommt Strom, bevor geprüft ist:** Kalibrierung, IMU, alle Servos, Akku, das Netz (Form, Aufgabe, für
   HD-1910 trainiert). Beim Einschalten bekommt jeder Servo sein Ziel dort, wo er steht, zurückgelesen; nimmt einer es
   nicht an, hält keiner. Dieselbe Sperre gilt für jeden Weg, der nach der Kalibrierung bewegt.
