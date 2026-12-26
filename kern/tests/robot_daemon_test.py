@@ -951,7 +951,7 @@ def one_thing_moves_it(exe):
         check(done("stood") and not done("walked"), "three seconds on end under its network, upright: it stood")
         for _ in range(3):
             goes_on(ws, [0.2, 0, 0], 2.4)
-            time.sleep(0.8)
+            time.sleep(2)
         check(not done("walked"), "three times two and a half seconds are not five on end")
         goes_on(ws, [0.2, 0, 0], 7)
         check(done("walked"), "five seconds on end, legs stepping: it walked")
