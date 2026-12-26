@@ -68,7 +68,15 @@ Camera Studio::camera_of(const Viewport& v) const {
 bool Studio::ray(const Viewport& v, f32 x, f32 y, Ray& out) const {
   Camera c = camera_of(v);
   if (play_ == PlayState::playing && !ejected_ && v.index == active_view_ && play_camera_valid_) c = play_camera_;
-  return screen_ray(c, x, y, v.css_width, v.css_height, out);
+  if (!screen_ray(c, x, y, v.css_width, v.css_height, out)) return false;
+  if (!c.orthographic) {
+    // The perspective clip planes are perpendicular to the camera, not to an off-centre ray.
+    const f32 cosine = dot(out.direction, normalize(c.target - c.eye));
+    if (!(cosine > 0)) return false;
+    out.near /= cosine;
+    out.far /= cosine;
+  }
+  return true;
 }
 
 bool Studio::to_screen(const Viewport& v, Vec3 p, f32& x, f32& y) const {
@@ -122,12 +130,14 @@ ActorId Studio::pick_target(u32 index, f32 x, f32 y, Vec3* hit_point, u32* city_
     if (d < best) { best = d; icon = a.id; }
   }
   PickQuery q;
-  // Ortho rays start ~3000 m above the selection, beyond PickQuery's default 1800 m.
-  if (v.type != ViewType::perspective) q.max_distance = r.far;
+  // Pick exactly the visible depth interval. Orthographic rays already start at the near plane.
+  r.origin += r.direction * r.near;
+  q.max_distance = r.far - r.near;
   q.layers = layer::scene;
   PickHit hit;
   ActorId mesh_actor = 0;
-  // Skip locked actors and the ground by continuing the ray past them.
+  // Selection may look through locked actors and the ground. A material drop must
+  // stop on the first surface, even when it cannot take a material.
   for (int attempt = 0; attempt < 12; ++attempt) {
     if (!r_->pick_ray(r, q, hit)) break;
     const ActorId id = world_->actor_for_mesh(hit.mesh);
@@ -137,7 +147,10 @@ ActorId Studio::pick_target(u32 index, f32 x, f32 y, Vec3* hit_point, u32* city_
       if (hit_point) *hit_point = hit.point;
       break;
     }
-    q.ignore_id = hit.mesh;  // the ground or a locked actor: look behind it
+    if (surface_only) return 0;
+    q.ignore_id = hit.mesh;
+    q.max_distance -= hit.distance + 0.001f;
+    if (q.max_distance <= 0) break;
     r.origin = hit.point + r.direction * 0.001f;
   }
   // In Simulate, an icon for the duck controller must not mask the
