@@ -266,6 +266,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Episode (genau wie rsl_rl 5.0.1, das Pollen nutzt), und in der Simulation der Neustart nach dem Aufstellen (Pollens
    Daemon). Geprüft an der virtuellen Ente; **an der echten ist davon nichts gelaufen**. Hängt das ganze Board, lässt
    niemand los: Schalter in die Akkuleitung.
+   **Fest und frei nur mit Rückmeldung** (26.12.2026, zwei Punkte aus der nächsten Prüfung, am Code bestätigt): Das
+   Freigeben eines Gelenks bei der Kalibrierung und jedes Festmachen waren je ein Paket ohne Nachlesen. Jetzt liest der
+   Daemon Register 40 zurück und sagt es bis zu dreimal (`ServoOps::hold`, `free`); ein Gelenk, das nicht loslässt, wird
+   niemandem zum Drehen gegeben. `torque_on_aligned` bleibt Byte für Byte die des Studios. Geprüft an der virtuellen Ente
+   (`virtual_stuck`) und mit verlorenen Paketen am Bus (`robot_on_and_off_are_what_reads_back`), an der echten nicht.
+   Vor dem ersten Start Pflicht: Schalter in der Akkuleitung, jede Zelle einzeln gemessen, Not-Aus ausprobiert, Gewicht
+   gemessen, gegen Umfallen gesichert (`kern/docs/eigene-ente.md`, Schritt 10).
    **Training wie bei Pollen** (26.12.2026, aus denselben Prüfungen): Der Encoderfehler wirkt auf Beobachtung und Ziel
    (mjlab `JointPositionAction`), der Lerner vergleicht mit der Policy, die gehandelt hat (rsl_rl `PPO.act`), die IMU ist so
    spät wie gezogen, der ONNX-Leser lehnt ab, was er nicht rechnet, und jedes Netz des Lehrers läuft auf der Ente wie

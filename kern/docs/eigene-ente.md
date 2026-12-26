@@ -94,8 +94,9 @@ hängt; nichts hier lässt sie laufen.
    schreibt `motion_enabled = true` in die Kalibrierdatei). Das ist die bewusste Unterschrift unter 1–4; ohne sie
    und ohne `imu_mount_verified = true` nimmt der Regler die Ente nicht („3 Bewegung
    freigegeben“).
-6. **Not-Aus ausprobieren**: „Alle halten“, dann „Alle loslassen“ – alle Servos werden sofort weich
-   und bleiben es, bis wieder gehalten wird („5 Not-Aus ausprobiert“). Diesen Knopf ab jetzt blind finden.
+6. **Not-Aus ausprobieren**, vor dem ersten Start: die Ente am Kopf halten, „Alle halten“, dann „Alle loslassen“ – alle
+   Servos werden sofort weich und bleiben es, bis wieder gehalten wird („5 Not-Aus ausprobiert“). Diesen Knopf ab jetzt
+   blind finden. Dann dasselbe mit dem Schalter in der Akkuleitung (Schritt 10): Er wirkt auch, wenn das WLAN weg ist.
 
 ## 6. Wiegen: wie schwer, und wo das Gewicht sitzt
 
@@ -263,6 +264,19 @@ Jede Stufe erst, wenn die davor ruhig war. Eine Hand bleibt am Not-Aus („Alle 
 ist voll (über 7,6 V in der Anzeige; unter 6,6 V startet der Regler nicht, und unter 6,0 V beim Laufen hört
 er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übersicht ist bis Punkt 5 grün.
 
+**Vorher, Pflicht:**
+
+- Ein **Schalter in der Akkuleitung**, mit einer Hand zu erreichen. „Alle loslassen“ braucht WLAN, Board und Bus; der Schalter
+  nicht.
+- Ein Akku aus zwei Zellen ohne Schutzschaltung (BMS): **jede Zelle einzeln messen**. Der Daemon sieht nur die Summe, eine
+  leere Zelle neben einer vollen sieht er nicht. Richtwerte für Lithium-Zellen: jede 3,7 bis 4,2 V, höchstens 0,05 V
+  auseinander. Ein Akku, der schon unter 3 V je Zelle lag (6 V zusammen), ist tiefentladen: nicht mehr laden, ersetzen.
+- Der **Not-Aus ist ausprobiert** (Schritt 5.6).
+- Das **Gewicht** sitzt, wo das Netz es kennt (Schritt 6, im Panel „Gewogen“). Für das Kalibrieren und die steifen Stellungen
+  braucht es das nicht, für Stehen, Gehen und Aufstehen aus eigener Kraft schon.
+- Die Ente ist **gegen Umfallen gesichert** (Schlaufe am Rumpf, weicher Untergrund). Eine Hand am Schalter, keine an den
+  Gelenken.
+
 **A. Aufgehängt** (Füße 2–3 cm über dem Tisch; am Rumpf gehalten oder an einer Schlaufe):
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
@@ -283,8 +297,8 @@ er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übe
    Kippen. Arbeiten sie mit dem Kippen, ist die IMU-Einbaulage falsch (Schritt 5.4) – nicht auf den Boden.
 5. „Laufen stoppen“, Log „Stopp“ → „CSV herunterladen“. Die Datei aufheben (`aufgehaengt.csv`).
 
-**B. Stehen** (auf dem Boden, griffiger Untergrund, kein Teppich mit Schlingen; Hände links und
-rechts neben dem Rumpf, ohne zu berühren):
+**B. Stehen** (auf dem Boden, griffiger Untergrund, kein Teppich mit Schlingen; die Schlaufe am Rumpf lose, sodass sie nur
+einen Sturz auffängt; eine Hand am Schalter, keine an den Gelenken):
 
 1. Die Ente in der Grundpose hinstellen und festhalten, **Start**, loslassen.
 2. Sie steht 30 Sekunden, ohne zu wandern. Leicht antippen (vorn, hinten, seitlich): Sie fängt sich mit

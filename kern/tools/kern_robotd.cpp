@@ -1293,7 +1293,7 @@ class Daemon {
     idle.on = false;
     ops->halted = false;
     // (stiff where it is first, then on its way: at most 40 degrees a second, two seconds at least)
-    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(present));
+    const TorqueResult t = ops->hold(Span<const u8>(present));
     if (!t.bad.empty()) { release_all(); return "servo " + std::to_string(t.bad.begin()->first) + " does not take hold: " + t.bad.begin()->second; }
     if (const std::string why = start_move(goals, max_of(2.0, far * 360.0 / 4096 / 40), true, 30); !why.empty()) {
       release_all();
@@ -1946,10 +1946,11 @@ class Daemon {
     if (!missing.empty()) return "not every servo answers: " + missing;
     f64 supply = 0;
     if (robotd_system::supply_volts(volts, ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) return "the battery is empty: charge it first";
+    if (const std::vector<u8> open = ops->free(Span<const u8>(present)); !open.empty())   // (the legs hang)
+      return "servo " + std::to_string(open.front()) + " did not let go: once more";
     guide = Guide{};
     guide.seen_ms = guide.touched_ms = mono_ms();
     ops->halted = false;
-    ops->torque_off(Span<const u8>(present));   // (the legs hang)
     guide_wait(Guide::Phase::lift, kGuideLiftMs);
     log("calibration", "info", "calibration: held by its head - everything is frozen after the countdown");
     return "";
@@ -1981,7 +1982,8 @@ class Daemon {
     guide.zero.erase(kGuideOrder[at]);
     guide.note.clear();
     guide.phase = Guide::Phase::joint;
-    ops->torque_off(Span<const u8>(&kGuideOrder[at], 1));
+    // (read back: a person turns this joint next, and must not turn it against a servo that still holds)
+    if (!ops->free(Span<const u8>(&kGuideOrder[at], 1)).empty()) guide_end("servo " + std::to_string(kGuideOrder[at]) + " did not let go: start again");
   }
   /// The first joint not confirmed yet is next; none left: onto the table.
   void guide_next() {
@@ -2175,17 +2177,17 @@ class Daemon {
       return;
     }
     if (guide.phase == Phase::lift) {
-      const TorqueResult t = ops->torque_on_aligned(Span<const u8>(kGuideOrder, kJoints));
+      const TorqueResult t = ops->hold(Span<const u8>(kGuideOrder, kJoints));
       if (!t.bad.empty()) { guide_end("servo " + std::to_string(t.bad.begin()->first) + " did not freeze (" + t.bad.begin()->second + "): start again"); return; }
       log("calibration", "info", "calibration: every joint frozen where it hung");
       guide_next();
       return;
     }
     const u8 id = kGuideOrder[guide.at];
-    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&id, 1));
+    const TorqueResult t = ops->hold(Span<const u8>(&id, 1));
     std::vector<ServoState> st;
     if (!t.bad.empty() || !bus->states(Span<const u8>(&id, 1), st)[0].second) {
-      ops->torque_off(Span<const u8>(&id, 1));
+      if (!ops->free(Span<const u8>(&id, 1)).empty()) { guide_end("servo " + std::to_string(id) + " did not let go: start again"); return; }
       guide.phase = Phase::joint;
       guide.note = "the servo did not take hold: once more";
       return;
@@ -2219,7 +2221,7 @@ class Daemon {
       for (i32 k = 0; k < kJoints; ++k) {
         if (!settled || kGuideOrder[k] != static_cast<i32>(m["id"].as_number()) || !guide.zero.count(kGuideOrder[k])) continue;
         if (guide.phase == Phase::joint) {   // (one joint free at a time, always)
-          const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&kGuideOrder[guide.at], 1));
+          const TorqueResult t = ops->hold(Span<const u8>(&kGuideOrder[guide.at], 1));
           if (!t.bad.empty()) return "servo " + std::to_string(kGuideOrder[guide.at]) + " does not take hold: " + t.bad.begin()->second;
         }
         guide_free(k);
@@ -2815,7 +2817,7 @@ class Daemon {
       std::vector<u8> ids = ids_of(m["ids"], present);
       if (m["on"].truthy()) {
         ops->halted = false;   // a person holding by hand ends the latch (the Studio's rule)
-        TorqueResult t = ops->torque_on_aligned(Span<const u8>(ids));
+        TorqueResult t = ops->hold(Span<const u8>(ids));
         r.set("on", ids_value(t.on));
         r.set("bad", why_value(t.bad));
         r.set("differ", why_value(t.differ));
@@ -2823,9 +2825,12 @@ class Daemon {
       } else {
         stop_move();
         idle.on = false;
-        ops->torque_off(Span<const u8>(ids));
-        log("move", "info", "torque off: " + std::to_string(ids.size()) + " servos");
-        r.set("off", ids_value(ids));
+        const std::vector<u8> open = ops->free(Span<const u8>(ids));
+        std::vector<u8> off;
+        for (u8 id : ids) if (std::find(open.begin(), open.end(), id) == open.end()) off.push_back(id);
+        log("move", open.empty() ? "info" : "warn", "torque off: " + std::to_string(off.size()) + " servos" + (open.empty() ? "" : ", " + std::to_string(open.size()) + " do not confirm it"));
+        r.set("off", ids_value(off));
+        if (!open.empty()) return refuse("servo " + std::to_string(open.front()) + " does not confirm that it let go: press Release all");
       }
       return r;
     }
@@ -2838,11 +2843,11 @@ class Daemon {
       r.set("guide", guide_state());
       return r;
     }
-    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup")) return refuse("the duck is being calibrated: finish it, or stop it");
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -3411,7 +3416,10 @@ class Daemon {
       std::vector<u8> on;
       for (u8 id : head) if (std::find(present.begin(), present.end(), id) != present.end()) on.push_back(id);
       if (on.size() < 3) return refuse("the head's servos are not on the bus");
-      ops->torque_on_aligned(Span<const u8>(on));
+      if (const TorqueResult t = ops->hold(Span<const u8>(on)); !t.bad.empty()) {
+        ops->free(Span<const u8>(on));
+        return refuse("servo " + std::to_string(t.bad.begin()->first) + " does not take hold: " + t.bad.begin()->second);
+      }
       std::vector<ServoState> st;
       std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(on), st);
       idle.center.clear();
@@ -3570,6 +3578,13 @@ class Daemon {
       if (!is_virtual) return refuse("only the virtual duck");
       virt->silent.clear();
       for (const Value& id : m["ids"].items()) virt->silent.push_back(static_cast<u8>(id.as_number()));
+      return r;
+    }
+    if (op == "virtual_stuck") {
+      // the virtual duck only (tests): {ids}: these servos miss every switch of their torque (none: all do it again)
+      if (!is_virtual) return refuse("only the virtual duck");
+      for (u8 id : kJointIds) if (VirtualServo* sv = virt->servo(id)) sv->stuck = false;
+      for (const Value& id : m["ids"].items()) if (VirtualServo* sv = virt->servo(static_cast<u8>(id.as_number()))) sv->stuck = true;
       return r;
     }
     if (op == "virtual_tilt") {
