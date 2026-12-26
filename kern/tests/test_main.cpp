@@ -497,6 +497,57 @@ TEST(renderer_light_ranges_and_targets) {
   g_gl.reset();
 }
 
+TEST(renderer_per_draw_lights) {
+  g_gl.reset();
+  Renderer r;
+  CHECK(r.init({}));
+  Camera cam = r.camera();
+  cam.eye = {0, -30, 0};
+  cam.target = {0, 0, 0};
+  r.set_camera(cam);
+  const MeshData box = primitives::box({1, 1, 1});
+  MeshInput in = input_of(box);
+  const u32 id = r.allocate_id();
+  CHECK(r.upsert(id, in));
+  PointLights lights;
+  lights.count = 16;
+  for (u32 i = 0; i < lights.count; ++i) {
+    lights.pos_range[i * 4] = i == 15 ? 0 : 6;
+    lights.pos_range[i * 4 + 3] = 1;
+    lights.color_intensity[i * 4] = static_cast<f32>(i + 1);
+    lights.color_intensity[i * 4 + 3] = 1;
+  }
+  RenderStats stats;
+  CHECK(r.set_point_lights(lights) && r.render({}, stats));
+  CHECK(g_gl.last_light_count == 1 && g_gl.first_light_red == 16);
+  CHECK(r.point_lights().count == 16 && r.point_lights().color_intensity[0] == 1);
+  // Same slot, changed data: a mask is only valid for a single view.
+  lights.color_intensity[60] = 17;
+  CHECK(r.set_point_lights(lights) && r.render({}, stats) && g_gl.first_light_red == 17);
+  const Mat4 left = Mat4::translate({-6, 0, 0}), right = Mat4::translate({6, 0, 0});
+  CHECK(r.update_instances(id, {left.m, 16}, {}) && r.render({}, stats) && g_gl.last_light_count == 0);
+  CHECK(r.update_instances(id, {right.m, 16}, {}) && r.render({}, stats));
+  CHECK(g_gl.last_light_count == 15 && g_gl.first_light_red == 1);
+  f32 pair[32];
+  std::copy_n(left.m, 16, pair);
+  std::copy_n(right.m, 16, pair + 16);
+  CHECK(r.update_instances(id, {pair, 32}, {}) && r.render({}, stats) && g_gl.last_light_count == 16);
+  // An unbounded draw and a skinned mesh whose pose has left the bind sphere keep the view list.
+  in.transforms = {left.m, 16};
+  in.material.frustum_culled = false;
+  CHECK(r.upsert(id, in) && r.render({}, stats) && g_gl.last_light_count == 16);
+  in.material.frustum_culled = true;
+  std::vector<f32> joints(box.vertex_count() * 4, 0), weights(joints.size(), 0);
+  for (u32 i = 0; i < box.vertex_count(); ++i) weights[4 * i] = 1;
+  in.joints = {joints.data(), joints.size()};
+  in.weights = {weights.data(), weights.size()};
+  in.bones = {right.m, 16};
+  CHECK(r.upsert(id, in) && r.render({}, stats) && g_gl.last_light_count == 16);
+  CHECK(r.set_point_lights({}) && r.render({}, stats) && g_gl.last_light_count == 0);
+  r.shutdown();
+  g_gl.reset();
+}
+
 TEST(renderer_adaptive_post) {
   g_gl.reset();
   BloomPass bloom;

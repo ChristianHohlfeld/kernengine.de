@@ -11,6 +11,7 @@ struct GlStub {
   kern::u64 uniform_calls = 0, draws = 0, instances = 0, line_draws = 0;
   kern::u64 cull_front = 0, cull_back = 0, queries_created = 0;
   kern::i32 scene_buffers = 0, last_light_count = -1, fail_framebuffer_after = 0;
+  kern::f32 first_light_red = -1;
   bool extensions_available = true;
   bool fail_link = false;  // next program links report failure
   void reset();

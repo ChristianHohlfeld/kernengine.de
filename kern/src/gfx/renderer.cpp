@@ -21,6 +21,36 @@ bool all_finite(const f32* v, std::size_t n) {
 template <class T>
 void assign(std::vector<T>& dst, Span<const T> src) { dst.assign(src.begin(), src.end()); }
 
+// A mask refers to the original slots, never to last draw's compacted list.
+// Keep source order so the shader accumulates the same floating-point sum.
+static_assert(kMaxPointLights < 32);
+Sphere light_sphere(const PointLights& lights, u32 i) {
+  const f32* p = lights.pos_range + 4 * i;
+  return {Vec3::load(p), max_of(0.1f, p[3])};  // match the shader's minimum radius
+}
+
+u32 view_lights(const PointLights& lights, const Frustum& frustum) {
+  u32 mask = 0;
+  for (u32 i = 0; i < lights.count; ++i)
+    if (lights.color_intensity[4 * i + 3] != 0 && frustum.sphere_visible(light_sphere(lights, i)))
+      mask |= 1u << i;
+  return mask;
+}
+
+u32 mesh_lights(const PointLights& lights, u32 visible, const Mesh& mesh) {
+  // A pose can leave the bind-pose sphere. Respect the opt-out for displaced geometry too.
+  if (!visible || mesh.skinned() || !mesh.material.frustum_culled) return visible;
+  const Sphere& bounds = mesh.world_bounds;  // includes every instance
+  u32 mask = visible;
+  for (u32 i = 0; i < lights.count; ++i) {
+    if (!(visible & (1u << i))) continue;
+    const Sphere light = light_sphere(lights, i);
+    const f32 reach = bounds.radius + light.radius;
+    if (distance_sq(bounds.center, light.center) > reach * reach) mask &= ~(1u << i);
+  }
+  return mask;
+}
+
 }  // namespace
 
 Renderer::Renderer() = default;
@@ -605,7 +635,7 @@ bool Renderer::set_shadows(const ShadowOptions* options) {
 // ---------------------------------------------------------------------------
 // frame
 
-void Renderer::set_frame_uniforms(const Mat4& vp, const Frustum& frustum) {
+void Renderer::set_frame_uniforms(const Mat4& vp) {
   UniformCache& c = cache_;
   const Lighting& l = lighting_;
   c.set_mat4(u_.view_projection, vp.m);
@@ -625,24 +655,6 @@ void Renderer::set_frame_uniforms(const Mat4& vp, const Frustum& frustum) {
   c.set_float(u_.env_intensity, std::isfinite(l.env_intensity) ? l.env_intensity : 0.9f);
   c.set_int(u_.grade, options_.grade ? 1 : 0);
   c.set_int(u_.texture, 0);
-  // Keep the game-visible array untouched. Upload only lights whose sphere
-  // reaches this view (including off-camera sources illuminating its edges).
-  if (point_lights_.count) {
-    PointLights visible;
-    for (u32 i = 0; i < point_lights_.count; ++i) {
-      const auto* pos = point_lights_.pos_range + i * 4;
-      const auto* color = point_lights_.color_intensity + i * 4;
-      if (color[3] == 0 || !frustum.sphere_visible({{pos[0], pos[1], pos[2]}, max_of(0.1f, pos[3])})) continue;
-      std::copy_n(pos, 4, visible.pos_range + visible.count * 4);
-      std::copy_n(color, 4, visible.color_intensity + visible.count * 4);
-      ++visible.count;
-    }
-    c.set_int(u_.point_count, static_cast<i32>(visible.count));
-    if (visible.count) {
-      c.set_vec4_array(u_.point_pos_range, visible.pos_range, visible.count);
-      c.set_vec4_array(u_.point_color_intensity, visible.color_intensity, visible.count);
-    }
-  } else c.set_int(u_.point_count, 0);
   c.set_int(u_.shadow_enabled, shadow_ ? 1 : 0);
   c.set_int(u_.shadow_map, 1);
   if (shadow_) {
@@ -798,9 +810,32 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   program_.use();
   bound_texture_ = ~0u;
   cull_state_ = -1;
-  set_frame_uniforms(vp, frustum);
+  set_frame_uniforms(vp);
+  const u32 visible = view_lights(point_lights_, frustum);
+  u32 bound = ~0u;
+  auto bind_lights = [&](u32 mask) {
+    if (mask == bound) return;
+    bound = mask;
+    if (!mask) { cache_.set_int(u_.point_count, 0); return; }
+    PointLights compact;
+    for (u32 i = 0; i < point_lights_.count; ++i) {
+      if (!(mask & (1u << i))) continue;
+      std::copy_n(point_lights_.pos_range + 4 * i, 4, compact.pos_range + 4 * compact.count);
+      std::copy_n(point_lights_.color_intensity + 4 * i, 4, compact.color_intensity + 4 * compact.count);
+      ++compact.count;
+    }
+    cache_.set_int(u_.point_count, static_cast<i32>(compact.count));
+    cache_.set_vec4_array(u_.point_pos_range, compact.pos_range, compact.count);
+    cache_.set_vec4_array(u_.point_color_intensity, compact.color_intensity, compact.count);
+  };
+  // Defer the first upload to the first lit draw. Empty views still expose the view count.
+  if (!visible || !stats.visible_meshes) bind_lights(visible);
+  auto draw = [&](const Mesh& mesh) {
+    if (visible && !mesh.material.unlit) bind_lights(mesh_lights(point_lights_, visible, mesh));
+    draw_mesh(mesh, stats);
+  };
   cache_.set_int(u_.ao_out, want_ao ? 1 : 0);
-  for (Mesh* m : opaque_) draw_mesh(*m, stats);
+  for (Mesh* m : opaque_) draw(*m);
   // Transparent and first-person surfaces are not in the AO depth.
   cache_.set_int(u_.ao_out, 0);
 
@@ -823,7 +858,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     gl::enable(gl::BLEND);
     gl::blendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
     gl::depthMask(0);
-    for (Mesh* m : transparent_) draw_mesh(*m, stats);
+    for (Mesh* m : transparent_) draw(*m);
     gl::depthMask(1);
     gl::disable(gl::BLEND);
   }
@@ -842,7 +877,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   // The first-person layer is drawn last after a depth clear, so a wall in front of the camera cannot cut it.
   if (!viewmodel_.empty()) {
     gl::clear(gl::DEPTH_BUFFER_BIT);
-    for (Mesh* m : viewmodel_) draw_mesh(*m, stats);
+    for (Mesh* m : viewmodel_) draw(*m);
   }
   gl::bindVertexArray(0);
   if (want_ao && viewmodel_.empty()) ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start);

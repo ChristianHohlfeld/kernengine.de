@@ -13,7 +13,7 @@ using namespace kern;
 GlStub g_gl;
 
 namespace {
-u32 g_next = 1, light_count_location = 0;
+u32 g_next = 1, light_count_location = 0, light_color_location = 0;
 std::unordered_map<std::string, u32> g_locations;
 u32 next_handle() { return g_next++; }
 }  // namespace
@@ -75,6 +75,7 @@ u32 getUniformLocation(u32 program, const char* name, u32 length) {
   const u32 id = static_cast<u32>(g_locations.size() + 1);
   g_locations.emplace(key, id);
   if (std::string(name, length) == "uPointLightCount") light_count_location = id;
+  if (std::string(name, length) == "uPointColorIntensity[0]") light_color_location = id;
   return id;
 }
 void uniform1i(u32 location, i32 value) {
@@ -86,7 +87,10 @@ void uniform2f(u32, f32, f32) { g_gl.uniform_calls++; }
 void uniform3f(u32, f32, f32, f32) { g_gl.uniform_calls++; }
 void uniform4f(u32, f32, f32, f32, f32) { g_gl.uniform_calls++; }
 void uniform3fv(u32, const f32*, i32) { g_gl.uniform_calls++; }
-void uniform4fv(u32, const f32*, i32) { g_gl.uniform_calls++; }
+void uniform4fv(u32 location, const f32* data, i32 count) {
+  if (location == light_color_location && count > 0) g_gl.first_light_red = data[0];
+  g_gl.uniform_calls++;
+}
 void uniformMatrix4fv(u32, const f32*, i32) { g_gl.uniform_calls++; }
 void enable(u32) {}
 void disable(u32) {}
