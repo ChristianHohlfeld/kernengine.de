@@ -1,5 +1,5 @@
-Bericht von mag, 2026-12-26 01:11:34 UTC
-Checkout: 3e098afdba4961a54b6924a82b22c9723a586899
+Bericht von mag, 2026-12-26 01:28:45 UTC
+Checkout: 88bb28232fc8394eea73d4abe1895b8d98bf0f8e
 Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Dienst (/v1/info)
@@ -35,23 +35,23 @@ Trainer gebaut: 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 41.0
-GPU[0]		: Temperature (Sensor junction) (C): 43.0
-GPU[0]		: Temperature (Sensor memory) (C): 42.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
+GPU[0]		: Temperature (Sensor junction) (C): 28.0
+GPU[0]		: Temperature (Sensor memory) (C): 28.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 43.0
-GPU[1]		: Temperature (Sensor junction) (C): 44.0
-GPU[1]		: Temperature (Sensor memory) (C): 47.0
+GPU[1]		: Temperature (Sensor edge) (C): 27.0
+GPU[1]		: Temperature (Sensor junction) (C): 28.0
+GPU[1]		: Temperature (Sensor memory) (C): 33.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 35.0
-GPU[2]		: Temperature (Sensor junction) (C): 36.0
-GPU[2]		: Temperature (Sensor memory) (C): 41.0
+GPU[2]		: Temperature (Sensor edge) (C): 27.0
+GPU[2]		: Temperature (Sensor junction) (C): 28.0
+GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -95,6 +95,12 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-26 00:58 building 3e098af with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-26 01:01 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 2026-12-26 01:01 running 3e098af, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-26 01:16 building 395d9d7 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-26 01:20 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-26 01:20 running 395d9d7, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-26 01:25 building 88bb282 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-26 01:28 built trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
+2026-12-26 01:28 running 88bb282, trainer 3221960f4401b5ffab96b10322dfc4946b65e7a8
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
