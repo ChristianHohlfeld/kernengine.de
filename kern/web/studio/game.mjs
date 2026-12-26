@@ -441,6 +441,7 @@ const I18N_DE = {
   "not every joint is calibrated: calibrate the whole duck": "Es sind nicht alle Gelenke kalibriert: Kalibriere die ganze Ente",
   "Right so, save": "Stimmt so, speichern",
   "Start again": "Neu starten",
+  "One joint after the other, each with its picture": "Ein Gelenk nach dem anderen, jedes mit seinem Bild",
   "Calibrate again": "Noch einmal kalibrieren",
   "Start the calibration": "Kalibrierung starten",
   "Set it again": "Noch mal einstellen",

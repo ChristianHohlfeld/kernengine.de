@@ -233,6 +233,8 @@ einrichten) – und drei Knöpfe:
 - **Stopp**: Der Regler lässt los, die Ente bleibt stehen, wo sie ist.
 - **Alle loslassen**: alle Servos sofort frei – der Not-Aus.
 
+Am Telefon hat das ausgeklappte Panel die ganze Fläche; zugeklappt (der Pfeil in seinem Kopf) ist die Bühne wieder da.
+Unter der Karte stehen „Kalibrieren“ (öffnet sie auf dem ganzen Bildschirm), „Nullstellung halten“ und „Stehposition halten“.
 Die Karte bleibt am oberen Rand des Panels stehen, wie weit man auch scrollt: Stopp und Alle loslassen sind immer
 unter dem Finger. Solange der Regler die Ente hat, trägt sie einen **Stick**: ziehen – die Ente läuft (hoch und
 runter: vor und zurück) und dreht (links, rechts); loslassen – sie steht. Der Stick ist das Gamepad der Seite
@@ -333,7 +335,7 @@ Was das Replik-Studio außer den Servos auf dem Linux der Ente tut, macht `kern_
   einer Meldung auf.
 - **SSH-Schlüssel** (sshkeys.py): `authorized_keys` des Board-Benutzers, eine Zeile je Schlüssel, keine
   Optionen, Fingerabdrücke wie `ssh-keygen -l` (SHA256).
-- **Steif prüfen**, auf der Karte unter Start und Stopp (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
+- **Steif prüfen**, direkt unter der Karte (Chris, 25.12.2026: „bevor man auf Start drückt … vorher steif
   prüfen“): „Nullstellung halten“ und „Stehposition halten“ fahren die Ente langsam dorthin (höchstens 40° je Sekunde) und
   halten sie nur mit den Servos, ohne Regler und Netz (`op: "hold_pose"`). Stopp hält sie unterwegs an. Bleibt ein Gelenk
   mehr als 3° daneben, nennt die Karte es. Ohne 15 gesetzte Nullpunkte fährt eine echte Ente in keine Stellung. In der

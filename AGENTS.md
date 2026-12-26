@@ -271,6 +271,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
+   **Das Panel am Telefon** (26.12.2026; Chris mit Bild: „nur noch so ein Panzerschlitz … warum ist Kalibrieren nicht gleich
+   oben“): Auf 390 × 684 ließ die stehende Karte 90 px für alles andere. Jetzt hat das ausgeklappte Roboter-Panel die ganze
+   Fläche, stehen bleiben nur Zustand, Start, Stopp und Alle loslassen, darunter „Kalibrieren“ als erster Knopf; die
+   Kalibrierung behält den Bildschirm, bis man sie schließt, und ihr letzter Knopf ist der nächste Schritt.
+   `robot_panel_e2e.mjs` misst den Platz auf zwei Telefongrößen.
    **Fest und frei nur mit Rückmeldung** (26.12.2026, zwei Punkte aus der nächsten Prüfung, am Code bestätigt): Das
    Freigeben eines Gelenks bei der Kalibrierung und jedes Festmachen waren je ein Paket ohne Nachlesen. Jetzt liest der
    Daemon Register 40 zurück und sagt es bis zu dreimal (`ServoOps::hold`, `free`); ein Gelenk, das nicht loslässt, wird

@@ -1,6 +1,6 @@
 # Die Ente kalibrieren
 
-Im Roboter-Panel unter **Kalibrieren**, Schritt für Schritt, mit einem Bild zu jedem Gelenk. Es dauert so lange, wie
+Im Roboter-Panel oben auf **Kalibrieren**, Schritt für Schritt, mit einem Bild zu jedem Gelenk. Es dauert so lange, wie
 das Einstellen von 15 Gelenken dauert; geschrieben wird erst ganz am Ende.
 
 ## Ablauf
@@ -22,7 +22,7 @@ zurückholen.
 ## Ein Gelenk nachstellen
 
 Passt in der Nullstellung nur ein Gelenk nicht, muss nicht die ganze Kalibrierung noch einmal sein: „Nullstellung halten“,
-dann **Ein Gelenk nachstellen** auf der Karte, die Ente am Kopf halten und das Gelenk antippen. Nur dieses wird frei, wird
+dann **Ein Gelenk nachstellen** unter der Karte, die Ente am Kopf halten und das Gelenk antippen. Nur dieses wird frei, wird
 wie oben eingestellt und mit **Speichern** geschrieben; mehrere nacheinander gehen auch. Die anderen Gelenke, die IMU und die
 Freigabe bleiben, wie sie sind (die IMU sitzt am Rumpf, ein Gelenk ändert an ihr nichts). „Vorherige Kalibrierung
 zurückholen“ nimmt danach nur dieses Nachstellen zurück, die Kalibrierung vor der ganzen gibt es dann nicht mehr.
