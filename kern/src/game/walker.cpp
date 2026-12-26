@@ -1527,6 +1527,8 @@ bool GameWorld::walker_output(ActorId id, WalkerOutput& out) const {
   out.gain = w->joint[0] ? w->joint[0]->motor_state.gain : 0.0f;
   out.mouth = w->mouth ? w->mouth->servo_target : 0.0f;
   out.driving = w->driving;
+  out.parked = w->fall.parked && w->fall.phase == WalkerBrain::Fall::Phase::idle;
+  out.network = w->fall.phase == WalkerBrain::Fall::Phase::idle && !w->fall.parked && !w->pickup.paused;
   return true;
 }
 
