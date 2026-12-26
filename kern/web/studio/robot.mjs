@@ -36,7 +36,7 @@ const ROBOT_START = {
   pad: ["pad", "Optional: pair a Bluetooth gamepad with the duck. It also walks from this panel."],
   estop: ["servos", "Hold all servos, then press Release all once: everything must go limp at once. This is your emergency stop."],
   stood: ["walk", "Hold the duck up or put it on a stand, press Walk without a command: it rises and stands for 3 seconds."],
-  walked: ["walk", "On the floor with room around it: push Forward a little and let it walk 5 seconds. Stop is next to it."],
+  walked: ["walk", "On the floor with room around it: push Forward all the way and let it walk 5 seconds. Stop is next to it."],
   weight: ["start", "Put the whole duck with its battery on a kitchen scale and enter what it shows."],
 };
 /** The guided calibration (kern_robotd op "guide", docs/kalibrieren.md): what to do in each step. Its pictures: calib_pictures.mjs. */
@@ -64,6 +64,7 @@ const CALIB_TILTS = {fwd: "Tilt the duck forward as in the picture, hold it stil
   left: "Tilt it to its left, hold it still and press OK.", right: "Tilt it to its right, hold it still and press OK."};
 const CALIB_VOICE = "kern-studio.robot-voice.v1";   // "0": the steps are not spoken
 const ROBOT_REOPEN = "kern-robot-reopen";
+const ROBOT_GUIDES = "kern-robot-guides";   // the duck this tab calibrates: its page loaded anew takes the controls again
 const ROBOT_STATUS_BITS = {0: "voltage", 1: "encoder", 2: "temperature", 3: "current", 5: "load"};
 const ROBOT_DEG = 180 / Math.PI;
 const robotStore = {
@@ -124,6 +125,8 @@ export class RobotPanel {
     document.addEventListener("visibilitychange", look);
     addEventListener("online", look);
     setInterval(() => this.watchConnection(), 3000);
+    // (the duck lets go when the device that calibrates it says nothing for 20 s - kern_robotd kGuideAloneMs)
+    setInterval(() => { if (this.info && this.last?.guide?.active && !this.watching) this.call("guide"); }, 2000);
     // (the page loads itself anew for its own new version - index.html: the panel is open again afterwards)
     addEventListener("pagehide", () => { try { if (window.__kernReloadForUpdate && this.open) sessionStorage.setItem(ROBOT_REOPEN, "1"); } catch { /* no storage */ } });
     setInterval(() => { if (this.open && this.info && !this.host.querySelector('[data-rsec="start"]')?.classList.contains("closed")) this.system(); }, 4000);
@@ -247,6 +250,8 @@ export class RobotPanel {
       if (!info.ok) return;
       this.el.rbKeyRow.hidden = true;
       this.info = info;
+      // (this tab was calibrating it when its connection went or its page was loaded anew: it goes on, with the controls)
+      if (info.guide?.active && this.guides() === address) await this.call("take").then(r => { if (r.you) this.me = r.you; });
       this.tsPoll = 0;
       this.renderShare();
       this.call("access").then(state => { if (state.busy || state.failed) this.renderTailscale(state); });   // (a set-up under way, or one that did not work)
@@ -404,7 +409,7 @@ export class RobotPanel {
     } else if (m.battery_v && m.battery_v < 6.6 && !m.walking) {
       state = tr("The battery is empty: charge it before the duck moves."), level = "bad";
     } else if (m.walking) {
-      const doing = {rise: "Rises ...", stand: "Stands. Ready to walk.", walk: "Walks.", limp_fall: "Fell. It gets up by itself.", held: "Lifted: it waits until it is put down.",
+      const doing = {rise: "Rises ...", lying: "Lies: its controller is about to take it.", stand: "Stands. Ready to walk.", walk: "Walks.", limp_fall: "Fell. It gets up by itself.", held: "Lifted: it waits until it is put down.",
                      learner: "Walks.", waiting: "Stands: its network is not loaded."}[m.driving];
       // (one network walks and stands - "walk" both times: it walks when it is told to go somewhere)
       state = m.driving === "walk" && !m.commanded ? tr("Stands. Ready to walk.") : doing ? tr(doing) : `${tr("Does:")} ${m.driving || ""}`;
@@ -412,6 +417,9 @@ export class RobotPanel {
       if (m.tick_hz && (m.tick_hz < 48 || m.tick_worst_ms > 20)) state += " " + tr("Its controller runs too slow on this board."), level = "bad";
     } else if (m.halted) {
       state = tr("Everything released: the servos are free. Start holds them again."), level = "idle";
+      // (the guard did it, not a person: a servo gone, an empty battery - docs/roboter.md "Schutz")
+      if (m.released_why) state = `${tr("Released for safety:")} ${tr(m.released_why)}.`, level = "bad";
+      if (m.release_open?.length) state = `${tr("Not confirmed the release:")} ${m.release_open.map(id => this.calibName(id)).join(", ")}. ${tr("Take the battery out if it still holds.")} ${m.released_why ? state : ""}`.trim(), level = "bad";
     } else if (m.walk_ended && m.walk_ended !== "stopped") {
       state = `${tr("Stopped:")} ${tr(m.walk_ended)}`, level = "bad";
     } else {
@@ -419,18 +427,18 @@ export class RobotPanel {
       state = tr(held ? "Stands still (servos held). Start: it rises and stands on its controller." : "Servos free. Start: it rises and stands on its controller.");
       level = "idle";
     }
-    // (what is still to set up before it may move - the daemon's own condition: the IMU's mount verified and motion
-    // allowed in the calibration file)
-    const open = this.info && !m.walking ? (this.overview?.checklist || []).filter(c => !c.done && ["imu", "motion"].includes(c.key)).length : 0;
-    if (open) state = tr("Set it up first: the open steps under First start."), level = "idle";
+    // (what is still to set up before it may move: the daemon says it, by the condition its start is refused by)
+    if (this.info && !m.walking && m.start_open) state = tr(m.start_open.startsWith("the calibration does not allow motion yet") ? "Set it up first: the open steps under First start." : m.start_open), level = "idle";
     // Stiff in a pose, without a controller: whether its zeros are right is seen here, before it walks.
     const pose = this.info && !m.walking && !m.halted ? m.held_pose : null;
     if (pose) {
-      const off = pose.worst_deg ?? 0, zero = pose.key === "zero";
-      state = pose.moving ? tr(zero ? "Goes slowly into the zero pose. Hold it lightly by its head." : "Goes slowly into the standing pose.")
+      const off = pose.worst_deg, zero = pose.key === "zero", missing = pose.missing || [];
+      const unread = off == null || missing.length > 0;   // (no reading is no 0°)
+      state = pose.moving && !unread ? tr(zero ? "Goes slowly into the zero pose. Hold it lightly by its head." : "Goes slowly into the standing pose.")
+        : unread ? `${tr("No reading from:")} ${missing.length ? missing.map(id => this.calibName(id)).join(", ") : tr("all servos")}. ${tr("Whether it stands right is not known: press Release all and check the cable.")}`
         : off > 3 ? `${tr("Does not get into the pose:")} ${this.calibName(pose.worst_id)}, ${off}°. ${tr("Is something in its way?")}`
         : tr(zero ? "Stiff in the zero pose, it does not walk. Hold it lightly by its head and compare it with the pictures under Calibrate." : "Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then press Start.");
-      level = !pose.moving && off > 3 ? "bad" : "on";
+      level = unread || !pose.moving && off > 3 ? "bad" : "on";
     }
     // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
     // the duck does, may stop it and let everything go, and takes over by one button.
@@ -442,12 +450,13 @@ export class RobotPanel {
     el.rbCardState.textContent = state;
     el.rbCardState.classList.toggle("bad", level === "bad");
     el.rbDot.className = "rb-dot " + level;
-    el.rbGo.disabled = !this.info || !!m.walking || open > 0 || watching || !!this.updating;
+    el.rbGo.disabled = !this.info || !!m.walking || !!m.start_open || watching || !!this.updating;
     this.renderUpdate(watching);
     this.calibShown(this.info ? m.guide || this.info.guide : null);
     el.rbTake.hidden = !watching;
     el.rbCard.classList.toggle("watching", watching);
     this.watching = watching;
+    if (watching && this.guides()) this.guides("");   // (another device has taken over: this one does not take it back)
     el.rbHalt.disabled = !this.info || !m.walking && !m.held_pose?.moving;
     el.rbZeroPose.disabled = el.rbStandPose.disabled = !this.info || !!m.walking || !!m.guide?.active || watching || !!this.updating;
     el.rbFree.disabled = !this.info;
@@ -724,7 +733,7 @@ export class RobotPanel {
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on; with alpha only while it stands)</option><option value="on">on</option><option value="off">off</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
-        `<label class="rb-check"><input type="checkbox" id="rbAuto"> Autonomous</label><label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
+        `<label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
         `<div class="tr-buttons">${ROBOT_SKILLS.map(([k, l]) => `<button class="btn small" data-skill="${k}" type="button">${l}</button>`).join("")}</div>` +
         field("Head yaw", range("rbYaw", -1, 1, 0.05)) + field("Head pitch", range("rbPitch", -0.6, 0.6, 0.05)) +
         `<div class="tr-buttons"><button class="btn small" id="rbBeak" type="button">Beak open / shut</button><button class="btn small" id="rbQuack" type="button">Quack</button></div>` +
@@ -826,11 +835,8 @@ export class RobotPanel {
     el.rbNewKey.onclick = () => secure(true);
     el.rbKey.onkeydown = e => { if (e.key === "Enter") { this.takeKey(); this.connect(el.rbAddress.value); } };
     el.rbAddress.onkeydown = e => { if (e.key === "Enter") this.connect(el.rbAddress.value); };
-    el.rbGo.onclick = async () => {
-      // (after everything was released the servos are held again first - where they are, no jump -, as a person would)
-      if (this.halted && !(await this.act("torque", {on: 1}, r => this.reportTorque(r))).ok) return;
-      this.act("walk", {on: 1, twist: [0, 0, 0]});
-    };
+    // (one step, the daemon's: it checks everything before a servo gets its torque - also after everything was released)
+    el.rbGo.onclick = () => this.act("walk", {on: 1, twist: [0, 0, 0]});
     // (on its way into a stiff pose Stop holds it where it is; walking, it takes it off the controller)
     el.rbHalt.onclick = () => { if (!this.walking) return this.act("stop"); this.stickDrop?.(); el.rbWalkStop.onclick(); };
     el.rbZeroPose.onclick = () => this.act("hold_pose", {key: "zero"});
@@ -857,9 +863,20 @@ export class RobotPanel {
     // walking
     const twist = () => [+el.rbVx.value, +el.rbVy.value, +el.rbWz.value];
     for (const r of [el.rbVx, el.rbVy, el.rbWz]) r.oninput = () => { el[r.id + "Out"].textContent = r.value; if (this.walking) this.call("walk", {on: 1, twist: twist()}); };
+    // The duck goes on for half a second after it was last told to: said again as long as a slider says so. In the
+    // background a page is not looked at - its sliders go back to 0, and the duck stands.
+    const stand = () => { for (const r of [el.rbVx, el.rbVy, el.rbWz]) { r.value = 0; el[r.id + "Out"].textContent = "0"; } };
+    let said = true;
+    clearInterval(this.twistTimer);
+    this.twistTimer = setInterval(async () => {
+      if (!this.walking || this.watching || !said || !twist().some(v => v)) return;
+      said = false;
+      try { await this.call("walk", {on: 1, twist: twist()}); } finally { said = true; }
+    }, 150);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) stand(); });
     for (const r of [el.rbYaw, el.rbPitch]) r.oninput = () => { el[r.id + "Out"].textContent = r.value; if (this.walking) this.call("look", {yaw: +el.rbYaw.value, pitch: +el.rbPitch.value, hold: -1}); };
     el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
-    el.rbWalkStop.onclick = () => { for (const r of [el.rbVx, el.rbVy, el.rbWz]) { r.value = 0; el[r.id + "Out"].textContent = "0"; } this.act("walk", {on: 0}); };
+    el.rbWalkStop.onclick = () => { stand(); this.act("walk", {on: 0}); };
     el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
     el.rbPickup.onchange = () => this.act("pickup", {pickup: el.rbPickup.value});
     el.rbBtScan.onclick = async () => {
@@ -868,7 +885,6 @@ export class RobotPanel {
       el.rbBtList.innerHTML = r.ok ? r.devices.map(d => `<div class="rb-found"><b>${escHtml(d.name)}</b><span class="dim">${escHtml(d.mac)}</span><button class="btn small" data-btpair="${escHtml(d.mac)}" type="button">${tr("Pair")}</button></div>`).join("") : `<p class="tr-note bad">${escHtml(r.error)}</p>`;
     };
     el.rbPadCheck.onclick = () => this.act("pad_state", {}, r => { el.rbPadInfo.textContent = r.connected ? `${r.name} · ${r.axes.join(" ")} · ${r.buttons}` : tr("No pad on the duck"); });
-    el.rbAuto.onchange = () => this.act("autonomous", {on: el.rbAuto.checked});
     el.rbPad.onchange = () => (el.rbPad.checked ? this.padOn() : this.padOff());
     el.rbBeak.onclick = () => { this.beak = !this.beak; this.act("mouth", {open: this.beak ? 1 : 0}); };
     el.rbQuack.onclick = () => this.act("quack");
@@ -935,7 +951,7 @@ export class RobotPanel {
         if (id === "ssh") this.act("ssh_keys", {}, r => this.renderKeys(r));
         if (id === "ai") this.act("ai_config", {}, r => { const c = r.config; el.rbAiUrl.value = c.url || ""; el.rbAiModel.value = c.model || ""; el.rbAiSpeak.checked = !!c.speak; el.rbAiKey.placeholder = c.key ? tr("set") : ""; });
       });
-    const step = (what, more = {}) => this.act("guide", {do: what, step: this.last?.guide?.step, ...more}, r => { if (this.last) this.last.guide = r.guide; this.calibShown(r.guide); });
+    const step = (what, more = {}) => { this.guides(what === "stop" ? "" : this.address); return this.act("guide", {do: what, step: this.last?.guide?.step, ...more}, r => { if (this.last) this.last.guide = r.guide; this.calibShown(r.guide); }); };
     el.rbCalVoice.checked = robotStore.get(CALIB_VOICE) !== "0";
     el.rbCalVoice.onchange = () => { robotStore.set(CALIB_VOICE, el.rbCalVoice.checked ? "1" : "0"); if (!el.rbCalVoice.checked) globalThis.speechSynthesis?.cancel(); };
     el.rbCalOk.onclick = () => { const on = !!this.last?.guide?.active; if (!on) this.speak(" "); step(on ? "ok" : "start"); };   // (a phone speaks only after a tap began it)
@@ -1297,14 +1313,14 @@ export class RobotPanel {
     const old = !!this.info && !("guide" in this.info);   // (a duck whose software does not know it yet)
     const name = c?.id != null ? ROBOT_NAMES[ROBOT_IDS.indexOf(c.id)] : "";
     const total = (c?.order?.length || 15) + 6, done = c?.confirmed?.length || 0;
-    const at = {lift: 1, joint: done + 2, closing: done + 2, held: done + 2, table: total - 4, still: total - 4, tilt: total - 3 + ["fwd", "back", "left", "right"].indexOf(c?.tilt), ask: total}[phase];
+    const at = {lift: 1, joint: done + 2, closing: done + 2, held: done + 2, table: total - 4, still: total - 4, tilt: total - 3 + ["fwd", "back", "left", "right"].indexOf(c?.tilt), ask: total, writing: total}[phase];
     let say = {
       idle: "Press the button, then hold the duck by its head in the air. After ten seconds every joint freezes where it hangs. Then you set one joint after the other.",
       lift: "Hold the duck by its head in the air and let its legs hang.",
       joint: CALIB_JOINTS[name], closing: "Hold it like this ...",
       held: "It is stiff now. Does it stand as in the picture? Correct it with − and +, or set it again.",
       table: "Put the duck on the table and hold it lightly by its head. Do both soles lie flat? If not, tap the joint below and set it again.",
-      still: "Hold it still ...", tilt: CALIB_TILTS[c?.tilt], ask: "One thing is unusual:",
+      still: "Hold it still ...", tilt: CALIB_TILTS[c?.tilt], ask: "One thing is unusual:", writing: "It is being written: leave the duck as it is.",
       done: "Calibrated. The duck can walk now: press Start.", failed: "Not calibrated, nothing was changed.",
     }[phase] || "";
     say = old ? tr("Install the update above first: this duck's software does not know the guided calibration yet.") : tr(say);
@@ -1323,7 +1339,7 @@ export class RobotPanel {
     el.rbCalFine.hidden = phase !== "held";
     el.rbCalDeg.textContent = phase === "held" ? `${c.fine_deg > 0 ? "+" : ""}${(c.fine_deg || 0).toLocaleString(document.documentElement.lang || "en", {minimumFractionDigits: 2, maximumFractionDigits: 2})}°` : "";
     el.rbCalOk.textContent = tr({joint: "Make it fast", held: "Fits, next", table: "Fits, next", tilt: "OK", ask: "Right so, save", failed: "Start again", done: "Calibrate again"}[phase] || "Start the calibration");
-    el.rbCalOk.hidden = ["lift", "closing", "still"].includes(phase) || old;
+    el.rbCalOk.hidden = ["lift", "closing", "still", "writing"].includes(phase) || old;
     el.rbCalOk.disabled = !this.info || !!this.watching;
     el.rbCalAgain.hidden = !["held", "ask", "tilt"].includes(phase);
     el.rbCalAgain.textContent = tr(phase === "held" ? "Set it again" : "Back to the table");
@@ -1349,6 +1365,14 @@ export class RobotPanel {
     // (written by the duck itself: the page's copy of the file and the steps' ticks follow)
     if (phase === "done" && this.calibPhase && this.calibPhase !== "done") this.call("calibration").then(r => { if (r.ok) { this.fileShown(r); this.renderRows(true); } this.system(); });
     this.calibPhase = phase;
+  }
+
+  guides(address) {
+    try {
+      if (address === undefined) return sessionStorage.getItem(ROBOT_GUIDES);
+      if (address) sessionStorage.setItem(ROBOT_GUIDES, address); else sessionStorage.removeItem(ROBOT_GUIDES);
+    } catch { /* no storage: the button on the card takes the controls */ }
+    return null;
   }
 
   speak(text) {
