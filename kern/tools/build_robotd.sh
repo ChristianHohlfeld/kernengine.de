@@ -49,7 +49,7 @@ for f in "${sources[@]}"; do
   o="$obj/cpp/$(echo "$rel" | tr '/' '_').o"; objects+=("$o")
   extra=()
   case "$f" in */tools/kern_robotd.cpp|*/src/robot/*) extra=("${own[@]}") ;; esac
-  if stale "$o" "$f"; then run "$cxx" "${flags[@]}" ${extra[@]+"${extra[@]}"} -c "$f" -o "$o"; fi
+  if stale "$o" "$f" || { [[ "$f" == */tools/kern_robotd.cpp ]] && [[ "$root/tools/motion_interlock.h" -nt "$o" ]]; }; then run "$cxx" "${flags[@]}" ${extra[@]+"${extra[@]}"} -c "$f" -o "$o"; fi
 done
 # (which build it is: always compiled, never an object from before)
 read -r build_sha build_version build_date <<< "$("$root/tools/build_version.sh")"

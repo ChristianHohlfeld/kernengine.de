@@ -21,6 +21,7 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -35,13 +36,26 @@ using kern::u8;
 using kern::u32;
 using kern::json::Value;
 
+/// The lock this thread holds and gives back while an outside program runs (Daemon::outside); null in the control loop.
+inline thread_local std::mutex* given_back = nullptr;
+struct GiveBack {
+  std::mutex* m = given_back;
+  GiveBack() { if (m) m->unlock(); }
+  ~GiveBack() { if (m) m->lock(); }
+};
+
 /// Runs argv[0] with its arguments (no shell), stdin from `input`, stdout (and stderr) into `out`; the
 /// exit status, or -1 when it could not start or ran past `seconds` (then it is killed).
 inline i32 run(const std::vector<std::string>& argv, std::string& out, f64 seconds = 10, const std::string& input = std::string(), bool merge_err = true) {
   out.clear();
+  const GiveBack others_go_on;
+  // (made before the fork: the child of a program with several threads must not allocate)
+  std::vector<char*> args;
+  for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+  args.push_back(nullptr);
   int in_pipe[2], out_pipe[2];
-  if (pipe(in_pipe) != 0) return -1;
-  if (pipe(out_pipe) != 0) { close(in_pipe[0]); close(in_pipe[1]); return -1; }
+  if (pipe2(in_pipe, O_CLOEXEC) != 0) return -1;
+  if (pipe2(out_pipe, O_CLOEXEC) != 0) { close(in_pipe[0]); close(in_pipe[1]); return -1; }
   const pid_t pid = fork();
   if (pid < 0) return -1;
   if (pid == 0) {
@@ -50,9 +64,6 @@ inline i32 run(const std::vector<std::string>& argv, std::string& out, f64 secon
     if (merge_err) dup2(out_pipe[1], 2);
     else { int nul = open("/dev/null", O_WRONLY); dup2(nul, 2); }
     close(in_pipe[1]); close(out_pipe[0]);
-    std::vector<char*> args;
-    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
-    args.push_back(nullptr);
     execvp(args[0], args.data());
     _exit(127);
   }

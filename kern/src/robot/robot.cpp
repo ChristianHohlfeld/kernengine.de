@@ -53,9 +53,16 @@ bool Robot::read(Sensors& out) {
   const std::vector<u8> ids = state_ids(Span<const u8>(kJointIds), imu_place_);
   const std::size_t board_at = imu_place_ == ImuPlace::first ? 0 : static_cast<std::size_t>(kJoints);
   const std::size_t servos_at = imu_place_ == ImuPlace::first ? 1 : 0;
-  if (speed_unit_ == 0) {
-    Reply ph = bus_.read(kJointIds[0], kRegPhase, 1);
-    if (ph.ok()) speed_unit_ = (ph.params[0] & 0x04) ? 1.0 : 50.0;
+  // (each servo's own: two that are set differently count their speed in units fifty times apart. One whose unit is not
+  // known yet has no speed, and a tick without it is no tick)
+  if (!units_known_) {
+    const std::vector<Reply> ph = bus_.sync_read(Span<const u8>(kJointIds), kRegPhase, 1);
+    units_known_ = true;
+    for (i32 i = 0; i < kJoints; ++i) {
+      const Reply& one = ph[static_cast<std::size_t>(i)];
+      if (one.ok() && !one.params.empty()) speed_unit_[i] = (one.params[0] & 0x04) ? 1.0 : 50.0;
+      if (speed_unit_[i] == 0) units_known_ = false;
+    }
   }
   const f64 asked_ms = bus_.wire().now_ms();
   std::vector<Reply> r = bus_.sync_read(Span<const u8>(ids), kRegPresent, kStateLen);
@@ -67,14 +74,20 @@ bool Robot::read(Sensors& out) {
   bool all = out.imu_ok;
   for (i32 i = 0; i < kJoints; ++i) {
     const Reply& rep = r[servos_at + static_cast<std::size_t>(i)];
-    out.joint_ok[i] = rep.ok();
-    if (!rep.ok()) { all = false; continue; }
+    out.joint_ok[i] = rep.ok() && speed_unit_[i] != 0;
+    out.faults[i] = 0;
+    if (!out.joint_ok[i]) { all = false; continue; }
     const JointCalibration* j = cal_.joint(kJointIds[i]);
     const ServoState s = decode_state(rep.error, Span<const u8>(rep.params));
+    out.raw[i] = s;
+    out.faults[i] = servo_faults(s) & ~kFaultEncoder;
+    // (a servo that says its encoder is at fault says an angle nobody measured)
+    if (servo_faults(s) & kFaultEncoder) { out.joint_ok[i] = false; all = false; continue; }
     out.positions[i] = raw_to_rad(*j, s.pos);
-    out.velocities[i] = j->direction * s.speed * (speed_unit_ ? speed_unit_ : 1.0) * (kTau / 4096.0);
+    out.velocities[i] = j->direction * s.speed * speed_unit_[i] * (kTau / 4096.0);
     out.currents_ma[i] = std::fabs(s.current_ma);
     out.volts[i] = s.volt;
+    out.load[i]=s.load; out.temp[i]=s.temp; out.moving[i]=s.moving; out.error[i]=rep.error;
   }
   return all;
 }
@@ -115,16 +128,31 @@ std::vector<u8> Robot::arm(Span<const u8> ids, Gains g) {
     for (u8 id : todo) if (cur[id] != want) still.push_back(id);
     todo = still;
   }
-  std::vector<u8> bad;
+  std::vector<u8> bad, ready;
   for (u8 id : all) {
     if (cur[id] != want) { bad.push_back(id); continue; }
-    // the goal onto the present reading first: the torque comes on where the joint is (no jump)
-    Reply p = bus_.read(id, kRegPresent, 2);
-    if (!p.ok()) { bad.push_back(id); continue; }
-    const i32 raw = sign15(static_cast<u32>(p.params[0] | p.params[1] << 8));
-    bus_.write_u16(id, kRegGoal, enc15(raw));
-    bus_.write_u8(id, kRegTorque, 1);
+    // the goal onto the present reading first: the torque comes on where the joint is (no jump). Read back, for a write
+    // the bus dropped would leave the goal of last time, and the joint would jump there.
+    bool there = false;
+    for (i32 attempt = 0; attempt < 3 && !there; ++attempt) {
+      const Reply p = bus_.read(id, kRegPresent, 2);
+      if (!p.ok() || p.params.size() < 2) continue;
+      const u16 goal = enc15(sign15(static_cast<u32>(p.params[0] | p.params[1] << 8)));
+      bus_.write_u16(id, kRegGoal, goal);
+      const Reply g = bus_.read(id, kRegGoal, 2);
+      there = g.ok() && g.params.size() == 2 && (g.params[0] | g.params[1] << 8) == goal;
+    }
+    if (there) ready.push_back(id); else bad.push_back(id);
   }
+  if (!bad.empty()) return bad;   // (all or none: not one of them is switched on)
+  for (i32 attempt = 0; attempt < 3 && !ready.empty(); ++attempt) {
+    for (u8 id : ready) bus_.write_u8(id, kRegTorque, 1);
+    const std::vector<Reply> on = bus_.sync_read(Span<const u8>(ready), kRegTorque, 1);
+    std::vector<u8> still;
+    for (std::size_t k = 0; k < ready.size(); ++k) if (!on[k].ok() || on[k].params.empty() || on[k].params[0] != 1) still.push_back(ready[k]);
+    ready = still;
+  }
+  bad = ready;
   return bad;
 }
 
