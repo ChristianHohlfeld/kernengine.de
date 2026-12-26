@@ -352,7 +352,7 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 
 ## Strang Blueprints und SpawnCity
 
-Zuletzt fortgeschrieben am 25.12.2026 für Stadtmaterialien und Wetterwiese. Was hier steht, ist gemessen oder im Code nachgesehen.
+Zuletzt fortgeschrieben am 26.12.2026 für Material-Drops im Studio. Was hier steht, ist gemessen oder im Code nachgesehen.
 
 ### Was Kern ist und was gilt
 
@@ -370,6 +370,12 @@ Zuletzt fortgeschrieben am 25.12.2026 für Stadtmaterialien und Wetterwiese. Was
 
 ### Stand
 
+- Material-Drops im Studio (26.12.2026). Die Perspektive trifft bis zur hinteren Schnittebene
+  (vorher nur 1800 m). Gesperrte Flächen und der Weltboden schützen die Teile dahinter vor Drops.
+  `kern/tests/e2e/city_material_e2e.mjs` prüft in Chromium mit Maus und emuliertem Touch die Farben
+  von Gebäude, Straße und zwei Bäumen, Undo/Redo und das Wiederöffnen einer heruntergeladenen
+  `.klevel`-Datei. Die Grenzfälle für Entfernung und Sperre laufen mit der Maus und nativ.
+  Ein echtes Touchgerät und die vollständige CI stehen noch aus.
 - Material auf Teilen einer generierten Stadt (25.12.2026). Der Treffer behält das Quellobjekt aus
   Dreieck oder Instanz. `city_batches` trennt bemalte Teile, `city.materials` speichert ihre Presets.
   Finger ziehen die Kugel, am Text scrollt die Liste. Native Tests decken Straße, Gebäude und Baum ab.

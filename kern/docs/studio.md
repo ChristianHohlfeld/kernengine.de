@@ -82,6 +82,9 @@ Objekt und bleiben. Texturen für Relief und Rauheit hat ein Material nicht.
 
 Auf dem Telefon die Materialkugel ziehen. Am Text oder zwischen den Kugeln scrollt die Liste.
 Bei einer prozeduralen Stadt zuerst das Objekt im Bild antippen oder die Kugel direkt darauf ziehen.
+Der Drop trifft die vorderste Fläche zwischen den beiden Schnittebenen der Kamera. Liegt ein
+gesperrter Actor oder der Weltboden davor, bleibt das Material dahinter unverändert. Bei der
+normalen Auswahl kann man weiterhin durch gesperrte Actors hindurch auswählen.
 Die Auswahl im Outliner benennt nur die ganze Stadt. Ein Treffer gilt für ein Gebäude, einen Baum
 (Stamm und Krone), die Gehwegplatte eines Blocks oder einen ganzen Straßenzug einschließlich seiner
 Fortsetzung über die Kreuzungen. Die Kreuzungsfläche gehört zur Straße in Y-Richtung.
