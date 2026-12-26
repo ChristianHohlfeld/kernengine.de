@@ -11,7 +11,7 @@ Laufen auf einem selbst trainierten Netz. Jeder Schritt nennt, wo die Einzelheit
 | 3. Zusammenbauen | Anleitung der Replik | steht |
 | 4. Kern auf die Ente | ein Befehl auf der Radxa | Panel verbindet |
 | 5. Einrichten | Panel: Richtung, Nullpunkte, IMU | Start-Checkliste grün |
-| 6. Wiegen | Küchenwaage, `kern/tools/ente-gewicht.sh 812` | Gewicht im Dauerauftrag |
+| 6. Wiegen, ganz und an den Zehen | Küchenwaage, Panel → „Gewogen“ | Schwerpunkt passt zum Netz |
 | 7. Servo nachmessen (empfohlen) | `kern_robotd --messfahrt` | Urteil `FITS` |
 | 8. Trainieren | Kern Studio → Lehrer, auf mag | ein Netz besteht mags Prüfung |
 | 9. Netz auf die Ente | Panel oder Datei | Daemon meldet das Netz |
@@ -97,30 +97,38 @@ hängt; nichts hier lässt sie laufen.
 6. **Not-Aus ausprobieren**: „Alle halten“, dann „Alle loslassen“ – alle Servos werden sofort weich
    und bleiben es, bis wieder gehalten wird („5 Not-Aus ausprobiert“). Diesen Knopf ab jetzt blind finden.
 
-## 6. Wiegen
+## 6. Wiegen: wie schwer, und wo das Gewicht sitzt
 
-Die fertige Ente **mit Akku** auf die Küchenwaage (Gramm genau). Das eingebaute velstand ist für 0,82 kg
-trainiert und besteht die Prüfung von 0,75 bis 0,90 kg; bei 1,00 kg nicht mehr (docs/walker.md, „velstand für
-die HD-1910“). Liegt die Ente darin, läuft sie auf dem eingebauten Netz; darüber erst nach dem Nachtraining. Dann **ein Befehl**, in einem Checkout
-des Repositorys mit eingeloggtem `gh` (auf mag: `~/kernengine-work`):
+Beides mit einer Küchenwaage, im Roboter-Panel unter „Erster Start“ → **Gewogen**. Zu zerlegen ist nichts, und einzutragen
+ist es nur dort: Panel und Lehrer nehmen dieselben zwei Zahlen.
 
-```
-kern/tools/ente-gewicht.sh 812
-```
+1. **Das Ganze:** die fertige Ente mit Akku auf die Waage, die Gramm eintragen.
+2. **Wo es sitzt:** „Stehposition halten“ – die Ente bleibt steif. Neben die Waage ein gleich hohes Buch, auf beide quer
+   einen Stift, die Waage auf 0. Die Ente auf beide Stifte stellen: vorn die Fußspitzen auf den Stift der Waage, hinten das
+   Fußende auf den Stift des Buchs. Nicht berühren, ablesen, eintragen, „Speichern“, solange sie dort steht.
 
-(Gramm, oder `0.812` in kg.) Der Befehl trägt `"robotMass": 0.812` in den Dauerauftrag
-(`kern/tools/mag-auftrag.json`) ein, öffnet einen Pull Request, wartet auf dessen Prüfungen (rund 50
-Minuten) und mergt ihn. mag holt das Release von selbst und trainiert für genau dieses Gewicht weiter –
-**vom Stand des laufenden Trainings, nicht von null** (docs/lehrer-mag.md, „Weiter statt von null“).
-Von Hand ist es dieselbe eine Zeile in der Datei, nach `"servo": "hd1910",`:
+Daraus rechnet Kern den Schwerpunkt (`game::duck_balance`): Die Sohle ist 54 mm lang, 1 mm sind 14,5 g. Wie schief die
+Ente dabei steht, nimmt der Daemon aus ihrem Lagesensor und rechnet es heraus (1° macht 35 g). Er nimmt die Zahl nur an, wenn
+sie steif in der Stehposition ist, höchstens 5° schief und der Schwerpunkt höchstens 2,5 cm neben dem des Modells. Auf
+etwa 3 mm genau ist das, geschätzt: Die Stifte liegen auf 1–2 mm richtig, der Lagesensor auf rund 1°. Gemessen wird nur vorn
+und hinten; wie hoch das Gewicht sitzt und ob es links oder rechts mehr ist, nicht. Der Unterschied zum Modell wird ganz dem
+Rumpf zugeschrieben, weil dort Akku und Board sitzen.
 
-```
-"robotMass": 0.812,
-```
+**Darauf kommt es an** *[gemessen 26.12.2026, simuliert, 0,782 kg, `kern_lehrer --eval … --task velstand --masse 0.782 --zehen …`]*:
 
-Ohne sie trainiert mag mit einem Gewicht zwischen 782 g und 820 g, je Roboter gezogen
-(docs/kalibrierung.md, „Das Gewicht“). Liegt das gewogene Gewicht in diesem Bereich, taugt auch ein Netz
-von davor für die ersten Schritte (Schritt 10); das Netz für genau dieses Gewicht kommt nach.
+| Schwerpunkt gegen das Modell | eingebautes velstand |
+|---|---|
+| 12 bis 8 mm weiter hinten | läuft höchstens 0,12 m/s bei 0,3, 9 bis 3 von 32 Stürzen, kommt aus Rücken- und Seitenlage nicht hoch |
+| 6 und 4 mm weiter hinten | läuft 0,06 und 0,08 m/s, steht in 56 und 57 von 64 auf |
+| **2 mm weiter hinten bis 6 mm weiter vorn** | **besteht**: 0,17 bis 0,25 m/s, höchstens 2 von 32 Stürzen |
+| 8 und 10 mm weiter vorn | 4 und 5 von 32 Stürzen |
+| 12 und 15 mm weiter vorn | 15 und 26 von 32 Stürzen |
+
+Ein Akku von 100 g, 3 cm weiter hinten, macht knapp 4 mm. Liegt der Schwerpunkt außerhalb, sagt das Panel, um wie viel 100 g
+in der Ente zu verschieben sind. Das ist der schnellste Weg. Geht es nicht: **„Für diese Ente trainieren“** (Schritt 8). Ob ein
+Training einen weit verschobenen Schwerpunkt ausgleicht, ist nicht gemessen.
+
+Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).
 
 ## 7. Servo nachmessen (empfohlen, vor dem ersten Lauf auf dem Boden)
 
@@ -167,19 +175,20 @@ Prüfung, nicht dem Servo.
 19 500; geprüft: steht, läuft 0,240 m/s bei 0,3, dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten
 Episoden). mag trainiert zurzeit nicht (docs/lehrer-mag.md, „Der Dauerauftrag“).
 
-Neu trainiert wird nur, wenn Schritt 7 es verlangt: Passt `hd1910` nicht zu den eigenen Servos, wird für
-das passende Servomodell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`) mit dem gewogenen Gewicht
-trainiert – **im Studio**:
+Neu trainiert wird nur, wenn Schritt 6 oder 7 es verlangt – **im Studio**:
 
-1. Kern Studio → **Lehrer** → „2 · Trainieren“ → **Wo: Auf mag** (mags Adresse einmal eintragen).
-2. **Was: Laufen (Pollens Rezept)**.
-3. **Roboter des Trainings:** die Servos wählen und das Gewicht in kg eintragen. Ein eigener Servo steht
-   zur Wahl, sobald sein Profil eingecheckt und auf mag angekommen ist.
-4. „Endet, wenn seine Netze mags Prüfung bestehen“ (3 in Folge) und „Geht von mags weitestem Training …
-   weiter“ bleiben angehakt: Die 50 000 Iterationen sind nur die Obergrenze, und das Training beginnt nicht
-   von null, wenn mag schon eines derselben Aufgabe und Servos hat.
-5. **Start.** Das Training läuft auf mag weiter, auch wenn das Studio geschlossen wird; beim nächsten Öffnen
-   findet der Lehrer es wieder. Das Laufnetz läuft mit jedem Checkpoint auf der Testbühne vor.
+- **Der Schwerpunkt passt nicht (Schritt 6):** im Roboter-Panel „Für diese Ente trainieren“. Der Lehrer öffnet sich fertig
+  eingestellt: auf mag, „Das eine Netz: läuft, steht, steht auf“ (velstand, darauf läuft die Ente), HD-1910, das Gewicht und
+  was davon an den Fußspitzen steht. Prüfen, **Start.** Hat das Netz bestanden, schickt es „Als Laufnetz auf die echte Ente“
+  dorthin.
+- **Das Servomodell passt nicht (Schritt 7):** dieselben Felder von Hand. Unter „Was“ das Netz, unter „Servos“ das passende
+  Modell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`; es steht zur Wahl, sobald sein Profil eingecheckt und auf mag
+  angekommen ist).
+
+mags Adresse trägt man einmal ein. „Endet, wenn seine Netze mags Prüfung bestehen“ (3 in Folge) und „Geht von mags weitestem
+Training … weiter“ bleiben angehakt: Die Iterationen sind nur die Obergrenze, und das Training beginnt nicht von null, wenn
+mag schon eines derselben Aufgabe und Servos hat. Es läuft auf mag weiter, auch wenn das Studio geschlossen wird; beim nächsten
+Öffnen findet der Lehrer es wieder.
 
 Was das Panel im Einzelnen anbietet: docs/studio.md, „Der Lehrer“; was der Job trägt: docs/lehrer-mag.md,
 „Aus dem Studio“. Der Dauerauftrag (`kern/tools/mag-auftrag.json`) bleibt der Weg für Folgen, die ohne

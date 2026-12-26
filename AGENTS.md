@@ -273,8 +273,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`kern_lehrer --eval`: velstand 0,219 m/s, 1 von 32 Stürzen, auf 64 von 64; Laufen 0,241 m/s, 0 von 32; Aufstehen 64 von
    64): Ein Nachtraining braucht es deshalb nicht. Ob der Lerner nun besser lernt, ist nicht gemessen (43 Runden mit 128
    Enten: kein Unterschied). mag baut den neuen Trainer von selbst; beide Stufen sind beendet, es beginnt nichts.
-   **Offen:** die Massen je Teil. Das Modell verteilt das Mehrgewicht über die Servos, nicht dorthin, wo Akku und Board
-   sitzen; dafür braucht es Chris' Waage (Kopf, Rumpf mit Akku, ein Bein) und den Schwerpunkt des Rumpfs.
+   **Wo das Gewicht sitzt** (26.12.2026; Chris: „Wo gebe ich das ein? … damit das Training wirklich genau funktioniert“): zwei
+   Zahlen einer Küchenwaage im Panel (ganz, und unter den Fußspitzen der steifen Ente) geben den Schwerpunkt
+   (`ServoProfile::robot_toes`, `game::duck_balance`, Daemon `weight {toes_kg}`), „Für diese Ente trainieren“ stellt den Lehrer
+   damit ein (`useRobot`; mag: `robotToes`, `kern_lehrer --zehen`). velstand steht im Lehrer jetzt zur Wahl; ein velstand-Lauf auf
+   mag war dort bis dahin „Invalid MAG job“. Gemessen: Das eingebaute velstand besteht nur von 2 mm hinter bis 6 mm vor
+   dem Schwerpunkt des Modells (`kern/docs/eigene-ente.md`, Schritt 6) – auf Chris' Ente vor dem ersten Start messen.
+   Offen: ob ein Training einen weit verschobenen Schwerpunkt ausgleicht; die Höhe des Schwerpunkts wird nicht gemessen.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent
