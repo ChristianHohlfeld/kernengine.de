@@ -268,6 +268,11 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    laufen und speichert die Differenz je Gelenk und Achse; Schritt 3, die Position im Raum von außen (Kamera und
    Marker), verbunden mit IMU und Gelenken. Die echte Ente bleibt aus, bis Schritt 2 an der virtuellen läuft.
 
+9. M18 (26.12.2026): Optionaler Bewegungs-Interlock im Daemon, beschrieben in
+   `kern/docs/roboter.md`. Virtueller Bus mit beiden IMU-Positionen, Freigabe und Sperrfällen
+   in `kern/tests/interlock`. Der echte Roboter bleibt aus. Zeitverhalten, mechanische Grenzen,
+   Abschaltung und Wiederanlauf müssen am gesicherten Prüfstand nachgewiesen werden.
+
 ## Renderer im Studio und im Spiel (25.12.2026)
 
 - Sonne und Punktlichter verwenden dieselbe GGX-Funktion. Die Himmelsreflexion berücksichtigt
