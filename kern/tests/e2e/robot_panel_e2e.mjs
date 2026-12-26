@@ -72,7 +72,7 @@ const browser = await chromium.launch({args: ["--use-gl=angle", "--use-angle=swi
 const ctx = await browser.newContext({viewport: {width: 1280, height: 800}});
 const page = await ctx.newPage();
 const errors = [];
-page.on("pageerror", e => errors.push(e.message));
+page.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
 /// Kern Studio is up on `pg` (window.KernStudio) - and when it is not within three minutes, the test says what the
 /// page did meanwhile: where it went, what it asked for and never got an answer to, what it logged, what it shows.
 /// (A page from the network that never started was seen once on the CI, with nothing to tell why.)
@@ -147,7 +147,7 @@ check(await until(async () => (await steps()).length >= 10), "connected: the duc
 s = await steps();
 check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined), "installing and connecting are ticked");
 check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Motion allowed", "Gamepad", "Emergency stop tried",
-      "Stood", "Walked a few steps", "Weighed", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
+      "Weighed", "Stood", "Walked a few steps", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
 check(s.filter(x => x.next).length === 1, "exactly one step is the next");
 check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
 c = await card();
@@ -313,9 +313,30 @@ await page.click("#rbWeightSave");
 check(await until(async () => /between 0\.5 and 1\.5/.test(await page.locator("#toast").textContent())), "84 kg is refused, with the reason");
 await page.fill("#rbWeight", "0,843");   // (a German comma)
 await page.click("#rbWeightSave");
-check(await until(async () => (await step("Weighed")).done, 15000), "the weight gets its tick");
-const text = await page.$eval("#rbStart", e => e.textContent);
-check(/\+23 g \(2\.8 %\)/.test(text) && await page.$eval("#rbWeight", e => e.value) === "0.843", "the difference to the trained weight is said: +23 g (2.8 %)");
+check(await until(async () => /\+23 g \(2\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
+      "the difference to the trained weight is said: +23 g (2.8 %) - and where it sits is still open");
+// Where it sits: with the same scale under the front of its feet, the duck stiff in its standing pose. The step leads through it
+// with a picture; what came of it is said in millimetres, with what to do - and the training for this duck is one press away.
+check(await page.locator("#rbStart svg.rb-balance").isVisible() && (await page.$$eval("#rbStart .rb-how li", l => l.length)) >= 4, "how to measure it, with a picture");
+await page.fill("#rbWeight", "782");   // (grams, as the scale says them)
+await page.click("#rbWeightSave");
+check(await until(async () => await page.$eval("#rbWeight", e => e.value) === "782", 15000), "782 g is taken as grams");
+await page.click("#rbToesHold");
+check(await until(async () => /stiff in its standing pose/i.test((await card()).state) || /standing pose/i.test((await card()).state), 30000), "the step makes it stiff itself (" + (await card()).state + ")");
+await page.fill("#rbToes", "224");
+check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
+const told = await page.$eval("#rbBalance", e => e.textContent);
+check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
+check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
+await page.click("#rbTrain");
+check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
+      await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
+      "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
+await page.click("#trainerClose");
+await page.click("#rbFree");   // (and out of the pose again: released, then held where it is)
+check(await until(async () => /limp|released/i.test((await card()).state), 15000), "released again (" + (await card()).state + ")");
+await page.$eval("#rbHoldAll", b => b.click());
+check(await until(async () => /^Stands still/.test((await card()).state), 20000), "and held where it is (" + (await card()).state + ")");
 
 // The gamepad is optional: it is never the step that holds the others up.
 s = await steps();
@@ -371,7 +392,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   // on the board itself (where Tailscale Serve hands the tailnet's devices on): no key, nothing to type
   const board = await ctx.newPage();
   watched(board);
-  board.on("pageerror", e => errors.push(e.message));
+  board.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   const refused = [];   // what the duck's page asked the duck for and did not get
   board.on("response", r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await board.goto(`http://127.0.0.1:${p}/?lang=en`);
@@ -401,7 +422,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     const far = await browser.newContext({viewport: {width: 1280, height: 800}});
     const plain = await far.newPage();
     watched(plain);
-    plain.on("pageerror", e => errors.push(e.message));
+    plain.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await plain.goto(`http://${mine}:${p}/?lang=en`);
     await studioUp(plain, "the duck's page from the network, without its key");
     check(await until(async () => /This duck asks for its key/.test(await plain.locator("#rbStatus").textContent().catch(() => ""))) && await plain.locator("#rbKey").isVisible(),
@@ -428,7 +449,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     const fresh = await browser.newContext({viewport: {width: 390, height: 780}});
     const phone = await fresh.newPage();
     watched(phone);
-    phone.on("pageerror", e => errors.push(e.message));
+    phone.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await phone.goto(`http://${mine}:${p}/?lang=en#key=${key}`);
     await studioUp(phone, "the duck's link on a phone");
     check(await connected(phone), "the installer's link on a new device (a phone's size): connected, nothing typed");
@@ -449,7 +470,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   {
     const hand = await browser.newContext({viewport: {width: 390, height: 844}, hasTouch: true, isMobile: true});
     const pg = await hand.newPage();
-    pg.on("pageerror", e => errors.push(e.message));
+    pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await pg.addInitScript(() => {
       window.screenHeld = 0; window.spoken = [];
       const lock = () => { const l = new EventTarget(); ++window.screenHeld; l.release = async () => { --window.screenHeld; l.dispatchEvent(new Event("release")); }; return l; };
@@ -559,7 +580,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   {
     const small = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
     const pg = await small.newPage();
-    pg.on("pageerror", e => errors.push(e.message));
+    pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
     await pg.goto(`http://127.0.0.1:${p}/?lang=en`);
     await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
     await connected(pg);
@@ -620,7 +641,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   const phone = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true});
   await phone.route("https://updates.invalid/**", r => r.fulfill({status: 200, contentType: "application/json", headers: {"Access-Control-Allow-Origin": "*"}, body: JSON.stringify(published)}));
   const pg = await phone.newPage();
-  pg.on("pageerror", e => errors.push(e.message));
+  pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   const open = async () => {
     await pg.goto(`${base}/generated/studio.html?robot=127.0.0.1:${http}&lang=de`);
     await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
@@ -678,7 +699,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
     return r.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({sha: theirs})});
   });
   const pg = await fresh.newPage();
-  pg.on("pageerror", e => errors.push(e.message));
+  pg.on("pageerror", e => errors.push(String(e.stack || e.message).split("\n").slice(0, 4).join(" | ")));
   await pg.goto(`${base}/generated/studio.html?lang=de`);
   await pg.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
   await pg.evaluate(() => window.KernStudio.robot.toggle(true));

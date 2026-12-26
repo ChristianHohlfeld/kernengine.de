@@ -266,6 +266,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Episode (genau wie rsl_rl 5.0.1, das Pollen nutzt), und in der Simulation der Neustart nach dem Aufstellen (Pollens
    Daemon). Geprüft an der virtuellen Ente; **an der echten ist davon nichts gelaufen**. Hängt das ganze Board, lässt
    niemand los: Schalter in die Akkuleitung.
+   **Fest und frei nur mit Rückmeldung** (26.12.2026, zwei Punkte aus der nächsten Prüfung, am Code bestätigt): Das
+   Freigeben eines Gelenks bei der Kalibrierung und jedes Festmachen waren je ein Paket ohne Nachlesen. Jetzt liest der
+   Daemon Register 40 zurück und sagt es bis zu dreimal (`ServoOps::hold`, `free`); ein Gelenk, das nicht loslässt, wird
+   niemandem zum Drehen gegeben. `torque_on_aligned` bleibt Byte für Byte die des Studios. Geprüft an der virtuellen Ente
+   (`virtual_stuck`) und mit verlorenen Paketen am Bus (`robot_on_and_off_are_what_reads_back`), an der echten nicht.
+   Vor dem ersten Start Pflicht: Schalter in der Akkuleitung, jede Zelle einzeln gemessen, Not-Aus ausprobiert, Gewicht
+   gemessen, gegen Umfallen gesichert (`kern/docs/eigene-ente.md`, Schritt 10).
    **Training wie bei Pollen** (26.12.2026, aus denselben Prüfungen): Der Encoderfehler wirkt auf Beobachtung und Ziel
    (mjlab `JointPositionAction`), der Lerner vergleicht mit der Policy, die gehandelt hat (rsl_rl `PPO.act`), die IMU ist so
    spät wie gezogen, der ONNX-Leser lehnt ab, was er nicht rechnet, und jedes Netz des Lehrers läuft auf der Ente wie
@@ -273,8 +280,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`kern_lehrer --eval`: velstand 0,219 m/s, 1 von 32 Stürzen, auf 64 von 64; Laufen 0,241 m/s, 0 von 32; Aufstehen 64 von
    64): Ein Nachtraining braucht es deshalb nicht. Ob der Lerner nun besser lernt, ist nicht gemessen (43 Runden mit 128
    Enten: kein Unterschied). mag baut den neuen Trainer von selbst; beide Stufen sind beendet, es beginnt nichts.
-   **Offen:** die Massen je Teil. Das Modell verteilt das Mehrgewicht über die Servos, nicht dorthin, wo Akku und Board
-   sitzen; dafür braucht es Chris' Waage (Kopf, Rumpf mit Akku, ein Bein) und den Schwerpunkt des Rumpfs.
+   **Wo das Gewicht sitzt** (26.12.2026; Chris: „Wo gebe ich das ein? … damit das Training wirklich genau funktioniert“): zwei
+   Zahlen einer Küchenwaage im Panel (ganz, und unter den Fußspitzen der steifen Ente) geben den Schwerpunkt
+   (`ServoProfile::robot_toes`, `game::duck_balance`, Daemon `weight {toes_kg}`), „Für diese Ente trainieren“ stellt den Lehrer
+   damit ein (`useRobot`; mag: `robotToes`, `kern_lehrer --zehen`). velstand steht im Lehrer jetzt zur Wahl; ein velstand-Lauf auf
+   mag war dort bis dahin „Invalid MAG job“. Gemessen: Das eingebaute velstand besteht nur von 2 mm hinter bis 6 mm vor
+   dem Schwerpunkt des Modells (`kern/docs/eigene-ente.md`, Schritt 6) – auf Chris' Ente vor dem ersten Start messen.
+   Offen: ob ein Training einen weit verschobenen Schwerpunkt ausgleicht; die Höhe des Schwerpunkts wird nicht gemessen.
 7. Die Messfahrt aus dem Panel (heute nur `kern_robotd --messfahrt` auf der Kommandozeile): als Schritt des
    ersten Starts, nur mit genau einem Servo am Bus.
 8. Der Zwilling, live (Chris, 23.12.2026: die echte Ente in der Simulation sehen, ihren Geist halbtransparent

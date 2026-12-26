@@ -343,6 +343,62 @@ f32 duck_build_mass(const ServoProfile& p) {
 
 }  // namespace
 
+// The ends of the soles in the home pose (world x, the soles on the ground).
+void duck_sole_ends(f32& heel, f32& toe) {
+  heel = 1e9f;
+  toe = -1e9f;
+  for (const DuckHullDef& h : kDuckHulls) {
+    if (h.kind != kDuckSole) continue;
+    for (i32 k = 0; k < h.count; ++k) {
+      const f32 x = kDuckLinks[h.link].pos.x + kDuckHullPoints[(h.first + k) * 3];
+      heel = min_of(heel, x);
+      toe = max_of(toe, x);
+    }
+  }
+}
+
+DuckBalance duck_balance(const ServoProfile& p) {
+  DuckBalance b;
+  duck_sole_ends(b.heel, b.toe);
+  const f32 total = duck_build_mass(p);
+  f32 mass = 0, x = 0, z = 0, trunk = 0;
+  for (i32 i = 0; i < kLinkCount; ++i) {
+    const f32 m = kDuckLinks[i].mass * duck_build_factor(i, total);
+    if (i == 0) trunk = m;
+    mass += m;
+    x += m * (kDuckLinks[i].pos.x + kDuckLinks[i].com.x);
+    z += m * (kDuckLinks[i].pos.z + kDuckLinks[i].com.z);
+  }
+  b.com = b.model = x / mass;
+  b.height = z / mass;
+  if (p.robot_toes > 0 && p.robot_mass > 0) {
+    b.com = b.heel + p.robot_toes / p.robot_mass * (b.toe - b.heel);
+    b.trunk_shift = (b.com - b.model) * mass / trunk;
+  }
+  return b;
+}
+
+bool duck_balance_fits(const ServoProfile& p, std::string* why) {
+  auto no = [&](const char* text) { if (why) *why = text; return false; };
+  if (!(p.robot_mass > 0)) return no("the whole duck's weight comes first");
+  if (!(p.robot_toes > 0)) return no("what the scale shows under the front ends of its soles, in kg");
+  if (p.robot_toes >= p.robot_mass) return no("under its front ends stands only a part of the whole weight");
+  const DuckBalance b = duck_balance(p);
+  if (std::fabs(b.com - b.model) > kDuckBalanceMost) return no("that would put its weight more than 2.5 cm from where a Micro Duck has it: measure again");
+  return true;
+}
+
+f32 duck_toes_level(f32 mass, f32 toes, f32 lean) {
+  if (!(mass > 0) || !(toes > 0)) return 0;
+  ServoProfile p;
+  p.robot_mass = mass;
+  const DuckBalance b = duck_balance(p);
+  // The scales carry it at the ends of the soles; seen along gravity those are cos(lean) nearer each other, and the centre
+  // of mass, `height` over them, is sin(lean) x height further forward.
+  const f32 share = toes / mass, length = b.toe - b.heel;
+  return mass * (share - b.height * std::tan(lean) / length);
+}
+
 ServoProfile xl330_profile() {
   ServoProfile p;
   p.name = "xl330";
@@ -513,6 +569,11 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
   const f32 built = duck_build_factor(link, p.robot_mass);
   a->body->mass = base_mass * built * s3;
   for (int k = 0; k < 6; ++k) a->body->inertia[k] = base[k] * built * s5;
+  if (link == 0) {
+    Vec3 com = kDuckLinks[0].com;
+    if (p.robot_toes > 0) com.x += duck_balance(p).trunk_shift;
+    a->body->center_of_mass = com * s;
+  }
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;

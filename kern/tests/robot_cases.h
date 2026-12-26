@@ -379,6 +379,48 @@ TEST(robot_calibrated_is_what_reads_back_right) {
     else CHECK(r.bad.at(23).find("its offset leaves") != std::string::npos);
   }
 }
+// Switched on or off is what register 40 reads back, not what was sent: a packet for all of them that got lost is said again,
+// and a servo that never confirms is named - held by nobody's word, let go by nobody's word (docs/roboter.md "Schutz").
+struct DroppingSync : kern::robot::Transport {
+  kern::robot::VirtualBus& bus;
+  int times = 0, lost = 0;   // writes to register 40 of several servos at once (sync write), lost for all of them
+  explicit DroppingSync(kern::robot::VirtualBus& b) : bus(b) {}
+  void reset_input() override { bus.reset_input(); }
+  void write(kern::Span<const kern::u8> b) override {
+    if (b.size > 5 && b[4] == 0x83 && b[5] == kern::robot::kRegTorque && lost < times) { ++lost; return; }
+    bus.write(b);
+  }
+  kern::i32 read(kern::u8* out, kern::i32 n, kern::i32 us) override { return bus.read(out, n, us); }
+  void sleep_ms(kern::f64 ms) override { bus.sleep_ms(ms); }
+  kern::f64 now_ms() override { return bus.now_ms(); }
+};
+TEST(robot_on_and_off_are_what_reads_back) {
+  using namespace kern::robot;
+  const kern::u8 ids[] = {20, 21, 22};
+  for (const int times : {0, 1, 2, 99}) {
+    VirtualBus vb{kern::Span<const kern::u8>(kJointIds), true};
+    DroppingSync wire(vb);
+    Bus bus(wire);
+    ServoOps ops(bus);
+    wire.times = times;
+    vb.servo(21)->droop = 0.2;   // (it sinks while it is still limp)
+    const TorqueResult t = ops.hold(kern::Span<const kern::u8>(ids));
+    const bool came = times < 3;
+    CHECK(t.on.size() == (came ? 3u : 0u) && t.bad.size() == (came ? 0u : 3u));
+    for (kern::u8 id : ids) CHECK((vb.servo(id)->r[kRegTorque] == 1) == came);
+    if (!came) { CHECK(t.bad.at(21).find("does not say that its torque is on") != std::string::npos); continue; }
+    const kern::i32 stands = vb.servo(21)->pos(), goal = vb.servo(21)->r[kRegGoal] | vb.servo(21)->r[kRegGoal + 1] << 8;
+    CHECK(std::abs(stands - goal) <= 3);   // (told where it is now, not where it was at the first try)
+    // off: the joint a person turns next
+    wire.lost = 0;
+    CHECK(ops.free(kern::Span<const kern::u8>(ids + 1, 1)).empty() && vb.servo(21)->r[kRegTorque] == 0 && !ops.armed.count(21));
+    CHECK(vb.servo(20)->r[kRegTorque] == 1 && vb.servo(22)->r[kRegTorque] == 1);
+    wire.lost = 0;
+    wire.times = 99;
+    const std::vector<kern::u8> open = ops.free(kern::Span<const kern::u8>(ids, 1));
+    CHECK(open.size() == 1 && open[0] == 20 && ops.armed.count(20) == 1);
+  }
+}
 // A servo that says its encoder is at fault has no angle; its other faults are passed on, the voltage's is not one.
 TEST(robot_reads_what_a_servo_says_of_itself) {
   using namespace kern::robot;

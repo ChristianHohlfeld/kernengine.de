@@ -136,8 +136,8 @@ int trace(const Options& o) {
   }
   DuckEnv env(std::move(task), 1000 + o.seed, game::kWalkerSubsteps);
   if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
-  if (!o.profile.empty() || o.robot_mass > 0) {  // (--profil, --masse: a network trained for another robot, on that one)
-    if (!load_profile(o.profile, env.servo, o.robot_mass)) return 1;
+  if (!o.profile.empty() || o.robot_mass > 0 || o.robot_toes > 0) {  // (--profil, --masse, --zehen: a network trained for another robot, on that one)
+    if (!load_profile(o.profile, env.servo, o.robot_mass, o.robot_toes)) return 1;
   }
   env.task().randomize = o.randomized != 0;
   if (o.randomized) env.task().progress(100000);
@@ -373,7 +373,7 @@ int evaluate(const Options& o) {
   // The verdict: the last line of the output, for a script to read (mag-bericht.sh); the exit code stays 0.
   if (o.task == "velocity" || o.task == "standup" || o.task == "velstand") {
     Recipe recipe = recipe_for(o.task);
-    if (!load_profile(o.profile, recipe.servo, o.robot_mass)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
+    if (!load_profile(o.profile, recipe.servo, o.robot_mass, o.robot_toes)) return 1;  // (--profil, --masse: a network trained for another robot, on that one)
     std::pair<bool, std::string> v;
     if (o.as_teacher && o.task != "velstand") {
       std::fprintf(stderr, "--als-lehrer: with --task velstand (its stand teacher)\n");
@@ -1405,6 +1405,7 @@ int main(int argc, char** argv) {
     else if (a == "--pruefen") o.holdout = next();
     else if (a == "--profil") o.profile = next();
     else if (a == "--masse") o.robot_mass = static_cast<f32>(std::atof(next()));
+    else if (a == "--zehen") o.robot_toes = static_cast<f32>(std::atof(next()));
     else if (a == "--abgleich") o.compare = next();
     else if (a == "--referenz") o.referenz = next();
     else if (a == "--kontakte") {
@@ -1463,6 +1464,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --beispiele DIR    example bench and robot logs (made in the simulation) in the formats above\n"
                    "       training with --profil servo.json (or a servo Kern knows: xl330, hd1910, hd1910-b) builds the ducks with that servo profile;\n"
                    "       --masse 0.812: the built robot's weight, weighed (kg) - until then training draws it from what the profile says it may weigh\n"
+                   "       --zehen 0.41: with --masse: what of it a scale shows under the front ends of its soles, standing level in its home pose (kg) - where its centre of mass is\n"
                    "       kern_lehrer --vorbild-suchen demo.json [--iterations 120]   search the jump's demonstration (CMA-ES)\n"
                    "       kern_lehrer --vorbild-pruefen builtin|demo.json             how the demonstration jumps\n"
                    "       training with --vorbild builtin|demo.json [--nachahmen 5] [--episoden 64] [--uebungs-std 0.2]: imitate first, then practise\n"

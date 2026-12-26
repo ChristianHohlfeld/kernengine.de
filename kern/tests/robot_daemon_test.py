@@ -9,6 +9,7 @@ and its undo, the calibration file, the emergency stop.
 import base64
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -751,6 +752,34 @@ def lets_go_for_safety(exe):
         s = ws.op("state")
         check(s["guide"]["phase"] == "failed" and not held(s), f"also the joint that is free just then ({s['guide'].get('text')})")
         ws.op("virtual_silent", ids=[])
+        # on and off are what the servo says, not what it was sent: the joint a person turns next has let go, one that should hold does
+        check(calibrating(), "(the calibration, joint 20 free)")
+        ws.op("guide", do="ok")
+        check(step("held:20"), "(the first joint stiff)")
+        ws.op("virtual_stuck", ids=[21])
+        ws.op("guide", do="ok")
+        s = ws.op("state")
+        check(s["guide"]["phase"] == "failed" and s["guide"]["text"] == "servo 21 did not let go: start again" and held(s) == [21],
+              f"a joint that does not let go is not given to anyone to turn: the calibration ends and says which ({s['guide'].get('text')}, still on: {held(s)})")
+        ws.op("virtual_stuck", ids=[])
+        time.sleep(0.6)
+        check(not held(ws.op("state")), "... and it is told until it does")
+        ws.op("virtual_stuck", ids=[13])
+        ws.op("guide", do="start", fast=1)
+        t0 = time.time()
+        while time.time() - t0 < 8 and ws.op("guide")["guide"]["active"]:
+            time.sleep(0.02)
+        s = ws.op("state")
+        check(s["guide"]["phase"] == "failed" and "servo 13 did not freeze" in s["guide"]["text"] and not held(s), f"a joint that does not get stiff in the hanging duck: everything released, and which ({s['guide'].get('text')})")
+        no = ws.op("hold_pose", key="stand")
+        check(not no["ok"] and no["error"].startswith("servo 13 does not take hold") and not held(ws.op("state")), f"nor into a stiff pose with a limp joint ({no.get('error')})")
+        ws.op("virtual_stuck", ids=[])
+        check(ws.op("torque", on=1)["ok"], "(held by hand)")
+        ws.op("virtual_stuck", ids=[24])
+        no = ws.op("torque", on=0)
+        check(not no["ok"] and "servo 24 does not confirm that it let go" in no["error"] and held(ws.op("state")) == [24], f"switched off by hand: the one that did not is named ({no.get('error')})")
+        ws.op("virtual_stuck", ids=[])
+        ws.op("torque", on=0)
         # no move from a place that is not known
         ws.op("torque", on=1)
         before = ws.op("virtual_hand")["pos"]
@@ -902,6 +931,47 @@ def audited(exe):
         off = ws.op("dump", id=20)["raw"]
         check(open(cal_file).read() == text and ws.op("calibration")["text"] == text and off[31] | off[32] << 8 == 9 and not os.path.exists(offsets),
               "a calibration cut off by a power cut: its file and the servos' middles come back together")
+    finally:
+        d.kill()
+
+
+def where_its_weight_sits(exe):
+    """The scale under the front ends of its soles (docs/eigene-ente.md, step 6): taken only from a duck that stands stiff in
+    its standing pose, less what it leans by its own IMU; another weight is another duck."""
+    state = tempfile.mkdtemp(prefix="robotd-state-")
+    d = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "-1", "--web", os.path.join(KERN, "web"), "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"),
+                          "--state", state], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, KERN_ROBOT_PAD="none"))
+    try:
+        d.stdout.readline()
+        ws = Ws(int(d.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+        row = lambda: [c for c in ws.op("system")["checklist"] if c["key"] == "weight"][0]
+        no = ws.op("weight", toes_kg=0.3)
+        check(not no["ok"] and "comes first" in no["error"], f"the whole weight first ({no.get('error')})")
+        check(ws.op("weight", kg=0.782)["ok"] and not row()["done"], "(weighed: 782 g)")
+        no = ws.op("weight", toes_kg=0.3)
+        check(not no["ok"] and "press Hold the standing pose first" in no["error"], f"not from a duck that is not stiff ({no.get('error')})")
+        check(allow_motion(ws) and ws.op("hold_pose", key="stand")["ok"], "(held in its standing pose)")
+        end = time.time() + 15
+        while ws.op("state").get("held_pose", {}).get("moving", True) and time.time() < end:
+            time.sleep(0.2)
+        time.sleep(0.5)
+        for bad, why in ((0.9, "a part of the whole"), (0.7, "measure again"), ("0.3", "in kg")):
+            no = ws.op("weight", toes_kg=bad)
+            check(not no["ok"] and why in no["error"] and "toes_kg" not in ws.op("weight")["weight"], f"{bad!r} is refused ({no.get('error')})")
+        w = ws.op("weight", toes_kg=0.2963)["weight"]
+        check(abs(w["forward_mm"]) <= 0.1 and w["network_back_mm"] == -2 and w["network_forward_mm"] == 6 and row()["done"], f"level with 296 g on its toes its weight sits where the model has it ({w})")
+        w = ws.op("weight", toes_kg=0.2239)["weight"]
+        check(abs(w["forward_mm"] + 5) <= 0.1, f"with 224 g it sits 5 mm further back ({w['forward_mm']})")
+        ws.op("virtual_tilt", axis="pitch", deg=1)
+        time.sleep(0.5)
+        w = ws.op("weight", toes_kg=0.2963)["weight"]
+        check(abs(abs(w["forward_mm"]) - 2.4) <= 0.2, f"the same reading from a duck that leans by a degree is another balance, by 2.4 mm ({w['forward_mm']})")
+        ws.op("virtual_tilt", axis="pitch", deg=9)
+        time.sleep(0.5)
+        no = ws.op("weight", toes_kg=0.2963)
+        check(not no["ok"] and re.search(r"it leans [89] degrees", no["error"]), f"one that leans too far is not weighed ({no.get('error')})")
+        w = ws.op("weight", kg=0.79)["weight"]
+        check(w["kg"] == 0.79 and "toes_kg" not in w and not row()["done"], "another weight: where it sits is measured again")
     finally:
         d.kill()
 
@@ -1462,6 +1532,7 @@ def main():
     lets_go_for_safety(exe)
     audited(exe)
     one_thing_moves_it(exe)
+    where_its_weight_sits(exe)
     middles_back(exe)
     state = tempfile.mkdtemp(prefix="robotd-state-")
     fake_bin, fake_out, ssh_home = fakes(), tempfile.mkdtemp(prefix="robotd-out-"), tempfile.mkdtemp(prefix="robotd-home-")
@@ -1750,8 +1821,8 @@ def main():
         check(wg["ok"] and wg["weight"]["kg"] == 0.843, "the weight is taken")
         sy = ws.op("system")
         row = [c for c in sy["checklist"] if c["key"] == "weight"][0]
-        check(row["done"] and row["note"] == "0.843 kg" and sy["weight"]["kg"] == 0.843 and ws.op("weight")["weight"]["kg"] == 0.843,
-              f"the checklist says the duck is weighed ({row})")
+        check(not row["done"] and row["note"] == "0.843 kg" and sy["weight"]["kg"] == 0.843 and ws.op("weight")["weight"]["kg"] == 0.843,
+              f"the checklist says what the duck weighs - and that where it sits is open ({row})")
         wf = ws.op("wifi_status")
         check(wf["ok"] and wf["mode"] == "wifi" and wf["devices"][0]["connection"] == "Home:Net", "Wi-Fi status through nmcli (an escaped ':')")
         sc = ws.op("wifi_scan")

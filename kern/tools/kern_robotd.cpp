@@ -302,7 +302,7 @@ bool reads_or_stops(const std::string& op, const Value& m) {
   if (op == "walk" || op == "torque" || op == "idle") return !m["on"].truthy();
   if (op == "log") return !m["clear"].truthy() && !m.has("on");   // (its rows as a file: read; recording on, off or cleared: changed)
   if (op == "access") return !m["tailscale"].truthy();            // (how a set-up stands: read; starting one: changed)
-  if (op == "weight") return !m.has("kg");
+  if (op == "weight") return !m.has("kg") && !m.has("toes_kg");
   if (op == "ai_config") return !m["set"].is_object();
   if (op == "guide") { const std::string what = m["do"].as_string(); return what.empty() || what == "stop"; }   // (how it stands: read; its steps: changed)
   return false;
@@ -1293,7 +1293,7 @@ class Daemon {
     idle.on = false;
     ops->halted = false;
     // (stiff where it is first, then on its way: at most 40 degrees a second, two seconds at least)
-    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(present));
+    const TorqueResult t = ops->hold(Span<const u8>(present));
     if (!t.bad.empty()) { release_all(); return "servo " + std::to_string(t.bad.begin()->first) + " does not take hold: " + t.bad.begin()->second; }
     if (const std::string why = start_move(goals, max_of(2.0, far * 360.0 / 4096 / 40), true, 30); !why.empty()) {
       release_all();
@@ -1946,10 +1946,11 @@ class Daemon {
     if (!missing.empty()) return "not every servo answers: " + missing;
     f64 supply = 0;
     if (robotd_system::supply_volts(volts, ok, kJoints, supply) && supply < robotd_system::kBatteryEmptyV) return "the battery is empty: charge it first";
+    if (const std::vector<u8> open = ops->free(Span<const u8>(present)); !open.empty())   // (the legs hang)
+      return "servo " + std::to_string(open.front()) + " did not let go: once more";
     guide = Guide{};
     guide.seen_ms = guide.touched_ms = mono_ms();
     ops->halted = false;
-    ops->torque_off(Span<const u8>(present));   // (the legs hang)
     guide_wait(Guide::Phase::lift, kGuideLiftMs);
     log("calibration", "info", "calibration: held by its head - everything is frozen after the countdown");
     return "";
@@ -1981,7 +1982,8 @@ class Daemon {
     guide.zero.erase(kGuideOrder[at]);
     guide.note.clear();
     guide.phase = Guide::Phase::joint;
-    ops->torque_off(Span<const u8>(&kGuideOrder[at], 1));
+    // (read back: a person turns this joint next, and must not turn it against a servo that still holds)
+    if (!ops->free(Span<const u8>(&kGuideOrder[at], 1)).empty()) guide_end("servo " + std::to_string(kGuideOrder[at]) + " did not let go: start again");
   }
   /// The first joint not confirmed yet is next; none left: onto the table.
   void guide_next() {
@@ -2175,17 +2177,17 @@ class Daemon {
       return;
     }
     if (guide.phase == Phase::lift) {
-      const TorqueResult t = ops->torque_on_aligned(Span<const u8>(kGuideOrder, kJoints));
+      const TorqueResult t = ops->hold(Span<const u8>(kGuideOrder, kJoints));
       if (!t.bad.empty()) { guide_end("servo " + std::to_string(t.bad.begin()->first) + " did not freeze (" + t.bad.begin()->second + "): start again"); return; }
       log("calibration", "info", "calibration: every joint frozen where it hung");
       guide_next();
       return;
     }
     const u8 id = kGuideOrder[guide.at];
-    const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&id, 1));
+    const TorqueResult t = ops->hold(Span<const u8>(&id, 1));
     std::vector<ServoState> st;
     if (!t.bad.empty() || !bus->states(Span<const u8>(&id, 1), st)[0].second) {
-      ops->torque_off(Span<const u8>(&id, 1));
+      if (!ops->free(Span<const u8>(&id, 1)).empty()) { guide_end("servo " + std::to_string(id) + " did not let go: start again"); return; }
       guide.phase = Phase::joint;
       guide.note = "the servo did not take hold: once more";
       return;
@@ -2219,7 +2221,7 @@ class Daemon {
       for (i32 k = 0; k < kJoints; ++k) {
         if (!settled || kGuideOrder[k] != static_cast<i32>(m["id"].as_number()) || !guide.zero.count(kGuideOrder[k])) continue;
         if (guide.phase == Phase::joint) {   // (one joint free at a time, always)
-          const TorqueResult t = ops->torque_on_aligned(Span<const u8>(&kGuideOrder[guide.at], 1));
+          const TorqueResult t = ops->hold(Span<const u8>(&kGuideOrder[guide.at], 1));
           if (!t.bad.empty()) return "servo " + std::to_string(kGuideOrder[guide.at]) + " does not take hold: " + t.bad.begin()->second;
         }
         guide_free(k);
@@ -2312,28 +2314,74 @@ class Daemon {
     row("motion", "3 Motion allowed", cal.motion_enabled, !cal_unread.empty() ? not_read : cal.motion_enabled ? "the duck may move" : "not yet");
     row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
-    row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
-    row("walked", "6 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
+    // (before it walks: where the weight sits decides whether the network carries it - done with both readings)
     char kg[32] = "";
     if (rec["weight_kg"].is_number()) std::snprintf(kg, sizeof kg, "%.3f kg", rec["weight_kg"].as_number());
-    row("weight", "7 Weighed", kg[0] != 0, kg[0] ? kg : "not yet");
+    row("weight", "6 Weighed", kg[0] != 0 && rec["toes_kg"].is_number(), kg[0] ? kg : "not yet");
+    row("stood", "7 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
+    row("walked", "7 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
     return a;
+  }
+  /// How far the centre of mass may sit behind or before the model's for the built-in velstand to pass mag's check
+  /// (measured at 0.782 kg, kern/docs/walker.md "velstand für die HD-1910"): beyond it the duck is trained for first.
+  static constexpr f64 kNetworkBackMm = -2, kNetworkForwardMm = 6;
+  /// What a scale shows under the front ends of its soles while it stands stiff in its standing pose, as it would
+  /// were it level: its own IMU says how far it leans (a degree is 35 g). "" and `level`, or why it cannot be taken now.
+  std::string toes_level(f64 mass, f64 shown, f64& level) {
+    if (!(mass > 0)) return "the whole duck's weight comes first";
+    if (brain.on || held.key != "stand" || move.on || ops->halted) return "press Hold the standing pose first: it is weighed stiff";
+    if (!cal.imu_mount_verified) return "calibrate first: the IMU says how level it stands";
+    std::vector<ServoState> st;
+    const Value pose = held_state(bus->states(Span<const u8>(present), st), st);
+    if (pose["missing"].size() || !pose["worst_deg"].is_number() || pose["worst_deg"].as_number() > 3) return "it does not stand in its standing pose: press Hold the standing pose again";
+    Robot looks(*bus, with_ranges());
+    f64 g[3] = {};
+    i32 read = 0;
+    Sensors s;
+    for (i32 k = 0; k < 12; ++k) {
+      looks.read(s);
+      if (s.imu_ok) { for (i32 a = 0; a < 3; ++a) g[a] += s.imu.gravity[a]; ++read; }
+      wire->sleep_ms(20);
+    }
+    if (read < 8) return "the IMU does not answer";
+    const f64 lean = std::atan2(g[0], -g[2]);   // forward
+    if (std::fabs(lean) > 5 * 3.14159265 / 180) return "it leans " + std::to_string(static_cast<i32>(std::lround(std::fabs(lean) * 180 / 3.14159265))) + " degrees: the scale and what is under its heels must be about as high";
+    level = game::duck_toes_level(static_cast<f32>(mass), static_cast<f32>(shown), static_cast<f32>(lean));
+    game::ServoProfile mine = game::hd1910_profile();
+    mine.robot_mass = static_cast<f32>(mass);
+    mine.robot_toes = static_cast<f32>(level);
+    std::string why;
+    return game::duck_balance_fits(mine, &why) ? "" : why;
   }
   /// The duck's weight (the Roboter panel's first start): what its owner weighed, kept with the checklist,
   /// beside what the walking network was trained for (its file says: robot_mass_kg, one weight or a range)
   /// and what a duck with these servos may weigh (the HD-1910 profile: the model with the heavier servos up
   /// to the build Kern trains for). Nothing is judged here: a weight outside is checked with the Lehrer
   /// (kern_lehrer --eval --masse, docs/roboter.md).
-  Value weight_view(const Value* set = nullptr) {
+  Value weight_view(const Value* set = nullptr, const Value* toes = nullptr) {
     Value rec;
     if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
-    if (set) {
-      rec.set("weight_kg", set->as_number());
+    if (set || toes) {
+      // (another weight is another duck: where it sat before is not where it sits now)
+      if (set && !(rec["weight_kg"].is_number() && rec["weight_kg"].as_number() == set->as_number())) rec.set("toes_kg", Value());
+      if (set) rec.set("weight_kg", set->as_number());
+      if (toes) rec.set("toes_kg", toes->as_number());
       mkdirs(state_dir);
       write_file_atomic(state_dir + "/onboarding.json", json::stringify(rec, 1));
     }
     Value v = Value::object();
     if (rec["weight_kg"].is_number()) v.set("kg", rec["weight_kg"].as_number());
+    if (rec["weight_kg"].is_number() && rec["toes_kg"].is_number()) {
+      // where that puts its centre of mass, against the model's for this weight (servo.h: duck_balance)
+      game::ServoProfile mine = game::hd1910_profile();
+      mine.robot_mass = static_cast<f32>(rec["weight_kg"].as_number());
+      mine.robot_toes = static_cast<f32>(rec["toes_kg"].as_number());
+      const game::DuckBalance b = game::duck_balance(mine);
+      v.set("toes_kg", rec["toes_kg"].as_number());
+      v.set("forward_mm", std::round(static_cast<f64>(b.com - b.model) * 10000) / 10);
+      v.set("network_back_mm", kNetworkBackMm);
+      v.set("network_forward_mm", kNetworkForwardMm);
+    }
     // (the network of the gait the duck walks on: what it was trained for)
     if (const auto net = game::walker_policy(gait == "alpha" ? "alpha_walking.onnx" : "velstand.onnx"); net && !net->meta("robot_mass_kg").empty()) {
       v.set("network", net->file);
@@ -2663,6 +2711,17 @@ class Daemon {
         log("system", "info", "the duck's weight is noted");
         return r;
       }
+      // {toes_kg}: what the scale shows under the front ends of its soles (where its weight sits: toes_level)
+      if (m.has("toes_kg")) {
+        const Value kg = weight_view()["kg"];
+        f64 level = 0;
+        if (!m["toes_kg"].is_number()) return refuse("what the scale shows under the front ends of its soles, in kg");
+        if (const std::string why = toes_level(kg.is_number() ? kg.as_number() : 0, m["toes_kg"].as_number(), level); !why.empty()) return refuse(why);
+        const Value taken = std::round(level * 10000) / 10000;
+        r.set("weight", weight_view(nullptr, &taken));
+        log("system", "info", "where the duck's weight sits is noted");
+        return r;
+      }
       r.set("weight", weight_view());
       return r;
     }
@@ -2758,7 +2817,7 @@ class Daemon {
       std::vector<u8> ids = ids_of(m["ids"], present);
       if (m["on"].truthy()) {
         ops->halted = false;   // a person holding by hand ends the latch (the Studio's rule)
-        TorqueResult t = ops->torque_on_aligned(Span<const u8>(ids));
+        TorqueResult t = ops->hold(Span<const u8>(ids));
         r.set("on", ids_value(t.on));
         r.set("bad", why_value(t.bad));
         r.set("differ", why_value(t.differ));
@@ -2766,9 +2825,12 @@ class Daemon {
       } else {
         stop_move();
         idle.on = false;
-        ops->torque_off(Span<const u8>(ids));
-        log("move", "info", "torque off: " + std::to_string(ids.size()) + " servos");
-        r.set("off", ids_value(ids));
+        const std::vector<u8> open = ops->free(Span<const u8>(ids));
+        std::vector<u8> off;
+        for (u8 id : ids) if (std::find(open.begin(), open.end(), id) == open.end()) off.push_back(id);
+        log("move", open.empty() ? "info" : "warn", "torque off: " + std::to_string(off.size()) + " servos" + (open.empty() ? "" : ", " + std::to_string(open.size()) + " do not confirm it"));
+        r.set("off", ids_value(off));
+        if (!open.empty()) return refuse("servo " + std::to_string(open.front()) + " does not confirm that it let go: press Release all");
       }
       return r;
     }
@@ -2781,11 +2843,11 @@ class Daemon {
       r.set("guide", guide_state());
       return r;
     }
-    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (guide.active() && (op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup")) return refuse("the duck is being calibrated: finish it, or stop it");
-    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
+    if (brain.on && op != "state" && op != "calibration" && op != "virtual_tilt" && op != "virtual_hand" && op != "virtual_silent" && op != "virtual_stuck" && op != "virtual_fault" && op != "virtual_stall" && op != "virtual_volts" && op != "virtual_imu" && op != "poses" && op != "info" && op != "motions" &&
         op != "system" && op != "wifi_status" && op != "wifi_scan" && op != "ssh_keys" && op != "update_check" && op != "voice" && op != "speak" &&
         op != "audio" && op != "mic_level" && op != "ai_config" && op != "ai_chat" && op != "power" && op != "estop" &&
         op != "pad_state" && op != "policy" && op != "gait" && op != "pickup") return refuse("the duck is on its controller: stop it first (walk off, or release all)");
@@ -3354,7 +3416,10 @@ class Daemon {
       std::vector<u8> on;
       for (u8 id : head) if (std::find(present.begin(), present.end(), id) != present.end()) on.push_back(id);
       if (on.size() < 3) return refuse("the head's servos are not on the bus");
-      ops->torque_on_aligned(Span<const u8>(on));
+      if (const TorqueResult t = ops->hold(Span<const u8>(on)); !t.bad.empty()) {
+        ops->free(Span<const u8>(on));
+        return refuse("servo " + std::to_string(t.bad.begin()->first) + " does not take hold: " + t.bad.begin()->second);
+      }
       std::vector<ServoState> st;
       std::vector<std::pair<u8, bool>> got = bus->states(Span<const u8>(on), st);
       idle.center.clear();
@@ -3513,6 +3578,13 @@ class Daemon {
       if (!is_virtual) return refuse("only the virtual duck");
       virt->silent.clear();
       for (const Value& id : m["ids"].items()) virt->silent.push_back(static_cast<u8>(id.as_number()));
+      return r;
+    }
+    if (op == "virtual_stuck") {
+      // the virtual duck only (tests): {ids}: these servos miss every switch of their torque (none: all do it again)
+      if (!is_virtual) return refuse("only the virtual duck");
+      for (u8 id : kJointIds) if (VirtualServo* sv = virt->servo(id)) sv->stuck = false;
+      for (const Value& id : m["ids"].items()) if (VirtualServo* sv = virt->servo(static_cast<u8>(id.as_number()))) sv->stuck = true;
       return r;
     }
     if (op == "virtual_tilt") {

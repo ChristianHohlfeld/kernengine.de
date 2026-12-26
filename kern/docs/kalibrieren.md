@@ -26,6 +26,8 @@ neben einem Teil, das schon stimmt.
 
 - **Nichts bewegt sich von selbst.** Ein Gelenk wird dort gehalten, wo es steht. Die einzige Bewegung ist das
   Viertelgrad auf Knopfdruck.
+- **Zu drehen ist nur, was losgelassen hat.** Der Servo muss es zurückmelden. Tut er es nicht, endet die Kalibrierung und
+  nennt ihn.
 - **Vor dem Ende wird nichts geschrieben.** Stopp, „Alle loslassen“, ein Servo ab 65 °C, 20 Sekunden ohne das Gerät, das
   sie führt, oder 15 Minuten ohne Druck beenden es: Alles wird losgelassen, die alte Kalibrierung gilt weiter. Ebenso,
   was für jede steife Ente gilt (leerer Akku, ein Servo antwortet nicht oder meldet einen Fehler: `roboter.md`, „Schutz“).
