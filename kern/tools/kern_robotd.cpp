@@ -1750,6 +1750,7 @@ class Daemon {
   static constexpr const char* kGuideTilts[4] = {"fwd", "back", "left", "right"};
   static constexpr f64 kGuideLiftMs = 10000, kGuideCloseMs = 3000, kGuideStillMs = 2500;
   static constexpr f64 kGuideAloneMs = 20000;
+  f64 guide_alone_ms = kGuideAloneMs;          // (the virtual duck in a test: a page that draws one frame a second loads for a minute)
   static constexpr i32 kGuideNudge = 3;        // a quarter of a degree (a step is 0.088)
   static constexpr i32 kGuideNudgeMost = 57;   // ... five degrees at most from where the hand left it
   bool guide_fast = false;                     // the virtual duck in a test: countdowns a twentieth as long
@@ -2078,7 +2079,7 @@ class Daemon {
     // open: a phone out of the Wi-Fi closes nothing. Its page says every two seconds that it is there; 20 s are what a
     // phone needs to load the page anew and go on.)
     for (const Client& c : clients) if (driver && c.id == driver && c.ws && !c.closing) guide.seen_ms = std::max(guide.seen_ms, c.heard_ms);
-    if (now - guide.seen_ms > kGuideAloneMs) { guard_release("the device that guides it is gone"); return; }
+    if (now - guide.seen_ms > (is_virtual ? guide_alone_ms : kGuideAloneMs)) { guard_release("the device that guides it is gone"); return; }
     if (now - guide.touched_ms > 900000) { guide_end("nothing was pressed for 15 minutes"); return; }
     if (now - guide.look_ms > 250) {
       guide.look_ms = now;
@@ -3377,6 +3378,12 @@ class Daemon {
       const f64 v = m["volts"].as_number();
       if (!(v >= 0 && v <= 25.5)) return refuse("volts: 0-25.5");
       for (VirtualServo& sv : virt->servos()) sv.r[kRegVoltage] = static_cast<u8>(std::lround(v * 10));
+      return r;
+    }
+    if (op == "virtual_patience") {
+      // the virtual duck only (tests): {ms}: how long a guided calibration waits for the device that guides it
+      if (!is_virtual) return refuse("only the virtual duck");
+      guide_alone_ms = m["ms"].as_number(kGuideAloneMs);
       return r;
     }
     if (op == "virtual_fault") {
