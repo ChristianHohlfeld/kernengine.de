@@ -329,6 +329,7 @@ const told = await page.$eval("#rbBalance", e => e.textContent);
 check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
 check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
 await page.click("#rbTrain");
+await page.waitForSelector("#trMass");   // (the Lehrer's window is built with the next picture)
 check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
       await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
       "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
