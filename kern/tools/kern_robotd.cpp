@@ -302,7 +302,7 @@ bool reads_or_stops(const std::string& op, const Value& m) {
   if (op == "walk" || op == "torque" || op == "idle") return !m["on"].truthy();
   if (op == "log") return !m["clear"].truthy() && !m.has("on");   // (its rows as a file: read; recording on, off or cleared: changed)
   if (op == "access") return !m["tailscale"].truthy();            // (how a set-up stands: read; starting one: changed)
-  if (op == "weight") return !m.has("kg");
+  if (op == "weight") return !m.has("kg") && !m.has("toes_kg");
   if (op == "ai_config") return !m["set"].is_object();
   if (op == "guide") { const std::string what = m["do"].as_string(); return what.empty() || what == "stop"; }   // (how it stands: read; its steps: changed)
   return false;
@@ -2312,28 +2312,74 @@ class Daemon {
     row("motion", "3 Motion allowed", cal.motion_enabled, !cal_unread.empty() ? not_read : cal.motion_enabled ? "the duck may move" : "not yet");
     row("pad", "4 Gamepad", rec.has("pad"), rec.has("pad") ? rec["pad"].as_string() : "not used yet");
     row("estop", "5 Emergency stop tried", rec.has("estop"), rec.has("estop") ? rec["estop"].as_string() : "not tried yet");
-    row("stood", "6 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
-    row("walked", "6 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
+    // (before it walks: where the weight sits decides whether the network carries it - done with both readings)
     char kg[32] = "";
     if (rec["weight_kg"].is_number()) std::snprintf(kg, sizeof kg, "%.3f kg", rec["weight_kg"].as_number());
-    row("weight", "7 Weighed", kg[0] != 0, kg[0] ? kg : "not yet");
+    row("weight", "6 Weighed", kg[0] != 0 && rec["toes_kg"].is_number(), kg[0] ? kg : "not yet");
+    row("stood", "7 Stood", rec.has("stood"), rec.has("stood") ? rec["stood"].as_string() : "not yet");
+    row("walked", "7 Walked a few steps", rec.has("walked"), rec.has("walked") ? rec["walked"].as_string() : "not yet");
     return a;
+  }
+  /// How far the centre of mass may sit behind or before the model's for the built-in velstand to pass mag's check
+  /// (measured at 0.782 kg, kern/docs/walker.md "velstand für die HD-1910"): beyond it the duck is trained for first.
+  static constexpr f64 kNetworkBackMm = -2, kNetworkForwardMm = 6;
+  /// What a scale shows under the front ends of its soles while it stands stiff in its standing pose, as it would
+  /// were it level: its own IMU says how far it leans (a degree is 35 g). "" and `level`, or why it cannot be taken now.
+  std::string toes_level(f64 mass, f64 shown, f64& level) {
+    if (!(mass > 0)) return "the whole duck's weight comes first";
+    if (brain.on || held.key != "stand" || move.on || ops->halted) return "press Hold the standing pose first: it is weighed stiff";
+    if (!cal.imu_mount_verified) return "calibrate first: the IMU says how level it stands";
+    std::vector<ServoState> st;
+    const Value pose = held_state(bus->states(Span<const u8>(present), st), st);
+    if (pose["missing"].size() || !pose["worst_deg"].is_number() || pose["worst_deg"].as_number() > 3) return "it does not stand in its standing pose: press Hold the standing pose again";
+    Robot looks(*bus, with_ranges());
+    f64 g[3] = {};
+    i32 read = 0;
+    Sensors s;
+    for (i32 k = 0; k < 12; ++k) {
+      looks.read(s);
+      if (s.imu_ok) { for (i32 a = 0; a < 3; ++a) g[a] += s.imu.gravity[a]; ++read; }
+      wire->sleep_ms(20);
+    }
+    if (read < 8) return "the IMU does not answer";
+    const f64 lean = std::atan2(g[0], -g[2]);   // forward
+    if (std::fabs(lean) > 5 * 3.14159265 / 180) return "it leans " + std::to_string(static_cast<i32>(std::lround(std::fabs(lean) * 180 / 3.14159265))) + " degrees: the scale and what is under its heels must be about as high";
+    level = game::duck_toes_level(static_cast<f32>(mass), static_cast<f32>(shown), static_cast<f32>(lean));
+    game::ServoProfile mine = game::hd1910_profile();
+    mine.robot_mass = static_cast<f32>(mass);
+    mine.robot_toes = static_cast<f32>(level);
+    std::string why;
+    return game::duck_balance_fits(mine, &why) ? "" : why;
   }
   /// The duck's weight (the Roboter panel's first start): what its owner weighed, kept with the checklist,
   /// beside what the walking network was trained for (its file says: robot_mass_kg, one weight or a range)
   /// and what a duck with these servos may weigh (the HD-1910 profile: the model with the heavier servos up
   /// to the build Kern trains for). Nothing is judged here: a weight outside is checked with the Lehrer
   /// (kern_lehrer --eval --masse, docs/roboter.md).
-  Value weight_view(const Value* set = nullptr) {
+  Value weight_view(const Value* set = nullptr, const Value* toes = nullptr) {
     Value rec;
     if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
-    if (set) {
-      rec.set("weight_kg", set->as_number());
+    if (set || toes) {
+      // (another weight is another duck: where it sat before is not where it sits now)
+      if (set && !(rec["weight_kg"].is_number() && rec["weight_kg"].as_number() == set->as_number())) rec.set("toes_kg", Value());
+      if (set) rec.set("weight_kg", set->as_number());
+      if (toes) rec.set("toes_kg", toes->as_number());
       mkdirs(state_dir);
       write_file_atomic(state_dir + "/onboarding.json", json::stringify(rec, 1));
     }
     Value v = Value::object();
     if (rec["weight_kg"].is_number()) v.set("kg", rec["weight_kg"].as_number());
+    if (rec["weight_kg"].is_number() && rec["toes_kg"].is_number()) {
+      // where that puts its centre of mass, against the model's for this weight (servo.h: duck_balance)
+      game::ServoProfile mine = game::hd1910_profile();
+      mine.robot_mass = static_cast<f32>(rec["weight_kg"].as_number());
+      mine.robot_toes = static_cast<f32>(rec["toes_kg"].as_number());
+      const game::DuckBalance b = game::duck_balance(mine);
+      v.set("toes_kg", rec["toes_kg"].as_number());
+      v.set("forward_mm", std::round(static_cast<f64>(b.com - b.model) * 10000) / 10);
+      v.set("network_back_mm", kNetworkBackMm);
+      v.set("network_forward_mm", kNetworkForwardMm);
+    }
     // (the network of the gait the duck walks on: what it was trained for)
     if (const auto net = game::walker_policy(gait == "alpha" ? "alpha_walking.onnx" : "velstand.onnx"); net && !net->meta("robot_mass_kg").empty()) {
       v.set("network", net->file);
@@ -2661,6 +2707,17 @@ class Daemon {
         if (!m["kg"].is_number() || !(m["kg"].as_number() >= 0.5 && m["kg"].as_number() <= 1.5)) return refuse("the duck's weight in kg, between 0.5 and 1.5");
         r.set("weight", weight_view(&m["kg"]));
         log("system", "info", "the duck's weight is noted");
+        return r;
+      }
+      // {toes_kg}: what the scale shows under the front ends of its soles (where its weight sits: toes_level)
+      if (m.has("toes_kg")) {
+        const Value kg = weight_view()["kg"];
+        f64 level = 0;
+        if (!m["toes_kg"].is_number()) return refuse("what the scale shows under the front ends of its soles, in kg");
+        if (const std::string why = toes_level(kg.is_number() ? kg.as_number() : 0, m["toes_kg"].as_number(), level); !why.empty()) return refuse(why);
+        const Value taken = std::round(level * 10000) / 10000;
+        r.set("weight", weight_view(nullptr, &taken));
+        log("system", "info", "where the duck's weight sits is noted");
         return r;
       }
       r.set("weight", weight_view());
