@@ -571,7 +571,7 @@ wieder auf (`microduck_rl` b02fdea, `docs/velstand_policy.md`, Konfiguration
   auf Kerns Aufgabe, wie das Training sie variiert, an jeder Stufe der Lehrpläne (0, 100, 150, 300, 400,
   600, 700, 800, 1000, 1400; je 10 Läufe, an der letzten 40). Gemessen 14.12.2026: alle 18 Terme (die 14
   der Schicht und die vier, die sie am Laufrezept ändert) und das Tor von `air_time` stimmen in jedem Tick
-  aller 130 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
+  aller 210 Läufe; jede der 75 Zahlen der Schicht, um ±5 % verstellt, bemerkt die Prüfung – bis auf
   `walking_threshold` (aus dem Laufrezept: ein Befehl trifft das Band um 0,01 m/s etwa einmal in einer
   Million Ziehungen), das gelesen, nicht durchlaufen wird.
 - **Prüfen** (`kern_lehrer --eval NETZ --task velstand`): Es muss laufen wie ein Laufnetz (das Urteil des

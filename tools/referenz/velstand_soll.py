@@ -70,7 +70,8 @@ MJLAB_VELOCITY = {"track_linear_velocity": ("track_linear_velocity", 2.0, {}), "
 FORMEL_TOLERANZ = {"relativ": 1e-3, "vom_groessten": 1e-6, "absolut": 2e-8}
 PROBE = (1.05, 0.95)  # the sensitivity: each number changed by these factors in turn (noticed by either)
 RUNS = 10             # the runs at each stage, each its own seed (its own starts, commands, shoves)
-RUNS_LAST = 40        # ... at the last, where every weight is final and stays (a hard landing on the trunk: about one run in ten)
+RUNS_LAST = 120       # ... at the last, where every weight is final and stays (a hard landing on the trunk: about one run in
+                      # ten; a duck that gets up between 95 and 105 % of recovery_success' height: three in 120, measured)
 # Numbers no run can notice, and why: they are checked by reading them, not by a run.
 INERT = {
     "com_upward_velocity: max_height": "the term pays only while fallen (tilt beyond 40 degrees), and a fallen trunk is far under 0.125 m",
