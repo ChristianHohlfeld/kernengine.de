@@ -40,6 +40,7 @@ distributions (only that they occur: kern_lehrer --kennung), and the learner (di
 import ast
 import json
 import math
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -508,6 +509,42 @@ def layer_numbers(recipe):
     return out
 
 
+# Kern's runs, and the numbers changed one at a time, do not depend on each other: they go over the machine's cores (one
+# after the other they took the CI job past its 30 minutes on a slow runner). What is run and checked, and what is said of
+# it in which order, does not depend on how many there are. The processes are forks: each has the recipe and the runs as they
+# are, and what it changes of the recipe is its own.
+SHARED = {}
+
+
+def one_run(job):
+    it, seed = job
+    recipe = SHARED["recipe"]
+    kern = kern_run(SHARED["lehrer"], SHARED["onnx"], it, seed, SHARED["folder"])
+    label = f"iteration {it}, seed {seed}"
+    mine = set(kern["ticks"][0]["anteile"])
+    if not set(CHECKED + ["air_time"]) <= mine:
+        return None, [f"{label}: Kern has no {sorted(set(CHECKED) - mine)}"], None
+    failed = check_formulas(recipe, kern, it, label) + check_commands(recipe, kern, it, label)
+    tilts = [math.degrees(math.acos(min(max(1 - 2 * (t["q"][1] ** 2 + t["q"][2] ** 2), -1), 1))) for t in kern["ticks"]]
+    return kern, failed, (f"  {label}: {len(kern['ticks'])} ticks, the most tilted {max(tilts):.0f} deg, "
+                          f"ticks fallen (beyond 40 deg) {sum(x > 40 for x in tilts)}")
+
+
+def noticed(index):
+    """The number `index` of the layer changed by either factor of PROBE: whether a run's check fails."""
+    recipe, runs = SHARED["recipe"], SHARED["runs"]
+    _, name, holder, key = layer_numbers(recipe)[index]
+    true = holder[key]
+    try:
+        for factor in PROBE:
+            holder[key] = true * factor
+            if any(check_formulas(recipe, kern, it, "", only=name) for kern, it in runs):
+                return True
+        return False
+    finally:
+        holder[key] = true
+
+
 def main():
     args = sys.argv[1:]
     folder = None
@@ -527,18 +564,15 @@ def main():
     iterations = stages_of_layer(recipe)
     print(f"the velstand layer's curricula change something at iterations {iterations}")
     failed, runs = [], []
-    for it in iterations:
-        for seed in range(1 + it * 10, 1 + it * 10 + (RUNS_LAST if it == iterations[-1] else RUNS)):
-            kern = kern_run(lehrer, onnx, it, seed, folder)
-            label = f"iteration {it}, seed {seed}"
-            mine = set(kern["ticks"][0]["anteile"])
-            if not set(CHECKED + ["air_time"]) <= mine:
-                failed.append(f"{label}: Kern has no {sorted(set(CHECKED) - mine)}")
-                continue
-            failed += check_formulas(recipe, kern, it, label) + check_commands(recipe, kern, it, label)
-            tilts = [math.degrees(math.acos(min(max(1 - 2 * (t["q"][1] ** 2 + t["q"][2] ** 2), -1), 1))) for t in kern["ticks"]]
-            print(f"  {label}: {len(kern['ticks'])} ticks, the most tilted {max(tilts):.0f} deg, ticks fallen (beyond 40 deg) {sum(x > 40 for x in tilts)}")
-            runs.append((kern, it))
+    jobs = [(it, seed) for it in iterations for seed in range(1 + it * 10, 1 + it * 10 + (RUNS_LAST if it == iterations[-1] else RUNS))]
+    SHARED.update(recipe=recipe, lehrer=lehrer, onnx=onnx, folder=folder)
+    cores, forks = os.cpu_count() or 1, multiprocessing.get_context("fork")
+    with forks.Pool(cores) as pool:
+        for (it, _), (kern, wrong, said) in zip(jobs, pool.imap(one_run, jobs)):
+            failed += wrong
+            if kern:
+                print(said)
+                runs.append((kern, it))
     print("\nFORMELN: Pollen's formulas on Kern's states, tick by tick (allowed: "
           f"{FORMEL_TOLERANZ['relativ']:g} of the term + {FORMEL_TOLERANZ['vom_groessten']:g} of its largest value in the run)")
     for f in failed[:40]:
@@ -546,16 +580,13 @@ def main():
     if not failed:
         print(f"  all {len(CHECKED)} terms and air_time's gate as Pollen's formulas give them, in every tick of {len(runs)} runs")
     unnoticed, inert = [], []
-    for what, name, holder, key in layer_numbers(recipe):
-        true = holder[key]
-        noticed = False
-        for factor in PROBE:
-            holder[key] = true * factor
-            noticed = noticed or any(check_formulas(recipe, kern, it, "", only=name) for kern, it in runs)
-        holder[key] = true
-        if not noticed:
-            (inert if what in INERT else unnoticed).append(what)
-    print(f"\nsensitivity: each number of the layer changed by +-5 % in turn; {len(layer_numbers(recipe))} numbers, "
+    numbers = [what for what, *_ in layer_numbers(recipe)]
+    SHARED["runs"] = runs
+    with forks.Pool(cores) as pool:   # (forked now: with the runs)
+        for what, seen in zip(numbers, pool.imap(noticed, range(len(numbers)))):
+            if not seen:
+                (inert if what in INERT else unnoticed).append(what)
+    print(f"\nsensitivity: each number of the layer changed by +-5 % in turn; {len(numbers)} numbers, "
           f"unnoticed: {', '.join(unnoticed) if unnoticed else 'none'}")
     for what in inert:
         print(f"  (not noticeable, read only: {what} - {INERT[what]})")
