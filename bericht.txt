@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-26 12:16:23 UTC
+Bericht von mag, 2026-12-26 12:26:30 UTC
 Checkout: 4c5219c17bd55ba108329dba73045df40ab0daeb
 Trainer gebaut: f0d94b3079da3861d8f98323006c1e1de55215ed
 
@@ -35,23 +35,23 @@ Trainer gebaut: f0d94b3079da3861d8f98323006c1e1de55215ed
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 25.0
-GPU[0]		: Temperature (Sensor junction) (C): 27.0
-GPU[0]		: Temperature (Sensor memory) (C): 27.0
+GPU[0]		: Temperature (Sensor edge) (C): 71.0
+GPU[0]		: Temperature (Sensor junction) (C): 80.0
+GPU[0]		: Temperature (Sensor memory) (C): 70.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 26.0
-GPU[1]		: Temperature (Sensor junction) (C): 28.0
-GPU[1]		: Temperature (Sensor memory) (C): 32.0
+GPU[1]		: Temperature (Sensor edge) (C): 71.0
+GPU[1]		: Temperature (Sensor junction) (C): 80.0
+GPU[1]		: Temperature (Sensor memory) (C): 73.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[2]		: Temperature (Sensor edge) (C): 27.0
-GPU[2]		: Temperature (Sensor junction) (C): 28.0
-GPU[2]		: Temperature (Sensor memory) (C): 33.0
+GPU[2]		: Temperature (Sensor edge) (C): 58.0
+GPU[2]		: Temperature (Sensor junction) (C): 66.0
+GPU[2]		: Temperature (Sensor memory) (C): 61.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -66,14 +66,14 @@ GPU[1]		: Average Graphics Package Power (W): N/A
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: Average Graphics Package Power (W): N/A
-GPU[0]		: GPU use (%): 0
+GPU[0]		: GPU use (%): 100
 GPU[0]		: GFX Activity: 0
-GPU[1]		: GPU use (%): 0
+GPU[1]		: GPU use (%): 100
 GPU[1]		: GFX Activity: 0
-GPU[2]		: GPU use (%): 0
+GPU[2]		: GPU use (%): 100
 GPU[2]		: GFX Activity: 0
 ================================ Current Memory Use ================================
-GPU[0]		: GPU memory use (%): 0
+GPU[0]		: GPU memory use (%): 4
 == Netz-Prüfungen (zuletzt; das neueste bestandene Netz: Zweig netz/<Aufgabe>-<Servo>-bestanden)
 2026-12-17 08:44 netz/velstand-88281d34-25 verdict: FAIL (getting up: not up from front, back, sitting, side; up in 11 of 64 varied episodes (under nine in ten))
 2026-12-17 10:40 netz/standup-e4b58222-25 verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
