@@ -219,6 +219,7 @@ class Renderer {
   void set_frame_uniforms(const Mat4& view_projection);
   void draw_mesh(const Mesh& m, RenderStats& stats);
   void touch(const Mesh& m) { ++scene_revision_; if (m.material.casts_shadow()) ++shadow_revision_; }
+  friend class SunShadowMap;
   u32 texture_handle(u32 id) const { return id && id < textures_.size() && textures_[id].alive ? textures_[id].handle : 0; }
 
   RendererOptions options_;
@@ -236,7 +237,7 @@ class Renderer {
   std::vector<Texture> textures_;
 
   // Compile both surface tiers at start, never in the render loop.
-  Program program_, compact_program_;
+  Program program_, compact_program_, geometry_program_, light_program_;
   const Program* active_program_ = nullptr;
   void select_program(const Program& program);
   UniformCache cache_;

@@ -354,24 +354,19 @@ struct CityLayout {
         }
       }
     out.trunk = primitives::cylinder(0.16f, 2.2f, 8, {0.36f, 0.25f, 0.16f});
-    // Interlocking branch volumes, one instanced mesh. Vary local shape
-    // without consuming the layout RNG (including the IDs of later trees).
-    constexpr Vec3 centers[] = {{0, 0, 1.24f}, {0.88f, 0, 1.65f}, {-0.52f, 0.84f, 1.47f},
-                                {-0.54f, -0.75f, 1.82f}, {0.12f, 0.16f, 2.64f}};
-    const MeshData cluster = primitives::sphere(1, 5, 3, {0.72f, 0.70f, 0.37f});
-    for (u32 j = 0; j < 5; ++j) {
-      const auto offset = out.crown.vertex_count();
-      for (u32 v = 0; v < cluster.vertex_count(); ++v) {
-        const Vec3 n = Vec3::load(&cluster.normals[3 * v]);
-        const Vec3 center = centers[j];
-        const f32 r = 1.06f + 0.21f * n.x * (n.x * n.x - 3 * n.y * n.y) + (j == 0 ? 0.14f : 0);
-        const Vec3 pos = center + Vec3{n.x * r, n.y * r, n.z * (1.24f + 0.08f * j)};
-        const Vec3 normal = normalize(n + (pos - Vec3{0, 0, 1.9f}) * 0.65f);
-        const f32 shade = 0.53f + 0.125f * pos.z + 0.13f * n.z;
-        out.crown.push(pos, normal, Vec3::load(&cluster.colors[3 * v]) * shade,
-                       {cluster.uvs[v * 2] + 0.13f * j, cluster.uvs[v * 2 + 1]});
-      }
-      for (u32 index : cluster.indices) out.crown.indices.push_back(offset + index);
+    // A single closed canopy shared by every instance. Shape it in local space
+    // without advancing the layout RNG, keeping saved tree IDs stable.
+    out.crown = primitives::sphere(1, 7, 4, {0.48f, 0.68f, 0.32f});
+    for (u32 v = 0; v < out.crown.vertex_count(); ++v) {
+      f32* p = &out.crown.positions[v * 3];
+      const f32 z = p[2];
+      const f32 lobe = p[0] * (p[0] * p[0] - 3 * p[1] * p[1]);
+      const f32 radius = 1.52f - 0.34f * z + 0.2f * lobe;
+      p[0] = p[0] * radius + 0.14f * z;
+      p[1] *= radius;
+      p[2] = 2.0f + 2.1f * z - 0.22f * lobe;
+      const f32 shade = 0.8f + 0.26f * z + 0.12f * lobe;
+      for (u32 k = 0; k < 3; ++k) out.crown.colors[v * 3 + k] *= shade;
     }
   }
 };

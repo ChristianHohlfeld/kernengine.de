@@ -26,6 +26,7 @@ struct KERN_BLUEPRINT_TYPE ShadowOptions {
   i32 filter = 9;
 };
 
+class Renderer;
 class SunShadowMap {
  public:
   bool init(const ShadowOptions& options);
@@ -46,6 +47,10 @@ class SunShadowMap {
   f32 extent() const { return extent_; }
 
  private:
+  friend class Renderer;
+  u32 draw_scene(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layers, f32 extent, const Renderer* renderer);
+  Program mask_;
+  u32 mask_matrix_ = 0, mask_bones_ = 0, mask_skinned_ = 0, mask_alpha_ = 0, mask_texture_ = 0;
   ShadowOptions options_;
   Program program_;
   u32 u_matrix_ = 0, u_bones_ = 0, u_skinned_ = 0;
@@ -147,9 +152,13 @@ class BloomPass {
   bool begin_scene(i32 w, i32 h, f64 now, bool hidden, bool record_ao);
   struct Reflection {
     const Mat4& projection;
-    Vec3 up, zenith, horizon, ground;
+    const Mat4& view;
+    Vec3 zenith, horizon, ground;
   };
-  void end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce = 0);
+  void end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce = 0, bool resolve_hdr = false, bool deferred = false);
+  bool prepare_lighting();
+  bool lighting_supported_ = true;
+  Target lit_;
   bool resize(i32 w, i32 h, bool record_ao);
   void free_targets();
   Target make_target(i32 w, i32 h, bool hdr);
@@ -167,7 +176,7 @@ class BloomPass {
   u32 bright_src_ = 0, bright_threshold_ = 0, blur_src_ = 0, blur_dir_ = 0, copy_src_ = 0;
   u32 c_bounce_ = 0;
   u32 c_scene_ = 0, c_hdr_ = 0, c_b1_ = 0, c_b2_ = 0, c_s1_ = 0, c_s2_ = 0, c_exposure_ = 0, c_grade_ = 0;
-  u32 c_up_ = 0, c_zenith_ = 0, c_horizon_ = 0, c_ground_ = 0;
+  u32 c_view_ = 0, c_zenith_ = 0, c_horizon_ = 0, c_ground_ = 0;
   u32 c_effects_ = 0, c_ao_share_ = 0, c_ao_ = 0, c_depth_ = 0, c_ao_scale_ = 0, c_proj_ = 0;
 };
 

@@ -53,9 +53,9 @@ constexpr const char* kCombine = R"GLSL(
 uniform sampler2D tScene, tHdr, tB1, tB2, tAoShare;
 uniform sampler2D tAo, tDepth, tBounce;
 uniform float uS1, uS2;
-uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace, 8: diffuse bounce
+uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace, 8: diffuse bounce, 16: resolve HDR
 uniform vec2 uAoScale;  // AO size / scene size
-uniform vec3 uWorldUp;
+uniform mat4 uView;
 uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
 vec3 present(vec3 hdr) {
   vec3 rgb = acesFilmic(hdr);
@@ -107,12 +107,17 @@ vec3 closestSlope(vec3 p, vec2 offset) {
   vec3 a = viewPosition(vUv + offset) - p, b = p - viewPosition(vUv - offset);
   return abs(a.z) < abs(b.z) ? a : b;
 }
-vec4 traceReflection(float code) {
+vec4 traceReflection(float code, vec3 record) {
   vec2 texel = 1.0 / vec2(textureSize(tDepth, 0));
   vec3 p = viewPosition(vUv);
-  vec3 dx = closestSlope(p, vec2(texel.x, 0.0));
-  vec3 dy = closestSlope(p, vec2(0.0, texel.y));
-  vec3 normal = cross(dx, dy);
+  vec3 normal;
+  if ((uEffects & 16) != 0) {
+    normal = mat3(uView) * decodeNormal(record);
+  } else {
+    vec3 dx = closestSlope(p, vec2(texel.x, 0.0));
+    vec3 dy = closestSlope(p, vec2(0.0, texel.y));
+    normal = cross(dx, dy);
+  }
   if (dot(normal, normal) < 1e-22) return vec4(0.0);
   vec3 ray = normalize(p), n = normalize(normal);
   if (dot(ray, n) >= -0.035) return vec4(0.0);
@@ -159,8 +164,8 @@ vec4 traceReflection(float code) {
       }
       // Replace the same environment lobe used by the forward shader.
       // Reconstruct it only at a hit; no third scene target without GTAO.
-      vec3 environment = mix(environmentReflection(dot(r, uWorldUp), 1.0),
-                             environmentIrradiance(dot(n, uWorldUp)), rough * 0.57);
+      vec3 environment = mix(environmentReflection(dot(r, uView[2].xyz), 1.0),
+                             environmentIrradiance(dot(n, uView[2].xyz)), rough * 0.57);
       return vec4(hit - environment, weight * confidence);
     }
     lo = k;
@@ -171,15 +176,20 @@ vec4 traceReflection(float code) {
 // Smooth stair steps in display space. A straight edge has no contrast along
 // its tangent and isolated thin lines have opposite gradients: leave both alone.
 // Reuse the scene texture with no extra pass.
+vec3 displayAt(vec2 uv) {
+  if ((uEffects & 16) != 0 && textureLod(tDepth, uv, 0.0).r < 1.0)
+    return present(textureLod(tHdr, uv, 0.0).rgb);
+  return textureLod(tScene, uv, 0.0).rgb;
+}
 vec3 resolveEdge(vec3 c) {
   // Most 2x2 groups are flat: reject them before touching neighbouring texels.
   float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   if (fwidth(y) < 0.045) return c;
   vec2 d = 1.0 / vec2(textureSize(tScene, 0));
-  vec3 w = textureLod(tScene, vUv - vec2(d.x, 0.0), 0.0).rgb;
-  vec3 e = textureLod(tScene, vUv + vec2(d.x, 0.0), 0.0).rgb;
-  vec3 s = textureLod(tScene, vUv - vec2(0.0, d.y), 0.0).rgb;
-  vec3 n = textureLod(tScene, vUv + vec2(0.0, d.y), 0.0).rgb;
+  vec3 w = displayAt(vUv - vec2(d.x, 0.0));
+  vec3 e = displayAt(vUv + vec2(d.x, 0.0));
+  vec3 s = displayAt(vUv - vec2(0.0, d.y));
+  vec3 n = displayAt(vUv + vec2(0.0, d.y));
   const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
   vec2 g = abs(vec2(dot(e - w, luma), dot(n - s, luma)));
   float corner = min(g.x, g.y), contrast = max(g.x, g.y);
@@ -189,8 +199,14 @@ vec3 resolveEdge(vec3 c) {
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy);
   vec4 sampleColor = texelFetch(tScene, px, 0);
-  vec3 scene = sampleColor.rgb;
-  if ((uEffects & 2) != 0) scene = resolveEdge(scene);
+  // Sky and clear colour already have their final display values.
+  bool resolve = (uEffects & 16) != 0 && texelFetch(tDepth, px, 0).r < 1.0;
+  vec3 scene = sampleColor.rgb, edge = vec3(0.0);
+  if ((uEffects & 2) != 0) {
+    if (resolve) scene = present(texelFetch(tHdr, px, 0).rgb);
+    edge = resolveEdge(scene) - scene;
+    scene += edge;
+  }
   vec3 b = vec3(0.0);
   if (uS1 > 0.0) b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
   bool glow = max(b.r, max(b.g, b.b)) >= 1e-4;
@@ -199,13 +215,13 @@ void main() {
   bool occluded = max(share.r, max(share.g, share.b)) > 0.002;
   bool trace = (uEffects & 4) != 0 && sampleColor.a == 1.0;
   bool receive = (uEffects & 8) != 0 && share.a > 0.0 && sampleColor.a == 1.0;
-  if (!glow && !occluded && !trace && !receive) { o = vec4(scene, 1.0); return; }
+  if (!resolve && !glow && !occluded && !trace && !receive) { o = vec4(scene, 1.0); return; }
   vec4 hdr = texelFetch(tHdr, px, 0);
   vec3 h = max(hdr.rgb, 0.0), h2 = h;
   vec4 reflected = vec4(0.0);
   if (trace && hdr.a < 1.0 && hdr.a > 0.0 && texelFetch(tDepth, px, 0).r < 1.0)
-    reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5));
-  if (!glow && !occluded && !receive && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
+    reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5), sampleColor.rgb);
+  if (!resolve && !glow && !occluded && !receive && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
   // Apply visibility once to the indirect light including the replacement.
   vec3 change = reflected.a * reflected.rgb;
   if (occluded || receive) {
@@ -218,6 +234,7 @@ void main() {
     h2 -= (h * share.rgb + change) * (1.0 - visibility);
   }
   h2 = max(h2 + change, 0.0);
+  if (resolve) { o = vec4(clamp(present(h2 + b) + edge, 0.0, 1.0), 1.0); return; }
   if (!glow && h2 == h) { o = vec4(scene, 1.0); return; }
   o = vec4(clamp(scene + present(h2 + b) - present(h), 0.0, 1.0), 1.0);
 }
@@ -293,7 +310,7 @@ bool BloomPass::init_programs() {
   c_depth_ = combine_.location("tDepth");
   c_ao_scale_ = combine_.location("uAoScale");
   c_proj_ = combine_.location("uProj");
-  c_up_ = combine_.location("uWorldUp");
+  c_view_ = combine_.location("uView");
   c_zenith_ = combine_.location("uEnvZenith");
   c_horizon_ = combine_.location("uEnvHorizon");
   c_ground_ = combine_.location("uEnvGround");
@@ -312,8 +329,31 @@ BloomPass::Target BloomPass::make_target(i32 w, i32 h, bool hdr) {
   return t;
 }
 
+// Allocate the light buffer only for a deferred frame. Neither attachment
+// aliases a sampled surface. Failure keeps the forward path available.
+bool BloomPass::prepare_lighting() {
+  if (!lighting_supported_) return false;
+  if (lit_.framebuffer) return true;
+  lit_ = make_target(w_, h_, true);
+  lit_.ao = make_texture(w_, h_, false);
+  gl::bindFramebuffer(gl::FRAMEBUFFER, lit_.framebuffer);
+  gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, lit_.ao, 0);
+  const u32 buffers[] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1};
+  gl::drawBuffers(buffers, 2);
+  lighting_supported_ = lit_.texture && lit_.ao && lit_.framebuffer &&
+                        gl::checkFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
+  if (!lighting_supported_) {
+    if (lit_.texture) gl::deleteTexture(lit_.texture);
+    if (lit_.ao) gl::deleteTexture(lit_.ao);
+    if (lit_.framebuffer) gl::deleteFramebuffer(lit_.framebuffer);
+    lit_ = Target{};
+  }
+  bind_scene();
+  return lighting_supported_;
+}
+
 void BloomPass::free_targets() {
-  for (Target* t : {&main_, &a1_, &b1_, &a2_, &b2_}) {
+  for (Target* t : {&main_, &lit_, &a1_, &b1_, &a2_, &b2_}) {
     if (t->texture) gl::deleteTexture(t->texture);
     if (t->hdr) gl::deleteTexture(t->hdr);
     if (t->depth) gl::deleteTexture(t->depth);
@@ -430,7 +470,7 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   end_scene(exposure, occlusion, false, nullptr);
 }
 
-void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce) {
+void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce, bool resolve_hdr, bool deferred) {
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
   gl::disable(gl::CULL_FACE);
@@ -438,7 +478,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::depthMask(0);
   gl::bindVertexArray(vao_);
   if (glow_on_) {
-    bind_unit(0, main_.hdr);
+    bind_unit(0, deferred ? lit_.texture : main_.hdr);
     bright_.use();
     gl::uniform1i(bright_src_, 0);
     gl::uniform1f(bright_threshold_, kThreshold);
@@ -451,7 +491,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
     blur(a2_, b2_);
   }
   bind_unit(0, main_.texture);
-  bind_unit(1, main_.hdr);
+  bind_unit(1, deferred ? lit_.texture : main_.hdr);
   // Even unused sampler units must be complete on WebGL.
   bind_unit(2, glow_on_ ? a1_.texture : main_.texture);
   bind_unit(3, glow_on_ ? a2_.texture : main_.texture);
@@ -469,20 +509,20 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::uniform1i(c_depth_, 6);
   bind_unit(7, bounce ? bounce : main_.texture);
   gl::uniform1i(c_bounce_, 7);
-  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0) | (bounce ? 8 : 0));
+  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0) | (bounce ? 8 : 0) | (resolve_hdr ? 16 : 0));
   if (!occlusion) {
     bind_unit(4, main_.texture);
     bind_unit(5, main_.texture);
     bind_unit(6, main_.depth);
   } else {
-    bind_unit(4, main_.ao);
+    bind_unit(4, deferred ? lit_.ao : main_.ao);
     bind_unit(5, occlusion->texture);
     bind_unit(6, main_.depth);
     gl::uniform2f(c_ao_scale_, occlusion->scale_x, occlusion->scale_y);
   }
   if (reflection) {
     auto set = [](u32 loc, Vec3 v) { gl::uniform3f(loc, v.x, v.y, v.z); };
-    set(c_up_, reflection->up);
+    gl::uniformMatrix4fv(c_view_, reflection->view.m, 1);
     set(c_zenith_, reflection->zenith);
     set(c_horizon_, reflection->horizon);
     set(c_ground_, reflection->ground);
@@ -499,11 +539,12 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
 }
 
 void BloomPass::destroy(bool contextLost) {
+  lighting_supported_ = true;
   if (!contextLost) {
     free_targets();
     if (vao_) gl::deleteVertexArray(vao_);
   } else {
-    main_ = a1_ = b1_ = a2_ = b2_ = Target{};
+    lit_ = main_ = a1_ = b1_ = a2_ = b2_ = Target{};
     w_ = h_ = 0;
   }
   vao_ = 0;

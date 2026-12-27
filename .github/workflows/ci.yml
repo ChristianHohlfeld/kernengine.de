@@ -552,6 +552,8 @@ jobs:
             NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771
             NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/diffuse_bounce.mjs http://127.0.0.1:8771
             NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/sun_volume.mjs http://127.0.0.1:8771
+            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/mask_shadows.mjs http://127.0.0.1:8771
+            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/deferred_lighting.mjs http://127.0.0.1:8771
           fi
           mkdir -p artifacts/e2e
           case "${{ matrix.part }}" in

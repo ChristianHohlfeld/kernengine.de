@@ -211,7 +211,7 @@ void SkyPass::draw(const Camera& camera, f32 aspect, const SkyState& state, f32 
   cache_.set_int(u_height_fog_, height_fog_ ? 1 : 0);
   cache_.set_float(u_fog_horizon_, atmosphere.horizon);
   if (atmosphere.horizon > 0) {
-    cache_.set_vec3(u_fog_color_, atmosphere.fog_color);
+    cache_.set_vec3(u_fog_color_, height_fog_ ? detail::fog_radiance(atmosphere.fog_color) : atmosphere.fog_color);
     cache_.set_vec3(u_sun_color_, atmosphere.sun_color);
     cache_.set_vec3(u_sun_light_, atmosphere.sun_direction);
     cache_.set_float(u_fog_sun_scatter_, atmosphere.sun_scatter);

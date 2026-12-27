@@ -479,6 +479,11 @@ TEST(renderer_light_ranges_and_targets) {
   CHECK(r.render({}, stats) && g_gl.textures_created == resources);
   r.set_ambient_occlusion(AoOptions{});
   CHECK(r.render({}, stats) && stats.ao && g_gl.scene_buffers == 3);
+  CHECK(g_gl.ao_buffers == 2);
+  AoOptions low;
+  low.quality = AoQuality::low;
+  r.set_ambient_occlusion(low);
+  CHECK(r.render({}, stats) && stats.ao && g_gl.scene_buffers == 3 && g_gl.ao_buffers == 1);
   CHECK(r.ambient_occlusion().width() == 257 && r.ambient_occlusion().height() == 129);
   r.set_ambient_occlusion_radius(0);
   CHECK(r.render({}, stats) && !stats.ao && g_gl.scene_buffers == 2);

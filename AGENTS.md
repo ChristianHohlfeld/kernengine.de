@@ -345,10 +345,25 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
   erst bei Bedarf. Grenzen sind der Bildrand, verdeckte Flächen, der AO-Radius und die Näherung
   des diffusen Rückstrahlvermögens durch die Helligkeit. Kein rekursiver Lichttransport.
   Ohne AO, auf Stufe low und bei einer separaten Waffenkamera entfällt dieser Beitrag.
-- Zwei WebGL2-Tests ohne Stadt laufen in der Studio-CI. `sun_volume.mjs` verschiebt ein Dach
+- Vier neue WebGL2-Tests ohne Stadt laufen in der Studio-CI. `sun_volume.mjs` verschiebt ein Dach
   über einem schwarzen Empfänger und prüft das Licht in der Luft, Wiederverwendung und Abschalten.
   `diffuse_bounce.mjs` vertauscht rote und blaue Lichtquellen an einer matten Fläche und prüft
-  Reichweite, Metall, Qualitätswechsel und verschiedene Auflösungen. Aufruf wie bei `reflections.mjs` unten.
+  Reichweite, Metall, Qualitätswechsel und verschiedene Auflösungen. `mask_shadows.mjs` prüft
+  die Löcher einer Textur im Schatten, den Cache, Instanz-Deckkraft und Löschen der Textur.
+  `deferred_lighting.mjs` vergleicht direktes und verzögertes Beleuchten bei Punktlicht,
+  Metall und selbstleuchtendem Material und prüft den Wechsel bei Transparenz.
+  Aufruf wie bei `reflections.mjs` unten.
+- Für opake Hauptansichten mit HDR erfolgt die Tonwertabbildung im Ausgabeschritt. Die erste
+  Farbtextur enthält dann die interpolierte Oberflächennormale für Spiegelungen (oktaedrisch,
+  12 Bit je Achse). Das spart einen zusätzlichen Anhang. Der Test `reflections.mjs` ändert die
+  Normale bei fester Geometrie. Transparenz, separate Waffenkamera, abweichende Farbkorrektur
+  und FogExp2 benötigen weiter die Ausgabefarbe. Dort stammen die Normalen aus dem Tiefenbild.
+- Bei anhaltender Last und mehreren opaken Meshes nutzt die perspektivische Hauptansicht mit
+  AO ihre drei vorhandenen Farbziele für Grundfarbe und Metallanteil, Emission und Rauheit,
+  Normale und Glasanteil. Ein Vollbilddurchlauf berechnet die Beleuchtung aus diesen Daten
+  und der Tiefe. Er nutzt dieselben GLSL-Funktionen wie der Forward-Pfad. Zwei zusätzliche
+  Ziele (RGBA16F und RGBA8, 12 Byte pro Pixel) entstehen erst beim ersten Einsatz. Ohne passende
+  Ziele, bei Transparenz, eigener Projektion oder deaktiviertem AO bleibt der Forward-Pfad aktiv.
 
 - Ab sechs Punktlichtern pro Draw begrenzen je 16 Abschnitte entlang X, Y und Z die Lichtschleife
   pro Pixel. Die exakte Entfernung und die Reihenfolge der Lichtsumme bleiben erhalten. WebGL2
@@ -364,7 +379,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
   Das Ziel sind 60 Bilder/s. Die Steuerung nutzt Bildabstände und verfügbare GPU-Zeiten der Hauptansicht.
   Nach mindestens zwei Sekunden Reserve kehren die Effekte einzeln zurück. Fenster, Beläge und
   Baumkronen verwenden den vorhandenen Geometrie- und Materialpfad der Stadt. Eine gemeinsame
-  Baumkrone hat 100 Dreiecke. Die ebenen Straßen haben längere Segmente. Pro Stadt liefert eine
+  Baumkrone besteht aus einem Kern und 18 Zweigflächen. Kamera und Sonne verwenden den gleichen
+  Alpha-Test für Masken. Die Blätter teilen sich eine mipgefilterte 512 × 512-Textur je Stadt.
+  Die ebene Fahrbahn hat längere Segmente. Pro Stadt liefert eine
   mipgefilterte 512 × 512-Textur den unbemalten Fassaden Fugen, Rahmen, Glas und Raumlicht.
   Diese Details bleiben auch bei niedriger Qualität erhalten. Bemalte Teile behalten ihre Material-UVs.
   Beide Shader-Varianten werden beim Start mit Erweiterungen kompiliert. WebGL verwendet

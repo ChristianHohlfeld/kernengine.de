@@ -47,7 +47,7 @@ struct KERN_BLUEPRINT_TYPE Material {
   /// Parameters owned by shader extensions (see ShaderExtension::material_keys).
   i32 params[kMaxMaterialParams] = {};
 
-  bool casts_shadow() const { return cast_shadow && alpha == AlphaMode::opaque && !lines; }
+  bool casts_shadow() const { return cast_shadow && alpha != AlphaMode::blend && !lines; }
 };
 
 /// Borrowed input for Renderer::upsert. Spans must stay valid for the call only.

@@ -99,9 +99,12 @@ void main() {
 constexpr const char* kFragmentHead = R"GLSL(#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
+precision highp sampler2D;
+#ifndef KERN_LIGHT_PASS
 in vec3 vWorld, vNormal, vColor;
 in vec2 vUV;
 in float vOpacity;
+#endif
 uniform vec4 uMaterial;
 uniform vec3 uSunDirection, uSunColor, uSkyColor, uGroundColor, uEye, uFogColor;
 uniform vec3 uEmissive;
@@ -109,7 +112,7 @@ uniform float uFogDensity, uExposure, uAlphaCutoff, uEnvIntensity, uSunShadowBia
 uniform float uFogHeightFalloff, uFogSunScatter;
 uniform sampler2D uTexture, uSunVolume;
 uniform vec3 uVolumeScale;
-uniform int uAoOut;  // bit 0: indirect light for AO, bit 1: specular record
+uniform int uAoOut;  // bit 0: indirect light for AO, bit 1: specular record, bit 2: deferred display transform
 uniform sampler2DShadow uSunShadowMap;
 uniform mat4 uSunShadowProjection;
 uniform int uSunShadowFilter;    // 1, 4 or 9 taps
@@ -120,13 +123,24 @@ uniform vec2 uPbr;
 uniform vec4 uPointPosRange[16], uPointColorIntensity[16];
 uniform vec3 uPointOrigin, uPointScale;
 uniform vec4 uPointRanges[16];
+#ifdef KERN_LIGHT_PASS
+layout(location=0) out vec4 outHdr;
+layout(location=1) out vec4 outAo;
+#else
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outHdr;
 // Ambient occlusion record (scene target only): share of indirect light per channel x (1 - fog), albedo luminance.
 layout(location=2) out vec4 outAo;
+#endif
 )GLSL";
 
 constexpr const char* kFragmentFunctions = R"GLSL(
+vec3 encodeNormal(vec3 n) {
+  vec2 oct = n.xy / max(dot(abs(n), vec3(1.0)), 1e-8);
+  if (n.z < 0.0) oct = (1.0 - abs(oct.yx)) * mix(vec2(-1.0), vec2(1.0), step(vec2(0.0), oct));
+  vec2 q = floor(clamp(oct * 0.5 + 0.5, 0.0, 1.0) * 4095.0 + 0.5);
+  return vec3(floor(q / 16.0), dot(mod(q, 16.0), vec2(1.0, 16.0))) / 255.0;
+}
 vec3 envIrradiance(vec3 n) { return environmentIrradiance(n.z); }
 vec3 skyReflection(vec3 r, float sharpness) { return environmentReflection(r.z, sharpness); }
 const float kInvPi = 0.31830988618;
@@ -225,14 +239,59 @@ constexpr const char* kFragmentBase = R"GLSL(
   vec3 emissive = uEmissive;
 )GLSL";
 
+// Both paths evaluate exactly the same material hooks before lighting.
+// Under pressure, store material parameters in the three existing scene
+// attachments. Emission stays HDR, roughness includes the normal footprint.
+constexpr const char* kSurfaceRecord = R"GLSL(
+#ifdef KERN_GEOMETRY_PASS
+  float a = clamp(surfaceRoughness, 0.045, 1.0);
+  float rough = sqrt(sqrt(min(1.0, a*a*a*a + normalVariance)));
+  // Preserve above-white unlit colours in the floating-point emission target.
+  outColor = vec4(sqrt(clamp(base, 0.0, 1.0)), uPbr.y);
+  outHdr = uUnlit == 1 ? vec4(emissive + base, -1.0) : vec4(emissive, rough);
+  outAo = vec4(encodeNormal(n), surfaceGlass);
+}
+#else
+)GLSL";
+
+constexpr const char* kLightingInput = R"GLSL(
+uniform sampler2D uBase, uEmission, uNormal, uDepth;
+uniform mat4 uView;
+uniform vec4 uProjection;
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  vec4 emission = texelFetch(uEmission, px, 0);
+  float d = texelFetch(uDepth, px, 0).r;
+  if (d >= 1.0) {
+    outHdr = emission;
+    outAo = vec4(0.0);
+    return;
+  }
+  vec2 ndc = gl_FragCoord.xy * (2.0 / vec2(textureSize(uDepth, 0))) - 1.0;
+  float depth = uProjection.w / (2.0 * d - 1.0 + uProjection.z);
+  vec3 vWorld = uEye + transpose(mat3(uView)) * (vec3(ndc / uProjection.xy, -1.0) * depth);
+  vec4 albedo = texelFetch(uBase, px, 0), normal = texelFetch(uNormal, px, 0);
+  vec3 base = emission.a < 0.0 ? vec3(0.0) : albedo.rgb * albedo.rgb;
+  vec3 n = decodeNormal(normal.rgb);
+  vec3 sun = kernUnit(uSunDirection), emissive = emission.rgb;
+  float surfaceGlass = normal.a, surfaceRoughness = emission.a;
+  float alpha = 1.0, normalVariance = 0.0;
+  bool unlit = emission.a < 0.0;
+  float metalness = albedo.a;
+)GLSL";
+
 constexpr const char* kFragmentLighting = R"GLSL(
+#ifndef KERN_LIGHT_PASS
+  bool unlit = uUnlit == 1;
+  float metalness = uPbr.y;
+#endif
   vec3 indirect = vec3(0.0), rgb = base;
   float reflection = 0.0, lobe = 0.0, diffuseResponse = 0.0;
-  if (uUnlit != 1) {
+  if (!unlit) {
     vec3 V = kernUnit(uEye - vWorld);
     float nv = clamp(dot(n, V), 0.0, 1.0);
     float ndl = clamp(dot(n, sun), 0.0, 1.0);
-    float metal = clamp(uPbr.y, 0.0, 1.0);
+    float metal = clamp(metalness, 0.0, 1.0);
     float rough = clamp(surfaceRoughness, 0.045, 1.0);
     float a = rough * rough;
     a = sqrt(min(1.0, a * a + normalVariance));
@@ -276,7 +335,11 @@ constexpr const char* kFragmentLighting = R"GLSL(
       float sgl = length(gShadowGrad) * uSunShadowTexel.y;
       if (sgl > 0.004) gShadowGrad *= 0.004 / sgl;
       // The fit ends at a view plane. Radial distance faded the corners early.
+#ifdef KERN_LIGHT_PASS
+      float viewDepth = depth;
+#else
       float viewDepth = 1.0 / gl_FragCoord.w;
+#endif
       if (ndl > 0.0 && viewDepth < uSunShadowFade) {
         if (uvz.x > 0.0 && uvz.x < 1.0 && uvz.y > 0.0 && uvz.y < 1.0 && uvz.z > 0.0 && uvz.z < 1.0) {
           shadow = sunShadow(uvz);
@@ -336,6 +399,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
     fog = 1.0 - exp(-optical);
     float mu = clamp(dot(toFrag, sun) / max(fogDist, 1e-4), -1.0, 1.0);
     float sunPath = 1.0;
+#ifndef KERN_COMPACT_SURFACE
     if (uVolumeScale.z > 0.0) {
       float depth = uVolumeScale.z / gl_FragCoord.w;
       float slice = sqrt(min(depth, 1.0)) * 12.0;
@@ -349,24 +413,37 @@ constexpr const char* kFragmentLighting = R"GLSL(
       float covered = depth > 1.0 ? (1.0 - exp(-optical / depth)) / max(fog, 1e-6) : 1.0;
       sunPath -= dot(blocked, f) * covered;
     }
+#endif
     vec3 air = airRadiance(uFogColor, uSunColor, uFogSunScatter, mu, sunPath);
     rgb = mix(rgb, air, fog);
   } else {
     fog = 1.0 - exp(-optical * optical);
   }
   outHdr = vec4(clamp(rgb, 0.0, 65504.0), alpha);
-  rgb = acesFilmic(rgb);
-  if (uGrade == 1) rgb = gradeColor(rgb);
-  rgb = linearToSrgb(clamp(rgb, 0.0, 1.0));
-  if (uFogHeightFalloff <= 0.0 && fog > 0.0) {
-    vec3 fogColor = uFogColor;
-    if (uFogSunScatter > 0.0 && fogDist > 1e-4) {
-      float mu = max(dot(toFrag / fogDist, sun), 0.0);
-      fogColor = mix(fogColor, linearToSrgb(acesFilmic(uSunColor * 0.45)), uFogSunScatter * pow(mu, 8.0));
+#ifndef KERN_LIGHT_PASS
+  if ((uAoOut & 4) != 0 && gl_FragCoord.z < 1.0) {
+    // An opaque HDR frame needs no intermediate display colour. Use RGB8
+    // for the actual shading normal (octahedral, 12 bits per axis).
+    outColor = vec4(0.0, 0.0, 0.0, alpha);
+#ifndef KERN_COMPACT_SURFACE
+    if (reflection > 0.0) {
+      outColor.rgb = encodeNormal(n);
     }
-    rgb = mix(rgb, fogColor, fog);
+#endif
+  } else {
+    rgb = acesFilmic(rgb);
+    if (uGrade == 1) rgb = gradeColor(rgb);
+    rgb = linearToSrgb(clamp(rgb, 0.0, 1.0));
+    if (uFogHeightFalloff <= 0.0 && fog > 0.0) {
+      vec3 fogColor = uFogColor;
+      if (uFogSunScatter > 0.0 && fogDist > 1e-4) {
+        float mu = max(dot(toFrag / fogDist, sun), 0.0);
+        fogColor = mix(fogColor, linearToSrgb(acesFilmic(uSunColor * 0.45)), uFogSunScatter * pow(mu, 8.0));
+      }
+      rgb = mix(rgb, fogColor, fog);
+    }
+    outColor = vec4(clamp(rgb, 0.0, 1.0), alpha);
   }
-  outColor = vec4(clamp(rgb, 0.0, 1.0), alpha);
   // The opaque HDR target is internal. Ten fractional bits round-trip
   // exactly in RGBA16F. 1.0 is reserved for the sky and non-reflectors.
   // Leave the displayed alpha and all blended draws untouched.
@@ -375,6 +452,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
     float weight = floor(reflection * (1.0 - fog) * 63.0 + 0.5);
     outHdr.a = weight >= 2.0 ? (64.0 * floor(lobe * 15.0 + 0.5) + weight) / 1024.0 : 1.0;
   }
+#endif
 #endif
   if ((uAoOut & 1) != 0) {
     vec3 total = max(outHdr.rgb, vec3(1e-4));
@@ -422,8 +500,31 @@ ShaderSource build_standard_shader(Span<ShaderExtension* const> extensions) {
   append_hook(s.fragment, extensions, &ShaderExtension::fragment_input);
   s.fragment += kFragmentBase;
   append_hook(s.fragment, extensions, &ShaderExtension::fragment_surface);
+  s.fragment += kSurfaceRecord;
   s.fragment += kFragmentLighting;
+  s.fragment += "#endif\n";
   return s;
 }
 
+namespace detail {
+ShaderSource deferred_lighting_shader() {
+  ShaderSource s;
+  s.vertex = R"GLSL(#version 300 es
+void main() {
+  vec2 uv = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}
+)GLSL";
+  s.fragment = kFragmentHead;
+  s.fragment.insert(s.fragment.find('\n') + 1, "#define KERN_LIGHT_PASS\n#define KERN_COMPACT_SURFACE\n");
+  s.fragment += kGlslToneMap;
+  s.fragment += kEnvironment;
+  s.fragment += kAtmosphere;
+  s.fragment += kFragmentFunctions;
+  s.fragment += kFragmentShadow;
+  s.fragment += kLightingInput;
+  s.fragment += kFragmentLighting;
+  return s;
+}
+}  // namespace detail
 }  // namespace kern

@@ -252,7 +252,6 @@ const char* NightWindows::vertex() const {
   }
   if (aWall.x == -6.0) vUV = aUV * 0.25;
   if (aWall.x == -3.0 || aWall.x == -4.0) vUV = aPosition.xy;
-  if (aWall.x == -5.0) vUV = aUV * vec2(5.5, 3.1);
 )GLSL";
 }
 const char* NightWindows::fragment_declarations() const {
@@ -290,9 +289,15 @@ const char* NightWindows::fragment_surface() const {
       float pane = texel.g;
       base *= texel.r * (1.14 - 0.62 * ground);
       base += vec3(0.014, 0.029, 0.045) * pane;
-      float sky = clamp(kernUnit(vWorld - uEye).z * 2.8 + 0.32, 0.0, 1.0);
       surfaceRoughness = 0.86 - 0.76 * pane;
+#ifndef KERN_COMPACT_SURFACE
+      float sky = clamp(kernUnit(vWorld - uEye).z * 2.8 + 0.32, 0.0, 1.0);
       surfaceGlass = pane * (0.12 + 0.73 * sky) * (1.0 - 0.94 * uNight);
+#else
+      // Retain the GGX reflection. Approximate the second glass layer
+      // with the prefiltered horizon instead of a second reflection vector.
+      emissive += uEnvHorizon * (uEnvIntensity * 0.18 * pane * (1.0 - uNight));
+#endif
       vec3 tint = mix(vec3(1.0, 0.46, 0.16), vec3(0.63, 0.80, 1.0), smoothstep(0.56, 0.94, shade));
       emissive += texel.b * mix(vec3(0.36, 0.26, 0.18) * uNight, tint * lit * (0.38 + 2.75 * shade), fade);
     }
@@ -313,6 +318,12 @@ const char* NightWindows::fragment_surface() const {
     float activeWall = step(vUV.y, vWall.y - 0.65);
     vec2 mask = smoothstep(-0.5 * fw, 0.5 * fw, border);
     float opening = mask.x * mask.y * activeWall * fade;
+#ifdef KERN_COMPACT_SURFACE
+    base = mix(base, vec3(0.035, 0.05, 0.077), opening);
+    float lit = step(0.48 - 0.28 * ground, room) * uNight;
+    vec3 tint = mix(vec3(1.0, 0.49, 0.20), vec3(0.63, 0.84, 1.0), fract(room * 11.31 + seed));
+    emissive += opening * (uEnvHorizon * (0.18 * uEnvIntensity) + lit * tint * 0.72);
+#else
     float reveal = min(border.x / fw.x, border.y / fw.y);
     float glass = opening * mix(1.0, smoothstep(0.0, 1.6, reveal), detail);
     // Recessed reveals, storey bands, panel joints and a dark plinth at street level.
@@ -346,22 +357,20 @@ const char* NightWindows::fragment_surface() const {
       surfaceGlass = clearPane * (1.0 - lit * 0.85) * (0.68 - uNight * 0.47);
       emissive += clearPane * lit * interior * tint * (0.44 + 1.55 * shade);
     }
+#endif
     emissive += (1.0 - fade) * uNight * vec3(0.064, 0.046, 0.034);
   } else if (vWall.x == -5.0) {
-    // Leaf groups are shared by all instances. Vary their response at two
-    // scales and fade fine grain before it would flicker at a distance.
-    vec2 fw = fwidth(vUV);
-    float pixel = max(fw.x, fw.y);
-    float coarse = cityHash(floor(vUV * 5.0));
-    float fine = cityHash(floor(vUV * 18.0));
-    base *= 1.0 + (coarse - 0.5) * (1.0 - smoothstep(0.06, 0.22, pixel)) +
-                  (fine - 0.5) * 0.76 * (1.0 - smoothstep(0.018, 0.064, pixel));
-    // Approximate transmitted skylight through a leaf cluster.
-    emissive += base * (0.047 + 0.15 * (1.0 - uNight));
+    // Backlit leaves transmit a fraction of the key light.
+    float back = max(0.0, -dot(n, sun));
+    emissive += base * (vec3(0.10 * (1.0 - uNight)) + back * uSunColor * 0.085);
   } else if (vWall.x == -3.0 || vWall.x == -4.0) {
     vec2 fw = max(fwidth(vUV), vec2(0.0001));
+#ifdef KERN_COMPACT_SURFACE
+    const float grain = 0.0;
+#else
     float pixel = max(fw.x, fw.y);
     float grain = (cityHash(floor(vUV * 22.0)) - 0.5) * (1.0 - smoothstep(0.026, 0.09, pixel));
+#endif
     if (vWall.x == -3.0) {
       vec2 axis = clamp(floor((vUV + vWall.z) / vWall.y + 0.5) * vWall.y - vWall.z,
                         vec2(-vWall.z), vec2(vWall.z));
@@ -603,7 +612,7 @@ std::vector<BodyPlan> plan_bodies(const Level& level) {
 struct GameWorld::CityVisual {
   u64 key = 0;
   std::vector<u32> chunk_meshes;  // one instance = the city matrix
-  u32 trunk = 0, crown = 0, facade = 0;
+  u32 trunk = 0, crown = 0, facade = 0, leaves = 0;
   CityRenderGeometry geo;
   std::unordered_map<u32, std::vector<u32>> parts;
   Mat4 world;
@@ -659,6 +668,7 @@ void GameWorld::clear() {
     if (c->trunk) r_.remove(c->trunk);
     if (c->crown) r_.remove(c->crown);
     if (c->facade) r_.delete_texture(c->facade);
+    if (c->leaves) r_.delete_texture(c->leaves);
   }
   cities_.clear();
   mesh_owner_.clear();
@@ -798,6 +808,13 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
   auto& slot = cities_[a.id];
   if (!slot) slot = std::make_unique<CityVisual>();
   CityVisual& c = *slot;
+  auto foliage_material = [&](MeshInput& in) {
+    if (!c.leaves || in.texture) return;
+    in.texture = c.leaves;
+    if (in.material.alpha == AlphaMode::blend) return;
+    in.material.alpha = AlphaMode::mask;
+    in.material.alpha_cutoff = 0.32f;
+  };
   const u64 key = fnv(json::stringify(actor_to_json(a)["components"]["city"]));
   const bool visible = !a.hidden;
   if (key != c.key) {
@@ -808,6 +825,10 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
     if (c.crown) { mesh_owner_.erase(c.crown); r_.remove(c.crown); c.crown = 0; }
     c.key = key;
     if (!build_city_render(*a.city, c.geo)) return;
+    if (!c.geo.crown_transforms.empty()) {
+      if (!c.leaves) c.leaves = make_leaf_texture(r_);
+      if (c.leaves) build_foliage(c.geo);
+    }
     for (CityBatch& batch : city_batches(*a.city, c.geo)) {
       const bool windows = batch.kind == CityPart::building && a.city->night_windows;
       // Reuse the existing extension stream on unpainted street batches.
@@ -834,6 +855,7 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
       if (facade) in.texture = c.facade;
       in.material.roughness = batch.kind == CityPart::pavement ? 0.95f : 1;
       if (const auto* preset = material_preset(batch.preset)) in.material = material_for(preset->look, &in.texture);
+      if (batch.kind == CityPart::tree) foliage_material(in);
       if (batch.kind == CityPart::road) {
         in.material.cast_shadow = false;
         in.material.double_sided = true;
@@ -864,6 +886,7 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
       in.layers = layers_;
       in.visible = visible;
       in.material.roughness = 0.9f;
+      if (&mesh == &c.geo.crown) foliage_material(in);
       in.transforms = Span<const f32>(t.data(), t.size());
       in.tints = Span<const f32>(tints.data(), tints.size());
       if (!r_.upsert(id, in)) { r_.release_id(id); id = 0; return; }
@@ -899,6 +922,7 @@ void GameWorld::remove_visual(ActorId id) {
     if (it->second->trunk) { mesh_owner_.erase(it->second->trunk); r_.remove(it->second->trunk); }
     if (it->second->crown) { mesh_owner_.erase(it->second->crown); r_.remove(it->second->crown); }
     if (it->second->facade) r_.delete_texture(it->second->facade);
+    if (it->second->leaves) r_.delete_texture(it->second->leaves);
     cities_.erase(it);
   }
 }
@@ -966,6 +990,7 @@ void GameWorld::sync(const Level& level) {
       if (it->second->trunk) { mesh_owner_.erase(it->second->trunk); r_.remove(it->second->trunk); }
       if (it->second->crown) { mesh_owner_.erase(it->second->crown); r_.remove(it->second->crown); }
       if (it->second->facade) r_.delete_texture(it->second->facade);
+      if (it->second->leaves) r_.delete_texture(it->second->leaves);
       cities_.erase(it);
     }
   }
