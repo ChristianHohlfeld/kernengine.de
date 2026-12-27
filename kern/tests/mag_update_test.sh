@@ -92,6 +92,9 @@ replacing() {
   tree="$(GIT_INDEX_FILE="$index" og write-tree)"
   commit="$(og commit-tree "$tree" -p "$1" -m "an order that ends the training $2")"
   og update-ref "refs/heads/replacing-${commit:0:12}" "$commit"
+  # (mag has the release it is made from, and says so when it fetches: only what is new is sent. The CI's repository is
+  # without the blobs of its history - asked for more than the new ones, "GitHub" here could not send them)
+  git -C "$co" update-ref "refs/heads/has-${1:0:12}" "$1"
   printf '%s\n' "$commit"
 }
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
