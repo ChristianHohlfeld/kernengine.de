@@ -731,7 +731,8 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
   check(await until(async () => /^Das Update hat nicht geklappt\. \(curl: \(6\) Could not resolve host\)\n/.test(await line()), 20000) && await pg.locator("#rbUpdApply").isVisible(), `an update that did not go through is said, with why, and can be tried again (${JSON.stringify(await line())})`);
   await pg.tap("#rbUpdApply");
   check(await until(() => fs.existsSync(unit)), "(once more)");
-  check(await pg.evaluate(() => window.KernStudio.training), "the page waits with its own new version while the duck installs one");
+  // (the duck has begun before its answer is at the page)
+  check(await until(() => pg.evaluate(() => window.KernStudio.training), 5000), "the page waits with its own new version while the duck installs one");
   published = {sha: "d00d9999d00d", version: 13, date: "2026-12-26"};   // (published while version 12 was being installed)
   duck.kill();
   await new Promise(r => duck.once("exit", r));
