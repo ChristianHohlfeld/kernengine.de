@@ -335,6 +335,8 @@ const TRAINER_RECIPES = {
 };
 /** The tasks whose network walks: on the stage while it learns, and to the real duck. */
 const TRAINER_WALKS = new Set(["velocity", "velstand"]);
+/** The tasks whose network the real duck runs on: those, and the one that gets it up. */
+const TRAINER_FOR_DUCK = new Set([...TRAINER_WALKS, "standup"]);
 /** A motion's training as the panel proposes it: its iterations and the ducks of a worker. */
 const TRAINER_MOTION = {iterations: 1500, envs: 8};
 /** How many checked networks in a row must pass before mag ends a training that ends by its checks. */
@@ -465,7 +467,7 @@ export class Trainer {
         `<div class="tr-buttons" id="trAdoptRow" hidden><button class="btn small" id="trAdopt" type="button" title="Its keyframes, and its newest network, become this level's motion of that name">Take this training's motion into the level</button></div>` +
         `<div class="tr-status" id="trStatus"></div><div class="tr-bar"><i id="trProgress"></i></div>` +
         `<div class="tr-buttons"><button class="btn small" id="trTest" type="button">Try the network on the duck</button><button class="btn small" id="trDownload" type="button">Download .onnx</button>` +
-        `<button class="btn small" id="trToDuck" type="button" title="The real duck walks on it: its gait's walking network (Roboter panel)" hidden>To the real duck as its walking network</button></div>` +
+        `<button class="btn small" id="trToDuck" type="button" title="The real duck runs on it from then on, in the gait it belongs to (Roboter panel)" hidden>To the real duck</button></div>` +
         `<details class="tr-more"><summary>${tr("More")}</summary>` +
         `<div class="tr-buttons"><button class="btn small" id="trCheckpointDownload" type="button">Download checkpoint</button><button class="btn small" id="trCheckpointUpload" type="button">Upload checkpoint</button><input id="trCheckpointFile" type="file" accept=".kernckpt" hidden></div>` +
         `<p class="tr-note">ONNX is for playback; a checkpoint contains the complete training state.</p>` +
@@ -516,7 +518,7 @@ export class Trainer {
     for (const id of ["trServo", "trMass", "trToes", "trHead", "trEndByChecks", "trPasses", "trEnvs", "trIterations"]) el[id].addEventListener("change", () => this.sync());
     el.trToDuck.onclick = () => {
       const net = this.onnx;
-      if (TRAINER_WALKS.has(net?.task)) this.toDuck?.({name: net.name, task: net.task, iteration: net.iteration, onnx: toBase64(net.bytes)});
+      if (TRAINER_FOR_DUCK.has(net?.task)) this.toDuck?.({name: net.name, task: net.task, iteration: net.iteration, onnx: toBase64(net.bytes)});
     };
     el.trLocalResume.onclick = () => void this.resumeLocal();
     el.trRemoteContinue.onclick = () => void this.continueRemote();
@@ -809,7 +811,7 @@ export class Trainer {
       : !info.tasks.length ? "This mag does not say yet what it trains (it does once it has updated): from here it gets the level's motion."
       : task === "velstand" ? "The network the duck runs on: it walks, stands and gets up. When it has passed, send it to the real duck below."
       : task === "velocity" ? "Its network walks on the stage while it learns, and it can go to the real duck as its walking network."
-      : task === "standup" ? "Its network is for download: the Studio does not show or send a stand-up network yet." : "");
+      : task === "standup" ? "Its network gets the duck up (gait alpha). When it has passed, send it to the real duck below." : "");
     this.text(el.trRobotNote, !info ? "mag says which robots it trains for once it has answered."
       : !info.servos.length ? "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos."
       : "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.");
@@ -840,7 +842,7 @@ export class Trainer {
     el.trStop.disabled = !run || !!run?.localStopping || !!run?.remote?.stopping || !!(run?.remote?.busy && !run.remote.id);
     this.text(el.trPause, run?.paused ? "Resume" : "Pause");
     el.trDownload.disabled = !this.onnx;
-    el.trToDuck.hidden = !TRAINER_WALKS.has(this.onnx?.task);
+    el.trToDuck.hidden = !TRAINER_FOR_DUCK.has(this.onnx?.task);
     if(el.trCheckpointDownload){
       el.trCheckpointDownload.disabled=!!this.checkpointBusy || (remoteSelected?!(run?.remote?.id||this.lastRemoteResult):!this.localSaved);
       el.trCheckpointUpload.disabled=!!run||!!this.localBusy||!!this.checkpointBusy;

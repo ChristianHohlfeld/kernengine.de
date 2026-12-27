@@ -509,6 +509,11 @@ const I18N_DE = {
   "As the walking network of the duck's gait (alpha_walking.onnx or velstand.onnx)": "Als Laufnetz der Gangart der Ente (alpha_walking.onnx oder velstand.onnx)",
   "replace the duck's walking network with it?": "das Laufnetz der Ente damit ersetzen?",
   "the duck walks on it": "die Ente läuft darauf",
+  "replace the network that gets the duck up with it?": "das Aufsteh-Netz der Ente damit ersetzen?",
+  "the duck gets up with it": "die Ente steht damit auf",
+  "Network from a file": "Netz aus Datei",
+  "A network Kern's Lehrer trained for this duck (.onnx): it takes the place it was trained for": "Ein Netz, das Kerns Lehrer für diese Ente trainiert hat (.onnx): Es kommt an die Stelle, für die es trainiert ist",
+  "not a network that walks the duck or gets it up": "kein Netz, mit dem die Ente läuft oder aufsteht",
   "System": "System",
   "Refresh": "Aktualisieren",
   "Wi-Fi": "WLAN",
@@ -836,8 +841,8 @@ const I18N_DE = {
   "From the servo's profile": "Aus dem Servoprofil", "Pollen's (default)": "Pollens (Voreinstellung)", "own, measured": "eigener, vermessen",
   "Ends when its networks pass mag's check": "Endet, wenn seine Netze mags Prüfung bestehen", "Passed in a row": "Bestanden in Folge",
   "Goes on from mag's furthest training of this task and these servos": "Geht von mags weitestem Training dieser Aufgabe und dieser Servos weiter",
-  "To the real duck as its walking network": "Als Laufnetz auf die echte Ente",
-  "The real duck walks on it: its gait's walking network (Roboter panel)": "Die echte Ente läuft darauf: das Laufnetz ihrer Gangart (Roboter-Panel)",
+  "To the real duck": "Auf die echte Ente",
+  "The real duck runs on it from then on, in the gait it belongs to (Roboter panel)": "Die echte Ente nutzt es ab dann, in der Gangart, zu der es gehört (Roboter-Panel)",
   "Connect to the duck first (Roboter panel), then send the network again.": "Erst mit der Ente verbinden (Roboter-Panel), dann das Netz noch einmal senden.",
   "Up at the end (of 5 starts)": "Am Ende oben (von 5 Startlagen)", "up": "oben",
   "Walking and getting up are trained on mag (choose it under Where); this device trains the level's motion.":
@@ -847,8 +852,8 @@ const I18N_DE = {
     "Dieses mag sagt noch nicht, was es trainiert (das tut es nach seinem Update): Von hier bekommt es die Bewegung des Levels.",
   "Its network walks on the stage while it learns, and it can go to the real duck as its walking network.":
     "Sein Netz läuft auf der Bühne, während es lernt, und kann als Laufnetz auf die echte Ente.",
-  "Its network is for download: the Studio does not show or send a stand-up network yet.":
-    "Sein Netz ist zum Herunterladen: Das Studio zeigt und sendet ein Aufsteh-Netz noch nicht.",
+  "Its network gets the duck up (gait alpha). When it has passed, send it to the real duck below.":
+    "Sein Netz stellt die Ente auf (Gangart alpha). Hat es bestanden, schickst du es unten auf die echte Ente.",
   "mag says which robots it trains for once it has answered.": "Für welche Roboter mag trainiert, sagt es, sobald es geantwortet hat.",
   "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos.":
     "Dieses mag sagt noch nicht, für welche Roboter es trainiert (das tut es nach seinem Update): Ein Training von hier ist für Pollens Servos.",

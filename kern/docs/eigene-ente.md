@@ -229,7 +229,7 @@ Neu trainiert wird nur, wenn Schritt 6 oder 7 es verlangt – **im Studio**:
 
 - **Der Schwerpunkt passt nicht (Schritt 6):** im Roboter-Panel „Für diese Ente trainieren“. Der Lehrer öffnet sich fertig
   eingestellt: auf mag, „Das eine Netz: läuft, steht, steht auf“ (velstand, darauf läuft die Ente), HD-1910, das Gewicht und
-  was davon an den Fußspitzen steht. Prüfen, **Start.** Hat das Netz bestanden, schickt es „Als Laufnetz auf die echte Ente“
+  was davon an den Fußspitzen steht. Prüfen, **Start.** Hat das Netz bestanden, schickt es „Auf die echte Ente“
   dorthin.
 - **Das Servomodell passt nicht (Schritt 7):** dieselben Felder von Hand. Unter „Was“ das Netz, unter „Servos“ das passende
   Modell (`hd1910-b` oder das eigene, `kern/servos/<name>.json`; es steht zur Wahl, sobald sein Profil eingecheckt und auf mag
@@ -281,10 +281,13 @@ scp alpha_walking.onnx root@<ente>.local:/opt/kern-robot/policies/alpha_walking.
 ssh root@<ente>.local systemctl restart kern-robotd
 ```
 
-- Oder aus dem Studio: im Lehrer nach einem Lauf-Training (oder unter „Frühere Läufe“ → „Testen“) **„Als
-  Laufnetz auf die echte Ente“**; das Roboter-Panel muss mit der Ente verbunden sein und fragt vor dem
-  Ersetzen nach (bei Gangart alpha wird es `alpha_walking.onnx`, bei velstand `velstand.onnx`). Ein Netz des Levels geht im
-  Roboter-Panel unter „Lehrer“ mit „Als Laufnetz“ denselben Weg.
+- Aus dem Roboter-Panel, „Laufen (Kern-Regler)“ → **„Netz aus Datei“**: die `.onnx`-Datei wählen, auch am Telefon. Das Netz
+  sagt selbst, wofür es trainiert ist, kommt an diese Stelle, und die Ente nimmt die Gangart, die es nutzt.
+- Oder aus dem Lehrer nach einem Training (oder unter „Frühere Läufe“ → „Testen“): **„Auf die echte Ente“**, für Laufen,
+  Aufstehen und velstand; das Roboter-Panel muss mit der Ente verbunden sein und fragt vor dem Ersetzen nach. Ein Netz des
+  Levels geht im Roboter-Panel unter „Lehrer“ mit „Als Laufnetz“ denselben Weg.
+
+Die gewählte Gangart merkt sich die Ente über einen Neustart hinweg.
 
 Vorrang hat dort nur ein Netz, das Kerns Lehrer trainiert hat. Pollens `velstand.onnx`, `alpha_walking.onnx`
 und `alpha_stand.onnx` (für XL330, Teil von Pollens Satz) übergeht der Daemon, und `install.sh` legt es gar nicht erst in

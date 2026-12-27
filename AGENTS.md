@@ -284,7 +284,10 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den
    Kopf bis 370 g und kippt ab 380 g nach hinten (400 g: 2 von 24 oben); alpha steht bis 420 g 24 von 24 auf und läuft mit
-   400 g 16 von 16. Mit schwerem Kopf also Gangart alpha. Akku, Reibung, Spiel, Nullpunkte bis 6° und Verspätung allein
+   400 g 16 von 16. Mit schwerem Kopf also Gangart alpha. Der Daemon merkt sich die Gangart.
+   Das erste Netz dafür (Lauf `2e3a6e38`, Runde 500, 27.12.2026) steht auf `hd1910-chris` in 64 von 64 auf, ohne Aufschlag;
+   es kommt im Panel über „Netz aus Datei“ auf die Ente. (Netze vom Browser kamen vorher nie an: Ein Browser schickt große
+   Nachrichten in Stücken, der Daemon nahm nur ganze.) Akku, Reibung, Spiel, Nullpunkte bis 6° und Verspätung allein
    erklären „jedes Mal“ nicht. Vorzeichen, Achsen und Maßstab des kissqy-IMU-Boards stimmen mit dem Decoder überein (in seiner
    Firmware nachgelesen). Sein Profil zieht den Kopf von 335 bis 425 g. Sein Profil trainiert darum mit `sensorDelayMax` 0,04 s und `sensorFilter`; auf dieser Ente
    schlägt der eingebaute Aufsteher in 26 von 64 auf, ein neuer muss deutlich darunter liegen. **Nicht gemessen:** wie spät die

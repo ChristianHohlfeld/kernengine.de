@@ -9,7 +9,7 @@
 // mounting; and Kern's own: the duck on Kern's controller (walking, its moves, head, beak, autonomy, a
 // gamepad), the Lehrer's networks sent to the duck, its pose mirrored onto the Lehrer's puppet, the
 // robot log for the digital twin, the calibration file.
-import {tr, escHtml} from "./game.mjs";
+import {tr, escHtml, toBase64} from "./game.mjs";
 import {CALIB_PICTURES} from "./calib_pictures.mjs";
 
 /** The address of the duck last connected to (this device). */
@@ -767,8 +767,9 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">One network: walks, stands, gets up (velstand)</option><option value="alpha">Two networks: one walks, one gets up (alpha)</option></select>`) +
-        field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">auto (on; with alpha only while it stands)</option><option value="on">on</option><option value="off">off</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">${tr("One network: walks, stands, gets up (velstand)")}</option><option value="alpha">${tr("Two networks: one walks, one gets up (alpha)")}</option></select>`) +
+        `<div class="tr-buttons"><button class="btn small" id="rbNetwork" type="button" title="A network Kern's Lehrer trained for this duck (.onnx): it takes the place it was trained for">Network from a file</button><input type="file" id="rbNetworkFile" accept=".onnx" hidden></div>` +
+        field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">${tr("auto (on; with alpha only while it stands)")}</option><option value="on">${tr("on")}</option><option value="off">${tr("off")}</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
         `<label class="rb-check"><input type="checkbox" id="rbPad"> Gamepad</label></div>` +
@@ -916,6 +917,12 @@ export class RobotPanel {
     el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
     el.rbWalkStop.onclick = () => { stand(); this.act("walk", {on: 0}); };
     el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
+    el.rbNetwork.onclick = () => el.rbNetworkFile.click();
+    el.rbNetworkFile.onchange = async () => {
+      const file = el.rbNetworkFile.files[0];
+      el.rbNetworkFile.value = "";   // (the same file again is a choice too)
+      if (file) this.giveNetwork(file.name, {onnx: toBase64(new Uint8Array(await file.arrayBuffer()))});
+    };
     el.rbPickup.onchange = () => this.act("pickup", {pickup: el.rbPickup.value});
     el.rbBtScan.onclick = async () => {
       el.rbBtList.innerHTML = `<p class="tr-note">${tr("Searching ...")}</p>`;
@@ -1208,21 +1215,32 @@ export class RobotPanel {
     });
   }
 
-  /** A walking network the Lehrer trained (a training of the task "velocity"; trainer.mjs hands it
-   *  over, Base64) becomes the duck's: asked for in the Lehrer's panel, sent from here. */
-  sendWalking(name, onnx, task) {
+  /** A network the Lehrer trained for the duck (a training of the task "velstand", "velocity" or "standup"; trainer.mjs
+   *  hands it over, Base64) becomes the duck's: asked for in the Lehrer's panel, sent from here. */
+  sendNetwork(name, onnx, task) {
     if (!this.open) this.toggle(true);
     if (!this.info) { this.toast(tr("Connect to the duck first (Roboter panel), then send the network again.")); return; }
     this.policyToDuck(name, () => onnx, task);
   }
 
-  /** `name`'s network (onnx(): its bytes as Base64, or null) replaces the walking network it was trained as
-   *  (`task`: velstand.onnx, or the alpha gait's alpha_walking.onnx); without a task that of the gait the duck is on. */
+  /** `name`'s network (onnx(): its bytes as Base64, or null) takes the place it was trained for (`task`); without a task it is
+   *  the walking network of the gait the duck is on. */
   policyToDuck(name, onnx, task = "") {
-    const file = (task ? task === "velocity" : this.el.rbGait.value === "alpha") ? "alpha_walking.onnx" : "velstand.onnx";
-    if (!confirm(`${name}: ${tr("replace the duck's walking network with it?")} (${file})`)) return;
+    const alpha = this.el.rbGait.value === "alpha";
+    const file = task ? {standup: "alpha_stand.onnx", velocity: "alpha_walking.onnx"}[task] ?? "velstand.onnx" : alpha ? "alpha_walking.onnx" : "velstand.onnx";
+    if (!confirm(`${name}: ${tr(file === "alpha_stand.onnx" ? "replace the network that gets the duck up with it?" : "replace the duck's walking network with it?")} (${file})`)) return;
     const bytes = onnx();
-    if (bytes) this.act("policy", {file, onnx: bytes}, () => this.toast(`${name}: ${tr("the duck walks on it")}`));
+    if (bytes) this.giveNetwork(name, {file, onnx: bytes});
+  }
+
+  /** The network given to the duck, which then goes on in the gait that uses it. */
+  giveNetwork(name, network) {
+    this.act("policy", network, r => {
+      const file = r.file || network.file, gait = file === "velstand.onnx" ? "velstand" : "alpha";
+      const done = () => this.toast(`${name}: ${tr(file === "alpha_stand.onnx" ? "the duck gets up with it" : "the duck walks on it")} (${tr("Gait")}: ${gait})`);
+      if (gait === this.el.rbGait.value) done();
+      else this.act("gait", {gait}, g => { this.el.rbGait.value = g.gait; done(); });
+    });
   }
 
   // ---- a gamepad (the Gamepad API), as the robot's pad drives it ----

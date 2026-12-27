@@ -282,6 +282,8 @@ struct Client {
   SSL* tls = nullptr;          // the https port (8443): Kern Studio on https://kernengine.de reaches the duck by wss://
   bool handshaken = false;
   std::string in, out;
+  std::string pieces;          // a message that comes in pieces, as far as it is here (a browser sends a large one so: a network)
+  bool in_pieces = false;
   bool ws = false, closing = false, telemetry = false;
   bool twin = false;           // it takes every control tick as it happens (op "twin": the Studio's digital twin)
   // Who may drive the duck (docs/roboter.md "Zugang"): a connection from the board itself - that is where Tailscale
@@ -740,6 +742,14 @@ class Daemon {
 
   // ---- the Studio's saved poses (servo-poses/*.json: {name, time, rows [{id, joint, pos, deg}]}) ----
   std::string poses_dir() { return state_dir + "/servo-poses"; }
+  /// The gait chosen in the panel: kept, so a duck that needs the other one does not begin on this one again.
+  std::string gait_file() { return state_dir + "/gait"; }
+  void load_gait() {
+    std::string kept;
+    if (!read_file(gait_file(), kept)) return;
+    while (!kept.empty() && (kept.back() == '\n' || kept.back() == ' ')) kept.pop_back();
+    if (kept == "velstand" || kept == "alpha") gait = kept;
+  }
   std::vector<std::string> list_dir(const std::string& dir) {
     std::vector<std::string> out;
     if (FILE* p = popen(("ls -1 '" + dir + "' 2>/dev/null").c_str(), "r")) {
@@ -3374,16 +3384,22 @@ class Daemon {
     }
     if (op == "policy") {
       // a network of the policy set replaced (a walking network the Lehrer trained: velstand.onnx, alpha_walking.onnx ...)
+      // Without a file's name it goes where it was trained for: the network says its task itself.
       Value man;
       json::parse(game::micro_duck_manifest(), man);
-      const std::string file = m["file"].as_string();
-      bool known = false;
-      for (const Value& p : man["policies"].items()) known = known || p["file"].as_string() == file;
-      if (!known) return refuse("not a file of the policy set: " + file);
+      std::string file = m["file"].as_string();
       std::string bytes, why;
       if (!base64_decode(m["onnx"].as_string(), bytes) || bytes.empty()) return refuse("onnx: the network's bytes, base64");
       auto pol = std::make_shared<game::WalkerPolicy>();
       if (!game::parse_onnx_policy(Span<const u8>(reinterpret_cast<const u8*>(bytes.data()), bytes.size()), *pol, &why)) return refuse("not a network the duck runs: " + why);
+      if (file.empty()) {
+        const std::string task = pol->meta("task");
+        file = task == "velstand" ? "velstand.onnx" : task == "velocity" ? "alpha_walking.onnx" : task == "standup" ? "alpha_stand.onnx" : "";
+        if (file.empty()) return refuse("not a network that walks the duck or gets it up");
+      }
+      bool known = false;
+      for (const Value& p : man["policies"].items()) known = known || p["file"].as_string() == file;
+      if (!known) return refuse("not a file of the policy set: " + file);
       // (what a start would not take from --policies is not put there: load_policies)
       if (const std::string wrong = network_wrong(file, *pol); !wrong.empty() && lehrers(*pol)) return refuse(wrong);
       if ((file == "alpha_walking.onnx" || file == "alpha_stand.onnx" || file == "velstand.onnx") && !lehrers(*pol)) return refuse(file + ": not a network Kern's Lehrer trained (Pollen's is for XL330 servos; this duck has HD-1910)");
@@ -3395,6 +3411,7 @@ class Daemon {
       if (file == "alpha_walking.onnx") alpha_walking_from = "file";
       if (file == "alpha_stand.onnx") alpha_stand_from = "file";
       log("policy", "info", file + " replaced (" + std::to_string(bytes.size()) + " bytes)");
+      r.set("file", file);
       if (brain.on) { end_brain("restarting with the new network", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       return r;
     }
@@ -3402,6 +3419,8 @@ class Daemon {
       const std::string g = m["gait"].as_string();
       if (g != "velstand" && g != "alpha") return refuse("gait: velstand or alpha");
       gait = g;
+      mkdirs(state_dir);
+      if (!write_file_atomic(gait_file(), gait + "\n")) log("policy", "warn", "cannot write " + gait_file() + ": the gait is velstand again after a restart");
       if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       r.set("gait", gait);
       return r;
@@ -3883,7 +3902,23 @@ class Daemon {
       const u8 opcode = b0 & 0x0F;
       if (opcode == 8) { c.out += ws_frame("", 8); c.closing = true; return; }
       if (opcode == 9) { c.out += ws_frame(payload, 10); continue; }
-      if (opcode != 1) continue;
+      // A message is one frame or several: the first says what it is, the others continue it (opcode 0), the last has the
+      // first bit (RFC 6455, 5.4). Pings and a close may come in between.
+      if (opcode == 0) {
+        if (!c.in_pieces) continue;
+        if (c.pieces.size() + payload.size() > (32u << 20)) { c.closing = true; return; }
+        c.pieces += payload;
+        if (!(b0 & 0x80)) continue;
+        payload = std::move(c.pieces);
+        c.pieces.clear();
+        c.in_pieces = false;
+      } else if (opcode != 1) {
+        continue;
+      } else if (!(b0 & 0x80)) {
+        c.pieces = std::move(payload);
+        c.in_pieces = true;
+        continue;
+      }
       Value m;
       Value reply;
       std::string err;
@@ -4507,6 +4542,7 @@ int main(int argc, char** argv) {
   d.brought_by_update = d.updating();
   d.load_calibration();
   d.load_motions();
+  d.load_gait();
   std::printf("kern_robotd: %d networks of the policy set (%s)\n", d.load_policies(), d.policies_dir.c_str());
   if (!d.is_virtual) d.ops->read_phase(kJointIds[0]);
   d.find_imu();

@@ -486,10 +486,10 @@ ihm unter `--policies`; sie sind für XL330 trainiert und ersetzen die eingebaut
 sagt es beim Start im Protokoll, die Operation `policy` lehnt es ab). `hello` nennt Gangart und Herkunft:
 `gait`, dazu `velstand`, `alpha_walking` und `alpha_stand` mit `file` oder `builtin`.
 
-Ein neueres Netz kommt unter seinem Namen auf die Ente: per Knopf aus dem Lehrer (Operation `policy`,
+Ein neueres Netz kommt unter seinem Namen auf die Ente: per Knopf aus dem Lehrer oder als Datei im Panel (Operation `policy`; ohne `file` an die Stelle, für die es trainiert ist,
 gespeichert unter `--policies`; der Regler läuft sofort darauf) oder als Datei (docs/eigene-ente.md,
-Schritt 9). Die Gangart wählt das Feld „Gangart“ (Operation `gait`); sie gilt bis zum Neustart des
-Daemons, er speichert sie nicht. Die Pause beim Hochheben (Feld „Pause beim Hochheben“, Operation
+Schritt 9). Die Gangart wählt das Feld „Gangart“ (Operation `gait`); der Daemon
+merkt sie sich über einen Neustart (`gait` im Zustandsordner). Die Pause beim Hochheben (Feld „Pause beim Hochheben“, Operation
 `pickup`: `auto`, `on`, `off`) ist auf `auto` unter velstand immer an – gemessen: sie hielt keinen von 40
 Läufen an, und ohne sie schwingen die Beine der hochgehobenen Ente 1,37 rad. Unter alpha ist sie an, solange
 das Aufsteh-Netz die Ente hat, und aus, solange das Laufnetz des Lehrers läuft (das hielt sie in 8 von 40
