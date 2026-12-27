@@ -330,7 +330,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","curriculumFrom","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -421,6 +421,12 @@ def validate(data, build, workers):
         if type(start) is not str or start_network(start,task) is None or origin is not None:
             raise ValueError("invalid startFrom")
         cfg["startFrom"] = start
+    # Where its curricula stand as it begins (iterations; kern_lehrer --lehrplan-ab): a network that has been through them
+    # forgets among their first, easy stages.
+    if data.get("curriculumFrom") is not None:
+        if start is None:
+            raise ValueError("invalid curriculumFrom")
+        cfg["curriculumFrom"] = integer("curriculumFrom",1,100000)
     return cfg
 
 def carry_from(server, candidates, cfg):
@@ -688,7 +694,7 @@ class Job:
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             # One's own servo is its profile file (validate: the name is one of this checkout's).

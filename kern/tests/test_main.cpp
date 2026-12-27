@@ -17265,6 +17265,29 @@ TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
   CHECK(met[0] && met[1] && met[2]);
 }
 
+// A training that begins as a network which has been through the curricula has them where that ended (kern_lehrer
+// --lehrplan-ab, Recipe::curriculum_start): its first iteration is the recipe's at that round, tick for tick.
+TEST(lehrer_the_curricula_begin_where_the_recipe_says) {
+  lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+  const auto run = [&](i32 start, i32 iteration) {
+    recipe.curriculum_start = start;
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_env(recipe, 3, 0);
+    lehrer::prepare_env(*env, recipe, iteration);
+    env->reset();
+    std::vector<f32> seen;
+    for (i32 k = 0; k < 60; ++k) {
+      const f32 action[14] = {};
+      const lehrer::Env::Step s = env->step(action);
+      seen.push_back(s.reward);
+      seen.insert(seen.end(), env->observation(), env->observation() + env->obs_size());
+      if (s.terminal || s.timeout) break;
+    }
+    return seen;
+  };
+  CHECK(run(2000, 0) == run(0, 2000));
+  CHECK(run(2000, 0) != run(0, 0));
+}
+
 // The reader runs y = x w' + b and ELU with alpha 1, so it takes no network that asks for something else.
 TEST(walker_policy_refuses_attributes_it_does_not_compute) {
   std::string file;

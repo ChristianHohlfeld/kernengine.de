@@ -585,6 +585,12 @@ class RemoteTest(unittest.TestCase):
         # (a robot's own passed networks too, each for its recipe: a duck with another head goes on from them)
         for task in ("velocity","standup"):
             self.assertEqual(remote.validate({**self.body,"task":task,"startFrom":task+"_hd1910"},BUILD,4)["startFrom"],task+"_hd1910")
+        # Its curricula from where that network has been through them (kern_lehrer --lehrplan-ab), with such a start only.
+        begins = {**self.body,"task":"velocity","startFrom":"velocity_hd1910"}
+        self.assertEqual(remote.validate({**begins,"curriculumFrom":2000},BUILD,4)["curriculumFrom"],2000)
+        self.assertNotIn("curriculumFrom",remote.validate(begins,BUILD,4))
+        for bad in ({**begins,"curriculumFrom":0},{**begins,"curriculumFrom":"2000"},{**self.body,"curriculumFrom":2000}):
+            with self.assertRaises(ValueError):remote.validate(bad,BUILD,4)
             self.assertTrue(remote.start_network(task+"_hd1910",task).is_file())
         for bad in ({"startFrom":"velocity_hd1910","task":"standup"},{"startFrom":"velstand_hd1910","task":"velstand"},{"startFrom":"../policies/velocity_hd1910","task":"velocity"}):
             with self.assertRaises(ValueError):remote.validate({**self.body,**bad},BUILD,4)

@@ -277,7 +277,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    „leicht Richtung Hinterkopf“). Seine Ente ist `kern/servos/hd1910-chris.json`; dass `kern_lehrer` den Schwerpunkt aus
    der Datei nimmt, prüft `kern/tests/lehrer_profil_test.py` (vorher zählte er nur von der Kommandozeile). Das eingebaute
    velstand und der Läufer fallen mit so einem Kopf, der Aufsteher der Gangart alpha steht auf (`kern/docs/eigene-ente.md`,
-   Schritt 6). mag trainiert dafür Aufstehen, dann Laufen (`mag-auftrag.json`). Chris: „zu viel Schwung direkt
+   Schritt 6). mag trainiert dafür Aufstehen, dann Laufen (`mag-auftrag.json`). Das
+   Laufen beginnt am Ende der Lehrpläne (`curriculumFrom` 2000): von vorn verlernte der Läufer das Gehen (Lauf `ae27c2f9`,
+   Runde 500: -0,057 m/s; `kern/docs/lehrer-mag.md`). Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den

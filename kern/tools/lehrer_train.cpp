@@ -139,6 +139,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (o.kl > 0) recipe.ppo.desired_kl = o.kl;
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
+  recipe.curriculum_start = o.curriculum_start;
   if (!load_profile(o.profile, recipe.servo, o.robot_mass, o.robot_toes, o.robot_head, o.head_forward, o.head_up)) return 1;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
