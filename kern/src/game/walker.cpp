@@ -422,25 +422,6 @@ bool duck_head_fits(const ServoProfile& p, std::string* why) {
   if (p.robot_head < 0.15f || trunk < 0.08f) return no("a Micro Duck's head does not weigh that: measure again");
   return true;
 }
-f32 duck_head_mass(f32 total, f32 toes, f32 neck, f32 toes_forward, f32 neck_forward) {
-  f32 heel = 0, toe = 0;
-  duck_sole_ends(heel, toe);
-  // How far forward a link's centre of mass goes about the neck's joint (its axis is -y: a positive angle leans the head back).
-  const auto way = [&](i32 link) {
-    const Vec3 at = kDuckLinks[link].pos + kDuckLinks[link].com - kDuckLinks[kNeckLink].pos;
-    const auto forward = [&](f32 q) {
-      const f32 lean = (q - kDuckLinks[kNeckLink].home) * kDuckLinks[kNeckLink].axis.y;   // about +y: forward
-      return at.x * std::cos(lean) + at.z * std::sin(lean);
-    };
-    return forward(neck_forward) - forward(neck);
-  };
-  const f32 head_way = way(kHeadLink);
-  if (!(total > 0) || head_way < 0.005f) return 0;
-  // What the scale shows more is all the links the neck carries, each by its way; what the model's do not explain is the head's own.
-  f32 left = (toes_forward - toes) * (toe - heel);
-  for (i32 i = 0; i < kLinkCount; ++i) if (duck_head_link(i)) left -= kDuckLinks[i].mass * duck_build_factor(i, total) * way(i);
-  return duck_head_as_built(total) + left / head_way;
-}
 f32 duck_toes_level(f32 mass, f32 toes, f32 lean) {
   if (!(mass > 0) || !(toes > 0)) return 0;
   ServoProfile p;
@@ -626,9 +607,10 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     Vec3 com = kDuckLinks[0].com;
     if (p.robot_toes > 0) com.x += duck_balance(p).trunk_shift;
     a->body->center_of_mass = com * s;
+    // (where the head's weight sits goes with it: what varies a built duck - vary_micro_duck - comes on top of both)
+    if (Actor* head = level.find(trunk + kHeadLink); head && head->body)
+      head->body->center_of_mass = (kDuckLinks[kHeadLink].com + duck_head_shift(p, p.robot_mass)) * s;
   }
-  if (link == kHeadLink && (p.robot_head_forward != 0 || p.robot_head_up != 0))
-    a->body->center_of_mass = (kDuckLinks[link].com + duck_head_shift(p, p.robot_mass)) * s;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;

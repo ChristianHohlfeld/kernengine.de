@@ -279,6 +279,16 @@ def teaches(kept):
     except OSError:
         return False
 
+def start_network(name, task):
+    """The network a training of `task` may begin as (its startFrom), or None: Pollen's stand-up network, or a network that
+    passed mag's check and is the robot's own (kern/policies), for another robot of the same servos - a duck whose head
+    weighs more, say - to go on from under the recipe."""
+    if name == "alpha_stand" and task == "standup":
+        return POLLENS_STAND
+    if name in ("velocity_hd1910","standup_hd1910") and name.split("_")[0] == task:
+        return ROBOT_WALKERS/(name+".onnx")
+    return None
+
 def teachers(servo):
     """What the one network (velstand, docs/lehrer.md section 12) of these servos learns from and begins as: the walking
     network that passed mag's check and its learner as the start - or, where mag keeps none with its learner, the walking
@@ -402,13 +412,13 @@ def validate(data, build, workers):
         if not isinstance(origin,(str,list)) or len(many) > 32 or not all(isinstance(j,str) and JOB_ID.fullmatch(j) for j in many):
             raise ValueError("invalid goOnFrom")
         cfg["goOnFrom"] = origin
-    # A stand-up training that begins as Pollen's alpha_stand (kern_lehrer --warmstart-von: its network and
+    # A training that begins as a network (start_network): a stand-up training as Pollen's alpha_stand (kern_lehrer --warmstart-von: its network and
     # normaliser, a fresh critic the actor waits for, its count from 0) and goes on under the recipe on this
     # robot: the training from nothing does not find getting up from lying (docs/lehrer.md, "Aufstehen:
     # von null und vom Vorbild"). Not with goOnFrom: it begins from the one network or goes on from a learner.
     start = data.get("startFrom")
     if start is not None:
-        if start != "alpha_stand" or task != "standup" or origin is not None:
+        if type(start) is not str or start_network(start,task) is None or origin is not None:
             raise ValueError("invalid startFrom")
         cfg["startFrom"] = start
     return cfg
@@ -701,14 +711,15 @@ class Job:
                                 # (its first start: the other training's learner; later its own checkpoint)
                                 origin = server.root/cfg["goOnFrom"]/"learner.ckpt"
                                 if origin.is_file():cmd += ["--weiter-von",str(origin)]
-                            if cfg.get("startFrom") == "alpha_stand":
+                            if cfg.get("startFrom"):
                                 # (copied into the job at its first start, given on every start: kern_lehrer
                                 # begins from it once and lets the actor wait for the critic, also after a resume)
                                 kept = self.dir/"warmstart.onnx"
                                 if not kept.is_file():
-                                    if not POLLENS_STAND.is_file():
-                                        raise RuntimeError("Pollen's alpha_stand is missing: "+str(POLLENS_STAND))
-                                    shutil.copyfile(POLLENS_STAND,kept.with_suffix(".new"))
+                                    begins = start_network(cfg["startFrom"],cfg["task"])
+                                    if begins is None or not begins.is_file():
+                                        raise RuntimeError("the network the training begins as is missing: "+str(begins))
+                                    shutil.copyfile(begins,kept.with_suffix(".new"))
                                     os.replace(kept.with_suffix(".new"),kept)
                                 cmd += ["--warmstart-von",str(kept)]
                             if cfg["task"] == "velstand":

@@ -59,11 +59,15 @@ struct ServoProfile {
   /// from the model is taken as the trunk's, where the battery and the board are (duck_balance).
   f32 robot_toes = 0;
   /// What of it the head is (kg; 0: not measured, the model's): everything the neck's first joint carries - neck, head
-  /// and beak. Measured without taking it apart (duck_head_mass). What differs from the model sits in the head's own
+  /// and beak. What differs from the model sits in the head's own
   /// link, and the trunk has that much less: the whole weight stays robot_mass.
   f32 robot_head = 0;
   /// ... and where its centre of mass is, against the model's in the home pose (m, forward and up; 0: as the model has it).
   f32 robot_head_forward = 0, robot_head_up = 0;
+  /// Until the head is measured, training draws it per robot: its weight within robot_head +- robot_head_spread (kg), its
+  /// centre of mass within +- robot_head_place of where it is given, forward and up (m). 0: nothing is drawn. A robot that
+  /// nothing is drawn for has the middle.
+  f32 robot_head_spread = 0, robot_head_place = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
@@ -231,9 +235,5 @@ bool duck_head_fits(const ServoProfile& profile, std::string* why = nullptr);
 /// What the front scale would show were the duck level: it read `toes` (kg) of `mass` with the trunk leaning
 /// forward by `lean` (rad: its IMU's gravity) - on a scale and a book of not quite the same height.
 f32 duck_toes_level(f32 mass, f32 toes, f32 lean);
-/// What the head of a duck of `mass` weighs, from two readings of the front scale on the same spot: `toes` with the neck at `neck` (rad, its
-/// first joint), `toes_forward` with it at `neck_forward`, nothing else moved. Leaning forward the head carries its weight
-/// towards the toes: the scale's difference over the sole's length is that weight times the way its centre of mass has gone.
-f32 duck_head_mass(f32 mass, f32 toes, f32 neck, f32 toes_forward, f32 neck_forward);
 
 }  // namespace kern::game

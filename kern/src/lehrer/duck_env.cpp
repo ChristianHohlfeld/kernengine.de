@@ -29,7 +29,7 @@ const std::vector<const char*>& varied_quantities() {
       // the start (Task::reset) and a task's own scene
       "start_yaw", "start_roll", "start_pitch", "start_height", "start_pose", "sole_friction", "scene",
       // the build (game::vary_micro_duck; what a robot built with another servo weighs)
-      "trunk_mass", "trunk_com", "head_com", "robot_mass",
+      "trunk_mass", "trunk_com", "head_com", "robot_mass", "robot_head", "robot_head_place",
       // each servo, the gears, the battery, the bus (ServoProfile's spreads and ranges)
       "servo_stiffness", "servo_damping", "servo_friction", "servo_torque", "servo_armature",
       "gear_friction", "battery_voltage", "battery_sag", "bus_delay",
@@ -138,11 +138,25 @@ void DuckEnv::reset() {
       note_varied("robot_mass");
       robot_mass = rng_.uniform(servo.robot_mass_min, servo.robot_mass_max);
     }
-    {
-      game::ServoProfile p = servo;
-      p.robot_mass = robot_mass;
-      game::set_micro_duck_servo(l, duck_, 0, p);
+    // ... and its head, until that is measured (robot_head_spread, robot_head_place).
+    f32 robot_head = servo.robot_head, head_forward = servo.robot_head_forward, head_up = servo.robot_head_up;
+    if (robot_head > 0 && servo.robot_head_spread > 0) {
+      note_varied("robot_head");
+      robot_head += rng_.uniform(-servo.robot_head_spread, servo.robot_head_spread);
     }
+    if (servo.robot_head_place > 0) {
+      note_varied("robot_head_place");
+      head_forward += rng_.uniform(-servo.robot_head_place, servo.robot_head_place);
+      head_up += rng_.uniform(-servo.robot_head_place, servo.robot_head_place);
+    }
+    const auto as_drawn = [&](game::ServoProfile p) {
+      p.robot_mass = robot_mass;
+      p.robot_head = robot_head;
+      p.robot_head_forward = head_forward;
+      p.robot_head_up = head_up;
+      return p;
+    };
+    game::set_micro_duck_servo(l, duck_, 0, as_drawn(servo));
     game::DuckVariation v;
     if (n.mass_max > n.mass_min) note_varied("trunk_mass");
     if (n.com > 0) note_varied("trunk_com");
@@ -176,8 +190,7 @@ void DuckEnv::reset() {
       p.friction_scale = friction_scale;
       p.voltage = voltage;
       p.voltage_drop = voltage_drop;
-      p.robot_mass = robot_mass;
-      game::set_micro_duck_servo(l, duck_, link, p);
+      game::set_micro_duck_servo(l, duck_, link, as_drawn(p));
     }
     // The bus delay: a lag in whole physics steps, drawn anew in every step from the profile's range
     // (DuckEnv::step) - Pollen's training (mjlab's actuator delay, delay_min_lag .. delay_max_lag with

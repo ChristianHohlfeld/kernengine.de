@@ -71,6 +71,9 @@ Result run_probe_task(const ProbeTask& pt) {
   if (!pt.imitate) { recipe.imitate = false; recipe.imitate_reward = 0; }
   if (!pt.servo.empty()) game::servo_profile_named(pt.servo, recipe.servo);
   if (pt.spread_servos) {
+    recipe.servo.robot_head = 0.28f;   // (and a head not measured yet: robot_head_spread, robot_head_place)
+    recipe.servo.robot_head_spread = 0.03f;
+    recipe.servo.robot_head_place = 0.01f;
     recipe.servo.spread_stiffness = recipe.servo.spread_damping = recipe.servo.spread_torque = 0.1f;
   }
   const auto net = game::walker_policy("velstand.onnx");

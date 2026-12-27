@@ -582,6 +582,12 @@ class RemoteTest(unittest.TestCase):
                     {"startFrom":True,"task":"standup"}):
             with self.assertRaises(ValueError):remote.validate({**self.body,**bad},BUILD,4)
         self.assertEqual(remote.validate({**self.body,"task":"standup","startFrom":"alpha_stand"},BUILD,4)["startFrom"],"alpha_stand")
+        # (a robot's own passed networks too, each for its recipe: a duck with another head goes on from them)
+        for task in ("velocity","standup"):
+            self.assertEqual(remote.validate({**self.body,"task":task,"startFrom":task+"_hd1910"},BUILD,4)["startFrom"],task+"_hd1910")
+            self.assertTrue(remote.start_network(task+"_hd1910",task).is_file())
+        for bad in ({"startFrom":"velocity_hd1910","task":"standup"},{"startFrom":"velstand_hd1910","task":"velstand"},{"startFrom":"../policies/velocity_hd1910","task":"velocity"}):
+            with self.assertRaises(ValueError):remote.validate({**self.body,**bad},BUILD,4)
         pollens=self.root/"alpha_stand.onnx";pollens.write_bytes(b"pollens alpha_stand")
         argv=self.root/"argv"
         Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))

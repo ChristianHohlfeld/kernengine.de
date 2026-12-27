@@ -46,14 +46,6 @@ const BALANCE_STEPS = [
   "Stand the duck on both pencils: the very front of its feet over the pencil on the scale, the very back over the one on the book.",
   "Keep your hands close without touching it. Enter what the scale shows and press Save while it stands there.",
 ];
-/** What the head weighs: the same scale, right after - the duck leans its neck forward itself (op "weight" {head, head_toes_kg}). */
-/** How far the head may be from the model's for the built-in network (kg, simulated 27.12.2026: 45 g more pass, 85 g fall). */
-const ROBOT_HEAD_MOST = 0.045;
-const HEAD_STEPS = [
-  "Leave the duck standing on the pencils, do not touch it.",
-  "Press Lean the head forward. Only the neck moves, slowly. Keep a hand near its beak.",
-  "Enter what the scale shows now and press Save.",
-];
 /** The same as a picture: the feet from the side, on the two pencils. */
 const BALANCE_PICTURE = `<svg class="rb-balance" viewBox="0 0 300 150" role="img" aria-hidden="true">
 <g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
@@ -473,8 +465,6 @@ export class RobotPanel {
         state = tr("Stiff in the standing pose, it does not walk. Does it stand straight on both soles? Then weigh it before the first Start: First start, Weighed.");
       if (!zero && !pose.moving && level === "on" && w.toes_kg != null && (w.forward_mm < w.network_back_mm || w.forward_mm > w.network_forward_mm))
         state = `${tr("Stiff in the standing pose, it does not walk.")} ${tr(w.forward_mm < 0 ? "Its weight sits too far back:" : "Its weight sits too far forward:")} ${tr("what to do is under First start, Weighed.")}`, level = "idle";
-      if (!zero && !pose.moving && level === "on" && w.head_kg != null && Math.abs(w.head_kg - w.head_model_kg) > ROBOT_HEAD_MOST)
-        state = `${tr("Stiff in the standing pose, it does not walk.")} ${tr("Its head weighs more than the built-in network carries:")} ${tr("what to do is under First start, Weighed.")}`, level = "idle";
     }
     // One device has the duck's controls (the daemon's rule): this one watches while another has them - it sees what
     // the duck does, may stop it and let everything go, and takes over by one button.
@@ -1492,7 +1482,7 @@ export class RobotPanel {
   }
 
   renderStart() {
-    if (!this.el || this.el.rbStart.contains(document.activeElement) && ["rbWeight", "rbToes", "rbHead"].includes(document.activeElement.id)) return;   // (not under a number being typed)
+    if (!this.el || this.el.rbStart.contains(document.activeElement) && ["rbWeight", "rbToes"].includes(document.activeElement.id)) return;   // (not under a number being typed)
     const on = !!this.info, list = on && this.overview?.checklist || [];
     const known = !!robotStore.get(ROBOT_ADDRESS);   // this device has reached a duck before: it is installed
     const row = (done, what, note, body = "", next = false) =>
@@ -1534,11 +1524,6 @@ export class RobotPanel {
       this.el.rbStart.querySelector("#rbToesSave").onclick = () => this.act("weight", {toes_kg: kilos(toes)}, () => { this.balanceOpen = false; this.system(); });
       this.el.rbStart.querySelector("#rbToesHold").onclick = () => this.act("hold_pose", {key: "stand"});
     }
-    const crown = this.el.rbStart.querySelector("#rbHead");
-    if (crown) {
-      this.el.rbStart.querySelector("#rbHeadOut").onclick = () => this.act("weight", {head: "out"}, () => this.system());
-      this.el.rbStart.querySelector("#rbHeadSave").onclick = () => this.act("weight", {head_toes_kg: kilos(crown)}, () => this.system());
-    }
     const again = this.el.rbStart.querySelector("#rbToesAgain");
     if (again) again.onclick = () => { this.balanceOpen = true; this.renderStart(); };
     const train = this.el.rbStart.querySelector("#rbTrain");
@@ -1550,7 +1535,7 @@ export class RobotPanel {
     const w = this.overview?.weight || {};
     if (w.kg == null) return;
     this.runCommand?.({cmd: "trainer", open: true});
-    this.train?.({servo: "hd1910", mass: w.kg, toes: w.toes_kg ?? null, head: w.head_kg ?? null});
+    this.train?.({servo: "hd1910", mass: w.kg, toes: w.toes_kg ?? null});
   }
 
   /** Where its weight sits: how to measure it, then what came of it - does the built-in network carry that, how far
@@ -1563,9 +1548,7 @@ export class RobotPanel {
       return html + BALANCE_PICTURE + `<ol class="rb-how">${BALANCE_STEPS.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol>` +
         `<div class="tr-buttons">${b("rbToesHold", "Hold the standing pose")}<input class="num" id="rbToes" inputmode="decimal" placeholder="g">${b("rbToesSave", "Save", true)}</div>`;
     const at = w.forward_mm, low = w.network_back_mm, high = w.network_forward_mm, mm = Math.abs(at).toFixed(0);
-    // (the head: 45 g more than the model's the built-in network still carries, 85 g no longer - nor do the two it learnt from - simulated, 27.12.2026)
-    const crown = w.head_kg != null && w.head_model_kg != null ? Math.round((w.head_kg - w.head_model_kg) * 1000) : null;
-    const heavy = crown != null && Math.abs(crown) > ROBOT_HEAD_MOST * 1000, fits = at >= low && at <= high;
+    const fits = at >= low && at <= high;
     const where = Math.abs(at) < 0.5 ? tr("Its weight sits where the model has it.")
       : `${tr("Its weight sits")} ${mm} mm ${tr(at < 0 ? "further back than in the model." : "further forward than in the model.")}`;
     let what = tr("The built-in network walks with that (simulated). The measurement is good to about 3 mm.");
@@ -1575,17 +1558,8 @@ export class RobotPanel {
         `${tr("Quickest: move weight inside the duck. 100 g of it, about its battery, by")} ${cm} cm ${tr(at < low ? "to the front," : "to the back,")} ${tr("then measure again.")} ` +
         tr("If that is not possible, train for this duck.");
     }
-    html += `<p class="tr-note ${fits ? "" : "warn"}" id="rbBalance">${escHtml(where)} ${escHtml(what)}</p>`;
-    if (w.head_model_kg != null) {   // (a duck whose software can weigh its head)
-      html += `<div class="grp">${escHtml(tr("What the head weighs"))}</div>`;
-      if (crown == null)
-        html += w.head_ready
-          ? `<ol class="rb-how">${HEAD_STEPS.map(h => `<li>${escHtml(tr(h))}</li>`).join("")}</ol><div class="tr-buttons">${b("rbHeadOut", "Lean the head forward")}<input class="num" id="rbHead" inputmode="decimal" placeholder="g">${b("rbHeadSave", "Save", true)}</div>`
-          : `<p class="tr-note">${escHtml(tr("It is weighed right after the toes, on the same spot: press Measure again."))}</p>`;
-      else html += `<p class="tr-note ${heavy ? "warn" : ""}" id="rbHeadSays">${escHtml(`${tr("With neck and beak:")} ${Math.round(w.head_kg * 1000)} g, ${tr("the model's:")} ${Math.round(w.head_model_kg * 1000)} g.`)} ` +
-        `${escHtml(tr(heavy ? "The built-in network does not carry that (simulated). Quickest: take weight out of the head. Else this duck needs three trainings, one after the other: walking, getting up, then the one network that learns from both." : "The built-in network carries that (simulated)."))}</p>`;
-    }
-    return html + `<div class="tr-buttons">${b("rbToesAgain", "Measure again")}${heavy ? "" : b("rbTrain", "Train for this duck", !fits)}</div>`;   // (its teachers fall with such a head: docs/eigene-ente.md)
+    return html + `<p class="tr-note ${fits ? "" : "warn"}" id="rbBalance">${escHtml(where)} ${escHtml(what)}</p>` +
+      `<div class="tr-buttons">${b("rbToesAgain", "Measure again")}${b("rbTrain", "Train for this duck", !fits)}</div>`;
   }
 
   /** The weight step: the scale's reading, beside what the walking network was trained for. */

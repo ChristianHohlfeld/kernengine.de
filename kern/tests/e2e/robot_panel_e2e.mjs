@@ -329,26 +329,9 @@ check(await until(async () => { await page.click("#rbToesSave"); await page.wait
 const told = await page.$eval("#rbBalance", e => e.textContent);
 check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
 check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
-// ... and what the head weighs, right after: the neck leans forward by itself, the same scale is read once more.
-check(await page.locator("#rbHeadOut").isVisible() && await page.locator("#rbHead").isVisible(), "the head follows on the same spot: a button and a field");
-await page.click("#rbHeadOut");
-await page.fill("#rbHead", "460");
-check(await until(async () => { await page.click("#rbHeadSave"); await page.waitForTimeout(1200); return page.locator("#rbHeadSays").isVisible(); }, 40000), "what the scale shows with the head forward is taken once the neck stands (" + await page.locator("#toast").textContent() + ")");
-let head = await page.$eval("#rbHeadSays", e => e.textContent);
-check(/With neck and beak: 3[6-9]\d g, the model's: 295 g\./.test(head) && /does not carry that/.test(head) && /three trainings/.test(head) && await page.locator("#rbTrain").count() === 0, "a heavy head: said, with what helps - and no training that would learn from networks that fall with it (" + head + ")");
-await page.click("#rbToesAgain");
-await page.click("#rbToesHold");
-await until(async () => /standing pose, it does not walk/.test((await card()).state), 30000);
-await page.fill("#rbToes", "224");
-check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbHeadOut").isVisible(); }, 40000), "measured again, the head too");
-await page.click("#rbHeadOut");
-await page.fill("#rbHead", "400");
-check(await until(async () => { await page.click("#rbHeadSave"); await page.waitForTimeout(1200); return page.locator("#rbHeadSays").isVisible(); }, 40000), "(a head like the model's)");
-head = await page.$eval("#rbHeadSays", e => e.textContent);
-check(/The built-in network carries that/.test(head), "a head like the model's: the built-in network carries it (" + head + ")");
 await page.click("#rbTrain");
 await page.waitForSelector("#trMass");   // (the Lehrer's window is built with the next picture)
-check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)) && Number(await page.$eval("#trHead", e => e.value)) > 0.25, 15000) &&
+check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
       await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
       "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
 await page.click("#trainerClose");

@@ -16718,39 +16718,40 @@ TEST(micro_duck_built_with_hd1910_weighs_what_its_profile_says) {
     game::set_micro_duck_servos(b, duck, weighed);
     CHECK(b.find(duck)->body->center_of_mass.x == w.find(duck)->body->center_of_mass.x);
   }
-  // Its head, weighed too: heavier in the head's own link, the trunk lighter by it, the whole as it was. And weighed as the
-  // panel does it: what stands on the toes with the neck where it is and leant forward gives the head's weight back.
+  // Its head: heavier in the head's own link, the trunk lighter by it, the whole as it was; and its centre of mass (neck, head
+  // and beak together) where it was measured, against the model's.
+  const auto crown = [&](const game::Level& l, f64& mass, f64& x, f64& z) {
+    mass = x = z = 0;
+    for (const game::ActorId k : {6, 7, 8, 9, 15}) {
+      const game::Actor* a = l.find(duck + k);
+      const f64 m = a->body->mass;
+      mass += m;
+      x += m * (a->transform.position.x + a->body->center_of_mass.x) / game::kWalkerScale;
+      z += m * (a->transform.position.z + a->body->center_of_mass.z) / game::kWalkerScale;
+    }
+    x /= mass;
+    z /= mass;
+    mass /= game::kWalkerScale * game::kWalkerScale * game::kWalkerScale;
+  };
   for (const f32 head_mass : {0.26f, 0.34f, 0.40f}) {
     game::ServoProfile crowned = weighed;
     crowned.robot_head = head_mass;
     CHECK(game::duck_head_fits(crowned));
     game::Level b = stock;
     game::set_micro_duck_servos(b, duck, crowned);
-    CHECK(std::fabs(weigh(b, duck) - 0.812f) < 1e-5f);
-    const f32 s = game::kWalkerScale, neck_home = 0.34906585f;
-    const Vec3 at = b.find(duck + 6)->transform.position;
-    // (the neck's links turned forward by `lean` about its joint; the sum is over the bodies themselves)
-    const auto toes = [&](f32 lean) {
-      f64 m = 0, x = 0, crown = 0;
-      for (game::ActorId k = 0; k < 16; ++k) {
-        const game::Actor* a = b.find(duck + k);
-        const f64 mass = a->body->mass / (s * s * s);
-        Vec3 c = a->transform.position + a->body->center_of_mass;
-        if ((k >= 6 && k <= 9) || k == 15) {
-          const Vec3 r = c - at;
-          c.x = at.x + r.x * std::cos(lean) + r.z * std::sin(lean);
-          crown += mass;
-        }
-        m += mass;
-        x += mass * (c.x - b.find(duck)->transform.position.x) / s;
-      }
-      CHECK(std::fabs(crown - static_cast<f64>(head_mass)) < 1e-5);
-      return static_cast<f32>(m * (x / m - as_built.heel) / (as_built.toe - as_built.heel));
-    };
-    const f32 found = game::duck_head_mass(0.812f, toes(0), neck_home, toes(0.436f), neck_home - 0.436f);
-    CHECK(std::fabs(found - head_mass) < 1e-3f);
+    f64 m0, x0, z0, m1, x1, z1;
+    crown(b, m0, x0, z0);
+    CHECK(std::fabs(weigh(b, duck) - 0.812f) < 1e-5f && std::fabs(m0 - static_cast<f64>(head_mass)) < 1e-5);
+    crowned.robot_head_forward = -0.012f;
+    crowned.robot_head_up = 0.007f;
+    game::set_micro_duck_servos(b, duck, crowned);
+    crown(b, m1, x1, z1);
+    CHECK(std::fabs(m1 - m0) < 1e-6 && std::fabs(x1 - x0 + 0.012) < 1e-5 && std::fabs(z1 - z0 - 0.007) < 1e-5);
+    CHECK(std::fabs(forward(b) - game::duck_balance(crowned).com) < 1e-5f);
     game::ServoProfile kept;
-    CHECK(game::servo_profile_from_json(game::to_json(crowned), kept) && kept.robot_head == head_mass);
+    CHECK(game::servo_profile_from_json(game::to_json(crowned), kept) && kept.robot_head == head_mass && kept.robot_head_forward == -0.012f && kept.robot_head_up == 0.007f);
+    game::set_micro_duck_servos(b, duck, weighed);   // (and nothing of it is left)
+    CHECK(b.find(duck + 9)->body->center_of_mass.x == w.find(duck + 9)->body->center_of_mass.x && b.find(duck + 9)->body->mass == w.find(duck + 9)->body->mass);
   }
   // What cannot be is refused, with the reason: more than the whole, no weight, a reading in the wrong place.
   std::string why;
