@@ -446,6 +446,7 @@ const I18N_DE = {
   "Start the calibration": "Kalibrierung starten",
   "Without a key, from anywhere, on your devices with Tailscale:": "Ohne Schlüssel, von überall, auf deinen Geräten mit Tailscale:",
   "Open without a key": "Ohne Schlüssel öffnen",
+  "too much current": "zu viel Strom", "overloaded": "überlastet", "too hot": "zu heiß", "encoder": "Encoder",
   "Set it again": "Noch mal einstellen",
   "Back to the table": "Zurück zum Tisch",
   "Read aloud": "Vorlesen",
@@ -887,7 +888,8 @@ const I18N_DE = {
 const I18N_PATTERNS = [
   // The guard, the controller's pace and its networks (kern_robotd).
   [/^it leans (\d+) degrees: the scale and what is under its heels must be about as high$/, "sie steht $1° schief: Waage und Buch müssen etwa gleich hoch sein"],
-  [/^a servo reports a fault: (.+)$/, "Ein Servo meldet einen Fehler: $1"],
+  [/^a servo reports a fault: (.+)$/, "Ein Servo meldet einen Fehler: $1", "deep"],
+  [/^(\d+) \(([^()]+)\), (\d+ \(.+)$/, "$1 ($2), $3", "deep"], [/^(\d+) \((too much current|overloaded|too hot|encoder)\)$/, "$1 ($2)"],
   [/^servo (\d+) reports a fault: (.+) - take the battery out for a moment, then look at it$/, "Servo $1 meldet einen Fehler ($2): Nimm den Akku kurz ab und sieh dir den Servo dann an"],
   [/^the controller stood still for (\d+) ms: released$/, "Der Regler stand $1 ms still"],
   [/^the controller kept only (\d+) of 50 ticks a second for three seconds: stopped, the duck holds$/, "Der Regler schaffte nur $1 von 50 Takten je Sekunde: gestoppt, die Ente hält"],

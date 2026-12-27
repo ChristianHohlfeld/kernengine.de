@@ -398,13 +398,17 @@ blieb. Seitdem gilt für alles, was die Servos hält – Regler, steife Pose, Ka
 |---|---|
 | Akku eine Sekunde unter 6,0 V unter Last | alles loslassen |
 | Ein haltender Servo antwortet eine Sekunde nicht (am Regler: eine halbe) | alles loslassen |
-| Ein haltender Servo meldet eine Sekunde lang zu heiß, zu viel Strom oder überlastet; am Regler ein Fehler des Encoders eine halbe Sekunde | alles loslassen; mit einem gemeldeten Fehler auch kein Start |
+| Ohne Regler: Ein haltender Servo meldet eine Sekunde lang zu viel Strom oder Überlast | nur er gibt nach und hält dort, wo er steht; die anderen halten, eine Kalibrierung geht weiter. Beim dritten Mal in 30 s: alles loslassen |
+| Ein haltender Servo meldet eine Sekunde lang zu heiß; am Regler auch zu viel Strom oder überlastet, ein Fehler des Encoders eine halbe Sekunde | alles loslassen; mit einem gemeldeten Fehler auch kein Start |
 | Der Regler stand eine halbe Sekunde still | alles loslassen |
 | Drei Sekunden unter 40 Takten | Regler aus, sie hält |
 | Aufstehen misslingt, alle Versuche verbraucht | Regler aus, sie hält; weiter geht es nur mit Start |
 | Niemand erneuert den Fahrbefehl 0,5 s lang | sie steht |
 | Der Daemon wird beendet (Dienst gestoppt, Board fährt herunter) | alles loslassen |
 
+- **Zu viel Strom ist keine Stromspitze:** Der HD-1910 meldet es erst, wenn der Strom rund zwei Sekunden am Stück über seiner
+  Grenze liegt, und schaltet seine Leistung dann selbst ab; ein neues Ziel löscht die Meldung (Datenblatt, 7-11). Darum bekommt
+  er sein Ziel dort, wo er steht (`ease`).
 - **Alle loslassen** gilt allen 15 Servos, gleich was die letzte Suche fand, und wird zurückgelesen. Wer es nicht
   bestätigt, wird genannt (`release_open`) und bekommt es weiter gesagt, bis er es bestätigt.
 - **Fest und frei ist, was der Servo zurückmeldet**, nicht, was ihm gesagt wurde (Register 40; der Bus verliert ab und zu

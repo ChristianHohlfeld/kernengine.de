@@ -240,7 +240,11 @@ void VirtualServo::write(u8 addr, Span<const u8> data) {
     r[a] = data[k];
   }
   const i32 end = addr + static_cast<i32>(data.size);
-  if (addr <= kRegGoal && kRegGoal < end) { goal = sign15(get16(r.data(), kRegGoal)); has_goal = true; }
+  if (addr <= kRegGoal && kRegGoal < end) {
+    goal = sign15(get16(r.data(), kRegGoal));
+    has_goal = true;
+    if (!fault_stays) r[kRegStatus] &= static_cast<u8>(~(kFaultCurrent | kFaultLoad));
+  }
   if (addr <= kRegOffset && kRegOffset < end) off = sign15(get16(r.data(), kRegOffset));
   if (addr <= kRegTorque && kRegTorque < end && r[kRegTorque] == 1 && !has_goal) { goal = pyround(pos()); has_goal = true; }
 }

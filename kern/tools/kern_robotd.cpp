@@ -1106,6 +1106,7 @@ class Daemon {
     std::map<u8, std::pair<f64, i32>> silent;   // a holding servo without an answer: since when, how often asked
     std::map<u8, f64> fault;          // a holding servo that reports a fault: since when
     f64 low_from = -1, next = 0;
+    std::map<u8, std::pair<f64, i32>> eased;    // a servo that gave way: since when, how often
     std::string why;                  // what it released for, until a person holds again
     std::vector<u8> open;             // released, and not confirmed by these: told again and again (one off the wire has not heard it)
   };
@@ -1134,6 +1135,25 @@ class Daemon {
     release_all();
     guard.why = why;
     log("safety", "warn", why + " - everything released");
+  }
+  /// A servo that has reported too much current or load for a second presses against something: the HD-1910 says it only after
+  /// about two seconds on end, and has switched its own output off by then. It gives way - its goal becomes where it stands,
+  /// which clears the report -, and every other joint holds on: letting the whole duck drop for one joint (Chris, 26.12.2026:
+  /// "zu restriktiv") ended a calibration and helped nothing. The third time in half a minute it is a fault. False: that, or
+  /// it cannot be told.
+  static constexpr f64 kEaseMs = 30000;
+  static constexpr i32 kEaseMost = 2;
+  bool ease(u8 id, i32 pos, const std::string& what) {
+    const f64 now = mono_ms();
+    auto& [since, times] = guard.eased.try_emplace(id, now, 0).first->second;
+    if (now - since > kEaseMs) { since = now; times = 0; }
+    if (++times > kEaseMost || pos < 0 || pos > 4095) return false;
+    for (auto& [j, to] : move.goals) if (j == id) to = pos;   // (on its way into a pose: it goes no further)
+    for (auto& [j, from] : move.start) if (j == id) from = pos;
+    if (guide.phase == Guide::Phase::held && kGuideOrder[guide.at] == id) guide.goal = pos;
+    if (!ops->goals_verify({{id, pos}}).empty()) return false;
+    log("safety", "warn", "servo " + std::to_string(id) + " pressed against something (" + what + "): it gives way at " + std::to_string(pos) + ", the others hold");
+    return true;
   }
   void tick_guard() {
     const f64 now = mono_ms();
@@ -1173,7 +1193,9 @@ class Daemon {
       const u8 bits = guard.on[present[k]] && got[k].second ? servo_faults(st[k]) : 0;
       if (!bits) { guard.fault.erase(present[k]); continue; }
       const f64 since = guard.fault.try_emplace(present[k], now).first->second;
-      if (now - since >= kGuardMs) faulty += (faulty.empty() ? "" : ", ") + std::to_string(present[k]) + " (" + fault_names(bits) + ")";
+      if (now - since < kGuardMs) continue;
+      if (!(bits & ~(kFaultCurrent | kFaultLoad)) && ease(present[k], st[k].pos, fault_names(bits))) { guard.fault.erase(present[k]); continue; }
+      faulty += (faulty.empty() ? "" : ", ") + std::to_string(present[k]) + " (" + fault_names(bits) + ")";
     }
     if (!faulty.empty()) { guard_release("a servo reports a fault: " + faulty); return; }
     if (!holds) { guard.low_from = -1; return; }
@@ -3595,11 +3617,12 @@ class Daemon {
       return r;
     }
     if (op == "virtual_fault") {
-      // the virtual duck only (tests): {id, bits}: the fault a servo reports with every answer (its register 65)
+      // the virtual duck only (tests): {id, bits, stays}: the fault a servo reports with every answer (its register 65); stays: a new goal does not clear it
       if (!is_virtual) return refuse("only the virtual duck");
       VirtualServo* sv = virt->servo(static_cast<u8>(m["id"].as_number()));
       if (!sv) return refuse("no such servo");
       sv->r[kRegStatus] = static_cast<u8>(m["bits"].as_number());
+      sv->fault_stays = m["stays"].truthy();
       return r;
     }
     if (op == "virtual_hand") {
