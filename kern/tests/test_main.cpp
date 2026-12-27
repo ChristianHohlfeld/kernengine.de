@@ -17215,14 +17215,14 @@ TEST(lehrer_the_imu_is_as_late_as_drawn) {
 // readings, and all it senses comes as many whole ticks late as the episode drew; its last action and commands do not.
 TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
   bool met[3] = {};
-  for (u64 seed = 1; seed <= 12; ++seed) {
-    lehrer::DuckEnv env(lehrer::make_stand_task(), seed);
-    lehrer::Task::Noise& n = env.task().noise;
-    n = lehrer::Task::Noise{};
-    n.gyro = n.gravity = n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = n.encoder_bias = 0;
-    n.imu_lag = 0;
-    env.servo.sensor_delay_max = 0.04f;
-    env.servo.sensor_filter = 1;
+  lehrer::DuckEnv env(lehrer::make_stand_task(), 7);
+  lehrer::Task::Noise& n = env.task().noise;
+  n = lehrer::Task::Noise{};
+  n.gyro = n.gravity = n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = n.encoder_bias = 0;
+  n.imu_lag = 0;
+  env.servo.sensor_delay_max = 0.04f;
+  env.servo.sensor_filter = 1;
+  for (i32 episode = 0; episode < 30; ++episode) {
     env.reset();
     std::vector<std::array<f32, 34>> read;   // (what its controller would have without the delay)
     std::vector<std::array<f32, 3>> gyro;
@@ -17247,7 +17247,7 @@ TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
       note();
       CHECK(std::memcmp(env.observation() + 34, env.critic() + 34, sizeof(f32) * 27) == 0);
       if (k < 3) continue;
-      const auto as_read = [&](i32 d) { return std::memcmp(env.observation(), read[static_cast<std::size_t>(k - d)].data(), sizeof(f32) * 34) == 0; };
+      const auto as_read = [&](i32 d) { const auto& r = read[static_cast<std::size_t>(k - d)]; return std::equal(r.begin(), r.end(), env.observation()); };   // (values: -0 is 0)
       for (i32 d = 0; d < 3 && late < 0; ++d) if (as_read(d)) late = d;
       CHECK(late >= 0 && as_read(late));   // (the same delay all through the episode)
     }
