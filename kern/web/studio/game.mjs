@@ -840,7 +840,7 @@ const I18N_DE = {
   // (what mag trains, for which robot, and how such a training ends)
   "What": "Was", "The level's motion (keyframes)": "Die Bewegung des Levels (Keyframes)", "Walking (Pollen's recipe)": "Laufen (Pollens Rezept)",
   "Getting up (Pollen's recipe)": "Aufstehen (Pollens Rezept)", "Robot of the training": "Roboter des Trainings", "Weight": "Gewicht",
-  "From the servo's profile": "Aus dem Servoprofil", "Pollen's (default)": "Pollens (Voreinstellung)", "own, measured": "eigener, vermessen",
+  "From the servo's profile": "Aus dem Servoprofil", "Pollen's": "Pollens", "the built Micro Duck": "die gebaute Micro Duck", "own, measured": "eigener, vermessen",
   "Ends when its networks pass mag's check": "Endet, wenn seine Netze mags Prüfung bestehen", "Passed in a row": "Bestanden in Folge",
   "Goes on from mag's furthest training of this task and these servos": "Geht von mags weitestem Training dieser Aufgabe und dieser Servos weiter",
   "To the real duck": "Auf die echte Ente",

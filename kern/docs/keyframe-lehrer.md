@@ -30,7 +30,8 @@ des Studios, mit **Box3D-Schwerkraft 0**:
 *Auf mag* (der eigene Server, `docs/lehrer-mag.md`) – und **Start**. Der Lehrer ahmt erst die Posen
 nach und übt dann mit PPO auf dem variierten Roboter (`docs/lehrer.md`). Die Servoziele der Keyframes
 sind die Vorlage; die Körperlage muss der Roboter selbst erreichen – beim Lernen ist keine Hand unter
-ihm – und wird belohnt. Alle 25 Iterationen geht das neueste Netz in den Level. Checkpoints und die
+ihm – und wird belohnt. Trainiert, vorgeführt und gespielt wird auf derselben Ente: der gebauten
+(`game::kBuiltDuck`, `docs/walker.md`, „Eine Ente, überall“); auf mag lässt sich ein anderer Roboter wählen. Alle 25 Iterationen geht das neueste Netz in den Level. Checkpoints und die
 Größe des Laufs stehen unter **Mehr**.
 
 **Ein Training auf mag fortsetzen.** Ein Training, das auf mag angehalten oder unterbrochen wurde

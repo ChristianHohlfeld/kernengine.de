@@ -13811,7 +13811,13 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   CHECK(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y) > 1.0f);  // not put back at the start
 }
 
+namespace { void load_duck_policies(); }
+void register_networks_of(std::string_view robot);
+
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
+  // (the stage has the built duck, on its networks as the page loads them)
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
   StudioFixture f;
   const std::string onnx = kern_jump_onnx();
   CHECK(onnx.size() > 100000);
@@ -13849,7 +13855,8 @@ TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   f.frames(8);
   CHECK(f.s->world().walker_driving(duck) == "wave");
   f.frames(120);  // 0.6 s of the move at the duck's scale (time runs half as fast), and some more
-  CHECK(f.s->world().walker_driving(duck) == "walk");
+  CHECK(f.s->world().walker_driving(duck) == "stand");   // (the move is over: it stands on its stand-up network)
+  CHECK(f.s->world().level().find(duck)->controller->servos == game::kBuiltDuck);
   CHECK(!f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());  // keyframes are taken on the posing stage
   CHECK(f.cmd(R"({"cmd":"trainerStage"})")["ok"].as_bool() && f.s->trainer_stage() == studio::TrainerStage::pose);
   // Play runs the level, not the stage; while it plays the level takes no network (the page hands
@@ -18369,6 +18376,12 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
   const game::ServoProfile built = game::built_duck_profile();
   CHECK(built.robot_mass == trained.robot_mass && built.robot_head == trained.robot_head && built.robot_head_forward == trained.robot_head_forward &&
         built.robot_head_up == trained.robot_head_up);
+  CHECK(built.robot_head_spread == trained.robot_head_spread && built.robot_head_place == trained.robot_head_place && built.sensor_delay_max == trained.sensor_delay_max &&
+        built.sensor_filter == trained.sensor_filter);
+  // What a level teaches its duck is trained on that robot too; Pollen's recipes stay on his unless a profile is named.
+  const lehrer::Recipe taught = lehrer::recipe_for(R"(motion:{"name":"bow","duration":1,"frames":[]})");
+  CHECK(taught.servo.name == game::kBuiltDuck && taught.servo.robot_head == built.robot_head && taught.servo.motor == "hd1910-m6");
+  CHECK(lehrer::recipe_for("velocity").servo.name == "xl330" && lehrer::recipe_for("standup").servo.name == "xl330");
   CHECK(std::fabs(built.stiffness - trained.stiffness) < 1e-6f && std::fabs(built.armature - trained.armature) < 1e-9f && std::fabs(built.delay - trained.delay) < 1e-6f);
   auto duck_of = [](const game::Level& l) {
     game::ActorId duck = 0;

@@ -83,7 +83,9 @@ Gemessen in der Simulation: 40 von 40 Würfen auf, 0,246 m/s bei 0,3 (`kern/docs
 Die Pause beim Hochheben ist auf `auto` unter alpha an, solange das Stand-Netz die Ente hat, unter velstand immer.
 Im Studio und im Spiel wählt Details › Robot (`components.controller.servos`: `hd1910-heavy`, `hd1910`, `xl330` Pollens) Servos,
 Gewicht, Gangart und Netze auf einmal (`game::set_duck_robot`). Ein Level ohne Angabe ist mit Pollens Ente gemacht und behält sie.
-Offen: Der Lehrer im Browser trainiert Keyframe-Bewegungen noch auf Pollens Ente (`recipe.h`, `spielen.cpp`).
+Der Lehrer trainiert Bewegungen eines Levels auf ihr und führt sie auf ihr vor (`recipe_for`; probiert 27.12.2026: „bow“, 114
+Runden, Episoden 76 von 80 Takten lang, wie auf Pollens Ente); auf mag ist sie vorgewählt (`hd1910-chris`). Pollens Rezepte ohne
+`--profil` bleiben auf seinem Roboter. Offen: Die Spielschicht `play.onnx` ist noch auf Pollens Ente trainiert (`spielen.cpp`).
 
 ## Als Nächstes
 

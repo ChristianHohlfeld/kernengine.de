@@ -90,6 +90,7 @@ game::Level test_stage(ActorId& duck, const std::vector<MotionAsset>& motions, g
   l.world.time_scale = game::kWalkerSlow;  // the real robot's pace (docs/walker.md section 3)
   l.motions = motions;
   duck = stage_duck(l, collisions);
+  game::set_duck_robot(l, duck, game::kBuiltDuck);   // (what is taught is trained on it and played by it)
   return l;
 }
 
@@ -116,10 +117,9 @@ bool Studio::start_walk_stage() {
   // so a duck picked up and dropped on the stage fell through the floor. Here everything of the duck
   // touches the floor as on the real robot; walking upright nothing but the soles does anyway.
   game::Level stage = test_stage(duck, {});
-  // On the robot it was trained for: one for the HD-1910 on the built duck, the one every level has - not on Pollen's.
-  game::ServoProfile trained;
+  // (On the robot it was trained for: the stage's is the built duck; a network that names no HD-1910 is for Pollen's.)
   const std::string servo = trainer_.walk->meta("servo_device").empty() ? trainer_.walk->meta("servo") : trainer_.walk->meta("servo_device");
-  if (game::servo_profile_named(servo, trained) && trained.motor != game::xl330_profile().motor) game::set_duck_robot(stage, duck, game::kBuiltDuck);
+  if (servo.rfind("hd1910", 0) != 0) game::set_duck_robot(stage, duck, "xl330");
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";

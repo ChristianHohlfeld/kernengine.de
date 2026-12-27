@@ -57,6 +57,9 @@ Recipe recipe_for(const std::string& task) {
   r.task = task;
   r.substeps = game::kWalkerSubsteps;
   r.ppo.critic_hidden = {256, 128};
+  // What a level teaches its duck is played by that duck, simulated or real: the built one (game::kBuiltDuck). Pollen's
+  // recipes stay on his robot unless --profil names another, as the reference comparison has them.
+  if (task.compare(0, 7, "motion:") == 0 || task.compare(0, 9, "scenario:") == 0) r.servo = game::built_duck_profile();
   if (task.compare(0, 9, "scenario:") == 0) {
     // Pollen-style: begin with standing balance; two goal-vector command inputs are fresh.
     r.warm_start = "velstand";

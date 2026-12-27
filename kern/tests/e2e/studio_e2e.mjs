@@ -1725,8 +1725,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(/trained on mag/.test(await page.locator("#trWhatNote").textContent()), "Lehrer and mag: the panel says walking and getting up are mag's");
   await chooseMag(page);
   check(await until(async () => JSON.stringify(await options(page, "#trWhat")) === '["motion","velocity","standup","velstand"]'), "Lehrer and mag: once mag has answered, its recipes can be chosen");
-  check(JSON.stringify(await options(page, "#trServo")) === '["xl330","hd1910","hd1910-b","hd1910-chris"]' && await page.inputValue("#trServo") === "xl330" && await page.locator("#trRobot").isVisible(),
-        "Lehrer and mag: the robots are the ones mag names (/v1/info), Pollen's servos first");
+  check(JSON.stringify(await options(page, "#trServo")) === '["hd1910-chris","xl330","hd1910","hd1910-b"]' && await page.inputValue("#trServo") === "hd1910-chris" && await page.locator("#trRobot").isVisible(),
+        "Lehrer and mag: the robots are the ones mag names (/v1/info), the built duck first and chosen");
   check(!(await page.locator("#trChecks").isVisible()) && await page.inputValue("#trIterations") === "1500" && await page.locator('[data-tsec="motion"]').isVisible(),
         "Lehrer and mag: the level's motion stays what it was (1500 iterations, no end by checks)");
   await page.selectOption("#trWhat", "velocity");
