@@ -155,6 +155,19 @@ up“). Mit dem Kopf des Modells (295 g): velstand 2 von 64, der Aufsteher (alph
 16 von 64 (auf in 48 von 64), der Aufsteher 6 von 64 (auf in 62 von 64). Die Trägheit des Kopfes wächst im Training mit seinem
 Gewicht und der Lage seines Schwerpunkts mit (`set_micro_duck_servo`).
 
+Die gebaute Ente blieb nach dem Aufstehen nie stehen und fiel immer nach hinten (Chris, 27.12.2026). Simuliert auf
+`hd1910-chris`, je 32 Aufstehversuche aus Bauch, Rücken, Sitz und Seite:
+
+| Was anders ist | velstand steht am Ende | kippt nach hinten | Aufsteher steht am Ende | kippt nach hinten |
+|---|---|---|---|---|
+| nur der schwere Kopf | 24 | 8 | 28 | 0 |
+| dazu Gyro-Median des Daemons und 1 Takt später | 15 | 14 | 26 | 4 |
+| dazu Gyro-Median des Daemons und 2 Takte später | 3 | 24 | 13 | 23 |
+| Kopf des Modells, Gyro-Median und 2 Takte später | 9 | 26 | 16 | 25 |
+
+Darum trainiert das Profil mit bis zu 0,04 s späteren Messwerten (`sensorDelayMax`) und dem Median des Daemons
+(`sensorFilter`). Wie spät sie auf der gebauten Ente wirklich kommen, ist noch nicht gemessen.
+
 „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
 und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
 

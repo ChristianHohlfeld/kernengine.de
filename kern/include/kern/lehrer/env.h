@@ -289,6 +289,12 @@ class DuckEnv : public Env {
   std::vector<std::array<f32, 6>> imu_;   // the IMU part of the last imu_lag observations (for the delay)
   Quat imu_mount_;             // how the IMU sits against the trunk in this episode (Task::Noise::imu_mount)
   i32 imu_lag_ = 0, imu_lag_left_ = 0;
+  // The built robot's own chain (ServoProfile::sensor_delay_max, sensor_filter): this episode's delay in ticks, the readings
+  // it is taken from (IMU, joint angles, joint speeds), the gyro's last two.
+  static constexpr i32 kSensed = 34;
+  i32 sensor_lag_ = 0;
+  std::vector<std::array<f32, kSensed>> sensed_;
+  f32 gyro_before_[2][3] = {};
   i32 lag_min_ = -1, lag_max_ = -1;  // the bus delay's range in physics steps, drawn anew each step (-1: the profile's one delay)
   std::vector<f32> obs_, critic_;
   game::GameWorld::WalkerProbe probe_;

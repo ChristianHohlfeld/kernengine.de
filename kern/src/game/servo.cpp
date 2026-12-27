@@ -36,6 +36,7 @@ constexpr Field kFields[] = {
     {"robotToes", &ServoProfile::robot_toes, 0, 100, true}, {"robotHead", &ServoProfile::robot_head, 0, 100, true},
     {"robotHeadForward", &ServoProfile::robot_head_forward, -0.1f, 0.1f, true}, {"robotHeadUp", &ServoProfile::robot_head_up, -0.1f, 0.1f, true},
     {"robotHeadSpread", &ServoProfile::robot_head_spread, 0, 1, true}, {"robotHeadPlace", &ServoProfile::robot_head_place, 0, 0.05f, true},
+    {"sensorDelayMax", &ServoProfile::sensor_delay_max, 0, 0.1f, true}, {"sensorFilter", &ServoProfile::sensor_filter, 0, 1, true},
 };
 
 }  // namespace

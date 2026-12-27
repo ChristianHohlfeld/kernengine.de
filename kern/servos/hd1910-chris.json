@@ -55,5 +55,7 @@
   "robotHeadForward": -0.005,
   "robotHeadUp": 0.005,
   "robotHeadSpread": 0.04,
-  "robotHeadPlace": 0.01
+  "robotHeadPlace": 0.01,
+  "sensorDelayMax": 0.04,
+  "sensorFilter": 1
 }

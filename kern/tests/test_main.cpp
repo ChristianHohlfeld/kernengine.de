@@ -17211,6 +17211,51 @@ TEST(lehrer_the_imu_is_as_late_as_drawn) {
   CHECK(met[0] && met[1] && met[2] && met[3]);
 }
 
+// A built robot's own chain (ServoProfile::sensor_delay_max, sensor_filter): the gyro is the median of its last three
+// readings, and all it senses comes as many whole ticks late as the episode drew; its last action and commands do not.
+TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
+  bool met[3] = {};
+  for (u64 seed = 1; seed <= 12; ++seed) {
+    lehrer::DuckEnv env(lehrer::make_stand_task(), seed);
+    lehrer::Task::Noise& n = env.task().noise;
+    n = lehrer::Task::Noise{};
+    n.gyro = n.gravity = n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = n.encoder_bias = 0;
+    n.imu_lag = 0;
+    env.servo.sensor_delay_max = 0.04f;
+    env.servo.sensor_filter = 1;
+    env.reset();
+    std::vector<std::array<f32, 34>> read;   // (what its controller would have without the delay)
+    std::vector<std::array<f32, 3>> gyro;
+    const auto note = [&] {
+      std::array<f32, 34> o;
+      std::memcpy(o.data(), env.critic(), sizeof o);
+      gyro.push_back({o[0], o[1], o[2]});
+      const std::size_t k = gyro.size() - 1;
+      for (std::size_t i = 0; i < 3; ++i) {
+        std::array<f32, 3> last = {gyro[k][i], gyro[k >= 1 ? k - 1 : 0][i], gyro[k >= 2 ? k - 2 : 0][i]};
+        std::sort(last.begin(), last.end());
+        o[i] = last[1];
+      }
+      read.push_back(o);
+    };
+    note();
+    i32 late = -1;
+    for (i32 k = 1; k < 40; ++k) {
+      f32 action[14] = {};
+      action[2] = action[11] = 0.4f * std::sin(0.7f * static_cast<f32>(k));
+      env.step(action);
+      note();
+      CHECK(std::memcmp(env.observation() + 34, env.critic() + 34, sizeof(f32) * 27) == 0);
+      if (k < 3) continue;
+      const auto as_read = [&](i32 d) { return std::memcmp(env.observation(), read[static_cast<std::size_t>(k - d)].data(), sizeof(f32) * 34) == 0; };
+      for (i32 d = 0; d < 3 && late < 0; ++d) if (as_read(d)) late = d;
+      CHECK(late >= 0 && as_read(late));   // (the same delay all through the episode)
+    }
+    if (late >= 0) met[late] = true;
+  }
+  CHECK(met[0] && met[1] && met[2]);
+}
+
 // The reader runs y = x w' + b and ELU with alpha 1, so it takes no network that asks for something else.
 TEST(walker_policy_refuses_attributes_it_does_not_compute) {
   std::string file;

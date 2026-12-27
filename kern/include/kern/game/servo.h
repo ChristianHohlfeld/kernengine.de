@@ -68,6 +68,11 @@ struct ServoProfile {
   /// centre of mass within +- robot_head_place of where it is given, forward and up (m). 0: nothing is drawn. A robot that
   /// nothing is drawn for has the middle.
   f32 robot_head_spread = 0, robot_head_place = 0;
+  /// How the built robot's readings reach its controller, for training on it. sensor_delay_max: everything it senses (IMU,
+  /// joint angles and speeds) comes up to this much later than in the simulation (s, on top of the recipe's own; drawn per
+  /// episode in whole control ticks). sensor_filter 1: the gyro is the median of its last three readings, as kern_robotd
+  /// passes it on (robot::ImuDecoder) - a turn that speeds up is seen a tick late. 0: neither.
+  f32 sensor_delay_max = 0, sensor_filter = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
