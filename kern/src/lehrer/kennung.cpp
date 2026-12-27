@@ -74,6 +74,8 @@ Result run_probe_task(const ProbeTask& pt) {
     recipe.servo.robot_head = 0.28f;   // (and a head not measured yet: robot_head_spread, robot_head_place)
     recipe.servo.robot_head_spread = 0.03f;
     recipe.servo.robot_head_place = 0.01f;
+    recipe.servo.sensor_delay_max = 0.04f;     // (and its readings late and filtered: sensor_delay_max, sensor_filter)
+    recipe.servo.sensor_filter = 1;
     recipe.servo.spread_stiffness = recipe.servo.spread_damping = recipe.servo.spread_torque = 0.1f;
   }
   const auto net = game::walker_policy("velstand.onnx");

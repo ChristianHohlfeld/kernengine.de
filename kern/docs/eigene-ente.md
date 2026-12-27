@@ -147,7 +147,28 @@ noch nicht.
 Das reine Aufsteh-Netz (`standup_hd1910`, Gangart alpha) trägt mehr: mit 320 bis 400 g, der Schwerpunkt um 5 mm
 hinter und 5 mm über dem des Modells, je Richtung um 10 mm gestreut (`hd1910-chris`), steht es in 62 von 64 Episoden auf; mit
 400 g und 15 mm höher in 32 von 64, dazu 15 mm weiter hinten in 40 von 64. Der Läufer derselben Gangart fällt auf dieser Ente
-in 14 von 32. „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
+in 14 von 32. 
+
+**Der Schwung nach hinten** *[gemessen 27.12.2026, simuliert]*: Der schwere Kopf schwingt beim Aufstehen weiter und schlägt auf
+den Boden. `kern_lehrer --eval` zählt das jetzt, denn `up` fragt nur, wie es endet („head on the floor again after it had been
+up“). Mit dem Kopf des Modells (295 g): velstand 2 von 64, der Aufsteher (alpha) 0 von 64. Mit dem von `hd1910-chris`: velstand
+16 von 64 (auf in 48 von 64), der Aufsteher 6 von 64 (auf in 62 von 64). Die Trägheit des Kopfes wächst im Training mit seinem
+Gewicht und der Lage seines Schwerpunkts mit (`set_micro_duck_servo`).
+
+Die gebaute Ente blieb nach dem Aufstehen nie stehen und fiel immer nach hinten (Chris, 27.12.2026). Simuliert auf
+`hd1910-chris`, je 32 Aufstehversuche aus Bauch, Rücken, Sitz und Seite:
+
+| Was anders ist | velstand steht am Ende | kippt nach hinten | Aufsteher steht am Ende | kippt nach hinten |
+|---|---|---|---|---|
+| nur der schwere Kopf | 24 | 8 | 28 | 0 |
+| dazu Gyro-Median des Daemons und 1 Takt später | 15 | 14 | 26 | 4 |
+| dazu Gyro-Median des Daemons und 2 Takte später | 3 | 24 | 13 | 23 |
+| Kopf des Modells, Gyro-Median und 2 Takte später | 9 | 26 | 16 | 25 |
+
+Darum trainiert das Profil mit bis zu 0,04 s späteren Messwerten (`sensorDelayMax`) und dem Median des Daemons
+(`sensorFilter`). Wie spät sie auf der gebauten Ente wirklich kommen, ist noch nicht gemessen.
+
+„Für diese Ente trainieren“ (velstand) lernt von einem Läufer
 und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
 
 Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).

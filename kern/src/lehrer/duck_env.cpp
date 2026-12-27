@@ -34,7 +34,7 @@ const std::vector<const char*>& varied_quantities() {
       "servo_stiffness", "servo_damping", "servo_friction", "servo_torque", "servo_armature",
       "gear_friction", "battery_voltage", "battery_sag", "bus_delay",
       // the sensors (Task::Noise)
-      "encoder_bias", "imu_mount", "imu_lag", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
+      "encoder_bias", "imu_mount", "imu_lag", "sensor_delay", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
       // the shoves
       "push", "push_interval",
       // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
@@ -223,6 +223,11 @@ void DuckEnv::reset() {
   std::memset(previous_action_, 0, sizeof previous_action_);
   std::memset(last_action_, 0, sizeof last_action_);
   imu_lag_ = imu_lag_left_ = 0;
+  sensor_lag_ = 0;
+  if (const i32 most = static_cast<i32>(std::lround(servo.sensor_delay_max / kControlDt)); task_->randomize && most > 0) {
+    note_varied("sensor_delay");
+    sensor_lag_ = static_cast<i32>(rng_.next() % static_cast<u64>(most + 1));
+  }
   if (task_->randomize && n.encoder_bias > 0) note_varied("encoder_bias");
   for (f32& b : bias_) b = task_->randomize ? rng_.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
   // Both halves of a zero that is off, as in Pollen's training (mjlab 1.3.0): the joint reads it (observe: joint_pos +
@@ -282,6 +287,21 @@ void DuckEnv::observe() {
     for (i32 j = 0; j < kActions; ++j) {
       obs_[static_cast<std::size_t>(6 + j)] += bias_[j] + rng_.uniform(-n.joint_pos, n.joint_pos);
       obs_[static_cast<std::size_t>(20 + j)] += rng_.uniform(-n.joint_vel, n.joint_vel);
+    }
+    // What the built robot's own chain adds (the episode's first reading counts as the ones before it).
+    if (servo.sensor_filter > 0) {
+      for (std::size_t i = 0; i < 3; ++i) {
+        const f32 now_read = obs_[i], a = step_ > 0 ? gyro_before_[0][i] : now_read, b = step_ > 0 ? gyro_before_[1][i] : now_read;
+        obs_[i] = max_of(min_of(a, b), min_of(max_of(a, b), now_read));
+        gyro_before_[0][i] = b;
+        gyro_before_[1][i] = now_read;
+      }
+    }
+    if (sensor_lag_ > 0) {
+      const std::size_t held = static_cast<std::size_t>(sensor_lag_) + 1;
+      if (sensed_.size() != held) sensed_.assign(held, {});
+      std::memcpy(sensed_[static_cast<std::size_t>(step_) % held].data(), obs_.data(), sizeof(f32) * kSensed);
+      std::memcpy(obs_.data(), sensed_[static_cast<std::size_t>(step_ - min_of(sensor_lag_, step_)) % held].data(), sizeof(f32) * kSensed);
     }
   }
 }
