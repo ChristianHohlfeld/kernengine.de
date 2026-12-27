@@ -1,0 +1,13 @@
+Netz standup, Runde 25 (Lauf da3ea585-75bc-520b-816a-1f4e513b861e), geprüft auf mag 2026-12-27 06:29 UTC
+Trainer 58867ef93ad4bce5c9de711102159a39458032b0: kern_lehrer --eval n.onnx --task standup --profil /opt/kern-lehrer/kern/servos/hd1910-chris.json
+
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    up after 0.4 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 8.0 rad/s)
+  back     up after 1.2 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 14.6 rad/s)
+  sitting  up after 0.2 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 2.5 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 0.2 rad/s)
+  side     up after 0.9 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 11.7 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910-chris)
+  up 52 of 64: front 13 of 16, back 20 of 28, sitting 12 of 12, standing 7 of 8
+  head on the floor again after it had been up: 20 of 64 (clean robot: from back)
+verdict: FAIL (up in 52 of 64 varied episodes (under nine in ten))
